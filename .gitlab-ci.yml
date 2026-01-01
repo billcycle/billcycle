@@ -1,0 +1,262 @@
+# GitLab CI/CD for BillCycle.
+#
+# The same gitflow model as the GitHub workflows, so a project can live on
+# either host (or be developed on GitLab and mirrored to GitHub):
+#
+#   feature/*               ->  MR into develop     (lint + test)
+#   develop                 ->  integration branch  (lint + test on push)
+#   develop                 ->  MR into master      (branch policy + changelog check)
+#   master                  ->  create-tag          (tags v<VERSION> if new)
+#   tag vX.Y.Z              ->  build + image + release
+#
+# Releasing is: bump VERSION and add `## <VERSION> / <date>` to CHANGELOG.md in a
+# feature branch, merge to develop, then merge develop into master. A master
+# merge that does not bump VERSION creates no tag and releases nothing.
+#
+# CI/CD variables (Settings -> CI/CD -> Variables, protected + masked):
+#   RELEASE_TOKEN        project access token with write_repository, to push tags
+#   DOCKERHUB_USERNAME   Docker Hub account that can push billcycle/billcycle
+#   DOCKERHUB_TOKEN      Docker Hub access token for it
+
+include:
+  # Provides .dind / .dind-buildx. Docs: GitLab/ci docker/README.md
+  - project: GitLab/ci
+    ref: master
+    file: /docker/gitlab-ci.dind.yml
+
+stages:
+  - lint
+  - test
+  - release
+  - build
+
+default:
+  image: golang:1.27
+
+variables:
+  GOPATH: "$CI_PROJECT_DIR/.gocache"
+  GOLANGCI_LINT_VERSION: "v2.13.2"
+  GOTESTSUM_VERSION: "v1.13.0"
+  COBERTURA_VERSION: "v1.5.0"
+
+cache:
+  key: go-mod
+  paths:
+    - .gocache/pkg/mod
+    - .gocache/bin
+
+# Only these create a pipeline. feature/* pushes on their own do not: the MR is
+# where they are tested.
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$/
+    - if: $CI_COMMIT_BRANCH == "develop"
+    - if: $CI_COMMIT_BRANCH == "master"
+
+.on-develop-changes: &on-develop-changes
+  - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "develop"
+  - if: $CI_COMMIT_BRANCH == "develop"
+
+# --- lint -------------------------------------------------------------------
+
+branch-policy:
+  stage: lint
+  image: alpine:3.24
+  cache: []
+  script:
+    - |
+      case "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" in
+        master)
+          [ "$CI_MERGE_REQUEST_SOURCE_BRANCH_NAME" = "develop" ] || {
+            echo "Only develop may be merged into master (got '$CI_MERGE_REQUEST_SOURCE_BRANCH_NAME')."; exit 1; } ;;
+        develop)
+          case "$CI_MERGE_REQUEST_SOURCE_BRANCH_NAME" in
+            feature/*|dependabot/*|renovate/*) ;;
+            *) echo "Work happens on feature/<short-description> branches (got '$CI_MERGE_REQUEST_SOURCE_BRANCH_NAME')."; exit 1 ;;
+          esac ;;
+      esac
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+
+changelog:
+  stage: lint
+  cache: []
+  script:
+    - make check-changelog
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "master"
+
+lint:
+  stage: lint
+  script:
+    - test -z "$(gofmt -l -s $(find . -name '*.go' -not -path './build/spa/*' -not -path './.gocache/*'))"
+    - make check-license
+    - go vet ./...
+    - make tidy
+    - go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@${GOLANGCI_LINT_VERSION}
+    - "$GOPATH/bin/golangci-lint run"
+    - make govulncheck
+  rules: *on-develop-changes
+
+typecheck:
+  stage: lint
+  image: node:24-alpine
+  cache:
+    key: npm
+    paths: [frontend/.npm]
+  script:
+    - cd frontend
+    - npm ci --cache .npm --prefer-offline
+    - npm run typecheck
+  rules: *on-develop-changes
+
+# --- test -------------------------------------------------------------------
+
+# Race detector, coverage floor, and GitLab's JUnit + Cobertura reports so the MR
+# shows which test failed and which lines are covered.
+test:
+  stage: test
+  script:
+    - go install gotest.tools/gotestsum@${GOTESTSUM_VERSION}
+    - go install github.com/boumenot/gocover-cobertura@${COBERTURA_VERSION}
+    - export PATH="$GOPATH/bin:$PATH"
+    - gotestsum --junitfile report.xml --format testname -- -race -shuffle=on -covermode=atomic -coverpkg=./... -coverprofile=coverage.out -p 1 ./...
+    - go tool cover -func=coverage.out | tail -1
+    - gocover-cobertura < coverage.out > coverage.cobertura.xml
+    - make cover-check
+  coverage: '/total:\s+\(statements\)\s+\d+\.\d+%/'
+  artifacts:
+    when: always
+    expire_in: 30 days
+    reports:
+      junit: report.xml
+      coverage_report:
+        coverage_format: cobertura
+        path: coverage.cobertura.xml
+  rules: *on-develop-changes
+
+# The same suite against each server engine. -p 1 because the shared engine is
+# one database and parallel packages would drop each other's tables.
+test-engines:
+  stage: test
+  parallel:
+    matrix:
+      - ENGINE: postgres
+      - ENGINE: mysql
+      - ENGINE: mariadb
+  services:
+    - name: postgres:17-alpine
+      alias: postgres
+      variables:
+        POSTGRES_DB: billcycle
+        POSTGRES_USER: billcycle
+        POSTGRES_PASSWORD: billcycle
+    - name: mysql:8.4
+      alias: mysql
+      variables:
+        MYSQL_DATABASE: billcycle
+        MYSQL_USER: billcycle
+        MYSQL_PASSWORD: billcycle
+        MYSQL_ROOT_PASSWORD: billcycle
+    - name: mariadb:11.4
+      alias: mariadb
+      variables:
+        MARIADB_DATABASE: billcycle
+        MARIADB_USER: billcycle
+        MARIADB_PASSWORD: billcycle
+        MARIADB_ROOT_PASSWORD: billcycle
+  variables:
+    TEST_POSTGRES_DSN: "postgres://billcycle:billcycle@postgres:5432/billcycle?sslmode=disable&TimeZone=UTC"
+  script:
+    - |
+      case "$ENGINE" in
+        postgres) export TEST_DIALECT=postgres ;;
+        mysql)    export TEST_DIALECT=mysql   TEST_MYSQL_DSN="billcycle:billcycle@tcp(mysql:3306)/billcycle?charset=utf8mb4&parseTime=True&loc=UTC" ;;
+        mariadb)  export TEST_DIALECT=mariadb TEST_MYSQL_DSN="billcycle:billcycle@tcp(mariadb:3306)/billcycle?charset=utf8mb4&parseTime=True&loc=UTC" ;;
+      esac
+    # A service that is up is not a database accepting connections yet.
+    - for i in $(seq 1 60); do go test -count=1 -run TestOpenDB ./testsupport/... >/dev/null 2>&1 && break; sleep 2; done
+    - go test -race -shuffle=on -p 1 ./...
+  rules: *on-develop-changes
+
+# --- release ----------------------------------------------------------------
+
+create-tag:
+  stage: release
+  cache: []
+  script:
+    - VERSION="$(tr -d ' \t\r\n' < VERSION)"
+    - echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' || { echo "VERSION '$VERSION' is not semver"; exit 1; }
+    - git fetch --tags --force
+    - |
+      if git rev-parse -q --verify "refs/tags/v${VERSION}" >/dev/null; then
+        echo "v${VERSION} already exists — nothing to release. Bump VERSION to release."
+        exit 0
+      fi
+    - make check-changelog
+    - git config user.name "GitLab CI"
+    - git config user.email "ci@${CI_SERVER_HOST}"
+    - git remote set-url origin "https://oauth2:${RELEASE_TOKEN}@${CI_SERVER_HOST}/${CI_PROJECT_PATH}.git"
+    - git tag -a "v${VERSION}" -m "Release ${VERSION}"
+    - git push origin "refs/tags/v${VERSION}"
+  rules:
+    - if: $CI_COMMIT_BRANCH == "master"
+
+# --- build (tags only) ------------------------------------------------------
+
+binaries:
+  stage: build
+  script:
+    - apt-get update -qq && apt-get install -y -qq zip >/dev/null
+    - apt-get install -y -qq nodejs npm >/dev/null
+    - make ui
+    - REQUIRE_UI_BUILD=1 go test ./build/...
+    - |
+      mkdir -p dist
+      for target in linux/amd64 linux/arm64 linux/arm darwin/amd64 darwin/arm64 freebsd/amd64 windows/amd64 windows/arm64; do
+        GOOS="${target%/*}"; GOARCH="${target#*/}"; ext=""; [ "$GOOS" = windows ] && ext=".exe"
+        name="billcycle-${CI_COMMIT_TAG}-${GOOS}-${GOARCH}"
+        mkdir -p "stage/$name"
+        CGO_ENABLED=0 GOOS=$GOOS GOARCH=$GOARCH go build -trimpath -ldflags "-s -w -X main.Version=${CI_COMMIT_TAG}" -o "stage/$name/billcycle$ext" .
+        cp LICENSE NOTICE README.md CHANGELOG.md .env.example .deploy/billcycle.service "stage/$name/"
+        if [ "$GOOS" = windows ]; then (cd stage && zip -qr "../dist/$name.zip" "$name"); else tar -czf "dist/$name.tar.gz" -C stage "$name"; fi
+      done
+      (cd dist && sha256sum ./* > sha256sums.txt)
+  artifacts:
+    paths: [dist/]
+    expire_in: 90 days
+  rules:
+    - if: $CI_COMMIT_TAG
+
+image:
+  stage: build
+  extends: .dind-buildx
+  cache: []
+  script:
+    - echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
+    - VERSION="${CI_COMMIT_TAG#v}"
+    - TAGS="-t billcycle/billcycle:${VERSION}"
+    # `latest` only for a release without a pre-release suffix.
+    - case "$VERSION" in *-*) ;; *) TAGS="$TAGS -t billcycle/billcycle:latest" ;; esac
+    - docker buildx build --builder "job-${CI_JOB_ID}" --platform linux/amd64,linux/arm64
+        --build-arg VERSION="${CI_COMMIT_TAG}" --sbom=true --provenance=mode=max $TAGS --push .
+  rules:
+    - if: $CI_COMMIT_TAG
+
+release:
+  stage: build
+  image: registry.gitlab.com/gitlab-org/release-cli:latest
+  needs: [binaries]
+  cache: []
+  script:
+    - VERSION="${CI_COMMIT_TAG#v}"
+    - |
+      awk -v ver="$VERSION" '/^## /{ c = ($2 == ver) ? 1 : 0; next } c { print }' CHANGELOG.md > notes.md
+    - test -s notes.md || { echo "CHANGELOG.md has no entry for $VERSION"; exit 1; }
+  release:
+    tag_name: $CI_COMMIT_TAG
+    name: $CI_COMMIT_TAG
+    description: notes.md
+  rules:
+    - if: $CI_COMMIT_TAG

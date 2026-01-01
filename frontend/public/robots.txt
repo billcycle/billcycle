@@ -1,0 +1,4 @@
+# A billing server is not something to crawl: its pages are customers'
+# invoices, accounts and sign-in.
+User-agent: *
+Disallow: /
