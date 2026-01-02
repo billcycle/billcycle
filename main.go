@@ -42,7 +42,6 @@ import (
 	"github.com/billcycle/billcycle/initializers"
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/migrations"
-	"github.com/billcycle/billcycle/services/widgets"
 )
 
 // Version is stamped in at build time with -ldflags "-X main.Version=...".
@@ -237,7 +236,6 @@ func runContext(ctx context.Context) error {
 		Log:     log,
 		Metrics: reg,
 		DB:      gdb,
-		Widgets: widgets.New(gdb, log),
 	}
 
 	r := newEngine(cfg, log, reg)

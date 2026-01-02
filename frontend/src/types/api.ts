@@ -34,17 +34,3 @@ export interface Health {
   database: string;
   ui: boolean;
 }
-
-/** The example resource. Mirrors widgetResponse in api/v1/widgets/handler.go. */
-export interface Widget {
-  id: number;
-  name: string;
-  description: string;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface WidgetRequest {
-  name: string;
-  description: string;
-}

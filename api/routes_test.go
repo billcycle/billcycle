@@ -28,7 +28,6 @@ import (
 	"github.com/billcycle/billcycle/api"
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/migrations"
-	"github.com/billcycle/billcycle/services/widgets"
 	"github.com/billcycle/billcycle/testsupport"
 )
 
@@ -46,7 +45,6 @@ func newRouter(t *testing.T) *gin.Engine {
 		t.Fatalf("migrate: %v", err)
 	}
 	d.DB = gdb
-	d.Widgets = widgets.New(gdb, log)
 
 	r := gin.New()
 	api.RegisterAPI(r, d)
@@ -59,12 +57,7 @@ func newRouter(t *testing.T) *gin.Engine {
 // see in review, including which tier it was registered on.
 func TestRouteTable(t *testing.T) {
 	want := []string{
-		"DELETE /api/v1/widgets/:id",
-		"GET /api/v1/widgets",
-		"GET /api/v1/widgets/:id",
 		"GET /health",
-		"POST /api/v1/widgets",
-		"PUT /api/v1/widgets/:id",
 	}
 
 	var got []string
@@ -97,30 +90,6 @@ func TestUnknownAPIPathIsAJSON404(t *testing.T) {
 	rec := do(newRouter(t), http.MethodGet, "/api/v1/nope", "")
 	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), `"code":"not_found"`) {
 		t.Fatalf("unknown API path must 404 as JSON, got %d %s", rec.Code, rec.Body)
-	}
-}
-
-func TestWidgetLifecycle(t *testing.T) {
-	r := newRouter(t)
-
-	rec := do(r, http.MethodPost, "/api/v1/widgets", `{"name":"first"}`)
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("create = %d %s", rec.Code, rec.Body)
-	}
-
-	rec = do(r, http.MethodPost, "/api/v1/widgets", `{"name":"first"}`)
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"code":"conflict"`) {
-		t.Fatalf("duplicate = %d %s", rec.Code, rec.Body)
-	}
-
-	rec = do(r, http.MethodGet, "/api/v1/widgets", "")
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"total":1`) {
-		t.Fatalf("list = %d %s", rec.Code, rec.Body)
-	}
-
-	rec = do(r, http.MethodGet, "/api/v1/widgets/abc", "")
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("bad id = %d %s", rec.Code, rec.Body)
 	}
 }
 

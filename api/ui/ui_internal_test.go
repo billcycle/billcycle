@@ -57,11 +57,11 @@ func serve(t *testing.T, path string) *httptest.ResponseRecorder {
 	return w
 }
 
-// A browser asked to open /widgets/42 directly requests that path from the
+// A browser asked to open /invoices/42 directly requests that path from the
 // server, which has no such file. Answering with the shell is what makes
 // client-side routing work at all.
 func TestDeepLinkFallsBackToShell(t *testing.T) {
-	for _, path := range []string{"/", "/widgets", "/widgets/42", "/settings/1"} {
+	for _, path := range []string{"/", "/invoices", "/invoices/42", "/settings/1"} {
 		t.Run(path, func(t *testing.T) {
 			w := serve(t, path)
 			if w.Code != http.StatusOK {

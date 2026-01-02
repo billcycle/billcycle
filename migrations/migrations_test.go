@@ -26,6 +26,12 @@ import (
 func TestUpDownUp(t *testing.T) {
 	gdb := testsupport.OpenDB(t)
 
+	// OpenDB hands back an empty database on every engine, so before anything
+	// runs every table the code expects is missing. Rolling everything back
+	// must return to exactly that, so a Rollback that leaves even one table
+	// behind fails here.
+	empty := migrations.MissingTables(gdb)
+
 	if err := migrations.Run(gdb); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
@@ -41,8 +47,9 @@ func TestUpDownUp(t *testing.T) {
 			t.Fatalf("rollback: %v", err)
 		}
 	}
-	if missing := migrations.MissingTables(gdb); len(missing) == 0 {
-		t.Fatal("rolling everything back left every table in place")
+	if missing := migrations.MissingTables(gdb); len(missing) != len(empty) {
+		t.Fatalf("after rolling everything back %d of %d tables are gone; the rest are still there",
+			len(missing), len(empty))
 	}
 
 	if err := migrations.Run(gdb); err != nil {

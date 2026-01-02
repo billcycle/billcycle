@@ -67,7 +67,7 @@ make test-all       # run the suite against all four engines
 ## Adding an API endpoint
 
 One file per endpoint, named for the method and the resource
-(`post_widget.go`), in the package for that resource under `api/v1/`. Register
+(`post_invoice.go`), in the package for that resource under `api/v1/`. Register
 it in that package's `routes.go` against the route group that matches the
 access tier it needs. Access control comes from the group, never from the
 handler.

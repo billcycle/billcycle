@@ -25,9 +25,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
-	widgetsapi "github.com/billcycle/billcycle/api/v1/widgets"
 	"github.com/billcycle/billcycle/config"
-	"github.com/billcycle/billcycle/services/widgets"
 )
 
 // Deps is everything the version needs, constructed in main and passed down.
@@ -35,10 +33,9 @@ import (
 // One struct rather than a parameter list, so adding a service does not change
 // the signature of every level of route registration.
 type Deps struct {
-	Config  config.Config
-	Log     *slog.Logger
-	DB      *gorm.DB
-	Widgets *widgets.Service
+	Config config.Config
+	Log    *slog.Logger
+	DB     *gorm.DB
 }
 
 // RegisterRoutes mounts every v1 resource on g.
@@ -59,6 +56,7 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	read := g.Group("")
 	write := read.Group("")
 
-	// One line per resource package, on the tiers it needs.
-	widgetsapi.RegisterRoutes(read, write, widgetsapi.NewHandler(d.Widgets))
+	// One line per resource package, on the tiers it needs. There are none
+	// yet; the first arrive with the settings.
+	_, _ = read, write
 }
