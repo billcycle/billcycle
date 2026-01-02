@@ -34,11 +34,12 @@ COVERAGE_FLOOR ?= 70.0
 # version in the first place.
 GO_TOOLCHAIN := go$(shell awk '/^go /{print $$2; exit}' go.mod)
 
-# Development database ports are offset so they cannot collide with an engine
-# already running on the machine.
-export TEST_POSTGRES_DSN ?= postgres://billcycle:billcycle@127.0.0.1:55432/billcycle?sslmode=disable&TimeZone=UTC
-export TEST_MYSQL_DSN    ?= billcycle:billcycle@tcp(127.0.0.1:53306)/billcycle?charset=utf8mb4&parseTime=True&loc=UTC
-export TEST_MARIADB_DSN  ?= billcycle:billcycle@tcp(127.0.0.1:53307)/billcycle?charset=utf8mb4&parseTime=True&loc=UTC
+# Development database ports are offset into a range of this project's own
+# (57xxx), so they cannot collide with an engine already running on the
+# machine, or with the test databases of another project beside this one.
+export TEST_POSTGRES_DSN ?= postgres://billcycle:billcycle@127.0.0.1:57432/billcycle?sslmode=disable&TimeZone=UTC
+export TEST_MYSQL_DSN    ?= billcycle:billcycle@tcp(127.0.0.1:57306)/billcycle?charset=utf8mb4&parseTime=True&loc=UTC
+export TEST_MARIADB_DSN  ?= billcycle:billcycle@tcp(127.0.0.1:57307)/billcycle?charset=utf8mb4&parseTime=True&loc=UTC
 
 .DEFAULT_GOAL := help
 

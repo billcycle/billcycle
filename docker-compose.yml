@@ -28,9 +28,11 @@ services:
 
   # ---- development databases -----------------------------------------------
   #
-  # Ports are offset from the defaults so they cannot collide with an engine
-  # already running on the machine, and the data directories are tmpfs: these
-  # exist to be thrown away between runs.
+  # Ports are offset from the defaults into a range of this project's own
+  # (57xxx), so they cannot collide with an engine already running on the
+  # machine or with another project's test databases. They are bound to
+  # loopback, because the passwords are in this file. The data directories are
+  # tmpfs: these exist to be thrown away between runs.
 
   dev-postgres:
     profiles: [dev]
@@ -40,7 +42,7 @@ services:
       POSTGRES_USER: billcycle
       POSTGRES_PASSWORD: billcycle
     ports:
-      - "55432:5432"
+      - "127.0.0.1:57432:5432"
     tmpfs:
       - /var/lib/postgresql/data
     healthcheck:
@@ -58,7 +60,7 @@ services:
       MYSQL_PASSWORD: billcycle
       MYSQL_ROOT_PASSWORD: billcycle
     ports:
-      - "53306:3306"
+      - "127.0.0.1:57306:3306"
     tmpfs:
       - /var/lib/mysql
     healthcheck:
@@ -76,7 +78,7 @@ services:
       MARIADB_PASSWORD: billcycle
       MARIADB_ROOT_PASSWORD: billcycle
     ports:
-      - "53307:3306"
+      - "127.0.0.1:57307:3306"
     tmpfs:
       - /var/lib/mysql
     healthcheck:
