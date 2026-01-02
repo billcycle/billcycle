@@ -1,6 +1,13 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/readme-banner-dark.svg">
+    <img alt="BillCycle: From quote to paid, every cycle." src=".github/readme-banner-light.svg" width="720">
+  </picture>
+</p>
+
 # BillCycle
 
-billing from quote to paid: invoices, payments, subscriptions and a portal for your customers.
+Billing from quote to paid: invoices, payments, subscriptions and a portal for your customers.
 
 [![Test](https://github.com/billcycle/billcycle/actions/workflows/test.yml/badge.svg?branch=develop)](https://github.com/billcycle/billcycle/actions/workflows/test.yml)
 [![Docker Pulls](https://img.shields.io/docker/pulls/billcycle/billcycle)](https://hub.docker.com/r/billcycle/billcycle)
