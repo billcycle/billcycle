@@ -61,6 +61,59 @@ make check      # everything CI runs
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the branching model, commit rules
 and release process.
 
+### The interface
+
+The web interface is Vue 3 and Bootstrap 5 in [`frontend/`](frontend), built
+into `build/spa` and compiled into the binary. It is built with Node 26 (the
+LTS line, in `frontend/.nvmrc`).
+
+```bash
+make ui-dev     # Vite on 127.0.0.1:18086, proxying /api and /health to the server on 8080
+make typecheck  # lint, format, licence lines, types, the layout of src/, unit tests
+make e2e        # build the binary, then test it in Chromium and Firefox
+```
+
+Where things are, in `frontend/src/`:
+
+```text
+main.ts, App.vue  the entry: stores, colour mode, translator, router; the skip link, the page, the notices
+content/          fixed facts (app.ts) and the words, one file per language (locales/en.ts); imports nothing
+i18n/             the translator over content/locales, and t() for code with no component to ask
+api/              http.ts, the one fetch wrapper, and types two features share
+utils/            plain functions, no Vue
+stores/           Pinia stores the whole interface shares: theme, title, toasts
+composables/      use… functions more than one feature shares: useLoad, useAction, usePageTitle
+components/       what more than one feature draws
+features/<area>/  one folder per part of the interface: its pages, api.ts, components and tests
+views/            pages that belong to no feature: the front page, not found
+plugins/          installed as the interface starts: unexpectedErrors
+router/           routes.ts, behaviour.ts, index.ts
+styles/           app.scss: Bootstrap compiled from its Sass
+```
+
+Where a new thing goes: a page in `features/<area>/<Name>View.vue` with a route
+in `router/routes.ts`; a call to the server in that feature's `api.ts`; a
+component in the feature's `components/` until a second feature needs it; every
+word a person reads in `content/locales/en.ts`, reached with `t("key")`.
+
+`npm run structure`, which the build runs, fails when a folder imports one that
+comes after it here, when anything imports the entry, and on an import cycle.
+
+```text
+content → i18n → api → utils → stores → composables → components → features / views / plugins → router
+```
+
+There are no `VITE_*` variables: the interface talks only to the server that
+serves it.
+
+#### Held back
+
+Every npm package is on its latest release except these.
+
+| Package | Held at | Why | Look again |
+|---|---|---|---|
+| `typescript` | `~6.0` | `typescript-eslint` 8 supports TypeScript `>=4.8.4 <6.1.0` ([supported versions](https://typescript-eslint.io/users/dependency-versions/)), so TypeScript 7 cannot be installed beside it | 2027-01-04, or when typescript-eslint supports 7 |
+
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE).

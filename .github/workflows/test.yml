@@ -21,7 +21,6 @@ concurrency:
 
 env:
   GO_VERSION: "1.27"
-  NODE_VERSION: "24"
   GOLANGCI_LINT_VERSION: v2.13.2
 
 jobs:
@@ -87,8 +86,10 @@ jobs:
           persist-credentials: false
       - run: make check-changelog
 
+  # The frontend's gate: everything but the end-to-end tests, which need the
+  # binary and have a job of their own.
   typecheck:
-    name: Typecheck
+    name: Frontend checks
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -98,16 +99,39 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      # The Node line comes from frontend/.nvmrc, which package.json's engines
+      # and the Dockerfile's base image follow too.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: ${{ env.NODE_VERSION }}
+          node-version-file: frontend/.nvmrc
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
       - run: npm ci
         working-directory: frontend
 
-      - run: npm run typecheck
+      - run: npm run lint
+        working-directory: frontend
+
+      - run: npm run format:check
+        working-directory: frontend
+
+      - run: npm run license
+        working-directory: frontend
+
+      - name: Audit what ships (any severity), and everything (high and above)
+        working-directory: frontend
+        run: npm audit --omit=dev && npm audit --audit-level=high
+
+      - name: Drift from the latest versions, as a warning
+        working-directory: frontend
+        run: npm outdated || echo "::warning::Some frontend packages are behind their latest release"
+
+      - run: npm test
+        working-directory: frontend
+
+      # Type-checks and checks the layout of src/ before it builds.
+      - run: npm run build
         working-directory: frontend
 
   test:
@@ -172,9 +196,11 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
 
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      # The Node line comes from frontend/.nvmrc, which package.json's engines
+      # and the Dockerfile's base image follow too.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: ${{ env.NODE_VERSION }}
+          node-version-file: frontend/.nvmrc
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
@@ -205,6 +231,59 @@ jobs:
           echo "$body"
           echo "$body" | grep -q '"ui":true' || {
             echo "::error::the built binary reports no embedded interface"; exit 1; }
+
+  # The binary, with the interface built into it, in Chromium and Firefox:
+  # what the unit tests cannot say, which is that the built pages load, route
+  # and talk to the server that serves them. The tests start that server
+  # themselves on 127.0.0.1, with SQLite in a temporary folder, so the job
+  # needs no services and no secrets.
+  e2e:
+    name: End-to-end tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+
+      # The Node line comes from frontend/.nvmrc, which package.json's engines
+      # and the Dockerfile's base image follow too.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # The steps of make e2e, taken apart: the browsers can only be installed
+      # once npm ci has put Playwright in place, and before the tests run.
+      - name: Build the binary with the interface in it
+        run: make build
+
+      # Playwright's own builds, at the versions the installed Playwright was
+      # made for, with the system libraries they need.
+      - name: Install Chromium and Firefox
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium firefox
+
+      - name: End-to-end tests
+        working-directory: frontend
+        run: npm run e2e
+
+      # A failure on a runner can rarely be made again locally; the trace is
+      # what the browser saw. It holds only the throwaway database's contents.
+      - name: Keep what the browsers saw of a failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-traces
+          path: frontend/test-results/
+          retention-days: 7
 
   image:
     name: Container image

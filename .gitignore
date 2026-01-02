@@ -16,6 +16,9 @@
 /stage/
 /vendor/
 node_modules/
+# What Playwright keeps of a failed end-to-end run.
+/frontend/test-results/
+/frontend/playwright-report/
 
 # The binary, anchored so it cannot match a directory or file of the same name
 # anywhere else in the tree.

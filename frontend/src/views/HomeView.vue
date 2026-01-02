@@ -1,31 +1,22 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { useI18n } from "vue-i18n";
 
-import client, { errorMessage } from "@/api/client";
-import type { Health } from "@/types/api";
+import ThemeChoice from "@/components/ThemeChoice.vue";
+import { app } from "@/content/app";
 
-const health = ref<Health | null>(null);
-const error = ref("");
-
-onMounted(async () => {
-  try {
-    health.value = (await client.get<Health>("/health")).data;
-  } catch (e) {
-    error.value = errorMessage(e);
-  }
-});
+// The front page until there are pages to send people to: the customer's account once they can sign in, and setup on a
+// server that has none. It says what the product is and offers the colour mode, which every page keeps within reach.
+const { t } = useI18n();
 </script>
 
 <template>
-  <h1 class="h4">BillCycle</h1>
-  <p class="text-body-secondary">billing from quote to paid: invoices, payments, subscriptions and a portal for your customers</p>
-  <div v-if="error" class="alert alert-danger">{{ error }}</div>
-  <dl v-else-if="health" class="row">
-    <dt class="col-sm-2">Status</dt>
-    <dd class="col-sm-10">{{ health.status }}</dd>
-    <dt class="col-sm-2">Version</dt>
-    <dd class="col-sm-10">{{ health.version }}</dd>
-    <dt class="col-sm-2">Database</dt>
-    <dd class="col-sm-10">{{ health.database }}</dd>
-  </dl>
+  <div class="container py-5">
+    <h1 class="h3">{{ app.name }}</h1>
+    <p class="text-body-secondary">{{ t("app.tagline") }}</p>
+    <div class="d-flex align-items-center gap-2">
+      <span>{{ t("theme.label") }}</span>
+      <ThemeChoice />
+    </div>
+  </div>
 </template>

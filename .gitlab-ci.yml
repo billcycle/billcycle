@@ -99,16 +99,25 @@ lint:
     - make govulncheck
   rules: *on-develop-changes
 
+# The frontend's gate: everything but the end-to-end tests, which need the
+# binary and have a job of their own. The image's Node line matches
+# frontend/.nvmrc.
 typecheck:
   stage: lint
-  image: node:24-alpine
+  image: node:26-alpine
   cache:
     key: npm
     paths: [frontend/.npm]
   script:
     - cd frontend
     - npm ci --cache .npm --prefer-offline
-    - npm run typecheck
+    - npm run lint
+    - npm run format:check
+    - npm run license
+    - npm audit --omit=dev && npm audit --audit-level=high
+    - npm outdated || echo "Some frontend packages are behind their latest release"
+    - npm test
+    - npm run build
   rules: *on-develop-changes
 
 # --- test -------------------------------------------------------------------
@@ -178,6 +187,29 @@ test-engines:
     # A service that is up is not a database accepting connections yet.
     - for i in $(seq 1 60); do go test -count=1 -run TestOpenDB ./testsupport/... >/dev/null 2>&1 && break; sleep 2; done
     - go test -race -shuffle=on -p 1 ./...
+  rules: *on-develop-changes
+
+# The binary, with the interface built into it, in Chromium and Firefox. The
+# tests start that server themselves on 127.0.0.1, with SQLite in a temporary
+# folder, so the job needs no services and no variables. Node comes from
+# Debian, as in the binaries job, because the job needs Go as well; it is older
+# than frontend/.nvmrc asks for, which npm warns about but does not refuse. The
+# browsers are Playwright's own, installed once npm ci has put Playwright in
+# place, with the system libraries they need.
+e2e:
+  stage: test
+  script:
+    - apt-get update -qq && apt-get install -y -qq nodejs npm >/dev/null
+    - make build
+    - cd frontend
+    - npx playwright install --with-deps chromium firefox
+    - npm run e2e
+  # What the browsers saw of a failure, as the GitHub job keeps it.
+  artifacts:
+    when: on_failure
+    paths:
+      - frontend/test-results/
+    expire_in: 1 week
   rules: *on-develop-changes
 
 # --- release ----------------------------------------------------------------

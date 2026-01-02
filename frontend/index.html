@@ -3,35 +3,40 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Invoices, accounts and sign-in pages, which are nobody's business but the customer's: never indexed. -->
+    <meta name="robots" content="noindex, nofollow" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <meta name="theme-color" content="#f8f9fa" />
+    <!--
+      The colour of the browser's own bar is the page's, which is different in each colour mode: both are written here
+      for the script below to choose from, because a pair of media-query tags cannot follow the choice made on the page.
+    -->
+    <meta name="theme-color" content="#f8f9fa" data-light="#f8f9fa" data-dark="#212529" />
     <title>BillCycle</title>
 
     <!--
-      Theme, applied before the first stylesheet.
+      Colour mode, applied before the first stylesheet.
 
-      This has to be inline and synchronous. Anything deferred runs after the
-      browser has painted, so a dark-theme user sees a white flash on every page
-      load. It is the reason the Content-Security-Policy allows 'unsafe-inline'
-      for scripts. Keep this in sync with src/theme.ts.
+      This has to be inline and synchronous. Anything deferred (a module, an onload handler, the application itself)
+      runs after the browser has painted, so somebody who chose dark would see a white flash on every page load. It is
+      why the server's Content-Security-Policy allows an inline script.
+
+      Keep this in step with src/stores/theme.ts, which owns the same logic while the application runs, and with the
+      storage key in src/content/app.ts.
     -->
     <script>
       (function () {
+        var stored = null;
         try {
-          var stored = localStorage.getItem("billcycle-theme") || "auto";
-          var theme =
-            stored === "auto"
-              ? window.matchMedia("(prefers-color-scheme: dark)").matches
-                ? "dark"
-                : "light"
-              : stored;
-          document.documentElement.setAttribute("data-bs-theme", theme);
-          var meta = document.querySelector('meta[name="theme-color"]');
-          if (meta) meta.setAttribute("content", theme === "dark" ? "#212529" : "#f8f9fa");
+          stored = localStorage.getItem("billcycle-theme");
         } catch (e) {
-          /* Private browsing throws on localStorage. Light is the fallback. */
-          document.documentElement.setAttribute("data-bs-theme", "light");
+          /* Private browsing throws on localStorage. Following the system is the fallback. */
         }
+        var dark =
+          stored === "dark" || (stored !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.setAttribute("data-bs-theme", dark ? "dark" : "light");
+        var meta = document.querySelector('meta[name="theme-color"]');
+        var bar = meta && meta.getAttribute(dark ? "data-dark" : "data-light");
+        if (bar) meta.setAttribute("content", bar);
       })();
     </script>
   </head>

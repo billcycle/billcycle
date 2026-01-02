@@ -33,9 +33,9 @@ func SecurityHeaders(hstsEnabled bool) gin.HandlerFunc {
 	// user. A nonce would be the correct fix and needs the HTML to be templated
 	// per request rather than served as a static embedded asset.
 	//
-	// connect-src 'self' is the control that matters most here. The session
-	// token is readable by JavaScript, so this is what stops an injected script
-	// from being able to send it anywhere.
+	// connect-src 'self' is the control that matters most here: it stops an
+	// injected script from sending anything it can read on the page to another
+	// origin.
 	csp := strings.Join([]string{
 		"default-src 'self'",
 		"base-uri 'self'",

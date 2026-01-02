@@ -1,15 +1,28 @@
+// SPDX-License-Identifier: Apache-2.0
+import { createPinia } from "pinia";
 import { createApp } from "vue";
 
 import "@/styles/app.scss";
-// Bootstrap's JavaScript is imported wholesale so that data-bs-* attributes
-// work without every dropdown and collapse being wrapped in a component. Only
-// the pieces that need programmatic control get a wrapper.
-import "bootstrap";
 
 import App from "@/App.vue";
+import { i18n } from "@/i18n";
+import { unexpectedErrors } from "@/plugins/unexpectedErrors";
 import router from "@/router";
-import { initColorMode } from "@/theme";
+import { useThemeStore } from "@/stores/theme";
+import { reloadForANewBuild } from "@/utils/newBuild";
 
-initColorMode();
+// Pinia is installed before anything uses a store: the colour mode is applied from its store before the page is
+// mounted. None of Bootstrap's JavaScript is loaded yet; each plugin is imported on its own when a page first needs it.
+const app = createApp(App).use(createPinia());
 
-createApp(App).use(router).mount("#app");
+useThemeStore().init();
+reloadForANewBuild();
+
+app.use(i18n).use(router).use(unexpectedErrors);
+
+// The page is mounted once the router has opened the first address: until then every address is the front page, which
+// would be drawn for a moment first. A first address that fails to open is mounted all the same, to say so.
+void router
+  .isReady()
+  .catch(() => undefined)
+  .then(() => app.mount("#app"));

@@ -11,6 +11,8 @@ build/openapi
 dist
 stage
 frontend/node_modules
+frontend/test-results
+frontend/playwright-report
 node_modules
 vendor
 *.db

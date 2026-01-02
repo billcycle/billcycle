@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 // Bootstrap is compiled from source rather than pulled in as a built stylesheet,
 // so the variables below actually change the framework instead of fighting it
 // with overrides further down the cascade.
@@ -58,22 +59,3 @@ $enable-negative-margins: true;
 // payload that gets compiled into the binary.
 $bootstrap-icons-font-src: url("bootstrap-icons/font/fonts/bootstrap-icons.woff2") format("woff2");
 @import "bootstrap-icons/font/bootstrap-icons";
-
-// Bootstrap's .container tops out at 1320px. The tables here are wide — an
-// invoice has a number, a customer, two dates and its amounts — and on a large
-// screen that limit wastes a third of the width.
-.container-wide {
-  width: 100%;
-  padding-right: var(--bs-gutter-x, 0.75rem);
-  padding-left: var(--bs-gutter-x, 0.75rem);
-  margin-right: auto;
-  margin-left: auto;
-  max-width: 1800px;
-}
-
-// Monospace for the things that are read character by character and compared
-// against something else: invoice numbers, references, keys.
-.font-technical {
-  font-family: var(--bs-font-monospace);
-  font-size: 0.875em;
-}
