@@ -110,6 +110,12 @@ directory. See .env.example for every variable and its default.
 // the binary has to be able to check itself. Kubernetes should use an httpGet
 // probe instead, which is made by the kubelet and never enters the container.
 func healthcheck() int {
+	// From the same .env the server reads, or a server on the address it gives
+	// would be looked for on the default one.
+	if err := initializers.LoadEnv(""); err != nil {
+		fmt.Fprintf(os.Stderr, "healthcheck: %v\n", err)
+		return 1
+	}
 	cfg := config.Load()
 	addr := dialableAddr(cfg.Server.Addr)
 

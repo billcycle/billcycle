@@ -25,12 +25,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/glebarez/sqlite"
 	"gorm.io/driver/mysql"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	gormlogger "gorm.io/gorm/logger"
 	"gorm.io/gorm/schema"
+
+	"github.com/billcycle/billcycle/db"
 )
 
 // Dialect environment variables. The suite runs on SQLite by default, which
@@ -75,7 +76,7 @@ func OpenDB(t *testing.T) *gorm.DB {
 		// database. t.TempDir is removed for us when the test ends.
 		dsn := t.TempDir() + "/test.db" +
 			"?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)"
-		gdb, err = gorm.Open(sqlite.Open(dsn), cfg)
+		gdb, err = gorm.Open(db.OpenSQLite(dsn), cfg)
 
 	case "postgres":
 		dsn := os.Getenv(EnvPostgresDSN)

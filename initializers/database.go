@@ -15,7 +15,7 @@ package initializers
 
 import (
 	"context"
-	"errors"
+	"database/sql"
 	"fmt"
 	"log/slog"
 	"os"
@@ -23,7 +23,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/glebarez/sqlite"
 	"gorm.io/driver/mysql"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -31,6 +30,7 @@ import (
 	"gorm.io/gorm/schema"
 
 	"github.com/billcycle/billcycle/config"
+	"github.com/billcycle/billcycle/db"
 )
 
 // InitDatabase opens the configured database, waits for it to accept
@@ -64,6 +64,12 @@ func InitDatabase(ctx context.Context, cfg config.Config, log *slog.Logger) (*go
 
 		PrepareStmt: true,
 
+		// Whether the database is there is asked by the loop below, which can be
+		// cancelled and gives up after five seconds. GORM's own asking, as it opens,
+		// can do neither, so a host that drops packets held each attempt for as long
+		// as the system takes to give up on a connection, and a Ctrl-C with it.
+		DisableAutomaticPing: true,
+
 		// UTC everywhere, so a server moved between hosts does not start
 		// writing timestamps in a different zone from the ones already stored.
 		NowFunc: func() time.Time { return time.Now().UTC() },
@@ -85,21 +91,21 @@ func InitDatabase(ctx context.Context, cfg config.Config, log *slog.Logger) (*go
 	for attempt := 1; attempt <= attempts; attempt++ {
 		gdb, err = gorm.Open(dialector, gormCfg)
 		if err == nil {
-			var sqlDB interface{ PingContext(context.Context) error }
 			pool, poolErr := gdb.DB()
 			if poolErr != nil {
 				return nil, fmt.Errorf("obtain connection pool: %w", poolErr)
 			}
 			configurePool(pool, cfg.Database)
-			sqlDB = pool
 
 			pingCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-			err = sqlDB.PingContext(pingCtx)
+			err = pool.PingContext(pingCtx)
 			cancel()
 			if err == nil {
 				log.Info("database ready", "driver", cfg.Database.Driver)
 				return gdb, nil
 			}
+			// Each attempt opens a pool of its own, so this one is done with.
+			_ = pool.Close()
 		}
 
 		// SQLite fails for local reasons — a bad path, a read-only directory —
@@ -136,22 +142,14 @@ func dialectorFor(d config.DatabaseConfig) (gorm.Dialector, error) {
 	case config.DriverMySQL:
 		return mysql.Open(dsn), nil
 	case config.DriverSQLite:
-		// glebarez/sqlite rather than the usual mattn/go-sqlite3: it is pure
-		// Go, so the whole server cross-compiles with CGO_ENABLED=0 and the
-		// released binaries are static. That is what makes a scratch container
-		// image and a dependency-free binary release possible at all.
-		return sqlite.Open(dsn), nil
+		// GORM's driver, on the pure Go engine: see db.OpenSQLite for why.
+		return db.OpenSQLite(dsn), nil
 	default:
 		return nil, fmt.Errorf("unsupported database driver %q", d.Driver)
 	}
 }
 
-func configurePool(pool interface {
-	SetMaxOpenConns(int)
-	SetMaxIdleConns(int)
-	SetConnMaxLifetime(time.Duration)
-	SetConnMaxIdleTime(time.Duration)
-}, d config.DatabaseConfig) {
+func configurePool(pool *sql.DB, d config.DatabaseConfig) {
 	maxOpen := d.MaxOpenConns
 
 	// SQLite allows one writer at a time regardless of how many connections are
@@ -209,6 +207,3 @@ func sqliteOpenError(path string, err error) error {
 	}
 	return fmt.Errorf("open SQLite database at %s: %w", abs, err)
 }
-
-// ErrNoDatabase is returned by helpers given a nil handle.
-var ErrNoDatabase = errors.New("no database handle")

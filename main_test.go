@@ -17,7 +17,10 @@ import (
 	"context"
 	"net"
 	"net/http"
+	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -42,6 +45,102 @@ func TestHandleArgs(t *testing.T) {
 	}
 	if code, handled := handleArgs([]string{"--version"}); !handled || code != 0 {
 		t.Fatalf("--version = %d, %v", code, handled)
+	}
+}
+
+// The container image is built on scratch and has no curl, so the binary has to
+// be able to check itself. This is that path, against a real listener.
+func TestHealthcheckAgainstALiveServer(t *testing.T) {
+	t.Chdir(t.TempDir())
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"status":"ok"}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	t.Setenv("ADDR", srv.Listener.Addr().String())
+	if code := healthcheck(); code != 0 {
+		t.Fatalf("healthcheck against a healthy server = %d, want 0", code)
+	}
+}
+
+// The server reads .env, so the check of it does too.
+func TestHealthcheckReadsTheEnvFile(t *testing.T) {
+	// Asked, rather than only answered: something else on the default address could
+	// answer as well.
+	var asked atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked.Store(true)
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	// Unset rather than empty: a variable that is set, even to nothing, is not one
+	// .env is allowed to change.
+	t.Setenv("ADDR", "")
+	if err := os.Unsetenv("ADDR"); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile(".env", []byte("ADDR="+srv.Listener.Addr().String()+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code := healthcheck(); code != 0 || !asked.Load() {
+		t.Fatalf("healthcheck of the server .env says is at %s = %d, and it was asked: %v", srv.Listener.Addr(), code, asked.Load())
+	}
+}
+
+func TestHealthcheckAgainstADegradedServer(t *testing.T) {
+	t.Chdir(t.TempDir())
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(srv.Close)
+
+	t.Setenv("ADDR", srv.Listener.Addr().String())
+	if code := healthcheck(); code != 1 {
+		t.Fatalf("healthcheck against a 503 = %d, want 1", code)
+	}
+}
+
+func TestHealthcheckAgainstNothing(t *testing.T) {
+	t.Chdir(t.TempDir())
+	// Port 1 is reserved and nothing listens on it, so this exercises the
+	// connection-refused path without depending on a free port.
+	t.Setenv("ADDR", "127.0.0.1:1")
+	if code := healthcheck(); code != 1 {
+		t.Fatalf("healthcheck with nothing listening = %d, want 1", code)
+	}
+}
+
+// A container sets ADDR=0.0.0.0:8080 so the server is reachable from outside,
+// but the healthcheck runs inside and has to dial something it can connect to.
+// 0.0.0.0 is not a destination address, and on some stacks dialling it fails
+// outright rather than looping back.
+//
+// The first version of this asserted that dialling the wildcard form failed,
+// which quietly depended on nothing being bound to port 8080 — and passed for
+// the wrong reason until something was. This starts a real listener and checks
+// the rewrite actually reaches it.
+func TestHealthcheckRewritesWildcardAddresses(t *testing.T) {
+	t.Chdir(t.TempDir())
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	_, port, err := net.SplitHostPort(srv.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, addr := range []string{"0.0.0.0:" + port, ":" + port} {
+		t.Run(addr, func(t *testing.T) {
+			t.Setenv("ADDR", addr)
+			if code := healthcheck(); code != 0 {
+				t.Fatalf("healthcheck on %s = %d; the wildcard address was not rewritten to something dialable", addr, code)
+			}
+		})
 	}
 }
 

@@ -15,7 +15,6 @@ package utils_test
 
 import (
 	"testing"
-	"time"
 
 	"github.com/billcycle/billcycle/utils"
 )
@@ -47,85 +46,6 @@ func TestGetEnv(t *testing.T) {
 				t.Errorf("GetEnv() = %q, want %q", got, tc.want)
 			}
 		})
-	}
-}
-
-func TestGetEnvAsInt(t *testing.T) {
-	tests := []struct {
-		name string
-		val  string
-		def  int
-		want int
-	}{
-		{name: "parses", val: "42", def: 7, want: 42},
-		{name: "negative", val: "-3", def: 7, want: -3},
-		{name: "zero is not empty", val: "0", def: 7, want: 0},
-		{name: "unparseable falls back", val: "many", def: 7, want: 7},
-		{name: "empty falls back", val: "", def: 7, want: 7},
-		{name: "float falls back", val: "1.5", def: 7, want: 7},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("BILLCYCLE_TEST_INT", tc.val)
-			if got := utils.GetEnvAsInt("BILLCYCLE_TEST_INT", tc.def); got != tc.want {
-				t.Errorf("GetEnvAsInt() = %d, want %d", got, tc.want)
-			}
-		})
-	}
-}
-
-func TestGetEnvAsFloat(t *testing.T) {
-	t.Setenv("BILLCYCLE_TEST_FLOAT", "0.25")
-	if got := utils.GetEnvAsFloat("BILLCYCLE_TEST_FLOAT", 1); got != 0.25 {
-		t.Errorf("GetEnvAsFloat() = %v, want 0.25", got)
-	}
-	t.Setenv("BILLCYCLE_TEST_FLOAT", "nope")
-	if got := utils.GetEnvAsFloat("BILLCYCLE_TEST_FLOAT", 1); got != 1 {
-		t.Errorf("GetEnvAsFloat() = %v, want the default 1", got)
-	}
-}
-
-func TestGetEnvAsBool(t *testing.T) {
-	tests := []struct {
-		val  string
-		want bool
-	}{
-		{"true", true}, {"TRUE", true}, {"True", true}, {"1", true}, {"t", true},
-		{"yes", true}, {"Y", true}, {"on", true},
-		{"false", false}, {"0", false}, {"f", false},
-		{"no", false}, {"n", false}, {"off", false},
-		{" yes ", true}, // trimmed
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.val, func(t *testing.T) {
-			t.Setenv("BILLCYCLE_TEST_BOOL", tc.val)
-			if got := utils.GetEnvAsBool("BILLCYCLE_TEST_BOOL", !tc.want); got != tc.want {
-				t.Errorf("GetEnvAsBool(%q) = %v, want %v", tc.val, got, tc.want)
-			}
-		})
-	}
-
-	t.Run("unparseable falls back", func(t *testing.T) {
-		t.Setenv("BILLCYCLE_TEST_BOOL", "maybe")
-		if !utils.GetEnvAsBool("BILLCYCLE_TEST_BOOL", true) {
-			t.Error("GetEnvAsBool() should have returned the default")
-		}
-	})
-}
-
-func TestGetEnvAsDuration(t *testing.T) {
-	t.Setenv("BILLCYCLE_TEST_DUR", "1m30s")
-	if got := utils.GetEnvAsDuration("BILLCYCLE_TEST_DUR", time.Second); got != 90*time.Second {
-		t.Errorf("GetEnvAsDuration() = %v, want 90s", got)
-	}
-
-	// A bare number is the most common way to get this wrong, and it must not
-	// be silently read as nanoseconds.
-	t.Setenv("BILLCYCLE_TEST_DUR", "30")
-	if got := utils.GetEnvAsDuration("BILLCYCLE_TEST_DUR", time.Second); got != time.Second {
-		t.Errorf("GetEnvAsDuration(\"30\") = %v, want the default", got)
 	}
 }
 

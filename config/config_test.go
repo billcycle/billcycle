@@ -41,6 +41,11 @@ func TestValidateRejects(t *testing.T) {
 		{"bad driver", map[string]string{"DB_DRIVER": "oracle"}, "DB_DRIVER"},
 		{"postgres without user", map[string]string{"DB_DRIVER": "postgres"}, "DB_USER"},
 		{"idle above open", map[string]string{"DB_MAX_OPEN_CONNS": "2", "DB_MAX_IDLE_CONNS": "3"}, "DB_MAX_IDLE_CONNS"},
+		// A value that does not parse stops the server rather than leaving the
+		// default in place of what somebody meant.
+		{"a number that is not one", map[string]string{"DB_MAX_OPEN_CONNS": "ten"}, `DB_MAX_OPEN_CONNS="ten"`},
+		{"neither yes nor no", map[string]string{"HSTS_ENABLED": "of"}, `HSTS_ENABLED="of"`},
+		{"a length of time with no unit", map[string]string{"SERVER_READ_TIMEOUT": "30"}, `SERVER_READ_TIMEOUT="30"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

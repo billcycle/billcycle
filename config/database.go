@@ -59,7 +59,7 @@ type DatabaseConfig struct {
 }
 
 // loadDatabase reads the database settings.
-func loadDatabase() DatabaseConfig {
+func loadDatabase(r *reader) DatabaseConfig {
 	return DatabaseConfig{
 		Driver:   normalizeDriver(utils.GetEnv("DB_DRIVER", DriverSQLite)),
 		Host:     utils.GetEnv("DB_HOST", "127.0.0.1"),
@@ -69,15 +69,15 @@ func loadDatabase() DatabaseConfig {
 		Password: utils.GetEnv("DB_PASSWORD", ""),
 		SSLMode:  utils.GetEnv("DB_SSLMODE", "disable"),
 
-		MaxOpenConns:    utils.GetEnvAsInt("DB_MAX_OPEN_CONNS", 25),
-		MaxIdleConns:    utils.GetEnvAsInt("DB_MAX_IDLE_CONNS", 5),
-		ConnMaxLifetime: utils.GetEnvAsDuration("DB_CONN_MAX_LIFETIME", time.Hour),
-		ConnMaxIdleTime: utils.GetEnvAsDuration("DB_CONN_MAX_IDLE_TIME", 10*time.Minute),
+		MaxOpenConns:    r.int("DB_MAX_OPEN_CONNS", 25),
+		MaxIdleConns:    r.int("DB_MAX_IDLE_CONNS", 5),
+		ConnMaxLifetime: r.duration("DB_CONN_MAX_LIFETIME", time.Hour),
+		ConnMaxIdleTime: r.duration("DB_CONN_MAX_IDLE_TIME", 10*time.Minute),
 
-		ConnectRetries: utils.GetEnvAsInt("DB_CONNECT_RETRIES", 5),
-		ConnectBackoff: utils.GetEnvAsDuration("DB_CONNECT_BACKOFF", 2*time.Second),
+		ConnectRetries: r.int("DB_CONNECT_RETRIES", 5),
+		ConnectBackoff: r.duration("DB_CONNECT_BACKOFF", 2*time.Second),
 
-		SlowQueryThreshold: utils.GetEnvAsDuration("DB_SLOW_QUERY_THRESHOLD", 200*time.Millisecond),
+		SlowQueryThreshold: r.duration("DB_SLOW_QUERY_THRESHOLD", 200*time.Millisecond),
 	}
 }
 

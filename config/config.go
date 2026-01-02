@@ -46,6 +46,10 @@ type Config struct {
 	App      AppConfig
 	Server   ServerConfig
 	Database DatabaseConfig
+
+	// unparsed are the variables set to what they cannot be read as, which Validate
+	// refuses rather than let the default stand in for what somebody meant.
+	unparsed []string
 }
 
 // AppConfig covers process-wide behaviour that is not specific to one subsystem.
@@ -92,7 +96,8 @@ type ServerConfig struct {
 // Load reads the environment into a Config. It does not validate; call Validate
 // on the result.
 func Load() Config {
-	return Config{
+	var r reader
+	c := Config{
 		App: AppConfig{
 			Env:       strings.ToLower(utils.GetEnv("APP_ENV", EnvDevelopment)),
 			Version:   utils.GetEnv("APP_VERSION", "dev"),
@@ -107,18 +112,20 @@ func Load() Config {
 			// ReadHeaderTimeout bounds a connection that has opened and sent
 			// nothing, which is what a slowloris is, and it is cheap to hold
 			// thousands of them.
-			ReadHeaderTimeout: utils.GetEnvAsDuration("SERVER_READ_HEADER_TIMEOUT", 10*time.Second),
-			ReadTimeout:       utils.GetEnvAsDuration("SERVER_READ_TIMEOUT", 30*time.Second),
-			WriteTimeout:      utils.GetEnvAsDuration("SERVER_WRITE_TIMEOUT", 60*time.Second),
-			IdleTimeout:       utils.GetEnvAsDuration("SERVER_IDLE_TIMEOUT", 120*time.Second),
-			ShutdownTimeout:   utils.GetEnvAsDuration("SERVER_SHUTDOWN_TIMEOUT", 20*time.Second),
+			ReadHeaderTimeout: r.duration("SERVER_READ_HEADER_TIMEOUT", 10*time.Second),
+			ReadTimeout:       r.duration("SERVER_READ_TIMEOUT", 30*time.Second),
+			WriteTimeout:      r.duration("SERVER_WRITE_TIMEOUT", 60*time.Second),
+			IdleTimeout:       r.duration("SERVER_IDLE_TIMEOUT", 120*time.Second),
+			ShutdownTimeout:   r.duration("SERVER_SHUTDOWN_TIMEOUT", 20*time.Second),
 
 			TrustedProxies: utils.GetEnvAsSlice("TRUSTED_PROXIES", nil),
-			HSTSEnabled:    utils.GetEnvAsBool("HSTS_ENABLED", false),
+			HSTSEnabled:    r.bool("HSTS_ENABLED", false),
 			MetricsToken:   utils.GetEnv("METRICS_TOKEN", ""),
 		},
-		Database: loadDatabase(),
+		Database: loadDatabase(&r),
 	}
+	c.unparsed = r.unparsed
+	return c
 }
 
 // Validate reports the first fatal problem with the configuration, and returns
@@ -128,6 +135,10 @@ func Load() Config {
 // logger exists — the log level and format it configures are themselves part of
 // what is being validated. main replays them once there is somewhere to write.
 func (c Config) Validate() (warnings []string, err error) {
+	if len(c.unparsed) > 0 {
+		return nil, errors.New(strings.Join(c.unparsed, "; "))
+	}
+
 	switch c.App.Env {
 	case EnvDevelopment, EnvProduction:
 	default:

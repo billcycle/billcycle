@@ -19,9 +19,7 @@ package utils
 
 import (
 	"os"
-	"strconv"
 	"strings"
-	"time"
 )
 
 // GetEnv reads a variable, falling back to def when it is unset OR set to the
@@ -38,77 +36,6 @@ func GetEnv(key, def string) string {
 		return v
 	}
 	return def
-}
-
-// GetEnvAsInt reads a variable as an integer, falling back to def when it is
-// unset, empty, or does not parse.
-//
-// An unparseable value falls back rather than failing, because these helpers
-// run before the logger exists and have nowhere to report to. Config.Validate
-// is where a bad value becomes a startup error; it can compare the parsed
-// result against the bounds that actually matter and say something useful.
-func GetEnvAsInt(key string, def int) int {
-	raw := GetEnv(key, "")
-	if raw == "" {
-		return def
-	}
-	v, err := strconv.Atoi(raw)
-	if err != nil {
-		return def
-	}
-	return v
-}
-
-// GetEnvAsFloat reads a variable as a float, falling back to def when it is
-// unset, empty, or does not parse.
-func GetEnvAsFloat(key string, def float64) float64 {
-	raw := GetEnv(key, "")
-	if raw == "" {
-		return def
-	}
-	v, err := strconv.ParseFloat(raw, 64)
-	if err != nil {
-		return def
-	}
-	return v
-}
-
-// GetEnvAsBool reads a variable as a boolean, falling back to def when it is
-// unset, empty, or does not parse.
-//
-// strconv.ParseBool accepts 1/t/T/TRUE/true/True and their false counterparts,
-// but not "yes" or "on", which people write often enough that rejecting them
-// would be a support question rather than a principle.
-func GetEnvAsBool(key string, def bool) bool {
-	raw := strings.ToLower(strings.TrimSpace(GetEnv(key, "")))
-	if raw == "" {
-		return def
-	}
-	switch raw {
-	case "yes", "y", "on":
-		return true
-	case "no", "n", "off":
-		return false
-	}
-	v, err := strconv.ParseBool(raw)
-	if err != nil {
-		return def
-	}
-	return v
-}
-
-// GetEnvAsDuration reads a variable as a Go duration ("30s", "5m"), falling
-// back to def when it is unset, empty, or does not parse.
-func GetEnvAsDuration(key string, def time.Duration) time.Duration {
-	raw := GetEnv(key, "")
-	if raw == "" {
-		return def
-	}
-	v, err := time.ParseDuration(raw)
-	if err != nil {
-		return def
-	}
-	return v
 }
 
 // GetEnvAsSlice reads a comma-separated variable, trimming each element and
