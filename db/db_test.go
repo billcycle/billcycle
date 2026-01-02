@@ -104,14 +104,14 @@ func TestIsDuplicateKey(t *testing.T) {
 func TestILikeIsCaseInsensitive(t *testing.T) {
 	gdb := setup(t)
 
-	if err := gdb.Create(&widget{Name: "Debian-13-x86_64"}).Error; err != nil {
+	if err := gdb.Create(&widget{Name: "Website care"}).Error; err != nil {
 		t.Fatalf("insert: %v", err)
 	}
 
 	// Lower-cased pattern against a mixed-case value. This is the query that
 	// silently returns nothing on PostgreSQL if a caller writes LIKE by hand.
 	var found []widget
-	if err := db.ILike(gdb, "name", "debian%").Find(&found).Error; err != nil {
+	if err := db.ILike(gdb, "name", "website%").Find(&found).Error; err != nil {
 		t.Fatalf("ILike: %v", err)
 	}
 	if len(found) != 1 {

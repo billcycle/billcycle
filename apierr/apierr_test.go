@@ -67,8 +67,8 @@ func TestInUseIsDistinguishableFromConflict(t *testing.T) {
 }
 
 func TestFormatting(t *testing.T) {
-	err := apierr.NotFound("no boot entry named %q", "Debian-13-x86_64")
-	if want := `no boot entry named "Debian-13-x86_64"`; err.Message != want {
+	err := apierr.NotFound("no invoice numbered %q", "INV-2026-0042")
+	if want := `no invoice numbered "INV-2026-0042"`; err.Message != want {
 		t.Fatalf("Message = %q, want %q", err.Message, want)
 	}
 }
