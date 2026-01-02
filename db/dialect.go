@@ -98,18 +98,16 @@ func OrILike(gdb *gorm.DB, column, pattern string) *gorm.DB {
 
 // NullsLast orders by a column with NULLs sorted last on every engine.
 //
-// The engines disagree by default: PostgreSQL sorts NULLs last ascending,
-// MySQL and SQLite sort them first. Without this, a list ordered by an optional
-// column pages differently depending on where it is deployed, which is exactly
-// the kind of difference that is never noticed until a user reports it.
+// The engines disagree by default: PostgreSQL treats NULL as larger than any
+// value, so it sorts last ascending and first descending, while MySQL and SQLite
+// treat it as smaller and do the opposite. Without this, a list ordered by an
+// optional column pages differently depending on where it is deployed, which is
+// exactly the kind of difference that is never noticed until a user reports it.
 func NullsLast(gdb *gorm.DB, column string, desc bool) *gorm.DB {
 	if IsPostgres(gdb) {
-		return gdb.Clauses(clause.OrderBy{
-			Columns: []clause.OrderByColumn{{
-				Column: clause.Column{Name: column, Raw: true},
-				Desc:   desc,
-			}},
-		}).Order(orderDirection(column, desc) + " NULLS LAST")
+		// One ORDER BY term, and only this one: a plain "column DESC" ahead of
+		// it would decide the order by itself, NULLs first.
+		return gdb.Order(orderDirection(column, desc) + " NULLS LAST")
 	}
 	// MySQL and SQLite have no NULLS LAST, but both treat a boolean expression
 	// as 0/1, so ordering by "col IS NULL" first pushes NULLs to the end.
