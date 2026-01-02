@@ -290,7 +290,9 @@ func newEngine(cfg config.Config, log *slog.Logger, reg *metrics.Registry) *gin.
 	})
 
 	// Empty means trust nobody, so ClientIP is the peer address and a client
-	// cannot forge its own IP with an X-Forwarded-For header.
+	// cannot forge its own IP with an X-Forwarded-For header. Validate refuses
+	// a list Gin cannot read before this is reached, so the fallback is for a
+	// Config built in code, and it fails safe by trusting nobody.
 	if err := r.SetTrustedProxies(cfg.Server.TrustedProxies); err != nil {
 		log.Warn("could not set trusted proxies; falling back to trusting none", "error", err)
 		_ = r.SetTrustedProxies(nil)

@@ -15,6 +15,7 @@ package config
 
 import (
 	"fmt"
+	"net"
 	"strconv"
 	"strings"
 	"time"
@@ -22,8 +23,8 @@ import (
 	"github.com/billcycle/billcycle/utils"
 )
 
-// reader reads variables as numbers, durations and yes or no, and keeps each one that
-// is set to something it cannot be read as.
+// reader reads variables as numbers, durations, yes or no and lists of addresses, and
+// keeps each one that is set to something it cannot be read as.
 //
 // One that does not parse stands in its default for this run of Load, and Validate,
 // which every start goes through, refuses it. Starting with the default instead would
@@ -88,4 +89,28 @@ func (r *reader) duration(key string, def time.Duration) time.Duration {
 		return def
 	}
 	return v
+}
+
+// proxies reads a comma-separated list of addresses and CIDR ranges, accepting what
+// Gin's SetTrustedProxies accepts and nothing else, or nil when the variable is unset
+// or empty.
+//
+// Gin refuses a whole list over one entry it cannot read, and the server would then
+// trust no proxy at all. That fails safe, but every customer behind the proxy would
+// arrive from the proxy's one address, and a sign-in rate limit counting by address
+// would lock them all out together.
+func (r *reader) proxies(key string) []string {
+	list := utils.GetEnvAsSlice(key, nil)
+	for _, p := range list {
+		if strings.Contains(p, "/") {
+			if _, _, err := net.ParseCIDR(p); err == nil {
+				continue
+			}
+		} else if net.ParseIP(p) != nil {
+			continue
+		}
+		r.refuse(key, p, "an address or a CIDR range such as 10.0.0.0/8")
+		return nil
+	}
+	return list
 }

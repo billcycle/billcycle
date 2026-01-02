@@ -118,7 +118,7 @@ func Load() Config {
 			IdleTimeout:       r.duration("SERVER_IDLE_TIMEOUT", 120*time.Second),
 			ShutdownTimeout:   r.duration("SERVER_SHUTDOWN_TIMEOUT", 20*time.Second),
 
-			TrustedProxies: utils.GetEnvAsSlice("TRUSTED_PROXIES", nil),
+			TrustedProxies: r.proxies("TRUSTED_PROXIES"),
 			HSTSEnabled:    r.bool("HSTS_ENABLED", false),
 			MetricsToken:   utils.GetEnv("METRICS_TOKEN", ""),
 		},

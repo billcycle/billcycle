@@ -55,6 +55,7 @@ func TestValidateRejects(t *testing.T) {
 		{"a number that is not one", map[string]string{"DB_MAX_OPEN_CONNS": "ten"}, `DB_MAX_OPEN_CONNS="ten"`},
 		{"neither yes nor no", map[string]string{"HSTS_ENABLED": "of"}, `HSTS_ENABLED="of"`},
 		{"a length of time with no unit", map[string]string{"SERVER_READ_TIMEOUT": "30"}, `SERVER_READ_TIMEOUT="30"`},
+		{"a proxy that is not an address", map[string]string{"TRUSTED_PROXIES": "10.0.0.0/8,proxy.internal"}, `TRUSTED_PROXIES="proxy.internal"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
