@@ -41,6 +41,15 @@ func TestValidateRejects(t *testing.T) {
 		{"bad driver", map[string]string{"DB_DRIVER": "oracle"}, "DB_DRIVER"},
 		{"postgres without user", map[string]string{"DB_DRIVER": "postgres"}, "DB_USER"},
 		{"idle above open", map[string]string{"DB_MAX_OPEN_CONNS": "2", "DB_MAX_IDLE_CONNS": "3"}, "DB_MAX_IDLE_CONNS"},
+		// The migration lock holds one connection and the migrations need another.
+		{"one connection on postgres", map[string]string{
+			"DB_DRIVER": "postgres", "DB_HOST": "db", "DB_NAME": "billcycle", "DB_USER": "billcycle",
+			"DB_MAX_OPEN_CONNS": "1", "DB_MAX_IDLE_CONNS": "1",
+		}, "at least 2"},
+		{"one connection on mariadb", map[string]string{
+			"DB_DRIVER": "mariadb", "DB_HOST": "db", "DB_NAME": "billcycle", "DB_USER": "billcycle",
+			"DB_MAX_OPEN_CONNS": "1", "DB_MAX_IDLE_CONNS": "1",
+		}, "at least 2"},
 		// A value that does not parse stops the server rather than leaving the
 		// default in place of what somebody meant.
 		{"a number that is not one", map[string]string{"DB_MAX_OPEN_CONNS": "ten"}, `DB_MAX_OPEN_CONNS="ten"`},
@@ -57,5 +66,15 @@ func TestValidateRejects(t *testing.T) {
 				t.Fatalf("Validate() = %v, want an error naming %s", err, tt.want)
 			}
 		})
+	}
+}
+
+// SQLite has no migration lock to hold a connection, so one is enough there.
+func TestOneConnectionIsEnoughOnSQLite(t *testing.T) {
+	t.Setenv("DB_DRIVER", "sqlite")
+	t.Setenv("DB_MAX_OPEN_CONNS", "1")
+	t.Setenv("DB_MAX_IDLE_CONNS", "1")
+	if _, err := Load().Validate(); err != nil {
+		t.Fatalf("Validate() = %v, want one connection to be enough on SQLite", err)
 	}
 }

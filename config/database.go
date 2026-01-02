@@ -112,6 +112,13 @@ func (d DatabaseConfig) validate() error {
 	if d.MaxOpenConns < 1 {
 		return fmt.Errorf("DB_MAX_OPEN_CONNS must be at least 1, got %d", d.MaxOpenConns)
 	}
+	// On PostgreSQL and MySQL the lock that keeps two servers from migrating at
+	// once is held on a connection of its own while the migrations run on
+	// another, so with one the server would wait for itself at startup for
+	// ever, with nothing in the log to say why.
+	if d.Driver != DriverSQLite && d.MaxOpenConns < 2 {
+		return fmt.Errorf("DB_MAX_OPEN_CONNS must be at least 2 on PostgreSQL, MySQL and MariaDB, where the migration lock holds one of its own; got %d", d.MaxOpenConns)
+	}
 	if d.MaxIdleConns < 0 {
 		return fmt.Errorf("DB_MAX_IDLE_CONNS cannot be negative, got %d", d.MaxIdleConns)
 	}
