@@ -23,7 +23,7 @@ DOCKER_IMAGE  ?= billcycle/billcycle
 # The coverage floor. Start where the suite actually is and raise it; a floor
 # nobody can reach gets lowered, and a floor that is lowered once stops meaning
 # anything.
-COVERAGE_FLOOR ?= 70.0
+COVERAGE_FLOOR ?= 80.0
 
 # The Go release named in go.mod, as a toolchain name. golangci-lint is built
 # against one Go release and cannot type-check the standard library of a newer

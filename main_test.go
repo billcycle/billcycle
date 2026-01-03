@@ -20,10 +20,19 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/billcycle/billcycle/api/metrics"
+	"github.com/billcycle/billcycle/config"
+	"github.com/billcycle/billcycle/testsupport"
 )
+
+func init() { gin.SetMode(gin.TestMode) }
 
 func TestDialableAddr(t *testing.T) {
 	for in, want := range map[string]string{
@@ -40,11 +49,48 @@ func TestDialableAddr(t *testing.T) {
 }
 
 func TestHandleArgs(t *testing.T) {
-	if _, handled := handleArgs(nil); handled {
-		t.Fatal("no arguments must run the server")
+	tests := []struct {
+		name        string
+		args        []string
+		wantHandled bool
+	}{
+		{name: "no arguments runs the server", args: nil, wantHandled: false},
+		{name: "--version", args: []string{"--version"}, wantHandled: true},
+		{name: "-v", args: []string{"-v"}, wantHandled: true},
+		{name: "version", args: []string{"version"}, wantHandled: true},
+		{name: "--help", args: []string{"--help"}, wantHandled: true},
+		{name: "-h", args: []string{"-h"}, wantHandled: true},
+		{name: "help", args: []string{"help"}, wantHandled: true},
+		// Settings come from the environment, so an argument nobody knows runs the
+		// server rather than stopping it.
+		{name: "unknown falls through", args: []string{"--serve"}, wantHandled: false},
 	}
-	if code, handled := handleArgs([]string{"--version"}); !handled || code != 0 {
-		t.Fatalf("--version = %d, %v", code, handled)
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			code, handled := handleArgs(tc.args)
+			if handled != tc.wantHandled {
+				t.Fatalf("handled = %v, want %v", handled, tc.wantHandled)
+			}
+			if handled && code != 0 {
+				t.Errorf("code = %d, want 0", code)
+			}
+		})
+	}
+}
+
+// The image's HEALTHCHECK runs `billcycle healthcheck`, so the word has to reach the
+// probe, and the probe's answer has to be the exit code.
+func TestHandleArgsRunsTheHealthcheck(t *testing.T) {
+	t.Chdir(t.TempDir())
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(srv.Close)
+
+	t.Setenv("ADDR", srv.Listener.Addr().String())
+	if code, handled := handleArgs([]string{"healthcheck"}); !handled || code != 1 {
+		t.Fatalf("healthcheck against a 503 = %d (handled %v), want 1", code, handled)
 	}
 }
 
@@ -177,6 +223,121 @@ func TestRunContextServesAndStops(t *testing.T) {
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatalf("runContext returned %v after cancel", err)
+	}
+}
+
+// A configuration that does not validate stops the server before anything is opened,
+// and says which setting is wrong.
+func TestRunContextRefusesAConfigurationThatDoesNotValidate(t *testing.T) {
+	t.Chdir(t.TempDir()) // so a developer's .env is not loaded
+	t.Setenv("APP_ENV", "staging")
+
+	err := runContext(t.Context())
+	if err == nil || !strings.Contains(err.Error(), "APP_ENV") {
+		t.Fatalf("runContext with APP_ENV=staging = %v, want an error naming APP_ENV", err)
+	}
+}
+
+// An address something else is listening on is a startup failure that names the
+// address, not a server that stays up having served nothing.
+func TestServeReportsAnAddressItCannotListenOn(t *testing.T) {
+	taken, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = taken.Close() })
+
+	cfg := config.Load()
+	cfg.Server.Addr = taken.Addr().String()
+	err = serve(t.Context(), newServer(cfg, http.NotFoundHandler()), cfg, testsupport.Logger())
+	if err == nil || !strings.Contains(err.Error(), cfg.Server.Addr) {
+		t.Fatalf("serve on a taken address = %v, want an error naming %s", err, cfg.Server.Addr)
+	}
+}
+
+func TestNewEngineSetsReleaseModeInProduction(t *testing.T) {
+	t.Cleanup(func() { gin.SetMode(gin.TestMode) })
+
+	cfg := config.Config{App: config.AppConfig{Env: config.EnvProduction}}
+	_ = newEngine(cfg, testsupport.Logger(), metrics.NewRegistry("test"))
+
+	if gin.Mode() != gin.ReleaseMode {
+		t.Fatalf("gin mode = %q, want release", gin.Mode())
+	}
+}
+
+// Off by default, Gin answers a wrong method with the 404 the NoRoute handler
+// produces, which for this server means the HTML shell, for an API path that
+// exists.
+func TestNewEngineAnswers405(t *testing.T) {
+	cfg := config.Config{App: config.AppConfig{Env: config.EnvDevelopment}}
+	r := newEngine(cfg, testsupport.Logger(), metrics.NewRegistry("test"))
+	r.GET("/only-get", func(c *gin.Context) { c.Status(http.StatusOK) })
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/only-get", nil))
+
+	if w.Code != http.StatusMethodNotAllowed || !strings.Contains(w.Body.String(), `"code":"method_not_allowed"`) {
+		t.Fatalf("POST to a GET-only route = %d %s, want 405 as JSON", w.Code, w.Body)
+	}
+}
+
+// clientIP builds an engine trusting proxies, and returns the address it gives a
+// request that came from 192.0.2.5 saying it was passed on for 203.0.113.1.
+func clientIP(t *testing.T, proxies []string) string {
+	t.Helper()
+	cfg := config.Config{App: config.AppConfig{Env: config.EnvDevelopment}}
+	cfg.Server.TrustedProxies = proxies
+	r := newEngine(cfg, testsupport.Logger(), metrics.NewRegistry("test"))
+
+	var seen string
+	r.GET("/ip", func(c *gin.Context) {
+		seen = c.ClientIP()
+		c.Status(http.StatusOK)
+	})
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/ip", nil)
+	req.Header.Set("X-Forwarded-For", "203.0.113.1")
+	req.RemoteAddr = "192.0.2.5:12345"
+	r.ServeHTTP(httptest.NewRecorder(), req)
+	return seen
+}
+
+// Empty trusted proxies means ClientIP is the peer address, so a client cannot
+// forge its own IP with an X-Forwarded-For header.
+func TestNewEngineDoesNotTrustForwardedHeadersByDefault(t *testing.T) {
+	if got := clientIP(t, nil); got != "192.0.2.5" {
+		t.Fatalf("trusting nobody, ClientIP = %q, want the peer address 192.0.2.5", got)
+	}
+}
+
+func TestNewEngineTrustsTheConfiguredProxies(t *testing.T) {
+	if got := clientIP(t, []string{"192.0.2.0/24"}); got != "203.0.113.1" {
+		t.Fatalf("trusting the proxy, ClientIP = %q, want who it passed the request on for", got)
+	}
+	if got := clientIP(t, []string{"198.51.100.0/24"}); got != "192.0.2.5" {
+		t.Fatalf("trusting another proxy, ClientIP = %q, want the peer", got)
+	}
+}
+
+// Validate refuses a list Gin cannot read, so only a Config built in code gets here,
+// and it must fail towards trusting nobody rather than towards the header.
+func TestNewEngineTrustsNobodyWhenGinCannotReadTheList(t *testing.T) {
+	if got := clientIP(t, []string{"192.0.2.0/24", "proxy.internal"}); got != "192.0.2.5" {
+		t.Fatalf("with a list Gin cannot read, ClientIP = %q, want the peer", got)
+	}
+}
+
+func TestNewServerHasTimeouts(t *testing.T) {
+	srv := newServer(config.Load(), http.NotFoundHandler())
+
+	// A server with no ReadHeaderTimeout holds a connection that has sent
+	// nothing for as long as the client likes, which is what a slowloris is and
+	// is cheap to do thousands of times.
+	if srv.ReadHeaderTimeout == 0 {
+		t.Error("ReadHeaderTimeout is unset")
+	}
+	if srv.ReadTimeout == 0 || srv.WriteTimeout == 0 || srv.IdleTimeout == 0 {
+		t.Errorf("a timeout is unset: %+v", srv)
 	}
 }
 

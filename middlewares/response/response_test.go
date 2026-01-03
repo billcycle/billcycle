@@ -14,9 +14,12 @@
 package response_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -99,6 +102,31 @@ func TestFailTranslation(t *testing.T) {
 }
 
 // An unclassified error must not describe itself to the caller.
+// The cause that is kept out of the response goes into the log, on the request's own
+// logger, so the line carries the request ID the client was given and a report of
+// the one leads to the other.
+func TestFailLogsTheCauseOnTheRequestsLogger(t *testing.T) {
+	var buf bytes.Buffer
+	log := slog.New(slog.NewJSONHandler(&buf, nil)).With("request_id", "req-42")
+	cause := errors.New("dial tcp 192.0.2.254:5432: connection refused")
+
+	w := run(t, func(c *gin.Context) {
+		c.Set(response.LoggerKey, log)
+		response.Fail(c, cause)
+	}, newReq(t, http.MethodGet, "/t", ""))
+
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500", w.Code)
+	}
+	var line map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &line); err != nil {
+		t.Fatalf("log = %q, want one JSON line: %v", buf.String(), err)
+	}
+	if line["request_id"] != "req-42" || line["level"] != "ERROR" || !strings.Contains(fmt.Sprint(line["error"]), "192.0.2.254") {
+		t.Fatalf("logged %v, want the cause at error with the request ID", line)
+	}
+}
+
 func TestFailDoesNotLeakInternalDetail(t *testing.T) {
 	cause := errors.New("dial tcp 192.0.2.254:5432: connection refused")
 	w := run(t, func(c *gin.Context) { response.Fail(c, cause) }, newReq(t, http.MethodGet, "/t", ""))
@@ -131,6 +159,15 @@ func TestItemsNeverReturnsNull(t *testing.T) {
 
 	// Clients that iterate the result without a nil check are the majority, and
 	// there is no reason to make them wrong.
+	if got := w.Body.String(); !strings.Contains(got, `"items":[]`) {
+		t.Fatalf("body = %s, want an empty array rather than null", got)
+	}
+}
+
+func TestPaginatedNeverReturnsNull(t *testing.T) {
+	w := run(t, func(c *gin.Context) { response.Paginated(c, []string(nil), 0, 10, 0) }, newReq(t, http.MethodGet, "/t", ""))
+
+	// A page past the end is empty, not missing.
 	if got := w.Body.String(); !strings.Contains(got, `"items":[]`) {
 		t.Fatalf("body = %s, want an empty array rather than null", got)
 	}

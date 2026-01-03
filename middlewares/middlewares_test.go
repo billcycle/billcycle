@@ -188,6 +188,64 @@ func TestLoggerFallsBackWithoutMiddleware(t *testing.T) {
 	}
 }
 
+// An inbound request ID is kept, so a trace started at a load balancer survives into
+// these logs, and one is made when none came.
+func TestRequestIDIsEchoed(t *testing.T) {
+	log, _ := capture()
+	r := gin.New()
+	r.Use(middlewares.RequestID(log))
+	r.GET("/t", func(c *gin.Context) { c.Status(http.StatusNoContent) })
+
+	w := httptest.NewRecorder()
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/t", nil)
+	req.Header.Set(middlewares.HeaderRequestID, "trace-from-the-load-balancer")
+	r.ServeHTTP(w, req)
+	if got := w.Header().Get(middlewares.HeaderRequestID); got != "trace-from-the-load-balancer" {
+		t.Errorf("request ID = %q, want the inbound one to survive", got)
+	}
+
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/t", nil))
+	if got := w.Header().Get(middlewares.HeaderRequestID); len(got) != 32 {
+		t.Errorf("generated request ID = %q, want 32 hex characters", got)
+	}
+}
+
+// The inbound value is the caller's, and it goes into every log line the request
+// writes, so one that would make those lines longer or break them is replaced.
+func TestRequestIDRejectsUnusableInboundValues(t *testing.T) {
+	log, buf := capture()
+	r := gin.New()
+	r.Use(middlewares.RequestID(log))
+	r.GET("/t", func(c *gin.Context) {
+		middlewares.Logger(c).Info("seen")
+		c.Status(http.StatusNoContent)
+	})
+
+	for name, value := range map[string]string{
+		"too long":      strings.Repeat("a", 129),
+		"control chars": "abc\ndef",
+		"non-printable": "\x00\x01",
+		"non-ascii":     "trace-ü",
+	} {
+		t.Run(name, func(t *testing.T) {
+			buf.Reset()
+			w := httptest.NewRecorder()
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/t", nil)
+			req.Header.Set(middlewares.HeaderRequestID, value)
+			r.ServeHTTP(w, req)
+
+			got := w.Header().Get(middlewares.HeaderRequestID)
+			if got == value || len(got) != 32 {
+				t.Errorf("request ID = %q, want a generated one in place of %q", got, value)
+			}
+			if logged := lines(t, buf); len(logged) != 1 || logged[0]["request_id"] != got {
+				t.Errorf("logged %v, want the generated request ID", logged)
+			}
+		})
+	}
+}
+
 func TestSecurityHeadersHSTSIsOptIn(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
 		r := gin.New()

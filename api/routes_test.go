@@ -24,6 +24,7 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/api"
 	"github.com/billcycle/billcycle/config"
@@ -83,6 +84,40 @@ func TestHealth(t *testing.T) {
 	}
 	if rec.Header().Get("Cache-Control") != "no-store" {
 		t.Fatal("/health must never be cached")
+	}
+}
+
+// Each way the database can be missing is reported as degraded with a 503, so a load
+// balancer stops sending customers to a server that cannot answer them, and says
+// which way, because a database never configured and one gone away are different
+// mornings.
+func TestHealthReportsADegradedDatabase(t *testing.T) {
+	closed := testsupport.OpenDB(t)
+	pool, err := closed.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, tc := range map[string]struct {
+		db   *gorm.DB
+		want string
+	}{
+		"none":   {nil, `"database":"not configured"`},
+		"closed": {closed, `"database":"unreachable"`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := gin.New()
+			api.RegisterAPI(r, api.Deps{Config: config.Load(), Log: testsupport.Logger(), DB: tc.db})
+
+			rec := do(r, http.MethodGet, "/health", "")
+			if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), `"status":"degraded"`) ||
+				!strings.Contains(rec.Body.String(), tc.want) {
+				t.Fatalf("health = %d %s, want 503, degraded and %s", rec.Code, rec.Body, tc.want)
+			}
+		})
 	}
 }
 

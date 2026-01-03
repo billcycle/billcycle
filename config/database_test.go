@@ -18,12 +18,25 @@ import (
 	"testing"
 )
 
-// An empty variable reads as unset, so the empty-host case is checked on the
-// struct rather than through the environment.
-func TestDatabaseValidateRequiresHost(t *testing.T) {
-	d := DatabaseConfig{Driver: DriverPostgres, Name: "app", User: "u", MaxOpenConns: 1}
-	if err := d.validate(); err == nil || !strings.Contains(err.Error(), "DB_HOST") {
-		t.Fatalf("validate() = %v, want an error naming DB_HOST", err)
+// An empty variable reads as unset, and DB_HOST and DB_NAME have defaults, so these
+// are checked on the struct rather than through the environment: what they guard
+// against is a Config built in code.
+func TestDatabaseValidateRequiresWhatHasADefault(t *testing.T) {
+	tests := []struct {
+		name string
+		d    DatabaseConfig
+		want string
+	}{
+		{"postgres with no host", DatabaseConfig{Driver: DriverPostgres, Name: "app", User: "u", MaxOpenConns: 2}, "DB_HOST"},
+		{"mysql with no database", DatabaseConfig{Driver: DriverMySQL, Host: "db", User: "u", MaxOpenConns: 2}, "DB_NAME"},
+		{"sqlite with no file", DatabaseConfig{Driver: DriverSQLite, MaxOpenConns: 1}, "DB_NAME"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := tt.d.validate(); err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("validate() = %v, want an error naming %s", err, tt.want)
+			}
+		})
 	}
 }
 
@@ -37,12 +50,53 @@ func TestNormalizeDriver(t *testing.T) {
 	}
 }
 
+// The server logs the redacted DSN on every start, and that line is the one most
+// likely to be pasted into an issue, so it must never be able to carry a credential.
 func TestRedactedNeverCarriesThePassword(t *testing.T) {
-	d := DatabaseConfig{Driver: DriverPostgres, Host: "db", Name: "app", User: "u", Password: "s3cret"}
-	if strings.Contains(d.Redacted(), "s3cret") {
-		t.Fatalf("Redacted() leaked the password: %s", d.Redacted())
+	for _, driver := range []string{DriverPostgres, DriverMySQL} {
+		t.Run(driver, func(t *testing.T) {
+			d := DatabaseConfig{Driver: driver, Host: "db", Name: "app", User: "u", Password: "s3cret"}
+			if strings.Contains(d.Redacted(), "s3cret") {
+				t.Fatalf("Redacted() leaked the password: %s", d.Redacted())
+			}
+			if !strings.Contains(d.DSN(), "s3cret") {
+				t.Fatalf("DSN() must carry the password: %s", d.DSN())
+			}
+		})
 	}
-	if !strings.Contains(d.DSN(), "s3cret") {
-		t.Fatalf("DSN() must carry the password")
+}
+
+// With no DB_PORT, each engine is found on its own usual port.
+func TestDSNDefaultsTheEnginesPort(t *testing.T) {
+	for driver, want := range map[string]string{DriverPostgres: "db:5432", DriverMySQL: "tcp(db:3306)"} {
+		d := DatabaseConfig{Driver: driver, Host: "db", Name: "app", User: "u"}
+		if !strings.Contains(d.DSN(), want) {
+			t.Errorf("%s DSN = %q, want it to reach %s", driver, d.DSN(), want)
+		}
+	}
+}
+
+func TestPostgresDSNEscapesThePassword(t *testing.T) {
+	// The characters that break a keyword/value DSN. The URL form is used so
+	// that these survive without escaping rules nobody remembers.
+	d := DatabaseConfig{Driver: DriverPostgres, Host: "db", Name: "app", User: "u", Password: "p@ss w'ord:/?#[]"}
+	dsn := d.DSN()
+	if !strings.HasPrefix(dsn, "postgres://") {
+		t.Fatalf("expected a URL DSN, got %q", dsn)
+	}
+	if strings.Contains(dsn, "p@ss w'ord") {
+		t.Fatalf("the password was not percent-encoded: %q", dsn)
+	}
+}
+
+func TestSQLiteDSNPragmas(t *testing.T) {
+	dsn := DatabaseConfig{Driver: DriverSQLite, Name: "billcycle.db"}.DSN()
+	// Each of these is load-bearing, and losing one is silent: without
+	// foreign_keys SQLite ignores every constraint in the schema, and without
+	// busy_timeout concurrent writes fail instead of waiting.
+	for _, want := range []string{"busy_timeout", "journal_mode(WAL)", "foreign_keys(1)", "synchronous(NORMAL)"} {
+		if !strings.Contains(dsn, want) {
+			t.Errorf("the SQLite DSN is missing %s: %s", want, dsn)
+		}
 	}
 }
