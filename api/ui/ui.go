@@ -59,7 +59,15 @@ func RegisterRoutes(r *gin.Engine, log *slog.Logger) {
 		r.NoRoute(jsonNotFound)
 		return
 	}
+	mount(r, sub)
+}
 
+// mount serves sub, a build of the interface, from r.
+//
+// Split from RegisterRoutes so the tests mount a build of their own through the
+// same routes the server has, rather than through a copy of them that would go on
+// passing whatever happened to these.
+func mount(r *gin.Engine, sub fs.FS) {
 	// Both are conventionally fetched from the root by browsers and crawlers
 	// regardless of what the application does, so they get real routes rather
 	// than relying on the fallback.

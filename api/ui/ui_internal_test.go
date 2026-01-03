@@ -43,16 +43,9 @@ func fakeSPA() fstest.MapFS {
 
 func serve(t *testing.T, path string) *httptest.ResponseRecorder {
 	t.Helper()
-	sub := fakeSPA()
 	w := httptest.NewRecorder()
 	r := gin.New()
-	r.NoRoute(func(c *gin.Context) {
-		if isAPIPath(c.Request.URL.Path) {
-			jsonNotFound(c)
-			return
-		}
-		serveSPA(c, sub)
-	})
+	mount(r, fakeSPA())
 	r.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
 	return w
 }
