@@ -5,12 +5,17 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <!-- Invoices, accounts and sign-in pages, which are nobody's business but the customer's: never indexed. -->
     <meta name="robots" content="noindex, nofollow" />
+    <!-- The brand kit's icons (favicon/head.html), for tabs, bookmarks and a phone's home screen. -->
+    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
     <!--
-      The colour of the browser's own bar is the page's, which is different in each colour mode: both are written here
-      for the script below to choose from, because a pair of media-query tags cannot follow the choice made on the page.
+      The colour of the browser's own bar is the page's (the brand's fog and ink), which is different in each colour
+      mode: both are written here for the script below to choose from, because a pair of media-query tags, as the kit's
+      head.html has, cannot follow a choice made on the page.
     -->
-    <meta name="theme-color" content="#f8f9fa" data-light="#f8f9fa" data-dark="#212529" />
+    <meta name="theme-color" content="#f3f4f7" data-light="#f3f4f7" data-dark="#0e1017" />
     <title>BillCycle</title>
 
     <!--

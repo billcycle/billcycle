@@ -19,7 +19,7 @@ beforeEach(() => {
     addEventListener: (_: string, listener: () => void) => listeners.push(listener),
   }));
   localStorage.clear();
-  document.head.innerHTML = '<meta name="theme-color" content="" data-light="#f8f9fa" data-dark="#212529">';
+  document.head.innerHTML = '<meta name="theme-color" content="" data-light="#f3f4f7" data-dark="#0e1017">';
   document.documentElement.removeAttribute("data-bs-theme");
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -32,7 +32,7 @@ describe("the colour mode", () => {
     systemDark = true;
     const theme = useThemeStore();
     theme.init();
-    expect([theme.mode, drawn(), bar()]).toEqual(["auto", "dark", "#212529"]);
+    expect([theme.mode, drawn(), bar()]).toEqual(["auto", "dark", "#0e1017"]);
   });
 
   it("is what this browser chose last time", () => {
@@ -46,9 +46,9 @@ describe("the colour mode", () => {
     const theme = useThemeStore();
     theme.init();
     theme.setMode("dark");
-    expect([drawn(), bar(), localStorage.getItem(app.themeKey)]).toEqual(["dark", "#212529", "dark"]);
+    expect([drawn(), bar(), localStorage.getItem(app.themeKey)]).toEqual(["dark", "#0e1017", "dark"]);
     theme.setMode("light");
-    expect([drawn(), bar(), localStorage.getItem(app.themeKey)]).toEqual(["light", "#f8f9fa", "light"]);
+    expect([drawn(), bar(), localStorage.getItem(app.themeKey)]).toEqual(["light", "#f3f4f7", "light"]);
   });
 
   it("follows the system as it changes only while it is System", () => {

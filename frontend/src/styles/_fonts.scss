@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: Apache-2.0
+// The brand's three typefaces, latin only, as woff2 (every browser that can run the interface reads it), from the
+// @fontsource packages under the SIL Open Font License. Each face is its own file under assets/fonts, so a browser
+// keeps it for good once it has it.
+//
+// Inter is the interface's. Unbounded is the wordmark's, used for at most one large figure on a page (.bc-figure). Big
+// Shoulders Display is the stamps' and badges', and nothing else's. Only the weights the pages use are here.
+//
+// font-display: swap draws the words at once in the system face and swaps the brand's in when it arrives, rather than
+// showing a page with no words for as long as a font takes.
+
+@mixin face($family, $weight, $file) {
+  @font-face {
+    font-family: $family;
+    font-style: normal;
+    font-weight: $weight;
+    font-display: swap;
+    src: url($file) format("woff2");
+  }
+}
+
+@each $weight in (400, 500, 600, 700) {
+  @include face("Inter", $weight, "@fontsource/inter/files/inter-latin-#{$weight}-normal.woff2");
+}
+@include face("Unbounded", 600, "@fontsource/unbounded/files/unbounded-latin-600-normal.woff2");
+@include face(
+  "Big Shoulders Display",
+  900,
+  "@fontsource/big-shoulders-display/files/big-shoulders-display-latin-900-normal.woff2"
+);
