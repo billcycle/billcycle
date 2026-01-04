@@ -1,0 +1,325 @@
+---
+# Runs on every pull request into develop or master, and on develop itself.
+#
+# The jobs are split by what they need rather than by what they check: lint
+# needs no services and finishes in under a minute, so a formatting mistake
+# fails fast instead of waiting behind the slower jobs.
+name: Test
+
+on:
+  push:
+    branches: [develop]
+  pull_request:
+    branches: [develop, master]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GO_VERSION: "1.27"
+  GOLANGCI_LINT_VERSION: v2.13.2
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+
+      - name: gofmt
+        run: |
+          unformatted="$(find . -name '*.go' -not -path './build/spa/*' -exec gofmt -l -s {} +)"
+          if [ -n "$unformatted" ]; then
+            echo "::error::these files are not gofmt'd:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Licence headers
+        run: make check-license
+
+      - name: go vet
+        run: go vet ./...
+
+      # go.mod and go.sum must already be tidy. Catching it here means a
+      # dependency someone added and forgot to tidy does not turn up as an
+      # unrelated diff in the next person's pull request.
+      - name: go mod tidy
+        run: make tidy
+
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: ${{ env.GOLANGCI_LINT_VERSION }}
+
+      # The other half of dependency-review.yml: this reports what is already in
+      # the tree, including vulnerabilities disclosed after a dependency was
+      # added — and only those reachable from code we actually call.
+      - name: govulncheck
+        run: make govulncheck
+
+  # A release pull request must carry its release notes. Checked here, on the
+  # pull request, because after the merge the only place left to find out is a
+  # failed tag.yml run on master.
+  changelog:
+    name: Changelog
+    if: github.base_ref == 'master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make check-changelog
+
+  # The frontend's gate: everything but the end-to-end tests, which need the
+  # binary and have a job of their own.
+  typecheck:
+    name: Frontend checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The Node line comes from frontend/.nvmrc, which package.json's engines
+      # and the Dockerfile's base image follow too.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - run: npm ci
+        working-directory: frontend
+
+      - run: npm run lint
+        working-directory: frontend
+
+      - run: npm run format:check
+        working-directory: frontend
+
+      - run: npm run license
+        working-directory: frontend
+
+      - name: Audit what ships (any severity), and everything (high and above)
+        working-directory: frontend
+        run: npm audit --omit=dev && npm audit --audit-level=high
+
+      - name: Drift from the latest versions, as a warning
+        working-directory: frontend
+        run: npm outdated || echo "::warning::Some frontend packages are behind their latest release"
+
+      - run: npm test
+        working-directory: frontend
+
+      # Type-checks and checks the layout of src/ before it builds.
+      - run: npm run build
+        working-directory: frontend
+
+  test:
+    name: Test (${{ matrix.engine }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      # Which engines a change breaks is the most useful thing to know about
+      # it, and fail-fast throws exactly that away.
+      fail-fast: false
+      matrix:
+        engine: [sqlite, postgres, mysql, mariadb]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+
+      # Started here rather than as job `services:` so each engine's readiness
+      # can be waited for with its own tool. A container that is up is not the
+      # same as a database that is accepting connections.
+      - name: Start ${{ matrix.engine }}
+        if: matrix.engine != 'sqlite'
+        env:
+          ENGINE: ${{ matrix.engine }}
+        run: |
+          docker compose --profile dev up -d --wait "dev-${ENGINE}"
+
+      # -p 1 for the shared engines: they are one database, and packages running
+      # in parallel would drop each other's tables between a create and a select.
+      - name: Test
+        env:
+          ENGINE: ${{ matrix.engine }}
+        run: |
+          case "$ENGINE" in
+            sqlite)  make test ;;
+            *)       make "test-${ENGINE}" ;;
+          esac
+
+      # The floor is checked once, on SQLite. Coverage does not differ by engine.
+      - name: Coverage floor
+        if: matrix.engine == 'sqlite'
+        run: make cover-check
+
+  build:
+    name: Build and smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+
+      # The Node line comes from frontend/.nvmrc, which package.json's engines
+      # and the Dockerfile's base image follow too.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build the SPA
+        run: make ui
+
+      # This is the job that proves the embed works. Everywhere else the suite
+      # runs without a built SPA and the UI assertions are skipped, so a broken
+      # //go:embed would pass every other job as "no UI, as expected".
+      - name: Test with the interface embedded
+        env:
+          REQUIRE_UI_BUILD: "1"
+        run: go test ./api/... ./build/...
+
+
+      - name: Build the binary
+        run: make build-bin
+
+      - name: Smoke test the built binary
+        run: |
+          ./build/bin/billcycle --version
+          ADDR=127.0.0.1:8080 DB_NAME=/tmp/smoke.db ./build/bin/billcycle &
+          for _ in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8080/health >/dev/null 2>&1 && break
+            sleep 1
+          done
+          body="$(curl -fsS http://127.0.0.1:8080/health)"
+          echo "$body"
+          echo "$body" | grep -q '"ui":true' || {
+            echo "::error::the built binary reports no embedded interface"; exit 1; }
+
+  # The binary, with the interface built into it, in Chromium and Firefox:
+  # what the unit tests cannot say, which is that the built pages load, route
+  # and talk to the server that serves them. The tests start that server
+  # themselves on 127.0.0.1, with SQLite in a temporary folder, so the job
+  # needs no services and no secrets.
+  e2e:
+    name: End-to-end tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+
+      # The Node line comes from frontend/.nvmrc, which package.json's engines
+      # and the Dockerfile's base image follow too.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # The steps of make e2e, taken apart: the browsers can only be installed
+      # once npm ci has put Playwright in place, and before the tests run.
+      - name: Build the binary with the interface in it
+        run: make build
+
+      # Playwright's own builds, at the versions the installed Playwright was
+      # made for, with the system libraries they need.
+      - name: Install Chromium and Firefox
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium firefox
+
+      - name: End-to-end tests
+        working-directory: frontend
+        run: npm run e2e
+
+      # A failure on a runner can rarely be made again locally; the trace is
+      # what the browser saw. It holds only the throwaway database's contents.
+      - name: Keep what the browsers saw of a failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-traces
+          path: frontend/test-results/
+          retention-days: 7
+
+  image:
+    name: Container image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # Built but not pushed: this is a pull request check, and the credentials
+      # that could push live in an environment only a tag can reach.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: false
+          load: true
+          tags: billcycle:ci
+          build-args: |
+            VERSION=ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke test the image
+        run: |
+          docker run -d --name app -p 8080:8080 billcycle:ci
+          for _ in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8080/health >/dev/null 2>&1 && break
+            sleep 1
+          done
+          body="$(curl -fsS http://127.0.0.1:8080/health)"
+          echo "$body"
+          echo "$body" | grep -q '"ui":true' || {
+            echo "::error::the image reports no embedded interface"; exit 1; }
+          docker logs app

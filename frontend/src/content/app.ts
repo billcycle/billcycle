@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: Apache-2.0
+// The facts about the application that more than one file needs, written down once. Files in content/ import nothing,
+// because the build and the scripts read them before Vite's @ alias exists.
+
+export const app = {
+  // Always BillCycle, one word with a capital B and C. It is the product's name and is never translated.
+  name: "BillCycle",
+  // The key the colour mode is kept under in the browser. index.html's inline script reads the same one before the
+  // first paint.
+  themeKey: "billcycle-theme",
+} as const;

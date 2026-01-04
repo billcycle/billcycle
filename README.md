@@ -1,0 +1,126 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/readme-banner-dark.svg">
+    <img alt="BillCycle: From quote to paid, every cycle." src=".github/readme-banner-light.svg" width="720">
+  </picture>
+</p>
+
+# BillCycle
+
+Billing from quote to paid: invoices, payments, subscriptions and a portal for your customers.
+
+[![Test](https://github.com/billcycle/billcycle/actions/workflows/test.yml/badge.svg?branch=develop)](https://github.com/billcycle/billcycle/actions/workflows/test.yml)
+[![Docker Pulls](https://img.shields.io/docker/pulls/billcycle/billcycle)](https://hub.docker.com/r/billcycle/billcycle)
+
+One static binary with the web interface compiled in.
+It runs on SQLite with no configuration, or on PostgreSQL, MySQL or MariaDB.
+
+## Install
+
+### Docker
+
+```bash
+docker run -d --name billcycle -p 8080:8080 -v billcycle-data:/data billcycle/billcycle:latest
+```
+
+### Binary
+
+Download an archive for your platform from the
+[releases page](https://github.com/billcycle/billcycle/releases), verify it against `sha256sums.txt`,
+and run `./billcycle`. Each archive includes a hardened systemd unit and an
+annotated `.env.example`.
+
+Then open <http://localhost:8080/health>.
+
+## Configuration
+
+Everything is read from the environment, or from a `.env` file in the working
+directory. [`.env.example`](.env.example) lists every variable with its default.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `ADDR` | `127.0.0.1:8080` | Listen address |
+| `APP_ENV` | `development` | `development` or `production` |
+| `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
+| `LOG_FORMAT` | `text` | `text` or `json` |
+| `DB_DRIVER` | `sqlite` | `sqlite`, `mysql`, `mariadb`, `postgres` |
+| `DB_NAME` | `billcycle.db` | File path on SQLite, database name elsewhere |
+| `METRICS_TOKEN` | *(empty)* | Bearer token required on `/metrics` |
+
+## Endpoints
+
+| Path | Purpose |
+|---|---|
+| `/` | Web interface |
+| `/api/v1/…` | JSON API |
+| `/health` | Health check (no credential, never cached) |
+| `/metrics` | Prometheus metrics |
+
+## Development
+
+```bash
+make build      # build the binary
+make run        # run from source
+make test       # tests; need nothing installed
+make check      # everything CI runs
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the branching model, commit rules
+and release process.
+
+### The interface
+
+The web interface is Vue 3 and Bootstrap 5 in [`frontend/`](frontend), built
+into `build/spa` and compiled into the binary. It is built with Node 26 (the
+LTS line, in `frontend/.nvmrc`).
+
+```bash
+make ui-dev     # Vite on 127.0.0.1:18086, proxying /api and /health to the server on 8080
+make typecheck  # lint, format, licence lines, types, the layout of src/, unit tests
+make e2e        # build the binary, then test it in Chromium and Firefox
+```
+
+Where things are, in `frontend/src/`:
+
+```text
+main.ts, App.vue  the entry: stores, colour mode, translator, router; the skip link, the page, the notices
+content/          fixed facts (app.ts) and the words, one file per language (locales/en.ts); imports nothing
+i18n/             the translator over content/locales, and t() for code with no component to ask
+api/              http.ts, the one fetch wrapper, and types two features share
+utils/            plain functions, no Vue
+stores/           Pinia stores the whole interface shares: theme, title, toasts
+composables/      use… functions more than one feature shares: useLoad, useAction, usePageTitle
+components/       what more than one feature draws
+features/<area>/  one folder per part of the interface: its pages, api.ts, components and tests
+views/            pages that belong to no feature: the front page, not found
+plugins/          installed as the interface starts: unexpectedErrors
+router/           routes.ts, behaviour.ts, index.ts
+styles/           app.scss: Bootstrap compiled from its Sass
+```
+
+Where a new thing goes: a page in `features/<area>/<Name>View.vue` with a route
+in `router/routes.ts`; a call to the server in that feature's `api.ts`; a
+component in the feature's `components/` until a second feature needs it; every
+word a person reads in `content/locales/en.ts`, reached with `t("key")`.
+
+`npm run structure`, which the build runs, fails when a folder imports one that
+comes after it here, when anything imports the entry, and on an import cycle.
+
+```text
+content → i18n → api → utils → stores → composables → components → features / views / plugins → router
+```
+
+There are no `VITE_*` variables: the interface talks only to the server that
+serves it.
+
+#### Held back
+
+Every npm package is on its latest release except these.
+
+| Package | Held at | Why | Look again |
+|---|---|---|---|
+| `typescript` | `~6.0` | `typescript-eslint` 8 supports TypeScript `>=4.8.4 <6.1.0` ([supported versions](https://typescript-eslint.io/users/dependency-versions/)), so TypeScript 7 cannot be installed beside it | 2027-01-04, or when typescript-eslint supports 7 |
+
+## License
+
+Apache-2.0. See [LICENSE](LICENSE).

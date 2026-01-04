@@ -1,0 +1,96 @@
+# Two things live in this file, separated by profiles.
+#
+#   (no profile)     BillCycle, as you would actually run it.
+#   --profile dev    The three server engines the test suite runs against.
+#
+# `docker compose up` gives you a working server. `make up` starts only the
+# development databases, by name, because a profile adds its services to the
+# ones with none rather than replacing them. They are what `make test-all` needs
+# and are not something a deployment should ever be running.
+
+name: billcycle
+
+services:
+  app:
+    image: billcycle/billcycle:latest
+    build:
+      context: .
+      args:
+        VERSION: dev
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      APP_ENV: production
+      ADDR: 0.0.0.0:8080
+      LOG_FORMAT: json
+      DB_DRIVER: sqlite
+      DB_NAME: /data/billcycle.db
+      # Behind Docker's userland proxy every client IP is the gateway without this.
+      TRUSTED_PROXIES: 172.16.0.0/12
+    volumes:
+      - app-data:/data
+
+  # ---- development databases -----------------------------------------------
+  #
+  # Ports are offset from the defaults into a range of this project's own
+  # (57xxx), so they cannot collide with an engine already running on the
+  # machine or with another project's test databases. They are bound to
+  # loopback, because the passwords are in this file. The data directories are
+  # tmpfs: these exist to be thrown away between runs.
+
+  dev-postgres:
+    profiles: [dev]
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: billcycle
+      POSTGRES_USER: billcycle
+      POSTGRES_PASSWORD: billcycle
+    ports:
+      - "127.0.0.1:57432:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U billcycle -d billcycle"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  dev-mysql:
+    profiles: [dev]
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: billcycle
+      MYSQL_USER: billcycle
+      MYSQL_PASSWORD: billcycle
+      MYSQL_ROOT_PASSWORD: billcycle
+    ports:
+      - "127.0.0.1:57306:3306"
+    tmpfs:
+      - /var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-ubillcycle", "-pbillcycle"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  dev-mariadb:
+    profiles: [dev]
+    image: mariadb:11.4
+    environment:
+      MARIADB_DATABASE: billcycle
+      MARIADB_USER: billcycle
+      MARIADB_PASSWORD: billcycle
+      MARIADB_ROOT_PASSWORD: billcycle
+    ports:
+      - "127.0.0.1:57307:3306"
+    tmpfs:
+      - /var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  app-data:
