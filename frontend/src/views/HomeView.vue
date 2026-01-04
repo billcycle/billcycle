@@ -6,7 +6,8 @@ import ThemeChoice from "@/components/ThemeChoice.vue";
 import { app } from "@/content/app";
 
 // The front page until there are pages to send people to: the customer's account once they can sign in, and setup on a
-// server that has none. It says what the product is and offers the colour mode, which every page keeps within reach.
+// server that has none. Admin's front page is this one too until staff can sign in (router/adminRoutes.ts). It says
+// what the product is and offers the colour mode, which every page keeps within reach.
 const { t } = useI18n();
 </script>
 

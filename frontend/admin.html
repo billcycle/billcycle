@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Admin is for the people who run the business, who come here by its address: never indexed. -->
+    <meta name="robots" content="noindex, nofollow" />
+    <!--
+      Where admin's pages are, which the router reads (src/router/admin.ts). The server serves admin beside the site,
+      under /admin/, and writes the base it serves admin at into this tag once, when it starts (api/ui/ui.go): the
+      server alone decides where admin is. Keep the tag as it is: one line, this name, double quotes.
+    -->
+    <meta name="billcycle-admin-base" content="/admin/" />
+    <!-- The brand kit's icons (favicon/head.html), for tabs, bookmarks and a phone's home screen. -->
+    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <!--
+      The colour of the browser's own bar is the page's (the brand's fog and ink), which is different in each colour
+      mode: both are written here for the script below to choose from, because a pair of media-query tags, as the kit's
+      head.html has, cannot follow a choice made on the page.
+    -->
+    <meta name="theme-color" content="#f3f4f7" data-light="#f3f4f7" data-dark="#0e1017" />
+    <title>BillCycle</title>
+
+    <!--
+      Colour mode, applied before the first stylesheet, exactly as index.html applies it: see the comment there, and
+      keep the two the same.
+    -->
+    <script>
+      (function () {
+        var stored = null;
+        try {
+          stored = localStorage.getItem("billcycle-theme");
+        } catch (e) {
+          /* Private browsing throws on localStorage. Following the system is the fallback. */
+        }
+        var dark =
+          stored === "dark" || (stored !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.setAttribute("data-bs-theme", dark ? "dark" : "light");
+        var meta = document.querySelector('meta[name="theme-color"]');
+        var bar = meta && meta.getAttribute(dark ? "data-dark" : "data-light");
+        if (bar) meta.setAttribute("content", bar);
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/admin.ts"></script>
+  </body>
+</html>

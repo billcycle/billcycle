@@ -11,7 +11,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package ui serves the embedded single-page application.
+// Package ui serves the embedded interface: two single-page applications,
+// the site's (index.html: the customer's portal, sign-in and the pages a
+// document's link opens) and admin's (admin.html), built together and sharing
+// their assets.
 //
 // It is registered last and claims Gin's NoRoute handler, so it can never
 // shadow a real endpoint: anything the router matched has already been handled
@@ -19,10 +22,15 @@
 package ui
 
 import (
+	"bytes"
+	"errors"
+	"fmt"
+	"html"
 	"io/fs"
 	"log/slog"
 	"net/http"
 	"path"
+	"regexp"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -31,6 +39,31 @@ import (
 	"github.com/billcycle/billcycle/build"
 	"github.com/billcycle/billcycle/middlewares/response"
 )
+
+// The two pages, as Vite writes them.
+const (
+	sitePage  = "index.html"
+	adminPage = "admin.html"
+)
+
+// AdminPath is where admin's pages are when admin is served beside the site.
+const AdminPath = "/admin"
+
+// Pages are what one listener serves of the interface.
+type Pages struct {
+	// Site serves the site's page, at the root.
+	Site bool
+	// AdminBase is where admin's page is served, ending in a slash: AdminPath
+	// and a slash beside the site, "/" at the root of an address of admin's
+	// own, and empty where admin is not served at all.
+	AdminBase string
+}
+
+// adminBaseTag is the tag in admin.html that says where admin's pages are.
+// The router reads it, so the page has one base wherever it is served from,
+// and the server writes the base in as it starts: where admin is, is decided
+// here and nowhere else.
+var adminBaseTag = regexp.MustCompile(`<meta\s+name="billcycle-admin-base"\s+content="[^"]*"\s*/?>`)
 
 // The paths that must 404 as JSON rather than fall through to the application
 // shell.
@@ -50,8 +83,8 @@ var (
 	apiRoots    = []string{"/health", "/metrics", "/swagger"}
 )
 
-// RegisterRoutes mounts the interface. Call it last.
-func RegisterRoutes(r *gin.Engine, log *slog.Logger) {
+// RegisterRoutes mounts the interface's pages, as p says. Call it last.
+func RegisterRoutes(r *gin.Engine, log *slog.Logger, p Pages) {
 	sub, err := build.SPA()
 	if err != nil || !build.HasSPA() {
 		log.Warn("web interface not compiled in; serving the API only",
@@ -59,28 +92,113 @@ func RegisterRoutes(r *gin.Engine, log *slog.Logger) {
 		r.NoRoute(jsonNotFound)
 		return
 	}
-	mount(r, sub)
+	mount(r, sub, p, log)
 }
 
-// mount serves sub, a build of the interface, from r.
+// mount serves the pages p names from sub, a build of the interface, on r.
 //
 // Split from RegisterRoutes so the tests mount a build of their own through the
 // same routes the server has, rather than through a copy of them that would go on
 // passing whatever happened to these.
-func mount(r *gin.Engine, sub fs.FS) {
+func mount(r *gin.Engine, sub fs.FS, p Pages, log *slog.Logger) {
 	// Both are conventionally fetched from the root by browsers and crawlers
 	// regardless of what the application does, so they get real routes rather
 	// than relying on the fallback.
 	r.GET("/favicon.ico", func(c *gin.Context) { serveFile(c, sub, "favicon.ico") })
 	r.GET("/robots.txt", func(c *gin.Context) { serveFile(c, sub, "robots.txt") })
 
-	r.NoRoute(func(c *gin.Context) {
-		if isAPIPath(c.Request.URL.Path) {
+	r.NoRoute(newSPA(sub, p, log).serve)
+}
+
+// spa answers every path the router did not match, from one build.
+type spa struct {
+	files fs.FS
+	pages Pages
+	// admin is admin.html with its base written in, made once; nil when
+	// admin is not served here, or its page could not be read.
+	admin []byte
+}
+
+func newSPA(files fs.FS, p Pages, log *slog.Logger) *spa {
+	s := &spa{files: files, pages: p}
+	if p.AdminBase != "" {
+		page, err := withAdminBase(files, p.AdminBase)
+		if err != nil {
+			// The portal, the document links and the API go on without it: a
+			// broken build of admin's page is no reason for customers to be
+			// unable to pay.
+			log.Error("admin's page cannot be served; its addresses answer 404", "error", err)
+		}
+		s.admin = page
+	}
+	return s
+}
+
+// withAdminBase is admin's page with base written into its tag. The base is
+// one of a few fixed strings, escaped all the same.
+func withAdminBase(files fs.FS, base string) ([]byte, error) {
+	page, err := fs.ReadFile(files, adminPage)
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", adminPage, err)
+	}
+	loc := adminBaseTag.FindIndex(page)
+	if loc == nil {
+		return nil, errors.New(adminPage + ` has no <meta name="billcycle-admin-base"> tag to say where admin is`)
+	}
+	tag := `<meta name="billcycle-admin-base" content="` + html.EscapeString(base) + `" />`
+	return bytes.Join([][]byte{page[:loc[0]], []byte(tag), page[loc[1]:]}, nil), nil
+}
+
+// serve answers a path with a file of the build when there is one, and
+// otherwise with the page whose addresses it is in: admin's under its base,
+// and the site's everywhere else.
+//
+// The fallback is what makes client-side routing work: a browser asked to
+// open /invoices/42 directly requests that path from the server, which has
+// no such file, and must answer with the page so its router can take over.
+func (s *spa) serve(c *gin.Context) {
+	p := c.Request.URL.Path
+	if isAPIPath(p) {
+		jsonNotFound(c)
+		return
+	}
+	name := strings.TrimPrefix(path.Clean("/"+p), "/")
+
+	// path.Clean has already resolved any "..", so a traversal cannot survive
+	// it. This is the belt to that braces: fs.FS rejects such names anyway, and
+	// being explicit costs one comparison on a path that serves static assets.
+	if name == ".." || strings.HasPrefix(name, "../") {
+		jsonNotFound(c)
+		return
+	}
+
+	// The pages themselves are never files: each is sent only for its own
+	// addresses, and admin's only with its base written in.
+	if name != "" && path.Ext(name) != ".html" {
+		if info, err := fs.Stat(s.files, name); err == nil && !info.IsDir() {
+			serveFile(c, s.files, name)
+			return
+		}
+	}
+
+	inAdmin := p == AdminPath || strings.HasPrefix(p, AdminPath+"/")
+	switch {
+	case s.pages.AdminBase == "/" || (s.pages.AdminBase != "" && inAdmin):
+		if s.admin == nil {
 			jsonNotFound(c)
 			return
 		}
-		serveSPA(c, sub)
-	})
+		servePage(c, http.StatusOK, s.admin)
+	case !s.pages.Site:
+		jsonNotFound(c)
+	case inAdmin:
+		// Admin is served at an address of its own, and is nothing here: the
+		// site's page says so, as it does for any address it has no page
+		// for, and the status says so to anything that is not a browser.
+		serveFileWithStatus(c, s.files, sitePage, http.StatusNotFound)
+	default:
+		serveFile(c, s.files, sitePage)
+	}
 }
 
 func isAPIPath(p string) bool {
@@ -101,34 +219,11 @@ func jsonNotFound(c *gin.Context) {
 	response.Fail(c, apierr.NotFound("no such endpoint"))
 }
 
-// serveSPA serves a real file when one exists at the path, and the application
-// shell otherwise.
-//
-// The fallback is what makes client-side routing work: a browser asked to open
-// /systems/42 directly requests that path from the server, which has no such
-// file, and must answer with index.html so the router can take over.
-func serveSPA(c *gin.Context, sub fs.FS) {
-	name := strings.TrimPrefix(path.Clean("/"+c.Request.URL.Path), "/")
-	if name == "" {
-		name = "index.html"
-	}
-
-	// path.Clean has already resolved any "..", so a traversal cannot survive
-	// it. This is the belt to that braces: fs.FS rejects such names anyway, and
-	// being explicit costs one comparison on a path that serves static assets.
-	if name == ".." || strings.HasPrefix(name, "../") {
-		jsonNotFound(c)
-		return
-	}
-
-	if info, err := fs.Stat(sub, name); err == nil && !info.IsDir() {
-		serveFile(c, sub, name)
-		return
-	}
-	serveFile(c, sub, "index.html")
+func serveFile(c *gin.Context, sub fs.FS, name string) {
+	serveFileWithStatus(c, sub, name, http.StatusOK)
 }
 
-func serveFile(c *gin.Context, sub fs.FS, name string) {
+func serveFileWithStatus(c *gin.Context, sub fs.FS, name string, status int) {
 	data, err := fs.ReadFile(sub, name)
 	if err != nil {
 		jsonNotFound(c)
@@ -136,16 +231,23 @@ func serveFile(c *gin.Context, sub fs.FS, name string) {
 	}
 
 	// Vite content-hashes everything under assets/, so those names change
-	// whenever their contents do and can be cached forever. The shell must not
-	// be cached at all: it is the file that names the current asset bundle, and
-	// a stale copy points a browser at a bundle that no longer exists.
+	// whenever their contents do and can be cached forever. The pages must not
+	// be cached at all: each is the file that names the current asset bundle,
+	// and a stale copy points a browser at a bundle that no longer exists.
 	if strings.HasPrefix(name, "assets/") {
 		c.Header("Cache-Control", "public, max-age=31536000, immutable")
 	} else {
 		c.Header("Cache-Control", "no-store")
 	}
 
-	c.Data(http.StatusOK, contentType(name), data)
+	c.Data(status, contentType(name), data)
+}
+
+// servePage sends a page made at startup, as serveFile sends one from the
+// build.
+func servePage(c *gin.Context, status int, page []byte) {
+	c.Header("Cache-Control", "no-store")
+	c.Data(status, contentType(adminPage), page)
 }
 
 // contentType maps an extension to a MIME type explicitly.
@@ -180,6 +282,10 @@ func contentType(name string) string {
 		return "font/woff2"
 	case ".woff":
 		return "font/woff"
+	case ".ttf":
+		return "font/ttf"
+	case ".webmanifest":
+		return "application/manifest+json"
 	case ".map":
 		return "application/json; charset=utf-8"
 	case ".txt":

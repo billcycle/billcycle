@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // Checks that src/ is arranged as the README says: each folder imports only from the folders below it,
-// features don't reach into each other, nothing imports the entry, and nothing imports in a circle.
+// features don't reach into each other, nothing imports the entry, neither page carries the other's own code, and
+// nothing imports in a circle.
+//
+// The interface is two pages, each an application of its own that the server sends for its own addresses: the site's
+// (index.html, started by main.ts, with the router in router/index.ts) and admin's (admin.html, started by admin.ts,
+// with the router in router/admin.ts).
 // Usage: node scripts/check-structure.mjs   (npm run structure; npm run build runs it)
 import fs from "node:fs";
 import path from "node:path";
@@ -62,8 +67,8 @@ for (const file of files) {
   }
 }
 
-// Where a file sits: "entry" (main.ts, App.vue, env.d.ts at the top of src/), one of the folders in `below`, or
-// "unknown". For a feature, also which one.
+// Where a file sits: "entry" (main.ts, admin.ts, App.vue and env.d.ts at the top of src/), one of the folders in
+// `below`, or "unknown". For a feature, also which one.
 function place(file) {
   const parts = file.split("/");
   if (parts.length === 1) return { layer: "entry" };
@@ -95,6 +100,36 @@ for (const [file, targets] of graph) {
     } else if (!below[from.layer].includes(to.layer)) {
       problems.push(`${file} imports ${target}: ${from.layer}/ does not use ${to.layer}/`);
     }
+  }
+}
+
+// The two pages. Each carries what its entry reaches, the pages its router loads when they are first visited included,
+// and neither reaches the other's own files: a customer's browser never downloads admin, and admin's page carries none
+// of the portal. What both use (the frame in App.vue, the API's door, the stores, the components, and the system pages
+// in views/, which are drawn in the bare shell on either) is anybody's.
+const admins = (file) => ["admin.ts", "router/admin.ts", "router/adminRoutes.ts"].includes(file);
+const sites = (file) => ["main.ts", "router/index.ts", "router/routes.ts"].includes(file);
+const pages = [
+  { name: "the site's page", entry: "main.ts", others: admins, whose: "admin's" },
+  { name: "admin's page", entry: "admin.ts", others: sites, whose: "the site's" },
+];
+for (const page of pages) {
+  if (!graph.has(page.entry)) {
+    problems.push(`${page.entry} is missing: it starts ${page.name}`);
+    continue;
+  }
+  const reached = new Set([page.entry]);
+  const queue = [page.entry];
+  while (queue.length > 0) {
+    for (const target of graph.get(queue.shift())) {
+      if (!reached.has(target)) {
+        reached.add(target);
+        queue.push(target);
+      }
+    }
+  }
+  for (const file of reached) {
+    if (page.others(file)) problems.push(`${page.name} (${page.entry}) reaches ${file}, which is ${page.whose} alone`);
   }
 }
 

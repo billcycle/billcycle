@@ -2,9 +2,9 @@
 // The colour mode of the running application: Light, Dark, or System, which follows the system and is what a person has
 // until they choose. System is kept in the browser as "auto".
 //
-// index.html applies the same logic inline before the first paint, so a dark page never flashes white; this store keeps
-// the page in step afterwards, when the system preference changes and when the person changes the mode. Keep the two in
-// sync.
+// Each page (index.html and admin.html) applies the same logic inline before the first paint, so a dark page never
+// flashes white; this store keeps the page in step afterwards, when the system preference changes and when the person
+// changes the mode. Keep them in sync.
 
 import { acceptHMRUpdate, defineStore } from "pinia";
 import { ref } from "vue";
@@ -34,7 +34,7 @@ function prefersDark(): boolean {
 function apply(mode: Mode): void {
   const dark = mode === "dark" || (mode === "auto" && prefersDark());
   document.documentElement.setAttribute("data-bs-theme", dark ? "dark" : "light");
-  // The browser's own bar on a phone takes the page's colour, which differs by mode. index.html's tag carries both, so
+  // The browser's own bar on a phone takes the page's colour, which differs by mode. Each page's tag carries both, so
   // the colour chosen here is the one its script chose.
   const meta = document.querySelector('meta[name="theme-color"]');
   const bar = meta?.getAttribute(dark ? "data-dark" : "data-light");

@@ -20,6 +20,28 @@ function keepEmbedDirectory(outDir: string): Plugin {
   };
 }
 
+// The interface is two pages, each an application of its own: the site's (index.html) and admin's (admin.html). The
+// Go server sends admin's for /admin and every address under it, and Vite's own fallback sends index.html for any
+// address it has no file for, so in development admin's addresses are given admin's page here, before that fallback. A
+// request is taken for a page as that fallback takes one: a GET or HEAD that accepts HTML.
+function adminPage(): Plugin {
+  return {
+    name: "admin-page",
+    apply: "serve",
+    configureServer(server) {
+      server.middlewares.use((req, _res, next) => {
+        const address = (req.url ?? "").split(/[?#]/, 1)[0] ?? "";
+        const accept = req.headers.accept ?? "";
+        const page = accept === "" || accept.includes("text/html") || accept.includes("*/*");
+        if ((req.method === "GET" || req.method === "HEAD") && page && /^\/admin(\/|$)/.test(address)) {
+          req.url = "/admin.html";
+        }
+        next();
+      });
+    },
+  };
+}
+
 // Straight into the Go tree. //go:embed cannot reach outside its own package directory, so the built files have to
 // land beside build/embed.go rather than in a dist/ here that something then copies: a copy step is a step that can be
 // skipped, and skipping it produces a binary that builds cleanly and serves a 404.
@@ -31,7 +53,7 @@ const SERVER = process.env.BILLCYCLE_DEV_API || "http://127.0.0.1:8080";
 
 export default defineConfig(({ mode }) => ({
   base: "/",
-  plugins: [vue(), keepEmbedDirectory(OUT_DIR)],
+  plugins: [vue(), keepEmbedDirectory(OUT_DIR), adminPage()],
 
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
@@ -58,6 +80,12 @@ export default defineConfig(({ mode }) => ({
     sourcemap: mode !== "production",
 
     rolldownOptions: {
+      // The two pages. What they share (Vue, the router, the stores, the stylesheet and its fonts) is built into files of
+      // its own that both load, so a browser that has opened one has most of the other.
+      input: {
+        site: path.resolve(import.meta.dirname, "index.html"),
+        admin: path.resolve(import.meta.dirname, "admin.html"),
+      },
       output: {
         // Content-hashed names, which is what lets the Go side serve everything under assets/ with a one-year
         // immutable cache.

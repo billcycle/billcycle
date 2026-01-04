@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import adminHtml from "../../../admin.html?raw";
 import indexHtml from "../../../index.html?raw";
 
 import { app } from "@/content/app";
@@ -66,7 +67,19 @@ describe("the colour mode", () => {
     expect(drawn(), "a chosen mode stays when the system changes").toBe("light");
   });
 
-  it("is kept under the key that index.html reads before the first paint", () => {
-    expect(indexHtml).toContain(`localStorage.getItem("${app.themeKey}")`);
+  it("is kept under the key that both pages read before the first paint", () => {
+    for (const page of [indexHtml, adminHtml]) {
+      expect(page).toContain(`localStorage.getItem("${app.themeKey}")`);
+    }
+  });
+
+  // Admin's page draws in the mode the site's does, from the same script and the same two colours for the browser's bar.
+  it("is applied before the first paint the same way on both pages", () => {
+    const script = (page: string) => /<script>([\s\S]*?)<\/script>/.exec(page)?.[1];
+    const bar = (page: string) => /<meta name="theme-color"[^>]*>/.exec(page)?.[0];
+    expect(script(adminHtml)).toBeDefined();
+    expect(script(adminHtml)).toBe(script(indexHtml));
+    expect(bar(adminHtml)).toBeDefined();
+    expect(bar(adminHtml)).toBe(bar(indexHtml));
   });
 });

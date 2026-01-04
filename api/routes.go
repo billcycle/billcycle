@@ -63,13 +63,14 @@ func RegisterAPI(r *gin.Engine, d Deps) {
 }
 
 // RegisterFallback mounts the web interface, which answers every path the
-// router did not match.
+// router did not match: admin's pages under /admin, and the site's at every
+// other address.
 //
 // It must be called last: it claims Gin's NoRoute handler, and anything
 // registered afterwards would be unreachable for paths the router does not
 // match.
 func RegisterFallback(r *gin.Engine, d Deps) {
-	ui.RegisterRoutes(r, d.Log)
+	ui.RegisterRoutes(r, d.Log, ui.Pages{Site: true, AdminBase: ui.AdminPath + "/"})
 }
 
 // healthResponse is what /health returns.

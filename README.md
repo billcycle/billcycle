@@ -51,7 +51,8 @@ directory. [`.env.example`](.env.example) lists every variable with its default.
 
 | Path | Purpose |
 |---|---|
-| `/` | Web interface |
+| `/` | Web interface: the customer's portal and the pages a document's link opens |
+| `/admin/` | Web interface: admin, for the people who run the business |
 | `/api/v1/…` | JSON API |
 | `/health` | Health check (no credential, never cached) |
 | `/metrics` | Prometheus metrics |
@@ -75,7 +76,7 @@ into `build/spa` and compiled into the binary. It is built with Node 26 (the
 LTS line, in `frontend/.nvmrc`).
 
 ```bash
-make ui-dev     # Vite on 127.0.0.1:18086, proxying /api and /health to the server on 8080
+make ui-dev     # Vite on 127.0.0.1:18086 (admin at /admin/), proxying /api and /health to the server on 8080
 make typecheck  # lint, format, licence lines, types, the layout of src/, unit tests
 make e2e        # build the binary, then test it in Chromium and Firefox
 ```
@@ -84,6 +85,7 @@ Where things are, in `frontend/src/`:
 
 ```text
 main.ts, App.vue  the entry: stores, colour mode, translator, router; the skip link, the page, the notices
+admin.ts          admin's entry (admin.html), started as main.ts is, with admin's router and the same App.vue
 content/          fixed facts (app.ts) and the words, one file per language (locales/en.ts); imports nothing
 i18n/             the translator over content/locales, and t() for code with no component to ask
 api/              http.ts, the one fetch wrapper, and types two features share
@@ -94,17 +96,20 @@ components/       what more than one feature draws
 features/<area>/  one folder per part of the interface: its pages, api.ts, components and tests
 views/            pages that belong to no feature: the front page, not found
 plugins/          installed as the interface starts: unexpectedErrors
-router/           routes.ts, behaviour.ts, index.ts
+router/           the site's (index.ts, routes.ts) and admin's (admin.ts, adminRoutes.ts); behaviour.ts for both
 styles/           app.scss: Bootstrap compiled from its Sass
 ```
 
 Where a new thing goes: a page in `features/<area>/<Name>View.vue` with a route
-in `router/routes.ts`; a call to the server in that feature's `api.ts`; a
-component in the feature's `components/` until a second feature needs it; every
-word a person reads in `content/locales/en.ts`, reached with `t("key")`.
+in `router/routes.ts`, or `router/adminRoutes.ts` for a page of admin; a call
+to the server in that feature's `api.ts`; a component in the feature's
+`components/` until a second feature needs it; every word a person reads in
+`content/locales/en.ts`, reached with `t("key")`.
 
 `npm run structure`, which the build runs, fails when a folder imports one that
-comes after it here, when anything imports the entry, and on an import cycle.
+comes after it here, when anything imports the entry, when either page reaches
+the other's own files (a customer's browser never downloads admin), and on an
+import cycle.
 
 ```text
 content → i18n → api → utils → stores → composables → components → features / views / plugins → router
