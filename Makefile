@@ -78,13 +78,24 @@ run: ui ## Run the server from source, rebuilding the SPA first
 run-bin: ## Run the server from source without rebuilding the SPA
 	go run -ldflags "$(LDFLAGS)" .
 
+# The development databases are named rather than left to the profile. Compose
+# starts every service that has no profile as well as the ones a --profile turns
+# on, so a bare `up` here would also build the BillCycle image and start it on
+# :8080, on every interface, where `make run` expects to listen. --wait returns
+# once each database passes its healthcheck, so `make test-all` right after does
+# not race their startup.
+DEV_DATABASES := dev-postgres dev-mysql dev-mariadb
+
 .PHONY: up
 up: ## Start PostgreSQL, MySQL and MariaDB for the test suite
-	docker compose --profile dev up -d
+	docker compose --profile dev up -d --wait $(DEV_DATABASES)
 
+# rm rather than down, so this removes the development databases and nothing else.
+# `down -v` would also delete the app-data volume of a server started with a plain
+# `docker compose up`, which is the one holding its invoices.
 .PHONY: down
-down: ## Stop the development databases
-	docker compose --profile dev down -v
+down: ## Stop and remove the development databases
+	docker compose --profile dev rm --stop --force --volumes $(DEV_DATABASES)
 
 .PHONY: test
 test: ## Run the suite (SQLite where a database is involved; needs nothing installed)

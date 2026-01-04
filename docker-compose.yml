@@ -1,7 +1,12 @@
-# `docker compose up` gives you a working server, as you would actually run it.
+# Two things live in this file, separated by profiles.
 #
-# `--profile dev` (what `make up` uses) starts only the three server engines the
-# test suite runs against, which is what `make test-all` needs.
+#   (no profile)     BillCycle, as you would actually run it.
+#   --profile dev    The three server engines the test suite runs against.
+#
+# `docker compose up` gives you a working server. `make up` starts only the
+# development databases, by name, because a profile adds its services to the
+# ones with none rather than replacing them. They are what `make test-all` needs
+# and are not something a deployment should ever be running.
 
 name: billcycle
 
