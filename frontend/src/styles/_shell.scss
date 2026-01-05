@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: Apache-2.0
+// The shells a page is drawn in, as the mockup drew them (its _shell.scss). Each comes here with the first page drawn in
+// it:
+//   bare   .bc-bare   signing in, setup, a document opened from an email, the system's own pages
+
+body {
+  -webkit-font-smoothing: antialiased;
+}
+
+// The router moves the focus here after each change of page, for a screen reader to start reading from; it is not a
+// place anyone tabs to, so it draws no ring.
+main:focus {
+  outline: none;
+}
+
+// ---- the logo, inlined from the kit's themed SVGs so that it draws in the page's --bc-* colours
+.bc-logo {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  line-height: 0;
+}
+.bc-logo svg {
+  display: block;
+  width: auto;
+  height: 26px;
+}
+.bc-logo.lg svg {
+  height: 40px;
+}
+
+// ---- bare: a page about getting in, or a document opened from an email
+// It is at least as tall as the window, so that its foot is at the bottom of a short page rather than under the card.
+.bc-bare {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 56px 16px 28px;
+}
+.bc-bare-card {
+  width: 100%;
+  max-width: 420px;
+  margin-top: 28px;
+}
+.bc-bare-card.wide {
+  max-width: 640px;
+}
+.bc-bare-card > .card-body {
+  padding: 28px;
+}
+.bc-bare-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 16px;
+  margin-top: auto;
+  padding-top: 40px;
+  color: var(--bs-secondary-color);
+  font-size: 0.8125rem;
+  text-align: center;
+}
+@include media-breakpoint-down(md) {
+  .bc-bare {
+    padding: 28px 12px 20px;
+  }
+  .bc-bare-card > .card-body {
+    padding: 20px;
+  }
+}

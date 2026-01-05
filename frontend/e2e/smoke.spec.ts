@@ -1,8 +1,55 @@
 // SPDX-License-Identifier: Apache-2.0
 import { expect, test } from "@playwright/test";
 
-// The binary serves the interface built into it: the front page draws, the colour choice holds across a reload, and an
-// address that leads nowhere says so. These hold for every page that comes later, so they are tested once here.
+// The binary serves the interface built into it: both pages draw under the server's security policy, the colour choice
+// holds across a reload, and an address that leads nowhere says so. These hold for every page that comes later, so they
+// are tested once here.
+
+// The two pages, the site's and admin's, each at its front page.
+const pages = [
+  { name: "the site's page", address: "/" },
+  { name: "admin's page", address: "/admin/" },
+];
+
+// Each page sets the colour mode with an inline script, which the server's policy allows by a hash it works out from the
+// page as built, and no other inline script. A hash the server worked out other than as the browser does would block
+// that script, and the browser would report it here.
+for (const { name, address } of pages) {
+  test(`${name} runs under the security policy and breaks none of it`, async ({ page }) => {
+    await page.addInitScript(() => {
+      const seen: string[] = [];
+      (window as unknown as { violations: string[] }).violations = seen;
+      document.addEventListener("securitypolicyviolation", (e) => seen.push(`${e.violatedDirective} ${e.blockedURI}`));
+    });
+    const response = await page.goto(address);
+    expect(response?.headers()["content-security-policy"]).toMatch(/(^|; )script-src 'self'( 'sha256-[^']+')+(;|$)/);
+    await expect(page.getByRole("heading", { level: 1, name: "BillCycle" })).toBeVisible();
+    expect(await page.evaluate(() => (window as unknown as { violations: string[] }).violations)).toEqual([]);
+  });
+}
+
+test("admin is a page of its own, under /admin, with every address under it", async ({ page }) => {
+  for (const address of ["/admin", "/admin/"]) {
+    await page.goto(address);
+    await expect(page.getByRole("heading", { level: 1, name: "BillCycle" })).toBeVisible();
+    // The base its router reads, which the server writes into admin's page and into no other.
+    await expect(page.locator('meta[name="billcycle-admin-base"]')).toHaveAttribute("content", "/admin/");
+  }
+  await page.goto("/admin/invoices/INV-2026-9999");
+  await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
+  await expect(page.locator('meta[name="billcycle-admin-base"]')).toHaveAttribute("content", "/admin/");
+  // Its ways on stay in admin: its own words, and the logo, lead to admin's front page.
+  await page.getByRole("link", { name: "Go to the home page" }).click();
+  await expect(page).toHaveURL("/admin/");
+  await page.goto("/admin/invoices/INV-2026-9999");
+  await page.getByRole("link", { name: "BillCycle" }).click();
+  await expect(page).toHaveURL("/admin/");
+
+  // The site's page is not admin's, even at an address that begins as admin's does.
+  await page.goto("/administrators");
+  await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
+  await expect(page.locator('meta[name="billcycle-admin-base"]')).toHaveCount(0);
+});
 
 test("the front page is the interface, in the mode the system prefers until another is chosen", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
@@ -27,6 +74,11 @@ test("an address that leads nowhere says so, with a way back", async ({ page }) 
   await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
   await expect(page).toHaveTitle("Page not found · BillCycle");
   await page.getByRole("link", { name: "Go to your account" }).click();
+  await expect(page).toHaveURL("/");
+
+  // The logo leads to the front page as well.
+  await page.goto("/invoices/INV-2026-9999");
+  await page.getByRole("link", { name: "BillCycle" }).click();
   await expect(page).toHaveURL("/");
 });
 

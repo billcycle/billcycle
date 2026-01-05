@@ -5,7 +5,7 @@
 export const app = {
   // Always BillCycle, one word with a capital B and C. It is the product's name and is never translated.
   name: "BillCycle",
-  // The key the colour mode is kept under in the browser. index.html's inline script reads the same one before the
-  // first paint.
+  // The key the colour mode is kept under in the browser. The inline script in each page (index.html and admin.html)
+  // reads the same one before the first paint.
   themeKey: "billcycle-theme",
 } as const;

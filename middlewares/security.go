@@ -25,21 +25,24 @@ import (
 // The server hosts its own single-page application, so the policy can be strict
 // in a way a general-purpose API's cannot: everything is same-origin, and there
 // is no third-party script to make room for.
-func SecurityHeaders(hstsEnabled bool) gin.HandlerFunc {
-	// script-src allows 'unsafe-inline' for one reason: index.html carries a
-	// synchronous inline script that reads the stored theme preference and sets
-	// data-bs-theme before the first stylesheet is applied. Without it the page
-	// paints light and then flips to dark, on every load, for every dark-theme
-	// user. A nonce would be the correct fix and needs the HTML to be templated
-	// per request rather than served as a static embedded asset.
+//
+// scriptHashes are the CSP hashes of the pages' inline scripts (api/ui works
+// them out from the built pages at startup). Each page has one, which sets the
+// colour mode before the first paint, so that somebody who chose dark does not
+// see a white flash on every load. Allowing exactly that script, by its hash,
+// is what lets script-src leave out 'unsafe-inline', so a script somebody
+// manages to inject into a page does not run.
+func SecurityHeaders(hstsEnabled bool, scriptHashes ...string) gin.HandlerFunc {
+	// style-src keeps 'unsafe-inline': Bootstrap and Vue set styles on
+	// elements as the page runs, and a style cannot run code.
 	//
-	// connect-src 'self' is the control that matters most here: it stops an
-	// injected script from sending anything it can read on the page to another
-	// origin.
+	// connect-src 'self' is the control that matters most after script-src:
+	// it stops a script that does run from sending anything it can read on the
+	// page (an invoice, a customer's address, a sign-in link) to another origin.
 	csp := strings.Join([]string{
 		"default-src 'self'",
 		"base-uri 'self'",
-		"script-src 'self' 'unsafe-inline'",
+		strings.Join(append([]string{"script-src", "'self'"}, scriptHashes...), " "),
 		"style-src 'self' 'unsafe-inline'",
 		"img-src 'self' data:",
 		"font-src 'self' data:",

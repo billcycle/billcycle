@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import adminHtml from "../../../admin.html?raw";
 import indexHtml from "../../../index.html?raw";
 
 import { app } from "@/content/app";
@@ -19,7 +20,7 @@ beforeEach(() => {
     addEventListener: (_: string, listener: () => void) => listeners.push(listener),
   }));
   localStorage.clear();
-  document.head.innerHTML = '<meta name="theme-color" content="" data-light="#f8f9fa" data-dark="#212529">';
+  document.head.innerHTML = '<meta name="theme-color" content="" data-light="#f3f4f7" data-dark="#0e1017">';
   document.documentElement.removeAttribute("data-bs-theme");
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -32,7 +33,7 @@ describe("the colour mode", () => {
     systemDark = true;
     const theme = useThemeStore();
     theme.init();
-    expect([theme.mode, drawn(), bar()]).toEqual(["auto", "dark", "#212529"]);
+    expect([theme.mode, drawn(), bar()]).toEqual(["auto", "dark", "#0e1017"]);
   });
 
   it("is what this browser chose last time", () => {
@@ -46,9 +47,9 @@ describe("the colour mode", () => {
     const theme = useThemeStore();
     theme.init();
     theme.setMode("dark");
-    expect([drawn(), bar(), localStorage.getItem(app.themeKey)]).toEqual(["dark", "#212529", "dark"]);
+    expect([drawn(), bar(), localStorage.getItem(app.themeKey)]).toEqual(["dark", "#0e1017", "dark"]);
     theme.setMode("light");
-    expect([drawn(), bar(), localStorage.getItem(app.themeKey)]).toEqual(["light", "#f8f9fa", "light"]);
+    expect([drawn(), bar(), localStorage.getItem(app.themeKey)]).toEqual(["light", "#f3f4f7", "light"]);
   });
 
   it("follows the system as it changes only while it is System", () => {
@@ -66,7 +67,19 @@ describe("the colour mode", () => {
     expect(drawn(), "a chosen mode stays when the system changes").toBe("light");
   });
 
-  it("is kept under the key that index.html reads before the first paint", () => {
-    expect(indexHtml).toContain(`localStorage.getItem("${app.themeKey}")`);
+  it("is kept under the key that both pages read before the first paint", () => {
+    for (const page of [indexHtml, adminHtml]) {
+      expect(page).toContain(`localStorage.getItem("${app.themeKey}")`);
+    }
+  });
+
+  // Admin's page draws in the mode the site's does, from the same script and the same two colours for the browser's bar.
+  it("is applied before the first paint the same way on both pages", () => {
+    const script = (page: string) => /<script>([\s\S]*?)<\/script>/.exec(page)?.[1];
+    const bar = (page: string) => /<meta name="theme-color"[^>]*>/.exec(page)?.[0];
+    expect(script(adminHtml)).toBeDefined();
+    expect(script(adminHtml)).toBe(script(indexHtml));
+    expect(bar(adminHtml)).toBeDefined();
+    expect(bar(adminHtml)).toBe(bar(indexHtml));
   });
 });

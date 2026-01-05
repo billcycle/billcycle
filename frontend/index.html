@@ -5,23 +5,29 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <!-- Invoices, accounts and sign-in pages, which are nobody's business but the customer's: never indexed. -->
     <meta name="robots" content="noindex, nofollow" />
+    <!-- The brand kit's icons (favicon/head.html), for tabs, bookmarks and a phone's home screen. -->
+    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
     <!--
-      The colour of the browser's own bar is the page's, which is different in each colour mode: both are written here
-      for the script below to choose from, because a pair of media-query tags cannot follow the choice made on the page.
+      The colour of the browser's own bar is the page's (the brand's fog and ink), which is different in each colour
+      mode: both are written here for the script below to choose from, because a pair of media-query tags, as the kit's
+      head.html has, cannot follow a choice made on the page.
     -->
-    <meta name="theme-color" content="#f8f9fa" data-light="#f8f9fa" data-dark="#212529" />
+    <meta name="theme-color" content="#f3f4f7" data-light="#f3f4f7" data-dark="#0e1017" />
     <title>BillCycle</title>
 
     <!--
       Colour mode, applied before the first stylesheet.
 
       This has to be inline and synchronous. Anything deferred (a module, an onload handler, the application itself)
-      runs after the browser has painted, so somebody who chose dark would see a white flash on every page load. It is
-      why the server's Content-Security-Policy allows an inline script.
+      runs after the browser has painted, so somebody who chose dark would see a white flash on every page load. The
+      server's Content-Security-Policy allows it by its hash, which the server works out from this page as it is built
+      (api/ui/csp.go), and allows no other inline script: edit it freely, and it is still the one that runs.
 
-      Keep this in step with src/stores/theme.ts, which owns the same logic while the application runs, and with the
-      storage key in src/content/app.ts.
+      Keep this in step with src/stores/theme.ts, which owns the same logic while the application runs, with the
+      storage key in src/content/app.ts, and with admin.html, which applies the colour mode with the same script.
     -->
     <script>
       (function () {

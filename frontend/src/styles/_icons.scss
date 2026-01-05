@@ -1,0 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+// Bootstrap Icons, as a font: <i class="bi bi-gear" aria-hidden="true"></i>. Only woff2: the other formats cover
+// browsers that cannot run the interface anyway, and shipping them roughly triples what is compiled into the binary.
+$bootstrap-icons-font-src: url("bootstrap-icons/font/fonts/bootstrap-icons.woff2") format("woff2");
+@import "bootstrap-icons/font/bootstrap-icons";

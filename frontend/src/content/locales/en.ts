@@ -25,6 +25,9 @@ export const en = {
   notFound: {
     title: "Page not found",
     body: "The address may be mistyped, or the page may have moved. An invoice or quote from an email opens from the link in that email.",
+    // Admin's: the people who run the business open invoices in admin, not from an email.
+    bodyAdmin: "The address may be mistyped, or the page may have moved.",
     toAccount: "Go to your account",
+    toAdminHome: "Go to the home page",
   },
 };
