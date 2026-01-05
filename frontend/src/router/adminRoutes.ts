@@ -9,11 +9,12 @@ export const adminRoutes: RouteRecordRaw[] = [
   // Admin's front page until staff can sign in, when it becomes the sign-in for anyone who has not and admin's home for
   // anyone who has. Until then it is the same placeholder as the site's.
   { path: "/", name: "admin-home", component: () => import("@/views/HomeView.vue") },
-  // Every system page is drawn in the bare shell, so the same page says so in admin as on the site.
+  // Every system page is drawn in the bare shell, so admin's is the site's own page, in admin's words.
   {
     path: "/:pathMatch(.*)*",
     name: "admin-not-found",
     component: () => import("@/views/NotFoundView.vue"),
+    props: { admin: true },
     meta: { title: "notFound.title" },
   },
 ];

@@ -3,15 +3,31 @@
 import { useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 
-// What anyone sees at an address that leads nowhere. Nothing from the address is named back, because an address can
-// be made to say anything. The drawing's second way on, signing in, joins it when there is a sign-in page.
+import BarePage from "@/components/BarePage.vue";
+import EmptyState from "@/components/EmptyState.vue";
+
+// What anyone sees at an address that leads nowhere, drawn in the bare shell so that it works signed in or not, on the
+// site's page and, given admin, on admin's. Nothing from the address is named back, because an address can be made to
+// say anything. Admin's leaves out where an emailed invoice opens, which is the customer's to know, and leads to admin's
+// home. The drawing's second way on, signing in, joins the first when there is a sign-in page to go to.
+defineProps<{ admin?: boolean }>();
 const { t } = useI18n();
 </script>
 
 <template>
-  <div class="container py-5">
-    <h1 class="h3">{{ t("notFound.title") }}</h1>
-    <p class="text-body-secondary">{{ t("notFound.body") }}</p>
-    <RouterLink to="/" class="btn btn-primary">{{ t("notFound.toAccount") }}</RouterLink>
-  </div>
+  <BarePage>
+    <div class="card bc-bare-card">
+      <div class="card-body">
+        <EmptyState :title="t('notFound.title')" :level="1">
+          {{ admin ? t("notFound.bodyAdmin") : t("notFound.body") }}
+          <template #actions>
+            <RouterLink v-if="admin" :to="{ name: 'admin-home' }" class="btn btn-primary">
+              {{ t("notFound.toAdminHome") }}
+            </RouterLink>
+            <RouterLink v-else :to="{ name: 'home' }" class="btn btn-primary">{{ t("notFound.toAccount") }}</RouterLink>
+          </template>
+        </EmptyState>
+      </div>
+    </div>
+  </BarePage>
 </template>

@@ -38,6 +38,12 @@ test("admin is a page of its own, under /admin, with every address under it", as
   await page.goto("/admin/invoices/INV-2026-9999");
   await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
   await expect(page.locator('meta[name="billcycle-admin-base"]')).toHaveAttribute("content", "/admin/");
+  // Its ways on stay in admin: its own words, and the logo, lead to admin's front page.
+  await page.getByRole("link", { name: "Go to the home page" }).click();
+  await expect(page).toHaveURL("/admin/");
+  await page.goto("/admin/invoices/INV-2026-9999");
+  await page.getByRole("link", { name: "BillCycle" }).click();
+  await expect(page).toHaveURL("/admin/");
 
   // The site's page is not admin's, even at an address that begins as admin's does.
   await page.goto("/administrators");
@@ -68,6 +74,11 @@ test("an address that leads nowhere says so, with a way back", async ({ page }) 
   await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
   await expect(page).toHaveTitle("Page not found · BillCycle");
   await page.getByRole("link", { name: "Go to your account" }).click();
+  await expect(page).toHaveURL("/");
+
+  // The logo leads to the front page as well.
+  await page.goto("/invoices/INV-2026-9999");
+  await page.getByRole("link", { name: "BillCycle" }).click();
   await expect(page).toHaveURL("/");
 });
 
