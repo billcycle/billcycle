@@ -38,6 +38,7 @@ import (
 
 	"github.com/billcycle/billcycle/api"
 	"github.com/billcycle/billcycle/api/metrics"
+	"github.com/billcycle/billcycle/api/ui"
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/initializers"
 	"github.com/billcycle/billcycle/middlewares"
@@ -274,7 +275,7 @@ func newEngine(cfg config.Config, log *slog.Logger, reg *metrics.Registry) *gin.
 		middlewares.RequestID(log),
 		reg.Middleware(),
 		middlewares.Recovery(),
-		middlewares.SecurityHeaders(cfg.Server.HSTSEnabled),
+		middlewares.SecurityHeaders(cfg.Server.HSTSEnabled, ui.ScriptHashes()...),
 		middlewares.SkipPaths(middlewares.RequestLogger(), "/health", "/metrics"),
 	)
 

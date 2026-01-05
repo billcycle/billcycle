@@ -14,6 +14,8 @@
 package ui
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"io"
 	"log/slog"
 	"net/http"
@@ -321,3 +323,65 @@ func TestRegisterRoutesWithoutAnEmbeddedSPA(t *testing.T) {
 }
 
 func hasEmbeddedSPA() bool { return build.HasSPA() }
+
+func TestInlineScriptHashes(t *testing.T) {
+	// The first hash was worked out apart from this code: base64 of the
+	// SHA-256 of "alert(1)". The second script has Windows line endings,
+	// which the browser reads as LF before hashing.
+	const page = "<!doctype html><head>\n" + `
+<script>alert(1)</script>` + "\n<SCRIPT type=\"text/javascript\">\r\n  var x = 1;\r\n</SCRIPT>\n" + `<script type="module" crossorigin src="/assets/js/app.js"></script>
+</head>`
+	got := inlineScriptHashes([]byte(page))
+	want := []string{
+		"'sha256-bhHHL3z2vDgxUt0W3dWQOrprscmda2Y5pLsLg4GF+pI='",
+		"'sha256-" + hashOf("\n  var x = 1;\n") + "'",
+	}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("inlineScriptHashes = %v, want %v", got, want)
+	}
+	if got := inlineScriptHashes([]byte(`<script src="/a.js"></script>`)); len(got) != 0 {
+		t.Fatalf("a script with a src was hashed: %v", got)
+	}
+}
+
+// Both pages' scripts are allowed, and the one they share once.
+func TestPageScriptHashes(t *testing.T) {
+	files := fstest.MapFS{
+		"index.html": {Data: []byte("<script>a()</script>")},
+		"admin.html": {Data: []byte("<script>a()</script><script>b()</script>")},
+	}
+	got := pageScriptHashes(files)
+	want := []string{"'sha256-" + hashOf("a()") + "'", "'sha256-" + hashOf("b()") + "'"}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("pageScriptHashes = %v, want %v", got, want)
+	}
+	// A build without admin's page still allows the site's script.
+	delete(files, "admin.html")
+	if got := pageScriptHashes(files); len(got) != 1 || got[0] != want[0] {
+		t.Fatalf("without admin's page, pageScriptHashes = %v, want %v", got, want[:1])
+	}
+}
+
+// What this binary allows is worked out from the pages compiled into it, and
+// is nothing when there are none.
+func TestScriptHashesOfTheEmbeddedBuild(t *testing.T) {
+	got := ScriptHashes()
+	if !hasEmbeddedSPA() {
+		if len(got) != 0 {
+			t.Fatalf("no interface was compiled in, but ScriptHashes = %v", got)
+		}
+		return
+	}
+	sub, err := build.SPA()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := pageScriptHashes(sub); strings.Join(got, " ") != strings.Join(want, " ") || len(got) == 0 {
+		t.Fatalf("ScriptHashes = %v, want the built pages' %v", got, want)
+	}
+}
+
+func hashOf(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return base64.StdEncoding.EncodeToString(sum[:])
+}

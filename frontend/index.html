@@ -22,8 +22,9 @@
       Colour mode, applied before the first stylesheet.
 
       This has to be inline and synchronous. Anything deferred (a module, an onload handler, the application itself)
-      runs after the browser has painted, so somebody who chose dark would see a white flash on every page load. It is
-      why the server's Content-Security-Policy allows an inline script.
+      runs after the browser has painted, so somebody who chose dark would see a white flash on every page load. The
+      server's Content-Security-Policy allows it by its hash, which the server works out from this page as it is built
+      (api/ui/csp.go), and allows no other inline script: edit it freely, and it is still the one that runs.
 
       Keep this in step with src/stores/theme.ts, which owns the same logic while the application runs, with the
       storage key in src/content/app.ts, and with admin.html, which applies the colour mode with the same script.

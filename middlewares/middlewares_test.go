@@ -276,12 +276,35 @@ func TestSecurityHeadersCSP(t *testing.T) {
 	csp := w.Header().Get("Content-Security-Policy")
 	for _, want := range []string{
 		"default-src 'self'",
-		"connect-src 'self'", // stops an injected script exfiltrating the token
+		"script-src 'self';", // no inline script runs unless it is allowed by its hash
+		"connect-src 'self'", // stops an injected script sending what the page shows elsewhere
 		"frame-ancestors 'none'",
 		"object-src 'none'",
 	} {
 		if !strings.Contains(csp, want) {
 			t.Errorf("CSP is missing %q: %s", want, csp)
 		}
+	}
+}
+
+// The pages' own inline scripts are allowed by their hashes, and no other:
+// script-src never falls back to 'unsafe-inline' to let them run.
+func TestSecurityHeadersAllowTheGivenScriptHashes(t *testing.T) {
+	hashes := []string{"'sha256-AAAA'", "'sha256-BBBB'"}
+	r := gin.New()
+	r.Use(middlewares.SecurityHeaders(false, hashes...))
+	r.GET("/x", func(c *gin.Context) { c.Status(http.StatusOK) })
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/x", nil))
+
+	var script string
+	for _, d := range strings.Split(w.Header().Get("Content-Security-Policy"), "; ") {
+		if strings.HasPrefix(d, "script-src ") {
+			script = d
+		}
+	}
+	if want := "script-src 'self' 'sha256-AAAA' 'sha256-BBBB'"; script != want {
+		t.Fatalf("script-src = %q, want %q", script, want)
 	}
 }
