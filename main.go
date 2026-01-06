@@ -31,6 +31,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
+	"sync"
 	"syscall"
 	"time"
 
@@ -43,6 +44,7 @@ import (
 	"github.com/billcycle/billcycle/initializers"
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/migrations"
+	"github.com/billcycle/billcycle/services/settings"
 )
 
 // Version is stamped in at build time with -ldflags "-X main.Version=...".
@@ -189,7 +191,7 @@ func runContext(ctx context.Context) error {
 		return err
 	}
 
-	log := initializers.BootstrapLogging(cfg)
+	log, logLevel := initializers.BootstrapLogging(cfg)
 
 	// Replayed here rather than logged inside Validate, which runs before the
 	// logger it is validating the configuration of exists.
@@ -236,6 +238,23 @@ func runContext(ctx context.Context) error {
 		return err
 	}
 
+	// The settings an Admin changes under Settings: read once here, before
+	// anything is built from them, and handed to each service as it is built.
+	// What changes later reaches whatever goes by it through watchSettings,
+	// below.
+	store := settings.New(gdb, settings.Options{
+		Defaults: settings.FromConfig(cfg), Pins: cfg.SettingPins,
+	}, log)
+	if err := store.Load(ctx); err != nil {
+		return err
+	}
+	if saved := store.Current().Server; saved.Level() != logLevel.Level() {
+		// Said at the level the server started at, before it changes, so
+		// whoever reads the log from the top sees why it changed.
+		log.Info("logging from here on at the level saved under Settings › Server", "level", saved.LogLevel)
+		logLevel.Set(saved.Level())
+	}
+
 	reg := metrics.NewRegistry(Version)
 
 	deps := api.Deps{
@@ -249,7 +268,31 @@ func runContext(ctx context.Context) error {
 	api.RegisterAPI(r, deps)
 	api.RegisterFallback(r, deps) // last: claims NoRoute
 
+	// The background work stops when serve returns, for whatever reason, and
+	// is waited for. Deferred after the database's close, it runs before it:
+	// nothing is left reading or writing when the database goes.
+	workCtx, stopWork := context.WithCancel(ctx)
+	var workers sync.WaitGroup
+	defer func() {
+		stopWork()
+		workers.Wait()
+	}()
+
+	// From here on, a change to the settings, made through this instance or
+	// another, reaches whatever goes by it.
+	watchSettings(store, logLevel)
+	workers.Go(func() { store.Run(workCtx) })
+
 	return serve(ctx, newServer(cfg, r), cfg, log)
+}
+
+// watchSettings hands each change to the settings to what goes by them. Each
+// section that something is built from has its hook here, beside the others,
+// so what a change to it reaches can be read in one place.
+func watchSettings(store *settings.Service, logLevel *slog.LevelVar) {
+	store.OnChange(settings.SectionServer, func(v settings.Values) {
+		logLevel.Set(v.Server.Level())
+	})
 }
 
 // newEngine builds the Gin engine.

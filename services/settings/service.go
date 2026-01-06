@@ -1,0 +1,264 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Package settings is what an Admin changes under Settings while the server
+// runs.
+//
+// Each setting is a row of the settings table, written only when it differs
+// from its default, so the table is also the list of what was changed. A
+// setting the environment sets is pinned: the variable wins, nothing is
+// written for it, and a change to it is refused with the variable's name
+// (config.SettingVariables).
+//
+// What the server goes by is held here, and read at the point of use through
+// Current. A change is saved together with its entry on the Activity page,
+// read back, and handed to whoever registered for its section with OnChange,
+// which is how it takes effect without a restart. Run reads the table again
+// every little while, so a change made through another instance reaches this
+// one too.
+package settings
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"log/slog"
+	"sync"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/models"
+)
+
+// defaultPoll is how often the table is read for changes made elsewhere. A
+// change made here applies at once; one made through another instance takes
+// up to this long, which is short beside how often settings change.
+const defaultPoll = 15 * time.Second
+
+// Options configure the service.
+type Options struct {
+	// Defaults is every setting with nothing saved: what the environment
+	// says, or the built-in default (FromConfig).
+	Defaults Values
+	// Pins are the settings the environment decides, by whole name, each with
+	// the variable that does (config.Config.SettingPins).
+	Pins map[string]string
+	// Poll is how often the table is read for other instances' changes; zero
+	// is 15 seconds.
+	Poll time.Duration
+	// Now is the clock; nil means time.Now.
+	Now func() time.Time
+}
+
+// Service holds the settings.
+type Service struct {
+	db   *gorm.DB
+	log  *slog.Logger
+	opts Options
+	now  func() time.Time
+
+	// mu guards what was last read. Readers far outnumber the rare change.
+	mu      sync.RWMutex
+	current Values
+	seen    string
+
+	// reloading lets one reload run at a time, so two cannot read the table
+	// in one order and apply what they read in the other.
+	reloading sync.Mutex
+	// saving lets one save run at a time in this process: each starts from
+	// what the last one left.
+	saving sync.Mutex
+
+	hooksMu sync.Mutex
+	hooks   map[string][]func(Values)
+}
+
+// New returns the service, holding the defaults until Load reads the table.
+func New(gdb *gorm.DB, opts Options, log *slog.Logger) *Service {
+	now := opts.Now
+	if now == nil {
+		now = time.Now
+	}
+	if opts.Poll <= 0 {
+		opts.Poll = defaultPoll
+	}
+	if opts.Pins == nil {
+		opts.Pins = map[string]string{}
+	}
+	opts.Defaults = tidy(opts.Defaults)
+	return &Service{
+		db: gdb, log: log.With("component", "settings"), opts: opts, now: now,
+		current: opts.Defaults, hooks: map[string][]func(Values){},
+	}
+}
+
+// Load reads the table, at startup, before anything is built from the
+// settings.
+//
+// It fails only when the environment's own values do not pass, which is a
+// mistake in a variable that whoever set it must put right. A saved section
+// that does not pass is logged and set aside for the environment's instead
+// (see compose).
+func (s *Service) Load(ctx context.Context) error {
+	for _, section := range Sections {
+		if err := check(section, s.opts.Defaults); err != nil {
+			return fmt.Errorf("settings: the environment's %s settings: %w", section, err)
+		}
+	}
+	return s.reload(ctx)
+}
+
+// Current is every setting as the server goes by it now. The caller has its
+// own copy.
+func (s *Service) Current() Values {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.current
+}
+
+// OnChange registers fn to be called with every setting each time a setting
+// in section changes, whoever changed it and through whichever instance.
+//
+// It is called after the change is saved, one call at a time, and must not
+// block for long or save settings itself: the next change waits for it.
+func (s *Service) OnChange(section string, fn func(Values)) {
+	s.hooksMu.Lock()
+	defer s.hooksMu.Unlock()
+	s.hooks[section] = append(s.hooks[section], fn)
+}
+
+// Run reads the table every Poll until ctx ends, so a change made through
+// another instance applies here as well.
+func (s *Service) Run(ctx context.Context) {
+	ticker := time.NewTicker(s.opts.Poll)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if err := s.reload(ctx); err != nil && ctx.Err() == nil {
+				s.log.Warn("could not read the settings again; the server goes by the last ones read", "error", err)
+			}
+		}
+	}
+}
+
+// reload reads the table and, when it holds something new, makes it current
+// and tells whoever asked about each section that changed.
+func (s *Service) reload(ctx context.Context) error {
+	s.reloading.Lock()
+	defer s.reloading.Unlock()
+
+	var rows []models.Setting
+	if err := s.db.WithContext(ctx).Order("name").Find(&rows).Error; err != nil {
+		return fmt.Errorf("read the settings: %w", err)
+	}
+	seen := fingerprint(rows)
+	s.mu.RLock()
+	same := seen == s.seen
+	s.mu.RUnlock()
+	if same {
+		return nil
+	}
+	next := s.compose(rows)
+
+	s.mu.Lock()
+	prev := s.current
+	s.current, s.seen = next, seen
+	s.mu.Unlock()
+
+	var changed []string
+	for _, section := range Sections {
+		if !sameSection(section, prev, next) {
+			changed = append(changed, section)
+		}
+	}
+	if len(changed) > 0 {
+		s.log.Info("settings changed", "sections", changed)
+	}
+	for _, section := range changed {
+		s.hooksMu.Lock()
+		hooks := append([]func(Values){}, s.hooks[section]...)
+		s.hooksMu.Unlock()
+		for _, fn := range hooks {
+			fn(next)
+		}
+	}
+	return nil
+}
+
+// compose is the settings as they stand: the defaults, then what the table
+// holds for each setting the environment leaves alone, tidied and checked a
+// section at a time.
+//
+// A row that cannot be read (edited by hand, or written by a version that
+// kept the setting differently) is skipped, and a section whose saved values
+// do not pass together (a rule tightened since they were saved) is the
+// environment's instead. Both are logged as errors. A server that refused to
+// start over a setting could not be reached to put it right in admin.
+//
+// A row for a setting this version does not have, which a newer version
+// running beside it during an upgrade may have written, is left alone.
+func (s *Service) compose(rows []models.Setting) Values {
+	saved := make(map[string]models.Setting, len(rows))
+	for _, r := range rows {
+		saved[r.Name] = r
+	}
+	v := s.opts.Defaults
+	for _, f := range fields {
+		r, ok := saved[f.whole]
+		if !ok || s.opts.Pins[f.whole] != "" {
+			continue
+		}
+		if err := f.setText(&v, r.Value); err != nil {
+			s.log.Error("a saved setting cannot be read; it is left out until it is saved again",
+				"setting", f.whole, "error", err)
+		}
+	}
+	v = tidy(v)
+	for _, section := range Sections {
+		if err := check(section, v); err != nil {
+			s.log.Error("the saved settings do not pass; the server goes by the environment's until they are saved again",
+				"section", section, "problem", err.Error())
+			for _, f := range fieldsOf(section) {
+				f.copySetting(&v, s.opts.Defaults)
+			}
+		}
+	}
+	return v
+}
+
+// fingerprint says whether the table holds anything new since it was last
+// read. Each row's time changes at every save, so a save always shows, even
+// one that puts back a value the setting had before.
+func fingerprint(rows []models.Setting) string {
+	// Writing to a hash never fails, so the errors are dropped.
+	h := sha256.New()
+	for _, r := range rows {
+		_, _ = fmt.Fprintf(h, "%s\x00%s\x00%d\x00%s\n", r.Name, r.Value, r.UpdatedAt.UnixNano(), r.UpdatedBy)
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// sameSection reports whether a and b agree on every setting in section.
+func sameSection(section string, a, b Values) bool {
+	for _, f := range fieldsOf(section) {
+		if f.text(a) != f.text(b) {
+			return false
+		}
+	}
+	return true
+}

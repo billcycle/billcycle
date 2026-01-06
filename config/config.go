@@ -47,6 +47,11 @@ type Config struct {
 	Server   ServerConfig
 	Database DatabaseConfig
 
+	// SettingPins are the settings admin changes (services/settings) that the
+	// environment decides instead, by whole name, each with the variable that
+	// does (SettingVariables).
+	SettingPins map[string]string
+
 	// unparsed are the variables set to what they cannot be read as, which Validate
 	// refuses rather than let the default stand in for what somebody meant.
 	unparsed []string
@@ -62,6 +67,8 @@ type AppConfig struct {
 	// and the startup log line.
 	Version string
 
+	// LogLevel is what LOG_LEVEL says, or info: the level the server logs at
+	// until it has read Settings › Server's, which LOG_LEVEL decides when set.
 	LogLevel  slog.Level
 	LogFormat string // "text" or "json"
 }
@@ -122,7 +129,8 @@ func Load() Config {
 			HSTSEnabled:    r.bool("HSTS_ENABLED", false),
 			MetricsToken:   utils.GetEnv("METRICS_TOKEN", ""),
 		},
-		Database: loadDatabase(&r),
+		Database:    loadDatabase(&r),
+		SettingPins: loadSettingPins(),
 	}
 	c.unparsed = r.unparsed
 	return c

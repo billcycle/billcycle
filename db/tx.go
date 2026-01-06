@@ -40,6 +40,12 @@ import (
 // database.
 var sqliteWriteMu sync.Mutex
 
+// DefaultRetries is how many times a transaction that met a transient conflict
+// (a deadlock, a lock wait timeout, SQLite busy) is retried beyond the first
+// attempt. Three is enough for a handful of requests contending for the same
+// rows, and few enough that a real fault surfaces within a second.
+const DefaultRetries = 3
+
 // WithTx runs fn inside a transaction, retrying transient conflicts.
 //
 // retries is the number of attempts beyond the first. Zero means run once.

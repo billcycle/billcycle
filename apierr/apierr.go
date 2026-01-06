@@ -41,6 +41,7 @@ const (
 	CodeNotFound     Code = "not_found"
 	CodeConflict     Code = "conflict"
 	CodeInUse        Code = "in_use"
+	CodePinned       Code = "setting_pinned"
 	CodeRateLimited  Code = "rate_limited"
 	CodeInternal     Code = "internal_error"
 	CodeUnavailable  Code = "unavailable"
@@ -132,6 +133,15 @@ func Conflict(format string, args ...any) *Error {
 // recognise it can offer to show what is still pointing at the row.
 func InUse(format string, args ...any) *Error {
 	return &Error{Code: CodeInUse, Status: http.StatusConflict, Message: fmt.Sprintf(format, args...)}
+}
+
+// Pinned means the request would change a setting the server's environment
+// decides, which can only be changed there.
+//
+// Separate from Conflict so that a settings page can say where the setting is
+// changed instead, rather than show a collision nobody can resolve from it.
+func Pinned(format string, args ...any) *Error {
+	return &Error{Code: CodePinned, Status: http.StatusConflict, Message: fmt.Sprintf(format, args...)}
 }
 
 // RateLimited means the caller should slow down.
