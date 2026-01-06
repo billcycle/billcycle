@@ -29,9 +29,15 @@ import (
 // — falls back to slog.Default, and if that were left as the standard-library
 // default it would write in a different format to a different stream. One
 // configuration, wherever the line comes from.
-func BootstrapLogging(cfg config.Config) *slog.Logger {
+//
+// The level is a LevelVar, returned for Settings › Server to change while the
+// server runs: turning on debug to look into a problem must not need a
+// restart, which might make the problem go away.
+func BootstrapLogging(cfg config.Config) (*slog.Logger, *slog.LevelVar) {
+	level := new(slog.LevelVar)
+	level.Set(cfg.App.LogLevel)
 	opts := &slog.HandlerOptions{
-		Level: cfg.App.LogLevel,
+		Level: level,
 		// Source positions are worth their size in development and not in
 		// production, where the message and its attributes are what get
 		// searched and the file name is noise in every line.
@@ -54,5 +60,5 @@ func BootstrapLogging(cfg config.Config) *slog.Logger {
 		"version", cfg.App.Version,
 	)
 	slog.SetDefault(logger)
-	return logger
+	return logger, level
 }

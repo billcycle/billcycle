@@ -15,6 +15,8 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -29,6 +31,11 @@ import (
 
 	"github.com/billcycle/billcycle/api/metrics"
 	"github.com/billcycle/billcycle/config"
+	"github.com/billcycle/billcycle/initializers"
+	"github.com/billcycle/billcycle/migrations"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/testsupport"
 )
 
@@ -199,6 +206,13 @@ func TestRunContextServesAndStops(t *testing.T) {
 	t.Setenv("DB_NAME", filepath.Join(t.TempDir(), "run.db"))
 	t.Chdir(t.TempDir()) // so a developer's .env is not loaded
 
+	startServer(t, addr)()
+}
+
+// startServer runs the whole server on addr, as the environment configures
+// it, until it answers /health, and returns what stops it.
+func startServer(t *testing.T, addr string) (stop func()) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- runContext(ctx) }()
@@ -210,19 +224,89 @@ func TestRunContextServesAndStops(t *testing.T) {
 		if err == nil {
 			_ = resp.Body.Close()
 			if resp.StatusCode != http.StatusOK {
+				cancel()
 				t.Fatalf("/health = %d", resp.StatusCode)
 			}
 			break
 		}
 		if time.Now().After(deadline) {
+			cancel()
 			t.Fatalf("server did not come up: %v", err)
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
 
-	cancel()
-	if err := <-done; err != nil {
-		t.Fatalf("runContext returned %v after cancel", err)
+	return func() {
+		t.Helper()
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatalf("runContext returned %v after cancel", err)
+		}
+	}
+}
+
+// A level saved under Settings › Server is the one the server logs at from
+// the start, not only after the next change.
+func TestRunContextLogsAtTheSavedLevel(t *testing.T) {
+	addr := freeAddr(t)
+	t.Setenv("ADDR", addr)
+	t.Setenv("DB_DRIVER", "sqlite")
+	t.Setenv("DB_NAME", filepath.Join(t.TempDir(), "run.db"))
+	t.Setenv("LOG_LEVEL", "")
+	t.Chdir(t.TempDir()) // so a developer's .env is not loaded
+	// The server installs its logger as the default, which is how the level
+	// it went by is seen from here; the tests after this one get theirs back.
+	before := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(before) })
+
+	gdb, err := initializers.InitDatabase(t.Context(), config.Load(), testsupport.Logger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := migrations.Run(gdb); err != nil {
+		t.Fatal(err)
+	}
+	if err := gdb.Create(&models.Setting{Name: "server.log_level", Value: "debug", UpdatedAt: time.Now(), UpdatedBy: "Sam Ortiz"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if pool, err := gdb.DB(); err == nil {
+		_ = pool.Close()
+	}
+
+	stop := startServer(t, addr)
+	debug := slog.Default().Enabled(context.Background(), slog.LevelDebug)
+	stop()
+	if !debug {
+		t.Fatal("the server started at info with debug saved")
+	}
+}
+
+// The log level follows Settings › Server while the server runs.
+func TestTheLogLevelFollowsTheSettings(t *testing.T) {
+	gdb := testsupport.OpenDB(t)
+	if err := migrations.Run(gdb); err != nil {
+		t.Fatal(err)
+	}
+	store := settings.New(gdb, settings.Options{
+		Defaults: settings.Values{Server: settings.Server{LogLevel: "info"}},
+	}, testsupport.Logger())
+	if err := store.Load(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	level := new(slog.LevelVar)
+	watchSettings(store, level)
+
+	for _, want := range []slog.Level{slog.LevelDebug, slog.LevelError} {
+		name, _ := json.Marshal(strings.ToLower(want.String()))
+		if _, err := store.Save(t.Context(), settings.Edit{
+			Section: settings.SectionServer, Actor: audit.Staff(7, "Sam Ortiz"),
+			Values: map[string]json.RawMessage{"log_level": name},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if got := level.Level(); got != want {
+			t.Fatalf("the level is %s, want %s", got, want)
+		}
 	}
 }
 

@@ -41,7 +41,7 @@ directory. [`.env.example`](.env.example) lists every variable with its default.
 |---|---|---|
 | `ADDR` | `127.0.0.1:8080` | Listen address |
 | `APP_ENV` | `development` | `development` or `production` |
-| `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
+| `LOG_LEVEL` | *(empty)* | `debug`, `info`, `warn`, `error`; when set, decides the level instead of Settings › Server |
 | `LOG_FORMAT` | `text` | `text` or `json` |
 | `DB_DRIVER` | `sqlite` | `sqlite`, `mysql`, `mariadb`, `postgres` |
 | `DB_NAME` | `billcycle.db` | File path on SQLite, database name elsewhere |

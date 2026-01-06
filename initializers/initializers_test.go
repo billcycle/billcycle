@@ -14,6 +14,7 @@
 package initializers_test
 
 import (
+	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
@@ -90,10 +91,20 @@ func TestBootstrapLogging(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.format, func(t *testing.T) {
 			cfg := config.Config{App: config.AppConfig{
-				Env: tc.env, Version: "test", LogFormat: tc.format,
+				Env: tc.env, Version: "test", LogLevel: slog.LevelInfo, LogFormat: tc.format,
 			}}
-			if log := initializers.BootstrapLogging(cfg); log == nil {
+			log, level := initializers.BootstrapLogging(cfg)
+			if log == nil || level == nil {
 				t.Fatal("BootstrapLogging returned nil")
+			}
+			// The level is the one the logger goes by, so changing it while
+			// the server runs changes what is written.
+			if log.Enabled(t.Context(), slog.LevelDebug) {
+				t.Fatal("debug is written at info")
+			}
+			level.Set(slog.LevelDebug)
+			if !log.Enabled(t.Context(), slog.LevelDebug) {
+				t.Fatal("debug is still not written once the level is debug")
 			}
 		})
 	}

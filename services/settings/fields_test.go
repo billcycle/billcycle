@@ -36,6 +36,14 @@ func TestTheSettings(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("fields = %q, want %q", got, want)
 	}
+	// Each setting the environment may decide is one this version has, so a
+	// variable is never read for nothing.
+	for whole, variable := range config.SettingVariables {
+		section, name, _ := strings.Cut(whole, ".")
+		if _, ok := findField(section, name); !ok {
+			t.Errorf("%s pins %s, which is not a setting", variable, whole)
+		}
+	}
 }
 
 func TestTheLogLevel(t *testing.T) {
