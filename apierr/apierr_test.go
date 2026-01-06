@@ -40,6 +40,7 @@ func TestConstructorStatusAndCode(t *testing.T) {
 		{"not found", apierr.NotFound("x"), http.StatusNotFound, apierr.CodeNotFound},
 		{"conflict", apierr.Conflict("x"), http.StatusConflict, apierr.CodeConflict},
 		{"in use", apierr.InUse("x"), http.StatusConflict, apierr.CodeInUse},
+		{"pinned", apierr.Pinned("x"), http.StatusConflict, apierr.CodePinned},
 		{"rate limited", apierr.RateLimited("x"), http.StatusTooManyRequests, apierr.CodeRateLimited},
 		{"internal", apierr.Internal(nil), http.StatusInternalServerError, apierr.CodeInternal},
 		{"unavailable", apierr.Unavailable("x"), http.StatusServiceUnavailable, apierr.CodeUnavailable},

@@ -28,6 +28,8 @@ import (
 // them: a table cannot reference one that does not exist yet.
 func baselineTables() []any {
 	return []any{
+		// What an Admin changed from its default (services/settings).
+		&models.Setting{},
 		// Who did what, written with each change it describes
 		// (services/audit).
 		&models.Activity{},
