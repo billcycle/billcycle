@@ -26,6 +26,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/config"
+	"github.com/billcycle/billcycle/middlewares"
 )
 
 // Deps is everything the version needs, constructed in main and passed down.
@@ -52,8 +53,13 @@ type Deps struct {
 // Middleware goes on the group, never on the individual route. A new endpoint
 // therefore inherits a tier by where it is registered, and getting that wrong
 // makes it stricter rather than more permissive.
+//
+// Beneath every tier, each answer is marked never to be kept, and a browser's
+// request that would change something is refused when another site sent it
+// (middlewares.CrossOrigin).
 func RegisterRoutes(g *gin.RouterGroup, d Deps) {
-	read := g.Group("")
+	api := g.Group("", middlewares.NoStore(), middlewares.CrossOrigin())
+	read := api.Group("")
 	write := read.Group("")
 
 	// One line per resource package, on the tiers it needs. There are none
