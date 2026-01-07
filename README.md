@@ -20,7 +20,8 @@ It runs on SQLite with no configuration, or on PostgreSQL, MySQL or MariaDB.
 ### Docker
 
 ```bash
-docker run -d --name billcycle -p 8080:8080 -v billcycle-data:/data billcycle/billcycle:latest
+docker run -d --name billcycle -p 8080:8080 -v billcycle-data:/data \
+  -e PUBLIC_URL=https://billing.example.com billcycle/billcycle:latest
 ```
 
 ### Binary
@@ -40,6 +41,7 @@ directory. [`.env.example`](.env.example) lists every variable with its default.
 | Variable | Default | Purpose |
 |---|---|---|
 | `ADDR` | `127.0.0.1:8080` | Listen address |
+| `PUBLIC_URL` | `http://localhost:8080` | The address people reach BillCycle at; https in production |
 | `APP_ENV` | `development` | `development` or `production` |
 | `LOG_LEVEL` | *(empty)* | `debug`, `info`, `warn`, `error`; when set, decides the level instead of Settings › Server |
 | `LOG_FORMAT` | `text` | `text` or `json` |

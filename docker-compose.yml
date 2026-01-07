@@ -23,6 +23,8 @@ services:
     environment:
       APP_ENV: production
       ADDR: 0.0.0.0:8080
+      # The https address people reach BillCycle at, which production requires.
+      PUBLIC_URL: https://billing.example.com
       LOG_FORMAT: json
       DB_DRIVER: sqlite
       DB_NAME: /data/billcycle.db

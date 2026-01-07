@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/url"
 	"strings"
 	"time"
 
@@ -71,10 +72,22 @@ type AppConfig struct {
 	// until it has read Settings › Server's, which LOG_LEVEL decides when set.
 	LogLevel  slog.Level
 	LogFormat string // "text" or "json"
+
+	// PublicURL is the address people reach this server at, with no trailing
+	// slash. An https one makes the cookies Secure and __Host- prefixed, and
+	// production requires one: staff and customers sign in with those cookies.
+	PublicURL string
 }
 
 // IsProduction reports whether the server is running in its hardened mode.
 func (a AppConfig) IsProduction() bool { return a.Env == EnvProduction }
+
+// SecureCookies reports whether the public address is https, and so whether
+// the cookies are Secure and __Host- prefixed. They follow the address rather
+// than always being Secure because Safari refuses a Secure cookie over plain
+// http even on localhost, which would leave nobody able to sign in to a
+// development server.
+func (a AppConfig) SecureCookies() bool { return strings.HasPrefix(a.PublicURL, "https://") }
 
 // ServerConfig covers the HTTP listener.
 type ServerConfig struct {
@@ -110,6 +123,7 @@ func Load() Config {
 			Version:   utils.GetEnv("APP_VERSION", "dev"),
 			LogLevel:  parseLogLevel(utils.GetEnv("LOG_LEVEL", "info")),
 			LogFormat: strings.ToLower(utils.GetEnv("LOG_FORMAT", "text")),
+			PublicURL: strings.TrimRight(utils.GetEnv("PUBLIC_URL", "http://localhost:8080"), "/"),
 		},
 		Server: ServerConfig{
 			// Loopback by default, so an unconfigured instance is not reachable
@@ -163,6 +177,10 @@ func (c Config) Validate() (warnings []string, err error) {
 		return nil, fmt.Errorf("ADDR %q is not host:port: %w", c.Server.Addr, err)
 	}
 
+	if err := validatePublicURL("PUBLIC_URL", c.App.PublicURL, c.App.IsProduction()); err != nil {
+		return nil, err
+	}
+
 	if c.Server.ShutdownTimeout <= 0 {
 		return nil, errors.New("SERVER_SHUTDOWN_TIMEOUT must be greater than zero")
 	}
@@ -184,6 +202,23 @@ func (c Config) Validate() (warnings []string, err error) {
 	}
 
 	return warnings, nil
+}
+
+// validatePublicURL requires an absolute http or https address with no path,
+// and https in production, where a cookie sent in the clear is a session
+// anyone on the way can take. name is the variable's, for the message.
+func validatePublicURL(name, raw string, production bool) error {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return fmt.Errorf("%s %q must be an absolute http or https address, such as https://billing.example.com", name, raw)
+	}
+	if u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+		return fmt.Errorf("%s %q must be just the scheme and the host, with no path", name, raw)
+	}
+	if production && u.Scheme != "https" {
+		return fmt.Errorf("%s %q must be https in production", name, raw)
+	}
+	return nil
 }
 
 func parseLogLevel(v string) slog.Level {

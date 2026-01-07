@@ -313,7 +313,9 @@ jobs:
 
       - name: Smoke test the image
         run: |
-          docker run -d --name app -p 8080:8080 billcycle:ci
+          # Production, which the image is, requires the https address the
+          # server is reached at.
+          docker run -d --name app -p 8080:8080 -e PUBLIC_URL=https://billing.example.com billcycle:ci
           for _ in $(seq 1 30); do
             curl -fsS http://127.0.0.1:8080/health >/dev/null 2>&1 && break
             sleep 1

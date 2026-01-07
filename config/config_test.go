@@ -24,7 +24,7 @@ import (
 func clearEnv(t *testing.T) {
 	t.Helper()
 	for _, k := range []string{
-		"APP_ENV", "APP_VERSION", "LOG_LEVEL", "LOG_FORMAT",
+		"APP_ENV", "APP_VERSION", "LOG_LEVEL", "LOG_FORMAT", "PUBLIC_URL",
 		"ADDR", "TRUSTED_PROXIES", "HSTS_ENABLED", "METRICS_TOKEN",
 		"SERVER_READ_HEADER_TIMEOUT", "SERVER_READ_TIMEOUT", "SERVER_WRITE_TIMEOUT",
 		"SERVER_IDLE_TIMEOUT", "SERVER_SHUTDOWN_TIMEOUT",
@@ -56,6 +56,10 @@ func TestValidateRejects(t *testing.T) {
 		{"bad env", map[string]string{"APP_ENV": "staging"}, "APP_ENV"},
 		{"bad log format", map[string]string{"LOG_FORMAT": "xml"}, "LOG_FORMAT"},
 		{"bad addr", map[string]string{"ADDR": "nope"}, "ADDR"},
+		{"a public address with no scheme", map[string]string{"PUBLIC_URL": "billing.example.com"}, "PUBLIC_URL"},
+		{"a public address with a path", map[string]string{"PUBLIC_URL": "https://example.com/billing"}, "no path"},
+		{"a public address that is not the web's", map[string]string{"PUBLIC_URL": "ftp://example.com"}, "PUBLIC_URL"},
+		{"plain http in production", map[string]string{"APP_ENV": EnvProduction, "PUBLIC_URL": "http://billing.example.com"}, "https in production"},
 		{"bad driver", map[string]string{"DB_DRIVER": "oracle"}, "DB_DRIVER"},
 		{"postgres without user", map[string]string{"DB_DRIVER": "postgres"}, "DB_USER"},
 		{"idle above open", map[string]string{"DB_MAX_OPEN_CONNS": "2", "DB_MAX_IDLE_CONNS": "3"}, "DB_MAX_IDLE_CONNS"},
@@ -113,6 +117,7 @@ func TestOneConnectionIsEnoughOnSQLite(t *testing.T) {
 func TestValidateWarnings(t *testing.T) {
 	clearEnv(t)
 	t.Setenv("APP_ENV", EnvProduction)
+	t.Setenv("PUBLIC_URL", "https://billing.example.com")
 
 	warnings, err := Load().Validate()
 	if err != nil {
@@ -130,6 +135,33 @@ func TestValidateWarnings(t *testing.T) {
 	t.Setenv("APP_ENV", EnvDevelopment)
 	if warnings, _ := Load().Validate(); len(warnings) != 0 {
 		t.Fatalf("in development, warnings = %q, want none", warnings)
+	}
+}
+
+// The public address is kept without the slash it may be written with, and
+// decides whether the cookies are Secure.
+func TestPublicURL(t *testing.T) {
+	tests := []struct {
+		value  string
+		want   string
+		secure bool
+	}{
+		{"", "http://localhost:8080", false},
+		{"https://billing.example.com/", "https://billing.example.com", true},
+		{"http://192.0.2.10:8080", "http://192.0.2.10:8080", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.value, func(t *testing.T) {
+			clearEnv(t)
+			t.Setenv("PUBLIC_URL", tt.value)
+			cfg := Load()
+			if cfg.App.PublicURL != tt.want || cfg.App.SecureCookies() != tt.secure {
+				t.Fatalf("PUBLIC_URL=%q gave %q (secure %v)", tt.value, cfg.App.PublicURL, cfg.App.SecureCookies())
+			}
+			if _, err := cfg.Validate(); err != nil {
+				t.Fatalf("refused: %v", err)
+			}
+		})
 	}
 }
 
