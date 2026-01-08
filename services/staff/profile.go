@@ -1,0 +1,112 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package staff
+
+import (
+	"context"
+	"fmt"
+	"net/mail"
+	"strings"
+	"unicode/utf8"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/db"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
+)
+
+// Profile is what somebody changes about themselves on their profile.
+type Profile struct {
+	Name  string
+	Email string
+}
+
+// UpdateProfile changes p's name and email. The username is not theirs to
+// change: it is what they sign in with, and what others know them by.
+func (s *Service) UpdateProfile(ctx context.Context, p *Principal, in Profile) (*models.Staff, error) {
+	name, err := cleanName(in.Name)
+	if err != nil {
+		return nil, err
+	}
+	email, err := cleanEmail(in.Email)
+	if err != nil {
+		return nil, err
+	}
+	now := s.now()
+	var out *models.Staff
+	err = db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
+		a, err := lockStaff(ctx, tx, p.Staff.ID)
+		if err != nil {
+			return err
+		}
+		var changes []map[string]any
+		if a.Name != name {
+			changes = append(changes, map[string]any{"field": "name", "before": a.Name, "after": name})
+		}
+		if a.Email != email {
+			changes = append(changes, map[string]any{"field": "email", "before": a.Email, "after": email})
+		}
+		out = a
+		if len(changes) == 0 {
+			return nil
+		}
+		if err := tx.WithContext(ctx).Model(&models.Staff{}).Where("id = ?", a.ID).Updates(map[string]any{
+			"name": name, "email": email, "updated_at": now,
+		}).Error; err != nil {
+			return fmt.Errorf("save the profile: %w", err)
+		}
+		a.Name, a.Email, a.UpdatedAt = name, email, now
+		// Recorded under the name they had when they made the change, so
+		// the entry reads right beside the ones before it.
+		return audit.Record(ctx, tx, now, audit.Event{
+			Actor: p.Actor(), Action: ActionProfileChanged, Details: map[string]any{"changes": changes},
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// cleanName is a person's name as it is kept: without spaces around it, and
+// not empty.
+func cleanName(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	switch {
+	case name == "":
+		return "", apierr.Validation("A name is needed.").WithDetails(map[string]any{"field": "name"})
+	case len(name) > 255 || !utf8.ValidString(name):
+		return "", apierr.Validation("That name is too long.").WithDetails(map[string]any{"field": "name"})
+	}
+	return name, nil
+}
+
+// cleanEmail is an email address as it is kept: one address, on its own,
+// which is where notices and password resets go.
+func cleanEmail(email string) (string, error) {
+	email = strings.TrimSpace(email)
+	bad := apierr.Validation("That is not an email address.").WithDetails(map[string]any{"field": "email"})
+	if email == "" {
+		return "", apierr.Validation("An email address is needed.").WithDetails(map[string]any{"field": "email"})
+	}
+	// ParseAddress takes a name and an address ("Lee <lee@…>") too; only the
+	// address on its own is kept, so it must be all that was typed.
+	a, err := mail.ParseAddress(email)
+	if err != nil || a.Address != email || len(email) > 255 || !strings.Contains(email[strings.LastIndexByte(email, '@')+1:], ".") {
+		return "", bad
+	}
+	return email, nil
+}

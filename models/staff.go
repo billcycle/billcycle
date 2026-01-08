@@ -58,11 +58,13 @@ type Staff struct {
 	// TemporaryUsedAt is when it was signed in with: it works once.
 	TemporaryUsedAt *time.Time `gorm:"column:temporary_used_at"`
 
-	// FailedSignIns counts wrong passwords in a row, and LockedUntil is when
-	// a lock they caused ends. Both are on the row, not in memory, so that a
-	// restart or another instance does not give a guesser fresh tries.
-	FailedSignIns int        `gorm:"column:failed_sign_ins;not null;default:0"`
-	LockedUntil   *time.Time `gorm:"column:locked_until"`
+	// FailedSignIns counts wrong passwords in a row, LastFailedSignInAt is
+	// when the last was typed, and LockedUntil is when a lock they caused
+	// ends. They are on the row, not in memory, so that a restart or another
+	// instance does not give a guesser fresh tries.
+	FailedSignIns      int        `gorm:"column:failed_sign_ins;not null;default:0"`
+	LastFailedSignInAt *time.Time `gorm:"column:last_failed_sign_in_at"`
+	LockedUntil        *time.Time `gorm:"column:locked_until"`
 
 	// Disabled is an account an Admin turned off: it cannot sign in, and its
 	// sessions end. It is kept rather than deleted, for the trail.

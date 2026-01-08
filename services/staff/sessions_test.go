@@ -1,0 +1,382 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package staff
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/models"
+)
+
+func TestAuthenticate(t *testing.T) {
+	gdb, c := openDB(t), newClock()
+	s := newService(gdb, c)
+	lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+	in := signIn(t, s, "lchen", leePassword, laptop)
+
+	p, err := s.Authenticate(t.Context(), in.Token)
+	if err != nil || p.Staff.ID != lee.ID || p.Session.ID != in.Session.ID {
+		t.Fatalf("Authenticate = %+v, %v", p, err)
+	}
+	for _, token := range []string{"", "not-a-token", in.Session.TokenHash} {
+		if _, err := s.Authenticate(t.Context(), token); codeOf(err) != apierr.CodeUnauthorized {
+			t.Fatalf("Authenticate(%q) = %v", token, err)
+		}
+	}
+}
+
+// Use is written down at most once a minute, which is all an idle timeout of
+// an hour needs, rather than at every request.
+func TestUseIsNotedOnceAMinute(t *testing.T) {
+	gdb, c := openDB(t), newClock()
+	s := newService(gdb, c)
+	lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+	in := signIn(t, s, "lchen", leePassword, laptop)
+	start := c.now()
+
+	c.advance(touchEvery - time.Second)
+	if _, err := s.Authenticate(t.Context(), in.Token); err != nil {
+		t.Fatal(err)
+	}
+	if got := sessionsOf(t, gdb, lee.ID)[0].LastSeenAt; !got.Equal(start) {
+		t.Fatalf("last seen %s, want it left at %s", got, start)
+	}
+	c.advance(time.Second)
+	p, err := s.Authenticate(t.Context(), in.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := sessionsOf(t, gdb, lee.ID)[0].LastSeenAt; !got.Equal(c.now()) || !p.Session.LastSeenAt.Equal(c.now()) {
+		t.Fatalf("last seen %s, want %s", got, c.now())
+	}
+}
+
+func TestSessionsEnd(t *testing.T) {
+	tests := []struct {
+		name string
+		// use is how often the session is used until it is checked at the end.
+		use, end time.Duration
+	}{
+		{"left unused for an hour", 0, IdleTimeout},
+		{"used every half hour for twelve hours", 30 * time.Minute, SessionMaxAge},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb, c := openDB(t), newClock()
+			s := newService(gdb, c)
+			lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+			in := signIn(t, s, "lchen", leePassword, laptop)
+			start := c.now()
+			if tt.use > 0 {
+				for c.now().Add(tt.use).Before(start.Add(tt.end)) {
+					c.advance(tt.use)
+					if _, err := s.Authenticate(t.Context(), in.Token); err != nil {
+						t.Fatalf("at %s: %v", c.now().Sub(start), err)
+					}
+				}
+			}
+			c.set(start.Add(tt.end))
+			if _, err := s.Authenticate(t.Context(), in.Token); codeOf(err) != apierr.CodeUnauthorized {
+				t.Fatalf("at the end: %v", err)
+			}
+			if n := len(sessionsOf(t, gdb, lee.ID)); n != 0 {
+				t.Fatalf("the ended session's row is still there (%d)", n)
+			}
+		})
+	}
+}
+
+// The limits, to the second: checked with the clock alone, as a check
+// through Authenticate would itself count as use.
+func TestEnded(t *testing.T) {
+	start := newClock().now()
+	tests := []struct {
+		name     string
+		lastSeen time.Duration
+		at       time.Duration
+		expires  time.Duration
+		want     bool
+	}{
+		{"just begun", 0, 0, SessionMaxAge, false},
+		{"a second short of the idle timeout", 0, IdleTimeout - time.Second, SessionMaxAge, false},
+		{"at the idle timeout", 0, IdleTimeout, SessionMaxAge, true},
+		{"busy, a second short of the most", SessionMaxAge - time.Minute, SessionMaxAge - time.Second, SessionMaxAge, false},
+		{"busy, at the most", SessionMaxAge - time.Minute, SessionMaxAge, SessionMaxAge, true},
+		// Begun under a longer limit than today's: today's applies.
+		{"begun under a longer limit", SessionMaxAge - time.Minute, SessionMaxAge, 2 * SessionMaxAge, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sess := models.StaffSession{CreatedAt: start, LastSeenAt: start.Add(tt.lastSeen), ExpiresAt: start.Add(tt.expires)}
+			if got := ended(sess, start.Add(tt.at)); got != tt.want {
+				t.Fatalf("ended = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// Turning an account off ends its sessions at their next use, wherever they
+// are.
+func TestATurnedOffAccountsSessionsEnd(t *testing.T) {
+	gdb, c := openDB(t), newClock()
+	s := newService(gdb, c)
+	lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+	in := signIn(t, s, "lchen", leePassword, laptop)
+	signIn(t, s, "lchen", leePassword, phone)
+	if err := gdb.Model(lee).Update("disabled", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Authenticate(t.Context(), in.Token); codeOf(err) != apierr.CodeUnauthorized {
+		t.Fatalf("Authenticate = %v", err)
+	}
+	if n := len(sessionsOf(t, gdb, lee.ID)); n != 0 {
+		t.Fatalf("%d sessions left", n)
+	}
+}
+
+func TestWhereSomebodyIsSignedIn(t *testing.T) {
+	gdb, c := openDB(t), newClock()
+	s := newService(gdb, c)
+	lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+	sam := addStaff(t, gdb, c, "sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+	onPhone := signIn(t, s, "lchen", leePassword, phone)
+	c.advance(41 * time.Minute)
+	here := signIn(t, s, "lchen", leePassword, laptop)
+	theirs := signIn(t, s, "sortiz", samPassword, laptop)
+	p := &here.Principal
+
+	list, err := s.Sessions(t.Context(), p)
+	if err != nil || len(list) != 2 || list[0].ID != here.Session.ID || list[1].ID != onPhone.Session.ID {
+		t.Fatalf("Sessions = %+v, %v", list, err)
+	}
+	// One left unused past the idle timeout is not listed as a place they
+	// are signed in.
+	c.advance(30 * time.Minute)
+	if _, err := s.Authenticate(t.Context(), here.Token); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := s.Sessions(t.Context(), p); len(list) != 1 || list[0].ID != here.Session.ID {
+		t.Fatalf("Sessions after the phone went idle = %+v", list)
+	}
+
+	if err := s.EndSession(t.Context(), p, here.Session.ID); codeOf(err) != apierr.CodeValidation {
+		t.Fatalf("ending the session in use = %v", err)
+	}
+	if err := s.EndSession(t.Context(), p, theirs.Session.ID); codeOf(err) != apierr.CodeNotFound {
+		t.Fatalf("ending somebody else's = %v", err)
+	}
+	if err := s.EndSession(t.Context(), p, onPhone.Session.ID); err != nil {
+		t.Fatalf("ending the phone's = %v", err)
+	}
+	if err := s.EndSession(t.Context(), p, onPhone.Session.ID); codeOf(err) != apierr.CodeNotFound {
+		t.Fatalf("ending it twice = %v", err)
+	}
+	if n := len(sessionsOf(t, gdb, sam.ID)); n != 1 {
+		t.Fatalf("Sam has %d sessions", n)
+	}
+
+	if err := s.SignOut(t.Context(), p); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Authenticate(t.Context(), here.Token); codeOf(err) != apierr.CodeUnauthorized {
+		t.Fatalf("after signing out = %v", err)
+	}
+	if n := len(sessionsOf(t, gdb, lee.ID)); n != 0 {
+		t.Fatalf("Lee has %d sessions", n)
+	}
+}
+
+func TestSignOutEverywhereElse(t *testing.T) {
+	gdb, c := openDB(t), newClock()
+	s := newService(gdb, c)
+	lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+	signIn(t, s, "lchen", leePassword, phone)
+	signIn(t, s, "lchen", leePassword, phone)
+	here := signIn(t, s, "lchen", leePassword, laptop)
+
+	n, err := s.EndOtherSessions(t.Context(), &here.Principal)
+	if err != nil || n != 2 {
+		t.Fatalf("EndOtherSessions = %d, %v", n, err)
+	}
+	if rows := sessionsOf(t, gdb, lee.ID); len(rows) != 1 || rows[0].ID != here.Session.ID {
+		t.Fatalf("sessions left %+v", rows)
+	}
+	trail := actions(t, gdb)
+	if last := trail[len(trail)-1]; last.Action != ActionSignedOutOthers || details(t, last)["sessions"] != float64(2) {
+		t.Fatalf("trail ends %+v", last)
+	}
+	// With nowhere else to sign out of, nothing is recorded.
+	if n, err := s.EndOtherSessions(t.Context(), &here.Principal); err != nil || n != 0 {
+		t.Fatalf("again = %d, %v", n, err)
+	}
+	if again := actions(t, gdb); len(again) != len(trail) {
+		t.Fatalf("%d entries, want %d", len(again), len(trail))
+	}
+}
+
+func TestConfirmPassword(t *testing.T) {
+	gdb, c := openDB(t), newClock()
+	s := newService(gdb, c)
+	addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+	in := signIn(t, s, "lchen", leePassword, laptop)
+	p := &in.Principal
+
+	if err := s.RequireRecent(p); err != nil {
+		t.Fatalf("just signed in: %v", err)
+	}
+	c.advance(RecentWindow)
+	p, err := s.Authenticate(t.Context(), in.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RequireRecent(p); codeOf(err) != apierr.CodeRecentSignInRequired {
+		t.Fatalf("fifteen minutes on: %v", err)
+	}
+	_, err = s.ConfirmPassword(t.Context(), p, "wrong-but-long-enough", laptop)
+	if codeOf(err) != apierr.CodeValidation || detail(err, "field") != "password" {
+		t.Fatalf("a wrong password = %v", err)
+	}
+	p, err = s.ConfirmPassword(t.Context(), p, leePassword, laptop)
+	if err != nil || !p.Session.RecentAuthAt.Equal(c.now()) {
+		t.Fatalf("ConfirmPassword = %+v, %v", p, err)
+	}
+	if again, _ := s.Authenticate(t.Context(), in.Token); s.RequireRecent(again) != nil {
+		t.Fatal("the password typed is not remembered by the session")
+	}
+}
+
+// A session left open is no way to guess the password behind it: wrong
+// passwords typed to confirm one count towards the lock like any other.
+func TestConfirmingCountsTowardsTheLock(t *testing.T) {
+	gdb, c := openDB(t), newClock()
+	s := newService(gdb, c)
+	addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+	in := signIn(t, s, "lchen", leePassword, laptop)
+
+	for i := range failuresToLock - 1 {
+		if _, err := s.ConfirmPassword(t.Context(), &in.Principal, "wrong-but-long-enough", laptop); codeOf(err) != apierr.CodeValidation {
+			t.Fatalf("try %d = %v", i+1, err)
+		}
+	}
+	if _, err := s.ConfirmPassword(t.Context(), &in.Principal, "wrong-but-long-enough", laptop); codeOf(err) != apierr.CodeAccountLocked {
+		t.Fatalf("the fifth = %v", err)
+	}
+	if _, err := s.ConfirmPassword(t.Context(), &in.Principal, leePassword, laptop); codeOf(err) != apierr.CodeAccountLocked {
+		t.Fatalf("the right one while locked = %v", err)
+	}
+	// The session itself goes on: the lock is on passwords, and must not
+	// let a guesser sign the person out.
+	if _, err := s.Authenticate(t.Context(), in.Token); err != nil {
+		t.Fatalf("the session after the lock: %v", err)
+	}
+	for _, plain := range []string{"", strings.Repeat("a", 1025)} {
+		if _, err := s.ConfirmPassword(t.Context(), &in.Principal, plain, laptop); codeOf(err) != apierr.CodeValidation {
+			t.Fatalf("ConfirmPassword(%d characters) = %v", len(plain), err)
+		}
+	}
+}
+
+func TestEndedSessionsAreSwept(t *testing.T) {
+	gdb, c := openDB(t), newClock()
+	s := newService(gdb, c)
+	lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+	signIn(t, s, "lchen", leePassword, phone)
+	c.advance(IdleTimeout - time.Minute)
+	live := signIn(t, s, "lchen", leePassword, laptop)
+	c.advance(time.Minute)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		s.Run(ctx)
+		close(done)
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for len(sessionsOf(t, gdb, lee.ID)) != 1 {
+		if time.Now().After(deadline) {
+			t.Fatalf("the idle session was not swept: %+v", sessionsOf(t, gdb, lee.ID))
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	<-done
+	if rows := sessionsOf(t, gdb, lee.ID); rows[0].ID != live.Session.ID {
+		t.Fatalf("the live session was swept: %+v", rows)
+	}
+}
+
+func TestTruncate(t *testing.T) {
+	tests := []struct {
+		in   string
+		n    int
+		want string
+	}{
+		{"Safari", 10, "Safari"},
+		{"Safari", 3, "Saf"},
+		{"café", 4, "caf"},
+		{"café", 5, "café"},
+	}
+	for _, tt := range tests {
+		if got := truncate(tt.in, tt.n); got != tt.want {
+			t.Errorf("truncate(%q, %d) = %q, want %q", tt.in, tt.n, got, tt.want)
+		}
+	}
+}
+
+// With the database gone, every call fails as a fault, never as an answer a
+// page could take for a wrong password or an empty list.
+func TestWithoutTheDatabase(t *testing.T) {
+	gdb, c := openDB(t), newClock()
+	s := newService(gdb, c)
+	addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+	in := signIn(t, s, "lchen", leePassword, laptop)
+	p := &in.Principal
+	pool, err := gdb.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.Close(); err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	calls := map[string]func() error{
+		"SignIn":       func() error { _, err := s.SignIn(ctx, "lchen", leePassword, laptop); return err },
+		"Authenticate": func() error { _, err := s.Authenticate(ctx, in.Token); return err },
+		"SignOut":      func() error { return s.SignOut(ctx, p) },
+		"Sessions":     func() error { _, err := s.Sessions(ctx, p); return err },
+		"EndSession":   func() error { return s.EndSession(ctx, p, p.Session.ID+1) },
+		"EndOthers":    func() error { _, err := s.EndOtherSessions(ctx, p); return err },
+		"Confirm":      func() error { _, err := s.ConfirmPassword(ctx, p, leePassword, laptop); return err },
+		"Change": func() error {
+			_, err := s.ChangePassword(ctx, p, leePassword, "quiet-harbor-maple-88", laptop)
+			return err
+		},
+		"UpdateProfile": func() error {
+			_, err := s.UpdateProfile(ctx, p, Profile{Name: "Lee Chen", Email: "lee@harborpine.example"})
+			return err
+		},
+		"sweep": func() error { return s.sweep(ctx) },
+	}
+	for name, call := range calls {
+		t.Run(name, func(t *testing.T) {
+			if err := call(); err == nil || codeOf(err) != "" {
+				t.Fatalf("%s = %v, want a fault", name, err)
+			}
+		})
+	}
+}

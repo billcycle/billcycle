@@ -44,6 +44,11 @@ func TestConstructorStatusAndCode(t *testing.T) {
 		{"rate limited", apierr.RateLimited("x"), http.StatusTooManyRequests, apierr.CodeRateLimited},
 		{"internal", apierr.Internal(nil), http.StatusInternalServerError, apierr.CodeInternal},
 		{"unavailable", apierr.Unavailable("x"), http.StatusServiceUnavailable, apierr.CodeUnavailable},
+		{"invalid credentials", apierr.InvalidCredentials("x"), http.StatusUnauthorized, apierr.CodeInvalidCredentials},
+		{"account locked", apierr.AccountLocked("x"), http.StatusLocked, apierr.CodeAccountLocked},
+		{"temporary expired", apierr.TemporaryExpired("x"), http.StatusUnauthorized, apierr.CodeTemporaryExpired},
+		{"recent sign-in required", apierr.RecentSignInRequired("x"), http.StatusForbidden, apierr.CodeRecentSignInRequired},
+		{"password change required", apierr.PasswordChangeRequired("x"), http.StatusForbidden, apierr.CodePasswordChangeRequired},
 	}
 
 	for _, tc := range tests {
