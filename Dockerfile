@@ -78,6 +78,10 @@ LABEL org.opencontainers.image.title="BillCycle" \
 
 COPY --from=rootfs /rootfs/ /
 COPY --from=api /out/billcycle /billcycle
+# The binary has others' work built into it (the typefaces and the list of
+# common passwords), whose licences ask that their notices go with every
+# copy; NOTICE holds them.
+COPY LICENSE NOTICE /usr/share/doc/billcycle/
 
 # Numeric rather than a name, so Kubernetes' runAsNonRoot admission check can
 # verify the image runs unprivileged without resolving /etc/passwd.
