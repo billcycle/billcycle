@@ -71,7 +71,10 @@ type Staff struct {
 	Disabled     bool       `gorm:"column:disabled;not null;default:false"`
 	LastSignInAt *time.Time `gorm:"column:last_sign_in_at"`
 	CreatedAt    time.Time  `gorm:"column:created_at;not null"`
-	UpdatedAt    time.Time  `gorm:"column:updated_at;not null"`
+	// UpdatedAt is when somebody last changed the account, by the service's
+	// clock: GORM is told not to set it, as it would on every update, sign-in
+	// counters included, by its own.
+	UpdatedAt time.Time `gorm:"column:updated_at;not null;autoUpdateTime:false"`
 }
 
 // TableName is the staff table.

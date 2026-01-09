@@ -370,7 +370,19 @@ func TestWithoutTheDatabase(t *testing.T) {
 			_, err := s.UpdateProfile(ctx, p, Profile{Name: "Lee Chen", Email: "lee@harborpine.example"})
 			return err
 		},
-		"sweep": func() error { return s.sweep(ctx) },
+		"sweep":  func() error { return s.sweep(ctx) },
+		"Team":   func() error { _, err := s.Team(ctx); return err },
+		"Admins": func() error { _, err := s.Admins(ctx); return err },
+		"Add": func() error {
+			_, err := s.Add(ctx, p, NewMember{Name: "Pat Moss", Username: "pmoss", Email: "pat@harborpine.example", Role: models.RoleViewer})
+			return err
+		},
+		"AddAdminFromServer": func() error {
+			_, err := s.AddAdminFromServer(ctx, NewMember{Name: "Pat Moss", Username: "pmoss", Email: "pat@harborpine.example"})
+			return err
+		},
+		"TemporaryPasswordFromServer": func() error { _, err := s.TemporaryPasswordFromServer(ctx, "lchen"); return err },
+		"TurnOn":                      func() error { _, err := s.TurnOn(ctx, p, p.Staff.ID+1); return err },
 	}
 	for name, call := range calls {
 		t.Run(name, func(t *testing.T) {
