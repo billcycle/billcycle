@@ -14,6 +14,8 @@ release notes from pull request labels, not here.
 
 ## main / unreleased
 
+* [FEATURE] `billcycle admins` adds an Admin, or gives somebody a temporary password, on the server.
+
 ## 0.1.0 / 2026-12-07
 
 * [FEATURE] Initial release.
