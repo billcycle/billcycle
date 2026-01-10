@@ -24,5 +24,6 @@ func RegisterRoutes(public, signedIn, chosen *gin.RouterGroup, h *Handler) {
 	public.DELETE("/sessions/current", h.deleteSessionCurrent)
 	signedIn.GET("/session", h.getSession)
 	signedIn.PUT("/first-password", h.putFirstPassword)
+	signedIn.POST("/first-password/checks", h.postFirstPasswordChecks)
 	chosen.POST("/sessions/current/confirmations", h.postConfirmations)
 }

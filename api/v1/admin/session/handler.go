@@ -49,6 +49,14 @@ type firstPasswordRequest struct {
 	Password string `json:"password"`
 }
 
+// firstPasswordCheckResponse says which rules only the server can check a
+// password being chosen breaks: whether it is the temporary one, and whether
+// it is common.
+type firstPasswordCheckResponse struct {
+	IsTemporary bool `json:"is_temporary"`
+	IsCommon    bool `json:"is_common"`
+}
+
 // StaffResponse is who is signed in to admin, and what they may do: the
 // interface shows only what their permissions allow, and the server refuses
 // the rest whatever it shows.

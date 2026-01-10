@@ -17,6 +17,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"unicode/utf8"
 
 	"gorm.io/gorm"
 
@@ -89,6 +90,40 @@ func (s *Service) ChoosePassword(ctx context.Context, p *Principal, plain string
 	}
 	s.log.Info("chose a password in place of a temporary one", "username", out.Staff.Username)
 	return &out, nil
+}
+
+// FirstPasswordCheck is what CheckFirstPassword found.
+type FirstPasswordCheck struct {
+	// Temporary is set when the password is the temporary one itself.
+	Temporary bool
+	// Common is set when it is on the list of common and leaked passwords.
+	Common bool
+}
+
+// CheckFirstPassword says which of the rules only the server can check a
+// password breaks, while somebody signed in with a temporary password is
+// still typing their own, for the page to tick the rules off as they go.
+// ChoosePassword checks every rule again.
+//
+// Its length is counted by the page. A password too short or too long to be
+// chosen is neither: the common list holds none, a temporary password is
+// longer, and it is not worth a hash.
+func (s *Service) CheckFirstPassword(ctx context.Context, p *Principal, plain string) (FirstPasswordCheck, error) {
+	if !p.Staff.MustChoosePassword() {
+		return FirstPasswordCheck{}, apierr.Conflict("You have a password already. Change it on your profile.")
+	}
+	var out FirstPasswordCheck
+	if utf8.RuneCountInString(plain) < password.MinLength || len(plain) > password.MaxLength {
+		return out, nil
+	}
+	out.Common = password.IsCommon(plain)
+	switch err := s.verify(ctx, plain, p.Staff.TemporaryHash); {
+	case err == nil:
+		out.Temporary = true
+	case !errors.Is(err, password.ErrMismatch) && !errors.Is(err, password.ErrInvalidHash):
+		return FirstPasswordCheck{}, fmt.Errorf("check the password: %w", err)
+	}
+	return out, nil
 }
 
 // ChangePassword changes p's password, given their current one, and signs

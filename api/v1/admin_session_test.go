@@ -159,6 +159,25 @@ func TestATemporaryPasswordThroughTheAPI(t *testing.T) {
 		expect(t, a.do(request{method: http.MethodGet, path: path, cookie: lee}), http.StatusForbidden, "password_change_required")
 	}
 
+	// The page ticks off the rules as the password is typed.
+	checks := []struct {
+		plain                 string
+		isTemporary, isCommon bool
+	}{
+		{added.TemporaryPassword, true, false},
+		{"qwertyuiop12", false, true},
+		{leePassword, false, false},
+	}
+	for _, tt := range checks {
+		rec = a.do(request{method: http.MethodPost, path: "/api/v1/admin/first-password/checks", cookie: lee,
+			body: map[string]string{"password": tt.plain}})
+		expect(t, rec, http.StatusOK, "")
+		got := decode[map[string]bool](t, rec)
+		if got["is_temporary"] != tt.isTemporary || got["is_common"] != tt.isCommon {
+			t.Fatalf("checking %q: %s", tt.plain, rec.Body)
+		}
+	}
+
 	rec = a.do(request{method: http.MethodPut, path: "/api/v1/admin/first-password", cookie: lee,
 		body: map[string]string{"password": added.TemporaryPassword}})
 	expect(t, rec, http.StatusUnprocessableEntity, "validation_failed")

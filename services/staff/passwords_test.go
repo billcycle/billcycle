@@ -76,6 +76,39 @@ func TestChoosingAPasswordInPlaceOfATemporaryOne(t *testing.T) {
 
 // An Admin who sets another temporary password while the first page is open
 // ends that session: it cannot go on to choose the password.
+func TestCheckFirstPassword(t *testing.T) {
+	gdb, c := openDB(t), newClock()
+	s := newService(gdb, c)
+	lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+	setTemporary(t, gdb, c, lee, "maple-orbit-73-lantern")
+	in := signIn(t, s, "lchen", "maple-orbit-73-lantern", laptop)
+
+	tests := []struct {
+		name, plain string
+		want        FirstPasswordCheck
+	}{
+		{"its own", "quiet-harbor-maple-88", FirstPasswordCheck{}},
+		{"the temporary one", "maple-orbit-73-lantern", FirstPasswordCheck{Temporary: true}},
+		{"common, in any case", "QwertyUIOP12", FirstPasswordCheck{Common: true}},
+		{"too short to be either", "qwerty", FirstPasswordCheck{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := s.CheckFirstPassword(t.Context(), &in.Principal, tt.plain)
+			if err != nil || got != tt.want {
+				t.Fatalf("CheckFirstPassword(%q) = %+v, %v, want %+v", tt.plain, got, err, tt.want)
+			}
+		})
+	}
+
+	// Somebody with a password of their own changes it on their profile.
+	addStaff(t, gdb, c, "sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+	own := signIn(t, s, "sortiz", samPassword, laptop)
+	if _, err := s.CheckFirstPassword(t.Context(), &own.Principal, "quiet-harbor-maple-88"); codeOf(err) != apierr.CodeConflict {
+		t.Fatalf("with a password of their own = %v", err)
+	}
+}
+
 func TestChoosingAfterAnotherTemporaryPassword(t *testing.T) {
 	gdb, c := openDB(t), newClock()
 	s := newService(gdb, c)
