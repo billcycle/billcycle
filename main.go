@@ -44,7 +44,9 @@ import (
 	"github.com/billcycle/billcycle/initializers"
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/migrations"
+	"github.com/billcycle/billcycle/services/ratelimit"
 	"github.com/billcycle/billcycle/services/settings"
+	"github.com/billcycle/billcycle/services/staff"
 )
 
 // Version is stamped in at build time with -ldflags "-X main.Version=...".
@@ -272,11 +274,18 @@ func runContext(ctx context.Context) error {
 
 	reg := metrics.NewRegistry(Version)
 
+	// Wrong passwords are counted by address in memory, shared by whatever
+	// takes a password, so that one address trying many places is counted
+	// once.
+	limits := ratelimit.NewMemory(nil)
+	staffService := staff.New(gdb, staff.Options{Limits: limits}, log)
+
 	deps := api.Deps{
 		Config:  cfg,
 		Log:     log,
 		Metrics: reg,
 		DB:      gdb,
+		Staff:   staffService,
 	}
 
 	r := newEngine(cfg, log, reg)
@@ -297,6 +306,7 @@ func runContext(ctx context.Context) error {
 	// another, reaches whatever goes by it.
 	watchSettings(store, logLevel)
 	workers.Go(func() { store.Run(workCtx) })
+	workers.Go(func() { staffService.Run(workCtx) })
 
 	return serve(ctx, newServer(cfg, r), cfg, log)
 }

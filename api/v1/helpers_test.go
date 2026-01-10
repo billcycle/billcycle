@@ -1,0 +1,178 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package v1_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+
+	v1 "github.com/billcycle/billcycle/api/v1"
+	"github.com/billcycle/billcycle/config"
+	"github.com/billcycle/billcycle/middlewares"
+	"github.com/billcycle/billcycle/migrations"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/staff"
+	"github.com/billcycle/billcycle/services/staff/password"
+	"github.com/billcycle/billcycle/testsupport"
+)
+
+func init() { gin.SetMode(gin.TestMode) }
+
+// The people in these tests, and their passwords.
+const (
+	samPassword = "harbor-lantern-26-fig"
+	leePassword = "quiet-ledger-maple-77"
+	patPassword = "copper-meadow-81-kite"
+	kimPassword = "violet-canyon-35-reef"
+)
+
+// The browsers they use.
+const (
+	computerUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_2) AppleWebKit/605.1.15 Safari/605.1.15"
+	phoneUA    = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) Mobile/15E148 Safari/604.1"
+)
+
+// api is the version's routes over a database of the test's own, with the
+// request ID middleware in front of them, as the server has it.
+type api struct {
+	t  *testing.T
+	r  *gin.Engine
+	db *gorm.DB
+}
+
+func newAPI(t *testing.T, publicURL string) *api {
+	t.Helper()
+	gdb := testsupport.OpenDB(t)
+	if err := migrations.Run(gdb); err != nil {
+		t.Fatal(err)
+	}
+	svc := staff.New(gdb, staff.Options{}, testsupport.Logger())
+	cfg := config.Config{App: config.AppConfig{PublicURL: publicURL}}
+	r := gin.New()
+	r.Use(middlewares.RequestID(testsupport.Logger()))
+	v1.RegisterRoutes(r.Group("/api/v1"), v1.Deps{Config: cfg, Log: testsupport.Logger(), DB: gdb, Staff: svc})
+	return &api{t: t, r: r, db: gdb}
+}
+
+// member adds somebody with a password of their own.
+func (a *api) member(username, name, role, plain string) *models.Staff {
+	a.t.Helper()
+	hash, err := password.Hash(plain)
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	now := time.Now()
+	m := &models.Staff{
+		Username: username, Name: name, Email: username + "@harborpine.example", Role: role,
+		PasswordHash: hash, PasswordChangedAt: &now, CreatedAt: now, UpdatedAt: now,
+	}
+	if err := a.db.Create(m).Error; err != nil {
+		a.t.Fatal(err)
+	}
+	return m
+}
+
+// request is one call to the API.
+type request struct {
+	method, path string
+	body         any
+	cookie       *http.Cookie
+	header       map[string]string
+}
+
+func (a *api) do(req request) *httptest.ResponseRecorder {
+	a.t.Helper()
+	var body bytes.Buffer
+	if req.body != nil {
+		if err := json.NewEncoder(&body).Encode(req.body); err != nil {
+			a.t.Fatal(err)
+		}
+	}
+	r := httptest.NewRequestWithContext(a.t.Context(), req.method, req.path, &body)
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("User-Agent", computerUA)
+	for k, v := range req.header {
+		r.Header.Set(k, v)
+	}
+	if req.cookie != nil {
+		r.AddCookie(req.cookie)
+	}
+	rec := httptest.NewRecorder()
+	a.r.ServeHTTP(rec, r)
+	return rec
+}
+
+// signIn signs in from a browser, and returns the session's cookie.
+func (a *api) signIn(username, plain, userAgent string) *http.Cookie {
+	a.t.Helper()
+	rec := a.do(request{
+		method: http.MethodPost, path: "/api/v1/admin/sessions",
+		body: map[string]string{"username": username, "password": plain}, header: map[string]string{"User-Agent": userAgent},
+	})
+	if rec.Code != http.StatusCreated {
+		a.t.Fatalf("sign in as %s: %d %s", username, rec.Code, rec.Body)
+	}
+	return sessionCookie(a.t, rec)
+}
+
+// sessionCookie is the session cookie a response set.
+func sessionCookie(t *testing.T, rec *httptest.ResponseRecorder) *http.Cookie {
+	t.Helper()
+	for _, c := range rec.Result().Cookies() {
+		if strings.HasSuffix(c.Name, "billcycle_admin") {
+			return c
+		}
+	}
+	t.Fatalf("no session cookie in %v", rec.Header()["Set-Cookie"])
+	return nil
+}
+
+// decode reads a JSON body.
+func decode[T any](t *testing.T, rec *httptest.ResponseRecorder) T {
+	t.Helper()
+	var v T
+	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
+		t.Fatalf("decode %s: %v", rec.Body, err)
+	}
+	return v
+}
+
+// errorBody is the body of a refusal.
+type errorBody struct {
+	Error   string         `json:"error"`
+	Code    string         `json:"code"`
+	Details map[string]any `json:"details"`
+}
+
+// expect fails unless rec has the status and, when code is given, the error
+// code.
+func expect(t *testing.T, rec *httptest.ResponseRecorder, status int, code string) {
+	t.Helper()
+	if rec.Code != status {
+		t.Fatalf("status %d, want %d: %s", rec.Code, status, rec.Body)
+	}
+	if code != "" {
+		if got := decode[errorBody](t, rec).Code; got != code {
+			t.Fatalf("code %q, want %q: %s", got, code, rec.Body)
+		}
+	}
+}

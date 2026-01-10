@@ -25,8 +25,12 @@ import (
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
+	"github.com/billcycle/billcycle/api/v1/admin/profile"
+	"github.com/billcycle/billcycle/api/v1/admin/session"
+	"github.com/billcycle/billcycle/api/v1/admin/team"
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/middlewares"
+	"github.com/billcycle/billcycle/services/staff"
 )
 
 // Deps is everything the version needs, constructed in main and passed down.
@@ -37,32 +41,46 @@ type Deps struct {
 	Config config.Config
 	Log    *slog.Logger
 	DB     *gorm.DB
+	// Staff signs staff in to admin, and keeps the team.
+	Staff *staff.Service
 }
 
 // RegisterRoutes mounts every v1 resource on g.
 //
-// The tiers are the security model of the whole API, and they are expressed
-// once, here. The skeleton has no authentication yet, so both tiers are open;
-// when auth lands, `read` gains RequireAuth and `write` gains a role check, and
-// every endpoint inherits the change by where it is registered:
+// The groups are the security model of the whole API, and they are
+// expressed once, here:
 //
-//	public  no credential at all
-//	read    authenticated — the default tier
-//	write   read, plus a role that may change things
+//	public    no credential at all
+//	signedIn  an admin session, even one opened with a temporary password
+//	chosen    an admin session with a password of its own
+//	can(p)    chosen, and a role that allows p (services/staff/roles.go)
+//	recent(p) can(p), and the password typed in the last fifteen minutes
 //
 // Middleware goes on the group, never on the individual route. A new endpoint
-// therefore inherits a tier by where it is registered, and getting that wrong
-// makes it stricter rather than more permissive.
+// therefore inherits its access by where it is registered, and getting that
+// wrong makes it stricter rather than more permissive.
 //
-// Beneath every tier, each answer is marked never to be kept, and a browser's
+// Beneath every group, each answer is marked never to be kept, and a browser's
 // request that would change something is refused when another site sent it
 // (middlewares.CrossOrigin).
 func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	api := g.Group("", middlewares.NoStore(), middlewares.CrossOrigin())
-	read := api.Group("")
-	write := read.Group("")
+	cookies := middlewares.Cookies{Secure: d.Config.App.SecureCookies()}
 
-	// One line per resource package, on the tiers it needs. There are none
-	// yet; the first arrive with the settings.
-	_, _ = read, write
+	admin := api.Group("/admin")
+	public := admin.Group("", middlewares.OptionalStaff(d.Staff, cookies))
+	signedIn := admin.Group("", middlewares.RequireStaff(d.Staff, cookies))
+	chosen := signedIn.Group("", middlewares.RequireChosenPassword())
+	can := func(p staff.Permission) *gin.RouterGroup {
+		return chosen.Group("", middlewares.RequirePermission(p))
+	}
+	recent := func(p staff.Permission) *gin.RouterGroup {
+		return can(p).Group("", middlewares.RequireRecent(d.Staff))
+	}
+
+	// One line per resource package, on the groups it needs.
+	session.RegisterRoutes(public, signedIn, chosen, session.NewHandler(d.Staff, cookies))
+	profile.RegisterRoutes(chosen, profile.NewHandler(d.Staff))
+	team.RegisterRoutes(can(staff.SeeSettings), recent(staff.TeamSettings), recent(staff.ResetPasswords),
+		team.NewHandler(d.Staff))
 }

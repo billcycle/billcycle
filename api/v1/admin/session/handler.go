@@ -1,0 +1,104 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Package session is signing in to admin and out of it: the session, the
+// password asked for again, and the password chosen in place of a temporary
+// one.
+package session
+
+import (
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/billcycle/billcycle/middlewares"
+	"github.com/billcycle/billcycle/services/staff"
+)
+
+// Handler serves admin sign-in.
+type Handler struct {
+	staff   *staff.Service
+	cookies middlewares.Cookies
+}
+
+// NewHandler returns the handler.
+func NewHandler(s *staff.Service, cookies middlewares.Cookies) *Handler {
+	return &Handler{staff: s, cookies: cookies}
+}
+
+type signInRequest struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
+
+type confirmationRequest struct {
+	Password string `json:"password"`
+}
+
+type firstPasswordRequest struct {
+	Password string `json:"password"`
+}
+
+// StaffResponse is who is signed in to admin, and what they may do: the
+// interface shows only what their permissions allow, and the server refuses
+// the rest whatever it shows.
+type StaffResponse struct {
+	ID          uint64   `json:"id"`
+	Username    string   `json:"username"`
+	Name        string   `json:"name"`
+	Email       string   `json:"email"`
+	Role        string   `json:"role"`
+	Permissions []string `json:"permissions"`
+	// PasswordChangedAt is when they last chose a password, for the
+	// profile; null before they have.
+	PasswordChangedAt *time.Time `json:"password_changed_at"`
+	// RecentUntil is when the password last typed stops counting as recent,
+	// so the interface can ask for it before a change that needs it rather
+	// than after; null when it does not count now.
+	RecentUntil *time.Time `json:"recent_until"`
+	// MustChoosePassword is a session opened with a temporary password,
+	// which may do nothing else until a password is chosen.
+	MustChoosePassword bool `json:"must_choose_password"`
+	// TemporarySetBy is who set that temporary password, for the page that
+	// asks for a new one; empty when it was set on the server.
+	TemporarySetBy string `json:"temporary_set_by,omitempty"`
+}
+
+type sessionResponse struct {
+	Staff StaffResponse `json:"staff"`
+}
+
+// newSessionResponse maps a signed-in member of staff.
+func newSessionResponse(p *staff.Principal, now time.Time) sessionResponse {
+	perms := p.Permissions()
+	out := StaffResponse{
+		ID: p.Staff.ID, Username: p.Staff.Username, Name: p.Staff.Name, Email: p.Staff.Email, Role: p.Staff.Role,
+		Permissions: make([]string, 0, len(perms)), PasswordChangedAt: p.Staff.PasswordChangedAt,
+		MustChoosePassword: p.Staff.MustChoosePassword(),
+	}
+	for _, perm := range perms {
+		out.Permissions = append(out.Permissions, string(perm))
+	}
+	if out.MustChoosePassword {
+		out.TemporarySetBy = p.Staff.TemporarySetBy
+	}
+	if until := p.RecentUntil(); now.Before(until) {
+		out.RecentUntil = &until
+	}
+	return sessionResponse{Staff: out}
+}
+
+// client is the browser asking, as the service records it.
+func client(c *gin.Context) staff.Client {
+	return staff.Client{IP: c.ClientIP(), UserAgent: c.Request.UserAgent()}
+}
