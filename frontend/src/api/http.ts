@@ -38,10 +38,12 @@ export function isRefusal(e: unknown, code: string): e is ApiError {
   return e instanceof ApiError && e.code === code;
 }
 
-// Who hears that the server answered 401, which is how it says a session has ended, and for which call. Staff and
-// customers sign in separately, and a 401 from one session says nothing of the other: the path tells them apart. The
-// stores that keep who is signed in listen, and so does the router; this file can import neither, because they import
-// it.
+// Who hears that the server answered 401 unauthorized, which is how it says a session has ended, and for which call.
+// Staff and customers sign in separately, and a 401 from one session says nothing of the other: the path tells them
+// apart. The stores that keep who is signed in listen; this file cannot import them, because they import it.
+//
+// A 401 with another code is a sign-in refused (a wrong password, a temporary password that has expired), which ends no
+// session, and is the sign-in page's to say.
 const unauthorizedListeners: ((path: string) => void)[] = [];
 
 // onUnauthorized adds a listener, and returns what removes it again.
@@ -55,10 +57,16 @@ export function onUnauthorized(listener: (path: string) => void): () => void {
   };
 }
 
+// refusedField is the field of a form the server named when it refused what was typed in it (a 422's details.field), so
+// that the page can say what went wrong under that field. It is empty when the server named none.
+export function refusedField(e: unknown): string {
+  return e instanceof ApiError && typeof e.details.field === "string" ? e.details.field : "";
+}
+
 // refusal is the ApiError for a refused request. It is exported for a request made without call(), such as an upload
 // that reports its progress.
 export function refusal(path: string, status: number, statusText: string, data: Refused): ApiError {
-  if (status === 401) {
+  if (status === 401 && data.code === "unauthorized") {
     for (const listener of [...unauthorizedListeners]) {
       listener(path);
     }
