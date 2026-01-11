@@ -39,6 +39,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 )
 
@@ -58,7 +59,7 @@ type Options struct {
 	// Poll is how often the table is read for other instances' changes; zero
 	// is 15 seconds.
 	Poll time.Duration
-	// Now is the clock; nil means time.Now.
+	// Now is the clock; nil means db.Now, the time in UTC.
 	Now func() time.Time
 }
 
@@ -89,7 +90,7 @@ type Service struct {
 func New(gdb *gorm.DB, opts Options, log *slog.Logger) *Service {
 	now := opts.Now
 	if now == nil {
-		now = time.Now
+		now = db.Now
 	}
 	if opts.Poll <= 0 {
 		opts.Poll = defaultPoll

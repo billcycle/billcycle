@@ -35,6 +35,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/ratelimit"
@@ -91,7 +92,7 @@ type Options struct {
 	// Limits counts wrong passwords by address. Nil makes one for the
 	// service alone.
 	Limits *ratelimit.Memory
-	// Now is the clock; nil means time.Now.
+	// Now is the clock; nil means db.Now, the time in UTC.
 	Now func() time.Time
 }
 
@@ -111,7 +112,7 @@ type Service struct {
 func New(gdb *gorm.DB, opts Options, log *slog.Logger) *Service {
 	now := opts.Now
 	if now == nil {
-		now = time.Now
+		now = db.Now
 	}
 	limits := opts.Limits
 	if limits == nil {
