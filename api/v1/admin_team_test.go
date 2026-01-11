@@ -71,7 +71,8 @@ func TestRunningTheTeam(t *testing.T) {
 	team := decode[struct {
 		Items []memberBody `json:"items"`
 	}](t, rec).Items
-	if len(team) != 2 || team[0].Username != "lchen" || team[0].LockedUntil == nil {
+	// The Admin is listed first, and the Viewer after.
+	if len(team) != 2 || team[0].Username != "sortiz" || team[1].Username != "lchen" || team[1].LockedUntil == nil {
 		t.Fatalf("team %s", rec.Body)
 	}
 	rec = a.do(request{method: http.MethodDelete, path: path + "/lock", cookie: sam})

@@ -364,13 +364,23 @@ func TestTurnOffAndOn(t *testing.T) {
 	}
 }
 
+// The team is listed by role, Admins first, and by name within each role.
 func TestTheTeam(t *testing.T) {
 	gdb, c := openDB(t), newClock()
 	s := newService(gdb, c)
+	addStaff(t, gdb, c, "vkaur", "Vik Kaur", models.RoleViewer, leePassword)
 	addStaff(t, gdb, c, "sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
 	addStaff(t, gdb, c, "arivera", "Alex Rivera", models.RoleBilling, leePassword)
+	addStaff(t, gdb, c, "blin", "Bea Lin", models.RoleAdmin, leePassword)
 	team, err := s.Team(t.Context())
-	if err != nil || len(team) != 2 || team[0].Name != "Alex Rivera" || team[1].Name != "Sam Ortiz" {
-		t.Fatalf("Team = %+v, %v", team, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, m := range team {
+		names = append(names, m.Name)
+	}
+	if want := []string{"Bea Lin", "Sam Ortiz", "Alex Rivera", "Vik Kaur"}; !slices.Equal(names, want) {
+		t.Fatalf("Team = %v, want %v", names, want)
 	}
 }

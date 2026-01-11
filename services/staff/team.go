@@ -14,10 +14,12 @@
 package staff
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"time"
 
 	"gorm.io/gorm"
@@ -60,13 +62,20 @@ type WithTemporary struct {
 	SignedOut int
 }
 
-// Team is everyone who can sign in to admin, and everyone turned off, by
-// name.
+// Team is everyone who can sign in to admin, and everyone turned off. The
+// Admins come first and the Viewers last, in the order the Roles page lists the
+// roles, and each role's people are in name order.
 func (s *Service) Team(ctx context.Context) ([]models.Staff, error) {
 	var team []models.Staff
 	if err := s.db.WithContext(ctx).Order("name").Order("id").Find(&team).Error; err != nil {
 		return nil, fmt.Errorf("read the team: %w", err)
 	}
+	// The roles' order is kept in the code (Roles), so the database cannot sort
+	// by it. They are sorted here, after the query, and a stable sort keeps the
+	// name order within each role.
+	slices.SortStableFunc(team, func(a, b models.Staff) int {
+		return cmp.Compare(slices.Index(Roles, a.Role), slices.Index(Roles, b.Role))
+	})
 	return team, nil
 }
 
