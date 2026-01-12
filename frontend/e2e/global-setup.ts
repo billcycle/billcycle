@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { ADDRESS, PORT } from "./server";
+import { ADDRESS, ADMIN, PORT } from "./server";
 
 // Starts the server the tests run against, and returns what stops it. It is the binary that make build makes, with the
 // interface built into it (BILLCYCLE_BIN names another), on a database of its own in a folder that is thrown away
-// afterwards.
+// afterwards. The database starts with its first Admin (ADMIN), who has chosen their password.
 export default async function startServer(): Promise<() => Promise<void>> {
   const binary = process.env.BILLCYCLE_BIN ?? path.resolve(import.meta.dirname, "../../build/bin/billcycle");
   if (!existsSync(binary)) {
@@ -22,6 +22,13 @@ export default async function startServer(): Promise<() => Promise<void>> {
   }
 
   const directory = mkdtempSync(path.join(tmpdir(), "billcycle-e2e-"));
+  let temporary: string;
+  try {
+    temporary = addAdmin(binary, directory);
+  } catch (error) {
+    rmSync(directory, { recursive: true, force: true });
+    throw error;
+  }
   const log = path.join(directory, "server.log");
   // The server writes its log to the file itself, so nothing here has to keep up with it.
   const out = openSync(log, "a");
@@ -48,6 +55,7 @@ export default async function startServer(): Promise<() => Promise<void>> {
 
   try {
     await ready(server, () => exited);
+    await chooseAdminPassword(temporary);
   } catch (error) {
     const said = existsSync(log) ? readFileSync(log, "utf8").slice(-4000) : "";
     await stop();
@@ -71,6 +79,46 @@ function environment(directory: string): NodeJS.ProcessEnv {
     LOG_FORMAT: "json",
     LOG_LEVEL: "info",
   };
+}
+
+// addAdmin adds the first Admin on the command line, as somebody installing BillCycle does, and returns the temporary
+// password it shows them. It runs before the server starts, on the database the server then opens.
+function addAdmin(binary: string, directory: string): string {
+  const shown = execFileSync(binary, ["admins", "add", ADMIN.username, "--name", ADMIN.name, "--email", ADMIN.email], {
+    cwd: directory,
+    env: environment(directory),
+    encoding: "utf8",
+  });
+  const temporary = /shown this once:\s+(\S+)/.exec(shown)?.[1];
+  if (!temporary) {
+    throw new Error(`billcycle admins add showed no temporary password:\n${shown}`);
+  }
+  return temporary;
+}
+
+// chooseAdminPassword signs the first Admin in with their temporary password and chooses their own, as their first
+// sign-in does. The session's cookie is carried by hand: there is no browser here to keep it.
+async function chooseAdminPassword(temporary: string): Promise<void> {
+  const signedIn = await fetch(`${ADDRESS}/api/v1/admin/sessions`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username: ADMIN.username, password: temporary }),
+  });
+  if (!signedIn.ok) {
+    throw new Error(`the first Admin could not sign in: ${signedIn.status} ${await signedIn.text()}`);
+  }
+  const cookie = signedIn.headers
+    .getSetCookie()
+    .map((c) => c.split(";")[0])
+    .join("; ");
+  const chosen = await fetch(`${ADDRESS}/api/v1/admin/first-password`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", Cookie: cookie },
+    body: JSON.stringify({ password: ADMIN.password }),
+  });
+  if (!chosen.ok) {
+    throw new Error(`the first Admin could not choose a password: ${chosen.status} ${await chosen.text()}`);
+  }
 }
 
 // ready waits for the server to answer, which takes a moment after it is started, and gives up at once if it stops,
