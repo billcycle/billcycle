@@ -25,6 +25,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/billcycle/billcycle/middlewares/response"
+	"github.com/billcycle/billcycle/services/audit"
 )
 
 // HeaderRequestID is the header a request ID is read from and written back on.
@@ -47,6 +48,10 @@ func RequestID(log *slog.Logger) gin.HandlerFunc {
 
 		c.Set(response.RequestIDKey, id)
 		c.Header(HeaderRequestID, id)
+		// The trail stamps what a request changes with its ID and the
+		// address it came from, read from the request's context, so that a
+		// service needs neither passed to it.
+		c.Request = c.Request.WithContext(audit.WithRequest(c.Request.Context(), id, c.ClientIP()))
 
 		c.Set(response.LoggerKey, log.With(
 			"request_id", id,

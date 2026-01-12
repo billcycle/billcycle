@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: Apache-2.0
+// The calls Team and Roles make, with what they answer (api/v1/admin/team).
+
+import { call } from "@/api/http";
+import type { Permission, Role } from "@/stores/adminSession";
+
+// Temporary is a temporary password an Admin set, which its holder has not yet replaced (TemporaryResponse).
+export interface Temporary {
+  // Who set it; empty when it was set on the server.
+  set_by: string;
+  set_at: string | null;
+  expires_at: string | null;
+  // When it was signed in with: it works once.
+  used_at: string | null;
+}
+
+// Member is somebody on the team (MemberResponse).
+export interface Member {
+  id: number;
+  username: string;
+  name: string;
+  email: string;
+  role: Role;
+  disabled: boolean;
+  locked_until: string | null;
+  temporary?: Temporary | null;
+  last_sign_in_at: string | null;
+  created_at: string;
+}
+
+// WithTemporary is a member given a temporary password, which is shown this once (withTemporaryResponse).
+export interface WithTemporary {
+  member: Member;
+  temporary_password: string;
+  // How many browsers they were signed out of.
+  signed_out: number;
+}
+
+// The areas the permissions are grouped in, by the names the API gives them.
+export type Area = "customers" | "documents" | "money" | "work" | "records" | "settings";
+
+// Roles is what each role may do, and the areas that group what may be done (rolesResponse).
+export interface Roles {
+  roles: { role: Role; permissions: Permission[] }[];
+  areas: { area: Area; permissions: Permission[] }[];
+}
+
+// NewMember is somebody being added.
+export interface NewMember {
+  name: string;
+  username: string;
+  email: string;
+  role: Role;
+}
+
+export async function getTeam(signal?: AbortSignal): Promise<Member[]> {
+  return (await call<{ items: Member[] }>("GET", "/admin/team", undefined, signal)).items;
+}
+
+export function getRoles(signal?: AbortSignal): Promise<Roles> {
+  return call<Roles>("GET", "/admin/roles", undefined, signal);
+}
+
+export function addMember(member: NewMember): Promise<WithTemporary> {
+  return call<WithTemporary>("POST", "/admin/team", member);
+}
+
+export function setRole(id: number, role: Role): Promise<Member> {
+  return call<Member>("PATCH", `/admin/team/${id}`, { role });
+}
+
+export function setDisabled(id: number, disabled: boolean): Promise<Member> {
+  return call<Member>("PATCH", `/admin/team/${id}`, { disabled });
+}
+
+export function unlock(id: number): Promise<Member> {
+  return call<Member>("DELETE", `/admin/team/${id}/lock`);
+}
+
+export function setTemporaryPassword(id: number): Promise<WithTemporary> {
+  return call<WithTemporary>("POST", `/admin/team/${id}/temporary-password`);
+}

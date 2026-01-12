@@ -7,7 +7,9 @@ import AppToasts from "@/components/AppToasts.vue";
 import { useTabTitle } from "@/composables/useTabTitle";
 
 // The frame round every page: the skip link, the page, and the notices. Each page brings its own shell (the admin rail,
-// the portal's account card, or the bare page for sign-in and setup), so nothing more is drawn here.
+// the portal's account card, or the bare page for sign-in and setup), and each shell marks its own main region
+// (<main id="main">), which the skip link leads to: the rail and the bar are not the page's content, so they are not in
+// it.
 const { t } = useI18n();
 useTabTitle();
 </script>
@@ -15,8 +17,6 @@ useTabTitle();
 <template>
   <!-- The first thing a keyboard reaches, so that nothing has to be tabbed through to get to the page. -->
   <a class="visually-hidden-focusable" href="#main">{{ t("app.skipToContent") }}</a>
-  <main id="main" tabindex="-1">
-    <RouterView />
-  </main>
+  <RouterView />
   <AppToasts />
 </template>

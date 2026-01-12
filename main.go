@@ -44,7 +44,9 @@ import (
 	"github.com/billcycle/billcycle/initializers"
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/migrations"
+	"github.com/billcycle/billcycle/services/ratelimit"
 	"github.com/billcycle/billcycle/services/settings"
+	"github.com/billcycle/billcycle/services/staff"
 )
 
 // Version is stamped in at build time with -ldflags "-X main.Version=...".
@@ -88,6 +90,13 @@ func handleArgs(args []string) (code int, handled bool) {
 
 	case "healthcheck":
 		return healthcheck(), true
+
+	case "admins":
+		// Run on the server (cli.go), on the configured database directly,
+		// whether or not a server is running against it; a Ctrl-C ends it.
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+		defer stop()
+		return runAdmins(ctx, args[1:], os.Stdin, os.Stdout, os.Stderr), true
 	}
 	return 0, false
 }
@@ -97,6 +106,14 @@ func printUsage() {
 
 Usage:
   billcycle                 run the server
+  billcycle admins          list the Admins, and whether each can sign in
+  billcycle admins add USERNAME --name NAME --email EMAIL
+                            add an Admin, with a temporary password to sign in
+                            with once: the first, or the way back in
+  billcycle admins password USERNAME
+                            give USERNAME a temporary password in place of their
+                            own, signing them out everywhere, lifting any lock
+                            and turning them on: for a lost Admin password
   billcycle healthcheck     probe /health on ADDR; exit 0 if healthy
   billcycle --version       print the version
   billcycle --help          print this message
@@ -257,11 +274,18 @@ func runContext(ctx context.Context) error {
 
 	reg := metrics.NewRegistry(Version)
 
+	// Wrong passwords are counted by address in memory, shared by whatever
+	// takes a password, so that one address trying many places is counted
+	// once.
+	limits := ratelimit.NewMemory(nil)
+	staffService := staff.New(gdb, staff.Options{Limits: limits}, log)
+
 	deps := api.Deps{
 		Config:  cfg,
 		Log:     log,
 		Metrics: reg,
 		DB:      gdb,
+		Staff:   staffService,
 	}
 
 	r := newEngine(cfg, log, reg)
@@ -282,6 +306,7 @@ func runContext(ctx context.Context) error {
 	// another, reaches whatever goes by it.
 	watchSettings(store, logLevel)
 	workers.Go(func() { store.Run(workCtx) })
+	workers.Go(func() { staffService.Run(workCtx) })
 
 	return serve(ctx, newServer(cfg, r), cfg, log)
 }

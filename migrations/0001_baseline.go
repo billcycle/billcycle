@@ -33,6 +33,10 @@ func baselineTables() []any {
 		// Who did what, written with each change it describes
 		// (services/audit).
 		&models.Activity{},
+		// Who signs in to admin, and the browsers they are signed in on
+		// (services/staff).
+		&models.Staff{},
+		&models.StaffSession{},
 	}
 }
 

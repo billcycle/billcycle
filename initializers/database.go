@@ -71,8 +71,9 @@ func InitDatabase(ctx context.Context, cfg config.Config, log *slog.Logger) (*go
 		DisableAutomaticPing: true,
 
 		// UTC everywhere, so a server moved between hosts does not start
-		// writing timestamps in a different zone from the ones already stored.
-		NowFunc: func() time.Time { return time.Now().UTC() },
+		// writing timestamps in a different zone from the ones already stored,
+		// and SQLite's text comparisons of them hold (db.Now).
+		NowFunc: db.Now,
 	}
 
 	if cfg.Database.Driver == config.DriverSQLite {

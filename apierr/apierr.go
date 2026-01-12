@@ -45,6 +45,13 @@ const (
 	CodeRateLimited  Code = "rate_limited"
 	CodeInternal     Code = "internal_error"
 	CodeUnavailable  Code = "unavailable"
+
+	// Signing in, each of which the sign-in pages answer in their own way.
+	CodeInvalidCredentials     Code = "invalid_credentials" //nolint:gosec // an error code, not a credential
+	CodeAccountLocked          Code = "account_locked"
+	CodeTemporaryExpired       Code = "temporary_password_expired" //nolint:gosec // an error code, not a credential
+	CodeRecentSignInRequired   Code = "recent_sign_in_required"
+	CodePasswordChangeRequired Code = "password_change_required" //nolint:gosec // an error code, not a credential
 )
 
 // Error is an API-level failure: something a client can be told about.
@@ -166,4 +173,36 @@ func Internal(err error) *Error {
 // Unavailable means a dependency the request needed is down.
 func Unavailable(format string, args ...any) *Error {
 	return &Error{Code: CodeUnavailable, Status: http.StatusServiceUnavailable, Message: fmt.Sprintf(format, args...)}
+}
+
+// InvalidCredentials is a username and password that do not go together. It
+// never says which of the two is wrong: that would tell a guesser which
+// usernames exist.
+func InvalidCredentials(format string, args ...any) *Error {
+	return &Error{Code: CodeInvalidCredentials, Status: http.StatusUnauthorized, Message: fmt.Sprintf(format, args...)}
+}
+
+// AccountLocked is an account that takes no password for now, after too many
+// wrong ones. Its details say until when, for the page to say so.
+func AccountLocked(format string, args ...any) *Error {
+	return &Error{Code: CodeAccountLocked, Status: http.StatusLocked, Message: fmt.Sprintf(format, args...)}
+}
+
+// TemporaryExpired is a temporary password typed right, but after it stopped
+// working: too late, or a second time. Separate from InvalidCredentials, as
+// the page then says who can set a new one rather than "try again".
+func TemporaryExpired(format string, args ...any) *Error {
+	return &Error{Code: CodeTemporaryExpired, Status: http.StatusUnauthorized, Message: fmt.Sprintf(format, args...)}
+}
+
+// RecentSignInRequired is a change that needs the password typed lately, in a
+// session that has not. The interface asks for it and sends the change again.
+func RecentSignInRequired(format string, args ...any) *Error {
+	return &Error{Code: CodeRecentSignInRequired, Status: http.StatusForbidden, Message: fmt.Sprintf(format, args...)}
+}
+
+// PasswordChangeRequired is a session opened with a temporary password, which
+// may do nothing until its own password is chosen.
+func PasswordChangeRequired(format string, args ...any) *Error {
+	return &Error{Code: CodePasswordChangeRequired, Status: http.StatusForbidden, Message: fmt.Sprintf(format, args...)}
 }

@@ -23,7 +23,7 @@ const { t } = useI18n();
   <div class="bc-bare">
     <!-- A flex box, so that the logo's own box is the link's, with no line of text round it to make it taller. -->
     <RouterLink to="/" class="d-inline-flex" :aria-label="app.name"><BaseLogo class="lg" /></RouterLink>
-    <slot />
+    <main id="main" class="bc-bare-main" tabindex="-1"><slot /></main>
     <footer class="bc-bare-foot">
       <span class="d-inline-flex align-items-center gap-2">{{ t("theme.label") }} <ThemeChoice /></span>
     </footer>

@@ -23,7 +23,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"time"
 
 	"gorm.io/driver/mysql"
 	"gorm.io/driver/postgres"
@@ -60,7 +59,7 @@ func OpenDB(t *testing.T) *gorm.DB {
 		TranslateError:         true,
 		SkipDefaultTransaction: true,
 		NamingStrategy:         schema.NamingStrategy{SingularTable: false},
-		NowFunc:                func() time.Time { return time.Now().UTC() },
+		NowFunc:                db.Now,
 	}
 
 	var (

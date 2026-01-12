@@ -5,16 +5,16 @@ import { expect, test } from "@playwright/test";
 // holds across a reload, and an address that leads nowhere says so. These hold for every page that comes later, so they
 // are tested once here.
 
-// The two pages, the site's and admin's, each at its front page.
+// The two pages, the site's and admin's, each at its front page. Admin's front page, for nobody signed in, is its sign-in.
 const pages = [
-  { name: "the site's page", address: "/" },
-  { name: "admin's page", address: "/admin/" },
+  { name: "the site's page", address: "/", heading: "BillCycle" },
+  { name: "admin's page", address: "/admin/", heading: "Staff sign-in" },
 ];
 
 // Each page sets the colour mode with an inline script, which the server's policy allows by a hash it works out from the
 // page as built, and no other inline script. A hash the server worked out other than as the browser does would block
 // that script, and the browser would report it here.
-for (const { name, address } of pages) {
+for (const { name, address, heading } of pages) {
   test(`${name} runs under the security policy and breaks none of it`, async ({ page }) => {
     await page.addInitScript(() => {
       const seen: string[] = [];
@@ -23,7 +23,7 @@ for (const { name, address } of pages) {
     });
     const response = await page.goto(address);
     expect(response?.headers()["content-security-policy"]).toMatch(/(^|; )script-src 'self'( 'sha256-[^']+')+(;|$)/);
-    await expect(page.getByRole("heading", { level: 1, name: "BillCycle" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
     expect(await page.evaluate(() => (window as unknown as { violations: string[] }).violations)).toEqual([]);
   });
 }
@@ -31,19 +31,21 @@ for (const { name, address } of pages) {
 test("admin is a page of its own, under /admin, with every address under it", async ({ page }) => {
   for (const address of ["/admin", "/admin/"]) {
     await page.goto(address);
-    await expect(page.getByRole("heading", { level: 1, name: "BillCycle" })).toBeVisible();
+    // Nobody is signed in, so admin's front page is its sign-in.
+    await expect(page.getByRole("heading", { level: 1, name: "Staff sign-in" })).toBeVisible();
     // The base its router reads, which the server writes into admin's page and into no other.
     await expect(page.locator('meta[name="billcycle-admin-base"]')).toHaveAttribute("content", "/admin/");
   }
+  // A page that is not there says so to anybody, signed in or not.
   await page.goto("/admin/invoices/INV-2026-9999");
   await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
   await expect(page.locator('meta[name="billcycle-admin-base"]')).toHaveAttribute("content", "/admin/");
-  // Its ways on stay in admin: its own words, and the logo, lead to admin's front page.
+  // Its ways on stay in admin: its own words, and the logo, lead to admin's front page, and so to its sign-in.
   await page.getByRole("link", { name: "Go to the home page" }).click();
-  await expect(page).toHaveURL("/admin/");
+  await expect(page).toHaveURL(/\/admin\/sign-in\?next=/);
   await page.goto("/admin/invoices/INV-2026-9999");
   await page.getByRole("link", { name: "BillCycle" }).click();
-  await expect(page).toHaveURL("/admin/");
+  await expect(page).toHaveURL(/\/admin\/sign-in\?next=/);
 
   // The site's page is not admin's, even at an address that begins as admin's does.
   await page.goto("/administrators");

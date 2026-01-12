@@ -1,0 +1,228 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package staff
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/db"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/utils"
+)
+
+// startSession begins a session for an account, in tx, and returns it with
+// the token for its cookie.
+func startSession(ctx context.Context, tx *gorm.DB, staffID uint64, client Client, now time.Time) (models.StaffSession, string, error) {
+	token := utils.NewToken()
+	sess := models.StaffSession{
+		StaffID: staffID, TokenHash: utils.HashToken(token),
+		// Set here rather than left to GORM, which would take the wall
+		// clock: the session's age is measured against it.
+		CreatedAt: now, LastSeenAt: now, ExpiresAt: now.Add(SessionMaxAge), RecentAuthAt: now,
+		IPAddress: truncate(client.IP, 45), UserAgent: truncate(client.UserAgent, 255),
+	}
+	if err := tx.WithContext(ctx).Create(&sess).Error; err != nil {
+		return models.StaffSession{}, "", fmt.Errorf("start the session: %w", err)
+	}
+	return sess, token, nil
+}
+
+// Authenticate finds who a session cookie belongs to. A session ends at its
+// maximum age, or once it has gone unused for IdleTimeout, and with the
+// account that is turned off.
+func (s *Service) Authenticate(ctx context.Context, token string) (*Principal, error) {
+	signIn := apierr.Unauthorized("Sign in to go on.")
+	if token == "" {
+		return nil, signIn
+	}
+	var sess models.StaffSession
+	err := s.db.WithContext(ctx).Where("token_hash = ?", utils.HashToken(token)).First(&sess).Error
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return nil, signIn
+	case err != nil:
+		return nil, fmt.Errorf("read the session: %w", err)
+	}
+	now := s.now()
+	if ended(sess, now) {
+		if err := s.db.WithContext(ctx).Delete(&models.StaffSession{}, sess.ID).Error; err != nil {
+			s.log.Warn("could not delete an ended session", "error", err)
+		}
+		return nil, signIn
+	}
+	var a models.Staff
+	if err := s.db.WithContext(ctx).First(&a, sess.StaffID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, signIn
+		}
+		return nil, fmt.Errorf("read the account: %w", err)
+	}
+	if a.Disabled {
+		if err := s.db.WithContext(ctx).Where("staff_id = ?", a.ID).Delete(&models.StaffSession{}).Error; err != nil {
+			s.log.Warn("could not end a turned-off account's sessions", "error", err)
+		}
+		return nil, signIn
+	}
+	if now.Sub(sess.LastSeenAt) >= touchEvery {
+		sess.LastSeenAt = now
+		if err := s.db.WithContext(ctx).Model(&models.StaffSession{}).Where("id = ?", sess.ID).
+			Update("last_seen_at", now).Error; err != nil {
+			return nil, fmt.Errorf("note the session's use: %w", err)
+		}
+	}
+	return &Principal{Staff: a, Session: sess}, nil
+}
+
+// ended reports whether a session has passed either of its limits at now.
+// The maximum age is counted from when it began, so a shorter limit applies
+// to sessions already running as well.
+func ended(sess models.StaffSession, now time.Time) bool {
+	ends := sess.ExpiresAt
+	if byNow := sess.CreatedAt.Add(SessionMaxAge); byNow.Before(ends) {
+		ends = byNow
+	}
+	return !now.Before(ends) || !now.Before(sess.LastSeenAt.Add(IdleTimeout))
+}
+
+// SignOut ends the session p is signed in with.
+func (s *Service) SignOut(ctx context.Context, p *Principal) error {
+	if err := s.db.WithContext(ctx).Delete(&models.StaffSession{}, p.Session.ID).Error; err != nil {
+		return fmt.Errorf("end the session: %w", err)
+	}
+	return nil
+}
+
+// Sessions are where p is signed in, the newest first, with the sessions
+// that have ended left out.
+func (s *Service) Sessions(ctx context.Context, p *Principal) ([]models.StaffSession, error) {
+	var rows []models.StaffSession
+	if err := s.db.WithContext(ctx).Where("staff_id = ?", p.Staff.ID).
+		Order("created_at DESC").Order("id DESC").Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("read the sessions: %w", err)
+	}
+	now := s.now()
+	live := rows[:0]
+	for _, r := range rows {
+		if !ended(r, now) {
+			live = append(live, r)
+		}
+	}
+	return live, nil
+}
+
+// EndSession signs p out of another of their sessions. Their own is ended
+// with SignOut, which also clears its cookie.
+func (s *Service) EndSession(ctx context.Context, p *Principal, id uint64) error {
+	if id == p.Session.ID {
+		return apierr.Validation("That is the session you are using now: sign out to end it.")
+	}
+	res := s.db.WithContext(ctx).Where("id = ? AND staff_id = ?", id, p.Staff.ID).Delete(&models.StaffSession{})
+	if res.Error != nil {
+		return fmt.Errorf("end the session: %w", res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return apierr.NotFound("That session has already ended.")
+	}
+	return nil
+}
+
+// EndOtherSessions signs p out everywhere but here, and says how many
+// sessions that ended.
+func (s *Service) EndOtherSessions(ctx context.Context, p *Principal) (int, error) {
+	now := s.now()
+	var n int
+	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
+		ended, err := endOthers(ctx, tx, p.Staff.ID, p.Session.ID)
+		if err != nil {
+			return err
+		}
+		n = len(ended)
+		if n == 0 {
+			return nil
+		}
+		return audit.Record(ctx, tx, now, audit.Event{
+			Actor: p.Actor(), Action: ActionSignedOutOthers, Details: map[string]any{"sessions": n},
+		})
+	})
+	return n, err
+}
+
+// endOthers deletes an account's sessions but one, in tx, and returns those
+// it deleted. Keep zero to end them all.
+func endOthers(ctx context.Context, tx *gorm.DB, staffID, keep uint64) ([]models.StaffSession, error) {
+	var rows []models.StaffSession
+	if err := tx.WithContext(ctx).Where("staff_id = ? AND id <> ?", staffID, keep).
+		Order("created_at DESC").Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("read the sessions: %w", err)
+	}
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	if err := tx.WithContext(ctx).Where("staff_id = ? AND id <> ?", staffID, keep).
+		Delete(&models.StaffSession{}).Error; err != nil {
+		return nil, fmt.Errorf("end the sessions: %w", err)
+	}
+	return rows, nil
+}
+
+// ConfirmPassword takes p's password again, so the session may for the next
+// RecentWindow make the changes that ask for it. A wrong one counts towards
+// the account's lock like any other: a session left open must not be a way
+// to guess the password behind it.
+func (s *Service) ConfirmPassword(ctx context.Context, p *Principal, plain string, client Client) (*Principal, error) {
+	if _, err := s.checkOwn(ctx, p, plain, client, "password"); err != nil {
+		return nil, err
+	}
+	now := s.now()
+	if err := s.db.WithContext(ctx).Model(&models.StaffSession{}).Where("id = ?", p.Session.ID).
+		Update("recent_auth_at", now).Error; err != nil {
+		return nil, fmt.Errorf("note the password: %w", err)
+	}
+	out := *p
+	out.Session.RecentAuthAt = now
+	return &out, nil
+}
+
+// sweep deletes the sessions past either limit.
+func (s *Service) sweep(ctx context.Context) error {
+	now := s.now()
+	res := s.db.WithContext(ctx).
+		Where("expires_at <= ? OR created_at <= ? OR last_seen_at <= ?", now, now.Add(-SessionMaxAge), now.Add(-IdleTimeout)).
+		Delete(&models.StaffSession{})
+	if res.Error != nil {
+		return fmt.Errorf("delete ended sessions: %w", res.Error)
+	}
+	if res.RowsAffected > 0 {
+		s.log.Debug("deleted ended sessions", "count", res.RowsAffected)
+	}
+	return nil
+}
+
+// truncate keeps s to n bytes, never cutting a character in two.
+func truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && s[n]&0xC0 == 0x80 {
+		n--
+	}
+	return s[:n]
+}

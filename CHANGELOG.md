@@ -14,6 +14,12 @@ release notes from pull request labels, not here.
 
 ## main / unreleased
 
+* [FEATURE] `billcycle admins` adds an Admin, or gives somebody a temporary password, on the server.
+* [FEATURE] Staff sign in to admin with a username and password. Five wrong passwords in a row lock the account for 15 minutes, and a session ends after an hour unused or 12 hours at most.
+* [FEATURE] Somebody given a temporary password chooses their own at their first sign-in, against rules checked as they type.
+* [FEATURE] Your profile: your name and email, your password, and where you are signed in, with a way to sign out anywhere else.
+* [FEATURE] Settings › Team adds people with a role and a temporary password, changes roles, unlocks and turns accounts off; Settings › Roles shows what each role can do.
+
 ## 0.1.0 / 2026-12-07
 
 * [FEATURE] Initial release.

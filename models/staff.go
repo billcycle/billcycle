@@ -1,0 +1,92 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package models
+
+import "time"
+
+// The roles a member of staff can have, from most to least able. What each
+// may do is services/staff's to say, as the Roles page draws it.
+const (
+	RoleAdmin   = "admin"
+	RoleBilling = "billing"
+	RoleStaff   = "staff"
+	RoleViewer  = "viewer"
+)
+
+// Staff is somebody who signs in to admin.
+//
+// Their password is never stored, only its hash. An Admin who sets a
+// temporary password replaces the password with it: the temporary one works
+// for a single sign-in within a day, and the session it opens can do nothing
+// but choose a new password, which clears it.
+type Staff struct {
+	ID uint64 `gorm:"column:id;primaryKey;autoIncrement"`
+	// Username is what they sign in with, in lower case, so that "LChen" and
+	// "lchen" are one person.
+	Username string `gorm:"column:username;size:64;not null;uniqueIndex:idx_staff_username"`
+	Name     string `gorm:"column:name;size:255;not null"`
+	// Email is where BillCycle writes to them; it may be empty for an Admin
+	// made on the command line.
+	Email string `gorm:"column:email;size:255;not null"`
+	// Role is one of the Role constants.
+	Role string `gorm:"column:role;size:16;not null"`
+
+	// PasswordHash is empty until they choose a password, and again once an
+	// Admin sets a temporary one.
+	PasswordHash      string     `gorm:"column:password_hash;size:255;not null"`
+	PasswordChangedAt *time.Time `gorm:"column:password_changed_at"`
+
+	// TemporaryHash is the temporary password an Admin set, kept until a
+	// password is chosen so that the new one can be checked against it.
+	TemporaryHash string `gorm:"column:temporary_hash;size:255;not null"`
+	// TemporarySetBy is the Admin who set it, by name, for the page that
+	// asks for a new password to say who to ask.
+	TemporarySetBy     string     `gorm:"column:temporary_set_by;size:255;not null"`
+	TemporarySetAt     *time.Time `gorm:"column:temporary_set_at"`
+	TemporaryExpiresAt *time.Time `gorm:"column:temporary_expires_at"`
+	// TemporaryUsedAt is when it was signed in with: it works once.
+	TemporaryUsedAt *time.Time `gorm:"column:temporary_used_at"`
+
+	// FailedSignIns counts wrong passwords in a row, LastFailedSignInAt is
+	// when the last was typed, and LockedUntil is when a lock they caused
+	// ends. They are on the row, not in memory, so that a restart or another
+	// instance does not give a guesser fresh tries.
+	FailedSignIns      int        `gorm:"column:failed_sign_ins;not null;default:0"`
+	LastFailedSignInAt *time.Time `gorm:"column:last_failed_sign_in_at"`
+	LockedUntil        *time.Time `gorm:"column:locked_until"`
+
+	// Disabled is an account an Admin turned off: it cannot sign in, and its
+	// sessions end. It is kept rather than deleted, for the trail.
+	Disabled     bool       `gorm:"column:disabled;not null;default:false"`
+	LastSignInAt *time.Time `gorm:"column:last_sign_in_at"`
+	CreatedAt    time.Time  `gorm:"column:created_at;not null"`
+	// UpdatedAt is when somebody last changed the account, by the service's
+	// clock: GORM is told not to set it, as it would on every update, sign-in
+	// counters included, by its own.
+	UpdatedAt time.Time `gorm:"column:updated_at;not null;autoUpdateTime:false"`
+}
+
+// TableName is the staff table.
+func (Staff) TableName() string { return "staff" }
+
+// LockedAt reports whether wrong passwords have locked the account at now.
+func (s *Staff) LockedAt(now time.Time) bool {
+	return s.LockedUntil != nil && now.Before(*s.LockedUntil)
+}
+
+// MustChoosePassword reports whether a temporary password is waiting to be
+// replaced. Setting one ends every session the account had, so a session it
+// has now was opened with the temporary password, and may only choose a new
+// one.
+func (s *Staff) MustChoosePassword() bool { return s.TemporaryHash != "" }

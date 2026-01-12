@@ -76,12 +76,25 @@ describe("call", () => {
   it("tells who listens of a 401, with the path, until they stop listening", async () => {
     const heard: string[] = [];
     const stop = onUnauthorized((path) => heard.push(path));
-    fetchMock.mockResolvedValue(json({ error: "Sign in again.", code: "unauthorized" }, 401));
+    // A body is read once, so each call is answered with one of its own.
+    fetchMock.mockImplementation(() => Promise.resolve(json({ error: "Sign in again.", code: "unauthorized" }, 401)));
     await call("GET", "/invoices").catch(() => undefined);
     await call("GET", "/portal/invoices?page=2").catch(() => undefined);
     stop();
     await call("GET", "/invoices").catch(() => undefined);
     expect(heard).toEqual(["/invoices", "/portal/invoices?page=2"]);
+  });
+
+  it("tells nobody of a sign-in refused, which ends no session", async () => {
+    const heard: string[] = [];
+    const stop = onUnauthorized((path) => heard.push(path));
+    fetchMock.mockResolvedValue(
+      json({ error: "That username and password do not match.", code: "invalid_credentials" }, 401),
+    );
+    const e = await call("POST", "/admin/sessions", { username: "sortiz", password: "x" }).catch((x: unknown) => x);
+    stop();
+    expect(heard).toEqual([]);
+    expect(isRefusal(e, "invalid_credentials")).toBe(true);
   });
 });
 

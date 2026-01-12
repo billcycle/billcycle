@@ -20,7 +20,8 @@ It runs on SQLite with no configuration, or on PostgreSQL, MySQL or MariaDB.
 ### Docker
 
 ```bash
-docker run -d --name billcycle -p 8080:8080 -v billcycle-data:/data billcycle/billcycle:latest
+docker run -d --name billcycle -p 8080:8080 -v billcycle-data:/data \
+  -e PUBLIC_URL=https://billing.example.com billcycle/billcycle:latest
 ```
 
 ### Binary
@@ -40,12 +41,31 @@ directory. [`.env.example`](.env.example) lists every variable with its default.
 | Variable | Default | Purpose |
 |---|---|---|
 | `ADDR` | `127.0.0.1:8080` | Listen address |
+| `PUBLIC_URL` | `http://localhost:8080` | The address people reach BillCycle at; https in production |
 | `APP_ENV` | `development` | `development` or `production` |
 | `LOG_LEVEL` | *(empty)* | `debug`, `info`, `warn`, `error`; when set, decides the level instead of Settings › Server |
 | `LOG_FORMAT` | `text` | `text` or `json` |
 | `DB_DRIVER` | `sqlite` | `sqlite`, `mysql`, `mariadb`, `postgres` |
 | `DB_NAME` | `billcycle.db` | File path on SQLite, database name elsewhere |
 | `METRICS_TOKEN` | *(empty)* | Bearer token required on `/metrics` |
+
+## The first Admin
+
+Staff sign in to admin, at `/admin/`, with a username and a password. The first
+Admin is added on the server, which prints a temporary password for them to
+sign in with once, within 24 hours, and then choose their own:
+
+```bash
+billcycle admins add sortiz --name "Sam Ortiz" --email sam@example.com
+# in Docker
+docker exec billcycle /billcycle admins add sortiz --name "Sam Ortiz" --email sam@example.com
+```
+
+The same command is the way back in when no Admin can sign in. `billcycle admins`
+lists the Admins and whether each can sign in, and `billcycle admins password
+USERNAME` gives one a temporary password in place of a lost one, lifting any
+lock. Everybody else is added, and given temporary passwords, under Settings ›
+Team.
 
 ## Endpoints
 

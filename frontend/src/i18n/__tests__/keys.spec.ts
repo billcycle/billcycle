@@ -2,7 +2,49 @@
 import { describe, expect, it } from "vitest";
 
 import { en } from "@/content/locales/en";
+import type { Device } from "@/features/profile/api";
+import type { Area } from "@/features/team/api";
+import { roles, type Permission } from "@/stores/adminSession";
 import { modes } from "@/stores/theme";
+
+// Every device, area and permission the API names, as the pages type them. Each list is checked against its type both
+// ways: a name that is not one fails to compile, and so does a name added to the type and not here (Every).
+const devices = ["computer", "phone", "tablet"] as const satisfies readonly Device[];
+const areas = ["customers", "documents", "money", "work", "records", "settings"] as const satisfies readonly Area[];
+const permissions = [
+  "customers.read",
+  "customers.edit",
+  "customers.view_as",
+  "documents.write",
+  "quotes.send",
+  "invoices.send",
+  "invoices.void",
+  "payments.record",
+  "payments.charge",
+  "autopay.turn_on",
+  "payments.refund",
+  "time.log",
+  "time.edit_others",
+  "projects.manage",
+  "time.invoice",
+  "products.edit",
+  "records.read",
+  "records.resend",
+  "settings.read",
+  "settings.billing",
+  "settings.payments",
+  "settings.providers",
+  "settings.team",
+  "staff.reset_passwords",
+  "staff.make_admins",
+  "settings.server",
+] as const satisfies readonly Permission[];
+type Every<T, L extends readonly T[]> = [Exclude<T, L[number]>] extends [never] ? true : false;
+const everyName: [Every<Device, typeof devices>, Every<Area, typeof areas>, Every<Permission, typeof permissions>] = [
+  true,
+  true,
+  true,
+];
 
 // Every word is reached by a key, and a key with no words behind it shows the key itself on the page ("notFound.title")
 // with nothing but a console warning to say so. This finds such a key before anybody sees it: every key written in the
@@ -18,8 +60,9 @@ function words(key: string): unknown {
   return key.split(".").reduce<unknown>((at, part) => (at as Record<string, unknown> | undefined)?.[part], en);
 }
 
-// A key is written as t("…") wherever words are shown, and as a route's title in router/.
-const written = /\bt\(\s*["']([^"']+)["']/g;
+// A key is written as t("…") wherever words are shown, as the keypath of words with parts put in them (<I18nT>), and
+// as a route's title in router/.
+const written = /\bt\(\s*["']([^"']+)["']|\bkeypath="([^"]+)"/g;
 const titled = /\btitle:\s*["']([^"']+)["']/g;
 const patterns = (file: string): RegExp[] => (file.startsWith("/src/router/") ? [written, titled] : [written]);
 
@@ -28,7 +71,7 @@ describe("the words", () => {
   for (const [file, text] of Object.entries(sources)) {
     for (const pattern of patterns(file)) {
       for (const match of text.matchAll(pattern)) {
-        keys.set(match[1]!, file);
+        keys.set((match[1] ?? match[2])!, file);
       }
     }
   }
@@ -44,5 +87,29 @@ describe("the words", () => {
   // A key put together in the code cannot be read off the page, so each such family is listed here with what fills it.
   it.each(modes)("theme.%s, which the colour choice puts together, has words in English", (mode) => {
     expect(typeof words(`theme.${mode}`)).toBe("string");
+  });
+
+  it("lists every device, area and permission there is", () => {
+    expect(everyName).toEqual([true, true, true]);
+  });
+
+  it.each(roles)("each family a role puts together has words in English for %s", (role) => {
+    for (const family of ["roles", "team.roleOptions", "rolesPage.about"]) {
+      expect(typeof words(`${family}.${role}`), `${family}.${role}`).toBe("string");
+    }
+  });
+
+  it.each(devices)("each family a device puts together has words in English for %s", (device) => {
+    for (const family of ["devices", "thisDevice", "yourDevice"]) {
+      expect(typeof words(`${family}.${device}`), `${family}.${device}`).toBe("string");
+    }
+  });
+
+  it.each(areas)("areas.%s, which Roles puts together, has words in English", (area) => {
+    expect(typeof words(`areas.${area}`)).toBe("string");
+  });
+
+  it.each(permissions)("permissions.%s, which Roles puts together, has words in English", (permission) => {
+    expect(typeof words(`permissions.${permission}`)).toBe("string");
   });
 });

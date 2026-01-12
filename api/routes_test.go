@@ -29,6 +29,7 @@ import (
 	"github.com/billcycle/billcycle/api"
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/migrations"
+	"github.com/billcycle/billcycle/services/staff"
 	"github.com/billcycle/billcycle/testsupport"
 )
 
@@ -46,6 +47,7 @@ func newRouter(t *testing.T) *gin.Engine {
 		t.Fatalf("migrate: %v", err)
 	}
 	d.DB = gdb
+	d.Staff = staff.New(gdb, staff.Options{}, log)
 
 	r := gin.New()
 	api.RegisterAPI(r, d)
@@ -58,7 +60,24 @@ func newRouter(t *testing.T) *gin.Engine {
 // see in review, including which tier it was registered on.
 func TestRouteTable(t *testing.T) {
 	want := []string{
+		"DELETE /api/v1/admin/profile/sessions",
+		"DELETE /api/v1/admin/profile/sessions/:id",
+		"DELETE /api/v1/admin/sessions/current",
+		"DELETE /api/v1/admin/team/:id/lock",
+		"GET /api/v1/admin/profile/sessions",
+		"GET /api/v1/admin/roles",
+		"GET /api/v1/admin/session",
+		"GET /api/v1/admin/team",
 		"GET /health",
+		"PATCH /api/v1/admin/profile",
+		"PATCH /api/v1/admin/team/:id",
+		"POST /api/v1/admin/first-password/checks",
+		"POST /api/v1/admin/sessions",
+		"POST /api/v1/admin/sessions/current/confirmations",
+		"POST /api/v1/admin/team",
+		"POST /api/v1/admin/team/:id/temporary-password",
+		"PUT /api/v1/admin/first-password",
+		"PUT /api/v1/admin/profile/password",
 	}
 
 	var got []string
