@@ -138,6 +138,9 @@ func (s *Service) apply(cur Values, e Edit) (Values, []field, error) {
 				WithDetails(map[string]any{"setting": name})
 		}
 		probe = tidy(probe)
+		if f.required && f.text(probe) == "" {
+			return cur, nil, invalid(f.section, f.name, "%s cannot be empty.")
+		}
 		if variable := s.opts.Pins[f.whole]; variable != "" {
 			// Sent unchanged, as the whole form is: nothing to do.
 			if f.text(probe) == f.text(cur) {

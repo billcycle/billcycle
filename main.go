@@ -47,6 +47,11 @@ import (
 	"github.com/billcycle/billcycle/services/ratelimit"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
+
+	// The time zones, in the binary. The image is built on scratch, which has
+	// no zone files, and without them every zone but UTC would be refused as
+	// Settings › General's time zone. It adds under half a megabyte.
+	_ "time/tzdata"
 )
 
 // Version is stamped in at build time with -ldflags "-X main.Version=...".

@@ -16,6 +16,7 @@ package settings
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -23,6 +24,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
@@ -44,12 +46,25 @@ func openDB(t *testing.T) *gorm.DB {
 	return gdb
 }
 
+// defaults are a server's settings with nothing set and no variables: the
+// log level at info, and nothing yet said of the business.
+func defaults() Values {
+	return FromConfig(config.Config{App: config.AppConfig{LogLevel: slog.LevelInfo}})
+}
+
+// logging is the defaults with the environment's log level at level.
+func logging(level string) Values {
+	v := defaults()
+	v.Server.LogLevel = level
+	return v
+}
+
 // newService is the service over gdb, loaded. With no defaults given, it has
-// a server's with nothing set: the log level at info.
+// a server's with nothing set (defaults).
 func newService(t *testing.T, gdb *gorm.DB, opts Options) *Service {
 	t.Helper()
 	if opts.Defaults == (Values{}) {
-		opts.Defaults = Values{Server: Server{LogLevel: "info"}}
+		opts.Defaults = defaults()
 	}
 	if opts.Now == nil {
 		opts.Now = func() time.Time { return at }
@@ -213,7 +228,7 @@ func TestPinnedSettings(t *testing.T) {
 	ctx := t.Context()
 	gdb := openDB(t)
 	opts := Options{
-		Defaults: Values{Server: Server{LogLevel: "warn"}},
+		Defaults: logging("warn"),
 		Pins:     map[string]string{"server.log_level": "LOG_LEVEL"},
 	}
 	s := newService(t, gdb, opts)
@@ -376,7 +391,7 @@ func TestRunReadsTheTableUntilStopped(t *testing.T) {
 }
 
 func TestLoadRefusesABadEnvironment(t *testing.T) {
-	s := New(openDB(t), Options{Defaults: Values{Server: Server{LogLevel: "loud"}}}, testsupport.Logger())
+	s := New(openDB(t), Options{Defaults: logging("loud")}, testsupport.Logger())
 	if err := s.Load(t.Context()); err == nil || !strings.Contains(err.Error(), "server") {
 		t.Fatalf("Load = %v", err)
 	}

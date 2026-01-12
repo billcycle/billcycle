@@ -32,7 +32,14 @@ func TestTheSettings(t *testing.T) {
 	for _, f := range fields {
 		got = append(got, f.whole+" "+f.kind())
 	}
-	want := []string{"server.log_level text"}
+	want := []string{
+		"general.business_name text", "general.legal_name text", "general.address text", "general.tax_number text",
+		"general.billing_email text", "general.phone text", "general.website text",
+		"general.time_zone text", "general.date_format text", "general.week_start text",
+		"general.customers_choose_currency boolean", "general.currency text", "general.currencies_offered text",
+		"general.language text",
+		"server.log_level text",
+	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("fields = %q, want %q", got, want)
 	}
@@ -43,6 +50,32 @@ func TestTheSettings(t *testing.T) {
 		if _, ok := findField(section, name); !ok {
 			t.Errorf("%s pins %s, which is not a setting", variable, whole)
 		}
+	}
+	// Each setting is said in a sentence by what it is called, and each with
+	// choices offers some.
+	for _, f := range fields {
+		if _, ok := labels[f.whole]; !ok {
+			t.Errorf("%s has no label", f.whole)
+		}
+	}
+	for whole, list := range choices {
+		section, name, _ := strings.Cut(whole, ".")
+		if _, ok := findField(section, name); !ok || len(list) == 0 {
+			t.Errorf("choices for %s, which is not a setting or has none", whole)
+		}
+	}
+}
+
+func TestRequiredSettings(t *testing.T) {
+	var got []string
+	for _, f := range fields {
+		if f.required {
+			got = append(got, f.whole)
+		}
+	}
+	want := []string{"general.business_name", "general.billing_email", "general.time_zone", "general.currency"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("required = %q, want %q", got, want)
 	}
 }
 
@@ -201,9 +234,14 @@ func TestSettingsDeclaredWrongly(t *testing.T) {
 		{"a field without a setting tag", reflect.TypeFor[struct {
 			S struct{ A string } `section:"s"`
 		}](), "setting tag"},
-		{"an option", reflect.TypeFor[struct {
+		{"an option that is not one", reflect.TypeFor[struct {
 			S struct {
-				A string `setting:"a,secret"`
+				A string `setting:"a,optional"`
+			} `section:"s"`
+		}](), "not one"},
+		{"options without a name", reflect.TypeFor[struct {
+			S struct {
+				A string `setting:",required"`
 			} `section:"s"`
 		}](), "setting tag"},
 		{"a dot in a name", reflect.TypeFor[struct {
@@ -236,8 +274,11 @@ func TestSettingsDeclaredWrongly(t *testing.T) {
 
 	got := listFields(reflect.TypeFor[struct {
 		S Section `section:"s"`
+		T struct {
+			B string `setting:"b,required"`
+		} `section:"t"`
 	}]())
-	if len(got) != 1 || got[0].whole != "s.a" {
-		t.Fatalf("a section declared rightly gave %+v", got)
+	if len(got) != 2 || got[0].whole != "s.a" || got[0].required || got[1].whole != "t.b" || !got[1].required {
+		t.Fatalf("sections declared rightly gave %+v", got)
 	}
 }
