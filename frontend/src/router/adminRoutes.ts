@@ -3,12 +3,60 @@ import type { RouteRecordRaw } from "vue-router";
 
 // Every page of admin, at its address within admin: the router puts admin's base in front (router/admin.ts), so a page
 // here is /invoices, and a link to it is written that way. Each page is imported where its route is, as a function, so
-// that its code is fetched when the page is first visited. What a route says of its page is declared with the site's
-// routes (routes.ts).
+// that its code is fetched when the page is first visited. What a route says of its page is declared in meta.ts.
 export const adminRoutes: RouteRecordRaw[] = [
-  // Admin's front page until staff can sign in, when it becomes the sign-in for anyone who has not and admin's home for
-  // anyone who has. Until then it is the same placeholder as the site's.
-  { path: "/", name: "admin-home", component: () => import("@/views/HomeView.vue") },
+  // Getting in, drawn in the bare shell.
+  {
+    path: "/sign-in",
+    name: "admin-sign-in",
+    component: () => import("@/features/signin/SignInView.vue"),
+    meta: { title: "signIn.title" },
+  },
+  {
+    path: "/password",
+    name: "admin-password",
+    component: () => import("@/features/signin/FirstPasswordView.vue"),
+    meta: { title: "firstPassword.title" },
+  },
+  // Everything else, in admin's frame, for somebody signed in.
+  {
+    path: "/",
+    component: () => import("@/components/AdminLayout.vue"),
+    meta: { signedIn: true },
+    children: [
+      // Admin's home comes with the pages it leads to. Until then signing in lands on your profile, the one page every
+      // role can open.
+      { path: "", name: "admin-home", redirect: { name: "admin-profile" } },
+      {
+        path: "profile",
+        name: "admin-profile",
+        component: () => import("@/features/profile/ProfileView.vue"),
+        meta: { title: "profile.title" },
+      },
+      // Settings opens at its first section the person can see.
+      { path: "settings", name: "admin-settings", redirect: { name: "admin-settings-team" } },
+      {
+        path: "settings/team",
+        name: "admin-settings-team",
+        component: () => import("@/features/team/TeamView.vue"),
+        meta: {
+          title: "settings.team",
+          permission: "settings.read",
+          crumbs: [{ title: "settings.title", name: "admin-settings" }],
+        },
+      },
+      {
+        path: "settings/roles",
+        name: "admin-settings-roles",
+        component: () => import("@/features/team/RolesView.vue"),
+        meta: {
+          title: "settings.roles",
+          permission: "settings.read",
+          crumbs: [{ title: "settings.title", name: "admin-settings" }],
+        },
+      },
+    ],
+  },
   // Every system page is drawn in the bare shell, so admin's is the site's own page, in admin's words.
   {
     path: "/:pathMatch(.*)*",

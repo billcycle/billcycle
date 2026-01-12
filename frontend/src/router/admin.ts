@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createRouter, createWebHistory } from "vue-router";
 
+import { adminGuard } from "@/router/adminGuards";
 import { adminRoutes } from "@/router/adminRoutes";
 import { focusTheContent, scrollBehavior } from "@/router/behaviour";
 
@@ -14,6 +15,7 @@ export function adminBase(): string {
 // reads and writes, so a link to a page of admin is written the same wherever admin is served.
 const router = createRouter({ history: createWebHistory(adminBase()), routes: adminRoutes, scrollBehavior });
 
+router.beforeEach(adminGuard);
 focusTheContent(router);
 
 export default router;

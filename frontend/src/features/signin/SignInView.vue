@@ -1,0 +1,173 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<script setup lang="ts">
+import { computed, onBeforeUnmount, reactive, ref, useId } from "vue";
+import { useI18n } from "vue-i18n";
+import { useRoute, useRouter } from "vue-router";
+
+import { ApiError, errorMessage, isRefusal } from "@/api/http";
+import BarePage from "@/components/BarePage.vue";
+import TemporaryExpired from "@/features/signin/components/TemporaryExpired.vue";
+import { useAdminSessionStore } from "@/stores/adminSession";
+import { timeOfDay } from "@/utils/dates";
+import { safeNext } from "@/utils/links";
+
+// How staff get into admin: a username and a password. What the server answers decides what the page says: a wrong
+// username or password gets one message that does not say which was wrong; a locked account says until when, and
+// takes nothing more until then; and a temporary password that has expired says who can set a new one. Signing in
+// goes to the page the link asked for, or to choosing a password for a session opened with a temporary one.
+//
+// Both fields are required, and the browser says so of an empty one before anything is sent: an empty password typed at
+// a real username would count towards its lock.
+//
+// The drawing's line under the title is the business's name, its foot the business and the version, and under the
+// card a link to the customers' sign-in: each joins when there is a business, a version and a portal to name. Forgot
+// your password? joins with the mail that sends the link.
+const session = useAdminSessionStore();
+const route = useRoute();
+const router = useRouter();
+const { t } = useI18n();
+const ids = { username: useId(), password: useId(), help: useId() };
+
+const form = reactive({ username: "", password: "" });
+const busy = ref(false);
+
+type Answer =
+  | { kind: "wrong" }
+  | { kind: "locked"; until: string }
+  | { kind: "expired"; setBy: string; setAt: string; email: string }
+  | { kind: "other"; message: string };
+const answer = ref<Answer | null>(null);
+
+const locked = computed(() => answer.value?.kind === "locked");
+const until = computed(() => (answer.value?.kind === "locked" ? timeOfDay(answer.value.until) : ""));
+
+// A lock lifts by itself at its time, and the form opens again then.
+let unlock = 0;
+function lockUntil(when: string): void {
+  window.clearTimeout(unlock);
+  unlock = window.setTimeout(
+    () => {
+      if (answer.value?.kind === "locked") {
+        answer.value = null;
+      }
+    },
+    Math.max(0, new Date(when).getTime() - Date.now()),
+  );
+}
+onBeforeUnmount(() => window.clearTimeout(unlock));
+
+// detail is what the server added to its refusal under key, as words.
+function detail(e: unknown, key: string): string {
+  const value = e instanceof ApiError ? e.details[key] : undefined;
+  return typeof value === "string" ? value : "";
+}
+
+async function signIn(): Promise<void> {
+  busy.value = true;
+  answer.value = null;
+  try {
+    const me = await session.signIn(form.username.trim(), form.password);
+    await router.replace(me.must_choose_password ? { name: "admin-password" } : safeNext(route.query.next));
+  } catch (e) {
+    if (isRefusal(e, "invalid_credentials")) {
+      form.password = "";
+      answer.value = { kind: "wrong" };
+    } else if (isRefusal(e, "account_locked")) {
+      answer.value = { kind: "locked", until: detail(e, "until") };
+      lockUntil(detail(e, "until"));
+    } else if (isRefusal(e, "temporary_password_expired")) {
+      answer.value = {
+        kind: "expired",
+        setBy: detail(e, "set_by"),
+        setAt: detail(e, "set_at"),
+        email: detail(e, "email"),
+      };
+    } else {
+      answer.value = { kind: "other", message: errorMessage(e) };
+    }
+  } finally {
+    busy.value = false;
+  }
+}
+
+// Back from an expired temporary password, to sign in afresh.
+function back(): void {
+  answer.value = null;
+  form.password = "";
+}
+</script>
+
+<template>
+  <BarePage>
+    <div class="card bc-bare-card">
+      <div class="card-body">
+        <TemporaryExpired
+          v-if="answer?.kind === 'expired'"
+          :set-by="answer.setBy"
+          :set-at="answer.setAt"
+          :email="answer.email"
+          @back="back"
+        />
+        <form v-else @submit.prevent="signIn">
+          <h1 class="h2 mb-4">{{ t("signIn.title") }}</h1>
+          <div
+            v-if="answer?.kind === 'wrong'"
+            class="alert alert-danger d-flex gap-2 align-items-start mb-3"
+            role="alert"
+          >
+            <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
+            <div class="flex-grow-1 min-w-0">
+              <b>{{ t("signIn.wrongLead") }}</b> {{ t("signIn.wrongRest") }}
+            </div>
+          </div>
+          <div v-else-if="locked" class="alert alert-warning d-flex gap-2 align-items-start mb-3" role="alert">
+            <i class="bi bi-exclamation-triangle-fill flex-none mt-1" aria-hidden="true"></i>
+            <div class="flex-grow-1 min-w-0">
+              <b>{{ t("signIn.lockedLead") }}</b> {{ t("signIn.lockedRest", { time: until }) }}
+            </div>
+          </div>
+          <div
+            v-else-if="answer?.kind === 'other'"
+            class="alert alert-danger d-flex gap-2 align-items-start mb-3"
+            role="alert"
+          >
+            <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
+            <div class="flex-grow-1 min-w-0">{{ answer.message }}</div>
+          </div>
+          <div class="mb-3">
+            <label class="form-label" :for="ids.username">{{ t("signIn.username") }}</label>
+            <input
+              :id="ids.username"
+              v-model="form.username"
+              class="form-control"
+              :placeholder="t('signIn.usernamePlaceholder')"
+              autocomplete="username"
+              autocapitalize="none"
+              spellcheck="false"
+              :disabled="locked"
+              required
+            />
+          </div>
+          <div class="mb-3">
+            <label class="form-label" :for="ids.password">{{ t("signIn.password") }}</label>
+            <input
+              :id="ids.password"
+              v-model="form.password"
+              type="password"
+              class="form-control"
+              :class="{ 'is-invalid': answer?.kind === 'wrong' }"
+              autocomplete="current-password"
+              :aria-describedby="answer?.kind === 'wrong' ? ids.help : undefined"
+              :disabled="locked"
+              required
+            />
+            <div v-if="answer?.kind === 'wrong'" :id="ids.help" class="form-text">{{ t("signIn.wrongHelp") }}</div>
+          </div>
+          <button type="submit" class="btn btn-primary w-100" :disabled="busy || locked">
+            {{ t("signIn.submit") }}
+          </button>
+        </form>
+      </div>
+    </div>
+  </BarePage>
+</template>

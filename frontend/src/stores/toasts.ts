@@ -12,7 +12,7 @@ export interface Toast {
   id: number;
   kind: ToastKind;
   message: string;
-  // Shown small underneath, for a request ID or a field name.
+  // What more there is to say, after the message, which then leads in bold.
   detail?: string;
 }
 

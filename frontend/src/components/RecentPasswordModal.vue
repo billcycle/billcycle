@@ -1,0 +1,59 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<script setup lang="ts">
+import { computed, ref, useId, useTemplateRef } from "vue";
+import { useI18n } from "vue-i18n";
+
+import BaseModal from "@/components/BaseModal.vue";
+import { useAction } from "@/composables/useAction";
+import { useAdminSessionStore } from "@/stores/adminSession";
+
+// The password asked for again, for a change the server makes only when it was typed in the last 15 minutes
+// (composables/useRecent.ts). It opens over whatever page asked; typed, the change goes ahead, and put aside, it does
+// not. A wrong password is said here, and counts towards the account's lock as any other.
+const session = useAdminSessionStore();
+const { t } = useI18n();
+const id = useId();
+const field = useTemplateRef<HTMLInputElement>("field");
+const password = ref("");
+
+const open = computed({
+  get: () => session.confirming,
+  set: (value: boolean) => {
+    if (!value) {
+      session.answered(false);
+    }
+  },
+});
+
+const { run, busy, error } = useAction(async () => {
+  await session.confirm(password.value);
+  session.answered(true);
+});
+
+function closed(): void {
+  password.value = "";
+  error.value = "";
+}
+</script>
+
+<template>
+  <BaseModal v-model:open="open" :title="t('recent.title')" @submit="run" @shown="field?.focus()" @closed="closed">
+    <p class="text-body-secondary">{{ t("recent.body") }}</p>
+    <label class="form-label" :for="id">{{ t("recent.password") }}</label>
+    <input
+      :id="id"
+      ref="field"
+      v-model="password"
+      type="password"
+      class="form-control"
+      :class="{ 'is-invalid': error }"
+      autocomplete="current-password"
+      required
+    />
+    <div v-if="error" class="invalid-feedback d-block">{{ error }}</div>
+    <template #footer>
+      <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ t("modal.cancel") }}</button>
+      <button type="submit" class="btn btn-primary" :disabled="busy || !password">{{ t("recent.submit") }}</button>
+    </template>
+  </BaseModal>
+</template>

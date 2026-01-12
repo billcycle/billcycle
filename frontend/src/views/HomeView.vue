@@ -12,12 +12,12 @@ const { t } = useI18n();
 </script>
 
 <template>
-  <div class="container py-5">
+  <main id="main" class="container py-5" tabindex="-1">
     <h1 class="h3">{{ app.name }}</h1>
     <p class="text-body-secondary">{{ t("app.tagline") }}</p>
     <div class="d-flex align-items-center gap-2">
       <span>{{ t("theme.label") }}</span>
       <ThemeChoice />
     </div>
-  </div>
+  </main>
 </template>

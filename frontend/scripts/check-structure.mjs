@@ -107,7 +107,8 @@ for (const [file, targets] of graph) {
 // and neither reaches the other's own files: a customer's browser never downloads admin, and admin's page carries none
 // of the portal. What both use (the frame in App.vue, the API's door, the stores, the components, and the system pages
 // in views/, which are drawn in the bare shell on either) is anybody's.
-const admins = (file) => ["admin.ts", "router/admin.ts", "router/adminRoutes.ts"].includes(file);
+const admins = (file) =>
+  ["admin.ts", "router/admin.ts", "router/adminRoutes.ts", "router/adminGuards.ts"].includes(file);
 const sites = (file) => ["main.ts", "router/index.ts", "router/routes.ts"].includes(file);
 const pages = [
   { name: "the site's page", entry: "main.ts", others: admins, whose: "admin's" },

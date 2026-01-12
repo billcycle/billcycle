@@ -1,0 +1,106 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<script setup lang="ts">
+import { computed, reactive, ref, useId, watch } from "vue";
+import { useI18n } from "vue-i18n";
+
+import { errorMessage, refusedField } from "@/api/http";
+import { updateProfile } from "@/features/profile/api";
+import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
+import { useToastsStore } from "@/stores/toasts";
+
+// Your name and email, which you change here, and the username you sign in with, which is shown and not changed. Save
+// waits for a change. What the server refuses is said under the field it names.
+//
+// The drawing's language and time zone join when the interface has more than one of each to offer.
+const props = defineProps<{ me: Staff }>();
+const session = useAdminSessionStore();
+const toasts = useToastsStore();
+const { t } = useI18n();
+const ids = { name: useId(), username: useId(), usernameHelp: useId(), email: useId(), emailHelp: useId() };
+
+const form = reactive({ name: props.me.name, email: props.me.email });
+watch(
+  () => [props.me.name, props.me.email],
+  ([name, email]) => Object.assign(form, { name, email }),
+);
+const dirty = computed(() => form.name.trim() !== props.me.name || form.email.trim() !== props.me.email);
+
+const busy = ref(false);
+const error = reactive({ field: "", message: "" });
+
+async function save(): Promise<void> {
+  busy.value = true;
+  Object.assign(error, { field: "", message: "" });
+  try {
+    const saved = await updateProfile(form.name.trim(), form.email.trim());
+    session.changed({ name: saved.name, email: saved.email });
+    toasts.success(t("profile.saved"));
+  } catch (e) {
+    Object.assign(error, { field: refusedField(e), message: errorMessage(e) });
+  } finally {
+    busy.value = false;
+  }
+}
+</script>
+
+<template>
+  <form class="card" novalidate @submit.prevent="save">
+    <div class="card-header">
+      <div class="min-w-0">
+        <h2>{{ t("profile.details") }}</h2>
+      </div>
+      <div class="bc-acts">
+        <button type="submit" class="btn btn-primary btn-sm" :disabled="busy || !dirty">{{ t("profile.save") }}</button>
+      </div>
+    </div>
+    <div class="card-body">
+      <div class="row g-3">
+        <div class="col-md-6">
+          <label class="form-label" :for="ids.name">{{ t("profile.name") }}</label>
+          <input
+            :id="ids.name"
+            v-model="form.name"
+            class="form-control"
+            :class="{ 'is-invalid': error.field === 'name' }"
+            autocomplete="name"
+            required
+          />
+          <div v-if="error.field === 'name'" class="invalid-feedback">{{ error.message }}</div>
+        </div>
+        <div class="col-md-6">
+          <label class="form-label" :for="ids.username">{{ t("profile.username") }}</label>
+          <input
+            :id="ids.username"
+            :value="me.username"
+            class="form-control bg-body-tertiary bc-mono"
+            readonly
+            :aria-describedby="ids.usernameHelp"
+          />
+          <div :id="ids.usernameHelp" class="form-text">{{ t("profile.usernameHelp") }}</div>
+        </div>
+        <div class="col-md-6">
+          <label class="form-label" :for="ids.email">{{ t("profile.email") }}</label>
+          <input
+            :id="ids.email"
+            v-model="form.email"
+            type="email"
+            class="form-control"
+            :class="{ 'is-invalid': error.field === 'email' }"
+            autocomplete="email"
+            :aria-describedby="ids.emailHelp"
+            required
+          />
+          <div v-if="error.field === 'email'" class="invalid-feedback">{{ error.message }}</div>
+          <div :id="ids.emailHelp" class="form-text">{{ t("profile.emailHelp") }}</div>
+        </div>
+      </div>
+      <div
+        v-if="error.message && !['name', 'email'].includes(error.field)"
+        class="alert alert-danger mt-3 mb-0"
+        role="alert"
+      >
+        {{ error.message }}
+      </div>
+    </div>
+  </form>
+</template>
