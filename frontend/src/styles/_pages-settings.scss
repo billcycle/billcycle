@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: Apache-2.0
+// What the settings pages draw that no other page does, as the mockup drew it (its _pages-settings.scss). Each part
+// comes with the first page that uses it.
+
+// Team: a row that folds on a phone. Who takes the room; the username and role keep a steady width beside it, and drop
+// under it when the room runs out.
+.bc-set-who {
+  flex-basis: 15rem;
+}
+.bc-set-user {
+  width: 6.5rem;
+}
+.bc-set-role {
+  width: 9.5rem;
+}
+@include media-breakpoint-down(md) {
+  // On a phone the username sits under the name, as wide as its words.
+  .bc-set-user {
+    width: auto;
+  }
+}
+
+// What each role can do (Roles): a steady width for each role, and on a phone closer cells, so the words of each row
+// keep some room.
+.bc-set-matrix thead th:not(:first-child) {
+  width: 6.5rem;
+}
+@include media-breakpoint-down(md) {
+  .bc-set-matrix {
+    font-size: 0.875rem;
+  }
+  .bc-set-matrix > :not(caption) > * > * {
+    padding: 0.5rem 0.25rem;
+  }
+  .bc-set-matrix > :not(caption) > * > :first-child {
+    padding-left: 0.75rem;
+  }
+  .bc-set-matrix thead th:not(:first-child) {
+    width: 3.75rem;
+  }
+}

@@ -8,4 +8,7 @@ export const app = {
   // The key the colour mode is kept under in the browser. The inline script in each page (index.html and admin.html)
   // reads the same one before the first paint.
   themeKey: "billcycle-theme",
+  // The fewest characters a password may have, which the server holds every new password to (services/staff/password,
+  // MinLength): a page counts them as they are typed, and says the rule.
+  minPasswordLength: 12,
 } as const;

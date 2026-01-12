@@ -17,6 +17,10 @@ export const en = {
   toasts: {
     dismiss: "Dismiss",
   },
+  modal: {
+    close: "Close",
+    cancel: "Cancel",
+  },
   errors: {
     unreachable: "Couldn't reach the server. Check your connection and try again.",
     unexpected: "Something went wrong on this page.",

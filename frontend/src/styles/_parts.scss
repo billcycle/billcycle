@@ -42,3 +42,183 @@
 .bc-wave-tile .pulse {
   fill: var(--bc-icon-pulse);
 }
+
+// ---- small things
+// Two helpers Bootstrap leaves out: a flex child that may shrink below its content, and one that keeps its size.
+.min-w-0 {
+  min-width: 0;
+}
+.flex-none {
+  flex: none;
+}
+.bc-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.bc-mono {
+  font-family: $font-family-monospace;
+  font-size: 0.8125rem;
+}
+// Something to copy, such as a temporary password: in a box of its own, with its copy button beside it.
+.bc-code {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--bs-border-color);
+  border-radius: $border-radius;
+  background: var(--bc-subtle);
+  font-family: $font-family-monospace;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+.bc-code span {
+  flex: 1;
+  min-width: 0;
+}
+// A button that reads as a link in a line of small text ("Not you? Sign out").
+.bc-small-link {
+  font-size: inherit;
+  line-height: inherit;
+}
+
+// ---- cards: a title row, and rows of facts
+.card-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.card-header > .min-w-0 {
+  flex: 1 1 8rem;
+}
+.card-header > .bc-acts {
+  flex: none;
+}
+.card-header h2,
+.card-header h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+}
+.card-header .bc-sub {
+  margin: 2px 0 0;
+  color: var(--bs-secondary-color);
+  font-size: 0.8125rem;
+}
+.card > .table-responsive > .table,
+.card > .table {
+  margin-bottom: 0;
+}
+.card > .table-responsive > .table > :not(caption) > * > *:first-child,
+.card > .table > :not(caption) > * > *:first-child {
+  padding-left: 1.25rem;
+}
+.card > .table-responsive > .table > :not(caption) > * > *:last-child,
+.card > .table > :not(caption) > * > *:last-child {
+  padding-right: 1.25rem;
+}
+.card > .table-responsive > .table > tbody > tr:last-child > *,
+.card > .table > tbody > tr:last-child > * {
+  border-bottom: 0;
+}
+.table > thead th {
+  color: var(--bs-secondary-color);
+  font-size: 0.75rem;
+}
+// A table of what can and cannot be done: its marks are centred under their heads.
+.bc-matrix td,
+.bc-matrix th {
+  text-align: center;
+}
+.bc-matrix td:first-child,
+.bc-matrix th:first-child {
+  text-align: left;
+}
+
+// ---- a page in sections: the sections down the side (settings), the section beside them
+.bc-side {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 28px;
+  align-items: start;
+}
+.bc-sidenav {
+  display: grid;
+  gap: 1px;
+}
+.bc-sidenav h6 {
+  margin: 14px 12px 6px;
+  color: var(--bs-secondary-color);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.bc-sidenav h6:first-child {
+  margin-top: 0;
+}
+.bc-sidenav a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
+  border-radius: $border-radius;
+  color: var(--bs-body-color);
+  font-size: 0.875rem;
+  font-weight: 500;
+  text-decoration: none;
+}
+.bc-sidenav a:hover {
+  background: var(--bc-hover);
+}
+.bc-sidenav a[aria-current="page"] {
+  background: var(--bc-subtle);
+  font-weight: 600;
+}
+.bc-sidenav a .bi {
+  color: var(--bs-secondary-color);
+}
+@include media-breakpoint-down(lg) {
+  .bc-side {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .bc-sidenav {
+    display: flex;
+    gap: 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .bc-sidenav h6 {
+    display: none;
+  }
+  .bc-sidenav a {
+    flex: none;
+    border: 1px solid var(--bs-border-color);
+    background: var(--bc-surface);
+  }
+}
+// The head of a section of a settings page.
+.bc-sec-head {
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--bs-border-color);
+}
+.bc-sec-head h2 {
+  margin: 0;
+  font-size: 1.0625rem;
+}
+.bc-sec-head p {
+  margin: 4px 0 0;
+  color: var(--bs-secondary-color);
+  font-size: 0.875rem;
+}
+
+// ---- getting in: the mark at the head of a card that says what happened, and a new password's meter
+.bc-entry-icon {
+  width: 56px;
+  height: 56px;
+}
+.bc-meter {
+  height: 6px;
+}
