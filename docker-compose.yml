@@ -3,10 +3,11 @@
 #   (no profile)     BillCycle, as you would actually run it.
 #   --profile dev    The three server engines the test suite runs against.
 #
-# `docker compose up` gives you a working server. `make up` starts only the
-# development databases, by name, because a profile adds its services to the
-# ones with none rather than replacing them. They are what `make test-all` needs
-# and are not something a deployment should ever be running.
+# `docker compose up`, with SECRET_KEY set, gives you a working server.
+# `make up` starts only the development databases, by name, because a profile
+# adds its services to the ones with none rather than replacing them. They are
+# what `make test-all` needs and are not something a deployment should ever be
+# running.
 
 name: billcycle
 
@@ -25,6 +26,11 @@ services:
       ADDR: 0.0.0.0:8080
       # The https address people reach BillCycle at, which production requires.
       PUBLIC_URL: https://billing.example.com
+      # Seals the secrets saved in the database, which production also
+      # requires. Set it in the shell, or in a .env beside this file, to what
+      # `openssl rand -base64 32` printed once, and back it up with app-data.
+      # It is not written here, where anyone with the repository could read it.
+      SECRET_KEY: ${SECRET_KEY:-}
       LOG_FORMAT: json
       DB_DRIVER: sqlite
       DB_NAME: /data/billcycle.db

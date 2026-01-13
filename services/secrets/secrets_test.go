@@ -1,0 +1,112 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package secrets_test
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+
+	"github.com/billcycle/billcycle/services/secrets"
+)
+
+func newSecrets(t *testing.T, fill byte) *secrets.Secrets {
+	t.Helper()
+	s, err := secrets.New(bytes.Repeat([]byte{fill}, secrets.MinKeySize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func TestNewWantsAKeyLongEnough(t *testing.T) {
+	tests := []struct {
+		name string
+		size int
+		ok   bool
+	}{
+		{"none", 0, false},
+		{"one byte short", secrets.MinKeySize - 1, false},
+		{"just long enough", secrets.MinKeySize, true},
+		{"longer", 64, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := secrets.New(make([]byte, tt.size))
+			if (err == nil) != tt.ok {
+				t.Fatalf("New(%d bytes) error = %v", tt.size, err)
+			}
+		})
+	}
+}
+
+func TestSettingsAreSealedForTheirOwnRow(t *testing.T) {
+	s := newSecrets(t, 1)
+	sealed, err := s.SealSetting("hunter2-but-longer", "mail.smtp_password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(sealed, "hunter2") {
+		t.Fatal("the sealed value shows what it seals")
+	}
+	again, _ := s.SealSetting("hunter2-but-longer", "mail.smtp_password")
+	if again == sealed {
+		t.Fatal("the same value sealed twice looks the same: the nonce is not fresh")
+	}
+	got, err := s.OpenSetting(sealed, "mail.smtp_password")
+	if err != nil || got != "hunter2-but-longer" {
+		t.Fatalf("OpenSetting = %q, %v", got, err)
+	}
+
+	tests := []struct {
+		name   string
+		open   func() (string, error)
+		reason string
+	}{
+		{"on another setting's row", func() (string, error) { return s.OpenSetting(sealed, "payments.stripe_secret_key") },
+			"a value moved to another row opened there"},
+		{"with another key", func() (string, error) { return newSecrets(t, 2).OpenSetting(sealed, "mail.smtp_password") },
+			"another key opened it"},
+		{"changed", func() (string, error) { return s.OpenSetting("A"+sealed[1:], "mail.smtp_password") },
+			"a changed value opened"},
+		{"not base64", func() (string, error) { return s.OpenSetting("not sealed!", "mail.smtp_password") },
+			"text that was never sealed opened"},
+		{"too short", func() (string, error) { return s.OpenSetting("AAAA", "mail.smtp_password") },
+			"a stub opened"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := tt.open(); err == nil {
+				t.Fatal(tt.reason)
+			}
+		})
+	}
+}
+
+func TestParamsAreSealedApartFromSettings(t *testing.T) {
+	s := newSecrets(t, 1)
+	sealed, err := s.SealParams([]byte(`{"link":"https://example.com/admin/reset#t"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.OpenParams(sealed)
+	if err != nil || string(got) != `{"link":"https://example.com/admin/reset#t"}` {
+		t.Fatalf("OpenParams = %q, %v", got, err)
+	}
+	// Each purpose has a key of its own.
+	setting, _ := s.SealSetting("value", "mail.smtp_password")
+	if _, err := s.OpenParams(setting); err == nil {
+		t.Fatal("a sealed setting opened as an email's parameters")
+	}
+}
