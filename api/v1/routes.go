@@ -27,9 +27,11 @@ import (
 
 	"github.com/billcycle/billcycle/api/v1/admin/profile"
 	"github.com/billcycle/billcycle/api/v1/admin/session"
+	adminsettings "github.com/billcycle/billcycle/api/v1/admin/settings"
 	"github.com/billcycle/billcycle/api/v1/admin/team"
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/middlewares"
+	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
 )
 
@@ -43,6 +45,8 @@ type Deps struct {
 	DB     *gorm.DB
 	// Staff signs staff in to admin, and keeps the team.
 	Staff *staff.Service
+	// Settings are what admin's Settings pages change while the server runs.
+	Settings *settings.Service
 }
 
 // RegisterRoutes mounts every v1 resource on g.
@@ -83,4 +87,6 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	profile.RegisterRoutes(chosen, profile.NewHandler(d.Staff))
 	team.RegisterRoutes(can(staff.SeeSettings), recent(staff.TeamSettings), recent(staff.ResetPasswords),
 		team.NewHandler(d.Staff))
+	adminsettings.RegisterRoutes(can(staff.SeeSettings), can(staff.BillingSettings),
+		adminsettings.NewHandler(d.Settings))
 }

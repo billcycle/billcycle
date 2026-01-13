@@ -1,0 +1,124 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Package settings is the settings admin's Settings pages change while the
+// server runs, a section at a time: each page reads every setting, and saves
+// its own section's together. A setting the environment decides is shown
+// locked, with the variable that does.
+package settings
+
+import (
+	"encoding/json"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/billcycle/billcycle/middlewares"
+	"github.com/billcycle/billcycle/middlewares/response"
+	settingsvc "github.com/billcycle/billcycle/services/settings"
+)
+
+// Handler serves the settings.
+type Handler struct {
+	settings *settingsvc.Service
+}
+
+// NewHandler returns the handler.
+func NewHandler(s *settingsvc.Service) *Handler { return &Handler{settings: s} }
+
+// settingsResponse is every setting, a section at a time, in the order admin
+// shows them.
+type settingsResponse struct {
+	Sections []sectionResponse `json:"sections"`
+}
+
+type sectionResponse struct {
+	Name     string            `json:"name"`
+	Settings []settingResponse `json:"settings"`
+}
+
+// settingResponse is one setting: its value and default, what it may be, and
+// where its value came from.
+type settingResponse struct {
+	Name string `json:"name"`
+	// Kind is text, integer, number, boolean or duration, which a duration
+	// is written in as text such as "10m".
+	Kind    string `json:"kind"`
+	Value   any    `json:"value"`
+	Default any    `json:"default"`
+	// Choices are what a setting that takes one of a fixed few may be; null
+	// for any other.
+	Choices []string `json:"choices"`
+	// Required is a setting that can be changed but never emptied: typed in
+	// at first start, it has no default to go back to.
+	Required bool `json:"required"`
+	// Pinned is the variable that decides it, or "".
+	Pinned string `json:"pinned"`
+	// Changed is who changed it from its default, and when; null while it is
+	// at its default or pinned.
+	Changed *changeResponse `json:"changed"`
+}
+
+type changeResponse struct {
+	At time.Time `json:"at"`
+	By string    `json:"by"`
+}
+
+// savedResponse is what a save changed, by the settings' own names, and every
+// setting as it now stands.
+type savedResponse struct {
+	Changed  []string         `json:"changed"`
+	Settings settingsResponse `json:"settings"`
+}
+
+// view is every setting as admin shows it.
+func (h *Handler) view() settingsResponse {
+	v := h.settings.View()
+	out := settingsResponse{Sections: make([]sectionResponse, 0, len(v.Sections))}
+	for _, s := range v.Sections {
+		sr := sectionResponse{Name: s.Name, Settings: make([]settingResponse, 0, len(s.Settings))}
+		for _, set := range s.Settings {
+			r := settingResponse{
+				Name: set.Name, Kind: set.Kind, Value: set.Value, Default: set.Default, Choices: set.Choices,
+				Required: set.Required, Pinned: set.Pinned,
+			}
+			if set.Changed != nil {
+				r.Changed = &changeResponse{At: set.Changed.At, By: set.Changed.By}
+			}
+			sr.Settings = append(sr.Settings, r)
+		}
+		out.Sections = append(out.Sections, sr)
+	}
+	return out
+}
+
+// save saves the changes to section the request sends, the settings by their
+// own names, and answers what changed. A setting left out stays as it is.
+func (h *Handler) save(c *gin.Context, section string) {
+	var values map[string]json.RawMessage
+	if !response.Bind(c, &values) {
+		return
+	}
+	p, _ := middlewares.Staff(c)
+	saved, err := h.settings.Save(c.Request.Context(),
+		settingsvc.Edit{Section: section, Actor: p.Actor(), Values: values})
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	changed := saved.Changed
+	if changed == nil {
+		changed = []string{}
+	}
+	response.OK(c, savedResponse{Changed: changed, Settings: h.view()})
+}

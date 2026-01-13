@@ -37,16 +37,18 @@ import (
 	v1 "github.com/billcycle/billcycle/api/v1"
 	"github.com/billcycle/billcycle/build"
 	"github.com/billcycle/billcycle/config"
+	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
 )
 
 // Deps is everything the API needs, constructed in main and passed in.
 type Deps struct {
-	Config  config.Config
-	Log     *slog.Logger
-	Metrics *metrics.Registry
-	DB      *gorm.DB
-	Staff   *staff.Service
+	Config   config.Config
+	Log      *slog.Logger
+	Metrics  *metrics.Registry
+	DB       *gorm.DB
+	Staff    *staff.Service
+	Settings *settings.Service
 }
 
 // RegisterAPI mounts everything that is not the fallback.
@@ -58,10 +60,11 @@ func RegisterAPI(r *gin.Engine, d Deps) {
 	}
 
 	v1.RegisterRoutes(r.Group("/api/v1"), v1.Deps{
-		Config: d.Config,
-		Log:    d.Log,
-		DB:     d.DB,
-		Staff:  d.Staff,
+		Config:   d.Config,
+		Log:      d.Log,
+		DB:       d.DB,
+		Staff:    d.Staff,
+		Settings: d.Settings,
 	})
 }
 

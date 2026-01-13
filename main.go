@@ -286,11 +286,12 @@ func runContext(ctx context.Context) error {
 	staffService := staff.New(gdb, staff.Options{Limits: limits}, log)
 
 	deps := api.Deps{
-		Config:  cfg,
-		Log:     log,
-		Metrics: reg,
-		DB:      gdb,
-		Staff:   staffService,
+		Config:   cfg,
+		Log:      log,
+		Metrics:  reg,
+		DB:       gdb,
+		Staff:    staffService,
+		Settings: store,
 	}
 
 	r := newEngine(cfg, log, reg)
