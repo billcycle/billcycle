@@ -1,0 +1,101 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<script setup lang="ts">
+import { computed, useId } from "vue";
+import { useI18n } from "vue-i18n";
+
+import type { Setting } from "@/features/settings/api";
+import { shortDay } from "@/utils/dates";
+
+// A setting: what it is and what it does, beside its control, and under the control where its value came from. The
+// control is the slot's, given the IDs of the row's title and help to name and describe it by.
+//
+// Where the value came from is said one of five ways, the first that holds:
+//   the server's environment decides it (pinned), with the variable's name;
+//   it is changed and not saved yet, and what it was;
+//   it was typed in and has no default to go back to (required, or a default of nothing): who set it, and when;
+//   it was changed from its default: who changed it, when, what the default is, and Reset, which puts the default
+//   back as a change to save;
+//   it is its default, and what that is.
+// A row whose value is said some other way (a figure counted from the records) gives the source slot instead.
+//
+// A setting the environment decides cannot be changed here, so its control is turned off.
+const props = withDefaults(
+  defineProps<{
+    title: string;
+    help?: string;
+    setting?: Setting | null;
+    // The setting differs from what is saved.
+    dirty?: boolean;
+    // What is saved, in words, for "Not saved yet · was …".
+    was?: string;
+    // The default, in words.
+    byDefault?: string;
+    // What the server refused in it at the last save.
+    error?: string;
+    // It asks for the password again before it is saved.
+    recent?: boolean;
+    // The control takes the row's whole width, under the title.
+    wide?: boolean;
+  }>(),
+  { help: "", setting: null, dirty: false, was: "", byDefault: "", error: "", recent: false, wide: false },
+);
+const emit = defineEmits<{ reset: [] }>();
+const { t } = useI18n();
+const titleId = useId();
+const helpId = useId();
+const errorId = useId();
+
+type Source = "pinned" | "dirty" | "set" | "changed" | "default" | "";
+const source = computed<Source>(() => {
+  const s = props.setting;
+  if (s?.pinned) return "pinned";
+  if (props.dirty) return "dirty";
+  if (!s) return "";
+  if (s.changed) return s.required || s.default === "" ? "set" : "changed";
+  return "default";
+});
+const when = computed(() => (props.setting?.changed ? shortDay(props.setting.changed.at) : ""));
+const describedBy = computed(() => [props.help ? helpId : "", props.error ? errorId : ""].filter(Boolean).join(" "));
+</script>
+
+<template>
+  <div class="bc-set" :class="{ dirty, pinned: !!setting?.pinned, wide }">
+    <div class="min-w-0">
+      <h3>
+        <span :id="titleId">{{ title }}</span>
+        <span v-if="recent" class="bc-recent">
+          <i class="bi bi-shield-lock" aria-hidden="true"></i>{{ t("settings.recent") }}
+        </span>
+      </h3>
+      <p v-if="help" :id="helpId">{{ help }}</p>
+    </div>
+    <div class="min-w-0">
+      <fieldset class="min-w-0" :disabled="!!setting?.pinned">
+        <slot :labelledby="titleId" :describedby="describedBy || undefined" :invalid="!!error" />
+      </fieldset>
+      <div v-if="error" :id="errorId" class="invalid-feedback d-block">{{ error }}</div>
+      <div v-if="$slots.source || source" class="src">
+        <slot name="source">
+          <template v-if="source === 'pinned'">
+            <span class="bc-envtag"><i class="bi bi-lock-fill" aria-hidden="true"></i>{{ setting?.pinned }}</span>
+            <span>{{ t("settings.source.env") }}</span>
+          </template>
+          <template v-else-if="source === 'dirty'">
+            <span class="text-primary fw-semibold">{{ t("settings.source.notSaved") }}</span>
+            <span>{{ t("settings.source.was", { value: was }) }}</span>
+          </template>
+          <span v-else-if="source === 'set'">
+            {{ t("settings.source.setBy", { who: setting?.changed?.by, when }) }}
+          </span>
+          <template v-else-if="source === 'changed'">
+            <span>{{ t("settings.source.changed", { who: setting?.changed?.by, when, value: byDefault }) }}</span>
+            <button type="button" class="btn btn-link" @click="emit('reset')">
+              {{ t("settings.source.reset") }}
+            </button>
+          </template>
+          <span v-else-if="source === 'default'">{{ t("settings.source.default", { value: byDefault }) }}</span>
+        </slot>
+      </div>
+    </div>
+  </div>
+</template>

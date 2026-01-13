@@ -214,6 +214,122 @@
   font-size: 0.875rem;
 }
 
+// ---- a setting: what it is beside its control, and under the control where its value came from
+.bc-set {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 360px);
+  gap: 10px 32px;
+  padding: 18px 20px;
+  border-top: 1px solid var(--bs-border-color);
+}
+.bc-set:first-child {
+  border-top: 0;
+}
+.bc-set h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 0 0 4px;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.bc-set p {
+  margin: 0;
+  color: var(--bs-secondary-color);
+  font-size: 0.875rem;
+}
+.bc-set .src {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 6px;
+  color: var(--bs-secondary-color);
+  font-size: 0.75rem;
+}
+// Reset, which puts a setting's default back: a button, drawn as the link the drawing has, in the line's size.
+.bc-set .src .btn-link {
+  padding: 0;
+  border: 0;
+  font-size: inherit;
+  vertical-align: baseline;
+}
+// A setting changed and not saved yet is marked in the accent, down its side, until it is saved or put back.
+.bc-set.dirty {
+  background: var(--bc-accent-wash);
+  box-shadow: inset 3px 0 0 var(--bc-accent);
+}
+.bc-set.pinned .form-control,
+.bc-set.pinned .form-select {
+  background-color: var(--bc-subtle);
+}
+.bc-set.wide {
+  grid-template-columns: minmax(0, 1fr);
+}
+// The variable that decides a setting, in the server's environment.
+.bc-envtag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--bs-warning-bg-subtle);
+  color: var(--bs-warning-text-emphasis);
+  font-family: $font-family-monospace;
+  font-size: 0.6875rem;
+  font-weight: 600;
+}
+// A setting that asks for the password again before it is saved.
+.bc-recent {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--bs-border-color);
+  color: var(--bs-secondary-color);
+  font-size: 0.6875rem;
+  font-weight: 600;
+}
+@include media-breakpoint-down(md) {
+  .bc-set {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 16px;
+  }
+}
+
+// The bar that holds a form's unsaved changes, at the foot of the section.
+.bc-savebar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--bs-border-color);
+  background: var(--bc-surface);
+  border-radius: 0 0 $card-border-radius $card-border-radius;
+}
+.bc-savebar .grow {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--bs-secondary-color);
+  font-size: 0.875rem;
+}
+.bc-savebar.dirty {
+  background: var(--bc-accent-wash);
+}
+// On a phone: the words on a line of their own, then the buttons sharing the line under them, so Save never drops on its
+// own under Discard.
+@include media-breakpoint-down(sm) {
+  .bc-savebar .grow {
+    flex-basis: 100%;
+  }
+  .bc-savebar > .btn {
+    flex: 1 1 0;
+  }
+}
+
 // ---- getting in: the mark at the head of a card that says what happened, and a new password's meter
 .bc-entry-icon {
   width: 56px;

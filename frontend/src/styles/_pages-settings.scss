@@ -2,6 +2,12 @@
 // What the settings pages draw that no other page does, as the mockup drew it (its _pages-settings.scss). Each part
 // comes with the first page that uses it.
 
+// What sits in a section beside its rows (a notice, a test): the rows' own 20px sides.
+.bc-set-pad {
+  padding-left: 20px;
+  padding-right: 20px;
+}
+
 // Team: a row that folds on a phone. Who takes the room; the username and role keep a steady width beside it, and drop
 // under it when the room runs out.
 .bc-set-who {

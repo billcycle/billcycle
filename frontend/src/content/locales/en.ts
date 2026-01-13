@@ -170,6 +170,26 @@ export const en = {
     },
     team: "Team",
     roles: "Roles",
+    // Under a setting's control: where its value came from.
+    source: {
+      env: "Set in the server's environment, so it is changed there",
+      notSaved: "Not saved yet",
+      was: "· was {value}",
+      setBy: "Set by {who}, {when}",
+      changed: "Changed by {who}, {when} · default {value}",
+      reset: "Reset",
+      default: "Default: {value}",
+    },
+    recent: "Asks you to sign in again",
+    // The bar at the foot of a settings page that saves it.
+    save: {
+      idle: "Every change here is saved when you press Save, and logged under Activity.",
+      readOnly: "Your role can look at these settings, not change them.",
+      unsaved: "{n} unsaved change | {n} unsaved changes",
+      discard: "Discard",
+      save: "Save changes",
+      saved: "Saved.",
+    },
   },
   team: {
     sub: "Who can sign in to admin, with what username and role, and how.",
