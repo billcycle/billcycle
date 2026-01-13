@@ -288,7 +288,7 @@ func TestTheLogLevelFollowsTheSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := settings.New(gdb, settings.Options{
-		Defaults: settings.Values{Server: settings.Server{LogLevel: "info"}},
+		Defaults: settings.FromConfig(config.Config{App: config.AppConfig{LogLevel: slog.LevelInfo}}),
 	}, testsupport.Logger())
 	if err := store.Load(t.Context()); err != nil {
 		t.Fatal(err)

@@ -35,6 +35,8 @@ type field struct {
 	whole   string
 	typ     reflect.Type
 	index   []int
+	// required is a setting that can be changed but never emptied (Values).
+	required bool
 }
 
 // fields is every setting, in the order Values declares them. It is derived
@@ -55,8 +57,8 @@ var kinds = map[reflect.Type]string{
 //
 // It panics at anything it would otherwise have to guess about, so a setting
 // declared wrongly stops every test of this package rather than being quietly
-// left out. Options after the name, such as one marking a secret, arrive with
-// the first setting that needs one.
+// left out: an option it does not know among them, as one misspelt would
+// otherwise be ignored.
 func listFields(vt reflect.Type) []field {
 	var out []field
 	seen := map[string]bool{}
@@ -68,18 +70,28 @@ func listFields(vt reflect.Type) []field {
 		}
 		for j := range sf.Type.NumField() {
 			ff := sf.Type.Field(j)
-			name := ff.Tag.Get("setting")
+			name, options, _ := strings.Cut(ff.Tag.Get("setting"), ",")
 			whole := section + "." + name
 			switch {
-			case name == "" || strings.ContainsAny(name, ",."):
-				panic(fmt.Sprintf("settings: %s.%s needs a setting tag that is a name alone", sf.Name, ff.Name))
+			case name == "" || strings.Contains(name, "."):
+				panic(fmt.Sprintf("settings: %s.%s needs a setting tag that starts with its name", sf.Name, ff.Name))
 			case kinds[ff.Type] == "":
 				panic(fmt.Sprintf("settings: %s is a %s, which the settings table cannot hold", whole, ff.Type))
 			case seen[whole]:
 				panic(fmt.Sprintf("settings: there are two settings called %s", whole))
 			}
 			seen[whole] = true
-			out = append(out, field{section: section, name: name, whole: whole, typ: ff.Type, index: []int{i, j}})
+			f := field{section: section, name: name, whole: whole, typ: ff.Type, index: []int{i, j}}
+			for _, opt := range strings.Split(options, ",") {
+				switch opt {
+				case "":
+				case "required":
+					f.required = true
+				default:
+					panic(fmt.Sprintf("settings: %s has an option %q, which is not one", whole, opt))
+				}
+			}
+			out = append(out, f)
 		}
 	}
 	return out

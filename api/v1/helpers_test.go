@@ -30,6 +30,7 @@ import (
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
 	"github.com/billcycle/billcycle/services/staff/password"
 	"github.com/billcycle/billcycle/testsupport"
@@ -54,9 +55,10 @@ const (
 // api is the version's routes over a database of the test's own, with the
 // request ID middleware in front of them, as the server has it.
 type api struct {
-	t  *testing.T
-	r  *gin.Engine
-	db *gorm.DB
+	t        *testing.T
+	r        *gin.Engine
+	db       *gorm.DB
+	settings *settings.Service
 }
 
 func newAPI(t *testing.T, publicURL string) *api {
@@ -67,10 +69,16 @@ func newAPI(t *testing.T, publicURL string) *api {
 	}
 	svc := staff.New(gdb, staff.Options{}, testsupport.Logger())
 	cfg := config.Config{App: config.AppConfig{PublicURL: publicURL}}
+	store := settings.New(gdb, settings.Options{Defaults: settings.FromConfig(cfg)}, testsupport.Logger())
+	if err := store.Load(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	r := gin.New()
 	r.Use(middlewares.RequestID(testsupport.Logger()))
-	v1.RegisterRoutes(r.Group("/api/v1"), v1.Deps{Config: cfg, Log: testsupport.Logger(), DB: gdb, Staff: svc})
-	return &api{t: t, r: r, db: gdb}
+	v1.RegisterRoutes(r.Group("/api/v1"), v1.Deps{
+		Config: cfg, Log: testsupport.Logger(), DB: gdb, Staff: svc, Settings: store,
+	})
+	return &api{t: t, r: r, db: gdb, settings: store}
 }
 
 // member adds somebody with a password of their own.

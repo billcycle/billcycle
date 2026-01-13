@@ -34,6 +34,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 
@@ -73,6 +74,7 @@ type Service struct {
 	// mu guards what was last read. Readers far outnumber the rare change.
 	mu      sync.RWMutex
 	current Values
+	stamps  map[string]Stamp
 	seen    string
 
 	// reloading lets one reload run at a time, so two cannot read the table
@@ -174,11 +176,11 @@ func (s *Service) reload(ctx context.Context) error {
 	if same {
 		return nil
 	}
-	next := s.compose(rows)
+	next, stamps := s.compose(rows)
 
 	s.mu.Lock()
 	prev := s.current
-	s.current, s.seen = next, seen
+	s.current, s.stamps, s.seen = next, stamps, seen
 	s.mu.Unlock()
 
 	var changed []string
@@ -203,7 +205,8 @@ func (s *Service) reload(ctx context.Context) error {
 
 // compose is the settings as they stand: the defaults, then what the table
 // holds for each setting the environment leaves alone, tidied and checked a
-// section at a time.
+// section at a time. With them come who changed each setting that the table
+// decides, and when.
 //
 // A row that cannot be read (edited by hand, or written by a version that
 // kept the setting differently) is skipped, and a section whose saved values
@@ -213,12 +216,13 @@ func (s *Service) reload(ctx context.Context) error {
 //
 // A row for a setting this version does not have, which a newer version
 // running beside it during an upgrade may have written, is left alone.
-func (s *Service) compose(rows []models.Setting) Values {
+func (s *Service) compose(rows []models.Setting) (Values, map[string]Stamp) {
 	saved := make(map[string]models.Setting, len(rows))
 	for _, r := range rows {
 		saved[r.Name] = r
 	}
 	v := s.opts.Defaults
+	stamps := map[string]Stamp{}
 	for _, f := range fields {
 		r, ok := saved[f.whole]
 		if !ok || s.opts.Pins[f.whole] != "" {
@@ -227,7 +231,9 @@ func (s *Service) compose(rows []models.Setting) Values {
 		if err := f.setText(&v, r.Value); err != nil {
 			s.log.Error("a saved setting cannot be read; it is left out until it is saved again",
 				"setting", f.whole, "error", err)
+			continue
 		}
+		stamps[f.whole] = Stamp{At: r.UpdatedAt.UTC(), By: r.UpdatedBy}
 	}
 	v = tidy(v)
 	for _, section := range Sections {
@@ -236,10 +242,11 @@ func (s *Service) compose(rows []models.Setting) Values {
 				"section", section, "problem", err.Error())
 			for _, f := range fieldsOf(section) {
 				f.copySetting(&v, s.opts.Defaults)
+				delete(stamps, f.whole)
 			}
 		}
 	}
-	return v
+	return v, stamps
 }
 
 // fingerprint says whether the table holds anything new since it was last
@@ -262,4 +269,72 @@ func sameSection(section string, a, b Values) bool {
 		}
 	}
 	return true
+}
+
+// Stamp is who changed a setting from its default, and when.
+type Stamp struct {
+	At time.Time
+	By string
+}
+
+// View is every setting as admin shows it, a section at a time, in the order
+// admin shows them.
+type View struct {
+	Sections []SectionView
+}
+
+// SectionView is one section's settings, in the order Values declares them.
+type SectionView struct {
+	Name     string
+	Settings []SettingView
+}
+
+// SettingView is one setting as admin shows it: its value and its default,
+// what it may be, and where its value came from.
+type SettingView struct {
+	Name string
+	// Kind is the API's word for its type: text, integer, number, boolean or
+	// duration.
+	Kind string
+	// Value and Default are as the API shows them: a length of time as text
+	// such as "10m", anything else as itself.
+	Value   any
+	Default any
+	// Choices are what it may be, for a setting that takes one of a fixed
+	// few; nil for any other.
+	Choices []string
+	// Required is a setting that can be changed but never emptied, with no
+	// default to go back to (Values).
+	Required bool
+	// Pinned is the variable that decides it, or "".
+	Pinned string
+	// Changed is who changed it from its default, and when; nil while it is
+	// at its default or pinned.
+	Changed *Stamp
+}
+
+// View is the settings as admin shows them.
+func (s *Service) View() View {
+	s.mu.RLock()
+	cur, stamps := s.current, s.stamps
+	s.mu.RUnlock()
+
+	out := View{Sections: make([]SectionView, 0, len(Sections))}
+	for _, section := range Sections {
+		sv := SectionView{Name: section}
+		for _, f := range fieldsOf(section) {
+			set := SettingView{
+				Name: f.name, Kind: f.kind(), Value: f.shown(cur), Default: f.shown(s.opts.Defaults),
+				Choices: slices.Clone(choices[f.whole]), Required: f.required, Pinned: s.opts.Pins[f.whole],
+			}
+			// The map is replaced whole at each read, never changed in place,
+			// so it is safe to read here without the lock.
+			if st, ok := stamps[f.whole]; ok {
+				set.Changed = &st
+			}
+			sv.Settings = append(sv.Settings, set)
+		}
+		out.Sections = append(out.Sections, sv)
+	}
+	return out
 }

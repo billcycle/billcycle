@@ -2,6 +2,12 @@
 // What the settings pages draw that no other page does, as the mockup drew it (its _pages-settings.scss). Each part
 // comes with the first page that uses it.
 
+// What sits in a section beside its rows (a notice, a test): the rows' own 20px sides.
+.bc-set-pad {
+  padding-left: 20px;
+  padding-right: 20px;
+}
+
 // Team: a row that folds on a phone. Who takes the room; the username and role keep a steady width beside it, and drop
 // under it when the room runs out.
 .bc-set-who {
@@ -38,4 +44,14 @@
   .bc-set-matrix thead th:not(:first-child) {
     width: 3.75rem;
   }
+}
+
+// General: the currency's and the language's selects, as wide as the longest name in them needs.
+.bc-currency-one {
+  max-width: 21.5rem;
+}
+.bc-currency-start,
+.bc-currency-add,
+.bc-language {
+  max-width: 20rem;
 }
