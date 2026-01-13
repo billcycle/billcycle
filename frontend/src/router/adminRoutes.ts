@@ -34,7 +34,17 @@ export const adminRoutes: RouteRecordRaw[] = [
         meta: { title: "profile.title" },
       },
       // Settings opens at its first section the person can see.
-      { path: "settings", name: "admin-settings", redirect: { name: "admin-settings-team" } },
+      { path: "settings", name: "admin-settings", redirect: { name: "admin-settings-general" } },
+      {
+        path: "settings/general",
+        name: "admin-settings-general",
+        component: () => import("@/features/settings/GeneralView.vue"),
+        meta: {
+          title: "settings.general",
+          permission: "settings.read",
+          crumbs: [{ title: "settings.title", name: "admin-settings" }],
+        },
+      },
       {
         path: "settings/team",
         name: "admin-settings-team",

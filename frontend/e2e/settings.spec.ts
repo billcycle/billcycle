@@ -1,0 +1,128 @@
+// SPDX-License-Identifier: Apache-2.0
+import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
+
+import { ADDRESS, ADMIN } from "./server";
+
+// Settings › General, saved and read back through the real server. One server serves every test in both browsers
+// (e2e/global-setup.ts), and the business's settings are one per install, so the browsers never change the same
+// setting: each changes its own, and reads back only what it changed. What both may change, the time zone, is read
+// from the answer to its own save, which no other save can come between.
+
+// Each browser's own: the setting it changes, its value, and the zone it moves to.
+const OWN = {
+  chromium: { row: "Legal name", value: "Harbor & Pine LLC", zone: "America/Chicago", name: "Central" },
+  firefox: { row: "Tax number", value: "EIN 12-3456789", zone: "America/Los_Angeles", name: "Pacific" },
+} as const;
+
+function own(): (typeof OWN)[keyof typeof OWN] {
+  return OWN[test.info().project.name as keyof typeof OWN];
+}
+
+async function signIn(page: Page, user: string, password: string): Promise<void> {
+  await page.getByLabel("Username").fill(user);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+}
+
+// row is a setting's row, found by its title.
+function row(page: Page, title: string) {
+  return page.locator(".bc-set").filter({ has: page.getByRole("heading", { level: 3, name: title, exact: true }) });
+}
+
+async function asAdmin(): Promise<APIRequestContext> {
+  const api = await request.newContext({ baseURL: ADDRESS });
+  expect(
+    (
+      await api.post("/api/v1/admin/sessions", { data: { username: ADMIN.username, password: ADMIN.password } })
+    ).status(),
+  ).toBe(201);
+  return api;
+}
+
+test("an Admin changes a detail of the business, and it stays changed", async ({ page }) => {
+  const mine = own();
+  await page.goto("/admin/settings");
+  await signIn(page, ADMIN.username, ADMIN.password);
+  // Settings opens at its first section.
+  await expect(page).toHaveURL("/admin/settings/general");
+  await expect(page.getByRole("heading", { level: 2, name: "General" })).toBeVisible();
+
+  const setting = row(page, mine.row);
+  await setting.getByRole("textbox").fill(mine.value);
+  await expect(setting).toHaveClass(/dirty/);
+  await expect(setting.locator(".src")).toContainText("Not saved yet");
+  await expect(page.locator(".bc-savebar")).toContainText("1 unsaved change");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("Saved.")).toBeVisible();
+  await expect(setting.locator(".src")).toHaveText(/^Set by Robin Hale, \w{3} \d{1,2}$/);
+  await expect(page.getByRole("button", { name: "Save changes" })).toBeDisabled();
+
+  await page.reload();
+  await expect(row(page, mine.row).getByRole("textbox")).toHaveValue(mine.value);
+});
+
+test("a new time zone is saved once the Admin has read what moves with it", async ({ page }) => {
+  const mine = own();
+  await page.goto("/admin/settings/general");
+  await signIn(page, ADMIN.username, ADMIN.password);
+  const zone = row(page, "Time zone");
+  await zone.getByRole("combobox").selectOption(mine.zone);
+  await page.getByRole("button", { name: "Save changes" }).click();
+
+  const dialog = page.getByRole("dialog", { name: `Change the time zone to ${mine.name}?` });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText(`ends at midnight ${mine.name}`);
+  // Put aside, nothing is saved, and the change waits.
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(zone).toHaveClass(/dirty/);
+
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await dialog.getByRole("button", { name: `Change to ${mine.name}` }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText("Saved.")).toBeVisible();
+  await expect(zone.getByRole("combobox")).toHaveValue(mine.zone);
+  await expect(zone).not.toHaveClass(/dirty/);
+});
+
+test("what the server refuses is said under the setting, and nothing is saved", async ({ page }) => {
+  await page.goto("/admin/settings/general");
+  await signIn(page, ADMIN.username, ADMIN.password);
+  const website = row(page, "Website");
+  const before = await website.getByRole("textbox").inputValue();
+  await website.getByRole("textbox").fill("harbor pine");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(website.getByRole("textbox")).toHaveClass(/is-invalid/);
+  await expect(website.locator(".invalid-feedback")).toContainText("website");
+
+  await page.getByRole("button", { name: "Discard" }).click();
+  await expect(website.getByRole("textbox")).toHaveValue(before);
+  await expect(website.locator(".invalid-feedback")).toHaveCount(0);
+});
+
+test("a Viewer sees the business's settings and cannot change them", async ({ browser }) => {
+  const admin = await asAdmin();
+  const username = `viewer-${test.info().project.name}-${test.info().workerIndex}-${test.info().retry}`;
+  const added = await admin.post("/api/v1/admin/team", {
+    data: { name: "Dana Vale", username, email: `${username}@example.com`, role: "viewer" },
+  });
+  expect(added.status()).toBe(201);
+  const temporary = ((await added.json()) as { temporary_password: string }).temporary_password;
+  await admin.dispose();
+  // Their first sign-in, from a browser of their own, chooses their password.
+  const password = "meadow-copper-signal-62";
+  const first = await request.newContext({ baseURL: ADDRESS });
+  expect((await first.post("/api/v1/admin/sessions", { data: { username, password: temporary } })).status()).toBe(201);
+  expect((await first.put("/api/v1/admin/first-password", { data: { password } })).status()).toBe(200);
+  await first.dispose();
+
+  const context = await browser.newContext({ baseURL: ADDRESS, locale: "en-US" });
+  const page = await context.newPage();
+  await page.goto("/admin/settings/general");
+  await signIn(page, username, password);
+  await expect(page).toHaveURL("/admin/settings/general");
+  await expect(page.getByRole("textbox", { name: "Business name" })).toBeDisabled();
+  await expect(page.getByText("Your role can look at these settings, not change them.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save changes" })).toHaveCount(0);
+  await context.close();
+});

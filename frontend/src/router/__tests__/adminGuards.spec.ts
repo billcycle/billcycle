@@ -50,7 +50,7 @@ describe("admin's guard", () => {
     ["a temporary password, to a page", "/settings/team", lee, "/password admin-password"],
     ["a temporary password, to the sign-in page", "/sign-in", lee, "/password admin-password"],
     ["a temporary password, to choosing one", "/password", lee, "/password admin-password"],
-    ["a Viewer, to settings", "/settings", viewer, "/settings/team admin-settings-team"],
+    ["a Viewer, to settings", "/settings", viewer, "/settings/general admin-settings-general"],
     ["Staff, to settings, which their role does not open", "/settings/team", staff, "/settings/team admin-not-found"],
     ["anybody, to an address that leads nowhere", "/nowhere", null, "/nowhere admin-not-found"],
   ])("sends %s where they can go", async (_, path, me, want) => {

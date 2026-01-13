@@ -45,3 +45,13 @@
     width: 3.75rem;
   }
 }
+
+// General: the currency's and the language's selects, as wide as the longest name in them needs.
+.bc-currency-one {
+  max-width: 21.5rem;
+}
+.bc-currency-start,
+.bc-currency-add,
+.bc-language {
+  max-width: 20rem;
+}
