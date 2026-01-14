@@ -15,7 +15,9 @@ package v1_test
 
 import (
 	"net/http"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/billcycle/billcycle/models"
 )
@@ -165,4 +167,69 @@ func TestChangingGeneral(t *testing.T) {
 	// A Viewer may read them, not change them.
 	expect(t, a.do(request{method: http.MethodPatch, path: path, cookie: a.signIn("kim", kimPassword, computerUA),
 		body: map[string]any{"phone": "1"}}), http.StatusForbidden, "forbidden")
+}
+
+// Sending mail is an Admin's, as it decides where every email goes, and its
+// server and password ask for the password typed lately.
+func TestChangingMail(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+	a.member("lchen", "Lee Chen", models.RoleBilling, leePassword)
+	sam := a.signIn("sortiz", samPassword, computerUA)
+	path := "/api/v1/admin/settings/mail"
+	server := map[string]any{
+		"smtp_host": "mail.fjord.example", "smtp_username": "billing@fjord.example", "smtp_password": "correct horse battery",
+	}
+
+	// Signed in a moment ago, the password counts as typed lately.
+	rec := a.do(request{method: http.MethodPatch, path: path, cookie: sam, body: server})
+	expect(t, rec, http.StatusOK, "")
+	saved := decode[struct {
+		Changed  []string     `json:"changed"`
+		Cleared  []string     `json:"cleared"`
+		Settings settingsBody `json:"settings"`
+	}](t, rec)
+	if len(saved.Changed) != 3 || saved.Cleared == nil || len(saved.Cleared) != 0 {
+		t.Fatalf("saved: %s", rec.Body)
+	}
+	if pw := saved.Settings.setting(t, "mail", "smtp_password"); !pw.Set || pw.Value != nil || pw.Changed == nil {
+		t.Fatalf("smtp_password: %+v", pw)
+	}
+	if strings.Contains(rec.Body.String(), "correct horse") {
+		t.Fatal("the password was sent back")
+	}
+	if a.settings.Current().Mail.SMTPPassword != "correct horse battery" {
+		t.Fatal("the password the server goes by did not change")
+	}
+
+	// Fifteen minutes on, who mail is from still changes, the server does
+	// not until the password is typed again.
+	if err := a.db.Model(&models.StaffSession{}).Where("1 = 1").
+		Update("recent_auth_at", time.Now().Add(-16*time.Minute)).Error; err != nil {
+		t.Fatal(err)
+	}
+	expect(t, a.do(request{method: http.MethodPatch, path: path, cookie: sam,
+		body: map[string]any{"from_name": "Fjord Works Billing", "smtp_password": nil}}), http.StatusOK, "")
+	moved := request{method: http.MethodPatch, path: path, cookie: sam,
+		body: map[string]any{"smtp_host": "smtp.example.com", "smtp_password": "a new one"}}
+	expect(t, a.do(moved), http.StatusForbidden, "recent_sign_in_required")
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/sessions/current/confirmations", cookie: sam,
+		body: map[string]string{"password": samPassword}}), http.StatusCreated, "")
+	expect(t, a.do(moved), http.StatusOK, "")
+
+	// Moved to a relay that needs no sign-in, the password goes with the
+	// server it was typed for, and the answer says so.
+	rec = a.do(request{method: http.MethodPatch, path: path, cookie: sam, body: map[string]any{
+		"smtp_host": "localhost", "smtp_port": 25, "smtp_security": "none", "smtp_username": "",
+	}})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[struct {
+		Cleared []string `json:"cleared"`
+	}](t, rec).Cleared; len(got) != 1 || got[0] != "smtp_password" {
+		t.Fatalf("cleared: %s", rec.Body)
+	}
+
+	// Billing may change the business's details, not where its mail goes.
+	expect(t, a.do(request{method: http.MethodPatch, path: path, cookie: a.signIn("lchen", leePassword, computerUA),
+		body: map[string]any{"from_name": "Lee"}}), http.StatusForbidden, "forbidden")
 }

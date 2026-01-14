@@ -87,6 +87,6 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	profile.RegisterRoutes(chosen, profile.NewHandler(d.Staff))
 	team.RegisterRoutes(can(staff.SeeSettings), recent(staff.TeamSettings), recent(staff.ResetPasswords),
 		team.NewHandler(d.Staff))
-	adminsettings.RegisterRoutes(can(staff.SeeSettings), can(staff.BillingSettings),
-		adminsettings.NewHandler(d.Settings))
+	adminsettings.RegisterRoutes(can(staff.SeeSettings), can(staff.BillingSettings), can(staff.ProviderSettings),
+		adminsettings.NewHandler(d.Settings, d.Staff))
 }

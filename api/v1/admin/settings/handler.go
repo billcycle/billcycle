@@ -26,15 +26,21 @@ import (
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/middlewares/response"
 	settingsvc "github.com/billcycle/billcycle/services/settings"
+	"github.com/billcycle/billcycle/services/staff"
 )
 
 // Handler serves the settings.
 type Handler struct {
 	settings *settingsvc.Service
+	// staff says whether the password was typed lately, which some settings
+	// ask for: the settings service decides which, setting by setting.
+	staff *staff.Service
 }
 
 // NewHandler returns the handler.
-func NewHandler(s *settingsvc.Service) *Handler { return &Handler{settings: s} }
+func NewHandler(s *settingsvc.Service, st *staff.Service) *Handler {
+	return &Handler{settings: s, staff: st}
+}
 
 // settingsResponse is every setting, a section at a time, in the order admin
 // shows them.
@@ -85,7 +91,10 @@ type changeResponse struct {
 // savedResponse is what a save changed, by the settings' own names, and every
 // setting as it now stands.
 type savedResponse struct {
-	Changed  []string         `json:"changed"`
+	Changed []string `json:"changed"`
+	// Cleared are the secrets removed because the server they were typed
+	// for changed, for admin to say so.
+	Cleared  []string         `json:"cleared"`
 	Settings settingsResponse `json:"settings"`
 }
 
@@ -119,15 +128,21 @@ func (h *Handler) save(c *gin.Context, section string) {
 		return
 	}
 	p, _ := middlewares.Staff(c)
-	saved, err := h.settings.Save(c.Request.Context(),
-		settingsvc.Edit{Section: section, Actor: p.Actor(), Values: values})
+	saved, err := h.settings.Save(c.Request.Context(), settingsvc.Edit{
+		Section: section, Actor: p.Actor(), Values: values, Recent: h.staff.RequireRecent(p) == nil,
+	})
 	if err != nil {
 		response.Fail(c, err)
 		return
 	}
-	changed := saved.Changed
-	if changed == nil {
-		changed = []string{}
+	response.OK(c, savedResponse{Changed: orEmpty(saved.Changed), Cleared: orEmpty(saved.Cleared), Settings: h.view()})
+}
+
+// orEmpty is list, or an empty one for none, which JSON writes as [] rather
+// than null.
+func orEmpty(list []string) []string {
+	if list == nil {
+		return []string{}
 	}
-	response.OK(c, savedResponse{Changed: changed, Settings: h.view()})
+	return list
 }
