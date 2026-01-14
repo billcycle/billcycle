@@ -53,9 +53,17 @@ type settingResponse struct {
 	Name string `json:"name"`
 	// Kind is text, integer, number, boolean or duration, which a duration
 	// is written in as text such as "10m".
-	Kind    string `json:"kind"`
-	Value   any    `json:"value"`
-	Default any    `json:"default"`
+	Kind string `json:"kind"`
+	// Value and Default are null for a secret, which is never sent.
+	Value   any `json:"value"`
+	Default any `json:"default"`
+	// Secret is a setting sealed on the server, such as the mail server's
+	// password, and Set whether it holds one; Set is false for any other.
+	Secret bool `json:"secret"`
+	Set    bool `json:"set"`
+	// Recent is a setting changed only with the password typed in the last
+	// fifteen minutes, which admin marks beside it.
+	Recent bool `json:"recent"`
 	// Choices are what a setting that takes one of a fixed few may be; null
 	// for any other.
 	Choices []string `json:"choices"`
@@ -89,8 +97,9 @@ func (h *Handler) view() settingsResponse {
 		sr := sectionResponse{Name: s.Name, Settings: make([]settingResponse, 0, len(s.Settings))}
 		for _, set := range s.Settings {
 			r := settingResponse{
-				Name: set.Name, Kind: set.Kind, Value: set.Value, Default: set.Default, Choices: set.Choices,
-				Required: set.Required, Pinned: set.Pinned,
+				Name: set.Name, Kind: set.Kind, Value: set.Value, Default: set.Default,
+				Secret: set.Secret, Set: set.Set, Recent: set.Recent,
+				Choices: set.Choices, Required: set.Required, Pinned: set.Pinned,
 			}
 			if set.Changed != nil {
 				r.Changed = &changeResponse{At: set.Changed.At, By: set.Changed.By}

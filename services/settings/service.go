@@ -20,6 +20,10 @@
 // written for it, and a change to it is refused with the variable's name
 // (config.SettingVariables).
 //
+// A secret, such as the mail server's password, is sealed before it is
+// written (services/secrets), opened when it is read, and never shown: admin
+// is told only whether there is one.
+//
 // What the server goes by is held here, and read at the point of use through
 // Current. A change is saved together with its entry on the Activity page,
 // read back, and handed to whoever registered for its section with OnChange,
@@ -49,6 +53,13 @@ import (
 // up to this long, which is short beside how often settings change.
 const defaultPoll = 15 * time.Second
 
+// Sealer seals the secrets settings hold, bound to their names, and opens
+// them again: services/secrets.
+type Sealer interface {
+	SealSetting(value, name string) (string, error)
+	OpenSetting(sealed, name string) (string, error)
+}
+
 // Options configure the service.
 type Options struct {
 	// Defaults is every setting with nothing saved: what the environment
@@ -67,6 +78,7 @@ type Options struct {
 // Service holds the settings.
 type Service struct {
 	db   *gorm.DB
+	keys Sealer
 	log  *slog.Logger
 	opts Options
 	now  func() time.Time
@@ -89,7 +101,8 @@ type Service struct {
 }
 
 // New returns the service, holding the defaults until Load reads the table.
-func New(gdb *gorm.DB, opts Options, log *slog.Logger) *Service {
+// keys seals and opens the secret settings.
+func New(gdb *gorm.DB, keys Sealer, opts Options, log *slog.Logger) *Service {
 	now := opts.Now
 	if now == nil {
 		now = db.Now
@@ -102,7 +115,7 @@ func New(gdb *gorm.DB, opts Options, log *slog.Logger) *Service {
 	}
 	opts.Defaults = tidy(opts.Defaults)
 	return &Service{
-		db: gdb, log: log.With("component", "settings"), opts: opts, now: now,
+		db: gdb, keys: keys, log: log.With("component", "settings"), opts: opts, now: now,
 		current: opts.Defaults, hooks: map[string][]func(Values){},
 	}
 }
@@ -208,10 +221,10 @@ func (s *Service) reload(ctx context.Context) error {
 // section at a time. With them come who changed each setting that the table
 // decides, and when.
 //
-// A row that cannot be read (edited by hand, or written by a version that
-// kept the setting differently) is skipped, and a section whose saved values
-// do not pass together (a rule tightened since they were saved) is the
-// environment's instead. Both are logged as errors. A server that refused to
+// A row that cannot be read (edited by hand, written by a version that kept
+// the setting differently, or a secret sealed with another SECRET_KEY) is
+// skipped, and a section whose saved values do not pass together (a rule
+// tightened since they were saved) is the environment's instead. Both are logged as errors. A server that refused to
 // start over a setting could not be reached to put it right in admin.
 //
 // A row for a setting this version does not have, which a newer version
@@ -228,7 +241,17 @@ func (s *Service) compose(rows []models.Setting) (Values, map[string]Stamp) {
 		if !ok || s.opts.Pins[f.whole] != "" {
 			continue
 		}
-		if err := f.setText(&v, r.Value); err != nil {
+		value := r.Value
+		if f.secret {
+			opened, err := s.keys.OpenSetting(r.Value, f.whole)
+			if err != nil {
+				s.log.Error("a saved secret cannot be opened, so SECRET_KEY may have changed; it is left out until it is typed again",
+					"setting", f.whole, "error", err)
+				continue
+			}
+			value = opened
+		}
+		if err := f.setText(&v, value); err != nil {
 			s.log.Error("a saved setting cannot be read; it is left out until it is saved again",
 				"setting", f.whole, "error", err)
 			continue
@@ -250,8 +273,9 @@ func (s *Service) compose(rows []models.Setting) (Values, map[string]Stamp) {
 }
 
 // fingerprint says whether the table holds anything new since it was last
-// read. Each row's time changes at every save, so a save always shows, even
-// one that puts back a value the setting had before.
+// read. Each row's time changes at every save, and a secret's sealed form
+// too, so a save always shows, even one that puts back a value the setting
+// had before.
 func fingerprint(rows []models.Setting) string {
 	// Writing to a hash never fails, so the errors are dropped.
 	h := sha256.New()
@@ -290,16 +314,22 @@ type SectionView struct {
 }
 
 // SettingView is one setting as admin shows it: its value and its default,
-// what it may be, and where its value came from.
+// what it may be, and where its value came from. A secret's value never
+// leaves the server: Set says whether there is one.
 type SettingView struct {
 	Name string
 	// Kind is the API's word for its type: text, integer, number, boolean or
 	// duration.
 	Kind string
 	// Value and Default are as the API shows them: a length of time as text
-	// such as "10m", anything else as itself.
+	// such as "10m", anything else as itself. Both are nil for a secret.
 	Value   any
 	Default any
+	// Secret is a setting sealed in the table, and Set whether it holds one.
+	Secret bool
+	Set    bool
+	// Recent is a setting changed only with the password typed lately.
+	Recent bool
 	// Choices are what it may be, for a setting that takes one of a fixed
 	// few; nil for any other.
 	Choices []string
@@ -324,8 +354,13 @@ func (s *Service) View() View {
 		sv := SectionView{Name: section}
 		for _, f := range fieldsOf(section) {
 			set := SettingView{
-				Name: f.name, Kind: f.kind(), Value: f.shown(cur), Default: f.shown(s.opts.Defaults),
+				Name: f.name, Kind: f.kind(), Secret: f.secret, Recent: f.recent,
 				Choices: slices.Clone(choices[f.whole]), Required: f.required, Pinned: s.opts.Pins[f.whole],
+			}
+			if f.secret {
+				set.Set = f.text(cur) != ""
+			} else {
+				set.Value, set.Default = f.shown(cur), f.shown(s.opts.Defaults)
 			}
 			// The map is replaced whole at each read, never changed in place,
 			// so it is safe to read here without the lock.

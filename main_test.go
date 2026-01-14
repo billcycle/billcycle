@@ -35,6 +35,7 @@ import (
 	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/secrets"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/testsupport"
 )
@@ -287,7 +288,11 @@ func TestTheLogLevelFollowsTheSettings(t *testing.T) {
 	if err := migrations.Run(gdb); err != nil {
 		t.Fatal(err)
 	}
-	store := settings.New(gdb, settings.Options{
+	keys, err := secrets.New(config.DevelopmentSecretKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := settings.New(gdb, keys, settings.Options{
 		Defaults: settings.FromConfig(config.Config{App: config.AppConfig{LogLevel: slog.LevelInfo}}),
 	}, testsupport.Logger())
 	if err := store.Load(t.Context()); err != nil {

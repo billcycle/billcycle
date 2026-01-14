@@ -45,6 +45,7 @@ import (
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/services/ratelimit"
+	"github.com/billcycle/billcycle/services/secrets"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
 
@@ -260,11 +261,18 @@ func runContext(ctx context.Context) error {
 		return err
 	}
 
+	// The keys that seal what BillCycle keeps but must not give up to whoever
+	// copies its database, made from SECRET_KEY.
+	keys, err := secrets.New(cfg.App.SealingKey())
+	if err != nil {
+		return err
+	}
+
 	// The settings an Admin changes under Settings: read once here, before
 	// anything is built from them, and handed to each service as it is built.
 	// What changes later reaches whatever goes by it through watchSettings,
 	// below.
-	store := settings.New(gdb, settings.Options{
+	store := settings.New(gdb, keys, settings.Options{
 		Defaults: settings.FromConfig(cfg), Pins: cfg.SettingPins,
 	}, log)
 	if err := store.Load(ctx); err != nil {

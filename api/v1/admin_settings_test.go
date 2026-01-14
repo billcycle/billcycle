@@ -25,6 +25,9 @@ type settingBody struct {
 	Kind     string   `json:"kind"`
 	Value    any      `json:"value"`
 	Default  any      `json:"default"`
+	Secret   bool     `json:"secret"`
+	Set      bool     `json:"set"`
+	Recent   bool     `json:"recent"`
 	Choices  []string `json:"choices"`
 	Required bool     `json:"required"`
 	Pinned   string   `json:"pinned"`
@@ -64,7 +67,8 @@ func TestReadingTheSettings(t *testing.T) {
 	rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/settings", cookie: a.signIn("kim", kimPassword, computerUA)})
 	expect(t, rec, http.StatusOK, "")
 	view := decode[settingsBody](t, rec)
-	if len(view.Sections) != 2 || view.Sections[0].Name != "general" || view.Sections[1].Name != "server" {
+	if len(view.Sections) != 3 || view.Sections[0].Name != "general" || view.Sections[1].Name != "mail" ||
+		view.Sections[2].Name != "server" {
 		t.Fatalf("sections: %s", rec.Body)
 	}
 	name := view.setting(t, "general", "business_name")
@@ -76,6 +80,17 @@ func TestReadingTheSettings(t *testing.T) {
 	}
 	if c := view.setting(t, "general", "currency").Choices; len(c) == 0 || c[0] != "USD" {
 		t.Fatalf("currency choices: %v", c)
+	}
+	// A secret is never sent, only whether there is one; the server and the
+	// password are marked as asking for the password typed lately.
+	if pw := view.setting(t, "mail", "smtp_password"); !pw.Secret || pw.Set || pw.Value != nil || pw.Default != nil || !pw.Recent {
+		t.Fatalf("smtp_password: %+v", pw)
+	}
+	if host := view.setting(t, "mail", "smtp_host"); host.Secret || !host.Recent || host.Value != "" {
+		t.Fatalf("smtp_host: %+v", host)
+	}
+	if port := view.setting(t, "mail", "smtp_port"); port.Value != float64(587) || port.Recent {
+		t.Fatalf("smtp_port: %+v", port)
 	}
 
 	// Staff may not, and nobody signed in may not either.

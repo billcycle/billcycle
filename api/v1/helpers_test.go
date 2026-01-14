@@ -30,6 +30,7 @@ import (
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/secrets"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
 	"github.com/billcycle/billcycle/services/staff/password"
@@ -69,7 +70,11 @@ func newAPI(t *testing.T, publicURL string) *api {
 	}
 	svc := staff.New(gdb, staff.Options{}, testsupport.Logger())
 	cfg := config.Config{App: config.AppConfig{PublicURL: publicURL}}
-	store := settings.New(gdb, settings.Options{Defaults: settings.FromConfig(cfg)}, testsupport.Logger())
+	keys, err := secrets.New(config.DevelopmentSecretKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := settings.New(gdb, keys, settings.Options{Defaults: settings.FromConfig(cfg)}, testsupport.Logger())
 	if err := store.Load(t.Context()); err != nil {
 		t.Fatal(err)
 	}

@@ -28,6 +28,7 @@ import (
 	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/secrets"
 	"github.com/billcycle/billcycle/testsupport"
 )
 
@@ -59,6 +60,16 @@ func logging(level string) Values {
 	return v
 }
 
+// keys seal the secret settings in tests, with the development key.
+func keys(t *testing.T) *secrets.Secrets {
+	t.Helper()
+	k, err := secrets.New(config.DevelopmentSecretKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return k
+}
+
 // newService is the service over gdb, loaded. With no defaults given, it has
 // a server's with nothing set (defaults).
 func newService(t *testing.T, gdb *gorm.DB, opts Options) *Service {
@@ -69,7 +80,7 @@ func newService(t *testing.T, gdb *gorm.DB, opts Options) *Service {
 	if opts.Now == nil {
 		opts.Now = func() time.Time { return at }
 	}
-	s := New(gdb, opts, testsupport.Logger())
+	s := New(gdb, keys(t), opts, testsupport.Logger())
 	if err := s.Load(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -391,7 +402,7 @@ func TestRunReadsTheTableUntilStopped(t *testing.T) {
 }
 
 func TestLoadRefusesABadEnvironment(t *testing.T) {
-	s := New(openDB(t), Options{Defaults: logging("loud")}, testsupport.Logger())
+	s := New(openDB(t), keys(t), Options{Defaults: logging("loud")}, testsupport.Logger())
 	if err := s.Load(t.Context()); err == nil || !strings.Contains(err.Error(), "server") {
 		t.Fatalf("Load = %v", err)
 	}
