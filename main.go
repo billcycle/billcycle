@@ -299,6 +299,8 @@ func runContext(ctx context.Context) error {
 		mailer.Configure(mail.DeliveryFor(cfg.App.MailSender, cfg.App.PublicURL, v, log))
 	}
 	configureMail(store.Current())
+	mailService := mail.NewService(gdb, renderer, mailer,
+		mail.ServiceOptions{Sender: cfg.App.MailSender, PublicURL: cfg.App.PublicURL}, log)
 
 	reg := metrics.NewRegistry(Version)
 
@@ -315,6 +317,7 @@ func runContext(ctx context.Context) error {
 		DB:       gdb,
 		Staff:    staffService,
 		Settings: store,
+		Mail:     mailService,
 	}
 
 	r := newEngine(cfg, log, reg)

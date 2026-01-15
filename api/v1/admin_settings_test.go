@@ -14,11 +14,14 @@
 package v1_test
 
 import (
+	"fmt"
+	"net"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/models"
 )
 
@@ -232,4 +235,113 @@ func TestChangingMail(t *testing.T) {
 	// Billing may change the business's details, not where its mail goes.
 	expect(t, a.do(request{method: http.MethodPatch, path: path, cookie: a.signIn("lchen", leePassword, computerUA),
 		body: map[string]any{"from_name": "Lee"}}), http.StatusForbidden, "forbidden")
+}
+
+// mailTestBody is the answer to a test of Sending mail.
+type mailTestBody struct {
+	Sent    bool   `json:"sent"`
+	Server  string `json:"server"`
+	Reply   string `json:"reply"`
+	Problem string `json:"problem"`
+	Setting string `json:"setting"`
+	TookMS  *int64 `json:"took_ms"`
+}
+
+// Under MAIL_SENDER=log, as in development, a test lands in the server's
+// log; nothing is saved by trying, and what cannot be tried says which
+// setting to fix.
+func TestTryingMail(t *testing.T) {
+	a := newAPIFor(t, config.Config{App: config.AppConfig{PublicURL: "http://localhost:8080", MailSender: config.MailLog}})
+	a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+	a.member("lchen", "Lee Chen", models.RoleBilling, leePassword)
+	sam := a.signIn("sortiz", samPassword, computerUA)
+	path := "/api/v1/admin/settings/mail/tests"
+	typed := map[string]any{"from_name": "Fjord Works", "from_address": "billing@fjord.example"}
+
+	rec := a.do(request{method: http.MethodPost, path: path, cookie: sam,
+		body: map[string]any{"to": "sam@fjord.example", "settings": typed}})
+	expect(t, rec, http.StatusOK, "")
+	got := decode[mailTestBody](t, rec)
+	if !got.Sent || got.Server != "the server's log" || !strings.Contains(got.Reply, "MAIL_SENDER=log") ||
+		got.Problem != "" || got.Setting != "" || got.TookMS == nil {
+		t.Fatalf("tried: %s", rec.Body)
+	}
+	if a.settings.Current().Mail.FromAddress != "" {
+		t.Fatal("trying saved what was typed")
+	}
+	var tested int64
+	if err := a.db.Model(&models.Activity{}).Where("action = ?", "mail.tested").Count(&tested).Error; err != nil || tested != 1 {
+		t.Fatalf("%d tests recorded (%v)", tested, err)
+	}
+
+	for _, tt := range []struct {
+		name    string
+		body    map[string]any
+		setting string
+	}{
+		{"settings a save would refuse", map[string]any{"to": "sam@fjord.example",
+			"settings": map[string]any{"from_address": "billing@fjord.example", "smtp_port": 0}}, "smtp_port"},
+		{"no address to send to", map[string]any{"to": "sam", "settings": typed}, "to"},
+		{"nothing to send from", map[string]any{"to": "sam@fjord.example"}, "from_address"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := a.do(request{method: http.MethodPost, path: path, cookie: sam, body: tt.body})
+			expect(t, rec, http.StatusUnprocessableEntity, "validation_failed")
+			if got := decode[errorBody](t, rec).Details["setting"]; got != tt.setting {
+				t.Fatalf("setting %v, want %s: %s", got, tt.setting, rec.Body)
+			}
+		})
+	}
+
+	// Billing may not try where the business's mail goes, any more than
+	// change it.
+	expect(t, a.do(request{method: http.MethodPost, path: path, cookie: a.signIn("lchen", leePassword, computerUA),
+		body: map[string]any{"to": "lee@fjord.example", "settings": typed}}), http.StatusForbidden, "forbidden")
+}
+
+// Through a mail server, a test that could not go is an answer, naming the
+// setting it points to; and the saved password goes only to its own server.
+func TestTryingAMailServer(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+	sam := a.signIn("sortiz", samPassword, computerUA)
+	path := "/api/v1/admin/settings/mail/tests"
+
+	closed, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	nobody := closed.Addr().(*net.TCPAddr).Port
+	_ = closed.Close()
+
+	rec := a.do(request{method: http.MethodPost, path: path, cookie: sam, body: map[string]any{
+		"to": "sam@fjord.example",
+		"settings": map[string]any{
+			"from_address": "billing@fjord.example", "smtp_host": "127.0.0.1", "smtp_port": nobody,
+			"smtp_security": "none", "smtp_timeout": "5s",
+		},
+	}})
+	expect(t, rec, http.StatusOK, "")
+	got := decode[mailTestBody](t, rec)
+	if got.Sent || got.Server != fmt.Sprintf("127.0.0.1:%d", nobody) || !strings.Contains(got.Problem, "refused") ||
+		got.Setting != "smtp_host" {
+		t.Fatalf("tried: %s", rec.Body)
+	}
+
+	// Saved for one server, the password is not sent to another by a test:
+	// the server typed in its place is tried with no password, which a
+	// username needs, so the test is refused before it goes anywhere.
+	expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/mail", cookie: sam, body: map[string]any{
+		"from_address": "billing@fjord.example", "smtp_host": "mail.fjord.example",
+		"smtp_username": "billing@fjord.example", "smtp_password": "correct horse battery",
+	}}), http.StatusOK, "")
+	rec = a.do(request{method: http.MethodPost, path: path, cookie: sam, body: map[string]any{
+		"to":       "sam@fjord.example",
+		"settings": map[string]any{"smtp_host": "127.0.0.1", "smtp_port": nobody, "smtp_password": nil},
+	}})
+	expect(t, rec, http.StatusUnprocessableEntity, "validation_failed")
+	if body := decode[errorBody](t, rec); body.Details["setting"] != "smtp_password" ||
+		!strings.Contains(body.Error, "typed for the server before it changed") {
+		t.Fatalf("refused: %s", rec.Body)
+	}
 }

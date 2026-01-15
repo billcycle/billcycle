@@ -105,6 +105,10 @@ func (w *Worker) Configure(d Delivery) {
 	w.Nudge()
 }
 
+// Held reports whether the outbox is held, untried, for want of a mail server
+// or of an address to send from.
+func (w *Worker) Held() bool { return !w.live.Load().ready() }
+
 // Nudge asks the worker to look at the outbox now rather than at its next
 // look. A reset link should not wait ten seconds.
 func (w *Worker) Nudge() {

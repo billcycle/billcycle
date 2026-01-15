@@ -25,12 +25,14 @@ import (
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
+	"github.com/billcycle/billcycle/api/v1/admin/emails"
 	"github.com/billcycle/billcycle/api/v1/admin/profile"
 	"github.com/billcycle/billcycle/api/v1/admin/session"
 	adminsettings "github.com/billcycle/billcycle/api/v1/admin/settings"
 	"github.com/billcycle/billcycle/api/v1/admin/team"
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/middlewares"
+	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
 )
@@ -47,6 +49,8 @@ type Deps struct {
 	Staff *staff.Service
 	// Settings are what admin's Settings pages change while the server runs.
 	Settings *settings.Service
+	// Mail is the record of what was sent, and Sending mail's test.
+	Mail *mail.Service
 }
 
 // RegisterRoutes mounts every v1 resource on g.
@@ -88,5 +92,6 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	team.RegisterRoutes(can(staff.SeeSettings), recent(staff.TeamSettings), recent(staff.ResetPasswords),
 		team.NewHandler(d.Staff))
 	adminsettings.RegisterRoutes(can(staff.SeeSettings), can(staff.BillingSettings), can(staff.ProviderSettings),
-		adminsettings.NewHandler(d.Settings, d.Staff))
+		adminsettings.NewHandler(d.Settings, d.Staff, d.Mail))
+	emails.RegisterRoutes(can(staff.SeeRecords), emails.NewHandler(d.Mail))
 }

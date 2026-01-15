@@ -1,0 +1,65 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package emails
+
+import (
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/middlewares/response"
+	"github.com/billcycle/billcycle/services/mail"
+)
+
+// getEmails lists the emails, the newest first. status is queued (the
+// Outbox), failed, or left out for every one (Sent); template is one kind;
+// q is found in the subject, the address or the name; since is the earliest
+// an email was queued, such as 2026-11-07T05:00:00Z, which the page works
+// out in the business's time zone. With the page come each tab's count and
+// whether the outbox is held.
+func (h *Handler) getEmails(c *gin.Context) {
+	limit, offset := response.PageParams(c)
+	opts := mail.ListOptions{
+		Status: c.Query("status"), Template: c.Query("template"), Query: c.Query("q"), Limit: limit, Offset: offset,
+	}
+	if raw := c.Query("since"); raw != "" {
+		since, err := time.Parse(time.RFC3339, raw)
+		if err != nil {
+			response.Fail(c, apierr.BadRequest("since must be a time such as 2026-12-07T05:00:00Z, got %q", raw).Wrap(err))
+			return
+		}
+		opts.Since = since
+	}
+	ctx := c.Request.Context()
+	list, total, err := h.mail.List(ctx, opts)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	counts, err := h.mail.Counts(ctx)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	items := make([]emailResponse, 0, len(list))
+	for i := range list {
+		items = append(items, newEmailResponse(&list[i]))
+	}
+	response.OK(c, emailsResponse{
+		Page:   response.Page[emailResponse]{Items: items, Total: total, Limit: limit, Offset: offset},
+		Counts: countsResponse{All: counts.All, Queued: counts.Queued, Failed: counts.Failed},
+		Held:   h.mail.Held(),
+	})
+}

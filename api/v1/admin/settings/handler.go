@@ -14,7 +14,8 @@
 // Package settings is the settings admin's Settings pages change while the
 // server runs, a section at a time: each page reads every setting, and saves
 // its own section's together. A setting the environment decides is shown
-// locked, with the variable that does.
+// locked, with the variable that does. Sending mail can also be tried, as
+// typed, before it is saved.
 package settings
 
 import (
@@ -25,6 +26,7 @@ import (
 
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/middlewares/response"
+	"github.com/billcycle/billcycle/services/mail"
 	settingsvc "github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
 )
@@ -35,11 +37,13 @@ type Handler struct {
 	// staff says whether the password was typed lately, which some settings
 	// ask for: the settings service decides which, setting by setting.
 	staff *staff.Service
+	// mail sends Sending mail's test.
+	mail *mail.Service
 }
 
 // NewHandler returns the handler.
-func NewHandler(s *settingsvc.Service, st *staff.Service) *Handler {
-	return &Handler{settings: s, staff: st}
+func NewHandler(s *settingsvc.Service, st *staff.Service, m *mail.Service) *Handler {
+	return &Handler{settings: s, staff: st, mail: m}
 }
 
 // settingsResponse is every setting, a section at a time, in the order admin
@@ -96,6 +100,33 @@ type savedResponse struct {
 	// for changed, for admin to say so.
 	Cleared  []string         `json:"cleared"`
 	Settings settingsResponse `json:"settings"`
+}
+
+// mailTestRequest is a test of Sending mail as the page holds it: the address
+// to send the test to, and the section's settings, unsaved, by their own
+// names. A setting left out is as saved, and so is the password sent as null,
+// which goes only to the server it was saved for.
+type mailTestRequest struct {
+	To       string                     `json:"to"`
+	Settings map[string]json.RawMessage `json:"settings"`
+}
+
+// mailTestResponse is what came of a test, sent or not: a server that would
+// not take it is an answer too, which says why.
+type mailTestResponse struct {
+	Sent bool `json:"sent"`
+	// Server is where it went: the server and its port, or the server's log
+	// in development.
+	Server string `json:"server"`
+	// Reply is what the server answered when it took the test.
+	Reply string `json:"reply"`
+	// Problem is why it was not sent, and Setting the setting to look at for
+	// it, by its own name: "to" is the address the test went to, and "" is
+	// none in particular.
+	Problem string `json:"problem"`
+	Setting string `json:"setting"`
+	// TookMS is how long the server took to answer, in milliseconds.
+	TookMS int64 `json:"took_ms"`
 }
 
 // view is every setting as admin shows it.

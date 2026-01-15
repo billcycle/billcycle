@@ -30,6 +30,7 @@ import (
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/secrets"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
@@ -64,24 +65,41 @@ type api struct {
 
 func newAPI(t *testing.T, publicURL string) *api {
 	t.Helper()
+	return newAPIFor(t, config.Config{App: config.AppConfig{PublicURL: publicURL, MailSender: config.MailSMTP}})
+}
+
+// newAPIFor is newAPI with the server's settings as cfg has them.
+func newAPIFor(t *testing.T, cfg config.Config) *api {
+	t.Helper()
 	gdb := testsupport.OpenDB(t)
 	if err := migrations.Run(gdb); err != nil {
 		t.Fatal(err)
 	}
-	svc := staff.New(gdb, staff.Options{}, testsupport.Logger())
-	cfg := config.Config{App: config.AppConfig{PublicURL: publicURL}}
+	log := testsupport.Logger()
+	svc := staff.New(gdb, staff.Options{}, log)
 	keys, err := secrets.New(config.DevelopmentSecretKey)
 	if err != nil {
 		t.Fatal(err)
 	}
-	store := settings.New(gdb, keys, settings.Options{Defaults: settings.FromConfig(cfg)}, testsupport.Logger())
+	store := settings.New(gdb, keys, settings.Options{Defaults: settings.FromConfig(cfg)}, log)
 	if err := store.Load(t.Context()); err != nil {
 		t.Fatal(err)
 	}
+	// Mail as main builds it, with the worker configured and never run: the
+	// tests read the outbox rather than wait on it.
+	renderer, err := mail.NewRenderer(cfg.App.PublicURL, store.Current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker := mail.NewWorker(gdb, keys, renderer, mail.WorkerOptions{}, log)
+	worker.Configure(mail.DeliveryFor(cfg.App.MailSender, cfg.App.PublicURL, store.Current(), log))
+	mailer := mail.NewService(gdb, renderer, worker,
+		mail.ServiceOptions{Sender: cfg.App.MailSender, PublicURL: cfg.App.PublicURL}, log)
+
 	r := gin.New()
-	r.Use(middlewares.RequestID(testsupport.Logger()))
+	r.Use(middlewares.RequestID(log))
 	v1.RegisterRoutes(r.Group("/api/v1"), v1.Deps{
-		Config: cfg, Log: testsupport.Logger(), DB: gdb, Staff: svc, Settings: store,
+		Config: cfg, Log: log, DB: gdb, Staff: svc, Settings: store, Mail: mailer,
 	})
 	return &api{t: t, r: r, db: gdb, settings: store}
 }

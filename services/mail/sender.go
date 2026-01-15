@@ -91,6 +91,41 @@ func isServerError(err error) bool {
 	return errors.As(err, &s)
 }
 
+// The steps of handing an email over, for saying which setting a failure
+// points to.
+const (
+	// stepConnect is reaching the server and its greeting.
+	stepConnect = "connect"
+	// stepPrivate is making the connection private: STARTTLS, or TLS from
+	// the first byte.
+	stepPrivate = "private"
+	stepSignIn  = "sign_in"
+	stepFrom    = "from"
+	stepTo      = "to"
+	stepData    = "data"
+)
+
+// stepError is a failure at one step.
+type stepError struct {
+	step string
+	err  error
+}
+
+func (s stepError) Error() string { return s.err.Error() }
+func (s stepError) Unwrap() error { return s.err }
+
+// at is err as a failure at step.
+func at(step string, err error) error { return stepError{step: step, err: err} }
+
+// stepOf is the step err failed at, or "" for one at none.
+func stepOf(err error) string {
+	var s stepError
+	if errors.As(err, &s) {
+		return s.step
+	}
+	return ""
+}
+
 // LogSender writes each email to the log instead of sending it, for
 // development: the text, links and all, is how a developer follows them.
 // Configuration refuses it in production.
@@ -182,14 +217,14 @@ func (s *SMTPSender) Send(ctx context.Context, e Envelope) (Receipt, error) {
 
 	host := s.cfg.Host
 	if err := c.Mail(e.From.Address); err != nil {
-		return Receipt{}, serverError{fmt.Errorf("%s refused the from address %s: %w", host, e.From.Address, said(err))}
+		return Receipt{}, serverError{at(stepFrom, fmt.Errorf("%s refused the from address %s: %w", host, e.From.Address, said(err)))}
 	}
 	if err := c.Rcpt(e.To.Address); err != nil {
-		return Receipt{}, byReply(fmt.Errorf("%s refused the address %s: %w", host, e.To.Address, said(err)))
+		return Receipt{}, byReply(at(stepTo, fmt.Errorf("%s refused the address %s: %w", host, e.To.Address, said(err))))
 	}
 	reply, err := data(c, body)
 	if err != nil {
-		return Receipt{}, byReply(fmt.Errorf("%s refused the email: %w", host, said(err)))
+		return Receipt{}, byReply(at(stepData, fmt.Errorf("%s refused the email: %w", host, said(err))))
 	}
 	// Taken: a server that does not say goodbye has the email all the same.
 	_ = c.Quit()
@@ -213,7 +248,16 @@ func (s *SMTPSender) open(ctx context.Context) (*smtp.Client, func(), error) {
 		conn, err = dialer.DialContext(ctx, "tcp", addr)
 	}
 	if err != nil {
-		return nil, nil, serverError{fmt.Errorf("could not reach %s: %s", addr, why(err))}
+		// TLS from the first byte that fails is the security setting's
+		// to answer for: a certificate not trusted, or a port that does not
+		// speak TLS.
+		step := stepConnect
+		var certErr *tls.CertificateVerificationError
+		var recordErr tls.RecordHeaderError
+		if s.cfg.Security == "tls" && (errors.As(err, &certErr) || errors.As(err, &recordErr)) {
+			step = stepPrivate
+		}
+		return nil, nil, serverError{at(step, fmt.Errorf("could not reach %s: %s", addr, why(err)))}
 	}
 	// One deadline for the whole conversation, and the connection closed
 	// when the server shuts down, rather than waited out.
@@ -223,32 +267,32 @@ func (s *SMTPSender) open(ctx context.Context) (*smtp.Client, func(), error) {
 	if err != nil {
 		stop()
 		_ = conn.Close()
-		return nil, nil, serverError{fmt.Errorf("%s did not answer as a mail server does: %s", addr, why(err))}
+		return nil, nil, serverError{at(stepConnect, fmt.Errorf("%s did not answer as a mail server does: %s", addr, why(err)))}
 	}
 	closeConn := func() {
 		stop()
 		_ = c.Close()
 	}
-	fail := func(err error) (*smtp.Client, func(), error) {
+	fail := func(step string, err error) (*smtp.Client, func(), error) {
 		closeConn()
-		return nil, nil, serverError{err}
+		return nil, nil, serverError{at(step, err)}
 	}
 	if s.cfg.HelloName != "" {
 		if err := c.Hello(s.cfg.HelloName); err != nil {
-			return fail(fmt.Errorf("%s did not answer as a mail server does: %s", addr, why(err)))
+			return fail(stepConnect, fmt.Errorf("%s did not answer as a mail server does: %s", addr, why(err)))
 		}
 	}
 	if s.cfg.Security == "starttls" {
 		if ok, _ := c.Extension("STARTTLS"); !ok {
-			return fail(fmt.Errorf("%s does not offer STARTTLS: choose TLS for it, or another port", addr))
+			return fail(stepPrivate, fmt.Errorf("%s does not offer STARTTLS: choose TLS for it, or another port", addr))
 		}
 		if err := c.StartTLS(tlsCfg); err != nil {
-			return fail(fmt.Errorf("could not make the connection to %s private: %s", addr, why(err)))
+			return fail(stepPrivate, fmt.Errorf("could not make the connection to %s private: %s", addr, why(err)))
 		}
 	}
 	if s.cfg.Username != "" {
 		if err := c.Auth(smtp.PlainAuth("", s.cfg.Username, s.cfg.Password, host)); err != nil {
-			return fail(fmt.Errorf("%s refused the sign-in: %s", host, why(err)))
+			return fail(stepSignIn, fmt.Errorf("%s refused the sign-in: %s", host, why(err)))
 		}
 	}
 	return c, closeConn, nil

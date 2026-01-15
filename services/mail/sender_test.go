@@ -170,20 +170,23 @@ func TestSMTPFailures(t *testing.T) {
 		says      string
 		permanent bool
 		down      bool
+		step      string
 	}{
-		{"nothing listening", nil, "none", "the connection was refused", false, true},
+		{"nothing listening", nil, "none", "the connection was refused", false, true, stepConnect},
 		{"the wrong password", &fakeSMTP{user: "billing@fjord.example", pass: "correct horse"}, "none",
-			"refused the sign-in: 535 5.7.8 Authentication failed", false, true},
-		{"no STARTTLS offered", &fakeSMTP{}, "starttls", "does not offer STARTTLS", false, true},
-		{"a certificate not trusted", &fakeSMTP{tlsCfg: tlsCfg, implicit: true}, "tls", "certificate cannot be trusted", false, true},
+			"refused the sign-in: 535 5.7.8 Authentication failed", false, true, stepSignIn},
+		{"no STARTTLS offered", &fakeSMTP{}, "starttls", "does not offer STARTTLS", false, true, stepPrivate},
+		{"a certificate not trusted", &fakeSMTP{tlsCfg: tlsCfg, implicit: true}, "tls", "certificate cannot be trusted",
+			false, true, stepPrivate},
+		{"TLS to a port that does not speak it", &fakeSMTP{}, "tls", "could not reach", false, true, stepPrivate},
 		{"the from address refused", &fakeSMTP{replies: map[string]string{"MAIL": "553 5.7.1 Sender not allowed"}}, "none",
-			"refused the from address billing@fjord.example: 553", false, true},
+			"refused the from address billing@fjord.example: 553", false, true, stepFrom},
 		{"no such address", &fakeSMTP{replies: map[string]string{"RCPT": "550 5.1.1 No such user"}}, "none",
-			"refused the address ana@harborpine.example: 550 5.1.1 No such user", true, false},
+			"refused the address ana@harborpine.example: 550 5.1.1 No such user", true, false, stepTo},
 		{"a mailbox full for now", &fakeSMTP{replies: map[string]string{"RCPT": "452 4.2.2 Mailbox full"}}, "none",
-			"452 4.2.2 Mailbox full", false, false},
+			"452 4.2.2 Mailbox full", false, false, stepTo},
 		{"the email refused", &fakeSMTP{replies: map[string]string{"DATA": "552 5.3.4 Message too big"}}, "none",
-			"refused the email: 552 5.3.4 Message too big", true, false},
+			"refused the email: 552 5.3.4 Message too big", true, false, stepData},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -199,8 +202,8 @@ func TestSMTPFailures(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), tt.says) {
 				t.Fatalf("err = %v, want it to say %q", err, tt.says)
 			}
-			if isPermanent(err) != tt.permanent || isServerError(err) != tt.down {
-				t.Fatalf("permanent %v, the server's %v: %v", isPermanent(err), isServerError(err), err)
+			if isPermanent(err) != tt.permanent || isServerError(err) != tt.down || stepOf(err) != tt.step {
+				t.Fatalf("permanent %v, the server's %v, at %q: %v", isPermanent(err), isServerError(err), stepOf(err), err)
 			}
 		})
 	}

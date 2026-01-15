@@ -1,0 +1,265 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package mail
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/mail"
+	"strconv"
+	"strings"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/db"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/settings"
+)
+
+// ActionTested is the Activity page's action for a test of Sending mail.
+const ActionTested = "mail.tested"
+
+// Service is what admin asks of email: a test of Sending mail as typed, and
+// the record of what was sent.
+type Service struct {
+	db       *gorm.DB
+	renderer *Renderer
+	worker   *Worker
+	// sender and publicURL are MAIL_SENDER and PUBLIC_URL, which decide how
+	// a test leaves as they decide how every email does.
+	sender    string
+	publicURL string
+	now       func() time.Time
+	log       *slog.Logger
+}
+
+// ServiceOptions configure the service.
+type ServiceOptions struct {
+	// Sender is MAIL_SENDER, and PublicURL is PUBLIC_URL.
+	Sender    string
+	PublicURL string
+	// Now is the clock; nil means db.Now.
+	Now func() time.Time
+}
+
+// NewService returns the service. w is the worker, asked whether it is
+// holding the outbox.
+func NewService(gdb *gorm.DB, r *Renderer, w *Worker, opts ServiceOptions, log *slog.Logger) *Service {
+	now := opts.Now
+	if now == nil {
+		now = db.Now
+	}
+	return &Service{db: gdb, renderer: r, worker: w, sender: opts.Sender, publicURL: opts.PublicURL, now: now,
+		log: log.With("component", "mail")}
+}
+
+// TestResult is what came of a test.
+type TestResult struct {
+	Sent bool
+	// Server is where the test went: the server and port, or the log.
+	Server string
+	// Reply is what the server answered when it took the test.
+	Reply string
+	// Problem is why it was not sent, in words, and Setting the setting it
+	// points to, or "to" for the address the test was sent to.
+	Problem string
+	Setting string
+	// Took is how long the server took to answer, or to fail.
+	Took time.Duration
+}
+
+// Test sends Settings › Sending mail's test, at once, through the server v
+// names, to the address to, and records on the Activity page what came of
+// it. Nothing is saved, and the test is not an email of the outbox's: v is
+// what admin has typed, which only a save makes what the server goes by.
+//
+// A test that the server would not take is a result, not an error: saying
+// why is the point of trying.
+func (s *Service) Test(ctx context.Context, v settings.Values, to string, by audit.Actor) (TestResult, error) {
+	addr, err := mail.ParseAddress(strings.TrimSpace(to))
+	if err != nil || addr.Name != "" {
+		return TestResult{}, apierr.Validation("Send the test to an email address, such as you@example.com.").
+			WithDetails(map[string]any{"setting": "to"})
+	}
+	d := DeliveryFor(s.sender, s.publicURL, v, s.log)
+	switch {
+	case d.Sender == nil:
+		return TestResult{}, apierr.Validation("Type the mail server to send the test through.").
+			WithDetails(map[string]any{"setting": "smtp_host"})
+	case d.From.Address == "":
+		return TestResult{}, apierr.Validation("Type the address email is from, or the billing email under General.").
+			WithDetails(map[string]any{"setting": "from_address"})
+	}
+	server := "the server's log"
+	if _, ok := d.Sender.(*SMTPSender); ok {
+		server = net.JoinHostPort(v.Mail.SMTPHost, strconv.Itoa(v.Mail.SMTPPort))
+	}
+	written, err := s.renderer.Render("en", TemplateTest, map[string]any{
+		"by": by.Name, "server": server, "from": display(d.From),
+	})
+	if err != nil {
+		return TestResult{}, fmt.Errorf("write the test email: %w", err)
+	}
+
+	started := time.Now()
+	receipt, sendErr := d.Sender.Send(ctx, Envelope{
+		From: d.From, ReplyTo: d.ReplyTo, To: *addr, Subject: written.Subject, Text: written.Text, HTML: written.HTML,
+	})
+	result := TestResult{Server: server, Took: time.Since(started)}
+	details := map[string]any{"to": addr.Address, "server": server}
+	if sendErr == nil {
+		result.Sent, result.Reply = true, receipt.Reply
+		details["sent"], details["reply"] = true, receipt.Reply
+	} else {
+		result.Problem, result.Setting = sendErr.Error(), settingAt(stepOf(sendErr))
+		details["sent"], details["problem"] = false, sendErr.Error()
+	}
+	// Recorded even when the request has gone: the test went, or did not.
+	if err := audit.Record(context.WithoutCancel(ctx), s.db, s.now().UTC(),
+		audit.Event{Actor: by, Action: ActionTested, Details: details}); err != nil {
+		return TestResult{}, fmt.Errorf("record the test: %w", err)
+	}
+	s.log.Info("mail tested", "server", server, "sent", result.Sent, "by", by.Name)
+	return result, nil
+}
+
+// display is an address as people write it, without the quotes a header
+// puts around a name.
+func display(a mail.Address) string {
+	if a.Name == "" {
+		return a.Address
+	}
+	return a.Name + " <" + a.Address + ">"
+}
+
+// settingAt is the setting a failure at step points to.
+func settingAt(step string) string {
+	switch step {
+	case stepConnect:
+		return "smtp_host"
+	case stepPrivate:
+		return "smtp_security"
+	case stepSignIn:
+		return "smtp_password"
+	case stepFrom:
+		return "from_address"
+	case stepTo:
+		return "to"
+	}
+	return ""
+}
+
+// Held reports whether the outbox is held for want of a mail server, or of
+// an address to send from, which is why Emails' outbox says so.
+func (s *Service) Held() bool { return s.worker.Held() }
+
+// ListOptions say which emails to list.
+type ListOptions struct {
+	// Status is one of the models' statuses, or "" for every email.
+	Status string
+	// Template is one kind of email, or "" for every kind.
+	Template string
+	// Query is found in the subject or the address, as typed.
+	Query string
+	// Since is the earliest an email may have been queued; zero for any.
+	Since time.Time
+	// Limit and Offset are the page.
+	Limit, Offset int
+}
+
+// Counts are how many emails there are of each status, for Emails' tabs.
+type Counts struct {
+	All    int64
+	Queued int64
+	Failed int64
+}
+
+// List is a page of the emails options describe, the newest first, and how
+// many there are in all.
+func (s *Service) List(ctx context.Context, o ListOptions) ([]models.Email, int64, error) {
+	q := s.db.WithContext(ctx).Model(&models.Email{})
+	switch o.Status {
+	case "":
+	case models.EmailQueued, models.EmailSent, models.EmailFailed:
+		q = q.Where("status = ?", o.Status)
+	default:
+		return nil, 0, apierr.Validation("There is no status %q: it is queued, sent or failed.", o.Status)
+	}
+	if o.Template != "" {
+		q = q.Where("template = ?", o.Template)
+	}
+	if text := strings.TrimSpace(o.Query); text != "" {
+		q = db.Search(q, text, "subject", "to_address", "to_name")
+	}
+	if !o.Since.IsZero() {
+		q = q.Where("created_at >= ?", o.Since.UTC())
+	}
+	// A session from here, so the count and the page each start from the
+	// conditions rather than one from what the other left.
+	q = q.Session(&gorm.Session{})
+	var total int64
+	if err := q.Count(&total).Error; err != nil {
+		return nil, 0, fmt.Errorf("count the emails: %w", err)
+	}
+	var out []models.Email
+	if err := q.Order("created_at DESC").Order("id DESC").Limit(o.Limit).Offset(o.Offset).Find(&out).Error; err != nil {
+		return nil, 0, fmt.Errorf("list the emails: %w", err)
+	}
+	return out, total, nil
+}
+
+// Counts is how many emails there are of each status.
+func (s *Service) Counts(ctx context.Context) (Counts, error) {
+	var rows []struct {
+		Status string
+		N      int64
+	}
+	if err := s.db.WithContext(ctx).Model(&models.Email{}).Select("status, COUNT(*) AS n").
+		Group("status").Scan(&rows).Error; err != nil {
+		return Counts{}, fmt.Errorf("count the emails: %w", err)
+	}
+	var c Counts
+	for _, r := range rows {
+		c.All += r.N
+		switch r.Status {
+		case models.EmailQueued:
+			c.Queued = r.N
+		case models.EmailFailed:
+			c.Failed = r.N
+		}
+	}
+	return c, nil
+}
+
+// Get is one email and its tries, the first first.
+func (s *Service) Get(ctx context.Context, id uint64) (models.Email, []models.EmailAttempt, error) {
+	var e models.Email
+	if err := s.db.WithContext(ctx).First(&e, id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return models.Email{}, nil, apierr.NotFound("There is no email %d.", id)
+		}
+		return models.Email{}, nil, fmt.Errorf("read email %d: %w", id, err)
+	}
+	var tries []models.EmailAttempt
+	if err := s.db.WithContext(ctx).Where("email_id = ?", id).Order("attempted_at, id").Find(&tries).Error; err != nil {
+		return models.Email{}, nil, fmt.Errorf("read email %d's tries: %w", id, err)
+	}
+	return e, tries, nil
+}
