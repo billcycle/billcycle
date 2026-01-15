@@ -15,6 +15,7 @@ package mail
 
 import (
 	"log/slog"
+	"maps"
 	"strings"
 	"testing"
 
@@ -34,6 +35,8 @@ func fjordWorks() settings.Values {
 // samples are parameters each template can be written with.
 var samples = map[string]map[string]any{
 	TemplateTest: {"by": "Sam Ortiz", "server": "mail.fjord.example:587", "from": "Fjord Works <billing@fjord.example>"},
+	TemplatePasswordReset: {"name": "Lee Chen", "username": "lchen", "minutes": 15, "by": "",
+		"link": "https://billing.fjord.example/admin/reset#bG9uZy1yYW5kb20tdG9rZW4"},
 }
 
 func newRenderer(t *testing.T, v settings.Values) *Renderer {
@@ -118,5 +121,42 @@ func TestTheTestEmail(t *testing.T) {
 	}
 	if !strings.Contains(got.HTML, ">BillCycle</div>") || !strings.Contains(got.Text, "--\nSent because a test was asked for") {
 		t.Fatalf("before first start: %q", got.Text)
+	}
+}
+
+func TestThePasswordResetEmail(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	link := "https://billing.fjord.example/admin/reset#bG9uZy1yYW5kb20tdG9rZW4"
+	asked, err := r.Render("en", TemplatePasswordReset, samples[TemplatePasswordReset])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if asked.Subject != "Choose a new password for BillCycle" {
+		t.Fatalf("subject %q", asked.Subject)
+	}
+	// The link, whole, in both parts: in the text on a line of its own, so
+	// that no mail program wraps it, and behind the button in the HTML.
+	if !strings.Contains(asked.Text, "\n"+link+"\n") || !strings.Contains(asked.HTML, `href="`+link+`"`) {
+		t.Fatalf("no link in %q", asked.Text)
+	}
+	for _, part := range []string{asked.Text, asked.HTML} {
+		for _, want := range []string{"Somebody asked on the sign-in page", "Fjord Works billing", "lchen", "within 15 minutes",
+			"your password stays as it is"} {
+			if !strings.Contains(part, want) {
+				t.Fatalf("%q is not in %q", want, part)
+			}
+		}
+	}
+
+	// Sent by an Admin, it says who, and who to ask.
+	params := maps.Clone(samples[TemplatePasswordReset])
+	params["by"] = "Sam Ortiz"
+	sent, err := r.Render("en", TemplatePasswordReset, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(sent.Text, "Sam Ortiz sent you this link") || !strings.Contains(sent.Text, "Ask Sam Ortiz why") ||
+		strings.Contains(sent.Text, "Somebody asked") {
+		t.Fatalf("sent by an Admin: %q", sent.Text)
 	}
 }

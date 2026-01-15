@@ -15,13 +15,16 @@ package session
 
 import "github.com/gin-gonic/gin"
 
-// RegisterRoutes adds admin sign-in. public reads a session if there is one;
-// signedIn needs one, even one opened with a temporary password, which may
-// see who it is and choose its password; chosen needs a session with a
-// password of its own.
+// RegisterRoutes adds admin sign-in. public reads a session if there is one,
+// and is where a forgotten password is chosen again; signedIn needs one, even
+// one opened with a temporary password, which may see who it is and choose
+// its password; chosen needs a session with a password of its own.
 func RegisterRoutes(public, signedIn, chosen *gin.RouterGroup, h *Handler) {
 	public.POST("/sessions", h.postSessions)
 	public.DELETE("/sessions/current", h.deleteSessionCurrent)
+	public.POST("/password-resets", h.postPasswordResets)
+	public.POST("/password-resets/checks", h.postPasswordResetChecks)
+	public.POST("/password-resets/confirmations", h.postPasswordResetConfirmations)
 	signedIn.GET("/session", h.getSession)
 	signedIn.PUT("/first-password", h.putFirstPassword)
 	signedIn.POST("/first-password/checks", h.postFirstPasswordChecks)

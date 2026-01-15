@@ -16,8 +16,8 @@ package team
 import "github.com/gin-gonic/gin"
 
 // RegisterRoutes adds the team. see may read the settings; manage may change
-// the team, and reset may set temporary passwords, each with the password
-// typed lately.
+// the team, and reset may set temporary passwords and email reset links,
+// each with the password typed lately.
 func RegisterRoutes(see, manage, reset *gin.RouterGroup, h *Handler) {
 	see.GET("/team", h.getTeam)
 	see.GET("/roles", h.getRoles)
@@ -25,4 +25,5 @@ func RegisterRoutes(see, manage, reset *gin.RouterGroup, h *Handler) {
 	manage.PATCH("/team/:id", h.patchMember)
 	manage.DELETE("/team/:id/lock", h.deleteLock)
 	reset.POST("/team/:id/temporary-password", h.postTemporaryPassword)
+	reset.POST("/team/:id/password-resets", h.postPasswordResets)
 }

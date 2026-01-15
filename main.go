@@ -308,7 +308,9 @@ func runContext(ctx context.Context) error {
 	// takes a password, so that one address trying many places is counted
 	// once.
 	limits := ratelimit.NewMemory(nil)
-	staffService := staff.New(gdb, staff.Options{Limits: limits}, log)
+	staffService := staff.New(gdb, staff.Options{
+		Limits: limits, Mailer: outbox, ResetURL: cfg.App.PublicURL + ui.AdminPath + "/reset",
+	}, log)
 
 	deps := api.Deps{
 		Config:   cfg,

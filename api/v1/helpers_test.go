@@ -61,6 +61,8 @@ type api struct {
 	r        *gin.Engine
 	db       *gorm.DB
 	settings *settings.Service
+	// keys open what the outbox sealed, such as a reset link.
+	keys *secrets.Secrets
 }
 
 func newAPI(t *testing.T, publicURL string) *api {
@@ -76,7 +78,6 @@ func newAPIFor(t *testing.T, cfg config.Config) *api {
 		t.Fatal(err)
 	}
 	log := testsupport.Logger()
-	svc := staff.New(gdb, staff.Options{}, log)
 	keys, err := secrets.New(config.DevelopmentSecretKey)
 	if err != nil {
 		t.Fatal(err)
@@ -91,6 +92,8 @@ func newAPIFor(t *testing.T, cfg config.Config) *api {
 	if err != nil {
 		t.Fatal(err)
 	}
+	outbox := mail.NewOutbox(keys, renderer, nil)
+	svc := staff.New(gdb, staff.Options{Mailer: outbox, ResetURL: cfg.App.PublicURL + "/admin/reset"}, log)
 	worker := mail.NewWorker(gdb, keys, renderer, mail.WorkerOptions{}, log)
 	worker.Configure(mail.DeliveryFor(cfg.App.MailSender, cfg.App.PublicURL, store.Current(), log))
 	mailer := mail.NewService(gdb, renderer, worker,
@@ -101,7 +104,7 @@ func newAPIFor(t *testing.T, cfg config.Config) *api {
 	v1.RegisterRoutes(r.Group("/api/v1"), v1.Deps{
 		Config: cfg, Log: log, DB: gdb, Staff: svc, Settings: store, Mail: mailer,
 	})
-	return &api{t: t, r: r, db: gdb, settings: store}
+	return &api{t: t, r: r, db: gdb, settings: store, keys: keys}
 }
 
 // member adds somebody with a password of their own.

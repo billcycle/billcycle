@@ -48,10 +48,14 @@ const (
 	// TemplateTest is the test Settings › Sending mail sends through the
 	// server as typed, at once, and never through the outbox.
 	TemplateTest = "test"
+	// TemplatePasswordReset is the link a member of staff chooses a new
+	// password with: params name, username, link, minutes (how long it
+	// works) and by (the Admin who sent it, or "" when they asked).
+	TemplatePasswordReset = "password_reset"
 )
 
 // templates are every template, for the renderer to parse at startup.
-var templates = []string{TemplateTest}
+var templates = []string{TemplateTest, TemplatePasswordReset}
 
 // Message is an email to queue.
 type Message struct {
