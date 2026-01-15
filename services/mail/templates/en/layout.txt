@@ -1,0 +1,4 @@
+{{template "content" .}}
+
+--
+{{with .Business.Name}}{{.}} · {{end}}{{with .Business.Address}}{{.}} · {{end}}{{template "why" .}}

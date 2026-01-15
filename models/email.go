@@ -1,0 +1,109 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package models
+
+import "time"
+
+// What became of an email.
+const (
+	// EmailQueued is waiting in the outbox: for its first try, for a try
+	// again after the mail server did not take it, or for a mail server.
+	EmailQueued = "queued"
+	// EmailSent was taken by the mail server, which delivers it from there.
+	EmailSent = "sent"
+	// EmailFailed will not be tried again: refused for good, given up on, or
+	// carrying a link that ran out before it could go.
+	EmailFailed = "failed"
+)
+
+// Email is one email BillCycle sends, from the moment it is queued, which is
+// in the same transaction as the change it is about, to the end of its
+// delivery. The row is kept after that, as the record Emails shows.
+//
+// What the email's template needs is sealed while it waits (services/secrets)
+// and cleared once the email is done with: a reset link does not stay at rest
+// a moment longer than it must.
+type Email struct {
+	ID uint64 `gorm:"column:id;primaryKey;autoIncrement"`
+	// Template is which email it is (services/mail), and Language the one it
+	// is written in.
+	Template string `gorm:"column:template;size:64;not null;index:idx_emails_template"`
+	Language string `gorm:"column:language;size:16;not null"`
+	// ToName and ToAddress are who it goes to.
+	ToName    string `gorm:"column:to_name;size:200;not null"`
+	ToAddress string `gorm:"column:to_address;size:254;not null"`
+	// StaffID is the member of staff it was sent to, when it was; the
+	// account may since have been removed.
+	StaffID *uint64 `gorm:"column:staff_id;index:idx_emails_staff_id"`
+	// Subject is the subject as written when it was queued: a subject never
+	// carries anything the email must not keep.
+	Subject string `gorm:"column:subject;size:255;not null"`
+	// ParamsSealed is what the template needs, sealed, until it is sent.
+	ParamsSealed string `gorm:"column:params_sealed;type:text;not null"`
+	// DedupeKey makes an email that must go once per change go once,
+	// however many times the change is made.
+	DedupeKey *string `gorm:"column:dedupe_key;size:191;uniqueIndex:uidx_emails_dedupe_key"`
+	// ExpiresAt is when what it carries stops working, such as a reset link:
+	// it is not sent after then, as it would be no use.
+	ExpiresAt *time.Time `gorm:"column:expires_at"`
+
+	Status string `gorm:"column:status;size:16;not null;index:idx_emails_status"`
+	// Attempts are the tries made, each recorded as an EmailAttempt.
+	Attempts int `gorm:"column:attempts;not null"`
+	// NextAttemptAt is when it is next tried; nil once it is done with.
+	NextAttemptAt *time.Time `gorm:"column:next_attempt_at;index:idx_emails_next_attempt_at"`
+	// LastError is why the last try did not send it, as the server said.
+	LastError string `gorm:"column:last_error;type:text;not null"`
+	// MessageID is the Message-ID it was sent with, for finding it in the
+	// mail server's logs.
+	MessageID string     `gorm:"column:message_id;size:255;not null"`
+	SentAt    *time.Time `gorm:"column:sent_at"`
+
+	CreatedAt time.Time `gorm:"column:created_at;not null;index:idx_emails_created_at"`
+	UpdatedAt time.Time `gorm:"column:updated_at;not null"`
+}
+
+// TableName is the emails table.
+func (Email) TableName() string { return "emails" }
+
+// Done reports whether the email will not be tried again.
+func (e Email) Done() bool { return e.Status != EmailQueued }
+
+// What came of a try.
+const (
+	// AttemptSent is a try the mail server took.
+	AttemptSent = "sent"
+	// AttemptRetry is a try the mail server did not take, to be made again.
+	AttemptRetry = "retry"
+	// AttemptFailed is the try after which the email was given up on.
+	AttemptFailed = "failed"
+)
+
+// EmailAttempt is one try at handing an email to the mail server, or the
+// decision not to try again: the delivery timeline Emails shows.
+//
+// It has no foreign key to emails, which are never deleted while their
+// attempts are kept.
+type EmailAttempt struct {
+	ID          uint64    `gorm:"column:id;primaryKey;autoIncrement"`
+	EmailID     uint64    `gorm:"column:email_id;not null;index:idx_email_attempts_email_id"`
+	AttemptedAt time.Time `gorm:"column:attempted_at;not null"`
+	// Result is AttemptSent, AttemptRetry or AttemptFailed.
+	Result string `gorm:"column:result;size:16;not null"`
+	// Reply is what the mail server answered, or why it could not be asked.
+	Reply string `gorm:"column:reply;type:text;not null"`
+}
+
+// TableName is the email attempts table.
+func (EmailAttempt) TableName() string { return "email_attempts" }

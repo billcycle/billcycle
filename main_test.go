@@ -299,7 +299,7 @@ func TestTheLogLevelFollowsTheSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	level := new(slog.LevelVar)
-	watchSettings(store, level)
+	watchSettings(store, level, func(settings.Values) {})
 
 	for _, want := range []slog.Level{slog.LevelDebug, slog.LevelError} {
 		name, _ := json.Marshal(strings.ToLower(want.String()))

@@ -37,6 +37,10 @@ func baselineTables() []any {
 		// (services/staff).
 		&models.Staff{},
 		&models.StaffSession{},
+		// Every email sent, from the outbox to the mail server, and each try
+		// (services/mail).
+		&models.Email{},
+		&models.EmailAttempt{},
 	}
 }
 

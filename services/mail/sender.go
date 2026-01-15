@@ -1,0 +1,403 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package mail
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log/slog"
+	"mime"
+	"mime/multipart"
+	"mime/quotedprintable"
+	"net"
+	"net/mail"
+	"net/smtp"
+	"net/textproto"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/billcycle/billcycle/config"
+	"github.com/billcycle/billcycle/services/settings"
+)
+
+// Envelope is one email, written and ready to hand to the mail server.
+type Envelope struct {
+	From mail.Address
+	// ReplyTo is where replies go, or "" for the from address.
+	ReplyTo string
+	To      mail.Address
+	Subject string
+	Text    string
+	HTML    string
+}
+
+// Receipt is what the mail server said when it took an email.
+type Receipt struct {
+	// MessageID is the Message-ID the email went with.
+	MessageID string
+	// Reply is the server's answer, such as "250 2.0.0 Ok: queued as 4F3B2",
+	// which names the email in the server's own logs.
+	Reply string
+}
+
+// Sender hands an email to whatever delivers it.
+type Sender interface {
+	Send(ctx context.Context, e Envelope) (Receipt, error)
+}
+
+// permanentError is a failure no try again would change: the server said the
+// address does not exist, or will never take this email.
+type permanentError struct{ err error }
+
+func (p permanentError) Error() string { return p.err.Error() }
+func (p permanentError) Unwrap() error { return p.err }
+
+func permanent(err error) error { return permanentError{err: err} }
+
+func isPermanent(err error) bool {
+	var p permanentError
+	return errors.As(err, &p)
+}
+
+// serverError is a failure before any address was named: of the connection,
+// the server, or the sign-in. Every email would meet it, so the worker stops
+// trying others until its next look.
+type serverError struct{ err error }
+
+func (s serverError) Error() string { return s.err.Error() }
+func (s serverError) Unwrap() error { return s.err }
+
+func isServerError(err error) bool {
+	var s serverError
+	return errors.As(err, &s)
+}
+
+// LogSender writes each email to the log instead of sending it, for
+// development: the text, links and all, is how a developer follows them.
+// Configuration refuses it in production.
+type LogSender struct {
+	Log *slog.Logger
+}
+
+// Send logs the email.
+func (l LogSender) Send(_ context.Context, e Envelope) (Receipt, error) {
+	id := messageID(e.From.Address)
+	l.Log.Info("email written to the log, not sent (MAIL_SENDER=log)",
+		"to", e.To.Address, "subject", e.Subject, "message_id", id, "text", e.Text)
+	return Receipt{MessageID: id, Reply: "Written to the server's log, as MAIL_SENDER=log says"}, nil
+}
+
+// SMTPConfig is how to reach the mail server.
+type SMTPConfig struct {
+	Host string
+	Port int
+	// Security is "starttls", "tls" or "none".
+	Security string
+	Username string
+	Password string
+	// Timeout is how long to wait for the server to answer.
+	Timeout time.Duration
+	// HelloName is the name BillCycle gives itself when it greets the
+	// server: the host it is reached at. Empty, "localhost", which some
+	// servers refuse.
+	HelloName string
+
+	// rootCAs are the authorities the server's certificate must come from,
+	// in place of the system's, for tests.
+	rootCAs *x509.CertPool
+}
+
+// SMTPConfigFor is the mail server Settings › Sending mail names, greeted as
+// the host of publicURL.
+func SMTPConfigFor(m settings.Mail, publicURL string) SMTPConfig {
+	hello := strings.TrimPrefix(strings.TrimPrefix(publicURL, "https://"), "http://")
+	if host, _, err := net.SplitHostPort(hello); err == nil {
+		hello = host
+	}
+	return SMTPConfig{
+		Host: m.SMTPHost, Port: m.SMTPPort, Security: m.SMTPSecurity,
+		Username: m.SMTPUsername, Password: m.SMTPPassword, Timeout: m.SMTPTimeout, HelloName: hello,
+	}
+}
+
+// DeliveryFor is how email leaves under the settings v: to the log under
+// MAIL_SENDER=log, through the server Sending mail names otherwise, and held
+// in the outbox while it names none.
+func DeliveryFor(sender, publicURL string, v settings.Values, log *slog.Logger) Delivery {
+	d := Delivery{From: v.From(), ReplyTo: v.Mail.ReplyTo, KeepTrying: v.Mail.KeepTrying}
+	switch {
+	case sender == config.MailLog:
+		d.Sender = LogSender{Log: log.With("component", "mail")}
+	case v.Mail.HasServer():
+		d.Sender = NewSMTPSender(SMTPConfigFor(v.Mail, publicURL))
+	}
+	return d
+}
+
+// SMTPSender hands email to a mail server over SMTP.
+type SMTPSender struct {
+	cfg SMTPConfig
+}
+
+// NewSMTPSender returns a sender for cfg.
+func NewSMTPSender(cfg SMTPConfig) *SMTPSender {
+	if cfg.Timeout <= 0 {
+		// A zero timeout would set every deadline in the past.
+		cfg.Timeout = 15 * time.Second
+	}
+	return &SMTPSender{cfg: cfg}
+}
+
+// Send hands e to the server.
+func (s *SMTPSender) Send(ctx context.Context, e Envelope) (Receipt, error) {
+	id := messageID(e.From.Address)
+	body, err := Build(e, id, time.Now())
+	if err != nil {
+		return Receipt{}, permanent(err)
+	}
+	c, closeConn, err := s.open(ctx)
+	if err != nil {
+		return Receipt{}, err
+	}
+	defer closeConn()
+
+	host := s.cfg.Host
+	if err := c.Mail(e.From.Address); err != nil {
+		return Receipt{}, serverError{fmt.Errorf("%s refused the from address %s: %w", host, e.From.Address, said(err))}
+	}
+	if err := c.Rcpt(e.To.Address); err != nil {
+		return Receipt{}, byReply(fmt.Errorf("%s refused the address %s: %w", host, e.To.Address, said(err)))
+	}
+	reply, err := data(c, body)
+	if err != nil {
+		return Receipt{}, byReply(fmt.Errorf("%s refused the email: %w", host, said(err)))
+	}
+	// Taken: a server that does not say goodbye has the email all the same.
+	_ = c.Quit()
+	return Receipt{MessageID: id, Reply: reply}, nil
+}
+
+// open connects to the server, greets it, makes the connection private and
+// signs in, as the settings say, and returns the client with what closes it.
+// Anything that goes wrong here is the server's or the connection's, which
+// every email would meet.
+func (s *SMTPSender) open(ctx context.Context) (*smtp.Client, func(), error) {
+	host := s.cfg.Host
+	addr := net.JoinHostPort(host, strconv.Itoa(s.cfg.Port))
+	dialer := &net.Dialer{Timeout: s.cfg.Timeout}
+	tlsCfg := &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12, RootCAs: s.cfg.rootCAs}
+	var conn net.Conn
+	var err error
+	if s.cfg.Security == "tls" {
+		conn, err = (&tls.Dialer{NetDialer: dialer, Config: tlsCfg}).DialContext(ctx, "tcp", addr)
+	} else {
+		conn, err = dialer.DialContext(ctx, "tcp", addr)
+	}
+	if err != nil {
+		return nil, nil, serverError{fmt.Errorf("could not reach %s: %s", addr, why(err))}
+	}
+	// One deadline for the whole conversation, and the connection closed
+	// when the server shuts down, rather than waited out.
+	_ = conn.SetDeadline(time.Now().Add(s.cfg.Timeout))
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	c, err := smtp.NewClient(conn, host)
+	if err != nil {
+		stop()
+		_ = conn.Close()
+		return nil, nil, serverError{fmt.Errorf("%s did not answer as a mail server does: %s", addr, why(err))}
+	}
+	closeConn := func() {
+		stop()
+		_ = c.Close()
+	}
+	fail := func(err error) (*smtp.Client, func(), error) {
+		closeConn()
+		return nil, nil, serverError{err}
+	}
+	if s.cfg.HelloName != "" {
+		if err := c.Hello(s.cfg.HelloName); err != nil {
+			return fail(fmt.Errorf("%s did not answer as a mail server does: %s", addr, why(err)))
+		}
+	}
+	if s.cfg.Security == "starttls" {
+		if ok, _ := c.Extension("STARTTLS"); !ok {
+			return fail(fmt.Errorf("%s does not offer STARTTLS: choose TLS for it, or another port", addr))
+		}
+		if err := c.StartTLS(tlsCfg); err != nil {
+			return fail(fmt.Errorf("could not make the connection to %s private: %s", addr, why(err)))
+		}
+	}
+	if s.cfg.Username != "" {
+		if err := c.Auth(smtp.PlainAuth("", s.cfg.Username, s.cfg.Password, host)); err != nil {
+			return fail(fmt.Errorf("%s refused the sign-in: %s", host, why(err)))
+		}
+	}
+	return c, closeConn, nil
+}
+
+// data sends the email's body, and returns what the server answered when it
+// took it, which net/smtp's own Data does not give back.
+func data(c *smtp.Client, body []byte) (string, error) {
+	id, err := c.Text.Cmd("DATA")
+	if err != nil {
+		return "", err
+	}
+	c.Text.StartResponse(id)
+	_, _, err = c.Text.ReadResponse(354)
+	c.Text.EndResponse(id)
+	if err != nil {
+		return "", err
+	}
+	w := c.Text.DotWriter()
+	if _, err := w.Write(body); err != nil {
+		_ = w.Close()
+		return "", err
+	}
+	if err := w.Close(); err != nil {
+		return "", err
+	}
+	code, msg, err := c.Text.ReadResponse(250)
+	if err != nil {
+		return "", err
+	}
+	return replyText(code, msg), nil
+}
+
+// said is err with a server's reply in it written as the server wrote it,
+// rather than quoted, as textproto writes it.
+func said(err error) error {
+	var r *textproto.Error
+	if errors.As(err, &r) {
+		return reply{r}
+	}
+	return err
+}
+
+// reply is a server's answer that was not the one hoped for.
+type reply struct{ r *textproto.Error }
+
+func (e reply) Error() string { return replyText(e.r.Code, e.r.Msg) }
+func (e reply) Unwrap() error { return e.r }
+
+// replyText is a reply on one line: one of several lines is joined to the
+// others.
+func replyText(code int, msg string) string {
+	return fmt.Sprintf("%03d %s", code, strings.ReplaceAll(msg, "\n", " "))
+}
+
+// byReply is err as the server's reply makes it: a 5xx is the server saying
+// it will never take this, a 4xx to try later.
+func byReply(err error) error {
+	var reply *textproto.Error
+	if errors.As(err, &reply) && reply.Code >= 500 {
+		return permanent(err)
+	}
+	return err
+}
+
+// why is what went wrong reaching the server, in words.
+func why(err error) string {
+	var dnsErr *net.DNSError
+	var certErr *tls.CertificateVerificationError
+	var netErr net.Error
+	var r *textproto.Error
+	switch {
+	case errors.As(err, &r):
+		return replyText(r.Code, r.Msg)
+	case errors.As(err, &dnsErr) && dnsErr.IsNotFound:
+		return "there is no such host"
+	case errors.As(err, &certErr):
+		return "its certificate cannot be trusted (" + certErr.Err.Error() + ")"
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return "the connection was refused"
+	case errors.As(err, &netErr) && netErr.Timeout():
+		return "it did not answer in time"
+	}
+	return err.Error()
+}
+
+// Build writes an email as MIME: a plain-text part and an HTML part,
+// quoted-printable, its headers encoded for anything beyond ASCII.
+func Build(e Envelope, id string, date time.Time) ([]byte, error) {
+	if strings.ContainsAny(e.From.Name+e.From.Address+e.To.Name+e.To.Address+e.ReplyTo+e.Subject, "\r\n") {
+		return nil, errors.New("a header holds a line break")
+	}
+	// Through net/mail, so a name beyond ASCII is encoded and an address
+	// that is not one is refused rather than written into a header.
+	for _, a := range []string{e.From.Address, e.To.Address} {
+		if _, err := mail.ParseAddress(a); err != nil {
+			return nil, fmt.Errorf("%q is not an address: %w", a, err)
+		}
+	}
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	header := func(k, v string) { fmt.Fprintf(&buf, "%s: %s\r\n", k, v) }
+	header("From", e.From.String())
+	header("To", e.To.String())
+	if e.ReplyTo != "" {
+		replyTo, err := mail.ParseAddress(e.ReplyTo)
+		if err != nil {
+			return nil, fmt.Errorf("the reply-to address: %w", err)
+		}
+		header("Reply-To", replyTo.String())
+	}
+	header("Subject", mime.QEncoding.Encode("utf-8", e.Subject))
+	header("Date", date.UTC().Format(time.RFC1123Z))
+	header("Message-ID", id)
+	header("MIME-Version", "1.0")
+	// Sent by BillCycle itself, so that out-of-office replies stay quiet.
+	header("Auto-Submitted", "auto-generated")
+	header("Content-Type", `multipart/alternative; boundary="`+mw.Boundary()+`"`)
+	buf.WriteString("\r\n")
+
+	for _, part := range []struct{ kind, body string }{{"text/plain", e.Text}, {"text/html", e.HTML}} {
+		w, err := mw.CreatePart(textproto.MIMEHeader{
+			"Content-Type":              {part.kind + "; charset=utf-8"},
+			"Content-Transfer-Encoding": {"quoted-printable"},
+		})
+		if err != nil {
+			return nil, err
+		}
+		qp := quotedprintable.NewWriter(w)
+		if _, err := qp.Write([]byte(part.body)); err != nil {
+			return nil, err
+		}
+		if err := qp.Close(); err != nil {
+			return nil, err
+		}
+	}
+	if err := mw.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// messageID is a Message-ID at the domain email is sent from.
+func messageID(from string) string {
+	domain := "localhost"
+	if at := strings.LastIndexByte(from, '@'); at >= 0 && at < len(from)-1 {
+		domain = from[at+1:]
+	}
+	var b [12]byte
+	_, _ = rand.Read(b[:])
+	return "<" + hex.EncodeToString(b[:]) + "@" + domain + ">"
+}

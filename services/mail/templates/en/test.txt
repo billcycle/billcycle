@@ -1,0 +1,11 @@
+{{define "subject"}}A test from BillCycle{{end}}
+{{define "content"}}Your email is working
+
+{{.Params.by}} sent this test from Settings › Sending mail, to see that BillCycle can send email through {{.Params.server}}. It can.
+
+Server:   {{.Params.server}}
+From:     {{.Params.from}}
+Sent by:  {{.Params.by}}
+
+Nothing needs doing. If this landed in spam, check the SPF, DKIM and DMARC records of the from address's domain.{{end}}
+{{define "why"}}Sent because a test was asked for at {{.Host}}.{{end}}
