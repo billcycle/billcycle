@@ -1,9 +1,9 @@
 {{define "subject"}}A test from BillCycle{{end}}
 {{define "content"}}Your email is working
 
-{{.Params.by}} sent this test from Settings › Sending mail, to see that BillCycle can send email through {{.Params.server}}. It can.
+{{.Params.by}} sent this test from Settings › Sending mail, to see that BillCycle can send email through {{if .Params.log}}the server's log{{else}}{{.Params.server}}{{end}}. It can.
 
-Server:   {{.Params.server}}
+Server:   {{if .Params.log}}the server's log (MAIL_SENDER=log){{else}}{{.Params.server}}{{end}}
 From:     {{.Params.from}}
 Sent by:  {{.Params.by}}
 

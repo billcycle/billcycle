@@ -316,7 +316,7 @@ func TestRefusedForGood(t *testing.T) {
 	broken.Params = map[string]any{"by": "Sam Ortiz"}
 	id = h.queue(broken)
 	h.run()
-	if e := h.email(id); e.Status != models.EmailFailed || !strings.Contains(e.LastError, "server") {
+	if e := h.email(id); e.Status != models.EmailFailed || !strings.Contains(e.LastError, "map has no entry for key") {
 		t.Fatalf("one that cannot be written: %+v", e)
 	}
 	if h.sender.count() != 0 {

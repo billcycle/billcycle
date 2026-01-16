@@ -47,9 +47,13 @@ func NewHandler(s *settingsvc.Service, st *staff.Service, m *mail.Service) *Hand
 }
 
 // settingsResponse is every setting, a section at a time, in the order admin
-// shows them.
+// shows them, and how the sections that connect to something stand.
 type settingsResponse struct {
 	Sections []sectionResponse `json:"sections"`
+	// Health is, by section, "ok" or "warn", for the dot beside it in the
+	// settings' side nav: mail warns while the outbox is held for want of a
+	// server or an address to send from.
+	Health map[string]string `json:"health"`
 }
 
 type sectionResponse struct {
@@ -115,9 +119,11 @@ type mailTestRequest struct {
 // not take it is an answer too, which says why.
 type mailTestResponse struct {
 	Sent bool `json:"sent"`
-	// Server is where it went: the server and its port, or the server's log
-	// in development.
+	// Server is the server and port it went through; "" when Log.
 	Server string `json:"server"`
+	// Log is a test written to the server's log under MAIL_SENDER=log, as
+	// in development, rather than sent.
+	Log bool `json:"log"`
 	// Reply is what the server answered when it took the test.
 	Reply string `json:"reply"`
 	// Problem is why it was not sent, and Setting the setting to look at for
@@ -132,7 +138,14 @@ type mailTestResponse struct {
 // view is every setting as admin shows it.
 func (h *Handler) view() settingsResponse {
 	v := h.settings.View()
-	out := settingsResponse{Sections: make([]sectionResponse, 0, len(v.Sections))}
+	mailHealth := "ok"
+	if h.mail.Held() {
+		mailHealth = "warn"
+	}
+	out := settingsResponse{
+		Sections: make([]sectionResponse, 0, len(v.Sections)),
+		Health:   map[string]string{settingsvc.SectionMail: mailHealth},
+	}
 	for _, s := range v.Sections {
 		sr := sectionResponse{Name: s.Name, Settings: make([]settingResponse, 0, len(s.Settings))}
 		for _, set := range s.Settings {

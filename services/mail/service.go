@@ -73,8 +73,11 @@ func NewService(gdb *gorm.DB, r *Renderer, w *Worker, opts ServiceOptions, log *
 // TestResult is what came of a test.
 type TestResult struct {
 	Sent bool
-	// Server is where the test went: the server and port, or the log.
+	// Server is the server and port the test went through; "" when Log.
 	Server string
+	// Log is a test written to the server's log under MAIL_SENDER=log, as
+	// in development, rather than sent.
+	Log bool
 	// Reply is what the server answered when it took the test.
 	Reply string
 	// Problem is why it was not sent, in words, and Setting the setting it
@@ -107,12 +110,13 @@ func (s *Service) Test(ctx context.Context, v settings.Values, to string, by aud
 		return TestResult{}, apierr.Validation("Type the address email is from, or the billing email under General.").
 			WithDetails(map[string]any{"setting": "from_address"})
 	}
-	server := "the server's log"
-	if _, ok := d.Sender.(*SMTPSender); ok {
+	_, logged := d.Sender.(LogSender)
+	server := ""
+	if !logged {
 		server = net.JoinHostPort(v.Mail.SMTPHost, strconv.Itoa(v.Mail.SMTPPort))
 	}
 	written, err := s.renderer.Render("en", TemplateTest, map[string]any{
-		"by": by.Name, "server": server, "from": display(d.From),
+		"by": by.Name, "server": server, "log": logged, "from": display(d.From),
 	})
 	if err != nil {
 		return TestResult{}, fmt.Errorf("write the test email: %w", err)
@@ -122,8 +126,8 @@ func (s *Service) Test(ctx context.Context, v settings.Values, to string, by aud
 	receipt, sendErr := d.Sender.Send(ctx, Envelope{
 		From: d.From, ReplyTo: d.ReplyTo, To: *addr, Subject: written.Subject, Text: written.Text, HTML: written.HTML,
 	})
-	result := TestResult{Server: server, Took: time.Since(started)}
-	details := map[string]any{"to": addr.Address, "server": server}
+	result := TestResult{Server: server, Log: logged, Took: time.Since(started)}
+	details := map[string]any{"to": addr.Address, "server": server, "log": logged}
 	if sendErr == nil {
 		result.Sent, result.Reply = true, receipt.Reply
 		details["sent"], details["reply"] = true, receipt.Reply

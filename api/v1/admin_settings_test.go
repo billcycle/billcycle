@@ -47,6 +47,7 @@ type settingsBody struct {
 		Name     string        `json:"name"`
 		Settings []settingBody `json:"settings"`
 	} `json:"sections"`
+	Health map[string]string `json:"health"`
 }
 
 // setting is one setting of a view, by whole name.
@@ -241,6 +242,7 @@ func TestChangingMail(t *testing.T) {
 type mailTestBody struct {
 	Sent    bool   `json:"sent"`
 	Server  string `json:"server"`
+	Log     bool   `json:"log"`
 	Reply   string `json:"reply"`
 	Problem string `json:"problem"`
 	Setting string `json:"setting"`
@@ -262,7 +264,7 @@ func TestTryingMail(t *testing.T) {
 		body: map[string]any{"to": "sam@fjord.example", "settings": typed}})
 	expect(t, rec, http.StatusOK, "")
 	got := decode[mailTestBody](t, rec)
-	if !got.Sent || got.Server != "the server's log" || !strings.Contains(got.Reply, "MAIL_SENDER=log") ||
+	if !got.Sent || got.Server != "" || !got.Log || !strings.Contains(got.Reply, "MAIL_SENDER=log") ||
 		got.Problem != "" || got.Setting != "" || got.TookMS == nil {
 		t.Fatalf("tried: %s", rec.Body)
 	}
@@ -343,5 +345,29 @@ func TestTryingAMailServer(t *testing.T) {
 	if body := decode[errorBody](t, rec); body.Details["setting"] != "smtp_password" ||
 		!strings.Contains(body.Error, "typed for the server before it changed") {
 		t.Fatalf("refused: %s", rec.Body)
+	}
+}
+
+// The settings say how mail stands, for the dot beside Sending mail: a warning
+// while email waits for a server and an address to send from.
+func TestMailHealth(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+	sam := a.signIn("sortiz", samPassword, computerUA)
+
+	rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/settings", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[settingsBody](t, rec).Health; len(got) != 1 || got["mail"] != "warn" {
+		t.Fatalf("before a server: %s", rec.Body)
+	}
+
+	rec = a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/mail", cookie: sam, body: map[string]any{
+		"from_address": "billing@fjord.example", "smtp_host": "mail.fjord.example", "smtp_security": "none",
+	}})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[struct {
+		Settings settingsBody `json:"settings"`
+	}](t, rec).Settings.Health; got["mail"] != "ok" {
+		t.Fatalf("with one: %s", rec.Body)
 	}
 }

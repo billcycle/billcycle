@@ -43,7 +43,7 @@ func (h *Handler) postMailTests(c *gin.Context) {
 		return
 	}
 	response.OK(c, mailTestResponse{
-		Sent: got.Sent, Server: got.Server, Reply: got.Reply, Problem: got.Problem, Setting: got.Setting,
+		Sent: got.Sent, Server: got.Server, Log: got.Log, Reply: got.Reply, Problem: got.Problem, Setting: got.Setting,
 		TookMS: got.Took.Milliseconds(),
 	})
 }

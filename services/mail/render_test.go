@@ -34,7 +34,7 @@ func fjordWorks() settings.Values {
 
 // samples are parameters each template can be written with.
 var samples = map[string]map[string]any{
-	TemplateTest: {"by": "Sam Ortiz", "server": "mail.fjord.example:587", "from": "Fjord Works <billing@fjord.example>"},
+	TemplateTest: {"by": "Sam Ortiz", "server": "mail.fjord.example:587", "log": false, "from": "Fjord Works <billing@fjord.example>"},
 	TemplatePasswordReset: {"name": "Lee Chen", "username": "lchen", "minutes": 15, "by": "",
 		"link": "https://billing.fjord.example/admin/reset#bG9uZy1yYW5kb20tdG9rZW4"},
 }
@@ -82,7 +82,7 @@ func TestEveryTemplateRenders(t *testing.T) {
 
 func TestTheTestEmail(t *testing.T) {
 	r := newRenderer(t, fjordWorks())
-	params := map[string]any{"by": "<b>Sam</b>", "server": "mail.fjord.example:587", "from": "Fjord Works <billing@fjord.example>"}
+	params := map[string]any{"by": "<b>Sam</b>", "server": "mail.fjord.example:587", "log": false, "from": "Fjord Works <billing@fjord.example>"}
 	got, err := r.Render("en", TemplateTest, params)
 	if err != nil {
 		t.Fatal(err)
@@ -102,6 +102,14 @@ func TestTheTestEmail(t *testing.T) {
 	// A language BillCycle does not write in is English.
 	if other, err := r.Render("fr", TemplateTest, params); err != nil || other.Text != got.Text {
 		t.Fatalf("in French: %+v, %v", other, err)
+	}
+
+	// Written to the server's log, it says so where the server would be.
+	logged := maps.Clone(params)
+	logged["server"], logged["log"] = "", true
+	if got, err := r.Render("en", TemplateTest, logged); err != nil || !strings.Contains(got.Text, "through the server's log.") ||
+		!strings.Contains(got.HTML, "the server&#39;s log (MAIL_SENDER=log)") {
+		t.Fatalf("to the log: %+v, %v", got, err)
 	}
 
 	// A parameter left out fails, rather than telling somebody "<no value>".

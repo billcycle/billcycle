@@ -95,7 +95,12 @@ func newAPIFor(t *testing.T, cfg config.Config) *api {
 	outbox := mail.NewOutbox(keys, renderer, nil)
 	svc := staff.New(gdb, staff.Options{Mailer: outbox, ResetURL: cfg.App.PublicURL + "/admin/reset"}, log)
 	worker := mail.NewWorker(gdb, keys, renderer, mail.WorkerOptions{}, log)
-	worker.Configure(mail.DeliveryFor(cfg.App.MailSender, cfg.App.PublicURL, store.Current(), log))
+	configure := func(v settings.Values) {
+		worker.Configure(mail.DeliveryFor(cfg.App.MailSender, cfg.App.PublicURL, v, log))
+	}
+	configure(store.Current())
+	store.OnChange(settings.SectionMail, configure)
+	store.OnChange(settings.SectionGeneral, configure)
 	mailer := mail.NewService(gdb, renderer, worker,
 		mail.ServiceOptions{Sender: cfg.App.MailSender, PublicURL: cfg.App.PublicURL}, log)
 

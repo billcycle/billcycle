@@ -118,15 +118,16 @@ func TestTheTestSend(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			server := "127.0.0.1:" + strconv.Itoa(v.Mail.SMTPPort)
-			if tt.sender == config.MailLog {
-				server = "the server's log"
+			server, logged := "127.0.0.1:"+strconv.Itoa(v.Mail.SMTPPort), tt.sender == config.MailLog
+			if logged {
+				server = ""
 			}
 			said := got.Reply
 			if !tt.sent {
 				said = got.Problem
 			}
-			if got.Sent != tt.sent || got.Server != server || !strings.Contains(said, tt.says) || got.Setting != tt.setting {
+			if got.Sent != tt.sent || got.Server != server || got.Log != logged || !strings.Contains(said, tt.says) ||
+				got.Setting != tt.setting {
 				t.Fatalf("got %+v, want sent %v through %s saying %q at %q", got, tt.sent, server, tt.says, tt.setting)
 			}
 
@@ -142,7 +143,7 @@ func TestTheTestSend(t *testing.T) {
 			}
 
 			// The Activity page says what came of it, whatever that was.
-			want := map[string]any{"to": "ana@harborpine.example", "server": server, "sent": tt.sent}
+			want := map[string]any{"to": "ana@harborpine.example", "server": server, "log": logged, "sent": tt.sent}
 			if tt.sent {
 				want["reply"] = got.Reply
 			} else {
