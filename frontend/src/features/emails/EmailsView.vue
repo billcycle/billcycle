@@ -1,0 +1,280 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
+import { RouterLink, useRoute, useRouter } from "vue-router";
+
+import BasePager from "@/components/BasePager.vue";
+import BasePanel from "@/components/BasePanel.vue";
+import EmptyState from "@/components/EmptyState.vue";
+import PageHead from "@/components/PageHead.vue";
+import { useLoad } from "@/composables/useLoad";
+import { getEmail, getEmails, type EmailStatus as Status, type Filter } from "@/features/emails/api";
+import EmailRecord from "@/features/emails/components/EmailRecord.vue";
+import EmailStatus from "@/features/emails/components/EmailStatus.vue";
+import EmailTable from "@/features/emails/components/EmailTable.vue";
+import { useAdminSessionStore } from "@/stores/adminSession";
+
+// Emails: everything BillCycle sends, and what became of it, so that staff can answer "did they get it?" and see why
+// one did not go. Sent is every email; Outbox is what waits for the mail server, normally nothing; Failed is what the
+// server would not take, or what was given up on. Each tab's count is the outbox's whole, whatever the filters, which
+// only Sent has: words in the subject, the address or the name, a kind, and how far back. The tab is in the address
+// (?status=), and so is an email opened beside the list (?email=).
+//
+// The drawing's Coming up (what the subscriptions and reminders will send) joins with them, and its Resend, Change the
+// address and Mark as handled with the first emails to customers, which are worth sending again. What an email said is
+// not kept, so there is no message to open.
+const { t } = useI18n();
+const route = useRoute();
+const router = useRouter();
+const session = useAdminSessionStore();
+
+const LIMIT = 50;
+// The kinds of email BillCycle sends so far, as the Kind filter offers them.
+const KINDS = ["password_reset"];
+
+const status = computed<Status | undefined>(() =>
+  route.query.status === "queued" || route.query.status === "failed" ? route.query.status : undefined,
+);
+
+// The Sent tab's filters. The words are searched for a moment after typing stops, rather than at every key.
+type When = "last30" | "last7" | "thisYear" | "anyTime";
+const WHENS: When[] = ["last30", "last7", "thisYear", "anyTime"];
+const words = ref("");
+const searched = ref("");
+const kind = ref("");
+const when = ref<When>("last30");
+let typing: ReturnType<typeof setTimeout> | undefined;
+watch(words, (typed) => {
+  clearTimeout(typing);
+  typing = setTimeout(() => (searched.value = typed.trim()), 250);
+});
+onBeforeUnmount(() => clearTimeout(typing));
+
+function since(w: When, now = new Date()): string | undefined {
+  const day = 86_400_000;
+  switch (w) {
+    case "last30":
+      return new Date(now.getTime() - 30 * day).toISOString();
+    case "last7":
+      return new Date(now.getTime() - 7 * day).toISOString();
+    case "thisYear":
+      return new Date(now.getFullYear(), 0, 1).toISOString();
+    default:
+      return undefined;
+  }
+}
+
+const offset = ref(0);
+function filter(): Filter {
+  const sent = status.value === undefined;
+  return {
+    status: status.value,
+    q: sent ? searched.value : undefined,
+    template: sent ? kind.value : undefined,
+    since: sent ? since(when.value) : undefined,
+    limit: LIMIT,
+    offset: offset.value,
+  };
+}
+const list = useLoad(() => getEmails(filter()));
+const page = computed(() => list.data.value);
+onMounted(() => void list.load());
+// A new tab or filter starts at the first page, which is read once, whether or not the page changed.
+watch([status, searched, kind, when], () => {
+  if (offset.value === 0) {
+    void list.load();
+  } else {
+    offset.value = 0;
+  }
+});
+watch(offset, () => void list.load());
+
+const tabs = computed(() => {
+  const counts = page.value?.counts;
+  return [
+    { id: undefined, label: t("emails.sent"), count: counts?.all, query: {} },
+    { id: "queued", label: t("emails.outbox"), count: counts?.queued || undefined, query: { status: "queued" } },
+    { id: "failed", label: t("emails.failed"), count: counts?.failed || undefined, query: { status: "failed" } },
+  ];
+});
+
+// The email opened beside the list.
+const opened = computed(() => {
+  const id = Number(route.query.email);
+  return Number.isInteger(id) && id > 0 ? id : null;
+});
+const panelOpen = ref(false);
+const record = useLoad(() => getEmail(opened.value!));
+watch(
+  opened,
+  (id) => {
+    panelOpen.value = id !== null;
+    if (id !== null) {
+      record.data.value = null;
+      void record.load();
+    }
+  },
+  { immediate: true },
+);
+// Closed by its own button, Escape or a click beside it, the panel leaves the address too.
+function closed(): void {
+  if (opened.value !== null) {
+    const query = { ...route.query };
+    delete query.email;
+    void router.replace({ query });
+  }
+}
+</script>
+
+<template>
+  <PageHead :title="t('emails.title')" :sub="t('emails.sub')">
+    <template v-if="session.can('settings.read')" #actions>
+      <RouterLink
+        :to="{ name: 'admin-settings-mail' }"
+        class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
+      >
+        <i class="bi bi-send" aria-hidden="true"></i>{{ t("settings.mail") }}
+      </RouterLink>
+    </template>
+  </PageHead>
+  <div class="border-bottom mb-4">
+    <nav class="nav nav-underline bc-tabs" :aria-label="t('emails.tabs')">
+      <RouterLink
+        v-for="tab in tabs"
+        :key="tab.label"
+        :to="{ query: tab.query }"
+        class="nav-link"
+        :class="{ active: tab.id === status }"
+        :aria-current="tab.id === status ? 'page' : undefined"
+      >
+        {{ tab.label }}
+        <span v-if="tab.count !== undefined" class="badge rounded-pill text-bg-secondary bg-opacity-25 text-body">{{
+          tab.count
+        }}</span>
+      </RouterLink>
+    </nav>
+  </div>
+
+  <div v-if="page?.held" class="alert alert-warning d-flex gap-2 align-items-start bc-alert-acts mb-3" role="status">
+    <i class="bi bi-exclamation-triangle-fill flex-none mt-1" aria-hidden="true"></i>
+    <div class="flex-grow-1 min-w-0">
+      <b>{{ t("emails.held") }}</b> {{ t("emails.heldMore") }}
+    </div>
+    <div v-if="session.can('settings.read')" class="flex-none d-flex flex-wrap gap-2 bc-alert-act">
+      <RouterLink :to="{ name: 'admin-settings-mail' }" class="btn btn-sm btn-outline-secondary">
+        {{ t("settings.mail") }}
+      </RouterLink>
+    </div>
+  </div>
+  <div v-if="list.error.value" class="alert alert-danger" role="alert">{{ list.error.value }}</div>
+
+  <template v-if="status === undefined">
+    <div class="bc-filters mb-3">
+      <div class="bc-find">
+        <div class="input-group">
+          <span class="input-group-text"><i class="bi bi-search" aria-hidden="true"></i></span>
+          <input
+            v-model="words"
+            type="search"
+            class="form-control"
+            :placeholder="t('emails.find')"
+            :aria-label="t('emails.find')"
+          />
+        </div>
+      </div>
+      <select v-model="kind" class="form-select" :aria-label="t('emails.kind')">
+        <option value="">{{ t("emails.everyKind") }}</option>
+        <option v-for="k in KINDS" :key="k" :value="k">{{ t(`emails.kindsOffered.${k}`) }}</option>
+      </select>
+      <select v-model="when" class="form-select" :aria-label="t('emails.when')">
+        <option v-for="w in WHENS" :key="w" :value="w">{{ t(`emails.${w}`) }}</option>
+      </select>
+    </div>
+    <div v-if="page" class="card">
+      <EmptyState v-if="page.counts.all === 0" :title="t('emails.none')">{{ t("emails.noneMore") }}</EmptyState>
+      <template v-else>
+        <EmailTable :emails="page.items" :held="page.held" :empty="t('emails.noMatch')" />
+        <BasePager v-if="page.total > LIMIT" v-model:offset="offset" :total="page.total" :limit="LIMIT" />
+      </template>
+    </div>
+  </template>
+
+  <div v-else-if="status === 'queued' && page" class="card">
+    <div class="card-header">
+      <div class="min-w-0">
+        <h2>{{ t("emails.waiting") }}</h2>
+        <p v-if="page.total > 0" class="bc-sub">{{ t("emails.waitingAbout") }}</p>
+      </div>
+    </div>
+    <div v-if="page.total === 0" class="card-body">
+      <div class="d-flex align-items-start gap-3">
+        <i class="bi bi-check-circle-fill flex-none mt-1 text-success" aria-hidden="true"></i>
+        <div>
+          <div class="fw-semibold">{{ t("emails.nothingWaiting") }}</div>
+          <div class="small text-body-secondary">{{ t("emails.nothingWaitingMore") }}</div>
+        </div>
+      </div>
+    </div>
+    <template v-else>
+      <EmailTable :emails="page.items" :held="page.held" :empty="t('emails.noMatch')" />
+      <BasePager v-if="page.total > LIMIT" v-model:offset="offset" :total="page.total" :limit="LIMIT" />
+    </template>
+  </div>
+
+  <template v-else-if="status === 'failed' && page">
+    <div v-if="page.total > 0" class="alert alert-danger d-flex gap-2 align-items-start mb-3" role="note">
+      <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
+      <div class="flex-grow-1 min-w-0">
+        <b>{{ t("emails.couldNot", page.total) }}</b> {{ t("emails.couldNotMore") }}
+      </div>
+    </div>
+    <div class="card">
+      <div v-if="page.total === 0" class="card-body">
+        <div class="d-flex align-items-start gap-3">
+          <i class="bi bi-check-circle-fill flex-none mt-1 text-success" aria-hidden="true"></i>
+          <div>
+            <div class="fw-semibold">{{ t("emails.nothingFailed") }}</div>
+            <div class="small text-body-secondary">{{ t("emails.nothingFailedMore") }}</div>
+          </div>
+        </div>
+      </div>
+      <template v-else>
+        <EmailTable :emails="page.items" :held="page.held" :empty="t('emails.noMatch')" />
+        <BasePager v-if="page.total > LIMIT" v-model:offset="offset" :total="page.total" :limit="LIMIT" />
+      </template>
+    </div>
+    <div class="card mt-4">
+      <div class="card-header">
+        <div class="min-w-0">
+          <h2>{{ t("emails.handled") }}</h2>
+        </div>
+      </div>
+      <div class="card-body">
+        <ul class="mb-0 ps-3 small">
+          <li class="mb-2">
+            <b>{{ t("emails.handledDown") }}</b> {{ t("emails.handledDownMore") }}
+          </li>
+          <li class="mb-2">
+            <b>{{ t("emails.handledRefused") }}</b> {{ t("emails.handledRefusedMore") }}
+          </li>
+          <li>
+            <b>{{ t("emails.handledLink") }}</b> {{ t("emails.handledLinkMore") }}
+          </li>
+        </ul>
+      </div>
+    </div>
+  </template>
+
+  <BasePanel v-model:open="panelOpen" @closed="closed">
+    <template #title>
+      <template v-if="record.data.value">
+        <span class="min-w-0">{{ record.data.value.subject }}</span>
+        <EmailStatus :status="record.data.value.status" />
+      </template>
+      <template v-else>{{ t("emails.email") }}</template>
+    </template>
+    <div v-if="record.error.value" class="alert alert-danger" role="alert">{{ record.error.value }}</div>
+    <EmailRecord v-else-if="record.data.value" :record="record.data.value" :held="!!page?.held" />
+  </BasePanel>
+</template>

@@ -33,6 +33,12 @@ export const adminRoutes: RouteRecordRaw[] = [
         component: () => import("@/features/profile/ProfileView.vue"),
         meta: { title: "profile.title" },
       },
+      {
+        path: "emails",
+        name: "admin-emails",
+        component: () => import("@/features/emails/EmailsView.vue"),
+        meta: { title: "emails.title", permission: "records.read" },
+      },
       // Settings opens at its first section the person can see.
       { path: "settings", name: "admin-settings", redirect: { name: "admin-settings-general" } },
       {

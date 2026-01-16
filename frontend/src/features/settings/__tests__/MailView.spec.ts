@@ -94,6 +94,7 @@ async function open(me: Staff = admin, settings = view()) {
       { path: "/settings/mail", name: "admin-settings-mail", component: MailView },
       { path: "/settings/team", name: "admin-settings-team", component: Blank },
       { path: "/settings/roles", name: "admin-settings-roles", component: Blank },
+      { path: "/emails", name: "admin-emails", component: Blank },
     ],
   });
   await router.push("/settings/mail");
@@ -175,6 +176,8 @@ describe("Settings › Sending mail", () => {
     expect(String(fetchMock.mock.calls[1]![0])).toBe("/api/v1/admin/emails?limit=1");
     expect(row(w, "The outbox").get(".src").text()).toBe("Counted from the outbox");
     expect(row(w, "The outbox").text()).toContain("2 emails waiting · 1 failed");
+    const emails = row(w, "The outbox").get("a");
+    expect([emails.text(), emails.attributes("href")]).toEqual(["Emails", "/emails"]);
     expect(w.get(".bc-sidenav .bc-dot").classes()).toContain("ok");
     expect(bar(w)).toBe("Every change here is saved when you press Save, and logged under Activity.");
   });

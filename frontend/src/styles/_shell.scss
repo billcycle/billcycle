@@ -111,6 +111,13 @@ main:focus {
   align-self: flex-start;
   margin: 2px 10px 16px;
 }
+// The heading of a group of places (Records).
+.bc-rail-group {
+  margin: 14px 10px 4px;
+  color: #7d8496;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
 .bc-rail-link {
   position: relative;
   display: flex;
@@ -249,6 +256,21 @@ main:focus {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+// A page's tabs, under its head: each with its count, in a row that scrolls rather than wraps on a phone.
+.nav-underline .nav-link {
+  padding-top: 10px;
+  padding-bottom: 10px;
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+.nav-underline .nav-link .badge {
+  margin-left: 4px;
+}
+.bc-tabs {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
 // ---- bare: a page about getting in, or a document opened from an email

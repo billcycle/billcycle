@@ -83,6 +83,44 @@
   line-height: inherit;
 }
 
+// A notice with buttons: on a phone the buttons go under the text, lined up with it. The text keeps its line beside the
+// icon (a basis of nothing, so it never wraps onto a line of its own).
+@include media-breakpoint-down(sm) {
+  .alert.bc-alert-acts {
+    flex-wrap: wrap;
+  }
+  .alert.bc-alert-acts > .flex-grow-1 {
+    flex-basis: 0;
+  }
+  .alert.bc-alert-acts > .bc-alert-act {
+    flex-basis: 100%;
+    padding-left: calc(1em + 0.5rem);
+  }
+}
+
+// ---- the statuses: the kit's badges (_badges.scss), with a tone for the states that have no colour of their own
+.bc-badge[data-tone="ok"] {
+  --bc-status: var(--bc-ok);
+}
+.bc-badge[data-tone="warn"] {
+  --bc-status: var(--bc-warn);
+}
+.bc-badge[data-tone="danger"] {
+  --bc-status: var(--bc-danger);
+}
+.bc-badge[data-tone="accent"] {
+  --bc-status: var(--bc-accent);
+}
+.table .bc-badge {
+  font-size: 0.8125rem;
+}
+
+// ---- figures: a time or count that lines up with the ones above and below it
+.bc-num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 // ---- cards: a title row, and rows of facts
 .card-header {
   display: flex;
@@ -128,6 +166,32 @@
   color: var(--bs-secondary-color);
   font-size: 0.75rem;
 }
+// The line under a cell's main text, in a table or a list alike.
+.bc-cell-sub {
+  display: block;
+  color: var(--bs-secondary-color);
+  font-size: 0.8125rem;
+}
+// A table whose rows each open something: the row is the target, as the link in it is for the keyboard.
+.bc-rows-open > tbody > tr {
+  cursor: pointer;
+}
+// Facts as a list of names and values, two columns wide.
+.bc-dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px 18px;
+  margin: 0;
+  font-size: 0.875rem;
+}
+.bc-dl dt {
+  color: var(--bs-secondary-color);
+  font-weight: 500;
+}
+.bc-dl dd {
+  margin: 0;
+  min-width: 0;
+}
 // A table of what can and cannot be done: its marks are centred under their heads.
 .bc-matrix td,
 .bc-matrix th {
@@ -136,6 +200,86 @@
 .bc-matrix td:first-child,
 .bc-matrix th:first-child {
   text-align: left;
+}
+
+// ---- a record opened beside its list (BasePanel), in a panel from the right
+.bc-panel {
+  --bs-offcanvas-width: 480px;
+}
+
+// ---- what happened, newest first
+.bc-tl {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.bc-tl > li {
+  position: relative;
+  padding: 0 0 16px 24px;
+  font-size: 0.875rem;
+}
+.bc-tl > li::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  left: 4px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--bc-tone, var(--bc-muted));
+  box-shadow: 0 0 0 3px var(--bc-surface);
+}
+.bc-tl > li::after {
+  content: "";
+  position: absolute;
+  top: 18px;
+  bottom: 2px;
+  left: 8px;
+  width: 1px;
+  background: var(--bs-border-color);
+}
+.bc-tl > li:last-child {
+  padding-bottom: 0;
+}
+.bc-tl > li:last-child::after {
+  display: none;
+}
+.bc-tl > li.ok {
+  --bc-tone: var(--bc-ok);
+}
+.bc-tl > li.warn {
+  --bc-tone: var(--bc-warn);
+}
+.bc-tl > li.danger {
+  --bc-tone: var(--bc-danger);
+}
+.bc-tl > li.accent {
+  --bc-tone: var(--bc-accent);
+}
+.bc-tl .when {
+  display: block;
+  color: var(--bs-secondary-color);
+  font-size: 0.75rem;
+}
+
+// ---- above a list: what to find it by
+.bc-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.bc-filters .form-control,
+.bc-filters .form-select {
+  width: auto;
+}
+// The search box's input keeps Bootstrap's input-group width, or on a phone it drops below its icon.
+.bc-filters .input-group > .form-control {
+  width: 1%;
+}
+.bc-filters .bc-find {
+  flex: 1 1 220px;
+  max-width: 340px;
 }
 
 // ---- a page in sections: the sections down the side (settings), the section beside them

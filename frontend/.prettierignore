@@ -3,3 +3,5 @@
 node_modules/
 playwright-report/
 test-results/
+# The brand kit's badges, kept as the kit generates them so that a new copy replaces the old one whole.
+src/styles/_badges.scss

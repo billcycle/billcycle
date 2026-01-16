@@ -2,6 +2,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, useId } from "vue";
 import { useI18n } from "vue-i18n";
+import { RouterLink } from "vue-router";
 
 import { ApiError, errorMessage } from "@/api/http";
 import SettingsSection from "@/components/SettingsSection.vue";
@@ -17,6 +18,7 @@ import { useAdminSessionStore } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
 import { shortDay } from "@/utils/dates";
 import { duration, seconds } from "@/utils/durations";
+import { startSentence } from "@/utils/words";
 
 // Settings › Sending mail: who BillCycle's email is from, the server it goes through, and how long an email the server
 // will not take is tried again. Admins change it (settings.providers): where mail goes decides where a password reset
@@ -27,8 +29,7 @@ import { duration, seconds } from "@/utils/durations";
 // the server or the password cannot stop every email until somebody notices. The server and the password ask for the
 // person's password again (recent) when saved; the server's own test does not, as it goes only where a save could send.
 //
-// The drawing's check of the domain (SPF, DKIM and DMARC) is not here yet, and nor is the link from the outbox's counts
-// to Emails, which comes with that page.
+// The drawing's check of the domain (SPF, DKIM and DMARC) is not here yet.
 const { t, locale } = useI18n();
 const session = useAdminSessionStore();
 const toasts = useToastsStore();
@@ -167,11 +168,7 @@ const failure = computed(() => {
     return null;
   }
   const cut = r.problem.indexOf(": ");
-  let lead = cut < 0 ? r.problem : r.problem.slice(0, cut + 1);
-  // It starts a sentence: "Could not reach …", but never "Mail.example.com refused …".
-  if (/^[a-z][^\s.:]*\s/.test(lead)) {
-    lead = lead.charAt(0).toUpperCase() + lead.slice(1);
-  }
+  const lead = startSentence(cut < 0 ? r.problem : r.problem.slice(0, cut + 1));
   let rest = cut < 0 ? "" : r.problem.slice(cut + 2);
   if (rest && !/[.!?]$/.test(rest)) {
     rest += ".";
@@ -615,10 +612,15 @@ async function submit(): Promise<void> {
             <span v-if="outbox.error.value" class="text-body-secondary">{{ outbox.error.value }}</span>
             <template v-else-if="counts">
               <span v-if="counts.all === 0" class="text-body-secondary">{{ t("mail.nothingSent") }}</span>
-              <div v-else>
-                {{ t("mail.waiting", counts.queued)
-                }}<template v-if="counts.failed > 0"> · {{ t("mail.failed", { n: counts.failed }) }}</template>
-              </div>
+              <template v-else>
+                <div>
+                  {{ t("mail.waiting", counts.queued)
+                  }}<template v-if="counts.failed > 0"> · {{ t("mail.failed", { n: counts.failed }) }}</template>
+                </div>
+                <div class="small mt-1">
+                  <RouterLink :to="{ name: 'admin-emails' }">{{ t("admin.emails") }}</RouterLink>
+                </div>
+              </template>
             </template>
             <template #source>
               <span>{{ t("mail.counted") }}</span>
