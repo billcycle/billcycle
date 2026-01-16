@@ -14,6 +14,8 @@
 package config
 
 import (
+	"bytes"
+	"encoding/base64"
 	"log/slog"
 	"strings"
 	"testing"
@@ -31,6 +33,7 @@ func clearEnv(t *testing.T) {
 		"DB_DRIVER", "DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD", "DB_SSLMODE",
 		"DB_MAX_OPEN_CONNS", "DB_MAX_IDLE_CONNS", "DB_CONN_MAX_LIFETIME", "DB_CONN_MAX_IDLE_TIME",
 		"DB_CONNECT_RETRIES", "DB_CONNECT_BACKOFF", "DB_SLOW_QUERY_THRESHOLD",
+		"SECRET_KEY", "MAIL_SENDER",
 	} {
 		t.Setenv(k, "")
 	}
@@ -85,6 +88,19 @@ func TestValidateRejects(t *testing.T) {
 		// A relative path is resolved against the working directory, which for a
 		// service is rarely where anyone expects.
 		{"a relative SQLite path with directories", map[string]string{"DB_NAME": "var/lib/billcycle.db"}, "DB_NAME"},
+		{"a secret key that is not base64", map[string]string{"SECRET_KEY": "not base64 at all!"}, "SECRET_KEY is not base64"},
+		{"a secret key too short", map[string]string{"SECRET_KEY": shortKey}, "SECRET_KEY is not base64"},
+		{"no secret key in production", map[string]string{
+			"APP_ENV": EnvProduction, "PUBLIC_URL": "https://billing.example.com",
+		}, "SECRET_KEY is required"},
+		{"the development key in production", map[string]string{
+			"APP_ENV": EnvProduction, "PUBLIC_URL": "https://billing.example.com",
+			"SECRET_KEY": base64.StdEncoding.EncodeToString(DevelopmentSecretKey),
+		}, "published development key"},
+		{"mail written to the log in production", map[string]string{
+			"APP_ENV": EnvProduction, "PUBLIC_URL": "https://billing.example.com", "SECRET_KEY": aKey, "MAIL_SENDER": "log",
+		}, "MAIL_SENDER=log"},
+		{"a way to send mail that is not one", map[string]string{"MAIL_SENDER": "sendmail"}, "MAIL_SENDER"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -118,6 +134,7 @@ func TestValidateWarnings(t *testing.T) {
 	clearEnv(t)
 	t.Setenv("APP_ENV", EnvProduction)
 	t.Setenv("PUBLIC_URL", "https://billing.example.com")
+	t.Setenv("SECRET_KEY", aKey)
 
 	warnings, err := Load().Validate()
 	if err != nil {
@@ -135,6 +152,61 @@ func TestValidateWarnings(t *testing.T) {
 	t.Setenv("APP_ENV", EnvDevelopment)
 	if warnings, _ := Load().Validate(); len(warnings) != 0 {
 		t.Fatalf("in development, warnings = %q, want none", warnings)
+	}
+
+	// A development server goes on with the published key, and says so.
+	t.Setenv("SECRET_KEY", "")
+	if warnings, _ := Load().Validate(); len(warnings) != 1 || !strings.Contains(warnings[0], "SECRET_KEY is unset") {
+		t.Fatalf("in development without a secret key, warnings = %q, want one about SECRET_KEY", warnings)
+	}
+}
+
+// Keys for the tests: one long enough, and one too short.
+var (
+	aKey     = base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))
+	shortKey = base64.StdEncoding.EncodeToString([]byte("0123456789abcdef"))
+)
+
+func TestSecretKey(t *testing.T) {
+	clearEnv(t)
+	cfg := Load()
+	if cfg.App.SecretKey != nil || !bytes.Equal(cfg.App.SealingKey(), DevelopmentSecretKey) {
+		t.Fatal("without SECRET_KEY, saved secrets are not sealed with the development key")
+	}
+
+	t.Setenv("SECRET_KEY", " "+aKey+" ")
+	cfg = Load()
+	if string(cfg.App.SecretKey) != "0123456789abcdef0123456789abcdef" || !bytes.Equal(cfg.App.SealingKey(), cfg.App.SecretKey) {
+		t.Fatalf("SECRET_KEY read as %q", cfg.App.SecretKey)
+	}
+
+	// A wrong key is a secret too: the refusal names the variable, not what
+	// it was set to.
+	t.Setenv("SECRET_KEY", "c2VjcmV0LWJ1dC10b28tc2hvcnQ=")
+	_, err := Load().Validate()
+	if err == nil || strings.Contains(err.Error(), "c2VjcmV0") {
+		t.Fatalf("Validate() = %v, want SECRET_KEY refused without its value", err)
+	}
+}
+
+func TestMailSender(t *testing.T) {
+	tests := []struct {
+		env, sender, want string
+	}{
+		{EnvDevelopment, "", MailLog},
+		{EnvProduction, "", MailSMTP},
+		{EnvDevelopment, "SMTP", MailSMTP},
+		{EnvProduction, "smtp", MailSMTP},
+	}
+	for _, tt := range tests {
+		t.Run(tt.env+" "+tt.sender, func(t *testing.T) {
+			clearEnv(t)
+			t.Setenv("APP_ENV", tt.env)
+			t.Setenv("MAIL_SENDER", tt.sender)
+			if got := Load().App.MailSender; got != tt.want {
+				t.Fatalf("MailSender = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 

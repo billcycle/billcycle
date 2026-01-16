@@ -14,7 +14,8 @@
 // Package settings is the settings admin's Settings pages change while the
 // server runs, a section at a time: each page reads every setting, and saves
 // its own section's together. A setting the environment decides is shown
-// locked, with the variable that does.
+// locked, with the variable that does. Sending mail can also be tried, as
+// typed, before it is saved.
 package settings
 
 import (
@@ -25,21 +26,34 @@ import (
 
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/middlewares/response"
+	"github.com/billcycle/billcycle/services/mail"
 	settingsvc "github.com/billcycle/billcycle/services/settings"
+	"github.com/billcycle/billcycle/services/staff"
 )
 
 // Handler serves the settings.
 type Handler struct {
 	settings *settingsvc.Service
+	// staff says whether the password was typed lately, which some settings
+	// ask for: the settings service decides which, setting by setting.
+	staff *staff.Service
+	// mail sends Sending mail's test.
+	mail *mail.Service
 }
 
 // NewHandler returns the handler.
-func NewHandler(s *settingsvc.Service) *Handler { return &Handler{settings: s} }
+func NewHandler(s *settingsvc.Service, st *staff.Service, m *mail.Service) *Handler {
+	return &Handler{settings: s, staff: st, mail: m}
+}
 
 // settingsResponse is every setting, a section at a time, in the order admin
-// shows them.
+// shows them, and how the sections that connect to something stand.
 type settingsResponse struct {
 	Sections []sectionResponse `json:"sections"`
+	// Health is, by section, "ok" or "warn", for the dot beside it in the
+	// settings' side nav: mail warns while the outbox is held for want of a
+	// server or an address to send from.
+	Health map[string]string `json:"health"`
 }
 
 type sectionResponse struct {
@@ -53,9 +67,17 @@ type settingResponse struct {
 	Name string `json:"name"`
 	// Kind is text, integer, number, boolean or duration, which a duration
 	// is written in as text such as "10m".
-	Kind    string `json:"kind"`
-	Value   any    `json:"value"`
-	Default any    `json:"default"`
+	Kind string `json:"kind"`
+	// Value and Default are null for a secret, which is never sent.
+	Value   any `json:"value"`
+	Default any `json:"default"`
+	// Secret is a setting sealed on the server, such as the mail server's
+	// password, and Set whether it holds one; Set is false for any other.
+	Secret bool `json:"secret"`
+	Set    bool `json:"set"`
+	// Recent is a setting changed only with the password typed in the last
+	// fifteen minutes, which admin marks beside it.
+	Recent bool `json:"recent"`
 	// Choices are what a setting that takes one of a fixed few may be; null
 	// for any other.
 	Choices []string `json:"choices"`
@@ -77,20 +99,60 @@ type changeResponse struct {
 // savedResponse is what a save changed, by the settings' own names, and every
 // setting as it now stands.
 type savedResponse struct {
-	Changed  []string         `json:"changed"`
+	Changed []string `json:"changed"`
+	// Cleared are the secrets removed because the server they were typed
+	// for changed, for admin to say so.
+	Cleared  []string         `json:"cleared"`
 	Settings settingsResponse `json:"settings"`
+}
+
+// mailTestRequest is a test of Sending mail as the page holds it: the address
+// to send the test to, and the section's settings, unsaved, by their own
+// names. A setting left out is as saved, and so is the password sent as null,
+// which goes only to the server it was saved for.
+type mailTestRequest struct {
+	To       string                     `json:"to"`
+	Settings map[string]json.RawMessage `json:"settings"`
+}
+
+// mailTestResponse is what came of a test, sent or not: a server that would
+// not take it is an answer too, which says why.
+type mailTestResponse struct {
+	Sent bool `json:"sent"`
+	// Server is the server and port it went through; "" when Log.
+	Server string `json:"server"`
+	// Log is a test written to the server's log under MAIL_SENDER=log, as
+	// in development, rather than sent.
+	Log bool `json:"log"`
+	// Reply is what the server answered when it took the test.
+	Reply string `json:"reply"`
+	// Problem is why it was not sent, and Setting the setting to look at for
+	// it, by its own name: "to" is the address the test went to, and "" is
+	// none in particular.
+	Problem string `json:"problem"`
+	Setting string `json:"setting"`
+	// TookMS is how long the server took to answer, in milliseconds.
+	TookMS int64 `json:"took_ms"`
 }
 
 // view is every setting as admin shows it.
 func (h *Handler) view() settingsResponse {
 	v := h.settings.View()
-	out := settingsResponse{Sections: make([]sectionResponse, 0, len(v.Sections))}
+	mailHealth := "ok"
+	if h.mail.Held() {
+		mailHealth = "warn"
+	}
+	out := settingsResponse{
+		Sections: make([]sectionResponse, 0, len(v.Sections)),
+		Health:   map[string]string{settingsvc.SectionMail: mailHealth},
+	}
 	for _, s := range v.Sections {
 		sr := sectionResponse{Name: s.Name, Settings: make([]settingResponse, 0, len(s.Settings))}
 		for _, set := range s.Settings {
 			r := settingResponse{
-				Name: set.Name, Kind: set.Kind, Value: set.Value, Default: set.Default, Choices: set.Choices,
-				Required: set.Required, Pinned: set.Pinned,
+				Name: set.Name, Kind: set.Kind, Value: set.Value, Default: set.Default,
+				Secret: set.Secret, Set: set.Set, Recent: set.Recent,
+				Choices: set.Choices, Required: set.Required, Pinned: set.Pinned,
 			}
 			if set.Changed != nil {
 				r.Changed = &changeResponse{At: set.Changed.At, By: set.Changed.By}
@@ -110,15 +172,21 @@ func (h *Handler) save(c *gin.Context, section string) {
 		return
 	}
 	p, _ := middlewares.Staff(c)
-	saved, err := h.settings.Save(c.Request.Context(),
-		settingsvc.Edit{Section: section, Actor: p.Actor(), Values: values})
+	saved, err := h.settings.Save(c.Request.Context(), settingsvc.Edit{
+		Section: section, Actor: p.Actor(), Values: values, Recent: h.staff.RequireRecent(p) == nil,
+	})
 	if err != nil {
 		response.Fail(c, err)
 		return
 	}
-	changed := saved.Changed
-	if changed == nil {
-		changed = []string{}
+	response.OK(c, savedResponse{Changed: orEmpty(saved.Changed), Cleared: orEmpty(saved.Cleared), Settings: h.view()})
+}
+
+// orEmpty is list, or an empty one for none, which JSON writes as [] rather
+// than null.
+func orEmpty(list []string) []string {
+	if list == nil {
+		return []string{}
 	}
-	response.OK(c, savedResponse{Changed: changed, Settings: h.view()})
+	return list
 }

@@ -24,6 +24,9 @@ const text = (name: string, value: string, more: Partial<Setting> = {}): Setting
   kind: "text",
   value,
   default: "",
+  secret: false,
+  set: false,
+  recent: false,
   choices: null,
   required: false,
   pinned: "",
@@ -59,6 +62,7 @@ function view(change: Record<string, Partial<Setting>> = {}): Settings {
       { name: "general", settings: general },
       { name: "server", settings: [text("log_level", "info", { default: "info", changed: null })] },
     ],
+    health: { mail: "ok" },
   };
 }
 
@@ -71,6 +75,7 @@ async function open(me: Staff = { ...sam, permissions: [...sam.permissions, "set
     history: createMemoryHistory(),
     routes: [
       { path: "/settings/general", name: "admin-settings-general", component: GeneralView },
+      { path: "/settings/mail", name: "admin-settings-mail", component: Blank },
       { path: "/settings/team", name: "admin-settings-team", component: Blank },
       { path: "/settings/roles", name: "admin-settings-roles", component: Blank },
     ],
@@ -107,7 +112,7 @@ function saved(values: Record<string, Value>) {
       { value, changed: { at: "2026-12-07T15:00:00Z", by: "Sam Ortiz" } },
     ]),
   );
-  return json({ changed: Object.keys(values), settings: view(change) });
+  return json({ changed: Object.keys(values), cleared: [], settings: view(change) });
 }
 
 function sent(call = 1): { method: string; path: string; body: unknown } {

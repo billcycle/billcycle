@@ -12,8 +12,8 @@
 // limitations under the License.
 
 // Package session is signing in to admin and out of it: the session, the
-// password asked for again, and the password chosen in place of a temporary
-// one.
+// password asked for again, the password chosen in place of a temporary
+// one, and a forgotten one chosen again with a link sent by email.
 package session
 
 import (
@@ -55,6 +55,40 @@ type firstPasswordRequest struct {
 type firstPasswordCheckResponse struct {
 	IsTemporary bool `json:"is_temporary"`
 	IsCommon    bool `json:"is_common"`
+}
+
+type resetRequest struct {
+	Username string `json:"username"`
+}
+
+// resetRequestedResponse is the answer to a reset link asked for, which is
+// the same whether one was sent or not: how long a link works, for the page
+// to say.
+type resetRequestedResponse struct {
+	Minutes int `json:"minutes"`
+}
+
+// resetUseRequest is a reset link's token, from after the "#" in its
+// address, and the password typed so far, or chosen.
+type resetUseRequest struct {
+	Token    string `json:"token"`
+	Password string `json:"password"`
+}
+
+// resetCheckResponse is whose password a reset link chooses, until when it
+// works, and whether the password typed so far is a common one.
+type resetCheckResponse struct {
+	Name      string    `json:"name"`
+	Username  string    `json:"username"`
+	Role      string    `json:"role"`
+	ExpiresAt time.Time `json:"expires_at"`
+	IsCommon  bool      `json:"is_common"`
+}
+
+// resetDoneResponse is the username a password was chosen for, for the
+// sign-in page to fill in.
+type resetDoneResponse struct {
+	Username string `json:"username"`
 }
 
 // StaffResponse is who is signed in to admin, and what they may do: the

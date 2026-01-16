@@ -14,12 +14,16 @@ release notes from pull request labels, not here.
 
 ## main / unreleased
 
+* [CHANGE] Production needs `SECRET_KEY`, base64 of at least 32 bytes such as `openssl rand -base64 32` makes, to seal the secrets saved in the database. Keep it with your backups: without it they cannot be opened.
 * [FEATURE] `billcycle admins` adds an Admin, or gives somebody a temporary password, on the server.
 * [FEATURE] Staff sign in to admin with a username and password. Five wrong passwords in a row lock the account for 15 minutes, and a session ends after an hour unused or 12 hours at most.
 * [FEATURE] Somebody given a temporary password chooses their own at their first sign-in, against rules checked as they type.
 * [FEATURE] Your profile: your name and email, your password, and where you are signed in, with a way to sign out anywhere else.
 * [FEATURE] Settings › Team adds people with a role and a temporary password, changes roles, unlocks and turns accounts off; Settings › Roles shows what each role can do.
 * [FEATURE] Settings › General keeps the business's name, address and tax number, how customers reach it, its time zone and how dates are written, and whether customers are billed in one currency or choose from those offered. Each setting says who last changed it, and a new time zone says what moves with it before it is saved.
+* [FEATURE] Settings › Sending mail sets who email is from, the server it goes through and how long an email is tried again. Send a test tries what is typed before it is saved, and the server's password is kept sealed and never shown again.
+* [FEATURE] Emails lists everything BillCycle sends, what waits to be sent and what failed, with each email's delivery record.
+* [FEATURE] Forgot your password? on the sign-in page emails a link to choose a new password, which works once, within 15 minutes. An Admin can send one from Settings › Team, and an expired temporary password offers one.
 
 ## 0.1.0 / 2026-12-07
 

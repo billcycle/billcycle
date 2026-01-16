@@ -80,3 +80,15 @@ export function unlock(id: number): Promise<Member> {
 export function setTemporaryPassword(id: number): Promise<WithTemporary> {
   return call<WithTemporary>("POST", `/admin/team/${id}/temporary-password`);
 }
+
+// ResetSent is a reset link emailed to somebody: who they are now, the address it went to, and how long it works
+// (resetSentResponse). Their password works until they use it.
+export interface ResetSent {
+  member: Member;
+  sent_to: string;
+  minutes: number;
+}
+
+export function sendReset(id: number): Promise<ResetSent> {
+  return call<ResetSent>("POST", `/admin/team/${id}/password-resets`);
+}

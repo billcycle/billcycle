@@ -16,6 +16,7 @@ package settings
 import (
 	"fmt"
 	"log/slog"
+	"net"
 	"net/mail"
 	"net/url"
 	"slices"
@@ -31,11 +32,12 @@ import (
 // The sections, by the names admin and the settings table have for them.
 const (
 	SectionGeneral = "general"
+	SectionMail    = "mail"
 	SectionServer  = "server"
 )
 
 // Sections is every section, in the order admin shows them.
-var Sections = []string{SectionGeneral, SectionServer}
+var Sections = []string{SectionGeneral, SectionMail, SectionServer}
 
 // Values is every setting, as the server goes by it now.
 //
@@ -47,6 +49,14 @@ var Sections = []string{SectionGeneral, SectionServer}
 //	required  it can be changed but never emptied, and it has no default to
 //	          go back to: what the business is called is typed in at first
 //	          start, and is never "nothing" again.
+//	secret    it is sealed in the table with SECRET_KEY, and never leaves
+//	          the server: admin is told only whether there is one. Sent as
+//	          null, or left out, it stays as it is; sent as "", it is
+//	          removed. One bound to an address goes only there (addresses).
+//	recent    it is changed only with the password typed in the last
+//	          fifteen minutes (Edit.Recent): one that decides where mail
+//	          goes, and so where a password reset link would go, or a
+//	          password that would follow it there.
 //
 // Values is copied whole by assignment, which is how Current and the hooks
 // each get a copy of their own. listFields allows settings of a few plain
@@ -54,6 +64,7 @@ var Sections = []string{SectionGeneral, SectionServer}
 // list is kept as text, its items separated by commas.
 type Values struct {
 	General General `section:"general"`
+	Mail    Mail    `section:"mail"`
 	Server  Server  `section:"server"`
 }
 
@@ -107,6 +118,66 @@ type General struct {
 // Offered is CurrenciesOffered as a list.
 func (g General) Offered() []string { return splitList(g.CurrenciesOffered) }
 
+// Mail is how BillCycle sends its email: who it is from and where replies
+// go, the server it leaves through, and how long to keep trying when that
+// server is down.
+type Mail struct {
+	// FromName is who email says it is from; empty, the business name.
+	FromName string `setting:"from_name"`
+	// FromAddress is the address email is sent from; empty, the billing
+	// email. Its domain must let the mail server send for it.
+	FromAddress string `setting:"from_address"`
+	// ReplyTo is where replies go; empty, the from address.
+	ReplyTo string `setting:"reply_to"`
+	// CopyTo is sent a blind copy of each email to a customer; empty,
+	// nobody. An email that is a way in, such as a sign-in link, is never
+	// copied: it is the customer's alone.
+	CopyTo string `setting:"copy_to"`
+
+	// SMTPHost is the mail server, by name or address. Empty, there is none
+	// yet, and every email waits in the outbox until there is.
+	SMTPHost string `setting:"smtp_host,recent"`
+	SMTPPort int    `setting:"smtp_port"`
+	// SMTPSecurity is how the connection is kept private, one of
+	// SMTPSecurities: none is for a relay on this server, which takes mail
+	// without a username or password.
+	SMTPSecurity string `setting:"smtp_security"`
+	SMTPUsername string `setting:"smtp_username"`
+	// SMTPPassword goes with SMTPUsername, and only to the server it was
+	// typed for: changing SMTPHost removes it (addresses).
+	SMTPPassword string `setting:"smtp_password,secret,recent"`
+	// SMTPTimeout is how long to wait for the server to answer.
+	SMTPTimeout time.Duration `setting:"smtp_timeout"`
+
+	// KeepTrying is how long an email the server will not take is tried
+	// again before it is marked failed, one of KeepTryingFor.
+	KeepTrying time.Duration `setting:"keep_trying"`
+}
+
+// HasServer reports whether there is a mail server to send through.
+func (m Mail) HasServer() bool { return m.SMTPHost != "" }
+
+// From is who BillCycle's email is from: the name and address Sending mail
+// gives, or the business's own name and billing email.
+func (v Values) From() mail.Address {
+	from := mail.Address{Name: v.Mail.FromName, Address: v.Mail.FromAddress}
+	if from.Name == "" {
+		from.Name = v.General.BusinessName
+	}
+	if from.Address == "" {
+		from.Address = v.General.BillingEmail
+	}
+	return from
+}
+
+// addresses are the secrets bound to a server, each with the setting that
+// names the server. A secret kept from before goes only to the server it was
+// typed for: whoever may change the server may not know the password, which
+// would otherwise follow it anywhere, unread.
+var addresses = map[string]string{ //nolint:gosec // names of settings, not their values
+	"mail.smtp_password": "mail.smtp_host",
+}
+
 // Server is about the server itself.
 type Server struct {
 	// LogLevel is how much the server logs: debug, info, warn or error.
@@ -139,6 +210,11 @@ var (
 	Languages = []string{"en"}
 	// LogLevels are how much the server may log, from the most.
 	LogLevels = []string{"debug", "info", "warn", "error"}
+	// SMTPSecurities are STARTTLS, TLS from the start, and none.
+	SMTPSecurities = []string{"starttls", "tls", "none"}
+	// KeepTryingFor are how long an email may be tried again: an hour, a day
+	// and three days.
+	KeepTryingFor = []string{"1h", "24h", "72h"}
 )
 
 // choices are the settings that take one of a fixed few, by whole name, for
@@ -149,6 +225,8 @@ var choices = map[string][]string{
 	"general.week_start":  WeekStarts,
 	"general.currency":    utils.Currencies(),
 	"general.language":    Languages,
+	"mail.smtp_security":  SMTPSecurities,
+	"mail.keep_trying":    KeepTryingFor,
 	"server.log_level":    LogLevels,
 }
 
@@ -158,6 +236,10 @@ var choices = map[string][]string{
 // What the business is called and how it is reached are left empty: first
 // start asks for them. The time zone is UTC until then, the clock a server
 // keeps when nobody has said otherwise, and the currency US dollars.
+//
+// There is no mail server until one is set, as nothing here can know it. The
+// port and security are the submission port with STARTTLS, which is what
+// mail services give out.
 func FromConfig(cfg config.Config) Values {
 	return Values{
 		General: General{
@@ -166,6 +248,12 @@ func FromConfig(cfg config.Config) Values {
 			WeekStart:  "monday",
 			Currency:   "USD",
 			Language:   "en",
+		},
+		Mail: Mail{
+			SMTPPort:     587,
+			SMTPSecurity: "starttls",
+			SMTPTimeout:  15 * time.Second,
+			KeepTrying:   24 * time.Hour,
 		},
 		Server: Server{LogLevel: levelName(cfg.App.LogLevel)},
 	}
@@ -198,6 +286,15 @@ func tidy(v Values) Values {
 	}
 	g.Currency = utils.NormalizeCurrency(g.Currency)
 	g.CurrenciesOffered = tidyOffered(g.CurrenciesOffered, g.Currency, g.CustomersChoose)
+
+	// The password is kept as typed: spaces may be part of it.
+	m := &v.Mail
+	for _, s := range []*string{&m.FromName, &m.FromAddress, &m.ReplyTo, &m.CopyTo, &m.SMTPUsername} {
+		*s = strings.TrimSpace(*s)
+	}
+	// A host is the same in any case, and with the dot DNS allows at its end.
+	m.SMTPHost = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(m.SMTPHost)), ".")
+	m.SMTPSecurity = strings.ToLower(strings.TrimSpace(m.SMTPSecurity))
 
 	level := strings.ToLower(strings.TrimSpace(v.Server.LogLevel))
 	if level == "warning" {
@@ -266,6 +363,8 @@ func check(section string, v Values) error {
 	switch section {
 	case SectionGeneral:
 		return checkGeneral(v.General)
+	case SectionMail:
+		return checkMail(v.Mail)
 	case SectionServer:
 		return checkServer(v.Server)
 	}
@@ -280,6 +379,7 @@ const (
 	maxEmail   = 254
 	maxPhone   = 40
 	maxTaxID   = 64
+	maxSecret  = 1000
 )
 
 func checkGeneral(g General) error {
@@ -332,6 +432,53 @@ func checkGeneral(g General) error {
 	return nil
 }
 
+func checkMail(m Mail) error {
+	if strings.ContainsAny(m.FromName, "\r\n") || utf8.RuneCountInString(m.FromName) > maxLine {
+		return invalid(SectionMail, "from_name", "%s is one line, of at most %d characters.", maxLine)
+	}
+	for _, a := range []struct{ name, value string }{
+		{"from_address", m.FromAddress}, {"reply_to", m.ReplyTo}, {"copy_to", m.CopyTo},
+	} {
+		if a.value != "" && (len(a.value) > maxEmail || !isAddress(a.value)) {
+			return invalid(SectionMail, a.name, "%s must be an email address, such as billing@example.com.")
+		}
+	}
+	if m.SMTPHost != "" && !isHost(m.SMTPHost) {
+		return invalid(SectionMail, "smtp_host", "%s must be a name such as smtp.example.com, or an address, with no port.")
+	}
+	if m.SMTPPort < 1 || m.SMTPPort > 65535 {
+		return invalid(SectionMail, "smtp_port", "%s must be from 1 to 65535.")
+	}
+	if err := oneOf(SectionMail, "smtp_security", m.SMTPSecurity); err != nil {
+		return err
+	}
+	if strings.ContainsAny(m.SMTPUsername, "\r\n") || utf8.RuneCountInString(m.SMTPUsername) > maxLine {
+		return invalid(SectionMail, "smtp_username", "%s is one line, of at most %d characters.", maxLine)
+	}
+	if utf8.RuneCountInString(m.SMTPPassword) > maxSecret {
+		return invalid(SectionMail, "smtp_password", "%s is at most %d characters.", maxSecret)
+	}
+	// A username and password are for a server, together, and over a
+	// connection kept private: with none they would cross the network for
+	// anyone on the way to read.
+	switch {
+	case m.SMTPPassword != "" && m.SMTPHost == "":
+		return invalid(SectionMail, "smtp_host", "%s must be set to keep a password, which is typed for one server.")
+	case m.SMTPHost == "":
+	case m.SMTPSecurity == "none" && (m.SMTPUsername != "" || m.SMTPPassword != ""):
+		return invalid(SectionMail, "smtp_security",
+			"%s cannot be none with a username or password, which would cross the network in the clear: use STARTTLS or TLS.")
+	case m.SMTPUsername != "" && m.SMTPPassword == "":
+		return invalid(SectionMail, "smtp_password", "%s goes with the username: type it, or empty the username for a server that needs neither.")
+	case m.SMTPPassword != "" && m.SMTPUsername == "":
+		return invalid(SectionMail, "smtp_username", "%s goes with the password: type it, or remove the password for a server that needs neither.")
+	}
+	if m.SMTPTimeout < time.Second || m.SMTPTimeout > 5*time.Minute {
+		return invalid(SectionMail, "smtp_timeout", "%s must be from 1 second to 5 minutes.")
+	}
+	return oneOf(SectionMail, "keep_trying", formatDuration(m.KeepTrying))
+}
+
 func checkServer(s Server) error {
 	return oneOf(SectionServer, "log_level", s.LogLevel)
 }
@@ -369,6 +516,17 @@ var labels = map[string]string{
 	"general.currency":                  "The currency",
 	"general.currencies_offered":        "The currencies offered",
 	"general.language":                  "The language",
+	"mail.from_name":                    "The from name",
+	"mail.from_address":                 "The from address",
+	"mail.reply_to":                     "The reply-to address",
+	"mail.copy_to":                      "The address copies go to",
+	"mail.smtp_host":                    "The mail server",
+	"mail.smtp_port":                    "The port",
+	"mail.smtp_security":                "The security",
+	"mail.smtp_username":                "The username",
+	"mail.smtp_password":                "The password",
+	"mail.smtp_timeout":                 "The wait for the mail server",
+	"mail.keep_trying":                  "How long to keep trying",
 	"server.log_level":                  "The log level",
 }
 
@@ -394,6 +552,29 @@ func isWebsite(s string) bool {
 	u, err := url.Parse("https://" + s)
 	return err == nil && u.User == nil && strings.Contains(u.Hostname(), ".") &&
 		!strings.ContainsAny(s, " \t") && u.RawQuery == "" && u.Fragment == ""
+}
+
+// isHost reports whether s is a host alone: an IP address, or a name of
+// letters, digits and hyphens between dots. An underscore is let in as well,
+// which DNS refuses but container networks name services with.
+func isHost(s string) bool {
+	if net.ParseIP(s) != nil {
+		return true
+	}
+	if len(s) > 253 {
+		return false
+	}
+	for _, label := range strings.Split(s, ".") {
+		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, r := range label {
+			if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' && r != '_' {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // isZone reports whether name is a time zone by its IANA name. Go loads an

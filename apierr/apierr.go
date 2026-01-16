@@ -52,6 +52,7 @@ const (
 	CodeTemporaryExpired       Code = "temporary_password_expired" //nolint:gosec // an error code, not a credential
 	CodeRecentSignInRequired   Code = "recent_sign_in_required"
 	CodePasswordChangeRequired Code = "password_change_required" //nolint:gosec // an error code, not a credential
+	CodeResetLinkExpired       Code = "reset_link_expired"
 )
 
 // Error is an API-level failure: something a client can be told about.
@@ -205,4 +206,11 @@ func RecentSignInRequired(format string, args ...any) *Error {
 // may do nothing until its own password is chosen.
 func PasswordChangeRequired(format string, args ...any) *Error {
 	return &Error{Code: CodePasswordChangeRequired, Status: http.StatusForbidden, Message: fmt.Sprintf(format, args...)}
+}
+
+// ResetLinkExpired is a link to choose a new password that no longer works:
+// used, too late, or sent before the password last changed. Every way gets
+// the one answer, as the page offers to send another whichever it was.
+func ResetLinkExpired(format string, args ...any) *Error {
+	return &Error{Code: CodeResetLinkExpired, Status: http.StatusGone, Message: fmt.Sprintf(format, args...)}
 }

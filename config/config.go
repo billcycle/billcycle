@@ -21,6 +21,7 @@
 package config
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -77,6 +78,37 @@ type AppConfig struct {
 	// slash. An https one makes the cookies Secure and __Host- prefixed, and
 	// production requires one: staff and customers sign in with those cookies.
 	PublicURL string
+
+	// SecretKey is SECRET_KEY: base64 of at least 32 bytes, from which the
+	// keys that seal saved secrets are made (services/secrets). Production
+	// requires it; nil in development, SealingKey stands the published
+	// DevelopmentSecretKey in for it, and Validate warns.
+	SecretKey []byte
+
+	// MailSender is how email leaves: MailSMTP, through the server Settings ›
+	// Sending mail names, or MailLog, written to the log instead of sent, for
+	// development. Production refuses MailLog.
+	MailSender string
+}
+
+// The ways email can leave, as MAIL_SENDER names them.
+const (
+	MailSMTP = "smtp"
+	MailLog  = "log"
+)
+
+// DevelopmentSecretKey seals saved secrets on a development server that was
+// given no SECRET_KEY. It is published here, so it protects nothing, which is
+// why Validate warns while it is in use and production refuses it.
+var DevelopmentSecretKey = []byte("BillCycle development only: this key is published")
+
+// SealingKey is the key saved secrets are sealed with: SecretKey, or on a
+// development server without one, DevelopmentSecretKey.
+func (a AppConfig) SealingKey() []byte {
+	if len(a.SecretKey) == 0 {
+		return DevelopmentSecretKey
+	}
+	return a.SecretKey
 }
 
 // IsProduction reports whether the server is running in its hardened mode.
@@ -117,13 +149,22 @@ type ServerConfig struct {
 // on the result.
 func Load() Config {
 	var r reader
+	env := strings.ToLower(utils.GetEnv("APP_ENV", EnvDevelopment))
+	// Mail is written to the log on a development server unless it is told
+	// to send it, and sent everywhere else.
+	mailSender := MailSMTP
+	if env == EnvDevelopment {
+		mailSender = MailLog
+	}
 	c := Config{
 		App: AppConfig{
-			Env:       strings.ToLower(utils.GetEnv("APP_ENV", EnvDevelopment)),
-			Version:   utils.GetEnv("APP_VERSION", "dev"),
-			LogLevel:  parseLogLevel(utils.GetEnv("LOG_LEVEL", "info")),
-			LogFormat: strings.ToLower(utils.GetEnv("LOG_FORMAT", "text")),
-			PublicURL: strings.TrimRight(utils.GetEnv("PUBLIC_URL", "http://localhost:8080"), "/"),
+			Env:        env,
+			Version:    utils.GetEnv("APP_VERSION", "dev"),
+			LogLevel:   parseLogLevel(utils.GetEnv("LOG_LEVEL", "info")),
+			LogFormat:  strings.ToLower(utils.GetEnv("LOG_FORMAT", "text")),
+			PublicURL:  strings.TrimRight(utils.GetEnv("PUBLIC_URL", "http://localhost:8080"), "/"),
+			SecretKey:  r.secretKey("SECRET_KEY"),
+			MailSender: strings.ToLower(strings.TrimSpace(utils.GetEnv("MAIL_SENDER", mailSender))),
 		},
 		Server: ServerConfig{
 			// Loopback by default, so an unconfigured instance is not reachable
@@ -181,6 +222,14 @@ func (c Config) Validate() (warnings []string, err error) {
 		return nil, err
 	}
 
+	if err := c.App.validateSecrets(); err != nil {
+		return nil, err
+	}
+	if len(c.App.SecretKey) == 0 {
+		warnings = append(warnings, "SECRET_KEY is unset: saved secrets are sealed with the published development key, "+
+			"which protects nothing. Set one (openssl rand -base64 32) before saving a real password")
+	}
+
 	if c.Server.ShutdownTimeout <= 0 {
 		return nil, errors.New("SERVER_SHUTDOWN_TIMEOUT must be greater than zero")
 	}
@@ -202,6 +251,30 @@ func (c Config) Validate() (warnings []string, err error) {
 	}
 
 	return warnings, nil
+}
+
+// validateSecrets holds production to a secret key of its own and to sending
+// its mail: one sealed with a published key protects nothing, and mail written
+// to the log never reaches a customer.
+func (a AppConfig) validateSecrets() error {
+	switch a.MailSender {
+	case MailSMTP, MailLog:
+	default:
+		return fmt.Errorf("MAIL_SENDER must be %q or %q, got %q", MailSMTP, MailLog, a.MailSender)
+	}
+	if !a.IsProduction() {
+		return nil
+	}
+	if a.MailSender == MailLog {
+		return errors.New("MAIL_SENDER=log is for development: in production email must be sent, so leave it empty or smtp")
+	}
+	if len(a.SecretKey) == 0 {
+		return errors.New("SECRET_KEY is required in production: base64 of at least 32 bytes, such as openssl rand -base64 32 makes")
+	}
+	if bytes.Equal(a.SecretKey, DevelopmentSecretKey) {
+		return errors.New("SECRET_KEY is the published development key, which protects nothing: make one of your own with openssl rand -base64 32")
+	}
+	return nil
 }
 
 // validatePublicURL requires an absolute http or https address with no path,

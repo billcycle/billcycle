@@ -20,8 +20,10 @@ It runs on SQLite with no configuration, or on PostgreSQL, MySQL or MariaDB.
 ### Docker
 
 ```bash
+openssl rand -base64 32   # once: the SECRET_KEY, kept with your backups
 docker run -d --name billcycle -p 8080:8080 -v billcycle-data:/data \
-  -e PUBLIC_URL=https://billing.example.com billcycle/billcycle:latest
+  -e PUBLIC_URL=https://billing.example.com -e SECRET_KEY=<the key> \
+  billcycle/billcycle:latest
 ```
 
 ### Binary
@@ -47,6 +49,8 @@ directory. [`.env.example`](.env.example) lists every variable with its default.
 | `LOG_FORMAT` | `text` | `text` or `json` |
 | `DB_DRIVER` | `sqlite` | `sqlite`, `mysql`, `mariadb`, `postgres` |
 | `DB_NAME` | `billcycle.db` | File path on SQLite, database name elsewhere |
+| `SECRET_KEY` | *(empty)* | Base64 of at least 32 bytes that seals the secrets saved in the database; required in production, and backed up with the database |
+| `MAIL_SENDER` | `log` in development, `smtp` in production | `smtp` sends email; `log` writes it to the log instead, and production refuses it |
 | `METRICS_TOKEN` | *(empty)* | Bearer token required on `/metrics` |
 
 ## The first Admin

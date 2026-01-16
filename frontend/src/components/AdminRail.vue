@@ -11,9 +11,9 @@ import { useAdminSessionStore } from "@/stores/adminSession";
 // takes the dark scheme's colours (data-bs-theme on its inner part). The same rail is the panel the menu button opens on
 // a phone (AdminLayout).
 //
-// A place is here once its page is built, and only for a role that may open it: the drawing's Billing, Work and Records
-// join as their pages do. The place one is on is marked for a screen reader (aria-current) and drawn with the mark's
-// pulse beside it.
+// A place is here once its page is built, and only for a role that may open it: the drawing's Billing and Work, and the
+// rest of Records, join as their pages do, and Emails' count of failures with Home's Needs attention. The place one is
+// on is marked for a screen reader (aria-current) and drawn with the mark's pulse beside it.
 const session = useAdminSessionStore();
 const route = useRoute();
 const { t } = useI18n();
@@ -25,6 +25,21 @@ const inSettings = computed(() => route.path === "/settings" || route.path.start
   <aside class="bc-rail">
     <div class="bc-rail-in" data-bs-theme="dark">
       <RouterLink to="/" class="bc-rail-logo" :aria-label="t('admin.home')"><BaseLogo variant="small" /></RouterLink>
+      <nav :aria-label="t('admin.nav')">
+        <template v-if="session.can('records.read')">
+          <div class="bc-rail-group">{{ t("admin.records") }}</div>
+          <RouterLink v-slot="{ href, navigate }" :to="{ name: 'admin-emails' }" custom>
+            <a
+              :href="href"
+              class="bc-rail-link"
+              :aria-current="route.name === 'admin-emails' ? 'page' : undefined"
+              @click="navigate"
+            >
+              <i class="bi bi-envelope" aria-hidden="true"></i><span>{{ t("admin.emails") }}</span>
+            </a>
+          </RouterLink>
+        </template>
+      </nav>
       <div class="bc-rail-foot">
         <RouterLink
           v-if="session.can('settings.read')"

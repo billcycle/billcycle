@@ -63,7 +63,7 @@ const (
 	// EditProducts is changing products.
 	EditProducts Permission = "products.edit"
 
-	// SeeRecords is reports and Activity.
+	// SeeRecords is reports, Activity and Emails.
 	SeeRecords Permission = "records.read"
 	// Resend is sending emails again and replaying payment events.
 	Resend Permission = "records.resend"

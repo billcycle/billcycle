@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, useId } from "vue";
 import { useI18n } from "vue-i18n";
-import { useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute, useRouter } from "vue-router";
 
 import { ApiError, errorMessage, isRefusal } from "@/api/http";
 import BarePage from "@/components/BarePage.vue";
@@ -16,19 +16,25 @@ import { safeNext } from "@/utils/links";
 // takes nothing more until then; and a temporary password that has expired says who can set a new one. Signing in
 // goes to the page the link asked for, or to choosing a password for a session opened with a temporary one.
 //
+// The username comes filled in after a new password is chosen with a reset link (?username=), and goes on to Forgot
+// your password? when one has been typed.
+//
 // Both fields are required, and the browser says so of an empty one before anything is sent: an empty password typed at
 // a real username would count towards its lock.
 //
 // The drawing's line under the title is the business's name, its foot the business and the version, and under the
-// card a link to the customers' sign-in: each joins when there is a business, a version and a portal to name. Forgot
-// your password? joins with the mail that sends the link.
+// card a link to the customers' sign-in: each joins when there is a business, a version and a portal to name.
 const session = useAdminSessionStore();
 const route = useRoute();
 const router = useRouter();
 const { t } = useI18n();
 const ids = { username: useId(), password: useId(), help: useId() };
 
-const form = reactive({ username: "", password: "" });
+const form = reactive({ username: typeof route.query.username === "string" ? route.query.username : "", password: "" });
+const forgot = computed(() => ({
+  name: "admin-forgot",
+  query: form.username.trim() ? { username: form.username.trim() } : {},
+}));
 const busy = ref(false);
 
 type Answer =
@@ -103,6 +109,7 @@ function back(): void {
       <div class="card-body">
         <TemporaryExpired
           v-if="answer?.kind === 'expired'"
+          :username="form.username.trim()"
           :set-by="answer.setBy"
           :set-at="answer.setAt"
           :email="answer.email"
@@ -166,6 +173,9 @@ function back(): void {
           <button type="submit" class="btn btn-primary w-100" :disabled="busy || locked">
             {{ t("signIn.submit") }}
           </button>
+          <p class="small text-center mt-3 mb-0">
+            <RouterLink :to="forgot">{{ t("signIn.forgot") }}</RouterLink>
+          </p>
         </form>
       </div>
     </div>

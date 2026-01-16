@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: Apache-2.0
+// The calls Emails makes, with what they answer (api/v1/admin/emails).
+
+import { call } from "@/api/http";
+
+// Where an email stands: waiting in the outbox, taken by the mail server, or given up on.
+export type EmailStatus = "queued" | "sent" | "failed";
+
+// Email is one email as Emails lists it (emailResponse). What it said is not kept, only its subject.
+export interface Email {
+  id: number;
+  // The kind of email, such as password_reset, and the language it was written in.
+  template: string;
+  language: string;
+  to_name: string;
+  to_address: string;
+  // The member of staff it was about; null for any other.
+  staff_id: number | null;
+  subject: string;
+  status: EmailStatus;
+  attempts: number;
+  // When a queued email is tried next; null once it is done with.
+  next_attempt_at: string | null;
+  // When the link in it runs out, after which it is not sent; null for an email with no such link.
+  expires_at: string | null;
+  // Why the last try did not send it, or why it failed.
+  last_error: string;
+  sent_at: string | null;
+  created_at: string;
+}
+
+// Counts are how many emails each of Emails' tabs holds, whatever the filters.
+export interface Counts {
+  all: number;
+  queued: number;
+  failed: number;
+}
+
+// EmailPage is a page of emails (emailsResponse), with each tab's count and whether the outbox is held for want of a
+// mail server, or of an address to send from.
+export interface EmailPage {
+  items: Email[];
+  total: number;
+  limit: number;
+  offset: number;
+  counts: Counts;
+  held: boolean;
+}
+
+// Try is one try at sending an email, and what the server answered: sent, retry (tried again later) or failed.
+export interface Try {
+  at: string;
+  result: "sent" | "retry" | "failed";
+  reply: string;
+}
+
+// EmailRecord is one email with its delivery record (emailDetailResponse).
+export interface EmailRecord extends Email {
+  // The Message-ID it was sent with, by which the mail server's own log finds it; "" until it is sent.
+  message_id: string;
+  tries: Try[];
+}
+
+// Filter is which emails to list: a status (left out for every one), a kind, words found in the subject, the address or
+// the name, and the earliest an email was queued (an ISO time). limit and offset are the page.
+export interface Filter {
+  status?: EmailStatus;
+  template?: string;
+  q?: string;
+  since?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export function getEmails(filter: Filter = {}, signal?: AbortSignal): Promise<EmailPage> {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(filter)) {
+    if (value !== undefined && value !== "") {
+      query.set(key, String(value));
+    }
+  }
+  const qs = query.toString();
+  return call<EmailPage>("GET", `/admin/emails${qs ? `?${qs}` : ""}`, undefined, signal);
+}
+
+export function getEmail(id: number, signal?: AbortSignal): Promise<EmailRecord> {
+  return call<EmailRecord>("GET", `/admin/emails/${encodeURIComponent(String(id))}`, undefined, signal);
+}

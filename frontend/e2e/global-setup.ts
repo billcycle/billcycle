@@ -8,7 +8,9 @@ import { ADDRESS, ADMIN, PORT } from "./server";
 
 // Starts the server the tests run against, and returns what stops it. It is the binary that make build makes, with the
 // interface built into it (BILLCYCLE_BIN names another), on a database of its own in a folder that is thrown away
-// afterwards. The database starts with its first Admin (ADMIN), who has chosen their password.
+// afterwards. The database starts with its first Admin (ADMIN), who has chosen their password, and with an address for
+// email to be from, so that email is sent. The server writes its email to its log, as a development server does, and
+// E2E_SERVER_LOG names the log for the tests to read it there (e2e/mail.ts).
 export default async function startServer(): Promise<() => Promise<void>> {
   const binary = process.env.BILLCYCLE_BIN ?? path.resolve(import.meta.dirname, "../../build/bin/billcycle");
   if (!existsSync(binary)) {
@@ -55,12 +57,14 @@ export default async function startServer(): Promise<() => Promise<void>> {
 
   try {
     await ready(server, () => exited);
-    await chooseAdminPassword(temporary);
+    await sendEmailFrom(await chooseAdminPassword(temporary));
   } catch (error) {
     const said = existsSync(log) ? readFileSync(log, "utf8").slice(-4000) : "";
     await stop();
     throw new Error(`the server did not start: ${String(error)}\n${said}`, { cause: error });
   }
+  // Set here, it is in the environment of every test: the workers that run them start after this.
+  process.env.E2E_SERVER_LOG = log;
   return stop;
 }
 
@@ -74,6 +78,8 @@ function environment(directory: string): NodeJS.ProcessEnv {
     ...kept,
     APP_ENV: "development",
     ADDR: `127.0.0.1:${PORT}`,
+    // The links in its email lead back to it.
+    PUBLIC_URL: ADDRESS,
     DB_DRIVER: "sqlite",
     DB_NAME: path.join(directory, "billcycle.db"),
     LOG_FORMAT: "json",
@@ -97,8 +103,8 @@ function addAdmin(binary: string, directory: string): string {
 }
 
 // chooseAdminPassword signs the first Admin in with their temporary password and chooses their own, as their first
-// sign-in does. The session's cookie is carried by hand: there is no browser here to keep it.
-async function chooseAdminPassword(temporary: string): Promise<void> {
+// sign-in does, and returns the session's cookie. It is carried by hand: there is no browser here to keep it.
+async function chooseAdminPassword(temporary: string): Promise<string> {
   const signedIn = await fetch(`${ADDRESS}/api/v1/admin/sessions`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -118,6 +124,20 @@ async function chooseAdminPassword(temporary: string): Promise<void> {
   });
   if (!chosen.ok) {
     throw new Error(`the first Admin could not choose a password: ${chosen.status} ${await chosen.text()}`);
+  }
+  return cookie;
+}
+
+// sendEmailFrom saves the address email is from, as the first Admin does on Settings › Sending mail. Without one, email
+// waits in the outbox, and a test waiting for a reset link would wait for nothing.
+async function sendEmailFrom(cookie: string): Promise<void> {
+  const saved = await fetch(`${ADDRESS}/api/v1/admin/settings/mail`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Cookie: cookie },
+    body: JSON.stringify({ from_address: "billing@example.com" }),
+  });
+  if (!saved.ok) {
+    throw new Error(`the address email is from could not be saved: ${saved.status} ${await saved.text()}`);
   }
 }
 

@@ -3,16 +3,20 @@ import { mount } from "@vue/test-utils";
 import { describe, expect, it } from "vitest";
 import { defineComponent, ref, type Ref } from "vue";
 
-import type { FirstPasswordCheck } from "@/features/signin/api";
-import { usePasswordRules, type PasswordRules } from "@/features/signin/composables/usePasswordRules";
+import {
+  usePasswordRules,
+  type PasswordCheck,
+  type PasswordRules,
+} from "@/features/signin/composables/usePasswordRules";
 
-// The rules, as a page has them, for a password and what the server said of it.
-function rulesFor(password: string, check: FirstPasswordCheck | null): PasswordRules {
+// The rules, as a page has them, for a password and what the server said of it: in place of a temporary password
+// unless the page says otherwise.
+function rulesFor(password: string, check: PasswordCheck | null, temporary = true): PasswordRules {
   let rules!: PasswordRules;
   mount(
     defineComponent({
       setup() {
-        rules = usePasswordRules(ref(password) as Ref<string>, ref(check) as Ref<FirstPasswordCheck | null>);
+        rules = usePasswordRules(ref(password) as Ref<string>, ref(check) as Ref<PasswordCheck | null>, { temporary });
         return () => null;
       },
     }),
@@ -51,5 +55,17 @@ describe("a new password's rules", () => {
 
   it("does not take the server's word for a password too short to be chosen", () => {
     expect(rulesFor("harbor26", fine).rules.value.map((r) => r.state)).toEqual([-1, 0, 0]);
+  });
+
+  it("has no temporary password to rule out where none is replaced", () => {
+    const words = (r: PasswordRules) => r.rules.value.map((rule) => rule.words);
+    expect(words(rulesFor("", null, false))).toEqual(["At least 12 characters", "Not a common password"]);
+    const chosen = rulesFor("quiet-ledger-maple-77", { is_common: false }, false);
+    expect([chosen.rules.value.map((r) => r.state), chosen.meter.value.word, chosen.met.value]).toEqual([
+      [1, 1],
+      "Strong",
+      true,
+    ]);
+    expect(rulesFor("qwertyuiop12", { is_common: true }, false).met.value).toBe(false);
   });
 });

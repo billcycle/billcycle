@@ -49,6 +49,7 @@ func TestConstructorStatusAndCode(t *testing.T) {
 		{"temporary expired", apierr.TemporaryExpired("x"), http.StatusUnauthorized, apierr.CodeTemporaryExpired},
 		{"recent sign-in required", apierr.RecentSignInRequired("x"), http.StatusForbidden, apierr.CodeRecentSignInRequired},
 		{"password change required", apierr.PasswordChangeRequired("x"), http.StatusForbidden, apierr.CodePasswordChangeRequired},
+		{"reset link expired", apierr.ResetLinkExpired("x"), http.StatusGone, apierr.CodeResetLinkExpired},
 	}
 
 	for _, tc := range tests {

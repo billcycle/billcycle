@@ -96,6 +96,14 @@ type withTemporaryResponse struct {
 	SignedOut int `json:"signed_out"`
 }
 
+// resetSentResponse is somebody a reset link was queued for, the address it
+// goes to, and how long it works, for the page to say.
+type resetSentResponse struct {
+	Member  MemberResponse `json:"member"`
+	SentTo  string         `json:"sent_to"`
+	Minutes int            `json:"minutes"`
+}
+
 // rolesResponse is Settings › Roles: each role and what it allows, and the
 // page's areas, each with its permissions in order.
 type rolesResponse struct {

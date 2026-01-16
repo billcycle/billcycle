@@ -4,7 +4,8 @@
 #             cp billcycle.service /etc/systemd/system/
 #             useradd --system --no-create-home --shell /usr/sbin/nologin billcycle
 #             install -d -o billcycle -g billcycle /etc/billcycle
-#             cp .env.example /etc/billcycle/billcycle.env   # then edit it
+#             cp .env.example /etc/billcycle/billcycle.env   # then edit it:
+#               APP_ENV=production needs PUBLIC_URL and SECRET_KEY
 #             systemctl daemon-reload && systemctl enable --now billcycle
 #
 # The hardening below is the baseline every service ships with: a data

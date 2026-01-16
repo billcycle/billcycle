@@ -1,0 +1,149 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Package mail sends BillCycle's email: to staff, and to customers as their
+// pages come.
+//
+// An email is queued in the same transaction as the change it is about, so
+// a change that is rolled back sends nothing and one that is committed
+// cannot lose its email. A worker hands the outbox to the mail server, and
+// tries again while the server will not take it, for as long as Settings ›
+// Sending mail says. What a queued email needs is sealed while it waits, and
+// cleared once it is done with.
+//
+// Each email is a pair of templates, HTML and plain text, written for each
+// language BillCycle writes in (templates/<language>/), inside one layout.
+// Its subject is in its text template.
+package mail
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/mail"
+	"time"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+
+	"github.com/billcycle/billcycle/db"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/secrets"
+)
+
+// The templates, each a pair of files in every language's folder. Their
+// names are kept with each email sent, and Emails has words for them: add
+// freely, never repurpose.
+const (
+	// TemplateTest is the test Settings › Sending mail sends through the
+	// server as typed, at once, and never through the outbox.
+	TemplateTest = "test"
+	// TemplatePasswordReset is the link a member of staff chooses a new
+	// password with: params name, username, link, minutes (how long it
+	// works) and by (the Admin who sent it, or "" when they asked).
+	TemplatePasswordReset = "password_reset"
+)
+
+// templates are every template, for the renderer to parse at startup.
+var templates = []string{TemplateTest, TemplatePasswordReset}
+
+// Message is an email to queue.
+type Message struct {
+	Template string
+	// Language is the one it is written in; empty, or one BillCycle does not
+	// write in, is English.
+	Language string
+	To       mail.Address
+	// StaffID is the member of staff it goes to, when it is one.
+	StaffID *uint64
+	// Params are what the template needs. They are sealed until the email
+	// is sent, then cleared.
+	Params map[string]any
+	// DedupeKey, when set, makes the email go once however many times the
+	// change behind it is made.
+	DedupeKey string
+	// Expires, when set, is when what the email carries stops working: it is
+	// not sent after then.
+	Expires *time.Time
+}
+
+// Outbox queues email.
+type Outbox struct {
+	secrets  *secrets.Secrets
+	renderer *Renderer
+	now      func() time.Time
+	notify   func()
+}
+
+// NewOutbox returns an outbox that seals what it queues with s and writes
+// subjects with r. now is the clock; nil means db.Now.
+func NewOutbox(s *secrets.Secrets, r *Renderer, now func() time.Time) *Outbox {
+	if now == nil {
+		now = db.Now
+	}
+	return &Outbox{secrets: s, renderer: r, now: now}
+}
+
+// OnQueue sets what to call once an email is queued: the worker's Nudge, so
+// that a reset link goes at once rather than at the next look.
+func (o *Outbox) OnQueue(f func()) { o.notify = f }
+
+// Queue adds m to the outbox through tx, the transaction of the change it is
+// about. A message whose dedupe key was queued before is dropped.
+func (o *Outbox) Queue(ctx context.Context, tx *gorm.DB, m Message) error {
+	lang := language(m.Language)
+	subject, err := o.renderer.Subject(lang, m.Template, m.Params)
+	if err != nil {
+		return fmt.Errorf("queue the %s email: %w", m.Template, err)
+	}
+	params, err := json.Marshal(m.Params)
+	if err != nil {
+		return fmt.Errorf("queue the %s email: encode its parameters: %w", m.Template, err)
+	}
+	sealed, err := o.secrets.SealParams(params)
+	if err != nil {
+		return fmt.Errorf("queue the %s email: %w", m.Template, err)
+	}
+	now := o.now().UTC()
+	row := models.Email{
+		Template:      m.Template,
+		Language:      lang,
+		ToName:        m.To.Name,
+		ToAddress:     m.To.Address,
+		StaffID:       m.StaffID,
+		Subject:       subject,
+		ParamsSealed:  sealed,
+		Status:        models.EmailQueued,
+		NextAttemptAt: &now,
+		CreatedAt:     now,
+		UpdatedAt:     now,
+	}
+	if m.DedupeKey != "" {
+		key := m.DedupeKey
+		row.DedupeKey = &key
+	}
+	if m.Expires != nil {
+		at := m.Expires.UTC()
+		row.ExpiresAt = &at
+	}
+	// ON CONFLICT DO NOTHING rather than catching the duplicate: on
+	// PostgreSQL a failed statement aborts the whole transaction, and this
+	// runs inside the one making the change.
+	if err := tx.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&row).Error; err != nil {
+		return fmt.Errorf("queue the %s email: %w", m.Template, err)
+	}
+	if o.notify != nil {
+		o.notify()
+	}
+	return nil
+}

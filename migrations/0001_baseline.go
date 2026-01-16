@@ -37,6 +37,12 @@ func baselineTables() []any {
 		// (services/staff).
 		&models.Staff{},
 		&models.StaffSession{},
+		// Links emailed to choose a new password (services/staff).
+		&models.PasswordReset{},
+		// Every email sent, from the outbox to the mail server, and each try
+		// (services/mail).
+		&models.Email{},
+		&models.EmailAttempt{},
 	}
 }
 

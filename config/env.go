@@ -14,6 +14,7 @@
 package config
 
 import (
+	"encoding/base64"
 	"fmt"
 	"net"
 	"strconv"
@@ -90,6 +91,28 @@ func (r *reader) duration(key string, def time.Duration) time.Duration {
 	}
 	return v
 }
+
+// secretKey reads base64 of at least secrets.MinKeySize bytes, or nil when the
+// variable is unset or empty. Refused, it is named without its value, which is
+// a secret even when it is a wrong one: it may be one character away from the
+// right one.
+func (r *reader) secretKey(key string) []byte {
+	raw := strings.TrimSpace(utils.GetEnv(key, ""))
+	if raw == "" {
+		return nil
+	}
+	b, err := base64.StdEncoding.DecodeString(raw)
+	if err != nil || len(b) < minSecretKey {
+		r.unparsed = append(r.unparsed, fmt.Sprintf(
+			"%s is not base64 of at least %d bytes: openssl rand -base64 32 makes one", key, minSecretKey))
+		return nil
+	}
+	return b
+}
+
+// minSecretKey is services/secrets' MinKeySize, which config cannot import:
+// the services are built from the configuration, not the other way round.
+const minSecretKey = 32
 
 // proxies reads a comma-separated list of addresses and CIDR ranges, accepting what
 // Gin's SetTrustedProxies accepts and nothing else, or nil when the variable is unset

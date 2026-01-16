@@ -38,6 +38,9 @@ func TestTheSettings(t *testing.T) {
 		"general.time_zone text", "general.date_format text", "general.week_start text",
 		"general.customers_choose_currency boolean", "general.currency text", "general.currencies_offered text",
 		"general.language text",
+		"mail.from_name text", "mail.from_address text", "mail.reply_to text", "mail.copy_to text",
+		"mail.smtp_host text", "mail.smtp_port integer", "mail.smtp_security text", "mail.smtp_username text",
+		"mail.smtp_password text", "mail.smtp_timeout duration", "mail.keep_trying duration",
 		"server.log_level text",
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -76,6 +79,33 @@ func TestRequiredSettings(t *testing.T) {
 	want := []string{"general.business_name", "general.billing_email", "general.time_zone", "general.currency"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("required = %q, want %q", got, want)
+	}
+}
+
+func TestSecretAndRecentSettings(t *testing.T) {
+	var secret, recent []string
+	for _, f := range fields {
+		if f.secret {
+			secret = append(secret, f.whole)
+		}
+		if f.recent {
+			recent = append(recent, f.whole)
+		}
+	}
+	if want := []string{"mail.smtp_password"}; !reflect.DeepEqual(secret, want) {
+		t.Fatalf("secret = %q, want %q", secret, want)
+	}
+	if want := []string{"mail.smtp_host", "mail.smtp_password"}; !reflect.DeepEqual(recent, want) {
+		t.Fatalf("recent = %q, want %q", recent, want)
+	}
+	// Each secret bound to a server is a secret, and the server a setting of
+	// its section, so that both are in the one edit that changes them.
+	for secret, address := range addresses {
+		sf, ok := findWhole(secret)
+		af, found := findWhole(address)
+		if !ok || !found || !sf.secret || sf.section != af.section {
+			t.Errorf("%s is bound to %s", secret, address)
+		}
 	}
 }
 
@@ -254,6 +284,16 @@ func TestSettingsDeclaredWrongly(t *testing.T) {
 				A []string `setting:"a"`
 			} `section:"s"`
 		}](), "cannot hold"},
+		{"a secret that is not text", reflect.TypeFor[struct {
+			S struct {
+				A int `setting:"a,secret"`
+			} `section:"s"`
+		}](), "secret"},
+		{"a secret that cannot be removed", reflect.TypeFor[struct {
+			S struct {
+				A string `setting:"a,secret,required"`
+			} `section:"s"`
+		}](), "secret"},
 		{"two settings with one name", reflect.TypeFor[struct {
 			S struct {
 				A string `setting:"a"`

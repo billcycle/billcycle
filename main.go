@@ -44,7 +44,9 @@ import (
 	"github.com/billcycle/billcycle/initializers"
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/migrations"
+	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/ratelimit"
+	"github.com/billcycle/billcycle/services/secrets"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
 
@@ -260,11 +262,18 @@ func runContext(ctx context.Context) error {
 		return err
 	}
 
+	// The keys that seal what BillCycle keeps but must not give up to whoever
+	// copies its database, made from SECRET_KEY.
+	keys, err := secrets.New(cfg.App.SealingKey())
+	if err != nil {
+		return err
+	}
+
 	// The settings an Admin changes under Settings: read once here, before
 	// anything is built from them, and handed to each service as it is built.
 	// What changes later reaches whatever goes by it through watchSettings,
 	// below.
-	store := settings.New(gdb, settings.Options{
+	store := settings.New(gdb, keys, settings.Options{
 		Defaults: settings.FromConfig(cfg), Pins: cfg.SettingPins,
 	}, log)
 	if err := store.Load(ctx); err != nil {
@@ -277,13 +286,31 @@ func runContext(ctx context.Context) error {
 		logLevel.Set(saved.Level())
 	}
 
+	// Email: queued with the change it is about, and handed to the mail
+	// server by the worker, which goes by Settings › Sending mail.
+	renderer, err := mail.NewRenderer(cfg.App.PublicURL, store.Current)
+	if err != nil {
+		return err
+	}
+	outbox := mail.NewOutbox(keys, renderer, nil)
+	mailer := mail.NewWorker(gdb, keys, renderer, mail.WorkerOptions{}, log)
+	outbox.OnQueue(mailer.Nudge)
+	configureMail := func(v settings.Values) {
+		mailer.Configure(mail.DeliveryFor(cfg.App.MailSender, cfg.App.PublicURL, v, log))
+	}
+	configureMail(store.Current())
+	mailService := mail.NewService(gdb, renderer, mailer,
+		mail.ServiceOptions{Sender: cfg.App.MailSender, PublicURL: cfg.App.PublicURL}, log)
+
 	reg := metrics.NewRegistry(Version)
 
 	// Wrong passwords are counted by address in memory, shared by whatever
 	// takes a password, so that one address trying many places is counted
 	// once.
 	limits := ratelimit.NewMemory(nil)
-	staffService := staff.New(gdb, staff.Options{Limits: limits}, log)
+	staffService := staff.New(gdb, staff.Options{
+		Limits: limits, Mailer: outbox, ResetURL: cfg.App.PublicURL + ui.AdminPath + "/reset",
+	}, log)
 
 	deps := api.Deps{
 		Config:   cfg,
@@ -292,6 +319,7 @@ func runContext(ctx context.Context) error {
 		DB:       gdb,
 		Staff:    staffService,
 		Settings: store,
+		Mail:     mailService,
 	}
 
 	r := newEngine(cfg, log, reg)
@@ -310,9 +338,10 @@ func runContext(ctx context.Context) error {
 
 	// From here on, a change to the settings, made through this instance or
 	// another, reaches whatever goes by it.
-	watchSettings(store, logLevel)
+	watchSettings(store, logLevel, configureMail)
 	workers.Go(func() { store.Run(workCtx) })
 	workers.Go(func() { staffService.Run(workCtx) })
+	workers.Go(func() { mailer.Run(workCtx) })
 
 	return serve(ctx, newServer(cfg, r), cfg, log)
 }
@@ -320,10 +349,14 @@ func runContext(ctx context.Context) error {
 // watchSettings hands each change to the settings to what goes by them. Each
 // section that something is built from has its hook here, beside the others,
 // so what a change to it reaches can be read in one place.
-func watchSettings(store *settings.Service, logLevel *slog.LevelVar) {
+func watchSettings(store *settings.Service, logLevel *slog.LevelVar, configureMail func(settings.Values)) {
 	store.OnChange(settings.SectionServer, func(v settings.Values) {
 		logLevel.Set(v.Server.Level())
 	})
+	// Email is from the business, by its name and billing email, unless
+	// Sending mail says otherwise, so a change to either reaches it.
+	store.OnChange(settings.SectionMail, configureMail)
+	store.OnChange(settings.SectionGeneral, configureMail)
 }
 
 // newEngine builds the Gin engine.

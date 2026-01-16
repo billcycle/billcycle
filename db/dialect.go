@@ -27,6 +27,8 @@
 package db
 
 import (
+	"strings"
+
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -95,6 +97,42 @@ func OrILike(gdb *gorm.DB, column, pattern string) *gorm.DB {
 	}
 	return gdb.Or(column+" LIKE ?", pattern)
 }
+
+// Search narrows the query to rows where any of the columns contains text, as
+// typed, whatever its case.
+//
+// The columns are ORed inside one group, so that a search narrows whatever the
+// query already holds rather than widening it: "status = ? AND subject LIKE ?
+// OR to_address LIKE ?" would find every row with the address, whatever its
+// status.
+//
+// The text is matched literally. A search for "50%" or "net_30" is for those
+// characters, not a pattern, so the wildcards in it are escaped. The escape
+// character is "!" rather than the backslash, which MySQL also reads as an
+// escape inside a string literal and PostgreSQL does not: a character that
+// means nothing to any engine's literals keeps the pattern the same on all
+// four. Case follows ILike's reasoning.
+func Search(gdb *gorm.DB, text string, columns ...string) *gorm.DB {
+	if text == "" || len(columns) == 0 {
+		return gdb
+	}
+	op := " LIKE ? ESCAPE '!'"
+	if IsPostgres(gdb) {
+		op = " ILIKE ? ESCAPE '!'"
+	}
+	pattern := "%" + likeEscaper.Replace(text) + "%"
+	// A statement of its own, so the group holds only the search: one built
+	// on gdb would carry the query's conditions into the parentheses too.
+	group := gdb.Session(&gorm.Session{NewDB: true})
+	for _, c := range columns {
+		group = group.Or(c+op, pattern)
+	}
+	return gdb.Where(group)
+}
+
+// likeEscaper escapes LIKE's wildcards, and its own escape character, so that
+// text matches as typed.
+var likeEscaper = strings.NewReplacer("!", "!!", "%", "!%", "_", "!_")
 
 // NullsLast orders by a column with NULLs sorted last on every engine.
 //

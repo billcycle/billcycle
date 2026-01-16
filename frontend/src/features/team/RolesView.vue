@@ -4,10 +4,10 @@ import { computed, onMounted } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 
-import SettingsPage from "@/components/SettingsPage.vue";
 import SettingsSection from "@/components/SettingsSection.vue";
 import StaffAvatar from "@/components/StaffAvatar.vue";
 import { useLoad } from "@/composables/useLoad";
+import SettingsPage from "@/features/settings/components/SettingsPage.vue";
 import { getRoles, getTeam } from "@/features/team/api";
 import { roles, type Permission, type Role } from "@/stores/adminSession";
 

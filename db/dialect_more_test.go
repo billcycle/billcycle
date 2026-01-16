@@ -14,6 +14,7 @@
 package db_test
 
 import (
+	"slices"
 	"testing"
 
 	"gorm.io/gorm"
@@ -98,5 +99,65 @@ func TestIsDuplicateKeySentinel(t *testing.T) {
 	}
 	if !db.IsDuplicateKey(gorm.ErrDuplicatedKey) {
 		t.Error("the sentinel was not recognised")
+	}
+}
+
+// A search ignores case, narrows the query it is added to rather than widening
+// it, and finds what was typed as typed: the wildcards in it are characters.
+func TestSearch(t *testing.T) {
+	gdb := setup(t)
+
+	slot := 1
+	for _, w := range []widget{
+		{Name: "Debian-13-x86_64", Slot: &slot},
+		{Name: "debian-12-arm64"},
+		{Name: "Rocky 50% off"},
+		{Name: "Rocky 500 off"},
+		{Name: "net_30"},
+		{Name: "net-30"},
+		{Name: "a!b"},
+	} {
+		if err := gdb.Create(&w).Error; err != nil {
+			t.Fatalf("insert %s: %v", w.Name, err)
+		}
+	}
+
+	tests := []struct {
+		name  string
+		query func(*gorm.DB) *gorm.DB
+		want  []string
+	}{
+		{"whatever its case", func(q *gorm.DB) *gorm.DB { return db.Search(q, "DEBIAN", "name") },
+			[]string{"Debian-13-x86_64", "debian-12-arm64"}},
+		// Two columns, so that an OR left ungrouped would find the row
+		// without a slot as well.
+		{"within the query's own conditions", func(q *gorm.DB) *gorm.DB {
+			return db.Search(q.Where("slot IS NOT NULL"), "debian", "name", "name")
+		}, []string{"Debian-13-x86_64"}},
+		{"a percent sign", func(q *gorm.DB) *gorm.DB { return db.Search(q, "50%", "name") },
+			[]string{"Rocky 50% off"}},
+		{"an underscore", func(q *gorm.DB) *gorm.DB { return db.Search(q, "net_30", "name") },
+			[]string{"net_30"}},
+		{"the escape character", func(q *gorm.DB) *gorm.DB { return db.Search(q, "a!b", "name") },
+			[]string{"a!b"}},
+		{"nothing typed", func(q *gorm.DB) *gorm.DB { return db.Search(q.Where("slot IS NOT NULL"), "", "name") },
+			[]string{"Debian-13-x86_64"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got []widget
+			if err := tt.query(gdb.Model(&widget{})).Order("name").Find(&got).Error; err != nil {
+				t.Fatalf("search on %s: %v", db.Name(gdb), err)
+			}
+			names := make([]string, 0, len(got))
+			for _, w := range got {
+				names = append(names, w.Name)
+			}
+			slices.Sort(names)
+			want := slices.Sorted(slices.Values(tt.want))
+			if !slices.Equal(names, want) {
+				t.Fatalf("found %q on %s, want %q", names, db.Name(gdb), want)
+			}
+		})
 	}
 }

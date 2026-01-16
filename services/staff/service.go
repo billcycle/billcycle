@@ -85,6 +85,8 @@ const (
 	ActionPasswordChanged = "staff.password_changed" //nolint:gosec // an action's name, not a credential
 	ActionSignedOutOthers = "staff.signed_out_elsewhere"
 	ActionProfileChanged  = "staff.profile_changed"
+	ActionResetSent       = "staff.reset_sent"
+	ActionPasswordReset   = "staff.password_reset" //nolint:gosec // an action's name, not a credential
 )
 
 // Options configure the service.
@@ -92,17 +94,25 @@ type Options struct {
 	// Limits counts wrong passwords by address. Nil makes one for the
 	// service alone.
 	Limits *ratelimit.Memory
+	// Mailer queues the reset links, and ResetURL is the page they open,
+	// such as https://billing.example.com/admin/reset. The token goes after
+	// a "#": a fragment never leaves the browser, so it is in no server's
+	// access log on the way. Without a Mailer no reset link can be sent.
+	Mailer   Mailer
+	ResetURL string
 	// Now is the clock; nil means db.Now, the time in UTC.
 	Now func() time.Time
 }
 
 // Service signs staff in and keeps their accounts.
 type Service struct {
-	db      *gorm.DB
-	limits  *ratelimit.Memory
-	now     func() time.Time
-	log     *slog.Logger
-	unknown *unknownLocks
+	db       *gorm.DB
+	limits   *ratelimit.Memory
+	mailer   Mailer
+	resetURL string
+	now      func() time.Time
+	log      *slog.Logger
+	unknown  *unknownLocks
 	// hashing holds a place for each password hash being worked on, so that
 	// only hashesAtOnce run at once.
 	hashing chan struct{}
@@ -119,7 +129,7 @@ func New(gdb *gorm.DB, opts Options, log *slog.Logger) *Service {
 		limits = ratelimit.NewMemory(now)
 	}
 	return &Service{
-		db: gdb, limits: limits, now: now, log: log.With("component", "staff"),
+		db: gdb, limits: limits, mailer: opts.Mailer, resetURL: opts.ResetURL, now: now, log: log.With("component", "staff"),
 		unknown: newUnknownLocks(), hashing: make(chan struct{}, hashesAtOnce),
 	}
 }
@@ -196,9 +206,10 @@ func (s *Service) hashTurn(ctx context.Context) (func(), error) {
 	}
 }
 
-// Run deletes sessions that ended without being seen again, until ctx ends.
-// Nothing depends on it: a session past its limits is refused when it is
-// next presented, whether or not its row is still there.
+// Run deletes sessions that ended without being seen again, and reset links
+// that ran out, until ctx ends. Nothing depends on it: a session past its
+// limits, or a link, is refused when it is next presented, whether or not
+// its row is still there.
 func (s *Service) Run(ctx context.Context) {
 	tick := time.NewTicker(sweepEvery)
 	defer tick.Stop()

@@ -1,0 +1,7 @@
+{{define "content"}}
+<h1 style="margin:22px 0 6px 0;font-size:20px;line-height:1.3;font-weight:700;">Your email is working</h1>
+<p style="margin:0 0 12px 0;">{{.Params.by}} sent this test from Settings › Sending mail, to see that BillCycle can send email through {{if .Params.log}}the server's log{{else}}{{.Params.server}}{{end}}. It can.</p>
+{{template "facts" (facts "Server" (or .Params.server "the server's log (MAIL_SENDER=log)") "From" .Params.from "Sent by" .Params.by)}}
+<p style="margin:16px 0 0 0;">Nothing needs doing. If this landed in spam, check the SPF, DKIM and DMARC records of the from address's domain.</p>
+{{end}}
+{{define "why"}}Sent because a test was asked for at {{.Host}}.{{end}}

@@ -55,3 +55,16 @@
 .bc-language {
   max-width: 20rem;
 }
+
+// Sending mail: the security and keep-trying selects, as wide as their longest choice; the seconds to wait; and the
+// address a test goes to, which takes the room beside its button.
+.bc-mail-choice {
+  max-width: 14rem;
+}
+.bc-mail-seconds {
+  max-width: 10rem;
+}
+.bc-mail-to {
+  min-width: 15rem;
+  max-width: 20rem;
+}

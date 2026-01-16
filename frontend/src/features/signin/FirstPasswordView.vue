@@ -1,15 +1,15 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, useId, watch } from "vue";
+import { computed, ref, useId } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRouter } from "vue-router";
 
 import BarePage from "@/components/BarePage.vue";
 import StaffAvatar from "@/components/StaffAvatar.vue";
 import { useAction } from "@/composables/useAction";
-import { app } from "@/content/app";
-import { checkFirstPassword, type FirstPasswordCheck } from "@/features/signin/api";
+import { checkFirstPassword } from "@/features/signin/api";
 import PasswordRules from "@/features/signin/components/PasswordRules.vue";
+import { usePasswordCheck } from "@/features/signin/composables/usePasswordCheck";
 import { usePasswordRules } from "@/features/signin/composables/usePasswordRules";
 import { useAdminSessionStore } from "@/stores/adminSession";
 
@@ -26,38 +26,8 @@ const ids = { password: useId(), again: useId(), error: useId(), mismatch: useId
 
 const password = ref("");
 const again = ref("");
-const check = ref<FirstPasswordCheck | null>(null);
-const { rules, meter, met } = usePasswordRules(password, check);
-
-// What the server says of the password is asked once typing pauses, and only of a password long enough to be chosen. An
-// answer about what was typed before is not kept: a change of the password forgets the last answer and stops the
-// question in flight. An answer that does not come leaves the two rules unknown, and saving checks them all again.
-const PAUSE = 300;
-let pause = 0;
-let asking: AbortController | null = null;
-watch(password, (typed) => {
-  check.value = null;
-  window.clearTimeout(pause);
-  asking?.abort();
-  if ([...typed].length < app.minPasswordLength) {
-    return;
-  }
-  pause = window.setTimeout(() => {
-    const mine = new AbortController();
-    asking = mine;
-    checkFirstPassword(typed, mine.signal)
-      .then((answer) => {
-        if (asking === mine) {
-          check.value = answer;
-        }
-      })
-      .catch(() => undefined);
-  }, PAUSE);
-});
-onBeforeUnmount(() => {
-  window.clearTimeout(pause);
-  asking?.abort();
-});
+const check = usePasswordCheck(password, checkFirstPassword);
+const { rules, meter, met } = usePasswordRules(password, check, { temporary: true });
 
 const mismatch = computed(() => again.value !== "" && again.value !== password.value);
 

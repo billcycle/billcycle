@@ -1,9 +1,11 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
+import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 
 import PageHead from "@/components/PageHead.vue";
+import { getSettings, type Health } from "@/features/settings/api";
 
 // A settings section, beside the settings' own sections: the page's head says Settings, the sections are listed down the
 // side (across the top, below 992px), and the section's own head and body are beside them.
@@ -11,8 +13,28 @@ import PageHead from "@/components/PageHead.vue";
 // A section is listed once its page is built: the rest of the drawing's Business group, its Billing and Customers
 // groups, and the rest of System, join as their pages do. Every section listed here needs only settings.read, which the
 // page itself needs.
-withDefaults(defineProps<{ title: string; sub?: string }>(), { sub: "" });
+//
+// A section that connects to something has a dot beside it saying how it stands (health): Sending mail warns while
+// email has nowhere to go. A page that reads the settings itself passes what it read, and keeps it current as it saves;
+// on any other the side nav reads it, and says nothing of it if it cannot.
+const props = withDefaults(defineProps<{ title: string; sub?: string; health?: Record<string, Health> | null }>(), {
+  sub: "",
+  health: undefined,
+});
 const { t } = useI18n();
+
+const own = ref<Record<string, Health> | null>(null);
+onMounted(async () => {
+  if (props.health !== undefined) {
+    return;
+  }
+  try {
+    own.value = (await getSettings()).health;
+  } catch {
+    // Only the dots are missing, which the page does not need.
+  }
+});
+const dots = computed(() => (props.health === undefined ? own.value : props.health) ?? {});
 </script>
 
 <template>
@@ -24,6 +46,11 @@ const { t } = useI18n();
         <i class="bi bi-building" aria-hidden="true"></i><span>{{ t("settings.general") }}</span>
       </RouterLink>
       <h6>{{ t("settings.groups.system") }}</h6>
+      <RouterLink :to="{ name: 'admin-settings-mail' }">
+        <i class="bi bi-send" aria-hidden="true"></i><span>{{ t("settings.mail") }}</span>
+        <span v-if="dots.mail" class="bc-dot" :class="dots.mail"></span>
+        <span v-if="dots.mail === 'warn'" class="visually-hidden">{{ t("settings.health.warn") }}</span>
+      </RouterLink>
       <RouterLink :to="{ name: 'admin-settings-team' }">
         <i class="bi bi-people" aria-hidden="true"></i><span>{{ t("settings.team") }}</span>
       </RouterLink>

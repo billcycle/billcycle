@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 
+import { newEmail } from "./mail";
 import { ADDRESS, ADMIN } from "./server";
 
-// Settings › General, saved and read back through the real server. One server serves every test in both browsers
+// Settings › General, saved and read back through the real server, and a test of Sending mail, which the server writes
+// to its log as a development server writes all email. One server serves every test in both browsers
 // (e2e/global-setup.ts), and the business's settings are one per install, so the browsers never change the same
 // setting: each changes its own, and reads back only what it changed. What both may change, the time zone, is read
 // from the answer to its own save, which no other save can come between.
@@ -125,4 +127,19 @@ test("a Viewer sees the business's settings and cannot change them", async ({ br
   await expect(page.getByText("Your role can look at these settings, not change them.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Save changes" })).toHaveCount(0);
   await context.close();
+});
+
+test("a test of Sending mail is written to the server's log, and says so", async ({ page }) => {
+  // An address no other test sends to, in either browser, on a retry included.
+  const to = `test-${test.info().project.name}-${test.info().workerIndex}-${test.info().retry}@example.com`;
+  await page.goto("/admin/settings/mail");
+  await signIn(page, ADMIN.username, ADMIN.password);
+  await expect(page.getByRole("heading", { level: 2, name: "Sending mail" })).toBeVisible();
+  await page.getByRole("textbox", { name: "Send a test to" }).fill(to);
+  await page.getByRole("button", { name: "Send a test" }).click();
+  await expect(page.getByText("Written to the server's log.")).toBeVisible();
+
+  const email = await newEmail(to);
+  expect(email.subject).toBe("A test from BillCycle");
+  expect(email.text).toContain(`${ADMIN.name} sent this test from Settings › Sending mail`);
 });

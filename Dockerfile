@@ -98,7 +98,8 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
     CMD ["/billcycle", "healthcheck"]
 
 # Defaults chosen so `docker run billcycle/billcycle` needs only PUBLIC_URL, the
-# https address it is reached at, which nothing here can know. ADDR binds
+# https address it is reached at, which nothing here can know, and SECRET_KEY,
+# which seals the secrets it saves and must be its own. ADDR binds
 # every interface because a container's own address is not knowable in
 # advance; DB_NAME points at the writable /data volume.
 ENV APP_ENV=production \

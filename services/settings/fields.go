@@ -37,6 +37,12 @@ type field struct {
 	index   []int
 	// required is a setting that can be changed but never emptied (Values).
 	required bool
+	// secret is a setting sealed in the table that never leaves the server
+	// (Values).
+	secret bool
+	// recent is a setting changed only with the password typed lately
+	// (Values).
+	recent bool
 }
 
 // fields is every setting, in the order Values declares them. It is derived
@@ -87,9 +93,18 @@ func listFields(vt reflect.Type) []field {
 				case "":
 				case "required":
 					f.required = true
+				case "secret":
+					f.secret = true
+				case "recent":
+					f.recent = true
 				default:
 					panic(fmt.Sprintf("settings: %s has an option %q, which is not one", whole, opt))
 				}
+			}
+			// A secret is text, and sending "" removes it, which a setting
+			// that can never be emptied would refuse.
+			if f.secret && (f.typ != reflect.TypeFor[string]() || f.required) {
+				panic(fmt.Sprintf("settings: %s is a secret, which must be text that can be removed", whole))
 			}
 			out = append(out, f)
 		}
@@ -116,6 +131,16 @@ func isSection(name string) bool {
 		}
 	}
 	return false
+}
+
+// findWhole is the setting whose whole name is whole.
+func findWhole(whole string) (field, bool) {
+	for _, f := range fields {
+		if f.whole == whole {
+			return f, true
+		}
+	}
+	return field{}, false
 }
 
 // findField is the setting called name in section.

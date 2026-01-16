@@ -14,6 +14,7 @@
 package settings
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -40,8 +41,14 @@ type Edit struct {
 	// setting name them.
 	Actor audit.Actor
 	// Values are the settings to change, by their own names, as the API sent
-	// them. A setting left out stays as it is.
+	// them. A setting left out stays as it is, and so does a secret sent as
+	// null; a secret sent as "" is removed.
 	Values map[string]json.RawMessage
+	// Recent is whether the password was typed in this session lately
+	// (staff.Service.RequireRecent). Without it, a change to a setting that
+	// asks for it is refused, for the interface to ask for the password and
+	// send the change again.
+	Recent bool
 }
 
 // Saved is what a save changed.
@@ -49,15 +56,22 @@ type Saved struct {
 	// Changed are the settings that changed, by their own names, in the order
 	// admin shows them.
 	Changed []string
+	// Cleared are the secrets removed because the server they were typed for
+	// changed, and no new one came with the change (addresses).
+	Cleared []string
 	// Values are the settings as they now stand.
 	Values Values
 }
 
 // Preview is what an edit would make the settings, checked, without saving
 // anything: what admin's Try runs against before an Admin saves. It applies
-// the rules Save does, so a try cannot do anything a save could not.
+// the rules Save does, the secret that does not follow a new server among
+// them, so a try cannot send a saved password anywhere a save could not.
+//
+// It does not ask for a recent password, as nothing is changed: a try with
+// the saved password goes only to the server it was typed for.
 func (s *Service) Preview(e Edit) (Values, error) {
-	next, _, err := s.apply(s.Current(), e)
+	next, _, _, err := s.apply(s.Current(), e)
 	return next, err
 }
 
@@ -66,7 +80,9 @@ func (s *Service) Preview(e Edit) (Values, error) {
 //
 // Settings the environment pins cannot be changed here. Sent unchanged they
 // are ignored, so the interface can send the whole form; changed, they are
-// refused.
+// refused. A setting that asks for a recent password is changed only with
+// e.Recent. A secret bound to a server is removed when the server changes and
+// no new secret comes with it (see addresses).
 func (s *Service) Save(ctx context.Context, e Edit) (Saved, error) {
 	s.saving.Lock()
 	defer s.saving.Unlock()
@@ -79,12 +95,17 @@ func (s *Service) Save(ctx context.Context, e Edit) (Saved, error) {
 		return Saved{}, err
 	}
 	cur := s.Current()
-	next, changed, err := s.apply(cur, e)
+	next, changed, cleared, err := s.apply(cur, e)
 	if err != nil {
 		return Saved{}, err
 	}
 	if len(changed) == 0 {
 		return Saved{Values: cur}, nil
+	}
+	// Asked after the checks, so that a change that would be refused anyway
+	// says why before the password is asked for.
+	if !e.Recent && slices.ContainsFunc(changed, func(f field) bool { return f.recent }) {
+		return Saved{}, apierr.RecentSignInRequired("For this, type your password again.")
 	}
 
 	now := s.now().UTC()
@@ -92,7 +113,11 @@ func (s *Service) Save(ctx context.Context, e Edit) (Saved, error) {
 	changes := make([]map[string]any, 0, len(changed))
 	for _, f := range changed {
 		names = append(names, f.name)
-		changes = append(changes, map[string]any{"setting": f.name, "before": f.shown(cur), "after": f.shown(next)})
+		changes = append(changes, change(f, cur, next))
+	}
+	details := map[string]any{"section": e.Section, "changes": changes}
+	if len(cleared) > 0 {
+		details["cleared"] = cleared
 	}
 	err = db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
 		for _, f := range changed {
@@ -100,11 +125,7 @@ func (s *Service) Save(ctx context.Context, e Edit) (Saved, error) {
 				return err
 			}
 		}
-		return audit.Record(ctx, tx, now, audit.Event{
-			Actor:   e.Actor,
-			Action:  ActionChanged,
-			Details: map[string]any{"section": e.Section, "changes": changes},
-		})
+		return audit.Record(ctx, tx, now, audit.Event{Actor: e.Actor, Action: ActionChanged, Details: details})
 	})
 	if err != nil {
 		return Saved{}, fmt.Errorf("save the %s settings: %w", e.Section, err)
@@ -114,46 +135,88 @@ func (s *Service) Save(ctx context.Context, e Edit) (Saved, error) {
 		// Saved, and every instance reads it at its next poll, this one too.
 		s.log.Error("settings saved, but could not be read back; they apply at the next read", "error", err)
 	}
-	return Saved{Changed: names, Values: s.Current()}, nil
+	return Saved{Changed: names, Cleared: cleared, Values: s.Current()}, nil
 }
 
-// apply is cur with e made to it, tidied and checked, and the settings that
-// changed.
-func (s *Service) apply(cur Values, e Edit) (Values, []field, error) {
+// change is one setting's change as the Activity page records it: what it
+// was and what it is. A secret's value is never recorded, only that one was
+// typed or removed.
+func change(f field, cur, next Values) map[string]any {
+	if !f.secret {
+		return map[string]any{"setting": f.name, "before": f.shown(cur), "after": f.shown(next)}
+	}
+	if f.text(next) == "" {
+		return map[string]any{"setting": f.name, "secret": "removed"}
+	}
+	return map[string]any{"setting": f.name, "secret": "typed"}
+}
+
+// apply is cur with e made to it, tidied and checked, the settings that
+// changed, and the secrets removed because their server changed.
+func (s *Service) apply(cur Values, e Edit) (Values, []field, []string, error) {
 	if !isSection(e.Section) {
-		return cur, nil, apierr.NotFound("There are no %s settings.", e.Section)
+		return cur, nil, nil, apierr.NotFound("There are no %s settings.", e.Section)
 	}
 	next := cur
+	typed := map[string]bool{}
 	// In order, so an edit with two mistakes is always told about the same
 	// one first.
 	for _, name := range slices.Sorted(maps.Keys(e.Values)) {
 		f, ok := findField(e.Section, name)
 		if !ok {
-			return cur, nil, apierr.Validation("There is no setting called %s here.", name).
+			return cur, nil, nil, apierr.Validation("There is no setting called %s here.", name).
 				WithDetails(map[string]any{"setting": name})
 		}
+		raw := e.Values[name]
+		if f.secret && bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+			// Kept: the interface never has it to send back.
+			continue
+		}
 		var probe Values
-		if err := f.setJSON(&probe, e.Values[name]); err != nil {
-			return cur, nil, apierr.Validation("%s must be %s.", name, kindWords[f.kind()]).
+		if err := f.setJSON(&probe, raw); err != nil {
+			return cur, nil, nil, apierr.Validation("%s must be %s.", name, kindWords[f.kind()]).
 				WithDetails(map[string]any{"setting": name})
 		}
 		probe = tidy(probe)
 		if f.required && f.text(probe) == "" {
-			return cur, nil, invalid(f.section, f.name, "%s cannot be empty.")
+			return cur, nil, nil, invalid(f.section, f.name, "%s cannot be empty.")
 		}
 		if variable := s.opts.Pins[f.whole]; variable != "" {
 			// Sent unchanged, as the whole form is: nothing to do.
 			if f.text(probe) == f.text(cur) {
 				continue
 			}
-			return cur, nil, apierr.Pinned("%s is set by %s on the server, and can only be changed there.", name, variable).
+			return cur, nil, nil, apierr.Pinned("%s is set by %s on the server, and can only be changed there.", name, variable).
 				WithDetails(map[string]any{"setting": name, "variable": variable})
 		}
 		f.copySetting(&next, probe)
+		typed[f.whole] = true
 	}
 	next = tidy(next)
+
+	// A kept secret goes only to the server it was typed for.
+	var cleared []string
+	for _, secret := range slices.Sorted(maps.Keys(addresses)) {
+		sf, _ := findWhole(secret)
+		af, _ := findWhole(addresses[secret])
+		if sf.section != e.Section || typed[secret] || s.opts.Pins[secret] != "" {
+			continue
+		}
+		if af.text(next) != af.text(cur) && sf.text(next) != "" {
+			sf.copySetting(&next, Values{})
+			cleared = append(cleared, sf.name)
+		}
+	}
+
 	if err := check(e.Section, next); err != nil {
-		return cur, nil, err
+		// A secret removed with its server, and asked for by the check, is
+		// told about as what it is: typed for the server before.
+		if ae, ok := apierr.As(err); ok {
+			if name, _ := ae.Details["setting"].(string); slices.Contains(cleared, name) {
+				return cur, nil, nil, invalid(e.Section, name, "%s was typed for the server before it changed: type it again for this one.")
+			}
+		}
+		return cur, nil, nil, err
 	}
 	var changed []field
 	for _, f := range fieldsOf(e.Section) {
@@ -161,7 +224,7 @@ func (s *Service) apply(cur Values, e Edit) (Values, []field, error) {
 			changed = append(changed, f)
 		}
 	}
-	return next, changed, nil
+	return next, changed, cleared, nil
 }
 
 // write saves one setting's row, or removes it when the setting is back to
@@ -173,6 +236,13 @@ func (s *Service) write(ctx context.Context, tx *gorm.DB, f field, v Values, now
 			return fmt.Errorf("reset %s: %w", f.whole, err)
 		}
 		return nil
+	}
+	if f.secret {
+		sealed, err := s.keys.SealSetting(value, f.whole)
+		if err != nil {
+			return fmt.Errorf("seal %s: %w", f.whole, err)
+		}
+		value = sealed
 	}
 	row := models.Setting{Name: f.whole, Value: value, UpdatedAt: now, UpdatedBy: by}
 	err := tx.WithContext(ctx).Clauses(clause.OnConflict{

@@ -3,12 +3,12 @@
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 
-import SettingsPage from "@/components/SettingsPage.vue";
 import SettingsSection from "@/components/SettingsSection.vue";
 import type { Setting, Value } from "@/features/settings/api";
 import CurrencyChoice from "@/features/settings/components/CurrencyChoice.vue";
 import SaveBar from "@/features/settings/components/SaveBar.vue";
 import SettingRow from "@/features/settings/components/SettingRow.vue";
+import SettingsPage from "@/features/settings/components/SettingsPage.vue";
 import TimeZoneModal from "@/features/settings/components/TimeZoneModal.vue";
 import { useSettingsForm } from "@/features/settings/composables/useSettingsForm";
 import { useAdminSessionStore } from "@/stores/adminSession";
@@ -49,7 +49,7 @@ const zoneName = (zone: string): string => {
 const zones = computed(() => otherZones([text("time_zone"), String(settings.value.time_zone?.value ?? "")]));
 
 // said is a value in words, as the source line says it: "Default: none", "· was Eastern".
-function said(name: string, value: Value | undefined): string {
+function said(name: string, value: Value | null | undefined): string {
   if (typeof value !== "string") {
     return "";
   }
@@ -92,7 +92,7 @@ const offered = computed({
   set: (codes: string) => (values.currencies_offered = codes),
 });
 const currencyName = (code: string) => t(`currencies.${code}`, 2);
-function rule(choose: Value | undefined, currency: Value | undefined, offered: Value | undefined): string {
+function rule(choose?: Value | null, currency?: Value | null, offered?: Value | null): string {
   const start = String(currency ?? "");
   if (choose !== true) {
     return t("general.ruleOne", { name: currencyName(start) });
@@ -178,7 +178,7 @@ async function save(): Promise<void> {
 </script>
 
 <template>
-  <SettingsPage :title="t('settings.general')" :sub="t('general.sub')">
+  <SettingsPage :title="t('settings.general')" :sub="t('general.sub')" :health="form.health.value">
     <div v-if="form.loadError.value" class="alert alert-danger" role="alert">{{ form.loadError.value }}</div>
     <form v-if="form.ready.value" novalidate @submit.prevent="submit">
       <fieldset :disabled="!canChange">
