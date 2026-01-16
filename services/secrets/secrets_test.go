@@ -30,6 +30,18 @@ func newSecrets(t *testing.T, fill byte) *secrets.Secrets {
 	return s
 }
 
+// changed is sealed with its first character replaced, as a value altered in
+// the database would be. The replacement is always another character: a
+// sealed value starts with its random nonce, so a fixed one would match it,
+// and change nothing, once in 64 runs.
+func changed(sealed string) string {
+	c := "A"
+	if strings.HasPrefix(sealed, c) {
+		c = "B"
+	}
+	return c + sealed[1:]
+}
+
 func TestNewWantsAKeyLongEnough(t *testing.T) {
 	tests := []struct {
 		name string
@@ -78,7 +90,7 @@ func TestSettingsAreSealedForTheirOwnRow(t *testing.T) {
 			"a value moved to another row opened there"},
 		{"with another key", func() (string, error) { return newSecrets(t, 2).OpenSetting(sealed, "mail.smtp_password") },
 			"another key opened it"},
-		{"changed", func() (string, error) { return s.OpenSetting("A"+sealed[1:], "mail.smtp_password") },
+		{"changed", func() (string, error) { return s.OpenSetting(changed(sealed), "mail.smtp_password") },
 			"a changed value opened"},
 		{"not base64", func() (string, error) { return s.OpenSetting("not sealed!", "mail.smtp_password") },
 			"text that was never sealed opened"},
