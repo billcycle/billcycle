@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 import { expect, request, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
 
+import { newEmail, resetLink } from "./mail";
 import { ADDRESS, ADMIN } from "./server";
 
 // Staff signing in to admin, the lock that five wrong passwords set, a person added to the team choosing their first
-// password, and a temporary password that works once. One server serves every test in both browsers
+// password, a temporary password that works once, and a forgotten password chosen again with a link sent by email,
+// asked for at sign-in or by an Admin. One server serves every test in both browsers
 // (e2e/global-setup.ts), so each test adds the people it uses, under usernames no other test has, and nothing here
 // depends on what another test did.
 
@@ -171,7 +173,9 @@ test("an Admin adds a person, who signs in with the temporary password and choos
   await expect(row(page, u)).toContainText("last signed in today");
 });
 
-test("a temporary password works once: used again, the page says who can set a new one", async ({ page }) => {
+test("a temporary password works once: used again, the page says who can set a new one, or emails a link", async ({
+  page,
+}) => {
   const person = await addPerson(await asAdmin(), "once", "Dana Once");
   // They sign in with it, and go without choosing a password.
   await firstSignIn(person);
@@ -182,6 +186,87 @@ test("a temporary password works once: used again, the page says who can set a n
   await expect(
     page.getByText(`Ask ${ADMIN.name}, or another Admin, to set a new one in Settings › Team.`),
   ).toBeVisible();
+
+  // A reset link instead, sent from where they stand.
+  const address = `${person.username}@example.com`;
+  await page.getByRole("button", { name: "Email me a reset link" }).click();
+  await expect(page.getByRole("status")).toHaveText(
+    `A reset link is on its way to ${address}. It works once, within 15 minutes.`,
+  );
+  const email = await newEmail(address);
+  expect(email.subject).toBe("Choose a new password for BillCycle");
+  expect(resetLink(email)).toMatch(new RegExp(`^${ADDRESS}/admin/reset#`));
+
   await page.getByRole("button", { name: "Back to sign-in" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Staff sign-in" })).toBeVisible();
+});
+
+test("Forgot your password? emails a link, which chooses a new password once and signs the old one out", async ({
+  page,
+  browser,
+}) => {
+  const person = await addPerson(await asAdmin(), "forgot", "Quinn Forgot");
+  const old = "harbor-lantern-quiet-62";
+  await firstSignIn(person, old);
+  // Signed in elsewhere with the password they are about to forget.
+  const elsewhere = await browserOf(browser);
+  await elsewhere.goto("/admin/profile");
+  await signIn(elsewhere, person.username, old);
+  await expect(elsewhere.getByRole("heading", { level: 1, name: "Your profile" })).toBeVisible();
+
+  // The username typed at sign-in goes on to Forgot your password?.
+  await page.goto("/admin/sign-in");
+  await page.getByLabel("Username").fill(person.username);
+  await page.getByRole("link", { name: "Forgot your password?" }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "Forgot your password?" })).toBeVisible();
+  await expect(page.getByLabel("Username")).toHaveValue(person.username);
+  await page.getByRole("button", { name: "Email me a reset link" }).click();
+  await expect(page.getByRole("status")).toHaveText(
+    `If ${person.username} has a password kept in BillCycle, a reset link is on its way to the email address on that ` +
+      "account. It works once, within 15 minutes.",
+  );
+
+  // The link, as they find it in their inbox, says whose password it chooses.
+  const link = resetLink(await newEmail(`${person.username}@example.com`));
+  await page.goto(link);
+  await expect(page.getByRole("heading", { level: 1, name: "Choose a new password" })).toBeVisible();
+  await expect(page.locator("form")).toContainText(`Quinn Forgot · ${person.username} · Staff`);
+  const chosen = "copper-meadow-lantern-85";
+  await page.getByLabel("New password").fill(chosen);
+  await expect(page.getByText("Strong")).toBeVisible();
+  await page.getByLabel("Type it again").fill(chosen);
+  await page.getByRole("button", { name: "Save my new password" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Your new password is saved" })).toBeVisible();
+
+  // Sign-in has their username, and takes the new password.
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await expect(page.getByLabel("Username")).toHaveValue(person.username);
+  await page.getByLabel("Password", { exact: true }).fill(chosen);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Your profile" })).toBeVisible();
+
+  // The link works once, and the session that was signed in with the old password is over.
+  await page.goto(link);
+  await expect(page.getByRole("heading", { level: 1, name: "This link no longer works" })).toBeVisible();
+  await elsewhere.reload();
+  await expect(elsewhere.getByRole("heading", { level: 1, name: "Staff sign-in" })).toBeVisible();
+  await elsewhere.context().close();
+});
+
+test("an Admin emails somebody a reset link from Settings › Team", async ({ page }) => {
+  const person = await addPerson(await asAdmin(), "sent", "Avery Sent");
+  await firstSignIn(person, "harbor-lantern-quiet-62");
+  const address = `${person.username}@example.com`;
+
+  await page.goto("/admin/settings/team");
+  await signIn(page, ADMIN.username, ADMIN.password);
+  await row(page, person.username).getByRole("button", { name: "Reset password" }).click();
+  await expect(
+    page.getByText(`A reset link is on its way to ${address}. It works once, within 15 minutes.`),
+  ).toBeVisible();
+
+  const link = resetLink(await newEmail(address));
+  await page.goto(link);
+  await expect(page.getByRole("heading", { level: 1, name: "Choose a new password" })).toBeVisible();
+  await expect(page.locator("form")).toContainText(`Avery Sent · ${person.username} · Staff`);
 });
