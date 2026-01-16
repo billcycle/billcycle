@@ -90,6 +90,31 @@ export const en = {
     lockedLead: "This account is locked for now.",
     lockedRest:
       "Five wrong passwords were typed in a row. It unlocks by itself at {time}, or an Admin can unlock it now in Settings › Team.",
+    forgot: "Forgot your password?",
+  },
+  // Forgot your password?: the answer is the same whether or not there is such an account.
+  forgot: {
+    title: "Forgot your password?",
+    lead: "Type your username, and BillCycle emails a link to choose a new password.",
+    send: "Email me a reset link",
+    again: "Send it again",
+    sentLead: "If {username} has a password kept in BillCycle, a reset link is on its way",
+    sentRest: "to the email address on that account. It works once, within {minutes} minutes.",
+    back: "Back to sign-in",
+  },
+  // The page a reset link opens.
+  reset: {
+    title: "Choose a new password",
+    lead: "Your old password works until you save this one. Saving signs you out everywhere you are signed in.",
+    until: "This link works until {time}.",
+    submit: "Save my new password",
+    expiredTitle: "This link no longer works",
+    expiredMore:
+      "A reset link works once, and not after the password has changed. Ask for a new one, and use the newest link you are sent.",
+    newLink: "Email me a new link",
+    doneTitle: "Your new password is saved",
+    doneMore: "You are signed out everywhere you were signed in. Sign in with your new password.",
+    signIn: "Sign in",
   },
   // A temporary password that was used once already, or was not used within its day.
   expired: {
@@ -99,6 +124,11 @@ export const en = {
     setOnServer: "It was set for {email} on {day}. A temporary password works once, within 24 hours.",
     askThem: "Ask {name}, or another Admin, to set a new one in Settings › Team.",
     askAnAdmin: "Ask an Admin to set a new one in Settings › Team.",
+    orLink: "Or have a reset link emailed to you, to choose your own.",
+    sendLink: "Email me a reset link",
+    sentLead: "A reset link is on its way to {email}.",
+    sentRest: "It works once, within {minutes} minutes.",
+    again: "Send it again",
     back: "Back to sign-in",
   },
   firstPassword: {
@@ -526,10 +556,12 @@ export const en = {
     needsTemporary: "needs a new temporary password",
     lockedUntil: "Locked until {time}",
     turnedOff: "Turned off",
+    resetSent: "A reset link is on its way to {email}. It works once, within {minutes} minutes.",
     forWhom: "For {name}",
     roleFor: "Role for {name}",
     actions: {
       profile: "Your profile",
+      reset: "Reset password",
       temporary: "Set a temporary password",
       unlock: "Unlock",
       turnOff: "Turn off",

@@ -18,6 +18,19 @@ export const adminRoutes: RouteRecordRaw[] = [
     component: () => import("@/features/signin/FirstPasswordView.vue"),
     meta: { title: "firstPassword.title" },
   },
+  // Forgot your password?, and the page the link it emails opens: open to anybody, signed in or not.
+  {
+    path: "/forgot",
+    name: "admin-forgot",
+    component: () => import("@/features/signin/ForgotView.vue"),
+    meta: { title: "forgot.title" },
+  },
+  {
+    path: "/reset",
+    name: "admin-reset",
+    component: () => import("@/features/signin/ResetView.vue"),
+    meta: { title: "reset.title" },
+  },
   // Everything else, in admin's frame, for somebody signed in.
   {
     path: "/",

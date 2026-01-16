@@ -3,7 +3,6 @@ import { computed, type ComputedRef, type Ref } from "vue";
 import { useI18n } from "vue-i18n";
 
 import { app } from "@/content/app";
-import type { FirstPasswordCheck } from "@/features/signin/api";
 
 // A rule is met (1), not known yet (0), or broken (-1).
 export type RuleState = 1 | 0 | -1;
@@ -17,26 +16,41 @@ export interface PasswordRules {
   met: ComputedRef<boolean>;
 }
 
+// PasswordCheck is what the server says of a password being chosen, on the rules only it can check: whether it is a
+// common one, and, in place of a temporary password, whether it is that one.
+export interface PasswordCheck {
+  is_common: boolean;
+  is_temporary?: boolean;
+}
+
 // usePasswordRules ticks off the rules a new password must meet as it is typed. Its length is counted here, as the
-// server counts it, in characters. Whether it is the temporary password, and whether it is common, only the server can
-// say (check): until it has, those two are neither met nor broken.
-export function usePasswordRules(password: Ref<string>, check: Ref<FirstPasswordCheck | null>): PasswordRules {
+// server counts it, in characters. Whether it is common, and whether it is the temporary password it replaces
+// (temporary, for a password chosen in place of one), only the server can say (check): until it has, those are neither
+// met nor broken.
+export function usePasswordRules(
+  password: Ref<string>,
+  check: Ref<PasswordCheck | null>,
+  { temporary = false }: { temporary?: boolean } = {},
+): PasswordRules {
   const { t } = useI18n();
   const n = app.minPasswordLength;
   const count = computed(() => [...password.value].length);
 
-  const rules = computed<{ words: string; state: RuleState }[]>(() => {
+  const rules = computed(() => {
     const long = count.value >= n;
     const answer = long ? check.value : null;
-    return [
+    const list: { words: string; state: RuleState }[] = [
       count.value === 0
         ? { words: t("firstPassword.ruleLength", { n }), state: 0 }
         : long
           ? { words: t("firstPassword.ruleLength", { n }), state: 1 }
           : { words: t("firstPassword.ruleLengthSoFar", { n, count: count.value }), state: -1 },
-      { words: t("firstPassword.ruleTemporary"), state: answer ? (answer.is_temporary ? -1 : 1) : 0 },
-      { words: t("firstPassword.ruleCommon"), state: answer ? (answer.is_common ? -1 : 1) : 0 },
     ];
+    if (temporary) {
+      list.push({ words: t("firstPassword.ruleTemporary"), state: answer ? (answer.is_temporary ? -1 : 1) : 0 });
+    }
+    list.push({ words: t("firstPassword.ruleCommon"), state: answer ? (answer.is_common ? -1 : 1) : 0 });
+    return list;
   });
 
   const meter = computed(() => {

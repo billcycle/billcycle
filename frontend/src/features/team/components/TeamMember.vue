@@ -9,6 +9,7 @@ import BaseChip from "@/components/BaseChip.vue";
 import StaffAvatar from "@/components/StaffAvatar.vue";
 import { useRecent } from "@/composables/useRecent";
 import {
+  sendReset,
   setDisabled,
   setRole,
   setTemporaryPassword,
@@ -25,8 +26,9 @@ import { dayAndTime, timeOfDay } from "@/utils/dates";
 // out, and so is anything for themselves but their profile: nobody changes their own role or turns themselves off.
 //
 // Each change may ask for the password again (useRecent). What the server refuses, such as the last Admin's role, is
-// said in a notice, and the role goes back to what it was. The drawing's Reset password joins with the mail that sends
-// the link, and its two-step column and Reset two-step with two-step sign-in.
+// said in a notice, and the role goes back to what it was. Reset password emails a link to choose a new password, to
+// somebody turned on with an address to send it to; the notice says where it went. The drawing's two-step column and
+// Reset two-step join with two-step sign-in.
 const props = defineProps<{ member: Member }>();
 const emit = defineEmits<{ changed: [member: Member]; given: [given: WithTemporary] }>();
 const session = useAdminSessionStore();
@@ -89,6 +91,14 @@ const giveTemporary = (): Promise<void> =>
     () => setTemporaryPassword(props.member.id),
     (given) => emit("given", given),
   );
+const reset = (): Promise<void> =>
+  act(
+    () => sendReset(props.member.id),
+    (sent) => {
+      emit("changed", sent.member);
+      toasts.success(t("team.resetSent", { email: sent.sent_to, minutes: sent.minutes }));
+    },
+  );
 </script>
 
 <template>
@@ -121,6 +131,15 @@ const giveTemporary = (): Promise<void> =>
               t("team.actions.profile")
             }}</RouterLink>
             <template v-else>
+              <button
+                v-if="session.can('staff.reset_passwords') && member.email && !member.disabled"
+                type="button"
+                class="btn btn-link btn-sm p-0"
+                :disabled="busy"
+                @click="reset"
+              >
+                {{ t("team.actions.reset") }}
+              </button>
               <button
                 v-if="session.can('staff.reset_passwords')"
                 type="button"
