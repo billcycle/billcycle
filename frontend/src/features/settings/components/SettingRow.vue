@@ -12,7 +12,8 @@ import { shortDay } from "@/utils/dates";
 // Where the value came from is said one of five ways, the first that holds:
 //   the server's environment decides it (pinned), with the variable's name;
 //   it is changed and not saved yet, and what it was;
-//   it was typed in and has no default to go back to (required, or a default of nothing): who set it, and when;
+//   it was typed in and has no default to go back to (required, or a default of nothing that means nothing): who set
+//   it, and when;
 //   it was changed from its default: who changed it, when, what the default is, and Reset, which puts the default
 //   back as a change to save;
 //   it is its default, and what that is.
@@ -36,8 +37,21 @@ const props = withDefaults(
     recent?: boolean;
     // The control takes the row's whole width, under the title.
     wide?: boolean;
+    // Its default is nothing, and nothing means something to go back to: no mail server, or the business's own name
+    // as who mail is from. Changed, it says who changed it and offers Reset, as a row with any other default does.
+    resettable?: boolean;
   }>(),
-  { help: "", setting: null, dirty: false, was: "", byDefault: "", error: "", recent: false, wide: false },
+  {
+    help: "",
+    setting: null,
+    dirty: false,
+    was: "",
+    byDefault: "",
+    error: "",
+    recent: false,
+    wide: false,
+    resettable: false,
+  },
 );
 const emit = defineEmits<{ reset: [] }>();
 const { t } = useI18n();
@@ -51,7 +65,7 @@ const source = computed<Source>(() => {
   if (s?.pinned) return "pinned";
   if (props.dirty) return "dirty";
   if (!s) return "";
-  if (s.changed) return s.required || s.default === "" ? "set" : "changed";
+  if (s.changed) return s.required || (s.default === "" && !props.resettable) ? "set" : "changed";
   return "default";
 });
 const when = computed(() => (props.setting?.changed ? shortDay(props.setting.changed.at) : ""));

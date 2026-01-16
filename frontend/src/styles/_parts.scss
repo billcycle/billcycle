@@ -179,6 +179,24 @@
 .bc-sidenav a .bi {
   color: var(--bs-secondary-color);
 }
+// How a section that connects to something stands, at the end of its line in the side nav.
+.bc-sidenav a .bc-dot {
+  margin-left: auto;
+}
+.bc-dot {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--bc-tone, var(--bc-muted));
+}
+.bc-dot.ok {
+  --bc-tone: var(--bc-ok);
+}
+.bc-dot.warn {
+  --bc-tone: var(--bc-warn);
+}
 @include media-breakpoint-down(lg) {
   .bc-side {
     grid-template-columns: minmax(0, 1fr);

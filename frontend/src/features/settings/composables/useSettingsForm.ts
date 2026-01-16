@@ -6,6 +6,8 @@ import { useRecent } from "@/composables/useRecent";
 import {
   getSettings,
   saveSection,
+  type Changes,
+  type Health,
   type SectionName,
   type Setting,
   type Settings,
@@ -19,11 +21,21 @@ export interface SettingsForm {
   loadError: Ref<string>;
   // settings are the section's, as the server last said, by name.
   settings: ComputedRef<Record<string, Setting>>;
-  // values are what the form holds, by name: what was read, as the person changes it.
-  values: Record<string, Value>;
+  // other is a setting of another section, as the server last said, for a page whose words follow it: who mail is
+  // from is the business's own name until another is typed.
+  other: (section: SectionName, name: string) => Setting | null;
+  // values are what the form holds, by name: what was read, as the person changes it. A secret is null while the one
+  // saved is kept, and text once it is being replaced, "" removing it.
+  values: Record<string, Value | null>;
   // dirty are the settings whose value differs from what is saved, in the server's order.
   dirty: ComputedRef<string[]>;
   isDirty: (name: string) => boolean;
+  // changes are what Save would send: each dirty setting's value.
+  changes: ComputedRef<Changes>;
+  // health is how the connected sections stand, as the server last said, for the side nav's dots.
+  health: ComputedRef<Record<string, Health> | null>;
+  // cleared are the secrets the last save removed because the server they were typed for changed.
+  cleared: Ref<string[]>;
   busy: Ref<boolean>;
   // refused is what the server refused at the last save: the setting it named ("" for none), and why.
   refused: { setting: string; message: string };
@@ -38,12 +50,13 @@ export interface SettingsForm {
 
 // useSettingsForm is one section of the settings as a form. Every setting is read at once, as the server sends them,
 // and the section's are copied into the form; what differs from what is saved is what Save sends, and the answer, every
-// setting as it then stands, is copied in again. A change that needs the password typed lately asks for it and is sent
-// again (useRecent).
+// setting as it then stands, is copied in again. A secret is never sent to the page: the form holds null for it until
+// the person replaces it. A change that needs the password typed lately asks for it and is sent again (useRecent).
 export function useSettingsForm(section: SectionName): SettingsForm {
   const view = ref<Settings | null>(null);
   const loadError = ref("");
-  const values = reactive<Record<string, Value>>({});
+  const values = reactive<Record<string, Value | null>>({});
+  const cleared = ref<string[]>([]);
   const busy = ref(false);
   const refused = reactive({ setting: "", message: "" });
   const withRecent = useRecent();
@@ -53,20 +66,26 @@ export function useSettingsForm(section: SectionName): SettingsForm {
   );
   const ready = computed(() => view.value !== null);
 
-  // same says whether a value in the form is what is saved. Text is compared without the spaces at its ends, which
-  // the server does not keep.
-  function same(a: Value | undefined, b: Value): boolean {
-    return typeof a === "string" && typeof b === "string" ? a.trim() === b.trim() : a === b;
+  // same says whether a setting in the form is what is saved. Text is compared without the spaces at its ends, which
+  // the server does not keep. A secret is the same while it is kept, or while none is saved and none is typed; a
+  // password is kept as typed, spaces and all.
+  function same(s: Setting): boolean {
+    const v = values[s.name];
+    if (s.secret) {
+      return v === null || (!s.set && v === "");
+    }
+    return typeof v === "string" && typeof s.value === "string" ? v.trim() === s.value.trim() : v === s.value;
   }
   const dirty = computed(() =>
     Object.values(settings.value)
-      .filter((s) => !same(values[s.name], s.value))
+      .filter((s) => !same(s))
       .map((s) => s.name),
   );
+  const changes = computed<Changes>(() => Object.fromEntries(dirty.value.map((name) => [name, values[name] ?? null])));
 
   function fill(): void {
     for (const s of Object.values(settings.value)) {
-      values[s.name] = s.value;
+      values[s.name] = s.secret ? (s.set ? null : "") : s.value;
     }
   }
 
@@ -86,12 +105,13 @@ export function useSettingsForm(section: SectionName): SettingsForm {
   }
 
   async function save(): Promise<boolean> {
-    const changes = Object.fromEntries(dirty.value.map((name) => [name, values[name] as Value]));
+    const sent = changes.value;
     busy.value = true;
     Object.assign(refused, { setting: "", message: "" });
     try {
-      const saved = await withRecent(() => saveSection(section, changes));
+      const saved = await withRecent(() => saveSection(section, sent));
       view.value = saved.settings;
+      cleared.value = saved.cleared;
       fill();
       return true;
     } catch (e) {
@@ -107,15 +127,20 @@ export function useSettingsForm(section: SectionName): SettingsForm {
     ready,
     loadError,
     settings,
+    other: (other, name) =>
+      view.value?.sections.find((s) => s.name === other)?.settings.find((s) => s.name === name) ?? null,
     values,
     dirty,
     isDirty: (name) => dirty.value.includes(name),
+    changes,
+    health: computed(() => view.value?.health ?? null),
+    cleared,
     busy,
     refused,
     load,
     reset: (name) => {
       const s = settings.value[name];
-      if (s) values[name] = s.default;
+      if (s && !s.secret) values[name] = s.default;
     },
     discard,
     save,

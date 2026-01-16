@@ -3,9 +3,9 @@
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 
-import SettingsPage from "@/components/SettingsPage.vue";
 import SettingsSection from "@/components/SettingsSection.vue";
 import { useLoad } from "@/composables/useLoad";
+import SettingsPage from "@/features/settings/components/SettingsPage.vue";
 import { getTeam, type Member, type WithTemporary } from "@/features/team/api";
 import AddPersonModal from "@/features/team/components/AddPersonModal.vue";
 import TeamMember from "@/features/team/components/TeamMember.vue";
