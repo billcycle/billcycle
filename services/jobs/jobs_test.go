@@ -1,0 +1,131 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package jobs_test
+
+import (
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/migrations"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/jobs"
+	"github.com/billcycle/billcycle/testsupport"
+)
+
+func openDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	gdb := testsupport.OpenDB(t)
+	if err := migrations.Run(gdb); err != nil {
+		t.Fatal(err)
+	}
+	return gdb
+}
+
+// clock is a time the test moves, in whole seconds, which every engine keeps
+// as given.
+type clock struct{ at time.Time }
+
+func (c *clock) now() time.Time { return c.at }
+
+func lastRun(t *testing.T, r *jobs.Runs, name string) models.JobRun {
+	t.Helper()
+	all, err := r.All(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, ok := all[name]
+	if !ok {
+		t.Fatalf("no run recorded for %s: %v", name, all)
+	}
+	return run
+}
+
+func TestARunEndsTroubleOnlyByGettingPastIt(t *testing.T) {
+	gdb := openDB(t)
+	start := time.Date(2026, 12, 7, 9, 40, 0, 0, time.UTC)
+	c := &clock{at: start}
+	r := jobs.New(gdb, jobs.Options{Now: c.now}, testsupport.Logger())
+	at := func(minutes int) time.Time { return start.Add(time.Duration(minutes) * time.Minute) }
+
+	steps := []struct {
+		name    string
+		minute  int
+		run     func()
+		since   *time.Time
+		problem string
+	}{
+		{"nothing to do", 0, func() { r.Idle(t.Context(), jobs.Mail) }, nil, ""},
+		{"the server is down", 1, func() { r.Failed(t.Context(), jobs.Mail, errors.New("dial tcp: connection refused")) },
+			new(at(1)), "dial tcp: connection refused"},
+		{"nothing due between tries", 2, func() { r.Idle(t.Context(), jobs.Mail) },
+			new(at(1)), "dial tcp: connection refused"},
+		{"still down at the next try", 6, func() { r.Failed(t.Context(), jobs.Mail, errors.New("i/o timeout")) },
+			new(at(1)), "i/o timeout"},
+		{"the server takes it", 11, func() { r.Done(t.Context(), jobs.Mail) }, nil, ""},
+	}
+	for _, s := range steps {
+		t.Run(s.name, func(t *testing.T) {
+			c.at = at(s.minute)
+			s.run()
+			got := lastRun(t, r, jobs.Mail)
+			if !got.LastRunAt.Equal(at(s.minute)) {
+				t.Errorf("last run %v, want %v", got.LastRunAt, at(s.minute))
+			}
+			switch {
+			case s.since == nil && got.FailingSince != nil:
+				t.Errorf("failing since %v, want not failing", got.FailingSince)
+			case s.since != nil && (got.FailingSince == nil || !got.FailingSince.Equal(*s.since)):
+				t.Errorf("failing since %v, want %v", got.FailingSince, *s.since)
+			}
+			if got.Problem != s.problem {
+				t.Errorf("problem %q, want %q", got.Problem, s.problem)
+			}
+		})
+	}
+}
+
+func TestAnotherInstanceRecordsOverTheSameRow(t *testing.T) {
+	gdb := openDB(t)
+	c := &clock{at: time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)}
+	first := jobs.New(gdb, jobs.Options{Now: c.now}, testsupport.Logger())
+	first.Failed(t.Context(), jobs.Cleanup, errors.New("database is locked"))
+
+	// A second instance has not made the row itself, and finds it made.
+	c.at = c.at.Add(time.Hour)
+	second := jobs.New(gdb, jobs.Options{Now: c.now}, testsupport.Logger())
+	second.Done(t.Context(), jobs.Cleanup)
+
+	all, err := second.All(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok := all[jobs.Cleanup]
+	if len(all) != 1 || !ok || !got.LastRunAt.Equal(c.at) || got.FailingSince != nil || got.Problem != "" {
+		t.Fatalf("runs = %+v, want one clean-up run at %v, not failing", all, c.at)
+	}
+}
+
+func TestAProblemIsKeptToAThousandBytesOfWholeCharacters(t *testing.T) {
+	gdb := openDB(t)
+	r := jobs.New(gdb, jobs.Options{}, testsupport.Logger())
+	// The 1000th byte is the first of "é"'s two, which is not cut in half.
+	r.Failed(t.Context(), jobs.Mail, errors.New(strings.Repeat("a", 999)+"é and more"))
+	if got := lastRun(t, r, jobs.Mail).Problem; got != strings.Repeat("a", 999) {
+		t.Fatalf("problem kept as %d bytes ending %q, want the 999 a's", len(got), got[max(0, len(got)-3):])
+	}
+}

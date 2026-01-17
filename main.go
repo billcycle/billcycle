@@ -44,6 +44,7 @@ import (
 	"github.com/billcycle/billcycle/initializers"
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/migrations"
+	"github.com/billcycle/billcycle/services/jobs"
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/ratelimit"
 	"github.com/billcycle/billcycle/services/secrets"
@@ -286,6 +287,10 @@ func runContext(ctx context.Context) error {
 		logLevel.Set(saved.Level())
 	}
 
+	// How each worker last fared, which each records as it runs, for
+	// Settings › Server.
+	runs := jobs.New(gdb, jobs.Options{}, log)
+
 	// Email: queued with the change it is about, and handed to the mail
 	// server by the worker, which goes by Settings › Sending mail.
 	renderer, err := mail.NewRenderer(cfg.App.PublicURL, store.Current)
@@ -293,7 +298,7 @@ func runContext(ctx context.Context) error {
 		return err
 	}
 	outbox := mail.NewOutbox(keys, renderer, nil)
-	mailer := mail.NewWorker(gdb, keys, renderer, mail.WorkerOptions{}, log)
+	mailer := mail.NewWorker(gdb, keys, renderer, mail.WorkerOptions{Runs: runs}, log)
 	outbox.OnQueue(mailer.Nudge)
 	configureMail := func(v settings.Values) {
 		mailer.Configure(mail.DeliveryFor(cfg.App.MailSender, cfg.App.PublicURL, v, log))
@@ -309,7 +314,7 @@ func runContext(ctx context.Context) error {
 	// once.
 	limits := ratelimit.NewMemory(nil)
 	staffService := staff.New(gdb, staff.Options{
-		Limits: limits, Mailer: outbox, ResetURL: cfg.App.PublicURL + ui.AdminPath + "/reset",
+		Limits: limits, Mailer: outbox, ResetURL: cfg.App.PublicURL + ui.AdminPath + "/reset", Runs: runs,
 	}, log)
 
 	deps := api.Deps{

@@ -29,6 +29,7 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/jobs"
 	"github.com/billcycle/billcycle/services/secrets"
 	"github.com/billcycle/billcycle/testsupport"
 )
@@ -69,6 +70,7 @@ type harness struct {
 	outbox *Outbox
 	worker *Worker
 	sender *fakeSender
+	runs   *jobs.Runs
 	now    time.Time
 }
 
@@ -89,7 +91,8 @@ func newHarness(t *testing.T) *harness {
 	h := &harness{t: t, db: gdb, sender: &fakeSender{}, now: start}
 	clock := func() time.Time { return h.now }
 	h.outbox = NewOutbox(keys, r, clock)
-	h.worker = NewWorker(gdb, keys, r, WorkerOptions{Now: clock}, testsupport.Logger())
+	h.runs = jobs.New(gdb, jobs.Options{Now: clock}, testsupport.Logger())
+	h.worker = NewWorker(gdb, keys, r, WorkerOptions{Now: clock, Runs: h.runs}, testsupport.Logger())
 	h.worker.Configure(h.delivery())
 	return h
 }
@@ -127,6 +130,19 @@ func (h *harness) run() {
 	if _, err := h.worker.RunOnce(h.t.Context()); err != nil {
 		h.t.Fatal(err)
 	}
+}
+
+// look is one look at the outbox as Run makes it, recorded, and how the
+// worker stands after it.
+func (h *harness) look() models.JobRun {
+	h.t.Helper()
+	p, err := h.worker.RunOnce(h.t.Context())
+	h.worker.record(h.t.Context(), p, err)
+	all, err := h.runs.All(h.t.Context())
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return all[jobs.Mail]
 }
 
 func (h *harness) email(id uint64) models.Email {
@@ -339,6 +355,49 @@ func TestAServerDownStopsThePass(t *testing.T) {
 	h.run()
 	if b := h.email(second); b.Attempts != 1 {
 		t.Fatalf("the other: %+v", b)
+	}
+}
+
+// The worker records how it fares, for Settings › Server: in trouble from the
+// first look that finds the server down until a look gets past it, through
+// the looks between tries that find nothing due; and out of it once nothing
+// waits, as when the email that met the trouble is given up on.
+func TestTheWorkerRecordsHowItFares(t *testing.T) {
+	h := newHarness(t)
+	down := serverError{errors.New("could not reach mail.fjord.example:587: it did not answer in time")}
+	steps := []struct {
+		name   string
+		after  time.Duration
+		before func()
+		want   string
+	}{
+		{"nothing to send", 0, nil, "running"},
+		{"the server is down", 0, func() { h.sender.fail = []error{down}; h.queue(test()) },
+			"failing since 15:00:00: " + down.Error()},
+		{"nothing due before the next try", 30 * time.Second, nil, "failing since 15:00:00: " + down.Error()},
+		{"the server takes it at the next try", time.Minute, nil, "running"},
+		{"down again", 2 * time.Minute, func() { h.sender.fail = []error{down, down}; h.queue(test()) },
+			"failing since 15:02:00: " + down.Error()},
+		{"given up on a day later, the server still down", 2*time.Minute + 24*time.Hour, nil,
+			"failing since 15:02:00: " + down.Error()},
+		{"nothing waits", 2*time.Minute + 24*time.Hour + 10*time.Second, nil, "running"},
+	}
+	for _, s := range steps {
+		t.Run(s.name, func(t *testing.T) {
+			h.now = start.Add(s.after)
+			if s.before != nil {
+				s.before()
+			}
+			r := h.look()
+			got := "running"
+			if r.FailingSince != nil {
+				got = "failing since " + r.FailingSince.UTC().Format("15:04:05") + ": " + r.Problem
+			}
+			if got != s.want || !r.LastRunAt.Equal(h.now) {
+				t.Fatalf("after the look at %s: %s, last run %s; want %s", h.now.Format("15:04:05"), got,
+					r.LastRunAt.UTC().Format("15:04:05"), s.want)
+			}
+		})
 	}
 }
 
