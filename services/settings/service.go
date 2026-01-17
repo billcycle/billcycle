@@ -36,6 +36,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -46,6 +47,7 @@ import (
 
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
 )
 
 // defaultPoll is how often the table is read for changes made elsewhere. A
@@ -156,7 +158,8 @@ func (s *Service) OnChange(section string, fn func(Values)) {
 }
 
 // Run reads the table every Poll until ctx ends, so a change made through
-// another instance applies here as well.
+// another instance applies here as well, and ends debug logging once it has
+// lasted as long as it was chosen for.
 func (s *Service) Run(ctx context.Context) {
 	ticker := time.NewTicker(s.opts.Poll)
 	defer ticker.Stop()
@@ -168,7 +171,55 @@ func (s *Service) Run(ctx context.Context) {
 			if err := s.reload(ctx); err != nil && ctx.Err() == nil {
 				s.log.Warn("could not read the settings again; the server goes by the last ones read", "error", err)
 			}
+			s.endDebug(ctx)
 		}
+	}
+}
+
+// levelSetting is the log level, by whole name.
+const levelSetting = "server.log_level"
+
+// DebugEnds is when debug logging goes back to the level's default on its
+// own: as long after it was chosen as Settings › Server says it lasts. There
+// is no such time (false) when the level is not debug, when debug lasts until
+// it is changed, or when LOG_LEVEL decides the level, which only the
+// environment changes.
+func (s *Service) DebugEnds() (time.Time, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	server := s.current.Server
+	stamp, chosen := s.stamps[levelSetting]
+	lasts, ends := server.DebugLasts()
+	if server.LogLevel != "debug" || !chosen || !ends || s.opts.Pins[levelSetting] != "" {
+		return time.Time{}, false
+	}
+	return stamp.At.Add(lasts), true
+}
+
+// endDebug puts the level back to its default once debug logging has lasted
+// as long as it was chosen for. The change is BillCycle's own, saved and
+// recorded on the Activity page as any other is, and made through whichever
+// instance gets there first: the others find it made.
+func (s *Service) endDebug(ctx context.Context) {
+	ends, ok := s.DebugEnds()
+	if !ok || s.now().Before(ends) {
+		return
+	}
+	level := s.opts.Defaults.Server.LogLevel
+	quoted, _ := json.Marshal(level) // a string always marshals
+	// Recent: BillCycle has no password to type, and needs none to undo what
+	// an Admin chose for a while.
+	saved, err := s.Save(ctx, Edit{Section: SectionServer, Actor: audit.System, Recent: true,
+		Values: map[string]json.RawMessage{"log_level": quoted}})
+	if err != nil {
+		if ctx.Err() == nil {
+			s.log.Warn("could not end debug logging; it is tried again at the next read", "error", err)
+		}
+		return
+	}
+	// Another instance may have ended it first, which leaves nothing changed.
+	if len(saved.Changed) > 0 {
+		s.log.Info("debug logging ended, as long after it was chosen as Settings › Server says", "level", level)
 	}
 }
 

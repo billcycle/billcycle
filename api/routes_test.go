@@ -75,6 +75,7 @@ func TestRouteTable(t *testing.T) {
 		"PATCH /api/v1/admin/profile",
 		"PATCH /api/v1/admin/settings/general",
 		"PATCH /api/v1/admin/settings/mail",
+		"PATCH /api/v1/admin/settings/server",
 		"PATCH /api/v1/admin/team/:id",
 		"POST /api/v1/admin/first-password/checks",
 		"POST /api/v1/admin/password-resets",

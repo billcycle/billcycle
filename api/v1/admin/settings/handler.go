@@ -54,6 +54,10 @@ type settingsResponse struct {
 	// settings' side nav: mail warns while the outbox is held for want of a
 	// server or an address to send from.
 	Health map[string]string `json:"health"`
+	// DebugEndsAt is when debug logging goes back to the default level on
+	// its own, which Settings › Server says beside the level; null when the
+	// level is not debug, or debug lasts until it is changed.
+	DebugEndsAt *time.Time `json:"debug_ends_at"`
 }
 
 type sectionResponse struct {
@@ -145,6 +149,9 @@ func (h *Handler) view() settingsResponse {
 	out := settingsResponse{
 		Sections: make([]sectionResponse, 0, len(v.Sections)),
 		Health:   map[string]string{settingsvc.SectionMail: mailHealth},
+	}
+	if ends, ok := h.settings.DebugEnds(); ok {
+		out.DebugEndsAt = &ends
 	}
 	for _, s := range v.Sections {
 		sr := sectionResponse{Name: s.Name, Settings: make([]settingResponse, 0, len(s.Settings))}

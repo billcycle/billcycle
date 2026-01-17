@@ -243,7 +243,7 @@ func TestViewStampsOnlyWhatTheServerGoesBy(t *testing.T) {
 	s := newService(t, gdb, Options{})
 	for _, sv := range s.View().Sections {
 		for _, set := range sv.Settings {
-			if (set.Changed != nil) != (sv.Name == SectionServer) {
+			if (set.Changed != nil) != (sv.Name+"."+set.Name == levelSetting) {
 				t.Errorf("%s.%s changed = %+v", sv.Name, set.Name, set.Changed)
 			}
 		}
