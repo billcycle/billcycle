@@ -68,3 +68,28 @@
   min-width: 15rem;
   max-width: 20rem;
 }
+
+// Server: the log level's selects, as wide as their longest choice.
+.bc-level {
+  max-width: 14rem;
+}
+
+// Server: a part's or a worker's words beside its dot, their first line level with it; and a worker's last run, which
+// keeps a steady width beside what the worker does, and on a phone goes under it, lined up with its name rather than its
+// dot.
+.bc-dotted {
+  margin-top: -5px;
+}
+.bc-set-job {
+  flex-basis: 18rem;
+}
+.bc-set-run {
+  flex: 0 1 15rem;
+  min-width: 0;
+}
+@include media-breakpoint-down(md) {
+  .bc-set-run {
+    flex-basis: 100%;
+    padding-left: 16px;
+  }
+}

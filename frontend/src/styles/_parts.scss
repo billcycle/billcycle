@@ -341,6 +341,9 @@
 .bc-dot.warn {
   --bc-tone: var(--bc-warn);
 }
+.bc-dot.danger {
+  --bc-tone: var(--bc-danger);
+}
 @include media-breakpoint-down(lg) {
   .bc-side {
     grid-template-columns: minmax(0, 1fr);

@@ -15,6 +15,7 @@ package status
 
 import (
 	"encoding/json"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -154,18 +155,20 @@ func TestReport(t *testing.T) {
 }
 
 // A development server without SECRET_KEY seals with the published key,
-// which the page says rather than "set"; on SQLite, the database is its file.
+// which the page says rather than "set". On SQLite the database is its file:
+// Health names it, and the environment says where it is.
 func TestADevelopmentEnvironment(t *testing.T) {
 	gdb := openDB(t)
 	s := newService(gdb, false, started)
 	s.opts.Config.App.SecretKey = nil
 	s.opts.Config.App.MailSender = config.MailLog
-	s.opts.Config.Database = config.DatabaseConfig{Driver: config.DriverSQLite, Name: "billcycle.db"}
+	s.opts.Config.Database = config.DatabaseConfig{Driver: config.DriverSQLite, Name: "/var/lib/billcycle/billcycle.db"}
 	r, err := s.Report(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e := r.Environment; e.SecretKeySet || e.MailSender != "log" || e.Database != "billcycle.db" || e.DatabaseDriver != "sqlite" {
+	if e := r.Environment; e.SecretKeySet || e.MailSender != "log" || e.Database != "/var/lib/billcycle/billcycle.db" ||
+		e.DatabaseDriver != "sqlite" {
 		t.Fatalf("environment: %+v", e)
 	}
 	if r.Database.Where != "billcycle.db" {
@@ -249,12 +252,21 @@ func TestDots(t *testing.T) {
 			for _, r := range tt.runs {
 				run(t, gdb, r)
 			}
-			dots, err := newService(gdb, tt.held, now).Dots(t.Context())
+			s := newService(gdb, tt.held, now)
+			dots, err := s.Dots(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}
 			if dots["mail"] != tt.mail || dots["server"] != tt.server || len(dots) != 2 {
 				t.Fatalf("dots %v, want mail %s and server %s", dots, tt.mail, tt.server)
+			}
+			// The report says the same, for the page to keep the dots current.
+			r, err := s.Report(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !maps.Equal(r.Health, dots) {
+				t.Fatalf("the report's dots %v, the side nav's %v", r.Health, dots)
 			}
 		})
 	}

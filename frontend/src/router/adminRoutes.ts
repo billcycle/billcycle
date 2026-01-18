@@ -94,6 +94,16 @@ export const adminRoutes: RouteRecordRaw[] = [
           crumbs: [{ title: "settings.title", name: "admin-settings" }],
         },
       },
+      {
+        path: "settings/server",
+        name: "admin-settings-server",
+        component: () => import("@/features/settings/ServerView.vue"),
+        meta: {
+          title: "settings.server",
+          permission: "settings.read",
+          crumbs: [{ title: "settings.title", name: "admin-settings" }],
+        },
+      },
     ],
   },
   // Every system page is drawn in the bare shell, so admin's is the site's own page, in admin's words.

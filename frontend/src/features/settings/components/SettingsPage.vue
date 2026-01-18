@@ -14,9 +14,10 @@ import { getSettings, type Health } from "@/features/settings/api";
 // groups, and the rest of System, join as their pages do. Every section listed here needs only settings.read, which the
 // page itself needs.
 //
-// A section that connects to something has a dot beside it saying how it stands (health): Sending mail warns while
-// email has nowhere to go. A page that reads the settings itself passes what it read, and keeps it current as it saves;
-// on any other the side nav reads it, and says nothing of it if it cannot.
+// A section that reports on something has a dot beside it saying how it stands (health): Sending mail warns while
+// email has nowhere to go and fails while the mail server does, and Server takes the worse of mail and its workers. A
+// page that reads the settings itself passes what it read, and keeps it current as it saves; on any other the side nav
+// reads it, and says nothing of it if it cannot.
 const props = withDefaults(defineProps<{ title: string; sub?: string; health?: Record<string, Health> | null }>(), {
   sub: "",
   health: undefined,
@@ -49,13 +50,22 @@ const dots = computed(() => (props.health === undefined ? own.value : props.heal
       <RouterLink :to="{ name: 'admin-settings-mail' }">
         <i class="bi bi-send" aria-hidden="true"></i><span>{{ t("settings.mail") }}</span>
         <span v-if="dots.mail" class="bc-dot" :class="dots.mail"></span>
-        <span v-if="dots.mail === 'warn'" class="visually-hidden">{{ t("settings.health.warn") }}</span>
+        <span v-if="dots.mail && dots.mail !== 'ok'" class="visually-hidden">{{
+          t(`settings.health.${dots.mail}`)
+        }}</span>
       </RouterLink>
       <RouterLink :to="{ name: 'admin-settings-team' }">
         <i class="bi bi-people" aria-hidden="true"></i><span>{{ t("settings.team") }}</span>
       </RouterLink>
       <RouterLink :to="{ name: 'admin-settings-roles' }">
         <i class="bi bi-person-badge" aria-hidden="true"></i><span>{{ t("settings.roles") }}</span>
+      </RouterLink>
+      <RouterLink :to="{ name: 'admin-settings-server' }">
+        <i class="bi bi-hdd-stack" aria-hidden="true"></i><span>{{ t("settings.server") }}</span>
+        <span v-if="dots.server" class="bc-dot" :class="dots.server"></span>
+        <span v-if="dots.server && dots.server !== 'ok'" class="visually-hidden">
+          {{ t(`settings.health.${dots.server}`) }}
+        </span>
       </RouterLink>
     </nav>
     <div class="min-w-0">

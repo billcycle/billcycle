@@ -66,6 +66,7 @@ type serverBody struct {
 		TrustedProxies []string `json:"trusted_proxies"`
 		MailSender     string   `json:"mail_sender"`
 	} `json:"environment"`
+	Health map[string]string `json:"health"`
 }
 
 // Settings › Server's report is for whoever may see settings, and holds no
@@ -115,6 +116,9 @@ func TestTheServerReport(t *testing.T) {
 		e.LogFormat != "json" || e.DatabaseDriver != "mysql" || e.Database != "10.0.4.12:3306/billcycle" ||
 		!e.SecretKeySet || !slices.Equal(e.TrustedProxies, []string{"10.0.4.1"}) || e.MailSender != "smtp" {
 		t.Fatalf("environment: %+v", e)
+	}
+	if r.Health["mail"] != "danger" || r.Health["server"] != "danger" {
+		t.Fatalf("dots: %v", r.Health)
 	}
 	for _, secret := range []string{"lantern-s3cret", "quill-reader", "a key of the server's own"} {
 		if strings.Contains(rec.Body.String(), secret) {

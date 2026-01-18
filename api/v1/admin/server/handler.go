@@ -46,6 +46,9 @@ type serverResponse struct {
 	Mail        mailResponse        `json:"mail"`
 	Workers     []workerResponse    `json:"workers"`
 	Environment environmentResponse `json:"environment"`
+	// Health are the dots in the settings' side nav as of this report, by
+	// section, as the settings answer has them.
+	Health map[string]string `json:"health"`
 }
 
 type databaseResponse struct {
@@ -54,7 +57,7 @@ type databaseResponse struct {
 	// number; both "" when it did not answer.
 	Engine  string `json:"engine"`
 	Version string `json:"version"`
-	// Where is its host, or SQLite's file.
+	// Where is its host, or the name of SQLite's file.
 	Where  string `json:"where"`
 	TookMS int64  `json:"took_ms"`
 	// Missing are the tables, and columns as table.column, this version
@@ -138,6 +141,7 @@ func toResponse(r status.Report) serverResponse {
 			DatabaseDriver: e.DatabaseDriver, Database: e.Database, SecretKeySet: e.SecretKeySet,
 			TrustedProxies: orEmpty(e.TrustedProxies), MailSender: e.MailSender,
 		},
+		Health: r.Health,
 	}
 }
 

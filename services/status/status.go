@@ -23,6 +23,7 @@ package status
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -117,6 +118,9 @@ type Report struct {
 	Mail        Mail
 	Workers     []Worker
 	Environment Environment
+	// Health are the side nav's dots as of this report (Dots), for the page
+	// to keep them as current as itself.
+	Health map[string]string
 }
 
 // Database is how the database answered.
@@ -126,7 +130,8 @@ type Database struct {
 	// (db.Describe); both "" when it did not say.
 	Engine  string
 	Version string
-	// Where is its host, or SQLite's file.
+	// Where is its host, or the name of SQLite's file, whose whole path the
+	// environment's Database says.
 	Where string
 	// Took is how long it took to answer.
 	Took time.Duration
@@ -200,9 +205,10 @@ func (s *Service) Report(ctx context.Context) (Report, error) {
 		return Report{}, err
 	}
 	now := s.now()
+	workers := s.workers(runs, now)
 	return Report{
 		Version: s.opts.Config.App.Version, StartedAt: s.opts.StartedAt, CheckedAt: now,
-		Database: database, Mail: m, Workers: s.workers(runs, now), Environment: s.environment(),
+		Database: database, Mail: m, Workers: workers, Environment: s.environment(), Health: dots(m.State, workers),
 	}, nil
 }
 
@@ -215,12 +221,17 @@ func (s *Service) Dots(ctx context.Context) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	mailState := mailState(s.mail.Held(), runs[jobs.Mail])
-	server := mailState
-	for _, w := range s.workers(runs, s.now()) {
+	return dots(mailState(s.mail.Held(), runs[jobs.Mail]), s.workers(runs, s.now())), nil
+}
+
+// dots are the side nav's dots, from how mail stands and how each worker
+// last fared.
+func dots(mail string, workers []Worker) map[string]string {
+	server := mail
+	for _, w := range workers {
 		server = worse(server, w.State)
 	}
-	return map[string]string{settings.SectionMail: mailState, settings.SectionServer: server}, nil
+	return map[string]string{settings.SectionMail: mail, settings.SectionServer: server}
 }
 
 // database pings the database, asks what it is, and looks for what this
@@ -230,7 +241,7 @@ func (s *Service) database(ctx context.Context) Database {
 	cfg := s.opts.Config.Database
 	d := Database{State: OK, Where: cfg.Host}
 	if cfg.Driver == config.DriverSQLite {
-		d.Where = cfg.Name
+		d.Where = filepath.Base(cfg.Name)
 	}
 	pool, err := s.db.DB()
 	if err == nil {
