@@ -49,9 +49,6 @@ const (
 	Cleanup = "cleanup"
 )
 
-// Names is every worker, in the order Settings › Server lists them.
-var Names = []string{Mail, Cleanup}
-
 // maxProblem is the most of what went wrong that is kept: enough for any
 // server's answer, and a limit on what one that says too much can store.
 const maxProblem = 1000

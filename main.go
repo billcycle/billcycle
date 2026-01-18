@@ -41,6 +41,7 @@ import (
 	"github.com/billcycle/billcycle/api/metrics"
 	"github.com/billcycle/billcycle/api/ui"
 	"github.com/billcycle/billcycle/config"
+	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/initializers"
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/migrations"
@@ -50,6 +51,7 @@ import (
 	"github.com/billcycle/billcycle/services/secrets"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
+	"github.com/billcycle/billcycle/services/status"
 
 	// The time zones, in the binary. The image is built on scratch, which has
 	// no zone files, and without them every zone but UTC would be refused as
@@ -204,6 +206,9 @@ func run() error {
 // listener — and stop it by cancelling a context, rather than by sending itself
 // a signal.
 func runContext(ctx context.Context) error {
+	// When this server started, which Settings › Server says, and from which
+	// a worker that has not run yet is counted late.
+	started := db.Now()
 	if err := initializers.LoadEnv(""); err != nil {
 		return err
 	}
@@ -307,6 +312,10 @@ func runContext(ctx context.Context) error {
 	mailService := mail.NewService(gdb, renderer, mailer,
 		mail.ServiceOptions{Sender: cfg.App.MailSender, PublicURL: cfg.App.PublicURL}, log)
 
+	// How the server stands, for Settings › Server: the database, mail, the
+	// workers' runs, and the environment main has read.
+	serverStatus := status.New(gdb, runs, mailService, status.Options{Config: cfg, StartedAt: started})
+
 	reg := metrics.NewRegistry(Version)
 
 	// Wrong passwords are counted by address in memory, shared by whatever
@@ -325,6 +334,7 @@ func runContext(ctx context.Context) error {
 		Staff:    staffService,
 		Settings: store,
 		Mail:     mailService,
+		Status:   serverStatus,
 	}
 
 	r := newEngine(cfg, log, reg)

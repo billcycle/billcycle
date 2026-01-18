@@ -27,6 +27,7 @@ import (
 
 	"github.com/billcycle/billcycle/api/v1/admin/emails"
 	"github.com/billcycle/billcycle/api/v1/admin/profile"
+	"github.com/billcycle/billcycle/api/v1/admin/server"
 	"github.com/billcycle/billcycle/api/v1/admin/session"
 	adminsettings "github.com/billcycle/billcycle/api/v1/admin/settings"
 	"github.com/billcycle/billcycle/api/v1/admin/team"
@@ -35,6 +36,7 @@ import (
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
+	"github.com/billcycle/billcycle/services/status"
 )
 
 // Deps is everything the version needs, constructed in main and passed down.
@@ -51,6 +53,9 @@ type Deps struct {
 	Settings *settings.Service
 	// Mail is the record of what was sent, and Sending mail's test.
 	Mail *mail.Service
+	// Status is how the server stands, for Settings › Server and the dots in
+	// the settings' side nav.
+	Status *status.Service
 }
 
 // RegisterRoutes mounts every v1 resource on g.
@@ -92,6 +97,7 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	team.RegisterRoutes(can(staff.SeeSettings), recent(staff.TeamSettings), recent(staff.ResetPasswords),
 		team.NewHandler(d.Staff))
 	adminsettings.RegisterRoutes(can(staff.SeeSettings), can(staff.BillingSettings), can(staff.ProviderSettings),
-		can(staff.ServerSettings), adminsettings.NewHandler(d.Settings, d.Staff, d.Mail))
+		can(staff.ServerSettings), adminsettings.NewHandler(d.Settings, d.Staff, d.Mail, d.Status))
+	server.RegisterRoutes(can(staff.SeeSettings), server.NewHandler(d.Status))
 	emails.RegisterRoutes(can(staff.SeeRecords), emails.NewHandler(d.Mail))
 }

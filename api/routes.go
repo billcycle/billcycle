@@ -40,6 +40,7 @@ import (
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
+	"github.com/billcycle/billcycle/services/status"
 )
 
 // Deps is everything the API needs, constructed in main and passed in.
@@ -51,6 +52,7 @@ type Deps struct {
 	Staff    *staff.Service
 	Settings *settings.Service
 	Mail     *mail.Service
+	Status   *status.Service
 }
 
 // RegisterAPI mounts everything that is not the fallback.
@@ -68,6 +70,7 @@ func RegisterAPI(r *gin.Engine, d Deps) {
 		Staff:    d.Staff,
 		Settings: d.Settings,
 		Mail:     d.Mail,
+		Status:   d.Status,
 	})
 }
 

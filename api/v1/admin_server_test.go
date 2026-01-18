@@ -1,0 +1,129 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package v1_test
+
+import (
+	"errors"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/billcycle/billcycle/config"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/jobs"
+)
+
+type serverBody struct {
+	Version   string    `json:"version"`
+	StartedAt time.Time `json:"started_at"`
+	CheckedAt time.Time `json:"checked_at"`
+	Database  struct {
+		State   string   `json:"state"`
+		Engine  string   `json:"engine"`
+		Version string   `json:"version"`
+		Where   string   `json:"where"`
+		Missing []string `json:"missing"`
+		Problem string   `json:"problem"`
+	} `json:"database"`
+	Mail struct {
+		State        string     `json:"state"`
+		Held         bool       `json:"held"`
+		FailingSince *time.Time `json:"failing_since"`
+		Problem      string     `json:"problem"`
+		LastSentAt   *time.Time `json:"last_sent_at"`
+		Queued       int64      `json:"queued"`
+	} `json:"mail"`
+	Workers []struct {
+		Name         string     `json:"name"`
+		EverySeconds int64      `json:"every_seconds"`
+		State        string     `json:"state"`
+		LastRunAt    *time.Time `json:"last_run_at"`
+		FailingSince *time.Time `json:"failing_since"`
+		Problem      string     `json:"problem"`
+		Late         bool       `json:"late"`
+	} `json:"workers"`
+	Environment struct {
+		Addr           string   `json:"addr"`
+		PublicURL      string   `json:"public_url"`
+		AppEnv         string   `json:"app_env"`
+		LogFormat      string   `json:"log_format"`
+		DatabaseDriver string   `json:"database_driver"`
+		Database       string   `json:"database"`
+		SecretKeySet   bool     `json:"secret_key_set"`
+		TrustedProxies []string `json:"trusted_proxies"`
+		MailSender     string   `json:"mail_sender"`
+	} `json:"environment"`
+}
+
+// Settings › Server's report is for whoever may see settings, and holds no
+// secret: neither the secret key nor the database's user and password.
+func TestTheServerReport(t *testing.T) {
+	a := newAPIFor(t, config.Config{
+		App: config.AppConfig{
+			Version: "1.0.0", Env: config.EnvProduction, LogFormat: "json", PublicURL: "http://localhost:8080",
+			MailSender: config.MailSMTP, SecretKey: []byte("a key of the server's own, kept out of every answer"),
+		},
+		Server: config.ServerConfig{Addr: "0.0.0.0:8080", TrustedProxies: []string{"10.0.4.1"}},
+		Database: config.DatabaseConfig{
+			Driver: config.DriverMySQL, Host: "10.0.4.12", Name: "billcycle", User: "quill-reader", Password: "lantern-s3cret",
+		},
+	})
+	a.member("kim", "Kim Diaz", models.RoleViewer, kimPassword)
+	a.member("pat", "Pat Lee", models.RoleStaff, patPassword)
+	a.runs.Failed(t.Context(), jobs.Mail, errors.New("could not reach mail.example.com:587: it did not answer in time"))
+	a.runs.Done(t.Context(), jobs.Cleanup)
+	path := "/api/v1/admin/server"
+
+	rec := a.do(request{method: http.MethodGet, path: path, cookie: a.signIn("kim", kimPassword, computerUA)})
+	expect(t, rec, http.StatusOK, "")
+	r := decode[serverBody](t, rec)
+	if r.Version != "1.0.0" || r.StartedAt.IsZero() || r.CheckedAt.Before(r.StartedAt) {
+		t.Fatalf("version %q, started %v, checked %v", r.Version, r.StartedAt, r.CheckedAt)
+	}
+	if d := r.Database; d.State != "ok" || d.Engine == "" || d.Version == "" || d.Where != "10.0.4.12" ||
+		d.Missing == nil || len(d.Missing) != 0 || d.Problem != "" {
+		t.Fatalf("database: %+v", d)
+	}
+	if m := r.Mail; m.State != "danger" || !m.Held || m.FailingSince == nil || !strings.Contains(m.Problem, "did not answer") ||
+		m.LastSentAt != nil || m.Queued != 0 {
+		t.Fatalf("mail: %+v", m)
+	}
+	if len(r.Workers) != 2 {
+		t.Fatalf("workers: %+v", r.Workers)
+	}
+	if w := r.Workers[0]; w.Name != "mail" || w.EverySeconds != 10 || w.State != "danger" || w.FailingSince == nil ||
+		w.LastRunAt == nil || w.Late {
+		t.Fatalf("the mail worker: %+v", w)
+	}
+	if w := r.Workers[1]; w.Name != "cleanup" || w.EverySeconds != 3600 || w.State != "ok" || w.Problem != "" {
+		t.Fatalf("the clean-up: %+v", w)
+	}
+	if e := r.Environment; e.Addr != "0.0.0.0:8080" || e.PublicURL != "http://localhost:8080" || e.AppEnv != "production" ||
+		e.LogFormat != "json" || e.DatabaseDriver != "mysql" || e.Database != "10.0.4.12:3306/billcycle" ||
+		!e.SecretKeySet || !slices.Equal(e.TrustedProxies, []string{"10.0.4.1"}) || e.MailSender != "smtp" {
+		t.Fatalf("environment: %+v", e)
+	}
+	for _, secret := range []string{"lantern-s3cret", "quill-reader", "a key of the server's own"} {
+		if strings.Contains(rec.Body.String(), secret) {
+			t.Errorf("the report holds %q", secret)
+		}
+	}
+
+	// Staff may not see settings, and nobody signed in may not either.
+	expect(t, a.do(request{method: http.MethodGet, path: path, cookie: a.signIn("pat", patPassword, computerUA)}),
+		http.StatusForbidden, "forbidden")
+	expect(t, a.do(request{method: http.MethodGet, path: path}), http.StatusUnauthorized, "unauthorized")
+}

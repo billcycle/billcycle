@@ -74,8 +74,9 @@ const (
 	// 64 MiB while it runs, and a burst of sign-ins must not take the
 	// server's memory with it: the rest wait their turn.
 	hashesAtOnce = 2
-	// sweepEvery is how often sessions that ended unseen are deleted.
-	sweepEvery = time.Hour
+	// SweepEvery is how often sessions that ended unseen, and reset links
+	// that ran out, are deleted: what Settings › Server says of the clean-up.
+	SweepEvery = time.Hour
 )
 
 // The actions the trail records.
@@ -223,7 +224,7 @@ func (s *Service) hashTurn(ctx context.Context) (func(), error) {
 // it: a session past its limits, or a link, is refused when it is next
 // presented, whether or not its row is still there.
 func (s *Service) Run(ctx context.Context) {
-	tick := time.NewTicker(sweepEvery)
+	tick := time.NewTicker(SweepEvery)
 	defer tick.Stop()
 	for {
 		err := s.sweep(ctx)

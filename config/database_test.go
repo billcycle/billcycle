@@ -76,6 +76,30 @@ func TestDSNDefaultsTheEnginesPort(t *testing.T) {
 	}
 }
 
+// Where says where the database is for anyone who may see settings, so it
+// names neither the user nor the password.
+func TestWhereTheDatabaseIs(t *testing.T) {
+	tests := []struct {
+		name string
+		d    DatabaseConfig
+		want string
+	}{
+		{"sqlite", DatabaseConfig{Driver: DriverSQLite, Name: "billcycle.db"}, "billcycle.db"},
+		{"mysql, on its own port", DatabaseConfig{Driver: DriverMySQL, Host: "10.0.4.12", Name: "billcycle"}, "10.0.4.12:3306/billcycle"},
+		{"postgres, on its own port", DatabaseConfig{Driver: DriverPostgres, Host: "db", Name: "app"}, "db:5432/app"},
+		{"a port of its own", DatabaseConfig{Driver: DriverPostgres, Host: "db", Port: "6432", Name: "app"}, "db:6432/app"},
+		{"an IPv6 host", DatabaseConfig{Driver: DriverMySQL, Host: "::1", Name: "app"}, "[::1]:3306/app"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.d.User, tt.d.Password = "billing", "s3cret"
+			if got := tt.d.Where(); got != tt.want {
+				t.Fatalf("Where() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestPostgresDSNEscapesThePassword(t *testing.T) {
 	// The characters that break a keyword/value DSN. The URL form is used so
 	// that these survive without escaping rules nobody remembers.

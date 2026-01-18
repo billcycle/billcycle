@@ -21,5 +21,10 @@ import (
 
 // getSettings is every setting, as the Settings pages show them.
 func (h *Handler) getSettings(c *gin.Context) {
-	response.OK(c, h.view())
+	view, err := h.view(c.Request.Context())
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	response.OK(c, view)
 }

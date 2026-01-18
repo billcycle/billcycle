@@ -14,16 +14,19 @@
 package v1_test
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/jobs"
 )
 
 type settingBody struct {
@@ -418,26 +421,38 @@ func TestTryingAMailServer(t *testing.T) {
 	}
 }
 
-// The settings say how mail stands, for the dot beside Sending mail: a warning
-// while email waits for a server and an address to send from.
+// The settings say how mail and the server stand, for the dots beside
+// Sending mail and Server: a warning while email waits for a server and an
+// address to send from, and failing while the mail server does.
 func TestMailHealth(t *testing.T) {
 	a := newAPI(t, "http://localhost:8080")
 	a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
 	sam := a.signIn("sortiz", samPassword, computerUA)
-
-	rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/settings", cookie: sam})
-	expect(t, rec, http.StatusOK, "")
-	if got := decode[settingsBody](t, rec).Health; len(got) != 1 || got["mail"] != "warn" {
-		t.Fatalf("before a server: %s", rec.Body)
+	a.runs.Done(t.Context(), jobs.Cleanup)
+	dots := func(rec *httptest.ResponseRecorder) map[string]string {
+		t.Helper()
+		expect(t, rec, http.StatusOK, "")
+		return decode[settingsBody](t, rec).Health
 	}
 
-	rec = a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/mail", cookie: sam, body: map[string]any{
+	if got := dots(a.do(request{method: http.MethodGet, path: "/api/v1/admin/settings", cookie: sam})); len(got) != 2 ||
+		got["mail"] != "warn" || got["server"] != "warn" {
+		t.Fatalf("before a server: %v", got)
+	}
+
+	rec := a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/mail", cookie: sam, body: map[string]any{
 		"from_address": "billing@fjord.example", "smtp_host": "mail.fjord.example", "smtp_security": "none",
 	}})
 	expect(t, rec, http.StatusOK, "")
 	if got := decode[struct {
 		Settings settingsBody `json:"settings"`
-	}](t, rec).Settings.Health; got["mail"] != "ok" {
-		t.Fatalf("with one: %s", rec.Body)
+	}](t, rec).Settings.Health; got["mail"] != "ok" || got["server"] != "ok" {
+		t.Fatalf("with one: %v", got)
+	}
+
+	a.runs.Failed(t.Context(), jobs.Mail, errors.New("could not reach mail.fjord.example:25: the connection was refused"))
+	if got := dots(a.do(request{method: http.MethodGet, path: "/api/v1/admin/settings", cookie: sam})); got["mail"] != "danger" ||
+		got["server"] != "danger" {
+		t.Fatalf("with the server down: %v", got)
 	}
 }

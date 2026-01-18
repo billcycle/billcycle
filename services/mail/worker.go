@@ -38,9 +38,10 @@ const (
 	// instances never send it twice. One that stops mid-send lets it go
 	// after this long.
 	claimFor = 5 * time.Minute
-	// poll is how often the outbox is looked at when nothing nudges it,
-	// which is how long a try again waits beyond its time at most.
-	poll = 10 * time.Second
+	// Poll is how often the outbox is looked at when nothing nudges it,
+	// which is how long a try again waits beyond its time at most, and what
+	// Settings › Server says of the worker.
+	Poll = 10 * time.Second
 	// settle is how long a nudge waits before looking, so that the
 	// transaction that queued the email has committed by then.
 	settle = 250 * time.Millisecond
@@ -164,7 +165,7 @@ func (w *Worker) Run(ctx context.Context) {
 				break
 			}
 		}
-		timer := time.NewTimer(poll)
+		timer := time.NewTimer(Poll)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
