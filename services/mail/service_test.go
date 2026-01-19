@@ -204,6 +204,49 @@ func TestTheTestSendIsChecked(t *testing.T) {
 	}
 }
 
+// Admin's home says mail was tested while the last test went through, and
+// only then.
+func TestTheLastTestCounts(t *testing.T) {
+	closed, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	nobody := closed.Addr().(*net.TCPAddr).Port
+	_ = closed.Close()
+
+	tests := []struct {
+		name string
+		// tries are the tests in turn: true goes through (to the log), false
+		// finds nothing listening.
+		tries []bool
+		want  bool
+	}{
+		{"never tested", nil, false},
+		{"tested", []bool{true}, true},
+		{"tested, then refused", []bool{true, false}, false},
+		{"refused, then tested", []bool{false, true}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHarness(t)
+			for _, ok := range tt.tries {
+				sender, v := config.MailLog, fjordWorks()
+				if !ok {
+					sender = config.MailSMTP
+					v.Mail.SMTPHost, v.Mail.SMTPPort, v.Mail.SMTPSecurity = "127.0.0.1", nobody, "none"
+				}
+				if _, err := h.service(sender).Test(t.Context(), v, "ana@harborpine.example", sam); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := h.service(config.MailSMTP).Tested(t.Context())
+			if err != nil || got != tt.want {
+				t.Fatalf("Tested() = %v, %v; want %v", got, err, tt.want)
+			}
+		})
+	}
+}
+
 // emails are Fjord Works's outbox over the last weeks, the newest last.
 func emails() []models.Email {
 	day := 24 * time.Hour

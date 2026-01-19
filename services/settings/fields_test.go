@@ -41,7 +41,7 @@ func TestTheSettings(t *testing.T) {
 		"mail.from_name text", "mail.from_address text", "mail.reply_to text", "mail.copy_to text",
 		"mail.smtp_host text", "mail.smtp_port integer", "mail.smtp_security text", "mail.smtp_username text",
 		"mail.smtp_password text", "mail.smtp_timeout duration", "mail.keep_trying duration",
-		"server.log_level text",
+		"server.log_level text", "server.debug_for text",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("fields = %q, want %q", got, want)
@@ -135,7 +135,7 @@ func TestTheLogLevel(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(fmt.Sprintf("%q", tt.saved), func(t *testing.T) {
-			v := tidy(Values{Server: Server{LogLevel: tt.saved}})
+			v := tidy(Values{Server: Server{LogLevel: tt.saved, DebugFor: "1h"}})
 			err := check(SectionServer, v)
 			if tt.want == "" {
 				if e, ok := apierr.As(err); !ok || e.Code != apierr.CodeValidation {

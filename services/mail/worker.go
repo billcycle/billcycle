@@ -27,6 +27,7 @@ import (
 
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/jobs"
 	"github.com/billcycle/billcycle/services/secrets"
 )
 
@@ -37,9 +38,10 @@ const (
 	// instances never send it twice. One that stops mid-send lets it go
 	// after this long.
 	claimFor = 5 * time.Minute
-	// poll is how often the outbox is looked at when nothing nudges it,
-	// which is how long a try again waits beyond its time at most.
-	poll = 10 * time.Second
+	// Poll is how often the outbox is looked at when nothing nudges it,
+	// which is how long a try again waits beyond its time at most, and what
+	// Settings › Server says of the worker.
+	Poll = 10 * time.Second
 	// settle is how long a nudge waits before looking, so that the
 	// transaction that queued the email has committed by then.
 	settle = 250 * time.Millisecond
@@ -66,10 +68,37 @@ type Delivery struct {
 // to send from, which first start gives the business.
 func (d *Delivery) ready() bool { return d.Sender != nil && d.From.Address != "" }
 
+// Runs keeps how the worker fared at each look at the outbox, for Settings ›
+// Server (services/jobs).
+type Runs interface {
+	Idle(ctx context.Context, name string)
+	Done(ctx context.Context, name string)
+	Failed(ctx context.Context, name string, problem error)
+}
+
 // WorkerOptions configure the worker.
 type WorkerOptions struct {
 	// Now is the clock; nil means db.Now.
 	Now func() time.Time
+	// Runs records each look at the outbox; nil records nothing.
+	Runs Runs
+}
+
+// Pass is what one look at the outbox came to.
+type Pass struct {
+	// More is a full batch tried with the server answering, so that there
+	// may be more due now.
+	More bool
+	// Tried is how many emails were handed to the server, whatever it
+	// answered: one it refused for good is the server answering too.
+	Tried int
+	// Down is what the server said when it was itself the trouble, which
+	// ended the look; nil when it was not.
+	Down error
+	// Empty is a look that found nothing waiting at all, made only while the
+	// worker is in trouble: with nothing to send, there is no trouble to be
+	// in, whatever the server would say.
+	Empty bool
 }
 
 // Worker hands the outbox to the mail server.
@@ -80,9 +109,13 @@ type Worker struct {
 	now      func() time.Time
 	log      *slog.Logger
 	nudge    chan struct{}
+	runs     Runs
 	// live is what the settings change while the server runs, swapped
 	// whole, so that one email is sent with one set.
 	live atomic.Pointer[Delivery]
+	// troubled is whether this instance last found the server down, which
+	// only a look that gets past it, or finds nothing waiting, ends.
+	troubled atomic.Bool
 }
 
 // NewWorker returns a worker that holds the outbox until Configure gives it
@@ -92,7 +125,7 @@ func NewWorker(gdb *gorm.DB, s *secrets.Secrets, r *Renderer, opts WorkerOptions
 	if now == nil {
 		now = db.Now
 	}
-	w := &Worker{db: gdb, secrets: s, renderer: r, now: now,
+	w := &Worker{db: gdb, secrets: s, renderer: r, now: now, runs: opts.Runs,
 		log: log.With("component", "mail"), nudge: make(chan struct{}, 1)}
 	w.live.Store(&Delivery{})
 	return w
@@ -118,19 +151,21 @@ func (w *Worker) Nudge() {
 	}
 }
 
-// Run sends email until ctx ends.
+// Run sends email until ctx ends, and records how each look at the outbox
+// went.
 func (w *Worker) Run(ctx context.Context) {
 	for {
 		for {
-			more, err := w.RunOnce(ctx)
-			if err != nil && ctx.Err() == nil {
-				w.log.Error("could not look at the outbox", "error", err)
+			pass, err := w.RunOnce(ctx)
+			if ctx.Err() != nil {
+				break
 			}
-			if !more || ctx.Err() != nil {
+			w.record(ctx, pass, err)
+			if !pass.More {
 				break
 			}
 		}
-		timer := time.NewTimer(poll)
+		timer := time.NewTimer(Poll)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
@@ -147,37 +182,76 @@ func (w *Worker) Run(ctx context.Context) {
 	}
 }
 
+// record keeps how a look at the outbox went, for Settings › Server: in
+// trouble while the server is down or the outbox cannot be read, and out of
+// it once the server answers, or once nothing waits.
+func (w *Worker) record(ctx context.Context, p Pass, err error) {
+	if err != nil {
+		w.log.Error("could not look at the outbox", "error", err)
+	}
+	if w.runs == nil {
+		return
+	}
+	switch {
+	case err != nil:
+		w.troubled.Store(true)
+		w.runs.Failed(ctx, jobs.Mail, err)
+	case p.Down != nil:
+		w.troubled.Store(true)
+		w.runs.Failed(ctx, jobs.Mail, p.Down)
+	case p.Tried > 0 || p.Empty:
+		w.troubled.Store(false)
+		w.runs.Done(ctx, jobs.Mail)
+	default:
+		w.runs.Idle(ctx, jobs.Mail)
+	}
+}
+
 // RunOnce gives up on what can no longer be sent, then sends what is due, up
-// to a batch. more reports a full batch sent with the server answering, so
-// that there may be more due now.
-func (w *Worker) RunOnce(ctx context.Context) (more bool, err error) {
+// to a batch, and says what it came to.
+func (w *Worker) RunOnce(ctx context.Context) (Pass, error) {
 	now := w.now().UTC()
 	// A link that ran out is no use whether or not there is a server.
 	if err := w.expire(ctx, now); err != nil {
-		return false, err
+		return Pass{}, err
 	}
 	d := w.live.Load()
 	if !d.ready() {
-		return false, nil
+		return Pass{}, nil
 	}
 	var due []models.Email
 	if err := w.db.WithContext(ctx).
 		Where("status = ? AND next_attempt_at <= ?", models.EmailQueued, now).
 		Order("next_attempt_at, id").Limit(batch).Find(&due).Error; err != nil {
-		return false, fmt.Errorf("read the outbox: %w", err)
+		return Pass{}, fmt.Errorf("read the outbox: %w", err)
 	}
-	for i := range due {
-		down, err := w.send(ctx, d, &due[i], now)
-		if err != nil {
-			return false, err
+	if len(due) == 0 && w.troubled.Load() {
+		// Asked only in trouble, so a quiet outbox costs one query a look.
+		var waiting int64
+		if err := w.db.WithContext(ctx).Model(&models.Email{}).
+			Where("status = ?", models.EmailQueued).Count(&waiting).Error; err != nil {
+			return Pass{}, fmt.Errorf("count the outbox: %w", err)
 		}
-		if down {
+		return Pass{Empty: waiting == 0}, nil
+	}
+	var p Pass
+	for i := range due {
+		tried, down, err := w.send(ctx, d, &due[i], now)
+		if err != nil {
+			return p, err
+		}
+		if tried {
+			p.Tried++
+		}
+		if down != nil {
 			// The server itself is the trouble, which the rest would only
 			// meet too. Each takes its turn at the next look.
-			return false, nil
+			p.Down = down
+			return p, nil //nolint:nilerr // the server's trouble is the pass's to report (Down), not a failure to look
 		}
 	}
-	return len(due) == batch, nil
+	p.More = len(due) == batch
+	return p, nil
 }
 
 // expire gives up on the emails whose link ran out before they could go.
@@ -199,17 +273,18 @@ func (w *Worker) expire(ctx context.Context, now time.Time) error {
 	return nil
 }
 
-// send tries one email, and reports whether the server itself was the
-// trouble.
-func (w *Worker) send(ctx context.Context, d *Delivery, m *models.Email, now time.Time) (down bool, err error) {
+// send tries one email. It reports whether it was handed to the server
+// (tried), and what the server said when the server itself was the trouble
+// (down).
+func (w *Worker) send(ctx context.Context, d *Delivery, m *models.Email, now time.Time) (tried bool, down, err error) {
 	claim := w.db.WithContext(ctx).Model(&models.Email{}).
 		Where("id = ? AND status = ? AND next_attempt_at <= ?", m.ID, models.EmailQueued, now).
 		Updates(map[string]any{"next_attempt_at": now.Add(claimFor), "attempts": gorm.Expr("attempts + 1"), "updated_at": now})
 	if claim.Error != nil {
-		return false, fmt.Errorf("claim email %d: %w", m.ID, claim.Error)
+		return false, nil, fmt.Errorf("claim email %d: %w", m.ID, claim.Error)
 	}
 	if claim.RowsAffected == 0 {
-		return false, nil // another instance has it
+		return false, nil, nil // another instance has it
 	}
 	m.Attempts++
 	// What happened is recorded even when the server is stopping: an email
@@ -218,23 +293,24 @@ func (w *Worker) send(ctx context.Context, d *Delivery, m *models.Email, now tim
 
 	var receipt Receipt
 	env, err := w.prepare(d, m)
-	if err == nil {
+	prepared := err == nil
+	if prepared {
 		receipt, err = d.Sender.Send(ctx, env)
 	}
 	switch {
 	case err == nil:
-		return false, w.finish(record, m, models.EmailSent, receipt, nil, now)
+		return true, nil, w.finish(record, m, models.EmailSent, receipt, nil, now)
 	case ctx.Err() != nil:
 		// Stopped mid-send: not a try, so it is let go as it was.
-		return false, w.db.WithContext(record).Model(&models.Email{}).Where("id = ?", m.ID).
+		return false, nil, w.db.WithContext(record).Model(&models.Email{}).Where("id = ?", m.ID).
 			Updates(map[string]any{"next_attempt_at": now, "attempts": gorm.Expr("attempts - 1")}).Error
 	case isPermanent(err):
 		w.log.Error("email refused for good", "id", m.ID, "template", m.Template, "error", err)
-		return false, w.finish(record, m, models.EmailFailed, Receipt{}, err, now)
+		return prepared, nil, w.finish(record, m, models.EmailFailed, Receipt{}, err, now)
 	case !now.Before(m.CreatedAt.Add(d.KeepTrying)):
 		cause := fmt.Errorf("gave up after trying for %s: %w", formatSpan(d.KeepTrying), err)
 		w.log.Error("email given up on", "id", m.ID, "template", m.Template, "attempts", m.Attempts, "error", err)
-		return isServerError(err), w.finish(record, m, models.EmailFailed, Receipt{}, cause, now)
+		return true, serverTrouble(err), w.finish(record, m, models.EmailFailed, Receipt{}, cause, now)
 	}
 	next := now.Add(retryEvery)
 	if m.Attempts == 1 {
@@ -242,7 +318,7 @@ func (w *Worker) send(ctx context.Context, d *Delivery, m *models.Email, now tim
 	}
 	w.log.Warn("email not sent; it is tried again", "id", m.ID, "template", m.Template,
 		"attempts", m.Attempts, "next", next, "error", err)
-	return isServerError(err), db.WithTx(record, w.db, db.DefaultRetries, func(tx *gorm.DB) error {
+	return true, serverTrouble(err), db.WithTx(record, w.db, db.DefaultRetries, func(tx *gorm.DB) error {
 		if err := tx.Model(&models.Email{}).Where("id = ?", m.ID).
 			Updates(map[string]any{"next_attempt_at": next, "last_error": truncate(err.Error()), "updated_at": now}).Error; err != nil {
 			return fmt.Errorf("record email %d's try: %w", m.ID, err)
@@ -296,6 +372,15 @@ func (w *Worker) finish(ctx context.Context, m *models.Email, status string, r R
 		}
 		return tx.Create(&attempt).Error
 	})
+}
+
+// serverTrouble is err when the mail server itself was the trouble, which
+// every email would meet, and nil when it was this email's alone.
+func serverTrouble(err error) error {
+	if isServerError(err) {
+		return err
+	}
+	return nil
 }
 
 // truncate keeps what a server said to a length worth keeping.

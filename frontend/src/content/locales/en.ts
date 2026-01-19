@@ -37,13 +37,29 @@ export const en = {
     toAccount: "Go to your account",
     toAdminHome: "Go to the home page",
   },
+  // A page of admin the person's role does not open. Each role says what it allows, and what it does not
+  // (services/staff/roles.go).
+  noAccess: {
+    title: "You can't open this page",
+    // "You're signed in as Pat Moss. Staff can see customers, …"
+    signedInAs: "You're signed in as {name}. {role}",
+    roles: {
+      admin: "Admins can open every page.",
+      billing:
+        "Billing can bill customers and take payments, but not change the team, sending mail, the payment providers or the server.",
+      staff: "Staff can see customers, write quotes and log time, but not see records or settings.",
+      viewer: "Viewers can look at customers, records and settings, but not change anything.",
+    },
+    askAnAdmin: "An Admin can change your role.",
+  },
 
   // ---- admin's frame: the rail, the bar and the account menu
   admin: {
     home: "BillCycle home",
     menu: "Menu",
     nav: "Main",
-    // The rail's groups of places, and the places in them.
+    // The rail's groups of places, and the places in them. Home is above every group.
+    homePage: "Home",
     records: "Records",
     emails: "Emails",
     breadcrumb: "Breadcrumb",
@@ -161,6 +177,52 @@ export const en = {
     submit: "Go on",
   },
 
+  // ---- admin's home, on the first day: what is left to set up, the figures at nothing, and how each card fills
+  home: {
+    // The tab's title and the bar's; the page's own heading is the welcome.
+    title: "Home",
+    welcome: "Welcome to BillCycle",
+    // Under the heading while setup is left to do, with the business's name once it has one.
+    subSetup: "{name} · set up in a few minutes",
+    subSetupNoName: "Set up in a few minutes",
+    setup: {
+      title: "Set up BillCycle",
+      body: "What's left can wait until you're ready, and all of it can be changed in Settings.",
+      progress: "Setup",
+      count: "{done} of {total} done",
+      doneStep: "Done",
+      business: "Your business",
+      // "Fjord Works · US dollars · Eastern time"
+      businessDone: "{name} · {currency} · {zone}",
+      businessTodo: "Its name, contact details, time zone and currency",
+      businessGo: "Fill in",
+      zoneTime: "{zone} time",
+      mail: "Sending mail",
+      mailDone: "From {from}",
+      mailTested: "From {from}, test sent",
+      mailTodo: "Your mail server, and the address email is from",
+      mailGo: "Set up",
+      team: "Add your team",
+      teamDone: "{count} people can sign in",
+      teamTodo: "Each with a temporary password",
+      teamGo: "Add",
+    },
+    // The four figures, at nothing before anything is billed.
+    outstanding: "Outstanding",
+    overdue: "Overdue",
+    collected: "Collected, last 30 days",
+    recurring: "Monthly recurring",
+    noInvoices: "No invoices yet",
+    nothingOverdue: "Nothing overdue",
+    noPayments: "No payments yet",
+    noSubscriptions: "No subscriptions yet",
+    billed: "Billed and collected",
+    billedEmpty: "Invoices you send, and the ones subscriptions send for you, show here with what they bring in.",
+    attention: "Needs attention",
+    attentionNone: "Nothing needs you",
+    attentionEmpty: "Failed charges, overdue invoices and bounced emails land here.",
+  },
+
   // ---- your profile
   profile: {
     title: "Your profile",
@@ -206,9 +268,11 @@ export const en = {
     mail: "Sending mail",
     team: "Team",
     roles: "Roles",
-    // Beside a section in the side nav that connects to something, for those who cannot see its dot.
+    server: "Server",
+    // Beside a section in the side nav that reports on something, for those who cannot see its dot.
     health: {
       warn: "Needs attention",
+      danger: "Failing",
     },
     // A secret setting's control, such as the mail server's password.
     secret: {
@@ -495,6 +559,123 @@ export const en = {
     whyPassword: "the password asks you to sign in again",
     whyBoth: "the server and the password ask you to sign in again",
     blocked: "a test must pass first",
+  },
+  // Settings › Server.
+  server: {
+    sub: "Whether everything is running, the jobs that run on their own, logging, and the server's environment.",
+    // How a part or a worker stands, beside its dot.
+    states: {
+      ok: "Running",
+      warn: "Needs a look",
+      danger: "Failing",
+    },
+    alarm: {
+      title: "Mail is failing",
+      more: "since {when}. Emails wait in the outbox, and go out once the mail server answers.",
+      open: "Sending mail",
+    },
+    health: "Health",
+    version: "BillCycle {version}",
+    upSince: "Up since {when}",
+    database: "Database",
+    engines: {
+      sqlite: "SQLite",
+      postgres: "PostgreSQL",
+      mysql: "MySQL",
+      mariadb: "MariaDB",
+    },
+    // "MariaDB 11.4.2 at 10.0.4.12 answered in 2 ms."
+    answered: "{engine} {version} at {where} answered in {took}.",
+    answeredFile: "{engine} {version} in {where} answered in {took}.",
+    took: "{n} ms",
+    tookUnder: "under 1 ms",
+    current: "Its tables are up to date.",
+    missing: "It is missing what this version needs: {missing}.",
+    unanswered: "The database at {where} did not answer: {problem}",
+    // What went wrong, in the server's words, and since when: "Could not reach mail.example.com:587 since 9:40 AM: it
+    // did not answer in time."
+    problemSince: "{problem} since {when}: {more}",
+    problemSinceShort: "{problem} since {when}.",
+    mail: "Mail",
+    lastSent: "Last sent {when}.",
+    nothingSent: "Nothing sent yet.",
+    held: "Email waits in the outbox until Sending mail has a server and an address to send from.",
+    logged: "Each email is written to the server's log instead of being sent, as MAIL_SENDER=log says.",
+    check: "Check now",
+    checkAbout: "Asks each part again. The page also checks every minute on its own.",
+    checkFailed: "Could not check again: {problem}",
+    workers: "Workers",
+    workersAbout: "The jobs that run on their own. Each records when it last ran and what it did.",
+    // Each worker, by the name the server gives it: what it does, and how often.
+    jobs: {
+      mail: {
+        name: "Mail",
+        what: "Sends what is in the outbox, and tries again when the server is down. Every 10 seconds.",
+      },
+      cleanup: {
+        name: "Clean-up",
+        what: "Removes expired password reset links and sessions. Every hour.",
+      },
+    },
+    lastRun: "Last run",
+    notRun: "Not run yet",
+    late: "Late: it should have run again by now",
+    failingSince: "Failing since {when}",
+    waits: "mail waits in the outbox",
+    sent: "Sent: {subject}",
+    nothingSentShort: "Nothing sent yet",
+    done: "Done",
+    logging: "Logging",
+    level: "Log level",
+    levelHelp: "How much the server writes to its log. A change applies at once.",
+    levels: {
+      debug: "debug",
+      info: "info",
+      warn: "warn",
+      error: "error",
+    },
+    forHowLong: "For how long",
+    // How long debug lasts: in its select, and after "was debug" once it is changed.
+    debugFor: {
+      "1h": "Back to info after 1 hour",
+      "24h": "Back to info after 1 day",
+      until_changed: "Until changed",
+    },
+    wasDebug: {
+      "1h": "debug for 1 hour",
+      "24h": "debug for 1 day",
+      until_changed: "debug until changed",
+    },
+    // When debug goes back to info on its own, once it is saved.
+    endsToday: "Goes back to info at {time}.",
+    endsLater: "Goes back to info on {day} at {time}.",
+    debugNote: "Debug logs hold customers' names and email addresses. Keep it on only while you need it.",
+    env: "From the server's environment",
+    envAbout:
+      "What the server needs before it reaches its database, and what a stolen admin session must not change. Read-only here.",
+    notSet: "Not set",
+    addr: "Listen address",
+    addrHelp: "Where the server takes connections, behind the proxy.",
+    publicUrl: "Public address",
+    publicUrlHelp: "Links in emails and documents start with it.",
+    appEnv: "Running as",
+    appEnvHelp: "Production insists on https, and refuses the development stand-ins.",
+    logFormat: "Log format",
+    databaseHelp: {
+      sqlite: "SQLite here, in one file; PostgreSQL, MySQL and MariaDB work too.",
+      postgres: "PostgreSQL here; MySQL, MariaDB and SQLite work too. The password is never shown.",
+      mysql: "MySQL here; MariaDB, PostgreSQL and SQLite work too. The password is never shown.",
+      mariadb: "MariaDB here; MySQL, PostgreSQL and SQLite work too. The password is never shown.",
+    },
+    secretKey: "Secret key",
+    secretKeyHelp:
+      "Seals the secrets saved in settings. It must never change once there is data: what was sealed with it could not be opened again.",
+    secretKeySet: "Set · never shown",
+    secretKeyDevelopment: "Not set · the published development key",
+    proxies: "Trusted proxies",
+    proxiesHelp: "Only these may say which address a visitor came from, which sign-in limits and the history rely on.",
+    standIns: "Development stand-ins",
+    standInsHelp: "MAIL_SENDER=log writes mail to the server's log instead of sending it. Production refuses it.",
   },
   zones: {
     eastern: "Eastern",

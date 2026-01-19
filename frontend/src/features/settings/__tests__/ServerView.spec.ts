@@ -1,0 +1,413 @@
+// SPDX-License-Identifier: Apache-2.0
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter } from "vue-router";
+
+import { json, sam } from "@/__tests__/staff";
+import type { ServerReport, ServerWorker, Setting, Settings } from "@/features/settings/api";
+import ServerView from "@/features/settings/ServerView.vue";
+import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
+
+// The tests run at 5 PM on Dec 7 wherever they run, so that the times read the same in every time zone. The page's
+// look every minute runs on the same clock.
+const NOW = new Date(2026, 11, 7, 17, 0);
+const at = (day: number, hour: number, minute: number) => new Date(2026, 11, day, hour, minute).toISOString();
+
+const fetchMock = vi.fn<typeof fetch>();
+let wrapper: VueWrapper | null = null;
+// answers are the server's, by "METHOD path", each given once, in order.
+let answers: Record<string, Array<() => Response>> = {};
+beforeEach(() => {
+  vi.stubGlobal("fetch", fetchMock);
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+  vi.setSystemTime(NOW);
+  answers = {};
+  fetchMock.mockImplementation(async (input, init) => {
+    const key = `${init?.method ?? "GET"} ${String(input)}`;
+    const answer = answers[key]?.shift();
+    if (!answer) {
+      throw new Error(`nothing to answer ${key}`);
+    }
+    return answer();
+  });
+});
+afterEach(() => {
+  wrapper?.unmount();
+  wrapper = null;
+  vi.useRealTimers();
+  fetchMock.mockReset();
+  vi.unstubAllGlobals();
+});
+
+function answer(key: string, ...bodies: Array<() => Response>): void {
+  (answers[key] ??= []).push(...bodies);
+}
+const calls = (key: string) => fetchMock.mock.calls.filter(([p, i]) => `${i?.method ?? "GET"} ${String(p)}` === key);
+
+const setting = (name: string, value: Setting["value"], more: Partial<Setting> = {}): Setting => ({
+  name,
+  kind: "text",
+  value,
+  default: value,
+  secret: false,
+  set: false,
+  recent: false,
+  choices: null,
+  required: false,
+  pinned: "",
+  changed: null,
+  ...more,
+});
+
+// The server's settings, as the server sends every setting: the level at info, debug for an hour once chosen.
+function view(change: Record<string, Partial<Setting>> = {}, debugEndsAt: string | null = null): Settings {
+  const server = [
+    setting("log_level", "info", { choices: ["debug", "info", "warn", "error"] }),
+    setting("debug_for", "1h", { choices: ["1h", "24h", "until_changed"] }),
+  ].map((s) => ({ ...s, ...change[s.name] }));
+  return {
+    sections: [{ name: "server", settings: server }],
+    health: { mail: "ok", server: "ok" },
+    debug_ends_at: debugEndsAt,
+  };
+}
+
+const worker = (name: string, more: Partial<ServerWorker> = {}): ServerWorker => ({
+  name,
+  every_seconds: name === "mail" ? 10 : 3600,
+  state: "ok",
+  last_run_at: name === "mail" ? at(7, 16, 59) : at(7, 16, 0),
+  failing_since: null,
+  problem: "",
+  late: false,
+  ...more,
+});
+
+// A server where everything runs: MariaDB, mail last sent this morning, both workers lately.
+function report(more: Partial<ServerReport> = {}): ServerReport {
+  return {
+    version: "1.0.0",
+    started_at: new Date(2026, 10, 30, 2, 14).toISOString(),
+    checked_at: NOW.toISOString(),
+    database: {
+      state: "ok",
+      engine: "mariadb",
+      version: "11.4.2",
+      where: "10.0.4.12",
+      took_ms: 2,
+      missing: [],
+      problem: "",
+    },
+    mail: {
+      state: "ok",
+      held: false,
+      failing_since: null,
+      problem: "",
+      last_sent_at: at(7, 9, 31),
+      last_subject: "Choose a new password for BillCycle",
+      queued: 0,
+    },
+    workers: [worker("mail"), worker("cleanup")],
+    environment: {
+      addr: "0.0.0.0:8080",
+      public_url: "https://billing.harborpine.example",
+      app_env: "production",
+      log_format: "json",
+      database_driver: "mysql",
+      database: "10.0.4.12:3306/billcycle",
+      secret_key_set: true,
+      trusted_proxies: ["10.0.4.1"],
+      mail_sender: "smtp",
+    },
+    health: { mail: "ok", server: "ok" },
+    ...more,
+  };
+}
+
+// Mail failing since 9:40 AM, with two emails waiting for it.
+const FAILING = "could not reach mail.harborpine.example:587: it did not answer in time";
+const failing = (): ServerReport => {
+  const r = report();
+  return report({
+    mail: { ...r.mail, state: "danger", failing_since: at(7, 9, 40), problem: FAILING, queued: 2 },
+    workers: [worker("mail", { state: "danger", failing_since: at(7, 9, 40), problem: FAILING }), worker("cleanup")],
+    health: { mail: "danger", server: "danger" },
+  });
+};
+
+const admin: Staff = { ...sam, permissions: [...sam.permissions, "settings.server"] };
+const billing: Staff = { ...sam, name: "Lee Chen", role: "billing", permissions: ["settings.read"] };
+const Blank = { template: "<p>page</p>" };
+
+async function open(me: Staff = admin, r: ServerReport = report(), settings: Settings = view()) {
+  useAdminSessionStore().me = me;
+  answer("GET /api/v1/admin/settings", () => json(settings));
+  answer("GET /api/v1/admin/server", () => json(r));
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/settings/general", name: "admin-settings-general", component: Blank },
+      { path: "/settings/mail", name: "admin-settings-mail", component: Blank },
+      { path: "/settings/team", name: "admin-settings-team", component: Blank },
+      { path: "/settings/roles", name: "admin-settings-roles", component: Blank },
+      { path: "/settings/server", name: "admin-settings-server", component: ServerView },
+    ],
+  });
+  await router.push("/settings/server");
+  wrapper = mount(ServerView, { global: { plugins: [router] } });
+  await flushPromises();
+  return wrapper;
+}
+
+// section is a section of the page, by its title.
+function section(w: VueWrapper, title: string) {
+  const found = w.findAll("section.card").find((s) => s.get("h2").text() === title);
+  if (!found) {
+    throw new Error(`no section ${title}`);
+  }
+  return found;
+}
+// items are a section's list, each item's words as they read.
+const items = (w: VueWrapper, title: string) =>
+  section(w, title)
+    .findAll(".list-group-item")
+    .map((li) =>
+      li
+        .findAll(".fw-semibold, .small > div, .small.text-nowrap, .small.text-body-secondary")
+        .map((x) => x.text())
+        .join(" | "),
+    );
+function row(w: VueWrapper, title: string) {
+  const found = w.findAll(".bc-set").find((r) => r.get("h3").text().startsWith(title));
+  if (!found) {
+    throw new Error(`no row ${title}`);
+  }
+  return found;
+}
+const source = (w: VueWrapper, title: string) =>
+  row(w, title)
+    .get(".src")
+    .findAll(":scope > *")
+    .map((part) => part.text())
+    .join(" ");
+const bar = (w: VueWrapper) => w.get(".bc-savebar .grow").text();
+const dot = (w: VueWrapper, label: string) =>
+  w
+    .findAll(".bc-sidenav a")
+    .find((a) => a.text().startsWith(label))!
+    .find(".bc-dot");
+
+describe("Settings › Server", () => {
+  it("says how each part stands, how each worker last fared, and what the environment set", async () => {
+    const w = await open();
+    expect(items(w, "Health")).toEqual([
+      "BillCycle 1.0.0 | Up since Nov 30, 2:14 AM | Running",
+      "Database | MariaDB 11.4.2 at 10.0.4.12 answered in 2 ms. Its tables are up to date. | Running",
+      "Mail | Last sent today, 9:31 AM. | Running",
+    ]);
+    expect(items(w, "Workers")).toEqual([
+      "Mail | Sends what is in the outbox, and tries again when the server is down. Every 10 seconds. | Last run today, 4:59 PM | Sent: Choose a new password for BillCycle",
+      "Clean-up | Removes expired password reset links and sessions. Every hour. | Last run today, 4:00 PM | Done",
+    ]);
+    expect(w.find(".alert-danger").exists()).toBe(false);
+    expect(dot(w, "Server").classes()).toContain("ok");
+    expect(dot(w, "Sending mail").classes()).toContain("ok");
+
+    const env = (title: string) => row(w, title).get<HTMLInputElement>("input").element;
+    expect(env("Listen address").value).toBe("0.0.0.0:8080");
+    expect(source(w, "Listen address")).toBe("ADDR Set in the server's environment, so it is changed there");
+    expect(env("Public address").value).toBe("https://billing.harborpine.example");
+    expect(env("Running as").value).toBe("production");
+    expect(env("Log format").value).toBe("json");
+    expect(env("Database").value).toBe("10.0.4.12:3306/billcycle");
+    expect(row(w, "Database").get("p").text()).toBe(
+      "MariaDB here; MySQL, PostgreSQL and SQLite work too. The password is never shown.",
+    );
+    expect(source(w, "Database")).toBe(
+      "DB_DRIVER DB_HOST DB_PORT DB_NAME DB_USER DB_PASSWORD Set in the server's environment, so it is changed there",
+    );
+    expect(env("Secret key").value).toBe("Set · never shown");
+    expect(env("Trusted proxies").value).toBe("10.0.4.1");
+    expect([env("Development stand-ins").value, env("Development stand-ins").placeholder]).toEqual(["", "Not set"]);
+    expect(row(w, "Listen address").get("fieldset").attributes("disabled")).toBeDefined();
+  });
+
+  it("says mail is failing at the top, in Health, among the workers and in the side nav", async () => {
+    const w = await open(admin, failing());
+    const alarm = w.get(".alert-danger");
+    expect(alarm.text()).toContain(
+      "Mail is failing since 9:40 AM. Emails wait in the outbox, and go out once the mail server answers.",
+    );
+    expect(alarm.get("a").attributes("href")).toBe("/settings/mail");
+    expect(items(w, "Health")[2]).toBe(
+      "Mail | Could not reach mail.harborpine.example:587 since 9:40 AM: it did not answer in time. | Failing",
+    );
+    const mail = section(w, "Workers").findAll(".list-group-item")[0]!;
+    expect(mail.classes()).toContain("list-group-item-danger");
+    expect(items(w, "Workers")[0]).toContain(
+      "Last run today, 4:59 PM | Failing since 9:40 AM · mail waits in the outbox",
+    );
+    expect(dot(w, "Server").classes()).toContain("danger");
+    expect(dot(w, "Sending mail").classes()).toContain("danger");
+    expect(w.findAll(".bc-sidenav .visually-hidden").map((s) => s.text())).toEqual(["Failing", "Failing"]);
+  });
+
+  it("says a worker that is late, and what went wrong for one in trouble", async () => {
+    const w = await open(
+      admin,
+      report({
+        workers: [
+          worker("mail", { state: "warn", late: true, last_run_at: at(7, 16, 40) }),
+          worker("cleanup", {
+            state: "danger",
+            failing_since: at(6, 23, 0),
+            problem: "delete ended sessions: database is locked",
+          }),
+        ],
+        health: { mail: "ok", server: "danger" },
+      }),
+    );
+    expect(items(w, "Workers")[0]).toContain("Last run today, 4:40 PM | Late: it should have run again by now");
+    expect(items(w, "Workers")[1]).toContain(
+      "Last run today, 4:00 PM | Failing since yesterday, 11:00 PM | Delete ended sessions: database is locked",
+    );
+  });
+
+  it("says mail held for want of a server, mail written to the log, and a worker not run yet", async () => {
+    const r = report();
+    const w = await open(
+      admin,
+      report({
+        mail: { ...r.mail, state: "warn", held: true, last_sent_at: null, last_subject: "" },
+        workers: [worker("mail", { last_run_at: null }), worker("cleanup")],
+        environment: {
+          ...r.environment,
+          mail_sender: "log",
+          secret_key_set: false,
+          database_driver: "sqlite",
+          database: "billcycle.db",
+        },
+        database: { ...r.database, engine: "sqlite", version: "3.47.2", where: "billcycle.db", took_ms: 0 },
+      }),
+    );
+    expect(items(w, "Health").slice(1)).toEqual([
+      "Database | SQLite 3.47.2 in billcycle.db answered in under 1 ms. Its tables are up to date. | Running",
+      "Mail | Email waits in the outbox until Sending mail has a server and an address to send from. | Needs a look",
+    ]);
+    expect(items(w, "Workers")[0]).toContain("Every 10 seconds. | Not run yet");
+    expect(row(w, "Secret key").get<HTMLInputElement>("input").element.value).toBe(
+      "Not set · the published development key",
+    );
+    expect(row(w, "Development stand-ins").get<HTMLInputElement>("input").element.value).toBe("MAIL_SENDER=log");
+    expect(source(w, "Database")).toBe("DB_DRIVER DB_NAME Set in the server's environment, so it is changed there");
+  });
+
+  it("checks again at Check now, and every minute on its own", async () => {
+    const w = await open();
+    answer("GET /api/v1/admin/server", () => json(report()));
+    const check = w.findAll("button").find((b) => b.text() === "Check now")!;
+    await check.trigger("click");
+    await flushPromises();
+    expect(calls("GET /api/v1/admin/server")).toHaveLength(2);
+
+    // A minute on, mail has started failing: the page says so, and reads the settings again too.
+    answer("GET /api/v1/admin/server", () => json(failing()));
+    answer("GET /api/v1/admin/settings", () => json(view()));
+    vi.advanceTimersByTime(60_000);
+    await flushPromises();
+    expect(calls("GET /api/v1/admin/server")).toHaveLength(3);
+    expect(calls("GET /api/v1/admin/settings")).toHaveLength(2);
+    expect(w.get(".alert-danger").text()).toContain("Mail is failing since 9:40 AM.");
+    expect(dot(w, "Server").classes()).toContain("danger");
+
+    // A check that fails keeps what the last one said, and says it could not check.
+    answer("GET /api/v1/admin/server", () => json({ error: "Something went wrong.", code: "internal" }, 500));
+    await check.trigger("click");
+    await flushPromises();
+    expect(section(w, "Health").text()).toContain("Could not check again: Something went wrong.");
+    expect(items(w, "Health")[2]).toContain("Failing");
+  });
+
+  it("turns debug on for an hour, warns while it is on, and says when it ends", async () => {
+    const w = await open();
+    expect(source(w, "Log level")).toBe("Default: info");
+    expect(row(w, "Log level").findAll("select")).toHaveLength(1);
+    expect(w.find(".alert-warning").exists()).toBe(false);
+
+    await row(w, "Log level").get("select").setValue("debug");
+    const selects = row(w, "Log level").findAll("select");
+    expect(selects).toHaveLength(2);
+    expect(selects[1]!.findAll("option").map((o) => o.text())).toEqual([
+      "Back to info after 1 hour",
+      "Back to info after 1 day",
+      "Until changed",
+    ]);
+    expect((selects[1]!.element as HTMLSelectElement).value).toBe("1h");
+    expect(source(w, "Log level")).toBe("Not saved yet · was info");
+    expect(w.get(".alert-warning").text()).toBe(
+      "Debug logs hold customers' names and email addresses. Keep it on only while you need it.",
+    );
+    expect(bar(w)).toBe("1 unsaved change");
+
+    const stamp = { at: at(7, 17, 0), by: "Sam Ortiz" };
+    answer("PATCH /api/v1/admin/settings/server", () =>
+      json({
+        changed: ["log_level"],
+        cleared: [],
+        settings: view({ log_level: { value: "debug", changed: stamp } }, at(7, 18, 0)),
+      }),
+    );
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    const [, init] = calls("PATCH /api/v1/admin/settings/server")[0]!;
+    expect(JSON.parse(String(init!.body))).toEqual({ log_level: "debug" });
+    expect(source(w, "Log level")).toBe("Changed by Sam Ortiz, Dec 7 · default info Reset");
+    expect(row(w, "Log level").get(".form-text").text()).toBe("Goes back to info at 6:00 PM.");
+    expect(w.find(".alert-warning").exists()).toBe(true);
+    expect(bar(w)).toBe("Every change here is saved when you press Save, and logged under Activity.");
+  });
+
+  it("says debug that lasts a day ends tomorrow, and how long it lasted once changed", async () => {
+    const stamp = { at: at(7, 9, 0), by: "Sam Ortiz" };
+    const w = await open(
+      admin,
+      report(),
+      view({ log_level: { value: "debug", changed: stamp }, debug_for: { value: "24h", changed: stamp } }, at(8, 9, 0)),
+    );
+    expect(row(w, "Log level").get(".form-text").text()).toBe("Goes back to info on Dec 8 at 9:00 AM.");
+    await row(w, "Log level").get("select").setValue("info");
+    expect(source(w, "Log level")).toBe("Not saved yet · was debug for 1 day");
+    expect(row(w, "Log level").find(".form-text").exists()).toBe(false);
+  });
+
+  it("is read-only for a role that may only look, and locked when LOG_LEVEL decides it", async () => {
+    let w = await open(billing);
+    expect(w.get("form fieldset").attributes("disabled")).toBeDefined();
+    expect(bar(w)).toBe("Your role can look at these settings, not change them.");
+    w.unmount();
+    wrapper = null;
+
+    w = await open(admin, report(), view({ log_level: { value: "debug", default: "debug", pinned: "LOG_LEVEL" } }));
+    expect(source(w, "Log level")).toBe("LOG_LEVEL Set in the server's environment, so it is changed there");
+    expect(row(w, "Log level").get("fieldset").attributes("disabled")).toBeDefined();
+  });
+
+  it("says the first report that fails", async () => {
+    useAdminSessionStore().me = admin;
+    answer("GET /api/v1/admin/settings", () => json(view()));
+    answer("GET /api/v1/admin/server", () => json({ error: "Something went wrong.", code: "internal" }, 500));
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: ["general", "mail", "team", "roles", "server"].map((n) => ({
+        path: `/settings/${n}`,
+        name: `admin-settings-${n}`,
+        component: Blank,
+      })),
+    });
+    await router.push("/settings/server");
+    wrapper = mount(ServerView, { global: { plugins: [router] } });
+    await flushPromises();
+    expect(wrapper.get(".alert-danger").text()).toBe("Something went wrong.");
+    expect(wrapper.findAll("section.card").map((s) => s.get("h2").text())).toEqual(["Logging"]);
+  });
+});

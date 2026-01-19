@@ -19,6 +19,7 @@
 package settings
 
 import (
+	"context"
 	"encoding/json"
 	"time"
 
@@ -29,6 +30,7 @@ import (
 	"github.com/billcycle/billcycle/services/mail"
 	settingsvc "github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
+	"github.com/billcycle/billcycle/services/status"
 )
 
 // Handler serves the settings.
@@ -39,21 +41,30 @@ type Handler struct {
 	staff *staff.Service
 	// mail sends Sending mail's test.
 	mail *mail.Service
+	// status says how the sections that report on something stand, for the
+	// dots in the side nav.
+	status *status.Service
 }
 
 // NewHandler returns the handler.
-func NewHandler(s *settingsvc.Service, st *staff.Service, m *mail.Service) *Handler {
-	return &Handler{settings: s, staff: st, mail: m}
+func NewHandler(s *settingsvc.Service, st *staff.Service, m *mail.Service, ss *status.Service) *Handler {
+	return &Handler{settings: s, staff: st, mail: m, status: ss}
 }
 
 // settingsResponse is every setting, a section at a time, in the order admin
 // shows them, and how the sections that connect to something stand.
 type settingsResponse struct {
 	Sections []sectionResponse `json:"sections"`
-	// Health is, by section, "ok" or "warn", for the dot beside it in the
-	// settings' side nav: mail warns while the outbox is held for want of a
-	// server or an address to send from.
+	// Health is, by section, "ok", "warn" or "danger", for the dot beside it
+	// in the settings' side nav: mail warns while the outbox is held for want
+	// of a server or an address to send from, and fails while the mail server
+	// does; the server warns or fails with mail, or with any worker that is
+	// late or failing (services/status).
 	Health map[string]string `json:"health"`
+	// DebugEndsAt is when debug logging goes back to the default level on
+	// its own, which Settings › Server says beside the level; null when the
+	// level is not debug, or debug lasts until it is changed.
+	DebugEndsAt *time.Time `json:"debug_ends_at"`
 }
 
 type sectionResponse struct {
@@ -136,15 +147,15 @@ type mailTestResponse struct {
 }
 
 // view is every setting as admin shows it.
-func (h *Handler) view() settingsResponse {
-	v := h.settings.View()
-	mailHealth := "ok"
-	if h.mail.Held() {
-		mailHealth = "warn"
+func (h *Handler) view(ctx context.Context) (settingsResponse, error) {
+	dots, err := h.status.Dots(ctx)
+	if err != nil {
+		return settingsResponse{}, err
 	}
-	out := settingsResponse{
-		Sections: make([]sectionResponse, 0, len(v.Sections)),
-		Health:   map[string]string{settingsvc.SectionMail: mailHealth},
+	v := h.settings.View()
+	out := settingsResponse{Sections: make([]sectionResponse, 0, len(v.Sections)), Health: dots}
+	if ends, ok := h.settings.DebugEnds(); ok {
+		out.DebugEndsAt = &ends
 	}
 	for _, s := range v.Sections {
 		sr := sectionResponse{Name: s.Name, Settings: make([]settingResponse, 0, len(s.Settings))}
@@ -161,7 +172,7 @@ func (h *Handler) view() settingsResponse {
 		}
 		out.Sections = append(out.Sections, sr)
 	}
-	return out
+	return out, nil
 }
 
 // save saves the changes to section the request sends, the settings by their
@@ -179,7 +190,12 @@ func (h *Handler) save(c *gin.Context, section string) {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, savedResponse{Changed: orEmpty(saved.Changed), Cleared: orEmpty(saved.Cleared), Settings: h.view()})
+	view, err := h.view(c.Request.Context())
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	response.OK(c, savedResponse{Changed: orEmpty(saved.Changed), Cleared: orEmpty(saved.Cleared), Settings: view})
 }
 
 // orEmpty is list, or an empty one for none, which JSON writes as [] rather

@@ -1,0 +1,349 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Package status says how the server stands, for Settings › Server: whether
+// the database and mail answer, how each worker last fared, and what the
+// environment set before the database could be read.
+//
+// Each report asks again, as the page's Check now promises: the database is
+// pinged and its tables looked for every time. The side nav's dots read only
+// what costs next to nothing (Dots), as every settings page asks for them.
+package status
+
+import (
+	"context"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/config"
+	"github.com/billcycle/billcycle/db"
+	"github.com/billcycle/billcycle/migrations"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/jobs"
+	"github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/settings"
+	"github.com/billcycle/billcycle/services/staff"
+)
+
+// The states a part or a worker is in, which admin draws as a dot and a word.
+// They are API contract: add freely, never repurpose.
+const (
+	// OK is running as it should.
+	OK = "ok"
+	// Warn needs a look: mail held for want of a server, or a worker that
+	// has not run for far longer than it should.
+	Warn = "warn"
+	// Danger is failing: the database missing what this version needs, or a
+	// worker meeting trouble at every try.
+	Danger = "danger"
+)
+
+// A worker is late once it has not run for lateAfter of its intervals, and
+// never sooner than lateAtLeast: the mail worker, which looks every ten
+// seconds, is busy for longer than that whenever the outbox is full.
+const (
+	lateAfter   = 3
+	lateAtLeast = 5 * time.Minute
+)
+
+// Schedule is a worker, by the name it records its runs under, and how often
+// it runs.
+type Schedule struct {
+	Name  string
+	Every time.Duration
+}
+
+// Workers are the workers Settings › Server lists, in its order.
+var Workers = []Schedule{
+	{Name: jobs.Mail, Every: mail.Poll},
+	{Name: jobs.Cleanup, Every: staff.SweepEvery},
+}
+
+// Mailer says whether the outbox is held for want of a mail server, or an
+// address to send from (mail.Service).
+type Mailer interface {
+	Held() bool
+}
+
+// Options configure the service.
+type Options struct {
+	// Config is the environment, as main read it.
+	Config config.Config
+	// StartedAt is when this server started.
+	StartedAt time.Time
+	// Now is the clock; nil means db.Now.
+	Now func() time.Time
+}
+
+// Service reports how the server stands.
+type Service struct {
+	db   *gorm.DB
+	runs *jobs.Runs
+	mail Mailer
+	opts Options
+	now  func() time.Time
+}
+
+// New returns the service.
+func New(gdb *gorm.DB, runs *jobs.Runs, m Mailer, opts Options) *Service {
+	now := opts.Now
+	if now == nil {
+		now = db.Now
+	}
+	return &Service{db: gdb, runs: runs, mail: m, opts: opts, now: now}
+}
+
+// Report is how the server stands.
+type Report struct {
+	// Version is BillCycle's, and StartedAt when this server started.
+	Version   string
+	StartedAt time.Time
+	// CheckedAt is when the report was made.
+	CheckedAt   time.Time
+	Database    Database
+	Mail        Mail
+	Workers     []Worker
+	Environment Environment
+	// Health are the side nav's dots as of this report (Dots), for the page
+	// to keep them as current as itself.
+	Health map[string]string
+}
+
+// Database is how the database answered.
+type Database struct {
+	State string
+	// Engine is postgres, mysql, mariadb or sqlite, and Version its version
+	// (db.Describe); both "" when it did not say.
+	Engine  string
+	Version string
+	// Where is its host, or the name of SQLite's file, whose whole path the
+	// environment's Database says.
+	Where string
+	// Took is how long it took to answer.
+	Took time.Duration
+	// Missing are the tables, and the columns as table.column, this version
+	// needs and does not find, which only a database built by another
+	// version or changed by hand lacks.
+	Missing []string
+	// Problem is why it did not answer; "" when it did.
+	Problem string
+}
+
+// Mail is how email is leaving.
+type Mail struct {
+	State string
+	// Held is the outbox held for want of a mail server, or an address to
+	// send from.
+	Held bool
+	// FailingSince and Problem are the trouble the mail worker is in: the
+	// server down, or refusing it (services/jobs). Nil and "" for none.
+	FailingSince *time.Time
+	Problem      string
+	// LastSentAt and LastSubject are the last email a mail server took; nil
+	// and "" before the first.
+	LastSentAt  *time.Time
+	LastSubject string
+	// Queued are the emails waiting in the outbox.
+	Queued int64
+}
+
+// Worker is how a worker last fared, on whichever instance ran it last.
+type Worker struct {
+	Schedule
+	State string
+	// LastRunAt is when it last ran; nil before its first run.
+	LastRunAt *time.Time
+	// FailingSince and Problem are the trouble it is in; nil and "" for none.
+	FailingSince *time.Time
+	Problem      string
+	// Late is a worker that has not run for far longer than it should, as a
+	// worker stopped by a fault would not.
+	Late bool
+}
+
+// Environment is what the server's environment set, which the server reads
+// before it can reach the database, and which only the environment changes.
+type Environment struct {
+	Addr      string
+	PublicURL string
+	AppEnv    string
+	LogFormat string
+	// DatabaseDriver is sqlite, mysql or postgres (DB_DRIVER), and Database
+	// where it is, without the user or the password.
+	DatabaseDriver string
+	Database       string
+	// SecretKeySet is whether SECRET_KEY is: a development server without
+	// it seals with a key that is published (config.DevelopmentSecretKey).
+	SecretKeySet   bool
+	TrustedProxies []string
+	MailSender     string
+}
+
+// Report asks each part how it stands.
+func (s *Service) Report(ctx context.Context) (Report, error) {
+	database := s.database(ctx)
+	runs, err := s.runs.All(ctx)
+	if err != nil {
+		return Report{}, err
+	}
+	m, err := s.mailReport(ctx, runs[jobs.Mail])
+	if err != nil {
+		return Report{}, err
+	}
+	now := s.now()
+	workers := s.workers(runs, now)
+	return Report{
+		Version: s.opts.Config.App.Version, StartedAt: s.opts.StartedAt, CheckedAt: now,
+		Database: database, Mail: m, Workers: workers, Environment: s.environment(), Health: dots(m.State, workers),
+	}, nil
+}
+
+// Dots are how the settings sections that report on something stand, for
+// the dot beside each in the side nav, by section: Sending mail by mail
+// alone, and Server by mail and every worker. The database is left to the
+// page, as asking it costs more than a dot is worth.
+func (s *Service) Dots(ctx context.Context) (map[string]string, error) {
+	runs, err := s.runs.All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return dots(mailState(s.mail.Held(), runs[jobs.Mail]), s.workers(runs, s.now())), nil
+}
+
+// dots are the side nav's dots, from how mail stands and how each worker
+// last fared.
+func dots(mail string, workers []Worker) map[string]string {
+	server := mail
+	for _, w := range workers {
+		server = worse(server, w.State)
+	}
+	return map[string]string{settings.SectionMail: mail, settings.SectionServer: server}
+}
+
+// database pings the database, asks what it is, and looks for what this
+// version needs in it. A database that does not answer is a state to report,
+// not a failure to make the report: the page says so.
+func (s *Service) database(ctx context.Context) Database {
+	cfg := s.opts.Config.Database
+	d := Database{State: OK, Where: cfg.Host}
+	if cfg.Driver == config.DriverSQLite {
+		d.Where = filepath.Base(cfg.Name)
+	}
+	pool, err := s.db.DB()
+	if err == nil {
+		start := time.Now()
+		err = pool.PingContext(ctx)
+		d.Took = time.Since(start)
+	}
+	if err == nil {
+		var engine db.Engine
+		engine, err = db.Describe(ctx, s.db)
+		d.Engine, d.Version = engine.Name, engine.Version
+	}
+	if err != nil {
+		d.State, d.Problem = Danger, err.Error()
+		return d
+	}
+	gdb := s.db.WithContext(ctx)
+	d.Missing = append(migrations.MissingTables(gdb), migrations.MissingColumns(gdb)...)
+	if len(d.Missing) > 0 {
+		d.State = Danger
+	}
+	return d
+}
+
+// mailReport is how email is leaving, run being how the mail worker last
+// fared.
+func (s *Service) mailReport(ctx context.Context, run models.JobRun) (Mail, error) {
+	m := Mail{Held: s.mail.Held(), FailingSince: run.FailingSince, Problem: run.Problem}
+	m.State = mailState(m.Held, run)
+	var last []models.Email
+	if err := s.db.WithContext(ctx).Where("status = ?", models.EmailSent).
+		Order("sent_at DESC").Order("id DESC").Limit(1).Find(&last).Error; err != nil {
+		return Mail{}, fmt.Errorf("find the last email sent: %w", err)
+	}
+	if len(last) == 1 {
+		m.LastSentAt, m.LastSubject = last[0].SentAt, last[0].Subject
+	}
+	if err := s.db.WithContext(ctx).Model(&models.Email{}).Where("status = ?", models.EmailQueued).
+		Count(&m.Queued).Error; err != nil {
+		return Mail{}, fmt.Errorf("count the emails waiting: %w", err)
+	}
+	return m, nil
+}
+
+// mailState is mail failing while its worker is in trouble, and needing a
+// look while the outbox is held.
+func mailState(held bool, run models.JobRun) string {
+	switch {
+	case run.FailingSince != nil:
+		return Danger
+	case held:
+		return Warn
+	}
+	return OK
+}
+
+// workers are how each worker last fared, from runs, in the order the page
+// lists them. A worker is counted late from when it last ran or this server
+// started, whichever came later, so that one stopped with the server is not
+// late the moment the server starts again.
+func (s *Service) workers(runs map[string]models.JobRun, now time.Time) []Worker {
+	out := make([]Worker, 0, len(Workers))
+	for _, sched := range Workers {
+		w := Worker{Schedule: sched, State: OK}
+		since := s.opts.StartedAt
+		if run, ok := runs[sched.Name]; ok {
+			w.LastRunAt = new(run.LastRunAt)
+			w.FailingSince, w.Problem = run.FailingSince, run.Problem
+			if run.LastRunAt.After(since) {
+				since = run.LastRunAt
+			}
+		}
+		w.Late = now.Sub(since) > max(lateAfter*sched.Every, lateAtLeast)
+		switch {
+		case w.FailingSince != nil:
+			w.State = Danger
+		case w.Late:
+			w.State = Warn
+		}
+		out = append(out, w)
+	}
+	return out
+}
+
+// environment is what the environment set, as the page shows it: never the
+// secret key, nor the database's user or password.
+func (s *Service) environment() Environment {
+	c := s.opts.Config
+	return Environment{
+		Addr: c.Server.Addr, PublicURL: c.App.PublicURL, AppEnv: c.App.Env, LogFormat: c.App.LogFormat,
+		DatabaseDriver: c.Database.Driver, Database: c.Database.Where(),
+		SecretKeySet:   len(c.App.SecretKey) > 0,
+		TrustedProxies: slices.Clone(c.Server.TrustedProxies),
+		MailSender:     c.App.MailSender,
+	}
+}
+
+// worse is whichever of two states needs more attention.
+func worse(a, b string) string {
+	rank := map[string]int{OK: 0, Warn: 1, Danger: 2}
+	if rank[b] > rank[a] {
+		return b
+	}
+	return a
+}

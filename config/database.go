@@ -149,6 +149,26 @@ func (d DatabaseConfig) Redacted() string {
 	return d.buildDSN("xxxxx")
 }
 
+// Where is the database as Settings › Server shows it: the file for SQLite,
+// and host:port/name for any other. It never holds the user or the password.
+func (d DatabaseConfig) Where() string {
+	if d.Driver == DriverSQLite {
+		return d.Name
+	}
+	return net.JoinHostPort(d.Host, d.port()) + "/" + d.Name
+}
+
+// port is DB_PORT, or the engine's own when it is not set.
+func (d DatabaseConfig) port() string {
+	switch {
+	case d.Port != "":
+		return d.Port
+	case d.Driver == DriverPostgres:
+		return "5432"
+	}
+	return "3306"
+}
+
 func (d DatabaseConfig) buildDSN(password string) string {
 	switch d.Driver {
 	case DriverSQLite:
@@ -160,23 +180,15 @@ func (d DatabaseConfig) buildDSN(password string) string {
 			"&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)"
 
 	case DriverMySQL:
-		port := d.Port
-		if port == "" {
-			port = "3306"
-		}
 		// parseTime makes the driver return time.Time rather than []byte, and
 		// loc=UTC with a UTC NowFunc on the GORM side keeps timestamps in UTC
 		// end to end regardless of the host's timezone.
 		return fmt.Sprintf(
 			"%s:%s@tcp(%s:%s)/%s?charset=utf8mb4&parseTime=True&loc=UTC&timeout=5s&readTimeout=30s&writeTimeout=30s",
-			d.User, password, d.Host, port, d.Name,
+			d.User, password, d.Host, d.port(), d.Name,
 		)
 
 	case DriverPostgres:
-		port := d.Port
-		if port == "" {
-			port = "5432"
-		}
 		sslMode := d.SSLMode
 		if sslMode == "" {
 			sslMode = "disable"
@@ -186,7 +198,7 @@ func (d DatabaseConfig) buildDSN(password string) string {
 		u := url.URL{
 			Scheme: "postgres",
 			User:   url.UserPassword(d.User, password),
-			Host:   net.JoinHostPort(d.Host, port),
+			Host:   net.JoinHostPort(d.Host, d.port()),
 			Path:   "/" + d.Name,
 		}
 		q := url.Values{}

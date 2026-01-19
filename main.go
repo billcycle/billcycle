@@ -41,14 +41,18 @@ import (
 	"github.com/billcycle/billcycle/api/metrics"
 	"github.com/billcycle/billcycle/api/ui"
 	"github.com/billcycle/billcycle/config"
+	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/initializers"
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/migrations"
+	"github.com/billcycle/billcycle/services/home"
+	"github.com/billcycle/billcycle/services/jobs"
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/ratelimit"
 	"github.com/billcycle/billcycle/services/secrets"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
+	"github.com/billcycle/billcycle/services/status"
 
 	// The time zones, in the binary. The image is built on scratch, which has
 	// no zone files, and without them every zone but UTC would be refused as
@@ -203,6 +207,9 @@ func run() error {
 // listener — and stop it by cancelling a context, rather than by sending itself
 // a signal.
 func runContext(ctx context.Context) error {
+	// When this server started, which Settings › Server says, and from which
+	// a worker that has not run yet is counted late.
+	started := db.Now()
 	if err := initializers.LoadEnv(""); err != nil {
 		return err
 	}
@@ -286,6 +293,10 @@ func runContext(ctx context.Context) error {
 		logLevel.Set(saved.Level())
 	}
 
+	// How each worker last fared, which each records as it runs, for
+	// Settings › Server.
+	runs := jobs.New(gdb, jobs.Options{}, log)
+
 	// Email: queued with the change it is about, and handed to the mail
 	// server by the worker, which goes by Settings › Sending mail.
 	renderer, err := mail.NewRenderer(cfg.App.PublicURL, store.Current)
@@ -293,7 +304,7 @@ func runContext(ctx context.Context) error {
 		return err
 	}
 	outbox := mail.NewOutbox(keys, renderer, nil)
-	mailer := mail.NewWorker(gdb, keys, renderer, mail.WorkerOptions{}, log)
+	mailer := mail.NewWorker(gdb, keys, renderer, mail.WorkerOptions{Runs: runs}, log)
 	outbox.OnQueue(mailer.Nudge)
 	configureMail := func(v settings.Values) {
 		mailer.Configure(mail.DeliveryFor(cfg.App.MailSender, cfg.App.PublicURL, v, log))
@@ -302,6 +313,10 @@ func runContext(ctx context.Context) error {
 	mailService := mail.NewService(gdb, renderer, mailer,
 		mail.ServiceOptions{Sender: cfg.App.MailSender, PublicURL: cfg.App.PublicURL}, log)
 
+	// How the server stands, for Settings › Server: the database, mail, the
+	// workers' runs, and the environment main has read.
+	serverStatus := status.New(gdb, runs, mailService, status.Options{Config: cfg, StartedAt: started})
+
 	reg := metrics.NewRegistry(Version)
 
 	// Wrong passwords are counted by address in memory, shared by whatever
@@ -309,8 +324,12 @@ func runContext(ctx context.Context) error {
 	// once.
 	limits := ratelimit.NewMemory(nil)
 	staffService := staff.New(gdb, staff.Options{
-		Limits: limits, Mailer: outbox, ResetURL: cfg.App.PublicURL + ui.AdminPath + "/reset",
+		Limits: limits, Mailer: outbox, ResetURL: cfg.App.PublicURL + ui.AdminPath + "/reset", Runs: runs,
 	}, log)
+
+	// What admin's home page shows: the business, and how far setting it up
+	// has come.
+	homeService := home.New(store, mailService, staffService)
 
 	deps := api.Deps{
 		Config:   cfg,
@@ -320,6 +339,8 @@ func runContext(ctx context.Context) error {
 		Staff:    staffService,
 		Settings: store,
 		Mail:     mailService,
+		Status:   serverStatus,
+		Home:     homeService,
 	}
 
 	r := newEngine(cfg, log, reg)

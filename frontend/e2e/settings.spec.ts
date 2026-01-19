@@ -2,7 +2,7 @@
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 
 import { newEmail } from "./mail";
-import { ADDRESS, ADMIN } from "./server";
+import { ADDRESS, ADMIN, PORT } from "./server";
 
 // Settings › General, saved and read back through the real server, and a test of Sending mail, which the server writes
 // to its log as a development server writes all email. One server serves every test in both browsers
@@ -142,4 +142,24 @@ test("a test of Sending mail is written to the server's log, and says so", async
   const email = await newEmail(to);
   expect(email.subject).toBe("A test from BillCycle");
   expect(email.text).toContain(`${ADMIN.name} sent this test from Settings › Sending mail`);
+});
+
+test("an Admin sees how the server stands, with the level the environment sets locked", async ({ page }) => {
+  await page.goto("/admin/settings/server");
+  await signIn(page, ADMIN.username, ADMIN.password);
+  await expect(page.getByRole("heading", { level: 2, name: "Server", exact: true })).toBeVisible();
+  const card = (title: string) =>
+    page.locator("section.card").filter({ has: page.getByRole("heading", { level: 2, name: title, exact: true }) });
+  const item = (title: string, name: string) => card(title).locator(".list-group-item").filter({ hasText: name });
+  await expect(item("Health", "Database")).toContainText("Its tables are up to date.");
+  await expect(item("Health", "Mail")).toContainText("Running");
+  await expect(card("Workers").locator(".list-group-item")).toHaveCount(2);
+  await page.getByRole("button", { name: "Check now" }).click();
+  await expect(item("Health", "Database")).toContainText("Running");
+
+  // The server under test is given LOG_LEVEL, which decides the level: the page shows it locked, and where it is set.
+  const level = row(page, "Log level");
+  await expect(level.getByRole("combobox")).toBeDisabled();
+  await expect(level.locator(".src")).toContainText("LOG_LEVEL");
+  await expect(row(page, "Listen address").getByRole("textbox")).toHaveValue(`127.0.0.1:${PORT}`);
 });

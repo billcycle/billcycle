@@ -16,6 +16,8 @@ package db_test
 import (
 	"context"
 	"errors"
+	"os"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -64,6 +66,24 @@ func TestName(t *testing.T) {
 	}
 	if got != 1 {
 		t.Fatalf("%d dialect predicates were true for %q, want exactly 1", got, name)
+	}
+}
+
+// Describe names the engine the tests run on, MariaDB apart from MySQL, and
+// a version that is a number.
+func TestDescribe(t *testing.T) {
+	gdb := setup(t)
+	engine, err := db.Describe(t.Context(), gdb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"": db.SQLite, "sqlite": db.SQLite, "postgres": db.Postgres, "mysql": db.MySQL,
+		"mariadb": db.MariaDB}[os.Getenv(testsupport.EnvDialect)]
+	if engine.Name != want {
+		t.Fatalf("engine %q, want %q", engine.Name, want)
+	}
+	if !regexp.MustCompile(`^[0-9]+(\.[0-9]+)+$`).MatchString(engine.Version) {
+		t.Fatalf("version %q is not a number", engine.Version)
 	}
 }
 

@@ -223,6 +223,7 @@ func TestWhoReachesWhat(t *testing.T) {
 	}{
 		{route{http.MethodGet, "/api/v1/admin/session"}, map[string]int{"admin": 200, "billing": 200, "staff": 200, "viewer": 200}},
 		{route{http.MethodGet, "/api/v1/admin/profile/sessions"}, map[string]int{"admin": 200, "billing": 200, "staff": 200, "viewer": 200}},
+		{route{http.MethodGet, "/api/v1/admin/home"}, map[string]int{"admin": 200, "billing": 200, "staff": 200, "viewer": 200}},
 		{route{http.MethodGet, "/api/v1/admin/team"}, map[string]int{"admin": 200, "billing": 200, "viewer": 200}},
 		{route{http.MethodGet, "/api/v1/admin/roles"}, map[string]int{"admin": 200, "billing": 200, "viewer": 200}},
 		{route{http.MethodPost, "/api/v1/admin/team"}, map[string]int{"admin": 422}},

@@ -37,9 +37,13 @@ export const adminRoutes: RouteRecordRaw[] = [
     component: () => import("@/components/AdminLayout.vue"),
     meta: { signedIn: true },
     children: [
-      // Admin's home comes with the pages it leads to. Until then signing in lands on your profile, the one page every
-      // role can open.
-      { path: "", name: "admin-home", redirect: { name: "admin-profile" } },
+      // Where signing in lands, for every role.
+      {
+        path: "",
+        name: "admin-home",
+        component: () => import("@/features/home/HomeView.vue"),
+        meta: { title: "home.title" },
+      },
       {
         path: "profile",
         name: "admin-profile",
@@ -94,6 +98,16 @@ export const adminRoutes: RouteRecordRaw[] = [
           crumbs: [{ title: "settings.title", name: "admin-settings" }],
         },
       },
+      {
+        path: "settings/server",
+        name: "admin-settings-server",
+        component: () => import("@/features/settings/ServerView.vue"),
+        meta: {
+          title: "settings.server",
+          permission: "settings.read",
+          crumbs: [{ title: "settings.title", name: "admin-settings" }],
+        },
+      },
     ],
   },
   // Every system page is drawn in the bare shell, so admin's is the site's own page, in admin's words.
@@ -103,5 +117,13 @@ export const adminRoutes: RouteRecordRaw[] = [
     component: () => import("@/views/NotFoundView.vue"),
     props: { admin: true },
     meta: { title: "notFound.title" },
+  },
+  // A page the person's role does not open, shown at the address asked for (router/adminGuards.ts). It is reached only
+  // by name: an address typed in finds the page it names, or the one above.
+  {
+    path: "/:pathMatch(.*)*",
+    name: "admin-no-access",
+    component: () => import("@/views/NoAccessView.vue"),
+    meta: { title: "noAccess.title" },
   },
 ];

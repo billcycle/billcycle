@@ -34,6 +34,9 @@ export interface SettingsForm {
   changes: ComputedRef<Changes>;
   // health is how the connected sections stand, as the server last said, for the side nav's dots.
   health: ComputedRef<Record<string, Health> | null>;
+  // debugEndsAt is when debug logging goes back to the default level on its own, as the server last said (Settings ›
+  // Server); null when it does not.
+  debugEndsAt: ComputedRef<string | null>;
   // cleared are the secrets the last save removed because the server they were typed for changed.
   cleared: Ref<string[]>;
   busy: Ref<boolean>;
@@ -134,6 +137,7 @@ export function useSettingsForm(section: SectionName): SettingsForm {
     isDirty: (name) => dirty.value.includes(name),
     changes,
     health: computed(() => view.value?.health ?? null),
+    debugEndsAt: computed(() => view.value?.debug_ends_at ?? null),
     cleared,
     busy,
     refused,

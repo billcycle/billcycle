@@ -10,7 +10,8 @@ import { shortDay } from "@/utils/dates";
 // control is the slot's, given the IDs of the row's title and help to name and describe it by.
 //
 // Where the value came from is said one of five ways, the first that holds:
-//   the server's environment decides it (pinned), with the variable's name;
+//   the server's environment decides it (pinned), with the variable's name, or the row shows what the environment
+//   set rather than a setting (env), with the name of each variable that sets it;
 //   it is changed and not saved yet, and what it was;
 //   it was typed in and has no default to go back to (required, or a default of nothing that means nothing): who set
 //   it, and when;
@@ -19,7 +20,8 @@ import { shortDay } from "@/utils/dates";
 //   it is its default, and what that is.
 // A row whose value is said some other way (a figure counted from the records) gives the source slot instead.
 //
-// A setting the environment decides cannot be changed here, so its control is turned off.
+// A setting the environment decides cannot be changed here, so its control is turned off; so is a row of what the
+// environment set.
 const props = withDefaults(
   defineProps<{
     title: string;
@@ -40,6 +42,9 @@ const props = withDefaults(
     // Its default is nothing, and nothing means something to go back to: no mail server, or the business's own name
     // as who mail is from. Changed, it says who changed it and offers Reset, as a row with any other default does.
     resettable?: boolean;
+    // The variables in the server's environment that set what the row shows, for a row of what the environment set
+    // rather than of a setting (Settings › Server).
+    env?: string[];
   }>(),
   {
     help: "",
@@ -51,6 +56,7 @@ const props = withDefaults(
     recent: false,
     wide: false,
     resettable: false,
+    env: () => [],
   },
 );
 const emit = defineEmits<{ reset: [] }>();
@@ -59,9 +65,10 @@ const titleId = useId();
 const helpId = useId();
 const errorId = useId();
 
-type Source = "pinned" | "dirty" | "set" | "changed" | "default" | "";
+type Source = "env" | "pinned" | "dirty" | "set" | "changed" | "default" | "";
 const source = computed<Source>(() => {
   const s = props.setting;
+  if (props.env.length > 0) return "env";
   if (s?.pinned) return "pinned";
   if (props.dirty) return "dirty";
   if (!s) return "";
@@ -70,10 +77,11 @@ const source = computed<Source>(() => {
 });
 const when = computed(() => (props.setting?.changed ? shortDay(props.setting.changed.at) : ""));
 const describedBy = computed(() => [props.help ? helpId : "", props.error ? errorId : ""].filter(Boolean).join(" "));
+const locked = computed(() => props.env.length > 0 || !!props.setting?.pinned);
 </script>
 
 <template>
-  <div class="bc-set" :class="{ dirty, pinned: !!setting?.pinned, wide }">
+  <div class="bc-set" :class="{ dirty, pinned: locked, wide }">
     <div class="min-w-0">
       <h3>
         <span :id="titleId">{{ title }}</span>
@@ -84,13 +92,19 @@ const describedBy = computed(() => [props.help ? helpId : "", props.error ? erro
       <p v-if="help" :id="helpId">{{ help }}</p>
     </div>
     <div class="min-w-0">
-      <fieldset class="min-w-0" :disabled="!!setting?.pinned">
+      <fieldset class="min-w-0" :disabled="locked">
         <slot :labelledby="titleId" :describedby="describedBy || undefined" :invalid="!!error" />
       </fieldset>
       <div v-if="error" :id="errorId" class="invalid-feedback d-block">{{ error }}</div>
       <div v-if="$slots.source || source" class="src">
         <slot name="source">
-          <template v-if="source === 'pinned'">
+          <template v-if="source === 'env'">
+            <span v-for="name in env" :key="name" class="bc-envtag">
+              <i class="bi bi-lock-fill" aria-hidden="true"></i>{{ name }}
+            </span>
+            <span>{{ t("settings.source.env") }}</span>
+          </template>
+          <template v-else-if="source === 'pinned'">
             <span class="bc-envtag"><i class="bi bi-lock-fill" aria-hidden="true"></i>{{ setting?.pinned }}</span>
             <span>{{ t("settings.source.env") }}</span>
           </template>

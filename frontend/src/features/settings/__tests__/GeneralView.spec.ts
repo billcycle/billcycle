@@ -63,6 +63,7 @@ function view(change: Record<string, Partial<Setting>> = {}): Settings {
       { name: "server", settings: [text("log_level", "info", { default: "info", changed: null })] },
     ],
     health: { mail: "ok" },
+    debug_ends_at: null,
   };
 }
 
@@ -78,6 +79,7 @@ async function open(me: Staff = { ...sam, permissions: [...sam.permissions, "set
       { path: "/settings/mail", name: "admin-settings-mail", component: Blank },
       { path: "/settings/team", name: "admin-settings-team", component: Blank },
       { path: "/settings/roles", name: "admin-settings-roles", component: Blank },
+      { path: "/settings/server", name: "admin-settings-server", component: Blank },
     ],
   });
   await router.push("/settings/general");

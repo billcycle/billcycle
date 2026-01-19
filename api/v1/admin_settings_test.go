@@ -14,15 +14,19 @@
 package v1_test
 
 import (
+	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/jobs"
 )
 
 type settingBody struct {
@@ -47,7 +51,8 @@ type settingsBody struct {
 		Name     string        `json:"name"`
 		Settings []settingBody `json:"settings"`
 	} `json:"sections"`
-	Health map[string]string `json:"health"`
+	Health      map[string]string `json:"health"`
+	DebugEndsAt *time.Time        `json:"debug_ends_at"`
 }
 
 // setting is one setting of a view, by whole name.
@@ -171,6 +176,74 @@ func TestChangingGeneral(t *testing.T) {
 	// A Viewer may read them, not change them.
 	expect(t, a.do(request{method: http.MethodPatch, path: path, cookie: a.signIn("kim", kimPassword, computerUA),
 		body: map[string]any{"phone": "1"}}), http.StatusForbidden, "forbidden")
+}
+
+// How the server logs is an Admin's alone. Debug logging says when it ends,
+// a while after it was chosen.
+func TestChangingTheServer(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+	a.member("lee", "Lee Chen", models.RoleBilling, leePassword)
+	sam := a.signIn("sortiz", samPassword, computerUA)
+	path := "/api/v1/admin/settings/server"
+	type savedBody struct {
+		Changed  []string     `json:"changed"`
+		Settings settingsBody `json:"settings"`
+	}
+
+	rec := a.do(request{method: http.MethodPatch, path: path, cookie: sam, body: map[string]any{
+		"log_level": "debug", "debug_for": "24h",
+	}})
+	expect(t, rec, http.StatusOK, "")
+	saved := decode[savedBody](t, rec)
+	if strings.Join(saved.Changed, ",") != "log_level,debug_for" {
+		t.Fatalf("changed: %s", rec.Body)
+	}
+	level := saved.Settings.setting(t, "server", "log_level")
+	if level.Changed == nil || level.Changed.By != "Sam Ortiz" {
+		t.Fatalf("log_level: %+v", level)
+	}
+	chosen, err := time.Parse(time.RFC3339Nano, level.Changed.At)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ends := saved.Settings.DebugEndsAt; ends == nil || !ends.Equal(chosen.Add(24*time.Hour)) {
+		t.Fatalf("debug ends at %v, want a day after %v", ends, chosen)
+	}
+	if got := a.settings.Current().Server.Level(); got != slog.LevelDebug {
+		t.Fatalf("the server logs at %s", got)
+	}
+
+	// Until it is changed, it has no end; nor has any other level.
+	for _, body := range []map[string]any{{"debug_for": "until_changed"}, {"log_level": "warn"}} {
+		rec = a.do(request{method: http.MethodPatch, path: path, cookie: sam, body: body})
+		expect(t, rec, http.StatusOK, "")
+		if ends := decode[savedBody](t, rec).Settings.DebugEndsAt; ends != nil {
+			t.Fatalf("after %v, debug ends at %v", body, ends)
+		}
+	}
+
+	tests := []struct {
+		name    string
+		body    any
+		setting string
+	}{
+		{"a level that is not one", map[string]any{"log_level": "loud"}, "log_level"},
+		{"a length that is not one", map[string]any{"debug_for": "forever"}, "debug_for"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := a.do(request{method: http.MethodPatch, path: path, cookie: sam, body: tt.body})
+			expect(t, rec, http.StatusUnprocessableEntity, "validation_failed")
+			if got := decode[errorBody](t, rec).Details["setting"]; got != tt.setting {
+				t.Fatalf("named %v, want %s", got, tt.setting)
+			}
+		})
+	}
+
+	// Billing may read them, not change them.
+	expect(t, a.do(request{method: http.MethodPatch, path: path, cookie: a.signIn("lee", leePassword, computerUA),
+		body: map[string]any{"log_level": "debug"}}), http.StatusForbidden, "forbidden")
 }
 
 // Sending mail is an Admin's, as it decides where every email goes, and its
@@ -348,26 +421,38 @@ func TestTryingAMailServer(t *testing.T) {
 	}
 }
 
-// The settings say how mail stands, for the dot beside Sending mail: a warning
-// while email waits for a server and an address to send from.
+// The settings say how mail and the server stand, for the dots beside
+// Sending mail and Server: a warning while email waits for a server and an
+// address to send from, and failing while the mail server does.
 func TestMailHealth(t *testing.T) {
 	a := newAPI(t, "http://localhost:8080")
 	a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
 	sam := a.signIn("sortiz", samPassword, computerUA)
-
-	rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/settings", cookie: sam})
-	expect(t, rec, http.StatusOK, "")
-	if got := decode[settingsBody](t, rec).Health; len(got) != 1 || got["mail"] != "warn" {
-		t.Fatalf("before a server: %s", rec.Body)
+	a.runs.Done(t.Context(), jobs.Cleanup)
+	dots := func(rec *httptest.ResponseRecorder) map[string]string {
+		t.Helper()
+		expect(t, rec, http.StatusOK, "")
+		return decode[settingsBody](t, rec).Health
 	}
 
-	rec = a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/mail", cookie: sam, body: map[string]any{
+	if got := dots(a.do(request{method: http.MethodGet, path: "/api/v1/admin/settings", cookie: sam})); len(got) != 2 ||
+		got["mail"] != "warn" || got["server"] != "warn" {
+		t.Fatalf("before a server: %v", got)
+	}
+
+	rec := a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/mail", cookie: sam, body: map[string]any{
 		"from_address": "billing@fjord.example", "smtp_host": "mail.fjord.example", "smtp_security": "none",
 	}})
 	expect(t, rec, http.StatusOK, "")
 	if got := decode[struct {
 		Settings settingsBody `json:"settings"`
-	}](t, rec).Settings.Health; got["mail"] != "ok" {
-		t.Fatalf("with one: %s", rec.Body)
+	}](t, rec).Settings.Health; got["mail"] != "ok" || got["server"] != "ok" {
+		t.Fatalf("with one: %v", got)
+	}
+
+	a.runs.Failed(t.Context(), jobs.Mail, errors.New("could not reach mail.fjord.example:25: the connection was refused"))
+	if got := dots(a.do(request{method: http.MethodGet, path: "/api/v1/admin/settings", cookie: sam})); got["mail"] != "danger" ||
+		got["server"] != "danger" {
+		t.Fatalf("with the server down: %v", got)
 	}
 }

@@ -4,8 +4,8 @@ import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 
 import { errorMessage } from "@/api/http";
+import EntryHead from "@/components/EntryHead.vue";
 import { requestReset } from "@/features/signin/api";
-import EntryHead from "@/features/signin/components/EntryHead.vue";
 import { shortDay } from "@/utils/dates";
 
 // A temporary password that has been used once already, or was not used within its day: who set it, for which address,

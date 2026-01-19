@@ -182,6 +182,24 @@ var addresses = map[string]string{ //nolint:gosec // names of settings, not thei
 type Server struct {
 	// LogLevel is how much the server logs: debug, info, warn or error.
 	LogLevel string `setting:"log_level"`
+	// DebugFor is how long debug logging lasts once it is chosen, one of
+	// DebugFors: after it, the level goes back to its default on its own.
+	// Debug logging is for looking into a problem, and writes far more than
+	// the server needs day to day: it should not fill the log for weeks
+	// because somebody forgot to turn it off.
+	DebugFor string `setting:"debug_for"`
+}
+
+// DebugLasts is how long debug logging lasts, and false when it lasts until
+// it is changed.
+func (s Server) DebugLasts() (time.Duration, bool) {
+	switch s.DebugFor {
+	case "1h":
+		return time.Hour, true
+	case "24h":
+		return 24 * time.Hour, true
+	}
+	return 0, false
 }
 
 // Level is LogLevel as the logger takes it. The setting passed its checks to
@@ -210,6 +228,9 @@ var (
 	Languages = []string{"en"}
 	// LogLevels are how much the server may log, from the most.
 	LogLevels = []string{"debug", "info", "warn", "error"}
+	// DebugFors are how long debug logging may last: an hour, a day, or
+	// until the level is changed.
+	DebugFors = []string{"1h", "24h", "until_changed"}
 	// SMTPSecurities are STARTTLS, TLS from the start, and none.
 	SMTPSecurities = []string{"starttls", "tls", "none"}
 	// KeepTryingFor are how long an email may be tried again: an hour, a day
@@ -228,6 +249,7 @@ var choices = map[string][]string{
 	"mail.smtp_security":  SMTPSecurities,
 	"mail.keep_trying":    KeepTryingFor,
 	"server.log_level":    LogLevels,
+	"server.debug_for":    DebugFors,
 }
 
 // FromConfig is the settings with nothing saved: what each variable says, or
@@ -255,7 +277,7 @@ func FromConfig(cfg config.Config) Values {
 			SMTPTimeout:  15 * time.Second,
 			KeepTrying:   24 * time.Hour,
 		},
-		Server: Server{LogLevel: levelName(cfg.App.LogLevel)},
+		Server: Server{LogLevel: levelName(cfg.App.LogLevel), DebugFor: "1h"},
 	}
 }
 
@@ -302,6 +324,7 @@ func tidy(v Values) Values {
 		level = "warn"
 	}
 	v.Server.LogLevel = level
+	v.Server.DebugFor = strings.ToLower(strings.TrimSpace(v.Server.DebugFor))
 	return v
 }
 
@@ -480,7 +503,10 @@ func checkMail(m Mail) error {
 }
 
 func checkServer(s Server) error {
-	return oneOf(SectionServer, "log_level", s.LogLevel)
+	if err := oneOf(SectionServer, "log_level", s.LogLevel); err != nil {
+		return err
+	}
+	return oneOf(SectionServer, "debug_for", s.DebugFor)
 }
 
 // oneOf refuses a value that is not one of its setting's choices.
@@ -528,6 +554,7 @@ var labels = map[string]string{
 	"mail.smtp_timeout":                 "The wait for the mail server",
 	"mail.keep_trying":                  "How long to keep trying",
 	"server.log_level":                  "The log level",
+	"server.debug_for":                  "How long debug logging lasts",
 }
 
 // words is what a setting is called at the start of a sentence: its label,

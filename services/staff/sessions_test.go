@@ -19,8 +19,11 @@ import (
 	"testing"
 	"time"
 
+	"gorm.io/gorm"
+
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/testsupport"
 )
 
 func TestAuthenticate(t *testing.T) {
@@ -317,6 +320,58 @@ func TestEndedSessionsAreSwept(t *testing.T) {
 	<-done
 	if rows := sessionsOf(t, gdb, lee.ID); rows[0].ID != live.Session.ID {
 		t.Fatalf("the live session was swept: %+v", rows)
+	}
+}
+
+// fakeRuns passes on what each clean-up recorded.
+type fakeRuns struct{ got chan string }
+
+func (f fakeRuns) Done(_ context.Context, name string) { f.got <- "done " + name }
+func (f fakeRuns) Failed(_ context.Context, name string, problem error) {
+	f.got <- "failed " + name + ": " + problem.Error()
+}
+
+// Each clean-up is recorded for Settings › Server: that it was done, or what
+// stopped it.
+func TestEachCleanUpIsRecorded(t *testing.T) {
+	tests := []struct {
+		name   string
+		before func(t *testing.T, gdb *gorm.DB)
+		want   string
+	}{
+		{"done", nil, "done cleanup"},
+		{"stopped", func(t *testing.T, gdb *gorm.DB) {
+			if err := gdb.Migrator().DropTable(&models.StaffSession{}); err != nil {
+				t.Fatal(err)
+			}
+		}, "failed cleanup: delete ended sessions: "},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb := openDB(t)
+			if tt.before != nil {
+				tt.before(t, gdb)
+			}
+			runs := fakeRuns{got: make(chan string, 1)}
+			s := New(gdb, Options{Now: newClock().now, Runs: runs}, testsupport.Logger())
+			ctx, cancel := context.WithCancel(t.Context())
+			done := make(chan struct{})
+			go func() {
+				s.Run(ctx)
+				close(done)
+			}()
+			var got string
+			select {
+			case got = <-runs.got:
+			case <-time.After(5 * time.Second):
+				t.Fatal("no clean-up was recorded")
+			}
+			cancel()
+			<-done
+			if !strings.HasPrefix(got, tt.want) {
+				t.Fatalf("recorded %q, want %q…", got, tt.want)
+			}
+		})
 	}
 }
 

@@ -64,6 +64,7 @@ function view(
       { name: "mail", settings: mail },
     ],
     health,
+    debug_ends_at: null,
   };
 }
 // No server yet: email waits in the outbox.
@@ -94,6 +95,7 @@ async function open(me: Staff = admin, settings = view()) {
       { path: "/settings/mail", name: "admin-settings-mail", component: MailView },
       { path: "/settings/team", name: "admin-settings-team", component: Blank },
       { path: "/settings/roles", name: "admin-settings-roles", component: Blank },
+      { path: "/settings/server", name: "admin-settings-server", component: Blank },
       { path: "/emails", name: "admin-emails", component: Blank },
     ],
   });

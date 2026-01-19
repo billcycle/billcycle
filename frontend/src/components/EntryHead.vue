@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-// The head of a card about getting in that says how things stand rather than asking for anything: a mark in a circle,
-// in its tone, over the title.
-defineProps<{ icon: string; tone: "warning" | "success"; title: string }>();
+// The head of a card in the bare shell that says how things stand rather than asking for anything, as getting in and the
+// system pages draw it: a mark in a circle, in its tone, over the title.
+defineProps<{ icon: string; tone: "warning" | "success" | "danger"; title: string }>();
 </script>
 
 <template>

@@ -38,6 +38,7 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/jobs"
 	"github.com/billcycle/billcycle/services/ratelimit"
 	"github.com/billcycle/billcycle/services/staff/password"
 )
@@ -73,8 +74,9 @@ const (
 	// 64 MiB while it runs, and a burst of sign-ins must not take the
 	// server's memory with it: the rest wait their turn.
 	hashesAtOnce = 2
-	// sweepEvery is how often sessions that ended unseen are deleted.
-	sweepEvery = time.Hour
+	// SweepEvery is how often sessions that ended unseen, and reset links
+	// that ran out, are deleted: what Settings › Server says of the clean-up.
+	SweepEvery = time.Hour
 )
 
 // The actions the trail records.
@@ -100,8 +102,17 @@ type Options struct {
 	// access log on the way. Without a Mailer no reset link can be sent.
 	Mailer   Mailer
 	ResetURL string
+	// Runs records each clean-up, for Settings › Server (services/jobs);
+	// nil records nothing.
+	Runs Runs
 	// Now is the clock; nil means db.Now, the time in UTC.
 	Now func() time.Time
+}
+
+// Runs keeps how the clean-up fared at each run (services/jobs).
+type Runs interface {
+	Done(ctx context.Context, name string)
+	Failed(ctx context.Context, name string, problem error)
 }
 
 // Service signs staff in and keeps their accounts.
@@ -110,6 +121,7 @@ type Service struct {
 	limits   *ratelimit.Memory
 	mailer   Mailer
 	resetURL string
+	runs     Runs
 	now      func() time.Time
 	log      *slog.Logger
 	unknown  *unknownLocks
@@ -129,7 +141,8 @@ func New(gdb *gorm.DB, opts Options, log *slog.Logger) *Service {
 		limits = ratelimit.NewMemory(now)
 	}
 	return &Service{
-		db: gdb, limits: limits, mailer: opts.Mailer, resetURL: opts.ResetURL, now: now, log: log.With("component", "staff"),
+		db: gdb, limits: limits, mailer: opts.Mailer, resetURL: opts.ResetURL, runs: opts.Runs, now: now,
+		log:     log.With("component", "staff"),
 		unknown: newUnknownLocks(), hashing: make(chan struct{}, hashesAtOnce),
 	}
 }
@@ -207,20 +220,36 @@ func (s *Service) hashTurn(ctx context.Context) (func(), error) {
 }
 
 // Run deletes sessions that ended without being seen again, and reset links
-// that ran out, until ctx ends. Nothing depends on it: a session past its
-// limits, or a link, is refused when it is next presented, whether or not
-// its row is still there.
+// that ran out, until ctx ends, and records each clean-up. Nothing depends on
+// it: a session past its limits, or a link, is refused when it is next
+// presented, whether or not its row is still there.
 func (s *Service) Run(ctx context.Context) {
-	tick := time.NewTicker(sweepEvery)
+	tick := time.NewTicker(SweepEvery)
 	defer tick.Stop()
 	for {
-		if err := s.sweep(ctx); err != nil && ctx.Err() == nil {
+		err := s.sweep(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		if err != nil {
 			s.log.Warn("could not delete ended sessions; trying again later", "error", err)
 		}
+		s.recordSweep(ctx, err)
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
 		}
+	}
+}
+
+// recordSweep keeps how a clean-up went, for Settings › Server.
+func (s *Service) recordSweep(ctx context.Context, err error) {
+	switch {
+	case s.runs == nil:
+	case err != nil:
+		s.runs.Failed(ctx, jobs.Cleanup, err)
+	default:
+		s.runs.Done(ctx, jobs.Cleanup)
 	}
 }

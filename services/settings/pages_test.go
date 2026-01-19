@@ -1,0 +1,56 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package settings
+
+import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"testing"
+)
+
+// pages are admin's settings pages, by the section each changes, as files
+// under frontend/src/features/settings.
+var pages = map[string]string{
+	SectionGeneral: "GeneralView.vue",
+	SectionMail:    "MailView.vue",
+	SectionServer:  "ServerView.vue",
+}
+
+// Every setting is changed on its section's page in admin. The server's
+// environment holds only what it needs before it can reach its database;
+// everything else is a setting, and a setting that no page shows could be
+// changed by nobody. The page is read as text: a setting is on it when the
+// page names it in code, quoted ("business_name") or as a property
+// (values.business_name), rather than in a comment's words.
+func TestEverySettingIsOnAPage(t *testing.T) {
+	dir := filepath.Join("..", "..", "frontend", "src", "features", "settings")
+	for _, section := range Sections {
+		t.Run(section, func(t *testing.T) {
+			file, ok := pages[section]
+			if !ok {
+				t.Fatalf("the section %s has no page: name its page's file in pages", section)
+			}
+			page, err := os.ReadFile(filepath.Join(dir, file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, f := range fieldsOf(section) {
+				if !regexp.MustCompile(`["'.]` + regexp.QuoteMeta(f.name) + `\b`).Match(page) {
+					t.Errorf("%s is on no page: %s does not name it", f.whole, file)
+				}
+			}
+		})
+	}
+}

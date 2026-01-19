@@ -30,11 +30,14 @@ import (
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/home"
+	"github.com/billcycle/billcycle/services/jobs"
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/secrets"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
 	"github.com/billcycle/billcycle/services/staff/password"
+	"github.com/billcycle/billcycle/services/status"
 	"github.com/billcycle/billcycle/testsupport"
 )
 
@@ -63,6 +66,8 @@ type api struct {
 	settings *settings.Service
 	// keys open what the outbox sealed, such as a reset link.
 	keys *secrets.Secrets
+	// runs record how the workers fared, which no worker does here.
+	runs *jobs.Runs
 }
 
 func newAPI(t *testing.T, publicURL string) *api {
@@ -103,13 +108,16 @@ func newAPIFor(t *testing.T, cfg config.Config) *api {
 	store.OnChange(settings.SectionGeneral, configure)
 	mailer := mail.NewService(gdb, renderer, worker,
 		mail.ServiceOptions{Sender: cfg.App.MailSender, PublicURL: cfg.App.PublicURL}, log)
+	runs := jobs.New(gdb, jobs.Options{}, log)
+	report := status.New(gdb, runs, mailer, status.Options{Config: cfg, StartedAt: time.Now()})
 
 	r := gin.New()
 	r.Use(middlewares.RequestID(log))
 	v1.RegisterRoutes(r.Group("/api/v1"), v1.Deps{
-		Config: cfg, Log: log, DB: gdb, Staff: svc, Settings: store, Mail: mailer,
+		Config: cfg, Log: log, DB: gdb, Staff: svc, Settings: store, Mail: mailer, Status: report,
+		Home: home.New(store, mailer, svc),
 	})
-	return &api{t: t, r: r, db: gdb, settings: store, keys: keys}
+	return &api{t: t, r: r, db: gdb, settings: store, keys: keys, runs: runs}
 }
 
 // member adds somebody with a password of their own.

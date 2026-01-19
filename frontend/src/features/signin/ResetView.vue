@@ -6,9 +6,9 @@ import { RouterLink, useRoute } from "vue-router";
 
 import { errorMessage, isRefusal } from "@/api/http";
 import BarePage from "@/components/BarePage.vue";
+import EntryHead from "@/components/EntryHead.vue";
 import StaffAvatar from "@/components/StaffAvatar.vue";
 import { checkReset, confirmReset, type ResetCheck } from "@/features/signin/api";
-import EntryHead from "@/features/signin/components/EntryHead.vue";
 import PasswordRules from "@/features/signin/components/PasswordRules.vue";
 import { usePasswordCheck } from "@/features/signin/composables/usePasswordCheck";
 import { usePasswordRules } from "@/features/signin/composables/usePasswordRules";

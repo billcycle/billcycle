@@ -43,6 +43,38 @@
   fill: var(--bc-icon-pulse);
 }
 
+// ---- tiles of figures, on the home page and reports (KpiTile), side by side as many as fit, at least 180px each
+.bc-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 14px;
+}
+.bc-kpi {
+  padding: 16px 18px;
+}
+.bc-kpi .lbl {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--bs-secondary-color);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+.bc-kpi .val {
+  margin-top: 6px;
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.bc-kpi .sub {
+  margin-top: 4px;
+  color: var(--bs-secondary-color);
+  font-size: 0.8125rem;
+}
+
 // ---- small things
 // Two helpers Bootstrap leaves out: a flex child that may shrink below its content, and one that keeps its size.
 .min-w-0 {
@@ -340,6 +372,9 @@
 }
 .bc-dot.warn {
   --bc-tone: var(--bc-warn);
+}
+.bc-dot.danger {
+  --bc-tone: var(--bc-danger);
 }
 @include media-breakpoint-down(lg) {
   .bc-side {

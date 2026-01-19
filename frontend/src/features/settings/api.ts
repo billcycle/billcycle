@@ -37,13 +37,17 @@ export interface Section {
   settings: Setting[];
 }
 
-// How a section that connects to something stands, for the dot beside it in the side nav.
-export type Health = "ok" | "warn";
+// How a part of BillCycle stands: running, needing a look, or failing. A section that reports on something has a dot
+// beside it in the side nav saying so.
+export type Health = "ok" | "warn" | "danger";
 
 // Settings are every section, in the order admin shows them (settingsResponse), and how the connected ones stand.
 export interface Settings {
   sections: Section[];
   health: Record<string, Health>;
+  // When debug logging goes back to the default level on its own; null when the level is not debug, or debug lasts
+  // until it is changed.
+  debug_ends_at: string | null;
 }
 
 // Saved is what a save changed, by the settings' own names, the secrets removed because the server they were typed for
@@ -55,7 +59,7 @@ export interface Saved {
 }
 
 // The sections a page saves, by the names the API gives them.
-export type SectionName = "general" | "mail";
+export type SectionName = "general" | "mail" | "server";
 
 // What a page sends of a section: a setting's new value, or, for a secret, null to keep it and "" to remove it.
 export type Changes = Record<string, Value | null>;
@@ -74,6 +78,69 @@ export interface MailTest {
   took_ms: number;
 }
 
+// ServerReport is how the server stands, for Settings › Server (serverResponse, api/v1/admin/server).
+export interface ServerReport {
+  // BillCycle's version, and when this server started.
+  version: string;
+  started_at: string;
+  // When each part was asked.
+  checked_at: string;
+  database: {
+    state: Health;
+    // postgres, mysql, mariadb or sqlite, and its version number; both "" when it did not answer.
+    engine: string;
+    version: string;
+    // Its host, or the name of SQLite's file.
+    where: string;
+    took_ms: number;
+    // The tables, and columns as table.column, this version needs and does not find.
+    missing: string[];
+    // Why it did not answer; "" when it did.
+    problem: string;
+  };
+  mail: {
+    state: Health;
+    // Held for want of a mail server, or an address to send from.
+    held: boolean;
+    // The trouble the mail worker is in, in the server's words; null and "" for none.
+    failing_since: string | null;
+    problem: string;
+    // The last email a mail server took.
+    last_sent_at: string | null;
+    last_subject: string;
+    // The emails waiting in the outbox.
+    queued: number;
+  };
+  workers: ServerWorker[];
+  environment: {
+    addr: string;
+    public_url: string;
+    app_env: string;
+    log_format: string;
+    // sqlite, mysql or postgres, and where it is, without the user or the password.
+    database_driver: string;
+    database: string;
+    // Whether SECRET_KEY is set; it is never shown.
+    secret_key_set: boolean;
+    trusted_proxies: string[];
+    mail_sender: string;
+  };
+  // The side nav's dots as of this report, as the settings answer has them.
+  health: Record<string, Health>;
+}
+
+// ServerWorker is how one worker last fared. Its name is mail or cleanup.
+export interface ServerWorker {
+  name: string;
+  every_seconds: number;
+  state: Health;
+  last_run_at: string | null;
+  failing_since: string | null;
+  problem: string;
+  // It has not run for far longer than it should.
+  late: boolean;
+}
+
 export function getSettings(signal?: AbortSignal): Promise<Settings> {
   return call<Settings>("GET", "/admin/settings", undefined, signal);
 }
@@ -81,6 +148,11 @@ export function getSettings(signal?: AbortSignal): Promise<Settings> {
 // saveSection saves the settings given, by their own names; a setting left out stays as it is.
 export function saveSection(section: SectionName, values: Changes): Promise<Saved> {
   return call<Saved>("PATCH", `/admin/settings/${section}`, values);
+}
+
+// getServer asks each part of the server how it stands.
+export function getServer(): Promise<ServerReport> {
+  return call<ServerReport>("GET", "/admin/server");
 }
 
 // testMail sends a test through Sending mail as typed, before it is saved: settings are the section's changes, as a save
