@@ -24,6 +24,9 @@ release notes from pull request labels, not here.
 * [FEATURE] Settings › Sending mail sets who email is from, the server it goes through and how long an email is tried again. Send a test tries what is typed before it is saved, and the server's password is kept sealed and never shown again.
 * [FEATURE] Emails lists everything BillCycle sends, what waits to be sent and what failed, with each email's delivery record.
 * [FEATURE] Forgot your password? on the sign-in page emails a link to choose a new password, which works once, within 15 minutes. An Admin can send one from Settings › Team, and an expired temporary password offers one.
+* [FEATURE] Settings › Server says whether BillCycle, the database and mail are running, when each worker last ran and how it fared, and what the server's environment set. An Admin can change the log level there, and debug logging goes back to the default level on its own after an hour or a day, as chosen.
+* [FEATURE] Home is where signing in lands. On the first day an Admin sees what is left to set up, each step with the button that takes it there.
+* [ENHANCEMENT] A page somebody's role does not open says so, who they are signed in as and what their role allows, rather than saying the page was not found.
 
 ## 0.1.0 / 2026-12-07
 
