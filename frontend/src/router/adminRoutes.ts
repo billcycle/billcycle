@@ -37,9 +37,13 @@ export const adminRoutes: RouteRecordRaw[] = [
     component: () => import("@/components/AdminLayout.vue"),
     meta: { signedIn: true },
     children: [
-      // Admin's home comes with the pages it leads to. Until then signing in lands on your profile, the one page every
-      // role can open.
-      { path: "", name: "admin-home", redirect: { name: "admin-profile" } },
+      // Where signing in lands, for every role.
+      {
+        path: "",
+        name: "admin-home",
+        component: () => import("@/features/home/HomeView.vue"),
+        meta: { title: "home.title" },
+      },
       {
         path: "profile",
         name: "admin-profile",

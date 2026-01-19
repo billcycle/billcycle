@@ -43,7 +43,8 @@ export const en = {
     home: "BillCycle home",
     menu: "Menu",
     nav: "Main",
-    // The rail's groups of places, and the places in them.
+    // The rail's groups of places, and the places in them. Home is above every group.
+    homePage: "Home",
     records: "Records",
     emails: "Emails",
     breadcrumb: "Breadcrumb",
@@ -159,6 +160,52 @@ export const en = {
     body: "This change asks for your password, as it was not typed in the last 15 minutes.",
     password: "Password",
     submit: "Go on",
+  },
+
+  // ---- admin's home, on the first day: what is left to set up, the figures at nothing, and how each card fills
+  home: {
+    // The tab's title and the bar's; the page's own heading is the welcome.
+    title: "Home",
+    welcome: "Welcome to BillCycle",
+    // Under the heading while setup is left to do, with the business's name once it has one.
+    subSetup: "{name} · set up in a few minutes",
+    subSetupNoName: "Set up in a few minutes",
+    setup: {
+      title: "Set up BillCycle",
+      body: "What's left can wait until you're ready, and all of it can be changed in Settings.",
+      progress: "Setup",
+      count: "{done} of {total} done",
+      doneStep: "Done",
+      business: "Your business",
+      // "Fjord Works · US dollars · Eastern time"
+      businessDone: "{name} · {currency} · {zone}",
+      businessTodo: "Its name, contact details, time zone and currency",
+      businessGo: "Fill in",
+      zoneTime: "{zone} time",
+      mail: "Sending mail",
+      mailDone: "From {from}",
+      mailTested: "From {from}, test sent",
+      mailTodo: "Your mail server, and the address email is from",
+      mailGo: "Set up",
+      team: "Add your team",
+      teamDone: "{count} people can sign in",
+      teamTodo: "Each with a temporary password",
+      teamGo: "Add",
+    },
+    // The four figures, at nothing before anything is billed.
+    outstanding: "Outstanding",
+    overdue: "Overdue",
+    collected: "Collected, last 30 days",
+    recurring: "Monthly recurring",
+    noInvoices: "No invoices yet",
+    nothingOverdue: "Nothing overdue",
+    noPayments: "No payments yet",
+    noSubscriptions: "No subscriptions yet",
+    billed: "Billed and collected",
+    billedEmpty: "Invoices you send, and the ones subscriptions send for you, show here with what they bring in.",
+    attention: "Needs attention",
+    attentionNone: "Nothing needs you",
+    attentionEmpty: "Failed charges, overdue invoices and bounced emails land here.",
   },
 
   // ---- your profile
