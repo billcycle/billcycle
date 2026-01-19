@@ -37,6 +37,7 @@ import (
 	v1 "github.com/billcycle/billcycle/api/v1"
 	"github.com/billcycle/billcycle/build"
 	"github.com/billcycle/billcycle/config"
+	"github.com/billcycle/billcycle/services/home"
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
@@ -53,6 +54,7 @@ type Deps struct {
 	Settings *settings.Service
 	Mail     *mail.Service
 	Status   *status.Service
+	Home     *home.Service
 }
 
 // RegisterAPI mounts everything that is not the fallback.
@@ -71,6 +73,7 @@ func RegisterAPI(r *gin.Engine, d Deps) {
 		Settings: d.Settings,
 		Mail:     d.Mail,
 		Status:   d.Status,
+		Home:     d.Home,
 	})
 }
 

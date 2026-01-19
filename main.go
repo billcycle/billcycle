@@ -45,6 +45,7 @@ import (
 	"github.com/billcycle/billcycle/initializers"
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/migrations"
+	"github.com/billcycle/billcycle/services/home"
 	"github.com/billcycle/billcycle/services/jobs"
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/ratelimit"
@@ -326,6 +327,10 @@ func runContext(ctx context.Context) error {
 		Limits: limits, Mailer: outbox, ResetURL: cfg.App.PublicURL + ui.AdminPath + "/reset", Runs: runs,
 	}, log)
 
+	// What admin's home page shows: the business, and how far setting it up
+	// has come.
+	homeService := home.New(store, mailService, staffService)
+
 	deps := api.Deps{
 		Config:   cfg,
 		Log:      log,
@@ -335,6 +340,7 @@ func runContext(ctx context.Context) error {
 		Settings: store,
 		Mail:     mailService,
 		Status:   serverStatus,
+		Home:     homeService,
 	}
 
 	r := newEngine(cfg, log, reg)

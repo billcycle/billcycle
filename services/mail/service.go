@@ -15,6 +15,7 @@ package mail
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -142,6 +143,28 @@ func (s *Service) Test(ctx context.Context, v settings.Values, to string, by aud
 	}
 	s.log.Info("mail tested", "server", server, "sent", result.Sent, "by", by.Name)
 	return result, nil
+}
+
+// Tested reports whether the last test of Sending mail went through, one
+// written to the server's log included (MAIL_SENDER=log), for admin's home to
+// say so beside setting up mail. Only the last counts: a test that went
+// through and a later one that did not is a server that no longer takes mail.
+func (s *Service) Tested(ctx context.Context) (bool, error) {
+	var last []models.Activity
+	if err := s.db.WithContext(ctx).Where("action = ?", ActionTested).
+		Order("occurred_at DESC").Order("id DESC").Limit(1).Find(&last).Error; err != nil {
+		return false, fmt.Errorf("find the last test of mail: %w", err)
+	}
+	if len(last) == 0 {
+		return false, nil
+	}
+	var details struct {
+		Sent bool `json:"sent"`
+	}
+	if err := json.Unmarshal([]byte(last[0].Details), &details); err != nil {
+		return false, fmt.Errorf("read the last test of mail: %w", err)
+	}
+	return details.Sent, nil
 }
 
 // display is an address as people write it, without the quotes a header

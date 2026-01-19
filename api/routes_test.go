@@ -66,6 +66,7 @@ func TestRouteTable(t *testing.T) {
 		"DELETE /api/v1/admin/team/:id/lock",
 		"GET /api/v1/admin/emails",
 		"GET /api/v1/admin/emails/:id",
+		"GET /api/v1/admin/home",
 		"GET /api/v1/admin/profile/sessions",
 		"GET /api/v1/admin/roles",
 		"GET /api/v1/admin/server",
