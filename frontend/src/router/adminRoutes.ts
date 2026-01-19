@@ -118,4 +118,12 @@ export const adminRoutes: RouteRecordRaw[] = [
     props: { admin: true },
     meta: { title: "notFound.title" },
   },
+  // A page the person's role does not open, shown at the address asked for (router/adminGuards.ts). It is reached only
+  // by name: an address typed in finds the page it names, or the one above.
+  {
+    path: "/:pathMatch(.*)*",
+    name: "admin-no-access",
+    component: () => import("@/views/NoAccessView.vue"),
+    meta: { title: "noAccess.title" },
+  },
 ];

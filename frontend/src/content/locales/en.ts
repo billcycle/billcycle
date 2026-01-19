@@ -37,6 +37,21 @@ export const en = {
     toAccount: "Go to your account",
     toAdminHome: "Go to the home page",
   },
+  // A page of admin the person's role does not open. Each role says what it allows, and what it does not
+  // (services/staff/roles.go).
+  noAccess: {
+    title: "You can't open this page",
+    // "You're signed in as Pat Moss. Staff can see customers, …"
+    signedInAs: "You're signed in as {name}. {role}",
+    roles: {
+      admin: "Admins can open every page.",
+      billing:
+        "Billing can bill customers and take payments, but not change the team, sending mail, the payment providers or the server.",
+      staff: "Staff can see customers, write quotes and log time, but not see records or settings.",
+      viewer: "Viewers can look at customers, records and settings, but not change anything.",
+    },
+    askAnAdmin: "An Admin can change your role.",
+  },
 
   // ---- admin's frame: the rail, the bar and the account menu
   admin: {
