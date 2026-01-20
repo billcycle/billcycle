@@ -51,6 +51,20 @@ func TestStaffGuardsFailClosed(t *testing.T) {
 	}
 }
 
+// The setup routes refuse whenever whether an account exists cannot be told,
+// here a database without its tables, rather than letting the request make
+// an Admin. The rest is the API's own tests (api/v1/admin_setup_test.go).
+func TestRequireSetupIncompleteFailsClosed(t *testing.T) {
+	svc := staff.New(testsupport.OpenDB(t), staff.Options{}, testsupport.Logger())
+	r := gin.New()
+	r.GET("/", middlewares.RequireSetupIncomplete(svc), func(c *gin.Context) { c.Status(http.StatusTeapot) })
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil))
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500", w.Code)
+	}
+}
+
 func TestCookieNames(t *testing.T) {
 	tests := []struct {
 		secure bool

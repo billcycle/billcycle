@@ -326,6 +326,15 @@ func runContext(ctx context.Context) error {
 	staffService := staff.New(gdb, staff.Options{
 		Limits: limits, Mailer: outbox, ResetURL: cfg.App.PublicURL + ui.AdminPath + "/reset", Runs: runs,
 	}, log)
+	// A new install has nobody to sign in as. Whoever started it reads this
+	// log, and is told where the first Admin is made, and until when.
+	if required, err := staffService.SetupRequired(ctx); err != nil {
+		return err
+	} else if required {
+		log.Info("BillCycle has no account yet: make the first Admin on the setup page before it closes, "+
+			"or with billcycle setup", "url", cfg.App.PublicURL+ui.AdminPath+"/setup",
+			"closes_at", staffService.SetupOpenUntil().Format(time.RFC3339))
+	}
 
 	// What admin's home page shows: the business, and how far setting it up
 	// has come.

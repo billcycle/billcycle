@@ -53,6 +53,9 @@ const (
 	CodeRecentSignInRequired   Code = "recent_sign_in_required"
 	CodePasswordChangeRequired Code = "password_change_required" //nolint:gosec // an error code, not a credential
 	CodeResetLinkExpired       Code = "reset_link_expired"
+
+	// Setting BillCycle up on its first start.
+	CodeSetupClosed Code = "setup_closed"
 )
 
 // Error is an API-level failure: something a client can be told about.
@@ -213,4 +216,11 @@ func PasswordChangeRequired(format string, args ...any) *Error {
 // the one answer, as the page offers to send another whichever it was.
 func ResetLinkExpired(format string, args ...any) *Error {
 	return &Error{Code: CodeResetLinkExpired, Status: http.StatusGone, Message: fmt.Sprintf(format, args...)}
+}
+
+// SetupClosed is the setup page asked to make the first Admin after its
+// window has closed (staff.SetupWindow). The page then says how to open it
+// again, rather than showing the refusal on a form nobody can send.
+func SetupClosed(format string, args ...any) *Error {
+	return &Error{Code: CodeSetupClosed, Status: http.StatusForbidden, Message: fmt.Sprintf(format, args...)}
 }
