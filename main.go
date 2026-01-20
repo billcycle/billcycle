@@ -108,6 +108,12 @@ func handleArgs(args []string) (code int, handled bool) {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 		defer stop()
 		return runAdmins(ctx, args[1:], os.Stdin, os.Stdout, os.Stderr), true
+
+	case "setup":
+		// The setup page's questions, asked on the server (cli_setup.go).
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+		defer stop()
+		return runSetup(ctx, args[1:], os.Stdin, os.Stdout, os.Stderr), true
 	}
 	return 0, false
 }
@@ -125,6 +131,8 @@ Usage:
                             give USERNAME a temporary password in place of their
                             own, signing them out everywhere, lifting any lock
                             and turning them on: for a lost Admin password
+  billcycle setup           make the first Admin and name the business, asking
+                            what the setup page asks: for when it has closed
   billcycle healthcheck     probe /health on ADDR; exit 0 if healthy
   billcycle --version       print the version
   billcycle --help          print this message
