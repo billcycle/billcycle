@@ -9,7 +9,7 @@ import EntryHead from "@/components/EntryHead.vue";
 // database is empty, or with the command that asks the same questions on the server, there to copy.
 //
 // The clipboard is there only on a page served over HTTPS or from the computer it is opened on, which a new install's
-// page often is not. Without it there is no Copy, and the command is there to select.
+// page often is not. Without it there is no Copy, and the command is there to select, with one click.
 const { t } = useI18n();
 const command = "billcycle setup";
 const canCopy = !!globalThis.navigator?.clipboard;
@@ -39,7 +39,7 @@ async function copy(): Promise<void> {
         <li>{{ t("setup.closedCommand") }}</li>
       </ul>
       <div class="bc-code">
-        <span>{{ command }}</span>
+        <span class="user-select-all">{{ command }}</span>
         <button
           v-if="canCopy"
           type="button"

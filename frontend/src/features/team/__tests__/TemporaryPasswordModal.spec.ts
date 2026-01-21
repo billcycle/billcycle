@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: Apache-2.0
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { WithTemporary } from "@/features/team/api";
+import TemporaryPasswordModal from "@/features/team/components/TemporaryPasswordModal.vue";
+
+// The window is drawn where it stands rather than over the page, so that the test can read it: Bootstrap's opening and
+// closing is not what is under test. Copied stays on the button on a clock the tests keep.
+let wrapper: VueWrapper | null = null;
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+});
+afterEach(() => {
+  wrapper?.unmount();
+  wrapper = null;
+  vi.useRealTimers();
+  Reflect.deleteProperty(navigator, "clipboard");
+});
+
+const given: WithTemporary = {
+  member: {
+    id: 7,
+    username: "jokafor",
+    name: "Jordan Okafor",
+    email: "jordan@example.com",
+    role: "billing",
+    disabled: false,
+    locked_until: null,
+    last_sign_in_at: null,
+    created_at: "2026-12-07T15:04:00Z",
+  },
+  temporary_password: "copper-meadow-41-reed",
+  signed_out: 0,
+};
+
+function open(): VueWrapper {
+  wrapper = mount(TemporaryPasswordModal, {
+    props: { open: true, given, added: true },
+    global: { stubs: { teleport: true } },
+  });
+  return wrapper;
+}
+
+// clipboard gives the page a clipboard whose writing does what the test says.
+function clipboard(writeText: () => Promise<void>): void {
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+}
+
+describe("the temporary password's window", () => {
+  it("copies the password, and says so for a moment", async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    clipboard(writeText);
+    const w = open();
+    expect(w.get(".bc-code span").text()).toBe("copper-meadow-41-reed");
+    await w.get('.bc-code button[aria-label="Copy password"]').trigger("click");
+    await flushPromises();
+    expect(writeText).toHaveBeenCalledWith("copper-meadow-41-reed");
+    expect(w.get(".bc-code button").text()).toBe("Copied");
+    vi.advanceTimersByTime(2000);
+    await flushPromises();
+    expect(w.get(".bc-code button").text()).toBe("");
+  });
+
+  it("leaves the password to select where the browser has no clipboard", () => {
+    const w = open();
+    expect(w.get(".bc-code span").classes()).toContain("user-select-all");
+    expect(w.find(".bc-code button").exists()).toBe(false);
+  });
+
+  it("says nothing was copied when the browser refuses", async () => {
+    clipboard(() => Promise.reject(new DOMException("Not allowed", "NotAllowedError")));
+    const w = open();
+    await w.get(".bc-code button").trigger("click");
+    await flushPromises();
+    expect(w.get(".bc-code button").text()).toBe("");
+  });
+});

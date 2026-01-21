@@ -15,13 +15,21 @@ const { t } = useI18n();
 const name = computed(() => props.given?.member.name ?? "");
 const first = computed(() => name.value.split(/\s+/)[0] ?? "");
 
+// The clipboard is there only on a page served over HTTPS or from the computer it is opened on, which a new install's
+// page often is not. Without it there is no Copy, and the password is there to select, with one click.
+const canCopy = !!globalThis.navigator?.clipboard;
 // Copied says so on the button for a moment.
 const copied = ref(false);
 async function copy(): Promise<void> {
   if (!props.given) {
     return;
   }
-  await navigator.clipboard.writeText(props.given.temporary_password);
+  try {
+    await navigator.clipboard.writeText(props.given.temporary_password);
+  } catch {
+    // The browser said no: the password is still there to select.
+    return;
+  }
   copied.value = true;
   window.setTimeout(() => (copied.value = false), 2000);
 }
@@ -32,8 +40,9 @@ async function copy(): Promise<void> {
     <template v-if="given">
       <p>{{ t("team.temporaryGive", { first }) }}</p>
       <div class="bc-code mb-3">
-        <span class="fs-6">{{ given.temporary_password }}</span>
+        <span class="fs-6 user-select-all">{{ given.temporary_password }}</span>
         <button
+          v-if="canCopy"
           type="button"
           class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-2"
           :title="t('team.copy')"
