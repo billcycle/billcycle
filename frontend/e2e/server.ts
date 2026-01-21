@@ -6,6 +6,10 @@
 export const PORT = Number(process.env.E2E_PORT ?? 19086);
 export const ADDRESS = `http://127.0.0.1:${PORT}`;
 
+// A test of a new install starts a server of its own (e2e/setup.spec.ts), on a port of its own: this one, plus its place
+// among the tests running at once.
+export const NEW_INSTALLS = PORT + 50;
+
 // The first Admin, added as somebody installing BillCycle adds one (billcycle admins add), with the password they would
 // choose at their first sign-in (e2e/global-setup.ts). A test that needs admin signs in as them, and adds the people it
 // uses itself.
