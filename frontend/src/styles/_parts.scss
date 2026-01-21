@@ -535,3 +535,43 @@
 .bc-meter {
   height: 6px;
 }
+
+// ---- steps through a task, such as setup: each done, the one now, and those to come (BaseSteps)
+.bc-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--bs-secondary-color);
+}
+.bc-steps li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.bc-steps .n {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1.5px solid var(--bs-border-color);
+  font-size: 0.6875rem;
+  font-weight: 700;
+}
+.bc-steps .done .n {
+  border-color: var(--bc-ok);
+  background: var(--bc-ok);
+  color: var(--bc-surface);
+}
+.bc-steps .now {
+  color: var(--bs-body-color);
+}
+.bc-steps .now .n {
+  border-color: var(--bc-accent);
+  color: var(--bc-accent);
+}

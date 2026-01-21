@@ -96,3 +96,54 @@ describe("the password asked for again", () => {
     expect(await asked).toBe(false);
   });
 });
+
+describe("setting BillCycle up", () => {
+  const empty = {
+    required: true,
+    closed: false,
+    open_until: "2026-12-07T15:42:00Z",
+    database: { engine: "sqlite", name: "billcycle.db", host: "" },
+  };
+  const setUp = { required: false, closed: false, open_until: null, database: null };
+  const typed = {
+    name: "Sam Ortiz",
+    username: "SOrtiz",
+    email: "sam@harborpine.example",
+    password: "harbor-lantern-26-fig",
+  };
+
+  it("is asked of the server at every page until there is an account, and not after", async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(json(empty)));
+    const session = useAdminSessionStore();
+    expect([await session.needsSetup(), await session.needsSetup()]).toEqual([true, true]);
+    fetchMock.mockImplementation(() => Promise.resolve(json(setUp)));
+    expect([await session.needsSetup(), await session.needsSetup()]).toEqual([false, false]);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual(Array(3).fill("/api/v1/admin/setup"));
+  });
+
+  it("makes the first Admin and signs in as them, by the username the server made", async () => {
+    fetchMock.mockResolvedValueOnce(json({ username: "sortiz" }, 201)).mockResolvedValueOnce(json({ staff: sam }, 201));
+    const session = useAdminSessionStore();
+    session.setup = empty;
+    expect((await session.setUp(typed)).username).toBe("sortiz");
+    const asked = fetchMock.mock.calls.map(([path, init]) => [init!.method, path, JSON.parse(String(init!.body))]);
+    expect(asked).toEqual([
+      ["POST", "/api/v1/admin/setup", typed],
+      ["POST", "/api/v1/admin/sessions", { username: "sortiz", password: "harbor-lantern-26-fig" }],
+    ]);
+    expect(session.me?.username).toBe("sortiz");
+    // Set up, it is not asked again.
+    expect(await session.needsSetup()).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("signs nobody in when the server makes nobody", async () => {
+    fetchMock.mockResolvedValueOnce(json({ error: "Setup has closed.", code: "setup_closed" }, 403));
+    const session = useAdminSessionStore();
+    session.setup = empty;
+    await expect(session.setUp(typed)).rejects.toMatchObject({ code: "setup_closed" });
+    expect([session.me, session.setup?.required]).toEqual([null, true]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});

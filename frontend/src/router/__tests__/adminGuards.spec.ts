@@ -7,10 +7,12 @@ import { adminGuard } from "@/router/adminGuards";
 import { adminRoutes } from "@/router/adminRoutes";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 
-// Admin's router, as router/admin.ts makes it, in memory, with somebody (or nobody) signed in.
-async function visit(path: string, me: Staff | null): Promise<string> {
+// Admin's router, as router/admin.ts makes it, in memory, with somebody (or nobody) signed in, on a BillCycle set up
+// or, empty, one with no account yet.
+async function visit(path: string, me: Staff | null, empty = false): Promise<string> {
   const session = useAdminSessionStore();
   vi.spyOn(session, "whoami").mockResolvedValue(me);
+  vi.spyOn(session, "needsSetup").mockResolvedValue(empty);
   const router = createRouter({ history: createMemoryHistory(), routes: adminRoutes });
   router.beforeEach(adminGuard);
   await router.push(path as RouteLocationRaw);
@@ -58,9 +60,27 @@ describe("admin's guard", () => {
     expect(await visit(path, signedIn(me))).toBe(want);
   });
 
+  // A BillCycle with no account has only setup to offer, and once it has one, setup is gone.
+  it.each([
+    ["a page", "/profile", "/setup admin-setup"],
+    ["the sign-in page", "/sign-in", "/setup admin-setup"],
+    ["admin's front page", "/", "/setup admin-setup"],
+    ["setup", "/setup", "/setup admin-setup"],
+  ])("sends anybody on a new install to setup, from %s", async (_, path, want) => {
+    expect(await visit(path, signedIn(null), true)).toBe(want);
+  });
+
+  it.each([
+    ["nobody", null, "/sign-in admin-sign-in"],
+    ["somebody", sam, "/ admin-home"],
+  ])("sends %s to setup once BillCycle is set up where signing in goes", async (_, me, want) => {
+    expect(await visit("/setup", signedIn(me))).toBe(want);
+  });
+
   it("shows the page when the server cannot be asked, which says so itself", async () => {
     const session = useAdminSessionStore();
     vi.spyOn(session, "whoami").mockRejectedValue(new TypeError("Failed to fetch"));
+    vi.spyOn(session, "needsSetup").mockRejectedValue(new TypeError("Failed to fetch"));
     const router = createRouter({ history: createMemoryHistory(), routes: adminRoutes });
     router.beforeEach(adminGuard);
     await router.push("/profile");

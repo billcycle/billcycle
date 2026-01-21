@@ -112,4 +112,18 @@ describe("the words", () => {
   it.each(permissions)("permissions.%s, which Roles puts together, has words in English", (permission) => {
     expect(typeof words(`permissions.${permission}`)).toBe("string");
   });
+
+  it.each(["starttls", "tls", "none"])(
+    "setup.securities.%s, which setup's port puts together, has words in English",
+    (security) => {
+      expect(typeof words(`setup.securities.${security}`)).toBe("string");
+    },
+  );
+
+  it.each(["sqlite", "postgres", "mysql", "mariadb"])(
+    "server.engines.%s, which setup and Settings › Server put together, has words in English",
+    (engine) => {
+      expect(typeof words(`server.engines.${engine}`)).toBe("string");
+    },
+  );
 });
