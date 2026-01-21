@@ -1,11 +1,13 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, onMounted } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink, useRoute } from "vue-router";
 
 import BaseLogo from "@/components/BaseLogo.vue";
+import { app } from "@/content/app";
 import { useAdminSessionStore } from "@/stores/adminSession";
+import { useBusinessStore } from "@/stores/business";
 
 // Admin's ink rail: the logo, the places, and at its foot Settings. It is ink in either mode, so what is drawn on it
 // takes the dark scheme's colours (data-bs-theme on its inner part). The same rail is the panel the menu button opens on
@@ -15,11 +17,24 @@ import { useAdminSessionStore } from "@/stores/adminSession";
 // role; the drawing's Billing and Work, and the rest of Records, join as their pages do, and Emails' count of failures
 // with Home's Needs attention. The place one is on is marked for a screen reader (aria-current) and drawn with the
 // mark's pulse beside it.
+//
+// Under Settings, in small grey type, which BillCycle this is and whose, as the drawing has it: what somebody asking for
+// help is asked first.
 const session = useAdminSessionStore();
 const route = useRoute();
 const { t } = useI18n();
 
 const inSettings = computed(() => route.path === "/settings" || route.path.startsWith("/settings/"));
+
+const business = useBusinessStore();
+onMounted(() => void business.load());
+const product = computed(() => {
+  const facts = business.facts;
+  if (!facts) {
+    return "";
+  }
+  return [facts.version ? `${app.name} ${facts.version}` : app.name, facts.name].filter(Boolean).join(" · ");
+});
 </script>
 
 <template>
@@ -62,6 +77,7 @@ const inSettings = computed(() => route.path === "/settings" || route.path.start
             <i class="bi bi-gear" aria-hidden="true"></i><span>{{ t("admin.settings") }}</span>
           </a>
         </RouterLink>
+        <p v-if="product" class="mt-3 mb-0 px-1">{{ product }}</p>
       </div>
     </div>
   </aside>

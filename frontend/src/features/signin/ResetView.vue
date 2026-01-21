@@ -102,7 +102,7 @@ async function save(): Promise<void> {
 </script>
 
 <template>
-  <BarePage>
+  <BarePage foot="business">
     <div v-if="state.kind !== 'reading'" class="card bc-bare-card">
       <div class="card-body">
         <form v-if="state.kind === 'choosing'" novalidate @submit.prevent="save">

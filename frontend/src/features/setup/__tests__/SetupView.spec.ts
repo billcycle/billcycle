@@ -374,7 +374,12 @@ describe("setup once its thirty minutes are up", () => {
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     const w = await open(empty({ closed: true, database: null }));
     expect(w.get("h1").text()).toBe("Setup has closed");
-    expect(w.findAll("li").map((li) => li.text())).toEqual([
+    expect(
+      w
+        .get("main")
+        .findAll("li")
+        .map((li) => li.text()),
+    ).toEqual([
       "restart BillCycle. While the database is still empty, the page opens again for 30 minutes; or",
       "run this on the server, which asks the same questions:",
     ]);

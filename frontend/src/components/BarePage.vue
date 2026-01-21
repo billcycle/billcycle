@@ -1,11 +1,12 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { useI18n } from "vue-i18n";
+import { computed, onMounted } from "vue";
 import { RouterLink } from "vue-router";
 
 import BaseLogo from "@/components/BaseLogo.vue";
-import ThemeChoice from "@/components/ThemeChoice.vue";
+import ThemeMenu from "@/components/ThemeMenu.vue";
 import { app } from "@/content/app";
+import { useBusinessStore } from "@/stores/business";
 
 // The bare shell: the logo, what the page is about in a card below it, and a foot at the bottom of the window. Signing
 // in, setup, a document opened from an email and the system's own pages are drawn in it, so it works whether anybody is
@@ -14,9 +15,31 @@ import { app } from "@/content/app";
 // The logo leads to the front page of whichever page this is. A route's name would tie the shell to one of the two
 // routers, so the path is written instead, which each router reads within its own base.
 //
-// The foot keeps the colour choice within reach, as every page does. The drawing's foot is the business's name and how
-// to reach it, which join the choice once setup has asked for them.
-const { t } = useI18n();
+// The foot is one line of grey text, as the drawings have it, and which line is the page's to say (foot):
+//   contact   the business's name and how to reach it, for somebody stuck at a door; most pages
+//   version   which BillCycle this is; setup, which comes before there is a business to name
+//   business  the business and which BillCycle it runs, which is what staff are asked when they ask for help; staff's
+//             own ways in
+// Until the business has a name, every foot says which BillCycle this is. The colour mode follows the line as a single
+// button (ThemeMenu), since every page keeps it within reach.
+const props = withDefaults(defineProps<{ foot?: "contact" | "version" | "business" }>(), { foot: "contact" });
+
+const business = useBusinessStore();
+onMounted(() => void business.load());
+
+const line = computed(() => {
+  const facts = business.facts;
+  if (!facts) {
+    return "";
+  }
+  const product = facts.version ? `${app.name} ${facts.version}` : app.name;
+  const parts = {
+    contact: [facts.name, facts.email, facts.phone],
+    version: [],
+    business: [facts.name, product],
+  }[props.foot];
+  return parts.filter(Boolean).join(" · ") || product;
+});
 </script>
 
 <template>
@@ -25,7 +48,8 @@ const { t } = useI18n();
     <RouterLink to="/" class="d-inline-flex" :aria-label="app.name"><BaseLogo class="lg" /></RouterLink>
     <main id="main" class="bc-bare-main" tabindex="-1"><slot /></main>
     <footer class="bc-bare-foot">
-      <span class="d-inline-flex align-items-center gap-2">{{ t("theme.label") }} <ThemeChoice /></span>
+      <span v-if="line">{{ line }}</span>
+      <ThemeMenu />
     </footer>
   </div>
 </template>

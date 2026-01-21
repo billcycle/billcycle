@@ -7,6 +7,7 @@ import { RouterLink, useRoute } from "vue-router";
 import { errorMessage, refusedField } from "@/api/http";
 import BarePage from "@/components/BarePage.vue";
 import { requestReset } from "@/features/signin/api";
+import StaffSignInHead from "@/features/signin/components/StaffSignInHead.vue";
 
 // Forgot your password?: a username, and a link to choose a new password emailed to the address on its account. The
 // answer is the same whether there is such an account or not, and whether it could be sent or not, so that the page
@@ -48,11 +49,11 @@ const back = computed(() => ({
 </script>
 
 <template>
-  <BarePage>
+  <BarePage foot="business">
     <div class="card bc-bare-card">
       <div class="card-body">
         <form @submit.prevent="send">
-          <h1 class="h2 mb-4">{{ t("signIn.title") }}</h1>
+          <StaffSignInHead />
           <h2 class="h3 mb-1">{{ t("forgot.title") }}</h2>
           <p class="small text-body-secondary mb-3">{{ t("forgot.lead") }}</p>
           <div v-if="sent" class="alert alert-info d-flex gap-2 align-items-start mb-3" role="status">

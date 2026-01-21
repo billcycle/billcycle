@@ -59,7 +59,7 @@ watch(step, async () => {
 </script>
 
 <template>
-  <BarePage>
+  <BarePage foot="version">
     <SetupClosed v-if="closed" />
     <div v-else ref="card" class="card bc-bare-card wide">
       <div class="card-body">

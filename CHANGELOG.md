@@ -29,6 +29,7 @@ release notes from pull request labels, not here.
 * [FEATURE] Setup: on a new install, the setup page makes the first Admin, names the business and sets up mail, for 30 minutes after BillCycle starts. Once they are up, it says how to open it again.
 * [FEATURE] `billcycle setup` asks the setup page's questions on the server, and makes the first Admin with a temporary password.
 * [ENHANCEMENT] A page somebody's role does not open says so, who they are signed in as and what their role allows, rather than saying the page was not found.
+* [ENHANCEMENT] Signing in, setup and the system's own pages end as drawn, with the business's name and how to reach it or which BillCycle runs, and a single button for the colour mode. Staff sign-in says whose billing it is, and admin's rail ends with the version.
 
 ## 0.1.0 / 2026-12-07
 

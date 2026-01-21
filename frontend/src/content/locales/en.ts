@@ -13,6 +13,8 @@ export const en = {
   },
   theme: {
     label: "Colour",
+    // The one button that opens the three, named for the mode in use.
+    current: "Colour: {mode}",
     light: "Light",
     dark: "Dark",
     auto: "System",
@@ -96,6 +98,8 @@ export const en = {
   // ---- signing in to admin, and choosing a first password
   signIn: {
     title: "Staff sign-in",
+    // Under the heading: whose billing this is.
+    whose: "{name} billing",
     username: "Username",
     usernamePlaceholder: "Your username",
     password: "Password",
