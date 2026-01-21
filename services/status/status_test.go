@@ -114,7 +114,7 @@ func TestReport(t *testing.T) {
 		t.Fatal(err)
 	}
 	if d := r.Database; d.State != OK || d.Engine != engine.Name || d.Version != engine.Version ||
-		d.Where != "10.0.4.12" || d.Took <= 0 || len(d.Missing) != 0 || d.Problem != "" {
+		d.Where != "10.0.4.12" || d.Name != "billcycle" || d.Took <= 0 || len(d.Missing) != 0 || d.Problem != "" {
 		t.Fatalf("database: %+v", d)
 	}
 
@@ -171,8 +171,8 @@ func TestADevelopmentEnvironment(t *testing.T) {
 		e.DatabaseDriver != "sqlite" {
 		t.Fatalf("environment: %+v", e)
 	}
-	if r.Database.Where != "billcycle.db" {
-		t.Fatalf("the database is at %q", r.Database.Where)
+	if r.Database.Where != "billcycle.db" || r.Database.Name != "billcycle.db" {
+		t.Fatalf("the database is at %q, named %q", r.Database.Where, r.Database.Name)
 	}
 }
 
@@ -295,7 +295,7 @@ func TestADatabaseThatDoesNotAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = pool.Close()
-	d := newService(gdb, false, started).database(t.Context())
+	d := newService(gdb, false, started).Database(t.Context())
 	if d.State != Danger || d.Problem == "" || d.Engine != "" {
 		t.Fatalf("database: %+v", d)
 	}

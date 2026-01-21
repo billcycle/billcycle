@@ -3,3 +3,10 @@
 // browsers that cannot run the interface anyway, and shipping them roughly triples what is compiled into the binary.
 $bootstrap-icons-font-src: url("bootstrap-icons/font/fonts/bootstrap-icons.woff2") format("woff2");
 @import "bootstrap-icons/font/bootstrap-icons";
+
+// In a button, an icon is a box 1em square, as the drawing's are. As a font, its <i> stands as tall as a line of text,
+// and a button that is only an icon, such as Copy, would stand taller than the drawing's. Beside words, which set the
+// line's height themselves, it changes nothing.
+.btn > .bi {
+  line-height: 1;
+}

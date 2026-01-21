@@ -68,6 +68,8 @@ type api struct {
 	keys *secrets.Secrets
 	// runs record how the workers fared, which no worker does here.
 	runs *jobs.Runs
+	// staff is the staff service, for a test to move the setup window.
+	staff *staff.Service
 }
 
 func newAPI(t *testing.T, publicURL string) *api {
@@ -117,7 +119,7 @@ func newAPIFor(t *testing.T, cfg config.Config) *api {
 		Config: cfg, Log: log, DB: gdb, Staff: svc, Settings: store, Mail: mailer, Status: report,
 		Home: home.New(store, mailer, svc),
 	})
-	return &api{t: t, r: r, db: gdb, settings: store, keys: keys, runs: runs}
+	return &api{t: t, r: r, db: gdb, settings: store, keys: keys, runs: runs, staff: svc}
 }
 
 // member adds somebody with a password of their own.

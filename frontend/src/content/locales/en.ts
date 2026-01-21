@@ -176,6 +176,103 @@ export const en = {
     password: "Password",
     submit: "Go on",
   },
+  // Steps through a task, such as setup: what a screen reader hears after a step that is done.
+  steps: {
+    done: ", done",
+  },
+  // Setting BillCycle up on its first start: the first Admin, the business and sending mail, then what was set.
+  setup: {
+    title: "Set up BillCycle",
+    lead: "Three short steps. All of it can be changed later in Settings.",
+    openUntil: "Open until {time}",
+    steps: {
+      account: "Account",
+      business: "Business",
+      mail: "Mail",
+      done: "Done",
+    },
+    back: "Back",
+    next: "Continue",
+    skip: "Skip for now",
+    optional: "(optional)",
+    // The database, which the server's environment gives it; its engine is named as Settings › Server names it.
+    connected: "The database is connected.",
+    // "MariaDB, billcycle on db.fjordworks.lan, and empty until now."
+    databaseOn: "{engine}, {name} on {host}, and empty until now.",
+    databaseFile: "{engine}, {name}, and empty until now.",
+    databaseWhy: "It comes from the server's environment, so it is changed there, not here.",
+    // The first account.
+    account: "Your account",
+    accountLead:
+      "This first account is an Admin. Admins can do everything, including adding staff and changing settings.",
+    name: "Your name",
+    username: "Username",
+    usernameHelp: "You sign in with this and your password.",
+    email: "Email",
+    emailHelp: "Where a reset link goes, if you forget your password.",
+    password: "Password",
+    // The business.
+    business: "Your business",
+    businessLead: "Who the invoices are from. Shown on every invoice, receipt and email.",
+    businessName: "Business name",
+    legalName: "Legal name",
+    address: "Address",
+    billingEmail: "Billing email",
+    phone: "Phone",
+    timeZone: "Time zone",
+    currency: "Currency",
+    // "US dollar (USD)"
+    currencyNamed: "{name} ({code})",
+    businessNameNeeded: "Type the business's name. It is on every invoice, receipt and email.",
+    currencyHelp: "Every customer is billed in it. Settings › General can let customers choose theirs later.",
+    // Sending mail.
+    mail: "Sending mail",
+    mailLead: "Invoices, receipts and sign-in links are sent from here.",
+    server: "Mail server",
+    port: "Port",
+    // "587 · STARTTLS"
+    portNamed: "{port} · {security}",
+    securities: {
+      starttls: "STARTTLS",
+      tls: "TLS",
+      none: "none",
+    },
+    mailUsername: "Username",
+    mailPassword: "Password",
+    sealed: "Sealed when saved.",
+    sendAs: "Send as",
+    sendAsWrong: "Type an address, or a name and an address in <>.",
+    testTo: "Send a test to",
+    sendTest: "Send test",
+    tested: "The mail server took the test at {time}. Look for it at {to}.",
+    logged:
+      "Written to the server's log at {time}, as MAIL_SENDER=log is set: email is written to the log rather than sent.",
+    notTested: "The test did not go through.",
+    // Done.
+    ready: "BillCycle is ready",
+    readyLead: "Setup is closed, and this page will not open again. All of it can be changed in Settings.",
+    database: "Database",
+    databaseFromOn: "{engine}, {name} on {host}, from the server's environment",
+    databaseFromFile: "{engine}, {name}, from the server's environment",
+    admin: "Admin",
+    // "Alex Rivera, signs in as alex"
+    adminWho: "{name}, signs in as {username}",
+    mailSkipped: "Not set up yet: email waits until it is, under Settings › Sending mail.",
+    whenReady: "When you're ready",
+    team: "Add your team",
+    teamDetail: "Each with a temporary password",
+    open: "Open",
+    openBillCycle: "Open BillCycle",
+    // Once the thirty minutes are up, with no Admin made.
+    closed: "Setup has closed",
+    closedWhy:
+      "The setup page opens for 30 minutes after BillCycle first starts on an empty database. Those 30 minutes are up, and no Admin was made.",
+    closedEither: "To set it up now, either:",
+    closedRestart: "restart BillCycle. While the database is still empty, the page opens again for 30 minutes; or",
+    closedCommand: "run this on the server, which asks the same questions:",
+    copy: "Copy",
+    copied: "Copied",
+  },
 
   // ---- admin's home, on the first day: what is left to set up, the figures at nothing, and how each card fills
   home: {

@@ -108,6 +108,12 @@ func handleArgs(args []string) (code int, handled bool) {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 		defer stop()
 		return runAdmins(ctx, args[1:], os.Stdin, os.Stdout, os.Stderr), true
+
+	case "setup":
+		// The setup page's questions, asked on the server (cli_setup.go).
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+		defer stop()
+		return runSetup(ctx, args[1:], os.Stdin, os.Stdout, os.Stderr), true
 	}
 	return 0, false
 }
@@ -125,6 +131,8 @@ Usage:
                             give USERNAME a temporary password in place of their
                             own, signing them out everywhere, lifting any lock
                             and turning them on: for a lost Admin password
+  billcycle setup           make the first Admin and name the business, asking
+                            what the setup page asks: for when it has closed
   billcycle healthcheck     probe /health on ADDR; exit 0 if healthy
   billcycle --version       print the version
   billcycle --help          print this message
@@ -326,6 +334,15 @@ func runContext(ctx context.Context) error {
 	staffService := staff.New(gdb, staff.Options{
 		Limits: limits, Mailer: outbox, ResetURL: cfg.App.PublicURL + ui.AdminPath + "/reset", Runs: runs,
 	}, log)
+	// A new install has nobody to sign in as. Whoever started it reads this
+	// log, and is told where the first Admin is made, and until when.
+	if required, err := staffService.SetupRequired(ctx); err != nil {
+		return err
+	} else if required {
+		log.Info("BillCycle has no account yet: make the first Admin on the setup page before it closes, "+
+			"or with billcycle setup", "url", cfg.App.PublicURL+ui.AdminPath+"/setup",
+			"closes_at", staffService.SetupOpenUntil().Format(time.RFC3339))
+	}
 
 	// What admin's home page shows: the business, and how far setting it up
 	// has come.

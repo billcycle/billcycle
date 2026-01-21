@@ -26,6 +26,8 @@ release notes from pull request labels, not here.
 * [FEATURE] Forgot your password? on the sign-in page emails a link to choose a new password, which works once, within 15 minutes. An Admin can send one from Settings › Team, and an expired temporary password offers one.
 * [FEATURE] Settings › Server says whether BillCycle, the database and mail are running, when each worker last ran and how it fared, and what the server's environment set. An Admin can change the log level there, and debug logging goes back to the default level on its own after an hour or a day, as chosen.
 * [FEATURE] Home is where signing in lands. On the first day an Admin sees what is left to set up, each step with the button that takes it there.
+* [FEATURE] Setup: on a new install, the setup page makes the first Admin, names the business and sets up mail, for 30 minutes after BillCycle starts. Once they are up, it says how to open it again.
+* [FEATURE] `billcycle setup` asks the setup page's questions on the server, and makes the first Admin with a temporary password.
 * [ENHANCEMENT] A page somebody's role does not open says so, who they are signed in as and what their role allows, rather than saying the page was not found.
 
 ## 0.1.0 / 2026-12-07

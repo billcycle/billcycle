@@ -31,6 +31,7 @@ import (
 	"github.com/billcycle/billcycle/api/v1/admin/server"
 	"github.com/billcycle/billcycle/api/v1/admin/session"
 	adminsettings "github.com/billcycle/billcycle/api/v1/admin/settings"
+	"github.com/billcycle/billcycle/api/v1/admin/setup"
 	"github.com/billcycle/billcycle/api/v1/admin/team"
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/middlewares"
@@ -68,6 +69,8 @@ type Deps struct {
 // expressed once, here:
 //
 //	public    no credential at all
+//	unset     no credential, and only while BillCycle has no account at all:
+//	          the setup page's, which make the first Admin
 //	signedIn  an admin session, even one opened with a temporary password
 //	chosen    an admin session with a password of its own
 //	can(p)    chosen, and a role that allows p (services/staff/roles.go)
@@ -86,6 +89,7 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 
 	admin := api.Group("/admin")
 	public := admin.Group("", middlewares.OptionalStaff(d.Staff, cookies))
+	unset := admin.Group("", middlewares.RequireSetupIncomplete(d.Staff))
 	signedIn := admin.Group("", middlewares.RequireStaff(d.Staff, cookies))
 	chosen := signedIn.Group("", middlewares.RequireChosenPassword())
 	can := func(p staff.Permission) *gin.RouterGroup {
@@ -96,6 +100,7 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	}
 
 	// One line per resource package, on the groups it needs.
+	setup.RegisterRoutes(public, unset, setup.NewHandler(d.Staff, d.Status))
 	session.RegisterRoutes(public, signedIn, chosen, session.NewHandler(d.Staff, cookies))
 	profile.RegisterRoutes(chosen, profile.NewHandler(d.Staff))
 	adminhome.RegisterRoutes(chosen, adminhome.NewHandler(d.Home))

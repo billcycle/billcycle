@@ -133,6 +133,9 @@ type Database struct {
 	// Where is its host, or the name of SQLite's file, whose whole path the
 	// environment's Database says.
 	Where string
+	// Name is the database's name on its server, and for SQLite the name of
+	// its file, as Where.
+	Name string
 	// Took is how long it took to answer.
 	Took time.Duration
 	// Missing are the tables, and the columns as table.column, this version
@@ -195,7 +198,7 @@ type Environment struct {
 
 // Report asks each part how it stands.
 func (s *Service) Report(ctx context.Context) (Report, error) {
-	database := s.database(ctx)
+	database := s.Database(ctx)
 	runs, err := s.runs.All(ctx)
 	if err != nil {
 		return Report{}, err
@@ -234,14 +237,17 @@ func dots(mail string, workers []Worker) map[string]string {
 	return map[string]string{settings.SectionMail: mail, settings.SectionServer: server}
 }
 
-// database pings the database, asks what it is, and looks for what this
-// version needs in it. A database that does not answer is a state to report,
-// not a failure to make the report: the page says so.
-func (s *Service) database(ctx context.Context) Database {
+// Database pings the database, asks what it is, and looks for what this
+// version needs in it: for Settings › Server, and for the setup page, which
+// says which database the environment gave it. A database that does not
+// answer is a state to report, not a failure to make the report: the page
+// says so.
+func (s *Service) Database(ctx context.Context) Database {
 	cfg := s.opts.Config.Database
-	d := Database{State: OK, Where: cfg.Host}
+	d := Database{State: OK, Where: cfg.Host, Name: cfg.Name}
 	if cfg.Driver == config.DriverSQLite {
 		d.Where = filepath.Base(cfg.Name)
+		d.Name = d.Where
 	}
 	pool, err := s.db.DB()
 	if err == nil {

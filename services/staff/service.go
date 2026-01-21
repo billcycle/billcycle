@@ -128,6 +128,10 @@ type Service struct {
 	// hashing holds a place for each password hash being worked on, so that
 	// only hashesAtOnce run at once.
 	hashing chan struct{}
+	// setupUntil is when the setup page stops making the first Admin: a
+	// window from when the server started, as it builds the service once at
+	// its start (SetupWindow).
+	setupUntil time.Time
 }
 
 // New returns the service.
@@ -144,6 +148,7 @@ func New(gdb *gorm.DB, opts Options, log *slog.Logger) *Service {
 		db: gdb, limits: limits, mailer: opts.Mailer, resetURL: opts.ResetURL, runs: opts.Runs, now: now,
 		log:     log.With("component", "staff"),
 		unknown: newUnknownLocks(), hashing: make(chan struct{}, hashesAtOnce),
+		setupUntil: now().Add(SetupWindow),
 	}
 }
 

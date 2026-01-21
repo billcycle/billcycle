@@ -5,7 +5,14 @@ import type { RouteRecordRaw } from "vue-router";
 // here is /invoices, and a link to it is written that way. Each page is imported where its route is, as a function, so
 // that its code is fetched when the page is first visited. What a route says of its page is declared in meta.ts.
 export const adminRoutes: RouteRecordRaw[] = [
-  // Getting in, drawn in the bare shell.
+  // Getting in, drawn in the bare shell. Setup is the only page that opens while BillCycle has no account, and opens
+  // only then (router/adminGuards.ts).
+  {
+    path: "/setup",
+    name: "admin-setup",
+    component: () => import("@/features/setup/SetupView.vue"),
+    meta: { title: "setup.title" },
+  },
   {
     path: "/sign-in",
     name: "admin-sign-in",

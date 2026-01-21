@@ -64,6 +64,27 @@ interface SessionBody {
   staff: Staff;
 }
 
+// SetupState is how setting BillCycle up stands, as the server says (api/v1/admin/setup, setupResponse).
+export interface SetupState {
+  // required is set while BillCycle has no account at all.
+  required: boolean;
+  // closed is set when it has none and the setup page's thirty minutes are up.
+  closed: boolean;
+  // When those thirty minutes end; null once there is an account.
+  open_until: string | null;
+  // The database the server's environment gave it, while the page is open: postgres, mysql, mariadb or sqlite, its
+  // name or SQLite's file, and the host it is on ("" for SQLite).
+  database: { engine: string; name: string; host: string } | null;
+}
+
+// NewAdmin is the first Admin, as the setup page asks for them.
+export interface NewAdmin {
+  name: string;
+  username: string;
+  email: string;
+  password: string;
+}
+
 export const useAdminSessionStore = defineStore("adminSession", () => {
   // me is who is signed in, and null for nobody.
   const me = ref<Staff | null>(null);
@@ -172,6 +193,28 @@ export const useAdminSessionStore = defineStore("adminSession", () => {
     waiting?.(confirmed);
   }
 
+  // ---- setting BillCycle up
+  // setup is how setup stands, as the server last said; null until it has been asked.
+  const setup = ref<SetupState | null>(null);
+
+  // needsSetup asks the server whether BillCycle has no account yet. Once it has one the answer is kept, as nothing
+  // takes every account away; until then it is asked at every page, as an account can be made elsewhere meanwhile, in
+  // another browser or on the server, and the setup page's thirty minutes run out.
+  async function needsSetup(): Promise<boolean> {
+    if (setup.value?.required !== false) {
+      setup.value = await call<SetupState>("GET", "/admin/setup");
+    }
+    return setup.value.required;
+  }
+
+  // setUp makes the first Admin and signs in as them, with the password just chosen: being asked for it again at once
+  // would be ceremony.
+  async function setUp(admin: NewAdmin): Promise<Staff> {
+    const made = await call<{ username: string }>("POST", "/admin/setup", admin);
+    setup.value = { required: false, closed: false, open_until: null, database: null };
+    return signIn(made.username, admin.password);
+  }
+
   // A 401 from any of admin's calls means its session has ended. The portal's are another session's.
   onScopeDispose(
     onUnauthorized((path) => {
@@ -196,6 +239,9 @@ export const useAdminSessionStore = defineStore("adminSession", () => {
     confirming,
     askForPassword,
     answered,
+    setup,
+    needsSetup,
+    setUp,
   };
 });
 

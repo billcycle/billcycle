@@ -1,0 +1,536 @@
+// SPDX-License-Identifier: Apache-2.0
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter, type Router } from "vue-router";
+
+import { json, sam } from "@/__tests__/staff";
+import type { Home } from "@/features/home/api";
+import type { MailTest, Setting, Settings } from "@/features/settings/api";
+import SetupBusiness from "@/features/setup/components/SetupBusiness.vue";
+import SetupDone from "@/features/setup/components/SetupDone.vue";
+import SetupMail from "@/features/setup/components/SetupMail.vue";
+import SetupView from "@/features/setup/SetupView.vue";
+import { useAdminSessionStore, type SetupState } from "@/stores/adminSession";
+
+// The server, as each test has it answer: a call is answered by the next answer given for its method and path, and a
+// call nothing answers fails the test. The password is checked once typing pauses, on a clock the tests keep.
+const fetchMock = vi.fn<typeof fetch>();
+const answers = new Map<string, Response[]>();
+const route = (input: unknown, init?: RequestInit) =>
+  `${init?.method ?? "GET"} ${String(input).replace("/api/v1", "")}`;
+function answer(at: string, ...responses: Response[]): void {
+  answers.set(at, [...(answers.get(at) ?? []), ...responses]);
+}
+// sent are the bodies sent to a method and path, in order.
+const sent = (at: string): unknown[] =>
+  fetchMock.mock.calls
+    .filter(([input, init]) => route(input, init) === at)
+    .map(([, init]) => JSON.parse(String(init!.body)));
+
+let wrapper: VueWrapper | null = null;
+beforeEach(() => {
+  answers.clear();
+  fetchMock.mockImplementation((input, init) => {
+    const next = answers.get(route(input, init))?.shift();
+    return next ? Promise.resolve(next) : Promise.reject(new Error(`nothing answers ${route(input, init)}`));
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+});
+afterEach(() => {
+  wrapper?.unmount();
+  wrapper = null;
+  vi.useRealTimers();
+  fetchMock.mockReset();
+  vi.unstubAllGlobals();
+  Reflect.deleteProperty(navigator, "clipboard");
+});
+
+const PASSWORD = "harbor-lantern-26-fig";
+// The browser's own time zone, which the business starts in; the server's is one nobody running the tests is in.
+const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+// A new install, with the thirty minutes running until 10:42 on this computer's clock.
+const open_until = new Date(2026, 11, 7, 10, 42).toISOString();
+const empty = (more: Partial<SetupState> = {}): SetupState => ({
+  required: true,
+  closed: false,
+  open_until,
+  database: { engine: "mariadb", name: "billcycle", host: "db.harborpine.lan" },
+  ...more,
+});
+
+const setting = (name: string, value: Setting["value"], more: Partial<Setting> = {}): Setting => ({
+  name,
+  kind: "text",
+  value,
+  default: "",
+  secret: false,
+  set: false,
+  recent: false,
+  choices: null,
+  required: false,
+  pinned: "",
+  changed: null,
+  ...more,
+});
+
+// Every setting the steps ask for, as the server sends them on a new install, the business as given.
+function settings(business: { name?: string; email?: string } = {}): Settings {
+  return {
+    sections: [
+      {
+        name: "general",
+        settings: [
+          setting("business_name", business.name ?? "", { required: true }),
+          setting("legal_name", ""),
+          setting("address", ""),
+          setting("billing_email", business.email ?? "", { required: true }),
+          setting("phone", ""),
+          setting("time_zone", "Pacific/Chatham", { default: "Pacific/Chatham", required: true }),
+          setting("currency", "USD", { default: "USD", required: true, choices: ["CAD", "EUR", "USD"] }),
+        ],
+      },
+      {
+        name: "mail",
+        settings: [
+          setting("from_name", ""),
+          setting("from_address", ""),
+          setting("smtp_host", "", { recent: true }),
+          setting("smtp_port", 587, { kind: "integer", default: 587 }),
+          setting("smtp_security", "starttls", { default: "starttls", choices: ["starttls", "tls", "none"] }),
+          setting("smtp_username", ""),
+          setting("smtp_password", "", { default: null, value: null, secret: true, recent: true }),
+        ],
+      },
+    ],
+    health: { mail: "warn" },
+    debug_ends_at: null,
+  };
+}
+const named = () => settings({ name: "Harbor & Pine", email: "sam@harborpine.example" });
+const saved = (view: Settings, changed: string[]) => json({ changed, cleared: [], settings: view });
+const tested = (more: Partial<MailTest> = {}) =>
+  json({ sent: true, server: "", log: false, reply: "", problem: "", setting: "", took_ms: 0, ...more });
+const home = (setup: Partial<Home["setup"]> = {}): Home => ({
+  business_name: "Harbor & Pine",
+  currency: "USD",
+  time_zone: "America/New_York",
+  setup: { business: true, mail: true, from: "billing@harborpine.example", tested: true, team: 1, ...setup },
+});
+
+const Blank = { template: "<p>page</p>" };
+let router: Router;
+function makeRouter(): Router {
+  router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/setup", name: "admin-setup", component: SetupView },
+      { path: "/sign-in", name: "admin-sign-in", component: Blank },
+      { path: "/", name: "admin-home", component: Blank },
+      { path: "/settings/team", name: "admin-settings-team", component: Blank },
+    ],
+  });
+  return router;
+}
+
+// open opens the setup page as the guard leaves it: with how setup stands asked of the server.
+async function open(state: SetupState = empty()): Promise<VueWrapper> {
+  useAdminSessionStore().setup = state;
+  await makeRouter().push("/setup");
+  wrapper = mount(SetupView, { global: { plugins: [router] }, attachTo: document.body });
+  await flushPromises();
+  return wrapper;
+}
+
+// step mounts one step on its own, with Sam signed in, as the page does once the account is made.
+async function step(component: unknown, props: Record<string, unknown> = {}): Promise<VueWrapper> {
+  useAdminSessionStore().me = sam;
+  await makeRouter().push("/setup");
+  wrapper = mount(component as typeof SetupMail, { props, global: { plugins: [router] } });
+  await flushPromises();
+  return wrapper;
+}
+
+// field is the control a label names.
+function field(w: VueWrapper, label: string) {
+  const found = w.findAll("label").find((l) => l.text().startsWith(label));
+  if (!found) {
+    throw new Error(`no field ${label}`);
+  }
+  return w.get(`[id="${found.attributes("for")}"]`);
+}
+function button(w: VueWrapper, label: string) {
+  const found = w.findAll("button").find((b) => b.text() === label);
+  if (!found) {
+    throw new Error(`no button ${label}`);
+  }
+  return found;
+}
+const said = (text: string) => text.replace(/\s+/g, " ").trim();
+// database is the database box as it reads: its sentence, and the variables that set it.
+function database(w: VueWrapper): [string, string[]] {
+  const box = w.get('[role="status"]');
+  const tags = box.get(".gap-1");
+  return [said(box.text().replace(tags.text(), "")), tags.findAll(".bc-envtag").map((tag) => tag.text())];
+}
+// steps are the steps as they read: the mark (its number, or a tick once done), the words, and which is the one now.
+const steps = (w: VueWrapper) =>
+  w.findAll(".bc-steps li").map((li) => {
+    const [mark, words] = li.findAll(":scope > span");
+    return [
+      mark!.find("i.bi-check-lg").exists() ? "✓" : mark!.text(),
+      said(words!.text()),
+      li.classes().join(" "),
+      li.attributes("aria-current") ?? "",
+    ];
+  });
+const lines = (w: VueWrapper) =>
+  w
+    .findAll(".list-group")
+    .at(0)!
+    .findAll("li")
+    .map((li) => [li.get(".fw-semibold").text(), li.get(".small").text()]);
+
+async function submit(w: VueWrapper): Promise<void> {
+  await w.get("form").trigger("submit");
+  await flushPromises();
+}
+
+// typeAccount fills in the first account, with the password checked by the server as it would be.
+async function typeAccount(w: VueWrapper): Promise<void> {
+  await field(w, "Your name").setValue("Sam Ortiz");
+  await field(w, "Username").setValue("SOrtiz");
+  await field(w, "Email").setValue("sam@harborpine.example");
+  answer("POST /admin/setup/checks", json({ is_common: false }));
+  await field(w, "Password").setValue(PASSWORD);
+  vi.advanceTimersByTime(300);
+  await flushPromises();
+  await field(w, "Type it again").setValue(PASSWORD);
+}
+
+describe("setting BillCycle up", () => {
+  it("makes the first Admin, names the business, sets up mail, and says what was set", async () => {
+    const w = await open();
+
+    // The account, with the database the server's environment gave, and until when the page is open.
+    expect(w.get("h1").text()).toBe("Set up BillCycle");
+    expect(said(w.get(".badge").text())).toBe("Open until 10:42 AM");
+    expect(database(w)).toEqual([
+      "The database is connected. MariaDB, billcycle on db.harborpine.lan, and empty until now. It comes from the " +
+        "server's environment, so it is changed there, not here.",
+      ["DB_DRIVER", "DB_HOST", "DB_NAME", "DB_USER", "DB_PASSWORD"],
+    ]);
+    expect(steps(w)).toEqual([
+      ["1", "Account", "now", "step"],
+      ["2", "Business", "", ""],
+      ["3", "Mail", "", ""],
+      ["4", "Done", "", ""],
+    ]);
+    const next = () => w.get<HTMLButtonElement>('button[type="submit"]').element;
+    expect(next().disabled).toBe(true);
+    await typeAccount(w);
+    expect(next().disabled).toBe(false);
+
+    answer("POST /admin/setup", json({ username: "sortiz" }, 201));
+    answer("POST /admin/sessions", json({ staff: sam }, 201));
+    answer("GET /admin/settings", json(settings()));
+    await submit(w);
+    expect(sent("POST /admin/setup")).toEqual([
+      { name: "Sam Ortiz", username: "SOrtiz", email: "sam@harborpine.example", password: PASSWORD },
+    ]);
+    expect(sent("POST /admin/sessions")).toEqual([{ username: "sortiz", password: PASSWORD }]);
+
+    // The business, starting with the Admin's email and the browser's time zone; the window no longer matters.
+    expect(w.get("h2").text()).toBe("Your business");
+    expect(document.activeElement).toBe(w.get("h2").element);
+    expect(w.find(".badge").exists()).toBe(false);
+    expect(steps(w)).toEqual([
+      ["✓", "Account, done", "done", ""],
+      ["2", "Business", "now", "step"],
+      ["3", "Mail", "", ""],
+      ["4", "Done", "", ""],
+    ]);
+    expect(field(w, "Billing email").element).toHaveProperty("value", "sam@harborpine.example");
+    expect(field(w, "Time zone").element).toHaveProperty("value", here);
+    expect(field(w, "Currency").element).toHaveProperty("value", "USD");
+    // No going back to the account, which is made.
+    expect(
+      w
+        .get(".card")
+        .findAll("button")
+        .map((b) => b.text()),
+    ).toEqual(["Continue"]);
+    await field(w, "Business name").setValue("Harbor & Pine");
+    answer("PATCH /admin/settings/general", saved(named(), ["business_name", "billing_email", "time_zone"]));
+    answer("GET /admin/settings", json(named()));
+    await submit(w);
+    expect(sent("PATCH /admin/settings/general")).toEqual([
+      { business_name: "Harbor & Pine", billing_email: "sam@harborpine.example", time_zone: here },
+    ]);
+
+    // Sending mail, tried before it is saved, from somebody other than the business's own.
+    expect(w.get("h2").text()).toBe("Sending mail");
+    expect(field(w, "Send as").attributes("placeholder")).toBe("Harbor & Pine <sam@harborpine.example>");
+    expect(field(w, "Send a test to").element).toHaveProperty("value", "sam@harborpine.example");
+    await field(w, "Mail server").setValue("smtp.harborpine.example");
+    await field(w, "Port").setValue("465/tls");
+    await field(w, "Username").setValue("billing@harborpine.example");
+    await field(w, "Password").setValue("s3cret-pass");
+    await field(w, "Send as").setValue("Harbor & Pine Billing <billing@harborpine.example>");
+    answer("POST /admin/settings/mail/tests", tested({ server: "smtp.harborpine.example:465", reply: "250 OK" }));
+    await button(w, "Send test").trigger("click");
+    await flushPromises();
+    const typed = {
+      from_name: "Harbor & Pine Billing",
+      from_address: "billing@harborpine.example",
+      smtp_host: "smtp.harborpine.example",
+      smtp_port: 465,
+      smtp_security: "tls",
+      smtp_username: "billing@harborpine.example",
+      smtp_password: "s3cret-pass",
+    };
+    expect(sent("POST /admin/settings/mail/tests")).toEqual([{ to: "sam@harborpine.example", settings: typed }]);
+    expect(said(w.get(".alert-success").text())).toMatch(
+      /^The mail server took the test at .+\. Look for it at sam@harborpine\.example\.$/,
+    );
+    answer("PATCH /admin/settings/mail", saved(named(), Object.keys(typed)));
+    answer("GET /admin/home", json(home()));
+    await submit(w);
+    expect(sent("PATCH /admin/settings/mail")).toEqual([typed]);
+
+    // Done: what was saved, as the server says it, and what can wait.
+    expect(w.get("h1").text()).toBe("BillCycle is ready");
+    expect(document.activeElement).toBe(w.get("h1").element);
+    expect(steps(w)).toEqual([
+      ["✓", "Account, done", "done", ""],
+      ["✓", "Business, done", "done", ""],
+      ["✓", "Mail, done", "done", ""],
+      ["✓", "Done, done", "done", ""],
+    ]);
+    expect(lines(w)).toEqual([
+      ["Database", "MariaDB, billcycle on db.harborpine.lan, from the server's environment"],
+      ["Admin", "Sam Ortiz, signs in as sortiz"],
+      ["Business", "Harbor & Pine · US dollars · Eastern time"],
+      ["Mail", "From billing@harborpine.example, test sent"],
+    ]);
+    const links = w.findAll("a.btn").map((a) => [a.text(), a.attributes("href")]);
+    expect(links).toEqual([
+      ["Open", "/settings/team"],
+      ["Open BillCycle", "/"],
+    ]);
+  });
+
+  it("names the field the server refused, and makes nobody", async () => {
+    const w = await open();
+    await typeAccount(w);
+    const refusal =
+      "A username is up to 64 letters, digits, dots, dashes and underscores, starting with a letter or digit.";
+    answer(
+      "POST /admin/setup",
+      json({ error: refusal, code: "validation_failed", details: { field: "username" } }, 422),
+    );
+    await submit(w);
+    expect(field(w, "Username").classes()).toContain("is-invalid");
+    expect(w.get(".invalid-feedback").text()).toBe(refusal);
+    expect(sent("POST /admin/sessions")).toEqual([]);
+    expect(w.get("h2").text()).toBe("Your account");
+  });
+
+  it("says how to open setup again when its thirty minutes ran out while the account was typed", async () => {
+    const w = await open();
+    await typeAccount(w);
+    answer("POST /admin/setup", json({ error: "Setup has closed.", code: "setup_closed" }, 403));
+    answer("GET /admin/setup", json(empty({ closed: true, database: null })));
+    await submit(w);
+    expect(w.get("h1").text()).toBe("Setup has closed");
+  });
+
+  it("leads to signing in when an account was made meanwhile, elsewhere", async () => {
+    const w = await open();
+    await typeAccount(w);
+    answer(
+      "POST /admin/setup",
+      json({ error: "BillCycle has been set up already. Sign in to go on.", code: "not_found" }, 404),
+    );
+    answer("GET /admin/setup", json({ required: false, closed: false, open_until: null, database: null }));
+    await submit(w);
+    expect(router.currentRoute.value.name).toBe("admin-sign-in");
+  });
+
+  it("names a database in a file without a server", async () => {
+    const w = await open(empty({ database: { engine: "sqlite", name: "billcycle.db", host: "" } }));
+    expect(database(w)).toEqual([
+      "The database is connected. SQLite, billcycle.db, and empty until now. It comes from the server's " +
+        "environment, so it is changed there, not here.",
+      ["DB_DRIVER", "DB_NAME"],
+    ]);
+  });
+});
+
+describe("setup once its thirty minutes are up", () => {
+  it("says how to open it again, with the command to copy", async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    const w = await open(empty({ closed: true, database: null }));
+    expect(w.get("h1").text()).toBe("Setup has closed");
+    expect(w.findAll("li").map((li) => li.text())).toEqual([
+      "restart BillCycle. While the database is still empty, the page opens again for 30 minutes; or",
+      "run this on the server, which asks the same questions:",
+    ]);
+    expect(w.get(".bc-code span").text()).toBe("billcycle setup");
+    await w.get('.bc-code button[aria-label="Copy"]').trigger("click");
+    await flushPromises();
+    expect(writeText).toHaveBeenCalledWith("billcycle setup");
+    expect(w.get(".bc-code button").text()).toBe("Copied");
+    vi.advanceTimersByTime(2000);
+    await flushPromises();
+    expect(w.get(".bc-code button").text()).toBe("");
+  });
+
+  it("leaves the command to select where the browser has no clipboard", async () => {
+    const w = await open(empty({ closed: true, database: null }));
+    expect(w.get(".bc-code span").text()).toBe("billcycle setup");
+    expect(w.find(".bc-code button").exists()).toBe(false);
+  });
+});
+
+describe("the business, as setup asks for it", () => {
+  it("asks for the business's name before going on, without asking the server", async () => {
+    answer("GET /admin/settings", json(settings()));
+    const w = await step(SetupBusiness);
+    await submit(w);
+    expect(field(w, "Business name").classes()).toContain("is-invalid");
+    expect(w.get(".invalid-feedback").text()).toBe(
+      "Type the business's name. It is on every invoice, receipt and email.",
+    );
+    expect(sent("PATCH /admin/settings/general")).toEqual([]);
+    expect(w.emitted("done")).toBeUndefined();
+  });
+
+  it("names the setting the server refused", async () => {
+    answer("GET /admin/settings", json(settings()));
+    const w = await step(SetupBusiness);
+    await field(w, "Business name").setValue("Harbor & Pine");
+    await field(w, "Billing email").setValue("billing");
+    const refusal = "The billing email must be an email address.";
+    answer(
+      "PATCH /admin/settings/general",
+      json({ error: refusal, code: "validation_failed", details: { setting: "billing_email" } }, 422),
+    );
+    await submit(w);
+    expect(field(w, "Billing email").classes()).toContain("is-invalid");
+    expect(w.get(".invalid-feedback").text()).toBe(refusal);
+    expect(w.emitted("done")).toBeUndefined();
+  });
+
+  it("keeps the email and time zone already chosen, and goes on saving nothing when nothing changed", async () => {
+    const view = named();
+    view.sections[0]!.settings[5] = setting("time_zone", "America/Chicago", {
+      default: "Pacific/Chatham",
+      required: true,
+      changed: { at: "2026-12-07T15:20:00Z", by: "Sam Ortiz" },
+    });
+    answer("GET /admin/settings", json(view));
+    const w = await step(SetupBusiness);
+    expect(field(w, "Time zone").element).toHaveProperty("value", "America/Chicago");
+    await submit(w);
+    expect(sent("PATCH /admin/settings/general")).toEqual([]);
+    expect(w.emitted("done")).toHaveLength(1);
+  });
+});
+
+describe("sending mail, as setup asks for it", () => {
+  it("says when a test did not go through, and why", async () => {
+    answer("GET /admin/settings", json(named()));
+    const w = await step(SetupMail);
+    await field(w, "Mail server").setValue("smtp.harborpine.example");
+    answer(
+      "POST /admin/settings/mail/tests",
+      tested({ sent: false, problem: "The mail server refused the password.", setting: "smtp_password" }),
+    );
+    await button(w, "Send test").trigger("click");
+    await flushPromises();
+    expect(said(w.get(".alert-danger").text())).toBe(
+      "The test did not go through. The mail server refused the password.",
+    );
+  });
+
+  it("says when the test was written to the server's log", async () => {
+    answer("GET /admin/settings", json(named()));
+    const w = await step(SetupMail);
+    answer("POST /admin/settings/mail/tests", tested({ log: true }));
+    await button(w, "Send test").trigger("click");
+    await flushPromises();
+    expect(said(w.get(".alert-success").text())).toMatch(
+      /^Written to the server's log at .+, as MAIL_SENDER=log is set/,
+    );
+  });
+
+  it("leaves whichever half of Send as is the business's own to follow the business", async () => {
+    answer("GET /admin/settings", json(named()));
+    const w = await step(SetupMail);
+    await field(w, "Send as").setValue("Harbor & Pine <sam@harborpine.example>");
+    await submit(w);
+    expect(sent("PATCH /admin/settings/mail")).toEqual([]);
+    expect(w.emitted("done")).toHaveLength(1);
+
+    await field(w, "Send as").setValue('"Pat Moss" <sam@harborpine.example>');
+    answer("PATCH /admin/settings/mail", saved(named(), ["from_name"]));
+    await submit(w);
+    expect(sent("PATCH /admin/settings/mail")).toEqual([{ from_name: "Pat Moss" }]);
+  });
+
+  it("starts Send as as who mail is from, the business filling in the half not set", async () => {
+    const view = named();
+    view.sections[1]!.settings[0] = setting("from_name", "Harbor & Pine Billing");
+    answer("GET /admin/settings", json(view));
+    const w = await step(SetupMail);
+    expect(field(w, "Send as").element).toHaveProperty("value", "Harbor & Pine Billing <sam@harborpine.example>");
+  });
+
+  it("says what it cannot read of Send as, and saves nothing", async () => {
+    answer("GET /admin/settings", json(named()));
+    const w = await step(SetupMail);
+    await field(w, "Send as").setValue("Harbor & Pine <billing@");
+    await submit(w);
+    expect(field(w, "Send as").classes()).toContain("is-invalid");
+    expect(w.get(".invalid-feedback").text()).toBe("Type an address, or a name and an address in <>.");
+    expect(w.emitted("done")).toBeUndefined();
+  });
+
+  it("goes back, or on without saving anything", async () => {
+    answer("GET /admin/settings", json(named()));
+    const w = await step(SetupMail);
+    await field(w, "Mail server").setValue("smtp.harborpine.example");
+    await button(w, "Back").trigger("click");
+    await button(w, "Skip for now").trigger("click");
+    expect([w.emitted("back"), w.emitted("done")]).toEqual([[[]], [[]]]);
+    expect(sent("PATCH /admin/settings/mail")).toEqual([]);
+  });
+});
+
+describe("what setup set", () => {
+  it("says mail waits when it was skipped", async () => {
+    answer("GET /admin/home", json(home({ mail: false, from: "", tested: false })));
+    const w = await step(SetupDone, { database: null });
+    expect(lines(w)).toEqual([
+      ["Admin", "Sam Ortiz, signs in as sortiz"],
+      ["Business", "Harbor & Pine · US dollars · Eastern time"],
+      ["Mail", "Not set up yet: email waits until it is, under Settings › Sending mail."],
+    ]);
+    const icons = w
+      .findAll(".list-group")
+      .at(0)!
+      .findAll("li > i")
+      .map((i) => i.classes().join(" "));
+    expect(icons.at(-1)).toContain("bi-circle");
+  });
+
+  it("says why when what was set cannot be read", async () => {
+    answer("GET /admin/home", json({ error: "The database did not answer.", code: "internal" }, 500));
+    const w = await step(SetupDone, { database: null });
+    expect(w.get(".alert-danger").text()).toBe("The database did not answer.");
+    expect(lines(w)).toEqual([["Admin", "Sam Ortiz, signs in as sortiz"]]);
+  });
+});

@@ -124,6 +124,26 @@ func RequireRecent(s *staff.Service) gin.HandlerFunc {
 	}
 }
 
+// RequireSetupIncomplete lets a request through only while BillCycle has no
+// account at all, for the setup page's routes, which make the first Admin
+// with no credential. Once any account exists they answer as routes that are
+// not there. It asks at every request (staff.Service.SetupRequired), and
+// refuses whenever it cannot tell.
+func RequireSetupIncomplete(s *staff.Service) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		required, err := s.SetupRequired(c.Request.Context())
+		if err != nil {
+			response.Fail(c, err)
+			return
+		}
+		if !required {
+			response.Fail(c, staff.SetupDone())
+			return
+		}
+		c.Next()
+	}
+}
+
 // Staff returns who is signed in to admin.
 func Staff(c *gin.Context) (*staff.Principal, bool) {
 	v, ok := c.Get(staffKey)

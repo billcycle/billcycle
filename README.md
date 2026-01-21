@@ -55,17 +55,25 @@ directory. [`.env.example`](.env.example) lists every variable with its default.
 
 ## The first Admin
 
-Staff sign in to admin, at `/admin/`, with a username and a password. The first
-Admin is added on the server, which prints a temporary password for them to
-sign in with once, within 24 hours, and then choose their own:
+Staff sign in to admin, at `/admin/`, with a username and a password. On a
+start with no account in its database, BillCycle opens its setup page at
+`/admin/setup` for 30 minutes, and its log says where and until when. The first
+Admin is made there, with a password of their own, and goes on to name the
+business and set up sending mail. Starting BillCycle again while there is
+still no account opens the page for another 30 minutes.
+
+Without a browser, or once the page has closed, the same questions are asked on
+the server. The first Admin is then given a temporary password to sign in with
+once, within 24 hours, and choose their own:
 
 ```bash
-billcycle admins add sortiz --name "Sam Ortiz" --email sam@example.com
+billcycle setup
 # in Docker
-docker exec billcycle /billcycle admins add sortiz --name "Sam Ortiz" --email sam@example.com
+docker exec -it billcycle /billcycle setup
 ```
 
-The same command is the way back in when no Admin can sign in. `billcycle admins`
+`billcycle admins add USERNAME --name NAME --email EMAIL` adds another Admin the
+same way, and is the way back in when no Admin can sign in. `billcycle admins`
 lists the Admins and whether each can sign in, and `billcycle admins password
 USERNAME` gives one a temporary password in place of a lost one, lifting any
 lock. Everybody else is added, and given temporary passwords, under Settings ›
