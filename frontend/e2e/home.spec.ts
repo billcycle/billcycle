@@ -22,6 +22,16 @@ test("signing in lands on Home, where an Admin sees what is left to set up", asy
   await expect(page).toHaveURL("/admin/");
   await expect(page.getByRole("heading", { level: 1, name: "Welcome to BillCycle" })).toBeVisible();
   await expect(rail(page).getByRole("link", { name: "Home", exact: true })).toHaveAttribute("aria-current", "page");
+  // The bar ends with the heading, as the drawing's does, where the tab says Home.
+  await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toHaveText("Welcome to BillCycle");
+  await expect(page).toHaveTitle("Home · BillCycle");
+  // Under Settings, which BillCycle this is; the business's name joins it once it has one, which no test gives.
+  await expect(rail(page).locator(".bc-rail-foot p")).toHaveText(/^BillCycle \S+$/);
+  // The colour mode is in the account menu, where admin has room for its three choices.
+  await page.locator(".bc-acct").click();
+  const colour = page.locator(".bc-acct-menu").getByRole("group", { name: "Colour" });
+  await colour.getByRole("button", { name: "Dark" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-bs-theme", "dark");
 
   await expect(page.getByRole("heading", { level: 2, name: "Set up BillCycle" })).toBeVisible();
   const step = (name: string) => page.locator(".list-group-item").filter({ hasText: name });
