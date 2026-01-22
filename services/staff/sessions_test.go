@@ -375,24 +375,6 @@ func TestEachCleanUpIsRecorded(t *testing.T) {
 	}
 }
 
-func TestTruncate(t *testing.T) {
-	tests := []struct {
-		in   string
-		n    int
-		want string
-	}{
-		{"Safari", 10, "Safari"},
-		{"Safari", 3, "Saf"},
-		{"café", 4, "caf"},
-		{"café", 5, "café"},
-	}
-	for _, tt := range tests {
-		if got := truncate(tt.in, tt.n); got != tt.want {
-			t.Errorf("truncate(%q, %d) = %q, want %q", tt.in, tt.n, got, tt.want)
-		}
-	}
-}
-
 // With the database gone, every call fails as a fault, never as an answer a
 // page could take for a wrong password or an empty list.
 func TestWithoutTheDatabase(t *testing.T) {

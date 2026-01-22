@@ -27,6 +27,18 @@ const (
 	EmailFailed = "failed"
 )
 
+// The most of each sized text an email's row holds, as its column tags say.
+// A name or subject longer than its column is cut to fit when the email is
+// queued, rather than the email refused: SQLite holds no column to its size,
+// but PostgreSQL, MySQL and MariaDB refuse the row.
+const (
+	MaxToName = 200
+	// MaxToAddress is the longest an address can be and still be delivered
+	// to (RFC 5321), so it is never cut, only refused.
+	MaxToAddress = 254
+	MaxSubject   = 255
+)
+
 // Email is one email BillCycle sends, from the moment it is queued, which is
 // in the same transaction as the change it is about, to the end of its
 // delivery. The row is kept after that, as the record Emails shows.
@@ -40,14 +52,16 @@ type Email struct {
 	// is written in.
 	Template string `gorm:"column:template;size:64;not null;index:idx_emails_template"`
 	Language string `gorm:"column:language;size:16;not null"`
-	// ToName and ToAddress are who it goes to.
+	// ToName and ToAddress are who it goes to, at most MaxToName bytes of
+	// the name and an address of at most MaxToAddress.
 	ToName    string `gorm:"column:to_name;size:200;not null"`
 	ToAddress string `gorm:"column:to_address;size:254;not null"`
 	// StaffID is the member of staff it was sent to, when it was; the
 	// account may since have been removed.
 	StaffID *uint64 `gorm:"column:staff_id;index:idx_emails_staff_id"`
-	// Subject is the subject as written when it was queued: a subject never
-	// carries anything the email must not keep.
+	// Subject is the subject as written when it was queued, at most
+	// MaxSubject bytes of it: a subject never carries anything the email must
+	// not keep.
 	Subject string `gorm:"column:subject;size:255;not null"`
 	// ParamsSealed is what the template needs, sealed, until it is sent.
 	ParamsSealed string `gorm:"column:params_sealed;type:text;not null"`

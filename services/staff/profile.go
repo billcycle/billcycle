@@ -105,7 +105,7 @@ func cleanEmail(email string) (string, error) {
 	// ParseAddress takes a name and an address ("Lee <lee@…>") too; only the
 	// address on its own is kept, so it must be all that was typed.
 	a, err := mail.ParseAddress(email)
-	if err != nil || a.Address != email || len(email) > 255 || !strings.Contains(email[strings.LastIndexByte(email, '@')+1:], ".") {
+	if err != nil || a.Address != email || len(email) > models.MaxToAddress || !strings.Contains(email[strings.LastIndexByte(email, '@')+1:], ".") {
 		return "", bad
 	}
 	return email, nil

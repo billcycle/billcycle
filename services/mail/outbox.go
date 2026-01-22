@@ -39,6 +39,7 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/secrets"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // The templates, each a pair of files in every language's folder. Their
@@ -114,14 +115,19 @@ func (o *Outbox) Queue(ctx context.Context, tx *gorm.DB, m Message) error {
 	if err != nil {
 		return fmt.Errorf("queue the %s email: %w", m.Template, err)
 	}
+	// An address too long to be delivered to is never cut, which would send
+	// it to somebody else; whoever took it should not have.
+	if len(m.To.Address) > models.MaxToAddress {
+		return fmt.Errorf("queue the %s email: %d bytes is too long for an address to be delivered to", m.Template, len(m.To.Address))
+	}
 	now := o.now().UTC()
 	row := models.Email{
 		Template:      m.Template,
 		Language:      lang,
-		ToName:        m.To.Name,
+		ToName:        utils.Truncate(m.To.Name, models.MaxToName),
 		ToAddress:     m.To.Address,
 		StaffID:       m.StaffID,
-		Subject:       subject,
+		Subject:       utils.Truncate(subject, models.MaxSubject),
 		ParamsSealed:  sealed,
 		Status:        models.EmailQueued,
 		NextAttemptAt: &now,
