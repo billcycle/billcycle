@@ -7,6 +7,7 @@ import EmptyState from "@/components/EmptyState.vue";
 import KpiTile from "@/components/KpiTile.vue";
 import PageHead from "@/components/PageHead.vue";
 import { useLoad } from "@/composables/useLoad";
+import { usePageCrumb } from "@/composables/usePageCrumb";
 import { getHome } from "@/features/home/api";
 import HomeSetup from "@/features/home/components/HomeSetup.vue";
 import { useSetup } from "@/features/home/composables/useSetup";
@@ -22,6 +23,10 @@ const { t, locale } = useI18n();
 const home = useLoad(getHome);
 onMounted(home.load);
 const setup = useSetup(home.data);
+
+// The heading, which admin's bar ends with too, as the drawing's does; the tab says Home, as the route does.
+const heading = computed(() => t("home.welcome"));
+usePageCrumb(heading);
 
 // Under the heading, the business's name, and while setup is left to do, that it takes a few minutes.
 const sub = computed(() => {
@@ -43,7 +48,7 @@ const tiles = computed(() => {
 </script>
 
 <template>
-  <PageHead :title="t('home.welcome')" :sub="sub" />
+  <PageHead :title="heading" :sub="sub" />
   <div v-if="home.error.value" class="alert alert-danger" role="alert">{{ home.error.value }}</div>
   <template v-if="home.data.value">
     <HomeSetup v-if="setup.shown.value" class="mb-4" :steps="setup.steps.value" :done="setup.done.value" />

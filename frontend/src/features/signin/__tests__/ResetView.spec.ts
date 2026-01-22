@@ -63,7 +63,10 @@ const asked = () =>
     JSON.parse(String(init!.body)),
   ]);
 const rules = (w: VueWrapper) =>
-  w.findAll("ul li").map((li) => [li.text(), li.classes().find((c) => c.startsWith("text-"))]);
+  w
+    .get("main")
+    .findAll("ul li")
+    .map((li) => [li.text(), li.classes().find((c) => c.startsWith("text-"))]);
 const card = (w: VueWrapper) => w.get(".card");
 
 async function type(w: VueWrapper, password: string) {

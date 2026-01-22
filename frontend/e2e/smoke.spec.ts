@@ -84,6 +84,19 @@ test("an address that leads nowhere says so, with a way back", async ({ page }) 
   await expect(page).toHaveURL("/");
 });
 
+test("a bare page's foot says whose it is, and keeps the colour mode in one button", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("/invoices/INV-2026-9999");
+  // The business's name and how to reach it, which no test gives, so which BillCycle this is instead.
+  const foot = page.locator("footer.bc-bare-foot");
+  await expect(foot.locator(":scope > span")).toHaveText(/^BillCycle \S+$/);
+
+  await foot.getByRole("button", { name: "Colour: System" }).click();
+  await foot.getByRole("button", { name: "Dark" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-bs-theme", "dark");
+  await expect(foot.getByRole("button", { name: "Colour: Dark" })).toBeVisible();
+});
+
 test("the skip link is the first thing a keyboard reaches, and goes to the page", async ({ page }) => {
   await page.goto("/");
   await page.keyboard.press("Tab");

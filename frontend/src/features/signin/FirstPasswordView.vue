@@ -48,7 +48,7 @@ async function signOut(): Promise<void> {
 </script>
 
 <template>
-  <BarePage>
+  <BarePage foot="business">
     <div v-if="session.me" class="card bc-bare-card">
       <div class="card-body">
         <form novalidate @submit.prevent="save">

@@ -8,6 +8,7 @@ import App from "@/App.vue";
 import { i18n } from "@/i18n";
 import { unexpectedErrors } from "@/plugins/unexpectedErrors";
 import router from "@/router";
+import { useBusinessStore } from "@/stores/business";
 import { useThemeStore } from "@/stores/theme";
 import { reloadForANewBuild } from "@/utils/newBuild";
 
@@ -16,6 +17,8 @@ import { reloadForANewBuild } from "@/utils/newBuild";
 const app = createApp(App).use(createPinia());
 
 useThemeStore().init();
+// The business's facts for the feet of pages are asked of this page's own API; admin's page asks admin's (admin.ts).
+useBusinessStore().init("/business");
 reloadForANewBuild();
 
 app.use(i18n).use(router).use(unexpectedErrors);

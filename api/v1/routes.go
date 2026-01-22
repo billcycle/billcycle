@@ -33,6 +33,7 @@ import (
 	adminsettings "github.com/billcycle/billcycle/api/v1/admin/settings"
 	"github.com/billcycle/billcycle/api/v1/admin/setup"
 	"github.com/billcycle/billcycle/api/v1/admin/team"
+	"github.com/billcycle/billcycle/api/v1/business"
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/services/home"
@@ -68,7 +69,8 @@ type Deps struct {
 // The groups are the security model of the whole API, and they are
 // expressed once, here:
 //
-//	public    no credential at all
+//	site      no credential at all, outside admin: the site's own pages'
+//	public    no credential at all, under admin
 //	unset     no credential, and only while BillCycle has no account at all:
 //	          the setup page's, which make the first Admin
 //	signedIn  an admin session, even one opened with a temporary password
@@ -87,6 +89,7 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	api := g.Group("", middlewares.NoStore(), middlewares.CrossOrigin())
 	cookies := middlewares.Cookies{Secure: d.Config.App.SecureCookies()}
 
+	site := api.Group("")
 	admin := api.Group("/admin")
 	public := admin.Group("", middlewares.OptionalStaff(d.Staff, cookies))
 	unset := admin.Group("", middlewares.RequireSetupIncomplete(d.Staff))
@@ -100,6 +103,7 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	}
 
 	// One line per resource package, on the groups it needs.
+	business.RegisterRoutes(site, public, business.NewHandler(d.Settings, d.Config.App.Version))
 	setup.RegisterRoutes(public, unset, setup.NewHandler(d.Staff, d.Status))
 	session.RegisterRoutes(public, signedIn, chosen, session.NewHandler(d.Staff, cookies))
 	profile.RegisterRoutes(chosen, profile.NewHandler(d.Staff))

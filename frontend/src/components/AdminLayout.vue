@@ -10,21 +10,29 @@ import AdminRail from "@/components/AdminRail.vue";
 import BaseLogo from "@/components/BaseLogo.vue";
 import RecentPasswordModal from "@/components/RecentPasswordModal.vue";
 import StaffAvatar from "@/components/StaffAvatar.vue";
+import ThemeChoice from "@/components/ThemeChoice.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
+import { useTitleStore } from "@/stores/title";
 
 // Admin's frame (the drawings' layout A): the ink rail down the left, and over the page a bar with where the page is
 // and who is signed in. Below 992px the rail folds away, and the menu button in the bar opens it as a panel over the
 // page; below 768px the bar keeps only the menu, the icon and the account pill.
 //
 // The bar's search and New menu join when there is something to search and to make. The account menu has Your profile
-// and Sign out; Open the portal joins it with the portal.
+// and Sign out; Open the portal joins it with the portal. The colour mode is in it too, which the drawing leaves out:
+// every page keeps the mode within reach, and this is where admin has room for the three choices.
 const session = useAdminSessionStore();
+const titles = useTitleStore();
 const route = useRoute();
 const router = useRouter();
 const { t } = useI18n();
 
-// The places above the page, then the page itself.
-const crumbs = computed(() => [...(route.meta.crumbs ?? []), { title: route.meta.title ?? "", name: "" }]);
+// The places above the page, then the page itself: what the page has given the bar to say (usePageCrumb), or else what
+// it says of itself (usePageTitle), or else its route's title.
+const crumbs = computed(() => [
+  ...(route.meta.crumbs ?? []).map((c) => ({ words: t(c.title), name: c.name })),
+  { words: titles.crumb || titles.own || (route.meta.title ? t(route.meta.title) : ""), name: "" },
+]);
 
 // The rail as a panel, on a phone. It closes when a link in it is followed, which changes the page.
 const panel = useTemplateRef<HTMLElement>("panel");
@@ -76,15 +84,15 @@ function signOut(): void {
           <ol class="breadcrumb">
             <li
               v-for="(crumb, i) in crumbs"
-              :key="crumb.title"
+              :key="i"
               class="breadcrumb-item"
               :class="{ active: i === crumbs.length - 1 }"
               :aria-current="i === crumbs.length - 1 ? 'page' : undefined"
             >
               <RouterLink v-if="crumb.name && i < crumbs.length - 1" :to="{ name: crumb.name }">{{
-                t(crumb.title)
+                crumb.words
               }}</RouterLink>
-              <template v-else>{{ t(crumb.title) }}</template>
+              <template v-else>{{ crumb.words }}</template>
             </li>
           </ol>
         </nav>
@@ -106,6 +114,9 @@ function signOut(): void {
               <RouterLink class="dropdown-item d-flex align-items-center gap-2" :to="{ name: 'admin-profile' }">
                 <i class="bi bi-person" aria-hidden="true"></i><span class="flex-grow-1">{{ t("admin.profile") }}</span>
               </RouterLink>
+            </li>
+            <li class="d-flex align-items-center gap-3 px-3 py-1">
+              <span class="flex-grow-1 small text-body-secondary">{{ t("theme.label") }}</span><ThemeChoice />
             </li>
             <li><hr class="dropdown-divider" /></li>
             <li>

@@ -313,6 +313,14 @@ main:focus {
   font-size: 0.8125rem;
   text-align: center;
 }
+// The colour mode's one button at the end of a foot (ThemeMenu): the foot's own grey, darker when pointed at, with the
+// padding a small button has so that it is a target a finger can find.
+.bc-theme-btn {
+  --bs-btn-color: var(--bs-secondary-color);
+  --bs-btn-hover-color: var(--bs-body-color);
+  --bs-btn-active-color: var(--bs-body-color);
+  --bs-btn-active-border-color: transparent;
+}
 @include media-breakpoint-down(md) {
   .bc-bare {
     padding: 28px 12px 20px;

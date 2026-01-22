@@ -13,6 +13,7 @@ import {
   type Settings,
   type Value,
 } from "@/features/settings/api";
+import { useBusinessStore } from "@/stores/business";
 
 export interface SettingsForm {
   // ready is true once the settings have been read.
@@ -63,6 +64,7 @@ export function useSettingsForm(section: SectionName): SettingsForm {
   const busy = ref(false);
   const refused = reactive({ setting: "", message: "" });
   const withRecent = useRecent();
+  const business = useBusinessStore();
 
   const settings = computed<Record<string, Setting>>(() =>
     Object.fromEntries((view.value?.sections.find((s) => s.name === section)?.settings ?? []).map((s) => [s.name, s])),
@@ -116,6 +118,10 @@ export function useSettingsForm(section: SectionName): SettingsForm {
       view.value = saved.settings;
       cleared.value = saved.cleared;
       fill();
+      // The business's name and how to reach it are General's, and the feet of pages show them.
+      if (section === "general") {
+        void business.refresh();
+      }
       return true;
     } catch (e) {
       const named = e instanceof ApiError && typeof e.details.setting === "string" ? e.details.setting : "";

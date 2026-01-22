@@ -6,6 +6,7 @@ import { RouterLink, useRoute, useRouter } from "vue-router";
 
 import { ApiError, errorMessage, isRefusal } from "@/api/http";
 import BarePage from "@/components/BarePage.vue";
+import StaffSignInHead from "@/features/signin/components/StaffSignInHead.vue";
 import TemporaryExpired from "@/features/signin/components/TemporaryExpired.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { timeOfDay } from "@/utils/dates";
@@ -104,7 +105,7 @@ function back(): void {
 </script>
 
 <template>
-  <BarePage>
+  <BarePage foot="business">
     <div class="card bc-bare-card">
       <div class="card-body">
         <TemporaryExpired
@@ -116,7 +117,7 @@ function back(): void {
           @back="back"
         />
         <form v-else @submit.prevent="signIn">
-          <h1 class="h2 mb-4">{{ t("signIn.title") }}</h1>
+          <StaffSignInHead />
           <div
             v-if="answer?.kind === 'wrong'"
             class="alert alert-danger d-flex gap-2 align-items-start mb-3"

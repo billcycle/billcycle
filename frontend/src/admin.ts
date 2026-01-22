@@ -8,6 +8,7 @@ import App from "@/App.vue";
 import { i18n } from "@/i18n";
 import { unexpectedErrors } from "@/plugins/unexpectedErrors";
 import router from "@/router/admin";
+import { useBusinessStore } from "@/stores/business";
 import { useThemeStore } from "@/stores/theme";
 import { reloadForANewBuild } from "@/utils/newBuild";
 
@@ -17,6 +18,7 @@ import { reloadForANewBuild } from "@/utils/newBuild";
 const app = createApp(App).use(createPinia());
 
 useThemeStore().init();
+useBusinessStore().init("/admin/business");
 reloadForANewBuild();
 
 app.use(i18n).use(router).use(unexpectedErrors);
