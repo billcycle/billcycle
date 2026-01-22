@@ -15,6 +15,7 @@ package staff
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -29,15 +30,19 @@ import (
 	"github.com/billcycle/billcycle/utils"
 )
 
-// postbox keeps the emails it is given to queue.
+// postbox keeps the emails it is given to queue, or refuses them with fail.
 type postbox struct {
 	mu   sync.Mutex
 	sent []billmail.Message
+	fail error
 }
 
 func (p *postbox) Queue(_ context.Context, _ *gorm.DB, m billmail.Message) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.fail != nil {
+		return p.fail
+	}
 	p.sent = append(p.sent, m)
 	return nil
 }
@@ -442,5 +447,189 @@ func TestResetLinksThatRanOutAreDeleted(t *testing.T) {
 	}
 	if len(left) != 1 || !left[0].ExpiresAt.After(c.now()) {
 		t.Fatalf("left %+v", left)
+	}
+}
+
+// A reset link that cannot be sent, at whichever step, is not made: there is
+// never a link without its email, nor an email whose link does not work.
+func TestAResetLinkThatCannotBeSent(t *testing.T) {
+	full := errors.New("the outbox is full")
+	steps := []struct {
+		name, said string
+		// fault is the statement that fails, if one does.
+		fault *testsupport.Fault
+		// noMailer leaves the service nothing to send email with, and full
+		// makes the outbox refuse it.
+		noMailer, full bool
+		// queued is whether the email is queued before the step that fails.
+		// The postbox, unlike the outbox, keeps what it is given whatever
+		// becomes of the transaction, so it is expected empty only after a
+		// step that comes first.
+		queued bool
+	}{
+		{name: "with nothing to send it with", said: "the service has no mailer", noMailer: true},
+		{name: "reading the account", said: "read the account", fault: &testsupport.Fault{Op: testsupport.Query, Table: "staff"}},
+		{name: "making the link", said: "make a reset link", fault: &testsupport.Fault{Op: testsupport.Create, Table: "password_resets"}},
+		{name: "queueing the email", said: full.Error(), full: true},
+		{name: "recording it", said: "record " + ActionResetSent, fault: &testsupport.Fault{Op: testsupport.Create, Table: "activity"}, queued: true},
+	}
+	for _, tt := range steps {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb, c, box := openDB(t), newClock(), &postbox{}
+			s := newResetService(gdb, c, box)
+			if tt.noMailer {
+				s = newService(gdb, c)
+			}
+			if tt.full {
+				box.fail = full
+			}
+			addStaff(t, gdb, c, "sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+			lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+			sam := &signIn(t, s, "sortiz", samPassword, laptop).Principal
+			c.advance(time.Minute)
+			before := footprint(t, gdb, lee.ID)
+
+			send := func() error { _, err := s.SendReset(t.Context(), sam, lee.ID); return err }
+			var err error
+			if tt.fault != nil {
+				err = whileFailing(t, gdb, *tt.fault, send)
+			} else {
+				err = send()
+			}
+			if err == nil || codeOf(err) != "" || !strings.Contains(err.Error(), tt.said) {
+				t.Fatalf("SendReset = %v, want a fault: %s", err, tt.said)
+			}
+			unchanged(t, gdb, lee.ID, before)
+			if n := len(box.all()); !tt.queued && n != 0 {
+				t.Fatalf("%d emails queued", n)
+			}
+		})
+	}
+}
+
+// Asked for while the accounts cannot be read, a reset link is a fault,
+// whoever is asked for, so the answer says nothing of who has an account.
+func TestAskingForAResetLinkWhenTheAccountsCannotBeRead(t *testing.T) {
+	gdb, c, box := openDB(t), newClock(), &postbox{}
+	s := newResetService(gdb, c, box)
+	lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+	before := footprint(t, gdb, lee.ID)
+	for _, username := range []string{"lchen", "nobody"} {
+		err := whileFailing(t, gdb, testsupport.Fault{Op: testsupport.Query, Table: "staff"}, func() error {
+			return s.RequestReset(t.Context(), username, laptop)
+		})
+		if !errors.Is(err, testsupport.ErrInjected) || codeOf(err) != "" {
+			t.Fatalf("RequestReset(%q) = %v, want the failure", username, err)
+		}
+	}
+	unchanged(t, gdb, lee.ID, before)
+	if n := len(box.all()); n != 0 {
+		t.Fatalf("%d emails queued", n)
+	}
+}
+
+// A link that cannot be read is a fault, not a link that no longer works:
+// the page must not tell its owner to ask for another, and the network it
+// came from is not counted as guessing.
+func TestCheckingAResetLinkThatCannotBeRead(t *testing.T) {
+	steps := []struct {
+		name, said string
+		fault      testsupport.Fault
+	}{
+		{"reading the link", "read the reset link", testsupport.Fault{Op: testsupport.Query, Table: "password_resets"}},
+		{"reading its account", "read the account of a reset link", testsupport.Fault{Op: testsupport.Query, Table: "staff"}},
+	}
+	for _, tt := range steps {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb, c, box := openDB(t), newClock(), &postbox{}
+			s := newResetService(gdb, c, box)
+			addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+			if err := s.RequestReset(t.Context(), "lchen", phone); err != nil {
+				t.Fatal(err)
+			}
+			_, token := box.last(t)
+			err := whileFailing(t, gdb, tt.fault, func() error {
+				_, err := s.CheckReset(t.Context(), token, "", laptop)
+				return err
+			})
+			if !errors.Is(err, testsupport.ErrInjected) || codeOf(err) != "" || !strings.Contains(err.Error(), tt.said) {
+				t.Fatalf("CheckReset = %v, want the failure to %s", err, tt.said)
+			}
+			if s.limits.Full(addressKey(laptop), 1, failureWindow) {
+				t.Fatal("the network was counted as guessing")
+			}
+			if _, err := s.CheckReset(t.Context(), token, "", laptop); err != nil {
+				t.Fatalf("the link afterwards: %v", err)
+			}
+		})
+	}
+}
+
+// A reset that fails part way, at whichever step, leaves the account as it
+// was and the link unused: it still works, for another try.
+func TestAResetThatFailsPartWay(t *testing.T) {
+	steps := []struct {
+		name, said string
+		fault      testsupport.Fault
+	}{
+		// The link and its account are read once to be checked, and again,
+		// locked, to be used.
+		{"reading the link to use it", "read the reset link", testsupport.Fault{Op: testsupport.Query, Table: "password_resets", After: 1}},
+		{"reading the account to change it", "read the account of a reset link", testsupport.Fault{Op: testsupport.Query, Table: "staff", After: 1}},
+		{"saving the password", "save the password", testsupport.Fault{Op: testsupport.Update, Table: "staff"}},
+		{"spending the links", "spend the reset links", testsupport.Fault{Op: testsupport.Update, Table: "password_resets"}},
+		{"finding the sessions", "read the sessions", testsupport.Fault{Op: testsupport.Query, Table: "staff_sessions"}},
+		{"ending them", "end the sessions", testsupport.Fault{Op: testsupport.Delete, Table: "staff_sessions"}},
+		{"recording it", "record " + ActionPasswordReset, testsupport.Fault{Op: testsupport.Create, Table: "activity"}},
+	}
+	for _, tt := range steps {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb, c, box := openDB(t), newClock(), &postbox{}
+			s := newResetService(gdb, c, box)
+			lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+			signIn(t, s, "lchen", leePassword, phone)
+			if err := s.RequestReset(t.Context(), "lchen", laptop); err != nil {
+				t.Fatal(err)
+			}
+			_, token := box.last(t)
+			c.advance(time.Minute)
+			before := footprint(t, gdb, lee.ID)
+
+			err := whileFailing(t, gdb, tt.fault, func() error {
+				_, err := s.Reset(t.Context(), token, "copper-meadow-81-kite", laptop)
+				return err
+			})
+			if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), tt.said) {
+				t.Fatalf("Reset = %v, want the failure to %s", err, tt.said)
+			}
+			unchanged(t, gdb, lee.ID, before)
+			if _, err := s.CheckReset(t.Context(), token, "", laptop); err != nil {
+				t.Fatalf("the link afterwards: %v", err)
+			}
+		})
+	}
+}
+
+// A reset given up once the link has been checked, while the new password
+// waits its turn to be hashed, changes nothing, and the link still works.
+func TestAResetGivenUpPartWay(t *testing.T) {
+	gdb, c, box := openDB(t), newClock(), &postbox{}
+	s := newResetService(gdb, c, box)
+	lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+	if err := s.RequestReset(t.Context(), "lchen", laptop); err != nil {
+		t.Fatal(err)
+	}
+	_, token := box.last(t)
+	c.advance(time.Minute)
+	before := footprint(t, gdb, lee.ID)
+
+	ctx := givenUpAfterReading(t, gdb, "staff", 1)
+	allTurnsTaken(s)
+	if _, err := s.Reset(ctx, token, "copper-meadow-81-kite", laptop); !errors.Is(err, context.Canceled) || codeOf(err) != "" {
+		t.Fatalf("Reset = %v, want it given up", err)
+	}
+	unchanged(t, gdb, lee.ID, before)
+	if _, err := s.CheckReset(t.Context(), token, "", laptop); err != nil {
+		t.Fatalf("the link afterwards: %v", err)
 	}
 }

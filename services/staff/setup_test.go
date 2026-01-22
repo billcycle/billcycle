@@ -14,7 +14,9 @@
 package staff
 
 import (
+	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -22,6 +24,7 @@ import (
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/staff/password"
+	"github.com/billcycle/billcycle/testsupport"
 )
 
 // sam is the first Admin as the setup page asks for them.
@@ -229,5 +232,145 @@ func TestCheckNewMember(t *testing.T) {
 				t.Fatalf("err = %v, want the field %s", err, tt.field)
 			}
 		})
+	}
+}
+
+// Without a clock of its own the service keeps the wall clock's time, in UTC
+// as the database does, so the setup window runs from the real start.
+func TestTheServiceClock(t *testing.T) {
+	before := time.Now()
+	// New reads nothing from the database, so it is given none.
+	s := New(nil, Options{}, testsupport.Logger())
+	after := time.Now()
+	until := s.SetupOpenUntil()
+	if until.Location() != time.UTC || until.Before(before.Add(SetupWindow-time.Second)) || until.After(after.Add(SetupWindow+time.Second)) {
+		t.Fatalf("open until %v, want %v after a start between %v and %v, in UTC", until, SetupWindow, before, after)
+	}
+}
+
+// The window can be moved, for a test of what follows once it has closed.
+func TestMovingTheSetupWindow(t *testing.T) {
+	gdb, c := openDB(t), newClock()
+	s := newService(gdb, c)
+	s.SetSetupOpenUntil(c.now())
+	if s.SetupOpen() || !s.SetupOpenUntil().Equal(c.now()) {
+		t.Fatalf("open %v until %v, want closed at %v", s.SetupOpen(), s.SetupOpenUntil(), c.now())
+	}
+	if _, err := s.FirstAdmin(t.Context(), sam, samPassword); codeOf(err) != apierr.CodeSetupClosed {
+		t.Fatalf("FirstAdmin = %v, want setup closed", err)
+	}
+}
+
+// Accounts that cannot be counted are a fault, never an answer that setup is
+// needed: that would let the setup page make an Admin on a BillCycle in use.
+func TestSetupRequiredWhenTheAccountsCannotBeCounted(t *testing.T) {
+	gdb, c := openDB(t), newClock()
+	s := newService(gdb, c)
+	testsupport.Fail(t, gdb, testsupport.Fault{Op: testsupport.Query, Table: "staff"})
+	if required, err := s.SetupRequired(t.Context()); required || !errors.Is(err, testsupport.ErrInjected) {
+		t.Fatalf("SetupRequired = %v, %v, want the failure", required, err)
+	}
+}
+
+// billcycle setup checks the first Admin as adding anybody does, and makes
+// nobody of a refusal.
+func TestTheFirstAdminFromTheServerIsChecked(t *testing.T) {
+	gdb, c := openDB(t), newClock()
+	s := newService(gdb, c)
+	_, err := s.FirstAdminFromServer(t.Context(), NewMember{Username: "sortiz", Email: "sam@harborpine.example"})
+	if codeOf(err) != apierr.CodeValidation || detail(err, "field") != "name" {
+		t.Fatalf("FirstAdminFromServer = %v, want the name refused", err)
+	}
+	if required, _ := s.SetupRequired(t.Context()); !required {
+		t.Fatal("a refused setup made an account")
+	}
+}
+
+// A setup given up while its password waits its turn to be hashed, on the
+// setup page or the server, is a fault, and makes nobody.
+func TestASetupGivenUp(t *testing.T) {
+	calls := []struct {
+		name string
+		call func(ctx context.Context, s *Service) error
+	}{
+		{"on the setup page", func(ctx context.Context, s *Service) error {
+			_, err := s.FirstAdmin(ctx, sam, samPassword)
+			return err
+		}},
+		{"on the server", func(ctx context.Context, s *Service) error {
+			_, err := s.FirstAdminFromServer(ctx, sam)
+			return err
+		}},
+	}
+	for _, tt := range calls {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb, c := openDB(t), newClock()
+			s := newService(gdb, c)
+			err := givenUpAfterHashing(t, s, 0, func(ctx context.Context) error { return tt.call(ctx, s) })
+			if !errors.Is(err, context.Canceled) || codeOf(err) != "" {
+				t.Fatalf("setup = %v, want it given up", err)
+			}
+			if required, _ := s.SetupRequired(t.Context()); !required {
+				t.Fatal("a setup given up made an account")
+			}
+		})
+	}
+}
+
+// A setup that fails part way, at whichever step, makes nobody and leaves no
+// claim behind: setup is still open to the next try.
+func TestASetupThatFailsPartWay(t *testing.T) {
+	steps := []struct {
+		name, said string
+		fault      testsupport.Fault
+	}{
+		{"claiming setup", "claim setup", testsupport.Fault{Op: testsupport.Create, Table: "settings"}},
+		{"counting the accounts", "count the accounts", testsupport.Fault{Op: testsupport.Query, Table: "staff"}},
+		// Once counted, the accounts are read again for the username.
+		{"looking for the username", "look for the username", testsupport.Fault{Op: testsupport.Query, Table: "staff", After: 1}},
+		{"adding the account", "add the account", testsupport.Fault{Op: testsupport.Create, Table: "staff"}},
+		{"recording it", "record " + ActionAdded, testsupport.Fault{Op: testsupport.Create, Table: "activity"}},
+		{"letting go of setup", "let go of setup", testsupport.Fault{Op: testsupport.Delete, Table: "settings"}},
+	}
+	for _, tt := range steps {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb, c := openDB(t), newClock()
+			s := newService(gdb, c)
+			err := whileFailing(t, gdb, tt.fault, func() error {
+				_, err := s.FirstAdmin(t.Context(), sam, samPassword)
+				return err
+			})
+			if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), tt.said) {
+				t.Fatalf("FirstAdmin = %v, want the failure to %s", err, tt.said)
+			}
+			var claims int64
+			if err := gdb.Model(&models.Setting{}).Where("name = ?", setupClaim).Count(&claims).Error; err != nil || claims != 0 {
+				t.Fatalf("claims left: %d, %v", claims, err)
+			}
+			if required, _ := s.SetupRequired(t.Context()); !required || len(actions(t, gdb)) != 0 {
+				t.Fatalf("a setup that failed left an account (%v) or %d entries", !required, len(actions(t, gdb)))
+			}
+			if _, err := s.FirstAdmin(t.Context(), sam, samPassword); err != nil {
+				t.Fatalf("the next try: %v", err)
+			}
+		})
+	}
+}
+
+// A setup that cannot take its claim, because another holds it, makes
+// nobody, and answers as setup does once there is an account. Another setup
+// holds it only in a transaction not yet committed, which on SQLite no other
+// can come between; a claim committed stands in for it here.
+func TestASetupThatCannotTakeItsClaim(t *testing.T) {
+	gdb, c := openDB(t), newClock()
+	s := newService(gdb, c)
+	if err := gdb.Create(&models.Setting{Name: setupClaim, UpdatedAt: c.now(), UpdatedBy: viaSetup}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.FirstAdmin(t.Context(), sam, samPassword); codeOf(err) != apierr.CodeNotFound {
+		t.Fatalf("FirstAdmin = %v, want setup done", err)
+	}
+	if required, _ := s.SetupRequired(t.Context()); !required {
+		t.Fatal("an account was made without the claim")
 	}
 }

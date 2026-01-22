@@ -14,10 +14,15 @@
 package staff
 
 import (
+	"context"
+	"errors"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/testsupport"
 )
 
 func TestAddAnAdminFromTheServer(t *testing.T) {
@@ -83,5 +88,70 @@ func TestAdmins(t *testing.T) {
 	admins, err := s.Admins(t.Context())
 	if err != nil || len(admins) != 2 || admins[0].Username != "arivera" || admins[1].Username != "sortiz" {
 		t.Fatalf("Admins = %+v, %v", admins, err)
+	}
+}
+
+// An Admin added from the server, given up while the temporary password
+// waits its turn to be hashed, is a fault, and is not added.
+func TestAddingAnAdminFromTheServerGivenUp(t *testing.T) {
+	gdb, c := openDB(t), newClock()
+	s := newService(gdb, c)
+	err := givenUpAfterHashing(t, s, 0, func(ctx context.Context) error {
+		_, err := s.AddAdminFromServer(ctx, NewMember{Name: "Sam Ortiz", Username: "sortiz", Email: "sam@harborpine.example"})
+		return err
+	})
+	if !errors.Is(err, context.Canceled) || codeOf(err) != "" {
+		t.Fatalf("AddAdminFromServer = %v, want it given up", err)
+	}
+	if admins, err := s.Admins(t.Context()); err != nil || len(admins) != 0 {
+		t.Fatalf("Admins = %+v, %v, want none", admins, err)
+	}
+}
+
+// A temporary password from the server that cannot be set, at whichever
+// step, leaves the account as it was: still turned off and locked, and
+// signed in where it was.
+func TestATemporaryPasswordFromTheServerThatFails(t *testing.T) {
+	steps := []struct {
+		name, said string
+		// fault is the statement that fails; with none, the request is given
+		// up while the temporary password waits its turn to be hashed.
+		fault *testsupport.Fault
+	}{
+		{name: "waiting to hash it", said: context.Canceled.Error()},
+		{name: "ending the sessions", said: "read the sessions", fault: &testsupport.Fault{Op: testsupport.Query, Table: "staff_sessions"}},
+	}
+	for _, tt := range steps {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb, c := openDB(t), newClock()
+			s := newService(gdb, c)
+			sam := addStaff(t, gdb, c, "sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+			signIn(t, s, "sortiz", samPassword, phone)
+			for range failuresToLock {
+				_, _ = s.SignIn(t.Context(), "sortiz", "wrong-but-long-enough", laptop)
+			}
+			if err := gdb.Model(sam).Update("disabled", true).Error; err != nil {
+				t.Fatal(err)
+			}
+			c.advance(time.Minute)
+			before := footprint(t, gdb, sam.ID)
+
+			var err error
+			if tt.fault == nil {
+				// Given up once the account has been found.
+				ctx := givenUpAfterReading(t, gdb, "staff", 1)
+				allTurnsTaken(s)
+				_, err = s.TemporaryPasswordFromServer(ctx, "sortiz")
+			} else {
+				err = whileFailing(t, gdb, *tt.fault, func() error {
+					_, err := s.TemporaryPasswordFromServer(t.Context(), "sortiz")
+					return err
+				})
+			}
+			if err == nil || codeOf(err) != "" || !strings.Contains(err.Error(), tt.said) {
+				t.Fatalf("TemporaryPasswordFromServer = %v, want a fault: %s", err, tt.said)
+			}
+			unchanged(t, gdb, sam.ID, before)
+		})
 	}
 }
