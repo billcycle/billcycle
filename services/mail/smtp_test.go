@@ -22,6 +22,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/base64"
+	"io"
 	"math/big"
 	"net"
 	"net/textproto"
@@ -44,10 +45,24 @@ type fakeSMTP struct {
 	// replies are answers in place of its own, by the command's first word,
 	// such as "RCPT": "550 5.1.1 No such user".
 	replies map[string]string
+	// greeting is what it says first, in place of its own; silent, it says
+	// nothing at all, as a port that waits for its client to speak first.
+	greeting string
+	silent   bool
+	// queued is its answer once it has the email, in place of its own, such
+	// as "554 5.7.1 Rejected as spam".
+	queued string
+	// hangUpAt is the command it hangs up at without a word, and stallAt the
+	// one it stops answering at, which it says on stalled (when set) before
+	// it waits for the sender to give up.
+	hangUpAt, stallAt string
+	stalled           chan struct{}
 
 	mu    sync.Mutex
 	got   []received
 	hello string
+	// said are the commands it was sent, by their first word, in turn.
+	said []string
 }
 
 // received is one email the fake server took.
@@ -90,6 +105,13 @@ func (f *fakeSMTP) received() []received {
 	return append([]received(nil), f.got...)
 }
 
+// conversation is the commands f was sent, in turn, as one line.
+func (f *fakeSMTP) conversation() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return strings.Join(f.said, " ")
+}
+
 func (f *fakeSMTP) serve(conn net.Conn) {
 	defer func() { _ = conn.Close() }()
 	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
@@ -99,14 +121,48 @@ func (f *fakeSMTP) serve(conn net.Conn) {
 	}
 	tp := textproto.NewConn(conn)
 	say := func(format string, args ...any) { _ = tp.PrintfLine(format, args...) }
-	say("220 fake.test ESMTP")
+	if f.silent {
+		// Until the sender gives up and closes, which ends the read.
+		_, _ = tp.ReadLine()
+		return
+	}
+	greeting := "220 fake.test ESMTP"
+	if f.greeting != "" {
+		greeting = f.greeting
+	}
+	say("%s", greeting)
 	var cur received
 	for {
 		line, err := tp.ReadLine()
 		if err != nil {
 			return
 		}
+		if !isText(line) {
+			// Not SMTP, such as TLS spoken to a port that does not speak
+			// it, whose random bytes could otherwise now and then make a
+			// line that looks like a command. Nothing it says is kept or
+			// answered, and it is not hung up on either: closing with what
+			// it sent unread would reset the connection, and the sender
+			// might see that in place of the greeting.
+			_, _ = io.Copy(io.Discard, tp.R)
+			return
+		}
 		verb := strings.ToUpper(strings.Fields(line + " x")[0])
+		// Kept before it is answered, so that the sender, which waits for
+		// every answer, has had each one kept by the time it returns.
+		f.mu.Lock()
+		f.said = append(f.said, verb)
+		f.mu.Unlock()
+		switch verb {
+		case f.hangUpAt:
+			return
+		case f.stallAt:
+			if f.stalled != nil {
+				close(f.stalled)
+			}
+			_, _ = tp.ReadLine()
+			return
+		}
 		if r, ok := f.replies[verb]; ok {
 			say("%s", r)
 			continue
@@ -163,6 +219,11 @@ func (f *fakeSMTP) serve(conn net.Conn) {
 			if err != nil {
 				return
 			}
+			if f.queued != "" {
+				say("%s", f.queued)
+				cur = received{signedIn: cur.signedIn}
+				continue
+			}
 			cur.data, cur.private = string(b), private
 			f.mu.Lock()
 			f.got = append(f.got, cur)
@@ -178,6 +239,18 @@ func (f *fakeSMTP) serve(conn net.Conn) {
 			say("502 5.5.2 Command not recognized")
 		}
 	}
+}
+
+// isText is whether line could be an SMTP command: printable ASCII and
+// nothing else, which every command a sender writes is. "*", how a sender
+// calls off a sign-in, is one too.
+func isText(line string) bool {
+	for i := range len(line) {
+		if line[i] < ' ' || line[i] > '~' {
+			return false
+		}
+	}
+	return true
 }
 
 func between(s, open, closing string) string {

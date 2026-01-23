@@ -41,6 +41,11 @@ type team []models.Staff
 
 func (t team) Team(context.Context) ([]models.Staff, error) { return t, nil }
 
+// unreadable is a team that cannot be read.
+type unreadable struct{ err error }
+
+func (u unreadable) Team(context.Context) ([]models.Staff, error) { return nil, u.err }
+
 // business is Fjord Works's General settings, Sending mail left to them.
 func business() settings.Values {
 	var v settings.Values
@@ -91,10 +96,22 @@ func TestHome(t *testing.T) {
 }
 
 // A question the page cannot answer is an error, not a step left undone.
-func TestHomeWhenMailCannotSay(t *testing.T) {
+func TestHomeWhenAQuestionCannotBeAnswered(t *testing.T) {
 	broken := errors.New("the database went away")
-	_, err := New(current(business()), mailer{err: broken}, team{}).Home(t.Context())
-	if !errors.Is(err, broken) {
-		t.Fatalf("err = %v, want %v", err, broken)
+	tests := []struct {
+		name string
+		mail Mailer
+		team Team
+	}{
+		{"how the last test of mail went", mailer{err: broken}, team{}},
+		{"who is on the team", mailer{tested: true}, unreadable{err: broken}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := New(current(business()), tt.mail, tt.team).Home(t.Context())
+			if !errors.Is(err, broken) || got != (Home{}) {
+				t.Fatalf("Home() = %+v, %v; want %v", got, err, broken)
+			}
+		})
 	}
 }

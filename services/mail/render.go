@@ -18,6 +18,7 @@ import (
 	"embed"
 	"fmt"
 	htmltemplate "html/template"
+	"io/fs"
 	"maps"
 	"slices"
 	"strings"
@@ -74,6 +75,13 @@ type Renderer struct {
 // email. publicURL is the address BillCycle is reached at, and current the
 // settings as they stand (settings.Service.Current).
 func NewRenderer(publicURL string, current func() settings.Values) (*Renderer, error) {
+	return rendererFrom(templateFiles, publicURL, current)
+}
+
+// rendererFrom is NewRenderer over the templates in fsys, so that a test can
+// give it broken ones and see them refused: the embedded templates all parse,
+// or no test would.
+func rendererFrom(fsys fs.FS, publicURL string, current func() settings.Values) (*Renderer, error) {
 	r := &Renderer{
 		host:    strings.TrimPrefix(strings.TrimPrefix(publicURL, "https://"), "http://"),
 		current: current,
@@ -87,12 +95,12 @@ func NewRenderer(publicURL string, current func() settings.Values) (*Renderer, e
 			// template needs fails loudly instead of telling somebody
 			// "<no value>".
 			h, err := htmltemplate.New("layout.html").Funcs(htmlFuncs).Option("missingkey=error").
-				ParseFS(templateFiles, dir+"layout.html", dir+name+".html")
+				ParseFS(fsys, dir+"layout.html", dir+name+".html")
 			if err != nil {
 				return nil, fmt.Errorf("parse the %s email in %s: %w", name, lang, err)
 			}
 			t, err := texttemplate.New("layout.txt").Funcs(textFuncs).Option("missingkey=error").
-				ParseFS(templateFiles, dir+"layout.txt", dir+name+".txt")
+				ParseFS(fsys, dir+"layout.txt", dir+name+".txt")
 			if err != nil {
 				return nil, fmt.Errorf("parse the %s email's text in %s: %w", name, lang, err)
 			}
@@ -193,7 +201,9 @@ func facts(pairs ...any) ([]Fact, error) {
 		return nil, fmt.Errorf("facts takes a label and a value, in pairs, not %d arguments", len(pairs))
 	}
 	out := make([]Fact, 0, len(pairs)/2)
-	for i := 0; i < len(pairs); i += 2 {
+	// i+1 < len rather than i < len, which is the same with an even number of
+	// pairs, and says to the reader, and to gosec, that pairs[i+1] is there.
+	for i := 0; i+1 < len(pairs); i += 2 {
 		out = append(out, Fact{Label: fmt.Sprint(pairs[i]), Value: pairs[i+1]})
 	}
 	return out, nil

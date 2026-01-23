@@ -14,7 +14,9 @@
 package status
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"reflect"
 	"slices"
@@ -302,5 +304,51 @@ func TestADatabaseThatDoesNotAnswer(t *testing.T) {
 	// The rest of the report cannot be made without it.
 	if _, err := newService(gdb, false, started).Report(t.Context()); err == nil {
 		t.Fatal("reported without a database")
+	}
+}
+
+// A part the report is made from that cannot be read fails the report, and
+// the side nav's dots, saying which: a page of guesses would say all is well.
+func TestAReportThatCannotBeRead(t *testing.T) {
+	report := func(ctx context.Context, s *Service) error { _, err := s.Report(ctx); return err }
+	dots := func(ctx context.Context, s *Service) error { _, err := s.Dots(ctx); return err }
+	tests := []struct {
+		name  string
+		fault testsupport.Fault
+		ask   func(context.Context, *Service) error
+		says  string
+	}{
+		{"the dots, without the workers' runs", testsupport.Fault{Op: testsupport.Query, Table: "job_runs"}, dots,
+			"read the workers' runs: "},
+		{"the report, without the last email sent", testsupport.Fault{Op: testsupport.Query, Table: "emails"}, report,
+			"find the last email sent: "},
+		{"the report, without the emails waiting", testsupport.Fault{Op: testsupport.Query, Table: "emails", After: 1}, report,
+			"count the emails waiting: "},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb := openDB(t)
+			email(t, gdb, "Reset your password", models.EmailSent, new(started))
+			testsupport.Fail(t, gdb, tt.fault)
+			err := tt.ask(t.Context(), newService(gdb, false, started.Add(time.Hour)))
+			if !errors.Is(err, testsupport.ErrInjected) || !strings.HasPrefix(err.Error(), tt.says) {
+				t.Fatalf("err = %v, want the database's failure, saying %q", err, tt.says)
+			}
+		})
+	}
+}
+
+// A service given no clock goes by the database's (db.Now): a report is
+// checked now.
+func TestTheDatabasesClockIsTheDefault(t *testing.T) {
+	gdb := openDB(t)
+	s := New(gdb, jobs.New(gdb, jobs.Options{}, testsupport.Logger()), mailer(false), Options{Config: production(), StartedAt: started})
+	before := time.Now()
+	r, err := s.Report(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.CheckedAt.Before(before) || r.CheckedAt.After(time.Now()) || r.CheckedAt.Location() != time.UTC {
+		t.Fatalf("checked at %v, want now, in UTC", r.CheckedAt)
 	}
 }

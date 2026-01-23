@@ -14,7 +14,9 @@
 package jobs_test
 
 import (
+	"bytes"
 	"errors"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -127,5 +129,60 @@ func TestAProblemIsKeptToAThousandBytesOfWholeCharacters(t *testing.T) {
 	r.Failed(t.Context(), jobs.Mail, errors.New(strings.Repeat("a", 999)+"é and more"))
 	if got := lastRun(t, r, jobs.Mail).Problem; got != strings.Repeat("a", 999) {
 		t.Fatalf("problem kept as %d bytes ending %q, want the 999 a's", len(got), got[max(0, len(got)-3):])
+	}
+}
+
+// logTo is a logger writing to b, as text, for a test to read what was logged.
+func logTo(b *bytes.Buffer) *slog.Logger { return slog.New(slog.NewTextHandler(b, nil)) }
+
+// A run that cannot be recorded is logged, and the work goes on: the page then
+// shows the last run that was.
+func TestARunThatCannotBeRecordedIsLogged(t *testing.T) {
+	gdb := openDB(t)
+	var logged bytes.Buffer
+	c := &clock{at: time.Date(2026, 12, 7, 11, 0, 0, 0, time.UTC)}
+	r := jobs.New(gdb, jobs.Options{Now: c.now}, logTo(&logged))
+	r.Done(t.Context(), jobs.Cleanup)
+
+	c.at = c.at.Add(time.Hour)
+	testsupport.Fail(t, gdb, testsupport.Fault{Op: testsupport.Update, Table: "job_runs"})
+	r.Failed(t.Context(), jobs.Cleanup, errors.New("database is locked"))
+
+	for _, want := range []string{"level=WARN", `msg="could not record a worker's run; Settings › Server shows the one before it"`,
+		"component=jobs", "worker=cleanup", `error="` + testsupport.ErrInjected.Error() + `"`} {
+		if !strings.Contains(logged.String(), want) {
+			t.Fatalf("logged %q, want %s in it", logged.String(), want)
+		}
+	}
+	got := lastRun(t, r, jobs.Cleanup)
+	if !got.LastRunAt.Equal(c.at.Add(-time.Hour)) || got.FailingSince != nil || got.Problem != "" {
+		t.Fatalf("run %+v, want the clean run before", got)
+	}
+}
+
+// A worker's row that cannot be made is tried again at its next run, rather
+// than taken as made: otherwise every run after would update a row that is
+// not there, and Settings › Server would never show the worker.
+func TestARowThatCannotBeMadeIsMadeAtTheNextRun(t *testing.T) {
+	gdb := openDB(t)
+	var logged bytes.Buffer
+	c := &clock{at: time.Date(2026, 12, 7, 11, 0, 0, 0, time.UTC)}
+	r := jobs.New(gdb, jobs.Options{Now: c.now}, logTo(&logged))
+
+	t.Run("the database refuses the row", func(t *testing.T) {
+		testsupport.Fail(t, gdb, testsupport.Fault{Op: testsupport.Create, Table: "job_runs"})
+		r.Idle(t.Context(), jobs.Mail)
+	})
+	if want := "make the row for the mail worker: " + testsupport.ErrInjected.Error(); !strings.Contains(logged.String(), want) {
+		t.Fatalf("logged %q, want %q in it", logged.String(), want)
+	}
+	if all, err := r.All(t.Context()); err != nil || len(all) != 0 {
+		t.Fatalf("runs %v (%v), want none", all, err)
+	}
+
+	c.at = c.at.Add(10 * time.Second)
+	r.Idle(t.Context(), jobs.Mail)
+	if got := lastRun(t, r, jobs.Mail); !got.LastRunAt.Equal(c.at) {
+		t.Fatalf("run %+v, want one at %v", got, c.at)
 	}
 }

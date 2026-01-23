@@ -14,8 +14,10 @@
 package mail
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"strconv"
 	"strings"
@@ -94,6 +96,8 @@ func TestTheTestSend(t *testing.T) {
 			false, "refused the sign-in: 535 5.7.8 Authentication failed", "smtp_password"},
 		{"nothing listening", nil, config.MailSMTP, func(v *settings.Values) { v.Mail.SMTPPort = nobody },
 			false, "the connection was refused", "smtp_host"},
+		{"no STARTTLS offered", &fakeSMTP{}, config.MailSMTP, func(v *settings.Values) { v.Mail.SMTPSecurity = "starttls" },
+			false, "does not offer STARTTLS", "smtp_security"},
 		{"the from address refused", &fakeSMTP{replies: map[string]string{"MAIL": "553 5.7.1 Sender not allowed"}},
 			config.MailSMTP, nil, false, "refused the from address billing@fjord.example", "from_address"},
 		{"no such address", &fakeSMTP{replies: map[string]string{"RCPT": "550 5.1.1 No such user"}},
@@ -371,4 +375,151 @@ func TestTheOutboxIsHeld(t *testing.T) {
 func isCode(err error, code apierr.Code) bool {
 	ae, ok := apierr.As(err)
 	return ok && ae.Code == code
+}
+
+// The test says who it is from as people write it: the name and the address,
+// or the address alone when there is no name, and never quoted as a header
+// would quote it.
+func TestTheTestSaysWhoItIsFrom(t *testing.T) {
+	tests := []struct {
+		name   string
+		change func(*settings.Values)
+		from   string
+	}{
+		{"the business's name", nil, "Fjord Works <billing@fjord.example>"},
+		{"a name of its own", func(v *settings.Values) { v.Mail.FromName = "Fjord Works, Billing" },
+			"Fjord Works, Billing <billing@fjord.example>"},
+		{"no name to give", func(v *settings.Values) { v.General.BusinessName = "" }, "billing@fjord.example"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHarness(t)
+			f := startSMTP(t, &fakeSMTP{})
+			v := through(f)
+			if tt.change != nil {
+				tt.change(&v)
+			}
+			if got, err := h.service(config.MailSMTP).Test(t.Context(), v, "ana@harborpine.example", sam); err != nil || !got.Sent {
+				t.Fatalf("Test = %+v, %v", got, err)
+			}
+			r := f.received()
+			if len(r) != 1 || !strings.Contains(r[0].data, "\nFrom:     "+tt.from+"\n") {
+				t.Fatalf("received %+v, want it from %q", r, tt.from)
+			}
+		})
+	}
+}
+
+// A test that cannot be written is an error, not a result: nothing is sent,
+// and nothing is recorded.
+func TestATestThatCannotBeWritten(t *testing.T) {
+	h := newHarness(t)
+	f := startSMTP(t, &fakeSMTP{})
+	// A test email that needs what a test does not give it.
+	r := rendererOver(t, templatesWith(t, map[string]string{
+		"templates/en/test.txt": `{{define "subject"}}A test{{end}}{{define "content"}}{{.Params.port}}{{end}}` +
+			`{{define "why"}}A test.{{end}}`,
+	}))
+	s := NewService(h.db, r, h.worker, ServiceOptions{Sender: config.MailSMTP, Now: func() time.Time { return h.now }},
+		testsupport.Logger())
+	got, err := s.Test(t.Context(), through(f), "ana@harborpine.example", sam)
+	if err == nil || !strings.HasPrefix(err.Error(), "write the test email: ") || got != (TestResult{}) {
+		t.Fatalf("Test = %+v, %v; want it unwritten", got, err)
+	}
+	if _, ok := apierr.As(err); ok {
+		t.Fatalf("err = %v, want the server's, not the client's", err)
+	}
+	if said := f.conversation(); said != "" {
+		t.Fatalf("the server was sent %q", said)
+	}
+	if rec := h.tested(); len(rec) != 0 {
+		t.Fatalf("recorded %v", rec)
+	}
+}
+
+// A test that went but cannot be recorded is an error: the Activity page is
+// not to miss one. The server has the email all the same.
+func TestATestThatCannotBeRecorded(t *testing.T) {
+	h := newHarness(t)
+	f := startSMTP(t, &fakeSMTP{})
+	testsupport.Fail(t, h.db, testsupport.Fault{Op: testsupport.Create, Table: "activity"})
+	got, err := h.service(config.MailSMTP).Test(t.Context(), through(f), "ana@harborpine.example", sam)
+	if !errors.Is(err, testsupport.ErrInjected) || !strings.HasPrefix(err.Error(), "record the test: ") || got != (TestResult{}) {
+		t.Fatalf("Test = %+v, %v; want the record's failure", got, err)
+	}
+	if r := f.received(); len(r) != 1 {
+		t.Fatalf("the server has %d emails, want the test", len(r))
+	}
+}
+
+// Admin's home cannot say whether mail was tested when the last test cannot
+// be read, and says so rather than that it was not.
+func TestTheLastTestCannotBeRead(t *testing.T) {
+	tests := []struct {
+		name   string
+		before func(h *harness)
+		says   string
+	}{
+		{"the Activity page cannot be read", func(h *harness) {
+			testsupport.Fail(h.t, h.db, testsupport.Fault{Op: testsupport.Query, Table: "activity"})
+		}, "find the last test of mail: " + testsupport.ErrInjected.Error()},
+		// Written by hand, or by something that was not this service.
+		{"its details are not JSON", func(h *harness) {
+			if err := h.db.Create(&models.Activity{OccurredAt: start, ActorKind: models.ActorStaff, ActorName: "Sam Ortiz",
+				Action: ActionTested, Details: "sent"}).Error; err != nil {
+				h.t.Fatal(err)
+			}
+		}, "read the last test of mail: "},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHarness(t)
+			tt.before(h)
+			got, err := h.service(config.MailSMTP).Tested(t.Context())
+			if err == nil || !strings.HasPrefix(err.Error(), tt.says) || got {
+				t.Fatalf("Tested() = %v, %v; want it to say %q", got, err, tt.says)
+			}
+		})
+	}
+}
+
+// The emails that cannot be read are the server's failure, saying what was
+// being read: not a list that looks empty, nor an email that looks missing.
+func TestTheEmailsCannotBeRead(t *testing.T) {
+	list := func(ctx context.Context, s *Service, _ uint64) error {
+		_, _, err := s.List(ctx, ListOptions{Limit: 50})
+		return err
+	}
+	counts := func(ctx context.Context, s *Service, _ uint64) error { _, err := s.Counts(ctx); return err }
+	get := func(ctx context.Context, s *Service, id uint64) error { _, _, err := s.Get(ctx, id); return err }
+	tests := []struct {
+		name  string
+		fault testsupport.Fault
+		ask   func(ctx context.Context, s *Service, id uint64) error
+		says  string // %d is the email
+	}{
+		{"counting a page's emails", testsupport.Fault{Op: testsupport.Query, Table: "emails"}, list, "count the emails: "},
+		{"listing them", testsupport.Fault{Op: testsupport.Query, Table: "emails", After: 1}, list, "list the emails: "},
+		{"counting them by status", testsupport.Fault{Op: testsupport.Row, Table: "emails"}, counts, "count the emails: "},
+		{"reading one", testsupport.Fault{Op: testsupport.Query, Table: "emails"}, get, "read email %d: "},
+		{"reading its tries", testsupport.Fault{Op: testsupport.Query, Table: "email_attempts"}, get, "read email %d's tries: "},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHarness(t)
+			id := h.queue(test())
+			testsupport.Fail(t, h.db, tt.fault)
+			err := tt.ask(t.Context(), h.service(config.MailSMTP), id)
+			want := tt.says
+			if strings.Contains(want, "%d") {
+				want = fmt.Sprintf(want, id)
+			}
+			if !errors.Is(err, testsupport.ErrInjected) || !strings.HasPrefix(err.Error(), want) {
+				t.Fatalf("err = %v, want the database's failure, saying %q", err, want)
+			}
+			if _, ok := apierr.As(err); ok {
+				t.Fatalf("err = %v, want the server's, not the client's", err)
+			}
+		})
+	}
 }
