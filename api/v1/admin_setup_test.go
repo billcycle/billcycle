@@ -21,6 +21,7 @@ import (
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/testsupport"
 )
 
 type setupBody struct {
@@ -79,6 +80,10 @@ func TestSetup(t *testing.T) {
 	if !decode[map[string]bool](t, rec)["is_common"] {
 		t.Fatalf("a common password: %s", rec.Body)
 	}
+	// What is not an object of the fields asked for is refused as a whole.
+	for _, path := range []string{"/api/v1/admin/setup/checks", "/api/v1/admin/setup"} {
+		expect(t, a.do(request{method: http.MethodPost, path: path, body: samPassword}), http.StatusUnprocessableEntity, "validation_failed")
+	}
 	short := map[string]string{"name": "Sam Ortiz", "username": "sortiz", "email": "sam@harborpine.example", "password": "harbor-26"}
 	rec = a.do(request{method: http.MethodPost, path: "/api/v1/admin/setup", body: short})
 	expect(t, rec, http.StatusUnprocessableEntity, "validation_failed")
@@ -132,4 +137,41 @@ func TestSetupClosed(t *testing.T) {
 	if err := a.db.Model(&models.Staff{}).Count(&n).Error; err != nil || n != 0 {
 		t.Fatalf("%d accounts, %v", n, err)
 	}
+}
+
+// The first Admin is made whole or not at all: a database that fails partway
+// answers 500, and leaves BillCycle with no account, setup still to do, and
+// nothing holding it for a setup that will never finish. A database that
+// cannot say whether there is an account refuses the routes that would make
+// one, rather than guess.
+func TestSetupWhenTheDatabaseFails(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	accounts := testsupport.Fault{Op: testsupport.Query, Table: "staff"}
+	tests := []struct {
+		name  string
+		req   request
+		fault testsupport.Fault
+	}{
+		{"how setup stands", request{method: http.MethodGet, path: "/api/v1/admin/setup"}, accounts},
+		{"the first Admin", request{method: http.MethodPost, path: "/api/v1/admin/setup", body: samSetUp}, trail},
+		{"the first Admin, when nobody can tell whether there is one",
+			request{method: http.MethodPost, path: "/api/v1/admin/setup", body: samSetUp}, accounts},
+		{"checking a password, when nobody can tell whether there is an account",
+			request{method: http.MethodPost, path: "/api/v1/admin/setup/checks", body: map[string]string{"password": samPassword}}, accounts},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			testsupport.Fail(t, a.db, tt.fault)
+			failed(t, a.do(tt.req))
+		})
+	}
+
+	if s := a.setup(); !s.Required || s.Closed {
+		t.Fatalf("after the failures: %+v", s)
+	}
+	// The row a setup holds while it makes the first Admin goes with it.
+	if n := a.rows(&models.Setting{}, "name = ?", "setup.in_progress"); n != 0 {
+		t.Fatalf("%d claims on setup left by a setup that failed", n)
+	}
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/setup", body: samSetUp}), http.StatusCreated, "")
 }

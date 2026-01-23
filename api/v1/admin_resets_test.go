@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/testsupport"
 )
 
 // resetLink is the link in the reset email queued last for staffID, opened
@@ -136,4 +137,43 @@ func TestSendingAResetLinkFromTeam(t *testing.T) {
 		cookie: sam}), http.StatusForbidden, "forbidden")
 	expect(t, a.do(request{method: http.MethodPost, path: path, cookie: a.signIn("lchen", leePassword, computerUA)}),
 		http.StatusForbidden, "forbidden")
+}
+
+// A reset link is made with its email or not at all, and spent whole or not
+// at all: a database that fails partway answers 500, leaves no link without
+// the email that carries it, and leaves a link it could not spend working.
+func TestResetsWhenTheDatabaseFails(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	lee := a.member("lchen", "Lee Chen", models.RoleBilling, leePassword)
+	ask := request{method: http.MethodPost, path: "/api/v1/admin/password-resets", body: map[string]string{"username": "lchen"}}
+
+	t.Run("asking for a link", func(t *testing.T) {
+		testsupport.Fail(t, a.db, trail)
+		failed(t, a.do(ask))
+	})
+	if links, emails := a.rows(&models.PasswordReset{}), a.rows(&models.Email{}); links != 0 || emails != 0 {
+		t.Fatalf("%d reset links and %d emails left by a request that failed", links, emails)
+	}
+
+	expect(t, a.do(ask), http.StatusOK, "")
+	link, _ := a.resetLink(lee.ID)
+	_, token, _ := strings.Cut(link, "#")
+	check := request{method: http.MethodPost, path: "/api/v1/admin/password-resets/checks", body: map[string]string{"token": token}}
+	use := request{method: http.MethodPost, path: "/api/v1/admin/password-resets/confirmations",
+		body: map[string]string{"token": token, "password": "copper-meadow-81-kite"}}
+	t.Run("reading the link", func(t *testing.T) {
+		testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Query, Table: "password_resets"})
+		failed(t, a.do(check))
+	})
+	t.Run("spending the link", func(t *testing.T) {
+		testsupport.Fail(t, a.db, trail)
+		failed(t, a.do(use))
+	})
+
+	// The password it would have replaced still signs in, and the link still
+	// works, once.
+	a.signIn("lchen", leePassword, computerUA)
+	expect(t, a.do(check), http.StatusOK, "")
+	expect(t, a.do(use), http.StatusOK, "")
+	a.signIn("lchen", "copper-meadow-81-kite", computerUA)
 }

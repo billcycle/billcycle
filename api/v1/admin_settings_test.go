@@ -27,6 +27,7 @@ import (
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/jobs"
+	"github.com/billcycle/billcycle/testsupport"
 )
 
 type settingBody struct {
@@ -368,6 +369,10 @@ func TestTryingMail(t *testing.T) {
 		})
 	}
 
+	// What is not an object of an address and settings is refused as a whole.
+	expect(t, a.do(request{method: http.MethodPost, path: path, cookie: sam, body: "sam@fjord.example"}),
+		http.StatusUnprocessableEntity, "validation_failed")
+
 	// Billing may not try where the business's mail goes, any more than
 	// change it.
 	expect(t, a.do(request{method: http.MethodPost, path: path, cookie: a.signIn("lchen", leePassword, computerUA),
@@ -454,5 +459,83 @@ func TestMailHealth(t *testing.T) {
 	if got := dots(a.do(request{method: http.MethodGet, path: "/api/v1/admin/settings", cookie: sam})); got["mail"] != "danger" ||
 		got["server"] != "danger" {
 		t.Fatalf("with the server down: %v", got)
+	}
+}
+
+// Each save is made whole or not at all: a database that fails partway
+// answers 500, and leaves the settings as they were, in the table and as the
+// server goes by them, with nothing on the trail. The side nav's dots are
+// read from the workers' runs, so failing those fails reading the settings.
+func TestSettingsWhenTheDatabaseFails(t *testing.T) {
+	// Mail goes to the log, as in development, so that a test goes without
+	// a mail server.
+	a := newAPIFor(t, config.Config{App: config.AppConfig{PublicURL: "http://localhost:8080", MailSender: config.MailLog}})
+	a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+	sam := a.signIn("sortiz", samPassword, computerUA)
+	level := a.settings.Current().Server.Level()
+	entries := a.rows(&models.Activity{})
+
+	tests := []struct {
+		name  string
+		req   request
+		fault testsupport.Fault
+	}{
+		{"reading them", request{method: http.MethodGet, path: "/api/v1/admin/settings"},
+			testsupport.Fault{Op: testsupport.Query, Table: "job_runs"}},
+		{"saving General", request{method: http.MethodPatch, path: "/api/v1/admin/settings/general",
+			body: map[string]any{"business_name": "Fjord Works"}}, trail},
+		{"saving Sending mail", request{method: http.MethodPatch, path: "/api/v1/admin/settings/mail",
+			body: map[string]any{"from_address": "billing@fjord.example"}}, trail},
+		{"saving Server", request{method: http.MethodPatch, path: "/api/v1/admin/settings/server",
+			body: map[string]any{"log_level": "debug"}}, trail},
+		// The test goes to the log, and is then written on the Activity page,
+		// which holds every test; one that cannot be written there is not
+		// answered as one that went.
+		{"trying Sending mail", request{method: http.MethodPost, path: "/api/v1/admin/settings/mail/tests",
+			body: map[string]any{"to": "sam@fjord.example", "settings": map[string]any{"from_address": "billing@fjord.example"}}}, trail},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			testsupport.Fail(t, a.db, tt.fault)
+			tt.req.cookie = sam
+			failed(t, a.do(tt.req))
+		})
+	}
+
+	if v := a.settings.Current(); v.General.BusinessName != "" || v.Mail.FromAddress != "" || v.Server.Level() != level {
+		t.Fatalf("the server goes by a business of %q, mail from %q and logging at %s", v.General.BusinessName,
+			v.Mail.FromAddress, v.Server.Level())
+	}
+	if n := a.rows(&models.Setting{}); n != 0 {
+		t.Fatalf("%d settings rows saved by saves that failed", n)
+	}
+	if n := a.rows(&models.Activity{}); n != entries {
+		t.Fatalf("%d entries on the trail, want the %d there were", n, entries)
+	}
+}
+
+// A save is answered with every setting as it now stands, read back after it
+// is made. When that read fails the answer is 500, though the save stands:
+// it is in the table and the server goes by it. Sent again, it changes
+// nothing more, so a page that tries again does no harm.
+func TestASaveThatCannotBeReadBack(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	a.member("sortiz", "Sam Ortiz", models.RoleBilling, samPassword)
+	save := request{method: http.MethodPatch, path: "/api/v1/admin/settings/general",
+		cookie: a.signIn("sortiz", samPassword, computerUA), body: map[string]any{"business_name": "Fjord Works"}}
+
+	t.Run("the side nav's dots cannot be read", func(t *testing.T) {
+		testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Query, Table: "job_runs"})
+		failed(t, a.do(save))
+	})
+	if got := a.settings.Current().General.BusinessName; got != "Fjord Works" {
+		t.Fatalf("the server goes by a business of %q, want the save to stand", got)
+	}
+	rec := a.do(save)
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[struct {
+		Changed []string `json:"changed"`
+	}](t, rec).Changed; len(got) != 0 {
+		t.Fatalf("sent again, it changed %v", got)
 	}
 }

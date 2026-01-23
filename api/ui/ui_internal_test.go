@@ -14,6 +14,7 @@
 package ui
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
 	"io"
@@ -233,6 +234,15 @@ func TestContentTypes(t *testing.T) {
 		"a.jpg":                 "image/jpeg",
 		"a.json":                "application/json; charset=utf-8",
 		"a.unknown":             "application/octet-stream",
+		"assets/js/abc123.mjs":  "text/javascript; charset=utf-8",
+		"assets/js/abc123.map":  "application/json; charset=utf-8",
+		"assets/fonts/x.woff":   "font/woff",
+		"a.jpeg":                "image/jpeg",
+		"a.webp":                "image/webp",
+		"a.gif":                 "image/gif",
+		// The extension is matched whatever its case: a file named by hand
+		// on a system that does not mind is the same file.
+		"LOGO.PNG": "image/png",
 	}
 	for name, want := range tests {
 		if got := contentType(name); got != want {
@@ -268,17 +278,23 @@ func TestAPIPathsDoNotFallThrough(t *testing.T) {
 }
 
 func TestTraversalIsRefused(t *testing.T) {
-	// path.Clean resolves these before the lookup, so they land on the shell
-	// rather than escaping the FS. What must never happen is a file from
-	// outside the embedded tree being served.
-	for _, path := range []string{"/../main.go", "/../../etc/passwd", "/assets/../../../etc/passwd"} {
+	// path.Clean resolves these before the lookup, so each names a file inside
+	// the build, which has none by that name, and lands on the shell. What
+	// must never happen is a file from outside the embedded tree being served,
+	// nor a page served for a name that climbed out of it.
+	for _, path := range []string{
+		"/../main.go", "/../../etc/passwd", "/assets/../../../etc/passwd", "/..", "/assets/js/../../../index.html",
+	} {
 		t.Run(path, func(t *testing.T) {
 			w := serve(t, path)
-			body := w.Body.String()
-			if body != fakeSite && w.Code != http.StatusNotFound {
-				t.Fatalf("GET %s served %d: %q", path, w.Code, body)
+			if w.Code != http.StatusOK || w.Body.String() != fakeSite {
+				t.Fatalf("GET %s served %d: %q, want the shell", path, w.Code, w.Body)
 			}
 		})
+	}
+	// Climbing out and back in reaches only what is inside.
+	if w := serve(t, "/assets/../assets/js/abc123.js"); w.Code != http.StatusOK || w.Body.String() != "console.log(1)" {
+		t.Fatalf("an asset by a winding path = %d %q", w.Code, w.Body)
 	}
 }
 
@@ -300,25 +316,128 @@ func TestIsAPIPath(t *testing.T) {
 
 // Registration when nothing was built. The API must still work — running
 // without a UI is a supported state, not a failure — and every path must answer
-// as JSON rather than 500 on a nil filesystem.
+// as JSON rather than 500 on a missing filesystem. The log says why there is
+// no interface, and how to build one.
+//
+// It goes through register, with the build said to have no interface, so it
+// runs whether or not this binary has one.
 func TestRegisterRoutesWithoutAnEmbeddedSPA(t *testing.T) {
-	if hasEmbeddedSPA() {
-		t.Skip("this build has an embedded SPA; the no-UI path cannot be exercised")
-	}
-
+	var logged bytes.Buffer
 	r := gin.New()
-	RegisterRoutes(r, slog.New(slog.NewTextHandler(io.Discard, nil)), beside)
+	// The files are at hand and still not served: whether there is an
+	// interface is the build's to say, not whatever happens to be in it.
+	register(r, fakeSPA(), false, beside, slog.New(slog.NewTextHandler(&logged, nil)))
 
-	for _, path := range []string{"/", "/systems/42", "/api/v1/systems"} {
+	for _, path := range []string{"/", "/systems/42", "/admin/customers", "/favicon.ico", "/api/v1/systems"} {
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
 
-		if w.Code != http.StatusNotFound {
-			t.Errorf("GET %s = %d, want 404", path, w.Code)
+		if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), `"code":"not_found"`) {
+			t.Errorf("GET %s = %d %s, want a 404 that says not_found", path, w.Code, w.Body)
 		}
 		if got := w.Header().Get("Content-Type"); got != "application/json; charset=utf-8" {
 			t.Errorf("GET %s Content-Type = %q, want JSON", path, got)
 		}
+	}
+	if got := logged.String(); !strings.Contains(got, "level=WARN") || !strings.Contains(got, "web interface not compiled in") ||
+		!strings.Contains(got, "make build") {
+		t.Fatalf("logged %q, want a warning that says why, and how to build it", got)
+	}
+}
+
+// With an interface, register mounts it as the server has it: the pages, and
+// the files browsers ask the root for.
+func TestRegisterRoutesWithAnEmbeddedSPA(t *testing.T) {
+	r := gin.New()
+	register(r, fakeSPA(), true, beside, slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+	for path, want := range map[string]string{
+		"/": fakeSite, "/invoices/42": fakeSite, "/admin/customers": adminAt("/admin/"), "/robots.txt": "User-agent: *",
+	} {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
+		if w.Code != http.StatusOK || w.Body.String() != want {
+			t.Errorf("GET %s = %d %q, want %q", path, w.Code, w.Body, want)
+		}
+	}
+}
+
+// RegisterRoutes serves what this binary was compiled with: the site's page
+// when the SPA was built first, as make build does, and the API alone when
+// it was not, as in CI's unit tests.
+func TestRegisterRoutesServesWhatWasCompiledIn(t *testing.T) {
+	r := gin.New()
+	RegisterRoutes(r, slog.New(slog.NewTextHandler(io.Discard, nil)), beside)
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil))
+	code, contentType := http.StatusNotFound, "application/json; charset=utf-8"
+	if hasEmbeddedSPA() {
+		code, contentType = http.StatusOK, "text/html; charset=utf-8"
+	}
+	if w.Code != code || w.Header().Get("Content-Type") != contentType {
+		t.Fatalf("GET / = %d %s, want %d %s (interface compiled in: %v)",
+			w.Code, w.Header().Get("Content-Type"), code, contentType, hasEmbeddedSPA())
+	}
+}
+
+// The two files browsers and crawlers ask the root for come from the build,
+// never kept by a cache past the build they came with. A build without one
+// says so as an endpoint that is not there, not as the site's page, which a
+// crawler would read as its rules.
+func TestRootFiles(t *testing.T) {
+	tests := []struct {
+		path, body, contentType string
+	}{
+		{"/favicon.ico", "icon", "image/x-icon"},
+		{"/robots.txt", "User-agent: *", "text/plain; charset=utf-8"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.path, func(t *testing.T) {
+			w := serve(t, tt.path)
+			if w.Code != http.StatusOK || w.Body.String() != tt.body || w.Header().Get("Content-Type") != tt.contentType {
+				t.Fatalf("GET %s = %d %s %q, want %s %q", tt.path, w.Code, w.Header().Get("Content-Type"), w.Body,
+					tt.contentType, tt.body)
+			}
+			if got := w.Header().Get("Cache-Control"); got != "no-store" {
+				t.Errorf("Cache-Control = %q, want no-store", got)
+			}
+
+			without := fakeSPA()
+			delete(without, strings.TrimPrefix(tt.path, "/"))
+			w = serveAs(t, beside, without, tt.path)
+			if w.Code != http.StatusNotFound || w.Header().Get("Content-Type") != "application/json; charset=utf-8" {
+				t.Fatalf("without the file: GET %s = %d %s, want a JSON 404", tt.path, w.Code, w.Header().Get("Content-Type"))
+			}
+		})
+	}
+}
+
+// A build without the site's page leaves its addresses a JSON 404, on a
+// listener with admin beside the site and on one without, and admin's page
+// as it was: a broken build of the site's page is no reason admin cannot
+// open.
+func TestSitePageThatCannotBeServed(t *testing.T) {
+	without := fakeSPA()
+	delete(without, "index.html")
+	for _, tt := range []struct {
+		name  string
+		pages Pages
+		path  string
+	}{
+		{"beside admin", beside, "/invoices/42"},
+		{"on its own", Pages{Site: true}, "/invoices/42"},
+		{"admin's address, on its own", Pages{Site: true}, "/admin/customers"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if w := serveAs(t, tt.pages, without, tt.path); w.Code != http.StatusNotFound ||
+				w.Header().Get("Content-Type") != "application/json; charset=utf-8" {
+				t.Fatalf("GET %s = %d %s, want a JSON 404", tt.path, w.Code, w.Header().Get("Content-Type"))
+			}
+		})
+	}
+	if w := serveAs(t, beside, without, "/admin/customers"); w.Code != http.StatusOK || w.Body.String() != adminAt("/admin/") {
+		t.Fatalf("admin = %d %q", w.Code, w.Body)
 	}
 }
 
@@ -378,6 +497,19 @@ func TestScriptHashesOfTheEmbeddedBuild(t *testing.T) {
 	}
 	if want := pageScriptHashes(sub); strings.Join(got, " ") != strings.Join(want, " ") || len(got) == 0 {
 		t.Fatalf("ScriptHashes = %v, want the built pages' %v", got, want)
+	}
+}
+
+// Only a binary with an interface allows a script, whatever files are at
+// hand: whether there is one is the build's to say. This runs whether or not
+// this binary has one, as TestScriptHashesOfTheEmbeddedBuild cannot.
+func TestScriptHashesOnlyWithAnInterface(t *testing.T) {
+	files := fstest.MapFS{"index.html": {Data: []byte("<script>a()</script>")}}
+	if got := scriptHashes(files, true); len(got) != 1 || got[0] != "'sha256-"+hashOf("a()")+"'" {
+		t.Fatalf("with an interface, scriptHashes = %v, want the page's one", got)
+	}
+	if got := scriptHashes(files, false); got != nil {
+		t.Fatalf("without one, scriptHashes = %v, want none", got)
 	}
 }
 

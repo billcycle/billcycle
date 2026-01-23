@@ -16,9 +16,11 @@ package v1_test
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/testsupport"
 )
 
 type sessionItem struct {
@@ -43,6 +45,12 @@ func TestTheProfile(t *testing.T) {
 	rec = a.do(request{method: http.MethodPatch, path: "/api/v1/admin/profile", cookie: lee,
 		body: map[string]string{"name": "Lee Chen-Park", "email": "not an address"}})
 	expect(t, rec, http.StatusUnprocessableEntity, "validation_failed")
+	// What is not an object of the fields asked for is refused as a whole,
+	// for the profile and for the password alike.
+	expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/profile", cookie: lee, body: "Lee Chen"}),
+		http.StatusUnprocessableEntity, "validation_failed")
+	expect(t, a.do(request{method: http.MethodPut, path: "/api/v1/admin/profile/password", cookie: lee, body: leePassword}),
+		http.StatusUnprocessableEntity, "validation_failed")
 
 	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/profile/sessions", cookie: lee})
 	expect(t, rec, http.StatusOK, "")
@@ -103,5 +111,95 @@ func TestEndingSessions(t *testing.T) {
 	expect(t, a.do(request{method: http.MethodGet, path: "/api/v1/admin/session", cookie: phone}), http.StatusUnauthorized, "unauthorized")
 	if n := len(list()); n != 1 {
 		t.Fatalf("%d sessions left", n)
+	}
+}
+
+// Each change to the profile is made whole or not at all: a database that
+// fails partway answers 500, and leaves the name, the password and every
+// session as they were.
+func TestTheProfileWhenTheDatabaseFails(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	a.member("lchen", "Lee Chen", models.RoleBilling, leePassword)
+	phone := a.signIn("lchen", leePassword, phoneUA)
+	lee := a.signIn("lchen", leePassword, computerUA)
+	rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/profile/sessions", cookie: lee})
+	expect(t, rec, http.StatusOK, "")
+	sessions := decode[struct {
+		Items []sessionItem `json:"items"`
+	}](t, rec).Items
+	if len(sessions) != 2 || sessions[1].Current {
+		t.Fatalf("sessions %+v", sessions)
+	}
+	entries := a.rows(&models.Activity{})
+
+	tests := []struct {
+		name  string
+		req   request
+		fault testsupport.Fault
+	}{
+		{"changing the name", request{method: http.MethodPatch, path: "/api/v1/admin/profile",
+			body: map[string]string{"name": "Lee Chen-Park", "email": "lee@harborpine.example"}}, trail},
+		{"changing the password", request{method: http.MethodPut, path: "/api/v1/admin/profile/password",
+			body: map[string]string{"current_password": leePassword, "new_password": "copper-harbor-62-elm"}}, trail},
+		// The session check's own read of the sessions comes first, and is
+		// let through.
+		{"listing the sessions", request{method: http.MethodGet, path: "/api/v1/admin/profile/sessions"},
+			testsupport.Fault{Op: testsupport.Query, Table: "staff_sessions", After: 1}},
+		{"signing out everywhere else", request{method: http.MethodDelete, path: "/api/v1/admin/profile/sessions"}, trail},
+		{"signing out of another", request{method: http.MethodDelete,
+			path: fmt.Sprintf("/api/v1/admin/profile/sessions/%d", sessions[1].ID)},
+			testsupport.Fault{Op: testsupport.Delete, Table: "staff_sessions"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			testsupport.Fail(t, a.db, tt.fault)
+			tt.req.cookie = lee
+			failed(t, a.do(tt.req))
+		})
+	}
+
+	var got models.Staff
+	if err := a.db.Where("username = ?", "lchen").First(&got).Error; err != nil || got.Name != "Lee Chen" {
+		t.Fatalf("named %q (%v)", got.Name, err)
+	}
+	// Still signed in on the phone, which the password change and signing
+	// out everywhere else each ended before failing, and with the password
+	// they had.
+	expect(t, a.do(request{method: http.MethodGet, path: "/api/v1/admin/session", cookie: phone}), http.StatusOK, "")
+	if n := a.rows(&models.Activity{}); n != entries {
+		t.Fatalf("%d entries on the trail, want the %d there were", n, entries)
+	}
+	a.signIn("lchen", leePassword, computerUA)
+}
+
+// The sessions say what each was signed in on, as far as its browser says,
+// so that somebody can tell their tablet from their phone from their
+// computer in the list. An iPad says Mobile too, and is a tablet; an Android
+// tablet is an Android that does not say Mobile; a browser that says nothing
+// recognisable is a computer.
+func TestSessionsSayWhatTheyWereSignedInOn(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	a.member("lchen", "Lee Chen", models.RoleBilling, leePassword)
+	for _, userAgent := range []string{
+		"Mozilla/5.0 (iPad; CPU OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1",
+		"Mozilla/5.0 (Linux; Android 15; SM-X920) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+		"Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+		phoneUA,
+		"",
+	} {
+		a.signIn("lchen", leePassword, userAgent)
+	}
+	rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/profile/sessions",
+		cookie: a.signIn("lchen", leePassword, computerUA)})
+	expect(t, rec, http.StatusOK, "")
+	var devices []string
+	for _, s := range decode[struct {
+		Items []sessionItem `json:"items"`
+	}](t, rec).Items {
+		devices = append(devices, s.Device)
+	}
+	slices.Sort(devices)
+	if want := []string{"computer", "computer", "phone", "phone", "tablet", "tablet"}; !slices.Equal(devices, want) {
+		t.Fatalf("devices %v, want %v", devices, want)
 	}
 }

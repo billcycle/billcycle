@@ -15,6 +15,8 @@ package api_test
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -27,6 +29,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/api"
+	"github.com/billcycle/billcycle/api/metrics"
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/services/staff"
@@ -138,11 +141,17 @@ func TestHealthReportsADegradedDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// A handle on a pool that wraps another and cannot reach it, as a
+	// wrapper whose database has gone would be: gorm cannot hand back a pool
+	// to ping.
+	unwrapped := &gorm.DB{Config: &gorm.Config{ConnPool: lostPool{}}}
+
 	for name, tc := range map[string]struct {
 		db   *gorm.DB
 		want string
 	}{
 		"none":   {nil, `"database":"not configured"`},
+		"no way": {unwrapped, `"database":"unavailable"`},
 		"closed": {closed, `"database":"unreachable"`},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -155,6 +164,37 @@ func TestHealthReportsADegradedDatabase(t *testing.T) {
 				t.Fatalf("health = %d %s, want 503, degraded and %s", rec.Code, rec.Body, tc.want)
 			}
 		})
+	}
+}
+
+// lostPool is a connection pool that wraps a database/sql one and can no
+// longer say which. Its statement methods are never reached: /health asks for
+// the pool, and stops there.
+type lostPool struct{ gorm.ConnPool }
+
+func (lostPool) GetDBConn() (*sql.DB, error) {
+	return nil, errors.New("the pool behind this one has gone")
+}
+
+// With a registry, /metrics is served, behind the token when one is set:
+// what the server counts says how busy it is and with what, which is
+// nobody's business but whoever runs it.
+func TestMetricsAreServedBehindTheToken(t *testing.T) {
+	cfg := config.Load()
+	cfg.Server.MetricsToken = "a-scrape-token-of-its-own"
+	r := gin.New()
+	api.RegisterAPI(r, api.Deps{Config: cfg, Log: testsupport.Logger(), Metrics: metrics.NewRegistry("test")})
+
+	rec := do(r, http.MethodGet, "/metrics", "")
+	if rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), `"code":"unauthorized"`) {
+		t.Fatalf("/metrics without the token = %d %s, want 401 unauthorized", rec.Code, rec.Body)
+	}
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/metrics", nil)
+	req.Header.Set("Authorization", "Bearer a-scrape-token-of-its-own")
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "billcycle_build_info") {
+		t.Fatalf("/metrics with the token = %d %.200s, want the metrics", rec.Code, rec.Body)
 	}
 }
 

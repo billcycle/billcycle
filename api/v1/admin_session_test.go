@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/testsupport"
 )
 
 // session is the body of the session endpoints.
@@ -184,8 +185,19 @@ func TestATemporaryPasswordThroughTheAPI(t *testing.T) {
 	if got := decode[errorBody](t, rec); got.Details["rule"] != "temporary" || got.Details["field"] != "password" {
 		t.Fatalf("the temporary password chosen: %+v", got)
 	}
-	rec = a.do(request{method: http.MethodPut, path: "/api/v1/admin/first-password", cookie: lee,
-		body: map[string]string{"password": leePassword}})
+	// A database that fails as it is chosen leaves the temporary password to
+	// replace, and the session as it was.
+	choose := request{method: http.MethodPut, path: "/api/v1/admin/first-password", cookie: lee,
+		body: map[string]string{"password": leePassword}}
+	t.Run("when the database fails", func(t *testing.T) {
+		testsupport.Fail(t, a.db, trail)
+		failed(t, a.do(choose))
+	})
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/session", cookie: lee})
+	if expect(t, rec, http.StatusOK, ""); !decode[session](t, rec).Staff.MustChoosePassword {
+		t.Fatalf("after a choice that failed: %s", rec.Body)
+	}
+	rec = a.do(choose)
 	expect(t, rec, http.StatusOK, "")
 	if got := decode[session](t, rec); got.Staff.MustChoosePassword || got.Staff.TemporarySetBy != "" || got.Staff.RecentUntil == nil {
 		t.Fatalf("after choosing: %s", rec.Body)
@@ -193,10 +205,14 @@ func TestATemporaryPasswordThroughTheAPI(t *testing.T) {
 	expect(t, a.do(request{method: http.MethodGet, path: "/api/v1/admin/profile/sessions", cookie: lee}), http.StatusOK, "")
 
 	// Once a password of their own is chosen, the temporary one is only a
-	// wrong password.
+	// wrong password, and there is no first password left to check or choose.
 	rec = a.do(request{method: http.MethodPost, path: "/api/v1/admin/sessions",
 		body: map[string]string{"username": "lchen", "password": added.TemporaryPassword}})
 	expect(t, rec, http.StatusUnauthorized, "invalid_credentials")
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/first-password/checks", cookie: lee,
+		body: map[string]string{"password": "copper-meadow-81-kite"}}), http.StatusConflict, "conflict")
+	expect(t, a.do(request{method: http.MethodPut, path: "/api/v1/admin/first-password", cookie: lee,
+		body: map[string]string{"password": "copper-meadow-81-kite"}}), http.StatusConflict, "conflict")
 }
 
 // Each route answers only those its group lets through: nobody, a session
@@ -292,5 +308,110 @@ func TestTheTrailIsStampedWithTheRequest(t *testing.T) {
 	// httptest's requests come from 192.0.2.1.
 	if e.RequestID != "req-7f3a" || e.IPAddress != "192.0.2.1" {
 		t.Fatalf("entry from %q with request %q", e.IPAddress, e.RequestID)
+	}
+}
+
+// The session check reads the session and then its account, once each. A
+// database that fails either read answers 500, not the 401 that would sign
+// the page out: the session is not known to have ended. The tests that fail
+// a later read of either table let the check's own through (Fault.After),
+// which this holds to the one read each.
+func TestTheSessionCheckWhenTheDatabaseFails(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+	session := request{method: http.MethodGet, path: "/api/v1/admin/session", cookie: a.signIn("sortiz", samPassword, computerUA)}
+	for _, table := range []string{"staff_sessions", "staff"} {
+		t.Run(table, func(t *testing.T) {
+			t.Run("failing", func(t *testing.T) {
+				testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Query, Table: table})
+				failed(t, a.do(session))
+			})
+			t.Run("read once", func(t *testing.T) {
+				testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Query, Table: table, After: 1})
+				expect(t, a.do(session), http.StatusOK, "")
+			})
+		})
+	}
+}
+
+// Signing in, signing out and typing the password again are each made whole
+// or not at all: a database that fails partway answers 500, sets or clears
+// no cookie, and leaves the sessions as they were.
+func TestSessionsWhenTheDatabaseFails(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+	sam := a.signIn("sortiz", samPassword, computerUA)
+	// Typed a while ago, so that typing it again has something to change.
+	if err := a.db.Model(&models.StaffSession{}).Where("1 = 1").
+		Update("recent_auth_at", time.Now().Add(-16*time.Minute)).Error; err != nil {
+		t.Fatal(err)
+	}
+	entries := a.rows(&models.Activity{})
+
+	tests := []struct {
+		name  string
+		req   request
+		fault testsupport.Fault
+	}{
+		{"signing in", request{method: http.MethodPost, path: "/api/v1/admin/sessions",
+			body: map[string]string{"username": "sortiz", "password": samPassword}}, trail},
+		{"signing out", request{method: http.MethodDelete, path: "/api/v1/admin/sessions/current", cookie: sam},
+			testsupport.Fault{Op: testsupport.Delete, Table: "staff_sessions"}},
+		{"typing the password again", request{method: http.MethodPost, path: "/api/v1/admin/sessions/current/confirmations",
+			cookie: sam, body: map[string]string{"password": samPassword}},
+			testsupport.Fault{Op: testsupport.Update, Table: "staff_sessions"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			testsupport.Fail(t, a.db, tt.fault)
+			rec := a.do(tt.req)
+			failed(t, rec)
+			if cookies := rec.Result().Cookies(); len(cookies) != 0 {
+				t.Fatalf("set %v", cookies)
+			}
+		})
+	}
+
+	// One session, Sam's, still open and still waiting for the password.
+	if n := a.rows(&models.StaffSession{}); n != 1 {
+		t.Fatalf("%d sessions, want the one there was", n)
+	}
+	rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/session", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if until := decode[session](t, rec).Staff.RecentUntil; until != nil {
+		t.Fatalf("recent until %v, want the password still to be asked for", until)
+	}
+	if n := a.rows(&models.Activity{}); n != entries {
+		t.Fatalf("%d entries on the trail, want the %d there were", n, entries)
+	}
+	expect(t, a.do(request{method: http.MethodDelete, path: "/api/v1/admin/sessions/current", cookie: sam}), http.StatusNoContent, "")
+}
+
+// A body that is not an object of the fields asked for is refused before
+// anything is looked up or sent, on every route of signing in that takes one.
+func TestSessionRoutesRefuseWhatTheyCannotRead(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+	sam := a.signIn("sortiz", samPassword, computerUA)
+	tests := []struct {
+		name string
+		req  request
+	}{
+		{"typing the password again", request{method: http.MethodPost, path: "/api/v1/admin/sessions/current/confirmations", cookie: sam}},
+		{"checking a first password", request{method: http.MethodPost, path: "/api/v1/admin/first-password/checks", cookie: sam}},
+		{"choosing a first password", request{method: http.MethodPut, path: "/api/v1/admin/first-password", cookie: sam}},
+		{"asking for a reset link", request{method: http.MethodPost, path: "/api/v1/admin/password-resets"}},
+		{"reading a reset link", request{method: http.MethodPost, path: "/api/v1/admin/password-resets/checks"}},
+		{"using a reset link", request{method: http.MethodPost, path: "/api/v1/admin/password-resets/confirmations"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// A password, as each of them takes, but on its own.
+			tt.req.body = samPassword
+			expect(t, a.do(tt.req), http.StatusUnprocessableEntity, "validation_failed")
+		})
+	}
+	if n := a.rows(&models.Email{}); n != 0 {
+		t.Fatalf("%d emails queued", n)
 	}
 }

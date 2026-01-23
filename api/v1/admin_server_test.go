@@ -24,6 +24,7 @@ import (
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/jobs"
+	"github.com/billcycle/billcycle/testsupport"
 )
 
 type serverBody struct {
@@ -130,4 +131,29 @@ func TestTheServerReport(t *testing.T) {
 	expect(t, a.do(request{method: http.MethodGet, path: path, cookie: a.signIn("pat", patPassword, computerUA)}),
 		http.StatusForbidden, "forbidden")
 	expect(t, a.do(request{method: http.MethodGet, path: path}), http.StatusUnauthorized, "unauthorized")
+}
+
+// The report is made whole or not at all: how the workers last fared and
+// what mail has sent are read from the database, and a database that fails
+// those reads answers 500 rather than a report that says all is well. (One
+// that does not answer the report's ping is a state the report gives.)
+func TestTheServerReportWhenTheDatabaseFails(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	a.member("kim", "Kim Diaz", models.RoleViewer, kimPassword)
+	kim := a.signIn("kim", kimPassword, computerUA)
+	tests := []struct {
+		name  string
+		fault testsupport.Fault
+	}{
+		{"the workers' runs", testsupport.Fault{Op: testsupport.Query, Table: "job_runs"}},
+		{"the last email sent", testsupport.Fault{Op: testsupport.Query, Table: "emails"}},
+		{"the emails waiting", testsupport.Fault{Op: testsupport.Query, Table: "emails", After: 1}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			testsupport.Fail(t, a.db, tt.fault)
+			failed(t, a.do(request{method: http.MethodGet, path: "/api/v1/admin/server", cookie: kim}))
+		})
+	}
+	expect(t, a.do(request{method: http.MethodGet, path: "/api/v1/admin/server", cookie: kim}), http.StatusOK, "")
 }

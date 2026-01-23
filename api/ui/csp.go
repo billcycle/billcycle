@@ -20,8 +20,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-
-	"github.com/billcycle/billcycle/build"
 )
 
 // inlineScript is a script element and its text. The page is our own build
@@ -36,8 +34,14 @@ var hasSrc = regexp.MustCompile(`(?i)\bsrc\s*=`)
 // into this binary, so editing the script in either needs no change here.
 // None when no page was compiled in.
 func ScriptHashes() []string {
-	sub, err := build.SPA()
-	if err != nil || !build.HasSPA() {
+	return scriptHashes(compiled())
+}
+
+// scriptHashes is ScriptHashes with the build given, for the reason register
+// is RegisterRoutes with it: the tests reach a binary with an interface and
+// one without.
+func scriptHashes(sub fs.FS, built bool) []string {
+	if !built {
 		return nil
 	}
 	return pageScriptHashes(sub)
