@@ -14,12 +14,16 @@
 package initializers_test
 
 import (
+	"bytes"
+	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/initializers"
@@ -84,6 +88,23 @@ func TestInitDatabaseCreatesSQLiteDirectory(t *testing.T) {
 	}
 }
 
+// A directory that cannot be made, because a file stands where it would go,
+// is reported as that, before SQLite is asked to open anything in it.
+func TestInitDatabaseSaysWhenItCannotMakeTheDirectory(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "data")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Config{
+		App:      config.AppConfig{LogFormat: "text"},
+		Database: config.DatabaseConfig{Driver: config.DriverSQLite, Name: filepath.Join(file, "billcycle", "billcycle.db"), MaxOpenConns: 1},
+	}
+	_, err := initializers.InitDatabase(t.Context(), cfg, testLogger())
+	if err == nil || !strings.Contains(err.Error(), "create database directory "+filepath.Join(file, "billcycle")) {
+		t.Fatalf("InitDatabase = %v, want the directory it could not make named", err)
+	}
+}
+
 func TestInitDatabaseRejectsUnknownDriver(t *testing.T) {
 	cfg := config.Config{
 		App:      config.AppConfig{LogFormat: "text"},
@@ -100,31 +121,137 @@ func TestInitDatabaseRejectsUnknownDriver(t *testing.T) {
 }
 
 // SQLite fails for local reasons and none of them get better by waiting, so it
-// must not sit through the retry schedule before reporting.
+// must not sit through the retry schedule before reporting, and it says where
+// to look rather than SQLite's own "unable to open database file".
+//
+// Each case gets as far as opening the file. A path whose directory cannot be
+// made fails before that, in ensureSQLiteDir, which an earlier version of
+// this test did, passing whether or not the open was retried.
 func TestInitDatabaseDoesNotRetrySQLite(t *testing.T) {
+	tests := []struct {
+		name string
+		path func(t *testing.T) string
+	}{
+		// Works as root too, which a directory's permissions do not stop.
+		{"a directory where the file should be", func(t *testing.T) string { return t.TempDir() }},
+		{"a directory it cannot write to", func(t *testing.T) string {
+			if os.Geteuid() == 0 {
+				t.Skip("running as root; a read-only directory is not read-only")
+			}
+			dir := t.TempDir()
+			if err := os.Chmod(dir, 0o500); err != nil {
+				t.Skipf("cannot make the directory read-only: %v", err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+			return filepath.Join(dir, "billcycle.db")
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := tt.path(t)
+			cfg := config.Config{
+				App: config.AppConfig{LogFormat: "text"},
+				Database: config.DatabaseConfig{
+					Driver:         config.DriverSQLite,
+					Name:           path,
+					MaxOpenConns:   1,
+					ConnectRetries: 20,
+					ConnectBackoff: time.Minute,
+				},
+			}
+			// Bounded, so that a retry is a failure here rather than a test
+			// that sits for twenty minutes.
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+
+			_, err := initializers.InitDatabase(ctx, cfg, testLogger())
+			if err == nil {
+				t.Fatalf("InitDatabase opened %s", path)
+			}
+			if errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("InitDatabase retried SQLite: %v", err)
+			}
+			if !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "check the directory exists and is writable") {
+				t.Fatalf("InitDatabase = %v, want the path and what to check", err)
+			}
+		})
+	}
+}
+
+// DB_NAME is a bare file name by default, which is opened in the working
+// directory, with no directory to make for it.
+func TestInitDatabaseOpensABareFileNameWhereItRuns(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.Chmod(dir, 0o500); err != nil {
-		t.Skipf("cannot make the directory read-only: %v", err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
-
-	if os.Geteuid() == 0 {
-		t.Skip("running as root; a read-only directory is not read-only")
-	}
-
+	t.Chdir(dir)
 	cfg := config.Config{
+		App:      config.AppConfig{LogFormat: "text"},
+		Database: config.DatabaseConfig{Driver: config.DriverSQLite, Name: "billcycle.db", MaxOpenConns: 1},
+	}
+	gdb, err := initializers.InitDatabase(t.Context(), cfg, testLogger())
+	if err != nil {
+		t.Fatalf("InitDatabase = %v", err)
+	}
+	if pool, err := gdb.DB(); err == nil {
+		t.Cleanup(func() { _ = pool.Close() })
+	}
+	if _, err := os.Stat(filepath.Join(dir, "billcycle.db")); err != nil {
+		t.Fatalf("the database is not in the working directory: %v", err)
+	}
+}
+
+// nothingThere is a database server that is not there: port 1 on this
+// machine, which nothing listens on, so that a connection is refused at once.
+func nothingThere(driver string, retries int, backoff time.Duration) config.Config {
+	return config.Config{
 		App: config.AppConfig{LogFormat: "text"},
 		Database: config.DatabaseConfig{
-			Driver:         config.DriverSQLite,
-			Name:           filepath.Join(dir, "sub", "billcycle.db"),
-			MaxOpenConns:   1,
-			ConnectRetries: 20,
-			ConnectBackoff: 5, // nanoseconds; the test would hang if retried
+			Driver: driver, Host: "127.0.0.1", Port: "1", Name: "billcycle", User: "billcycle", Password: dbPassword,
+			MaxOpenConns: 2, MaxIdleConns: 1, ConnectRetries: retries, ConnectBackoff: backoff,
 		},
 	}
+}
 
-	if _, err := initializers.InitDatabase(t.Context(), cfg, testLogger()); err == nil {
-		t.Fatal("InitDatabase succeeded against a read-only directory")
+// dbPassword is the database's password, which nothing written to the log
+// may hold.
+const dbPassword = "tidal-basin-47"
+
+// In compose and Kubernetes the server routinely starts before its database
+// accepts connections, so it waits, saying so, and gives up after the
+// attempts it was given, naming them, rather than for ever.
+func TestInitDatabaseGivesUpOnADatabaseThatIsNotThere(t *testing.T) {
+	for _, driver := range []string{config.DriverPostgres, config.DriverMySQL} {
+		t.Run(driver, func(t *testing.T) {
+			var logged bytes.Buffer
+			log := slog.New(slog.NewTextHandler(&logged, nil))
+
+			_, err := initializers.InitDatabase(t.Context(), nothingThere(driver, 2, time.Millisecond), log)
+			if err == nil || !strings.Contains(err.Error(), "connect to "+driver+" after 3 attempts") {
+				t.Fatalf("InitDatabase = %v, want it to give up after 3 attempts", err)
+			}
+			if n := strings.Count(logged.String(), "database not ready, retrying"); n != 2 {
+				t.Fatalf("said it was retrying %d times, want 2:\n%s", n, logged.String())
+			}
+			// The lines written while the server waits are the ones pasted
+			// into an issue about it, so none may carry the password.
+			if strings.Contains(logged.String(), dbPassword) {
+				t.Fatalf("the log carries the password:\n%s", logged.String())
+			}
+		})
+	}
+}
+
+// A Ctrl-C while the server waits for a database that will never come up ends
+// the wait at once, instead of sitting through the remaining retries.
+func TestInitDatabaseStopsWaitingWhenTheContextEnds(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	start := time.Now()
+	_, err := initializers.InitDatabase(ctx, nothingThere(config.DriverPostgres, 100, time.Minute), testLogger())
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("InitDatabase with the context ended = %v, want the cancellation", err)
+	}
+	if took := time.Since(start); took > 30*time.Second {
+		t.Fatalf("InitDatabase took %v to stop", took)
 	}
 }
 

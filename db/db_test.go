@@ -16,10 +16,13 @@ package db_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -252,6 +255,97 @@ func TestWithTxDoesNotRetryFatalErrors(t *testing.T) {
 	if attempts != 1 {
 		t.Fatalf("fn ran %d times, want 1", attempts)
 	}
+}
+
+// errConflict is a transient conflict as PostgreSQL words one, which WithTx
+// tries again whichever engine the suite runs on: it is told by its words.
+var errConflict = errors.New("ERROR: deadlock detected (SQLSTATE 40P01)")
+
+// A transient conflict is tried again, and only the attempt that succeeds is
+// kept: what the one before it wrote went with its rollback.
+func TestWithTxRetriesATransientConflict(t *testing.T) {
+	gdb := setup(t)
+
+	attempts := 0
+	err := db.WithTx(t.Context(), gdb, 2, func(tx *gorm.DB) error {
+		attempts++
+		if err := tx.Create(&widget{Name: fmt.Sprintf("attempt %d", attempts)}).Error; err != nil {
+			return err
+		}
+		if attempts == 1 {
+			return errConflict
+		}
+		return nil
+	})
+	if err != nil || attempts != 2 {
+		t.Fatalf("WithTx = %v after %d attempts, want success on the second", err, attempts)
+	}
+	var names []string
+	if err := gdb.Model(&widget{}).Order("name").Pluck("name", &names).Error; err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(names, []string{"attempt 2"}) {
+		t.Fatalf("the table holds %q, want only the attempt that succeeded", names)
+	}
+}
+
+// A conflict that outlasts the retries is returned, saying how many attempts
+// were made, rather than retried for ever.
+func TestWithTxGivesUpAfterItsRetries(t *testing.T) {
+	gdb := setup(t)
+
+	attempts := 0
+	err := db.WithTx(t.Context(), gdb, 2, func(*gorm.DB) error {
+		attempts++
+		return errConflict
+	})
+	if attempts != 3 {
+		t.Fatalf("fn ran %d times, want the first attempt and 2 retries", attempts)
+	}
+	if !errors.Is(err, errConflict) || !strings.Contains(err.Error(), "after 3 attempts") {
+		t.Fatalf("WithTx = %v, want the conflict, after 3 attempts", err)
+	}
+}
+
+// A context that ends is not waited out: a request that has gone does not
+// need its transaction retried, whether it ended during an attempt or while
+// WithTx waited to make the next.
+func TestWithTxStopsRetryingWhenTheContextEnds(t *testing.T) {
+	t.Run("during an attempt", func(t *testing.T) {
+		gdb := setup(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		attempts := 0
+		err := db.WithTx(ctx, gdb, 3, func(*gorm.DB) error {
+			attempts++
+			cancel()
+			return errConflict
+		})
+		// Both, so whoever reads the error sees the conflict that ended the
+		// attempt as well as why there was no other.
+		if attempts != 1 || !errors.Is(err, errConflict) || !errors.Is(err, context.Canceled) {
+			t.Fatalf("WithTx = %v after %d attempts, want the conflict and the cancellation after 1", err, attempts)
+		}
+	})
+
+	t.Run("while it waits to retry", func(t *testing.T) {
+		gdb := setup(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+
+		// The first wait is at least 10ms, so the context ends during it,
+		// after the attempt has been rolled back.
+		attempts := 0
+		err := db.WithTx(ctx, gdb, 3, func(*gorm.DB) error {
+			attempts++
+			time.AfterFunc(2*time.Millisecond, cancel)
+			return errConflict
+		})
+		if attempts != 1 || !errors.Is(err, context.Canceled) {
+			t.Fatalf("WithTx = %v after %d attempts, want the cancellation after 1", err, attempts)
+		}
+	})
 }
 
 func TestWithTxHonoursContextCancellation(t *testing.T) {

@@ -14,11 +14,37 @@
 package migrations_test
 
 import (
+	"errors"
+	"slices"
+	"strings"
 	"testing"
 
+	"gorm.io/gorm"
+
 	"github.com/billcycle/billcycle/migrations"
+	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/testsupport"
 )
+
+// migrated is a database with every migration applied.
+func migrated(t *testing.T) *gorm.DB {
+	t.Helper()
+	gdb := testsupport.OpenDB(t)
+	if err := migrations.Run(gdb); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	return gdb
+}
+
+// pending is what Pending says, failing the test if it cannot say.
+func pending(t *testing.T, gdb *gorm.DB) []string {
+	t.Helper()
+	ids, err := migrations.Pending(gdb)
+	if err != nil {
+		t.Fatalf("pending: %v", err)
+	}
+	return ids
+}
 
 // TestUpDownUp runs every migration forward, all the way back, and forward
 // again. A Rollback that does not undo its Migrate fails here rather than on
@@ -57,5 +83,130 @@ func TestUpDownUp(t *testing.T) {
 	}
 	if err := migrations.Verify(gdb); err != nil {
 		t.Fatalf("verify after re-migrate: %v", err)
+	}
+}
+
+// A migration that fails is an error saying so, and is not recorded as
+// applied, so the next start tries it again; and trying it again works, on
+// the engines that roll its DDL back and on the ones that leave what it got
+// as far as making.
+func TestAMigrationThatFailsIsTriedAgain(t *testing.T) {
+	tests := []struct {
+		name  string
+		fault testsupport.Fault
+		says  string
+	}{
+		// The fifth of its tables, so that four were made before it.
+		{"a table it cannot make", testsupport.Fault{Op: testsupport.Raw, SQL: "password_resets"}, "*models.PasswordReset"},
+		{"its record that cannot be written", testsupport.Fault{Op: testsupport.Create, Table: "schema_migrations"}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb := testsupport.OpenDB(t)
+			t.Run("failing", func(t *testing.T) {
+				testsupport.Fail(t, gdb, tt.fault)
+				err := migrations.Run(gdb)
+				if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), "apply migrations") ||
+					!strings.Contains(err.Error(), tt.says) {
+					t.Fatalf("Run = %v, want the failure, saying the migrations were not applied %s", err, tt.says)
+				}
+				if ids := pending(t, gdb); !slices.Equal(ids, []string{"0001_baseline"}) {
+					t.Fatalf("pending after the failure = %q, want the baseline still", ids)
+				}
+			})
+			if err := migrations.Run(gdb); err != nil {
+				t.Fatalf("Run again = %v", err)
+			}
+			if err := migrations.Verify(gdb); err != nil {
+				t.Fatalf("verify after running again: %v", err)
+			}
+		})
+	}
+}
+
+// A baseline left part made, as one on MySQL or MariaDB can be, whose DDL is
+// not rolled back, is finished rather than refused over a table that is
+// already there.
+func TestRunFinishesABaselineLeftPartMade(t *testing.T) {
+	gdb := testsupport.OpenDB(t)
+	if err := gdb.Migrator().CreateTable(&models.Setting{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrations.Run(gdb); err != nil {
+		t.Fatalf("Run with a table already made = %v", err)
+	}
+	if err := migrations.Verify(gdb); err != nil {
+		t.Fatalf("verify: %v", err)
+	}
+}
+
+// A rollback that fails leaves the migration applied and its tables where
+// they were, rather than recorded as undone with its tables half gone.
+func TestARollbackThatFailsChangesNothing(t *testing.T) {
+	gdb := migrated(t)
+	testsupport.Fail(t, gdb, testsupport.Fault{Op: testsupport.Raw, SQL: "DROP TABLE"})
+	err := migrations.Rollback(gdb)
+	if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), "roll back the last migration") ||
+		!strings.Contains(err.Error(), "*models.JobRun") {
+		t.Fatalf("Rollback = %v, want the failure, naming the last table, the first dropped", err)
+	}
+	if ids := pending(t, gdb); len(ids) != 0 {
+		t.Fatalf("pending after the failed rollback = %q, want nothing", ids)
+	}
+	if err := migrations.Verify(gdb); err != nil {
+		t.Fatalf("verify after the failed rollback: %v", err)
+	}
+}
+
+// A rollback finishes when one of its tables is gone already, rather than
+// stopping at it with the rest still there.
+func TestRollbackFinishesWithATableGoneAlready(t *testing.T) {
+	gdb := migrated(t)
+	if err := gdb.Migrator().DropTable(&models.JobRun{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrations.Rollback(gdb); err != nil {
+		t.Fatalf("Rollback = %v", err)
+	}
+	if missing := migrations.MissingTables(gdb); len(missing) != len(migrations.MissingTables(testsupport.OpenDB(t))) {
+		t.Fatalf("after the rollback %q are gone; the rest are still there", missing)
+	}
+}
+
+// A database migrated by an earlier version has only the later migrations
+// pending, and one whose record cannot be read says so rather than taking
+// every migration for pending or none.
+func TestPendingReadsTheRecord(t *testing.T) {
+	t.Run("a migration the record lacks", func(t *testing.T) {
+		gdb := migrated(t)
+		if err := gdb.Exec("DELETE FROM schema_migrations").Error; err != nil {
+			t.Fatal(err)
+		}
+		if ids := pending(t, gdb); !slices.Equal(ids, []string{"0001_baseline"}) {
+			t.Fatalf("pending = %q, want the migration the record lacks", ids)
+		}
+	})
+
+	t.Run("a record that cannot be read", func(t *testing.T) {
+		gdb := migrated(t)
+		testsupport.Fail(t, gdb, testsupport.Fault{Op: testsupport.Query, Table: "schema_migrations"})
+		if ids, err := migrations.Pending(gdb); !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), "read schema_migrations") {
+			t.Fatalf("Pending = %q, %v, want the failure, naming the record", ids, err)
+		}
+	})
+}
+
+// A database with none of the tables the code needs is refused, naming every
+// one, which is what a server started against it is told before it serves a
+// request.
+func TestVerifyNamesTheMissingTables(t *testing.T) {
+	err := migrations.Verify(testsupport.OpenDB(t))
+	if err == nil {
+		t.Fatal("Verify passed a database with no tables")
+	}
+	for _, says := range []string{"8 table(s)", "settings", "staff_sessions", "job_runs", "different version of BillCycle"} {
+		if !strings.Contains(err.Error(), says) {
+			t.Errorf("Verify = %q, which does not say %q", err, says)
+		}
 	}
 }

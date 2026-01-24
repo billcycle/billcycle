@@ -22,10 +22,9 @@ import (
 	"github.com/billcycle/billcycle/models"
 )
 
-// baselineTables is every table in the initial schema, in dependency order.
-//
-// Order matters because foreign keys are created with the table that holds
-// them: a table cannot reference one that does not exist yet.
+// baselineTables is every table in the initial schema, each beside the ones
+// it is read with. No table declares a foreign key, on purpose (each model
+// says why), so the order is for the reader, not for the database.
 func baselineTables() []any {
 	return []any{
 		// What an Admin changed from its default (services/settings).

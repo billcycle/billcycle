@@ -23,6 +23,7 @@ import (
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/testsupport"
 )
 
 func TestHowLongDebugLasts(t *testing.T) {
@@ -192,5 +193,66 @@ func TestRunEndsDebug(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("debug never ended")
+	}
+}
+
+// Debug logging that cannot be ended, because the table refuses the change,
+// goes on, the log saying why, and is ended at the next read that can.
+func TestDebugThatCannotBeEndedIsTriedAgain(t *testing.T) {
+	ctx := t.Context()
+	gdb := openDB(t)
+	clock := at
+	log, book := logged()
+	s := newServiceWith(t, gdb, keys(t), Options{Now: func() time.Time { return clock }}, log)
+	if _, err := s.Save(ctx, edit(SectionServer, map[string]any{"log_level": "debug"})); err != nil {
+		t.Fatal(err)
+	}
+	clock = at.Add(2 * time.Hour)
+
+	t.Run("refused", func(t *testing.T) {
+		// The level goes back to its default, which the table keeps by
+		// keeping no row for it: the row is deleted.
+		testsupport.Fail(t, gdb, testsupport.Fault{Op: testsupport.Delete, Table: "settings"})
+		s.endDebug(ctx)
+		if got := s.Current().Server.LogLevel; got != "debug" {
+			t.Fatalf("the level is %q, want debug still", got)
+		}
+		if !strings.Contains(book.String(), "could not end debug logging") {
+			t.Fatalf("the log does not say why debug goes on:\n%s", book)
+		}
+	})
+
+	s.endDebug(ctx)
+	if got := s.Current().Server.LogLevel; got != "info" {
+		t.Fatalf("at the next try the level is %q, want info", got)
+	}
+}
+
+// A server that is stopping says nothing of the debug logging it could not
+// end on its way out: its context ended, which is no fault, and the next
+// server to run ends it.
+func TestAServerStoppingDoesNotWarnOfDebug(t *testing.T) {
+	gdb := openDB(t)
+	clock := at
+	log, book := logged()
+	s := newServiceWith(t, gdb, keys(t), Options{Now: func() time.Time { return clock }}, log)
+	if _, err := s.Save(t.Context(), edit(SectionServer, map[string]any{"log_level": "debug"})); err != nil {
+		t.Fatal(err)
+	}
+	clock = at.Add(2 * time.Hour)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	s.endDebug(ctx)
+	if got := s.Current().Server.LogLevel; got != "debug" {
+		t.Fatalf("the level is %q, want debug still", got)
+	}
+	if strings.Contains(book.String(), "could not end debug logging") {
+		t.Fatalf("a server stopping warned:\n%s", book)
+	}
+	next := newService(t, gdb, Options{Now: func() time.Time { return clock }})
+	next.endDebug(t.Context())
+	if got := next.Current().Server.LogLevel; got != "info" {
+		t.Fatalf("the next server did not end debug: the level is %q", got)
 	}
 }

@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"strings"
 
 	"gorm.io/gorm"
 
@@ -88,4 +89,14 @@ func failure(err error) string {
 		return e.Message
 	}
 	return err.Error()
+}
+
+// sentence is s ended as a sentence is, for a message that goes on after it:
+// the API's words end with a full stop, and an error from the database has
+// none, so without one the next sentence would run on from it.
+func sentence(s string) string {
+	if strings.HasSuffix(s, ".") || strings.HasSuffix(s, "?") || strings.HasSuffix(s, "!") {
+		return s
+	}
+	return s + "."
 }

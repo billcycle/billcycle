@@ -67,6 +67,45 @@ func TestTheSettings(t *testing.T) {
 			t.Errorf("choices for %s, which is not a setting or has none", whole)
 		}
 	}
+	// Each secret bound to a server, and the setting that names the server,
+	// is one there is: apply finds them by name, and a name that found
+	// nothing would keep the secret from following a new server in name only.
+	for secret, server := range addresses {
+		for _, whole := range []string{secret, server} {
+			if _, ok := findWhole(whole); !ok {
+				t.Errorf("addresses names %s, which is not a setting", whole)
+			}
+		}
+	}
+	if f, ok := findWhole("mail.smtp_hostname"); ok {
+		t.Errorf("findWhole found %+v for a setting there is not", f)
+	}
+}
+
+// A setting without a label, as one added without its words would be, is
+// still said in a sentence, by its own name.
+func TestWords(t *testing.T) {
+	if got := words("server.log_level"); got != "The log level" {
+		t.Errorf("words(server.log_level) = %q, want its label", got)
+	}
+	if got := words("server.notice"); got != "notice" {
+		t.Errorf("words(server.notice) = %q, want its own name", got)
+	}
+}
+
+// A length of time is sent with its unit: "90" could be seconds or minutes,
+// so it is refused rather than guessed at.
+func TestALengthOfTimeIsSentWithItsUnit(t *testing.T) {
+	for _, raw := range []string{`"90"`, `"soon"`} {
+		var s sample
+		rv := reflect.ValueOf(&s).Elem().FieldByName("Wait")
+		if err := fromJSON(rv, json.RawMessage(raw)); !errors.Is(err, errWrongType) {
+			t.Errorf("fromJSON(%s) = %v, want errWrongType", raw, err)
+		}
+		if s.Wait != 0 {
+			t.Errorf("fromJSON(%s) set the length to %v", raw, s.Wait)
+		}
+	}
 }
 
 func TestRequiredSettings(t *testing.T) {

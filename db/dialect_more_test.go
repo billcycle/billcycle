@@ -93,6 +93,40 @@ func TestIsForeignKeyViolation(t *testing.T) {
 	}
 }
 
+// part belongs to a widget, by a foreign key, so that a part of no widget can
+// be tried.
+type part struct {
+	ID       uint64  `gorm:"column:id;primaryKey;autoIncrement"`
+	WidgetID uint64  `gorm:"column:widget_id;not null"`
+	Widget   *widget `gorm:"foreignKey:WidgetID"`
+}
+
+func (part) TableName() string { return "parts" }
+
+// A row that points at one that is not there is a foreign-key violation on
+// every engine. Each driver says so in its own error, and SQLite's is the one
+// this package translates itself (sqliteDialector.Translate).
+func TestAForeignKeyViolationIsRecognised(t *testing.T) {
+	gdb := setup(t)
+	if err := gdb.AutoMigrate(&part{}); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	err := gdb.Create(&part{WidgetID: 404}).Error
+	if !db.IsForeignKeyViolation(err) {
+		t.Fatalf("a part of no widget = %v on %s, want a foreign-key violation", err, db.Name(gdb))
+	}
+	if db.IsDuplicateKey(err) {
+		t.Fatalf("a foreign-key violation was taken for a duplicate key: %v", err)
+	}
+
+	// Any other constraint is left as the engine said it, to be reported as
+	// the error it is rather than as a conflict the client caused.
+	err = gdb.Exec("INSERT INTO parts (widget_id) VALUES (NULL)").Error
+	if err == nil || db.IsForeignKeyViolation(err) || db.IsDuplicateKey(err) {
+		t.Fatalf("a part with no widget at all = %v on %s, want an error that is neither", err, db.Name(gdb))
+	}
+}
+
 func TestIsDuplicateKeySentinel(t *testing.T) {
 	if db.IsDuplicateKey(nil) {
 		t.Error("IsDuplicateKey(nil) = true")
