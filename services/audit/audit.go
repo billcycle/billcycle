@@ -23,12 +23,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
-	"unicode/utf8"
 
 	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // Actor is who did something.
@@ -53,6 +54,24 @@ type Event struct {
 	Action string
 	// Details are what the page says beyond the action, as a JSON object.
 	Details map[string]any
+	// About is what the event is about, for the page to lead to, and the
+	// customer it concerns, for the customer's own page to list. Nothing in
+	// particular when it is zero.
+	About Subject
+}
+
+// Subject is what an activity entry is about: one of the models.Subject
+// kinds and its ID, and the customer it concerns, which is the subject
+// itself for a customer and the invoice's customer for an invoice.
+type Subject struct {
+	Kind       string
+	ID         uint64
+	CustomerID uint64
+}
+
+// Customer is a customer as the subject of an entry.
+func Customer(id uint64) Subject {
+	return Subject{Kind: models.SubjectCustomer, ID: id, CustomerID: id}
 }
 
 type requestKey struct{}
@@ -74,38 +93,36 @@ func WithRequest(ctx context.Context, id, ip string) context.Context {
 func Record(ctx context.Context, tx *gorm.DB, now time.Time, e Event) error {
 	details := "{}"
 	if len(e.Details) > 0 {
-		b, err := json.Marshal(e.Details)
-		if err != nil {
+		// Written as typed, "Harbor & Pine" and not "Harbor \u0026 Pine":
+		// the details are read as JSON, never put in a page as they are,
+		// and someone reading the table should see what was said.
+		var b strings.Builder
+		enc := json.NewEncoder(&b)
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(e.Details); err != nil {
 			return fmt.Errorf("encode the details of %s: %w", e.Action, err)
 		}
-		details = string(b)
+		details = strings.TrimSuffix(b.String(), "\n")
 	}
 	from, _ := ctx.Value(requestKey{}).(request)
 	row := models.Activity{
 		OccurredAt: now.UTC(),
 		ActorKind:  e.Actor.Kind,
 		ActorID:    e.Actor.ID,
-		ActorName:  truncate(e.Actor.Name, 255),
+		ActorName:  utils.Truncate(e.Actor.Name, 255),
 		Action:     e.Action,
 		Details:    details,
-		IPAddress:  truncate(from.ip, 45),
-		RequestID:  truncate(from.id, 64),
+		IPAddress:  utils.Truncate(from.ip, 45),
+		RequestID:  utils.Truncate(from.id, 64),
+	}
+	if e.About.Kind != "" {
+		row.SubjectKind, row.SubjectID = e.About.Kind, &e.About.ID
+	}
+	if e.About.CustomerID != 0 {
+		row.CustomerID = &e.About.CustomerID
 	}
 	if err := tx.WithContext(ctx).Create(&row).Error; err != nil {
 		return fmt.Errorf("record %s: %w", e.Action, err)
 	}
 	return nil
-}
-
-// truncate keeps s to n bytes, never cutting a character in two: a name or an
-// address too long for its column is kept as far as it fits rather than lose
-// the entry.
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && !utf8.RuneStart(s[n]) {
-		n--
-	}
-	return s[:n]
 }

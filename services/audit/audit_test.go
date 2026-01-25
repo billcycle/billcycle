@@ -157,3 +157,48 @@ func TestDetailsThatAreNotJSON(t *testing.T) {
 }
 
 func ptr(n uint64) *uint64 { return &n }
+
+// An entry about a customer says so twice over: as what it is about, for the
+// Activity page to lead to, and as the customer it concerns, for the
+// customer's page to list. One about nothing in particular says neither.
+func TestRecordWhatAnEntryIsAbout(t *testing.T) {
+	gdb := openDB(t)
+	at := time.Date(2026, 12, 5, 16, 20, 0, 0, time.UTC)
+	for _, tt := range []struct {
+		name     string
+		about    audit.Subject
+		kind     string
+		id       *uint64
+		customer *uint64
+	}{
+		{"a customer", audit.Customer(12), models.SubjectCustomer, ptr(12), ptr(12)},
+		{"nothing in particular", audit.Subject{}, "", nil, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			event := audit.Event{Actor: audit.Staff(7, "Sam Ortiz"), Action: "customers.added", About: tt.about}
+			if err := audit.Record(t.Context(), gdb, at, event); err != nil {
+				t.Fatal(err)
+			}
+			rows := entries(t, gdb)
+			got := rows[len(rows)-1]
+			same := func(a, b *uint64) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }
+			if got.SubjectKind != tt.kind || !same(got.SubjectID, tt.id) || !same(got.CustomerID, tt.customer) {
+				t.Errorf("recorded about %q %v, customer %v; want %q %v, customer %v",
+					got.SubjectKind, got.SubjectID, got.CustomerID, tt.kind, tt.id, tt.customer)
+			}
+		})
+	}
+}
+
+// Details are kept as they were typed, so that the table reads as the page
+// does: an ampersand is an ampersand.
+func TestRecordKeepsDetailsAsTyped(t *testing.T) {
+	gdb := openDB(t)
+	event := audit.Event{Actor: audit.System, Action: "customers.added", Details: map[string]any{"name": "Harbor & Pine <Dental>"}}
+	if err := audit.Record(t.Context(), gdb, time.Now(), event); err != nil {
+		t.Fatal(err)
+	}
+	if got := entries(t, gdb)[0].Details; got != `{"name":"Harbor & Pine <Dental>"}` {
+		t.Errorf("details %s", got)
+	}
+}

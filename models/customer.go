@@ -1,0 +1,126 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package models
+
+import (
+	"strings"
+	"time"
+)
+
+// Customer is somebody the business bills: a company, or a person.
+//
+// Its name, and its contact's email, are each one customer's. The form finds
+// a second customer with either before one is made, and a unique index has
+// the last word. Each is kept a second time folded (NameKey, EmailKey), so
+// that "Harbor & Pine" and "harbor & pine" are one name on every engine,
+// whatever each engine's own comparison does with case.
+//
+// A customer is archived, never deleted: its invoices and payments go on
+// naming it, and it can be brought back.
+type Customer struct {
+	ID uint64 `gorm:"column:id;primaryKey;autoIncrement"`
+	// Slug names the customer in admin's addresses
+	// (/admin/customers/harbor-pine-dental). It is made from the name when
+	// the customer is added and kept when the name changes, so that an
+	// address already copied goes on working.
+	Slug    string `gorm:"column:slug;size:96;not null;uniqueIndex:idx_customers_slug"`
+	Name    string `gorm:"column:name;size:255;not null"`
+	NameKey string `gorm:"column:name_key;size:255;not null;uniqueIndex:idx_customers_name_key"`
+	// Contact is who staff deal with there, and Email is the contact's: where
+	// sign-in links and notices go.
+	Contact  string `gorm:"column:contact;size:255;not null"`
+	Email    string `gorm:"column:email;size:254;not null"`
+	EmailKey string `gorm:"column:email_key;size:254;not null;uniqueIndex:idx_customers_email_key"`
+	// SendTo is every address the customer's invoices and reminders go to,
+	// kept as a JSON list. It starts as the contact's email.
+	SendTo []string `gorm:"column:send_to;type:text;not null;serializer:json"`
+	Phone  string   `gorm:"column:phone;size:64;not null"`
+	// TaxID is printed on the customer's invoices when it is given.
+	TaxID string `gorm:"column:tax_id;size:64;not null"`
+
+	// The billing address, as invoices print it. Region is the state or
+	// province, by its postal code where it has one (VT), and Country the
+	// two-letter code (US): sales tax is worked out from the region and the
+	// city.
+	AddressLine1 string `gorm:"column:address_line1;size:255;not null"`
+	AddressLine2 string `gorm:"column:address_line2;size:255;not null"`
+	City         string `gorm:"column:city;size:128;not null"`
+	Region       string `gorm:"column:region;size:64;not null"`
+	Postcode     string `gorm:"column:postcode;size:32;not null"`
+	Country      string `gorm:"column:country;size:2;not null"`
+
+	// TermsDays is how long the customer has to pay: an invoice falls due
+	// this many days after it is issued, and 0 is on receipt.
+	TermsDays int `gorm:"column:terms_days;not null"`
+	// Currency is what the customer is billed in and pays in, by its ISO
+	// code. It can change until their first invoice, and stays from then on:
+	// nothing is ever converted.
+	Currency string `gorm:"column:currency;size:3;not null"`
+	// Language is what their documents, emails and portal are written in,
+	// by its code (en).
+	Language string `gorm:"column:language;size:16;not null"`
+	// Since is the day they became a customer, as 2006-01-02: the day they
+	// were added, unless an import brings an earlier one.
+	Since string `gorm:"column:since;size:10;not null"`
+	// AddedBy is who added the customer, as they were named then: a second
+	// customer with the same name or email is told who added the first.
+	AddedBy string `gorm:"column:added_by;size:255;not null"`
+
+	// ArchivedAt is when the customer was archived, and nil while they are
+	// on the lists.
+	ArchivedAt *time.Time `gorm:"column:archived_at"`
+	CreatedAt  time.Time  `gorm:"column:created_at;not null"`
+	// UpdatedAt is when somebody last changed the customer, by the service's
+	// clock rather than GORM's.
+	UpdatedAt time.Time `gorm:"column:updated_at;not null;autoUpdateTime:false"`
+}
+
+// TableName is the customers table.
+func (Customer) TableName() string { return "customers" }
+
+// Archived reports whether the customer is off the lists.
+func (c *Customer) Archived() bool { return c.ArchivedAt != nil }
+
+// Place is where the customer is, in a few words, as a list of customers
+// shows it under the contact: "Portland, ME", or as much of it as is known.
+func (c *Customer) Place() string {
+	var parts []string
+	for _, p := range []string{c.City, c.Region} {
+		if p != "" {
+			parts = append(parts, p)
+		}
+	}
+	return strings.Join(parts, ", ")
+}
+
+// CustomerNote is something one member of staff wrote down about a
+// customer, for the others. Customers never see notes.
+//
+// A note is never changed after it is written, only pinned to the top or
+// unpinned, so that what was said stays as it was said.
+type CustomerNote struct {
+	ID         uint64 `gorm:"column:id;primaryKey;autoIncrement"`
+	CustomerID uint64 `gorm:"column:customer_id;not null;index:idx_customer_notes_customer_id"`
+	// AuthorID is the member of staff who wrote it, and AuthorName who they
+	// were named then, so that the note still reads right once they are
+	// renamed or gone.
+	AuthorID   uint64    `gorm:"column:author_id;not null"`
+	AuthorName string    `gorm:"column:author_name;size:255;not null"`
+	Body       string    `gorm:"column:body;type:text;not null"`
+	Pinned     bool      `gorm:"column:pinned;not null;default:false"`
+	CreatedAt  time.Time `gorm:"column:created_at;not null"`
+}
+
+// TableName is the customer_notes table.
+func (CustomerNote) TableName() string { return "customer_notes" }

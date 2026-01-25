@@ -44,6 +44,10 @@ func baselineTables() []any {
 		&models.EmailAttempt{},
 		// How each worker last fared, for Settings › Server (services/jobs).
 		&models.JobRun{},
+		// Each customer, and what staff wrote down about them
+		// (services/customers).
+		&models.Customer{},
+		&models.CustomerNote{},
 	}
 }
 
