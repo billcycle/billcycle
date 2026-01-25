@@ -14,15 +14,23 @@
 package staff
 
 import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"io"
 	"regexp"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"gorm.io/gorm"
+
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/testsupport"
 )
 
 // The Roles page, line by line: which roles each permission is given to.
@@ -382,5 +390,238 @@ func TestTheTeam(t *testing.T) {
 	}
 	if want := []string{"Bea Lin", "Sam Ortiz", "Alex Rivera", "Vik Kaur"}; !slices.Equal(names, want) {
 		t.Fatalf("Team = %v, want %v", names, want)
+	}
+}
+
+// newcomer is somebody an Admin adds in these tests.
+var newcomer = NewMember{Name: "Lee Chen", Username: "lchen", Email: "lee@harborpine.example", Role: models.RoleBilling}
+
+// teamUnchanged fails the test unless the team is still only Sam Ortiz, and
+// the trail is as long as it was.
+func teamUnchanged(t *testing.T, s *Service, gdb *gorm.DB, trail int) {
+	t.Helper()
+	team, err := s.Team(t.Context())
+	if err != nil || len(team) != 1 || team[0].Username != "sortiz" {
+		t.Fatalf("the team is %+v (%v), want Sam Ortiz alone", team, err)
+	}
+	if n := len(actions(t, gdb)); n != trail {
+		t.Fatalf("%d entries on the trail, want %d", n, trail)
+	}
+}
+
+// Adding somebody that fails, at whichever step, adds nobody and records
+// nothing.
+func TestAddingSomebodyThatFails(t *testing.T) {
+	steps := []struct {
+		name, said string
+		// fault is the statement that fails; with none, the request is given
+		// up while the temporary password waits its turn to be hashed.
+		fault *testsupport.Fault
+	}{
+		{name: "waiting to hash the temporary password", said: context.Canceled.Error()},
+		{name: "looking for the username", said: "look for the username", fault: &testsupport.Fault{Op: testsupport.Query, Table: "staff"}},
+		{name: "adding the account", said: "add the account", fault: &testsupport.Fault{Op: testsupport.Create, Table: "staff"}},
+		{name: "recording it", said: "record " + ActionAdded, fault: &testsupport.Fault{Op: testsupport.Create, Table: "activity"}},
+	}
+	for _, tt := range steps {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb, c := openDB(t), newClock()
+			s := newService(gdb, c)
+			addStaff(t, gdb, c, "sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+			sam := signedIn(t, s, "sortiz", samPassword)
+			trail := len(actions(t, gdb))
+
+			var err error
+			if tt.fault == nil {
+				err = givenUpAfterHashing(t, s, 0, func(ctx context.Context) error {
+					_, err := s.Add(ctx, sam, newcomer)
+					return err
+				})
+			} else {
+				err = whileFailing(t, gdb, *tt.fault, func() error {
+					_, err := s.Add(t.Context(), sam, newcomer)
+					return err
+				})
+			}
+			if err == nil || codeOf(err) != "" || !strings.Contains(err.Error(), tt.said) {
+				t.Fatalf("Add = %v, want a fault: %s", err, tt.said)
+			}
+			teamUnchanged(t, s, gdb, trail)
+		})
+	}
+}
+
+// Two adds of one username at once both find it free, and the index refuses
+// whichever writes second, with the answer a username found taken gets.
+func TestAUsernameTakenAtTheSameMoment(t *testing.T) {
+	gdb, c := openDB(t), newClock()
+	s := newService(gdb, c)
+	addStaff(t, gdb, c, "sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+	sam := signedIn(t, s, "sortiz", samPassword)
+	// The other add writes the username once this one has looked for it and
+	// found it free. On SQLite one transaction writes at a time, so nothing
+	// can come between this one's look and its write from outside it: the
+	// other's row is written in this one's transaction, and the refusal rolls
+	// it back with the rest.
+	onRead(t, gdb, "staff", 1, true, func(tx *gorm.DB) {
+		now := c.now()
+		other := models.Staff{Username: "lchen", Name: "Lee Chen", Email: "lee@harborpine.example", Role: models.RoleStaff,
+			CreatedAt: now, UpdatedAt: now}
+		if err := tx.Session(&gorm.Session{NewDB: true}).Create(&other).Error; err != nil {
+			t.Errorf("the other add: %v", err)
+		}
+	})
+	if _, err := s.Add(t.Context(), sam, newcomer); codeOf(err) != apierr.CodeConflict || detail(err, "field") != "username" {
+		t.Fatalf("Add = %v, want the username taken", err)
+	}
+}
+
+// errNoRandomness is the machine's randomness failing.
+var errNoRandomness = errors.New("no randomness")
+
+// brokenRandomness stands in for crypto/rand's Reader. It fails the first
+// read and passes the rest to the reader it stands in for, so that only the
+// read meant to fail does.
+type brokenRandomness struct {
+	rest   io.Reader
+	failed atomic.Bool
+}
+
+func (b *brokenRandomness) Read(p []byte) (int, error) {
+	if b.failed.CompareAndSwap(false, true) {
+		return 0, errNoRandomness
+	}
+	return b.rest.Read(p)
+}
+
+// Without randomness there is no temporary password, and nobody is added
+// with less of one.
+func TestAddingSomebodyWithoutRandomness(t *testing.T) {
+	gdb, c := openDB(t), newClock()
+	s := newService(gdb, c)
+	addStaff(t, gdb, c, "sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+	sam := signedIn(t, s, "sortiz", samPassword)
+	trail := len(actions(t, gdb))
+	// Swapped as testing/cryptotest swaps it, for the one call.
+	saved := rand.Reader
+	rand.Reader = &brokenRandomness{rest: saved}
+	_, err := s.Add(t.Context(), sam, newcomer)
+	rand.Reader = saved
+	if !errors.Is(err, errNoRandomness) || codeOf(err) != "" {
+		t.Fatalf("Add = %v, want the randomness failing", err)
+	}
+	teamUnchanged(t, s, gdb, trail)
+}
+
+// A temporary password that cannot be set, at whichever step, leaves the
+// account as it was: its own password still works, and it is signed in
+// where it was.
+func TestATemporaryPasswordThatCannotBeSet(t *testing.T) {
+	steps := []struct {
+		name, said string
+		// fault is the statement that fails; with none, the request is given
+		// up while the temporary password waits its turn to be hashed.
+		fault *testsupport.Fault
+	}{
+		{name: "waiting to hash it", said: context.Canceled.Error()},
+		{name: "ending the sessions", said: "read the sessions", fault: &testsupport.Fault{Op: testsupport.Query, Table: "staff_sessions"}},
+		{name: "saving the account", said: "save the account", fault: &testsupport.Fault{Op: testsupport.Update, Table: "staff"}},
+		{name: "recording it", said: "record " + ActionTemporarySet, fault: &testsupport.Fault{Op: testsupport.Create, Table: "activity"}},
+	}
+	for _, tt := range steps {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb, c := openDB(t), newClock()
+			s := newService(gdb, c)
+			addStaff(t, gdb, c, "sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+			lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+			sam := signedIn(t, s, "sortiz", samPassword)
+			signIn(t, s, "lchen", leePassword, phone)
+			c.advance(time.Minute)
+			before := footprint(t, gdb, lee.ID)
+
+			var err error
+			if tt.fault == nil {
+				err = givenUpAfterHashing(t, s, 0, func(ctx context.Context) error {
+					_, err := s.SetTemporaryPassword(ctx, sam, lee.ID)
+					return err
+				})
+			} else {
+				err = whileFailing(t, gdb, *tt.fault, func() error {
+					_, err := s.SetTemporaryPassword(t.Context(), sam, lee.ID)
+					return err
+				})
+			}
+			if err == nil || codeOf(err) != "" || !strings.Contains(err.Error(), tt.said) {
+				t.Fatalf("SetTemporaryPassword = %v, want a fault: %s", err, tt.said)
+			}
+			unchanged(t, gdb, lee.ID, before)
+			signIn(t, s, "lchen", leePassword, laptop)
+		})
+	}
+}
+
+// Turning somebody off that fails, at whichever step, leaves them on and
+// signed in where they were.
+func TestTurningOffThatFails(t *testing.T) {
+	steps := []struct {
+		name, said, role string
+		fault            testsupport.Fault
+	}{
+		// An Admin is turned off only while another stays on, which the
+		// Admins are read for once the account itself has been.
+		{"reading the Admins", "read the Admins", models.RoleAdmin, testsupport.Fault{Op: testsupport.Query, Table: "staff", After: 1}},
+		{"ending the sessions", "read the sessions", models.RoleBilling, testsupport.Fault{Op: testsupport.Query, Table: "staff_sessions"}},
+	}
+	for _, tt := range steps {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb, c := openDB(t), newClock()
+			s := newService(gdb, c)
+			addStaff(t, gdb, c, "sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+			lee := addStaff(t, gdb, c, "lchen", "Lee Chen", tt.role, leePassword)
+			sam := signedIn(t, s, "sortiz", samPassword)
+			signIn(t, s, "lchen", leePassword, phone)
+			c.advance(time.Minute)
+			before := footprint(t, gdb, lee.ID)
+
+			err := whileFailing(t, gdb, tt.fault, func() error {
+				_, err := s.TurnOff(t.Context(), sam, lee.ID)
+				return err
+			})
+			if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), tt.said) {
+				t.Fatalf("TurnOff = %v, want the failure to %s", err, tt.said)
+			}
+			unchanged(t, gdb, lee.ID, before)
+		})
+	}
+}
+
+// Turning somebody on who is on, or off who is off, changes nothing and
+// records nothing.
+func TestTurningOnOrOffAgain(t *testing.T) {
+	tests := []struct {
+		name string
+		off  bool
+		turn func(s *Service, ctx context.Context, p *Principal, id uint64) (*models.Staff, error)
+	}{
+		{"on, when on", false, (*Service).TurnOn},
+		{"off, when off", true, (*Service).TurnOff},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb, c := openDB(t), newClock()
+			s := newService(gdb, c)
+			addStaff(t, gdb, c, "sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+			lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+			if err := gdb.Model(lee).Update("disabled", tt.off).Error; err != nil {
+				t.Fatal(err)
+			}
+			sam := signedIn(t, s, "sortiz", samPassword)
+			c.advance(time.Minute)
+			before := footprint(t, gdb, lee.ID)
+			if got, err := tt.turn(s, t.Context(), sam, lee.ID); err != nil || got.ID != lee.ID || got.Disabled != tt.off {
+				t.Fatalf("turned %s: %+v, %v", tt.name, got, err)
+			}
+			unchanged(t, gdb, lee.ID, before)
+		})
 	}
 }

@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/testsupport"
 )
 
 // emailBody is one email as Emails lists it.
@@ -166,4 +167,39 @@ func TestReadingEmails(t *testing.T) {
 		cookie: a.signIn("kim", kimPassword, computerUA)}), http.StatusOK, "")
 	expect(t, a.do(request{method: http.MethodGet, path: "/api/v1/admin/emails",
 		cookie: a.signIn("pat", patPassword, computerUA)}), http.StatusForbidden, "forbidden")
+}
+
+// Emails are read whole or not at all: a database that fails answers 500
+// rather than a page, or a delivery record, with part of it missing.
+func TestReadingEmailsWhenTheDatabaseFails(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+	sam := a.signIn("sortiz", samPassword, computerUA)
+	now := time.Now().UTC().Truncate(time.Second)
+	e := models.Email{Template: "test", Language: "en", ToName: "Sam Ortiz", ToAddress: "sam@fjord.example",
+		Subject: "A test from BillCycle", Status: models.EmailSent, Attempts: 1, SentAt: &now, CreatedAt: now, UpdatedAt: now}
+	if err := a.db.Create(&e).Error; err != nil {
+		t.Fatal(err)
+	}
+	one := fmt.Sprintf("/api/v1/admin/emails/%d", e.ID)
+
+	tests := []struct {
+		name  string
+		path  string
+		fault testsupport.Fault
+	}{
+		{"the page", "/api/v1/admin/emails", testsupport.Fault{Op: testsupport.Query, Table: "emails"}},
+		// The tabs' counts are read apart from the page, grouped by status,
+		// which is a statement of the row kind.
+		{"the tabs' counts", "/api/v1/admin/emails", testsupport.Fault{Op: testsupport.Row, Table: "emails"}},
+		{"an email", one, testsupport.Fault{Op: testsupport.Query, Table: "emails"}},
+		{"its tries", one, testsupport.Fault{Op: testsupport.Query, Table: "email_attempts"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			testsupport.Fail(t, a.db, tt.fault)
+			failed(t, a.do(request{method: http.MethodGet, path: tt.path, cookie: sam}))
+		})
+	}
+	expect(t, a.do(request{method: http.MethodGet, path: one, cookie: sam}), http.StatusOK, "")
 }

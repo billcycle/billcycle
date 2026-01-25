@@ -14,7 +14,9 @@
 package password
 
 import (
+	"crypto/rand"
 	"errors"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -52,6 +54,7 @@ func TestHashAndVerify(t *testing.T) {
 		{"bcrypt", good, "$2a$10$abcdefghijklmnopqrstuu", ErrInvalidHash},
 		{"another version", good, strings.Replace(h, "v=19", "v=16", 1), ErrInvalidHash},
 		{"no cost", good, strings.Replace(h, "t=1", "t=0", 1), ErrInvalidHash},
+		{"costs that are not numbers", good, strings.Replace(h, "m=65536,t=1,p=4", "m=lots,t=1,p=4", 1), ErrInvalidHash},
 		{"a planted cost", good, strings.Replace(h, "m=65536", "m=4194304", 1), ErrInvalidHash},
 		{"no salt", good, "$argon2id$v=19$m=65536,t=1,p=4$$" + strings.Split(h, "$")[5], ErrInvalidHash},
 		{"a short key", good, strings.Join(append(strings.Split(h, "$")[:5], "c2hvcnQ"), "$"), ErrInvalidHash},
@@ -113,7 +116,8 @@ func TestValidate(t *testing.T) {
 				if err != nil {
 					t.Fatalf("Validate = %v, want nil", err)
 				}
-			} else if !errors.As(err, &p) || p.Rule != tt.rule || p.Message == "" {
+			} else if !errors.As(err, &p) || p.Rule != tt.rule || p.Message == "" || err.Error() != p.Message {
+				// The error's text is the message, wherever it is shown.
 				t.Fatalf("Validate = %v, want the %s rule", err, tt.rule)
 			}
 			if _, herr := Hash(tt.plain); (herr == nil) != (tt.rule == "") {
@@ -172,6 +176,45 @@ func TestTemporary(t *testing.T) {
 	}
 }
 
+// errNoRandomness is the machine's randomness failing.
+var errNoRandomness = errors.New("no randomness")
+
+// fewRandomBytes stands in for crypto/rand's Reader: it gives left bytes, all
+// zero, and then fails.
+type fewRandomBytes struct{ left int }
+
+func (r *fewRandomBytes) Read(p []byte) (int, error) {
+	if r.left == 0 {
+		return 0, errNoRandomness
+	}
+	n := min(len(p), r.left)
+	clear(p[:n])
+	r.left -= n
+	return n, nil
+}
+
+// Without randomness there is no temporary password, wherever in it the
+// randomness ran out: the failure is said, rather than a password made of
+// less chance than it should have.
+func TestTemporaryWithoutRandomness(t *testing.T) {
+	// A word takes one byte to pick, as there are 256 of them, and so does
+	// the number: the first read is for the first word, the third for the
+	// number between the words.
+	for _, left := range []int{0, 2} {
+		t.Run(fmt.Sprintf("after %d bytes", left), func(t *testing.T) {
+			// Swapped as testing/cryptotest swaps it, and put back before
+			// anything else can read it.
+			saved := rand.Reader
+			rand.Reader = &fewRandomBytes{left: left}
+			p, err := Temporary()
+			rand.Reader = saved
+			if !errors.Is(err, errNoRandomness) || p != "" || !strings.HasPrefix(err.Error(), "pick a temporary password: ") {
+				t.Fatalf("Temporary = %q, %v, want the randomness failing", p, err)
+			}
+		})
+	}
+}
+
 func TestDummy(t *testing.T) {
 	if err := Verify(good, Dummy()); !errors.Is(err, ErrMismatch) {
 		t.Fatalf("the dummy hash = %v", err)
@@ -180,4 +223,16 @@ func TestDummy(t *testing.T) {
 	if first, again := Dummy(), Dummy(); first != again {
 		t.Fatal("the dummy hash is made more than once")
 	}
+}
+
+// A phrase the rules refuse stops the server as the dummy is made, rather
+// than leave a dummy no check can read.
+func TestADummyTheRulesRefuse(t *testing.T) {
+	want := "password: make the dummy hash: " + Validate("too short").Error()
+	defer func() {
+		if got := recover(); fmt.Sprint(got) != want {
+			t.Fatalf("made the dummy hash of a short phrase: %v, want the panic %q", got, want)
+		}
+	}()
+	dummyOf("too short")
 }

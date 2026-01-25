@@ -16,8 +16,10 @@ package settings
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -74,17 +76,60 @@ func keys(t *testing.T) *secrets.Secrets {
 // a server's with nothing set (defaults).
 func newService(t *testing.T, gdb *gorm.DB, opts Options) *Service {
 	t.Helper()
+	return newServiceWith(t, gdb, keys(t), opts, testsupport.Logger())
+}
+
+// newServiceWith is newService with the sealer and the logger given.
+func newServiceWith(t *testing.T, gdb *gorm.DB, sealer Sealer, opts Options, log *slog.Logger) *Service {
+	t.Helper()
 	if opts.Defaults == (Values{}) {
 		opts.Defaults = defaults()
 	}
 	if opts.Now == nil {
 		opts.Now = func() time.Time { return at }
 	}
-	s := New(gdb, keys(t), opts, testsupport.Logger())
+	s := New(gdb, sealer, opts, log)
 	if err := s.Load(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	return s
+}
+
+// logBook keeps what a service logs, for a test of what it says when
+// something goes wrong. Run writes to it from a goroutine of its own.
+type logBook struct {
+	mu   sync.Mutex
+	text strings.Builder
+}
+
+func (b *logBook) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.text.Write(p)
+}
+
+func (b *logBook) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.text.String()
+}
+
+// logged is a logger that writes to a logBook.
+func logged() (*slog.Logger, *logBook) {
+	book := &logBook{}
+	return slog.New(slog.NewTextHandler(book, nil)), book
+}
+
+// waitToSay waits for what the service says to include text.
+func waitToSay(t *testing.T, book *logBook, text string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !strings.Contains(book.String(), text) {
+		if time.Now().After(deadline) {
+			t.Fatalf("never said %q; said:\n%s", text, book)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 }
 
 // edit is sam's edit of section, from loose values.
@@ -421,5 +466,147 @@ func TestSaveWithoutTheDatabase(t *testing.T) {
 	}
 	if got := s.Current().Server.LogLevel; got != "info" {
 		t.Fatalf("log level = %q", got)
+	}
+}
+
+// A change the table refuses is not made, whether the setting was being
+// written or put back to its default, and nothing is recorded of it.
+func TestAChangeTheTableRefusesIsNotMade(t *testing.T) {
+	tests := []struct {
+		name   string
+		before string // the level saved first; "" for none
+		fault  testsupport.Fault
+		level  string
+		says   string
+	}{
+		{"a setting written", "", testsupport.Fault{Op: testsupport.Create, Table: "settings"}, "debug", "save server.log_level"},
+		{"a setting put back to its default", "debug", testsupport.Fault{Op: testsupport.Delete, Table: "settings"}, "info", "reset server.log_level"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb := openDB(t)
+			s := newService(t, gdb, Options{})
+			if tt.before != "" {
+				if _, err := s.Save(t.Context(), edit(SectionServer, map[string]any{"log_level": tt.before})); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before, logBefore := rows(t, gdb), len(entries(t, gdb))
+
+			testsupport.Fail(t, gdb, tt.fault)
+			_, err := s.Save(t.Context(), edit(SectionServer, map[string]any{"log_level": tt.level}))
+			if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), "save the server settings") ||
+				!strings.Contains(err.Error(), tt.says) {
+				t.Fatalf("Save = %v, want the failure, saying %q", err, tt.says)
+			}
+			if after := rows(t, gdb); len(after) != len(before) || after[levelSetting].Value != before[levelSetting].Value {
+				t.Fatalf("the table holds %+v, want %+v as it was", after, before)
+			}
+			if got := len(entries(t, gdb)); got != logBefore {
+				t.Fatalf("%d entries on the Activity page, want %d as there were", got, logBefore)
+			}
+			if want := map[bool]string{true: tt.before, false: "info"}[tt.before != ""]; s.Current().Server.LogLevel != want {
+				t.Fatalf("the level is %q, want %q as it was", s.Current().Server.LogLevel, want)
+			}
+		})
+	}
+}
+
+// A change saved but not read back is a change made: Save says so, the log
+// says why the server does not go by it yet, and the next read of the table
+// applies it, here as on every other instance.
+func TestASaveThatCannotBeReadBack(t *testing.T) {
+	gdb := openDB(t)
+	log, book := logged()
+	s := newServiceWith(t, gdb, keys(t), Options{}, log)
+	var heard []string
+	s.OnChange(SectionServer, func(v Values) { heard = append(heard, v.Server.LogLevel) })
+
+	t.Run("saving", func(t *testing.T) {
+		// The read Save starts with goes through; the one after it does not.
+		testsupport.Fail(t, gdb, testsupport.Fault{Op: testsupport.Query, Table: "settings", After: 1})
+		saved, err := s.Save(t.Context(), edit(SectionServer, map[string]any{"log_level": "debug"}))
+		if err != nil || strings.Join(saved.Changed, ",") != "log_level" {
+			t.Fatalf("Save = %+v, %v; want the change made", saved, err)
+		}
+		if !strings.Contains(book.String(), "settings saved, but could not be read back") {
+			t.Fatalf("the log does not say why the change waits:\n%s", book)
+		}
+		if got := s.Current().Server.LogLevel; got != "info" {
+			t.Fatalf("the server goes by %q before it has read the change", got)
+		}
+	})
+
+	if rows(t, gdb)[levelSetting].Value != "debug" {
+		t.Fatal("the change was not saved")
+	}
+	if err := s.reload(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Current().Server.LogLevel; got != "debug" || strings.Join(heard, ",") != "debug" {
+		t.Fatalf("after the next read the level is %q, and %q was heard", got, heard)
+	}
+}
+
+// A table that cannot be read while the server runs is said in the log, and
+// the server goes on by the settings it read last.
+func TestRunSaysWhenItCannotReadTheTable(t *testing.T) {
+	gdb := openDB(t)
+	log, book := logged()
+	s := newServiceWith(t, gdb, keys(t), Options{Poll: 5 * time.Millisecond}, log)
+	if _, err := s.Save(t.Context(), edit(SectionServer, map[string]any{"log_level": "warn"})); err != nil {
+		t.Fatal(err)
+	}
+	testsupport.Fail(t, gdb, testsupport.Fault{Op: testsupport.Query, Table: "settings"})
+
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		s.Run(ctx)
+		close(done)
+	}()
+	waitToSay(t, book, "could not read the settings again")
+	stop()
+	<-done
+	if got := s.Current().Server.LogLevel; got != "warn" {
+		t.Fatalf("the level is %q, want warn as it was last read", got)
+	}
+}
+
+// A saved setting that cannot be read as what it is, edited by hand say, is
+// left out until it is saved again: the server goes by its default, admin
+// shows nobody as having changed it, and the settings beside it still apply.
+func TestASavedSettingThatCannotBeReadIsLeftOut(t *testing.T) {
+	gdb := openDB(t)
+	for name, value := range map[string]string{
+		"mail.smtp_port": "587 or so", "mail.smtp_timeout": "fifteen", "mail.smtp_host": "mail.harborpine.example",
+	} {
+		if err := gdb.Create(&models.Setting{Name: name, Value: value, UpdatedAt: at, UpdatedBy: "Sam Ortiz"}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	log, book := logged()
+	s := newServiceWith(t, gdb, keys(t), Options{}, log)
+	m := s.Current().Mail
+	if m.SMTPPort != 587 || m.SMTPTimeout != 15*time.Second || m.SMTPHost != "mail.harborpine.example" {
+		t.Fatalf("mail = %+v, want the defaults for what cannot be read and the server as saved", m)
+	}
+	if viewOf(t, s, SectionMail, "smtp_port").Changed != nil || viewOf(t, s, SectionMail, "smtp_host").Changed == nil {
+		t.Fatal("admin shows who changed the wrong settings")
+	}
+	if n := strings.Count(book.String(), "a saved setting cannot be read"); n != 2 {
+		t.Fatalf("said %d settings cannot be read, want 2:\n%s", n, book)
+	}
+}
+
+// Only the sections there are pass the checks: a section misspelt in code is
+// an error, never a pass.
+func TestCheckKnowsOnlyTheSections(t *testing.T) {
+	err := check("billing", defaults())
+	if err == nil || !strings.Contains(err.Error(), `no section "billing"`) {
+		t.Fatalf("check of a section there is not = %v", err)
+	}
+	if _, ok := apierr.As(err); ok {
+		t.Fatal("a section there is not was told as the client's mistake")
 	}
 }

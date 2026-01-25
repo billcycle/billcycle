@@ -144,13 +144,20 @@ func NeedsRehash(encoded string) bool {
 // when there is no account to check it against: the answer then takes as long
 // as a real check, and does not say which usernames exist. It is made the
 // first time it is needed, as a hash takes a moment.
-var Dummy = sync.OnceValue(func() string {
-	h, err := Hash("not a password anybody has, or ever will")
+var Dummy = sync.OnceValue(func() string { return dummyOf("not a password anybody has, or ever will") })
+
+// dummyOf is the dummy hash of phrase, which passes the rules unless the code
+// is wrong. A phrase that does not stops the server rather than leave Dummy
+// empty: every check against it would then find a hash it cannot read rather
+// than a mismatch, and a username nobody has would be answered differently
+// from one somebody has.
+func dummyOf(phrase string) string {
+	h, err := Hash(phrase)
 	if err != nil {
 		panic("password: make the dummy hash: " + err.Error())
 	}
 	return h
-})
+}
 
 // hashParams are the costs a stored hash was made with.
 type hashParams struct {

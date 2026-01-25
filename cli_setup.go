@@ -129,7 +129,7 @@ func setUp(ctx context.Context, cfg config.Config, people *staff.Service, store 
 		// The Admin is made, and their password shown above: what is left
 		// is the business, which they can name under Settings › General.
 		printf(stderr, "\nbillcycle: the business was not saved: %s Name it under Settings › General.\n",
-			failure(saveErr))
+			sentence(failure(saveErr)))
 		return 1
 	}
 	return 0

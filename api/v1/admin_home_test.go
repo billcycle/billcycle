@@ -19,6 +19,7 @@ import (
 
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/testsupport"
 )
 
 type homeBody struct {
@@ -83,4 +84,28 @@ func TestHome(t *testing.T) {
 	if s := home().Setup; s.Team != 2 {
 		t.Fatalf("with the team: %+v", s)
 	}
+}
+
+// Home is read whole or not at all: a database that fails answers 500 rather
+// than a page that says less has been done than has.
+func TestHomeWhenTheDatabaseFails(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+	sam := a.signIn("sortiz", samPassword, computerUA)
+	tests := []struct {
+		name  string
+		fault testsupport.Fault
+	}{
+		{"the last test of mail", testsupport.Fault{Op: testsupport.Query, Table: "activity"}},
+		// The session check's own read of staff comes first, and is let
+		// through.
+		{"the team", testsupport.Fault{Op: testsupport.Query, Table: "staff", After: 1}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			testsupport.Fail(t, a.db, tt.fault)
+			failed(t, a.do(request{method: http.MethodGet, path: "/api/v1/admin/home", cookie: sam}))
+		})
+	}
+	expect(t, a.do(request{method: http.MethodGet, path: "/api/v1/admin/home", cookie: sam}), http.StatusOK, "")
 }

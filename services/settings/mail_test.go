@@ -15,6 +15,7 @@ package settings
 
 import (
 	"bytes"
+	"errors"
 	"net/mail"
 	"strings"
 	"testing"
@@ -23,6 +24,7 @@ import (
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/secrets"
+	"github.com/billcycle/billcycle/testsupport"
 )
 
 // password is the mail server's, as Fjord Works's Admin types it.
@@ -111,12 +113,19 @@ func TestMailIsChecked(t *testing.T) {
 		{"a relay in a container network", func(m *Mail) {
 			m.SMTPHost, m.SMTPSecurity, m.SMTPUsername, m.SMTPPassword = "smtp_relay", "none", "", ""
 		}, ""},
+		{"a server name longer than DNS allows", func(m *Mail) { m.SMTPHost = strings.Repeat("mail.", 51) + "io" }, "smtp_host"},
+		{"a server with an empty label", func(m *Mail) { m.SMTPHost = "mail..fjord.example" }, "smtp_host"},
+		{"a label longer than DNS allows", func(m *Mail) { m.SMTPHost = strings.Repeat("m", 64) + ".fjord.example" }, "smtp_host"},
+		{"a label that starts with a hyphen", func(m *Mail) { m.SMTPHost = "-mail.fjord.example" }, "smtp_host"},
+		{"a label that ends with a hyphen", func(m *Mail) { m.SMTPHost = "mail-.fjord.example" }, "smtp_host"},
 		{"port 0", func(m *Mail) { m.SMTPPort = 0 }, "smtp_port"},
 		{"a port beyond the last", func(m *Mail) { m.SMTPPort = 65536 }, "smtp_port"},
 		{"security that is not one", func(m *Mail) { m.SMTPSecurity = "ssl" }, "smtp_security"},
 		{"no security with a password", func(m *Mail) { m.SMTPSecurity = "none" }, "smtp_security"},
 		{"a username without its password", func(m *Mail) { m.SMTPPassword = "" }, "smtp_password"},
 		{"a password without its username", func(m *Mail) { m.SMTPUsername = "" }, "smtp_username"},
+		{"a username on two lines", func(m *Mail) { m.SMTPUsername = "billing\n@fjord.example" }, "smtp_username"},
+		{"a username too long", func(m *Mail) { m.SMTPUsername = strings.Repeat("x", maxLine+1) }, "smtp_username"},
 		{"a password without a server", func(m *Mail) { m.SMTPHost = "" }, "smtp_host"},
 		{"a username without a server", func(m *Mail) { m.SMTPHost, m.SMTPPassword = "", "" }, ""},
 		{"a password too long", func(m *Mail) { m.SMTPPassword = strings.Repeat("x", maxSecret+1) }, "smtp_password"},
@@ -215,6 +224,31 @@ func TestSecretsAreSealed(t *testing.T) {
 	}
 	if log := entries(t, gdb); !strings.Contains(log[len(log)-1].Details, `{"secret":"removed","setting":"smtp_password"}`) {
 		t.Fatalf("activity = %+v", log[len(log)-1])
+	}
+}
+
+// unsealable cannot seal, as a sealer whose source of randomness has failed
+// cannot, and opens as the development key does.
+type unsealable struct{ Sealer }
+
+func (unsealable) SealSetting(string, string) (string, error) {
+	return "", errors.New("no randomness to seal with")
+}
+
+// A secret that cannot be sealed is never written as it was typed: the change
+// it came with is not made at all.
+func TestASecretThatCannotBeSealedIsNotSaved(t *testing.T) {
+	gdb := openDB(t)
+	s := newServiceWith(t, gdb, unsealable{keys(t)}, Options{}, testsupport.Logger())
+	_, err := s.Save(t.Context(), recent(edit(SectionMail, server())))
+	if err == nil || !strings.Contains(err.Error(), "seal mail.smtp_password") {
+		t.Fatalf("Save = %v, want the password it could not seal named", err)
+	}
+	if got := rows(t, gdb); len(got) != 0 {
+		t.Fatalf("the table holds %+v, want nothing", got)
+	}
+	if got := s.Current().Mail; got.HasServer() || got.SMTPPassword != "" {
+		t.Fatalf("the server goes by %+v, want no mail server", got)
 	}
 }
 

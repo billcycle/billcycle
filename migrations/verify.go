@@ -66,9 +66,13 @@ func MissingTables(gdb *gorm.DB) []string {
 // Reported separately from tables because the two failures read differently: a
 // missing table is a migration that never ran, a missing column is usually a
 // migration that ran against a model it no longer matches.
-func MissingColumns(gdb *gorm.DB) []string {
+func MissingColumns(gdb *gorm.DB) []string { return missingColumns(gdb, expectedColumns()) }
+
+// missingColumns is MissingColumns of the columns given, by model. It takes
+// them so that the check can be tested before any migration adds a column.
+func missingColumns(gdb *gorm.DB, expected map[any][]string) []string {
 	var missing []string
-	for model, fields := range expectedColumns() {
+	for model, fields := range expected {
 		if !gdb.Migrator().HasTable(model) {
 			// Already reported as a missing table, and every column in it
 			// would otherwise be reported a second time.
@@ -98,12 +102,16 @@ func MissingColumns(gdb *gorm.DB) []string {
 // interface fills with errors that describe the symptom on every page and the
 // cause on none of them. One refusal at startup, naming the tables, is a better
 // answer than a working server that cannot serve half its API.
-func Verify(gdb *gorm.DB) error {
+func Verify(gdb *gorm.DB) error { return refusal(MissingTables(gdb), MissingColumns(gdb)) }
+
+// refusal is Verify's answer to the tables and columns missing: nil when
+// nothing is.
+func refusal(tables, columns []string) error {
 	var parts []string
-	if tables := MissingTables(gdb); len(tables) > 0 {
+	if len(tables) > 0 {
 		parts = append(parts, fmt.Sprintf("%d table(s): %s", len(tables), strings.Join(tables, ", ")))
 	}
-	if columns := MissingColumns(gdb); len(columns) > 0 {
+	if len(columns) > 0 {
 		parts = append(parts, fmt.Sprintf("%d column(s): %s", len(columns), strings.Join(columns, ", ")))
 	}
 	if len(parts) == 0 {

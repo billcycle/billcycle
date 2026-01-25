@@ -225,3 +225,34 @@ func expect(t *testing.T, rec *httptest.ResponseRecorder, status int, code strin
 		}
 	}
 }
+
+// trail fails the write of a change's entry on the Activity page. Every
+// change writes it last, in the transaction that makes the change, so this
+// fails a change after the rest of it was done: what is left afterwards
+// shows whether it was undone.
+var trail = testsupport.Fault{Op: testsupport.Create, Table: "activity"}
+
+// failed fails unless rec answers a request the database failed: a 500 that
+// says internal_error and nothing of why, which is for the log alone.
+func failed(t *testing.T, rec *httptest.ResponseRecorder) {
+	t.Helper()
+	expect(t, rec, http.StatusInternalServerError, "internal_error")
+	if strings.Contains(rec.Body.String(), testsupport.ErrInjected.Error()) {
+		t.Fatalf("the cause was sent: %s", rec.Body)
+	}
+}
+
+// rows is how many rows of model there are, or of those query matches when
+// one is given with its arguments.
+func (a *api) rows(model any, query ...any) int64 {
+	a.t.Helper()
+	q := a.db.Model(model)
+	if len(query) > 0 {
+		q = q.Where(query[0], query[1:]...)
+	}
+	var n int64
+	if err := q.Count(&n).Error; err != nil {
+		a.t.Fatal(err)
+	}
+	return n
+}

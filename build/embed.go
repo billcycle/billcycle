@@ -56,12 +56,11 @@ func SPA() (fs.FS, error) {
 // HasSPA reports whether an interface was compiled in.
 //
 // The test is for index.html rather than for the directory: the directory
-// always exists, because .gitkeep keeps it there.
+// always exists, because .gitkeep keeps it there. It looks for the file SPA
+// would open, in the embedded tree directly: going through SPA would add only
+// an error that cannot happen, as fs.Sub fails on a path that is not valid
+// alone, and "spa" is valid.
 func HasSPA() bool {
-	sub, err := SPA()
-	if err != nil {
-		return false
-	}
-	info, err := fs.Stat(sub, "index.html")
+	info, err := fs.Stat(spaFS, "spa/index.html")
 	return err == nil && !info.IsDir()
 }

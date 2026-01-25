@@ -14,10 +14,12 @@
 package mail
 
 import (
+	"io/fs"
 	"log/slog"
 	"maps"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/services/settings"
@@ -166,5 +168,130 @@ func TestThePasswordResetEmail(t *testing.T) {
 	if !strings.Contains(sent.Text, "Sam Ortiz sent you this link") || !strings.Contains(sent.Text, "Ask Sam Ortiz why") ||
 		strings.Contains(sent.Text, "Somebody asked") {
 		t.Fatalf("sent by an Admin: %q", sent.Text)
+	}
+}
+
+// templatesWith is the embedded templates with each file named in change put
+// in place of its own, or taken away when its text is "".
+func templatesWith(t *testing.T, change map[string]string) fstest.MapFS {
+	t.Helper()
+	fsys := fstest.MapFS{}
+	err := fs.WalkDir(templateFiles, "templates", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := fs.ReadFile(templateFiles, path)
+		fsys[path] = &fstest.MapFile{Data: b}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, text := range change {
+		if text == "" {
+			delete(fsys, path)
+			continue
+		}
+		fsys[path] = &fstest.MapFile{Data: []byte(text)}
+	}
+	return fsys
+}
+
+// rendererOver is a renderer over fsys, which must parse.
+func rendererOver(t *testing.T, fsys fs.FS) *Renderer {
+	t.Helper()
+	r, err := rendererFrom(fsys, "https://billing.fjord.example", fjordWorks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// A template that is broken, or missing, stops the server at startup, saying
+// which, rather than the first time somebody needs that email.
+func TestABrokenTemplateStopsTheServer(t *testing.T) {
+	// The embedded templates are what the others are made from, so they must
+	// parse as they are.
+	rendererOver(t, templatesWith(t, nil))
+
+	tests := []struct {
+		name   string
+		change map[string]string
+		says   string
+	}{
+		{"an email that does not parse", map[string]string{"templates/en/test.html": `{{define "content"}}{{.Params.by`},
+			"parse the test email in en: "},
+		{"an email's text that does not parse", map[string]string{"templates/en/test.txt": `{{define "subject"}}{{if}}{{end}}`},
+			"parse the test email's text in en: "},
+		{"an email's text with no subject", map[string]string{"templates/en/test.txt": `{{define "content"}}Hello{{end}}`},
+			"the test email's text in en has no subject"},
+		{"an email missing", map[string]string{"templates/en/password_reset.html": ""},
+			"parse the password_reset email in en: "},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r, err := rendererFrom(templatesWith(t, tt.change), "https://billing.fjord.example", fjordWorks)
+			if err == nil || !strings.Contains(err.Error(), tt.says) || r != nil {
+				t.Fatalf("got %v, %v; want it refused, saying %q", r, err, tt.says)
+			}
+		})
+	}
+}
+
+// A subject is written from what the email was queued with, and one that
+// needs what it was not given is not written: not when queued, and not when
+// sent.
+func TestASubjectNeedsWhatItSays(t *testing.T) {
+	r := rendererOver(t, templatesWith(t, map[string]string{
+		"templates/en/test.txt": `{{define "subject"}}A test from {{.Params.by}}{{end}}{{define "content"}}{{.Params.by}}{{end}}` +
+			`{{define "why"}}A test.{{end}}`,
+	}))
+	if got, err := r.Subject("en", TemplateTest, samples[TemplateTest]); err != nil || got != "A test from Sam Ortiz" {
+		t.Fatalf("with what it says: %q, %v", got, err)
+	}
+	want := `write the test email's subject: `
+	if _, err := r.Subject("en", TemplateTest, map[string]any{"server": "mail.fjord.example:587"}); err == nil ||
+		!strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), `map has no entry for key "by"`) {
+		t.Fatalf("Subject without it: %v, want it to say %q", err, want)
+	}
+	if _, err := r.Render("en", TemplateTest, map[string]any{"server": "mail.fjord.example:587"}); err == nil ||
+		!strings.Contains(err.Error(), want) {
+		t.Fatalf("Render without it: %v, want it to say %q", err, want)
+	}
+}
+
+// An email that needs no parameters for its subject has it written with none:
+// none is not a failure.
+func TestASubjectWithNoParameters(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	if got, err := r.Subject("en", TemplateTest, nil); err != nil || got != "A test from BillCycle" {
+		t.Fatalf("Subject = %q, %v", got, err)
+	}
+}
+
+// The HTML is written as surely as the text: an email whose HTML needs a
+// parameter its text does not is refused whole, not sent with its text alone.
+func TestTheHTMLNeedsWhatItSaysToo(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	// Written to the log, the test's text never names the server, and its
+	// HTML always does.
+	params := map[string]any{"by": "Sam Ortiz", "log": true, "from": "Fjord Works <billing@fjord.example>"}
+	got, err := r.Render("en", TemplateTest, params)
+	if err == nil || !strings.Contains(err.Error(), "write the test email: ") ||
+		!strings.Contains(err.Error(), `map has no entry for key "server"`) || got != (Rendered{}) {
+		t.Fatalf("got %+v, %v; want the email refused for its HTML", got, err)
+	}
+}
+
+// facts pairs labels with their values, and refuses a label without one.
+func TestFactsComeInPairs(t *testing.T) {
+	got, err := facts("Server", "mail.fjord.example:587", "Sent by", "Sam Ortiz")
+	if err != nil || len(got) != 2 || got[0] != (Fact{Label: "Server", Value: "mail.fjord.example:587"}) ||
+		got[1] != (Fact{Label: "Sent by", Value: "Sam Ortiz"}) {
+		t.Fatalf("facts = %+v, %v", got, err)
+	}
+	if got, err := facts("Server", "mail.fjord.example:587", "Sent by"); err == nil ||
+		err.Error() != "facts takes a label and a value, in pairs, not 3 arguments" || got != nil {
+		t.Fatalf("a label without a value: %+v, %v", got, err)
 	}
 }

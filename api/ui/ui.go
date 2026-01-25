@@ -85,8 +85,23 @@ var (
 
 // RegisterRoutes mounts the interface's pages, as p says. Call it last.
 func RegisterRoutes(r *gin.Engine, log *slog.Logger, p Pages) {
+	sub, built := compiled()
+	register(r, sub, built, p, log)
+}
+
+// compiled is the interface compiled into this binary, and whether there is
+// one: a binary built before the SPA embeds its directory with nothing in it
+// but the .gitkeep.
+func compiled() (fs.FS, bool) {
 	sub, err := build.SPA()
-	if err != nil || !build.HasSPA() {
+	return sub, err == nil && build.HasSPA()
+}
+
+// register is RegisterRoutes with the build given rather than read from the
+// binary. A binary is compiled either with an interface or without one, so
+// the tests reach both through this, whichever this binary is.
+func register(r *gin.Engine, sub fs.FS, built bool, p Pages, log *slog.Logger) {
+	if !built {
 		log.Warn("web interface not compiled in; serving the API only",
 			"hint", "run `make build`, which builds the SPA before the binary")
 		r.NoRoute(jsonNotFound)
@@ -162,15 +177,12 @@ func (s *spa) serve(c *gin.Context) {
 		jsonNotFound(c)
 		return
 	}
-	name := strings.TrimPrefix(path.Clean("/"+p), "/")
 
-	// path.Clean has already resolved any "..", so a traversal cannot survive
-	// it. This is the belt to that braces: fs.FS rejects such names anyway, and
-	// being explicit costs one comparison on a path that serves static assets.
-	if name == ".." || strings.HasPrefix(name, "../") {
-		jsonNotFound(c)
-		return
-	}
+	// Cleaned as a rooted path, the name has no ".." left in it to climb out
+	// of the build with: Clean drops a ".." at the root rather than keep it.
+	// fs.FS refuses such a name besides (fs.ValidPath), so there is nothing
+	// left to check for here. TestTraversalIsRefused holds this to it.
+	name := strings.TrimPrefix(path.Clean("/"+p), "/")
 
 	// The pages themselves are never files: each is sent only for its own
 	// addresses, and admin's only with its base written in.

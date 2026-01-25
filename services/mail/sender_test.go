@@ -15,6 +15,8 @@ package mail
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"mime"
@@ -123,17 +125,29 @@ func TestSMTPSends(t *testing.T) {
 		name     string
 		server   *fakeSMTP
 		security string
+		change   func(*SMTPConfig)
+		// said is what the server was sent, in turn.
+		said string
 	}{
-		{"to a relay that needs no sign-in", &fakeSMTP{}, "none"},
-		{"signed in", &fakeSMTP{user: "billing@fjord.example", pass: "correct horse"}, "none"},
-		{"with STARTTLS", &fakeSMTP{user: "billing@fjord.example", pass: "correct horse", tlsCfg: tlsCfg}, "starttls"},
-		{"over TLS", &fakeSMTP{user: "billing@fjord.example", pass: "correct horse", tlsCfg: tlsCfg, implicit: true}, "tls"},
+		{"to a relay that needs no sign-in", &fakeSMTP{}, "none", nil, "EHLO MAIL RCPT DATA QUIT"},
+		{"signed in", &fakeSMTP{user: "billing@fjord.example", pass: "correct horse"}, "none", nil,
+			"EHLO AUTH MAIL RCPT DATA QUIT"},
+		{"with STARTTLS", &fakeSMTP{user: "billing@fjord.example", pass: "correct horse", tlsCfg: tlsCfg}, "starttls", nil,
+			"EHLO STARTTLS EHLO AUTH MAIL RCPT DATA QUIT"},
+		{"over TLS", &fakeSMTP{user: "billing@fjord.example", pass: "correct horse", tlsCfg: tlsCfg, implicit: true}, "tls", nil,
+			"EHLO AUTH MAIL RCPT DATA QUIT"},
+		// A timeout of none would set every deadline in the past, and fail
+		// each send before it began.
+		{"with no timeout set", &fakeSMTP{}, "none", func(c *SMTPConfig) { c.Timeout = 0 }, "EHLO MAIL RCPT DATA QUIT"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			f := startSMTP(t, tt.server)
 			cfg := f.config(tt.security)
 			cfg.rootCAs = pool
+			if tt.change != nil {
+				tt.change(&cfg)
+			}
 			r, err := NewSMTPSender(cfg).Send(t.Context(), envelope())
 			if err != nil {
 				t.Fatal(err)
@@ -150,6 +164,29 @@ func TestSMTPSends(t *testing.T) {
 			if f.hello != "billing.fjord.example" {
 				t.Fatalf("greeted as %q", f.hello)
 			}
+			if got := f.conversation(); got != tt.said {
+				t.Fatalf("the server was sent %q, want %q", got, tt.said)
+			}
+		})
+	}
+}
+
+// A sender told no timeout waits as long as a mail server may take to answer.
+func TestSMTPSenderTimeout(t *testing.T) {
+	tests := []struct {
+		name  string
+		given time.Duration
+		want  time.Duration
+	}{
+		{"none", 0, 15 * time.Second},
+		{"less than none", -time.Second, 15 * time.Second},
+		{"its own", 30 * time.Second, 30 * time.Second},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := NewSMTPSender(SMTPConfig{Timeout: tt.given}).cfg.Timeout; got != tt.want {
+				t.Fatalf("waits %s, want %s", got, tt.want)
+			}
 		})
 	}
 }
@@ -163,49 +200,166 @@ func TestSMTPFailures(t *testing.T) {
 	nobody := closed.Addr().(*net.TCPAddr).Port
 	_ = closed.Close()
 
+	// long is an email too long to wait in the connection's buffer, so that
+	// some of it is written while the rest is still being handed over.
+	long := func(e *Envelope) { e.Text = strings.Repeat("A line of the email, one of many.\n", 200) }
+	refuse := func(verb, reply string) *fakeSMTP { return &fakeSMTP{replies: map[string]string{verb: reply}} }
+
 	tests := []struct {
-		name      string
-		server    *fakeSMTP // nil: nothing listening
-		security  string
-		says      string
-		permanent bool
-		down      bool
-		step      string
+		name     string
+		server   *fakeSMTP // nil: nothing listening
+		security string
+		change   func(*SMTPConfig)
+		envelope func(*Envelope)
+		says     string
+		// permanent is a failure no try again would change, and down one of
+		// the server's that every email would meet.
+		permanent, down bool
+		step            string
+		// said is what the server was sent, in turn, before it ended.
+		said string
 	}{
-		{"nothing listening", nil, "none", "the connection was refused", false, true, stepConnect},
-		{"the wrong password", &fakeSMTP{user: "billing@fjord.example", pass: "correct horse"}, "none",
-			"refused the sign-in: 535 5.7.8 Authentication failed", false, true, stepSignIn},
-		{"no STARTTLS offered", &fakeSMTP{}, "starttls", "does not offer STARTTLS", false, true, stepPrivate},
-		{"a certificate not trusted", &fakeSMTP{tlsCfg: tlsCfg, implicit: true}, "tls", "certificate cannot be trusted",
-			false, true, stepPrivate},
-		{"TLS to a port that does not speak it", &fakeSMTP{}, "tls", "could not reach", false, true, stepPrivate},
-		{"the from address refused", &fakeSMTP{replies: map[string]string{"MAIL": "553 5.7.1 Sender not allowed"}}, "none",
-			"refused the from address billing@fjord.example: 553", false, true, stepFrom},
-		{"no such address", &fakeSMTP{replies: map[string]string{"RCPT": "550 5.1.1 No such user"}}, "none",
-			"refused the address ana@harborpine.example: 550 5.1.1 No such user", true, false, stepTo},
-		{"a mailbox full for now", &fakeSMTP{replies: map[string]string{"RCPT": "452 4.2.2 Mailbox full"}}, "none",
-			"452 4.2.2 Mailbox full", false, false, stepTo},
-		{"the email refused", &fakeSMTP{replies: map[string]string{"DATA": "552 5.3.4 Message too big"}}, "none",
-			"refused the email: 552 5.3.4 Message too big", true, false, stepData},
+		{"nothing listening", nil, "none", nil, nil, "the connection was refused", false, true, stepConnect, ""},
+		// A host name no resolver would look up, so that no network is asked.
+		{"no such host", nil, "none", func(c *SMTPConfig) { c.Host = "smtp..example.com" }, nil,
+			"there is no such host", false, true, stepConnect, ""},
+		{"turned away at the greeting", &fakeSMTP{greeting: "554 5.3.2 No mail service here"}, "none", nil, nil,
+			"did not answer as a mail server does: 554 5.3.2 No mail service here", false, true, stepConnect, ""},
+		{"a port that says nothing", &fakeSMTP{silent: true}, "none", func(c *SMTPConfig) { c.Timeout = 200 * time.Millisecond },
+			nil, "did not answer as a mail server does: it did not answer in time", false, true, stepConnect, ""},
+		{"not welcome", &fakeSMTP{replies: map[string]string{"EHLO": "550 5.7.1 Not welcome", "HELO": "550 5.7.1 Not welcome"}},
+			"none", nil, nil, "did not answer as a mail server does: 550 5.7.1 Not welcome", false, true, stepConnect, "EHLO HELO"},
+		{"the wrong password", &fakeSMTP{user: "billing@fjord.example", pass: "correct horse"}, "none", nil, nil,
+			"refused the sign-in: 535 5.7.8 Authentication failed", false, true, stepSignIn, "EHLO AUTH * QUIT"},
+		{"no STARTTLS offered", &fakeSMTP{}, "starttls", nil, nil, "does not offer STARTTLS", false, true, stepPrivate, "EHLO"},
+		{"STARTTLS to a certificate not trusted", &fakeSMTP{tlsCfg: tlsCfg}, "starttls", nil, nil,
+			"private: its certificate cannot be trusted", false, true, stepPrivate, "EHLO STARTTLS"},
+		{"a certificate not trusted", &fakeSMTP{tlsCfg: tlsCfg, implicit: true}, "tls", nil, nil,
+			"certificate cannot be trusted", false, true, stepPrivate, ""},
+		{"TLS to a port that does not speak it", &fakeSMTP{}, "tls", nil, nil, "could not reach", false, true, stepPrivate, ""},
+		{"the from address refused", refuse("MAIL", "553 5.7.1 Sender not allowed"), "none", nil, nil,
+			"refused the from address billing@fjord.example: 553", false, true, stepFrom, "EHLO MAIL"},
+		// A server that hangs up says nothing to quote: what went wrong is
+		// passed on as it came.
+		{"hung up on at the from address", &fakeSMTP{hangUpAt: "MAIL"}, "none", nil, nil,
+			"refused the from address billing@fjord.example: EOF", false, true, stepFrom, "EHLO MAIL"},
+		{"no such address", refuse("RCPT", "550 5.1.1 No such user"), "none", nil, nil,
+			"refused the address ana@harborpine.example: 550 5.1.1 No such user", true, false, stepTo, "EHLO MAIL RCPT"},
+		{"a mailbox full for now", refuse("RCPT", "452 4.2.2 Mailbox full"), "none", nil, nil,
+			"452 4.2.2 Mailbox full", false, false, stepTo, "EHLO MAIL RCPT"},
+		{"hung up on at the address", &fakeSMTP{hangUpAt: "RCPT"}, "none", nil, nil,
+			"refused the address ana@harborpine.example: EOF", false, false, stepTo, "EHLO MAIL RCPT"},
+		{"the email refused", refuse("DATA", "552 5.3.4 Message too big"), "none", nil, nil,
+			"refused the email: 552 5.3.4 Message too big", true, false, stepData, "EHLO MAIL RCPT DATA"},
+		{"the email refused once it was in", &fakeSMTP{queued: "554 5.7.1 Rejected as spam"}, "none", nil, nil,
+			"refused the email: 554 5.7.1 Rejected as spam", true, false, stepData, "EHLO MAIL RCPT DATA"},
+		{"the email put off once it was in", &fakeSMTP{queued: "451 4.7.1 Try again later"}, "none", nil, nil,
+			"refused the email: 451 4.7.1 Try again later", false, false, stepData, "EHLO MAIL RCPT DATA"},
+		// A connection lost while the email is handed over is worth trying
+		// again, wherever it was lost.
+		{"the connection lost at DATA", &fakeSMTP{}, "none", breakAt("DATA\r\n"), nil,
+			"refused the email: the connection broke", false, false, stepData, "EHLO MAIL RCPT"},
+		{"the connection lost in the email", &fakeSMTP{}, "none", breakAt("Subject: "), long,
+			"refused the email: the connection broke", false, false, stepData, "EHLO MAIL RCPT DATA"},
+		{"the connection lost at the email's end", &fakeSMTP{}, "none", breakAt("Subject: "), nil,
+			"refused the email: the connection broke", false, false, stepData, "EHLO MAIL RCPT DATA"},
+		// An email that cannot be written goes nowhere: no server could take
+		// it, so none is asked.
+		{"an address that is not one", &fakeSMTP{}, "none", nil, func(e *Envelope) { e.To.Address = "ana" },
+			`"ana" is not an address`, true, false, "", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := SMTPConfig{Host: "127.0.0.1", Port: nobody, Security: tt.security, Timeout: 5 * time.Second}
+			f := &fakeSMTP{}
 			if tt.server != nil {
-				f := startSMTP(t, tt.server)
+				f = startSMTP(t, tt.server)
 				cfg = f.config(tt.security)
 				if tt.server.user != "" {
 					cfg.Password = "the wrong one"
 				}
 			}
-			_, err := NewSMTPSender(cfg).Send(t.Context(), envelope())
+			if tt.change != nil {
+				tt.change(&cfg)
+			}
+			e := envelope()
+			if tt.envelope != nil {
+				tt.envelope(&e)
+			}
+			_, err := NewSMTPSender(cfg).Send(t.Context(), e)
 			if err == nil || !strings.Contains(err.Error(), tt.says) {
 				t.Fatalf("err = %v, want it to say %q", err, tt.says)
 			}
 			if isPermanent(err) != tt.permanent || isServerError(err) != tt.down || stepOf(err) != tt.step {
 				t.Fatalf("permanent %v, the server's %v, at %q: %v", isPermanent(err), isServerError(err), stepOf(err), err)
 			}
+			if got := f.conversation(); got != tt.said {
+				t.Fatalf("the server was sent %q, want %q", got, tt.said)
+			}
+			if got := f.received(); len(got) != 0 {
+				t.Fatalf("the server has %d emails, want none", len(got))
+			}
 		})
+	}
+}
+
+// A send under way ends when the server shuts down, rather than waiting out
+// its timeout: the connection is closed under it.
+func TestSMTPStopsWhenTheServerDoes(t *testing.T) {
+	f := startSMTP(t, &fakeSMTP{stallAt: "EHLO", stalled: make(chan struct{})})
+	cfg := f.config("none")
+	cfg.Timeout = time.Minute
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	done := make(chan error, 1)
+	go func() {
+		_, err := NewSMTPSender(cfg).Send(ctx, envelope())
+		done <- err
+	}()
+	select {
+	case <-f.stalled:
+	case err := <-done:
+		t.Fatalf("the send ended before the server stopped answering: %v", err)
+	}
+
+	stop()
+	// Well inside the fake server's own deadline of ten seconds, which would
+	// otherwise be what ended it.
+	select {
+	case err := <-done:
+		if !isServerError(err) || stepOf(err) != stepConnect || !strings.Contains(err.Error(), "did not answer as a mail server does") {
+			t.Fatalf("err = %v, want the server's, at connecting", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the send went on after the server shut down")
+	}
+}
+
+// errBroken is what a connection that breaks says.
+var errBroken = errors.New("the connection broke")
+
+// breaks is a connection that breaks at the first write holding at, and
+// stays broken: one lost in the middle of an email, at a moment no real
+// server can be timed to.
+type breaks struct {
+	net.Conn
+	at     string
+	broken bool
+}
+
+func (b *breaks) Write(p []byte) (int, error) {
+	if b.broken || bytes.Contains(p, []byte(b.at)) {
+		b.broken = true
+		return 0, errBroken
+	}
+	return b.Conn.Write(p)
+}
+
+// breakAt has the sender's connection break at the first write holding at.
+// Nothing reaches the server from that write on.
+func breakAt(at string) func(*SMTPConfig) {
+	return func(c *SMTPConfig) {
+		c.wrap = func(conn net.Conn) net.Conn { return &breaks{Conn: conn, at: at} }
 	}
 }
 

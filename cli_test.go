@@ -16,11 +16,14 @@ package main
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
+
+	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
@@ -111,6 +114,92 @@ func TestTheAdminsCommandWithABadConfiguration(t *testing.T) {
 	}
 }
 
+// The command stops on what it cannot use, before it changes anything, and
+// says what that was: a .env it cannot read, a database it cannot open, a
+// schema without a table this version needs, and a staff table it cannot
+// read the Admins from.
+func TestTheAdminsCommandRefusesWhatItCannotUse(t *testing.T) {
+	tests := []struct {
+		name    string
+		prepare func(t *testing.T)
+		says    string
+	}{
+		{"a .env it cannot read", badEnvFile, "load .env"},
+		{"a database it cannot open", func(t *testing.T) { t.Setenv("DB_NAME", t.TempDir()) }, "open SQLite database at"},
+		{"a schema without a table", func(t *testing.T) { prepared(t, migratedWithout(&models.JobRun{})) }, "1 table(s): job_runs."},
+		{"a staff table of another program's", func(t *testing.T) {
+			prepared(t, madeBy("CREATE TABLE staff (id INTEGER PRIMARY KEY, login VARCHAR(64))"))
+		}, "read the Admins"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cliEnv(t)
+			tt.prepare(t)
+			if code, out, errOut := admins(t); code != 1 || out != "" || !strings.Contains(errOut, tt.says) {
+				t.Fatalf("admins: %d %q %q, want 1 saying %q", code, out, errOut, tt.says)
+			}
+		})
+	}
+}
+
+// A temporary password signs its account out of every browser it was signed
+// in on, and says how many.
+func TestATemporaryPasswordSaysWhoItSignedOut(t *testing.T) {
+	tests := []struct {
+		browsers int
+		says     string
+	}{
+		{0, "Sam Ortiz (sortiz) has a temporary password in place of their own.\n"},
+		{1, " They were signed out of the browser they were signed in on.\n"},
+		{2, " They were signed out of the 2 browsers they were signed in on.\n"},
+	}
+	for _, tt := range tests {
+		t.Run(fmt.Sprintf("signed in on %d", tt.browsers), func(t *testing.T) {
+			cliEnv(t)
+			if code, _, errOut := admins(t, "add", "sortiz", "--name", "Sam Ortiz", "--email", "sam@harborpine.example"); code != 0 {
+				t.Fatalf("add: %d %q", code, errOut)
+			}
+			prepared(t, func(gdb *gorm.DB) error {
+				var sam models.Staff
+				if err := gdb.Where("username = ?", "sortiz").First(&sam).Error; err != nil {
+					return err
+				}
+				now := time.Now()
+				for i := range tt.browsers {
+					if err := gdb.Create(&models.StaffSession{
+						StaffID: sam.ID, TokenHash: fmt.Sprintf("%064x", i+1),
+						CreatedAt: now, LastSeenAt: now, ExpiresAt: now.Add(time.Hour), RecentAuthAt: now,
+						IPAddress: "192.0.2.10", UserAgent: "Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0",
+					}).Error; err != nil {
+						return err
+					}
+				}
+				return nil
+			})
+
+			code, out, errOut := admins(t, "password", "sortiz")
+			if code != 0 || !strings.Contains(out, tt.says) {
+				t.Fatalf("password: %d %q %q, want it to say %q", code, out, errOut, tt.says)
+			}
+			if tt.browsers == 0 && strings.Contains(out, "signed out") {
+				t.Fatalf("signed in nowhere, and said to be signed out: %q", out)
+			}
+
+			// And they are signed out of all of them.
+			prepared(t, func(gdb *gorm.DB) error {
+				var left int64
+				if err := gdb.Model(&models.StaffSession{}).Count(&left).Error; err != nil {
+					return err
+				}
+				if left != 0 {
+					t.Errorf("%d sessions left after the temporary password", left)
+				}
+				return nil
+			})
+		})
+	}
+}
+
 func TestHandleArgsRunsTheAdminsCommand(t *testing.T) {
 	cliEnv(t)
 	if code, handled := handleArgs([]string{"admins", "remove"}); !handled || code != 2 {
@@ -149,5 +238,21 @@ func TestFailure(t *testing.T) {
 	}
 	if got := failure(errors.New("the disk is full")); got != "the disk is full" {
 		t.Fatalf("failure of another = %q", got)
+	}
+}
+
+func TestSentence(t *testing.T) {
+	tests := []struct{ in, want string }{
+		{"the disk is full", "the disk is full."},
+		{"A name is needed.", "A name is needed."},
+		{"Is the database running?", "Is the database running?"},
+		{"Stop!", "Stop!"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.in, func(t *testing.T) {
+			if got := sentence(tt.in); got != tt.want {
+				t.Fatalf("sentence(%q) = %q, want %q", tt.in, got, tt.want)
+			}
+		})
 	}
 }

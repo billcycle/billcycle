@@ -14,9 +14,14 @@
 package staff
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -183,4 +188,187 @@ func signIn(t *testing.T, s *Service, username, plain string, client Client) *Si
 		t.Fatalf("sign in as %s: %v", username, err)
 	}
 	return in
+}
+
+// footprint is everything a change can leave of itself on an account, written
+// out so that two readings compare: the account's row, the sessions it is
+// signed in with, its reset links, and the length of the trail. A change that
+// fails part way must leave it as it found it.
+func footprint(t *testing.T, gdb *gorm.DB, id uint64) string {
+	t.Helper()
+	a := reload(t, gdb, id)
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s %q <%s> %s off=%v updated %s signed in %s\n", a.Username, a.Name, a.Email, a.Role, a.Disabled,
+		stamp(&a.UpdatedAt), stamp(a.LastSignInAt))
+	fmt.Fprintf(&b, "password %q changed %s\n", a.PasswordHash, stamp(a.PasswordChangedAt))
+	fmt.Fprintf(&b, "temporary %q by %q set %s expires %s used %s\n", a.TemporaryHash, a.TemporarySetBy,
+		stamp(a.TemporarySetAt), stamp(a.TemporaryExpiresAt), stamp(a.TemporaryUsedAt))
+	fmt.Fprintf(&b, "%d wrong, the last %s, locked until %s\n", a.FailedSignIns, stamp(a.LastFailedSignInAt), stamp(a.LockedUntil))
+	for _, sess := range sessionsOf(t, gdb, id) {
+		fmt.Fprintf(&b, "session %d seen %s typed %s\n", sess.ID, stamp(&sess.LastSeenAt), stamp(&sess.RecentAuthAt))
+	}
+	var resets []models.PasswordReset
+	if err := gdb.Where("staff_id = ?", id).Order("id").Find(&resets).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range resets {
+		fmt.Fprintf(&b, "reset link %d used %s\n", r.ID, stamp(r.UsedAt))
+	}
+	fmt.Fprintf(&b, "%d entries on the trail", len(actions(t, gdb)))
+	return b.String()
+}
+
+// stamp is a time as footprint writes it.
+func stamp(t *time.Time) string {
+	if t == nil {
+		return "never"
+	}
+	return t.UTC().Format(time.RFC3339Nano)
+}
+
+// unchanged fails the test unless the account's footprint is still before.
+func unchanged(t *testing.T, gdb *gorm.DB, id uint64, before string) {
+	t.Helper()
+	if after := footprint(t, gdb, id); after != before {
+		t.Fatalf("the account changed:\nbefore\n%s\n\nafter\n%s", before, after)
+	}
+}
+
+// whileFailing runs call with the statements f describes failing, and returns
+// what call returned. The fault holds only while call runs, so that the test
+// can then read what the failure left behind.
+func whileFailing(t *testing.T, gdb *gorm.DB, f testsupport.Fault, call func() error) error {
+	t.Helper()
+	var err error
+	t.Run("failing", func(t *testing.T) {
+		testsupport.Fail(t, gdb, f)
+		err = call()
+	})
+	return err
+}
+
+// allTurnsTaken takes every turn to hash, as a burst of sign-ins would, so
+// that a request has to wait for one.
+func allTurnsTaken(s *Service) {
+	for len(s.hashing) < cap(s.hashing) {
+		s.hashing <- struct{}{}
+	}
+}
+
+// givenUp is the context of a request whose browser has already gone.
+func givenUp(t *testing.T) context.Context {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	return ctx
+}
+
+// givenUpAfterReading is the context of a request whose browser goes once the
+// request has read table n times: what it does next finds it given up.
+func givenUpAfterReading(t *testing.T, gdb *gorm.DB, table string, n int) context.Context {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+	onRead(t, gdb, table, n, true, func(*gorm.DB) { cancel() })
+	return ctx
+}
+
+// givenUpAfterHashing runs call with the turns to hash handed out by the
+// test, one at a time. It gives the request up while the nth turn is worked
+// on, or before the first when n is 0, so that the request is refused the
+// turn after. It returns what call returned.
+func givenUpAfterHashing(t *testing.T, s *Service, n int, call func(ctx context.Context) error) error {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	// Unbuffered, a turn is taken only as the test hands it over, and given
+	// back only as the test takes it back, so the request is given up between
+	// the two exactly. The service has its own turns back once call returns.
+	turns := s.hashing
+	s.hashing = make(chan struct{})
+	if n == 0 {
+		cancel()
+	}
+	done := make(chan error, 1)
+	go func() { done <- call(ctx) }()
+	for i := range n {
+		select {
+		case <-s.hashing:
+		case err := <-done:
+			t.Fatalf("returned %v after %d turns to hash, want %d", err, i, n)
+		}
+		if i == n-1 {
+			cancel()
+		}
+		select {
+		case s.hashing <- struct{}{}:
+		case err := <-done:
+			t.Fatalf("returned %v holding a turn to hash", err)
+		}
+	}
+	err := <-done
+	s.hashing = turns
+	return err
+}
+
+// hooks numbers the hooks onRead adds, as GORM refuses two of one name.
+var hooks atomic.Int64
+
+// onRead runs fn once, at the nth statement (counted from 1) that reads
+// table: just before it is sent, or just after it is read when after is set.
+// It is how a test has something happen between two of a request's
+// statements, as another request at the same moment might.
+func onRead(t *testing.T, gdb *gorm.DB, table string, n int, after bool, fn func(tx *gorm.DB)) {
+	t.Helper()
+	var (
+		mu   sync.Mutex
+		seen int
+	)
+	hook := func(tx *gorm.DB) {
+		if tx.Statement.Table != table {
+			return
+		}
+		mu.Lock()
+		seen++
+		now := seen == n
+		mu.Unlock()
+		if now {
+			fn(tx)
+		}
+	}
+	name := fmt.Sprintf("staff-test:on-read:%d", hooks.Add(1))
+	reads := gdb.Callback().Query()
+	var err error
+	if after {
+		err = reads.After("gorm:query").Register(name, hook)
+	} else {
+		err = reads.Before("gorm:query").Register(name, hook)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = reads.Remove(name) })
+}
+
+// logBook keeps what a service logs, for a test of what it says.
+type logBook struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (l *logBook) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *logBook) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+// newLoggedService is newService with a log the test can read.
+func newLoggedService(gdb *gorm.DB, c *clock) (*Service, *logBook) {
+	book := &logBook{}
+	return New(gdb, Options{Now: c.now}, slog.New(slog.NewTextHandler(book, nil))), book
 }

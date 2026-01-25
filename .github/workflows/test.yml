@@ -176,7 +176,8 @@ jobs:
             *)       make "test-${ENGINE}" ;;
           esac
 
-      # The floor is checked once, on SQLite. Coverage does not differ by engine.
+      # The floor is checked once, on SQLite. The few branches only another engine
+      # takes are counted by make cover-all, against its own floor, by hand.
       - name: Coverage floor
         if: matrix.engine == 'sqlite'
         run: make cover-check

@@ -1,0 +1,175 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package migrations
+
+import (
+	"strings"
+	"testing"
+
+	"gorm.io/driver/mysql"
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/db"
+	"github.com/billcycle/billcycle/testsupport"
+)
+
+// ledger is a table that gains a column after it was first made, which is
+// what expectedColumns is for: ledgerBefore is the table as it was first
+// made, and Memo is the column added since, kept under a name of its own.
+type ledger struct {
+	ID   uint64 `gorm:"column:id;primaryKey;autoIncrement"`
+	Memo string `gorm:"column:memo_text;size:100"`
+}
+
+func (ledger) TableName() string { return "ledgers" }
+
+type ledgerBefore struct {
+	ID uint64 `gorm:"column:id;primaryKey;autoIncrement"`
+}
+
+func (ledgerBefore) TableName() string { return "ledgers" }
+
+// journal is a table nothing has made.
+type journal struct {
+	ID   uint64 `gorm:"column:id;primaryKey;autoIncrement"`
+	Note string `gorm:"column:note;size:100"`
+}
+
+func (journal) TableName() string { return "journals" }
+
+// No migration adds a column to a table yet, so the check for one is tried
+// here with columns of the test's own. A column added since its table was
+// made is reported by the names somebody would look for in the database; the
+// columns of a table that is not there are not, as the table is reported
+// already.
+func TestVerifyFindsAColumnAddedSince(t *testing.T) {
+	gdb := testsupport.OpenDB(t)
+	if err := Run(gdb); err != nil {
+		t.Fatal(err)
+	}
+	if err := gdb.Migrator().CreateTable(&ledgerBefore{}); err != nil {
+		t.Fatal(err)
+	}
+	expected := map[any][]string{&ledger{}: {"ID", "Memo"}, &journal{}: {"Note"}}
+
+	missing := missingColumns(gdb, expected)
+	if len(missing) != 1 || missing[0] != "ledgers.memo_text" {
+		t.Fatalf("missing columns = %q, want ledgers.memo_text alone", missing)
+	}
+	err := refusal(nil, missing)
+	if err == nil || !strings.Contains(err.Error(), "1 column(s): ledgers.memo_text.") || strings.Contains(err.Error(), "table(s)") {
+		t.Fatalf("the refusal = %v, want the column named and no table", err)
+	}
+
+	// Once the column is there, there is nothing to say.
+	if err := gdb.Migrator().AddColumn(&ledger{}, "Memo"); err != nil {
+		t.Fatal(err)
+	}
+	if missing := missingColumns(gdb, expected); len(missing) != 0 {
+		t.Fatalf("missing columns with the column added = %q", missing)
+	}
+	if err := refusal(nil, nil); err != nil {
+		t.Fatalf("the refusal of nothing missing = %v", err)
+	}
+}
+
+// Tables and columns missing together are told in one refusal, tables first.
+func TestARefusalOfTablesAndColumns(t *testing.T) {
+	err := refusal([]string{"journals"}, []string{"ledgers.memo_text"})
+	if err == nil || !strings.Contains(err.Error(), "needs — 1 table(s): journals; 1 column(s): ledgers.memo_text.") {
+		t.Fatalf("the refusal = %v", err)
+	}
+}
+
+// A refusal names what it can of a model GORM cannot read, its Go type and
+// the field as it was given, rather than nothing; and a field the model does
+// not have is named as given too.
+func TestNamesForTheRefusal(t *testing.T) {
+	gdb := testsupport.OpenDB(t)
+	tests := []struct {
+		name, got, want string
+	}{
+		{"the table of a model", tableNameOf(gdb, &ledger{}), "ledgers"},
+		{"the table of what is not a model", tableNameOf(gdb, 42), "int"},
+		{"a column under a name of its own", columnNameOf(gdb, &ledger{}, "Memo"), "memo_text"},
+		{"a field the model does not have", columnNameOf(gdb, &ledger{}, "Nickname"), "Nickname"},
+		{"a field of what is not a model", columnNameOf(gdb, 42, "Memo"), "Memo"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.got != tt.want {
+				t.Fatalf("named %q, want %q", tt.got, tt.want)
+			}
+		})
+	}
+}
+
+// Only the engines whose DDL can be rolled back run their migrations in a
+// transaction: on MySQL and MariaDB one would look atomic and not be.
+func TestWhichEnginesMigrateInATransaction(t *testing.T) {
+	tests := []struct {
+		dialector gorm.Dialector
+		want      bool
+	}{
+		{postgres.New(postgres.Config{}), true},
+		{db.OpenSQLite(""), true},
+		{mysql.New(mysql.Config{}), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.dialector.Name(), func(t *testing.T) {
+			// Only the dialect is asked, so the handle is never opened.
+			gdb := &gorm.DB{Config: &gorm.Config{Dialector: tt.dialector}}
+			if got := supportsTransactionalDDL(gdb); got != tt.want {
+				t.Errorf("supportsTransactionalDDL = %v, want %v", got, tt.want)
+			}
+			if got := options(gdb).UseTransaction; got != tt.want {
+				t.Errorf("the migrations run in a transaction: %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// The migration lock is held by a connection of its own, kept out of the pool
+// until it is given back, and a pool that cannot give one says what it was
+// wanted for.
+func TestConnHoldsAConnectionApart(t *testing.T) {
+	gdb := testsupport.OpenDB(t)
+	pool, err := gdb.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	c, err := conn(t.Context(), gdb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.PingContext(t.Context()); err != nil {
+		t.Fatalf("the connection does not answer: %v", err)
+	}
+	if inUse := pool.Stats().InUse; inUse != 1 {
+		t.Fatalf("%d connections in use while it is held, want 1", inUse)
+	}
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if inUse := pool.Stats().InUse; inUse != 0 {
+		t.Fatalf("%d connections in use once it is given back, want none", inUse)
+	}
+
+	_ = pool.Close()
+	if _, err := conn(t.Context(), gdb); err == nil || !strings.Contains(err.Error(), "reserve a connection for the migration lock") {
+		t.Fatalf("conn on a closed pool = %v", err)
+	}
+}

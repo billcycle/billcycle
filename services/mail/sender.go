@@ -159,6 +159,10 @@ type SMTPConfig struct {
 	// rootCAs are the authorities the server's certificate must come from,
 	// in place of the system's, for tests.
 	rootCAs *x509.CertPool
+	// wrap, when set, is put around the connection once it is made, for tests
+	// to break it where no server can be timed to: between two writes the
+	// sender makes one after the other.
+	wrap func(net.Conn) net.Conn
 }
 
 // SMTPConfigFor is the mail server Settings › Sending mail names, greeted as
@@ -258,6 +262,9 @@ func (s *SMTPSender) open(ctx context.Context) (*smtp.Client, func(), error) {
 			step = stepPrivate
 		}
 		return nil, nil, serverError{at(step, fmt.Errorf("could not reach %s: %s", addr, why(err)))}
+	}
+	if s.cfg.wrap != nil {
+		conn = s.cfg.wrap(conn)
 	}
 	// One deadline for the whole conversation, and the connection closed
 	// when the server shuts down, rather than waited out.
@@ -413,25 +420,18 @@ func Build(e Envelope, id string, date time.Time) ([]byte, error) {
 	header("Content-Type", `multipart/alternative; boundary="`+mw.Boundary()+`"`)
 	buf.WriteString("\r\n")
 
+	// The parts are written to buf too, which never fails a write: their
+	// errors are always nil, as the headers' are, and go unchecked like them.
 	for _, part := range []struct{ kind, body string }{{"text/plain", e.Text}, {"text/html", e.HTML}} {
-		w, err := mw.CreatePart(textproto.MIMEHeader{
+		w, _ := mw.CreatePart(textproto.MIMEHeader{
 			"Content-Type":              {part.kind + "; charset=utf-8"},
 			"Content-Transfer-Encoding": {"quoted-printable"},
 		})
-		if err != nil {
-			return nil, err
-		}
 		qp := quotedprintable.NewWriter(w)
-		if _, err := qp.Write([]byte(part.body)); err != nil {
-			return nil, err
-		}
-		if err := qp.Close(); err != nil {
-			return nil, err
-		}
+		_, _ = qp.Write([]byte(part.body))
+		_ = qp.Close()
 	}
-	if err := mw.Close(); err != nil {
-		return nil, err
-	}
+	_ = mw.Close()
 	return buf.Bytes(), nil
 }
 

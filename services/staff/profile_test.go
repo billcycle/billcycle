@@ -14,11 +14,14 @@
 package staff
 
 import (
+	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/testsupport"
 )
 
 func TestUpdateProfile(t *testing.T) {
@@ -69,6 +72,9 @@ func TestProfilesThatAreRefused(t *testing.T) {
 		{"a name and an address", Profile{Name: "Lee Chen", Email: "Lee <lee@harborpine.example>"}, "email"},
 		{"no domain to speak of", Profile{Name: "Lee Chen", Email: "lee@localhost"}, "email"},
 		{"two addresses", Profile{Name: "Lee Chen", Email: "lee@harborpine.example, sam@harborpine.example"}, "email"},
+		// 255 bytes: one more than an address can have and still be delivered
+		// to, which is all the outbox will send to.
+		{"an address too long to deliver to", Profile{Name: "Lee Chen", Email: strings.Repeat("l", 64) + "@" + strings.Repeat("h", 186) + ".com"}, "email"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -77,5 +83,53 @@ func TestProfilesThatAreRefused(t *testing.T) {
 				t.Fatalf("UpdateProfile = %v, want a problem with %s", err, tt.field)
 			}
 		})
+	}
+}
+
+// A profile that cannot be saved, at whichever step, is left as it was, and
+// nothing is recorded of it.
+func TestAProfileThatCannotBeSaved(t *testing.T) {
+	steps := []struct {
+		name, said string
+		fault      testsupport.Fault
+	}{
+		{"reading the account", "read the account", testsupport.Fault{Op: testsupport.Query, Table: "staff"}},
+		{"saving the profile", "save the profile", testsupport.Fault{Op: testsupport.Update, Table: "staff"}},
+		{"recording it", "record " + ActionProfileChanged, testsupport.Fault{Op: testsupport.Create, Table: "activity"}},
+	}
+	for _, tt := range steps {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb, c := openDB(t), newClock()
+			s := newService(gdb, c)
+			lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+			in := signIn(t, s, "lchen", leePassword, laptop)
+			c.advance(time.Minute)
+			before := footprint(t, gdb, lee.ID)
+
+			err := whileFailing(t, gdb, tt.fault, func() error {
+				_, err := s.UpdateProfile(t.Context(), &in.Principal, Profile{Name: "Lee Chen-Park", Email: "lee@harborpine.example"})
+				return err
+			})
+			if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), tt.said) {
+				t.Fatalf("UpdateProfile = %v, want the failure to %s", err, tt.said)
+			}
+			unchanged(t, gdb, lee.ID, before)
+		})
+	}
+}
+
+// The longest address that can be delivered to, 254 bytes, is taken as it is.
+func TestTheLongestAddressThatCanBeDeliveredTo(t *testing.T) {
+	gdb, c := openDB(t), newClock()
+	s := newService(gdb, c)
+	addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+	in := signIn(t, s, "lchen", leePassword, laptop)
+	email := strings.Repeat("l", 64) + "@" + strings.Repeat("h", 185) + ".com"
+	if len(email) != models.MaxToAddress {
+		t.Fatalf("the address is %d bytes, want %d", len(email), models.MaxToAddress)
+	}
+	got, err := s.UpdateProfile(t.Context(), &in.Principal, Profile{Name: "Lee Chen", Email: email})
+	if err != nil || got.Email != email {
+		t.Fatalf("UpdateProfile = %+v, %v; want the address kept", got, err)
 	}
 }

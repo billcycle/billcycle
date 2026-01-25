@@ -29,6 +29,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/jobs"
 	"github.com/billcycle/billcycle/services/secrets"
+	"github.com/billcycle/billcycle/utils"
 )
 
 const (
@@ -320,12 +321,15 @@ func (w *Worker) send(ctx context.Context, d *Delivery, m *models.Email, now tim
 		"attempts", m.Attempts, "next", next, "error", err)
 	return true, serverTrouble(err), db.WithTx(record, w.db, db.DefaultRetries, func(tx *gorm.DB) error {
 		if err := tx.Model(&models.Email{}).Where("id = ?", m.ID).
-			Updates(map[string]any{"next_attempt_at": next, "last_error": truncate(err.Error()), "updated_at": now}).Error; err != nil {
+			Updates(map[string]any{"next_attempt_at": next, "last_error": clipped(err.Error()), "updated_at": now}).Error; err != nil {
 			return fmt.Errorf("record email %d's try: %w", m.ID, err)
 		}
-		return tx.Create(&models.EmailAttempt{
-			EmailID: m.ID, AttemptedAt: now, Result: models.AttemptRetry, Reply: truncate(err.Error()),
-		}).Error
+		if err := tx.Create(&models.EmailAttempt{
+			EmailID: m.ID, AttemptedAt: now, Result: models.AttemptRetry, Reply: clipped(err.Error()),
+		}).Error; err != nil {
+			return fmt.Errorf("record email %d's try in its history: %w", m.ID, err)
+		}
+		return nil
 	})
 }
 
@@ -361,16 +365,19 @@ func (w *Worker) finish(ctx context.Context, m *models.Email, status string, r R
 	attempt := models.EmailAttempt{EmailID: m.ID, AttemptedAt: now}
 	if status == models.EmailSent {
 		updates["sent_at"], updates["message_id"], updates["last_error"] = now, r.MessageID, ""
-		attempt.Result, attempt.Reply = models.AttemptSent, truncate(r.Reply)
+		attempt.Result, attempt.Reply = models.AttemptSent, clipped(r.Reply)
 	} else {
-		updates["last_error"] = truncate(cause.Error())
-		attempt.Result, attempt.Reply = models.AttemptFailed, truncate(cause.Error())
+		updates["last_error"] = clipped(cause.Error())
+		attempt.Result, attempt.Reply = models.AttemptFailed, clipped(cause.Error())
 	}
 	return db.WithTx(ctx, w.db, db.DefaultRetries, func(tx *gorm.DB) error {
 		if err := tx.Model(&models.Email{}).Where("id = ?", m.ID).Updates(updates).Error; err != nil {
 			return fmt.Errorf("record email %d as %s: %w", m.ID, status, err)
 		}
-		return tx.Create(&attempt).Error
+		if err := tx.Create(&attempt).Error; err != nil {
+			return fmt.Errorf("record email %d's last try in its history: %w", m.ID, err)
+		}
+		return nil
 	})
 }
 
@@ -383,13 +390,14 @@ func serverTrouble(err error) error {
 	return nil
 }
 
-// truncate keeps what a server said to a length worth keeping.
-func truncate(s string) string {
-	if len(s) > 1000 {
-		return s[:1000]
-	}
-	return s
-}
+// maxReply is the most of what a server said that is kept: enough for any
+// reply worth reading, and never a page of HTML an error carried.
+const maxReply = 1000
+
+// clipped is what a server said, kept to maxReply bytes and cut at a
+// character, as PostgreSQL refuses half of one, and the try would go
+// unrecorded.
+func clipped(s string) string { return utils.Truncate(s, maxReply) }
 
 // formatSpan is a length of time as the setting's choices say it.
 func formatSpan(d time.Duration) string {

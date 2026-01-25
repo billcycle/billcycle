@@ -17,6 +17,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/billcycle/billcycle/config"
@@ -29,6 +30,24 @@ func TestLoadEnv(t *testing.T) {
 		// form of this server sets real environment variables instead.
 		if err := initializers.LoadEnv(filepath.Join(t.TempDir(), "absent.env")); err != nil {
 			t.Fatalf("LoadEnv on a missing file = %v, want nil", err)
+		}
+	})
+
+	// The server and the commands ask for no path, and get the .env where
+	// they are run.
+	t.Run("with no path, the .env where it runs", func(t *testing.T) {
+		t.Chdir(t.TempDir())
+		if err := os.WriteFile(".env", []byte("SKELETON_TEST_DEFAULT_PATH=yes\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("SKELETON_TEST_DEFAULT_PATH", "")
+		_ = os.Unsetenv("SKELETON_TEST_DEFAULT_PATH")
+
+		if err := initializers.LoadEnv(""); err != nil {
+			t.Fatalf("LoadEnv = %v", err)
+		}
+		if got := os.Getenv("SKELETON_TEST_DEFAULT_PATH"); got != "yes" {
+			t.Fatalf("value = %q, want yes", got)
 		}
 	})
 
@@ -63,6 +82,28 @@ func TestLoadEnv(t *testing.T) {
 		// whose .env names SQLite.
 		if got := os.Getenv("SKELETON_TEST_PRECEDENCE"); got != "from-env" {
 			t.Fatalf("value = %q, want the environment to win", got)
+		}
+	})
+
+	// A path that cannot be looked at is not a missing file: a .env may be
+	// there, holding settings that would not be applied.
+	t.Run("a path that cannot be looked at is an error", func(t *testing.T) {
+		file := filepath.Join(t.TempDir(), "settings")
+		if err := os.WriteFile(file, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := initializers.LoadEnv(filepath.Join(file, ".env")); err == nil || !strings.Contains(err.Error(), "stat ") {
+			t.Fatalf("LoadEnv through a file = %v, want the stat error", err)
+		}
+	})
+
+	t.Run("an unterminated quote is an error", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), ".env")
+		if err := os.WriteFile(path, []byte("PUBLIC_URL=\"https://billing.example.com\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := initializers.LoadEnv(path); err == nil || !strings.Contains(err.Error(), "load "+path) {
+			t.Fatalf("LoadEnv of an unterminated quote = %v, want it refused, naming the file", err)
 		}
 	})
 

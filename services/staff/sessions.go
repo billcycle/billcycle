@@ -37,7 +37,7 @@ func startSession(ctx context.Context, tx *gorm.DB, staffID uint64, client Clien
 		// Set here rather than left to GORM, which would take the wall
 		// clock: the session's age is measured against it.
 		CreatedAt: now, LastSeenAt: now, ExpiresAt: now.Add(SessionMaxAge), RecentAuthAt: now,
-		IPAddress: truncate(client.IP, 45), UserAgent: truncate(client.UserAgent, 255),
+		IPAddress: utils.Truncate(client.IP, 45), UserAgent: utils.Truncate(client.UserAgent, 255),
 	}
 	if err := tx.WithContext(ctx).Create(&sess).Error; err != nil {
 		return models.StaffSession{}, "", fmt.Errorf("start the session: %w", err)
@@ -220,15 +220,4 @@ func (s *Service) sweep(ctx context.Context) error {
 		return fmt.Errorf("delete reset links that ran out: %w", err)
 	}
 	return nil
-}
-
-// truncate keeps s to n bytes, never cutting a character in two.
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && s[n]&0xC0 == 0x80 {
-		n--
-	}
-	return s[:n]
 }

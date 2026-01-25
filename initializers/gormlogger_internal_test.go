@@ -18,6 +18,8 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -196,5 +198,28 @@ func TestSQLiteOpenErrorIsActionable(t *testing.T) {
 
 	if sqliteOpenError("/x", nil) != nil {
 		t.Error("sqliteOpenError(nil) should be nil")
+	}
+}
+
+// A relative path is reported in full, from the working directory; and when
+// that is gone, deleted from under the server, as it was given, rather than
+// not at all.
+func TestSQLiteOpenErrorNamesARelativePath(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	err := sqliteOpenError("billcycle.db", errors.New("unable to open database file"))
+	if want := filepath.Join(dir, "billcycle.db"); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("error = %v, want it to name %s", err, want)
+	}
+
+	if err := os.Remove(dir); err != nil {
+		t.Skipf("cannot remove the working directory: %v", err)
+	}
+	if _, err := filepath.Abs("billcycle.db"); err == nil {
+		t.Skip("this system still finds a working directory that has been removed")
+	}
+	err = sqliteOpenError("billcycle.db", errors.New("unable to open database file"))
+	if err == nil || !strings.Contains(err.Error(), "open SQLite database at billcycle.db:") {
+		t.Fatalf("error = %v, want it to name billcycle.db as given", err)
 	}
 }

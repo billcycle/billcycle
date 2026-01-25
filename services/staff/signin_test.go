@@ -24,10 +24,12 @@ import (
 	"time"
 
 	"golang.org/x/crypto/argon2"
+	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/staff/password"
+	"github.com/billcycle/billcycle/testsupport"
 	"github.com/billcycle/billcycle/utils"
 )
 
@@ -400,5 +402,164 @@ func TestNormalizeUsername(t *testing.T) {
 		if got := NormalizeUsername(in); got != want {
 			t.Errorf("NormalizeUsername(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// A sign-in given up while its password waits its turn to be checked is a
+// fault, not a wrong password: nothing is counted against the account, the
+// username or the network.
+func TestASignInGivenUpWhileItsPasswordWaits(t *testing.T) {
+	for _, username := range []string{"lchen", "nobody"} {
+		t.Run(username, func(t *testing.T) {
+			gdb, c := openDB(t), newClock()
+			s := newService(gdb, c)
+			lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+			before := footprint(t, gdb, lee.ID)
+			// Given up once the account, or the lack of one, has been read.
+			ctx := givenUpAfterReading(t, gdb, "staff", 1)
+			allTurnsTaken(s)
+			if _, err := s.SignIn(ctx, username, "wrong-but-long-enough", laptop); !errors.Is(err, context.Canceled) || codeOf(err) != "" {
+				t.Fatalf("SignIn = %v, want it given up", err)
+			}
+			unchanged(t, gdb, lee.ID, before)
+			if l := s.unknown.get(username); l.failures != 0 {
+				t.Fatalf("%d wrong passwords counted against the username", l.failures)
+			}
+			if s.limits.Full(addressKey(laptop), 1, failureWindow) {
+				t.Fatal("a wrong password was counted against the network")
+			}
+		})
+	}
+}
+
+// A sign-in that cannot be saved, at whichever step, starts no session and
+// spends nothing: the temporary password it was made with still works, once.
+func TestASignInThatCannotBeSaved(t *testing.T) {
+	steps := []struct {
+		name, said string
+		fault      testsupport.Fault
+	}{
+		// The account is read to check the password, and again, locked, to
+		// sign in.
+		{"reading the account to sign in", "read the account", testsupport.Fault{Op: testsupport.Query, Table: "staff", After: 1}},
+		{"noting the sign-in", "note the sign-in", testsupport.Fault{Op: testsupport.Update, Table: "staff"}},
+		{"starting the session", "start the session", testsupport.Fault{Op: testsupport.Create, Table: "staff_sessions"}},
+		{"recording it", "record " + ActionSignedIn, testsupport.Fault{Op: testsupport.Create, Table: "activity"}},
+	}
+	for _, tt := range steps {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb, c := openDB(t), newClock()
+			s := newService(gdb, c)
+			lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+			setTemporary(t, gdb, c, lee, "maple-orbit-73-lantern")
+			c.advance(time.Minute)
+			before := footprint(t, gdb, lee.ID)
+
+			err := whileFailing(t, gdb, tt.fault, func() error {
+				_, err := s.SignIn(t.Context(), "lchen", "maple-orbit-73-lantern", laptop)
+				return err
+			})
+			if !errors.Is(err, testsupport.ErrInjected) || codeOf(err) != "" || !strings.Contains(err.Error(), tt.said) {
+				t.Fatalf("SignIn = %v, want the failure to %s", err, tt.said)
+			}
+			unchanged(t, gdb, lee.ID, before)
+			signIn(t, s, "lchen", "maple-orbit-73-lantern", laptop)
+		})
+	}
+}
+
+// A sign-in whose password was right when checked loses to a change made to
+// the account before it signs in: it is answered as that change says, and
+// starts no session.
+func TestASignInLosesToAChangeMadeMeanwhile(t *testing.T) {
+	c := newClock()
+	other, err := password.Hash("another-good-one-99")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name string
+		// temporary signs in with a temporary password rather than its own.
+		temporary bool
+		// change is what another request changes meanwhile.
+		change map[string]any
+		code   apierr.Code
+	}{
+		{"its password changed", false, map[string]any{"password_hash": other}, apierr.CodeInvalidCredentials},
+		{"its temporary password used", true, map[string]any{"temporary_used_at": c.now()}, apierr.CodeTemporaryExpired},
+		{"locked", false, map[string]any{"locked_until": c.now().Add(lockFor)}, apierr.CodeAccountLocked},
+		{"turned off", false, map[string]any{"disabled": true}, apierr.CodeForbidden},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb := openDB(t)
+			s := newService(gdb, c)
+			lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+			plain := leePassword
+			if tt.temporary {
+				plain = "maple-orbit-73-lantern"
+				setTemporary(t, gdb, c, lee, plain)
+			}
+			// The change lands once the password has been checked against a
+			// first reading of the account, before the sign-in reads it
+			// again to sign in.
+			onRead(t, gdb, "staff", 2, false, func(*gorm.DB) {
+				if err := gdb.Model(&models.Staff{}).Where("id = ?", lee.ID).Updates(tt.change).Error; err != nil {
+					t.Errorf("the change meanwhile: %v", err)
+				}
+			})
+			if _, err := s.SignIn(t.Context(), "lchen", plain, laptop); codeOf(err) != tt.code {
+				t.Fatalf("SignIn = %v, want %s", err, tt.code)
+			}
+			// Nothing is noted of it: it is no sign-in, nor a wrong password.
+			if a := reload(t, gdb, lee.ID); a.LastSignInAt != nil || a.FailedSignIns != 0 {
+				t.Fatalf("noted a sign-in at %v, or %d wrong passwords", a.LastSignInAt, a.FailedSignIns)
+			}
+			if n := len(sessionsOf(t, gdb, lee.ID)); n != 0 {
+				t.Fatalf("%d sessions", n)
+			}
+		})
+	}
+}
+
+// A wrong password that cannot be counted, at whichever step, is a fault,
+// never the answer to a wrong password: the page must not read a database's
+// trouble as a typo. Nothing is counted, and no lock is made without its
+// entry on the trail.
+func TestAWrongPasswordThatCannotBeCounted(t *testing.T) {
+	steps := []struct {
+		name, said string
+		// wrong is how many wrong passwords in a row come first.
+		wrong int
+		fault testsupport.Fault
+	}{
+		// The account is read to check the password, and again, locked, to
+		// count it.
+		{"reading the account to count it", "read the account", 0, testsupport.Fault{Op: testsupport.Query, Table: "staff", After: 1}},
+		{"counting it", "count a wrong password", 0, testsupport.Fault{Op: testsupport.Update, Table: "staff"}},
+		{"recording the lock it makes", "record " + ActionLocked, failuresToLock - 1, testsupport.Fault{Op: testsupport.Create, Table: "activity"}},
+	}
+	for _, tt := range steps {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb, c := openDB(t), newClock()
+			s := newService(gdb, c)
+			lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+			for range tt.wrong {
+				if _, err := s.SignIn(t.Context(), "lchen", "wrong-but-long-enough", laptop); codeOf(err) != apierr.CodeInvalidCredentials {
+					t.Fatal(err)
+				}
+			}
+			c.advance(time.Minute)
+			before := footprint(t, gdb, lee.ID)
+
+			err := whileFailing(t, gdb, tt.fault, func() error {
+				_, err := s.SignIn(t.Context(), "lchen", "wrong-but-long-enough", laptop)
+				return err
+			})
+			if !errors.Is(err, testsupport.ErrInjected) || codeOf(err) != "" || !strings.Contains(err.Error(), tt.said) {
+				t.Fatalf("SignIn = %v, want the failure to %s", err, tt.said)
+			}
+			unchanged(t, gdb, lee.ID, before)
+		})
 	}
 }

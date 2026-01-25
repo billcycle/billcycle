@@ -14,14 +14,17 @@
 package mail
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/mail"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"gorm.io/gorm"
 
@@ -483,5 +486,348 @@ func TestFormatSpan(t *testing.T) {
 		if got := formatSpan(d); got != want {
 			t.Errorf("formatSpan(%s) = %q, want %q", d, got, want)
 		}
+	}
+}
+
+// An email whose parameters cannot be opened, or read once opened, is given
+// up on at once: no try again would open them.
+func TestAnEmailThatCannotBeOpened(t *testing.T) {
+	tests := []struct {
+		name string
+		seal func(t *testing.T, h *harness) string
+		says string
+	}{
+		// SECRET_KEY changed while it waited.
+		{"sealed under another secret key", func(t *testing.T, _ *harness) string {
+			other, err := secrets.New(bytes.Repeat([]byte{7}, secrets.MinKeySize))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return mustSeal(t, other, `{"by": "Sam Ortiz"}`)
+		}, "open an email's parameters: "},
+		{"parameters that are not a set of them", func(t *testing.T, h *harness) string {
+			return mustSeal(t, h.worker.secrets, `["Sam Ortiz"]`)
+		}, "read its parameters: "},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHarness(t)
+			id := h.queue(test())
+			if err := h.db.Model(&models.Email{}).Where("id = ?", id).Update("params_sealed", tt.seal(t, h)).Error; err != nil {
+				t.Fatal(err)
+			}
+			h.run()
+			e := h.email(id)
+			if e.Status != models.EmailFailed || e.Attempts != 1 || e.ParamsSealed != "" || e.NextAttemptAt != nil ||
+				!strings.HasPrefix(e.LastError, tt.says) {
+				t.Fatalf("got %+v, want it given up on, saying %q", e, tt.says)
+			}
+			if got := h.tries(id); len(got) != 1 || !strings.HasPrefix(got[0], "failed: "+tt.says) {
+				t.Fatalf("tries %q", got)
+			}
+			if h.sender.count() != 0 {
+				t.Fatal("sent")
+			}
+		})
+	}
+}
+
+// mustSeal is params sealed as the outbox seals them, with keys.
+func mustSeal(t *testing.T, keys *secrets.Secrets, params string) string {
+	t.Helper()
+	sealed, err := keys.SealParams([]byte(params))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sealed
+}
+
+// A look at the outbox that the database fails says what it was doing, and
+// leaves the email as it was queued, or claimed until the claim runs out and
+// it is tried again: never marked as what did not happen. One the server
+// took that cannot be marked sent goes again: twice, rather than never.
+func TestALookTheDatabaseFails(t *testing.T) {
+	busy := errors.New("mail.fjord.example refused the address sam@fjord.example: 452 4.2.2 Mailbox full")
+	claimed := start.Add(claimFor)
+	tests := []struct {
+		name   string
+		before func(h *harness, id uint64)
+		fault  testsupport.Fault
+		says   string // %d is the email
+		// attempts and next are how the email is left, and sent whether the
+		// server had it all the same.
+		attempts int
+		next     time.Time
+		sent     int
+	}{
+		{"reading what ran out", nil, testsupport.Fault{Op: testsupport.Query, Table: "emails"},
+			"read the outbox: ", 0, start, 0},
+		{"reading what is due", nil, testsupport.Fault{Op: testsupport.Query, Table: "emails", After: 1},
+			"read the outbox: ", 0, start, 0},
+		// Only a worker in trouble counts what waits, when nothing is due.
+		{"counting what waits", func(h *harness, _ uint64) {
+			h.worker.troubled.Store(true)
+			h.now = start.Add(-time.Minute)
+		}, testsupport.Fault{Op: testsupport.Query, Table: "emails", After: 2}, "count the outbox: ", 0, start, 0},
+		{"claiming an email", nil, testsupport.Fault{Op: testsupport.Update, Table: "emails"},
+			"claim email %d: ", 0, start, 0},
+		{"giving up on one whose link ran out", func(h *harness, id uint64) {
+			if err := h.db.Model(&models.Email{}).Where("id = ?", id).Update("expires_at", start).Error; err != nil {
+				h.t.Fatal(err)
+			}
+		}, testsupport.Fault{Op: testsupport.Update, Table: "emails"}, "record email %d as failed: ", 0, start, 0},
+		{"recording a try", func(h *harness, _ uint64) { h.sender.fail = []error{busy} },
+			testsupport.Fault{Op: testsupport.Update, Table: "emails", After: 1}, "record email %d's try: ", 1, claimed, 0},
+		// The try's record is written with the email's, or neither is.
+		{"keeping what the server said", func(h *harness, _ uint64) { h.sender.fail = []error{busy} },
+			testsupport.Fault{Op: testsupport.Create, Table: "email_attempts"}, "record email %d's try in its history: ", 1, claimed, 0},
+		{"marking one sent", nil, testsupport.Fault{Op: testsupport.Update, Table: "emails", After: 1},
+			"record email %d as sent: ", 1, claimed, 1},
+		// The last try's record too: the email is not marked sent without it.
+		{"keeping the last try", nil, testsupport.Fault{Op: testsupport.Create, Table: "email_attempts"},
+			"record email %d's last try in its history: ", 1, claimed, 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHarness(t)
+			id := h.queue(test())
+			if tt.before != nil {
+				tt.before(h, id)
+			}
+			// In a test of its own, so that the fault ends before the email
+			// is read back.
+			t.Run("the look", func(t *testing.T) {
+				testsupport.Fail(t, h.db, tt.fault)
+				_, err := h.worker.RunOnce(t.Context())
+				want := tt.says
+				if strings.Contains(want, "%d") {
+					want = fmt.Sprintf(want, id)
+				}
+				if !errors.Is(err, testsupport.ErrInjected) || !strings.HasPrefix(err.Error(), want) {
+					t.Fatalf("err = %v, want the database's failure, saying %q", err, want)
+				}
+			})
+			e := h.email(id)
+			if e.Status != models.EmailQueued || e.Attempts != tt.attempts || e.NextAttemptAt == nil ||
+				!e.NextAttemptAt.Equal(tt.next) || e.LastError != "" || e.ParamsSealed == "" {
+				t.Fatalf("left as %+v, want queued, %d attempts, next at %s", e, tt.attempts, tt.next.Format(time.TimeOnly))
+			}
+			if got := h.tries(id); len(got) != 0 {
+				t.Fatalf("tries %q, want none recorded", got)
+			}
+			if h.sender.count() != tt.sent {
+				t.Fatalf("sent %d, want %d", h.sender.count(), tt.sent)
+			}
+		})
+	}
+}
+
+// A look that cannot read the outbox is logged, and keeps the worker in
+// trouble on Settings › Server until a look can, as the server being down
+// does. A worker with nowhere to record how it fares logs it all the same.
+func TestALookThatCannotReadTheOutbox(t *testing.T) {
+	h := newHarness(t)
+	var logged bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&logged, nil))
+	w := NewWorker(h.db, h.worker.secrets, h.worker.renderer,
+		WorkerOptions{Now: func() time.Time { return h.now }, Runs: h.runs}, log)
+	w.Configure(h.delivery())
+	look := func(t *testing.T) models.JobRun {
+		t.Helper()
+		p, err := w.RunOnce(t.Context())
+		w.record(t.Context(), p, err)
+		all, err := h.runs.All(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return all[jobs.Mail]
+	}
+
+	t.Run("the outbox cannot be read", func(t *testing.T) {
+		testsupport.Fail(t, h.db, testsupport.Fault{Op: testsupport.Query, Table: "emails"})
+		r := look(t)
+		if r.FailingSince == nil || !r.FailingSince.Equal(start) || r.Problem != "read the outbox: "+testsupport.ErrInjected.Error() {
+			t.Fatalf("recorded %+v, want failing since %s", r, start.Format(time.TimeOnly))
+		}
+	})
+	for _, want := range []string{"level=ERROR", `msg="could not look at the outbox"`, "component=mail",
+		`error="read the outbox: ` + testsupport.ErrInjected.Error() + `"`} {
+		if !strings.Contains(logged.String(), want) {
+			t.Fatalf("logged %q, want %s in it", logged.String(), want)
+		}
+	}
+
+	// The next look reads it, and finds nothing waiting: out of trouble.
+	h.now = start.Add(Poll)
+	if r := look(t); r.FailingSince != nil || r.Problem != "" || !r.LastRunAt.Equal(h.now) {
+		t.Fatalf("recorded %+v, want running", r)
+	}
+
+	logged.Reset()
+	alone := NewWorker(h.db, h.worker.secrets, h.worker.renderer, WorkerOptions{}, log)
+	alone.record(t.Context(), Pass{}, errors.New("read the outbox: database is locked"))
+	if !strings.Contains(logged.String(), `msg="could not look at the outbox"`) {
+		t.Fatalf("logged %q", logged.String())
+	}
+}
+
+// An email another instance claims between this one's read of the outbox and
+// its claim is that instance's to send: not sent here, nor counted as tried.
+func TestAnEmailClaimedFromUnderTheWorker(t *testing.T) {
+	h := newHarness(t)
+	id := h.queue(test())
+
+	// The other instance claims it the moment this one has read what is
+	// due: the second read of the outbox in a look, after the one for links
+	// that ran out.
+	var (
+		reads    int
+		claimErr error
+	)
+	name := "test:another instance claims"
+	if err := h.db.Callback().Query().After("gorm:query").Register(name, func(tx *gorm.DB) {
+		if tx.Statement.Table != "emails" {
+			return
+		}
+		if reads++; reads == 2 {
+			claimErr = h.db.Model(&models.Email{}).Where("id = ?", id).
+				Updates(map[string]any{"next_attempt_at": start.Add(claimFor), "attempts": 1}).Error
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = h.db.Callback().Query().Remove(name) })
+
+	p, err := h.worker.RunOnce(t.Context())
+	if err != nil || claimErr != nil {
+		t.Fatalf("RunOnce: %v; the other instance's claim: %v", err, claimErr)
+	}
+	if p.Tried != 0 || p.Down != nil || h.sender.count() != 0 {
+		t.Fatalf("pass %+v, sent %d: want it left to the other instance", p, h.sender.count())
+	}
+	if e := h.email(id); e.Status != models.EmailQueued || e.Attempts != 1 || !e.NextAttemptAt.Equal(start.Add(claimFor)) {
+		t.Fatalf("left as %+v, want as the other instance claimed it", e)
+	}
+}
+
+// quiet takes away the nudge Configure leaves w, so that Run, after its first
+// look, waits for its next or for its stop.
+func quiet(w *Worker) {
+	select {
+	case <-w.nudge:
+	default:
+	}
+}
+
+// Run stops when the server does, while it waits for its next look, rather
+// than once it has waited.
+func TestRunStopsWhileItWaits(t *testing.T) {
+	h := newHarness(t)
+	quiet(h.worker)
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	done := make(chan struct{})
+	go func() {
+		h.worker.Run(ctx)
+		close(done)
+	}()
+	// Its first look is recorded before it waits.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		all, err := h.runs.All(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := all[jobs.Mail]; ok {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the first look was never recorded")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	stop()
+	// Well inside Poll, which is when it would have looked again.
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run went on after it was stopped")
+	}
+}
+
+// stopping is a send the server's shutdown cuts short: it stops the worker,
+// as SIGTERM would, and fails as a send cut short does.
+type stopping struct{ stop context.CancelFunc }
+
+func (s stopping) Send(ctx context.Context, _ Envelope) (Receipt, error) {
+	s.stop()
+	<-ctx.Done()
+	return Receipt{}, ctx.Err()
+}
+
+// A look the server's shutdown cuts short is not recorded, and the email it
+// was sending is let go as it was: not a try, and due again at once.
+func TestRunStoppedMidSend(t *testing.T) {
+	h := newHarness(t)
+	id := h.queue(test())
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	h.worker.Configure(Delivery{Sender: stopping{stop}, From: h.delivery().From, KeepTrying: time.Hour})
+	quiet(h.worker)
+	done := make(chan struct{})
+	go func() {
+		h.worker.Run(ctx)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run went on after it was stopped")
+	}
+
+	if e := h.email(id); e.Status != models.EmailQueued || e.Attempts != 0 || !e.NextAttemptAt.Equal(start) || e.LastError != "" {
+		t.Fatalf("left as %+v, want as it was queued", e)
+	}
+	if got := h.tries(id); len(got) != 0 {
+		t.Fatalf("tries %q, want none", got)
+	}
+	all, err := h.runs.All(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, ok := all[jobs.Mail]; ok {
+		t.Fatalf("recorded %+v, want the look cut short left out", r)
+	}
+}
+
+// What a server said is kept to a thousand bytes: enough for any answer, and
+// a limit on what one that says too much can store.
+func TestWhatAServerSaidIsKeptShort(t *testing.T) {
+	h := newHarness(t)
+	long := errors.New("452 4.2.2 " + strings.Repeat("Mailbox full. ", 100))
+	h.sender.fail = []error{long}
+	id := h.queue(test())
+	h.run()
+	if e := h.email(id); e.LastError != long.Error()[:1000] {
+		t.Fatalf("kept %d bytes of what it said, want the first 1000", len(e.LastError))
+	}
+	if got := h.tries(id); len(got) != 1 || got[0] != "retry: "+long.Error()[:1000] {
+		t.Fatalf("tries %q", got)
+	}
+}
+
+// What a server said is kept to a thousand bytes, cut before a character that
+// would not fit rather than inside it. PostgreSQL, and MySQL in its default
+// strict mode, refuse to keep half a character, so nothing of the try would be
+// recorded: the email would stay claimed, and be handed to the server again
+// each time the claim ran out, even once the server had refused it for good.
+// SQLite keeps text that is not UTF-8, so this holds the cut itself to it.
+func TestWhatAServerSaidIsCutAtACharacter(t *testing.T) {
+	h := newHarness(t)
+	h.sender.fail = []error{errors.New(strings.Repeat("a", 999) + "é and more")}
+	id := h.queue(test())
+	h.run()
+	if e := h.email(id); e.LastError != strings.Repeat("a", 999) || !utf8.ValidString(e.LastError) {
+		t.Fatalf("kept %q, want the 999 a's", e.LastError[990:])
 	}
 }

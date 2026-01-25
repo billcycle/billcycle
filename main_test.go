@@ -16,18 +16,25 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/api/metrics"
 	"github.com/billcycle/billcycle/config"
@@ -157,6 +164,32 @@ func TestHealthcheckAgainstADegradedServer(t *testing.T) {
 	}
 }
 
+// A .env the check cannot read fails it, even with a healthy server on the
+// address the environment gives: it is what the server refuses to start on.
+func TestHealthcheckRefusesAnEnvFileItCannotRead(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+
+	t.Setenv("ADDR", srv.Listener.Addr().String())
+	t.Chdir(t.TempDir())
+	badEnvFile(t)
+	if code := healthcheck(); code != 1 {
+		t.Fatalf("healthcheck with a .env it cannot read = %d, want 1", code)
+	}
+}
+
+// An address that cannot be made into one to ask fails the check, rather
+// than the check failing.
+func TestHealthcheckOfAnAddressThatIsNotOne(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("ADDR", "billing host:8080")
+	if code := healthcheck(); code != 1 {
+		t.Fatalf("healthcheck of %q = %d, want 1", "billing host:8080", code)
+	}
+}
+
 func TestHealthcheckAgainstNothing(t *testing.T) {
 	t.Chdir(t.TempDir())
 	// Port 1 is reserved and nothing listens on it, so this exercises the
@@ -218,23 +251,9 @@ func startServer(t *testing.T, addr string) (stop func()) {
 	done := make(chan error, 1)
 	go func() { done <- runContext(ctx) }()
 
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://"+addr+"/health", nil)
-		resp, err := http.DefaultClient.Do(req)
-		if err == nil {
-			_ = resp.Body.Close()
-			if resp.StatusCode != http.StatusOK {
-				cancel()
-				t.Fatalf("/health = %d", resp.StatusCode)
-			}
-			break
-		}
-		if time.Now().After(deadline) {
-			cancel()
-			t.Fatalf("server did not come up: %v", err)
-		}
-		time.Sleep(50 * time.Millisecond)
+	if err := awaitHealthy(addr); err != nil {
+		cancel()
+		t.Fatal(err)
 	}
 
 	return func() {
@@ -243,6 +262,164 @@ func startServer(t *testing.T, addr string) (stop func()) {
 		if err := <-done; err != nil {
 			t.Fatalf("runContext returned %v after cancel", err)
 		}
+	}
+}
+
+// awaitHealthy waits up to ten seconds for the server on addr to answer
+// /health with a 200, and says why when it does not.
+func awaitHealthy(addr string) error {
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://"+addr+"/health", nil)
+		resp, err := http.DefaultClient.Do(req)
+		if err == nil {
+			_ = resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				return fmt.Errorf("/health = %d", resp.StatusCode)
+			}
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("server did not come up: %w", err)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// serverEnv points the server at a database of the test's own and an
+// address nothing listens on, from a directory with no .env in it, and gives
+// the tests after it back the logger the server installs over theirs.
+func serverEnv(t *testing.T) (addr string) {
+	t.Helper()
+	addr = freeAddr(t)
+	t.Setenv("ADDR", addr)
+	t.Setenv("APP_ENV", "development")
+	t.Setenv("DB_DRIVER", "sqlite")
+	t.Setenv("DB_NAME", filepath.Join(t.TempDir(), "run.db"))
+	t.Chdir(t.TempDir())
+	before := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(before) })
+	return addr
+}
+
+// prepared opens the database the environment names, before the server or a
+// command does, and makes change to it: what somebody, or another program,
+// left there.
+func prepared(t *testing.T, change func(gdb *gorm.DB) error) {
+	t.Helper()
+	gdb, err := initializers.InitDatabase(t.Context(), config.Load(), testsupport.Logger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if pool, err := gdb.DB(); err == nil {
+			_ = pool.Close()
+		}
+	}()
+	if err := change(gdb); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// migratedWithout is a database migrated and then missing a table, as one
+// built by a different version of BillCycle would be.
+func migratedWithout(table any) func(gdb *gorm.DB) error {
+	return func(gdb *gorm.DB) error {
+		if err := migrations.Run(gdb); err != nil {
+			return err
+		}
+		return gdb.Migrator().DropTable(table)
+	}
+}
+
+// madeBy is a database in which another program has made a table first, by
+// the statement given.
+func madeBy(statement string) func(gdb *gorm.DB) error {
+	return func(gdb *gorm.DB) error { return gdb.Exec(statement).Error }
+}
+
+// badEnvFile writes a .env where the test runs that cannot be read: a quote
+// opened and never closed.
+func badEnvFile(t *testing.T) {
+	t.Helper()
+	if err := os.WriteFile(".env", []byte(`PUBLIC_URL="https://billing.example.com`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The server refuses to start on what it cannot use, before it listens, and
+// says what that was: a .env it cannot read, a database it cannot open, a
+// record of migrations it cannot read or add to, a schema without a table
+// this version needs, and settings it cannot read.
+func TestRunContextRefusesWhatItCannotUse(t *testing.T) {
+	tests := []struct {
+		name    string
+		prepare func(t *testing.T)
+		says    string
+	}{
+		{"a .env it cannot read", badEnvFile, "load .env"},
+		{"a database it cannot open", func(t *testing.T) { t.Setenv("DB_NAME", t.TempDir()) }, "open SQLite database at"},
+		{"a record of migrations kept by another tool", func(t *testing.T) {
+			// golang-migrate's, which has no id column to read.
+			prepared(t, madeBy("CREATE TABLE schema_migrations (version BIGINT NOT NULL PRIMARY KEY, dirty BOOLEAN NOT NULL)"))
+		}, "read schema_migrations"},
+		{"a record of migrations it cannot add to", func(t *testing.T) {
+			prepared(t, madeBy("CREATE TABLE schema_migrations (id VARCHAR(255) PRIMARY KEY, applied_by VARCHAR(64) NOT NULL)"))
+		}, "apply migrations"},
+		{"a schema without a table", func(t *testing.T) { prepared(t, migratedWithout(&models.JobRun{})) }, "1 table(s): job_runs."},
+		{"settings it cannot read", func(t *testing.T) {
+			prepared(t, madeBy("CREATE TABLE settings (setting_key VARCHAR(100) PRIMARY KEY, setting_value TEXT)"))
+		}, "read the settings"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			serverEnv(t)
+			tt.prepare(t)
+			// Bounded, so that a server that started after all serves only
+			// until the test gives up on it.
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+			if err := runContext(ctx); err == nil || !strings.Contains(err.Error(), tt.says) {
+				t.Fatalf("runContext = %v, want it refused, saying %q", err, tt.says)
+			}
+		})
+	}
+}
+
+// A container is stopped with SIGTERM, which the server takes as the signal
+// to finish what it is answering and stop: run returns with nothing to
+// report, rather than the process being killed part way.
+func TestRunStopsOnSIGTERM(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no SIGTERM to send")
+	}
+	addr := serverEnv(t)
+	self, err := os.FindProcess(os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Caught here as well, a SIGTERM that came before run asked for it
+	// cannot end the test binary instead.
+	caught := make(chan os.Signal, 1)
+	signal.Notify(caught, syscall.SIGTERM)
+	t.Cleanup(func() { signal.Stop(caught) })
+
+	done := make(chan error, 1)
+	go func() { done <- run() }()
+	if err := awaitHealthy(addr); err != nil {
+		_ = self.Signal(syscall.SIGTERM)
+		t.Fatalf("%v; run: %v", err, <-done)
+	}
+	if err := self.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("run after SIGTERM = %v, want nil", err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("run did not return after SIGTERM")
 	}
 }
 
@@ -341,6 +518,53 @@ func TestServeReportsAnAddressItCannotListenOn(t *testing.T) {
 	err = serve(t.Context(), newServer(cfg, http.NotFoundHandler()), cfg, testsupport.Logger())
 	if err == nil || !strings.Contains(err.Error(), cfg.Server.Addr) {
 		t.Fatalf("serve on a taken address = %v, want an error naming %s", err, cfg.Server.Addr)
+	}
+}
+
+// A request still being answered when the time to finish those in flight
+// runs out is cut off, and serve says so: the difference between a clean
+// restart and one that cut somebody off.
+func TestServeSaysWhenARequestOutlastsTheShutdown(t *testing.T) {
+	cfg := config.Load()
+	cfg.Server.Addr = freeAddr(t)
+	cfg.Server.ShutdownTimeout = 100 * time.Millisecond
+
+	answering, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	slow := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		once.Do(func() { close(answering) })
+		<-release
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	served := make(chan error, 1)
+	go func() { served <- serve(ctx, newServer(cfg, slow), cfg, testsupport.Logger()) }()
+
+	go func() {
+		// Asked until the server is listening; the request that gets in
+		// waits there for the test to let it go.
+		for ctx.Err() == nil {
+			req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://"+cfg.Server.Addr+"/", nil)
+			if resp, err := http.DefaultClient.Do(req); err == nil {
+				_ = resp.Body.Close()
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}()
+	select {
+	case <-answering:
+	case err := <-served:
+		t.Fatalf("serve returned %v before it was asked anything", err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the request never reached the server")
+	}
+
+	cancel()
+	err := <-served
+	close(release)
+	if !errors.Is(err, context.DeadlineExceeded) || !strings.HasPrefix(err.Error(), "shutdown: ") {
+		t.Fatalf("serve with a request outlasting the shutdown = %v, want the shutdown's deadline exceeded", err)
 	}
 }
 

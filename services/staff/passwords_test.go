@@ -14,13 +14,20 @@
 package staff
 
 import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"gorm.io/gorm"
+
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/staff/password"
+	"github.com/billcycle/billcycle/testsupport"
 )
 
 func TestChoosingAPasswordInPlaceOfATemporaryOne(t *testing.T) {
@@ -219,5 +226,229 @@ func TestTwoPasswordChangesAtOnce(t *testing.T) {
 	}
 	if err := password.Verify(next[won], reload(t, gdb, lee.ID).PasswordHash); err != nil {
 		t.Fatalf("the password is not the change that won: %v", err)
+	}
+}
+
+// A first password given up part way, while it waits for its turn to be
+// checked against the temporary password or, checked, to be hashed, is a
+// fault, and changes nothing.
+func TestAFirstPasswordGivenUpPartWay(t *testing.T) {
+	tests := []struct {
+		name string
+		// turns is how many turns to hash it has before it is given up.
+		turns int
+	}{
+		{"waiting to be checked against the temporary one", 0},
+		{"waiting to be hashed", 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb, c := openDB(t), newClock()
+			s := newService(gdb, c)
+			lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+			setTemporary(t, gdb, c, lee, "maple-orbit-73-lantern")
+			in := signIn(t, s, "lchen", "maple-orbit-73-lantern", laptop)
+			c.advance(time.Minute)
+			before := footprint(t, gdb, lee.ID)
+
+			err := givenUpAfterHashing(t, s, tt.turns, func(ctx context.Context) error {
+				_, err := s.ChoosePassword(ctx, &in.Principal, "quiet-harbor-maple-88")
+				return err
+			})
+			if !errors.Is(err, context.Canceled) || codeOf(err) != "" {
+				t.Fatalf("ChoosePassword = %v, want it given up", err)
+			}
+			unchanged(t, gdb, lee.ID, before)
+		})
+	}
+}
+
+// Checking a first password as it is typed waits its turn to hash like
+// anything else, and a page gone meanwhile is a fault, not an answer.
+func TestCheckingAFirstPasswordGivenUp(t *testing.T) {
+	gdb, c := openDB(t), newClock()
+	s := newService(gdb, c)
+	lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+	setTemporary(t, gdb, c, lee, "maple-orbit-73-lantern")
+	in := signIn(t, s, "lchen", "maple-orbit-73-lantern", laptop)
+	err := givenUpAfterHashing(t, s, 0, func(ctx context.Context) error {
+		got, err := s.CheckFirstPassword(ctx, &in.Principal, "quiet-harbor-maple-88")
+		if got != (FirstPasswordCheck{}) {
+			return fmt.Errorf("found %+v", got)
+		}
+		return err
+	})
+	if !errors.Is(err, context.Canceled) || codeOf(err) != "" {
+		t.Fatalf("CheckFirstPassword = %v, want it given up", err)
+	}
+}
+
+// A first password that cannot be saved, at whichever step, leaves the
+// account as it was: still to choose its password, and signed in where it
+// was.
+func TestAFirstPasswordThatCannotBeSaved(t *testing.T) {
+	steps := []struct {
+		name string
+		// said is what the error says was being done, for the test to know
+		// the step it meant is the one that failed.
+		said  string
+		fault testsupport.Fault
+	}{
+		{"reading the account", "read the account", testsupport.Fault{Op: testsupport.Query, Table: "staff"}},
+		{"saving the password", "save the password", testsupport.Fault{Op: testsupport.Update, Table: "staff"}},
+		{"finding the other sessions", "read the sessions", testsupport.Fault{Op: testsupport.Query, Table: "staff_sessions"}},
+		{"ending them", "end the sessions", testsupport.Fault{Op: testsupport.Delete, Table: "staff_sessions"}},
+		{"noting the password was typed", "note the password", testsupport.Fault{Op: testsupport.Update, Table: "staff_sessions"}},
+		{"recording it", "record " + ActionPasswordChosen, testsupport.Fault{Op: testsupport.Create, Table: "activity"}},
+	}
+	for _, tt := range steps {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb, c := openDB(t), newClock()
+			s := newService(gdb, c)
+			lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+			signIn(t, s, "lchen", leePassword, phone)
+			setTemporary(t, gdb, c, lee, "maple-orbit-73-lantern")
+			in := signIn(t, s, "lchen", "maple-orbit-73-lantern", laptop)
+			// A minute on, so that anything written now would differ.
+			c.advance(time.Minute)
+			before := footprint(t, gdb, lee.ID)
+
+			err := whileFailing(t, gdb, tt.fault, func() error {
+				_, err := s.ChoosePassword(t.Context(), &in.Principal, "quiet-harbor-maple-88")
+				return err
+			})
+			if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), tt.said) {
+				t.Fatalf("ChoosePassword = %v, want the failure to %s", err, tt.said)
+			}
+			unchanged(t, gdb, lee.ID, before)
+		})
+	}
+}
+
+// A change given up once the current password has been checked, while the
+// new one waits its turn to be hashed, is a fault, and changes nothing.
+func TestAPasswordChangeGivenUpPartWay(t *testing.T) {
+	gdb, c := openDB(t), newClock()
+	s := newService(gdb, c)
+	lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+	signIn(t, s, "lchen", leePassword, phone)
+	in := signIn(t, s, "lchen", leePassword, laptop)
+	c.advance(time.Minute)
+	before := footprint(t, gdb, lee.ID)
+
+	err := givenUpAfterHashing(t, s, 1, func(ctx context.Context) error {
+		_, err := s.ChangePassword(ctx, &in.Principal, leePassword, "quiet-harbor-maple-88", laptop)
+		return err
+	})
+	if !errors.Is(err, context.Canceled) || codeOf(err) != "" {
+		t.Fatalf("ChangePassword = %v, want it given up", err)
+	}
+	unchanged(t, gdb, lee.ID, before)
+}
+
+// A change that cannot be saved, at whichever step, leaves the password it
+// would have replaced, and the person signed in everywhere they were.
+func TestAPasswordChangeThatCannotBeSaved(t *testing.T) {
+	steps := []struct {
+		name, said string
+		fault      testsupport.Fault
+	}{
+		// The current password is checked against a first reading of the
+		// account; the change reads it again, locked.
+		{"reading the account to change it", "read the account", testsupport.Fault{Op: testsupport.Query, Table: "staff", After: 1}},
+		{"saving the password", "save the password", testsupport.Fault{Op: testsupport.Update, Table: "staff"}},
+		{"finding the other sessions", "read the sessions", testsupport.Fault{Op: testsupport.Query, Table: "staff_sessions"}},
+		{"ending them", "end the sessions", testsupport.Fault{Op: testsupport.Delete, Table: "staff_sessions"}},
+		{"noting the password was typed", "note the password", testsupport.Fault{Op: testsupport.Update, Table: "staff_sessions"}},
+		{"recording it", "record " + ActionPasswordChanged, testsupport.Fault{Op: testsupport.Create, Table: "activity"}},
+	}
+	for _, tt := range steps {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb, c := openDB(t), newClock()
+			s := newService(gdb, c)
+			lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+			signIn(t, s, "lchen", leePassword, phone)
+			in := signIn(t, s, "lchen", leePassword, laptop)
+			c.advance(time.Minute)
+			before := footprint(t, gdb, lee.ID)
+
+			err := whileFailing(t, gdb, tt.fault, func() error {
+				_, err := s.ChangePassword(t.Context(), &in.Principal, leePassword, "quiet-harbor-maple-88", laptop)
+				return err
+			})
+			if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), tt.said) {
+				t.Fatalf("ChangePassword = %v, want the failure to %s", err, tt.said)
+			}
+			unchanged(t, gdb, lee.ID, before)
+			signIn(t, s, "lchen", leePassword, phone)
+		})
+	}
+}
+
+// A change that finds the password it checked replaced meanwhile, by another
+// change, is refused rather than undo that one.
+func TestAPasswordReplacedWhileTheChangeIsChecked(t *testing.T) {
+	gdb, c := openDB(t), newClock()
+	s := newService(gdb, c)
+	lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+	in := signIn(t, s, "lchen", leePassword, laptop)
+	other, err := password.Hash("another-good-one-99")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The other change lands once this one has checked the current password
+	// against its first reading of the account, before it reads it again to
+	// change it.
+	onRead(t, gdb, "staff", 2, false, func(*gorm.DB) {
+		if err := gdb.Model(&models.Staff{}).Where("id = ?", lee.ID).Update("password_hash", other).Error; err != nil {
+			t.Errorf("the other change: %v", err)
+		}
+	})
+	if _, err := s.ChangePassword(t.Context(), &in.Principal, leePassword, "quiet-harbor-maple-88", laptop); codeOf(err) != apierr.CodeConflict {
+		t.Fatalf("ChangePassword = %v, want it refused", err)
+	}
+	if a := reload(t, gdb, lee.ID); a.PasswordHash != other {
+		t.Fatal("the other change was undone")
+	}
+}
+
+// From a network that has sent too many wrong passwords lately, a password
+// typed to confirm a change is refused unchecked, as a sign-in is, and
+// counts against nobody.
+func TestConfirmingFromANetworkTryingMany(t *testing.T) {
+	gdb, c := openDB(t), newClock()
+	s := newService(gdb, c)
+	lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+	in := signIn(t, s, "lchen", leePassword, laptop)
+	for range failuresPerAddress {
+		s.countFrom(laptop)
+	}
+	if _, err := s.ConfirmPassword(t.Context(), &in.Principal, leePassword, laptop); codeOf(err) != apierr.CodeRateLimited {
+		t.Fatalf("ConfirmPassword = %v, want it refused", err)
+	}
+	if a := reload(t, gdb, lee.ID); a.FailedSignIns != 0 {
+		t.Fatalf("%d wrong passwords counted", a.FailedSignIns)
+	}
+	if _, err := s.ConfirmPassword(t.Context(), &in.Principal, leePassword, phone); err != nil {
+		t.Fatalf("from another network: %v", err)
+	}
+}
+
+// A stored hash that cannot be read, met while confirming a password, is a
+// fault to fix rather than a wrong password, and counts towards no lock.
+func TestConfirmingAgainstAStoredHashThatCannotBeRead(t *testing.T) {
+	gdb, c := openDB(t), newClock()
+	s := newService(gdb, c)
+	lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+	in := signIn(t, s, "lchen", leePassword, laptop)
+	if err := gdb.Model(lee).Update("password_hash", "$2a$10$notargon").Error; err != nil {
+		t.Fatal(err)
+	}
+	_, err := s.ConfirmPassword(t.Context(), &in.Principal, leePassword, laptop)
+	if !errors.Is(err, password.ErrInvalidHash) || codeOf(err) != "" {
+		t.Fatalf("ConfirmPassword = %v, want the hash refused as a fault", err)
+	}
+	if a := reload(t, gdb, lee.ID); a.FailedSignIns != 0 {
+		t.Fatalf("%d wrong passwords counted", a.FailedSignIns)
 	}
 }

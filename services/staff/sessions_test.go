@@ -15,6 +15,7 @@ package staff
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -345,6 +346,9 @@ func TestEachCleanUpIsRecorded(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, "failed cleanup: delete ended sessions: "},
+		{"stopped at the reset links", func(t *testing.T, gdb *gorm.DB) {
+			testsupport.Fail(t, gdb, testsupport.Fault{Op: testsupport.Delete, Table: "password_resets"})
+		}, "failed cleanup: delete reset links that ran out: "},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -372,24 +376,6 @@ func TestEachCleanUpIsRecorded(t *testing.T) {
 				t.Fatalf("recorded %q, want %q…", got, tt.want)
 			}
 		})
-	}
-}
-
-func TestTruncate(t *testing.T) {
-	tests := []struct {
-		in   string
-		n    int
-		want string
-	}{
-		{"Safari", 10, "Safari"},
-		{"Safari", 3, "Saf"},
-		{"café", 4, "caf"},
-		{"café", 5, "café"},
-	}
-	for _, tt := range tests {
-		if got := truncate(tt.in, tt.n); got != tt.want {
-			t.Errorf("truncate(%q, %d) = %q, want %q", tt.in, tt.n, got, tt.want)
-		}
 	}
 }
 
@@ -446,4 +432,162 @@ func TestWithoutTheDatabase(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A clean-up cut short by the server stopping is recorded neither as done
+// nor as failed, being neither.
+func TestACleanUpCutShortIsNotRecorded(t *testing.T) {
+	runs := fakeRuns{got: make(chan string, 1)}
+	s := New(openDB(t), Options{Now: newClock().now, Runs: runs}, testsupport.Logger())
+	done := make(chan struct{})
+	go func() {
+		s.Run(givenUp(t))
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the clean-up carried on after the server stopped")
+	}
+	select {
+	case got := <-runs.got:
+		t.Fatalf("recorded %q", got)
+	default:
+	}
+}
+
+// A session whose account has gone, as one removed from the database by
+// hand has, signs nobody in.
+func TestASessionWhoseAccountIsGone(t *testing.T) {
+	gdb, c := openDB(t), newClock()
+	s := newService(gdb, c)
+	lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+	in := signIn(t, s, "lchen", leePassword, laptop)
+	if err := gdb.Delete(&models.Staff{}, lee.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Authenticate(t.Context(), in.Token); codeOf(err) != apierr.CodeUnauthorized {
+		t.Fatalf("Authenticate = %v, want signed out", err)
+	}
+}
+
+// A session that cannot be checked is a fault, never a principal, nor a
+// refusal that would sign the page out over a database's trouble.
+func TestASessionThatCannotBeChecked(t *testing.T) {
+	steps := []struct {
+		name, said string
+		fault      testsupport.Fault
+		// after is how long after signing in the session is used.
+		after time.Duration
+	}{
+		{"reading its account", "read the account", testsupport.Fault{Op: testsupport.Query, Table: "staff"}, 0},
+		{"noting its use", "note the session's use", testsupport.Fault{Op: testsupport.Update, Table: "staff_sessions"}, touchEvery},
+	}
+	for _, tt := range steps {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb, c := openDB(t), newClock()
+			s := newService(gdb, c)
+			lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+			in := signIn(t, s, "lchen", leePassword, laptop)
+			c.advance(tt.after)
+			before := footprint(t, gdb, lee.ID)
+			err := whileFailing(t, gdb, tt.fault, func() error {
+				_, err := s.Authenticate(t.Context(), in.Token)
+				return err
+			})
+			if !errors.Is(err, testsupport.ErrInjected) || codeOf(err) != "" || !strings.Contains(err.Error(), tt.said) {
+				t.Fatalf("Authenticate = %v, want the failure to %s", err, tt.said)
+			}
+			unchanged(t, gdb, lee.ID, before)
+		})
+	}
+}
+
+// A session that has ended is refused even when its row cannot be deleted
+// then: the failure is logged, and the row goes at a later use or sweep.
+func TestEndedSessionsThatCannotBeDeleted(t *testing.T) {
+	tests := []struct {
+		name string
+		end  func(t *testing.T, gdb *gorm.DB, c *clock, a *models.Staff)
+		said string
+	}{
+		{"left unused", func(_ *testing.T, _ *gorm.DB, c *clock, _ *models.Staff) { c.advance(IdleTimeout) },
+			"could not delete an ended session"},
+		{"of an account turned off", func(t *testing.T, gdb *gorm.DB, _ *clock, a *models.Staff) {
+			if err := gdb.Model(a).Update("disabled", true).Error; err != nil {
+				t.Fatal(err)
+			}
+		}, "could not end a turned-off account's sessions"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb, c := openDB(t), newClock()
+			s, log := newLoggedService(gdb, c)
+			lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+			in := signIn(t, s, "lchen", leePassword, laptop)
+			tt.end(t, gdb, c, lee)
+			err := whileFailing(t, gdb, testsupport.Fault{Op: testsupport.Delete, Table: "staff_sessions"}, func() error {
+				_, err := s.Authenticate(t.Context(), in.Token)
+				return err
+			})
+			if codeOf(err) != apierr.CodeUnauthorized {
+				t.Fatalf("Authenticate = %v, want signed out", err)
+			}
+			if said := log.String(); !strings.Contains(said, tt.said) || !strings.Contains(said, testsupport.ErrInjected.Error()) {
+				t.Fatalf("logged %q, want %q and the failure", said, tt.said)
+			}
+			if n := len(sessionsOf(t, gdb, lee.ID)); n != 1 {
+				t.Fatalf("%d sessions, want the one that could not be deleted", n)
+			}
+		})
+	}
+}
+
+// Signing out elsewhere that fails, at whichever step, signs out of nowhere.
+func TestSigningOutElsewhereThatFails(t *testing.T) {
+	steps := []struct {
+		name, said string
+		fault      testsupport.Fault
+	}{
+		{"finding the sessions", "read the sessions", testsupport.Fault{Op: testsupport.Query, Table: "staff_sessions"}},
+		{"ending them", "end the sessions", testsupport.Fault{Op: testsupport.Delete, Table: "staff_sessions"}},
+		{"recording it", "record " + ActionSignedOutOthers, testsupport.Fault{Op: testsupport.Create, Table: "activity"}},
+	}
+	for _, tt := range steps {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb, c := openDB(t), newClock()
+			s := newService(gdb, c)
+			lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+			signIn(t, s, "lchen", leePassword, phone)
+			here := signIn(t, s, "lchen", leePassword, laptop)
+			before := footprint(t, gdb, lee.ID)
+			err := whileFailing(t, gdb, tt.fault, func() error {
+				_, err := s.EndOtherSessions(t.Context(), &here.Principal)
+				return err
+			})
+			if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), tt.said) {
+				t.Fatalf("EndOtherSessions = %v, want the failure to %s", err, tt.said)
+			}
+			unchanged(t, gdb, lee.ID, before)
+		})
+	}
+}
+
+// A password confirmed that cannot be noted on the session is a fault: the
+// session does not count it as typed lately.
+func TestAConfirmedPasswordThatCannotBeNoted(t *testing.T) {
+	gdb, c := openDB(t), newClock()
+	s := newService(gdb, c)
+	lee := addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+	in := signIn(t, s, "lchen", leePassword, laptop)
+	c.advance(RecentWindow)
+	before := footprint(t, gdb, lee.ID)
+	err := whileFailing(t, gdb, testsupport.Fault{Op: testsupport.Update, Table: "staff_sessions"}, func() error {
+		_, err := s.ConfirmPassword(t.Context(), &in.Principal, leePassword, laptop)
+		return err
+	})
+	if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), "note the password") {
+		t.Fatalf("ConfirmPassword = %v, want the failure", err)
+	}
+	unchanged(t, gdb, lee.ID, before)
 }

@@ -30,13 +30,13 @@ import (
 	"log/slog"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // The workers, by the names the table keeps them under. They are API
@@ -97,7 +97,7 @@ func (r *Runs) Failed(ctx context.Context, name string, problem error) {
 	r.record(ctx, name, map[string]any{
 		"last_run_at":   now,
 		"failing_since": gorm.Expr("COALESCE(failing_since, ?)", now),
-		"problem":       truncate(problem.Error()),
+		"problem":       utils.Truncate(problem.Error(), maxProblem),
 	})
 }
 
@@ -142,16 +142,4 @@ func (r *Runs) ensure(ctx context.Context, name string) error {
 	}
 	r.made.Store(name, true)
 	return nil
-}
-
-// truncate keeps s to maxProblem bytes, never cutting a character in two.
-func truncate(s string) string {
-	if len(s) <= maxProblem {
-		return s
-	}
-	n := maxProblem
-	for n > 0 && !utf8.RuneStart(s[n]) {
-		n--
-	}
-	return s[:n]
 }

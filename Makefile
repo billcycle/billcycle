@@ -23,7 +23,12 @@ DOCKER_IMAGE  ?= billcycle/billcycle
 # The coverage floor. Start where the suite actually is and raise it; a floor
 # nobody can reach gets lowered, and a floor that is lowered once stops meaning
 # anything.
-COVERAGE_FLOOR ?= 85.0
+COVERAGE_FLOOR ?= 99.0
+
+# The floor for coverage across every engine (make cover-all), which also counts
+# the code only PostgreSQL or MySQL runs. It needs the databases from make up, so
+# it is checked by hand at the end of a milestone, as make test-all is, not by CI.
+COVERAGE_FLOOR_ALL ?= 99.2
 
 # The Go release named in go.mod, as a toolchain name. golangci-lint is built
 # against one Go release and cannot type-check the standard library of a newer
@@ -135,6 +140,26 @@ cover-check: cover ## Fail if coverage has fallen below the floor
 	echo ">> coverage $$total% (floor $(COVERAGE_FLOOR)%)"; \
 	awk -v t="$$total" -v f="$(COVERAGE_FLOOR)" 'BEGIN { exit (t+0 < f+0) }' || { \
 		echo ">> coverage $$total% is below the floor of $(COVERAGE_FLOOR)%"; exit 1; }
+
+# Coverage on every engine at once. Each engine runs the whole suite, and some
+# code runs on only one of them (the migration lock on PostgreSQL and MySQL, a
+# dialect's own SQL), which the SQLite figure CI checks can never count. Here a
+# statement counts as covered when any engine ran it: the four profiles are
+# merged block by block.
+COVER_PROFILES := coverage-sqlite.out coverage-postgres.out coverage-mysql.out coverage-mariadb.out
+
+.PHONY: cover-all
+cover-all: ## Coverage merged across all four engines, against its own floor (needs make up)
+	go test -coverpkg=./... -coverprofile=coverage-sqlite.out -p 1 ./...
+	TEST_DIALECT=postgres go test -coverpkg=./... -coverprofile=coverage-postgres.out -p 1 ./...
+	TEST_DIALECT=mysql go test -coverpkg=./... -coverprofile=coverage-mysql.out -p 1 ./...
+	TEST_DIALECT=mariadb TEST_MYSQL_DSN="$(TEST_MARIADB_DSN)" go test -coverpkg=./... -coverprofile=coverage-mariadb.out -p 1 ./...
+	@awk 'FNR == 1 { next } { key = $$1 " " $$2; if (!(key in hit) || $$3 > hit[key]) hit[key] = $$3 } \
+		END { print "mode: set"; for (key in hit) print key, (hit[key] > 0) }' $(COVER_PROFILES) > coverage-all.out
+	@total=$$(go tool cover -func=coverage-all.out | tail -1 | awk '{print $$3}' | tr -d '%'); \
+	echo ">> coverage on every engine $$total% (floor $(COVERAGE_FLOOR_ALL)%)"; \
+	awk -v t="$$total" -v f="$(COVERAGE_FLOOR_ALL)" 'BEGIN { exit (t+0 < f+0) }' || { \
+		echo ">> coverage on every engine $$total% is below the floor of $(COVERAGE_FLOOR_ALL)%"; exit 1; }
 
 .PHONY: lint
 lint: ## Run golangci-lint
