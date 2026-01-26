@@ -1,0 +1,306 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package customers
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/db"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
+)
+
+// Clash is a customer who already has a name or an email asked about.
+type Clash struct {
+	// Field is "name" or "email".
+	Field    string
+	Customer models.Customer
+}
+
+// errRace is two customers saved at once with a name or an email in common,
+// or whose names make one slug: the index refused the second.
+var errRace = errors.New("another customer was saved with the same name or email at the same moment")
+
+// Get is the customer whose address name is slug.
+func (s *Service) Get(ctx context.Context, slug string) (*models.Customer, error) {
+	return find(ctx, s.db, slug, false)
+}
+
+// Check finds the customers who have name or email already, other than the
+// one whose ID is except (the one being changed; 0 for a new one). The form
+// asks as each is typed, so that a second record is never begun. A name or
+// an email left empty is not looked for.
+func (s *Service) Check(ctx context.Context, name, email string, except uint64) ([]Clash, error) {
+	return clashes(ctx, s.db, nameKey(name), emailKey(strings.TrimSpace(email)), except)
+}
+
+// Add adds a customer, with nothing billed yet.
+func (s *Service) Add(ctx context.Context, by audit.Actor, in Input) (*models.Customer, error) {
+	now := s.now()
+	c := &models.Customer{AddedBy: by.Name, Since: s.today(now), CreatedAt: now, UpdatedAt: now}
+	if err := s.fill(c, in, true); err != nil {
+		return nil, err
+	}
+	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
+		found, err := clashes(ctx, tx, c.NameKey, c.EmailKey, 0)
+		if err != nil {
+			return err
+		}
+		if len(found) > 0 {
+			return conflict(found)
+		}
+		if c.Slug, err = freeSlug(ctx, tx, slugOf(c.Name)); err != nil {
+			return err
+		}
+		if err := tx.WithContext(ctx).Create(c).Error; err != nil {
+			if errors.Is(err, gorm.ErrDuplicatedKey) || db.IsDuplicateKey(err) {
+				return errRace
+			}
+			return fmt.Errorf("add the customer: %w", err)
+		}
+		return audit.Record(ctx, tx, now, audit.Event{
+			Actor: by, Action: ActionAdded, Details: map[string]any{"name": c.Name}, About: audit.Customer(c.ID),
+		})
+	})
+	if err != nil {
+		return nil, s.raced(ctx, err, c, 0)
+	}
+	s.log.Info("customer added", "customer", c.Slug, "by", by.Name)
+	return c, nil
+}
+
+// Change saves the form over the customer whose address name is slug. The
+// trail names the fields that changed, and nothing is written when none did.
+func (s *Service) Change(ctx context.Context, by audit.Actor, slug string, in Input) (*models.Customer, error) {
+	var c *models.Customer
+	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
+		var err error
+		if c, err = find(ctx, tx, slug, true); err != nil {
+			return err
+		}
+		before := *c
+		before.SendTo = slices.Clone(c.SendTo)
+		if err := s.fill(c, in, false); err != nil {
+			return err
+		}
+		fields := changed(&before, c)
+		if len(fields) == 0 {
+			return nil
+		}
+		if c.NameKey != before.NameKey || c.EmailKey != before.EmailKey {
+			found, err := clashes(ctx, tx, c.NameKey, c.EmailKey, c.ID)
+			if err != nil {
+				return err
+			}
+			if len(found) > 0 {
+				return conflict(found)
+			}
+		}
+		now := s.now()
+		c.UpdatedAt = now
+		if err := tx.WithContext(ctx).Save(c).Error; err != nil {
+			if errors.Is(err, gorm.ErrDuplicatedKey) || db.IsDuplicateKey(err) {
+				return errRace
+			}
+			return fmt.Errorf("change the customer: %w", err)
+		}
+		return audit.Record(ctx, tx, now, audit.Event{
+			Actor: by, Action: ActionChanged, Details: map[string]any{"name": c.Name, "fields": fields},
+			About: audit.Customer(c.ID),
+		})
+	})
+	if err != nil {
+		return nil, s.raced(ctx, err, c, idOf(c))
+	}
+	return c, nil
+}
+
+// Archive takes a customer off the lists, keeping everything they have. A
+// customer archived already stays as they are.
+func (s *Service) Archive(ctx context.Context, by audit.Actor, slug string) (*models.Customer, error) {
+	return s.setArchived(ctx, by, slug, true)
+}
+
+// Restore puts an archived customer back on the lists.
+func (s *Service) Restore(ctx context.Context, by audit.Actor, slug string) (*models.Customer, error) {
+	return s.setArchived(ctx, by, slug, false)
+}
+
+func (s *Service) setArchived(ctx context.Context, by audit.Actor, slug string, archived bool) (*models.Customer, error) {
+	var c *models.Customer
+	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
+		var err error
+		if c, err = find(ctx, tx, slug, true); err != nil {
+			return err
+		}
+		if c.Archived() == archived {
+			return nil
+		}
+		now := s.now()
+		action, verb := ActionRestored, "restore"
+		c.ArchivedAt = nil
+		if archived {
+			action, verb, c.ArchivedAt = ActionArchived, "archive", &now
+		}
+		c.UpdatedAt = now
+		if err := tx.WithContext(ctx).Model(c).Select("archived_at", "updated_at").Updates(c).Error; err != nil {
+			return fmt.Errorf("%s the customer: %w", verb, err)
+		}
+		return audit.Record(ctx, tx, now, audit.Event{
+			Actor: by, Action: action, Details: map[string]any{"name": c.Name}, About: audit.Customer(c.ID),
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// find is the customer whose address name is slug, locked for the
+// transaction when lock is set.
+func find(ctx context.Context, tx *gorm.DB, slug string, lock bool) (*models.Customer, error) {
+	q := tx.WithContext(ctx)
+	if lock {
+		q = db.LockForUpdate(q)
+	}
+	var c models.Customer
+	if err := q.Where("slug = ?", slug).First(&c).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, apierr.NotFound("There is no customer %q.", slug)
+		}
+		return nil, fmt.Errorf("read the customer: %w", err)
+	}
+	return &c, nil
+}
+
+// clashes are the customers other than except with the folded name or email
+// given; an empty one is not looked for.
+func clashes(ctx context.Context, tx *gorm.DB, name, email string, except uint64) ([]Clash, error) {
+	var out []Clash
+	for _, by := range []struct{ field, column, key string }{
+		{"name", "name_key", name},
+		{"email", "email_key", email},
+	} {
+		if by.key == "" {
+			continue
+		}
+		var c models.Customer
+		err := tx.WithContext(ctx).Where(by.column+" = ? AND id <> ?", by.key, except).First(&c).Error
+		switch {
+		case errors.Is(err, gorm.ErrRecordNotFound):
+		case err != nil:
+			return nil, fmt.Errorf("look for a customer with that %s: %w", by.field, err)
+		default:
+			out = append(out, Clash{Field: by.field, Customer: c})
+		}
+	}
+	return out, nil
+}
+
+// conflict refuses a customer that clashes, in the words the form shows under
+// the first field, with every clash in the details for the notice above the
+// form: who has the name or the email, who added them, and when.
+func conflict(found []Clash) error {
+	first := found[0]
+	err := apierr.Conflict("A customer has this name.")
+	if first.Field == "email" {
+		err = apierr.Conflict("Used by %s.", first.Customer.Name)
+	}
+	list := make([]map[string]any, 0, len(found))
+	for _, c := range found {
+		list = append(list, map[string]any{
+			"field": c.Field, "slug": c.Customer.Slug, "name": c.Customer.Name,
+			"added_by": c.Customer.AddedBy, "added_at": c.Customer.CreatedAt.UTC().Format(time.RFC3339),
+		})
+	}
+	return err.WithDetails(map[string]any{"field": first.Field, "clashes": list})
+}
+
+// raced turns the index's refusal of a customer saved at the same moment as
+// another into what the form would have said had it been a moment later:
+// the clash, when there is one now, or a request to try again when the other
+// was a different customer whose name made the same slug.
+func (s *Service) raced(ctx context.Context, err error, c *models.Customer, except uint64) error {
+	if !errors.Is(err, errRace) {
+		return err
+	}
+	found, checkErr := clashes(ctx, s.db, c.NameKey, c.EmailKey, except)
+	if checkErr != nil {
+		return checkErr
+	}
+	if len(found) > 0 {
+		return conflict(found)
+	}
+	return apierr.Conflict("Another customer was saved at the same moment. Save again.")
+}
+
+// idOf is c's ID, or 0 before it was read.
+func idOf(c *models.Customer) uint64 {
+	if c == nil {
+		return 0
+	}
+	return c.ID
+}
+
+// freeSlug is base, or base with the first number after it that no customer
+// has, archived customers included, and none of admin's own addresses.
+func freeSlug(ctx context.Context, tx *gorm.DB, base string) (string, error) {
+	var taken []string
+	if err := tx.WithContext(ctx).Model(&models.Customer{}).
+		Where("slug = ? OR slug LIKE ?", base, base+"-%").Pluck("slug", &taken).Error; err != nil {
+		return "", fmt.Errorf("look for a free address: %w", err)
+	}
+	for n := 1; ; n++ {
+		slug := numbered(base, n)
+		if !slices.Contains(taken, slug) && !slices.Contains(reservedSlugs, slug) {
+			return slug, nil
+		}
+	}
+}
+
+// changed names the fields of the form that differ between before and after,
+// as the trail lists them.
+func changed(before, after *models.Customer) []string {
+	var fields []string
+	for _, f := range []struct {
+		name string
+		same bool
+	}{
+		{"name", before.Name == after.Name},
+		{"contact", before.Contact == after.Contact},
+		{"email", before.Email == after.Email},
+		{"send_to", slices.Equal(before.SendTo, after.SendTo)},
+		{"phone", before.Phone == after.Phone},
+		{"tax_id", before.TaxID == after.TaxID},
+		{"address", before.AddressLine1 == after.AddressLine1 && before.AddressLine2 == after.AddressLine2 &&
+			before.City == after.City && before.Region == after.Region && before.Postcode == after.Postcode &&
+			before.Country == after.Country},
+		{"terms_days", before.TermsDays == after.TermsDays},
+		{"currency", before.Currency == after.Currency},
+		{"language", before.Language == after.Language},
+	} {
+		if !f.same {
+			fields = append(fields, f.name)
+		}
+	}
+	return fields
+}
