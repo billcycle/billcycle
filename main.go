@@ -45,6 +45,7 @@ import (
 	"github.com/billcycle/billcycle/initializers"
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/migrations"
+	"github.com/billcycle/billcycle/services/customers"
 	"github.com/billcycle/billcycle/services/home"
 	"github.com/billcycle/billcycle/services/jobs"
 	"github.com/billcycle/billcycle/services/mail"
@@ -348,16 +349,21 @@ func runContext(ctx context.Context) error {
 	// has come.
 	homeService := home.New(store, mailService, staffService)
 
+	// The customers, who take their currency, language and terms from the
+	// settings as they stand when each is added.
+	customerService := customers.New(gdb, store, customers.Options{}, log)
+
 	deps := api.Deps{
-		Config:   cfg,
-		Log:      log,
-		Metrics:  reg,
-		DB:       gdb,
-		Staff:    staffService,
-		Settings: store,
-		Mail:     mailService,
-		Status:   serverStatus,
-		Home:     homeService,
+		Config:    cfg,
+		Log:       log,
+		Metrics:   reg,
+		DB:        gdb,
+		Staff:     staffService,
+		Settings:  store,
+		Mail:      mailService,
+		Status:    serverStatus,
+		Home:      homeService,
+		Customers: customerService,
 	}
 
 	r := newEngine(cfg, log, reg)

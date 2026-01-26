@@ -1,0 +1,225 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Package customers is admin's customers: the list, each customer's page and
+// form, the notes staff keep about them, and what happened with them.
+//
+// A customer is addressed by its slug, the name it goes by in admin's
+// addresses (/admin/customers/harbor-pine-dental), which never changes once
+// given.
+package customers
+
+import (
+	"encoding/json"
+	"time"
+
+	"github.com/billcycle/billcycle/middlewares/response"
+	"github.com/billcycle/billcycle/models"
+	custsvc "github.com/billcycle/billcycle/services/customers"
+)
+
+// Handler serves the customers.
+type Handler struct {
+	customers *custsvc.Service
+}
+
+// NewHandler returns the handler.
+func NewHandler(s *custsvc.Service) *Handler { return &Handler{customers: s} }
+
+// customerRequest is the customer form, every field each time it is sent: a
+// field left out is emptied, but for the terms, the currency and the
+// language, which a customer keeps (and a new one takes the business's) when
+// they are left out. The field names are those a refusal names in its
+// details, for the form to say what is wrong under the field.
+type customerRequest struct {
+	Name    string `json:"name"`
+	Contact string `json:"contact"`
+	Email   string `json:"email"`
+	// SendTo are the addresses invoices go to; none means the email alone.
+	SendTo       []string `json:"send_to"`
+	Phone        string   `json:"phone"`
+	TaxID        string   `json:"tax_id"`
+	AddressLine1 string   `json:"address_line1"`
+	AddressLine2 string   `json:"address_line2"`
+	City         string   `json:"city"`
+	Region       string   `json:"region"`
+	Postcode     string   `json:"postcode"`
+	// Country is a two-letter code, such as US.
+	Country   string `json:"country"`
+	TermsDays *int   `json:"terms_days"`
+	Currency  string `json:"currency"`
+	Language  string `json:"language"`
+}
+
+func (r customerRequest) input() custsvc.Input {
+	return custsvc.Input{
+		Name: r.Name, Contact: r.Contact, Email: r.Email, SendTo: r.SendTo, Phone: r.Phone, TaxID: r.TaxID,
+		Address: custsvc.Address{
+			Line1: r.AddressLine1, Line2: r.AddressLine2, City: r.City, Region: r.Region, Postcode: r.Postcode,
+			Country: r.Country,
+		},
+		TermsDays: r.TermsDays, Currency: r.Currency, Language: r.Language,
+	}
+}
+
+// customerResponse is a customer as admin shows them, on the list and on
+// their own page.
+type customerResponse struct {
+	Slug         string   `json:"slug"`
+	Name         string   `json:"name"`
+	Contact      string   `json:"contact"`
+	Email        string   `json:"email"`
+	SendTo       []string `json:"send_to"`
+	Phone        string   `json:"phone"`
+	TaxID        string   `json:"tax_id"`
+	AddressLine1 string   `json:"address_line1"`
+	AddressLine2 string   `json:"address_line2"`
+	City         string   `json:"city"`
+	Region       string   `json:"region"`
+	Postcode     string   `json:"postcode"`
+	Country      string   `json:"country"`
+	TermsDays    int      `json:"terms_days"`
+	Currency     string   `json:"currency"`
+	Language     string   `json:"language"`
+	// Since is the day they became a customer, as 2006-01-02, in the
+	// business's time zone.
+	Since   string `json:"since"`
+	AddedBy string `json:"added_by"`
+	// ArchivedAt is when they were taken off the lists; null while they are
+	// on them.
+	ArchivedAt *time.Time `json:"archived_at"`
+	CreatedAt  time.Time  `json:"created_at"`
+	UpdatedAt  time.Time  `json:"updated_at"`
+}
+
+func newCustomerResponse(c *models.Customer) customerResponse {
+	return customerResponse{
+		Slug: c.Slug, Name: c.Name, Contact: c.Contact, Email: c.Email, SendTo: c.SendTo, Phone: c.Phone,
+		TaxID: c.TaxID, AddressLine1: c.AddressLine1, AddressLine2: c.AddressLine2, City: c.City, Region: c.Region,
+		Postcode: c.Postcode, Country: c.Country, TermsDays: c.TermsDays, Currency: c.Currency,
+		Language: c.Language, Since: c.Since, AddedBy: c.AddedBy, ArchivedAt: c.ArchivedAt,
+		CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
+	}
+}
+
+// customersResponse is a page of customers, and how many each tab holds,
+// whatever the search.
+type customersResponse struct {
+	response.Page[customerResponse]
+	Counts countsResponse `json:"counts"`
+}
+
+// countsResponse is how many customers are on the lists, the All tab's, and
+// how many are archived.
+type countsResponse struct {
+	All      int64 `json:"all"`
+	Archived int64 `json:"archived"`
+}
+
+// choicesResponse is what the customer form offers: what each field may be,
+// and what a new customer starts with.
+type choicesResponse struct {
+	// Currencies are those a customer may be billed in: the business's one,
+	// or those offered when customers choose (Settings › General). Choose
+	// says which.
+	Currencies []string `json:"currencies"`
+	Choose     bool     `json:"choose"`
+	// Currency and Language are what a new customer starts in.
+	Currency  string   `json:"currency"`
+	Languages []string `json:"languages"`
+	Language  string   `json:"language"`
+	// Terms are the payment terms the form offers, in days, and TermsDays a
+	// new customer's. A customer brought in with other terms keeps them.
+	Terms     []int `json:"terms"`
+	TermsDays int   `json:"terms_days"`
+	// Countries are the two-letter codes an address may have, and
+	// USRegions the postal codes of the US states and territories, which a
+	// US address's state is kept as.
+	Countries []string `json:"countries"`
+	USRegions []string `json:"us_regions"`
+}
+
+// checkRequest asks who already has a name or an email, as the form is
+// filled in. Except is the slug of the customer being changed, who is no
+// clash with themselves; empty for a new one.
+type checkRequest struct {
+	Name   string `json:"name"`
+	Email  string `json:"email"`
+	Except string `json:"except"`
+}
+
+// checksResponse is who has the name or the email asked about: none, one, or
+// one for each.
+type checksResponse struct {
+	Clashes []clashResponse `json:"clashes"`
+}
+
+// clashResponse is a customer who has a name or an email already, with who
+// added them and when, for the notice above the form. A refusal to add or
+// change a customer that clashes carries the same in its details.
+type clashResponse struct {
+	// Field is "name" or "email".
+	Field   string    `json:"field"`
+	Slug    string    `json:"slug"`
+	Name    string    `json:"name"`
+	AddedBy string    `json:"added_by"`
+	AddedAt time.Time `json:"added_at"`
+}
+
+// noteRequest is a note written down, or a note pinned or let go of.
+type noteRequest struct {
+	Body string `json:"body"`
+}
+
+type pinRequest struct {
+	Pinned *bool `json:"pinned"`
+}
+
+// noteResponse is a note staff wrote about a customer, which the customer
+// never sees.
+type noteResponse struct {
+	ID         uint64    `json:"id"`
+	AuthorName string    `json:"author_name"`
+	Body       string    `json:"body"`
+	Pinned     bool      `json:"pinned"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
+func newNoteResponse(n *models.CustomerNote) noteResponse {
+	return noteResponse{ID: n.ID, AuthorName: n.AuthorName, Body: n.Body, Pinned: n.Pinned, CreatedAt: n.CreatedAt}
+}
+
+// entryResponse is one thing that happened with a customer, as the Activity
+// cards on their page say it: who did what, and when. Details are what the
+// action's words need, by the names the action gave them.
+type entryResponse struct {
+	ID         uint64          `json:"id"`
+	OccurredAt time.Time       `json:"occurred_at"`
+	ActorKind  string          `json:"actor_kind"`
+	ActorName  string          `json:"actor_name"`
+	Action     string          `json:"action"`
+	Details    json.RawMessage `json:"details"`
+}
+
+func newEntryResponse(a *models.Activity) entryResponse {
+	// The details are written as a JSON object (services/audit), and sent
+	// as they are; an entry whose details are not one has none to give.
+	details := json.RawMessage(a.Details)
+	if !json.Valid(details) {
+		details = json.RawMessage("{}")
+	}
+	return entryResponse{
+		ID: a.ID, OccurredAt: a.OccurredAt, ActorKind: a.ActorKind, ActorName: a.ActorName, Action: a.Action,
+		Details: details,
+	}
+}

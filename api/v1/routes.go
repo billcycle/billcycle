@@ -25,6 +25,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
+	admincustomers "github.com/billcycle/billcycle/api/v1/admin/customers"
 	"github.com/billcycle/billcycle/api/v1/admin/emails"
 	adminhome "github.com/billcycle/billcycle/api/v1/admin/home"
 	"github.com/billcycle/billcycle/api/v1/admin/profile"
@@ -36,6 +37,7 @@ import (
 	"github.com/billcycle/billcycle/api/v1/business"
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/middlewares"
+	"github.com/billcycle/billcycle/services/customers"
 	"github.com/billcycle/billcycle/services/home"
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/settings"
@@ -62,6 +64,8 @@ type Deps struct {
 	Status *status.Service
 	// Home is what admin's home page shows.
 	Home *home.Service
+	// Customers are the business's customers, and the notes staff keep.
+	Customers *customers.Service
 }
 
 // RegisterRoutes mounts every v1 resource on g.
@@ -111,7 +115,9 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	team.RegisterRoutes(can(staff.SeeSettings), recent(staff.TeamSettings), recent(staff.ResetPasswords),
 		team.NewHandler(d.Staff))
 	adminsettings.RegisterRoutes(can(staff.SeeSettings), can(staff.BillingSettings), can(staff.ProviderSettings),
-		can(staff.ServerSettings), adminsettings.NewHandler(d.Settings, d.Staff, d.Mail, d.Status))
+		can(staff.ServerSettings), adminsettings.NewHandler(d.Settings, d.Staff, d.Mail, d.Status, d.Customers))
 	server.RegisterRoutes(can(staff.SeeSettings), server.NewHandler(d.Status))
 	emails.RegisterRoutes(can(staff.SeeRecords), emails.NewHandler(d.Mail))
+	admincustomers.RegisterRoutes(can(staff.SeeCustomers), can(staff.EditCustomers), can(staff.SeeRecords),
+		admincustomers.NewHandler(d.Customers))
 }
