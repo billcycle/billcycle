@@ -1,0 +1,230 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<script setup lang="ts">
+import { computed, watch } from "vue";
+import { useI18n } from "vue-i18n";
+import { RouterLink, useRoute, useRouter } from "vue-router";
+
+import { isRefusal } from "@/api/http";
+import OrgTile from "@/components/OrgTile.vue";
+import PageHead from "@/components/PageHead.vue";
+import { useAction } from "@/composables/useAction";
+import { useLoad } from "@/composables/useLoad";
+import { usePageTitle } from "@/composables/usePageTitle";
+import { getActivity, getCustomer, restoreCustomer } from "@/features/customers/api";
+import CustomerActivity from "@/features/customers/components/CustomerActivity.vue";
+import CustomerDetails from "@/features/customers/components/CustomerDetails.vue";
+import CustomerNotes from "@/features/customers/components/CustomerNotes.vue";
+import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
+import { useAdminSessionStore } from "@/stores/adminSession";
+import { useToastsStore } from "@/stores/toasts";
+import { monthAndYear, shortDay } from "@/utils/dates";
+
+// One customer, at /customers/{slug}: who they are, with a tab for each kind of thing they have. Overview has their
+// details and what happened lately; Notes (/customers/{slug}/notes) has what staff wrote about them beside everything
+// that happened. A customer nobody has is the not-found page, at the address asked for.
+//
+// The drawing's Overview has the balance, the open invoices and the latest payments down its wide column, and the
+// details and the activity down its narrow one. Until the invoices come, the activity takes the wide column, and goes
+// back under the details when they do. The tabs, View as customer and New invoice join as what each names is built.
+// Activity is for the roles that may read it: Staff see the details and the notes alone.
+const { t } = useI18n();
+const route = useRoute();
+const router = useRouter();
+const session = useAdminSessionStore();
+const toasts = useToastsStore();
+const words = useCustomerWords();
+
+const slug = computed(() => String(route.params.slug ?? ""));
+const onNotes = computed(() => route.name === "admin-customer-notes");
+const canEdit = computed(() => session.can("customers.edit"));
+const canSeeActivity = computed(() => session.can("records.read"));
+
+// The Overview shows the latest few; the Notes tab a screenful.
+const RECENT = 4;
+const SCREENFUL = 20;
+
+// A customer nobody has is the not-found page, put in this one's place at the same address; the read then has nothing.
+const customer = useLoad(async () => {
+  try {
+    return await getCustomer(slug.value);
+  } catch (e) {
+    if (!isRefusal(e, "not_found")) {
+      throw e;
+    }
+    await router.replace({
+      name: "admin-not-found",
+      params: { pathMatch: route.path.slice(1).split("/") },
+      query: route.query,
+      hash: route.hash,
+    });
+    return null;
+  }
+});
+const c = computed(() => customer.data.value);
+const activity = useLoad(() => getActivity(slug.value, SCREENFUL));
+const entries = computed(() => {
+  const all = activity.data.value?.items ?? [];
+  return onNotes.value ? all : all.slice(0, RECENT);
+});
+
+// The customer is read again when the address names another, and not at all once it names none, as it does for the
+// moment the not-found page takes this one's place.
+watch(
+  slug,
+  (now) => {
+    if (now) {
+      void customer.load();
+      if (canSeeActivity.value) {
+        void activity.load();
+      }
+    }
+  },
+  { immediate: true },
+);
+
+usePageTitle(() => c.value?.name ?? "");
+
+const sub = computed(() => {
+  const x = c.value;
+  if (!x) {
+    return "";
+  }
+  return [x.contact, x.email, words.place(x), t("customers.since", { date: monthAndYear(x.since) })]
+    .filter(Boolean)
+    .join(" · ");
+});
+
+const tabs = computed(() => [
+  { id: false, label: t("customers.overview"), to: { name: "admin-customer", params: { slug: slug.value } } },
+  { id: true, label: t("customers.notes"), to: { name: "admin-customer-notes", params: { slug: slug.value } } },
+]);
+
+const restoring = useAction(async () => {
+  const restored = await restoreCustomer(slug.value);
+  customer.data.value = restored;
+  toasts.success(t("customers.restored", { name: restored.name }));
+  if (canSeeActivity.value) {
+    await activity.load();
+  }
+});
+
+function noted(): void {
+  if (canSeeActivity.value) {
+    void activity.load();
+  }
+}
+</script>
+
+<template>
+  <div v-if="customer.error.value" class="alert alert-danger" role="alert">{{ customer.error.value }}</div>
+  <template v-if="c">
+    <PageHead :title="c.name" :sub="sub">
+      <template #title
+        ><OrgTile :name="c.name" /><span>{{ c.name }}</span></template
+      >
+      <template v-if="canEdit" #actions>
+        <RouterLink
+          :to="{ name: 'admin-customer-edit', params: { slug: c.slug } }"
+          class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
+        >
+          <i class="bi bi-pencil" aria-hidden="true"></i>{{ t("customers.edit") }}
+        </RouterLink>
+      </template>
+    </PageHead>
+    <div class="border-bottom mb-4">
+      <nav class="nav nav-underline bc-tabs" :aria-label="t('customers.sections')">
+        <RouterLink
+          v-for="tab in tabs"
+          :key="tab.label"
+          :to="tab.to"
+          class="nav-link"
+          :class="{ active: tab.id === onNotes }"
+          :aria-current="tab.id === onNotes ? 'page' : undefined"
+        >
+          {{ tab.label }}
+        </RouterLink>
+      </nav>
+    </div>
+
+    <div
+      v-if="c.archived_at"
+      class="alert alert-warning d-flex gap-2 align-items-start mb-4"
+      :class="{ 'bc-alert-acts': canEdit }"
+      role="status"
+    >
+      <i class="bi bi-archive flex-none mt-1" aria-hidden="true"></i>
+      <div class="flex-grow-1 min-w-0">
+        <b>{{ t("customers.archivedOn", { date: shortDay(c.archived_at) }) }}</b>
+        {{ t("customers.archivedMore", { name: c.name }) }}
+        <div v-if="restoring.error.value" class="text-danger small mt-1">{{ restoring.error.value }}</div>
+      </div>
+      <div v-if="canEdit" class="flex-none d-flex flex-wrap gap-2 bc-alert-act">
+        <button
+          type="button"
+          class="btn btn-sm btn-outline-secondary"
+          :disabled="restoring.busy.value"
+          @click="restoring.run()"
+        >
+          {{ t("customers.bringBack") }}
+        </button>
+      </div>
+    </div>
+
+    <div v-if="onNotes" class="row g-4">
+      <div :class="canSeeActivity ? 'col-xl-6' : 'col-xl-8'">
+        <CustomerNotes :slug="c.slug" :can-edit="canEdit" @changed="noted" />
+      </div>
+      <div v-if="canSeeActivity" class="col-xl-6">
+        <div class="card">
+          <div class="card-header">
+            <div class="min-w-0">
+              <h2>{{ t("customers.activity") }}</h2>
+              <p class="bc-sub">{{ t("customers.activitySub") }}</p>
+            </div>
+          </div>
+          <div class="card-body">
+            <div v-if="activity.error.value" class="alert alert-danger mb-0" role="alert">
+              {{ activity.error.value }}
+            </div>
+            <CustomerActivity v-else-if="entries.length > 0" :entries="entries" />
+            <p v-else-if="activity.data.value" class="small text-body-secondary mb-0">
+              {{ t("customers.activityNone") }}
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div v-else class="row g-4">
+      <div v-if="canSeeActivity" class="col-xl-8 d-grid gap-4 align-content-start">
+        <div class="card">
+          <div class="card-header">
+            <div class="min-w-0">
+              <h2>{{ t("customers.activity") }}</h2>
+            </div>
+            <div class="bc-acts">
+              <RouterLink
+                :to="{ name: 'admin-customer-notes', params: { slug: c.slug } }"
+                class="btn btn-sm btn-outline-secondary"
+              >
+                {{ t("customers.activityAll") }}
+              </RouterLink>
+            </div>
+          </div>
+          <div class="card-body">
+            <div v-if="activity.error.value" class="alert alert-danger mb-0" role="alert">
+              {{ activity.error.value }}
+            </div>
+            <CustomerActivity v-else-if="entries.length > 0" :entries="entries" />
+            <p v-else-if="activity.data.value" class="small text-body-secondary mb-0">
+              {{ t("customers.activityNone") }}
+            </p>
+          </div>
+        </div>
+      </div>
+      <div class="d-grid gap-4 align-content-start" :class="canSeeActivity ? 'col-xl-4' : 'col-xl-8'">
+        <CustomerDetails :customer="c" :can-edit="canEdit" />
+      </div>
+    </div>
+  </template>
+</template>

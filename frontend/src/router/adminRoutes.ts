@@ -57,6 +57,54 @@ export const adminRoutes: RouteRecordRaw[] = [
         component: () => import("@/features/profile/ProfileView.vue"),
         meta: { title: "profile.title" },
       },
+      // Customers: the list, a customer's page with a tab at an address of its own, and the form that adds one or
+      // changes one. The form for a new customer is at customers/new, which is why no customer's slug is ever "new".
+      {
+        path: "customers",
+        name: "admin-customers",
+        component: () => import("@/features/customers/CustomersView.vue"),
+        meta: { title: "customers.title", permission: "customers.read" },
+      },
+      {
+        path: "customers/new",
+        name: "admin-customer-new",
+        component: () => import("@/features/customers/CustomerEditView.vue"),
+        meta: {
+          title: "customers.new",
+          permission: "customers.edit",
+          crumbs: [{ title: "customers.title", name: "admin-customers" }],
+        },
+      },
+      {
+        path: "customers/:slug",
+        name: "admin-customer",
+        component: () => import("@/features/customers/CustomerView.vue"),
+        meta: {
+          title: "customers.title",
+          permission: "customers.read",
+          crumbs: [{ title: "customers.title", name: "admin-customers" }],
+        },
+      },
+      {
+        path: "customers/:slug/notes",
+        name: "admin-customer-notes",
+        component: () => import("@/features/customers/CustomerView.vue"),
+        meta: {
+          title: "customers.title",
+          permission: "customers.read",
+          crumbs: [{ title: "customers.title", name: "admin-customers" }],
+        },
+      },
+      {
+        path: "customers/:slug/edit",
+        name: "admin-customer-edit",
+        component: () => import("@/features/customers/CustomerEditView.vue"),
+        meta: {
+          title: "customers.title",
+          permission: "customers.edit",
+          crumbs: [{ title: "customers.title", name: "admin-customers" }],
+        },
+      },
       {
         path: "emails",
         name: "admin-emails",

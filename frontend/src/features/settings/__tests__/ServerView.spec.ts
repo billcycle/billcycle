@@ -69,6 +69,7 @@ function view(change: Record<string, Partial<Setting>> = {}, debugEndsAt: string
     sections: [{ name: "server", settings: server }],
     health: { mail: "ok", server: "ok" },
     debug_ends_at: debugEndsAt,
+    in_use: { currencies: {}, languages: {} },
   };
 }
 

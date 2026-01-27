@@ -8,12 +8,22 @@
 
 import { acceptHMRUpdate, defineStore } from "pinia";
 import { ref } from "vue";
+import type { RouteLocationRaw } from "vue-router";
+
+// Crumb is a place in admin's bar above the page: its words, and where it leads.
+export interface Crumb {
+  words: string;
+  to: RouteLocationRaw;
+}
 
 export const useTitleStore = defineStore("title", () => {
   // own is what the page on show has said of itself, or "" when it has said nothing and its route's title is used.
   const own = ref("");
   // crumb is what the page on show has given admin's bar to end with, or "" when the bar ends with its title.
   const crumb = ref("");
+  // trail is the places the page on show puts between its route's crumbs and its own, which only it can name: a
+  // customer's form is under that customer ("Customers › Harbor & Pine Dental › Edit").
+  const trail = ref<Crumb[]>([]);
 
   function setOwn(title: string): void {
     own.value = title;
@@ -23,7 +33,11 @@ export const useTitleStore = defineStore("title", () => {
     crumb.value = words;
   }
 
-  return { own, setOwn, crumb, setCrumb };
+  function setTrail(places: Crumb[]): void {
+    trail.value = places;
+  }
+
+  return { own, setOwn, crumb, setCrumb, trail, setTrail };
 });
 
 if (import.meta.hot) {

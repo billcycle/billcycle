@@ -1,0 +1,150 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package customers_test
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/customers"
+)
+
+// several adds customers a minute apart, in the order given, and archives
+// those whose name starts with "Old".
+func several(t *testing.T, w *world, names ...string) {
+	t.Helper()
+	for i, name := range names {
+		w.clock = now.Add(time.Duration(i) * time.Minute)
+		in := customers.Input{
+			Name: name, Contact: "Contact " + name, Email: strings.ToLower(strings.ReplaceAll(name, " ", ".")) + "@example.com",
+		}
+		c := w.add(t, in)
+		if strings.HasPrefix(name, "Old") {
+			if _, err := w.svc.Archive(t.Context(), sam, c.Slug); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+func names(list []models.Customer) []string {
+	var out []string
+	for _, c := range list {
+		out = append(out, c.Name)
+	}
+	return out
+}
+
+// The list holds the customers on it, by name whatever the case or newest
+// first, a page at a time with how many there are in all; the Archived tab
+// holds the others. A search looks in the name, the contact and the email.
+func TestList(t *testing.T) {
+	w := newWorld(t, oneCurrency())
+	several(t, w, "Birchwood Books", "juniper Ridge", "Old Mill Bakery", "Alder Dental Care", "Harbor Dental")
+	byName := []string{"Alder Dental Care", "Birchwood Books", "Harbor Dental", "juniper Ridge"}
+	tests := []struct {
+		name  string
+		opts  customers.ListOptions
+		want  []string
+		total int64
+	}{
+		{"by name", customers.ListOptions{Limit: 10}, byName, 4},
+		{"by name, asked for", customers.ListOptions{Sort: customers.SortName, Limit: 10}, byName, 4},
+		{"newest first", customers.ListOptions{Sort: customers.SortNewest, Limit: 10}, []string{"Harbor Dental", "Alder Dental Care", "juniper Ridge", "Birchwood Books"}, 4},
+		{"a page", customers.ListOptions{Limit: 2, Offset: 1}, []string{"Birchwood Books", "Harbor Dental"}, 4},
+		{"archived", customers.ListOptions{Status: customers.StatusArchived, Limit: 10}, []string{"Old Mill Bakery"}, 1},
+		{"by name, searched", customers.ListOptions{Query: " dental ", Limit: 10}, []string{"Alder Dental Care", "Harbor Dental"}, 2},
+		{"by contact", customers.ListOptions{Query: "contact birch", Limit: 10}, []string{"Birchwood Books"}, 1},
+		{"by email", customers.ListOptions{Query: "juniper.ridge@", Limit: 10}, []string{"juniper Ridge"}, 1},
+		{"a search with a wildcard in it, taken as typed", customers.ListOptions{Query: "%", Limit: 10}, nil, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			list, total, err := w.svc.List(t.Context(), tt.opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := names(list); !slices.Equal(got, tt.want) || total != tt.total {
+				t.Errorf("listed %q of %d, want %q of %d", got, total, tt.want, tt.total)
+			}
+		})
+	}
+
+	t.Run("an order there is none of", func(t *testing.T) {
+		_, _, err := w.svc.List(t.Context(), customers.ListOptions{Sort: "balance"})
+		if e, _ := refusal(t, err); e.Code != apierr.CodeValidation {
+			t.Errorf("List by balance = %v, want it refused", err)
+		}
+	})
+	t.Run("a status there is none of", func(t *testing.T) {
+		_, _, err := w.svc.List(t.Context(), customers.ListOptions{Status: "owing"})
+		if e, _ := refusal(t, err); e.Code != apierr.CodeValidation || !strings.Contains(e.Message, `"owing"`) {
+			t.Errorf("List of those owing = %v, want it refused", err)
+		}
+	})
+
+	counts, err := w.svc.Counts(t.Context())
+	if err != nil || counts != (customers.Counts{All: 4, Archived: 1}) {
+		t.Errorf("Counts = %+v, %v, want 4 and 1 archived", counts, err)
+	}
+}
+
+// Settings › General says how many customers on the lists are billed in each
+// currency and written to in each language.
+func TestInUse(t *testing.T) {
+	w := newWorld(t, choosing())
+	for i, cur := range []string{"USD", "USD", "CAD", "CAD"} {
+		in := customers.Input{Name: "Customer " + string(rune('A'+i)), Email: string(rune('a'+i)) + "@example.com", Currency: cur}
+		c := w.add(t, in)
+		if i == 3 {
+			if _, err := w.svc.Archive(t.Context(), sam, c.Slug); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	got, err := w.svc.InUse(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Currencies) != 2 || got.Currencies["USD"] != 2 || got.Currencies["CAD"] != 1 || len(got.Languages) != 1 || got.Languages["en"] != 3 {
+		t.Errorf("in use %+v, want 2 in USD, 1 in CAD (the other archived), 3 in English", got)
+	}
+}
+
+// The form offers the business's one currency, or those offered when
+// customers choose, as the settings stand when it asks; and the terms, the
+// languages and the places a customer may have.
+func TestChoices(t *testing.T) {
+	st := oneCurrency()
+	w := newWorld(t, st)
+	got := w.svc.Choices()
+	if !slices.Equal(got.Currencies, []string{"USD"}) || got.Choose || got.Currency != "USD" || got.Language != "en" ||
+		!slices.Equal(got.Languages, []string{"en"}) || !slices.Equal(got.Terms, customers.TermsOffered()) ||
+		got.TermsDays != customers.DefaultTermsDays || len(got.Countries) != 249 || !slices.Contains(got.USRegions, "VT") {
+		t.Errorf("choices with one currency %+v", got)
+	}
+	st.v = choosing().v
+	if got := w.svc.Choices(); !slices.Equal(got.Currencies, []string{"USD", "CAD"}) || !got.Choose {
+		t.Errorf("choices when customers choose %+v", got)
+	}
+	// What one caller is given is its own.
+	got.Languages[0] = "fr"
+	if w.svc.Choices().Languages[0] != "en" {
+		t.Error("a caller changed the languages offered")
+	}
+}

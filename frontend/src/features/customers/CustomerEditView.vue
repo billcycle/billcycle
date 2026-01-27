@@ -1,0 +1,662 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<script setup lang="ts">
+import { computed, reactive, ref, useId, watch } from "vue";
+import { I18nT, useI18n } from "vue-i18n";
+import { RouterLink, useRoute, useRouter } from "vue-router";
+
+import { errorMessage, isRefusal, refusedField } from "@/api/http";
+import PageHead from "@/components/PageHead.vue";
+import { useAction } from "@/composables/useAction";
+import { useLoad } from "@/composables/useLoad";
+import { usePageCrumb, usePageTrail } from "@/composables/usePageCrumb";
+import { usePageTitle } from "@/composables/usePageTitle";
+import {
+  addCustomer,
+  archiveCustomer,
+  getChoices,
+  getCustomer,
+  restoreCustomer,
+  saveCustomer,
+  type Clash,
+  type Customer,
+  type CustomerForm,
+} from "@/features/customers/api";
+import ClashNotice from "@/features/customers/components/ClashNotice.vue";
+import RecipientsField from "@/features/customers/components/RecipientsField.vue";
+import { useClashCheck } from "@/features/customers/composables/useClashCheck";
+import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
+import { useAdminSessionStore } from "@/stores/adminSession";
+import { useBusinessStore } from "@/stores/business";
+import { useToastsStore } from "@/stores/toasts";
+import { monthAndYear, shortDay } from "@/utils/dates";
+
+// Adding a customer, at /customers/new, or changing one, at /customers/{slug}/edit: who they are and how they are
+// billed, with what saving does beside it. Only the name and the email are needed. A name or an email another customer
+// already has is said over the form as it is typed, with the way to that customer, and Save waits until it is changed.
+//
+// The drawing's address is one box; here it is the parts the portal's form has (street, its second line, town, state
+// or region, postcode, country), since the tax a customer pays is worked out from their state and town, which a box
+// would leave to guesswork. The drawing's sales tax, processing fee, autopay, custom fields, reminders and portal
+// invitation join the form as each is built, and so does the balance in the side card.
+const { t, te } = useI18n();
+const route = useRoute();
+const router = useRouter();
+const session = useAdminSessionStore();
+const business = useBusinessStore();
+const toasts = useToastsStore();
+const words = useCustomerWords();
+const formId = useId();
+const ids = {
+  name: useId(),
+  contact: useId(),
+  email: useId(),
+  emailHelp: useId(),
+  sendTo: useId(),
+  sendToHelp: useId(),
+  phone: useId(),
+  taxId: useId(),
+  line1: useId(),
+  line2: useId(),
+  city: useId(),
+  region: useId(),
+  regions: useId(),
+  postcode: useId(),
+  country: useId(),
+  terms: useId(),
+  termsHelp: useId(),
+  currency: useId(),
+  currencyHelp: useId(),
+  language: useId(),
+  languageHelp: useId(),
+};
+
+const slug = computed(() => String(route.params.slug ?? ""));
+const editing = computed(() => slug.value !== "");
+
+const blank = () => ({
+  name: "",
+  contact: "",
+  email: "",
+  sendTo: [] as string[],
+  phone: "",
+  taxId: "",
+  line1: "",
+  line2: "",
+  city: "",
+  region: "",
+  postcode: "",
+  country: "",
+  terms: 0,
+  currency: "",
+  language: "",
+});
+const form = reactive(blank());
+
+const choices = useLoad(() => getChoices());
+// A customer nobody has is the not-found page, put in this one's place at the same address; the read then has nothing.
+const customer = useLoad(async () => {
+  try {
+    return await getCustomer(slug.value);
+  } catch (e) {
+    if (!isRefusal(e, "not_found")) {
+      throw e;
+    }
+    await router.replace({
+      name: "admin-not-found",
+      params: { pathMatch: route.path.slice(1).split("/") },
+      query: route.query,
+      hash: route.hash,
+    });
+    return null;
+  }
+});
+const c = computed(() => customer.data.value);
+// The form is drawn once what it offers has been read, and, for a customer being changed, the customer.
+const ready = computed(() => choices.data.value !== null && (!editing.value || c.value !== null));
+const loadError = computed(() => choices.error.value || customer.error.value);
+
+// A name or an email another customer has, as the check last answered or a save was refused for; and what else a save
+// was refused for, under the field the server named or over the form when it named none.
+const { clashes } = useClashCheck(() => ({
+  name: form.name,
+  email: form.email,
+  except: editing.value ? slug.value : undefined,
+}));
+const error = reactive({ field: "", message: "" });
+const busy = ref(false);
+
+// fill puts a customer in the form as they are kept. Invoices that go to the email alone show no recipients, so that
+// they follow the email when it is changed; the server keeps the email as the one recipient when none is given.
+function fill(x: Customer): void {
+  const toEmailAlone = x.send_to.length === 1 && x.send_to[0]!.toLowerCase() === x.email.toLowerCase();
+  Object.assign(form, {
+    name: x.name,
+    contact: x.contact,
+    email: x.email,
+    sendTo: toEmailAlone ? [] : [...x.send_to],
+    phone: x.phone,
+    taxId: x.tax_id,
+    line1: x.address_line1,
+    line2: x.address_line2,
+    city: x.city,
+    region: x.region,
+    postcode: x.postcode,
+    country: x.country,
+    terms: x.terms_days,
+    currency: x.currency,
+    language: x.language,
+  });
+}
+
+// A new customer starts with what the business bills in and writes in, its terms for new customers, and the country
+// the browser is set for, which is where most of the business's customers are likely to be.
+function startNew(): void {
+  const o = choices.data.value!;
+  Object.assign(form, blank(), {
+    terms: o.terms_days,
+    currency: o.currency,
+    language: o.language,
+    country: o.countries.includes(browserCountry()) ? browserCountry() : "",
+  });
+}
+
+function browserCountry(): string {
+  try {
+    return new Intl.Locale(navigator.language).maximize().region ?? "";
+  } catch {
+    return "";
+  }
+}
+
+// The form starts again whenever the address names another customer, or a new one, as New › Customer does from a
+// customer's form: what was typed, what was refused and who clashed are the last customer's, not this one's.
+watch(
+  slug,
+  async (now) => {
+    customer.data.value = null;
+    clashes.value = [];
+    Object.assign(error, { field: "", message: "" });
+    await Promise.all([choices.data.value ? undefined : choices.load(), now ? customer.load() : undefined]);
+    if (slug.value !== now) {
+      return;
+    }
+    if (now && c.value) {
+      fill(c.value);
+    } else if (!now && choices.data.value) {
+      startNew();
+    }
+  },
+  { immediate: true },
+);
+
+// ---- what the page says of itself
+usePageTitle(() =>
+  editing.value ? (c.value ? t("customers.editTitle", { name: c.value.name }) : "") : t("customers.new"),
+);
+usePageCrumb(() => (editing.value ? t("customers.edit") : ""));
+usePageTrail(() =>
+  editing.value && c.value
+    ? [{ words: c.value.name, to: { name: "admin-customer", params: { slug: c.value.slug } } }]
+    : [],
+);
+const title = computed(() =>
+  editing.value ? t("customers.editTitle", { name: c.value?.name ?? "" }) : t("customers.new"),
+);
+const sub = computed(() =>
+  editing.value
+    ? c.value
+      ? t("customers.editSub", { date: monthAndYear(c.value.since) })
+      : ""
+    : t("customers.newSub"),
+);
+const cancelTo = computed(() =>
+  editing.value ? { name: "admin-customer", params: { slug: slug.value } } : { name: "admin-customers" },
+);
+
+const nameClash = computed(() => clashes.value.find((x) => x.field === "name"));
+const emailClash = computed(() => clashes.value.find((x) => x.field === "email"));
+
+// ---- the choices, as the form offers them
+const o = computed(() => choices.data.value);
+const isUS = computed(() => form.country === "US");
+const countries = computed(() =>
+  (o.value?.countries ?? [])
+    .map((code) => ({ code, name: words.country(code) }))
+    .sort((a, b) => a.name.localeCompare(b.name)),
+);
+// The terms offered, with the customer's own among them when it is one an import brought that the list has not.
+const terms = computed(() => {
+  const days = [...(o.value?.terms ?? [])];
+  if (!days.includes(form.terms)) {
+    days.push(form.terms);
+    days.sort((a, b) => a - b);
+  }
+  return days;
+});
+const currencies = computed(() => {
+  const codes = [...(o.value?.currencies ?? [])];
+  if (form.currency && !codes.includes(form.currency)) {
+    codes.unshift(form.currency);
+  }
+  return codes;
+});
+const currencyFixed = computed(() => !o.value?.choose);
+const languages = computed(() => {
+  const codes = [...(o.value?.languages ?? [])];
+  if (form.language && !codes.includes(form.language)) {
+    codes.push(form.language);
+  }
+  return codes;
+});
+// The business's name for the currency's help, when one currency is everyone's; the bar's foot has not asked for it.
+watch(currencyFixed, (fixed) => fixed && void business.load(), { immediate: true });
+const businessName = computed(() => business.facts?.name ?? "");
+const currencyPlural = computed(() => {
+  const code = o.value?.currency ?? "";
+  return te(`currencies.${code}`) ? t(`currencies.${code}`, 2) : code;
+});
+
+// ---- saving
+const fieldError = (field: string): string => (error.field === field ? error.message : "");
+const nameError = computed(() => fieldError("name") || (nameClash.value ? t("customers.nameTaken") : ""));
+const emailError = computed(
+  () => fieldError("email") || (emailClash.value ? t("customers.emailTaken", { name: emailClash.value.name }) : ""),
+);
+const FIELDS = new Set([
+  "name",
+  "contact",
+  "email",
+  "send_to",
+  "phone",
+  "tax_id",
+  "address_line1",
+  "address_line2",
+  "city",
+  "region",
+  "postcode",
+  "country",
+  "terms_days",
+  "currency",
+  "language",
+]);
+const formError = computed(() => (error.message && !FIELDS.has(error.field) ? error.message : ""));
+
+function sent(): CustomerForm {
+  return {
+    name: form.name,
+    contact: form.contact,
+    email: form.email,
+    send_to: form.sendTo,
+    phone: form.phone,
+    tax_id: form.taxId,
+    address_line1: form.line1,
+    address_line2: form.line2,
+    city: form.city,
+    region: form.region,
+    postcode: form.postcode,
+    country: form.country,
+    terms_days: form.terms,
+    // With one currency for everyone the field shows it and is not sent: the customer keeps theirs.
+    currency: currencyFixed.value ? undefined : form.currency,
+    language: form.language,
+  };
+}
+
+async function save(): Promise<void> {
+  busy.value = true;
+  Object.assign(error, { field: "", message: "" });
+  try {
+    const saved = editing.value ? await saveCustomer(slug.value, sent()) : await addCustomer(sent());
+    toasts.success(t(editing.value ? "customers.saved" : "customers.added", { name: saved.name }));
+    await router.push({ name: "admin-customer", params: { slug: saved.slug } });
+  } catch (e) {
+    if (isRefusal(e, "conflict") && Array.isArray(e.details.clashes)) {
+      clashes.value = e.details.clashes as Clash[];
+    } else {
+      Object.assign(error, { field: refusedField(e), message: errorMessage(e) });
+    }
+  } finally {
+    busy.value = false;
+  }
+}
+
+// ---- archiving, and bringing back
+const archiving = useAction(async () => {
+  const archived = await archiveCustomer(slug.value);
+  toasts.success(t("customers.archivedToast", { name: archived.name }), t("customers.archivedToastMore"));
+  await router.push({ name: "admin-customer", params: { slug: archived.slug } });
+});
+const restoring = useAction(async () => {
+  const restored = await restoreCustomer(slug.value);
+  customer.data.value = restored;
+  toasts.success(t("customers.restored", { name: restored.name }));
+});
+const sideError = computed(() => archiving.error.value || restoring.error.value);
+</script>
+
+<template>
+  <PageHead :title="title" :sub="sub">
+    <template #actions>
+      <RouterLink :to="cancelTo" class="btn btn-outline-secondary">{{ t("customers.cancel") }}</RouterLink>
+      <button type="submit" class="btn btn-primary" :form="formId" :disabled="!ready || busy || clashes.length > 0">
+        {{ editing ? t("customers.saveChanges") : t("customers.saveNew") }}
+      </button>
+    </template>
+  </PageHead>
+  <div v-if="loadError" class="alert alert-danger" role="alert">{{ loadError }}</div>
+  <template v-if="ready && o">
+    <ClashNotice v-if="clashes.length > 0" :clashes="clashes" />
+    <div v-if="formError" class="alert alert-danger" role="alert">{{ formError }}</div>
+    <div class="row g-4">
+      <form :id="formId" class="col-xl-8 d-grid gap-4 align-content-start" novalidate @submit.prevent="save">
+        <div class="card">
+          <div class="card-header">
+            <div class="min-w-0">
+              <h2>{{ t("customers.details") }}</h2>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="row g-3">
+              <div class="col-md-6">
+                <label class="form-label" :for="ids.name">
+                  {{ t("customers.name") }} <span class="text-danger" aria-hidden="true">*</span>
+                </label>
+                <input
+                  :id="ids.name"
+                  v-model="form.name"
+                  class="form-control"
+                  :class="{ 'is-invalid': nameError }"
+                  :placeholder="t('customers.namePlaceholder')"
+                  autocomplete="organization"
+                  required
+                />
+                <div v-if="nameError" class="invalid-feedback">{{ nameError }}</div>
+              </div>
+              <div class="col-md-6">
+                <label class="form-label" :for="ids.contact">{{ t("customers.contact") }}</label>
+                <input
+                  :id="ids.contact"
+                  v-model="form.contact"
+                  class="form-control"
+                  :class="{ 'is-invalid': fieldError('contact') }"
+                  :placeholder="t('customers.contactPlaceholder')"
+                  autocomplete="off"
+                />
+                <div v-if="fieldError('contact')" class="invalid-feedback">{{ fieldError("contact") }}</div>
+              </div>
+              <div class="col-md-6">
+                <label class="form-label" :for="ids.email">
+                  {{ t("customers.email") }} <span class="text-danger" aria-hidden="true">*</span>
+                </label>
+                <input
+                  :id="ids.email"
+                  v-model="form.email"
+                  type="email"
+                  class="form-control"
+                  :class="{ 'is-invalid': emailError }"
+                  :placeholder="t('customers.emailPlaceholder')"
+                  autocomplete="off"
+                  :aria-describedby="emailError ? undefined : ids.emailHelp"
+                  required
+                />
+                <div v-if="emailError" class="invalid-feedback">{{ emailError }}</div>
+                <div v-else :id="ids.emailHelp" class="form-text">{{ t("customers.emailHelp") }}</div>
+              </div>
+              <div class="col-md-6">
+                <label class="form-label" :for="ids.sendTo">{{ t("customers.sendToLabel") }}</label>
+                <RecipientsField
+                  :id="ids.sendTo"
+                  v-model="form.sendTo"
+                  :placeholder="form.sendTo.length > 0 ? t('customers.sendToAdd') : t('customers.sendToFirst')"
+                  :invalid="fieldError('send_to') !== ''"
+                  :describedby="ids.sendToHelp"
+                />
+                <div v-if="fieldError('send_to')" class="invalid-feedback d-block">{{ fieldError("send_to") }}</div>
+                <div :id="ids.sendToHelp" class="form-text">{{ t("customers.sendToHelp") }}</div>
+              </div>
+              <div class="col-md-6">
+                <label class="form-label" :for="ids.phone">
+                  {{ t("customers.phone") }}
+                  <span class="text-body-secondary fw-normal">{{ t("customers.optional") }}</span>
+                </label>
+                <input
+                  :id="ids.phone"
+                  v-model="form.phone"
+                  type="tel"
+                  class="form-control"
+                  :class="{ 'is-invalid': fieldError('phone') }"
+                  :placeholder="t('customers.phonePlaceholder')"
+                  autocomplete="off"
+                />
+                <div v-if="fieldError('phone')" class="invalid-feedback">{{ fieldError("phone") }}</div>
+              </div>
+              <div class="col-md-6">
+                <label class="form-label" :for="ids.taxId">
+                  {{ t("customers.taxId") }}
+                  <span class="text-body-secondary fw-normal">{{ t("customers.optional") }}</span>
+                </label>
+                <input
+                  :id="ids.taxId"
+                  v-model="form.taxId"
+                  class="form-control"
+                  :class="{ 'is-invalid': fieldError('tax_id') }"
+                  :placeholder="t('customers.taxIdPlaceholder')"
+                  autocomplete="off"
+                />
+                <div v-if="fieldError('tax_id')" class="invalid-feedback">{{ fieldError("tax_id") }}</div>
+              </div>
+              <div class="col-12">
+                <label class="form-label" :for="ids.line1">
+                  {{ t("customers.address") }}
+                  <span class="text-body-secondary fw-normal">{{ t("customers.optional") }}</span>
+                </label>
+                <input
+                  :id="ids.line1"
+                  v-model="form.line1"
+                  class="form-control"
+                  :class="{ 'is-invalid': fieldError('address_line1') }"
+                  autocomplete="off"
+                />
+                <div v-if="fieldError('address_line1')" class="invalid-feedback">{{ fieldError("address_line1") }}</div>
+              </div>
+              <div class="col-12">
+                <label class="form-label" :for="ids.line2">
+                  {{ t("customers.line2") }}
+                  <span class="text-body-secondary fw-normal">{{ t("customers.optional") }}</span>
+                </label>
+                <input
+                  :id="ids.line2"
+                  v-model="form.line2"
+                  class="form-control"
+                  :class="{ 'is-invalid': fieldError('address_line2') }"
+                  autocomplete="off"
+                />
+                <div v-if="fieldError('address_line2')" class="invalid-feedback">{{ fieldError("address_line2") }}</div>
+              </div>
+              <div class="col-sm-6">
+                <label class="form-label" :for="ids.city">{{ t("customers.city") }}</label>
+                <input
+                  :id="ids.city"
+                  v-model="form.city"
+                  class="form-control"
+                  :class="{ 'is-invalid': fieldError('city') }"
+                  autocomplete="off"
+                />
+                <div v-if="fieldError('city')" class="invalid-feedback">{{ fieldError("city") }}</div>
+              </div>
+              <div class="col-6 col-sm-3">
+                <label class="form-label" :for="ids.region">{{
+                  isUS ? t("customers.state") : t("customers.region")
+                }}</label>
+                <input
+                  :id="ids.region"
+                  v-model="form.region"
+                  class="form-control"
+                  :class="{ 'is-invalid': fieldError('region') }"
+                  :list="isUS ? ids.regions : undefined"
+                  autocomplete="off"
+                />
+                <datalist v-if="isUS" :id="ids.regions">
+                  <option v-for="code in o.us_regions" :key="code" :value="code"></option>
+                </datalist>
+                <div v-if="fieldError('region')" class="invalid-feedback">{{ fieldError("region") }}</div>
+              </div>
+              <div class="col-6 col-sm-3">
+                <label class="form-label" :for="ids.postcode">{{
+                  isUS ? t("customers.zip") : t("customers.postcode")
+                }}</label>
+                <input
+                  :id="ids.postcode"
+                  v-model="form.postcode"
+                  class="form-control"
+                  :class="{ 'is-invalid': fieldError('postcode') }"
+                  autocomplete="off"
+                />
+                <div v-if="fieldError('postcode')" class="invalid-feedback">{{ fieldError("postcode") }}</div>
+              </div>
+              <div class="col-sm-6">
+                <label class="form-label" :for="ids.country">{{ t("customers.country") }}</label>
+                <select
+                  :id="ids.country"
+                  v-model="form.country"
+                  class="form-select"
+                  :class="{ 'is-invalid': fieldError('country') }"
+                >
+                  <option value="">{{ t("customers.noCountry") }}</option>
+                  <option v-for="x in countries" :key="x.code" :value="x.code">{{ x.name }}</option>
+                </select>
+                <div v-if="fieldError('country')" class="invalid-feedback">{{ fieldError("country") }}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-header">
+            <div class="min-w-0">
+              <h2>{{ t("customers.billing") }}</h2>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="row g-3">
+              <div class="col-md-6">
+                <label class="form-label" :for="ids.terms">{{ t("customers.termsLabel") }}</label>
+                <select
+                  :id="ids.terms"
+                  v-model.number="form.terms"
+                  class="form-select"
+                  :class="{ 'is-invalid': fieldError('terms_days') }"
+                  :aria-describedby="ids.termsHelp"
+                >
+                  <option v-for="days in terms" :key="days" :value="days">{{ words.terms(days) }}</option>
+                </select>
+                <div v-if="fieldError('terms_days')" class="invalid-feedback">{{ fieldError("terms_days") }}</div>
+                <div :id="ids.termsHelp" class="form-text">{{ t("customers.termsHelp") }}</div>
+              </div>
+              <div class="col-md-6">
+                <label class="form-label" :for="ids.currency">{{ t("customers.currency") }}</label>
+                <select
+                  :id="ids.currency"
+                  v-model="form.currency"
+                  class="form-select"
+                  :class="{ 'is-invalid': fieldError('currency') }"
+                  :disabled="currencyFixed"
+                  :aria-describedby="ids.currencyHelp"
+                >
+                  <option v-for="code in currencies" :key="code" :value="code">{{ words.currency(code) }}</option>
+                </select>
+                <div v-if="fieldError('currency')" class="invalid-feedback">{{ fieldError("currency") }}</div>
+                <div :id="ids.currencyHelp" class="form-text">
+                  <I18nT
+                    v-if="currencyFixed"
+                    :keypath="businessName ? 'customers.currencyOne' : 'customers.currencyOneNoName'"
+                    scope="global"
+                  >
+                    <template #business>{{ businessName }}</template>
+                    <template #currency>{{ currencyPlural }}</template>
+                    <template #settings>
+                      <RouterLink v-if="session.can('settings.read')" :to="{ name: 'admin-settings-general' }">{{
+                        t("customers.settingsGeneral")
+                      }}</RouterLink>
+                      <template v-else>{{ t("customers.settingsGeneral") }}</template>
+                    </template>
+                  </I18nT>
+                  <template v-else>{{ t("customers.currencyChoose") }}</template>
+                </div>
+              </div>
+              <div class="col-md-6">
+                <label class="form-label" :for="ids.language">{{ t("customers.language") }}</label>
+                <select
+                  :id="ids.language"
+                  v-model="form.language"
+                  class="form-select"
+                  :class="{ 'is-invalid': fieldError('language') }"
+                  :aria-describedby="ids.languageHelp"
+                >
+                  <option v-for="code in languages" :key="code" :value="code">{{ words.language(code) }}</option>
+                </select>
+                <div v-if="fieldError('language')" class="invalid-feedback">{{ fieldError("language") }}</div>
+                <div :id="ids.languageHelp" class="form-text">{{ t("customers.languageHelp") }}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </form>
+      <div class="col-xl-4 d-grid gap-4 align-content-start">
+        <div v-if="!editing" class="card">
+          <div class="card-header">
+            <div class="min-w-0">
+              <h2>{{ t("customers.whenYouSave") }}</h2>
+            </div>
+          </div>
+          <div class="card-body">
+            <ul class="list-unstyled d-grid gap-3 mb-0 small">
+              <li class="d-flex gap-2">
+                <i class="bi bi-person-plus flex-none mt-1 text-body-secondary" aria-hidden="true"></i>
+                <span>{{ t("customers.whenAdded") }}</span>
+              </li>
+            </ul>
+          </div>
+        </div>
+        <div v-else-if="c" class="card">
+          <div class="card-header">
+            <div class="min-w-0">
+              <h2>{{ c.name }}</h2>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="bc-row-line">
+              <span class="text-body-secondary">{{ t("customers.customerSince") }}</span>
+              <span class="text-end">{{ monthAndYear(c.since) }}</span>
+            </div>
+            <hr />
+            <template v-if="c.archived_at">
+              <p class="small text-body-secondary">
+                {{ t("customers.archivedAbout", { date: shortDay(c.archived_at) }) }}
+              </p>
+              <button
+                type="button"
+                class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-2"
+                :disabled="restoring.busy.value"
+                @click="restoring.run()"
+              >
+                <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>{{ t("customers.bringBack") }}
+              </button>
+            </template>
+            <template v-else>
+              <p class="small text-body-secondary">{{ t("customers.archiveAbout") }}</p>
+              <button
+                type="button"
+                class="btn btn-sm btn-outline-danger d-inline-flex align-items-center gap-2"
+                :disabled="archiving.busy.value"
+                @click="archiving.run()"
+              >
+                <i class="bi bi-archive" aria-hidden="true"></i>{{ t("customers.archive") }}
+              </button>
+            </template>
+            <div v-if="sideError" class="alert alert-danger small mt-3 mb-0" role="alert">{{ sideError }}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </template>
+</template>

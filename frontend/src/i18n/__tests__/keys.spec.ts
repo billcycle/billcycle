@@ -61,8 +61,9 @@ function words(key: string): unknown {
 }
 
 // A key is written as t("…") wherever words are shown, as the keypath of words with parts put in them (<I18nT>), and
-// as a route's title in router/.
-const written = /\bt\(\s*["']([^"']+)["']|\bkeypath="([^"]+)"/g;
+// as a route's title in router/. A keypath bound to what the code works out (:keypath) is not a key, and its family is
+// listed below.
+const written = /\bt\(\s*["']([^"']+)["']|(?<!:)\bkeypath="([^"]+)"/g;
 const titled = /\btitle:\s*["']([^"']+)["']/g;
 const patterns = (file: string): RegExp[] => (file.startsWith("/src/router/") ? [written, titled] : [written]);
 
@@ -124,6 +125,35 @@ describe("the words", () => {
     "server.engines.%s, which setup and Settings › Server put together, has words in English",
     (engine) => {
       expect(typeof words(`server.engines.${engine}`)).toBe("string");
+    },
+  );
+
+  // What happened with a customer, by the action the server names (services/customers), and the fields a change names.
+  it.each(["added", "changed", "archived", "restored", "note_added", "note_pinned", "note_unpinned", "other"])(
+    "customers.entries.%s, which a customer's activity puts together, has words in English",
+    (action) => {
+      expect(typeof words(`customers.entries.${action}`)).toBe("string");
+    },
+  );
+
+  it.each(["name", "contact", "email", "send_to", "phone", "tax_id", "address", "terms_days", "currency", "language"])(
+    "customers.fields.%s, which a change on a customer's activity names, has words in English",
+    (field) => {
+      expect(typeof words(`customers.fields.${field}`)).toBe("string");
+    },
+  );
+
+  it.each(["name", "email", "both"])(
+    "customers.alreadyMore.%s, which the notice of a customer already there puts together, has words in English",
+    (same) => {
+      expect(typeof words(`customers.alreadyMore.${same}`)).toBe("string");
+    },
+  );
+
+  it.each(["currencyOne", "currencyOneNoName"])(
+    "customers.%s, which the customer form's currency puts together, has words in English",
+    (key) => {
+      expect(typeof words(`customers.${key}`)).toBe("string");
     },
   );
 });

@@ -1,0 +1,34 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package customers
+
+import "github.com/gin-gonic/gin"
+
+// RegisterRoutes adds the customers. see may read them and their notes; edit
+// may add and change them, archive them and bring them back, and write and
+// pin notes; records may read what happened with them.
+func RegisterRoutes(see, edit, records *gin.RouterGroup, h *Handler) {
+	see.GET("/customers", h.getCustomers)
+	see.GET("/customers/:slug", h.getCustomer)
+	see.GET("/customers/:slug/notes", h.getNotes)
+	records.GET("/customers/:slug/activity", h.getActivity)
+	edit.GET("/customers/choices", h.getChoices)
+	edit.POST("/customers", h.postCustomer)
+	edit.POST("/customers/checks", h.postChecks)
+	edit.PUT("/customers/:slug", h.putCustomer)
+	edit.PUT("/customers/:slug/archive", h.putArchive)
+	edit.DELETE("/customers/:slug/archive", h.deleteArchive)
+	edit.POST("/customers/:slug/notes", h.postNote)
+	edit.PATCH("/customers/:slug/notes/:id", h.patchNote)
+}

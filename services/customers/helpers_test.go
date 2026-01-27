@@ -1,0 +1,127 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package customers_test
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/migrations"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/customers"
+	"github.com/billcycle/billcycle/services/settings"
+	"github.com/billcycle/billcycle/testsupport"
+)
+
+// now is the tests' clock: a few minutes past midnight on December 7 in UTC,
+// which is still December 6 where the business is (New York).
+var now = time.Date(2026, 12, 7, 0, 5, 0, 0, time.UTC)
+
+// rules are the business's settings as the service reads them.
+type rules struct{ v settings.Values }
+
+func (r *rules) Current() settings.Values { return r.v }
+
+// oneCurrency is a business that bills everyone in US dollars and writes in
+// English, in New York.
+func oneCurrency() *rules {
+	return &rules{v: settings.Values{General: settings.General{
+		BusinessName: "Fjord Works", Currency: "USD", CurrenciesOffered: "USD", Language: "en",
+		TimeZone: "America/New_York",
+	}}}
+}
+
+// choosing is a business whose customers choose their currency from US and
+// Canadian dollars, starting in US dollars.
+func choosing() *rules {
+	r := oneCurrency()
+	r.v.General.CustomersChoose = true
+	r.v.General.CurrenciesOffered = "USD,CAD"
+	return r
+}
+
+// world is a service over a database of its own.
+type world struct {
+	db  *gorm.DB
+	svc *customers.Service
+	// clock is what the service's clock says; a test moves it on.
+	clock time.Time
+}
+
+func newWorld(t *testing.T, st customers.Settings) *world {
+	t.Helper()
+	gdb := testsupport.OpenDB(t)
+	if err := migrations.Run(gdb); err != nil {
+		t.Fatal(err)
+	}
+	w := &world{db: gdb, clock: now}
+	w.svc = customers.New(gdb, st, customers.Options{Now: func() time.Time { return w.clock }}, testsupport.Logger())
+	return w
+}
+
+// sam is the member of staff the tests act as.
+var sam = audit.Staff(7, "Sam Ortiz")
+
+// harbor is a customer as the form would send it, with only what it needs.
+func harbor() customers.Input {
+	return customers.Input{Name: "Harbor & Pine Dental", Email: "office@harborpine.example"}
+}
+
+// add adds in, failing the test if it cannot.
+func (w *world) add(t *testing.T, in customers.Input) *models.Customer {
+	t.Helper()
+	c, err := w.svc.Add(t.Context(), sam, in)
+	if err != nil {
+		t.Fatalf("add %q: %v", in.Name, err)
+	}
+	return c
+}
+
+// entries are the activity entries, the first first.
+func (w *world) entries(t *testing.T) []models.Activity {
+	t.Helper()
+	var rows []models.Activity
+	if err := w.db.Order("id").Find(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	return rows
+}
+
+// stored is the customer as the database has it.
+func (w *world) stored(t *testing.T, id uint64) models.Customer {
+	t.Helper()
+	var c models.Customer
+	if err := w.db.First(&c, id).Error; err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// refusal is err as the API error it should be, with the field it names.
+func refusal(t *testing.T, err error) (*apierr.Error, string) {
+	t.Helper()
+	var e *apierr.Error
+	if !errors.As(err, &e) {
+		t.Fatalf("err = %v, want an API error", err)
+	}
+	field, _ := e.Details["field"].(string)
+	return e, field
+}
+
+func ptr[T any](v T) *T { return &v }

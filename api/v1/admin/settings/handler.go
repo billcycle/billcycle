@@ -27,6 +27,7 @@ import (
 
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/middlewares/response"
+	"github.com/billcycle/billcycle/services/customers"
 	"github.com/billcycle/billcycle/services/mail"
 	settingsvc "github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
@@ -44,11 +45,15 @@ type Handler struct {
 	// status says how the sections that report on something stand, for the
 	// dots in the side nav.
 	status *status.Service
+	// customers says how many customers each currency and language has,
+	// which General says beside them.
+	customers *customers.Service
 }
 
 // NewHandler returns the handler.
-func NewHandler(s *settingsvc.Service, st *staff.Service, m *mail.Service, ss *status.Service) *Handler {
-	return &Handler{settings: s, staff: st, mail: m, status: ss}
+func NewHandler(s *settingsvc.Service, st *staff.Service, m *mail.Service, ss *status.Service,
+	cs *customers.Service) *Handler {
+	return &Handler{settings: s, staff: st, mail: m, status: ss, customers: cs}
 }
 
 // settingsResponse is every setting, a section at a time, in the order admin
@@ -65,6 +70,15 @@ type settingsResponse struct {
 	// its own, which Settings › Server says beside the level; null when the
 	// level is not debug, or debug lasts until it is changed.
 	DebugEndsAt *time.Time `json:"debug_ends_at"`
+	// InUse is how many customers on the lists are billed in each currency,
+	// and written to in each language, by its code: General says so under
+	// each, so that whoever changes them knows who they reach.
+	InUse inUseResponse `json:"in_use"`
+}
+
+type inUseResponse struct {
+	Currencies map[string]int64 `json:"currencies"`
+	Languages  map[string]int64 `json:"languages"`
 }
 
 type sectionResponse struct {
@@ -152,8 +166,15 @@ func (h *Handler) view(ctx context.Context) (settingsResponse, error) {
 	if err != nil {
 		return settingsResponse{}, err
 	}
+	inUse, err := h.customers.InUse(ctx)
+	if err != nil {
+		return settingsResponse{}, err
+	}
 	v := h.settings.View()
-	out := settingsResponse{Sections: make([]sectionResponse, 0, len(v.Sections)), Health: dots}
+	out := settingsResponse{
+		Sections: make([]sectionResponse, 0, len(v.Sections)), Health: dots,
+		InUse: inUseResponse{Currencies: inUse.Currencies, Languages: inUse.Languages},
+	}
 	if ends, ok := h.settings.DebugEnds(); ok {
 		out.DebugEndsAt = &ends
 	}

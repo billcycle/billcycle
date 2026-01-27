@@ -1,0 +1,426 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package customers_test
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/customers"
+)
+
+// A new customer needs only a name and an email. The rest starts from the
+// business's settings: its currency and language, Net 30, invoices to the
+// contact's email, and today, where the business is, as the day they became
+// a customer. Activity says who added them, about them.
+func TestAddACustomerWithWhatItNeeds(t *testing.T) {
+	w := newWorld(t, oneCurrency())
+	c := w.add(t, harbor())
+
+	got := w.stored(t, c.ID)
+	if got.Slug != "harbor-pine-dental" || got.Name != "Harbor & Pine Dental" || got.Email != "office@harborpine.example" ||
+		!slices.Equal(got.SendTo, []string{"office@harborpine.example"}) || got.TermsDays != customers.DefaultTermsDays ||
+		got.Currency != "USD" || got.Language != "en" || got.Since != "2026-12-06" || got.AddedBy != "Sam Ortiz" ||
+		got.ArchivedAt != nil || !got.CreatedAt.Equal(now) || !got.UpdatedAt.Equal(now) {
+		t.Errorf("added %+v", got)
+	}
+	if got.NameKey != "harbor & pine dental" || got.EmailKey != "office@harborpine.example" {
+		t.Errorf("keys %q and %q", got.NameKey, got.EmailKey)
+	}
+
+	entries := w.entries(t)
+	if len(entries) != 1 {
+		t.Fatalf("%d entries, want the one", len(entries))
+	}
+	e := entries[0]
+	if e.Action != customers.ActionAdded || e.ActorName != "Sam Ortiz" || e.SubjectKind != models.SubjectCustomer ||
+		*e.SubjectID != c.ID || *e.CustomerID != c.ID || e.Details != `{"name":"Harbor & Pine Dental"}` {
+		t.Errorf("entry %+v", e)
+	}
+}
+
+// Everything on the form is kept as invoices will print it: spaces tidied,
+// the country by its code and a US state by its postal code, each address
+// to send to once.
+func TestAddKeepsTheFormTidied(t *testing.T) {
+	w := newWorld(t, oneCurrency())
+	in := customers.Input{
+		Name: "  Harbor   &  Pine Dental ", Contact: " Dana  Whitfield ", Email: " office@harborpine.example ",
+		SendTo: []string{"office@harborpine.example", " Jamie.Cole@bookkeeping.example ", "OFFICE@harborpine.example", " "},
+		Phone:  " (207) 555-0148 ", TaxID: " 01-2345678 ",
+		Address:   customers.Address{Line1: " 12 Commercial St ", Line2: " Suite 4 ", City: " Portland ", Region: "maine", Postcode: " 04101 ", Country: "us"},
+		TermsDays: ptr(15), Language: "en",
+	}
+	c := w.add(t, in)
+	got := w.stored(t, c.ID)
+	want := models.Customer{
+		Name: "Harbor & Pine Dental", Contact: "Dana Whitfield", Email: "office@harborpine.example",
+		Phone: "(207) 555-0148", TaxID: "01-2345678", AddressLine1: "12 Commercial St", AddressLine2: "Suite 4",
+		City: "Portland", Region: "ME", Postcode: "04101", Country: "US", TermsDays: 15,
+	}
+	if got.Name != want.Name || got.Contact != want.Contact || got.Email != want.Email || got.Phone != want.Phone ||
+		got.TaxID != want.TaxID || got.AddressLine1 != want.AddressLine1 || got.AddressLine2 != want.AddressLine2 ||
+		got.City != want.City || got.Region != want.Region || got.Postcode != want.Postcode || got.Country != want.Country ||
+		got.TermsDays != want.TermsDays {
+		t.Errorf("kept %+v", got)
+	}
+	if !slices.Equal(got.SendTo, []string{"office@harborpine.example", "Jamie.Cole@bookkeeping.example"}) {
+		t.Errorf("send to %q", got.SendTo)
+	}
+	if got.Place() != "Portland, ME" {
+		t.Errorf("place %q", got.Place())
+	}
+}
+
+// What the form gets wrong is refused, naming the field, before anything is
+// written.
+func TestAddRefusesWhatTheFormGotWrong(t *testing.T) {
+	long := strings.Repeat("x", 256)
+	tooLongAddress := strings.Repeat("a", 250) + "@b.co"
+	var many []string
+	for i := range 21 {
+		many = append(many, "billing"+strings.Repeat("x", i)+"@example.com")
+	}
+	tests := []struct {
+		name  string
+		edit  func(*customers.Input)
+		rules func() *rules
+		field string
+		says  string
+	}{
+		{"no name", func(in *customers.Input) { in.Name = "   " }, oneCurrency, "name", "needs a name"},
+		{"a name too long", func(in *customers.Input) { in.Name = long }, oneCurrency, "name", "too long"},
+		{"a name that is not text", func(in *customers.Input) { in.Name = "Harbor \xff" }, oneCurrency, "name", "not text"},
+		{"a contact too long", func(in *customers.Input) { in.Contact = long }, oneCurrency, "contact", "too long"},
+		{"no email", func(in *customers.Input) { in.Email = " " }, oneCurrency, "email", "needs an email address"},
+		{"a name with the address", func(in *customers.Input) { in.Email = "Dana <office@harborpine.example>" }, oneCurrency, "email", "is not an email address"},
+		{"an address with no dot in its domain", func(in *customers.Input) { in.Email = "office@harborpine" }, oneCurrency, "email", "is not an email address"},
+		{"an address too long to deliver", func(in *customers.Input) { in.Email = tooLongAddress }, oneCurrency, "email", "too long to be delivered"},
+		{"an address to send to that is not one", func(in *customers.Input) { in.SendTo = []string{"front desk"} }, oneCurrency, "send_to", "is not an email address"},
+		{"too many to send to", func(in *customers.Input) { in.SendTo = many }, oneCurrency, "send_to", "20 addresses at most"},
+		{"a phone too long", func(in *customers.Input) { in.Phone = long }, oneCurrency, "phone", "too long"},
+		{"a tax ID too long", func(in *customers.Input) { in.TaxID = long }, oneCurrency, "tax_id", "too long"},
+		{"an address line too long", func(in *customers.Input) { in.Address.Line1 = long }, oneCurrency, "address_line1", "too long"},
+		{"a second line too long", func(in *customers.Input) { in.Address.Line2 = long }, oneCurrency, "address_line2", "too long"},
+		{"a city too long", func(in *customers.Input) { in.Address.City = long }, oneCurrency, "city", "too long"},
+		{"a state too long", func(in *customers.Input) { in.Address.Region = long }, oneCurrency, "region", "too long"},
+		{"a postcode too long", func(in *customers.Input) { in.Address.Postcode = long }, oneCurrency, "postcode", "too long"},
+		{"a country nobody knows", func(in *customers.Input) { in.Address.Country = "Narnia" }, oneCurrency, "country", "no country"},
+		{"terms before receipt", func(in *customers.Input) { in.TermsDays = ptr(-1) }, oneCurrency, "terms_days", "from 0 days"},
+		{"terms over a year", func(in *customers.Input) { in.TermsDays = ptr(366) }, oneCurrency, "terms_days", "from 0 days"},
+		{"a currency of its own, when everyone has one", func(in *customers.Input) { in.Currency = "CAD" }, oneCurrency, "currency", "billed in USD"},
+		{"a currency not offered", func(in *customers.Input) { in.Currency = "EUR" }, choosing, "currency", "not one of the currencies offered"},
+		{"a language BillCycle does not write", func(in *customers.Input) { in.Language = "tlh" }, oneCurrency, "language", "does not write in"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t, tt.rules())
+			in := harbor()
+			tt.edit(&in)
+			_, err := w.svc.Add(t.Context(), sam, in)
+			e, field := refusal(t, err)
+			if e.Code != apierr.CodeValidation || field != tt.field || !strings.Contains(e.Message, tt.says) {
+				t.Fatalf("Add = %v (field %q), want %q refused, saying %q", err, field, tt.field, tt.says)
+			}
+			if n := len(w.entries(t)); n != 0 {
+				t.Errorf("%d entries after a refusal", n)
+			}
+		})
+	}
+}
+
+// When customers choose their currency, staff can choose one of those
+// offered for a new customer, in any case.
+func TestAddInACurrencyOffered(t *testing.T) {
+	w := newWorld(t, choosing())
+	in := harbor()
+	in.Currency = " cad "
+	if c := w.add(t, in); c.Currency != "CAD" {
+		t.Errorf("currency %q, want CAD", c.Currency)
+	}
+}
+
+// A name or an email another customer has, in any case or spacing, is
+// caught: as the form asks, and on saving. The refusal names the customer
+// who has it, who added them and when, for the form to offer them instead.
+func TestAClashIsCaught(t *testing.T) {
+	w := newWorld(t, oneCurrency())
+	first := w.add(t, customers.Input{Name: "Café Ortíz", Email: "dana@cafe.example"})
+	other := w.add(t, customers.Input{Name: "Juniper Ridge Veterinary", Email: "billing@juniper.example"})
+
+	tests := []struct {
+		name   string
+		in     customers.Input
+		fields []string
+		says   string
+	}{
+		// "Café" with its é as e and an accent, in capitals, spaced apart.
+		{"the name", customers.Input{Name: " CAFÉ   ortíz ", Email: "new@cafe.example"}, []string{"name"}, "A customer has this name."},
+		{"the email", customers.Input{Name: "Cafe Two", Email: "DANA@cafe.example"}, []string{"email"}, "Used by Café Ortíz."},
+		{"both, with two customers", customers.Input{Name: "Café Ortíz", Email: "billing@juniper.example"}, []string{"name", "email"}, "A customer has this name."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			found, err := w.svc.Check(t.Context(), tt.in.Name, tt.in.Email, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var fields []string
+			for _, c := range found {
+				fields = append(fields, c.Field)
+			}
+			if !slices.Equal(fields, tt.fields) {
+				t.Errorf("Check found %q, want %q", fields, tt.fields)
+			}
+
+			_, err = w.svc.Add(t.Context(), sam, tt.in)
+			e, field := refusal(t, err)
+			if e.Code != apierr.CodeConflict || e.Message != tt.says || field != tt.fields[0] {
+				t.Fatalf("Add = %v, want a conflict over %s saying %q", err, tt.fields[0], tt.says)
+			}
+			b, _ := json.Marshal(e.Details["clashes"])
+			clash := `{"added_at":"2026-12-07T00:05:00Z","added_by":"Sam Ortiz","field":"name","name":"Café Ortíz","slug":"cafe-ortiz"}`
+			if tt.fields[0] == "email" {
+				clash = strings.Replace(clash, `"field":"name"`, `"field":"email"`, 1)
+			}
+			if !strings.Contains(string(b), clash) {
+				t.Errorf("clashes %s, want %s among them", b, clash)
+			}
+		})
+	}
+
+	t.Run("not with itself", func(t *testing.T) {
+		found, err := w.svc.Check(t.Context(), first.Name, first.Email, first.ID)
+		if err != nil || len(found) != 0 {
+			t.Errorf("Check of a customer's own name and email = %v, %v, want nothing", found, err)
+		}
+	})
+	t.Run("nothing asked", func(t *testing.T) {
+		found, err := w.svc.Check(t.Context(), " ", "", 0)
+		if err != nil || len(found) != 0 {
+			t.Errorf("Check of nothing = %v, %v, want nothing", found, err)
+		}
+	})
+	if n := len(w.entries(t)); n != 2 {
+		t.Errorf("%d entries, want the two customers added (%s, %s)", n, first.Name, other.Name)
+	}
+}
+
+// A customer's address name comes from its name, and is one customer's: a
+// second whose name makes the same one gets the next number, and neither
+// takes one of admin's own addresses.
+func TestEachCustomerHasAnAddressOfItsOwn(t *testing.T) {
+	w := newWorld(t, oneCurrency())
+	tests := []struct{ name, slug string }{
+		{"Harbor & Pine Dental", "harbor-pine-dental"},
+		{"Harbor Pine Dental", "harbor-pine-dental-2"},
+		{"Harbor -- Pine -- Dental!", "harbor-pine-dental-3"},
+		{"Café Ortíz", "cafe-ortiz"},
+		{"New", "new-2"},
+		{"Checks", "checks-2"},
+		{"Choices", "choices-2"},
+		{"東京", "customer"},
+		{"大阪", "customer-2"},
+		{"3M Company", "3m-company"},
+		{strings.Repeat("Long name ", 20), strings.TrimSuffix(strings.Repeat("long-name-", 8), "-")},
+	}
+	for i, tt := range tests {
+		c := w.add(t, customers.Input{Name: tt.name, Email: strings.Repeat("a", i+1) + "@example.com"})
+		if c.Slug != tt.slug {
+			t.Errorf("%q has the address %q, want %q", tt.name, c.Slug, tt.slug)
+		}
+		if got, err := w.svc.Get(t.Context(), tt.slug); err != nil || got.ID != c.ID {
+			t.Errorf("Get(%q) = %v, %v, want %q", tt.slug, got, err, tt.name)
+		}
+	}
+	_, err := w.svc.Get(t.Context(), "nobody")
+	if e, _ := refusal(t, err); e.Code != apierr.CodeNotFound || e.Message != `There is no customer "nobody".` {
+		t.Errorf("Get of nobody = %v", err)
+	}
+}
+
+// Changing a customer saves the form over them, keeps their address name,
+// and says on Activity which fields changed. Saving with nothing changed
+// writes nothing.
+func TestChangeACustomer(t *testing.T) {
+	w := newWorld(t, oneCurrency())
+	c := w.add(t, harbor())
+	w.clock = now.Add(time.Hour)
+
+	in := harbor()
+	in.Name, in.Contact = "Harbor and Pine Dental", "Dana Whitfield"
+	in.Address = customers.Address{City: "Portland", Region: "ME", Country: "US"}
+	in.TermsDays = ptr(15)
+	got, err := w.svc.Change(t.Context(), sam, c.Slug, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Slug != "harbor-pine-dental" || got.Name != "Harbor and Pine Dental" || got.NameKey != "harbor and pine dental" ||
+		got.TermsDays != 15 || !got.UpdatedAt.Equal(w.clock) || !got.CreatedAt.Equal(now) || got.Since != "2026-12-06" {
+		t.Errorf("changed %+v", got)
+	}
+	if stored := w.stored(t, c.ID); stored.Contact != "Dana Whitfield" || stored.City != "Portland" {
+		t.Errorf("stored %+v", stored)
+	}
+	entries := w.entries(t)
+	last := entries[len(entries)-1]
+	if last.Action != customers.ActionChanged || *last.CustomerID != c.ID ||
+		last.Details != `{"fields":["name","contact","address","terms_days"],"name":"Harbor and Pine Dental"}` {
+		t.Errorf("entry %+v", last)
+	}
+
+	// The same form again, with the terms and currency left out: nothing
+	// changes, and nothing is written.
+	in.TermsDays, in.Currency, in.Language = nil, "", ""
+	if _, err := w.svc.Change(t.Context(), sam, c.Slug, in); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(w.entries(t)); n != len(entries) {
+		t.Errorf("%d entries after saving nothing new, want %d", n, len(entries))
+	}
+}
+
+// Every field the trail names is one the form can change.
+func TestChangeNamesEachField(t *testing.T) {
+	tests := []struct {
+		field string
+		edit  func(*customers.Input)
+	}{
+		// The chips still hold the old address, as the form shows them.
+		{"email", func(in *customers.Input) {
+			in.Email, in.SendTo = "billing@harborpine.example", []string{"office@harborpine.example"}
+		}},
+		{"send_to", func(in *customers.Input) {
+			in.SendTo = []string{"office@harborpine.example", "front@harborpine.example"}
+		}},
+		{"phone", func(in *customers.Input) { in.Phone = "207-555-0148" }},
+		{"tax_id", func(in *customers.Input) { in.TaxID = "01-2345678" }},
+		{"currency", func(in *customers.Input) { in.Currency = "CAD" }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.field, func(t *testing.T) {
+			w := newWorld(t, choosing())
+			c := w.add(t, harbor())
+			in := harbor()
+			tt.edit(&in)
+			if _, err := w.svc.Change(t.Context(), sam, c.Slug, in); err != nil {
+				t.Fatal(err)
+			}
+			entries := w.entries(t)
+			var d struct{ Fields []string }
+			if err := json.Unmarshal([]byte(entries[len(entries)-1].Details), &d); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(d.Fields, []string{tt.field}) {
+				t.Errorf("fields %q, want %q", d.Fields, tt.field)
+			}
+		})
+	}
+}
+
+// A change is refused for what the form gets wrong, for a name or an email
+// another customer has, and for a currency the business does not let staff
+// choose; a customer nobody has is not found.
+func TestChangeRefuses(t *testing.T) {
+	w := newWorld(t, oneCurrency())
+	c := w.add(t, harbor())
+	other := w.add(t, customers.Input{Name: "Juniper Ridge Veterinary", Email: "billing@juniper.example"})
+	tests := []struct {
+		name  string
+		slug  string
+		edit  func(*customers.Input)
+		code  apierr.Code
+		field string
+		says  string
+	}{
+		{"a name another has", c.Slug, func(in *customers.Input) { in.Name = other.Name }, apierr.CodeConflict, "name", "A customer has this name."},
+		{"an email another has", c.Slug, func(in *customers.Input) { in.Email = other.Email }, apierr.CodeConflict, "email", "Used by Juniper Ridge Veterinary."},
+		{"a currency of its own", c.Slug, func(in *customers.Input) { in.Currency = "CAD" }, apierr.CodeValidation, "currency", "billed in USD"},
+		{"no name", c.Slug, func(in *customers.Input) { in.Name = "" }, apierr.CodeValidation, "name", "needs a name"},
+		{"a customer nobody has", "nobody", func(*customers.Input) {}, apierr.CodeNotFound, "", "There is no customer"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			in := harbor()
+			tt.edit(&in)
+			_, err := w.svc.Change(t.Context(), sam, tt.slug, in)
+			e, field := refusal(t, err)
+			if e.Code != tt.code || field != tt.field || !strings.Contains(e.Message, tt.says) {
+				t.Fatalf("Change = %v (field %q), want %s over %q saying %q", err, field, tt.code, tt.field, tt.says)
+			}
+		})
+	}
+	if stored := w.stored(t, c.ID); stored.Name != "Harbor & Pine Dental" || stored.Email != "office@harborpine.example" {
+		t.Errorf("after the refusals %+v", stored)
+	}
+	if n := len(w.entries(t)); n != 2 {
+		t.Errorf("%d entries, want the two adds alone", n)
+	}
+}
+
+// A customer billed in a currency the business no longer lets staff choose,
+// from when customers chose, keeps it when the form is saved with it.
+func TestChangeKeepsACurrencyChosenBefore(t *testing.T) {
+	st := choosing()
+	w := newWorld(t, st)
+	in := harbor()
+	in.Currency = "CAD"
+	c := w.add(t, in)
+	st.v.General.CustomersChoose = false
+	in.Phone = "207-555-0148"
+	got, err := w.svc.Change(t.Context(), sam, c.Slug, in)
+	if err != nil || got.Currency != "CAD" {
+		t.Fatalf("Change = %+v, %v, want it in CAD still", got, err)
+	}
+}
+
+// Archiving takes a customer off the lists and restoring puts them back,
+// each said on Activity once; doing either twice does nothing the second
+// time.
+func TestArchiveAndRestore(t *testing.T) {
+	w := newWorld(t, oneCurrency())
+	c := w.add(t, harbor())
+	w.clock = now.Add(time.Hour)
+
+	for range 2 {
+		got, err := w.svc.Archive(t.Context(), sam, c.Slug)
+		if err != nil || got.ArchivedAt == nil || !got.ArchivedAt.Equal(w.clock) || !got.Archived() {
+			t.Fatalf("Archive = %+v, %v", got, err)
+		}
+	}
+	if stored := w.stored(t, c.ID); stored.ArchivedAt == nil || !stored.UpdatedAt.Equal(w.clock) {
+		t.Errorf("stored %+v", stored)
+	}
+	for range 2 {
+		got, err := w.svc.Restore(t.Context(), sam, c.Slug)
+		if err != nil || got.ArchivedAt != nil {
+			t.Fatalf("Restore = %+v, %v", got, err)
+		}
+	}
+	var actions []string
+	for _, e := range w.entries(t) {
+		actions = append(actions, e.Action)
+	}
+	if want := []string{customers.ActionAdded, customers.ActionArchived, customers.ActionRestored}; !slices.Equal(actions, want) {
+		t.Errorf("actions %q, want %q", actions, want)
+	}
+	if _, err := w.svc.Archive(t.Context(), sam, "nobody"); err == nil {
+		t.Error("archived a customer nobody has")
+	}
+}

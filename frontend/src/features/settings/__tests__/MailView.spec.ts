@@ -65,6 +65,7 @@ function view(
     ],
     health,
     debug_ends_at: null,
+    in_use: { currencies: {}, languages: {} },
   };
 }
 // No server yet: email waits in the outbox.

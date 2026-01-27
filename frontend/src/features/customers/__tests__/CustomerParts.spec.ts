@@ -1,0 +1,256 @@
+// SPDX-License-Identifier: Apache-2.0
+import { flushPromises, mount } from "@vue/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter } from "vue-router";
+
+import { json } from "@/__tests__/staff";
+import CustomerActivity from "@/features/customers/components/CustomerActivity.vue";
+import CustomerDetails from "@/features/customers/components/CustomerDetails.vue";
+import CustomerNotes from "@/features/customers/components/CustomerNotes.vue";
+import CustomerTable from "@/features/customers/components/CustomerTable.vue";
+
+import { entry, harbor, juniper, notes } from "./customers";
+
+const fetchMock = vi.fn<typeof fetch>();
+beforeEach(() => vi.stubGlobal("fetch", fetchMock));
+afterEach(() => {
+  fetchMock.mockReset();
+  vi.unstubAllGlobals();
+});
+
+const Blank = { template: "<p>page</p>" };
+function makeRouter() {
+  return createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/customers", name: "admin-customers", component: Blank },
+      { path: "/customers/:slug", name: "admin-customer", component: Blank },
+      { path: "/customers/:slug/edit", name: "admin-customer-edit", component: Blank },
+    ],
+  });
+}
+
+describe("a list of customers", () => {
+  it("shows each one's tile, name, contact and town, and opens them from anywhere on the row", async () => {
+    const router = makeRouter();
+    const wrapper = mount(CustomerTable, {
+      props: { customers: [harbor, juniper], empty: "" },
+      global: { plugins: [router] },
+    });
+    const rows = wrapper.findAll("tbody tr");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.find(".bc-org").text()).toBe("HP");
+    expect(rows[0]!.find("a").text()).toBe("Harbor & Pine Dental");
+    expect(rows[0]!.find("a").attributes("href")).toBe("/customers/harbor-pine-dental");
+    expect(rows[0]!.find(".bc-cell-sub").text()).toBe("Dana Whitfield · Portland, ME");
+    expect(rows[1]!.find(".bc-cell-sub").exists()).toBe(false);
+    await rows[1]!.find("td").trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.params.slug).toBe("juniper-ridge-veterinary");
+  });
+
+  it("leaves a click on the name to the link", async () => {
+    const router = makeRouter();
+    const push = vi.spyOn(router, "push");
+    const wrapper = mount(CustomerTable, { props: { customers: [harbor], empty: "" }, global: { plugins: [router] } });
+    await wrapper.find("a").trigger("click");
+    expect(push).toHaveBeenCalledTimes(1);
+  });
+
+  it("says why it is empty", () => {
+    const wrapper = mount(CustomerTable, {
+      props: { customers: [], empty: "No customer matches “nobody”." },
+      global: { plugins: [makeRouter()] },
+    });
+    expect(wrapper.find("tbody").text()).toBe("No customer matches “nobody”.");
+  });
+});
+
+describe("a customer's details", () => {
+  it("say who to deal with, where they are, how they are billed and who gets the invoices", () => {
+    const wrapper = mount(CustomerDetails, {
+      props: { customer: harbor, canEdit: true },
+      global: { plugins: [makeRouter()] },
+    });
+    const facts = Object.fromEntries(
+      wrapper.findAll("dt").map((dt, i) => [dt.text(), wrapper.findAll("dd")[i]!.text()]),
+    );
+    expect(facts).toEqual({
+      Contact: "Dana Whitfield",
+      Phone: "(207) 555-0186",
+      Address: "88 Commercial StreetSuite 2Portland, ME 04101United States",
+      "Tax ID": "47-2918360",
+      Terms: "Net 15",
+      Currency: "US dollar (USD)",
+      Language: "English",
+    });
+    expect(wrapper.findAll(".small .d-block").map((s) => s.text())).toEqual([
+      "billing@harborpine.example",
+      "dana@harborpine.example",
+    ]);
+    expect(wrapper.find(".bc-acts a").attributes("href")).toBe("/customers/harbor-pine-dental/edit");
+  });
+
+  it("leave out the phone and the tax ID when there are none, say a dash for what is missing, and have no Edit for a viewer", () => {
+    const wrapper = mount(CustomerDetails, {
+      props: { customer: juniper, canEdit: false },
+      global: { plugins: [makeRouter()] },
+    });
+    expect(wrapper.findAll("dt").map((dt) => dt.text())).toEqual([
+      "Contact",
+      "Address",
+      "Terms",
+      "Currency",
+      "Language",
+    ]);
+    expect(wrapper.findAll("dd").map((dd) => dd.text())).toEqual([
+      "—",
+      "—",
+      "Due on receipt",
+      "US dollar (USD)",
+      "English",
+    ]);
+    expect(wrapper.find(".bc-acts").exists()).toBe(false);
+  });
+
+  it("say a currency and a language the words have no name for by their codes", () => {
+    const wrapper = mount(CustomerDetails, {
+      props: { customer: { ...juniper, currency: "XTS", language: "tlh", country: "ZZ" }, canEdit: false },
+      global: { plugins: [makeRouter()] },
+    });
+    const dd = wrapper.findAll("dd").map((d) => d.text());
+    expect(dd).toContain("XTS");
+    expect(dd).toContain("tlh");
+  });
+});
+
+describe("what happened with a customer", () => {
+  it("says each thing in words, with who did it in bold unless it was the customer", () => {
+    const wrapper = mount(CustomerActivity, {
+      props: {
+        entries: [
+          entry(7, "customers.note_pinned", { details: { note: "Call Dana first." } }),
+          entry(6, "customers.changed", { details: { fields: ["address", "terms_days", "send_to", "mystery", 3] } }),
+          entry(5, "customers.restored"),
+          entry(4, "customers.archived"),
+          entry(3, "customers.portal_signed_in", { actor_kind: "customer", actor_name: "Dana Whitfield" }),
+          entry(2, "staff.added", { actor_kind: "system", actor_name: "BillCycle" }),
+          entry(1, "customers.added"),
+        ],
+      },
+    });
+    const items = wrapper.findAll("li");
+    const said = (li: (typeof items)[number]): string =>
+      li.text().replace(li.find(".when").text(), "").replace(/\s+/g, " ");
+    expect(items.map(said)).toEqual([
+      "Sam Ortiz pinned a note: “Call Dana first.”",
+      "Sam Ortiz changed the address, terms, invoice recipients, and mystery",
+      "Sam Ortiz brought the customer back",
+      "Sam Ortiz archived the customer",
+      "Dana Whitfield: customers.portal_signed_in",
+      "BillCycle: staff.added",
+      "Sam Ortiz added the customer",
+    ]);
+    expect(items[0]!.find("b").text()).toBe("Sam Ortiz");
+    expect(items[4]!.find("b").exists()).toBe(false);
+    expect(items[5]!.find("b").text()).toBe("BillCycle");
+    expect(items.map((li) => li.classes().join(" "))).toEqual(["", "", "ok", "warn", "", "", "ok"]);
+    expect(items[0]!.find(".when").text()).toMatch(/^\p{Lu}.*, \d{1,2}:\d{2}\s[AP]M$/u);
+  });
+
+  it("says a change that names no fields, and a note entry without its note, with what it has", () => {
+    const wrapper = mount(CustomerActivity, {
+      props: { entries: [entry(2, "customers.note_added", { details: { note: 12 } }), entry(1, "customers.changed")] },
+    });
+    const items = wrapper.findAll("li");
+    expect(items[0]!.text()).toContain("Sam Ortiz wrote a note: “”");
+    expect(items[1]!.text()).toContain("Sam Ortiz changed the");
+  });
+});
+
+describe("the notes on a customer", () => {
+  it("shows the pinned first with its chip, and lets an editor write one, pin one and let one go", async () => {
+    fetchMock.mockResolvedValueOnce(json({ items: notes }));
+    const wrapper = mount(CustomerNotes, { props: { slug: harbor.slug, canEdit: true } });
+    await flushPromises();
+    expect(fetchMock.mock.calls[0]![0]).toBe("/api/v1/admin/customers/harbor-pine-dental/notes");
+    const items = wrapper.findAll("li");
+    expect(items).toHaveLength(2);
+    expect(items[0]!.text()).toContain("Sam Ortiz");
+    expect(items[0]!.text()).toContain("Pinned");
+    expect(items[0]!.find(".bc-note").text()).toBe("Call Dana before any on-site visit.");
+    expect(items[0]!.find("button").text()).toBe("Unpin");
+    expect(items[0]!.find("button").attributes("title")).toBe("Let it go from the top");
+    expect(items[1]!.find("button").text()).toBe("Pin");
+    expect(items[1]!.find("button").attributes("title")).toBe("Pin to the top");
+
+    expect(wrapper.find("button[type=submit]").attributes("disabled")).toBeUndefined();
+    await wrapper.find("textarea").setValue("Pays by check.");
+    fetchMock.mockResolvedValueOnce(
+      json(
+        { id: 3, author_name: "Sam Ortiz", body: "Pays by check.", pinned: false, created_at: "2026-12-07T16:00:00Z" },
+        201,
+      ),
+    );
+    fetchMock.mockResolvedValueOnce(json({ items: notes }));
+    await wrapper.find("form").trigger("submit");
+    await flushPromises();
+    const [path, init] = fetchMock.mock.calls[1]!;
+    expect([path, init?.method, init?.body]).toEqual([
+      "/api/v1/admin/customers/harbor-pine-dental/notes",
+      "POST",
+      JSON.stringify({ body: "Pays by check." }),
+    ]);
+    expect((wrapper.find("textarea").element as HTMLTextAreaElement).value).toBe("");
+    expect(wrapper.emitted("changed")).toHaveLength(1);
+
+    fetchMock.mockResolvedValueOnce(json({ ...notes[1], pinned: true }));
+    fetchMock.mockResolvedValueOnce(json({ items: notes }));
+    await wrapper.findAll("li")[1]!.find("button").trigger("click");
+    await flushPromises();
+    const [pinPath, pinInit] = fetchMock.mock.calls[3]!;
+    expect([pinPath, pinInit?.method, pinInit?.body]).toEqual([
+      "/api/v1/admin/customers/harbor-pine-dental/notes/1",
+      "PATCH",
+      JSON.stringify({ pinned: true }),
+    ]);
+    expect(wrapper.emitted("changed")).toHaveLength(2);
+  });
+
+  it("says what the server refused under the box, and when pinning failed", async () => {
+    fetchMock.mockResolvedValueOnce(json({ items: notes }));
+    const wrapper = mount(CustomerNotes, { props: { slug: harbor.slug, canEdit: true } });
+    await flushPromises();
+    fetchMock.mockResolvedValueOnce(json({ error: "Write the note first.", code: "validation" }, 422));
+    await wrapper.find("form").trigger("submit");
+    await flushPromises();
+    expect(wrapper.find("textarea").classes()).toContain("is-invalid");
+    expect(wrapper.find(".invalid-feedback").text()).toBe("Write the note first.");
+    fetchMock.mockResolvedValueOnce(json({ error: "Harbor & Pine Dental has no note 1.", code: "not_found" }, 404));
+    await wrapper.findAll("li")[1]!.find("button").trigger("click");
+    await flushPromises();
+    expect(wrapper.find(".alert-danger").text()).toBe("Harbor & Pine Dental has no note 1.");
+  });
+
+  it("shows a viewer the notes without the box or the buttons, says when there are none, and reads another customer's", async () => {
+    fetchMock.mockResolvedValueOnce(json({ items: [notes[1]] }));
+    const wrapper = mount(CustomerNotes, { props: { slug: harbor.slug, canEdit: false } });
+    await flushPromises();
+    expect(wrapper.find("textarea").exists()).toBe(false);
+    expect(wrapper.find("li button").exists()).toBe(false);
+    expect(wrapper.find("li").text()).not.toContain("Pinned");
+    fetchMock.mockResolvedValueOnce(json({ items: [] }));
+    await wrapper.setProps({ slug: juniper.slug });
+    await flushPromises();
+    expect(fetchMock.mock.calls[1]![0]).toBe("/api/v1/admin/customers/juniper-ridge-veterinary/notes");
+    expect(wrapper.text()).toContain("No notes yet.");
+  });
+
+  it("says when the notes could not be read", async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError("offline"));
+    const wrapper = mount(CustomerNotes, { props: { slug: harbor.slug, canEdit: false } });
+    await flushPromises();
+    expect(wrapper.find(".alert-danger").exists()).toBe(true);
+    expect(wrapper.text()).not.toContain("No notes yet.");
+  });
+});

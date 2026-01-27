@@ -152,6 +152,12 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+// The name of a group of facts in a card, such as "Invoices go to", over the facts.
+.bc-label {
+  color: var(--bs-secondary-color);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
 
 // ---- cards: a title row, and rows of facts
 .card-header {
@@ -223,6 +229,37 @@
 .bc-dl dd {
   margin: 0;
   min-width: 0;
+}
+// Facts as lines of a name and its value, the value to the right, each line ruled off from the one above.
+.bc-row-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--bs-border-color);
+}
+.bc-row-line:first-child {
+  border-top: 0;
+}
+
+// The tile of a customer or a business: the mark's tile, with initials in it.
+.bc-org {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 22%;
+  background: var(--bc-subtle);
+  color: var(--bs-body-color);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+.bc-org.lg {
+  width: 52px;
+  height: 52px;
+  font-size: 1rem;
 }
 // A table of what can and cannot be done: its marks are centred under their heads.
 .bc-matrix td,

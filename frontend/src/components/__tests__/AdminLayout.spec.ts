@@ -1,0 +1,162 @@
+// SPDX-License-Identifier: Apache-2.0
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter, type Router } from "vue-router";
+
+import { json, sam } from "@/__tests__/staff";
+import AdminLayout from "@/components/AdminLayout.vue";
+import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
+import { useTitleStore } from "@/stores/title";
+
+const fetchMock = vi.fn<typeof fetch>();
+beforeEach(() => {
+  vi.stubGlobal("fetch", fetchMock);
+  fetchMock.mockImplementation(() => Promise.resolve(json({ name: "", email: "", phone: "", version: "" })));
+});
+let wrapper: VueWrapper | null = null;
+afterEach(() => {
+  wrapper?.unmount();
+  wrapper = null;
+  fetchMock.mockReset();
+  vi.unstubAllGlobals();
+});
+
+const editor: Staff = { ...sam, permissions: ["customers.read", "customers.edit", "records.read", "settings.read"] };
+const viewer: Staff = { ...sam, role: "viewer", permissions: ["customers.read", "records.read"] };
+const staff: Staff = { ...sam, role: "staff", permissions: ["customers.read", "customers.edit"] };
+
+const Page = { template: "<p>page</p>" };
+async function open(at: string, me: Staff): Promise<Router> {
+  useAdminSessionStore().me = me;
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/sign-in", name: "admin-sign-in", component: Page },
+      {
+        path: "/",
+        component: AdminLayout,
+        children: [
+          { path: "", name: "admin-home", component: Page, meta: { title: "home.title" } },
+          { path: "profile", name: "admin-profile", component: Page, meta: { title: "profile.title" } },
+          { path: "emails", name: "admin-emails", component: Page, meta: { title: "emails.title" } },
+          { path: "settings", name: "admin-settings", component: Page, meta: { title: "settings.title" } },
+          { path: "customers", name: "admin-customers", component: Page, meta: { title: "customers.title" } },
+          {
+            path: "customers/new",
+            name: "admin-customer-new",
+            component: Page,
+            meta: { title: "customers.new", crumbs: [{ title: "customers.title", name: "admin-customers" }] },
+          },
+          {
+            path: "customers/:slug",
+            name: "admin-customer",
+            component: Page,
+            meta: { title: "customers.title", crumbs: [{ title: "customers.title", name: "admin-customers" }] },
+          },
+          {
+            path: "customers/:slug/edit",
+            name: "admin-customer-edit",
+            component: Page,
+            meta: { title: "customers.title", crumbs: [{ title: "customers.title", name: "admin-customers" }] },
+          },
+        ],
+      },
+    ],
+  });
+  await router.push(at);
+  wrapper = mount({ template: "<RouterView />" }, { global: { plugins: [router] }, attachTo: document.body });
+  await flushPromises();
+  return router;
+}
+
+const crumbs = () => wrapper!.findAll(".bc-top .breadcrumb-item").map((li) => li.text());
+
+describe("admin's bar", () => {
+  it("ends with the page's title under its route's places", async () => {
+    await open("/customers/new", editor);
+    expect(crumbs()).toEqual(["Customers", "New customer"]);
+    expect(wrapper!.find(".bc-top .breadcrumb-item a").attributes("href")).toBe("/customers");
+    expect(wrapper!.find(".bc-top .breadcrumb-item.active").attributes("aria-current")).toBe("page");
+  });
+
+  it("puts the places a page names between its route's and its own", async () => {
+    await open("/customers/harbor-pine-dental/edit", editor);
+    const titles = useTitleStore();
+    titles.setTrail([
+      { words: "Harbor & Pine Dental", to: { name: "admin-customer", params: { slug: "harbor-pine-dental" } } },
+    ]);
+    titles.setCrumb("Edit");
+    await flushPromises();
+    expect(crumbs()).toEqual(["Customers", "Harbor & Pine Dental", "Edit"]);
+    expect(wrapper!.findAll(".bc-top .breadcrumb-item a").map((a) => a.attributes("href"))).toEqual([
+      "/customers",
+      "/customers/harbor-pine-dental",
+    ]);
+  });
+
+  it("has a New menu with what the person may make, which a key follows while it is open", async () => {
+    const router = await open("/", editor);
+    const button = wrapper!.find(".bc-top .btn-primary");
+    expect(button.text()).toBe("New");
+    expect(button.find(".bc-new-label").exists()).toBe(true);
+    expect(button.attributes("aria-label")).toBe("New");
+    expect(button.element.parentElement!.classList).toContain("ms-auto");
+    const menu = wrapper!.find(".bc-new-menu");
+    expect(menu.find(".dropdown-header").text()).toBe("Create");
+    const item = menu.find("a.dropdown-item");
+    expect(item.text()).toBe("CustomerC");
+    expect(item.attributes("href")).toBe("/customers/new");
+    expect(item.find(".bc-kbd").attributes("aria-hidden")).toBe("true");
+
+    // Closed, a key does nothing.
+    await button.trigger("keydown", { key: "c" });
+    await flushPromises();
+    expect(router.currentRoute.value.name).toBe("admin-home");
+
+    await button.trigger("click");
+    expect(button.attributes("aria-expanded")).toBe("true");
+    await button.trigger("keydown", { key: "c", ctrlKey: true });
+    await button.trigger("keydown", { key: "x" });
+    await flushPromises();
+    expect(router.currentRoute.value.name).toBe("admin-home");
+    await menu.trigger("keydown", { key: "C" });
+    await flushPromises();
+    expect(router.currentRoute.value.name).toBe("admin-customer-new");
+    expect(button.attributes("aria-expanded")).toBe("false");
+  });
+
+  it("has no New menu for a role that may make nothing, and the account pill moves over", async () => {
+    await open("/", viewer);
+    expect(wrapper!.find(".bc-new-menu").exists()).toBe(false);
+    expect(wrapper!.find(".bc-acct").element.parentElement!.classList).toContain("ms-auto");
+  });
+});
+
+// The rail beside the page; the same rail is the panel the menu button opens on a phone.
+describe("admin's rail", () => {
+  const link = (words: string) => wrapper!.findAll(".bc-admin-rail .bc-rail-link").find((a) => a.text() === words);
+
+  it("has Customers under Billing for every role that may see customers, marked anywhere under it", async () => {
+    const router = await open("/customers/harbor-pine-dental/edit", editor);
+    expect(wrapper!.findAll(".bc-admin-rail .bc-rail-group").map((g) => g.text())).toEqual(["Billing", "Records"]);
+    expect(link("Customers")!.attributes("href")).toBe("/customers");
+    expect(link("Customers")!.attributes("aria-current")).toBe("page");
+    await router.push("/customers");
+    await flushPromises();
+    expect(link("Customers")!.attributes("aria-current")).toBe("page");
+    await router.push("/");
+    await flushPromises();
+    expect(link("Customers")!.attributes("aria-current")).toBeUndefined();
+  });
+
+  it("has Billing without Records for Staff", async () => {
+    await open("/", staff);
+    expect(wrapper!.findAll(".bc-admin-rail .bc-rail-group").map((g) => g.text())).toEqual(["Billing"]);
+  });
+
+  it("has neither for somebody who may see no customers and no records", async () => {
+    await open("/", { ...sam, permissions: [] });
+    expect(wrapper!.findAll(".bc-admin-rail .bc-rail-group")).toHaveLength(0);
+    expect(link("Customers")).toBeUndefined();
+  });
+});

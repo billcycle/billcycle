@@ -39,3 +39,10 @@ export function dayAndTime(iso: string, now = new Date()): string {
 function startOfDay(d: Date): number {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 }
+
+// monthAndYear is a day the server sends as a date alone ("2026-12-07"), as the month and year it falls in: "Dec 2026".
+// The day is the business's, not a moment, so it is read as it is written rather than moved into the browser's zone.
+export function monthAndYear(day: string): string {
+  const [year, month] = day.split("-").map(Number);
+  return new Intl.DateTimeFormat(locale(), { month: "short", year: "numeric" }).format(new Date(year!, month! - 1, 1));
+}

@@ -55,7 +55,22 @@ type Activity struct {
 	// RequestID meets the entry with the server's log lines for the same
 	// request.
 	RequestID string `gorm:"column:request_id;size:64;not null"`
+
+	// CustomerID is the customer the entry concerns, if any, so that a
+	// customer's page can list everything that happened with them: their own
+	// changes and those of their invoices alike.
+	CustomerID *uint64 `gorm:"column:customer_id;index:idx_activity_customer_id"`
+	// SubjectKind and SubjectID are what the entry is about ("customer",
+	// 12), for the page to lead to; empty and nil for an entry about nothing
+	// in particular, such as a sign-in.
+	SubjectKind string  `gorm:"column:subject_kind;size:32;not null;default:''"`
+	SubjectID   *uint64 `gorm:"column:subject_id"`
 }
 
 // TableName is the activity table.
 func (Activity) TableName() string { return "activity" }
+
+// The kinds of thing an activity entry can be about.
+const (
+	SubjectCustomer = "customer"
+)

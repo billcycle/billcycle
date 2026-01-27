@@ -48,6 +48,14 @@ export interface Settings {
   // When debug logging goes back to the default level on its own; null when the level is not debug, or debug lasts
   // until it is changed.
   debug_ends_at: string | null;
+  in_use: InUse;
+}
+
+// InUse is how many customers on the lists are billed in each currency and written to in each language, by its code,
+// which General says under each so that whoever changes them knows who they reach. A code no customer has is not there.
+export interface InUse {
+  currencies: Record<string, number>;
+  languages: Record<string, number>;
 }
 
 // Saved is what a save changed, by the settings' own names, the secrets removed because the server they were typed for
