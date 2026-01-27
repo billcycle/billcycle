@@ -32,6 +32,7 @@ release notes from pull request labels, not here.
 * [FEATURE] A customer needs only a name and an email. Invoices can go to other addresses as well, the address is written in its parts, and a name or email another customer already has is caught as it is typed, with a link to that customer.
 * [FEATURE] Archiving a customer takes them off the lists and keeps everything about them. They can be brought back from the Archived tab.
 * [FEATURE] The bar's New menu makes a customer, and C does it while the menu is open.
+* [ENHANCEMENT] Settings › General says how many customers use each currency and language.
 * [ENHANCEMENT] A page somebody's role does not open says so, who they are signed in as and what their role allows, rather than saying the page was not found.
 * [ENHANCEMENT] Signing in, setup and the system's own pages end as drawn, with the business's name and how to reach it or which BillCycle runs, and a single button for the colour mode. Staff sign-in says whose billing it is, admin's rail ends with the version, and admin's account menu holds the colour mode.
 

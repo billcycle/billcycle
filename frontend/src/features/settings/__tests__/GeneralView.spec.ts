@@ -64,6 +64,7 @@ function view(change: Record<string, Partial<Setting>> = {}): Settings {
     ],
     health: { mail: "ok" },
     debug_ends_at: null,
+    in_use: { currencies: {}, languages: {} },
   };
 }
 
@@ -288,5 +289,22 @@ describe("Settings › General", () => {
     expect(language.classes()).toContain("pinned");
     expect(language.get<HTMLFieldSetElement>("fieldset").element.disabled).toBe(true);
     expect(source(w, "Language")).toBe("LANGUAGE Set in the server's environment, so it is changed there");
+  });
+
+  it("says how many customers are billed and written to in each, in the choices' order and then any other", async () => {
+    const w = await open(undefined, {
+      ...view(),
+      in_use: { currencies: { XTS: 1, CAD: 2, USD: 40, EUR: 0 }, languages: { en: 43 } },
+    });
+    expect(row(w, "Currency").text()).toContain(
+      "In use: US dollar · 40 customers, Canadian dollar · 2 customers, XTS · 1 customer",
+    );
+    expect(row(w, "Language").text()).toContain("In use: English · 43 customers");
+  });
+
+  it("says nothing of what is in use while there are no customers, and names a language it has no words for by its code", async () => {
+    const w = await open(undefined, { ...view(), in_use: { currencies: {}, languages: { tlh: 1 } } });
+    expect(row(w, "Currency").text()).not.toContain("In use");
+    expect(row(w, "Language").text()).toContain("In use: tlh · 1 customer");
   });
 });

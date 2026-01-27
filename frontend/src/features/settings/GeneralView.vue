@@ -21,9 +21,9 @@ import { NAMED_ZONES, namedZone, otherZones } from "@/utils/zones";
 // three settings (whether customers choose, the currency, those offered) are one choice. A new time zone is saved once
 // the person has read what moves with it. Admins and Billing change it; the other roles see it.
 //
-// The drawing's counts of customers in each currency and language join when there are customers, and Languages offered
-// joins with the second language.
-const { t, locale } = useI18n();
+// Under the currency and the language, how many customers are billed and written to in each, once there are customers.
+// Languages offered joins with the second language.
+const { t, te, locale } = useI18n();
 const session = useAdminSessionStore();
 const toasts = useToastsStore();
 const form = useSettingsForm("general");
@@ -66,6 +66,32 @@ function said(name: string, value: Value | null | undefined): string {
       return value.split("\n").join(", ") || t("general.none");
   }
 }
+
+// inUse says what the customers on the lists are billed or written to in, counted from them, in the order the choices
+// have them and then any other: "In use: US dollar · 40 customers, Canadian dollar · 2 customers". It says nothing while
+// there are no customers.
+function inUse(counts: Record<string, number> | undefined, order: string[], name: (code: string) => string): string {
+  const n = (code: string): number => counts?.[code] ?? 0;
+  const others = Object.keys(counts ?? {})
+    .filter((code) => !order.includes(code))
+    .sort();
+  const codes = [...order, ...others].filter((code) => n(code) > 0);
+  if (codes.length === 0) {
+    return "";
+  }
+  const each = codes.map((code) => t("general.inUseOne", { name: name(code), n: n(code) }, n(code)));
+  return t("general.inUse", { list: each.join(", ") });
+}
+const currencyInUse = computed(() =>
+  inUse(form.inUse.value?.currencies, choicesOf("currency"), (code) =>
+    te(`currencies.${code}`) ? t(`currencies.${code}`, 1) : code,
+  ),
+);
+const languageInUse = computed(() =>
+  inUse(form.inUse.value?.languages, choicesOf("language"), (code) =>
+    te(`languages.${code}`) ? t(`languages.${code}`) : code,
+  ),
+);
 
 // row is what a row shows of its setting: where its value came from, whether it is changed and not saved, and what the
 // server refused in it.
@@ -358,6 +384,7 @@ async function save(): Promise<void> {
               :describedby="c.describedby"
               :invalid="c.invalid"
             />
+            <div v-if="currencyInUse" class="small text-body-secondary mt-2">{{ currencyInUse }}</div>
           </SettingRow>
           <div v-if="values.customers_choose_currency === true" class="bc-set-pad pb-3">
             <div class="alert alert-info d-flex gap-2 align-items-start mb-0" role="note">
@@ -385,6 +412,7 @@ async function save(): Promise<void> {
                 <option v-for="l in choicesOf('language')" :key="l" :value="l">{{ t(`languages.${l}`) }}</option>
               </select>
             </div>
+            <div v-if="languageInUse" class="small text-body-secondary mt-2">{{ languageInUse }}</div>
           </SettingRow>
           <div v-if="unplaced" class="bc-set-pad py-3 border-top">
             <div class="alert alert-danger mb-0" role="alert">{{ unplaced }}</div>

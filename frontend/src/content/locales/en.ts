@@ -627,6 +627,9 @@ export const en = {
     language: "Language",
     languageHelp: "Of a new customer's documents, emails and portal.",
     languageLabel: "Language for new customers",
+    // How many customers on the lists each currency and language has: "In use: US dollar · 39 customers".
+    inUse: "In use: {list}",
+    inUseOne: "{name} · {n} customers | {name} · {n} customer | {name} · {n} customers",
     // Asked before a new time zone is saved.
     zone: {
       title: "Change the time zone to {zone}?",

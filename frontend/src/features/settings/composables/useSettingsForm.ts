@@ -8,6 +8,7 @@ import {
   saveSection,
   type Changes,
   type Health,
+  type InUse,
   type SectionName,
   type Setting,
   type Settings,
@@ -38,6 +39,9 @@ export interface SettingsForm {
   // debugEndsAt is when debug logging goes back to the default level on its own, as the server last said (Settings ›
   // Server); null when it does not.
   debugEndsAt: ComputedRef<string | null>;
+  // inUse is how many customers are billed in each currency and written to in each language, as the server last said
+  // (Settings › General); null until the settings have been read.
+  inUse: ComputedRef<InUse | null>;
   // cleared are the secrets the last save removed because the server they were typed for changed.
   cleared: Ref<string[]>;
   busy: Ref<boolean>;
@@ -144,6 +148,7 @@ export function useSettingsForm(section: SectionName): SettingsForm {
     changes,
     health: computed(() => view.value?.health ?? null),
     debugEndsAt: computed(() => view.value?.debug_ends_at ?? null),
+    inUse: computed(() => view.value?.in_use ?? null),
     cleared,
     busy,
     refused,
