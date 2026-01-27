@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from "vitest";
 
-import { startSentence } from "@/utils/words";
+import { startSentence, upperFirst } from "@/utils/words";
 
 describe("startSentence", () => {
   it.each([
@@ -21,5 +21,17 @@ describe("startSentence", () => {
     ["", ""],
   ])("starts %j as a sentence", (words, want) => {
     expect(startSentence(words)).toBe(want);
+  });
+});
+
+describe("upperFirst", () => {
+  it.each([
+    ["time zone", "Time zone"],
+    ["currency", "Currency"],
+    ["today", "Today"],
+    ["From name", "From name"],
+    ["", ""],
+  ])("starts %j with a capital", (words, want) => {
+    expect(upperFirst(words)).toBe(want);
   });
 });

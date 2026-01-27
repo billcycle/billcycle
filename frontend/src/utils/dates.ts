@@ -3,6 +3,7 @@
 // "today, 9:12 AM". The server sends every time as an ISO string in UTC.
 
 import { i18n } from "@/i18n";
+import { upperFirst } from "@/utils/words";
 
 function locale(): string {
   return i18n.global.locale.value;
@@ -35,6 +36,43 @@ export function dayAndTime(iso: string, now = new Date()): string {
       : shortDay(iso, now);
   return `${day}, ${timeOfDay(iso)}`;
 }
+
+// dayHeading is a day as a list grouped by day heads its part of it: "Today", "Yesterday", "Monday, Dec 1", with the
+// year when it is not this year's: "Monday, Dec 1, 2025".
+export function dayHeading(iso: string, now = new Date()): string {
+  const d = new Date(iso);
+  const days = Math.round((startOfDay(now) - startOfDay(d)) / 86_400_000);
+  if (days === 0 || days === 1) {
+    return upperFirst(new Intl.RelativeTimeFormat(locale(), { numeric: "auto" }).format(-days, "day"));
+  }
+  return new Intl.DateTimeFormat(locale(), {
+    weekday: "long",
+    month: "short",
+    day: "numeric",
+    year: d.getFullYear() === now.getFullYear() ? undefined : "numeric",
+  }).format(d);
+}
+
+// fullDay is a day written out in full: "Monday, December 7, 2026".
+export function fullDay(iso: string): string {
+  return new Intl.DateTimeFormat(locale(), { weekday: "long", month: "long", day: "numeric", year: "numeric" }).format(
+    new Date(iso),
+  );
+}
+
+// localDay and localTime are a moment as a spreadsheet reads it, in the browser's zone: "2026-12-07" and "14:05". The
+// day is also how a list tells which day a moment falls on, wherever the browser is.
+export function localDay(iso: string): string {
+  const d = new Date(iso);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+export function localTime(iso: string): string {
+  const d = new Date(iso);
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+const pad = (n: number): string => String(n).padStart(2, "0");
 
 function startOfDay(d: Date): number {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();

@@ -8,3 +8,10 @@
 export function startSentence(words: string): string {
   return /^[a-z][^\s.:@]*\s/.test(words) ? words.charAt(0).toUpperCase() + words.slice(1) : words;
 }
+
+// upperFirst is words written here put at the start of a sentence or of a cell: a setting's name ("time zone" is "Time
+// zone"), or a day ("today" is "Today"). Unlike startSentence it is never given the server's words, so nothing in them
+// is a host name to leave as it is.
+export function upperFirst(words: string): string {
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
