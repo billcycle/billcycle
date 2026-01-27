@@ -25,6 +25,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
+	adminactivity "github.com/billcycle/billcycle/api/v1/admin/activity"
 	admincustomers "github.com/billcycle/billcycle/api/v1/admin/customers"
 	"github.com/billcycle/billcycle/api/v1/admin/emails"
 	adminhome "github.com/billcycle/billcycle/api/v1/admin/home"
@@ -37,6 +38,7 @@ import (
 	"github.com/billcycle/billcycle/api/v1/business"
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/middlewares"
+	"github.com/billcycle/billcycle/services/activity"
 	"github.com/billcycle/billcycle/services/customers"
 	"github.com/billcycle/billcycle/services/home"
 	"github.com/billcycle/billcycle/services/mail"
@@ -66,6 +68,8 @@ type Deps struct {
 	Home *home.Service
 	// Customers are the business's customers, and the notes staff keep.
 	Customers *customers.Service
+	// Activity reads the trail of who did what.
+	Activity *activity.Service
 }
 
 // RegisterRoutes mounts every v1 resource on g.
@@ -120,4 +124,5 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	emails.RegisterRoutes(can(staff.SeeRecords), emails.NewHandler(d.Mail))
 	admincustomers.RegisterRoutes(can(staff.SeeCustomers), can(staff.EditCustomers), can(staff.SeeRecords),
 		admincustomers.NewHandler(d.Customers))
+	adminactivity.RegisterRoutes(can(staff.SeeRecords), adminactivity.NewHandler(d.Activity))
 }

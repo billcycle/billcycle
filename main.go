@@ -45,6 +45,7 @@ import (
 	"github.com/billcycle/billcycle/initializers"
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/migrations"
+	"github.com/billcycle/billcycle/services/activity"
 	"github.com/billcycle/billcycle/services/customers"
 	"github.com/billcycle/billcycle/services/home"
 	"github.com/billcycle/billcycle/services/jobs"
@@ -353,6 +354,10 @@ func runContext(ctx context.Context) error {
 	// settings as they stand when each is added.
 	customerService := customers.New(gdb, store, customers.Options{}, log)
 
+	// The trail of who did what, which every service above writes to and
+	// Activity reads.
+	activityService := activity.New(gdb)
+
 	deps := api.Deps{
 		Config:    cfg,
 		Log:       log,
@@ -364,6 +369,7 @@ func runContext(ctx context.Context) error {
 		Status:    serverStatus,
 		Home:      homeService,
 		Customers: customerService,
+		Activity:  activityService,
 	}
 
 	r := newEngine(cfg, log, reg)

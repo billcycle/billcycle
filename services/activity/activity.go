@@ -1,0 +1,124 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Package activity reads the trail: everything staff, customers and BillCycle
+// itself did, as services/audit wrote it, for the Activity page.
+//
+// It only reads. Each entry was written by the service that made the change,
+// in the change's own transaction, and nothing changes or deletes one: the
+// trail is worth something only because nobody can tidy it.
+//
+// Each action belongs to one area of the business, the page's What filter
+// and the chip beside each entry, so that the two always agree. The areas are
+// named here once, rather than worked out from the action's words.
+package activity
+
+import (
+	"slices"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/services/customers"
+	"github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/settings"
+	"github.com/billcycle/billcycle/services/staff"
+)
+
+// The areas of the business an entry can be in, as the page names them.
+const (
+	// AreaSignIns is getting in: signing in, the passwords chosen to do it,
+	// accounts locked against it, and somebody's own account.
+	AreaSignIns = "sign_ins"
+	// AreaSettings is everything under Settings, the team included.
+	AreaSettings = "settings"
+	// AreaCustomers is the customers, and the notes staff keep about them.
+	AreaCustomers = "customers"
+	// AreaOther is an action no area names, which a test keeps from
+	// happening; it is never offered as a filter.
+	AreaOther = "other"
+)
+
+// areas are the areas in the order the page offers them.
+var areas = []string{AreaSignIns, AreaSettings, AreaCustomers}
+
+// actions are every action the trail records, by the area it is in. An
+// action added anywhere in services/ without a line here fails
+// TestEveryActionHasAnArea.
+var actions = map[string]string{
+	staff.ActionSignedIn:        AreaSignIns,
+	staff.ActionLocked:          AreaSignIns,
+	staff.ActionPasswordChosen:  AreaSignIns,
+	staff.ActionPasswordChanged: AreaSignIns,
+	staff.ActionPasswordReset:   AreaSignIns,
+	staff.ActionResetSent:       AreaSignIns,
+	staff.ActionSignedOutOthers: AreaSignIns,
+	staff.ActionProfileChanged:  AreaSignIns,
+
+	// The team is changed in Settings › Team.
+	staff.ActionAdded:        AreaSettings,
+	staff.ActionRoleChanged:  AreaSettings,
+	staff.ActionTemporarySet: AreaSettings,
+	staff.ActionUnlocked:     AreaSettings,
+	staff.ActionTurnedOff:    AreaSettings,
+	staff.ActionTurnedOn:     AreaSettings,
+	settings.ActionChanged:   AreaSettings,
+	mail.ActionTested:        AreaSettings,
+
+	customers.ActionAdded:        AreaCustomers,
+	customers.ActionChanged:      AreaCustomers,
+	customers.ActionArchived:     AreaCustomers,
+	customers.ActionRestored:     AreaCustomers,
+	customers.ActionNoteAdded:    AreaCustomers,
+	customers.ActionNotePinned:   AreaCustomers,
+	customers.ActionNoteUnpinned: AreaCustomers,
+}
+
+// AreaOf is the area an action is in.
+func AreaOf(action string) string {
+	if area, ok := actions[action]; ok {
+		return area
+	}
+	return AreaOther
+}
+
+// Areas are the areas in the order the page offers them.
+func Areas() []string { return slices.Clone(areas) }
+
+// actionsIn are the actions in area, sorted, or nil for no area.
+func actionsIn(area string) []string {
+	var in []string
+	for action, a := range actions {
+		if a == area {
+			in = append(in, action)
+		}
+	}
+	slices.Sort(in)
+	return in
+}
+
+// The Who filter's values for those who are not people. A username cannot
+// hold an @ (services/staff), so neither can be somebody's.
+const (
+	WhoBillCycle = "@billcycle"
+	WhoCustomers = "@customers"
+)
+
+// Service reads the trail.
+type Service struct {
+	db *gorm.DB
+}
+
+// New returns the service.
+func New(gdb *gorm.DB) *Service {
+	return &Service{db: gdb}
+}
