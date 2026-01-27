@@ -28,6 +28,10 @@ release notes from pull request labels, not here.
 * [FEATURE] Home is where signing in lands. On the first day an Admin sees what is left to set up, each step with the button that takes it there.
 * [FEATURE] Setup: on a new install, the setup page makes the first Admin, names the business and sets up mail, for 30 minutes after BillCycle starts. Once they are up, it says how to open it again.
 * [FEATURE] `billcycle setup` asks the setup page's questions on the server, and makes the first Admin with a temporary password.
+* [FEATURE] Customers: everybody the business bills, found by name, contact or email, in name order or the newest first. Each customer's page shows their details, what has happened to them and the notes staff keep about them, which can be pinned to the top.
+* [FEATURE] A customer needs only a name and an email. Invoices can go to other addresses as well, the address is written in its parts, and a name or email another customer already has is caught as it is typed, with a link to that customer.
+* [FEATURE] Archiving a customer takes them off the lists and keeps everything about them. They can be brought back from the Archived tab.
+* [FEATURE] The bar's New menu makes a customer, and C does it while the menu is open.
 * [ENHANCEMENT] A page somebody's role does not open says so, who they are signed in as and what their role allows, rather than saying the page was not found.
 * [ENHANCEMENT] Signing in, setup and the system's own pages end as drawn, with the business's name and how to reach it or which BillCycle runs, and a single button for the colour mode. Staff sign-in says whose billing it is, admin's rail ends with the version, and admin's account menu holds the colour mode.
 

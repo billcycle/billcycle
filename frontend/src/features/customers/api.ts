@@ -1,0 +1,191 @@
+// SPDX-License-Identifier: Apache-2.0
+// The calls the customer pages make, with what they answer (api/v1/admin/customers).
+
+import { call } from "@/api/http";
+
+// Customer is a customer as admin shows them (customerResponse). A customer is addressed by its slug, which never
+// changes once given.
+export interface Customer {
+  slug: string;
+  name: string;
+  contact: string;
+  // The contact's address, where sign-in links and notices go.
+  email: string;
+  // Where invoices go: the email alone, unless others are given.
+  send_to: string[];
+  phone: string;
+  tax_id: string;
+  address_line1: string;
+  address_line2: string;
+  city: string;
+  // The state or region; a US state by its postal code, such as ME.
+  region: string;
+  postcode: string;
+  // A two-letter code, such as US, or "" when none was given.
+  country: string;
+  terms_days: number;
+  currency: string;
+  language: string;
+  // The day they became a customer, such as 2026-12-07, in the business's time zone.
+  since: string;
+  added_by: string;
+  // When they were taken off the lists; null while they are on them.
+  archived_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+// CustomerForm is the customer form as it is sent: every field, each time. Left out, the terms, the currency and the
+// language are kept (a new customer takes the business's); anything else left out is emptied.
+export interface CustomerForm {
+  name: string;
+  contact: string;
+  email: string;
+  send_to: string[];
+  phone: string;
+  tax_id: string;
+  address_line1: string;
+  address_line2: string;
+  city: string;
+  region: string;
+  postcode: string;
+  country: string;
+  terms_days?: number;
+  currency?: string;
+  language?: string;
+}
+
+// Counts are how many customers each tab of the list holds, whatever the search.
+export interface Counts {
+  all: number;
+  archived: number;
+}
+
+// CustomerPage is a page of customers (customersResponse), with each tab's count.
+export interface CustomerPage {
+  items: Customer[];
+  total: number;
+  limit: number;
+  offset: number;
+  counts: Counts;
+}
+
+// Sort is the order of the list: by name, or the customers added last first.
+export type Sort = "name" | "newest";
+
+// Filter is which customers to list: the archived ones (status) or those on the lists, words found in the name, the
+// contact or the email, and the order. limit and offset are the page.
+export interface Filter {
+  status?: "archived";
+  q?: string;
+  sort?: Sort;
+  limit?: number;
+  offset?: number;
+}
+
+// Choices are what the customer form offers (choicesResponse), as the settings stand: the currencies a customer may be
+// billed in (the business's one, or those offered when customers choose), the languages, the terms in days, and the
+// places an address may be. currency, language and terms_days are what a new customer starts with.
+export interface Choices {
+  currencies: string[];
+  choose: boolean;
+  currency: string;
+  languages: string[];
+  language: string;
+  terms: number[];
+  terms_days: number;
+  countries: string[];
+  us_regions: string[];
+}
+
+// Clash is a customer who already has a name or an email typed (clashResponse): the form says so before saving, and a
+// save that clashes is refused with the same in its details.
+export interface Clash {
+  field: "name" | "email";
+  slug: string;
+  name: string;
+  added_by: string;
+  added_at: string;
+}
+
+// Note is a note staff wrote about a customer (noteResponse), which the customer never sees.
+export interface Note {
+  id: number;
+  author_name: string;
+  body: string;
+  pinned: boolean;
+  created_at: string;
+}
+
+// Entry is one thing that happened with a customer (entryResponse): who did it (a member of staff, the customer, or
+// BillCycle itself), what, and what the words for it need.
+export interface Entry {
+  id: number;
+  occurred_at: string;
+  actor_kind: "staff" | "customer" | "system";
+  actor_name: string;
+  action: string;
+  details: Record<string, unknown>;
+}
+
+const path = (slug: string): string => `/admin/customers/${encodeURIComponent(slug)}`;
+
+export function getCustomers(filter: Filter = {}, signal?: AbortSignal): Promise<CustomerPage> {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(filter)) {
+    if (value !== undefined && value !== "") {
+      query.set(key, String(value));
+    }
+  }
+  const qs = query.toString();
+  return call<CustomerPage>("GET", `/admin/customers${qs ? `?${qs}` : ""}`, undefined, signal);
+}
+
+export function getCustomer(slug: string, signal?: AbortSignal): Promise<Customer> {
+  return call<Customer>("GET", path(slug), undefined, signal);
+}
+
+export function getChoices(signal?: AbortSignal): Promise<Choices> {
+  return call<Choices>("GET", "/admin/customers/choices", undefined, signal);
+}
+
+export function addCustomer(form: CustomerForm): Promise<Customer> {
+  return call<Customer>("POST", "/admin/customers", form);
+}
+
+export function saveCustomer(slug: string, form: CustomerForm): Promise<Customer> {
+  return call<Customer>("PUT", path(slug), form);
+}
+
+// checkCustomer asks who already has the name or the email; except is the slug of the customer being changed.
+export function checkCustomer(
+  ask: { name: string; email: string; except?: string },
+  signal?: AbortSignal,
+): Promise<{ clashes: Clash[] }> {
+  return call<{ clashes: Clash[] }>("POST", "/admin/customers/checks", ask, signal);
+}
+
+export function archiveCustomer(slug: string): Promise<Customer> {
+  return call<Customer>("PUT", `${path(slug)}/archive`);
+}
+
+export function restoreCustomer(slug: string): Promise<Customer> {
+  return call<Customer>("DELETE", `${path(slug)}/archive`);
+}
+
+export function getNotes(slug: string, signal?: AbortSignal): Promise<{ items: Note[] }> {
+  return call<{ items: Note[] }>("GET", `${path(slug)}/notes`, undefined, signal);
+}
+
+export function addNote(slug: string, body: string): Promise<Note> {
+  return call<Note>("POST", `${path(slug)}/notes`, { body });
+}
+
+export function pinNote(slug: string, id: number, pinned: boolean): Promise<Note> {
+  return call<Note>("PATCH", `${path(slug)}/notes/${encodeURIComponent(String(id))}`, { pinned });
+}
+
+// getActivity is what happened with the customer, newest first: limit entries, 1 to 100.
+export function getActivity(slug: string, limit: number, signal?: AbortSignal): Promise<{ items: Entry[] }> {
+  return call<{ items: Entry[] }>("GET", `${path(slug)}/activity?limit=${limit}`, undefined, signal);
+}

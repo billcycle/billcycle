@@ -1,0 +1,429 @@
+// SPDX-License-Identifier: Apache-2.0
+import { flushPromises, mount, type DOMWrapper, type VueWrapper } from "@vue/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter, type Router } from "vue-router";
+
+import { json, sam } from "@/__tests__/staff";
+import type { Clash } from "@/features/customers/api";
+import CustomerEditView from "@/features/customers/CustomerEditView.vue";
+import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
+import { useBusinessStore } from "@/stores/business";
+import { useTitleStore } from "@/stores/title";
+import { useToastsStore } from "@/stores/toasts";
+
+import { answer, asked, sent, type Answers } from "./answer";
+import { choices, harbor, juniper } from "./customers";
+
+const fetchMock = vi.fn<typeof fetch>();
+beforeEach(() => vi.stubGlobal("fetch", fetchMock));
+let wrapper: VueWrapper | null = null;
+afterEach(() => {
+  wrapper?.unmount();
+  wrapper = null;
+  fetchMock.mockReset();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+const admin: Staff = { ...sam, permissions: ["customers.read", "customers.edit", "settings.read"] };
+const staff: Staff = { ...sam, role: "staff", permissions: ["customers.read", "customers.edit"] };
+
+const HARBOR = "/admin/customers/harbor-pine-dental";
+const business = { name: "Harbor & Pine", email: "", phone: "", version: "" };
+const answers = (more: Answers = {}): Answers => ({
+  "GET /admin/customers/choices": choices,
+  "GET /admin/business": business,
+  [`GET ${HARBOR}`]: harbor,
+  "POST /admin/customers/checks": { clashes: [] },
+  ...more,
+});
+
+const Blank = { template: "<p>page</p>" };
+async function open(at: string, me: Staff = admin, more: Answers = {}): Promise<Router> {
+  useAdminSessionStore().me = me;
+  useBusinessStore().init("/admin/business");
+  answer(fetchMock, answers(more));
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/customers", name: "admin-customers", component: Blank },
+      { path: "/customers/new", name: "admin-customer-new", component: CustomerEditView },
+      { path: "/customers/:slug", name: "admin-customer", component: Blank },
+      { path: "/customers/:slug/edit", name: "admin-customer-edit", component: CustomerEditView },
+      { path: "/settings/general", name: "admin-settings-general", component: Blank },
+      { path: "/:pathMatch(.*)*", name: "admin-not-found", component: { template: "<p>Page not found</p>" } },
+    ],
+  });
+  await router.push(at);
+  wrapper = mount({ template: "<RouterView />" }, { global: { plugins: [router] }, attachTo: document.body });
+  await flushPromises();
+  return router;
+}
+
+// field is the control a label names.
+function field(label: string): DOMWrapper<HTMLInputElement> {
+  const found = wrapper!.findAll("label").find(
+    (l) =>
+      l
+        .text()
+        .replace(/\s*\*$/, "")
+        .replace(/\s*\(optional\)$/, "") === label,
+  );
+  if (!found) {
+    throw new Error(`no field ${label}`);
+  }
+  return wrapper!.find(`#${CSS.escape(found.attributes("for")!)}`);
+}
+// under is what is said under a field, in its column of the form: its refusal, else its help.
+const under = (label: string): string =>
+  field(label).element.closest("[class^=col]")!.querySelector(".invalid-feedback, .form-text")?.textContent?.trim() ??
+  "";
+const save = () => wrapper!.find(".bc-head button[type=submit]");
+const options = (label: string) =>
+  field(label)
+    .findAll("option")
+    .map((o) => o.text());
+
+describe("the form for a new customer", () => {
+  it("starts with the business's terms, currency and language, and the browser's country", async () => {
+    await open("/customers/new");
+    expect(wrapper!.find("h1").text()).toBe("New customer");
+    expect(wrapper!.find(".bc-sub").text()).toBe("Name and email are all it needs; the rest can come later.");
+    expect(useTitleStore().own).toBe("New customer");
+    expect(useTitleStore().crumb).toBe("");
+    expect(useTitleStore().trail).toEqual([]);
+    expect(wrapper!.find(".bc-head a").attributes("href")).toBe("/customers");
+    expect(save().text()).toBe("Save customer");
+    expect(save().attributes("disabled")).toBeUndefined();
+    expect(field("Payment terms").element.value).toBe("15");
+    expect(options("Payment terms")).toEqual(["Due on receipt", "Net 7", "Net 15", "Net 30", "Net 45", "Net 60"]);
+    expect(field("Currency").element.disabled).toBe(true);
+    expect(options("Currency")).toEqual(["US dollar (USD)"]);
+    expect(under("Currency")).toBe("Harbor & Pine bills everyone in US dollars, as Settings › General has it.");
+    expect(wrapper!.find(".form-text a").attributes("href")).toBe("/settings/general");
+    expect(field("Language").element.value).toBe("en");
+    expect(field("Country").element.value).toBe("US");
+    expect(options("Country")).toEqual(["Not given", "Canada", "United Kingdom", "United States"]);
+    expect(field("State").attributes("list")).toBeDefined();
+    expect(wrapper!.findAll("datalist option").map((o) => o.attributes("value"))).toEqual(["ME", "NH", "VT"]);
+    expect(wrapper!.find("label[for='" + field("ZIP code").attributes("id") + "']").text()).toBe("ZIP code");
+    expect(wrapper!.find(".col-xl-4 h2").text()).toBe("When you save");
+    expect(wrapper!.find(".col-xl-4").text()).toContain("The customer is added, with nothing billed yet.");
+    expect(under("Email")).toBe("The contact's address: sign-in links and notices go here.");
+    expect(field("Send invoices to").attributes("placeholder")).toBe("The email above, or others");
+  });
+
+  it("adds the customer, and goes to their page saying so", async () => {
+    const router = await open("/customers/new", admin, { "POST /admin/customers": () => json(harbor, 201) });
+    await field("Company name").setValue("Harbor & Pine Dental");
+    await field("Contact").setValue("Dana Whitfield");
+    await field("Email").setValue("billing@harborpine.example");
+    await field("Send invoices to").setValue("dana@harborpine.example");
+    await field("Send invoices to").trigger("keydown", { key: "Enter" });
+    expect(field("Send invoices to").attributes("placeholder")).toBe("Add a recipient");
+    await field("Phone").setValue("(207) 555-0186");
+    await field("Tax ID").setValue("47-2918360");
+    await field("Address").setValue("88 Commercial Street");
+    await field("Address line 2").setValue("Suite 2");
+    await field("City").setValue("Portland");
+    await field("State").setValue("ME");
+    await field("ZIP code").setValue("04101");
+    await field("Payment terms").setValue("30");
+    await wrapper!.find("form").trigger("submit");
+    await flushPromises();
+    expect(sent(fetchMock, "POST /admin/customers")).toEqual({
+      name: "Harbor & Pine Dental",
+      contact: "Dana Whitfield",
+      email: "billing@harborpine.example",
+      send_to: ["dana@harborpine.example"],
+      phone: "(207) 555-0186",
+      tax_id: "47-2918360",
+      address_line1: "88 Commercial Street",
+      address_line2: "Suite 2",
+      city: "Portland",
+      region: "ME",
+      postcode: "04101",
+      country: "US",
+      terms_days: 30,
+      language: "en",
+    });
+    expect(router.currentRoute.value.fullPath).toBe("/customers/harbor-pine-dental");
+    expect(useToastsStore().items.map((t) => t.message)).toEqual(["Added Harbor & Pine Dental."]);
+  });
+
+  it("lets staff choose the currency when customers choose, and sends it", async () => {
+    await open("/customers/new", staff, {
+      "GET /admin/customers/choices": { ...choices, choose: true, currencies: ["USD", "CAD", "EUR"] },
+      "POST /admin/customers": () => json(harbor, 201),
+    });
+    expect(field("Currency").element.disabled).toBe(false);
+    expect(options("Currency")).toEqual(["US dollar (USD)", "Canadian dollar (CAD)", "Euro (EUR)"]);
+    expect(under("Currency")).toBe(
+      "Their invoices are in it. The customer can choose another in the portal until their first invoice; nothing is converted.",
+    );
+    await field("Company name").setValue("Maple Leaf Cafe");
+    await field("Email").setValue("hello@mapleleaf.example");
+    await field("Currency").setValue("CAD");
+    await wrapper!.find("form").trigger("submit");
+    await flushPromises();
+    expect((sent(fetchMock, "POST /admin/customers") as { currency: string }).currency).toBe("CAD");
+  });
+
+  it("names Settings › General without a link for a role that cannot open it, and no business while it has no name", async () => {
+    await open("/customers/new", staff, { "GET /admin/business": { ...business, name: "" } });
+    expect(under("Currency")).toBe("Everyone is billed in US dollars, as Settings › General has it.");
+    expect(wrapper!.find(".form-text a").exists()).toBe(false);
+  });
+
+  it("asks for a state or region and a postcode outside the United States", async () => {
+    await open("/customers/new");
+    await field("Country").setValue("CA");
+    expect(field("State or region").attributes("list")).toBeUndefined();
+    expect(field("Postcode").exists()).toBe(true);
+    expect(wrapper!.find("datalist").exists()).toBe(false);
+  });
+
+  it("leaves the country unset when the browser's is not one an address can be in", async () => {
+    vi.stubGlobal("navigator", { ...navigator, language: "xx" });
+    await open("/customers/new");
+    expect(field("Country").element.value).toBe("");
+  });
+
+  it("says under each field what the server refused in it", async () => {
+    let refusal = { error: "", code: "validation", details: {} as Record<string, unknown> };
+    await open("/customers/new", admin, { "POST /admin/customers": () => json(refusal, 422) });
+    const cases: [string, string, string][] = [
+      ["email", "Email", '"dana@" is not an email address.'],
+      ["send_to", "Send invoices to", '"front@" is not an email address.'],
+      ["name", "Company name", "A customer needs a name."],
+      ["contact", "Contact", "That is too long: 200 characters at most."],
+      ["phone", "Phone", "That is too long: 64 characters at most."],
+      ["tax_id", "Tax ID", "That is not text."],
+      ["address_line1", "Address", "That is too long: 200 characters at most."],
+      ["address_line2", "Address line 2", "That is too long: 200 characters at most."],
+      ["city", "City", "That is too long: 100 characters at most."],
+      ["region", "State", "That is too long: 100 characters at most."],
+      ["postcode", "ZIP code", "That is too long: 20 characters at most."],
+      ["country", "Country", 'There is no country "ZZ".'],
+      ["terms_days", "Payment terms", "Terms are from 0 days (due on receipt) to 365."],
+      ["currency", "Currency", "Every customer is billed in USD, as Settings › General has it."],
+      ["language", "Language", 'BillCycle does not write in "tlh".'],
+    ];
+    for (const [name, label, message] of cases) {
+      refusal = { error: message, code: "validation", details: { field: name } };
+      await wrapper!.find("form").trigger("submit");
+      await flushPromises();
+      expect(under(label), name).toBe(message);
+      // The recipients' box is the chips' frame, not the input typed in.
+      const marked = name === "send_to" ? wrapper!.find(".bc-admin-to") : field(label);
+      expect(marked.classes(), name).toContain("is-invalid");
+    }
+    refusal = { error: "Another customer was saved at the same moment. Save again.", code: "conflict", details: {} };
+    await wrapper!.find("form").trigger("submit");
+    await flushPromises();
+    expect(wrapper!.find(".alert-danger").text()).toBe("Another customer was saved at the same moment. Save again.");
+  });
+
+  it("says over the form who already has the name or the email when a save clashes, and waits for a change", async () => {
+    const clashes: Clash[] = [
+      {
+        field: "name",
+        slug: "harbor-pine-dental",
+        name: "Harbor & Pine Dental",
+        added_by: "Sam Ortiz",
+        added_at: "2026-11-02T14:00:00Z",
+      },
+      {
+        field: "email",
+        slug: "harbor-pine-dental",
+        name: "Harbor & Pine Dental",
+        added_by: "Sam Ortiz",
+        added_at: "2026-11-02T14:00:00Z",
+      },
+    ];
+    await open("/customers/new", admin, {
+      "POST /admin/customers": () =>
+        json({ error: "A customer has this name.", code: "conflict", details: { field: "name", clashes } }, 409),
+    });
+    await wrapper!.find("form").trigger("submit");
+    await flushPromises();
+    expect(wrapper!.find(".alert-warning b").text()).toBe("Harbor & Pine Dental is already a customer.");
+    expect(wrapper!.find(".alert-warning").text()).toContain("with the same name and email.");
+    expect(under("Company name")).toBe("A customer has this name.");
+    expect(under("Email")).toBe("Used by Harbor & Pine Dental.");
+    expect(save().attributes("disabled")).toBeDefined();
+  });
+
+  it("checks the name and the email as they are typed", async () => {
+    await open("/customers/new", admin, {
+      "POST /admin/customers/checks": {
+        clashes: [
+          {
+            field: "email",
+            slug: "harbor-pine-dental",
+            name: "Harbor & Pine Dental",
+            added_by: "Sam Ortiz",
+            added_at: "2026-11-02T14:00:00Z",
+          },
+        ],
+      },
+    });
+    vi.useFakeTimers();
+    await field("Email").setValue("billing@harborpine.example");
+    await vi.advanceTimersByTimeAsync(400);
+    await flushPromises();
+    expect(sent(fetchMock, "POST /admin/customers/checks")).toEqual({ name: "", email: "billing@harborpine.example" });
+    expect(wrapper!.find(".alert-warning").text()).toContain("with the same email.");
+    expect(under("Email")).toBe("Used by Harbor & Pine Dental.");
+    expect(field("Company name").classes()).not.toContain("is-invalid");
+    expect(save().attributes("disabled")).toBeDefined();
+  });
+
+  it("says when what the form offers could not be read, and draws no form", async () => {
+    await open("/customers/new", admin, {
+      "GET /admin/customers/choices": () =>
+        json({ error: "The database is not answering.", code: "internal_error" }, 500),
+    });
+    expect(wrapper!.find(".alert-danger").text()).toBe("The database is not answering.");
+    expect(wrapper!.find("form").exists()).toBe(false);
+    expect(save().attributes("disabled")).toBeDefined();
+  });
+});
+
+describe("the form for a customer being changed", () => {
+  it("is filled in with the customer, under them in the bar", async () => {
+    await open("/customers/harbor-pine-dental/edit");
+    expect(wrapper!.find("h1").text()).toBe("Edit Harbor & Pine Dental");
+    expect(wrapper!.find(".bc-sub").text()).toBe("Customer since Dec 2026");
+    const titles = useTitleStore();
+    expect(titles.own).toBe("Edit Harbor & Pine Dental");
+    expect(titles.crumb).toBe("Edit");
+    expect(titles.trail).toEqual([
+      { words: "Harbor & Pine Dental", to: { name: "admin-customer", params: { slug: "harbor-pine-dental" } } },
+    ]);
+    expect(wrapper!.find(".bc-head a").attributes("href")).toBe("/customers/harbor-pine-dental");
+    expect(save().text()).toBe("Save changes");
+    expect(field("Company name").element.value).toBe("Harbor & Pine Dental");
+    expect(field("Email").element.value).toBe("billing@harborpine.example");
+    expect(wrapper!.findAll(".bc-admin-to .badge").map((b) => b.text())).toEqual([
+      "billing@harborpine.example",
+      "dana@harborpine.example",
+    ]);
+    expect(field("Address line 2").element.value).toBe("Suite 2");
+    expect(field("State").element.value).toBe("ME");
+    expect(field("Payment terms").element.value).toBe("15");
+    const side = wrapper!.find(".col-xl-4");
+    expect(side.find("h2").text()).toBe("Harbor & Pine Dental");
+    expect(side.find(".bc-row-line").text()).toBe("Customer sinceDec 2026");
+    expect(side.find("button").text()).toBe("Archive customer");
+  });
+
+  it("shows no recipients for invoices that go to the email alone, so that they follow it", async () => {
+    await open("/customers/juniper-ridge-veterinary/edit", admin, {
+      "GET /admin/customers/juniper-ridge-veterinary": { ...juniper, terms_days: 10 },
+      "PUT /admin/customers/juniper-ridge-veterinary": juniper,
+    });
+    expect(wrapper!.findAll(".bc-admin-to .badge")).toHaveLength(0);
+    expect(field("Send invoices to").attributes("placeholder")).toBe("The email above, or others");
+    expect(options("Payment terms")).toEqual([
+      "Due on receipt",
+      "Net 7",
+      "Net 10",
+      "Net 15",
+      "Net 30",
+      "Net 45",
+      "Net 60",
+    ]);
+    expect(field("Country").element.value).toBe("");
+    await wrapper!.find("form").trigger("submit");
+    await flushPromises();
+    const body = sent(fetchMock, "PUT /admin/customers/juniper-ridge-veterinary") as Record<string, unknown>;
+    expect(body.send_to).toEqual([]);
+    expect(body.terms_days).toBe(10);
+    expect("currency" in body).toBe(false);
+  });
+
+  it("offers a customer's own currency and language even when the settings no longer do", async () => {
+    await open("/customers/harbor-pine-dental/edit", admin, {
+      [`GET ${HARBOR}`]: { ...harbor, currency: "CAD", language: "fr" },
+    });
+    expect(options("Currency")).toEqual(["Canadian dollar (CAD)", "US dollar (USD)"]);
+    expect(field("Currency").element.value).toBe("CAD");
+    expect(options("Language")).toEqual(["English", "fr"]);
+    expect(field("Language").element.value).toBe("fr");
+  });
+
+  it("saves the changes, and goes back to the customer saying so", async () => {
+    const router = await open("/customers/harbor-pine-dental/edit", admin, {
+      [`PUT ${HARBOR}`]: { ...harbor, contact: "Riley Chen" },
+    });
+    await field("Contact").setValue("Riley Chen");
+    // Save is in the page's head, outside the form it sends.
+    await save().trigger("click");
+    await flushPromises();
+    expect((sent(fetchMock, `PUT ${HARBOR}`) as { contact: string }).contact).toBe("Riley Chen");
+    expect(router.currentRoute.value.fullPath).toBe("/customers/harbor-pine-dental");
+    expect(useToastsStore().items.map((t) => t.message)).toEqual(["Saved Harbor & Pine Dental."]);
+  });
+
+  it("archives the customer, and goes to their page saying how to bring them back", async () => {
+    const router = await open("/customers/harbor-pine-dental/edit", admin, {
+      [`PUT ${HARBOR}/archive`]: { ...harbor, archived_at: "2026-12-07T16:00:00Z" },
+    });
+    await wrapper!.find(".col-xl-4 button").trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/customers/harbor-pine-dental");
+    expect(useToastsStore().items.map((t) => [t.message, t.detail])).toEqual([
+      ["Harbor & Pine Dental is archived.", "It can be brought back from its page."],
+    ]);
+  });
+
+  it("brings an archived customer back from the side, and says when that failed", async () => {
+    let restore = (): Response => json({ error: "You may not do that.", code: "forbidden" }, 403);
+    await open("/customers/harbor-pine-dental/edit", admin, {
+      [`GET ${HARBOR}`]: { ...harbor, archived_at: "2026-12-07T16:00:00Z" },
+      [`DELETE ${HARBOR}/archive`]: () => restore(),
+    });
+    const side = () => wrapper!.find(".col-xl-4");
+    expect(side().text()).toContain("Archived on Dec 7. Bringing them back puts them on the lists again.");
+    await side().find("button").trigger("click");
+    await flushPromises();
+    expect(side().find(".alert-danger").text()).toBe("You may not do that.");
+    restore = () => json(harbor);
+    await side().find("button").trigger("click");
+    await flushPromises();
+    expect(side().find("button").text()).toBe("Archive customer");
+    expect(useToastsStore().items.map((t) => t.message)).toEqual(["Harbor & Pine Dental is back on the lists."]);
+  });
+
+  it("is the not-found page, at the address asked for, for a customer nobody has", async () => {
+    const router = await open("/customers/nobody/edit", admin, {
+      "GET /admin/customers/nobody": () => json({ error: "There is no customer nobody.", code: "not_found" }, 404),
+    });
+    expect(router.currentRoute.value.name).toBe("admin-not-found");
+    expect(router.currentRoute.value.fullPath).toBe("/customers/nobody/edit");
+  });
+
+  it("says when the customer could not be read", async () => {
+    await open("/customers/harbor-pine-dental/edit", admin, {
+      [`GET ${HARBOR}`]: () => json({ error: "The database is not answering.", code: "internal_error" }, 500),
+    });
+    expect(wrapper!.find(".alert-danger").text()).toBe("The database is not answering.");
+    expect(wrapper!.find("form").exists()).toBe(false);
+    expect(wrapper!.find(".bc-sub").exists()).toBe(false);
+  });
+
+  it("starts again for a new customer when New › Customer is followed from the form", async () => {
+    const router = await open("/customers/harbor-pine-dental/edit");
+    await field("Company name").setValue("Harbor & Pine Dental Group");
+    await router.push("/customers/new");
+    await flushPromises();
+    expect(wrapper!.find("h1").text()).toBe("New customer");
+    expect(field("Company name").element.value).toBe("");
+    expect(wrapper!.findAll(".bc-admin-to .badge")).toHaveLength(0);
+    expect(asked(fetchMock).filter((a) => a === "GET /admin/customers/choices")).toHaveLength(1);
+    await router.push("/customers/harbor-pine-dental/edit");
+    await flushPromises();
+    expect(field("Company name").element.value).toBe("Harbor & Pine Dental");
+  });
+});

@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: Apache-2.0
+// Styles for admin's billing pages (customers, and the invoices to come): only what Bootstrap and the shared parts
+// (_parts.scss) have no class for.
+
+// ---- who a customer's invoices go to
+// A field that holds each address as a chip, with room after them to type another. It grows a row at a time as the
+// chips wrap, and a long address is cut short inside its chip rather than widening the field.
+.bc-admin-to {
+  min-height: calc(1.5em + 0.75rem + 2px);
+  padding-top: 0.3rem;
+  padding-bottom: 0.3rem;
+  cursor: text;
+}
+.bc-admin-to .badge {
+  font-size: 0.8125rem;
+  padding: 0.3em 0.45em 0.3em 0.65em;
+}
+.bc-admin-to .btn-close {
+  flex: none;
+  width: 0.6em;
+  height: 0.6em;
+  padding: 0.2em;
+  background-size: 0.6em;
+}
+.bc-admin-to-add {
+  flex: 1 1 8rem;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  padding: 0.1rem 0.25rem;
+  background: transparent;
+  color: var(--bs-body-color);
+}
+.bc-admin-to-add::placeholder {
+  color: var(--bs-secondary-color);
+}
+// The field is drawn focused while its input has the focus, as an input of its own would be.
+.bc-admin-to:focus-within {
+  border-color: $input-focus-border-color;
+  box-shadow: $input-focus-box-shadow;
+}
+
+// ---- a note staff keep about a customer
+// Written in a box of several lines, it keeps its lines as typed, and a long address in it wraps rather than widening
+// the card.
+.bc-note {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}

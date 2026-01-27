@@ -14,8 +14,8 @@ import { useBusinessStore } from "@/stores/business";
 // a phone (AdminLayout).
 //
 // A place is here once its page is built, and only for a role that may open it: Home, above every group, for every
-// role; the drawing's Billing and Work, and the rest of Records, join as their pages do, and Emails' count of failures
-// with Home's Needs attention. The place one is on is marked for a screen reader (aria-current) and drawn with the
+// role; Customers, the first of Billing; Emails, the first of Records. The rest of the drawing's places join as their
+// pages do, and Emails' count of failures with Home's Needs attention. The place one is on is marked for a screen reader (aria-current) and drawn with the
 // mark's pulse beside it.
 //
 // Under Settings, in small grey type, which BillCycle this is and whose, as the drawing has it: what somebody asking for
@@ -24,7 +24,10 @@ const session = useAdminSessionStore();
 const route = useRoute();
 const { t } = useI18n();
 
-const inSettings = computed(() => route.path === "/settings" || route.path.startsWith("/settings/"));
+// A place is the one somebody is on anywhere under it: a customer's page and its form are in Customers.
+const under = (place: string): boolean => route.path === place || route.path.startsWith(`${place}/`);
+const inSettings = computed(() => under("/settings"));
+const inCustomers = computed(() => under("/customers"));
 
 const business = useBusinessStore();
 onMounted(() => void business.load());
@@ -52,6 +55,14 @@ const product = computed(() => {
             <i class="bi bi-house" aria-hidden="true"></i><span>{{ t("admin.homePage") }}</span>
           </a>
         </RouterLink>
+        <template v-if="session.can('customers.read')">
+          <div class="bc-rail-group">{{ t("admin.billing") }}</div>
+          <RouterLink v-slot="{ href, navigate }" :to="{ name: 'admin-customers' }" custom>
+            <a :href="href" class="bc-rail-link" :aria-current="inCustomers ? 'page' : undefined" @click="navigate">
+              <i class="bi bi-people" aria-hidden="true"></i><span>{{ t("admin.customers") }}</span>
+            </a>
+          </RouterLink>
+        </template>
         <template v-if="session.can('records.read')">
           <div class="bc-rail-group">{{ t("admin.records") }}</div>
           <RouterLink v-slot="{ href, navigate }" :to="{ name: 'admin-emails' }" custom>
