@@ -18,12 +18,14 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/billcycle/billcycle/services/activity"
+	"github.com/billcycle/billcycle/testsupport"
 )
 
 // Every action a service records is in an area, so that the page files each
@@ -32,6 +34,22 @@ func TestEveryActionHasAnArea(t *testing.T) {
 	for action, where := range recorded(t) {
 		if activity.AreaOf(action) == activity.AreaOther {
 			t.Errorf("%s (%s) is in no area: give it one in services/activity", action, where)
+		}
+	}
+}
+
+// Every action a service records has words on the Activity page, under its
+// name (activity.entries.staff.signed_in), rather than being said as "did"
+// and its name.
+func TestEveryActionHasWords(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join("..", "..", "frontend", "src", "content", "locales", "en.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	words := testsupport.WordKeys(src)
+	for action, where := range recorded(t) {
+		if !words["activity.entries."+action] {
+			t.Errorf("%s (%s) has no words: give it activity.entries.%s in the interface's words", action, where, action)
 		}
 	}
 }

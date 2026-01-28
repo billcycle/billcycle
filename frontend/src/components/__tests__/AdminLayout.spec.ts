@@ -39,6 +39,7 @@ async function open(at: string, me: Staff): Promise<Router> {
           { path: "", name: "admin-home", component: Page, meta: { title: "home.title" } },
           { path: "profile", name: "admin-profile", component: Page, meta: { title: "profile.title" } },
           { path: "emails", name: "admin-emails", component: Page, meta: { title: "emails.title" } },
+          { path: "activity", name: "admin-activity", component: Page, meta: { title: "activity.title" } },
           { path: "settings", name: "admin-settings", component: Page, meta: { title: "settings.title" } },
           { path: "customers", name: "admin-customers", component: Page, meta: { title: "customers.title" } },
           {
@@ -149,9 +150,24 @@ describe("admin's rail", () => {
     expect(link("Customers")!.attributes("aria-current")).toBeUndefined();
   });
 
+  it("has Emails and Activity under Records for the roles that may see records, each marked on its page", async () => {
+    const router = await open("/activity", viewer);
+    const records = wrapper!.findAll(".bc-admin-rail .bc-rail-link").map((a) => a.text());
+    expect(records.slice(-2)).toEqual(["Emails", "Activity"]);
+    expect(link("Activity")!.attributes("href")).toBe("/activity");
+    expect(link("Activity")!.attributes("aria-current")).toBe("page");
+    expect(link("Activity")!.find(".bi-clock-history").exists()).toBe(true);
+    expect(link("Emails")!.attributes("aria-current")).toBeUndefined();
+    await router.push("/emails");
+    await flushPromises();
+    expect(link("Emails")!.attributes("aria-current")).toBe("page");
+    expect(link("Activity")!.attributes("aria-current")).toBeUndefined();
+  });
+
   it("has Billing without Records for Staff", async () => {
     await open("/", staff);
     expect(wrapper!.findAll(".bc-admin-rail .bc-rail-group").map((g) => g.text())).toEqual(["Billing"]);
+    expect(link("Activity")).toBeUndefined();
   });
 
   it("has neither for somebody who may see no customers and no records", async () => {

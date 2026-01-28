@@ -1,0 +1,294 @@
+// SPDX-License-Identifier: Apache-2.0
+import { useI18n } from "vue-i18n";
+import { useRouter, type RouteLocationRaw } from "vue-router";
+
+import type { Entry } from "@/features/activity/api";
+import { useAdminSessionStore } from "@/stores/adminSession";
+import { writeDate } from "@/utils/dateFormats";
+import { timeOfDay } from "@/utils/dates";
+import { seconds } from "@/utils/durations";
+import { upperFirst } from "@/utils/words";
+import { namedZone } from "@/utils/zones";
+
+// A value an entry's change table shows: what changed, and what it was before and after. A secret is never shown, so
+// for one the row says only that a new one was typed or that it was removed, across both columns.
+export interface Change {
+  what: string;
+  before: string;
+  after: string;
+  secret?: string;
+}
+
+// Where in BillCycle something was done, as an entry opened beside the list says it: "Settings › Team", and the page,
+// for a person who may open it.
+export interface Where {
+  label: string;
+  to: RouteLocationRaw | null;
+}
+
+// The actions an Admin takes on Settings › Team.
+const TEAM = new Set([
+  "staff.added",
+  "staff.role_changed",
+  "staff.temporary_password_set",
+  "staff.unlocked",
+  "staff.turned_off",
+  "staff.turned_on",
+  "staff.reset_sent",
+]);
+
+// What an entry's details hold is whatever its action recorded, so each is read for the type it should be, and taken
+// as missing when it is not.
+const text = (v: unknown): string => (typeof v === "string" ? v : "");
+const count = (v: unknown): number => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : 0);
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x) => typeof x === "string") : []);
+const objects = (v: unknown): Record<string, unknown>[] =>
+  Array.isArray(v)
+    ? v.filter((x): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x))
+    : [];
+
+// useEntryWords says what Activity shows of an entry, from what its action recorded: what was done, written to follow
+// the name of whoever did it ("changed the time zone and date format"); the quiet line under it; the area it is in;
+// where it leads; and, for an entry opened beside the list, where it was done, where from, and each value before and
+// after. The page and its CSV say an entry in the same words.
+//
+// An action with no words of its own yet is said by its name ("did invoices.sent"), and a setting, a field or a role
+// with none by theirs, rather than as a key, so that the trail never loses an entry for want of its words.
+export function useEntryWords() {
+  const { t, te, locale } = useI18n();
+  const router = useRouter();
+  const session = useAdminSessionStore();
+
+  const known = (key: string, otherwise: string): string => (te(key) ? t(key) : otherwise);
+  const and = (words: string[]): string => new Intl.ListFormat(locale.value, { type: "conjunction" }).format(words);
+  const role = (v: unknown): string => known(`roles.${text(v)}`, text(v));
+  const setting = (name: string): string => known(`activity.settings.${name}`, name);
+  const section = (name: string): string => known(`settings.${name}`, name);
+
+  // keypath is the words for the entry's action, which is an area's name and a verb ("staff.signed_in"). The first
+  // Admin, whom setup makes, has words of its own: they added themselves.
+  function keypath(e: Entry): string {
+    if (e.action === "staff.added" && e.details.via === "setup") {
+      return "activity.entries.setup";
+    }
+    const key = `activity.entries.${e.action}`;
+    return /^[a-z_]+\.[a-z_]+$/.test(e.action) && te(key) ? key : "activity.entries.other";
+  }
+
+  // fields are what a change to a customer or to somebody's own profile changed: "name, address, and terms".
+  function fields(e: Entry): string {
+    if (e.action === "staff.profile_changed") {
+      return and(objects(e.details.changes).map((c) => known(`activity.profile.${text(c.field)}`, text(c.field))));
+    }
+    return and(strings(e.details.fields).map((f) => known(`customers.fields.${f}`, f)));
+  }
+
+  // settings are the settings a change changed, three at most by name, and past that two and how many more: "business
+  // name, time zone, and 3 more settings".
+  function settings(e: Entry): string {
+    const named = objects(e.details.changes).map((c) => setting(text(c.setting)));
+    return and(named.length > 3 ? [...named.slice(0, 2), t("activity.moreSettings", named.length - 2)] : named);
+  }
+
+  // what is what was done, after the name of whoever did it. A customer is named as they are now, which is how the
+  // page they lead to names them; a member of staff as they were.
+  function what(e: Entry): string {
+    return t(keypath(e), {
+      name: text(e.details.name),
+      customer: e.customer?.name || text(e.details.name),
+      fields: fields(e),
+      settings: settings(e),
+      before: role(e.details.before),
+      after: role(e.details.after),
+      action: e.action,
+    });
+  }
+
+  // detail is the quiet line under what was done: what else the action recorded that a reader would ask about, such
+  // as whom a link went to, or "" when there is nothing more to say.
+  function detail(e: Entry): string {
+    const d = e.details;
+    const parts: string[] = [];
+    const signedOut = (n: number): void => {
+      if (n > 0) {
+        parts.push(t("activity.detail.signedOut", n));
+      }
+    };
+    switch (e.action) {
+      case "staff.signed_in":
+        if (d.temporary === true) {
+          parts.push(t("activity.detail.temporary"));
+        }
+        break;
+      case "staff.locked":
+        if (text(d.until)) {
+          parts.push(t("activity.detail.until", { time: timeOfDay(text(d.until)) }));
+        }
+        break;
+      case "staff.password_reset":
+        if (text(d.sent_by)) {
+          parts.push(t("activity.detail.sentBy", { name: text(d.sent_by) }));
+        }
+        signedOut(count(d.signed_out));
+        break;
+      case "staff.password_changed":
+      case "staff.temporary_password_set":
+        signedOut(count(d.signed_out));
+        break;
+      case "staff.signed_out_elsewhere":
+        signedOut(count(d.sessions));
+        break;
+      case "staff.reset_sent":
+        if (text(d.to)) {
+          parts.push(t("activity.detail.to", { to: text(d.to) }));
+        }
+        break;
+      case "staff.added":
+        if (text(d.role)) {
+          parts.push(t("activity.detail.role", { role: role(d.role) }));
+        }
+        break;
+      case "settings.changed":
+        if (text(d.section)) {
+          parts.push(t("activity.detail.section", { section: section(text(d.section)) }));
+        }
+        break;
+      case "mail.tested":
+        if (d.sent === true) {
+          parts.push(t("activity.detail.sent", { to: text(d.to) }));
+        } else if (d.sent === false) {
+          parts.push(t("activity.detail.notSent", { problem: text(d.problem) }));
+        }
+        break;
+      case "customers.note_added":
+      case "customers.note_pinned":
+      case "customers.note_unpinned":
+        if (text(d.note)) {
+          parts.push(t("activity.detail.note", { note: text(d.note) }));
+        }
+        break;
+    }
+    if (d.turned_on === true) {
+      parts.push(t("activity.detail.turnedOn"));
+    }
+    if (d.via === "command_line") {
+      parts.push(t("activity.detail.server"));
+    }
+    return parts.join(" · ");
+  }
+
+  // area is an area's name, as its chip and the What filter say it.
+  const area = (name: string): string => known(`activity.areas.${name}`, name);
+
+  // target is the page an entry leads to, when what it is about has one: a customer's. Any other entry opens beside
+  // the list.
+  function target(e: Entry): RouteLocationRaw | null {
+    return e.customer && session.can("customers.read")
+      ? { name: "admin-customer", params: { slug: e.customer.slug } }
+      : null;
+  }
+
+  // where is the page something was done on, for a change to the settings or the team made there: none for a sign-in,
+  // a profile, or what was done on the server.
+  function where(e: Entry): Where | null {
+    const page = (name: string, words: string): Where => ({
+      label: t("activity.detail.section", { section: words }),
+      to: session.can("settings.read") && router.hasRoute(name) ? { name } : null,
+    });
+    if (e.action === "settings.changed" && text(e.details.section)) {
+      const name = text(e.details.section);
+      return page(`admin-settings-${name}`, section(name));
+    }
+    if (e.action === "mail.tested") {
+      return page("admin-settings-mail", section("mail"));
+    }
+    if (TEAM.has(e.action) && e.actor_kind === "staff" && e.details.via !== "setup") {
+      return page("admin-settings-team", section("team"));
+    }
+    return null;
+  }
+
+  // from is where the request came from, or that it was done on the server, or "" when neither is known.
+  const from = (e: Entry): string =>
+    e.ip_address || (e.details.via === "command_line" ? t("activity.detail.server") : "");
+
+  // shown is a value as the change table shows it: a switch as On or Off, a list by its items, and nothing as a dash.
+  function shown(v: unknown): string {
+    if (typeof v === "boolean") {
+      return t(v ? "activity.panel.on" : "activity.panel.off");
+    }
+    if (v === null || v === undefined || v === "" || (Array.isArray(v) && v.length === 0)) {
+      return t("activity.panel.blank");
+    }
+    if (Array.isArray(v)) {
+      return v.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(", ");
+    }
+    return typeof v === "object" ? JSON.stringify(v) : String(v);
+  }
+
+  // A setting whose value is a code or a length of time, in the words its settings page says it in: a time zone by its
+  // name, a date format by today written that way, a language or a currency by its name, a length of time in words.
+  const currency = (code: string): string => (te(`currencies.${code}`) ? t(`currencies.${code}`, 1) : code);
+  const lasting = (value: string, words: (s: number) => string): string => {
+    const s = seconds(value);
+    return Number.isNaN(s) ? value : words(s);
+  };
+  const said: Record<string, (code: string) => string> = {
+    time_zone: (zone) => (namedZone(zone) ? known(`zones.${namedZone(zone)}`, zone) : zone),
+    date_format: (format) => writeDate(format, new Date()),
+    week_start: (day) => known(`weekdays.${day}`, day),
+    language: (language) => known(`languages.${language}`, language),
+    currency,
+    smtp_security: (security) => known(`mail.securities.${security}`, security),
+    log_level: (level) => known(`server.levels.${level}`, level),
+    debug_for: (lasts) => known(`server.debugFor.${lasts}`, lasts),
+    smtp_timeout: (value) => lasting(value, (s) => t("mail.seconds", { s }, s === 1 ? 1 : 2)),
+    keep_trying: (value) =>
+      lasting(value, (s) => (s > 86_400 && s % 86_400 === 0 ? t("mail.days", s / 86_400) : t("mail.hours", s / 3600))),
+    address: (lines) => lines.split("\n").filter(Boolean).join(", "),
+  };
+
+  // settingValue is a setting's value as its settings page says it, and any other as it is.
+  function settingValue(name: string, v: unknown): string {
+    if (name === "currencies_offered" && Array.isArray(v) && v.length > 0) {
+      return v.map((code) => currency(text(code))).join(", ");
+    }
+    const say = said[name];
+    return say && text(v) ? say(text(v)) : shown(v);
+  }
+
+  // changes are each value an entry changed, before and after, for an entry that changed settings, a profile or a
+  // role; none for any other. A secret the change took away with its server (cleared) is a row of its own.
+  function changes(e: Entry): Change[] {
+    switch (e.action) {
+      case "settings.changed": {
+        const rows = objects(e.details.changes).map((c): Change => {
+          const name = upperFirst(setting(text(c.setting)));
+          return c.secret === "typed" || c.secret === "removed"
+            ? { what: name, before: "", after: "", secret: t(`activity.panel.${c.secret}`) }
+            : {
+                what: name,
+                before: settingValue(text(c.setting), c.before),
+                after: settingValue(text(c.setting), c.after),
+              };
+        });
+        for (const name of strings(e.details.cleared)) {
+          rows.push({ what: upperFirst(setting(name)), before: "", after: "", secret: t("activity.panel.removed") });
+        }
+        return rows;
+      }
+      case "staff.profile_changed":
+        return objects(e.details.changes).map((c) => ({
+          what: upperFirst(known(`activity.profile.${text(c.field)}`, text(c.field))),
+          before: shown(c.before),
+          after: shown(c.after),
+        }));
+      case "staff.role_changed":
+        return [{ what: t("activity.panel.role"), before: role(e.details.before), after: role(e.details.after) }];
+      default:
+        return [];
+    }
+  }
+
+  return { what, detail, area, target, where, from, changes };
+}

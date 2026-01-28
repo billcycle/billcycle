@@ -150,6 +150,24 @@ describe("the words", () => {
     },
   );
 
+  // Activity puts together the words for an entry's area, the line over a filtered list, how far back When goes, the
+  // CSV's columns, a secret changed, a profile's details, and the settings sections an entry was made in, each by the
+  // name the API or the page gives it. The words for each action and each setting are the server's to check, as it
+  // knows them all (services/activity and services/settings).
+  it.each([
+    ...["sign_ins", "settings", "customers", "other"].map((area) => `activity.areas.${area}`),
+    ...["sign_ins", "settings", "customers"].map((area) => `activity.matchedIn.${area}`),
+    ...["last7", "last30", "thisYear"].map((when) => `activity.matchedWhen.${when}`),
+    ...["last7", "last30", "thisYear", "anyTime"].map((when) => `activity.${when}`),
+    ...["day", "time", "who", "what", "detail", "area", "from"].map((column) => `activity.csv.${column}`),
+    ...["typed", "removed"].map((secret) => `activity.panel.${secret}`),
+    ...["name", "email"].map((field) => `activity.profile.${field}`),
+    ...["setup", "other"].map((words) => `activity.entries.${words}`),
+    ...["general", "mail", "server", "team"].map((section) => `settings.${section}`),
+  ])("%s, which Activity puts together, has words in English", (key) => {
+    expect(typeof words(key), key).toBe("string");
+  });
+
   it.each(["currencyOne", "currencyOneNoName"])(
     "customers.%s, which the customer form's currency puts together, has words in English",
     (key) => {

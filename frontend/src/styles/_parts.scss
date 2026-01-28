@@ -210,8 +210,9 @@
   color: var(--bs-secondary-color);
   font-size: 0.8125rem;
 }
-// A table whose rows each open something: the row is the target, as the link in it is for the keyboard.
-.bc-rows-open > tbody > tr {
+// A table or a list whose rows each open something: the row is the target, as the link in it is for the keyboard.
+.bc-rows-open > tbody > tr,
+.bc-rows-open > .list-group-item-action {
   cursor: pointer;
 }
 // Facts as a list of names and values, two columns wide.

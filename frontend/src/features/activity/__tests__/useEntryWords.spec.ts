@@ -1,0 +1,449 @@
+// SPDX-License-Identifier: Apache-2.0
+import { describe, expect, it, vi } from "vitest";
+import { createApp, defineComponent, h } from "vue";
+import { createMemoryHistory, createRouter } from "vue-router";
+
+import { sam } from "@/__tests__/staff";
+import type { Entry } from "@/features/activity/api";
+import { useEntryWords } from "@/features/activity/composables/useEntryWords";
+import { i18n } from "@/i18n";
+import { useAdminSessionStore, type Permission } from "@/stores/adminSession";
+
+import { at, byJuniper, bySystem, entry, harbor, juniper } from "./entries";
+
+// The words, as a page that uses them has them, for somebody with the permissions given; the settings pages and a
+// customer's are the pages there are.
+function words(permissions: Permission[] = ["records.read", "customers.read", "settings.read"]) {
+  useAdminSessionStore().me = { ...sam, permissions };
+  const Blank = { template: "<p>page</p>" };
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/settings/general", name: "admin-settings-general", component: Blank },
+      { path: "/settings/mail", name: "admin-settings-mail", component: Blank },
+      { path: "/settings/team", name: "admin-settings-team", component: Blank },
+      { path: "/customers/:slug", name: "admin-customer", component: Blank },
+    ],
+  });
+  let got: ReturnType<typeof useEntryWords> | null = null;
+  const app = createApp(
+    defineComponent({
+      setup() {
+        got = useEntryWords();
+        return () => h("div");
+      },
+    }),
+  );
+  app.use(i18n).use(router);
+  app.mount(document.createElement("div"));
+  return got!;
+}
+
+// said is an entry as a list says it: what was done, after the name of whoever did it, and the line under it.
+const said = (e: Entry) => {
+  const w = words();
+  return [w.what(e), w.detail(e)];
+};
+
+const setting = (name: string, before: unknown = "", after: unknown = "") => ({ setting: name, before, after });
+
+describe("an entry in words", () => {
+  it.each<[string, Entry, string, string]>([
+    ["a sign-in", entry(1, "staff.signed_in"), "signed in", ""],
+    [
+      "a sign-in with a temporary password",
+      entry(1, "staff.signed_in", { details: { temporary: true } }),
+      "signed in",
+      "With a temporary password",
+    ],
+    [
+      "an account locked, until when",
+      entry(1, "staff.locked", { ...bySystem, details: { name: "Lee Chen", until: at(7, 15, 15) } }),
+      "locked Lee Chen’s account",
+      "Until 3:15 PM",
+    ],
+    ["a first password", entry(1, "staff.password_chosen"), "chose their password", ""],
+    [
+      "a password changed, signing out elsewhere",
+      entry(1, "staff.password_changed", { details: { signed_out: 2 } }),
+      "changed their password",
+      "Signed out of 2 other places",
+    ],
+    [
+      "a password changed, signed in nowhere else",
+      entry(1, "staff.password_changed", { details: { signed_out: 0 } }),
+      "changed their password",
+      "",
+    ],
+    [
+      "a password chosen with a link an Admin sent",
+      entry(1, "staff.password_reset", { details: { sent_by: "Alex Rivera", signed_out: 1 } }),
+      "chose a new password with a reset link",
+      "Sent by Alex Rivera · Signed out of one other place",
+    ],
+    [
+      "a reset link sent",
+      entry(1, "staff.reset_sent", { details: { name: "Lee Chen", to: "lee@harborpine.example" } }),
+      "emailed Lee Chen a link to choose a new password",
+      "To lee@harborpine.example",
+    ],
+    [
+      "everywhere else signed out",
+      entry(1, "staff.signed_out_elsewhere", { details: { sessions: 3 } }),
+      "signed out everywhere else",
+      "Signed out of 3 other places",
+    ],
+    [
+      "a profile changed",
+      entry(1, "staff.profile_changed", {
+        details: {
+          changes: [
+            { field: "name", before: "Sam Ortiz", after: "Sam Ortiz-Lee" },
+            { field: "email", before: "sam@harborpine.example", after: "sam.ol@harborpine.example" },
+          ],
+        },
+      }),
+      "changed their name and email",
+      "",
+    ],
+    [
+      "somebody added to the team",
+      entry(1, "staff.added", { details: { name: "Lee Chen", username: "lchen", role: "staff" } }),
+      "added Lee Chen to the team",
+      "As Staff",
+    ],
+    [
+      "the first Admin, at setup",
+      entry(1, "staff.added", { details: { name: "Sam Ortiz", role: "admin", via: "setup" } }),
+      "set up BillCycle",
+      "As Admin",
+    ],
+    [
+      "somebody added on the server",
+      entry(1, "staff.added", { ...bySystem, details: { name: "Lee Chen", role: "staff", via: "command_line" } }),
+      "added Lee Chen to the team",
+      "As Staff · On the server",
+    ],
+    [
+      "a role changed",
+      entry(1, "staff.role_changed", { details: { name: "Kim Park", before: "viewer", after: "billing" } }),
+      "changed Kim Park’s role from Viewer to Billing",
+      "",
+    ],
+    [
+      "a temporary password",
+      entry(1, "staff.temporary_password_set", { details: { name: "Lee Chen", signed_out: 2 } }),
+      "gave Lee Chen a temporary password",
+      "Signed out of 2 other places",
+    ],
+    [
+      "a temporary password from the server, turning the account back on",
+      entry(1, "staff.temporary_password_set", {
+        ...bySystem,
+        details: { name: "Lee Chen", signed_out: 0, via: "command_line", turned_on: true },
+      }),
+      "gave Lee Chen a temporary password",
+      "Turned back on · On the server",
+    ],
+    [
+      "an account unlocked",
+      entry(1, "staff.unlocked", { details: { name: "Lee Chen" } }),
+      "unlocked Lee Chen’s account",
+      "",
+    ],
+    [
+      "an account turned off",
+      entry(1, "staff.turned_off", { details: { name: "Lee Chen" } }),
+      "turned off Lee Chen’s account",
+      "",
+    ],
+    [
+      "an account turned on",
+      entry(1, "staff.turned_on", { details: { name: "Lee Chen" } }),
+      "turned Lee Chen’s account back on",
+      "",
+    ],
+    [
+      "two settings changed",
+      entry(1, "settings.changed", {
+        details: { section: "general", changes: [setting("time_zone"), setting("date_format")] },
+      }),
+      "changed the time zone and date format",
+      "Settings › General",
+    ],
+    [
+      "three settings changed",
+      entry(1, "settings.changed", {
+        details: { section: "general", changes: [setting("business_name"), setting("phone"), setting("website")] },
+      }),
+      "changed the business name, phone number, and website",
+      "Settings › General",
+    ],
+    [
+      "more settings changed than a sentence names",
+      entry(1, "settings.changed", {
+        details: {
+          section: "general",
+          changes: ["business_name", "legal_name", "phone", "website", "time_zone"].map((name) => setting(name)),
+        },
+      }),
+      "changed the business name, legal name, and 3 more settings",
+      "Settings › General",
+    ],
+    [
+      "a secret replaced",
+      entry(1, "settings.changed", {
+        details: { section: "mail", changes: [{ setting: "smtp_password", secret: "typed" }] },
+      }),
+      "changed the mail server’s password",
+      "Settings › Sending mail",
+    ],
+    [
+      "a setting with no words yet, in a section with none",
+      entry(1, "settings.changed", { details: { section: "invoicing", changes: [setting("late_fee")] } }),
+      "changed the late_fee",
+      "Settings › invoicing",
+    ],
+    [
+      "a test email sent",
+      entry(1, "mail.tested", { details: { to: "sam@harborpine.example", sent: true } }),
+      "sent a test email",
+      "Sent to sam@harborpine.example",
+    ],
+    [
+      "a test email not sent",
+      entry(1, "mail.tested", { details: { to: "sam@harborpine.example", sent: false, problem: "dial tcp: refused" } }),
+      "sent a test email",
+      "Not sent: dial tcp: refused",
+    ],
+    [
+      "a customer added",
+      entry(1, "customers.added", { details: { name: harbor.name }, customer: harbor }),
+      "added Harbor & Pine Dental",
+      "",
+    ],
+    [
+      "a customer changed, named as they are now",
+      entry(1, "customers.changed", {
+        details: { name: harbor.name, fields: ["name", "terms_days", "reminders"] },
+        customer: { ...harbor, name: "Harbor & Pine Family Dental" },
+      }),
+      "changed Harbor & Pine Family Dental’s name, terms, and reminders",
+      "",
+    ],
+    [
+      "a customer changing their own details",
+      entry(1, "customers.changed", {
+        ...byJuniper,
+        details: { name: juniper.name, fields: ["phone"] },
+        customer: juniper,
+      }),
+      "changed Juniper Ridge Veterinary’s phone number",
+      "",
+    ],
+    [
+      "a customer archived, who is no longer there",
+      entry(1, "customers.archived", { details: { name: harbor.name } }),
+      "archived Harbor & Pine Dental",
+      "",
+    ],
+    [
+      "a customer brought back",
+      entry(1, "customers.restored", { customer: harbor }),
+      "brought Harbor & Pine Dental back",
+      "",
+    ],
+    [
+      "a note",
+      entry(1, "customers.note_added", { details: { name: juniper.name, note: "Calls first" }, customer: juniper }),
+      "wrote a note about Juniper Ridge Veterinary",
+      "“Calls first”",
+    ],
+    [
+      "a note pinned",
+      entry(1, "customers.note_pinned", { details: { note: "Calls first" }, customer: juniper }),
+      "pinned a note about Juniper Ridge Veterinary",
+      "“Calls first”",
+    ],
+    [
+      "a note unpinned",
+      entry(1, "customers.note_unpinned", { customer: juniper }),
+      "unpinned a note about Juniper Ridge Veterinary",
+      "",
+    ],
+    ["an action with no words yet", entry(1, "invoices.sent"), "did invoices.sent", ""],
+    ["an action that is not a name", entry(1, "staff"), "did staff", ""],
+  ])("says %s", (_, e, what, detail) => {
+    expect(said(e)).toEqual([what, detail]);
+  });
+
+  it("reads details that are not what the action records as missing", () => {
+    expect(said(entry(1, "staff.locked", { details: { name: 7, until: 5 } }))).toEqual(["locked ’s account", ""]);
+    expect(said(entry(1, "staff.password_reset", { details: { signed_out: 1.5 } }))).toEqual([
+      "chose a new password with a reset link",
+      "",
+    ]);
+    expect(said(entry(1, "staff.reset_sent", { details: { name: "Lee Chen" } }))[1]).toBe("");
+    expect(said(entry(1, "staff.added", { details: { name: "Lee Chen" } }))[1]).toBe("");
+    expect(
+      said(entry(1, "settings.changed", { details: { changes: [setting("phone"), "phone", ["phone"], null] } })),
+    ).toEqual(["changed the phone number", ""]);
+    expect(said(entry(1, "mail.tested"))[1]).toBe("");
+    expect(said(entry(1, "customers.changed", { details: { fields: ["phone", 3] } }))[0]).toBe(
+      "changed ’s phone number",
+    );
+  });
+
+  it("names each area, and one with no words by its name", () => {
+    const w = words();
+    expect(["sign_ins", "settings", "customers", "other", "billing"].map(w.area)).toEqual([
+      "Sign-ins",
+      "Settings",
+      "Customers",
+      "Other",
+      "billing",
+    ]);
+  });
+});
+
+describe("where an entry leads", () => {
+  it("leads an entry about a customer to their page, for somebody who may see it", () => {
+    const about = entry(1, "customers.added", { customer: harbor });
+    expect(words().target(about)).toEqual({ name: "admin-customer", params: { slug: "harbor-pine-dental" } });
+    expect(words(["records.read"]).target(about)).toBeNull();
+    expect(words().target(entry(1, "staff.signed_in"))).toBeNull();
+  });
+
+  it("says the page a change was made on, linked for somebody who may open it", () => {
+    const w = words();
+    const general = entry(1, "settings.changed", { details: { section: "general" } });
+    expect(w.where(general)).toEqual({ label: "Settings › General", to: { name: "admin-settings-general" } });
+    expect(w.where(entry(1, "settings.changed", { details: { section: "invoicing" } }))).toEqual({
+      label: "Settings › invoicing",
+      to: null,
+    });
+    expect(w.where(entry(1, "settings.changed"))).toBeNull();
+    expect(w.where(entry(1, "mail.tested"))).toEqual({
+      label: "Settings › Sending mail",
+      to: { name: "admin-settings-mail" },
+    });
+    expect(w.where(entry(1, "staff.role_changed"))).toEqual({
+      label: "Settings › Team",
+      to: { name: "admin-settings-team" },
+    });
+    expect(w.where(entry(1, "staff.added", { details: { via: "setup" } }))).toBeNull();
+    expect(
+      w.where(entry(1, "staff.temporary_password_set", { ...bySystem, details: { via: "command_line" } })),
+    ).toBeNull();
+    expect(w.where(entry(1, "staff.signed_in"))).toBeNull();
+    // The person signed in is the page's, so somebody else is a page of their own.
+    expect(words(["records.read"]).where(general)).toEqual({ label: "Settings › General", to: null });
+  });
+
+  it("says where a request came from, or that it was made on the server", () => {
+    const w = words();
+    expect(w.from(entry(1, "staff.signed_in"))).toBe("198.51.100.17");
+    expect(w.from(entry(1, "staff.added", { ...bySystem, ip_address: "", details: { via: "command_line" } }))).toBe(
+      "On the server",
+    );
+    expect(w.from(entry(1, "staff.locked", { ...bySystem, ip_address: "" }))).toBe("");
+  });
+});
+
+describe("what a change changed", () => {
+  it("shows each setting before and after, and never a secret", () => {
+    const changed = entry(1, "settings.changed", {
+      details: {
+        section: "mail",
+        changes: [
+          setting("smtp_host", "", "smtp.harborpine.example"),
+          setting("smtp_port", 25, 587),
+          setting("customers_choose_currency", false, true),
+          setting("currencies_offered", [], ["USD", "CAD"]),
+          setting("debug_for", null, { minutes: 30 }),
+          setting("reply_to", [{ name: "Billing" }], undefined),
+          { setting: "smtp_password", secret: "typed" },
+          { setting: "smtp_username", secret: "removed" },
+        ],
+        cleared: ["smtp_password", 4],
+      },
+    });
+    expect(words().changes(changed)).toEqual([
+      { what: "Mail server", before: "—", after: "smtp.harborpine.example" },
+      { what: "Mail server’s port", before: "25", after: "587" },
+      { what: "Currency choice for customers", before: "Off", after: "On" },
+      { what: "Currencies offered", before: "—", after: "US dollar, Canadian dollar" },
+      { what: "Length of debug logging", before: "—", after: '{"minutes":30}' },
+      { what: "Reply-To address", before: '{"name":"Billing"}', after: "—" },
+      { what: "Mail server’s password", before: "", after: "", secret: "A new one, typed" },
+      { what: "Mail server’s username", before: "", after: "", secret: "Removed" },
+      { what: "Mail server’s password", before: "", after: "", secret: "Removed" },
+    ]);
+  });
+
+  it("says a value that is a code or a length of time as its settings page does", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 11, 7, 17, 0));
+    const changed = (pairs: [string, unknown, unknown][]) =>
+      words().changes(
+        entry(1, "settings.changed", {
+          details: { section: "general", changes: pairs.map(([name, before, after]) => setting(name, before, after)) },
+        }),
+      );
+    try {
+      expect(
+        changed([
+          ["time_zone", "UTC", "America/New_York"],
+          ["date_format", "month_day_year", "day_month_year"],
+          ["week_start", "sunday", "monday"],
+          ["language", "en", "xx"],
+          ["currency", "USD", "XYZ"],
+          ["currencies_offered", ["USD", "QQQ"], []],
+          ["smtp_security", "starttls", "none"],
+          ["log_level", "info", "debug"],
+          ["debug_for", "24h", "1h"],
+          ["smtp_timeout", "1s", "15s"],
+          ["keep_trying", "24h", "72h"],
+          ["smtp_timeout", "soon", ""],
+          ["keep_trying", "later", "36h"],
+          ["address", "88 Commercial Street\nSuite 2\n\nPortland, ME", ""],
+        ]).map((c) => [c.before, c.after]),
+      ).toEqual([
+        ["UTC", "Eastern"],
+        ["Dec 7, 2026", "7 Dec 2026"],
+        ["Sunday", "Monday"],
+        ["English", "xx"],
+        ["US dollar", "XYZ"],
+        ["US dollar, QQQ", "—"],
+        ["STARTTLS", "None (a relay on this server)"],
+        ["info", "debug"],
+        ["Back to info after 1 day", "Back to info after 1 hour"],
+        ["1 second", "15 seconds"],
+        ["24 hours", "3 days"],
+        ["soon", "—"],
+        ["later", "36 hours"],
+        ["88 Commercial Street, Suite 2, Portland, ME", "—"],
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows a profile's details and a role before and after, and nothing for any other entry", () => {
+    const w = words();
+    expect(
+      w.changes(
+        entry(1, "staff.profile_changed", {
+          details: { changes: [{ field: "name", before: "Sam Ortiz", after: "Sam Ortiz-Lee" }, { field: "pronouns" }] },
+        }),
+      ),
+    ).toEqual([
+      { what: "Name", before: "Sam Ortiz", after: "Sam Ortiz-Lee" },
+      { what: "Pronouns", before: "—", after: "—" },
+    ]);
+    expect(w.changes(entry(1, "staff.role_changed", { details: { before: "viewer", after: "billing" } }))).toEqual([
+      { what: "Role", before: "Viewer", after: "Billing" },
+    ]);
+    expect(w.changes(entry(1, "staff.signed_in"))).toEqual([]);
+  });
+});
