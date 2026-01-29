@@ -48,6 +48,13 @@ func baselineTables() []any {
 		// (services/customers).
 		&models.Customer{},
 		&models.CustomerNote{},
+		// Sales tax: the states the business collects it in, each state's
+		// rates over time and the rates its towns add, and the named rates of
+		// the one-rate way (services/taxes).
+		&models.TaxRegion{},
+		&models.TaxRegionRate{},
+		&models.TaxLocalRate{},
+		&models.TaxRate{},
 	}
 }
 

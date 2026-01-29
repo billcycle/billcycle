@@ -84,6 +84,16 @@ type Customer struct {
 	// UpdatedAt is when somebody last changed the customer, by the service's
 	// clock rather than GORM's.
 	UpdatedAt time.Time `gorm:"column:updated_at;not null;autoUpdateTime:false"`
+
+	// TaxExempt is a customer who pays no tax on any line, wherever they are:
+	// a school, a charity, a reseller. ExemptionCertificate is the number of
+	// the certificate that says so, as the state issued it, and
+	// ExemptionExpires the last day it holds, as 2006-01-02, or empty when it
+	// does not run out. Settings › Taxes decides whether the number is asked
+	// for. A customer who is not exempt has neither.
+	TaxExempt            bool   `gorm:"column:tax_exempt;not null;default:false"`
+	ExemptionCertificate string `gorm:"column:exemption_certificate;size:64;not null;default:''"`
+	ExemptionExpires     string `gorm:"column:exemption_expires;size:10;not null;default:''"`
 }
 
 // TableName is the customers table.
