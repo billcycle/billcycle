@@ -26,7 +26,8 @@ import { monthAndYear, shortDay } from "@/utils/dates";
 // The drawing's Overview has the balance, the open invoices and the latest payments down its wide column, and the
 // details and the activity down its narrow one. Until the invoices come, the activity takes the wide column, and goes
 // back under the details when they do. The tabs, View as customer and New invoice join as what each names is built.
-// Activity is for the roles that may read it: Staff see the details and the notes alone.
+// Activity is for the roles that may read it: Staff see the details and the notes alone. Its card on Notes leads to the
+// whole trail about the customer on the Activity page, from the first entry.
 const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -180,6 +181,14 @@ function noted(): void {
             <div class="min-w-0">
               <h2>{{ t("customers.activity") }}</h2>
               <p class="bc-sub">{{ t("customers.activitySub") }}</p>
+            </div>
+            <div class="bc-acts">
+              <RouterLink
+                :to="{ name: 'admin-activity', query: { customer: c.slug, when: 'any' } }"
+                class="btn btn-sm btn-outline-secondary"
+              >
+                {{ t("customers.activityEvery") }}
+              </RouterLink>
             </div>
           </div>
           <div class="card-body">

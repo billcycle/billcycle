@@ -365,6 +365,7 @@ export const en = {
     bringBack: "Bring back",
     activity: "Activity",
     activityAll: "All",
+    activityEvery: "All activity",
     activitySub: "What happened, newest first",
     activityNone: "Nothing has happened yet.",
     details: "Details",

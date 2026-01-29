@@ -49,6 +49,7 @@ async function open(at: string, me: Staff = admin, more: Answers = {}): Promise<
       { path: "/customers/:slug", name: "admin-customer", component: CustomerView },
       { path: "/customers/:slug/notes", name: "admin-customer-notes", component: CustomerView },
       { path: "/customers/:slug/edit", name: "admin-customer-edit", component: Blank },
+      { path: "/activity", name: "admin-activity", component: Blank },
       { path: "/:pathMatch(.*)*", name: "admin-not-found", component: { template: "<p>Page not found</p>" } },
     ],
   });
@@ -90,6 +91,10 @@ describe("a customer's page", () => {
     expect(wrapper!.findAll(".bc-tabs a")[1]!.attributes("aria-current")).toBe("page");
     expect(wrapper!.find(".col-xl-6 h2").text()).toBe("Notes");
     expect(wrapper!.findAll(".bc-tl li")).toHaveLength(6);
+    // The whole trail about them is on the Activity page, from the first entry.
+    const all = wrapper!.findAll(".col-xl-6")[1]!.get(".bc-acts a");
+    expect(all.text()).toBe("All activity");
+    expect(all.attributes("href")).toBe("/activity?customer=harbor-pine-dental&when=any");
     answer(
       fetchMock,
       answers({
