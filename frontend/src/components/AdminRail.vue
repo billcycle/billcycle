@@ -14,9 +14,9 @@ import { useBusinessStore } from "@/stores/business";
 // a phone (AdminLayout).
 //
 // A place is here once its page is built, and only for a role that may open it: Home, above every group, for every
-// role; Customers, the first of Billing; Emails, the first of Records. The rest of the drawing's places join as their
-// pages do, and Emails' count of failures with Home's Needs attention. The place one is on is marked for a screen reader (aria-current) and drawn with the
-// mark's pulse beside it.
+// role; Customers, the first of Billing; Emails and Activity, the first and last of Records. The rest of the drawing's
+// places join as their pages do, and Emails' count of failures with Home's Needs attention. The place one is on is
+// marked for a screen reader (aria-current) and drawn with the mark's pulse beside it.
 //
 // Under Settings, in small grey type, which BillCycle this is and whose, as the drawing has it: what somebody asking for
 // help is asked first.
@@ -73,6 +73,16 @@ const product = computed(() => {
               @click="navigate"
             >
               <i class="bi bi-envelope" aria-hidden="true"></i><span>{{ t("admin.emails") }}</span>
+            </a>
+          </RouterLink>
+          <RouterLink v-slot="{ href, navigate }" :to="{ name: 'admin-activity' }" custom>
+            <a
+              :href="href"
+              class="bc-rail-link"
+              :aria-current="route.name === 'admin-activity' ? 'page' : undefined"
+              @click="navigate"
+            >
+              <i class="bi bi-clock-history" aria-hidden="true"></i><span>{{ t("admin.activity") }}</span>
             </a>
           </RouterLink>
         </template>

@@ -18,6 +18,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"testing"
+
+	"github.com/billcycle/billcycle/testsupport"
 )
 
 // pages are admin's settings pages, by the section each changes, as files
@@ -52,5 +54,23 @@ func TestEverySettingIsOnAPage(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Every setting has words on the Activity page (activity.settings), which
+// names what a change changed: "changed the time zone and date format". A
+// setting without them would be named there by its name in the table.
+func TestEverySettingHasWordsOnActivity(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join("..", "..", "frontend", "src", "content", "locales", "en.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	words := testsupport.WordKeys(src)
+	for _, section := range Sections {
+		for _, f := range fieldsOf(section) {
+			if !words["activity.settings."+f.name] {
+				t.Errorf("%s has no words on Activity: give it activity.settings.%s in the interface's words", f.whole, f.name)
+			}
+		}
 	}
 }

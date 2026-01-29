@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from "vitest";
 
-import { dayAndTime, monthAndYear, shortDay, timeOfDay } from "@/utils/dates";
+import { dayAndTime, dayHeading, fullDay, localDay, localTime, monthAndYear, shortDay, timeOfDay } from "@/utils/dates";
 import { safeNext } from "@/utils/links";
 
 // A local time on a day, as the server would send it.
@@ -29,6 +29,29 @@ describe("times as the pages write them", () => {
     expect(dayAndTime(at(2026, 12, 7, 9, 12), now)).toBe("today, 9:12 AM");
     expect(dayAndTime(at(2026, 12, 6, 16, 5), now)).toBe("yesterday, 4:05 PM");
     expect(dayAndTime(at(2026, 12, 2, 9, 12), now)).toBe("Dec 2, 9:12 AM");
+  });
+});
+
+describe("days as a list grouped by day heads them", () => {
+  it("say today and yesterday in words, starting with a capital", () => {
+    expect(dayHeading(at(2026, 12, 7, 0, 1), now)).toBe("Today");
+    expect(dayHeading(at(2026, 12, 6, 23, 59), now)).toBe("Yesterday");
+  });
+
+  it("say any other day with its weekday, and the year when it is not this year's", () => {
+    expect(dayHeading(at(2026, 12, 1, 9, 0), now)).toBe("Tuesday, Dec 1");
+    expect(dayHeading(at(2025, 12, 1, 9, 0), now)).toBe("Monday, Dec 1, 2025");
+  });
+
+  it("write a day out in full", () => {
+    expect(fullDay(at(2026, 12, 7, 15, 0))).toBe("Monday, December 7, 2026");
+  });
+
+  it("give the day and the time in the browser's zone as a spreadsheet reads them", () => {
+    expect(localDay(at(2026, 1, 5, 9, 7))).toBe("2026-01-05");
+    expect(localDay(at(2026, 12, 31, 23, 59))).toBe("2026-12-31");
+    expect(localTime(at(2026, 1, 5, 9, 7))).toBe("09:07");
+    expect(localTime(at(2026, 1, 5, 23, 59))).toBe("23:59");
   });
 });
 
