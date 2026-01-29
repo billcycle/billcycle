@@ -130,6 +130,16 @@ export const adminRoutes: RouteRecordRaw[] = [
         },
       },
       {
+        path: "settings/taxes",
+        name: "admin-settings-taxes",
+        component: () => import("@/features/taxes/TaxesView.vue"),
+        meta: {
+          title: "settings.taxes",
+          permission: "settings.read",
+          crumbs: [{ title: "settings.title", name: "admin-settings" }],
+        },
+      },
+      {
         path: "settings/mail",
         name: "admin-settings-mail",
         component: () => import("@/features/settings/MailView.vue"),

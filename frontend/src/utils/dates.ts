@@ -84,3 +84,14 @@ export function monthAndYear(day: string): string {
   const [year, month] = day.split("-").map(Number);
   return new Intl.DateTimeFormat(locale(), { month: "short", year: "numeric" }).format(new Date(year!, month! - 1, 1));
 }
+
+// calendarDay is a day the server sends as a date alone ("2027-01-01"), as the pages write a day: "Jan 1", with the
+// year when it is not this year's: "Jan 1, 2027". Like monthAndYear, it is read as it is written.
+export function calendarDay(day: string, now = new Date()): string {
+  const [year, month, date] = day.split("-").map(Number);
+  return new Intl.DateTimeFormat(locale(), {
+    month: "short",
+    day: "numeric",
+    year: year === now.getFullYear() ? undefined : "numeric",
+  }).format(new Date(year!, month! - 1, date!));
+}

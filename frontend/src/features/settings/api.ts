@@ -67,7 +67,7 @@ export interface Saved {
 }
 
 // The sections a page saves, by the names the API gives them.
-export type SectionName = "general" | "mail" | "server";
+export type SectionName = "general" | "taxes" | "mail" | "server";
 
 // What a page sends of a section: a setting's new value, or, for a secret, null to keep it and "" to remove it.
 export type Changes = Record<string, Value | null>;

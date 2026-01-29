@@ -3,6 +3,7 @@ import { flushPromises, mount, type DOMWrapper, type VueWrapper } from "@vue/tes
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
+import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import type { Clash } from "@/features/customers/api";
 import CustomerEditView from "@/features/customers/CustomerEditView.vue";
@@ -11,7 +12,6 @@ import { useBusinessStore } from "@/stores/business";
 import { useTitleStore } from "@/stores/title";
 import { useToastsStore } from "@/stores/toasts";
 
-import { answer, asked, sent, type Answers } from "./answer";
 import { choices, harbor, juniper } from "./customers";
 
 const fetchMock = vi.fn<typeof fetch>();

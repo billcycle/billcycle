@@ -14,6 +14,9 @@
 package utils_test
 
 import (
+	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"testing"
 
@@ -65,5 +68,23 @@ func TestUSRegions(t *testing.T) {
 	codes := utils.USRegions()
 	if len(codes) != 56 || !slices.IsSorted(codes) || !slices.Contains(codes, "VT") || !slices.Contains(codes, "DC") {
 		t.Errorf("US regions = %q, want the 50 states, the district and 5 territories, in order", codes)
+	}
+}
+
+// The interface lists the same states as the server keeps, which is what
+// Settings › Taxes offers to add and names each by (content/places.ts): a
+// state missing there could never be listed, and one the server does not
+// keep would be refused when it was.
+func TestTheInterfaceKnowsEveryUSRegion(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join("..", "frontend", "src", "content", "places.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var listed []string
+	for _, m := range regexp.MustCompile(`"([A-Z]{2})"`).FindAllSubmatch(src, -1) {
+		listed = append(listed, string(m[1]))
+	}
+	if want := utils.USRegions(); !slices.Equal(listed, want) {
+		t.Errorf("places.ts lists %q, want %q in that order", listed, want)
 	}
 }

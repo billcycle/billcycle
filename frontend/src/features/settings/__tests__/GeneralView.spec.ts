@@ -77,6 +77,7 @@ async function open(me: Staff = { ...sam, permissions: [...sam.permissions, "set
     history: createMemoryHistory(),
     routes: [
       { path: "/settings/general", name: "admin-settings-general", component: GeneralView },
+      { path: "/settings/taxes", name: "admin-settings-taxes", component: Blank },
       { path: "/settings/mail", name: "admin-settings-mail", component: Blank },
       { path: "/settings/team", name: "admin-settings-team", component: Blank },
       { path: "/settings/roles", name: "admin-settings-roles", component: Blank },

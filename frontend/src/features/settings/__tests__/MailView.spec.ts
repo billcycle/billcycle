@@ -93,6 +93,7 @@ async function open(me: Staff = admin, settings = view()) {
     history: createMemoryHistory(),
     routes: [
       { path: "/settings/general", name: "admin-settings-general", component: Blank },
+      { path: "/settings/taxes", name: "admin-settings-taxes", component: Blank },
       { path: "/settings/mail", name: "admin-settings-mail", component: MailView },
       { path: "/settings/team", name: "admin-settings-team", component: Blank },
       { path: "/settings/roles", name: "admin-settings-roles", component: Blank },

@@ -1,7 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from "vitest";
 
-import { dayAndTime, dayHeading, fullDay, localDay, localTime, monthAndYear, shortDay, timeOfDay } from "@/utils/dates";
+import {
+  calendarDay,
+  dayAndTime,
+  dayHeading,
+  fullDay,
+  localDay,
+  localTime,
+  monthAndYear,
+  shortDay,
+  timeOfDay,
+} from "@/utils/dates";
 import { safeNext } from "@/utils/links";
 
 // A local time on a day, as the server would send it.
@@ -23,6 +33,12 @@ describe("times as the pages write them", () => {
     expect(monthAndYear("2026-12-07")).toBe("Dec 2026");
     expect(monthAndYear("2027-01-01")).toBe("Jan 2027");
     expect(monthAndYear("2026-11-30")).toBe("Nov 2026");
+  });
+
+  it("say a day the server sends as a date alone as it is written, with the year when it is not this year's", () => {
+    expect(calendarDay("2026-12-20", now)).toBe("Dec 20");
+    expect(calendarDay("2027-01-01", now)).toBe("Jan 1, 2027");
+    expect(calendarDay("2025-12-31", now)).toBe("Dec 31, 2025");
   });
 
   it("say today and yesterday in words", () => {
