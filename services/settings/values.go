@@ -32,12 +32,13 @@ import (
 // The sections, by the names admin and the settings table have for them.
 const (
 	SectionGeneral = "general"
+	SectionTaxes   = "taxes"
 	SectionMail    = "mail"
 	SectionServer  = "server"
 )
 
 // Sections is every section, in the order admin shows them.
-var Sections = []string{SectionGeneral, SectionMail, SectionServer}
+var Sections = []string{SectionGeneral, SectionTaxes, SectionMail, SectionServer}
 
 // Values is every setting, as the server goes by it now.
 //
@@ -64,6 +65,7 @@ var Sections = []string{SectionGeneral, SectionMail, SectionServer}
 // list is kept as text, its items separated by commas.
 type Values struct {
 	General General `section:"general"`
+	Taxes   Taxes   `section:"taxes"`
 	Mail    Mail    `section:"mail"`
 	Server  Server  `section:"server"`
 }
@@ -117,6 +119,31 @@ type General struct {
 
 // Offered is CurrenciesOffered as a list.
 func (g General) Offered() []string { return splitList(g.CurrenciesOffered) }
+
+// Taxes is how sales tax is charged and worked out. The states and their
+// rates, and the named rates of the one-rate way, are kept by
+// services/taxes, as rows of their own rather than settings.
+type Taxes struct {
+	// By is how a customer's rate is found, one of TaxBys: by where their
+	// billing address is, or one rate for everyone.
+	By string `setting:"tax_by"`
+	// Prices is whether a price is before tax, which is added to the total,
+	// or includes it, one of TaxPrices.
+	Prices string `setting:"tax_prices"`
+	// Rounding is where tax is rounded to the cent, one of TaxRoundings:
+	// once on the taxable total, which comes to the cent the customer
+	// expects, or on each line.
+	Rounding string `setting:"tax_rounding"`
+	// ShowRates prints each tax line's rate on documents: "Vermont sales
+	// tax 6%".
+	ShowRates bool `setting:"tax_show_rates"`
+	// AskCertificate asks for the certificate's number, and when it runs
+	// out, for a customer marked exempt.
+	AskCertificate bool `setting:"tax_ask_certificate"`
+}
+
+// ByLocation reports whether each customer pays the rates where they are.
+func (t Taxes) ByLocation() bool { return t.By == "location" }
 
 // Mail is how BillCycle sends its email: who it is from and where replies
 // go, the server it leaves through, and how long to keep trying when that
@@ -236,6 +263,12 @@ var (
 	// KeepTryingFor are how long an email may be tried again: an hour, a day
 	// and three days.
 	KeepTryingFor = []string{"1h", "24h", "72h"}
+	// TaxBys are by where each customer is, and one rate for everyone.
+	TaxBys = []string{"location", "one_rate"}
+	// TaxPrices are prices before tax and prices including it.
+	TaxPrices = []string{"before_tax", "including_tax"}
+	// TaxRoundings are once on the taxable total, and on each line.
+	TaxRoundings = []string{"total", "line"}
 )
 
 // choices are the settings that take one of a fixed few, by whole name, for
@@ -246,6 +279,9 @@ var choices = map[string][]string{
 	"general.week_start":  WeekStarts,
 	"general.currency":    utils.Currencies(),
 	"general.language":    Languages,
+	"taxes.tax_by":        TaxBys,
+	"taxes.tax_prices":    TaxPrices,
+	"taxes.tax_rounding":  TaxRoundings,
 	"mail.smtp_security":  SMTPSecurities,
 	"mail.keep_trying":    KeepTryingFor,
 	"server.log_level":    LogLevels,
@@ -259,6 +295,12 @@ var choices = map[string][]string{
 // start asks for them. The time zone is UTC until then, the clock a server
 // keeps when nobody has said otherwise, and the currency US dollars.
 //
+// Tax is one rate for everyone, and there is none until one is added: a new
+// business charges no tax until it says where it collects it. Prices are
+// before tax and tax is rounded on the total, as an American customer
+// expects, each rate's percentage is printed, and an exempt customer's
+// certificate is asked for.
+//
 // There is no mail server until one is set, as nothing here can know it. The
 // port and security are the submission port with STARTTLS, which is what
 // mail services give out.
@@ -270,6 +312,13 @@ func FromConfig(cfg config.Config) Values {
 			WeekStart:  "monday",
 			Currency:   "USD",
 			Language:   "en",
+		},
+		Taxes: Taxes{
+			By:             "one_rate",
+			Prices:         "before_tax",
+			Rounding:       "total",
+			ShowRates:      true,
+			AskCertificate: true,
 		},
 		Mail: Mail{
 			SMTPPort:     587,
@@ -308,6 +357,11 @@ func tidy(v Values) Values {
 	}
 	g.Currency = utils.NormalizeCurrency(g.Currency)
 	g.CurrenciesOffered = tidyOffered(g.CurrenciesOffered, g.Currency, g.CustomersChoose)
+
+	tx := &v.Taxes
+	for _, s := range []*string{&tx.By, &tx.Prices, &tx.Rounding} {
+		*s = strings.ToLower(strings.TrimSpace(*s))
+	}
 
 	// The password is kept as typed: spaces may be part of it.
 	m := &v.Mail
@@ -386,6 +440,8 @@ func check(section string, v Values) error {
 	switch section {
 	case SectionGeneral:
 		return checkGeneral(v.General)
+	case SectionTaxes:
+		return checkTaxes(v.Taxes)
 	case SectionMail:
 		return checkMail(v.Mail)
 	case SectionServer:
@@ -502,6 +558,17 @@ func checkMail(m Mail) error {
 	return oneOf(SectionMail, "keep_trying", formatDuration(m.KeepTrying))
 }
 
+func checkTaxes(t Taxes) error {
+	for _, c := range []struct{ name, value string }{
+		{"tax_by", t.By}, {"tax_prices", t.Prices}, {"tax_rounding", t.Rounding},
+	} {
+		if err := oneOf(SectionTaxes, c.name, c.value); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func checkServer(s Server) error {
 	if err := oneOf(SectionServer, "log_level", s.LogLevel); err != nil {
 		return err
@@ -542,6 +609,11 @@ var labels = map[string]string{
 	"general.currency":                  "The currency",
 	"general.currencies_offered":        "The currencies offered",
 	"general.language":                  "The language",
+	"taxes.tax_by":                      "The way tax is charged",
+	"taxes.tax_prices":                  "The way prices are given",
+	"taxes.tax_rounding":                "The rounding",
+	"taxes.tax_show_rates":              "Whether documents show each rate",
+	"taxes.tax_ask_certificate":         "Whether exempt customers need a certificate number",
 	"mail.from_name":                    "The from name",
 	"mail.from_address":                 "The from address",
 	"mail.reply_to":                     "The reply-to address",

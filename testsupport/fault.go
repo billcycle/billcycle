@@ -65,14 +65,18 @@ type Fault struct {
 	// fails, for a function that reads a table once before the read meant to
 	// fail.
 	After int
+	// Err is what the statement fails with; nil is ErrInjected. A test gives
+	// gorm.ErrDuplicatedKey to stand for a row someone else saved at the same
+	// moment, which no test can time.
+	Err error
 }
 
 // hooks numbers each hook Fail adds, because GORM refuses a second callback of
 // the same name on one chain and a test may add several.
 var hooks atomic.Int64
 
-// Fail makes the statements f describes fail with ErrInjected until the test
-// ends.
+// Fail makes the statements f describes fail, with f.Err or ErrInjected,
+// until the test ends.
 //
 // It is how a test reaches the error branches between a function's first
 // statement and its last, which a closed database cannot: closing it fails the
@@ -89,6 +93,10 @@ func Fail(t testing.TB, gdb *gorm.DB, f Fault) {
 		mu   sync.Mutex
 		seen int
 	)
+	fail := f.Err
+	if fail == nil {
+		fail = ErrInjected
+	}
 	hook := func(tx *gorm.DB) {
 		if f.Table != "" && tx.Statement.Table != f.Table {
 			return
@@ -100,7 +108,7 @@ func Fail(t testing.TB, gdb *gorm.DB, f Fault) {
 		defer mu.Unlock()
 		seen++
 		if seen > f.After {
-			_ = tx.AddError(ErrInjected)
+			_ = tx.AddError(fail)
 		}
 	}
 
