@@ -164,7 +164,8 @@ describe("the words", () => {
     ...["typed", "removed"].map((secret) => `activity.panel.${secret}`),
     ...["name", "email"].map((field) => `activity.profile.${field}`),
     ...["setup", "other"].map((words) => `activity.entries.${words}`),
-    ...["general", "mail", "server", "team"].map((section) => `settings.${section}`),
+    ...["registration", "locals"].map((field) => `activity.taxFields.${field}`),
+    ...["general", "taxes", "mail", "server", "team"].map((section) => `settings.${section}`),
   ])("%s, which Activity puts together, has words in English", (key) => {
     expect(typeof words(key), key).toBe("string");
   });

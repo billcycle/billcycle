@@ -1000,6 +1000,15 @@ export const en = {
         note_pinned: "pinned a note about {customer}",
         note_unpinned: "unpinned a note about {customer}",
       },
+      taxes: {
+        region_added: "listed {state} for sales tax, at {rate}",
+        region_changed: "changed {state}’s {fields}",
+        region_rate_changed: "changed {state}’s sales tax from {before} to {after}",
+        region_removed: "took {state} off the sales tax list",
+        rate_added: "added the tax rate “{name}”, at {rate}",
+        rate_changed: "changed the tax rate “{name}”",
+        rate_removed: "took the tax rate “{name}” off the list",
+      },
       // The first Admin, made by the setup wizard.
       setup: "set up BillCycle",
       // An action these words do not know yet, by its name.
@@ -1019,6 +1028,12 @@ export const en = {
       sent: "Sent to {to}",
       notSent: "Not sent: {problem}",
       note: "“{note}”",
+      startsOn: "From {date}",
+    },
+    // What a change to a state listed for sales tax changed: "changed Vermont’s local rates".
+    taxFields: {
+      registration: "registration number",
+      locals: "local rates",
     },
     // A change to somebody's own profile names what changed: "changed their name and email".
     profile: {
@@ -1054,6 +1069,11 @@ export const en = {
       keep_trying: "time emails are tried for",
       log_level: "log level",
       debug_for: "length of debug logging",
+      tax_by: "way tax is charged",
+      tax_prices: "way prices are given",
+      tax_rounding: "tax rounding",
+      tax_show_rates: "rates on documents",
+      tax_ask_certificate: "certificate asked of exempt customers",
     },
     // More settings than a sentence names: "changed the business name, time zone and 3 more settings".
     moreSettings: "{n} more settings | {n} more setting | {n} more settings",
@@ -1068,6 +1088,9 @@ export const en = {
       setting: "Setting",
       what: "What",
       role: "Role",
+      name: "Name",
+      rate: "Rate",
+      defaultRate: "Default rate",
       before: "Before",
       after: "After",
       on: "On",

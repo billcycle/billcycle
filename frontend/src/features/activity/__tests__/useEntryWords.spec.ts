@@ -20,6 +20,7 @@ function words(permissions: Permission[] = ["records.read", "customers.read", "s
     history: createMemoryHistory(),
     routes: [
       { path: "/settings/general", name: "admin-settings-general", component: Blank },
+      { path: "/settings/taxes", name: "admin-settings-taxes", component: Blank },
       { path: "/settings/mail", name: "admin-settings-mail", component: Blank },
       { path: "/settings/team", name: "admin-settings-team", component: Blank },
       { path: "/customers/:slug", name: "admin-customer", component: Blank },
@@ -271,10 +272,74 @@ describe("an entry in words", () => {
       "unpinned a note about Juniper Ridge Veterinary",
       "",
     ],
+    [
+      "a state listed for sales tax",
+      entry(1, "taxes.region_added", { details: { region: "VT", rate: "6" } }),
+      "listed Vermont for sales tax, at 6%",
+      "",
+    ],
+    [
+      "a listed state changed",
+      entry(1, "taxes.region_changed", { details: { region: "VT", fields: ["registration", "locals", "colour"] } }),
+      "changed Vermont’s registration number, local rates, and colour",
+      "",
+    ],
+    [
+      "a state taken off",
+      entry(1, "taxes.region_removed", { details: { region: "ME" } }),
+      "took Maine off the sales tax list",
+      "",
+    ],
+    [
+      "a state the words have no name for",
+      entry(1, "taxes.region_removed", { details: { region: "ZZ" } }),
+      "took ZZ off the sales tax list",
+      "",
+    ],
+    [
+      "a rate added",
+      entry(1, "taxes.rate_added", { details: { name: "Sales tax", rate: "6.25" } }),
+      "added the tax rate “Sales tax”, at 6.25%",
+      "",
+    ],
+    [
+      "a rate changed",
+      entry(1, "taxes.rate_changed", { details: { name: "Sales tax", changes: [] } }),
+      "changed the tax rate “Sales tax”",
+      "",
+    ],
+    [
+      "a rate taken off",
+      entry(1, "taxes.rate_removed", { details: { name: "Reduced", rate: "2.5" } }),
+      "took the tax rate “Reduced” off the list",
+      "",
+    ],
+    [
+      "the taxes settings changed",
+      entry(1, "settings.changed", {
+        details: { section: "taxes", changes: [setting("tax_by"), setting("tax_show_rates")] },
+      }),
+      "changed the way tax is charged and rates on documents",
+      "Settings › Taxes",
+    ],
     ["an action with no words yet", entry(1, "invoices.sent"), "did invoices.sent", ""],
     ["an action that is not a name", entry(1, "staff"), "did staff", ""],
   ])("says %s", (_, e, what, detail) => {
     expect(said(e)).toEqual([what, detail]);
+  });
+
+  it("says the day a state's new rate starts, with its year when it is not this year's", () => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 8, 12), toFake: ["Date"] });
+    try {
+      const changed = (from: unknown) =>
+        said(entry(1, "taxes.region_rate_changed", { details: { region: "VT", before: "6", after: "6.5", from } }));
+      expect(changed("2027-01-01")).toEqual(["changed Vermont’s sales tax from 6% to 6.5%", "From Jan 1, 2027"]);
+      expect(changed("2026-12-20")).toEqual(["changed Vermont’s sales tax from 6% to 6.5%", "From Dec 20"]);
+      expect(changed("soon")[1]).toBe("");
+      expect(changed(undefined)[1]).toBe("");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("reads details that are not what the action records as missing", () => {
@@ -330,6 +395,14 @@ describe("where an entry leads", () => {
     expect(w.where(entry(1, "staff.role_changed"))).toEqual({
       label: "Settings › Team",
       to: { name: "admin-settings-team" },
+    });
+    expect(w.where(entry(1, "taxes.region_added"))).toEqual({
+      label: "Settings › Taxes",
+      to: { name: "admin-settings-taxes" },
+    });
+    expect(w.where(entry(1, "settings.changed", { details: { section: "taxes" } }))).toEqual({
+      label: "Settings › Taxes",
+      to: { name: "admin-settings-taxes" },
     });
     expect(w.where(entry(1, "staff.added", { details: { via: "setup" } }))).toBeNull();
     expect(
@@ -445,5 +518,59 @@ describe("what a change changed", () => {
       { what: "Role", before: "Viewer", after: "Billing" },
     ]);
     expect(w.changes(entry(1, "staff.signed_in"))).toEqual([]);
+  });
+
+  it("shows a state's rate and a named rate's details before and after", () => {
+    const w = words();
+    expect(
+      w.changes(entry(1, "taxes.region_rate_changed", { details: { region: "VT", before: "6", after: "6.5" } })),
+    ).toEqual([{ what: "Rate", before: "6%", after: "6.5%" }]);
+    expect(
+      w.changes(
+        entry(1, "taxes.rate_changed", {
+          details: {
+            name: "Sales tax",
+            changes: [
+              { field: "name", before: "Sales tax", after: "State sales tax" },
+              { field: "rate", before: "6", after: "6.25" },
+              { field: "default", before: false, after: true },
+              { field: "colour", before: "red", after: "" },
+            ],
+          },
+        }),
+      ),
+    ).toEqual([
+      { what: "Name", before: "Sales tax", after: "State sales tax" },
+      { what: "Rate", before: "6%", after: "6.25%" },
+      { what: "Default rate", before: "Off", after: "On" },
+      { what: "colour", before: "red", after: "—" },
+    ]);
+    expect(w.changes(entry(1, "taxes.region_rate_changed", { details: { before: null, after: 7 } }))).toEqual([
+      { what: "Rate", before: "", after: "" },
+    ]);
+  });
+
+  it("says the taxes settings as their page does", () => {
+    const changed = entry(1, "settings.changed", {
+      details: {
+        section: "taxes",
+        changes: [
+          setting("tax_by", "location", "one_rate"),
+          setting("tax_prices", "before_tax", "including_tax"),
+          setting("tax_rounding", "total", "line"),
+          setting("tax_show_rates", true, false),
+          setting("tax_ask_certificate", false, true),
+          setting("tax_by", "nowhere", ""),
+        ],
+      },
+    });
+    expect(words().changes(changed)).toEqual([
+      { what: "Way tax is charged", before: "By location", after: "One rate everywhere" },
+      { what: "Way prices are given", before: "Before tax", after: "Including tax" },
+      { what: "Tax rounding", before: "On the taxable total", after: "On each line" },
+      { what: "Rates on documents", before: "On", after: "Off" },
+      { what: "Certificate asked of exempt customers", before: "Off", after: "On" },
+      { what: "Way tax is charged", before: "Nowhere", after: "—" },
+    ]);
   });
 });
