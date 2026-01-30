@@ -56,6 +56,14 @@ func choosing() *rules {
 	return r
 }
 
+// asking is a business that needs an exempt customer's certificate number
+// (Settings › Taxes).
+func asking() *rules {
+	r := oneCurrency()
+	r.v.Taxes.AskCertificate = true
+	return r
+}
+
 // world is a service over a database of its own.
 type world struct {
 	db  *gorm.DB
