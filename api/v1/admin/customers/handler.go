@@ -20,21 +20,26 @@
 package customers
 
 import (
+	"context"
 	"encoding/json"
 	"time"
 
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/models"
 	custsvc "github.com/billcycle/billcycle/services/customers"
+	taxsvc "github.com/billcycle/billcycle/services/taxes"
 )
 
 // Handler serves the customers.
 type Handler struct {
 	customers *custsvc.Service
+	taxes     *taxsvc.Service
 }
 
 // NewHandler returns the handler.
-func NewHandler(s *custsvc.Service) *Handler { return &Handler{customers: s} }
+func NewHandler(s *custsvc.Service, t *taxsvc.Service) *Handler {
+	return &Handler{customers: s, taxes: t}
+}
 
 // customerRequest is the customer form, every field each time it is sent: a
 // field left out is emptied, but for the terms, the currency and the
@@ -59,6 +64,11 @@ type customerRequest struct {
 	TermsDays *int   `json:"terms_days"`
 	Currency  string `json:"currency"`
 	Language  string `json:"language"`
+	// TaxExempt is a customer who pays no tax, with their certificate's
+	// number and the last day it holds, as 2006-01-02 or empty.
+	TaxExempt            bool   `json:"tax_exempt"`
+	ExemptionCertificate string `json:"exemption_certificate"`
+	ExemptionExpires     string `json:"exemption_expires"`
 }
 
 func (r customerRequest) input() custsvc.Input {
@@ -69,6 +79,7 @@ func (r customerRequest) input() custsvc.Input {
 			Country: r.Country,
 		},
 		TermsDays: r.TermsDays, Currency: r.Currency, Language: r.Language,
+		Exempt: r.TaxExempt, Certificate: r.ExemptionCertificate, Expires: r.ExemptionExpires,
 	}
 }
 
@@ -91,6 +102,14 @@ type customerResponse struct {
 	TermsDays    int      `json:"terms_days"`
 	Currency     string   `json:"currency"`
 	Language     string   `json:"language"`
+	// TaxExempt is a customer who pays no tax, with the certificate that
+	// says so, each part empty when not given.
+	TaxExempt            bool   `json:"tax_exempt"`
+	ExemptionCertificate string `json:"exemption_certificate"`
+	ExemptionExpires     string `json:"exemption_expires"`
+	// Tax is what they pay today, on their own page only: left out of a
+	// list, and of the answer to a change, which the page reads again.
+	Tax *taxResponse `json:"tax,omitempty"`
 	// Since is the day they became a customer, as 2006-01-02, in the
 	// business's time zone.
 	Since   string `json:"since"`
@@ -107,9 +126,46 @@ func newCustomerResponse(c *models.Customer) customerResponse {
 		Slug: c.Slug, Name: c.Name, Contact: c.Contact, Email: c.Email, SendTo: c.SendTo, Phone: c.Phone,
 		TaxID: c.TaxID, AddressLine1: c.AddressLine1, AddressLine2: c.AddressLine2, City: c.City, Region: c.Region,
 		Postcode: c.Postcode, Country: c.Country, TermsDays: c.TermsDays, Currency: c.Currency,
-		Language: c.Language, Since: c.Since, AddedBy: c.AddedBy, ArchivedAt: c.ArchivedAt,
+		Language: c.Language, TaxExempt: c.TaxExempt, ExemptionCertificate: c.ExemptionCertificate,
+		ExemptionExpires: c.ExemptionExpires, Since: c.Since, AddedBy: c.AddedBy, ArchivedAt: c.ArchivedAt,
 		CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
 	}
+}
+
+// taxResponse is what a customer pays today: how tax is charged (location or
+// one_rate), the rates their taxable lines take, the state's before its
+// town's, and when there are none, why (taxsvc's None words).
+type taxResponse struct {
+	By    string            `json:"by"`
+	Rates []appliedResponse `json:"rates"`
+	None  string            `json:"none"`
+}
+
+// appliedResponse is one rate a customer pays: a state's (kind state, with
+// the state's code), a town's (kind local, with the town), or the one-rate
+// way's (kind rate, with its name). The rate is the percentage written out.
+type appliedResponse struct {
+	Kind   string `json:"kind"`
+	Region string `json:"region"`
+	Town   string `json:"town"`
+	Name   string `json:"name"`
+	Rate   string `json:"rate"`
+}
+
+// taxOf is what the customer pays today.
+func (h *Handler) taxOf(ctx context.Context, c *models.Customer) (*taxResponse, error) {
+	place := taxsvc.Place{Country: c.Country, Region: c.Region, City: c.City}
+	r, err := h.taxes.For(ctx, place, c.TaxExempt, h.taxes.Today())
+	if err != nil {
+		return nil, err
+	}
+	out := &taxResponse{By: r.By, Rates: make([]appliedResponse, 0, len(r.Rates)), None: r.None}
+	for _, a := range r.Rates {
+		out.Rates = append(out.Rates, appliedResponse{
+			Kind: a.Kind, Region: a.Region, Town: a.Town, Name: a.Name, Rate: taxsvc.FormatRate(a.Rate),
+		})
+	}
+	return out, nil
 }
 
 // customersResponse is a page of customers, and how many each tab holds,
@@ -147,6 +203,9 @@ type choicesResponse struct {
 	// US address's state is kept as.
 	Countries []string `json:"countries"`
 	USRegions []string `json:"us_regions"`
+	// AskCertificate is whether an exempt customer needs their
+	// certificate's number (Settings › Taxes).
+	AskCertificate bool `json:"ask_certificate"`
 }
 
 // checkRequest asks who already has a name or an email, as the form is
