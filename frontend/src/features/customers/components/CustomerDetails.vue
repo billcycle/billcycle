@@ -6,15 +6,30 @@ import { RouterLink } from "vue-router";
 
 import type { Customer } from "@/features/customers/api";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
+import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 
-// A customer's details, on their page: who to deal with, where they are, how they are billed, and who their invoices
-// go to, with Edit for whoever may change them (canEdit). The phone and the tax ID show when there are any. Sales tax,
-// reminders and the portal join as each is built; autopay, late fees and custom fields with theirs.
+// A customer's details, on their page: who to deal with, where they are, how they are billed, the sales tax they pay,
+// and who their invoices go to, with Edit for whoever may change them (canEdit). The phone and the tax ID show when
+// there are any. Under the sales tax, where it comes from: the address, the business's one rate, or, for a customer
+// who is exempt, their certificate. Reminders and the portal join as each is built; autopay, late fees and custom
+// fields with theirs.
 const props = defineProps<{ customer: Customer; canEdit: boolean }>();
 const { t } = useI18n();
 const words = useCustomerWords();
+const tax = useTaxWords();
 
 const address = computed(() => words.addressLines(props.customer));
+const taxSaid = computed(() => {
+  const c = props.customer;
+  return c.tax ? tax.words(c.tax, { country: c.country, region: c.region }) : "";
+});
+const taxFrom = computed(() => {
+  const c = props.customer;
+  if (c.tax_exempt) {
+    return tax.certificate(c.exemption_certificate, c.exemption_expires);
+  }
+  return c.tax?.by === "one_rate" ? t("customers.taxOneRateLine") : t("customers.taxFromAddressLine");
+});
 </script>
 
 <template>
@@ -56,6 +71,13 @@ const address = computed(() => words.addressLines(props.customer));
         </template>
         <dt>{{ t("customers.terms") }}</dt>
         <dd>{{ words.terms(customer.terms_days) }}</dd>
+        <template v-if="taxSaid">
+          <dt>{{ t("customers.salesTax") }}</dt>
+          <dd>
+            {{ taxSaid }}
+            <span class="d-block small text-body-secondary">{{ taxFrom }}</span>
+          </dd>
+        </template>
         <dt>{{ t("customers.currency") }}</dt>
         <dd>{{ words.currency(customer.currency) }}</dd>
         <dt>{{ t("customers.language") }}</dt>

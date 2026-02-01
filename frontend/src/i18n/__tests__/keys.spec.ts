@@ -137,12 +137,22 @@ describe("the words", () => {
     },
   );
 
-  it.each(["name", "contact", "email", "send_to", "phone", "tax_id", "address", "terms_days", "currency", "language"])(
-    "customers.fields.%s, which a change on a customer's activity names, has words in English",
-    (field) => {
-      expect(typeof words(`customers.fields.${field}`)).toBe("string");
-    },
-  );
+  it.each([
+    "name",
+    "contact",
+    "email",
+    "send_to",
+    "phone",
+    "tax_id",
+    "address",
+    "terms_days",
+    "currency",
+    "language",
+    "tax_exempt",
+    "exemption_certificate",
+  ])("customers.fields.%s, which a change on a customer's activity names, has words in English", (field) => {
+    expect(typeof words(`customers.fields.${field}`)).toBe("string");
+  });
 
   it.each(["name", "email", "both"])(
     "customers.alreadyMore.%s, which the notice of a customer already there puts together, has words in English",
@@ -186,10 +196,16 @@ describe("the words", () => {
     expect(typeof words(key), key).toBe("string");
   });
 
-  it.each(["currencyOne", "currencyOneNoName"])(
-    "customers.%s, which the customer form's currency puts together, has words in English",
-    (key) => {
-      expect(typeof words(`customers.${key}`)).toBe("string");
-    },
-  );
+  it.each([
+    "currencyOne",
+    "currencyOneNoName",
+    "taxFromAddressIs",
+    "taxOneRateIs",
+    "taxRatesOf",
+    "taxWorkedOut",
+    "taxOnceFilled",
+    "taxOneRateHelp",
+  ])("customers.%s, which the customer form's currency or sales tax puts together, has words in English", (key) => {
+    expect(typeof words(`customers.${key}`)).toBe("string");
+  });
 });

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
 import { json } from "@/__tests__/staff";
+import type { Customer } from "@/features/customers/api";
 import CustomerActivity from "@/features/customers/components/CustomerActivity.vue";
 import CustomerDetails from "@/features/customers/components/CustomerDetails.vue";
 import CustomerNotes from "@/features/customers/components/CustomerNotes.vue";
@@ -67,7 +68,7 @@ describe("a list of customers", () => {
 });
 
 describe("a customer's details", () => {
-  it("say who to deal with, where they are, how they are billed and who gets the invoices", () => {
+  it("say who to deal with, where they are, how they are billed, the tax they pay and who gets the invoices", () => {
     const wrapper = mount(CustomerDetails, {
       props: { customer: harbor, canEdit: true },
       global: { plugins: [makeRouter()] },
@@ -81,6 +82,7 @@ describe("a customer's details", () => {
       Address: "88 Commercial StreetSuite 2Portland, ME 04101United States",
       "Tax ID": "47-2918360",
       Terms: "Net 15",
+      "Sales tax": "Maine sales tax 5.5% From the address, on taxable products",
       Currency: "US dollar (USD)",
       Language: "English",
     });
@@ -100,6 +102,7 @@ describe("a customer's details", () => {
       "Contact",
       "Address",
       "Terms",
+      "Sales tax",
       "Currency",
       "Language",
     ]);
@@ -107,10 +110,48 @@ describe("a customer's details", () => {
       "—",
       "—",
       "Due on receipt",
+      "None until the address says where they are From the address, on taxable products",
       "US dollar (USD)",
       "English",
     ]);
     expect(wrapper.find(".bc-acts").exists()).toBe(false);
+  });
+
+  it("say an exempt customer's certificate, the business's one rate, and nothing of tax when it was not read", () => {
+    const tax = (customer: Customer): string => {
+      const wrapper = mount(CustomerDetails, {
+        props: { customer, canEdit: false },
+        global: { plugins: [makeRouter()] },
+      });
+      const at = wrapper.findAll("dt").findIndex((dt) => dt.text() === "Sales tax");
+      return at < 0 ? "" : wrapper.findAll("dd")[at]!.text();
+    };
+    const exempt = {
+      ...harbor,
+      tax_exempt: true,
+      tax: { by: "location" as const, rates: [], none: "exempt" as const },
+    };
+    vi.useFakeTimers({ now: new Date(2026, 11, 8, 12) });
+    expect(tax({ ...exempt, exemption_certificate: "EX-4410", exemption_expires: "2027-06-30" })).toBe(
+      "Exempt Certificate EX-4410, until Jun 30, 2027",
+    );
+    expect(tax({ ...exempt, exemption_certificate: "EX-4410", exemption_expires: "2026-11-30" })).toBe(
+      "Exempt Certificate EX-4410, expired Nov 30",
+    );
+    expect(tax({ ...exempt, exemption_certificate: "EX-4410" })).toBe("Exempt Certificate EX-4410");
+    expect(tax(exempt)).toBe("Exempt No certificate on file");
+    vi.useRealTimers();
+    expect(
+      tax({
+        ...harbor,
+        tax: {
+          by: "one_rate",
+          rates: [{ kind: "rate", region: "", town: "", name: "Sales tax", rate: "6" }],
+          none: "",
+        },
+      }),
+    ).toBe("Sales tax 6% The business’s rate, on taxable products");
+    expect(tax({ ...harbor, tax: undefined })).toBe("");
   });
 
   it("say a currency and a language the words have no name for by their codes", () => {

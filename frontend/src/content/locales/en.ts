@@ -374,9 +374,13 @@ export const en = {
     phone: "Phone",
     taxId: "Tax ID",
     terms: "Terms",
+    salesTax: "Sales tax",
     currency: "Currency",
     language: "Language",
     sendTo: "Invoices go to",
+    // Under a customer's sales tax on their page: where it comes from.
+    taxFromAddressLine: "From the address, on taxable products",
+    taxOneRateLine: "The business’s rate, on taxable products",
     // A fact with nothing in it.
     nothing: "—",
     dueOnReceipt: "Due on receipt",
@@ -418,6 +422,8 @@ export const en = {
       terms_days: "terms",
       currency: "currency",
       language: "language",
+      tax_exempt: "sales tax",
+      exemption_certificate: "exemption certificate",
     },
     // The form.
     newSub: "Name and email are all it needs; the rest can come later.",
@@ -440,6 +446,7 @@ export const en = {
     takeOff: "Take off {address}",
     phonePlaceholder: "(802) 555-0100",
     taxIdPlaceholder: "Printed on invoices when given",
+    addressHelp: "Its state and town set the sales tax.",
     line2: "Address line 2",
     city: "City",
     // A US address's state and code, and anywhere else's.
@@ -458,6 +465,22 @@ export const en = {
     currencyChoose:
       "Their invoices are in it. The customer can choose another in the portal until their first invoice; nothing is converted.",
     languageHelp: "Their documents, emails and portal are written in it.",
+    // The form's sales tax: what the address pays as it is typed, or exempt, with the certificate.
+    taxFromAddress: "From the customer’s address",
+    taxFromAddressIs: "From the customer’s address: {words}",
+    taxOneRateIs: "The business’s rate: {words}",
+    taxRatesOf: "The rates of {place}, on taxable products, as {settings} sets them.",
+    taxWorkedOut: "Worked out from the address, as {settings} sets the rates.",
+    taxOnceFilled: "Worked out from the address once it is filled in, as {settings} sets the rates.",
+    taxOneRateHelp: "Every customer’s taxable products take it, as {settings} sets it.",
+    settingsTaxes: "Settings › Taxes",
+    exempt: "Exempt",
+    exemptHelp: "Asks for the exemption certificate, which is kept with the customer.",
+    exemptHelpNoAsk: "Charged no tax on any line, wherever they are.",
+    certificate: "Certificate number",
+    certificatePlaceholder: "As the certificate gives it",
+    expires: "Expires",
+    expiresHelp: "The last day it holds. Left empty, it does not run out.",
     whenYouSave: "When you save",
     whenAdded: "The customer is added, with nothing billed yet.",
     customerSince: "Customer since",
