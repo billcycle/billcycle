@@ -27,6 +27,7 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // Clash is a customer who already has a name or an email asked about.
@@ -50,7 +51,7 @@ func (s *Service) Get(ctx context.Context, slug string) (*models.Customer, error
 // asks as each is typed, so that a second record is never begun. A name or
 // an email left empty is not looked for.
 func (s *Service) Check(ctx context.Context, name, email string, except uint64) ([]Clash, error) {
-	return clashes(ctx, s.db, nameKey(name), emailKey(strings.TrimSpace(email)), except)
+	return clashes(ctx, s.db, utils.FoldName(name), emailKey(strings.TrimSpace(email)), except)
 }
 
 // Add adds a customer, with nothing billed yet.
@@ -68,7 +69,7 @@ func (s *Service) Add(ctx context.Context, by audit.Actor, in Input) (*models.Cu
 		if len(found) > 0 {
 			return conflict(found)
 		}
-		if c.Slug, err = freeSlug(ctx, tx, slugOf(c.Name)); err != nil {
+		if c.Slug, err = freeSlug(ctx, tx, utils.Slug(c.Name, "customer")); err != nil {
 			return err
 		}
 		if err := tx.WithContext(ctx).Create(c).Error; err != nil {

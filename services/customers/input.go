@@ -19,12 +19,7 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
-
-	"golang.org/x/text/runes"
-	"golang.org/x/text/transform"
-	"golang.org/x/text/unicode/norm"
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
@@ -144,7 +139,7 @@ func (s *Service) fill(c *models.Customer, in Input, isNew bool) error {
 		return err
 	}
 
-	c.Name, c.NameKey, c.Contact = name, nameKey(name), contact
+	c.Name, c.NameKey, c.Contact = name, utils.FoldName(name), contact
 	c.Email, c.EmailKey, c.SendTo = email, emailKey(email), sendTo
 	c.Phone, c.TaxID = phone, taxID
 	c.AddressLine1, c.AddressLine2, c.City = where.Line1, where.Line2, where.City
@@ -309,54 +304,9 @@ func languageOf(g settings.General, typed, current string, isNew bool) (string, 
 	return lang, nil
 }
 
-// nameKey is a name folded for comparing: in lower case, each accented
-// letter written one way (é typed as one character or as e and an accent is
-// one é), and its words one space apart.
-func nameKey(name string) string {
-	return strings.ToLower(norm.NFC.String(strings.Join(strings.Fields(name), " ")))
-}
-
 // emailKey is an address folded for comparing. An address's mailbox may in
 // principle tell case apart, but none that bills does.
 func emailKey(email string) string { return strings.ToLower(email) }
-
-// maxSlug keeps an address short enough to read, and well within its column
-// with a number after it.
-const maxSlug = 80
-
-// slugOf makes the name a customer called name goes by in addresses: its
-// letters and digits in lower case and without accents, with each run of
-// anything else between them one hyphen. "Harbor & Pine Dental" is
-// harbor-pine-dental, and "Café Ortíz" cafe-ortiz. A name with no such letter
-// or digit is "customer", to which the next free number is added.
-func slugOf(name string) string {
-	// The accents come off the letters (é is e, ñ is n). A chain is made
-	// for each name, as one keeps its place and is not for two at once; its
-	// parts never fail on text, which a name has been checked to be.
-	unaccent := transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn)), norm.NFC)
-	folded, _, _ := transform.String(unaccent, name)
-	var b strings.Builder
-	gap := false
-	for _, r := range strings.ToLower(folded) {
-		if (r < 'a' || r > 'z') && (r < '0' || r > '9') {
-			gap = true
-			continue
-		}
-		if gap && b.Len() > 0 {
-			b.WriteByte('-')
-		}
-		gap = false
-		b.WriteRune(r)
-	}
-	slug := b.String()
-	if len(slug) > maxSlug {
-		slug = strings.TrimRight(slug[:maxSlug], "-")
-	}
-	if slug == "" {
-		return "customer"
-	}
-	return slug
-}
 
 // reservedSlugs are addresses admin's pages and the API use beside a
 // customer's own: /customers/new is the form, /customers/checks the question
