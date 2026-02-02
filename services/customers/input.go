@@ -52,6 +52,13 @@ type Input struct {
 	// business's (Settings › General).
 	Currency string
 	Language string
+	// Exempt is a customer who pays no tax, with the certificate that says
+	// so: its number, and the last day it holds as 2006-01-02, or empty
+	// when it does not run out. The number is needed when Settings › Taxes
+	// asks for it; a customer who is not exempt keeps neither.
+	Exempt      bool
+	Certificate string
+	Expires     string
 }
 
 // Address is where a customer is, as invoices print it.
@@ -132,6 +139,10 @@ func (s *Service) fill(c *models.Customer, in Input, isNew bool) error {
 	if err != nil {
 		return err
 	}
+	certificate, expires, err := exemptionOf(in, s.settings.Current().Taxes.AskCertificate)
+	if err != nil {
+		return err
+	}
 
 	c.Name, c.NameKey, c.Contact = name, nameKey(name), contact
 	c.Email, c.EmailKey, c.SendTo = email, emailKey(email), sendTo
@@ -139,7 +150,33 @@ func (s *Service) fill(c *models.Customer, in Input, isNew bool) error {
 	c.AddressLine1, c.AddressLine2, c.City = where.Line1, where.Line2, where.City
 	c.Region, c.Postcode, c.Country = where.Region, where.Postcode, where.Country
 	c.TermsDays, c.Currency, c.Language = terms, currency, language
+	c.TaxExempt, c.ExemptionCertificate, c.ExemptionExpires = in.Exempt, certificate, expires
 	return nil
+}
+
+// exemptionOf is an exempt customer's certificate as it is kept: its number,
+// needed when ask says so, and the day it runs out, if it does. A customer
+// who is not exempt has neither, whatever was sent.
+func exemptionOf(in Input, ask bool) (string, string, error) {
+	if !in.Exempt {
+		return "", "", nil
+	}
+	number, err := text("exemption_certificate", in.Certificate, maxShort, "")
+	if err != nil {
+		return "", "", err
+	}
+	if number == "" && ask {
+		return "", "", invalid("exemption_certificate", "An exempt customer needs their certificate's number.")
+	}
+	expires := strings.TrimSpace(in.Expires)
+	if expires == "" {
+		return number, "", nil
+	}
+	day, err := time.Parse(time.DateOnly, expires)
+	if err != nil {
+		return "", "", invalid("exemption_expires", "Give the last day the certificate holds, or leave it empty.")
+	}
+	return number, day.Format(time.DateOnly), nil
 }
 
 // text is a line of text as it is kept: trimmed, with its runs of spaces made

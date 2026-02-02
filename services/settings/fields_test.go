@@ -38,6 +38,8 @@ func TestTheSettings(t *testing.T) {
 		"general.time_zone text", "general.date_format text", "general.week_start text",
 		"general.customers_choose_currency boolean", "general.currency text", "general.currencies_offered text",
 		"general.language text",
+		"taxes.tax_by text", "taxes.tax_prices text", "taxes.tax_rounding text", "taxes.tax_show_rates boolean",
+		"taxes.tax_ask_certificate boolean",
 		"mail.from_name text", "mail.from_address text", "mail.reply_to text", "mail.copy_to text",
 		"mail.smtp_host text", "mail.smtp_port integer", "mail.smtp_security text", "mail.smtp_username text",
 		"mail.smtp_password text", "mail.smtp_timeout duration", "mail.keep_trying duration",

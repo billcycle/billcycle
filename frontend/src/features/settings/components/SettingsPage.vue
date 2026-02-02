@@ -10,9 +10,9 @@ import { getSettings, type Health } from "@/features/settings/api";
 // A settings section, beside the settings' own sections: the page's head says Settings, the sections are listed down the
 // side (across the top, below 992px), and the section's own head and body are beside them.
 //
-// A section is listed once its page is built: the rest of the drawing's Business group, its Billing and Customers
-// groups, and the rest of System, join as their pages do. Every section listed here needs only settings.read, which the
-// page itself needs.
+// A section is listed once its page is built: the rest of the drawing's Business, Billing and Customers groups, and the
+// rest of System, join as their pages do. Every section listed here needs only settings.read, which the page itself
+// needs.
 //
 // A section that reports on something has a dot beside it saying how it stands (health): Sending mail warns while
 // email has nowhere to go and fails while the mail server does, and Server takes the worse of mail and its workers. A
@@ -45,6 +45,10 @@ const dots = computed(() => (props.health === undefined ? own.value : props.heal
       <h6>{{ t("settings.groups.business") }}</h6>
       <RouterLink :to="{ name: 'admin-settings-general' }">
         <i class="bi bi-building" aria-hidden="true"></i><span>{{ t("settings.general") }}</span>
+      </RouterLink>
+      <h6>{{ t("settings.groups.billing") }}</h6>
+      <RouterLink :to="{ name: 'admin-settings-taxes' }">
+        <i class="bi bi-percent" aria-hidden="true"></i><span>{{ t("settings.taxes") }}</span>
       </RouterLink>
       <h6>{{ t("settings.groups.system") }}</h6>
       <RouterLink :to="{ name: 'admin-settings-mail' }">

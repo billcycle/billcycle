@@ -3,15 +3,16 @@ import { flushPromises, mount, type DOMWrapper, type VueWrapper } from "@vue/tes
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
+import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
-import type { Clash } from "@/features/customers/api";
+import type { Clash, Customer } from "@/features/customers/api";
 import CustomerEditView from "@/features/customers/CustomerEditView.vue";
+import type { Tax } from "@/features/taxes/api";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useBusinessStore } from "@/stores/business";
 import { useTitleStore } from "@/stores/title";
 import { useToastsStore } from "@/stores/toasts";
 
-import { answer, asked, sent, type Answers } from "./answer";
 import { choices, harbor, juniper } from "./customers";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -35,6 +36,7 @@ const answers = (more: Answers = {}): Answers => ({
   "GET /admin/business": business,
   [`GET ${HARBOR}`]: harbor,
   "POST /admin/customers/checks": { clashes: [] },
+  "GET /admin/taxes/place": { by: "location", rates: [], none: "no_place" },
   ...more,
 });
 
@@ -51,6 +53,7 @@ async function open(at: string, me: Staff = admin, more: Answers = {}): Promise<
       { path: "/customers/:slug", name: "admin-customer", component: Blank },
       { path: "/customers/:slug/edit", name: "admin-customer-edit", component: CustomerEditView },
       { path: "/settings/general", name: "admin-settings-general", component: Blank },
+      { path: "/settings/taxes", name: "admin-settings-taxes", component: Blank },
       { path: "/:pathMatch(.*)*", name: "admin-not-found", component: { template: "<p>Page not found</p>" } },
     ],
   });
@@ -146,6 +149,9 @@ describe("the form for a new customer", () => {
       country: "US",
       terms_days: 30,
       language: "en",
+      tax_exempt: false,
+      exemption_certificate: "",
+      exemption_expires: "",
     });
     expect(router.currentRoute.value.fullPath).toBe("/customers/harbor-pine-dental");
     expect(useToastsStore().items.map((t) => t.message)).toEqual(["Added Harbor & Pine Dental."]);
@@ -425,5 +431,227 @@ describe("the form for a customer being changed", () => {
     await router.push("/customers/harbor-pine-dental/edit");
     await flushPromises();
     expect(field("Company name").element.value).toBe("Harbor & Pine Dental");
+  });
+});
+
+describe("the form's sales tax", () => {
+  const group = () => wrapper!.get("[role=radiogroup]");
+  // said is what each choice says: its label, then the line under it.
+  const said = () =>
+    group()
+      .findAll(".form-check")
+      .map((c) => [c.get("label").text(), c.get(".form-text").text()]);
+  const radios = () => group().findAll<HTMLInputElement>("input[type=radio]");
+  const places = () => asked(fetchMock).filter((a) => a.startsWith("GET /admin/taxes/place"));
+  const vermont: Tax = {
+    by: "location",
+    rates: [
+      { kind: "state", region: "VT", town: "", name: "", rate: "6" },
+      { kind: "local", region: "VT", town: "Burlington", name: "", rate: "1" },
+    ],
+    none: "",
+  };
+  const exempt: Customer = {
+    ...harbor,
+    tax_exempt: true,
+    exemption_certificate: "E-2291-0417",
+    exemption_expires: "2027-06-30",
+    tax: { by: "location", rates: [], none: "exempt" },
+  };
+  const PORTLAND = "GET /admin/taxes/place?country=US&region=ME&city=Portland";
+
+  it("says what a new customer's address pays as it is typed, a moment after", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await open("/customers/new", admin, { "GET /admin/taxes/place?country=US&region=vt&city=Burlington": vermont });
+    expect(group().attributes("aria-labelledby")).toBe(
+      wrapper!
+        .findAll(".form-label")
+        .find((l) => l.text() === "Sales tax")!
+        .attributes("id"),
+    );
+    expect(said()).toEqual([
+      [
+        "From the customer’s address",
+        "Worked out from the address once it is filled in, as Settings › Taxes sets the rates.",
+      ],
+      ["Exempt", "Asks for the exemption certificate, which is kept with the customer."],
+    ]);
+    expect(radios().map((r) => r.element.checked)).toEqual([true, false]);
+    expect(under("Address")).toBe("Its state and town set the sales tax.");
+    await field("State").setValue("vt");
+    await field("City").setValue("Burlington");
+    expect(places()).toEqual(["GET /admin/taxes/place?country=US&region=&city="]);
+    vi.advanceTimersByTime(300);
+    await flushPromises();
+    expect(places()).toEqual([
+      "GET /admin/taxes/place?country=US&region=&city=",
+      "GET /admin/taxes/place?country=US&region=vt&city=Burlington",
+    ]);
+    expect(said()[0]).toEqual([
+      "From the customer’s address: Vermont sales tax 6% + Burlington local tax 1%",
+      "The rates of Burlington, VT, on taxable products, as Settings › Taxes sets them.",
+    ]);
+    expect(group().get("b").text()).toBe("Vermont sales tax 6% + Burlington local tax 1%");
+    expect(group().get(".form-text a").attributes("href")).toBe("/settings/taxes");
+    // The same address is not asked again.
+    await field("City").setValue("Burlington ");
+    vi.advanceTimersByTime(300);
+    await flushPromises();
+    expect(places()).toHaveLength(2);
+  });
+
+  it("names the state alone with no town typed, and says why an address pays none", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await open("/customers/new", admin, {
+      "GET /admin/taxes/place?country=US&region=Vermont&city=": { ...vermont, rates: vermont.rates.slice(0, 1) },
+      "GET /admin/taxes/place?country=US&region=NY&city=Albany": { by: "location", rates: [], none: "not_registered" },
+    });
+    await field("State").setValue("Vermont");
+    vi.advanceTimersByTime(300);
+    await flushPromises();
+    expect(said()[0]).toEqual([
+      "From the customer’s address: Vermont sales tax 6%",
+      "The rates of Vermont, on taxable products, as Settings › Taxes sets them.",
+    ]);
+    await field("State").setValue("NY");
+    await field("City").setValue("Albany");
+    vi.advanceTimersByTime(300);
+    await flushPromises();
+    expect(said()[0]).toEqual([
+      "From the customer’s address: None: not registered in New York",
+      "Worked out from the address, as Settings › Taxes sets the rates.",
+    ]);
+  });
+
+  it("says the business's rate when tax is one rate everywhere, and names Settings › Taxes without a link for staff", async () => {
+    await open("/customers/new", staff, {
+      "GET /admin/taxes/place": {
+        by: "one_rate",
+        rates: [{ kind: "rate", region: "", town: "", name: "Sales tax", rate: "6" }],
+        none: "",
+      },
+    });
+    expect(said()[0]).toEqual([
+      "The business’s rate: Sales tax 6%",
+      "Every customer’s taxable products take it, as Settings › Taxes sets it.",
+    ]);
+    expect(group().find(".form-text a").exists()).toBe(false);
+  });
+
+  it("keeps saying how tax is worked out when the server does not answer, and asks again", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let fails = true;
+    await open("/customers/new", admin, {
+      "GET /admin/taxes/place": () => (fails ? json({ error: "The database is not answering." }, 503) : json(vermont)),
+    });
+    expect(said()[0]![0]).toBe("From the customer’s address");
+    fails = false;
+    await field("City").setValue("Burlington");
+    await field("City").setValue("");
+    vi.advanceTimersByTime(300);
+    await flushPromises();
+    expect(places()).toHaveLength(2);
+    expect(said()[0]![0]).toBe("From the customer’s address: Vermont sales tax 6% + Burlington local tax 1%");
+  });
+
+  it("keeps no answer to an address since changed", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let late: (r: Response) => void = () => undefined;
+    await open("/customers/new", admin, {
+      "GET /admin/taxes/place?country=US&region=VT&city=Stowe": () => new Promise<Response>((r) => (late = r)) as never,
+      "GET /admin/taxes/place?country=US&region=VT&city=Burlington": vermont,
+    });
+    await field("State").setValue("VT");
+    await field("City").setValue("Stowe");
+    vi.advanceTimersByTime(300);
+    await flushPromises();
+    await field("City").setValue("Burlington");
+    vi.advanceTimersByTime(300);
+    await flushPromises();
+    late(json({ by: "location", rates: [], none: "no_tax" }));
+    await flushPromises();
+    expect(said()[0]![0]).toBe("From the customer’s address: Vermont sales tax 6% + Burlington local tax 1%");
+  });
+
+  it("says what an exempt customer's address pays, and asks for their certificate", async () => {
+    await open("/customers/harbor-pine-dental/edit", admin, {
+      [`GET ${HARBOR}`]: exempt,
+      [PORTLAND]: harbor.tax,
+      [`PUT ${HARBOR}`]: exempt,
+    });
+    expect(places()).toEqual([PORTLAND]);
+    expect(said()).toEqual([
+      [
+        "From the customer’s address: Maine sales tax 5.5%",
+        "The rates of Portland, ME, on taxable products, as Settings › Taxes sets them.",
+      ],
+      ["Exempt", "Asks for the exemption certificate, which is kept with the customer."],
+    ]);
+    expect(radios().map((r) => r.element.checked)).toEqual([false, true]);
+    expect(
+      wrapper!
+        .findAll("label")
+        .find((l) => l.text().startsWith("Certificate number"))!
+        .text(),
+    ).toBe("Certificate number *");
+    expect(field("Certificate number").element.value).toBe("E-2291-0417");
+    expect(field("Certificate number").attributes("placeholder")).toBe("As the certificate gives it");
+    expect(field("Expires").element.value).toBe("2027-06-30");
+    expect(field("Expires").attributes("type")).toBe("date");
+    expect(under("Expires")).toBe("The last day it holds. Left empty, it does not run out.");
+    await field("Certificate number").setValue("E-2291-0418");
+    await wrapper!.find("form").trigger("submit");
+    await flushPromises();
+    const body = sent(fetchMock, `PUT ${HARBOR}`) as Record<string, unknown>;
+    expect([body.tax_exempt, body.exemption_certificate, body.exemption_expires]).toEqual([
+      true,
+      "E-2291-0418",
+      "2027-06-30",
+    ]);
+  });
+
+  it("asks for the certificate only as far as Settings › Taxes asks, and hides it once the customer pays tax", async () => {
+    await open("/customers/harbor-pine-dental/edit", admin, {
+      "GET /admin/customers/choices": { ...choices, ask_certificate: false },
+      [`GET ${HARBOR}`]: exempt,
+      [PORTLAND]: harbor.tax,
+    });
+    expect(said()[1]).toEqual(["Exempt", "Charged no tax on any line, wherever they are."]);
+    expect(
+      wrapper!
+        .findAll("label")
+        .find((l) => l.text().startsWith("Certificate number"))!
+        .text(),
+    ).toBe("Certificate number (optional)");
+    await radios()[0]!.setValue(true);
+    expect(wrapper!.findAll("label").some((l) => l.text().startsWith("Certificate number"))).toBe(false);
+    await radios()[1]!.setValue(true);
+    expect(field("Certificate number").element.value).toBe("E-2291-0417");
+  });
+
+  it("says under the certificate's fields what the server refused in them", async () => {
+    let refusal = { error: "", code: "validation", details: {} as Record<string, unknown> };
+    await open("/customers/harbor-pine-dental/edit", admin, {
+      [`GET ${HARBOR}`]: exempt,
+      [PORTLAND]: harbor.tax,
+      [`PUT ${HARBOR}`]: () => json(refusal, 422),
+    });
+    const cases: [string, string, string][] = [
+      ["exemption_certificate", "Certificate number", "An exempt customer needs their certificate's number."],
+      ["exemption_expires", "Expires", '"2027-02-30" is not a date.'],
+    ];
+    for (const [name, label, message] of cases) {
+      refusal = { error: message, code: "validation", details: { field: name } };
+      await wrapper!.find("form").trigger("submit");
+      await flushPromises();
+      expect(under(label), name).toBe(message);
+      expect(field(label).classes(), name).toContain("is-invalid");
+    }
+    refusal = { error: "That is not a choice.", code: "validation", details: { field: "tax_exempt" } };
+    await wrapper!.find("form").trigger("submit");
+    await flushPromises();
+    expect(group().element.parentElement!.querySelector(".invalid-feedback")!.textContent!.trim()).toBe(
+      "That is not a choice.",
+    );
   });
 });

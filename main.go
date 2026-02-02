@@ -55,6 +55,7 @@ import (
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
 	"github.com/billcycle/billcycle/services/status"
+	"github.com/billcycle/billcycle/services/taxes"
 
 	// The time zones, in the binary. The image is built on scratch, which has
 	// no zone files, and without them every zone but UTC would be refused as
@@ -354,6 +355,10 @@ func runContext(ctx context.Context) error {
 	// settings as they stand when each is added.
 	customerService := customers.New(gdb, store, customers.Options{}, log)
 
+	// Sales tax, as Settings › Taxes sets it: what a customer pays, by
+	// where they are or at one rate, from the settings as they stand.
+	taxService := taxes.New(gdb, store, taxes.Options{}, log)
+
 	// The trail of who did what, which every service above writes to and
 	// Activity reads.
 	activityService := activity.New(gdb)
@@ -370,6 +375,7 @@ func runContext(ctx context.Context) error {
 		Home:      homeService,
 		Customers: customerService,
 		Activity:  activityService,
+		Taxes:     taxService,
 	}
 
 	r := newEngine(cfg, log, reg)

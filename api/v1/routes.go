@@ -34,6 +34,7 @@ import (
 	"github.com/billcycle/billcycle/api/v1/admin/session"
 	adminsettings "github.com/billcycle/billcycle/api/v1/admin/settings"
 	"github.com/billcycle/billcycle/api/v1/admin/setup"
+	admintaxes "github.com/billcycle/billcycle/api/v1/admin/taxes"
 	"github.com/billcycle/billcycle/api/v1/admin/team"
 	"github.com/billcycle/billcycle/api/v1/business"
 	"github.com/billcycle/billcycle/config"
@@ -45,6 +46,7 @@ import (
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
 	"github.com/billcycle/billcycle/services/status"
+	"github.com/billcycle/billcycle/services/taxes"
 )
 
 // Deps is everything the version needs, constructed in main and passed down.
@@ -70,6 +72,9 @@ type Deps struct {
 	Customers *customers.Service
 	// Activity reads the trail of who did what.
 	Activity *activity.Service
+	// Taxes keeps sales tax as Settings › Taxes sets it, and works out what
+	// a customer pays.
+	Taxes *taxes.Service
 }
 
 // RegisterRoutes mounts every v1 resource on g.
@@ -123,6 +128,8 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	server.RegisterRoutes(can(staff.SeeSettings), server.NewHandler(d.Status))
 	emails.RegisterRoutes(can(staff.SeeRecords), emails.NewHandler(d.Mail))
 	admincustomers.RegisterRoutes(can(staff.SeeCustomers), can(staff.EditCustomers), can(staff.SeeRecords),
-		admincustomers.NewHandler(d.Customers))
+		admincustomers.NewHandler(d.Customers, d.Taxes))
 	adminactivity.RegisterRoutes(can(staff.SeeRecords), adminactivity.NewHandler(d.Activity))
+	admintaxes.RegisterRoutes(can(staff.SeeSettings), can(staff.BillingSettings), can(staff.EditCustomers),
+		admintaxes.NewHandler(d.Taxes))
 }

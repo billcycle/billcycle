@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import { en } from "@/content/locales/en";
+import { usStates } from "@/content/places";
 import type { Device } from "@/features/profile/api";
 import type { Area } from "@/features/team/api";
 import { roles, type Permission } from "@/stores/adminSession";
@@ -136,12 +137,22 @@ describe("the words", () => {
     },
   );
 
-  it.each(["name", "contact", "email", "send_to", "phone", "tax_id", "address", "terms_days", "currency", "language"])(
-    "customers.fields.%s, which a change on a customer's activity names, has words in English",
-    (field) => {
-      expect(typeof words(`customers.fields.${field}`)).toBe("string");
-    },
-  );
+  it.each([
+    "name",
+    "contact",
+    "email",
+    "send_to",
+    "phone",
+    "tax_id",
+    "address",
+    "terms_days",
+    "currency",
+    "language",
+    "tax_exempt",
+    "exemption_certificate",
+  ])("customers.fields.%s, which a change on a customer's activity names, has words in English", (field) => {
+    expect(typeof words(`customers.fields.${field}`)).toBe("string");
+  });
 
   it.each(["name", "email", "both"])(
     "customers.alreadyMore.%s, which the notice of a customer already there puts together, has words in English",
@@ -163,15 +174,38 @@ describe("the words", () => {
     ...["typed", "removed"].map((secret) => `activity.panel.${secret}`),
     ...["name", "email"].map((field) => `activity.profile.${field}`),
     ...["setup", "other"].map((words) => `activity.entries.${words}`),
-    ...["general", "mail", "server", "team"].map((section) => `settings.${section}`),
+    ...["registration", "locals"].map((field) => `activity.taxFields.${field}`),
+    ...["general", "taxes", "mail", "server", "team"].map((section) => `settings.${section}`),
   ])("%s, which Activity puts together, has words in English", (key) => {
     expect(typeof words(key), key).toBe("string");
   });
 
-  it.each(["currencyOne", "currencyOneNoName"])(
-    "customers.%s, which the customer form's currency puts together, has words in English",
-    (key) => {
-      expect(typeof words(`customers.${key}`)).toBe("string");
-    },
-  );
+  // Tax is said by the state a rate is in, by why a customer pays none, and each setting's value by its choice, as the
+  // server names them (services/taxes and services/settings).
+  it.each(usStates)("usStates.%s, which every page that names a state puts together, has words in English", (code) => {
+    expect(typeof words(`usStates.${code}`)).toBe("string");
+  });
+
+  it.each([
+    ...["state", "local"].map((kind) => `taxes.names.${kind}`),
+    ...["exempt", "no_place", "not_registered", "no_tax", "no_rate"].map((none) => `taxes.none.${none}`),
+    ...["location", "one_rate"].map((by) => `taxes.said.by.${by}`),
+    ...["before_tax", "including_tax"].map((prices) => `taxes.said.prices.${prices}`),
+    ...["total", "line"].map((rounding) => `taxes.said.rounding.${rounding}`),
+  ])("%s, which tax's words put together, has words in English", (key) => {
+    expect(typeof words(key), key).toBe("string");
+  });
+
+  it.each([
+    "currencyOne",
+    "currencyOneNoName",
+    "taxFromAddressIs",
+    "taxOneRateIs",
+    "taxRatesOf",
+    "taxWorkedOut",
+    "taxOnceFilled",
+    "taxOneRateHelp",
+  ])("customers.%s, which the customer form's currency or sales tax puts together, has words in English", (key) => {
+    expect(typeof words(`customers.${key}`)).toBe("string");
+  });
 });

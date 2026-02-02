@@ -147,10 +147,16 @@
   font-size: 0.8125rem;
 }
 
-// ---- figures: a time or count that lines up with the ones above and below it
-.bc-num {
+// ---- figures: a time or count that lines up with the ones above and below it, and an amount or rate, which a table
+// also sets against the right of its column so that its digits line up by place
+.bc-num,
+.bc-money {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+.table td.bc-money,
+.table th.bc-money {
+  text-align: right;
 }
 // The name of a group of facts in a card, such as "Invoices go to", over the facts.
 .bc-label {

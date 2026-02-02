@@ -40,6 +40,7 @@ import (
 	"github.com/billcycle/billcycle/services/staff"
 	"github.com/billcycle/billcycle/services/staff/password"
 	"github.com/billcycle/billcycle/services/status"
+	"github.com/billcycle/billcycle/services/taxes"
 	"github.com/billcycle/billcycle/testsupport"
 )
 
@@ -120,7 +121,7 @@ func newAPIFor(t *testing.T, cfg config.Config) *api {
 	v1.RegisterRoutes(r.Group("/api/v1"), v1.Deps{
 		Config: cfg, Log: log, DB: gdb, Staff: svc, Settings: store, Mail: mailer, Status: report,
 		Home: home.New(store, mailer, svc), Customers: customers.New(gdb, store, customers.Options{}, log),
-		Activity: activity.New(gdb),
+		Activity: activity.New(gdb), Taxes: taxes.New(gdb, store, taxes.Options{}, log),
 	})
 	return &api{t: t, r: r, db: gdb, settings: store, keys: keys, runs: runs, staff: svc}
 }

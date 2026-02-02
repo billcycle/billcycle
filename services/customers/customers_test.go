@@ -127,6 +127,12 @@ func TestAddRefusesWhatTheFormGotWrong(t *testing.T) {
 		{"a currency of its own, when everyone has one", func(in *customers.Input) { in.Currency = "CAD" }, oneCurrency, "currency", "billed in USD"},
 		{"a currency not offered", func(in *customers.Input) { in.Currency = "EUR" }, choosing, "currency", "not one of the currencies offered"},
 		{"a language BillCycle does not write", func(in *customers.Input) { in.Language = "tlh" }, oneCurrency, "language", "does not write in"},
+		{"an exemption with no certificate, when one is asked for", func(in *customers.Input) { in.Exempt = true }, asking, "exemption_certificate", "needs their certificate's number"},
+		{"a certificate number too long", func(in *customers.Input) { in.Exempt, in.Certificate = true, long }, oneCurrency, "exemption_certificate", "too long"},
+		{"a certificate number that is not text", func(in *customers.Input) { in.Exempt, in.Certificate = true, "EX-\xff" }, oneCurrency, "exemption_certificate", "not text"},
+		{"a certificate's expiry that is not a day", func(in *customers.Input) {
+			in.Exempt, in.Certificate, in.Expires = true, "EX-1", "next June"
+		}, asking, "exemption_expires", "Give the last day the certificate holds"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -331,6 +337,55 @@ func TestChangeNamesEachField(t *testing.T) {
 				t.Errorf("fields %q, want %q", d.Fields, tt.field)
 			}
 		})
+	}
+}
+
+// An exempt customer keeps the certificate that says so, its number needed
+// only when Settings › Taxes asks for it; one not exempt keeps none, whatever
+// the form sent. The trail names the exemption and the certificate apart.
+func TestAnExemptCustomer(t *testing.T) {
+	r := oneCurrency()
+	w := newWorld(t, r)
+	in := harbor()
+	in.Exempt = true
+	c := w.add(t, in)
+	if !c.TaxExempt || c.ExemptionCertificate != "" || c.ExemptionExpires != "" {
+		t.Errorf("exempt with no certificate, none asked for = %+v", c)
+	}
+
+	r.v.Taxes.AskCertificate = true
+	in.Certificate, in.Expires = "  ST-5   0042 ", " 2027-06-30 "
+	got, err := w.svc.Change(t.Context(), sam, c.Slug, in)
+	if err != nil || got.ExemptionCertificate != "ST-5 0042" || got.ExemptionExpires != "2027-06-30" {
+		t.Fatalf("the certificate given = %+v, %v", got, err)
+	}
+	fieldsOf := func() []string {
+		t.Helper()
+		entries := w.entries(t)
+		var d struct{ Fields []string }
+		if err := json.Unmarshal([]byte(entries[len(entries)-1].Details), &d); err != nil {
+			t.Fatal(err)
+		}
+		return d.Fields
+	}
+	if f := fieldsOf(); !slices.Equal(f, []string{"exemption_certificate"}) {
+		t.Errorf("fields %q, want the certificate alone", f)
+	}
+	in.Expires = ""
+	if _, err := w.svc.Change(t.Context(), sam, c.Slug, in); err != nil {
+		t.Fatal(err)
+	}
+	if f := fieldsOf(); !slices.Equal(f, []string{"exemption_certificate"}) {
+		t.Errorf("fields %q, want the certificate alone when its expiry goes", f)
+	}
+
+	in.Exempt = false
+	got, err = w.svc.Change(t.Context(), sam, c.Slug, in)
+	if err != nil || got.TaxExempt || got.ExemptionCertificate != "" || got.ExemptionExpires != "" {
+		t.Fatalf("no longer exempt = %+v, %v; want the certificate gone with it", got, err)
+	}
+	if f := fieldsOf(); !slices.Equal(f, []string{"tax_exempt", "exemption_certificate"}) {
+		t.Errorf("fields %q, want the exemption and the certificate", f)
 	}
 }
 

@@ -2,6 +2,7 @@
 // The calls the customer pages make, with what they answer (api/v1/admin/customers).
 
 import { call } from "@/api/http";
+import type { Tax } from "@/features/taxes/api";
 
 // Customer is a customer as admin shows them (customerResponse). A customer is addressed by its slug, which never
 // changes once given.
@@ -33,6 +34,13 @@ export interface Customer {
   archived_at: string | null;
   created_at: string;
   updated_at: string;
+  // A customer who pays no tax, with their certificate's number and the last day it holds, such as 2027-06-30, as far
+  // as they were given.
+  tax_exempt: boolean;
+  exemption_certificate: string;
+  exemption_expires: string;
+  // What they pay today, as their address and Settings › Taxes have it: on a customer read alone, not in a list.
+  tax?: Tax;
 }
 
 // CustomerForm is the customer form as it is sent: every field, each time. Left out, the terms, the currency and the
@@ -53,6 +61,9 @@ export interface CustomerForm {
   terms_days?: number;
   currency?: string;
   language?: string;
+  tax_exempt: boolean;
+  exemption_certificate: string;
+  exemption_expires: string;
 }
 
 // Counts are how many customers each tab of the list holds, whatever the search.
@@ -85,7 +96,8 @@ export interface Filter {
 
 // Choices are what the customer form offers (choicesResponse), as the settings stand: the currencies a customer may be
 // billed in (the business's one, or those offered when customers choose), the languages, the terms in days, and the
-// places an address may be. currency, language and terms_days are what a new customer starts with.
+// places an address may be. currency, language and terms_days are what a new customer starts with. ask_certificate is
+// whether an exempt customer needs their certificate's number (Settings › Taxes).
 export interface Choices {
   currencies: string[];
   choose: boolean;
@@ -96,6 +108,7 @@ export interface Choices {
   terms_days: number;
   countries: string[];
   us_regions: string[];
+  ask_certificate: boolean;
 }
 
 // Clash is a customer who already has a name or an email typed (clashResponse): the form says so before saving, and a

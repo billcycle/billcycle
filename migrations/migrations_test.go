@@ -147,7 +147,7 @@ func TestARollbackThatFailsChangesNothing(t *testing.T) {
 	testsupport.Fail(t, gdb, testsupport.Fault{Op: testsupport.Raw, SQL: "DROP TABLE"})
 	err := migrations.Rollback(gdb)
 	if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), "roll back the last migration") ||
-		!strings.Contains(err.Error(), "*models.CustomerNote") {
+		!strings.Contains(err.Error(), "*models.TaxRate") {
 		t.Fatalf("Rollback = %v, want the failure, naming the last table, the first dropped", err)
 	}
 	if ids := pending(t, gdb); len(ids) != 0 {
@@ -204,7 +204,7 @@ func TestVerifyNamesTheMissingTables(t *testing.T) {
 	if err == nil {
 		t.Fatal("Verify passed a database with no tables")
 	}
-	for _, says := range []string{"10 table(s)", "settings", "staff_sessions", "job_runs", "different version of BillCycle"} {
+	for _, says := range []string{"14 table(s)", "settings", "staff_sessions", "job_runs", "different version of BillCycle"} {
 		if !strings.Contains(err.Error(), says) {
 			t.Errorf("Verify = %q, which does not say %q", err, says)
 		}

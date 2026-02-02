@@ -158,11 +158,15 @@ type Choices struct {
 	// US address's state is kept as.
 	Countries []string
 	USRegions []string
+	// AskCertificate is whether an exempt customer's certificate number is
+	// needed (Settings › Taxes).
+	AskCertificate bool
 }
 
 // Choices says what the customer form offers.
 func (s *Service) Choices() Choices {
-	g := s.settings.Current().General
+	v := s.settings.Current()
+	g := v.General
 	currencies := []string{g.Currency}
 	if g.CustomersChoose {
 		currencies = g.Offered()
@@ -172,5 +176,6 @@ func (s *Service) Choices() Choices {
 		Languages: slices.Clone(settings.Languages), Language: g.Language,
 		Terms: TermsOffered(), TermsDays: DefaultTermsDays,
 		Countries: utils.Countries(), USRegions: utils.USRegions(),
+		AskCertificate: v.Taxes.AskCertificate,
 	}
 }

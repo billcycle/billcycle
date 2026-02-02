@@ -34,6 +34,9 @@ release notes from pull request labels, not here.
 * [FEATURE] The bar's New menu makes a customer, and C does it while the menu is open.
 * [FEATURE] Activity lists what staff and BillCycle itself did, newest first and by day, found by its words and narrowed by who did it, what it touched and when. An entry about a customer leads to their page; any other opens beside the list with who did it, when, where and from, and each value before and after.
 * [FEATURE] Export CSV on Activity gives every entry the filters choose, in the page's words, ready for a spreadsheet.
+* [FEATURE] Settings › Taxes charges sales tax by where each customer is, or one rate everywhere. By location, it lists each US state the business collects in, with its registration number and the local rates its towns add; a state's rate changes from a day, today or later, and invoices issued before keep the rate they had. One rate everywhere keeps named rates, one of them the default.
+* [FEATURE] Settings › Taxes also sets whether prices are given before or including tax, whether tax is rounded on the invoice's total or on each line, whether each line shows its rate, and whether staff are asked for an exempt customer's certificate number.
+* [FEATURE] A customer's form says what their address pays as it is typed, and marks a customer exempt, with their certificate's number and the day it runs out. Their page says what they pay, or that they are exempt.
 * [ENHANCEMENT] A customer's Notes lead to everything Activity holds about them.
 * [ENHANCEMENT] Settings › General says how many customers use each currency and language.
 * [ENHANCEMENT] A page somebody's role does not open says so, who they are signed in as and what their role allows, rather than saying the page was not found.

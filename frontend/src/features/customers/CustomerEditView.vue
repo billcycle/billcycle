@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, reactive, ref, useId, watch } from "vue";
+import { computed, onBeforeUnmount, reactive, ref, useId, watch } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 
@@ -25,6 +25,8 @@ import ClashNotice from "@/features/customers/components/ClashNotice.vue";
 import RecipientsField from "@/features/customers/components/RecipientsField.vue";
 import { useClashCheck } from "@/features/customers/composables/useClashCheck";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
+import { getPlace, type Tax } from "@/features/taxes/api";
+import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useBusinessStore } from "@/stores/business";
 import { useToastsStore } from "@/stores/toasts";
@@ -36,8 +38,10 @@ import { monthAndYear, shortDay } from "@/utils/dates";
 //
 // The drawing's address is one box; here it is the parts the portal's form has (street, its second line, town, state
 // or region, postcode, country), since the tax a customer pays is worked out from their state and town, which a box
-// would leave to guesswork. The drawing's sales tax, processing fee, autopay, custom fields, reminders and portal
-// invitation join the form as each is built, and so does the balance in the side card.
+// would leave to guesswork. Sales tax says what the address pays as it is typed, asked of the server a moment after it
+// changes, or Exempt, with the certificate's number and the last day it holds. The drawing's processing fee, autopay,
+// custom fields, reminders and portal invitation join the form as each is built, and so does the balance in the side
+// card.
 const { t, te } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -45,6 +49,7 @@ const session = useAdminSessionStore();
 const business = useBusinessStore();
 const toasts = useToastsStore();
 const words = useCustomerWords();
+const taxWords = useTaxWords();
 const formId = useId();
 const ids = {
   name: useId(),
@@ -56,6 +61,7 @@ const ids = {
   phone: useId(),
   taxId: useId(),
   line1: useId(),
+  addressHelp: useId(),
   line2: useId(),
   city: useId(),
   region: useId(),
@@ -68,6 +74,15 @@ const ids = {
   currencyHelp: useId(),
   language: useId(),
   languageHelp: useId(),
+  tax: useId(),
+  taxLabel: useId(),
+  taxFrom: useId(),
+  taxHelp: useId(),
+  taxExempt: useId(),
+  exemptHelp: useId(),
+  certificate: useId(),
+  expires: useId(),
+  expiresHelp: useId(),
 };
 
 const slug = computed(() => String(route.params.slug ?? ""));
@@ -89,6 +104,9 @@ const blank = () => ({
   terms: 0,
   currency: "",
   language: "",
+  exempt: false,
+  certificate: "",
+  expires: "",
 });
 const form = reactive(blank());
 
@@ -145,7 +163,20 @@ function fill(x: Customer): void {
     terms: x.terms_days,
     currency: x.currency,
     language: x.language,
+    exempt: x.tax_exempt,
+    certificate: x.exemption_certificate,
+    expires: x.exemption_expires,
   });
+  // An exempt customer's own tax says only that they are exempt, and the first choice says what their address pays: it
+  // is asked for, as a new customer's is.
+  if (x.tax && x.tax.none !== "exempt") {
+    place.value = x.tax;
+    asked = placeKey();
+  } else {
+    place.value = null;
+    asked = "";
+    askPlace();
+  }
 }
 
 // A new customer starts with what the business bills in and writes in, its terms for new customers, and the country
@@ -158,6 +189,9 @@ function startNew(): void {
     language: o.language,
     country: o.countries.includes(browserCountry()) ? browserCountry() : "",
   });
+  place.value = null;
+  asked = "";
+  askPlace();
 }
 
 function browserCountry(): string {
@@ -256,6 +290,75 @@ const currencyPlural = computed(() => {
   return te(`currencies.${code}`) ? t(`currencies.${code}`, 2) : code;
 });
 
+// ---- sales tax
+// What the address typed pays today, as the server works it out from Settings › Taxes: the customer's own, read with
+// them, and asked again a moment after the address changes. A new customer's is asked at once, which is how a business
+// that charges one rate everywhere sees it before any address is typed. An answer to an address since changed is not
+// kept, and one that does not come leaves the form saying how tax is worked out, without the rates.
+const place = ref<Tax | null>(null);
+const placeKey = (): string => JSON.stringify([form.country, form.region.trim(), form.city.trim()]);
+let asked = "";
+let soon: number | undefined;
+let asking: AbortController | null = null;
+
+function askPlace(): void {
+  const key = placeKey();
+  if (key === asked) {
+    return;
+  }
+  asked = key;
+  asking?.abort();
+  const mine = new AbortController();
+  asking = mine;
+  getPlace({ country: form.country, region: form.region.trim(), city: form.city.trim() }, mine.signal).then(
+    (got) => {
+      if (asking === mine) {
+        place.value = got;
+      }
+    },
+    () => {
+      if (asking === mine) {
+        asked = "";
+      }
+    },
+  );
+}
+watch(placeKey, () => {
+  window.clearTimeout(soon);
+  soon = window.setTimeout(askPlace, 300);
+});
+onBeforeUnmount(() => {
+  window.clearTimeout(soon);
+  asking?.abort();
+});
+
+const oneRate = computed(() => place.value?.by === "one_rate");
+// The rates the address gives, or why there are none; nothing while it says nowhere yet.
+const taxSaid = computed(() => {
+  const p = place.value;
+  if (!p || p.none === "no_place") {
+    return "";
+  }
+  return taxWords.words(p, { country: form.country, region: taxWords.regionCode(form.country, form.region) });
+});
+// The help under it: whose rates they are, and where they are set.
+const taxHelp = computed(() => {
+  const p = place.value;
+  if (oneRate.value) {
+    return "customers.taxOneRateHelp";
+  }
+  if (!p || p.none === "no_place") {
+    return "customers.taxOnceFilled";
+  }
+  return p.rates.length > 0 ? "customers.taxRatesOf" : "customers.taxWorkedOut";
+});
+// Whose rates they are, as a list says where a customer is ("Portland, ME"), or the state's name with no town typed.
+const taxPlace = computed(() => {
+  const region = taxWords.regionCode(form.country, form.region);
+  const city = form.city.trim();
+  return city ? words.place({ city, region }) : taxWords.place(form.country, region);
+});
+
 // ---- saving
 const fieldError = (field: string): string => (error.field === field ? error.message : "");
 const nameError = computed(() => fieldError("name") || (nameClash.value ? t("customers.nameTaken") : ""));
@@ -278,6 +381,9 @@ const FIELDS = new Set([
   "terms_days",
   "currency",
   "language",
+  "tax_exempt",
+  "exemption_certificate",
+  "exemption_expires",
 ]);
 const formError = computed(() => (error.message && !FIELDS.has(error.field) ? error.message : ""));
 
@@ -299,6 +405,9 @@ function sent(): CustomerForm {
     // With one currency for everyone the field shows it and is not sent: the customer keeps theirs.
     currency: currencyFixed.value ? undefined : form.currency,
     language: form.language,
+    tax_exempt: form.exempt,
+    exemption_certificate: form.certificate,
+    exemption_expires: form.expires,
   };
 }
 
@@ -456,8 +565,10 @@ const sideError = computed(() => archiving.error.value || restoring.error.value)
                   class="form-control"
                   :class="{ 'is-invalid': fieldError('address_line1') }"
                   autocomplete="off"
+                  :aria-describedby="ids.addressHelp"
                 />
                 <div v-if="fieldError('address_line1')" class="invalid-feedback">{{ fieldError("address_line1") }}</div>
+                <div :id="ids.addressHelp" class="form-text">{{ t("customers.addressHelp") }}</div>
               </div>
               <div class="col-12">
                 <label class="form-label" :for="ids.line2">
@@ -597,6 +708,102 @@ const sideError = computed(() => archiving.error.value || restoring.error.value)
                 <div v-if="fieldError('language')" class="invalid-feedback">{{ fieldError("language") }}</div>
                 <div :id="ids.languageHelp" class="form-text">{{ t("customers.languageHelp") }}</div>
               </div>
+              <div class="col-12">
+                <div :id="ids.taxLabel" class="form-label">{{ t("customers.salesTax") }}</div>
+                <div role="radiogroup" :aria-labelledby="ids.taxLabel">
+                  <div class="form-check">
+                    <input
+                      :id="ids.taxFrom"
+                      v-model="form.exempt"
+                      class="form-check-input"
+                      type="radio"
+                      :name="ids.tax"
+                      :value="false"
+                      :aria-describedby="ids.taxHelp"
+                    />
+                    <label class="form-check-label" :for="ids.taxFrom">
+                      <I18nT
+                        v-if="taxSaid"
+                        :keypath="oneRate ? 'customers.taxOneRateIs' : 'customers.taxFromAddressIs'"
+                        scope="global"
+                      >
+                        <template #words>
+                          <b>{{ taxSaid }}</b>
+                        </template>
+                      </I18nT>
+                      <template v-else>{{ t("customers.taxFromAddress") }}</template>
+                    </label>
+                    <div :id="ids.taxHelp" class="form-text mt-0">
+                      <I18nT :keypath="taxHelp" scope="global">
+                        <template #place>{{ taxPlace }}</template>
+                        <template #settings>
+                          <RouterLink v-if="session.can('settings.read')" :to="{ name: 'admin-settings-taxes' }">{{
+                            t("customers.settingsTaxes")
+                          }}</RouterLink>
+                          <template v-else>{{ t("customers.settingsTaxes") }}</template>
+                        </template>
+                      </I18nT>
+                    </div>
+                  </div>
+                  <div class="form-check">
+                    <input
+                      :id="ids.taxExempt"
+                      v-model="form.exempt"
+                      class="form-check-input"
+                      type="radio"
+                      :name="ids.tax"
+                      :value="true"
+                      :aria-describedby="ids.exemptHelp"
+                    />
+                    <label class="form-check-label" :for="ids.taxExempt">{{ t("customers.exempt") }}</label>
+                    <div :id="ids.exemptHelp" class="form-text mt-0">
+                      {{ o.ask_certificate ? t("customers.exemptHelp") : t("customers.exemptHelpNoAsk") }}
+                    </div>
+                  </div>
+                </div>
+                <div v-if="fieldError('tax_exempt')" class="invalid-feedback d-block">
+                  {{ fieldError("tax_exempt") }}
+                </div>
+              </div>
+              <template v-if="form.exempt">
+                <div class="col-md-6">
+                  <label class="form-label" :for="ids.certificate">
+                    {{ t("customers.certificate") }}
+                    <span v-if="o.ask_certificate" class="text-danger" aria-hidden="true">*</span>
+                    <span v-else class="text-body-secondary fw-normal">{{ t("customers.optional") }}</span>
+                  </label>
+                  <input
+                    :id="ids.certificate"
+                    v-model="form.certificate"
+                    class="form-control"
+                    :class="{ 'is-invalid': fieldError('exemption_certificate') }"
+                    :placeholder="t('customers.certificatePlaceholder')"
+                    autocomplete="off"
+                    :required="o.ask_certificate"
+                  />
+                  <div v-if="fieldError('exemption_certificate')" class="invalid-feedback">
+                    {{ fieldError("exemption_certificate") }}
+                  </div>
+                </div>
+                <div class="col-md-6">
+                  <label class="form-label" :for="ids.expires">
+                    {{ t("customers.expires") }}
+                    <span class="text-body-secondary fw-normal">{{ t("customers.optional") }}</span>
+                  </label>
+                  <input
+                    :id="ids.expires"
+                    v-model="form.expires"
+                    type="date"
+                    class="form-control"
+                    :class="{ 'is-invalid': fieldError('exemption_expires') }"
+                    :aria-describedby="ids.expiresHelp"
+                  />
+                  <div v-if="fieldError('exemption_expires')" class="invalid-feedback">
+                    {{ fieldError("exemption_expires") }}
+                  </div>
+                  <div :id="ids.expiresHelp" class="form-text">{{ t("customers.expiresHelp") }}</div>
+                </div>
+              </template>
             </div>
           </div>
         </div>

@@ -32,6 +32,7 @@ import (
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
+	"github.com/billcycle/billcycle/services/taxes"
 )
 
 // The areas of the business an entry can be in, as the page names them.
@@ -39,7 +40,8 @@ const (
 	// AreaSignIns is getting in: signing in, the passwords chosen to do it,
 	// accounts locked against it, and somebody's own account.
 	AreaSignIns = "sign_ins"
-	// AreaSettings is everything under Settings, the team included.
+	// AreaSettings is everything under Settings, the team and taxes
+	// included.
 	AreaSettings = "settings"
 	// AreaCustomers is the customers, and the notes staff keep about them.
 	AreaCustomers = "customers"
@@ -73,6 +75,15 @@ var actions = map[string]string{
 	staff.ActionTurnedOn:     AreaSettings,
 	settings.ActionChanged:   AreaSettings,
 	mail.ActionTested:        AreaSettings,
+
+	// Taxes are set in Settings › Taxes.
+	taxes.ActionRegionAdded:   AreaSettings,
+	taxes.ActionRegionChanged: AreaSettings,
+	taxes.ActionRegionRate:    AreaSettings,
+	taxes.ActionRegionRemoved: AreaSettings,
+	taxes.ActionRateAdded:     AreaSettings,
+	taxes.ActionRateChanged:   AreaSettings,
+	taxes.ActionRateRemoved:   AreaSettings,
 
 	customers.ActionAdded:        AreaCustomers,
 	customers.ActionChanged:      AreaCustomers,

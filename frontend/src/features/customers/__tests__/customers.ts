@@ -3,7 +3,7 @@
 
 import type { Choices, Customer, Entry, Note } from "@/features/customers/api";
 
-// harbor is a customer in Maine, with a second address for their invoices.
+// harbor is a customer in Maine, with a second address for their invoices, who pays Maine's sales tax.
 export const harbor: Customer = {
   slug: "harbor-pine-dental",
   name: "Harbor & Pine Dental",
@@ -26,6 +26,10 @@ export const harbor: Customer = {
   archived_at: null,
   created_at: "2026-12-07T14:00:00Z",
   updated_at: "2026-12-07T14:00:00Z",
+  tax_exempt: false,
+  exemption_certificate: "",
+  exemption_expires: "",
+  tax: { by: "location", rates: [{ kind: "state", region: "ME", town: "", name: "", rate: "5.5" }], none: "" },
 };
 
 // juniper is a customer with only the name and the email they were added with.
@@ -45,6 +49,7 @@ export const juniper: Customer = {
   postcode: "",
   country: "",
   terms_days: 0,
+  tax: { by: "location", rates: [], none: "no_place" },
 };
 
 // choices are what the form offers a business that bills everyone in US dollars.
@@ -58,6 +63,7 @@ export const choices: Choices = {
   terms_days: 15,
   countries: ["CA", "GB", "US"],
   us_regions: ["ME", "NH", "VT"],
+  ask_certificate: true,
 };
 
 // The notes on harbor: one pinned, one not.

@@ -127,16 +127,22 @@ func TestInUse(t *testing.T) {
 }
 
 // The form offers the business's one currency, or those offered when
-// customers choose, as the settings stand when it asks; and the terms, the
-// languages and the places a customer may have.
+// customers choose, as the settings stand when it asks; the terms, the
+// languages and the places a customer may have; and whether an exempt
+// customer needs a certificate number.
 func TestChoices(t *testing.T) {
 	st := oneCurrency()
 	w := newWorld(t, st)
 	got := w.svc.Choices()
 	if !slices.Equal(got.Currencies, []string{"USD"}) || got.Choose || got.Currency != "USD" || got.Language != "en" ||
 		!slices.Equal(got.Languages, []string{"en"}) || !slices.Equal(got.Terms, customers.TermsOffered()) ||
-		got.TermsDays != customers.DefaultTermsDays || len(got.Countries) != 249 || !slices.Contains(got.USRegions, "VT") {
+		got.TermsDays != customers.DefaultTermsDays || len(got.Countries) != 249 || !slices.Contains(got.USRegions, "VT") ||
+		got.AskCertificate {
 		t.Errorf("choices with one currency %+v", got)
+	}
+	st.v = asking().v
+	if !w.svc.Choices().AskCertificate {
+		t.Error("the form is not told a certificate number is needed")
 	}
 	st.v = choosing().v
 	if got := w.svc.Choices(); !slices.Equal(got.Currencies, []string{"USD", "CAD"}) || !got.Choose {

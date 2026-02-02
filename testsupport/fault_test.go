@@ -139,6 +139,18 @@ func TestFailLetsTheFirstStatementsThrough(t *testing.T) {
 	}
 }
 
+// A fault given an error fails with it, so that a test can stand for what a
+// database says in a moment no test can time, such as a row with the same
+// key saved at once by someone else.
+func TestFailFailsWithTheErrorGiven(t *testing.T) {
+	gdb := notes(t)
+	testsupport.Fail(t, gdb, testsupport.Fault{Op: testsupport.Create, Table: "notes", Err: gorm.ErrDuplicatedKey})
+	err := gdb.Create(&note{Body: "second"}).Error
+	if !errors.Is(err, gorm.ErrDuplicatedKey) || errors.Is(err, testsupport.ErrInjected) {
+		t.Fatalf("create = %v, want the error given", err)
+	}
+}
+
 // The hook goes when the test that added it ends, so a test's fault never
 // reaches the next test's statements, whichever database they share.
 func TestFailEndsWithItsTest(t *testing.T) {

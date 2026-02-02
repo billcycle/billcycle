@@ -23,11 +23,13 @@ import (
 )
 
 // pages are admin's settings pages, by the section each changes, as files
-// under frontend/src/features/settings.
+// under frontend/src/features: most are the settings feature's, and a page
+// with records of its own as well, such as Taxes, is its own feature's.
 var pages = map[string]string{
-	SectionGeneral: "GeneralView.vue",
-	SectionMail:    "MailView.vue",
-	SectionServer:  "ServerView.vue",
+	SectionGeneral: "settings/GeneralView.vue",
+	SectionTaxes:   "taxes/TaxesView.vue",
+	SectionMail:    "settings/MailView.vue",
+	SectionServer:  "settings/ServerView.vue",
 }
 
 // Every setting is changed on its section's page in admin. The server's
@@ -37,7 +39,7 @@ var pages = map[string]string{
 // page names it in code, quoted ("business_name") or as a property
 // (values.business_name), rather than in a comment's words.
 func TestEverySettingIsOnAPage(t *testing.T) {
-	dir := filepath.Join("..", "..", "frontend", "src", "features", "settings")
+	dir := filepath.Join("..", "..", "frontend", "src", "features")
 	for _, section := range Sections {
 		t.Run(section, func(t *testing.T) {
 			file, ok := pages[section]

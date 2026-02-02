@@ -79,8 +79,8 @@ func TestReadingTheSettings(t *testing.T) {
 	rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/settings", cookie: a.signIn("kim", kimPassword, computerUA)})
 	expect(t, rec, http.StatusOK, "")
 	view := decode[settingsBody](t, rec)
-	if len(view.Sections) != 3 || view.Sections[0].Name != "general" || view.Sections[1].Name != "mail" ||
-		view.Sections[2].Name != "server" {
+	if len(view.Sections) != 4 || view.Sections[0].Name != "general" || view.Sections[1].Name != "taxes" ||
+		view.Sections[2].Name != "mail" || view.Sections[3].Name != "server" {
 		t.Fatalf("sections: %s", rec.Body)
 	}
 	name := view.setting(t, "general", "business_name")

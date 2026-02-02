@@ -19,12 +19,17 @@ import (
 	"github.com/billcycle/billcycle/middlewares/response"
 )
 
-// getCustomer is one customer, by slug.
+// getCustomer is one customer, by slug, with what they pay in tax today.
 func (h *Handler) getCustomer(c *gin.Context) {
 	found, err := h.customers.Get(c.Request.Context(), c.Param("slug"))
 	if err != nil {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, newCustomerResponse(found))
+	out := newCustomerResponse(found)
+	if out.Tax, err = h.taxOf(c.Request.Context(), found); err != nil {
+		response.Fail(c, err)
+		return
+	}
+	response.OK(c, out)
 }
