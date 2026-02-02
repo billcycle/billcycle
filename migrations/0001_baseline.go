@@ -55,6 +55,8 @@ func baselineTables() []any {
 		&models.TaxRegionRate{},
 		&models.TaxLocalRate{},
 		&models.TaxRate{},
+		// The price list (services/products).
+		&models.Product{},
 	}
 }
 
