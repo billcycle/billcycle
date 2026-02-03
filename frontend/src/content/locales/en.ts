@@ -1023,6 +1023,14 @@ export const en = {
         note_pinned: "pinned a note about {customer}",
         note_unpinned: "unpinned a note about {customer}",
       },
+      // A product is named as it is now, and called a product where its name alone could read as something else:
+      // "added the product IT support".
+      products: {
+        added: "added the product {product}",
+        changed: "changed {product}’s {fields}",
+        archived: "archived the product {product}",
+        restored: "brought back the product {product}",
+      },
       taxes: {
         region_added: "listed {state} for sales tax, at {rate}",
         region_changed: "changed {state}’s {fields}",

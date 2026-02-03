@@ -74,6 +74,11 @@ func Customer(id uint64) Subject {
 	return Subject{Kind: models.SubjectCustomer, ID: id, CustomerID: id}
 }
 
+// Product is a product as the subject of an entry. It concerns no customer.
+func Product(id uint64) Subject {
+	return Subject{Kind: models.SubjectProduct, ID: id}
+}
+
 type requestKey struct{}
 
 // request is where a request came from, as the entries recorded during it are

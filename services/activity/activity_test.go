@@ -28,6 +28,7 @@ import (
 	"github.com/billcycle/billcycle/services/activity"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/customers"
+	"github.com/billcycle/billcycle/services/products"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
 	"github.com/billcycle/billcycle/testsupport"
@@ -188,10 +189,11 @@ func TestListPages(t *testing.T) {
 	}
 }
 
-// Beside each entry is who acted and whom it is about as they are now: a
-// member of staff's username and role, and a customer's slug and name, the
-// name changed since included. An entry by somebody no longer on the team,
-// or by BillCycle, has none.
+// Beside each entry is who acted and what it is about as they are now: a
+// member of staff's username and role, a customer's slug and name, and a
+// product's, the names changed since included. An entry by somebody no
+// longer on the team, or by BillCycle, has none; and one about a product
+// meets that product alone, never the customer whose ID it shares.
 func TestListSaysWhoAndWhatAsTheyAreNow(t *testing.T) {
 	tr := newTrail(t)
 	if err := tr.db.Model(&tr.harbor).Update("name", "Harbor & Pine Family Dental").Error; err != nil {
@@ -201,26 +203,43 @@ func TestListSaysWhoAndWhatAsTheyAreNow(t *testing.T) {
 	if err := audit.Record(t.Context(), tr.db, day.AddDate(0, 0, 9), audit.Event{Actor: gone, Action: staff.ActionSignedIn}); err != nil {
 		t.Fatal(err)
 	}
+	care := models.Product{Slug: "web-care", Name: "Website care", NameKey: "website care", Kind: models.ProductRecurring,
+		Currency: "USD", CreatedAt: day, UpdatedAt: day}
+	if err := tr.db.Create(&care).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := audit.Record(t.Context(), tr.db, day.AddDate(0, 0, 10), audit.Event{
+		Actor: audit.Staff(tr.alex.ID, tr.alex.Name), Action: products.ActionAdded,
+		Details: map[string]any{"name": care.Name, "slug": care.Slug}, About: audit.Product(care.ID),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tr.db.Model(&care).Update("name", "Website care plus").Error; err != nil {
+		t.Fatal(err)
+	}
 	entries, _, err := tr.svc.List(t.Context(), activity.ListOptions{Limit: 50})
 	if err != nil {
 		t.Fatal(err)
 	}
-	type said struct{ name, username, role, slug, customer string }
+	type said struct{ name, username, role, slug, customer, productSlug, product string }
 	got := map[string]said{}
 	for _, e := range entries {
-		got[e.Action+" by "+e.ActorName] = said{e.ActorName, e.ActorUsername, e.ActorRole, e.CustomerSlug, e.CustomerName}
+		got[e.Action+" by "+e.ActorName] = said{e.ActorName, e.ActorUsername, e.ActorRole, e.CustomerSlug,
+			e.CustomerName, e.ProductSlug, e.ProductName}
 	}
 	want := map[string]said{
-		"staff.locked by BillCycle":       {"BillCycle", "", "", "", ""},
-		"staff.signed_in by Sam Ortiz":    {"Sam Ortiz", "sam", models.RoleBilling, "", ""},
-		"staff.signed_in by Riley Chen":   {"Riley Chen", "", "", "", ""},
-		"settings.changed by Alex Rivera": {"Alex Rivera", "alex", models.RoleAdmin, "", ""},
+		"staff.locked by BillCycle":       {"BillCycle", "", "", "", "", "", ""},
+		"staff.signed_in by Sam Ortiz":    {"Sam Ortiz", "sam", models.RoleBilling, "", "", "", ""},
+		"staff.signed_in by Riley Chen":   {"Riley Chen", "", "", "", "", "", ""},
+		"settings.changed by Alex Rivera": {"Alex Rivera", "alex", models.RoleAdmin, "", "", "", ""},
 		"customers.added by Sam Ortiz": {"Sam Ortiz", "sam", models.RoleBilling, "harbor-pine-dental",
-			"Harbor & Pine Family Dental"},
+			"Harbor & Pine Family Dental", "", ""},
 		"customers.note_added by Sam Ortiz": {"Sam Ortiz", "sam", models.RoleBilling, "juniper-ridge-veterinary",
-			"Juniper Ridge Veterinary"},
+			"Juniper Ridge Veterinary", "", ""},
 		"customers.changed by Juniper Ridge Veterinary": {"Juniper Ridge Veterinary", "", "",
-			"juniper-ridge-veterinary", "Juniper Ridge Veterinary"},
+			"juniper-ridge-veterinary", "Juniper Ridge Veterinary", "", ""},
+		"products.added by Alex Rivera": {"Alex Rivera", "alex", models.RoleAdmin, "", "", "web-care",
+			"Website care plus"},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("listed %d kinds of entry, want %d: %v", len(got), len(want), got)
@@ -276,6 +295,13 @@ func TestChoicesOfferOnlyWhatFindsSomething(t *testing.T) {
 	t.Run("a trail with entries", func(t *testing.T) {
 		tr := newTrail(t)
 		if err := tr.db.Model(&tr.sam).Update("name", "Sam Ortiz-Lee").Error; err != nil {
+			t.Fatal(err)
+		}
+		// The price list's area, which the trail every other test reads has no entry in.
+		if err := audit.Record(t.Context(), tr.db, day, audit.Event{
+			Actor: audit.Staff(tr.alex.ID, tr.alex.Name), Action: products.ActionAdded,
+			Details: map[string]any{"name": "Website care", "slug": "web-care"}, About: audit.Product(1),
+		}); err != nil {
 			t.Fatal(err)
 		}
 		got, err := tr.svc.Choices(t.Context())
