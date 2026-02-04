@@ -37,6 +37,8 @@ release notes from pull request labels, not here.
 * [FEATURE] Settings › Taxes charges sales tax by where each customer is, or one rate everywhere. By location, it lists each US state the business collects in, with its registration number and the local rates its towns add; a state's rate changes from a day, today or later, and invoices issued before keep the rate they had. One rate everywhere keeps named rates, one of them the default.
 * [FEATURE] Settings › Taxes also sets whether prices are given before or including tax, whether tax is rounded on the invoice's total or on each line, whether each line shows its rate, and whether staff are asked for an exempt customer's certificate number.
 * [FEATURE] A customer's form says what their address pays as it is typed, and marks a customer exempt, with their certificate's number and the day it runs out. Their page says what they pay, or that they are exempt.
+* [FEATURE] Products: the price list invoice lines are filled in from, found by name or SKU and narrowed by kind. Each product opens in a window over the list, at an address of its own, with its name, SKU, kind, unit, price, whether it is taxed and the description printed under its line. A name or SKU another product has is refused, with a link to that product.
+* [FEATURE] Archiving a product takes it off the price list and keeps it: Show archived lists it again, to bring it back.
 * [ENHANCEMENT] A customer's Notes lead to everything Activity holds about them.
 * [ENHANCEMENT] Settings › General says how many customers use each currency and language.
 * [ENHANCEMENT] A page somebody's role does not open says so, who they are signed in as and what their role allows, rather than saying the page was not found.

@@ -1,0 +1,344 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<script setup lang="ts">
+import { computed, reactive, ref, useId, useTemplateRef, watch } from "vue";
+import { I18nT, useI18n } from "vue-i18n";
+import { RouterLink, useRoute } from "vue-router";
+
+import { errorMessage, isRefusal, refusedField } from "@/api/http";
+import BaseModal from "@/components/BaseModal.vue";
+import {
+  addProduct,
+  archiveProduct,
+  kinds,
+  restoreProduct,
+  saveProduct,
+  type Kind,
+  type Product,
+  type ProductForm,
+  type TaxBy,
+} from "@/features/products/api";
+import { useAdminSessionStore } from "@/stores/adminSession";
+import { shortDay } from "@/utils/dates";
+import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
+
+// The window a product is added and changed in, over the price list: its name and SKU, its kind and unit, its price,
+// whether it is taxed, and the description printed under its line. product is the one being changed, or null for a
+// new one, which is priced in currency, the business's. A product keeps the currency it was added in.
+//
+// A new product starts as a taxable product, the kind most often taxed. While a price is being changed, the price it
+// had is said under it. A name or a SKU another product has is refused under its field, with the way to that product.
+// For a role that may not change products, the window shows the product and changes nothing.
+//
+// The drawing's question of whether the subscriptions that bill the product change with its price joins with the
+// subscriptions.
+const open = defineModel<boolean>("open", { required: true });
+const props = defineProps<{ product: Product | null; currency: string; taxBy: TaxBy; canEdit: boolean }>();
+const emit = defineEmits<{
+  saved: [product: Product, added: boolean];
+  archived: [product: Product];
+  restored: [product: Product];
+  closed: [];
+}>();
+const { t, locale } = useI18n();
+const route = useRoute();
+const session = useAdminSessionStore();
+const ids = {
+  name: useId(),
+  sku: useId(),
+  kind: useId(),
+  unit: useId(),
+  unitHelp: useId(),
+  price: useId(),
+  priceHelp: useId(),
+  tax: useId(),
+  taxHelp: useId(),
+  description: useId(),
+  descriptionHelp: useId(),
+};
+const nameInput = useTemplateRef<HTMLInputElement>("nameInput");
+
+const form = reactive({
+  name: "",
+  sku: "",
+  kind: "product" as Kind,
+  unit: "",
+  price: "",
+  taxable: true,
+  description: "",
+});
+// What a save was refused for, under the field the server named or over the form when it named none; and the product
+// that has the name or the SKU typed, when that was why.
+const error = reactive({ field: "", message: "" });
+const other = ref<{ slug: string; name: string } | null>(null);
+const busy = ref(false);
+
+const currency = computed(() => props.product?.currency ?? props.currency);
+const symbol = computed(() => currencySymbol(currency.value, locale.value));
+
+// The form starts again each time the window opens, and when it is given another product.
+function fill(): void {
+  const p = props.product;
+  Object.assign(form, {
+    name: p?.name ?? "",
+    sku: p?.sku ?? "",
+    kind: p?.kind ?? "product",
+    unit: p?.unit ?? "",
+    price: p ? moneyTyped(p.price, p.currency, locale.value) : "",
+    taxable: p?.taxable ?? true,
+    description: p?.description ?? "",
+  });
+  Object.assign(error, { field: "", message: "" });
+  other.value = null;
+}
+watch(
+  () => [open.value, props.product] as const,
+  ([isOpen]) => isOpen && fill(),
+  { immediate: true },
+);
+
+const title = computed(() => {
+  const p = props.product;
+  if (!p) {
+    return t("products.new");
+  }
+  return props.canEdit ? t("products.editTitle", { name: p.name }) : p.name;
+});
+
+const typedPrice = computed(() => parseMoney(form.price, currency.value, locale.value));
+// The price it had, while it is being changed to another.
+const was = computed(() => {
+  const p = props.product;
+  return p && typedPrice.value !== null && typedPrice.value !== p.price
+    ? t("products.was", { price: money(p.price, p.currency, locale.value) })
+    : "";
+});
+const unitHelp = computed(() => {
+  const unit = form.unit.trim();
+  return unit ? t("products.unitHelp", { unit }) : t("products.unitHelpBlank");
+});
+
+const FIELDS = new Set(["name", "sku", "kind", "unit", "price", "taxable", "description"]);
+const fieldError = (field: string): string => (error.field === field ? error.message : "");
+const formError = computed(() => (error.message && !FIELDS.has(error.field) ? error.message : ""));
+
+async function save(): Promise<void> {
+  if (!props.canEdit || busy.value) {
+    return;
+  }
+  Object.assign(error, { field: "", message: "" });
+  other.value = null;
+  const price = typedPrice.value;
+  if (price === null) {
+    const example = moneyTyped(8500, currency.value, locale.value);
+    Object.assign(error, {
+      field: "price",
+      message: form.price.trim() ? t("products.priceUnread", { example }) : t("products.priceNeeded"),
+    });
+    return;
+  }
+  const sent: ProductForm = {
+    name: form.name,
+    sku: form.sku,
+    kind: form.kind,
+    unit: form.unit,
+    price,
+    taxable: form.taxable,
+    description: form.description,
+  };
+  busy.value = true;
+  try {
+    const p = props.product;
+    emit("saved", p ? await saveProduct(p.slug, sent) : await addProduct(sent), p === null);
+  } catch (e) {
+    Object.assign(error, { field: refusedField(e), message: errorMessage(e) });
+    const d = isRefusal(e, "conflict") ? e.details : {};
+    if (typeof d.slug === "string" && typeof d.name === "string" && d.slug !== props.product?.slug) {
+      other.value = { slug: d.slug, name: d.name };
+    }
+  } finally {
+    busy.value = false;
+  }
+}
+
+// Archiving and bringing back act on the product as it is kept, whatever has been typed.
+async function setArchived(archived: boolean): Promise<void> {
+  const p = props.product;
+  if (!p || busy.value) {
+    return;
+  }
+  busy.value = true;
+  Object.assign(error, { field: "", message: "" });
+  other.value = null;
+  try {
+    if (archived) {
+      emit("archived", await archiveProduct(p.slug));
+    } else {
+      emit("restored", await restoreProduct(p.slug));
+    }
+  } catch (e) {
+    error.message = errorMessage(e);
+  } finally {
+    busy.value = false;
+  }
+}
+
+const openOther = computed(() =>
+  other.value ? { name: "admin-product", params: { slug: other.value.slug }, query: route.query } : null,
+);
+</script>
+
+<template>
+  <BaseModal
+    v-model:open="open"
+    :title="title"
+    size="lg"
+    @submit="save"
+    @shown="canEdit && nameInput?.focus()"
+    @closed="emit('closed')"
+  >
+    <div v-if="product?.archived_at" class="alert alert-secondary" role="status">
+      {{ t("products.archivedOn", { date: shortDay(product.archived_at) }) }}
+    </div>
+    <div v-if="formError" class="alert alert-danger" role="alert">{{ formError }}</div>
+    <fieldset :disabled="!canEdit">
+      <div class="row g-3">
+        <div class="col-md-8">
+          <label class="form-label" :for="ids.name">
+            {{ t("products.name") }} <span class="text-danger" aria-hidden="true">*</span>
+          </label>
+          <input
+            :id="ids.name"
+            ref="nameInput"
+            v-model="form.name"
+            class="form-control"
+            :class="{ 'is-invalid': fieldError('name') }"
+            required
+          />
+          <div v-if="fieldError('name')" class="invalid-feedback">
+            {{ fieldError("name") }}
+            <RouterLink v-if="openOther" :to="openOther">{{
+              t("products.openOther", { name: other!.name })
+            }}</RouterLink>
+          </div>
+        </div>
+        <div class="col-md-4">
+          <label class="form-label" :for="ids.sku">{{ t("products.sku") }}</label>
+          <input
+            :id="ids.sku"
+            v-model="form.sku"
+            class="form-control"
+            :class="{ 'is-invalid': fieldError('sku') }"
+            autocapitalize="characters"
+            spellcheck="false"
+          />
+          <div v-if="fieldError('sku')" class="invalid-feedback">
+            {{ fieldError("sku") }}
+            <RouterLink v-if="openOther" :to="openOther">{{
+              t("products.openOther", { name: other!.name })
+            }}</RouterLink>
+          </div>
+        </div>
+        <div class="col-md-6">
+          <label class="form-label" :for="ids.kind">{{ t("products.kind") }}</label>
+          <select :id="ids.kind" v-model="form.kind" class="form-select" :class="{ 'is-invalid': fieldError('kind') }">
+            <option v-for="k in kinds" :key="k" :value="k">{{ t(`products.kinds.${k}`) }}</option>
+          </select>
+          <div v-if="fieldError('kind')" class="invalid-feedback">{{ fieldError("kind") }}</div>
+        </div>
+        <div class="col-md-6">
+          <label class="form-label" :for="ids.unit">{{ t("products.unit") }}</label>
+          <input
+            :id="ids.unit"
+            v-model="form.unit"
+            class="form-control"
+            :class="{ 'is-invalid': fieldError('unit') }"
+            :aria-describedby="ids.unitHelp"
+          />
+          <div v-if="fieldError('unit')" class="invalid-feedback">{{ fieldError("unit") }}</div>
+          <div :id="ids.unitHelp" class="form-text">{{ unitHelp }}</div>
+        </div>
+        <div class="col-md-6">
+          <label class="form-label" :for="ids.price">
+            {{ t("products.price") }} <span class="text-danger" aria-hidden="true">*</span>
+          </label>
+          <div class="input-group" :class="{ 'has-validation': fieldError('price') }">
+            <span class="input-group-text">{{ symbol }}</span>
+            <input
+              :id="ids.price"
+              v-model="form.price"
+              class="form-control text-end"
+              :class="{ 'is-invalid': fieldError('price') }"
+              inputmode="decimal"
+              required
+              :aria-describedby="was ? ids.priceHelp : undefined"
+            />
+            <div v-if="fieldError('price')" class="invalid-feedback">{{ fieldError("price") }}</div>
+          </div>
+          <div v-if="was" :id="ids.priceHelp" class="form-text">{{ was }}</div>
+        </div>
+        <div class="col-md-6">
+          <label class="form-label" :for="ids.tax">{{ t("products.tax") }}</label>
+          <select :id="ids.tax" v-model="form.taxable" class="form-select" :aria-describedby="ids.taxHelp">
+            <option :value="false">{{ t("products.notTaxable") }}</option>
+            <option :value="true">{{ t("products.taxable") }}</option>
+          </select>
+          <div :id="ids.taxHelp" class="form-text">
+            <I18nT :keypath="`products.taxHelp.${taxBy}`" scope="global">
+              <template #settings>
+                <RouterLink v-if="session.can('settings.read')" :to="{ name: 'admin-settings-taxes' }">{{
+                  t("products.settingsTaxes")
+                }}</RouterLink>
+                <template v-else>{{ t("products.settingsTaxes") }}</template>
+              </template>
+            </I18nT>
+          </div>
+        </div>
+        <div class="col-12">
+          <label class="form-label" :for="ids.description">
+            {{ t("products.description") }}
+            <span class="text-body-secondary fw-normal">{{ t("products.optional") }}</span>
+          </label>
+          <textarea
+            :id="ids.description"
+            v-model="form.description"
+            class="form-control"
+            :class="{ 'is-invalid': fieldError('description') }"
+            rows="2"
+            :aria-describedby="ids.descriptionHelp"
+          ></textarea>
+          <div v-if="fieldError('description')" class="invalid-feedback">{{ fieldError("description") }}</div>
+          <div :id="ids.descriptionHelp" class="form-text">{{ t("products.descriptionHelp") }}</div>
+        </div>
+      </div>
+    </fieldset>
+    <template #footer>
+      <template v-if="canEdit">
+        <button
+          v-if="product && !product.archived_at"
+          type="button"
+          class="btn btn-outline-danger me-auto"
+          :disabled="busy"
+          @click="setArchived(true)"
+        >
+          {{ t("products.archive") }}
+        </button>
+        <button
+          v-else-if="product"
+          type="button"
+          class="btn btn-outline-secondary me-auto"
+          :disabled="busy"
+          @click="setArchived(false)"
+        >
+          {{ t("products.bringBack") }}
+        </button>
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">
+          {{ t("products.cancel") }}
+        </button>
+        <button type="submit" class="btn btn-primary" :disabled="busy">{{ t("products.save") }}</button>
+      </template>
+      <button v-else type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">
+        {{ t("products.close") }}
+      </button>
+    </template>
+  </BaseModal>
+</template>

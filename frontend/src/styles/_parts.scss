@@ -216,6 +216,10 @@
   color: var(--bs-secondary-color);
   font-size: 0.8125rem;
 }
+// The row of the thing open in a window over its list.
+.table tr.bc-picked > * {
+  background: var(--bc-accent-wash);
+}
 // A table or a list whose rows each open something: the row is the target, as the link in it is for the keyboard.
 .bc-rows-open > tbody > tr,
 .bc-rows-open > .list-group-item-action {
