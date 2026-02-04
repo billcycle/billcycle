@@ -64,6 +64,7 @@ func newRouter(t *testing.T) *gin.Engine {
 func TestRouteTable(t *testing.T) {
 	want := []string{
 		"DELETE /api/v1/admin/customers/:slug/archive",
+		"DELETE /api/v1/admin/products/:slug/archive",
 		"DELETE /api/v1/admin/profile/sessions",
 		"DELETE /api/v1/admin/profile/sessions/:id",
 		"DELETE /api/v1/admin/sessions/current",
@@ -82,6 +83,8 @@ func TestRouteTable(t *testing.T) {
 		"GET /api/v1/admin/emails",
 		"GET /api/v1/admin/emails/:id",
 		"GET /api/v1/admin/home",
+		"GET /api/v1/admin/products",
+		"GET /api/v1/admin/products/:slug",
 		"GET /api/v1/admin/profile/sessions",
 		"GET /api/v1/admin/roles",
 		"GET /api/v1/admin/server",
@@ -107,6 +110,7 @@ func TestRouteTable(t *testing.T) {
 		"POST /api/v1/admin/password-resets",
 		"POST /api/v1/admin/password-resets/checks",
 		"POST /api/v1/admin/password-resets/confirmations",
+		"POST /api/v1/admin/products",
 		"POST /api/v1/admin/sessions",
 		"POST /api/v1/admin/sessions/current/confirmations",
 		"POST /api/v1/admin/settings/mail/tests",
@@ -121,6 +125,8 @@ func TestRouteTable(t *testing.T) {
 		"PUT /api/v1/admin/customers/:slug",
 		"PUT /api/v1/admin/customers/:slug/archive",
 		"PUT /api/v1/admin/first-password",
+		"PUT /api/v1/admin/products/:slug",
+		"PUT /api/v1/admin/products/:slug/archive",
 		"PUT /api/v1/admin/profile/password",
 		"PUT /api/v1/admin/taxes/rates/:id",
 		"PUT /api/v1/admin/taxes/regions/:id",

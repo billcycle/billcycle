@@ -41,6 +41,7 @@ import (
 	"github.com/billcycle/billcycle/services/customers"
 	"github.com/billcycle/billcycle/services/home"
 	"github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/products"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
 	"github.com/billcycle/billcycle/services/status"
@@ -61,6 +62,7 @@ type Deps struct {
 	Customers *customers.Service
 	Activity  *activity.Service
 	Taxes     *taxes.Service
+	Products  *products.Service
 }
 
 // RegisterAPI mounts everything that is not the fallback.
@@ -83,6 +85,7 @@ func RegisterAPI(r *gin.Engine, d Deps) {
 		Customers: d.Customers,
 		Activity:  d.Activity,
 		Taxes:     d.Taxes,
+		Products:  d.Products,
 	})
 }
 

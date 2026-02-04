@@ -49,18 +49,26 @@ type entryResponse struct {
 	ActorRole     string `json:"actor_role"`
 	Action        string `json:"action"`
 	// Area is the part of the business it is in: sign_ins, settings,
-	// customers, or other for an action no area names.
+	// customers, products, or other for an action no area names.
 	Area    string          `json:"area"`
 	Details json.RawMessage `json:"details"`
 	// Customer is the customer it concerns, as they are now, for the page
 	// to lead to; null for none.
 	Customer *customerResponse `json:"customer"`
+	// Product is the product it is about, as it is now, for the page to
+	// lead to; null for none.
+	Product *productResponse `json:"product"`
 	// IPAddress is the address the request came from; empty for what
 	// BillCycle did by itself.
 	IPAddress string `json:"ip_address"`
 }
 
 type customerResponse struct {
+	Slug string `json:"slug"`
+	Name string `json:"name"`
+}
+
+type productResponse struct {
 	Slug string `json:"slug"`
 	Name string `json:"name"`
 }
@@ -79,6 +87,9 @@ func newEntryResponse(e *activitysvc.Entry) entryResponse {
 	}
 	if e.CustomerSlug != "" {
 		out.Customer = &customerResponse{Slug: e.CustomerSlug, Name: e.CustomerName}
+	}
+	if e.ProductSlug != "" {
+		out.Product = &productResponse{Slug: e.ProductSlug, Name: e.ProductName}
 	}
 	return out
 }
