@@ -179,8 +179,8 @@ describe("the words", () => {
   // name the API or the page gives it. The words for each action and each setting are the server's to check, as it
   // knows them all (services/activity and services/settings).
   it.each([
-    ...["sign_ins", "settings", "customers", "other"].map((area) => `activity.areas.${area}`),
-    ...["sign_ins", "settings", "customers"].map((area) => `activity.matchedIn.${area}`),
+    ...["sign_ins", "settings", "customers", "products", "other"].map((area) => `activity.areas.${area}`),
+    ...["sign_ins", "settings", "customers", "products"].map((area) => `activity.matchedIn.${area}`),
     ...["last7", "last30", "thisYear"].map((when) => `activity.matchedWhen.${when}`),
     ...["last7", "last30", "thisYear", "anyTime"].map((when) => `activity.${when}`),
     ...["day", "time", "who", "what", "detail", "area", "from"].map((column) => `activity.csv.${column}`),
@@ -188,6 +188,9 @@ describe("the words", () => {
     ...["name", "email"].map((field) => `activity.profile.${field}`),
     ...["setup", "other"].map((words) => `activity.entries.${words}`),
     ...["registration", "locals"].map((field) => `activity.taxFields.${field}`),
+    ...["name", "sku", "kind", "unit", "price", "taxable", "description"].map(
+      (field) => `activity.productFields.${field}`,
+    ),
     ...["general", "taxes", "mail", "server", "team"].map((section) => `settings.${section}`),
   ])("%s, which Activity puts together, has words in English", (key) => {
     expect(typeof words(key), key).toBe("string");

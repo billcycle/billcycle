@@ -40,6 +40,7 @@ release notes from pull request labels, not here.
 * [FEATURE] Products: the price list invoice lines are filled in from, found by name or SKU and narrowed by kind. Each product opens in a window over the list, at an address of its own, with its name, SKU, kind, unit, price, whether it is taxed and the description printed under its line. A name or SKU another product has is refused, with a link to that product.
 * [FEATURE] Archiving a product takes it off the price list and keeps it: Show archived lists it again, to bring it back.
 * [ENHANCEMENT] A customer's Notes lead to everything Activity holds about them.
+* [ENHANCEMENT] Activity says what was added to the price list or changed in it, with a price's before and after, and leads to the product.
 * [ENHANCEMENT] Settings › General says how many customers use each currency and language.
 * [ENHANCEMENT] A page somebody's role does not open says so, who they are signed in as and what their role allows, rather than saying the page was not found.
 * [ENHANCEMENT] Signing in, setup and the system's own pages end as drawn, with the business's name and how to reach it or which BillCycle runs, and a single button for the colour mode. Staff sign-in says whose billing it is, admin's rail ends with the version, and admin's account menu holds the colour mode.

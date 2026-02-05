@@ -1043,6 +1043,7 @@ export const en = {
       sign_ins: "in sign-ins",
       settings: "in settings",
       customers: "about customers",
+      products: "about products",
     },
     matchedWhen: {
       last7: "in the last 7 days",
@@ -1057,6 +1058,7 @@ export const en = {
       sign_ins: "Sign-ins",
       settings: "Settings",
       customers: "Customers",
+      products: "Products",
       other: "Other",
     },
     // An entry: who acted, in bold, and what they did.
@@ -1131,11 +1133,23 @@ export const en = {
       notSent: "Not sent: {problem}",
       note: "“{note}”",
       startsOn: "From {date}",
+      // A product's price changed, as the product's form says the price it had: "Was $79.00, now $85.00".
+      price: "Was {before}, now {after}",
     },
     // What a change to a state listed for sales tax changed: "changed Vermont’s local rates".
     taxFields: {
       registration: "registration number",
       locals: "local rates",
+    },
+    // What a change to a product changed: "changed Website care’s price and SKU".
+    productFields: {
+      name: "name",
+      sku: "SKU",
+      kind: "kind",
+      unit: "unit",
+      price: "price",
+      taxable: "tax",
+      description: "description",
     },
     // A change to somebody's own profile names what changed: "changed their name and email".
     profile: {
@@ -1193,6 +1207,7 @@ export const en = {
       name: "Name",
       rate: "Rate",
       defaultRate: "Default rate",
+      price: "Price",
       before: "Before",
       after: "After",
       on: "On",
