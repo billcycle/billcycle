@@ -13,6 +13,7 @@ const AREAS: Record<string, Area> = {
   settings: "settings",
   mail: "settings",
   customers: "customers",
+  products: "products",
 };
 
 // entry is an entry by Sam Ortiz, an Admin, at 2:05 PM on Dec 7 from 198.51.100.17, with what more says.
@@ -28,6 +29,7 @@ export function entry(id: number, action: string, more: Partial<Entry> = {}): En
     area: AREAS[action.split(".")[0]!] ?? "other",
     details: {},
     customer: null,
+    product: null,
     ip_address: "198.51.100.17",
     ...more,
   };
@@ -49,3 +51,4 @@ export const byJuniper: Partial<Entry> = {
 
 export const harbor = { slug: "harbor-pine-dental", name: "Harbor & Pine Dental" };
 export const juniper = { slug: "juniper-ridge-veterinary", name: "Juniper Ridge Veterinary" };
+export const care = { slug: "web-care", name: "Website care" };

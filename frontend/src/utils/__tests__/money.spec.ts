@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from "vitest";
 
-import { money } from "@/utils/money";
+import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
+
+// A French amount is spaced with narrow no-break spaces, which are compared as plain ones.
+const plain = (s: string): string => s.replace(/[\u202f\u00a0]/g, " ");
 
 describe("money as the pages write it", () => {
   it.each([
@@ -11,7 +14,47 @@ describe("money as the pages write it", () => {
     ["yen, which have no minor units", 500, "JPY", "en-US", "¥500"],
     ["dollars, to a French reader", 123450, "USD", "fr-FR", "1 234,50 $US"],
   ])("writes %s", (_, minor, currency, locale, want) => {
-    // A French amount is spaced with narrow no-break spaces, which are compared as plain ones.
-    expect(money(minor, currency, locale).replace(/[\u202f\u00a0]/g, " ")).toBe(want);
+    expect(plain(money(minor, currency, locale))).toBe(want);
+  });
+
+  it.each([
+    ["dollars", "USD", "en-US", "$"],
+    ["Canadian dollars, to an American reader", "CAD", "en-US", "CA$"],
+    ["euros, to a French reader", "EUR", "fr-FR", "€"],
+  ])("gives the sign of %s", (_, currency, locale, want) => {
+    expect(currencySymbol(currency, locale)).toBe(want);
+  });
+});
+
+describe("money in a price field", () => {
+  it.each([
+    ["dollars", 125000, "USD", "en-US", "1250.00"],
+    ["nothing", 0, "USD", "en-US", "0.00"],
+    ["yen", 500, "JPY", "en-US", "500"],
+    ["euros, to a French reader", 8550, "EUR", "fr-FR", "85,50"],
+  ])("shows %s to be changed", (_, minor, currency, locale, want) => {
+    expect(moneyTyped(minor, currency, locale)).toBe(want);
+  });
+
+  it.each<[string, string, string, string, number | null]>([
+    ["whole dollars", "85", "USD", "en-US", 8500],
+    ["dollars and cents", "85.50", "USD", "en-US", 8550],
+    ["one place of cents", "85.5", "USD", "en-US", 8550],
+    ["cents alone", ".29", "USD", "en-US", 29],
+    ["a fraction that would round", "0.29", "USD", "en-US", 29],
+    ["the sign and the thousands", " $1,250.00 ", "USD", "en-US", 125000],
+    ["nothing", "0", "USD", "en-US", 0],
+    ["yen", "1,200", "JPY", "en-US", 1200],
+    ["euros, as a French reader types them", "1 250,50 €", "EUR", "fr-FR", 125050],
+    ["more places than cents", "85.505", "USD", "en-US", null],
+    ["places the yen has not", "12.5", "JPY", "en-US", null],
+    ["less than nothing", "-5", "USD", "en-US", null],
+    ["two decimal marks", "8.5.0", "USD", "en-US", null],
+    ["words", "eighty", "USD", "en-US", null],
+    ["nothing typed", "", "USD", "en-US", null],
+    ["a decimal mark alone", ".", "USD", "en-US", null],
+    ["more than a number can hold", "99999999999999999", "USD", "en-US", null],
+  ])("reads %s", (_, typed, currency, locale, want) => {
+    expect(parseMoney(typed, currency, locale)).toBe(want);
   });
 });

@@ -2,9 +2,53 @@
 // Money as the pages write it. An amount travels as a whole number of its currency's minor units (cents for the
 // dollar, whole yen for the yen, which has none) with the currency's ISO code, never as a fraction that could round.
 
+// digits is how many minor units' places a currency has: 2 for the dollar, 0 for the yen.
+const digits = (format: Intl.NumberFormat): number => format.resolvedOptions().maximumFractionDigits ?? 2;
+
 // money is an amount in minor units, written in its currency for the reader's language: $1,234.50, €0.00, ¥500.
 export function money(minor: number, currency: string, locale: string): string {
   const format = new Intl.NumberFormat(locale, { style: "currency", currency });
-  const digits = format.resolvedOptions().maximumFractionDigits ?? 2;
-  return format.format(minor / 10 ** digits);
+  return format.format(minor / 10 ** digits(format));
+}
+
+// currencySymbol is the sign an amount in the currency is written with for the reader's language, as a price field
+// shows it before the amount: $ for the dollar to an American reader, CA$ for the Canadian dollar.
+export function currencySymbol(currency: string, locale: string): string {
+  const parts = new Intl.NumberFormat(locale, { style: "currency", currency }).formatToParts(0);
+  return parts.find((p) => p.type === "currency")?.value ?? currency;
+}
+
+// moneyTyped is an amount in minor units as a price field shows it to be changed: its places written out, without the
+// currency's sign or the thousands marked, "1250.00", and with the reader's decimal mark.
+export function moneyTyped(minor: number, currency: string, locale: string): string {
+  const format = new Intl.NumberFormat(locale, { style: "currency", currency });
+  const places = digits(format);
+  return new Intl.NumberFormat(locale, {
+    minimumFractionDigits: places,
+    maximumFractionDigits: places,
+    useGrouping: false,
+  }).format(minor / 10 ** places);
+}
+
+// parseMoney is a typed amount in minor units of the currency, or null when it is not one: no more places than the
+// currency has, nothing below zero, and nothing but digits, the reader's decimal mark and thousands marks, and the
+// currency's sign. It is worked out from the digits rather than as a fraction, so that 0.29 is 29 cents, not 28.999….
+export function parseMoney(typed: string, currency: string, locale: string): number | null {
+  const format = new Intl.NumberFormat(locale, { style: "currency", currency });
+  const places = digits(format);
+  const parts = new Intl.NumberFormat(locale).formatToParts(1234.5);
+  const decimal = parts.find((p) => p.type === "decimal")?.value ?? ".";
+  const group = parts.find((p) => p.type === "group")?.value ?? ",";
+  let text = typed.replace(currencySymbol(currency, locale), "").replace(/\s/g, "");
+  // A group mark that is a space in the reader's language was taken away with the spaces.
+  text = text.split(group).join("");
+  const [whole = "", fraction = "", ...more] = text.split(decimal);
+  if (more.length > 0 || !/^\d*$/.test(whole) || !/^\d*$/.test(fraction) || whole + fraction === "") {
+    return null;
+  }
+  if (fraction.length > places) {
+    return null;
+  }
+  const minor = Number(whole + fraction.padEnd(places, "0"));
+  return Number.isSafeInteger(minor) ? minor : null;
 }

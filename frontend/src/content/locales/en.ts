@@ -64,6 +64,8 @@ export const en = {
     homePage: "Home",
     billing: "Billing",
     customers: "Customers",
+    work: "Work",
+    products: "Products",
     records: "Records",
     emails: "Emails",
     activity: "Activity",
@@ -503,6 +505,75 @@ export const en = {
     archivedToast: "{name} is archived.",
     archivedToastMore: "It can be brought back from its page.",
     restored: "{name} is back on the lists.",
+  },
+  // Products: the price list, and the window a product is added and changed in over it.
+  products: {
+    title: "Products",
+    // Under the title: "12 products and services · their prices fill in invoice lines".
+    count:
+      "{n} products and services · their prices fill in invoice lines | {n} product or service · its price fills in invoice lines | {n} products and services · their prices fill in invoice lines",
+    new: "New product",
+    find: "Find a product or SKU",
+    kind: "Kind",
+    allKinds: "All kinds",
+    showArchived: "Show archived",
+    // The kinds, as the filter, the list and the form name them, by the names the API gives them.
+    kinds: {
+      recurring: "Recurring",
+      time: "Time",
+      product: "Product",
+      service: "Service",
+    },
+    // The list.
+    product: "Product",
+    tax: "Tax",
+    price: "Price",
+    taxable: "Taxable",
+    notTaxable: "Not taxable",
+    // Under a price: "per month".
+    per: "per {unit}",
+    archived: "Archived",
+    none: "No products yet",
+    noneMore: "Add what you sell, with its price, and invoice lines fill in from it.",
+    noMatch: "No product matches “{q}”.",
+    noneHere: "No product here. Try other filters.",
+    // Under a search: "2 products of 12 match “care”, by name or SKU".
+    matched:
+      "{n} products of {total} match “{q}”, by name or SKU | {n} product of {total} matches “{q}”, by name or SKU | {n} products of {total} match “{q}”, by name or SKU",
+    // The window a product is added and changed in.
+    editTitle: "Edit {name}",
+    name: "Name",
+    sku: "SKU",
+    unit: "Unit",
+    unitHelp: "Printed after the quantity: 1 {unit}",
+    unitHelpBlank: "Printed after the quantity, such as 1 hour",
+    // Under a price being changed: "Was $79.00".
+    was: "Was {price}",
+    priceNeeded: "A product needs a price: type 0 for one that costs nothing.",
+    priceUnread: "Type the price as a number, such as {example}.",
+    // Where a taxable product's rate comes from, as Settings › Taxes charges tax.
+    taxHelp: {
+      location: "The rate comes from where the customer is, as {settings} sets it.",
+      one_rate: "Taxed at the business’s rate, as {settings} sets it.",
+    },
+    settingsTaxes: "Settings › Taxes",
+    description: "Description",
+    optional: "(optional)",
+    descriptionHelp: "Printed under the line on invoices.",
+    // An archived product, open in the window.
+    archivedOn: "Archived on {date}: it is off the price list, and the invoices it is on keep their lines.",
+    // The way to the product that has a name or a SKU typed.
+    openOther: "Open {name}",
+    archive: "Archive",
+    bringBack: "Bring back",
+    cancel: "Cancel",
+    close: "Close",
+    save: "Save product",
+    added: "Added {name}.",
+    saved: "Saved {name}.",
+    archivedToast: "{name} is archived.",
+    archivedToastMore: "Show archived lists it, to bring it back.",
+    restored: "{name} is back on the price list.",
   },
 
   // ---- your profile
@@ -972,6 +1043,7 @@ export const en = {
       sign_ins: "in sign-ins",
       settings: "in settings",
       customers: "about customers",
+      products: "about products",
     },
     matchedWhen: {
       last7: "in the last 7 days",
@@ -986,6 +1058,7 @@ export const en = {
       sign_ins: "Sign-ins",
       settings: "Settings",
       customers: "Customers",
+      products: "Products",
       other: "Other",
     },
     // An entry: who acted, in bold, and what they did.
@@ -1023,6 +1096,14 @@ export const en = {
         note_pinned: "pinned a note about {customer}",
         note_unpinned: "unpinned a note about {customer}",
       },
+      // A product is named as it is now, and called a product where its name alone could read as something else:
+      // "added the product IT support".
+      products: {
+        added: "added the product {product}",
+        changed: "changed {product}’s {fields}",
+        archived: "archived the product {product}",
+        restored: "brought back the product {product}",
+      },
       taxes: {
         region_added: "listed {state} for sales tax, at {rate}",
         region_changed: "changed {state}’s {fields}",
@@ -1052,11 +1133,23 @@ export const en = {
       notSent: "Not sent: {problem}",
       note: "“{note}”",
       startsOn: "From {date}",
+      // A product's price changed, as the product's form says the price it had: "Was $79.00, now $85.00".
+      price: "Was {before}, now {after}",
     },
     // What a change to a state listed for sales tax changed: "changed Vermont’s local rates".
     taxFields: {
       registration: "registration number",
       locals: "local rates",
+    },
+    // What a change to a product changed: "changed Website care’s price and SKU".
+    productFields: {
+      name: "name",
+      sku: "SKU",
+      kind: "kind",
+      unit: "unit",
+      price: "price",
+      taxable: "tax",
+      description: "description",
     },
     // A change to somebody's own profile names what changed: "changed their name and email".
     profile: {
@@ -1114,6 +1207,7 @@ export const en = {
       name: "Name",
       rate: "Rate",
       defaultRate: "Default rate",
+      price: "Price",
       before: "Before",
       after: "After",
       on: "On",

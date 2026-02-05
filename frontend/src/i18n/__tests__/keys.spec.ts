@@ -3,14 +3,17 @@ import { describe, expect, it } from "vitest";
 
 import { en } from "@/content/locales/en";
 import { usStates } from "@/content/places";
+import { kinds, type TaxBy } from "@/features/products/api";
 import type { Device } from "@/features/profile/api";
 import type { Area } from "@/features/team/api";
 import { roles, type Permission } from "@/stores/adminSession";
 import { modes } from "@/stores/theme";
 
-// Every device, area and permission the API names, as the pages type them. Each list is checked against its type both
-// ways: a name that is not one fails to compile, and so does a name added to the type and not here (Every).
+// Every device, area, permission and way of taxing the API names, as the pages type them. Each list is checked against
+// its type both ways: a name that is not one fails to compile, and so does a name added to the type and not here
+// (Every).
 const devices = ["computer", "phone", "tablet"] as const satisfies readonly Device[];
+const taxBys = ["location", "one_rate"] as const satisfies readonly TaxBy[];
 const areas = ["customers", "documents", "money", "work", "records", "settings"] as const satisfies readonly Area[];
 const permissions = [
   "customers.read",
@@ -41,11 +44,12 @@ const permissions = [
   "settings.server",
 ] as const satisfies readonly Permission[];
 type Every<T, L extends readonly T[]> = [Exclude<T, L[number]>] extends [never] ? true : false;
-const everyName: [Every<Device, typeof devices>, Every<Area, typeof areas>, Every<Permission, typeof permissions>] = [
-  true,
-  true,
-  true,
-];
+const everyName: [
+  Every<Device, typeof devices>,
+  Every<Area, typeof areas>,
+  Every<Permission, typeof permissions>,
+  Every<TaxBy, typeof taxBys>,
+] = [true, true, true, true];
 
 // Every word is reached by a key, and a key with no words behind it shows the key itself on the page ("notFound.title")
 // with nothing but a console warning to say so. This finds such a key before anybody sees it: every key written in the
@@ -91,8 +95,8 @@ describe("the words", () => {
     expect(typeof words(`theme.${mode}`)).toBe("string");
   });
 
-  it("lists every device, area and permission there is", () => {
-    expect(everyName).toEqual([true, true, true]);
+  it("lists every device, area, permission and way of taxing there is", () => {
+    expect(everyName).toEqual([true, true, true, true]);
   });
 
   it.each(roles)("each family a role puts together has words in English for %s", (role) => {
@@ -161,13 +165,22 @@ describe("the words", () => {
     },
   );
 
+  // A product's kind, by the list the price list offers, and the tax help in its window, by how the business is taxed.
+  it.each(kinds)("products.kinds.%s, which the price list puts together, has words in English", (kind) => {
+    expect(typeof words(`products.kinds.${kind}`)).toBe("string");
+  });
+
+  it.each(taxBys)("products.taxHelp.%s, which a product's window puts together, has words in English", (by) => {
+    expect(typeof words(`products.taxHelp.${by}`)).toBe("string");
+  });
+
   // Activity puts together the words for an entry's area, the line over a filtered list, how far back When goes, the
   // CSV's columns, a secret changed, a profile's details, and the settings sections an entry was made in, each by the
   // name the API or the page gives it. The words for each action and each setting are the server's to check, as it
   // knows them all (services/activity and services/settings).
   it.each([
-    ...["sign_ins", "settings", "customers", "other"].map((area) => `activity.areas.${area}`),
-    ...["sign_ins", "settings", "customers"].map((area) => `activity.matchedIn.${area}`),
+    ...["sign_ins", "settings", "customers", "products", "other"].map((area) => `activity.areas.${area}`),
+    ...["sign_ins", "settings", "customers", "products"].map((area) => `activity.matchedIn.${area}`),
     ...["last7", "last30", "thisYear"].map((when) => `activity.matchedWhen.${when}`),
     ...["last7", "last30", "thisYear", "anyTime"].map((when) => `activity.${when}`),
     ...["day", "time", "who", "what", "detail", "area", "from"].map((column) => `activity.csv.${column}`),
@@ -175,6 +188,9 @@ describe("the words", () => {
     ...["name", "email"].map((field) => `activity.profile.${field}`),
     ...["setup", "other"].map((words) => `activity.entries.${words}`),
     ...["registration", "locals"].map((field) => `activity.taxFields.${field}`),
+    ...["name", "sku", "kind", "unit", "price", "taxable", "description"].map(
+      (field) => `activity.productFields.${field}`,
+    ),
     ...["general", "taxes", "mail", "server", "team"].map((section) => `settings.${section}`),
   ])("%s, which Activity puts together, has words in English", (key) => {
     expect(typeof words(key), key).toBe("string");

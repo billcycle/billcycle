@@ -50,6 +50,7 @@ import (
 	"github.com/billcycle/billcycle/services/home"
 	"github.com/billcycle/billcycle/services/jobs"
 	"github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/products"
 	"github.com/billcycle/billcycle/services/ratelimit"
 	"github.com/billcycle/billcycle/services/secrets"
 	"github.com/billcycle/billcycle/services/settings"
@@ -359,6 +360,10 @@ func runContext(ctx context.Context) error {
 	// where they are or at one rate, from the settings as they stand.
 	taxService := taxes.New(gdb, store, taxes.Options{}, log)
 
+	// The price list, whose new products are priced in the business's
+	// currency as the settings stand when each is added.
+	productService := products.New(gdb, store, products.Options{}, log)
+
 	// The trail of who did what, which every service above writes to and
 	// Activity reads.
 	activityService := activity.New(gdb)
@@ -376,6 +381,7 @@ func runContext(ctx context.Context) error {
 		Customers: customerService,
 		Activity:  activityService,
 		Taxes:     taxService,
+		Products:  productService,
 	}
 
 	r := newEngine(cfg, log, reg)

@@ -9,7 +9,7 @@ import { useEntryWords } from "@/features/activity/composables/useEntryWords";
 import { i18n } from "@/i18n";
 import { useAdminSessionStore, type Permission } from "@/stores/adminSession";
 
-import { at, byJuniper, bySystem, entry, harbor, juniper } from "./entries";
+import { at, byJuniper, bySystem, care, entry, harbor, juniper } from "./entries";
 
 // The words, as a page that uses them has them, for somebody with the permissions given; the settings pages and a
 // customer's are the pages there are.
@@ -322,6 +322,60 @@ describe("an entry in words", () => {
       "changed the way tax is charged and rates on documents",
       "Settings › Taxes",
     ],
+    [
+      "a product added, named as it is now",
+      entry(1, "products.added", {
+        details: { name: care.name, slug: care.slug },
+        product: { ...care, name: "Care+" },
+      }),
+      "added the product Care+",
+      "",
+    ],
+    [
+      "a product's price changed, among other things",
+      entry(1, "products.changed", {
+        details: {
+          ...care,
+          fields: ["sku", "price", "taxable", "colour"],
+          price_before: 7900,
+          price_after: 8500,
+          currency: "USD",
+        },
+        product: care,
+      }),
+      "changed Website care’s SKU, price, tax, and colour",
+      "Was $79.00, now $85.00",
+    ],
+    [
+      "a product changed with its price left alone",
+      entry(1, "products.changed", {
+        details: { ...care, fields: ["name", "kind", "unit", "description"] },
+        product: care,
+      }),
+      "changed Website care’s name, kind, unit, and description",
+      "",
+    ],
+    [
+      "a price in a currency with no cents",
+      entry(1, "products.changed", {
+        details: { ...care, fields: ["price"], price_before: 500, price_after: 1200, currency: "JPY" },
+        product: care,
+      }),
+      "changed Website care’s price",
+      "Was ¥500, now ¥1,200",
+    ],
+    [
+      "a product archived, by the name it had",
+      entry(1, "products.archived", { details: { name: "Domain renewal", slug: "dom-ren" } }),
+      "archived the product Domain renewal",
+      "",
+    ],
+    [
+      "a product brought back",
+      entry(1, "products.restored", { product: care }),
+      "brought back the product Website care",
+      "",
+    ],
     ["an action with no words yet", entry(1, "invoices.sent"), "did invoices.sent", ""],
     ["an action that is not a name", entry(1, "staff"), "did staff", ""],
   ])("says %s", (_, e, what, detail) => {
@@ -357,14 +411,25 @@ describe("an entry in words", () => {
     expect(said(entry(1, "customers.changed", { details: { fields: ["phone", 3] } }))[0]).toBe(
       "changed ’s phone number",
     );
+    // A price is a whole number of minor units, never less than nothing, in a currency's code.
+    for (const details of [
+      { price_before: 79.5, price_after: 8500, currency: "USD" },
+      { price_before: 7900, price_after: -1, currency: "USD" },
+      { price_before: "7900", price_after: 8500, currency: "USD" },
+      { price_before: 7900, price_after: 8500, currency: "dollars" },
+      { price_before: 7900, price_after: 8500 },
+    ]) {
+      expect(said(entry(1, "products.changed", { details: { ...details, fields: ["price"] } }))[1]).toBe("");
+    }
   });
 
   it("names each area, and one with no words by its name", () => {
     const w = words();
-    expect(["sign_ins", "settings", "customers", "other", "billing"].map(w.area)).toEqual([
+    expect(["sign_ins", "settings", "customers", "products", "other", "billing"].map(w.area)).toEqual([
       "Sign-ins",
       "Settings",
       "Customers",
+      "Products",
       "Other",
       "billing",
     ]);
@@ -377,6 +442,12 @@ describe("where an entry leads", () => {
     expect(words().target(about)).toEqual({ name: "admin-customer", params: { slug: "harbor-pine-dental" } });
     expect(words(["records.read"]).target(about)).toBeNull();
     expect(words().target(entry(1, "staff.signed_in"))).toBeNull();
+  });
+
+  it("leads an entry about a product to its window over the price list, for somebody who may see it", () => {
+    const about = entry(1, "products.changed", { product: care });
+    expect(words().target(about)).toEqual({ name: "admin-product", params: { slug: "web-care" } });
+    expect(words(["records.read"]).target(about)).toBeNull();
   });
 
   it("says the page a change was made on, linked for somebody who may open it", () => {
@@ -548,6 +619,15 @@ describe("what a change changed", () => {
     expect(w.changes(entry(1, "taxes.region_rate_changed", { details: { before: null, after: 7 } }))).toEqual([
       { what: "Rate", before: "", after: "" },
     ]);
+  });
+
+  it("shows a product's price before and after, and nothing for a change that left it alone", () => {
+    const w = words();
+    const changed = (details: Record<string, unknown>) => w.changes(entry(1, "products.changed", { details }));
+    expect(changed({ fields: ["price"], price_before: 7900, price_after: 8500, currency: "USD" })).toEqual([
+      { what: "Price", before: "$79.00", after: "$85.00" },
+    ]);
+    expect(changed({ fields: ["sku"] })).toEqual([]);
   });
 
   it("says the taxes settings as their page does", () => {

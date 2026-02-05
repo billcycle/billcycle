@@ -14,8 +14,9 @@ import { useBusinessStore } from "@/stores/business";
 // a phone (AdminLayout).
 //
 // A place is here once its page is built, and only for a role that may open it: Home, above every group, for every
-// role; Customers, the first of Billing; Emails and Activity, the first and last of Records. The rest of the drawing's
-// places join as their pages do, and Emails' count of failures with Home's Needs attention. The place one is on is
+// role; Customers, the first of Billing; Products, the last of Work; Emails and Activity, the first and last of
+// Records. The rest of the drawing's places join as their pages do, and Emails' count of failures with Home's Needs
+// attention. The place one is on is
 // marked for a screen reader (aria-current) and drawn with the mark's pulse beside it.
 //
 // Under Settings, in small grey type, which BillCycle this is and whose, as the drawing has it: what somebody asking for
@@ -28,6 +29,7 @@ const { t } = useI18n();
 const under = (place: string): boolean => route.path === place || route.path.startsWith(`${place}/`);
 const inSettings = computed(() => under("/settings"));
 const inCustomers = computed(() => under("/customers"));
+const inProducts = computed(() => under("/products"));
 
 const business = useBusinessStore();
 onMounted(() => void business.load());
@@ -60,6 +62,12 @@ const product = computed(() => {
           <RouterLink v-slot="{ href, navigate }" :to="{ name: 'admin-customers' }" custom>
             <a :href="href" class="bc-rail-link" :aria-current="inCustomers ? 'page' : undefined" @click="navigate">
               <i class="bi bi-people" aria-hidden="true"></i><span>{{ t("admin.customers") }}</span>
+            </a>
+          </RouterLink>
+          <div class="bc-rail-group">{{ t("admin.work") }}</div>
+          <RouterLink v-slot="{ href, navigate }" :to="{ name: 'admin-products' }" custom>
+            <a :href="href" class="bc-rail-link" :aria-current="inProducts ? 'page' : undefined" @click="navigate">
+              <i class="bi bi-box-seam" aria-hidden="true"></i><span>{{ t("admin.products") }}</span>
             </a>
           </RouterLink>
         </template>

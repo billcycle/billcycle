@@ -105,6 +105,27 @@ export const adminRoutes: RouteRecordRaw[] = [
           crumbs: [{ title: "customers.title", name: "admin-customers" }],
         },
       },
+      // Products: the price list, with each product in a window over it at an address of its own, and a new one at
+      // products/new, which is why no product's slug is ever "new". Reading the list is for everybody who sees the
+      // customers; adding one, for the roles that change products.
+      {
+        path: "products",
+        name: "admin-products",
+        component: () => import("@/features/products/ProductsView.vue"),
+        meta: { title: "products.title", permission: "customers.read" },
+      },
+      {
+        path: "products/new",
+        name: "admin-product-new",
+        component: () => import("@/features/products/ProductsView.vue"),
+        meta: { title: "products.title", permission: "products.edit" },
+      },
+      {
+        path: "products/:slug",
+        name: "admin-product",
+        component: () => import("@/features/products/ProductsView.vue"),
+        meta: { title: "products.title", permission: "customers.read" },
+      },
       {
         path: "emails",
         name: "admin-emails",

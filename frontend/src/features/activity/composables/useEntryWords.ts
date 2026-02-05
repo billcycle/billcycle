@@ -8,6 +8,7 @@ import { useAdminSessionStore } from "@/stores/adminSession";
 import { writeDate } from "@/utils/dateFormats";
 import { calendarDay, timeOfDay } from "@/utils/dates";
 import { seconds } from "@/utils/durations";
+import { money } from "@/utils/money";
 import { upperFirst } from "@/utils/words";
 import { namedZone } from "@/utils/zones";
 
@@ -43,6 +44,7 @@ const TEAM = new Set([
 const text = (v: unknown): string => (typeof v === "string" ? v : "");
 const count = (v: unknown): number => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : 0);
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x) => typeof x === "string") : []);
+const whole = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
 const objects = (v: unknown): Record<string, unknown>[] =>
   Array.isArray(v)
     ? v.filter((x): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x))
@@ -68,6 +70,17 @@ export function useEntryWords() {
   const section = (name: string): string => known(`settings.${name}`, name);
   // A tax rate as the API writes it ("6.5"), as a percentage: "6.5%".
   const rate = (v: unknown): string => (text(v) ? tax.percent(text(v)) : "");
+  // A product's price before and after a change, in its currency, or null when the change left the price alone.
+  const prices = (e: Entry): { before: string; after: string } | null => {
+    const d = e.details;
+    if (!whole(d.price_before) || !whole(d.price_after) || !/^[A-Z]{3}$/.test(text(d.currency))) {
+      return null;
+    }
+    return {
+      before: money(d.price_before, text(d.currency), locale.value),
+      after: money(d.price_after, text(d.currency), locale.value),
+    };
+  };
 
   // keypath is the words for the entry's action, which is an area's name and a verb ("staff.signed_in"). The first
   // Admin, whom setup makes, has words of its own: they added themselves.
@@ -79,14 +92,17 @@ export function useEntryWords() {
     return /^[a-z_]+\.[a-z_]+$/.test(e.action) && te(key) ? key : "activity.entries.other";
   }
 
-  // fields are what a change to a customer, to somebody's own profile or to a state listed for sales tax changed:
-  // "name, address, and terms".
+  // fields are what a change to a customer, to somebody's own profile, to a state listed for sales tax or to a
+  // product changed: "name, address, and terms".
   function fields(e: Entry): string {
     if (e.action === "staff.profile_changed") {
       return and(objects(e.details.changes).map((c) => known(`activity.profile.${text(c.field)}`, text(c.field))));
     }
     if (e.action === "taxes.region_changed") {
       return and(strings(e.details.fields).map((f) => known(`activity.taxFields.${f}`, f)));
+    }
+    if (e.action === "products.changed") {
+      return and(strings(e.details.fields).map((f) => known(`activity.productFields.${f}`, f)));
     }
     return and(strings(e.details.fields).map((f) => known(`customers.fields.${f}`, f)));
   }
@@ -98,13 +114,15 @@ export function useEntryWords() {
     return and(named.length > 3 ? [...named.slice(0, 2), t("activity.moreSettings", named.length - 2)] : named);
   }
 
-  // what is what was done, after the name of whoever did it. A customer is named as they are now, which is how the
-  // page they lead to names them; a member of staff as they were. Before and after are a role, or for taxes a rate.
+  // what is what was done, after the name of whoever did it. A customer or a product is named as it is now, which is
+  // how the page it leads to names it; a member of staff as they were. Before and after are a role, or for taxes a
+  // rate.
   function what(e: Entry): string {
     const taxes = e.action.startsWith("taxes.");
     return t(keypath(e), {
       name: text(e.details.name),
       customer: e.customer?.name || text(e.details.name),
+      product: e.product?.name || text(e.details.name),
       fields: fields(e),
       settings: settings(e),
       before: taxes ? rate(e.details.before) : role(e.details.before),
@@ -183,6 +201,13 @@ export function useEntryWords() {
           parts.push(t("activity.detail.startsOn", { date: calendarDay(text(d.from)) }));
         }
         break;
+      case "products.changed": {
+        const price = prices(e);
+        if (price) {
+          parts.push(t("activity.detail.price", price));
+        }
+        break;
+      }
     }
     if (d.turned_on === true) {
       parts.push(t("activity.detail.turnedOn"));
@@ -196,12 +221,16 @@ export function useEntryWords() {
   // area is an area's name, as its chip and the What filter say it.
   const area = (name: string): string => known(`activity.areas.${name}`, name);
 
-  // target is the page an entry leads to, when what it is about has one: a customer's. Any other entry opens beside
-  // the list.
+  // target is the page an entry leads to, when what it is about has one: a customer's, or a product's, which opens in
+  // its window over the price list. Any other entry opens beside the list.
   function target(e: Entry): RouteLocationRaw | null {
-    return e.customer && session.can("customers.read")
-      ? { name: "admin-customer", params: { slug: e.customer.slug } }
-      : null;
+    if (!session.can("customers.read")) {
+      return null;
+    }
+    if (e.customer) {
+      return { name: "admin-customer", params: { slug: e.customer.slug } };
+    }
+    return e.product ? { name: "admin-product", params: { slug: e.product.slug } } : null;
   }
 
   // where is the page something was done on, for a change to the settings or the team made there: none for a sign-in,
@@ -309,6 +338,10 @@ export function useEntryWords() {
         return [{ what: t("activity.panel.role"), before: role(e.details.before), after: role(e.details.after) }];
       case "taxes.region_rate_changed":
         return [{ what: t("activity.panel.rate"), before: rate(e.details.before), after: rate(e.details.after) }];
+      case "products.changed": {
+        const price = prices(e);
+        return price ? [{ what: t("activity.panel.price"), ...price }] : [];
+      }
       case "taxes.rate_changed":
         return objects(e.details.changes).map((c) => {
           switch (text(c.field)) {

@@ -30,6 +30,7 @@ import (
 
 	"github.com/billcycle/billcycle/services/customers"
 	"github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/products"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
 	"github.com/billcycle/billcycle/services/taxes"
@@ -45,13 +46,15 @@ const (
 	AreaSettings = "settings"
 	// AreaCustomers is the customers, and the notes staff keep about them.
 	AreaCustomers = "customers"
+	// AreaProducts is the price list.
+	AreaProducts = "products"
 	// AreaOther is an action no area names, which a test keeps from
 	// happening; it is never offered as a filter.
 	AreaOther = "other"
 )
 
 // areas are the areas in the order the page offers them.
-var areas = []string{AreaSignIns, AreaSettings, AreaCustomers}
+var areas = []string{AreaSignIns, AreaSettings, AreaCustomers, AreaProducts}
 
 // actions are every action the trail records, by the area it is in. An
 // action added anywhere in services/ without a line here fails
@@ -92,6 +95,11 @@ var actions = map[string]string{
 	customers.ActionNoteAdded:    AreaCustomers,
 	customers.ActionNotePinned:   AreaCustomers,
 	customers.ActionNoteUnpinned: AreaCustomers,
+
+	products.ActionAdded:    AreaProducts,
+	products.ActionChanged:  AreaProducts,
+	products.ActionArchived: AreaProducts,
+	products.ActionRestored: AreaProducts,
 }
 
 // AreaOf is the area an action is in.

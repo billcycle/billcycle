@@ -42,6 +42,8 @@ async function open(at: string, me: Staff): Promise<Router> {
           { path: "activity", name: "admin-activity", component: Page, meta: { title: "activity.title" } },
           { path: "settings", name: "admin-settings", component: Page, meta: { title: "settings.title" } },
           { path: "customers", name: "admin-customers", component: Page, meta: { title: "customers.title" } },
+          { path: "products", name: "admin-products", component: Page, meta: { title: "products.title" } },
+          { path: "products/:slug", name: "admin-product", component: Page, meta: { title: "products.title" } },
           {
             path: "customers/new",
             name: "admin-customer-new",
@@ -139,7 +141,11 @@ describe("admin's rail", () => {
 
   it("has Customers under Billing for every role that may see customers, marked anywhere under it", async () => {
     const router = await open("/customers/harbor-pine-dental/edit", editor);
-    expect(wrapper!.findAll(".bc-admin-rail .bc-rail-group").map((g) => g.text())).toEqual(["Billing", "Records"]);
+    expect(wrapper!.findAll(".bc-admin-rail .bc-rail-group").map((g) => g.text())).toEqual([
+      "Billing",
+      "Work",
+      "Records",
+    ]);
     expect(link("Customers")!.attributes("href")).toBe("/customers");
     expect(link("Customers")!.attributes("aria-current")).toBe("page");
     await router.push("/customers");
@@ -148,6 +154,17 @@ describe("admin's rail", () => {
     await router.push("/");
     await flushPromises();
     expect(link("Customers")!.attributes("aria-current")).toBeUndefined();
+  });
+
+  it("has Products under Work for every role that may see customers, marked with a product open", async () => {
+    const router = await open("/products/web-care", viewer);
+    expect(link("Products")!.attributes("href")).toBe("/products");
+    expect(link("Products")!.find(".bi-box-seam").exists()).toBe(true);
+    expect(link("Products")!.attributes("aria-current")).toBe("page");
+    expect(link("Customers")!.attributes("aria-current")).toBeUndefined();
+    await router.push("/customers");
+    await flushPromises();
+    expect(link("Products")!.attributes("aria-current")).toBeUndefined();
   });
 
   it("has Emails and Activity under Records for the roles that may see records, each marked on its page", async () => {
@@ -164,9 +181,9 @@ describe("admin's rail", () => {
     expect(link("Activity")!.attributes("aria-current")).toBeUndefined();
   });
 
-  it("has Billing without Records for Staff", async () => {
+  it("has Billing and Work without Records for Staff", async () => {
     await open("/", staff);
-    expect(wrapper!.findAll(".bc-admin-rail .bc-rail-group").map((g) => g.text())).toEqual(["Billing"]);
+    expect(wrapper!.findAll(".bc-admin-rail .bc-rail-group").map((g) => g.text())).toEqual(["Billing", "Work"]);
     expect(link("Activity")).toBeUndefined();
   });
 
