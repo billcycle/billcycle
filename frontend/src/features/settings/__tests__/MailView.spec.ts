@@ -65,7 +65,7 @@ function view(
     ],
     health,
     debug_ends_at: null,
-    in_use: { currencies: {}, languages: {} },
+    in_use: { currencies: {}, languages: {}, terms: {} },
   };
 }
 // No server yet: email waits in the outbox.
@@ -93,6 +93,7 @@ async function open(me: Staff = admin, settings = view()) {
     history: createMemoryHistory(),
     routes: [
       { path: "/settings/general", name: "admin-settings-general", component: Blank },
+      { path: "/settings/invoicing", name: "admin-settings-invoicing", component: Blank },
       { path: "/settings/taxes", name: "admin-settings-taxes", component: Blank },
       { path: "/settings/mail", name: "admin-settings-mail", component: MailView },
       { path: "/settings/team", name: "admin-settings-team", component: Blank },

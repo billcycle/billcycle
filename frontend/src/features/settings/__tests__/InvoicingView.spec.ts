@@ -1,0 +1,448 @@
+// SPDX-License-Identifier: Apache-2.0
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter } from "vue-router";
+
+import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { json, sam } from "@/__tests__/staff";
+import type { Count, InUse, Setting, Settings, Value } from "@/features/settings/api";
+import InvoicingView from "@/features/settings/InvoicingView.vue";
+import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
+import { useToastsStore } from "@/stores/toasts";
+
+const fetchMock = vi.fn<typeof fetch>();
+beforeEach(() => {
+  vi.stubGlobal("fetch", fetchMock);
+  // A day is said without its year when it is this year's.
+  vi.useFakeTimers({ now: new Date(2026, 11, 8, 12), toFake: ["Date"] });
+});
+let wrapper: VueWrapper | null = null;
+afterEach(() => {
+  wrapper?.unmount();
+  wrapper = null;
+  fetchMock.mockReset();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+const admin: Staff = { ...sam, permissions: [...sam.permissions, "settings.billing"] };
+const viewer: Staff = { ...sam, role: "viewer", permissions: ["settings.read"] };
+const alex = { at: "2026-11-02T14:00:00Z", by: "Alex Rivera" };
+const now = { at: "2026-12-08T15:00:00Z", by: "Sam Ortiz" };
+
+// setting is a setting at its default, as the server sends it.
+const setting = (name: string, value: Value, more: Partial<Setting> = {}): Setting => ({
+  name,
+  kind: typeof value === "boolean" ? "boolean" : typeof value === "number" ? "integer" : "text",
+  value,
+  default: value,
+  secret: false,
+  set: false,
+  recent: false,
+  choices: null,
+  required: false,
+  pinned: "",
+  changed: null,
+  ...more,
+});
+
+// settings are Settings › Invoices & quotes as first start leaves them, but for the terms a new customer starts on,
+// which Alex Rivera changed to Net 15, with the business in New York's time and 25 customers on Net 15 and 15 on Net 30.
+function settings(change: Record<string, Partial<Setting>> = {}, inUse: Partial<InUse> = {}): Settings {
+  const invoicing = [
+    setting("invoice_format", "INV-{year}-{number}"),
+    setting("invoice_digits", 4, { choices: ["3", "4", "5", "6"] }),
+    setting("restart_each_year", true),
+    setting("payment_terms", 15, { default: 30, choices: ["0", "7", "15", "30", "45", "60"], changed: alex }),
+    setting("invoice_note", ""),
+    setting("paper_size", "letter", { choices: ["letter", "a4"] }),
+    setting("attach_pdf", true),
+    setting("pdf_name", "{number} {customer}.pdf"),
+    setting("stamps", true),
+  ].map((s) => ({ ...s, ...change[s.name] }));
+  return {
+    sections: [
+      {
+        name: "general",
+        settings: [setting("time_zone", "America/New_York", { default: "UTC", required: true, changed: alex })].map(
+          (s) => ({ ...s, ...change[s.name] }),
+        ),
+      },
+      { name: "invoicing", settings: invoicing },
+    ],
+    health: {},
+    debug_ends_at: null,
+    in_use: { currencies: {}, languages: {}, terms: { "15": 25, "30": 15 }, ...inUse },
+  };
+}
+
+// count is the invoices' count as the server sends it: 435 numbered this year, the next the 436th.
+const count = (more: Partial<Count> = {}): Count => ({
+  kind: "invoice",
+  year: 2026,
+  next: 436,
+  issued: 435,
+  skipped: 0,
+  raised_at: null,
+  raised_by: "",
+  ...more,
+});
+
+const SAVE = "PATCH /admin/settings/invoicing";
+const answers = (more: Answers = {}): Answers => ({
+  "GET /admin/settings": settings(),
+  "GET /admin/counters": { items: [count()] },
+  ...more,
+});
+// saved answers a save with the settings as they then stand.
+const saved = (values: Record<string, Value>, inUse: Partial<InUse> = {}) =>
+  json({
+    changed: Object.keys(values),
+    cleared: [],
+    settings: settings(
+      Object.fromEntries(Object.entries(values).map(([name, value]) => [name, { value, changed: now }])),
+      inUse,
+    ),
+  });
+
+const Blank = { template: "<p>page</p>" };
+async function open(more: Answers = {}, me: Staff = admin): Promise<VueWrapper> {
+  useAdminSessionStore().me = me;
+  answer(fetchMock, answers(more));
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/settings/general", name: "admin-settings-general", component: Blank },
+      { path: "/settings/invoicing", name: "admin-settings-invoicing", component: InvoicingView },
+      { path: "/settings/taxes", name: "admin-settings-taxes", component: Blank },
+      { path: "/settings/mail", name: "admin-settings-mail", component: Blank },
+      { path: "/settings/team", name: "admin-settings-team", component: Blank },
+      { path: "/settings/roles", name: "admin-settings-roles", component: Blank },
+      { path: "/settings/server", name: "admin-settings-server", component: Blank },
+    ],
+  });
+  await router.push("/settings/invoicing");
+  wrapper = mount(InvoicingView, { global: { plugins: [router] }, attachTo: document.body });
+  await flushPromises();
+  return wrapper;
+}
+
+// row is the row of a setting, found by its title.
+function row(w: VueWrapper, title: string) {
+  const found = w.findAll(".bc-set").find((r) => r.get("h3").text() === title);
+  if (!found) {
+    throw new Error(`no row ${title}`);
+  }
+  return found;
+}
+// source is a row's source line as it reads.
+const source = (w: VueWrapper, title: string): string =>
+  row(w, title)
+    .get(".src")
+    .findAll(":scope > *")
+    .map((part) => part.text())
+    .join(" ");
+const help = (w: VueWrapper, title: string): string => row(w, title).get("p").text();
+// section is a section of the page, found by its title.
+function section(w: VueWrapper, title: string) {
+  const found = w.findAll("section.card").find((s) => s.get("h2").text() === title);
+  if (!found) {
+    throw new Error(`no section ${title}`);
+  }
+  return found;
+}
+function button(w: VueWrapper, label: string) {
+  const found = w.findAll("button").find((b) => b.text() === label);
+  if (!found) {
+    throw new Error(`no button ${label}`);
+  }
+  return found;
+}
+const bar = (w: VueWrapper) => w.get(".bc-savebar .grow").text();
+const note = (w: VueWrapper) => w.find(".alert-info[role=note]");
+const toasts = () => useToastsStore().items.map((i) => i.message);
+async function save(w: VueWrapper): Promise<void> {
+  await w.get("form").trigger("submit");
+  await flushPromises();
+}
+
+// once is when a window next says it has opened or closed: Bootstrap takes a moment over each.
+async function once(el: Element, event: "shown.bs.modal" | "hidden.bs.modal"): Promise<void> {
+  await new Promise<void>((resolve) => el.addEventListener(event, () => resolve(), { once: true }));
+  await flushPromises();
+}
+
+describe("Settings › Invoices & quotes", () => {
+  it("shows each setting as drawn, saying where its value came from", async () => {
+    const w = await open();
+    expect(w.get(".bc-sub").text()).toBe(
+      "How invoices are numbered, the terms they carry, what they say, and the PDF.",
+    );
+    expect(w.findAll("section.card h2").map((h) => h.text())).toEqual([
+      "Numbers",
+      "Terms",
+      "What documents say",
+      "PDF",
+    ]);
+    expect(section(w, "Numbers").get(".bc-sec-head p").text()).toBe(
+      "{year} is the year the invoice is sent, and {number} its place in that year.",
+    );
+
+    const number = row(w, "Invoice numbers");
+    expect(number.get<HTMLInputElement>("input").element.value).toBe("INV-{year}-{number}");
+    expect(number.get("input").classes()).toContain("font-monospace");
+    expect(number.get<HTMLSelectElement>("select").element.value).toBe("4");
+    expect(number.findAll("option").map((o) => o.text())).toEqual(["3 digits", "4 digits", "5 digits", "6 digits"]);
+    expect(number.get(".small.mt-2").text()).toBe("Next: INV-2026-0436");
+    expect(number.get(".small.mt-2 b").classes()).toContain("font-monospace");
+    expect(source(w, "Invoice numbers")).toBe("Default: INV-{year}-{number}, 4 digits");
+
+    expect(help(w, "Start again each year")).toBe("On January 1, Eastern time, numbers start again at 1.");
+    expect(row(w, "Start again each year").get<HTMLInputElement>("input").element.checked).toBe(true);
+    expect(source(w, "Start again each year")).toBe("Default: on");
+    expect(row(w, "Next invoice number").get(".font-monospace").text()).toBe("INV-2026-0436");
+    expect(help(w, "Next invoice number")).toBe("Can go up, never down, so no number is ever used twice.");
+    expect(source(w, "Next invoice number")).toBe("Default: the next in order");
+    expect(row(w, "No gaps").text()).toContain("Always on");
+    expect(source(w, "No gaps")).toBe("435 invoices numbered this year, none missing");
+    expect(note(w).exists()).toBe(false);
+
+    const terms = row(w, "Payment terms").get<HTMLSelectElement>("select");
+    expect(terms.element.value).toBe("15");
+    expect(terms.findAll("option").map((o) => o.text())).toEqual([
+      "Due on receipt",
+      "Net 7",
+      "Net 15",
+      "Net 30",
+      "Net 45",
+      "Net 60",
+    ]);
+    expect(help(w, "Payment terms")).toBe(
+      "Where a new customer starts. A customer’s own terms win: 25 are on Net 15 and 15 on Net 30.",
+    );
+    expect(source(w, "Payment terms")).toBe("Changed by Alex Rivera, Nov 2 · default Net 30 Reset");
+
+    expect(row(w, "Note on invoices").get<HTMLTextAreaElement>("textarea").element.value).toBe("");
+    expect(help(w, "Note on invoices")).toBe("At the foot of every invoice.");
+    expect(source(w, "Note on invoices")).toBe("Default: none");
+    const papers = row(w, "Paper").findAll("button");
+    expect(papers.map((b) => [b.text(), b.attributes("aria-pressed"), b.classes("active")])).toEqual([
+      ["Letter", "true", true],
+      ["A4", "false", false],
+    ]);
+    expect(source(w, "Paper")).toBe("Default: Letter");
+    expect(help(w, "Attach the PDF to emails")).toBe("The email links to the invoice either way.");
+    expect(source(w, "Attach the PDF to emails")).toBe("Default: on");
+    expect(row(w, "File name").get<HTMLInputElement>("input").element.value).toBe("{number} {customer}.pdf");
+    expect(help(w, "File name")).toBe(
+      "{number} is the invoice’s number, and {customer} the name of the customer it is to.",
+    );
+    expect(source(w, "File name")).toBe("Default: {number} {customer}.pdf");
+    expect(help(w, "Stamps")).toBe("Overdue and Void, pressed beside who the bill is to, as on screen.");
+    expect(source(w, "Stamps")).toBe("Default: on");
+
+    expect(bar(w)).toBe("Every change here is saved when you press Save, and logged under Activity.");
+    expect(w.get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(true);
+    // Invoices & quotes is the first of Billing in the side nav, before Taxes.
+    expect(w.findAll(".bc-sidenav a").map((a) => a.text())).toEqual([
+      "General",
+      "Invoices & quotes",
+      "Taxes",
+      "Sending mail",
+      "Team",
+      "Roles",
+      "Server",
+    ]);
+  });
+
+  it("writes the next number in the form as it is typed, and saves the form and its digits as one change", async () => {
+    const w = await open({
+      [SAVE]: () => saved({ invoice_format: "{year}-{number}", invoice_digits: 5 }),
+    });
+    const number = row(w, "Invoice numbers");
+    await number.get("input").setValue("{year}-{number}");
+    await number.get("select").setValue("5");
+    expect(number.get(".small.mt-2").text()).toBe("Next: 2026-00436");
+    expect(note(w).text()).toBe(
+      "Invoices already sent keep their numbers. The new form starts with the next one, 2026-00436.",
+    );
+    expect(source(w, "Invoice numbers")).toBe("Not saved yet · was INV-{year}-{number}, 4 digits");
+    expect(bar(w)).toBe("1 unsaved change · numbers already sent stay as they are");
+    // The next invoice takes the number the saved form gives until the new one is saved.
+    expect(row(w, "Next invoice number").get(".font-monospace").text()).toBe("INV-2026-0436");
+
+    await save(w);
+    expect(sent(fetchMock, SAVE)).toEqual({ invoice_format: "{year}-{number}", invoice_digits: 5 });
+    expect(toasts()).toEqual(["Saved."]);
+    expect(row(w, "Next invoice number").get(".font-monospace").text()).toBe("2026-00436");
+    expect(source(w, "Invoice numbers")).toBe(
+      "Changed by Sam Ortiz, Dec 8 · default INV-{year}-{number}, 4 digits Reset",
+    );
+    expect(note(w).exists()).toBe(false);
+    // The count is read again as the settings now are.
+    expect(asked(fetchMock).filter((a) => a === "GET /admin/counters")).toHaveLength(2);
+
+    // Reset puts both defaults back, as a change to save.
+    await row(w, "Invoice numbers").get(".src button").trigger("click");
+    expect(row(w, "Invoice numbers").get<HTMLInputElement>("input").element.value).toBe("INV-{year}-{number}");
+    expect(row(w, "Invoice numbers").get<HTMLSelectElement>("select").element.value).toBe("4");
+    expect(bar(w)).toBe("1 unsaved change · numbers already sent stay as they are");
+  });
+
+  it("says when a year starts by the business's time zone, and a number's place in the count when years run on", async () => {
+    const w = await open({
+      "GET /admin/settings": settings({ time_zone: { value: "Europe/Paris" } }),
+    });
+    expect(help(w, "Start again each year")).toBe(
+      "On January 1 in the Europe/Paris time zone, numbers start again at 1.",
+    );
+    await row(w, "Start again each year").get("input").setValue(false);
+    expect(section(w, "Numbers").get(".bc-sec-head p").text()).toBe(
+      "{year} is the year the invoice is sent, and {number} its place in the count.",
+    );
+    expect(source(w, "Start again each year")).toBe("Not saved yet · was on");
+    expect(bar(w)).toBe("1 unsaved change · numbers already sent stay as they are");
+  });
+
+  it("says how many customers are on each terms, in the order they are offered, and nothing without customers", async () => {
+    let w = await open({ "GET /admin/settings": settings({}, { terms: {} }) });
+    expect(help(w, "Payment terms")).toBe("Where a new customer starts. A customer’s own terms win.");
+    w.unmount();
+
+    w = await open({ "GET /admin/settings": settings({}, { terms: { "30": 1 } }) });
+    expect(help(w, "Payment terms")).toBe("Where a new customer starts. A customer’s own terms win: 1 is on Net 30.");
+    w.unmount();
+
+    // Terms brought in from elsewhere come after those offered.
+    w = await open({
+      "GET /admin/settings": settings({}, { terms: { "90": 1, "45": 3, "0": 2, "7": 0 } }),
+      [SAVE]: () => saved({ payment_terms: 30 }, { terms: { "90": 1, "45": 3, "0": 2 } }),
+    });
+    expect(help(w, "Payment terms")).toBe(
+      "Where a new customer starts. A customer’s own terms win: 2 are on Due on receipt, 3 on Net 45, and 1 on Net 90.",
+    );
+    await row(w, "Payment terms").get("select").setValue("30");
+    expect(source(w, "Payment terms")).toBe("Not saved yet · was Net 15");
+    expect(bar(w)).toBe("1 unsaved change");
+    await save(w);
+    expect(sent(fetchMock, SAVE)).toEqual({ payment_terms: 30 });
+    expect(source(w, "Payment terms")).toBe("Changed by Sam Ortiz, Dec 8 · default Net 30 Reset");
+  });
+
+  it("saves the note, the paper, the attachment, the file name and the stamps together", async () => {
+    const values = {
+      invoice_note: "Thank you for your business.\nQuestions: billing@harborpine.example",
+      paper_size: "a4",
+      attach_pdf: false,
+      pdf_name: "{number}.pdf",
+      stamps: false,
+    };
+    const w = await open({ [SAVE]: () => saved(values) });
+    await row(w, "Note on invoices").get("textarea").setValue(values.invoice_note);
+    await button(w, "A4").trigger("click");
+    expect(
+      row(w, "Paper")
+        .findAll("button")
+        .map((b) => b.attributes("aria-pressed")),
+    ).toEqual(["false", "true"]);
+    expect(source(w, "Paper")).toBe("Not saved yet · was Letter");
+    await row(w, "Attach the PDF to emails").get("input").setValue(false);
+    await row(w, "File name").get("input").setValue("{number}.pdf");
+    await row(w, "Stamps").get("input").setValue(false);
+    expect(source(w, "Stamps")).toBe("Not saved yet · was on");
+    expect(bar(w)).toBe("5 unsaved changes");
+    await save(w);
+    expect(sent(fetchMock, SAVE)).toEqual(values);
+    // The note's lines are said as one, and Reset takes it back to none.
+    expect(source(w, "Note on invoices")).toBe("Changed by Sam Ortiz, Dec 8 · default none Reset");
+    await row(w, "Note on invoices").get(".src button").trigger("click");
+    expect(source(w, "Note on invoices")).toBe(
+      "Not saved yet · was Thank you for your business. Questions: billing@harborpine.example",
+    );
+    expect(row(w, "Paper").find(".src").text()).toContain("Changed by Sam Ortiz");
+  });
+
+  it("marks the row a refusal names, and says one it has no row for above the bar", async () => {
+    const refusal = (setting: string, error: string) => () =>
+      json({ error, code: "validation_failed", details: { setting } }, 422);
+    const w = await open({
+      [SAVE]: refusal("invoice_format", "The invoice number must have {number} in it, once."),
+    });
+    await row(w, "Invoice numbers").get("input").setValue("INV-{year}");
+    await save(w);
+    expect(row(w, "Invoice numbers").get(".invalid-feedback").text()).toBe(
+      "The invoice number must have {number} in it, once.",
+    );
+    expect(row(w, "Invoice numbers").get("input").classes()).toContain("is-invalid");
+    expect(w.find(".alert-danger").exists()).toBe(false);
+
+    answer(fetchMock, answers({ [SAVE]: refusal("quote_format", "That is not a setting.") }));
+    await save(w);
+    expect(w.get(".alert-danger").text()).toBe("That is not a setting.");
+    expect(toasts()).toEqual([]);
+  });
+});
+
+describe("the count invoices are numbered by", () => {
+  it("says when no invoice has been numbered this year, and one", async () => {
+    let w = await open({ "GET /admin/counters": { items: [count({ next: 1, issued: 0 })] } });
+    expect(source(w, "No gaps")).toBe("No invoices numbered yet this year");
+    expect(row(w, "Next invoice number").get(".font-monospace").text()).toBe("INV-2026-0001");
+    w.unmount();
+    w = await open({ "GET /admin/counters": { items: [count({ next: 2, issued: 1 })] } });
+    expect(source(w, "No gaps")).toBe("1 invoice numbered this year, none missing");
+  });
+
+  it("raises the next number in its window, then says who raised it and what was skipped", async () => {
+    const raised = count({ next: 500, skipped: 64, raised_at: now.at, raised_by: "Sam Ortiz" });
+    const w = await open({ "PUT /admin/counters/invoice": raised });
+    const win = document.body.querySelector<HTMLElement>(".modal")!;
+    const shown = once(win, "shown.bs.modal");
+    await button(w, "Raise it").trigger("click");
+    await shown;
+    expect(win.querySelector(".modal-title")!.textContent).toBe("Raise the next invoice number");
+    const field = win.querySelector<HTMLInputElement>("input")!;
+    field.value = "500";
+    field.dispatchEvent(new Event("input"));
+    const hidden = once(win, "hidden.bs.modal");
+    win.querySelector("form")!.dispatchEvent(new Event("submit"));
+    await flushPromises();
+    await hidden;
+    expect(sent(fetchMock, "PUT /admin/counters/invoice")).toEqual({ next: 500 });
+    expect(row(w, "Next invoice number").get(".font-monospace").text()).toBe("INV-2026-0500");
+    expect(source(w, "Next invoice number")).toBe("Raised by Sam Ortiz, Dec 8");
+    expect(source(w, "No gaps")).toBe("435 invoices numbered this year, none missing · 64 skipped on purpose");
+    expect(row(w, "Invoice numbers").get(".small.mt-2").text()).toBe("Next: INV-2026-0500");
+    expect(toasts()).toEqual(["The next invoice is now INV-2026-0500."]);
+  });
+
+  it("says why the count could not be read, and shows the settings without it", async () => {
+    const w = await open({ "GET /admin/counters": () => json({ error: "The database is not answering." }, 503) });
+    expect(w.get(".alert-danger").text()).toBe("The database is not answering.");
+    expect(row(w, "Invoice numbers").find(".small.mt-2").exists()).toBe(false);
+    expect(row(w, "Next invoice number").find(".font-monospace").exists()).toBe(false);
+    expect(button(w, "Raise it").attributes("disabled")).toBeDefined();
+    expect(row(w, "No gaps").find(".src").exists()).toBe(false);
+    expect(w.findAll("section.card")).toHaveLength(4);
+    // A form changed without a count to write its next number with still says what saving it leaves alone.
+    await row(w, "Invoice numbers").get("input").setValue("{year}-{number}");
+    expect(note(w).text()).toBe("Invoices already sent keep their numbers. The new form starts with the next one.");
+  });
+});
+
+describe("whoever may only look", () => {
+  it("sees it all, and can change none of it", async () => {
+    const w = await open({}, viewer);
+    expect(w.get("fieldset").attributes("disabled")).toBeDefined();
+    expect(bar(w)).toBe("Your role can look at these settings, not change them.");
+    expect(row(w, "Next invoice number").get(".font-monospace").text()).toBe("INV-2026-0436");
+  });
+});
+
+describe("a page that cannot be read", () => {
+  it("says why the settings could not be read", async () => {
+    const w = await open({ "GET /admin/settings": () => json({ error: "The database is not answering." }, 503) });
+    expect(w.get(".alert-danger").text()).toBe("The database is not answering.");
+    expect(w.find("form").exists()).toBe(false);
+  });
+});

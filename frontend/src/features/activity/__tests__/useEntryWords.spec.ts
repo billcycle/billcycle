@@ -20,6 +20,7 @@ function words(permissions: Permission[] = ["records.read", "customers.read", "s
     history: createMemoryHistory(),
     routes: [
       { path: "/settings/general", name: "admin-settings-general", component: Blank },
+      { path: "/settings/invoicing", name: "admin-settings-invoicing", component: Blank },
       { path: "/settings/taxes", name: "admin-settings-taxes", component: Blank },
       { path: "/settings/mail", name: "admin-settings-mail", component: Blank },
       { path: "/settings/team", name: "admin-settings-team", component: Blank },
@@ -201,9 +202,9 @@ describe("an entry in words", () => {
     ],
     [
       "a setting with no words yet, in a section with none",
-      entry(1, "settings.changed", { details: { section: "invoicing", changes: [setting("late_fee")] } }),
+      entry(1, "settings.changed", { details: { section: "late_fees", changes: [setting("late_fee")] } }),
       "changed the late_fee",
-      "Settings › invoicing",
+      "Settings › late_fees",
     ],
     [
       "a test email sent",
@@ -455,7 +456,12 @@ describe("where an entry leads", () => {
     const general = entry(1, "settings.changed", { details: { section: "general" } });
     expect(w.where(general)).toEqual({ label: "Settings › General", to: { name: "admin-settings-general" } });
     expect(w.where(entry(1, "settings.changed", { details: { section: "invoicing" } }))).toEqual({
-      label: "Settings › invoicing",
+      label: "Settings › Invoices & quotes",
+      to: { name: "admin-settings-invoicing" },
+    });
+    // A section with no page yet is said by its name.
+    expect(w.where(entry(1, "settings.changed", { details: { section: "late_fees" } }))).toEqual({
+      label: "Settings › late_fees",
       to: null,
     });
     expect(w.where(entry(1, "settings.changed"))).toBeNull();

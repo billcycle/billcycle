@@ -64,7 +64,7 @@ function view(change: Record<string, Partial<Setting>> = {}): Settings {
     ],
     health: { mail: "ok" },
     debug_ends_at: null,
-    in_use: { currencies: {}, languages: {} },
+    in_use: { currencies: {}, languages: {}, terms: {} },
   };
 }
 
@@ -77,6 +77,7 @@ async function open(me: Staff = { ...sam, permissions: [...sam.permissions, "set
     history: createMemoryHistory(),
     routes: [
       { path: "/settings/general", name: "admin-settings-general", component: GeneralView },
+      { path: "/settings/invoicing", name: "admin-settings-invoicing", component: Blank },
       { path: "/settings/taxes", name: "admin-settings-taxes", component: Blank },
       { path: "/settings/mail", name: "admin-settings-mail", component: Blank },
       { path: "/settings/team", name: "admin-settings-team", component: Blank },
@@ -295,7 +296,7 @@ describe("Settings › General", () => {
   it("says how many customers are billed and written to in each, in the choices' order and then any other", async () => {
     const w = await open(undefined, {
       ...view(),
-      in_use: { currencies: { XTS: 1, CAD: 2, USD: 40, EUR: 0 }, languages: { en: 43 } },
+      in_use: { currencies: { XTS: 1, CAD: 2, USD: 40, EUR: 0 }, languages: { en: 43 }, terms: {} },
     });
     expect(row(w, "Currency").text()).toContain(
       "In use: US dollar · 40 customers, Canadian dollar · 2 customers, XTS · 1 customer",
@@ -304,7 +305,7 @@ describe("Settings › General", () => {
   });
 
   it("says nothing of what is in use while there are no customers, and names a language it has no words for by its code", async () => {
-    const w = await open(undefined, { ...view(), in_use: { currencies: {}, languages: { tlh: 1 } } });
+    const w = await open(undefined, { ...view(), in_use: { currencies: {}, languages: { tlh: 1 }, terms: {} } });
     expect(row(w, "Currency").text()).not.toContain("In use");
     expect(row(w, "Language").text()).toContain("In use: tlh · 1 customer");
   });
