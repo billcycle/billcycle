@@ -113,15 +113,19 @@ func (s *Service) Counts(ctx context.Context) (Counts, error) {
 }
 
 // InUse is how many customers on the lists are billed in each currency and
-// written to in each language, for Settings › General to say beside each.
+// written to in each language, for Settings › General to say beside each,
+// and how many are on each payment terms, by their days, for Settings ›
+// Invoices & quotes to say beside the terms new customers start with.
 type InUse struct {
 	Currencies map[string]int64
 	Languages  map[string]int64
+	Terms      map[int]int64
 }
 
-// InUse counts the customers on the lists by currency and by language.
+// InUse counts the customers on the lists by currency, by language and by
+// terms.
 func (s *Service) InUse(ctx context.Context) (InUse, error) {
-	out := InUse{Currencies: map[string]int64{}, Languages: map[string]int64{}}
+	out := InUse{Currencies: map[string]int64{}, Languages: map[string]int64{}, Terms: map[int]int64{}}
 	for _, by := range []struct {
 		column string
 		into   map[string]int64
@@ -137,6 +141,17 @@ func (s *Service) InUse(ctx context.Context) (InUse, error) {
 		for _, r := range rows {
 			by.into[r.Code] = r.N
 		}
+	}
+	var terms []struct {
+		Days int
+		N    int64
+	}
+	if err := s.db.WithContext(ctx).Model(&models.Customer{}).Select("terms_days AS days, COUNT(*) AS n").
+		Where("archived_at IS NULL").Group("terms_days").Scan(&terms).Error; err != nil {
+		return InUse{}, fmt.Errorf("count the customers by terms: %w", err)
+	}
+	for _, r := range terms {
+		out.Terms[r.Days] = r.N
 	}
 	return out, nil
 }
@@ -174,7 +189,7 @@ func (s *Service) Choices() Choices {
 	return Choices{
 		Currencies: currencies, Choose: g.CustomersChoose, Currency: g.Currency,
 		Languages: slices.Clone(settings.Languages), Language: g.Language,
-		Terms: TermsOffered(), TermsDays: DefaultTermsDays,
+		Terms: TermsOffered(), TermsDays: v.Invoicing.PaymentTerms,
 		Countries: utils.Countries(), USRegions: utils.USRegions(),
 		AskCertificate: v.Taxes.AskCertificate,
 	}

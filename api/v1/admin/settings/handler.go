@@ -21,6 +21,7 @@ package settings
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -71,14 +72,18 @@ type settingsResponse struct {
 	// level is not debug, or debug lasts until it is changed.
 	DebugEndsAt *time.Time `json:"debug_ends_at"`
 	// InUse is how many customers on the lists are billed in each currency,
-	// and written to in each language, by its code: General says so under
-	// each, so that whoever changes them knows who they reach.
+	// and written to in each language, by its code, and how many are on
+	// each payment terms: General and Invoices & quotes say so under each,
+	// so that whoever changes them knows who they reach.
 	InUse inUseResponse `json:"in_use"`
 }
 
 type inUseResponse struct {
 	Currencies map[string]int64 `json:"currencies"`
 	Languages  map[string]int64 `json:"languages"`
+	// Terms are keyed by the days given to pay, as text, which is all a
+	// JSON key can be.
+	Terms map[string]int64 `json:"terms"`
 }
 
 type sectionResponse struct {
@@ -160,6 +165,15 @@ type mailTestResponse struct {
 	TookMS int64 `json:"took_ms"`
 }
 
+// byDays is counts by days, keyed as text.
+func byDays(counts map[int]int64) map[string]int64 {
+	out := make(map[string]int64, len(counts))
+	for days, n := range counts {
+		out[strconv.Itoa(days)] = n
+	}
+	return out
+}
+
 // view is every setting as admin shows it.
 func (h *Handler) view(ctx context.Context) (settingsResponse, error) {
 	dots, err := h.status.Dots(ctx)
@@ -173,7 +187,7 @@ func (h *Handler) view(ctx context.Context) (settingsResponse, error) {
 	v := h.settings.View()
 	out := settingsResponse{
 		Sections: make([]sectionResponse, 0, len(v.Sections)), Health: dots,
-		InUse: inUseResponse{Currencies: inUse.Currencies, Languages: inUse.Languages},
+		InUse: inUseResponse{Currencies: inUse.Currencies, Languages: inUse.Languages, Terms: byDays(inUse.Terms)},
 	}
 	if ends, ok := h.settings.DebugEnds(); ok {
 		out.DebugEndsAt = &ends

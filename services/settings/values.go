@@ -20,8 +20,10 @@ import (
 	"net/mail"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/billcycle/billcycle/apierr"
@@ -31,14 +33,15 @@ import (
 
 // The sections, by the names admin and the settings table have for them.
 const (
-	SectionGeneral = "general"
-	SectionTaxes   = "taxes"
-	SectionMail    = "mail"
-	SectionServer  = "server"
+	SectionGeneral   = "general"
+	SectionInvoicing = "invoicing"
+	SectionTaxes     = "taxes"
+	SectionMail      = "mail"
+	SectionServer    = "server"
 )
 
 // Sections is every section, in the order admin shows them.
-var Sections = []string{SectionGeneral, SectionTaxes, SectionMail, SectionServer}
+var Sections = []string{SectionGeneral, SectionInvoicing, SectionTaxes, SectionMail, SectionServer}
 
 // Values is every setting, as the server goes by it now.
 //
@@ -64,10 +67,11 @@ var Sections = []string{SectionGeneral, SectionTaxes, SectionMail, SectionServer
 // kinds only, none of which a copy shares with what it was copied from: a
 // list is kept as text, its items separated by commas.
 type Values struct {
-	General General `section:"general"`
-	Taxes   Taxes   `section:"taxes"`
-	Mail    Mail    `section:"mail"`
-	Server  Server  `section:"server"`
+	General   General   `section:"general"`
+	Invoicing Invoicing `section:"invoicing"`
+	Taxes     Taxes     `section:"taxes"`
+	Mail      Mail      `section:"mail"`
+	Server    Server    `section:"server"`
 }
 
 // General is the business itself, as its documents, its emails and the
@@ -119,6 +123,43 @@ type General struct {
 
 // Offered is CurrenciesOffered as a list.
 func (g General) Offered() []string { return splitList(g.CurrenciesOffered) }
+
+// Invoicing is how invoices are numbered, the terms a new customer starts
+// with, what every invoice says, and the PDF. The counts themselves are
+// kept by services/counters, as rows of their own rather than settings.
+type Invoicing struct {
+	// InvoiceFormat is the form an invoice's number takes: {number} is its
+	// place in the count, and {year} the year it is sent in, in the
+	// business's time. A number is given when an invoice is sent, and kept:
+	// a new form starts with the next one.
+	InvoiceFormat string `setting:"invoice_format"`
+	// InvoiceDigits is the fewest digits {number} is written with, zeros in
+	// front: at 4, the seventh invoice is 0007. A count that outgrows them
+	// takes as many as it needs.
+	InvoiceDigits int `setting:"invoice_digits"`
+	// RestartEachYear starts each count again at 1 on January 1, in the
+	// business's time, which a form needs {year} in to keep numbers apart.
+	RestartEachYear bool `setting:"restart_each_year"`
+
+	// PaymentTerms is how many days a new customer is given to pay, one of
+	// PaymentTermsDays: where their own terms start, which then win.
+	PaymentTerms int `setting:"payment_terms"`
+
+	// InvoiceNote is printed at the foot of every invoice; empty, nothing is.
+	InvoiceNote string `setting:"invoice_note"`
+
+	// PaperSize is the paper a PDF is drawn on, one of PaperSizes.
+	PaperSize string `setting:"paper_size"`
+	// AttachPDF attaches an invoice's PDF to the email that sends it, which
+	// links to the invoice either way.
+	AttachPDF bool `setting:"attach_pdf"`
+	// PDFName is a PDF's file name: {number} is the document's number, and
+	// {customer} the name of the customer it is for.
+	PDFName string `setting:"pdf_name"`
+	// Stamps presses a document's state beside who it is to, Overdue or
+	// Void, as the screen shows it.
+	Stamps bool `setting:"stamps"`
+}
 
 // Taxes is how sales tax is charged and worked out. The states and their
 // rates, and the named rates of the one-rate way, are kept by
@@ -269,23 +310,45 @@ var (
 	TaxPrices = []string{"before_tax", "including_tax"}
 	// TaxRoundings are once on the taxable total, and on each line.
 	TaxRoundings = []string{"total", "line"}
+	// PaymentTermsDays are the payment terms offered, in days: due on
+	// receipt, then net 7 to net 60. A customer brought in with other terms
+	// keeps them.
+	PaymentTermsDays = []int{0, 7, 15, 30, 45, 60}
+	// NumberDigits are how many digits a document's number may be written
+	// with, at the fewest.
+	NumberDigits = []int{3, 4, 5, 6}
+	// PaperSizes are US Letter and A4.
+	PaperSizes = []string{"letter", "a4"}
 )
 
 // choices are the settings that take one of a fixed few, by whole name, for
 // admin to offer and for the checks to hold to. A setting whose choices are
 // the currencies offers every one BillCycle bills in.
 var choices = map[string][]string{
-	"general.date_format": DateFormats,
-	"general.week_start":  WeekStarts,
-	"general.currency":    utils.Currencies(),
-	"general.language":    Languages,
-	"taxes.tax_by":        TaxBys,
-	"taxes.tax_prices":    TaxPrices,
-	"taxes.tax_rounding":  TaxRoundings,
-	"mail.smtp_security":  SMTPSecurities,
-	"mail.keep_trying":    KeepTryingFor,
-	"server.log_level":    LogLevels,
-	"server.debug_for":    DebugFors,
+	"general.date_format":      DateFormats,
+	"general.week_start":       WeekStarts,
+	"general.currency":         utils.Currencies(),
+	"general.language":         Languages,
+	"invoicing.invoice_digits": numbers(NumberDigits),
+	"invoicing.payment_terms":  numbers(PaymentTermsDays),
+	"invoicing.paper_size":     PaperSizes,
+	"taxes.tax_by":             TaxBys,
+	"taxes.tax_prices":         TaxPrices,
+	"taxes.tax_rounding":       TaxRoundings,
+	"mail.smtp_security":       SMTPSecurities,
+	"mail.keep_trying":         KeepTryingFor,
+	"server.log_level":         LogLevels,
+	"server.debug_for":         DebugFors,
+}
+
+// numbers are whole numbers as the choices of a setting are given: as text,
+// as the table keeps every value.
+func numbers(list []int) []string {
+	out := make([]string, len(list))
+	for i, n := range list {
+		out[i] = strconv.Itoa(n)
+	}
+	return out
 }
 
 // FromConfig is the settings with nothing saved: what each variable says, or
@@ -294,6 +357,10 @@ var choices = map[string][]string{
 // What the business is called and how it is reached are left empty: first
 // start asks for them. The time zone is UTC until then, the clock a server
 // keeps when nobody has said otherwise, and the currency US dollars.
+//
+// An invoice is numbered INV-2026-0001, each year starting again at 1, and a
+// new customer is given Net 30. A PDF is drawn on US Letter, attached to the
+// email that sends it, named by its number and customer, and stamped.
 //
 // Tax is one rate for everyone, and there is none until one is added: a new
 // business charges no tax until it says where it collects it. Prices are
@@ -312,6 +379,16 @@ func FromConfig(cfg config.Config) Values {
 			WeekStart:  "monday",
 			Currency:   "USD",
 			Language:   "en",
+		},
+		Invoicing: Invoicing{
+			InvoiceFormat:   "INV-{year}-{number}",
+			InvoiceDigits:   4,
+			RestartEachYear: true,
+			PaymentTerms:    30,
+			PaperSize:       "letter",
+			AttachPDF:       true,
+			PDFName:         "{number} {customer}.pdf",
+			Stamps:          true,
 		},
 		Taxes: Taxes{
 			By:             "one_rate",
@@ -358,6 +435,12 @@ func tidy(v Values) Values {
 	g.Currency = utils.NormalizeCurrency(g.Currency)
 	g.CurrenciesOffered = tidyOffered(g.CurrenciesOffered, g.Currency, g.CustomersChoose)
 
+	in := &v.Invoicing
+	in.InvoiceFormat = strings.TrimSpace(in.InvoiceFormat)
+	in.InvoiceNote = tidyText(in.InvoiceNote)
+	in.PaperSize = strings.ToLower(strings.TrimSpace(in.PaperSize))
+	in.PDFName = strings.TrimSpace(in.PDFName)
+
 	tx := &v.Taxes
 	for _, s := range []*string{&tx.By, &tx.Prices, &tx.Rounding} {
 		*s = strings.ToLower(strings.TrimSpace(*s))
@@ -392,6 +475,18 @@ func tidyLines(s string) string {
 		}
 	}
 	return strings.Join(lines, "\n")
+}
+
+// tidyText is text of more than one line as it is kept: each line without
+// the spaces at its end, and the whole without spaces or blank lines at
+// either end. The blank lines between paragraphs are kept, as they are
+// printed.
+func tidyText(s string) string {
+	lines := strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n")
+	for i, line := range lines {
+		lines[i] = strings.TrimRightFunc(line, unicode.IsSpace)
+	}
+	return strings.TrimSpace(strings.Join(lines, "\n"))
 }
 
 // tidyWebsite is a website as it is kept, without the scheme admin draws in
@@ -440,6 +535,8 @@ func check(section string, v Values) error {
 	switch section {
 	case SectionGeneral:
 		return checkGeneral(v.General)
+	case SectionInvoicing:
+		return checkInvoicing(v.Invoicing)
 	case SectionTaxes:
 		return checkTaxes(v.Taxes)
 	case SectionMail:
@@ -459,6 +556,11 @@ const (
 	maxPhone   = 40
 	maxTaxID   = 64
 	maxSecret  = 1000
+	// maxFormat keeps a document's number short enough to print in a column,
+	// and maxPDFName a file name within what every system takes.
+	maxFormat  = 40
+	maxNote    = 1000
+	maxPDFName = 100
 )
 
 func checkGeneral(g General) error {
@@ -558,6 +660,60 @@ func checkMail(m Mail) error {
 	return oneOf(SectionMail, "keep_trying", formatDuration(m.KeepTrying))
 }
 
+func checkInvoicing(in Invoicing) error {
+	if err := checkPattern("invoice_format", in.InvoiceFormat, maxFormat, "{year}", "{number}"); err != nil {
+		return err
+	}
+	if in.RestartEachYear && strings.Count(in.InvoiceFormat, "{year}") == 0 {
+		return invalid(SectionInvoicing, "invoice_format",
+			"%s must have {year} in it while each year starts again at 1, or the numbers would repeat.")
+	}
+	if err := oneOf(SectionInvoicing, "invoice_digits", strconv.Itoa(in.InvoiceDigits)); err != nil {
+		return err
+	}
+	if err := oneOf(SectionInvoicing, "payment_terms", strconv.Itoa(in.PaymentTerms)); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(in.InvoiceNote) > maxNote {
+		return invalid(SectionInvoicing, "invoice_note", "%s is at most %d characters.", maxNote)
+	}
+	if err := oneOf(SectionInvoicing, "paper_size", in.PaperSize); err != nil {
+		return err
+	}
+	if err := checkPattern("pdf_name", in.PDFName, maxPDFName, "{customer}", "{number}"); err != nil {
+		return err
+	}
+	if !strings.HasSuffix(strings.ToLower(in.PDFName), ".pdf") {
+		return invalid(SectionInvoicing, "pdf_name", "%s must end with .pdf.")
+	}
+	return nil
+}
+
+// unsafeInNames are what a file name cannot hold on one system or another. A
+// document's number is part of its PDF's name, so neither may hold them.
+const unsafeInNames = `/\:*?"<>|`
+
+// checkPattern checks a pattern of the invoicing section, in which number is
+// where something's own number goes, once, and other may go once as well:
+// one line, of at most limit characters a file name can hold, with nothing
+// else in braces.
+func checkPattern(name, value string, limit int, other, number string) error {
+	switch {
+	case strings.ContainsFunc(value, unicode.IsControl) || utf8.RuneCountInString(value) > limit:
+		return invalid(SectionInvoicing, name, "%s is one line, of at most %d characters.", limit)
+	case strings.Count(value, number) != 1:
+		return invalid(SectionInvoicing, name, "%s must have %s in it, once.", number)
+	case strings.Count(value, other) > 1:
+		return invalid(SectionInvoicing, name, "%s can have %s in it once at most.", other)
+	case strings.ContainsAny(strings.NewReplacer(number, "", other, "").Replace(value), "{}"):
+		return invalid(SectionInvoicing, name, "%s can hold %s and %s, and nothing else in braces.", other, number)
+	case strings.ContainsAny(value, unsafeInNames):
+		return invalid(SectionInvoicing, name, "%s cannot hold any of %s, which a file name cannot.",
+			strings.Join(strings.Split(unsafeInNames, ""), " "))
+	}
+	return nil
+}
+
 func checkTaxes(t Taxes) error {
 	for _, c := range []struct{ name, value string }{
 		{"tax_by", t.By}, {"tax_prices", t.Prices}, {"tax_rounding", t.Rounding},
@@ -609,6 +765,15 @@ var labels = map[string]string{
 	"general.currency":                  "The currency",
 	"general.currencies_offered":        "The currencies offered",
 	"general.language":                  "The language",
+	"invoicing.invoice_format":          "The invoice number",
+	"invoicing.invoice_digits":          "The invoice number's digits",
+	"invoicing.restart_each_year":       "Whether numbers start again each year",
+	"invoicing.payment_terms":           "The payment terms",
+	"invoicing.invoice_note":            "The note on invoices",
+	"invoicing.paper_size":              "The paper",
+	"invoicing.attach_pdf":              "Whether the PDF is attached to emails",
+	"invoicing.pdf_name":                "The file name",
+	"invoicing.stamps":                  "Whether documents are stamped",
 	"taxes.tax_by":                      "The way tax is charged",
 	"taxes.tax_prices":                  "The way prices are given",
 	"taxes.tax_rounding":                "The rounding",

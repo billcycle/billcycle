@@ -40,7 +40,8 @@ type Input struct {
 	TaxID   string
 	Address Address
 	// TermsDays is how long they have to pay. Nil leaves a customer's as it
-	// is, and gives a new one DefaultTermsDays.
+	// is, and gives a new one the terms Settings › Invoices & quotes gives
+	// new customers.
 	TermsDays *int
 	// Currency is what they are billed in, and Language what they are written
 	// to in. Empty leaves a customer's as it is, and gives a new one the
@@ -90,7 +91,8 @@ func invalid(field, format string, args ...any) error {
 // wrong. A customer being added (isNew) takes the business's currency,
 // language and terms for any in leaves out; one being changed keeps its own.
 func (s *Service) fill(c *models.Customer, in Input, isNew bool) error {
-	g := s.settings.Current().General
+	v := s.settings.Current()
+	g := v.General
 	name, err := text("name", in.Name, maxText, "A customer needs a name.")
 	if err != nil {
 		return err
@@ -122,7 +124,7 @@ func (s *Service) fill(c *models.Customer, in Input, isNew bool) error {
 	if err != nil {
 		return err
 	}
-	terms, err := termsOf(in.TermsDays, c.TermsDays, isNew)
+	terms, err := termsOf(in.TermsDays, c.TermsDays, v.Invoicing.PaymentTerms, isNew)
 	if err != nil {
 		return err
 	}
@@ -134,7 +136,7 @@ func (s *Service) fill(c *models.Customer, in Input, isNew bool) error {
 	if err != nil {
 		return err
 	}
-	certificate, expires, err := exemptionOf(in, s.settings.Current().Taxes.AskCertificate)
+	certificate, expires, err := exemptionOf(in, v.Taxes.AskCertificate)
 	if err != nil {
 		return err
 	}
@@ -259,11 +261,13 @@ func place(a Address) (Address, error) {
 	return out, nil
 }
 
-// termsOf is how many days a customer has to pay.
-func termsOf(typed *int, current int, isNew bool) (int, error) {
+// termsOf is how many days a customer has to pay: what was typed, or for a
+// new customer the business's terms for new customers, and for any other its
+// own.
+func termsOf(typed *int, current, forNew int, isNew bool) (int, error) {
 	switch {
 	case typed == nil && isNew:
-		return DefaultTermsDays, nil
+		return forNew, nil
 	case typed == nil:
 		return current, nil
 	case *typed < 0 || *typed > maxTermsDays:

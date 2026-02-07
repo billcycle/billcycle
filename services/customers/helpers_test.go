@@ -39,12 +39,15 @@ type rules struct{ v settings.Values }
 func (r *rules) Current() settings.Values { return r.v }
 
 // oneCurrency is a business that bills everyone in US dollars and writes in
-// English, in New York.
+// English, in New York, and gives new customers Net 30.
 func oneCurrency() *rules {
-	return &rules{v: settings.Values{General: settings.General{
-		BusinessName: "Fjord Works", Currency: "USD", CurrenciesOffered: "USD", Language: "en",
-		TimeZone: "America/New_York",
-	}}}
+	return &rules{v: settings.Values{
+		General: settings.General{
+			BusinessName: "Fjord Works", Currency: "USD", CurrenciesOffered: "USD", Language: "en",
+			TimeZone: "America/New_York",
+		},
+		Invoicing: settings.Invoicing{PaymentTerms: 30},
+	}}
 }
 
 // choosing is a business whose customers choose their currency from US and

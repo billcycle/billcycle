@@ -35,7 +35,7 @@ func TestAddACustomerWithWhatItNeeds(t *testing.T) {
 
 	got := w.stored(t, c.ID)
 	if got.Slug != "harbor-pine-dental" || got.Name != "Harbor & Pine Dental" || got.Email != "office@harborpine.example" ||
-		!slices.Equal(got.SendTo, []string{"office@harborpine.example"}) || got.TermsDays != customers.DefaultTermsDays ||
+		!slices.Equal(got.SendTo, []string{"office@harborpine.example"}) || got.TermsDays != 30 ||
 		got.Currency != "USD" || got.Language != "en" || got.Since != "2026-12-06" || got.AddedBy != "Sam Ortiz" ||
 		got.ArchivedAt != nil || !got.CreatedAt.Equal(now) || !got.UpdatedAt.Equal(now) {
 		t.Errorf("added %+v", got)
@@ -52,6 +52,26 @@ func TestAddACustomerWithWhatItNeeds(t *testing.T) {
 	if e.Action != customers.ActionAdded || e.ActorName != "Sam Ortiz" || e.SubjectKind != models.SubjectCustomer ||
 		*e.SubjectID != c.ID || *e.CustomerID != c.ID || e.Details != `{"name":"Harbor & Pine Dental"}` {
 		t.Errorf("entry %+v", e)
+	}
+}
+
+// A new customer starts on the terms Settings › Invoices & quotes gives new
+// customers as they stand when the customer is added, unless the form says
+// others; a change to them later leaves the customers there are as they are.
+func TestANewCustomerStartsOnTheBusinesssTerms(t *testing.T) {
+	st := oneCurrency()
+	w := newWorld(t, st)
+	st.v.Invoicing.PaymentTerms = 15
+	added := w.add(t, harbor())
+	typed := harbor()
+	typed.Name, typed.Email, typed.TermsDays = "Juniper Ridge Veterinary", "front@juniperridge.example", ptr(45)
+	other := w.add(t, typed)
+	st.v.Invoicing.PaymentTerms = 0
+	if got := w.stored(t, added.ID).TermsDays; got != 15 {
+		t.Errorf("added on %d days, want the 15 new customers were given", got)
+	}
+	if got := w.stored(t, other.ID).TermsDays; got != 45 {
+		t.Errorf("added on %d days, want the 45 the form said", got)
 	}
 }
 

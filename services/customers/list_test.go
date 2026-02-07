@@ -105,11 +105,16 @@ func TestList(t *testing.T) {
 }
 
 // Settings › General says how many customers on the lists are billed in each
-// currency and written to in each language.
+// currency and written to in each language, and Settings › Invoices & quotes
+// how many are on each payment terms.
 func TestInUse(t *testing.T) {
 	w := newWorld(t, choosing())
+	fifteen := 15
 	for i, cur := range []string{"USD", "USD", "CAD", "CAD"} {
 		in := customers.Input{Name: "Customer " + string(rune('A'+i)), Email: string(rune('a'+i)) + "@example.com", Currency: cur}
+		if i == 0 {
+			in.TermsDays = &fifteen
+		}
 		c := w.add(t, in)
 		if i == 3 {
 			if _, err := w.svc.Archive(t.Context(), sam, c.Slug); err != nil {
@@ -124,6 +129,9 @@ func TestInUse(t *testing.T) {
 	if len(got.Currencies) != 2 || got.Currencies["USD"] != 2 || got.Currencies["CAD"] != 1 || len(got.Languages) != 1 || got.Languages["en"] != 3 {
 		t.Errorf("in use %+v, want 2 in USD, 1 in CAD (the other archived), 3 in English", got)
 	}
+	if len(got.Terms) != 2 || got.Terms[15] != 1 || got.Terms[30] != 2 {
+		t.Errorf("terms in use %v, want 1 on Net 15 and 2 on Net 30 (the other archived)", got.Terms)
+	}
 }
 
 // The form offers the business's one currency, or those offered when
@@ -136,9 +144,13 @@ func TestChoices(t *testing.T) {
 	got := w.svc.Choices()
 	if !slices.Equal(got.Currencies, []string{"USD"}) || got.Choose || got.Currency != "USD" || got.Language != "en" ||
 		!slices.Equal(got.Languages, []string{"en"}) || !slices.Equal(got.Terms, customers.TermsOffered()) ||
-		got.TermsDays != customers.DefaultTermsDays || len(got.Countries) != 249 || !slices.Contains(got.USRegions, "VT") ||
+		got.TermsDays != 30 || len(got.Countries) != 249 || !slices.Contains(got.USRegions, "VT") ||
 		got.AskCertificate {
 		t.Errorf("choices with one currency %+v", got)
+	}
+	st.v.Invoicing.PaymentTerms = 15
+	if got := w.svc.Choices().TermsDays; got != 15 {
+		t.Errorf("a new customer starts on %d days, want the 15 Settings › Invoices & quotes now gives", got)
 	}
 	st.v = asking().v
 	if !w.svc.Choices().AskCertificate {

@@ -1,0 +1,144 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package settings
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/billcycle/billcycle/apierr"
+)
+
+// How invoices are numbered, the terms a new customer starts with, the note
+// on invoices and the PDF are each one of what is offered, or a pattern with
+// its own number in it once; anything else is refused, said in words by what
+// it is called.
+func TestHowInvoicesAreNumberedAndPrinted(t *testing.T) {
+	tests := []struct {
+		name    string
+		change  func(*Invoicing)
+		setting string // "" when it passes
+	}{
+		{"as first start leaves it", func(*Invoicing) {}, ""},
+		{"the year and the number alone", func(x *Invoicing) { x.InvoiceFormat, x.InvoiceDigits = "{year}-{number}", 5 }, ""},
+		{"the number first", func(x *Invoicing) { x.InvoiceFormat = "{number}-{year}" }, ""},
+		{"no year, counted on through the years", func(x *Invoicing) { x.InvoiceFormat, x.RestartEachYear = "INV-{number}", false }, ""},
+		{"no year, starting again each year", func(x *Invoicing) { x.InvoiceFormat = "INV-{number}" }, "invoice_format"},
+		{"no number", func(x *Invoicing) { x.InvoiceFormat = "INV-{year}" }, "invoice_format"},
+		{"the number twice", func(x *Invoicing) { x.InvoiceFormat = "{number}-{year}-{number}" }, "invoice_format"},
+		{"the year twice", func(x *Invoicing) { x.InvoiceFormat = "{year}-{year}-{number}" }, "invoice_format"},
+		{"another word in braces", func(x *Invoicing) { x.InvoiceFormat = "{month}-{year}-{number}" }, "invoice_format"},
+		{"a brace left open", func(x *Invoicing) { x.InvoiceFormat = "INV-{year}-{number}{" }, "invoice_format"},
+		{"a slash", func(x *Invoicing) { x.InvoiceFormat = "INV/{year}/{number}" }, "invoice_format"},
+		{"two lines", func(x *Invoicing) { x.InvoiceFormat = "INV-{year}\n{number}" }, "invoice_format"},
+		{"too long", func(x *Invoicing) { x.InvoiceFormat = strings.Repeat("I", 30) + "-{year}-{number}" }, "invoice_format"},
+		{"two digits", func(x *Invoicing) { x.InvoiceDigits = 2 }, "invoice_digits"},
+		{"seven digits", func(x *Invoicing) { x.InvoiceDigits = 7 }, "invoice_digits"},
+		{"Net 15", func(x *Invoicing) { x.PaymentTerms = 15 }, ""},
+		{"due on receipt", func(x *Invoicing) { x.PaymentTerms = 0 }, ""},
+		{"Net 20", func(x *Invoicing) { x.PaymentTerms = 20 }, "payment_terms"},
+		{"a note of a few lines", func(x *Invoicing) { x.InvoiceNote = "Thank you.\n\nQuestions: billing@example.com" }, ""},
+		{"a note too long", func(x *Invoicing) { x.InvoiceNote = strings.Repeat("a", 1001) }, "invoice_note"},
+		{"A4", func(x *Invoicing) { x.PaperSize = " A4 " }, ""},
+		{"legal paper", func(x *Invoicing) { x.PaperSize = "legal" }, "paper_size"},
+		{"the number alone", func(x *Invoicing) { x.PDFName = "{number}.PDF" }, ""},
+		{"no number in the name", func(x *Invoicing) { x.PDFName = "{customer}.pdf" }, "pdf_name"},
+		{"the year in the name", func(x *Invoicing) { x.PDFName = "{year} {number}.pdf" }, "pdf_name"},
+		{"the customer twice", func(x *Invoicing) { x.PDFName = "{customer} {number} {customer}.pdf" }, "pdf_name"},
+		{"not a PDF", func(x *Invoicing) { x.PDFName = "{number} {customer}.txt" }, "pdf_name"},
+		{"a colon in the name", func(x *Invoicing) { x.PDFName = "Invoice: {number}.pdf" }, "pdf_name"},
+		{"a name too long", func(x *Invoicing) { x.PDFName = strings.Repeat("n", 90) + " {number}.pdf" }, "pdf_name"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			v := defaults()
+			tt.change(&v.Invoicing)
+			v = tidy(v)
+			err := check(SectionInvoicing, v)
+			if tt.setting == "" {
+				if err != nil {
+					t.Fatalf("refused: %v", err)
+				}
+				return
+			}
+			e, ok := apierr.As(err)
+			if !ok || e.Code != apierr.CodeValidation || e.Details["setting"] != tt.setting || !strings.HasPrefix(e.Message, "The ") {
+				t.Fatalf("check = %v, want %s refused in words", err, tt.setting)
+			}
+		})
+	}
+}
+
+// What the refusals of a pattern say, which admin shows under it.
+func TestWhatAPatternIsRefusedFor(t *testing.T) {
+	tests := []struct {
+		format string
+		want   string
+	}{
+		{"INV-{year}", "The invoice number must have {number} in it, once."},
+		{"INV-{number}", "The invoice number must have {year} in it while each year starts again at 1, or the numbers would repeat."},
+		{"{year}{year}{number}", "The invoice number can have {year} in it once at most."},
+		{"{month}-{year}-{number}", "The invoice number can hold {year} and {number}, and nothing else in braces."},
+		{"INV:{year}-{number}", `The invoice number cannot hold any of / \ : * ? " < > |, which a file name cannot.`},
+	}
+	for _, tt := range tests {
+		v := defaults()
+		v.Invoicing.InvoiceFormat = tt.format
+		e, ok := apierr.As(check(SectionInvoicing, v))
+		if !ok || e.Message != tt.want {
+			t.Errorf("%s: %v, want %q", tt.format, e, tt.want)
+		}
+	}
+}
+
+// A first start numbers invoices INV-2026-0001, each year from 1, gives new
+// customers Net 30 and draws PDFs on Letter, attached, named by number and
+// customer, and stamped. A note is kept as typed but for the spaces at the
+// ends of its lines and the spaces and blank lines around it; a paper is kept
+// in lower case, as it is offered.
+func TestTheInvoicingAsFirstStartLeavesIt(t *testing.T) {
+	x := defaults().Invoicing
+	if x.InvoiceFormat != "INV-{year}-{number}" || x.InvoiceDigits != 4 || !x.RestartEachYear || x.PaymentTerms != 30 ||
+		x.InvoiceNote != "" || x.PaperSize != "letter" || !x.AttachPDF || x.PDFName != "{number} {customer}.pdf" || !x.Stamps {
+		t.Errorf("first start = %+v", x)
+	}
+	s := newService(t, openDB(t), Options{})
+	saved, err := s.Save(t.Context(), edit(SectionInvoicing, map[string]any{
+		"invoice_note": "\n  Thank you for your business.  \r\n\r\nQuestions: billing@example.com \n\n",
+		"paper_size":   " A4", "payment_terms": 15, "invoice_digits": 5,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := saved.Values.Invoicing
+	if got.InvoiceNote != "Thank you for your business.\n\nQuestions: billing@example.com" || got.PaperSize != "a4" ||
+		got.PaymentTerms != 15 || got.InvoiceDigits != 5 ||
+		strings.Join(saved.Changed, ",") != "invoice_digits,payment_terms,invoice_note,paper_size" {
+		t.Errorf("saved = %+v, changed %v", got, saved.Changed)
+	}
+}
+
+// Each setting that takes one of a few offers them, a whole number's as
+// text, as the table keeps every value.
+func TestTheInvoicingChoices(t *testing.T) {
+	for whole, want := range map[string]string{
+		"invoicing.invoice_digits": "3,4,5,6",
+		"invoicing.payment_terms":  "0,7,15,30,45,60",
+		"invoicing.paper_size":     "letter,a4",
+	} {
+		if got := strings.Join(choices[whole], ","); got != want {
+			t.Errorf("choices for %s = %s, want %s", whole, got, want)
+		}
+	}
+}
