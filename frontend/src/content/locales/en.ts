@@ -1177,6 +1177,10 @@ export const en = {
         archived: "archived the product {product}",
         restored: "brought back the product {product}",
       },
+      // A count raised by hand: "raised the next invoice number to INV-2026-0500".
+      counters: {
+        raised: "raised the next {kind} number to {number}",
+      },
       taxes: {
         region_added: "listed {state} for sales tax, at {rate}",
         region_changed: "changed {state}’s {fields}",
