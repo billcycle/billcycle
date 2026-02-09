@@ -66,3 +66,22 @@ func TestNormalizeCurrency(t *testing.T) {
 		t.Fatalf("NormalizeCurrency = %q", got)
 	}
 }
+
+func TestCurrencyPlaces(t *testing.T) {
+	tests := []struct {
+		code string
+		want int
+	}{
+		{"USD", 2},
+		{"EUR", 2},
+		{"HUF", 2}, // two, as Intl writes it, though its cash has none
+		{"JPY", 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.code, func(t *testing.T) {
+			if got := utils.CurrencyPlaces(tt.code); got != tt.want {
+				t.Fatalf("CurrencyPlaces(%q) = %d, want %d", tt.code, got, tt.want)
+			}
+		})
+	}
+}
