@@ -13,6 +13,8 @@
 
 package taxes
 
+import "github.com/billcycle/billcycle/services/settings"
+
 // Worked is the tax on a document's taxable lines: what they come to before
 // tax, and the tax at each rate, in the order of the rates, each a line of
 // its own under the subtotal.
@@ -29,6 +31,13 @@ type How struct {
 	// PerLine rounds each line's tax to the cent; otherwise it is rounded
 	// once, on the taxable total.
 	PerLine bool
+}
+
+// HowFor is how tax is worked out as Settings › Taxes sets it: prices
+// before tax or including it (taxes.tax_prices), rounded on the total or on
+// each line (taxes.tax_rounding).
+func HowFor(t settings.Taxes) How {
+	return How{IncludingTax: t.Prices == "including_tax", PerLine: t.Rounding == "line"}
 }
 
 // Amounts works out the tax on taxable lines, each an amount in minor units
