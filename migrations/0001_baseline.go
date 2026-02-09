@@ -61,6 +61,10 @@ func baselineTables() []any {
 		// row is made when its first number is given or raised
 		// (services/counters).
 		&models.Counter{},
+		// Invoices, their lines, and the tax on them (services/invoices).
+		&models.Invoice{},
+		&models.InvoiceLine{},
+		&models.InvoiceTax{},
 	}
 }
 
