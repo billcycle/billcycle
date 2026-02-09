@@ -154,6 +154,10 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 			_, err := w.svc.InUse(t.Context())
 			return err
 		}, "count the customers by language"},
+		{"in use: by terms", testsupport.Fault{Op: testsupport.Row, Table: "customers", After: 2}, func(w *world, _, _ *models.Customer, _ *models.CustomerNote) error {
+			_, err := w.svc.InUse(t.Context())
+			return err
+		}, "count the customers by terms"},
 		{"notes", testsupport.Fault{Op: testsupport.Query, Table: "customer_notes"}, func(w *world, c, _ *models.Customer, _ *models.CustomerNote) error {
 			_, err := w.svc.Notes(t.Context(), c.ID)
 			return err

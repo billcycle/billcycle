@@ -26,10 +26,11 @@ import (
 // under frontend/src/features: most are the settings feature's, and a page
 // with records of its own as well, such as Taxes, is its own feature's.
 var pages = map[string]string{
-	SectionGeneral: "settings/GeneralView.vue",
-	SectionTaxes:   "taxes/TaxesView.vue",
-	SectionMail:    "settings/MailView.vue",
-	SectionServer:  "settings/ServerView.vue",
+	SectionGeneral:   "settings/GeneralView.vue",
+	SectionInvoicing: "settings/InvoicingView.vue",
+	SectionTaxes:     "taxes/TaxesView.vue",
+	SectionMail:      "settings/MailView.vue",
+	SectionServer:    "settings/ServerView.vue",
 }
 
 // Every setting is changed on its section's page in admin. The server's

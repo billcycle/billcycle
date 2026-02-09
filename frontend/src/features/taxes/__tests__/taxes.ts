@@ -103,7 +103,7 @@ export function settings(change: Record<string, Partial<Setting>> = {}): Setting
     ],
     health: {},
     debug_ends_at: null,
-    in_use: { currencies: {}, languages: {} },
+    in_use: { currencies: {}, languages: {}, terms: {} },
   };
 }
 

@@ -28,6 +28,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/billcycle/billcycle/services/counters"
 	"github.com/billcycle/billcycle/services/customers"
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/products"
@@ -87,6 +88,10 @@ var actions = map[string]string{
 	taxes.ActionRateAdded:     AreaSettings,
 	taxes.ActionRateChanged:   AreaSettings,
 	taxes.ActionRateRemoved:   AreaSettings,
+
+	// The counts documents are numbered by are raised in Settings ›
+	// Invoices & quotes.
+	counters.ActionRaised: AreaSettings,
 
 	customers.ActionAdded:        AreaCustomers,
 	customers.ActionChanged:      AreaCustomers,

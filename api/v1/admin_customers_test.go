@@ -267,16 +267,20 @@ func TestCustomersThroughTheAPI(t *testing.T) {
 		t.Fatalf("all the activity %s", rec.Body)
 	}
 
-	// General says how many customers each currency and language has.
+	// General says how many customers each currency and language has, and
+	// Invoices & quotes how many are on each terms: Harbor & Pine on the 15
+	// days it was given, Juniper Ridge on the 30 a new customer starts on.
 	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/settings", cookie: sam})
 	expect(t, rec, http.StatusOK, "")
 	inUse := decode[struct {
 		InUse struct {
 			Currencies map[string]int64 `json:"currencies"`
 			Languages  map[string]int64 `json:"languages"`
+			Terms      map[string]int64 `json:"terms"`
 		} `json:"in_use"`
 	}](t, rec).InUse
-	if inUse.Currencies["USD"] != 2 || len(inUse.Currencies) != 1 || inUse.Languages["en"] != 2 {
+	if inUse.Currencies["USD"] != 2 || len(inUse.Currencies) != 1 || inUse.Languages["en"] != 2 ||
+		len(inUse.Terms) != 2 || inUse.Terms["15"] != 1 || inUse.Terms["30"] != 1 {
 		t.Fatalf("in use %s", rec.Body)
 	}
 }

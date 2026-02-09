@@ -3,6 +3,7 @@ import { useI18n } from "vue-i18n";
 import { useRouter, type RouteLocationRaw } from "vue-router";
 
 import type { Entry } from "@/features/activity/api";
+import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { writeDate } from "@/utils/dateFormats";
@@ -62,6 +63,7 @@ export function useEntryWords() {
   const router = useRouter();
   const session = useAdminSessionStore();
   const tax = useTaxWords();
+  const customer = useCustomerWords();
 
   const known = (key: string, otherwise: string): string => (te(key) ? t(key) : otherwise);
   const and = (words: string[]): string => new Intl.ListFormat(locale.value, { type: "conjunction" }).format(words);
@@ -116,7 +118,7 @@ export function useEntryWords() {
 
   // what is what was done, after the name of whoever did it. A customer or a product is named as it is now, which is
   // how the page it leads to names it; a member of staff as they were. Before and after are a role, or for taxes a
-  // rate.
+  // rate. A raised count names the kind of document it numbers, and the number it was raised to as it was written.
   function what(e: Entry): string {
     const taxes = e.action.startsWith("taxes.");
     return t(keypath(e), {
@@ -129,6 +131,8 @@ export function useEntryWords() {
       after: taxes ? rate(e.details.after) : role(e.details.after),
       state: tax.state(text(e.details.region)),
       rate: rate(e.details.rate),
+      kind: known(`activity.numberKinds.${text(e.details.kind)}`, text(e.details.kind)),
+      number: text(e.details.number),
       action: e.action,
     });
   }
@@ -208,6 +212,15 @@ export function useEntryWords() {
         }
         break;
       }
+      case "counters.raised": {
+        const [first, last] = [text(d.first_skipped), text(d.last_skipped)];
+        if (first && last) {
+          parts.push(
+            first === last ? t("activity.detail.skippedOne", { first }) : t("activity.detail.skipped", { first, last }),
+          );
+        }
+        break;
+      }
     }
     if (d.turned_on === true) {
       parts.push(t("activity.detail.turnedOn"));
@@ -249,6 +262,9 @@ export function useEntryWords() {
     }
     if (e.action.startsWith("taxes.")) {
       return page("admin-settings-taxes", section("taxes"));
+    }
+    if (e.action.startsWith("counters.")) {
+      return page("admin-settings-invoicing", section("invoicing"));
     }
     if (TEAM.has(e.action) && e.actor_kind === "staff" && e.details.via !== "setup") {
       return page("admin-settings-team", section("team"));
@@ -297,12 +313,22 @@ export function useEntryWords() {
     keep_trying: (value) =>
       lasting(value, (s) => (s > 86_400 && s % 86_400 === 0 ? t("mail.days", s / 86_400) : t("mail.hours", s / 3600))),
     address: (lines) => lines.split("\n").filter(Boolean).join(", "),
+    paper_size: (paper) => known(`invoicing.papers.${paper}`, paper),
+  };
+  // A setting whose value is a whole number said in words: digits, and payment terms.
+  const saidWhole: Record<string, (n: number) => string> = {
+    invoice_digits: (n) => t("invoicing.digits", { n }, n),
+    payment_terms: (days) => customer.terms(days),
   };
 
   // settingValue is a setting's value as its settings page says it, and any other as it is.
   function settingValue(name: string, v: unknown): string {
     if (name === "currencies_offered" && Array.isArray(v) && v.length > 0) {
       return v.map((code) => currency(text(code))).join(", ");
+    }
+    const sayWhole = saidWhole[name];
+    if (sayWhole && whole(v)) {
+      return sayWhole(v);
     }
     const say = said[name];
     return say && text(v) ? say(text(v)) : shown(v);
@@ -341,6 +367,11 @@ export function useEntryWords() {
       case "products.changed": {
         const price = prices(e);
         return price ? [{ what: t("activity.panel.price"), ...price }] : [];
+      }
+      // The next number before the raise, which is the first it skipped, and after it.
+      case "counters.raised": {
+        const [before, after] = [text(e.details.first_skipped), text(e.details.number)];
+        return before && after ? [{ what: t("activity.panel.nextNumber"), before, after }] : [];
       }
       case "taxes.rate_changed":
         return objects(e.details.changes).map((c) => {

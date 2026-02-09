@@ -69,7 +69,7 @@ function view(change: Record<string, Partial<Setting>> = {}, debugEndsAt: string
     sections: [{ name: "server", settings: server }],
     health: { mail: "ok", server: "ok" },
     debug_ends_at: debugEndsAt,
-    in_use: { currencies: {}, languages: {} },
+    in_use: { currencies: {}, languages: {}, terms: {} },
   };
 }
 
@@ -148,6 +148,7 @@ async function open(me: Staff = admin, r: ServerReport = report(), settings: Set
     history: createMemoryHistory(),
     routes: [
       { path: "/settings/general", name: "admin-settings-general", component: Blank },
+      { path: "/settings/invoicing", name: "admin-settings-invoicing", component: Blank },
       { path: "/settings/taxes", name: "admin-settings-taxes", component: Blank },
       { path: "/settings/mail", name: "admin-settings-mail", component: Blank },
       { path: "/settings/team", name: "admin-settings-team", component: Blank },
@@ -400,7 +401,7 @@ describe("Settings › Server", () => {
     answer("GET /api/v1/admin/server", () => json({ error: "Something went wrong.", code: "internal" }, 500));
     const router = createRouter({
       history: createMemoryHistory(),
-      routes: ["general", "taxes", "mail", "team", "roles", "server"].map((n) => ({
+      routes: ["general", "invoicing", "taxes", "mail", "team", "roles", "server"].map((n) => ({
         path: `/settings/${n}`,
         name: `admin-settings-${n}`,
         component: Blank,

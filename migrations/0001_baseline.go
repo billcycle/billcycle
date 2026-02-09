@@ -57,6 +57,10 @@ func baselineTables() []any {
 		&models.TaxRate{},
 		// The price list (services/products).
 		&models.Product{},
+		// The counters documents are numbered by, which start empty: a kind's
+		// row is made when its first number is given or raised
+		// (services/counters).
+		&models.Counter{},
 	}
 }
 

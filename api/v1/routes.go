@@ -26,6 +26,7 @@ import (
 	"gorm.io/gorm"
 
 	adminactivity "github.com/billcycle/billcycle/api/v1/admin/activity"
+	admincounters "github.com/billcycle/billcycle/api/v1/admin/counters"
 	admincustomers "github.com/billcycle/billcycle/api/v1/admin/customers"
 	"github.com/billcycle/billcycle/api/v1/admin/emails"
 	adminhome "github.com/billcycle/billcycle/api/v1/admin/home"
@@ -41,6 +42,7 @@ import (
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/services/activity"
+	"github.com/billcycle/billcycle/services/counters"
 	"github.com/billcycle/billcycle/services/customers"
 	"github.com/billcycle/billcycle/services/home"
 	"github.com/billcycle/billcycle/services/mail"
@@ -79,6 +81,9 @@ type Deps struct {
 	Taxes *taxes.Service
 	// Products is the price list.
 	Products *products.Service
+	// Counters number documents, and keep the counts Settings › Invoices &
+	// quotes raises.
+	Counters *counters.Service
 }
 
 // RegisterRoutes mounts every v1 resource on g.
@@ -129,6 +134,7 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 		team.NewHandler(d.Staff))
 	adminsettings.RegisterRoutes(can(staff.SeeSettings), can(staff.BillingSettings), can(staff.ProviderSettings),
 		can(staff.ServerSettings), adminsettings.NewHandler(d.Settings, d.Staff, d.Mail, d.Status, d.Customers))
+	admincounters.RegisterRoutes(can(staff.SeeSettings), can(staff.BillingSettings), admincounters.NewHandler(d.Counters))
 	server.RegisterRoutes(can(staff.SeeSettings), server.NewHandler(d.Status))
 	emails.RegisterRoutes(can(staff.SeeRecords), emails.NewHandler(d.Mail))
 	admincustomers.RegisterRoutes(can(staff.SeeCustomers), can(staff.EditCustomers), can(staff.SeeRecords),

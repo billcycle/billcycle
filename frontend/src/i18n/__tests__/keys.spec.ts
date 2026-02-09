@@ -191,7 +191,8 @@ describe("the words", () => {
     ...["name", "sku", "kind", "unit", "price", "taxable", "description"].map(
       (field) => `activity.productFields.${field}`,
     ),
-    ...["general", "taxes", "mail", "server", "team"].map((section) => `settings.${section}`),
+    ...["general", "invoicing", "taxes", "mail", "server", "team"].map((section) => `settings.${section}`),
+    ...["invoice"].map((kind) => `activity.numberKinds.${kind}`),
   ])("%s, which Activity puts together, has words in English", (key) => {
     expect(typeof words(key), key).toBe("string");
   });
@@ -211,6 +212,14 @@ describe("the words", () => {
   ])("%s, which tax's words put together, has words in English", (key) => {
     expect(typeof words(key), key).toBe("string");
   });
+
+  // Invoices & quotes says the paper by the choices the server offers (services/settings).
+  it.each(["letter", "a4"])(
+    "invoicing.papers.%s, which Invoices & quotes puts together, has words in English",
+    (paper) => {
+      expect(typeof words(`invoicing.papers.${paper}`)).toBe("string");
+    },
+  );
 
   it.each([
     "currencyOne",

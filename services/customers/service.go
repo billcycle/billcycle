@@ -26,6 +26,7 @@ package customers
 
 import (
 	"log/slog"
+	"slices"
 	"time"
 
 	"gorm.io/gorm"
@@ -46,14 +47,11 @@ const (
 	ActionNoteUnpinned = "customers.note_unpinned"
 )
 
-// DefaultTermsDays is how long a new customer has to pay, until Settings ›
-// Invoices & quotes says otherwise: the drawing's default, Net 30.
-const DefaultTermsDays = 30
-
 // TermsOffered are the payment terms the forms offer, in days: due on
-// receipt, then net 7 to net 60. A customer brought in with other terms
-// keeps them, and the form shows them beside these.
-func TermsOffered() []int { return []int{0, 7, 15, 30, 45, 60} }
+// receipt, then net 7 to net 60, as Settings › Invoices & quotes offers them
+// for new customers. A customer brought in with other terms keeps them, and
+// the form shows them beside these.
+func TermsOffered() []int { return slices.Clone(settings.PaymentTermsDays) }
 
 // Settings is where the service reads the business's rules: the currency or
 // currencies its customers are billed in, the languages it writes in, and its

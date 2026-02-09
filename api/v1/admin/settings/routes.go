@@ -16,14 +16,16 @@ package settings
 import "github.com/gin-gonic/gin"
 
 // RegisterRoutes adds the settings. see may read every one; billing may
-// change the business's own (Settings › General) and how it charges tax
-// (Settings › Taxes); providers may change how
-// mail is sent (Settings › Sending mail), which decides where every email,
-// a password reset link among them, goes, and try it before saving; server
-// may change how the server logs (Settings › Server).
+// change the business's own (Settings › General), how its invoices are
+// numbered and drawn (Settings › Invoices & quotes) and how it charges tax
+// (Settings › Taxes); providers may change how mail is sent (Settings ›
+// Sending mail), which decides where every email, a password reset link
+// among them, goes, and try it before saving; server may change how the
+// server logs (Settings › Server).
 func RegisterRoutes(see, billing, providers, server *gin.RouterGroup, h *Handler) {
 	see.GET("/settings", h.getSettings)
 	billing.PATCH("/settings/general", h.patchGeneral)
+	billing.PATCH("/settings/invoicing", h.patchInvoicing)
 	billing.PATCH("/settings/taxes", h.patchTaxes)
 	providers.PATCH("/settings/mail", h.patchMail)
 	providers.POST("/settings/mail/tests", h.postMailTests)

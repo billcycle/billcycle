@@ -52,10 +52,12 @@ export interface Settings {
 }
 
 // InUse is how many customers on the lists are billed in each currency and written to in each language, by its code,
-// which General says under each so that whoever changes them knows who they reach. A code no customer has is not there.
+// and are on each payment terms, by the days given to pay as text ("30"): General and Invoices & quotes say so under
+// each, so that whoever changes them knows who they reach. A code or terms no customer has is not there.
 export interface InUse {
   currencies: Record<string, number>;
   languages: Record<string, number>;
+  terms: Record<string, number>;
 }
 
 // Saved is what a save changed, by the settings' own names, the secrets removed because the server they were typed for
@@ -67,10 +69,26 @@ export interface Saved {
 }
 
 // The sections a page saves, by the names the API gives them.
-export type SectionName = "general" | "taxes" | "mail" | "server";
+export type SectionName = "general" | "invoicing" | "taxes" | "mail" | "server";
 
 // What a page sends of a section: a setting's new value, or, for a secret, null to keep it and "" to remove it.
 export type Changes = Record<string, Value | null>;
+
+// Count is a count documents are numbered by, as it stands (countResponse, api/v1/admin/counters).
+export interface Count {
+  // The kind of document it numbers: invoice.
+  kind: string;
+  // The year it is in, in the business's time, which the next number is written with.
+  year: number;
+  // The place in the count the next document takes, which the page writes in the form the settings give.
+  next: number;
+  // How many numbers it has given this year, and how many a raise passed over.
+  issued: number;
+  skipped: number;
+  // When it was last raised this year, and by whom: null and "" when it was not.
+  raised_at: string | null;
+  raised_by: string;
+}
 
 // MailTest is what came of a test of Sending mail (mailTestResponse): sent or not, an answer.
 export interface MailTest {
@@ -156,6 +174,17 @@ export function getSettings(signal?: AbortSignal): Promise<Settings> {
 // saveSection saves the settings given, by their own names; a setting left out stays as it is.
 export function saveSection(section: SectionName, values: Changes): Promise<Saved> {
   return call<Saved>("PATCH", `/admin/settings/${section}`, values);
+}
+
+// getCounters reads where each count stands now, in the order Invoices & quotes shows them.
+export function getCounters(signal?: AbortSignal): Promise<{ items: Count[] }> {
+  return call<{ items: Count[] }>("GET", "/admin/counters", undefined, signal);
+}
+
+// raiseCounter moves a count up to next, the place the next document takes. A number at or below where the count stands
+// is refused, under the field next.
+export function raiseCounter(kind: string, next: number): Promise<Count> {
+  return call<Count>("PUT", `/admin/counters/${encodeURIComponent(kind)}`, { next });
 }
 
 // getServer asks each part of the server how it stands.

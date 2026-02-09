@@ -20,6 +20,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -79,9 +80,12 @@ func TestReadingTheSettings(t *testing.T) {
 	rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/settings", cookie: a.signIn("kim", kimPassword, computerUA)})
 	expect(t, rec, http.StatusOK, "")
 	view := decode[settingsBody](t, rec)
-	if len(view.Sections) != 4 || view.Sections[0].Name != "general" || view.Sections[1].Name != "taxes" ||
-		view.Sections[2].Name != "mail" || view.Sections[3].Name != "server" {
-		t.Fatalf("sections: %s", rec.Body)
+	var names []string
+	for _, s := range view.Sections {
+		names = append(names, s.Name)
+	}
+	if want := []string{"general", "invoicing", "taxes", "mail", "server"}; !slices.Equal(names, want) {
+		t.Fatalf("sections %v, want %v", names, want)
 	}
 	name := view.setting(t, "general", "business_name")
 	if name.Kind != "text" || name.Value != "" || !name.Required || name.Changed != nil || name.Choices != nil {
@@ -92,6 +96,12 @@ func TestReadingTheSettings(t *testing.T) {
 	}
 	if c := view.setting(t, "general", "currency").Choices; len(c) == 0 || c[0] != "USD" {
 		t.Fatalf("currency choices: %v", c)
+	}
+	// A whole number taken from a few is sent as a number, and offered as
+	// text, as every choice is.
+	if terms := view.setting(t, "invoicing", "payment_terms"); terms.Kind != "integer" || terms.Value != float64(30) ||
+		!slices.Equal(terms.Choices, []string{"0", "7", "15", "30", "45", "60"}) {
+		t.Fatalf("payment_terms: %+v", terms)
 	}
 	// A secret is never sent, only whether there is one; the server and the
 	// password are marked as asking for the password typed lately.
