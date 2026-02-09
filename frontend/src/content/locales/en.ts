@@ -1212,6 +1212,13 @@ export const en = {
       startsOn: "From {date}",
       // A product's price changed, as the product's form says the price it had: "Was $79.00, now $85.00".
       price: "Was {before}, now {after}",
+      // The numbers a raise passed over.
+      skipped: "{first} to {last} skipped on purpose",
+      skippedOne: "{first} skipped on purpose",
+    },
+    // The kinds of document numbered, as a raise names them.
+    numberKinds: {
+      invoice: "invoice",
     },
     // What a change to a state listed for sales tax changed: "changed Vermont’s local rates".
     taxFields: {
@@ -1294,6 +1301,7 @@ export const en = {
       rate: "Rate",
       defaultRate: "Default rate",
       price: "Price",
+      nextNumber: "Next number",
       before: "Before",
       after: "After",
       on: "On",

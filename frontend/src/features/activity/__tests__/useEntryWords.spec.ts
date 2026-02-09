@@ -377,6 +377,41 @@ describe("an entry in words", () => {
       "brought back the product Website care",
       "",
     ],
+    [
+      "the next invoice number raised, with the numbers it skipped as they were written",
+      entry(1, "counters.raised", {
+        details: {
+          kind: "invoice",
+          year: 2026,
+          from: 436,
+          to: 500,
+          number: "INV-2026-0500",
+          first_skipped: "INV-2026-0436",
+          last_skipped: "INV-2026-0499",
+        },
+      }),
+      "raised the next invoice number to INV-2026-0500",
+      "INV-2026-0436 to INV-2026-0499 skipped on purpose",
+    ],
+    [
+      "a raise that skipped one number",
+      entry(1, "counters.raised", {
+        details: {
+          kind: "invoice",
+          number: "INV-2026-0437",
+          first_skipped: "INV-2026-0436",
+          last_skipped: "INV-2026-0436",
+        },
+      }),
+      "raised the next invoice number to INV-2026-0437",
+      "INV-2026-0436 skipped on purpose",
+    ],
+    [
+      "a raise of a count with no words yet, by its name",
+      entry(1, "counters.raised", { details: { kind: "quote", number: "QUO-2026-0100" } }),
+      "raised the next quote number to QUO-2026-0100",
+      "",
+    ],
     ["an action with no words yet", entry(1, "invoices.sent"), "did invoices.sent", ""],
     ["an action that is not a name", entry(1, "staff"), "did staff", ""],
   ])("says %s", (_, e, what, detail) => {
@@ -463,6 +498,10 @@ describe("where an entry leads", () => {
     expect(w.where(entry(1, "settings.changed", { details: { section: "late_fees" } }))).toEqual({
       label: "Settings › late_fees",
       to: null,
+    });
+    expect(w.where(entry(1, "counters.raised"))).toEqual({
+      label: "Settings › Invoices & quotes",
+      to: { name: "admin-settings-invoicing" },
     });
     expect(w.where(entry(1, "settings.changed"))).toBeNull();
     expect(w.where(entry(1, "mail.tested"))).toEqual({
@@ -634,6 +673,49 @@ describe("what a change changed", () => {
       { what: "Price", before: "$79.00", after: "$85.00" },
     ]);
     expect(changed({ fields: ["sku"] })).toEqual([]);
+  });
+
+  it("shows the next number before and after a raise, and nothing when the entry does not say", () => {
+    const w = words();
+    const raised = (details: Record<string, unknown>) => w.changes(entry(1, "counters.raised", { details }));
+    expect(raised({ number: "INV-2026-0500", first_skipped: "INV-2026-0436" })).toEqual([
+      { what: "Next number", before: "INV-2026-0436", after: "INV-2026-0500" },
+    ]);
+    expect(raised({ number: "INV-2026-0500" })).toEqual([]);
+  });
+
+  it("says the invoicing settings as their page does", () => {
+    const changed = entry(1, "settings.changed", {
+      details: {
+        section: "invoicing",
+        changes: [
+          setting("invoice_format", "INV-{year}-{number}", "{year}-{number}"),
+          setting("invoice_digits", 4, 5),
+          setting("restart_each_year", true, false),
+          setting("payment_terms", 30, 0),
+          setting("invoice_note", "", "Thank you."),
+          setting("paper_size", "letter", "a4"),
+          setting("attach_pdf", true, false),
+          setting("pdf_name", "{number} {customer}.pdf", "{number}.pdf"),
+          setting("stamps", true, false),
+          setting("paper_size", "legal", ""),
+          setting("invoice_digits", "four", 1),
+        ],
+      },
+    });
+    expect(words().changes(changed)).toEqual([
+      { what: "Invoice number’s form", before: "INV-{year}-{number}", after: "{year}-{number}" },
+      { what: "Invoice number’s digits", before: "4 digits", after: "5 digits" },
+      { what: "Yearly restart of invoice numbers", before: "On", after: "Off" },
+      { what: "Payment terms for new customers", before: "Net 30", after: "Due on receipt" },
+      { what: "Note on invoices", before: "—", after: "Thank you." },
+      { what: "Paper size", before: "Letter", after: "A4" },
+      { what: "PDF attachment", before: "On", after: "Off" },
+      { what: "PDF’s file name", before: "{number} {customer}.pdf", after: "{number}.pdf" },
+      { what: "Stamps on documents", before: "On", after: "Off" },
+      { what: "Paper size", before: "legal", after: "—" },
+      { what: "Invoice number’s digits", before: "four", after: "1 digit" },
+    ]);
   });
 
   it("says the taxes settings as their page does", () => {

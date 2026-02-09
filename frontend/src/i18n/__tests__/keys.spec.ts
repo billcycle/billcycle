@@ -192,6 +192,7 @@ describe("the words", () => {
       (field) => `activity.productFields.${field}`,
     ),
     ...["general", "invoicing", "taxes", "mail", "server", "team"].map((section) => `settings.${section}`),
+    ...["invoice"].map((kind) => `activity.numberKinds.${kind}`),
   ])("%s, which Activity puts together, has words in English", (key) => {
     expect(typeof words(key), key).toBe("string");
   });
