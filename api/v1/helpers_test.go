@@ -31,6 +31,7 @@ import (
 	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/activity"
+	"github.com/billcycle/billcycle/services/counters"
 	"github.com/billcycle/billcycle/services/customers"
 	"github.com/billcycle/billcycle/services/home"
 	"github.com/billcycle/billcycle/services/jobs"
@@ -124,6 +125,7 @@ func newAPIFor(t *testing.T, cfg config.Config) *api {
 		Home: home.New(store, mailer, svc), Customers: customers.New(gdb, store, customers.Options{}, log),
 		Activity: activity.New(gdb), Taxes: taxes.New(gdb, store, taxes.Options{}, log),
 		Products: products.New(gdb, store, products.Options{}, log),
+		Counters: counters.New(gdb, store, counters.Options{}, log),
 	})
 	return &api{t: t, r: r, db: gdb, settings: store, keys: keys, runs: runs, staff: svc}
 }

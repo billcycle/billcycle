@@ -14,13 +14,27 @@
 package v1_test
 
 import (
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/testsupport"
 )
+
+// countBody is a count as the API sends it.
+type countBody struct {
+	Kind     string     `json:"kind"`
+	Year     int        `json:"year"`
+	Next     int64      `json:"next"`
+	Issued   int64      `json:"issued"`
+	Skipped  int64      `json:"skipped"`
+	RaisedAt *time.Time `json:"raised_at"`
+	RaisedBy string     `json:"raised_by"`
+}
 
 // Billing changes how invoices are numbered and drawn, and the terms a new
 // customer starts on, which the next customer added is given. What cannot be
@@ -100,4 +114,107 @@ func TestChangingInvoicing(t *testing.T) {
 	// A Viewer may not change them.
 	expect(t, a.do(request{method: http.MethodPatch, path: path, cookie: a.signIn("kpark", kimPassword, computerUA),
 		body: map[string]any{"stamps": false}}), http.StatusForbidden, "forbidden")
+}
+
+// The counts invoices are numbered by: whoever may read the settings sees
+// where each stands, and Billing may raise one, which Activity records with
+// the numbers skipped. A raise that would lower the count, or a count that is
+// not one, is refused; nobody else may raise one.
+func TestRaisingTheNextInvoiceNumber(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	a.member("pnguyen", "Pat Nguyen", models.RoleBilling, patPassword)
+	a.member("kpark", "Kim Park", models.RoleViewer, kimPassword)
+	a.member("lchen", "Lee Chen", models.RoleStaff, leePassword)
+	pat := a.signIn("pnguyen", patPassword, computerUA)
+	kim := a.signIn("kpark", kimPassword, computerUA)
+	path := "/api/v1/admin/counters"
+	// The business's time zone is UTC, as a first start leaves it.
+	year := time.Now().UTC().Year()
+
+	counts := func() []countBody {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: path, cookie: kim})
+		expect(t, rec, http.StatusOK, "")
+		return decode[struct {
+			Items []countBody `json:"items"`
+		}](t, rec).Items
+	}
+	if got := counts(); len(got) != 1 || got[0] != (countBody{Kind: "invoice", Year: year, Next: 1}) {
+		t.Fatalf("before anything is numbered: %+v", got)
+	}
+	expect(t, a.do(request{method: http.MethodGet, path: path, cookie: a.signIn("lchen", leePassword, computerUA)}),
+		http.StatusForbidden, "forbidden")
+
+	rec := a.do(request{method: http.MethodPut, path: path + "/invoice", cookie: pat, body: map[string]any{"next": 500}})
+	expect(t, rec, http.StatusOK, "")
+	raised := decode[countBody](t, rec)
+	if raised.Next != 500 || raised.Skipped != 499 || raised.RaisedBy != "Pat Nguyen" || raised.RaisedAt == nil {
+		t.Fatalf("raised %s", rec.Body)
+	}
+	if got := counts(); len(got) != 1 || got[0].Next != 500 || got[0].RaisedBy != "Pat Nguyen" {
+		t.Fatalf("after the raise: %+v", got)
+	}
+	var entry models.Activity
+	if err := a.db.Where("action = ?", "counters.raised").First(&entry).Error; err != nil {
+		t.Fatal(err)
+	}
+	want := fmt.Sprintf(`"first_skipped":"INV-%d-0001","from":1,"kind":"invoice","last_skipped":"INV-%d-0499"`, year, year)
+	if entry.ActorName != "Pat Nguyen" || !strings.Contains(entry.Details, want) {
+		t.Fatalf("the raise's entry %+v", entry)
+	}
+
+	tests := []struct {
+		name   string
+		path   string
+		body   any
+		status int
+		code   string
+		says   string
+	}{
+		{"lower", path + "/invoice", map[string]any{"next": 400}, http.StatusUnprocessableEntity, "validation_failed",
+			fmt.Sprintf("The next invoice is already INV-%d-0500: a number can go up, never down.", year)},
+		{"not a number", path + "/invoice", map[string]any{"next": "five hundred"}, http.StatusUnprocessableEntity, "validation_failed", ""},
+		{"of quotes", path + "/quote", map[string]any{"next": 10}, http.StatusNotFound, "not_found", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := a.do(request{method: http.MethodPut, path: tt.path, cookie: pat, body: tt.body})
+			expect(t, rec, tt.status, tt.code)
+			if refused := decode[errorBody](t, rec); tt.says != "" && (refused.Error != tt.says || refused.Details["field"] != "next") {
+				t.Fatalf("refused %s", rec.Body)
+			}
+		})
+	}
+	expect(t, a.do(request{method: http.MethodPut, path: path + "/invoice", cookie: kim, body: map[string]any{"next": 600}}),
+		http.StatusForbidden, "forbidden")
+	if got := counts(); got[0].Next != 500 {
+		t.Fatalf("after the refusals: %+v", got)
+	}
+}
+
+// A count that cannot be read is a server error, and so is a raise whose
+// entry on the trail cannot be written, which leaves the count where it was.
+func TestCountersWhenTheDatabaseFails(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+	sam := a.signIn("sortiz", samPassword, computerUA)
+	tests := []struct {
+		name  string
+		req   request
+		fault testsupport.Fault
+	}{
+		{"reading them", request{method: http.MethodGet, path: "/api/v1/admin/counters"},
+			testsupport.Fault{Op: testsupport.Query, Table: "counters"}},
+		{"raising one", request{method: http.MethodPut, path: "/api/v1/admin/counters/invoice", body: map[string]any{"next": 9}}, trail},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			testsupport.Fail(t, a.db, tt.fault)
+			tt.req.cookie = sam
+			failed(t, a.do(tt.req))
+		})
+	}
+	if n := a.rows(&models.Counter{}); n != 0 {
+		t.Fatalf("%d counts kept by a raise that failed", n)
+	}
 }
