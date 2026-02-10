@@ -49,6 +49,7 @@ import (
 	"github.com/billcycle/billcycle/services/counters"
 	"github.com/billcycle/billcycle/services/customers"
 	"github.com/billcycle/billcycle/services/home"
+	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/jobs"
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/products"
@@ -369,6 +370,11 @@ func runContext(ctx context.Context) error {
 	// & quotes sets, and the year the business's time zone says it is.
 	counterService := counters.New(gdb, store, counters.Options{}, log)
 
+	// The invoices, whose totals take each customer's rates from the tax
+	// engine above and how tax is worked out from the settings as they
+	// stand when each draft is saved.
+	invoiceService := invoices.New(gdb, store, taxService, invoices.Options{}, log)
+
 	// The trail of who did what, which every service above writes to and
 	// Activity reads.
 	activityService := activity.New(gdb)
@@ -388,6 +394,7 @@ func runContext(ctx context.Context) error {
 		Taxes:     taxService,
 		Products:  productService,
 		Counters:  counterService,
+		Invoices:  invoiceService,
 	}
 
 	r := newEngine(cfg, log, reg)

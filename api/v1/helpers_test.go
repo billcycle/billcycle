@@ -34,6 +34,7 @@ import (
 	"github.com/billcycle/billcycle/services/counters"
 	"github.com/billcycle/billcycle/services/customers"
 	"github.com/billcycle/billcycle/services/home"
+	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/jobs"
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/products"
@@ -118,14 +119,17 @@ func newAPIFor(t *testing.T, cfg config.Config) *api {
 	runs := jobs.New(gdb, jobs.Options{}, log)
 	report := status.New(gdb, runs, mailer, status.Options{Config: cfg, StartedAt: time.Now()})
 
+	taxEngine := taxes.New(gdb, store, taxes.Options{}, log)
+
 	r := gin.New()
 	r.Use(middlewares.RequestID(log))
 	v1.RegisterRoutes(r.Group("/api/v1"), v1.Deps{
 		Config: cfg, Log: log, DB: gdb, Staff: svc, Settings: store, Mail: mailer, Status: report,
 		Home: home.New(store, mailer, svc), Customers: customers.New(gdb, store, customers.Options{}, log),
-		Activity: activity.New(gdb), Taxes: taxes.New(gdb, store, taxes.Options{}, log),
+		Activity: activity.New(gdb), Taxes: taxEngine,
 		Products: products.New(gdb, store, products.Options{}, log),
 		Counters: counters.New(gdb, store, counters.Options{}, log),
+		Invoices: invoices.New(gdb, store, taxEngine, invoices.Options{}, log),
 	})
 	return &api{t: t, r: r, db: gdb, settings: store, keys: keys, runs: runs, staff: svc}
 }
