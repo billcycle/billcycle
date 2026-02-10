@@ -15,6 +15,7 @@ package activity_test
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -28,6 +29,7 @@ import (
 	"github.com/billcycle/billcycle/services/activity"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/customers"
+	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/products"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
@@ -251,6 +253,49 @@ func TestListSaysWhoAndWhatAsTheyAreNow(t *testing.T) {
 	}
 }
 
+// An entry about an invoice leads to it as it is now, a draft or sent, and
+// to nothing once it is gone; it concerns the invoice's customer, whose
+// filter finds it.
+func TestListLeadsToTheInvoice(t *testing.T) {
+	tr := newTrail(t)
+	number := "INV-2026-0042"
+	draft := models.Invoice{CustomerID: tr.harbor.ID, Status: models.InvoiceDraft, IssuedOn: "2026-12-08", DueOn: "2026-12-23",
+		Currency: "USD", SendTo: []string{}, CreatedBy: "Sam Ortiz", CreatedAt: day, UpdatedAt: day}
+	sent := draft
+	sent.Status, sent.Number = "sent", &number
+	for _, inv := range []*models.Invoice{&draft, &sent} {
+		if err := tr.db.Create(inv).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	sam := audit.Staff(tr.sam.ID, tr.sam.Name)
+	for i, about := range []audit.Subject{
+		audit.Invoice(draft.ID, tr.harbor.ID), audit.Invoice(sent.ID, tr.harbor.ID), audit.Invoice(9999, tr.harbor.ID),
+	} {
+		if err := audit.Record(t.Context(), tr.db, day.AddDate(0, 0, 10+i), audit.Event{
+			Actor: sam, Action: invoices.ActionDraftChanged, Details: map[string]any{"title": "Cleanings"}, About: about,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entries, _, err := tr.svc.List(t.Context(), activity.ListOptions{Area: activity.AreaInvoices, Customer: tr.harbor.Slug, Limit: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range entries {
+		got = append(got, fmt.Sprintf("%d %q %q %s", e.InvoiceID, e.InvoiceNumber, e.InvoiceStatus, e.CustomerSlug))
+	}
+	want := []string{
+		`0 "" "" harbor-pine-dental`,
+		fmt.Sprintf(`%d "INV-2026-0042" "sent" harbor-pine-dental`, sent.ID),
+		fmt.Sprintf(`%d "" "draft" harbor-pine-dental`, draft.ID),
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("listed %q, want %q", got, want)
+	}
+}
+
 // One entry is read as the list reads it, with who acted and whom it
 // concerns as they are now; an entry there is not is not found.
 func TestGetOpensOneEntry(t *testing.T) {
@@ -283,7 +328,7 @@ func TestListRefusesAnAreaThereIsNot(t *testing.T) {
 	_, _, err := tr.svc.List(t.Context(), activity.ListOptions{Area: "billing", Limit: 50})
 	var e *apierr.Error
 	if !errors.As(err, &e) || e.Status != 422 || e.Details["field"] != "area" ||
-		!strings.Contains(e.Message, "sign_ins, settings, customers") {
+		!strings.Contains(e.Message, "sign_ins, settings, invoices, customers, products") {
 		t.Fatalf("List = %v, want it refused, naming the area filter and the areas", err)
 	}
 }
@@ -297,12 +342,17 @@ func TestChoicesOfferOnlyWhatFindsSomething(t *testing.T) {
 		if err := tr.db.Model(&tr.sam).Update("name", "Sam Ortiz-Lee").Error; err != nil {
 			t.Fatal(err)
 		}
-		// The price list's area, which the trail every other test reads has no entry in.
-		if err := audit.Record(t.Context(), tr.db, day, audit.Event{
-			Actor: audit.Staff(tr.alex.ID, tr.alex.Name), Action: products.ActionAdded,
-			Details: map[string]any{"name": "Website care", "slug": "web-care"}, About: audit.Product(1),
-		}); err != nil {
-			t.Fatal(err)
+		// The price list's area and the invoices', which the trail every
+		// other test reads has no entry in.
+		for _, e := range []audit.Event{
+			{Actor: audit.Staff(tr.alex.ID, tr.alex.Name), Action: products.ActionAdded,
+				Details: map[string]any{"name": "Website care", "slug": "web-care"}, About: audit.Product(1)},
+			{Actor: audit.Staff(tr.sam.ID, tr.sam.Name), Action: invoices.ActionDraftMade,
+				Details: map[string]any{"title": "Cleanings", "total": 42000, "currency": "USD"}, About: audit.Invoice(1, tr.harbor.ID)},
+		} {
+			if err := audit.Record(t.Context(), tr.db, day, e); err != nil {
+				t.Fatal(err)
+			}
 		}
 		got, err := tr.svc.Choices(t.Context())
 		if err != nil {
@@ -399,7 +449,8 @@ func TestAreaOf(t *testing.T) {
 		{staff.ActionRoleChanged, activity.AreaSettings},
 		{settings.ActionChanged, activity.AreaSettings},
 		{customers.ActionNotePinned, activity.AreaCustomers},
-		{"invoices.sent", activity.AreaOther},
+		{invoices.ActionDraftDeleted, activity.AreaInvoices},
+		{"unheard.of", activity.AreaOther},
 	}
 	for _, tt := range tests {
 		if got := activity.AreaOf(tt.action); got != tt.want {

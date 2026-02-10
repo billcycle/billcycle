@@ -46,9 +46,10 @@ type ListOptions struct {
 
 // Entry is one entry as the page lists it: the row, and what the page says
 // beside it as things are now — the username and role of the member of staff
-// who acted, the slug and name of the customer it concerns, and those of the
-// product it is about. Each is empty when there is none, or no longer one:
-// the row keeps the names as they were when it was written.
+// who acted, the slug and name of the customer it concerns, those of the
+// product it is about, and the ID, number and status of the invoice it is
+// about, for the page to lead to. Each is empty when there is none, or no
+// longer one: the row keeps the names as they were when it was written.
 type Entry struct {
 	models.Activity
 	ActorUsername string
@@ -57,6 +58,9 @@ type Entry struct {
 	CustomerName  string
 	ProductSlug   string
 	ProductName   string
+	InvoiceID     uint64
+	InvoiceNumber string
+	InvoiceStatus string
 }
 
 // List is the entries the options choose, the newest first, a page of them,
@@ -117,16 +121,18 @@ func (s *Service) Get(ctx context.Context, id uint64) (Entry, error) {
 	return out[0], nil
 }
 
-// joined is the trail with the staff, customers and products it names
-// joined, for what the page says of them now and for the filters by username
-// and slug. No join can add a row: each meets at most one staff member, one
-// customer and one product, by their primary keys.
+// joined is the trail with the staff, customers, products and invoices it
+// names joined, for what the page says of them now and for the filters by
+// username and slug. No join can add a row: each meets at most one staff
+// member, one customer, one product and one invoice, by their primary keys.
 func (s *Service) joined(ctx context.Context) *gorm.DB {
 	return s.db.WithContext(ctx).Table("activity").
 		Joins("LEFT JOIN staff ON staff.id = activity.actor_id AND activity.actor_kind = ?", models.ActorStaff).
 		Joins("LEFT JOIN customers ON customers.id = activity.customer_id").
 		Joins("LEFT JOIN products ON products.id = activity.subject_id AND activity.subject_kind = ?",
-			models.SubjectProduct)
+			models.SubjectProduct).
+		Joins("LEFT JOIN invoices ON invoices.id = activity.subject_id AND activity.subject_kind = ?",
+			models.SubjectInvoice)
 }
 
 // entryColumns are an Entry's, from the joined trail. What a join does not
@@ -134,7 +140,8 @@ func (s *Service) joined(ctx context.Context) *gorm.DB {
 const entryColumns = "activity.*, COALESCE(staff.username, '') AS actor_username, " +
 	"COALESCE(staff.role, '') AS actor_role, COALESCE(customers.slug, '') AS customer_slug, " +
 	"COALESCE(customers.name, '') AS customer_name, COALESCE(products.slug, '') AS product_slug, " +
-	"COALESCE(products.name, '') AS product_name"
+	"COALESCE(products.name, '') AS product_name, COALESCE(invoices.id, 0) AS invoice_id, " +
+	"COALESCE(invoices.number, '') AS invoice_number, COALESCE(invoices.status, '') AS invoice_status"
 
 // Choices are what the page's filters offer: only those who have acted, and
 // only the areas that have entries, so that no choice finds nothing.

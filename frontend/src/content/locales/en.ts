@@ -1169,6 +1169,12 @@ export const en = {
         note_pinned: "pinned a note about {customer}",
         note_unpinned: "unpinned a note about {customer}",
       },
+      // A draft invoice, named by whom it is to, as they are now.
+      invoices: {
+        draft_made: "drafted an invoice for {customer}",
+        draft_changed: "changed a draft invoice for {customer}",
+        draft_deleted: "deleted a draft invoice for {customer}",
+      },
       // A product is named as it is now, and called a product where its name alone could read as something else:
       // "added the product IT support".
       products: {
