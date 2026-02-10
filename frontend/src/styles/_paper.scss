@@ -1,0 +1,239 @@
+// SPDX-License-Identifier: Apache-2.0
+// A document drawn as a sheet: an invoice now, and a quote, a receipt, a credit note and a statement as each is built.
+// On a page of the app the sheet takes the page's colours. Drawn as its PDF prints, and in an email, it is the light
+// scheme, black on white, as paper is.
+
+.bc-sheet {
+  position: relative;
+  container: sheet / inline-size;
+  max-width: 880px;
+  padding: 36px 40px;
+  border: 1px solid var(--bs-border-color);
+  border-radius: $card-border-radius;
+  background: var(--bc-surface);
+  color: var(--bs-body-color);
+  font-size: 0.875rem;
+}
+.bc-sheet p {
+  margin: 0;
+}
+.bc-sheet-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 20px 32px;
+  padding-bottom: 22px;
+  border-bottom: 1px solid var(--bs-border-color);
+}
+.bc-sheet-from {
+  white-space: pre-line;
+}
+.bc-sheet-from .bc-logo svg {
+  height: 30px;
+  margin-bottom: 12px;
+}
+.bc-sheet-seller {
+  margin-bottom: 2px !important;
+  font-size: 1.0625rem;
+  font-weight: 700;
+}
+.bc-sheet-heading {
+  text-align: right;
+}
+.bc-sheet-word {
+  font-size: 1.75rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.1;
+}
+.bc-sheet-facts {
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-content: end;
+  gap: 3px 16px;
+  margin: 10px 0 0;
+}
+.bc-sheet-facts dt {
+  color: var(--bs-secondary-color);
+  font-weight: 400;
+}
+.bc-sheet-facts dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+// The stamp sits beside who the bill is to, as one pressed by hand would, and never over a figure.
+.bc-sheet-stamp {
+  flex: none;
+  align-self: flex-start;
+  margin: 2px 0 0 auto;
+  pointer-events: none;
+}
+.bc-sheet-parties {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px 64px;
+  padding: 22px 0;
+}
+.bc-sheet-parties > div:not(.bc-sheet-stamp) {
+  min-width: 0;
+  max-width: 100%;
+}
+.bc-sheet-label {
+  margin: 0 0 6px !important;
+  color: var(--bs-secondary-color);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.bc-sheet-party {
+  white-space: pre-line;
+}
+.bc-sheet-party b {
+  font-weight: 700;
+}
+.bc-sheet-scroll {
+  position: relative;
+  overflow-x: auto;
+}
+.bc-lines {
+  width: 100%;
+  min-width: 520px;
+  border-collapse: collapse;
+}
+.bc-lines th,
+.bc-lines td {
+  padding: 10px 0 10px 16px;
+  text-align: left;
+  vertical-align: top;
+}
+.bc-lines th:first-child,
+.bc-lines td:first-child {
+  padding-left: 0;
+}
+.bc-lines thead {
+  border-bottom: 1.5px solid var(--bs-body-color);
+  color: var(--bs-secondary-color);
+  font-size: 0.75rem;
+}
+.bc-lines th {
+  font-weight: 600;
+}
+.bc-lines tbody tr {
+  border-bottom: 1px solid var(--bs-border-color);
+}
+.bc-lines .r {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.bc-lines .desc {
+  display: block;
+  color: var(--bs-secondary-color);
+  font-size: 0.8125rem;
+}
+.bc-lines .group td {
+  padding-top: 16px;
+  color: var(--bs-secondary-color);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.bc-totals {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 24px;
+  width: min(340px, 100%);
+  margin: 18px 0 0 auto;
+}
+.bc-totals dt {
+  color: var(--bs-secondary-color);
+  font-weight: 400;
+}
+.bc-totals dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.bc-totals .total {
+  padding-top: 8px;
+  border-top: 1px solid var(--bs-border-color);
+  color: var(--bs-body-color);
+  font-weight: 700;
+}
+.bc-totals .due {
+  padding: 10px 0 0;
+  border-top: 1.5px solid var(--bs-body-color);
+  color: var(--bs-body-color);
+  font-size: 1.0625rem;
+  font-weight: 700;
+}
+.bc-sheet-notes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 18px 32px;
+  margin-top: 28px;
+  padding-top: 20px;
+  border-top: 1px solid var(--bs-border-color);
+  color: var(--bs-secondary-color);
+  font-size: 0.8125rem;
+}
+.bc-sheet-notes b {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--bs-body-color);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.bc-sheet-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 24px;
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid var(--bs-border-color);
+  color: var(--bs-secondary-color);
+  font-size: 0.75rem;
+}
+.bc-sheet-foot .bc-logo svg {
+  height: 20px;
+}
+@include media-breakpoint-down(md) {
+  .bc-sheet {
+    padding: 22px 18px;
+  }
+}
+// A narrow sheet (a phone, or a column beside the pay box): the heading goes under the seller, the stamp moves up to the
+// corner beside the logo, and the rate and tax columns go, leaving what was bought, how many, and the amount.
+@container sheet (max-width: 500px) {
+  .bc-sheet-heading {
+    text-align: left;
+  }
+  .bc-sheet-facts {
+    justify-content: start;
+  }
+  .bc-sheet-stamp {
+    position: absolute;
+    top: 20px;
+    right: 18px;
+    margin: 0;
+  }
+  .bc-sheet-stamp .bc-stamp {
+    font-size: 1.25rem;
+  }
+  .bc-lines {
+    min-width: 0;
+  }
+  .bc-lines .rate,
+  .bc-lines .tax {
+    display: none;
+  }
+}
+
+// What the invoice says to the customer under its lines, and the note at the foot of every invoice: paragraphs kept as
+// typed, set apart from the figures above them.
+.bc-sheet-message {
+  margin-top: 18px !important;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}

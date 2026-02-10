@@ -41,6 +41,10 @@ release notes from pull request labels, not here.
 * [FEATURE] Archiving a product takes it off the price list and keeps it: Show archived lists it again, to bring it back.
 * [FEATURE] Settings › Invoices & quotes sets the form invoice numbers take, with the year and the number's place in the count written in as many digits as chosen, and whether the count starts again each year, in the business's time. It also keeps the payment terms new customers start on, saying how many customers are on each, the note at the foot of every invoice, and the PDF's paper, file name and stamps, and whether it is attached to emails.
 * [FEATURE] The next invoice number can be raised from Settings › Invoices & quotes, never lowered, so that no number is given twice. Activity records the numbers a raise skips, and the page says how many were skipped this year.
+* [FEATURE] Invoices are written as drafts: the customer and the addresses it goes to, a title, the issue date and terms, with the due day they make, and lines filled in from the price list or typed, with discounts of a percent or an amount off everything above them. The customer's address sets the tax, worked out as the lines are typed, and Preview shows the invoice as the customer will read it.
+* [FEATURE] A draft is saved at an address of its own and has no number yet, so deleting one skips no number.
+* [FEATURE] Invoices lists this year's invoices, the latest first, with All and Drafts and their counts, found by number, title, customer or total and narrowed by customer and period.
+* [FEATURE] New invoice is on the Invoices list, Home's first day and the bar's New menu, where I does it while the menu is open.
 * [ENHANCEMENT] A customer's Notes lead to everything Activity holds about them.
 * [ENHANCEMENT] Activity says what was added to the price list or changed in it, with a price's before and after, and leads to the product.
 * [ENHANCEMENT] Settings › General says how many customers use each currency and language.

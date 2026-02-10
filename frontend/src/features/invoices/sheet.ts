@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: Apache-2.0
+// An invoice as the sheet draws it (components/InvoiceSheet.vue): whatever it is drawn from, a draft being written or
+// one kept, it gives the sheet these.
+
+import type { LineKind, Tax } from "@/features/invoices/api";
+
+// SheetLine is a line as the sheet prints it, with what it comes to in minor units: a discount's below zero.
+export interface SheetLine {
+  kind: LineKind;
+  description: string;
+  details: string;
+  quantity: number;
+  unit_price: number;
+  taxable: boolean;
+  discount_percent: number;
+  amount: number;
+}
+
+// SheetInvoice is what the sheet prints of an invoice. number is the one it has, or for a draft the one it will take
+// when it is sent; the days are the business's, as 2026-12-31; the amounts are in minor units of currency. terms_text
+// is what the invoice says of its terms, written out.
+export interface SheetInvoice {
+  number: string;
+  issued_on: string;
+  due_on: string;
+  terms_days: number;
+  title: string;
+  note: string;
+  terms_text: string;
+  currency: string;
+  lines: SheetLine[];
+  taxes: Tax[];
+  subtotal: number;
+  total: number;
+}

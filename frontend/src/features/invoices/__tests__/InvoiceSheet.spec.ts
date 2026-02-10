@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: Apache-2.0
+import { mount } from "@vue/test-utils";
+import { describe, expect, it } from "vitest";
+
+import { harbor, juniper } from "@/features/customers/__tests__/customers";
+import InvoiceSheet from "@/features/invoices/components/InvoiceSheet.vue";
+import type { SheetInvoice } from "@/features/invoices/sheet";
+
+import { choices, draft } from "./invoices";
+
+// The draft as the editor's Preview draws it, given the number it takes when it is sent.
+const invoice: SheetInvoice = {
+  number: "INV-2026-0002",
+  issued_on: draft.issued_on,
+  due_on: draft.due_on,
+  terms_days: draft.terms_days,
+  title: draft.title,
+  note: "Thank you, Dana.\nSee you in January.",
+  terms_text: "Payment is due within 15 days.",
+  currency: "USD",
+  lines: draft.lines,
+  taxes: draft.taxes,
+  subtotal: draft.subtotal,
+  total: draft.total,
+};
+
+function sheet(more: Partial<InstanceType<typeof InvoiceSheet>["$props"]> = {}) {
+  return mount(InvoiceSheet, {
+    props: {
+      invoice,
+      business: choices.business,
+      customer: harbor,
+      showRates: true,
+      footNote: choices.note,
+      ...more,
+    },
+  });
+}
+
+const texts = (w: ReturnType<typeof sheet>, selector: string): string[] => w.findAll(selector).map((e) => e.text());
+
+describe("an invoice as the customer reads it", () => {
+  it("says who it is from, with its number and its days written as the business writes dates", () => {
+    const w = sheet();
+    expect(w.get("article").attributes("aria-label")).toBe("Invoice INV-2026-0002");
+    expect(texts(w, ".bc-sheet-from p")).toEqual([
+      "Fjord Works",
+      "Fjord Works LLC",
+      "12 Church Street\nBurlington, VT 05401",
+      "Tax ID 83-1234567",
+      "billing@fjordworks.example",
+    ]);
+    expect(w.get(".bc-sheet-word").text()).toBe("Invoice");
+    expect(texts(w, ".bc-sheet-facts dt")).toEqual(["Invoice", "Date", "Due", "Terms"]);
+    expect(texts(w, ".bc-sheet-facts dd")).toEqual(["INV-2026-0002", "Dec 7, 2026", "Dec 22, 2026", "Net 15"]);
+  });
+
+  it("says who it is to, a line at a time, and what it is for", () => {
+    const w = sheet();
+    const [to, what] = w.findAll(".bc-sheet-parties > div");
+    expect(to!.get("b").text()).toBe("Harbor & Pine Dental");
+    expect(to!.get(".bc-sheet-party").element.textContent).toBe(
+      "Harbor & Pine Dental\nDana Whitfield\n88 Commercial Street\nSuite 2\nPortland, ME 04101\nUnited States\n" +
+        "billing@harborpine.example\nTax ID 47-2918360",
+    );
+    expect(what!.text()).toBe("ForWebsite care, December");
+  });
+
+  it("prints each line with its rate and the taxes on the taxable ones, a discount by its percent", () => {
+    const w = sheet();
+    expect(texts(w, ".bc-lines th")).toEqual(["Description", "Qty", "Rate", "Tax", "Amount"]);
+    const rows = w.findAll(".bc-lines tbody tr").map((tr) => tr.findAll("td").map((td) => td.text()));
+    expect(rows).toEqual([
+      ["Website careUpdates, backups and monitoring", "1", "$500.00", "—", "$500.00"],
+      ["Desktop workstation", "1", "$620.00", "5.5%", "$620.00"],
+      ["Discount", "", "10%", "—", "-$112.00"],
+    ]);
+    expect(w.get(".bc-lines tbody .desc").text()).toBe("Updates, backups and monitoring");
+  });
+
+  it("adds up to a total and what is due, with a line for each tax on what it is charged on", () => {
+    const w = sheet();
+    expect(texts(w, ".bc-totals dt")).toEqual(["Subtotal", "Maine sales tax 5.5% on $558.00", "Total", "Balance due"]);
+    expect(texts(w, ".bc-totals dd")).toEqual(["$1,008.00", "$30.69", "$1,038.69", "$1,038.69"]);
+  });
+
+  it("prints its note, how to pay, whom to ask, its terms and the note on every invoice, and its foot", () => {
+    const w = sheet();
+    const messages = w.findAll(".bc-sheet-message");
+    expect(messages.map((p) => p.element.textContent)).toEqual([
+      "Thank you, Dana.\nSee you in January.",
+      "Thank you for your business.",
+    ]);
+    expect(texts(w, ".bc-sheet-notes > div")).toEqual([
+      "PayingChecks to Fjord Works LLC, at the address above.",
+      "Questionsbilling@fjordworks.example · (802) 555-0140",
+      "TermsPayment is due within 15 days.",
+    ]);
+    expect(w.get(".bc-sheet-foot").text()).toBe("Fjord Works · Invoice INV-2026-0002 · Page 1 of 1");
+  });
+
+  it("prints only what there is to print, and looks as drawn with nothing more than names", () => {
+    const w = sheet({
+      invoice: {
+        ...invoice,
+        number: "",
+        title: "",
+        note: "",
+        terms_text: "",
+        lines: [
+          { ...draft.lines[1]!, taxable: false },
+          { ...draft.lines[2]!, discount_percent: 0, amount: -2500 },
+        ],
+        taxes: [{ ...draft.taxes[0]!, base: 0, amount: 0 }],
+      },
+      business: {
+        ...choices.business,
+        legal_name: "Fjord Works",
+        address: "",
+        tax_number: "",
+        email: "",
+        phone: "",
+      },
+      customer: juniper,
+      showRates: false,
+      footNote: "",
+    });
+    expect(w.get("article").attributes("aria-label")).toBe("Invoice");
+    expect(texts(w, ".bc-sheet-from p")).toEqual(["Fjord Works"]);
+    expect(w.get(".bc-sheet-party").element.textContent).toBe("Juniper Ridge Veterinary\noffice@juniper.example");
+    expect(w.findAll(".bc-sheet-parties > div")).toHaveLength(1);
+    expect(texts(w, ".bc-lines th")).toEqual(["Description", "Qty", "Rate", "Amount"]);
+    // A discount of an amount says it in the amount alone.
+    expect(
+      w
+        .findAll(".bc-lines tbody tr")[1]!
+        .findAll("td")
+        .map((td) => td.text()),
+    ).toEqual(["Discount", "", "", "-$25.00"]);
+    // A tax on nothing is not printed.
+    expect(texts(w, ".bc-totals dt")).toEqual(["Subtotal", "Total", "Balance due"]);
+    expect(w.find(".bc-sheet-message").exists()).toBe(false);
+    expect(w.findAll(".bc-sheet-notes > div")).toHaveLength(0);
+    expect(w.get(".bc-sheet-foot").text()).toBe("Fjord Works · Invoice · Page 1 of 1");
+  });
+
+  it("puts no rate beside a taxable line on an invoice that charges no tax, and checks go to the business's name", () => {
+    const w = sheet({
+      invoice: { ...invoice, taxes: [] },
+      business: { ...choices.business, legal_name: "", name: "Fjord Works" },
+    });
+    expect(w.findAll(".bc-lines tbody tr")[1]!.findAll("td")[3]!.text()).toBe("—");
+    expect(w.get(".bc-sheet-notes > div").text()).toBe("PayingChecks to Fjord Works, at the address above.");
+  });
+});

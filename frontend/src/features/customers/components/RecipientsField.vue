@@ -6,9 +6,11 @@ import { useI18n } from "vue-i18n";
 // Who a customer's invoices go to: each address a chip that can be taken off, with room after them to type another.
 // An address goes in as a chip when Enter, a comma, a semicolon or a space ends it, when the field is left, or when
 // several are pasted at once; Backspace in the empty box takes the last one off. Whether each is an address is the
-// server's to say, under the field, as it says of the email.
+// server's to say, under the field, as it says of the email. label names the chips together for a screen reader, as
+// the field's own label does where it is: who a customer's invoices go to on their form, and who this one goes to on an
+// invoice.
 const addresses = defineModel<string[]>({ required: true });
-defineProps<{ id: string; placeholder: string; invalid: boolean; describedby?: string }>();
+defineProps<{ id: string; placeholder: string; invalid: boolean; describedby?: string; label?: string }>();
 const { t } = useI18n();
 const typed = ref("");
 const box = useTemplateRef<HTMLInputElement>("box");
@@ -58,7 +60,7 @@ function paste(event: ClipboardEvent): void {
     class="form-control d-flex flex-wrap align-items-center gap-1 bc-admin-to"
     :class="{ 'is-invalid': invalid }"
     role="group"
-    :aria-label="t('customers.sendToLabel')"
+    :aria-label="label || t('customers.sendToLabel')"
     @click.self="box?.focus()"
   >
     <span

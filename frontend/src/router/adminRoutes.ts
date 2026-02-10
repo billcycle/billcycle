@@ -105,6 +105,35 @@ export const adminRoutes: RouteRecordRaw[] = [
           crumbs: [{ title: "customers.title", name: "admin-customers" }],
         },
       },
+      // Invoices: the list, and the editor, which writes a new one at invoices/new and finishes a draft at
+      // invoices/drafts/{id}. A draft has no number until it is sent, so it is found by its id. Reading the list is for
+      // everybody who sees the customers; writing, for the roles that write invoices.
+      {
+        path: "invoices",
+        name: "admin-invoices",
+        component: () => import("@/features/invoices/InvoicesView.vue"),
+        meta: { title: "invoices.title", permission: "customers.read" },
+      },
+      {
+        path: "invoices/new",
+        name: "admin-invoice-new",
+        component: () => import("@/features/invoices/InvoiceEditView.vue"),
+        meta: {
+          title: "invoices.newTitle",
+          permission: "documents.write",
+          crumbs: [{ title: "invoices.title", name: "admin-invoices" }],
+        },
+      },
+      {
+        path: "invoices/drafts/:id(\\d+)",
+        name: "admin-invoice-draft",
+        component: () => import("@/features/invoices/InvoiceEditView.vue"),
+        meta: {
+          title: "invoices.draftTitle",
+          permission: "documents.write",
+          crumbs: [{ title: "invoices.title", name: "admin-invoices" }],
+        },
+      },
       // Products: the price list, with each product in a window over it at an address of its own, and a new one at
       // products/new, which is why no product's slug is ever "new". Reading the list is for everybody who sees the
       // customers; adding one, for the roles that change products.

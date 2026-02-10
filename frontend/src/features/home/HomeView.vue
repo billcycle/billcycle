@@ -2,6 +2,7 @@
 <script setup lang="ts">
 import { computed, onMounted } from "vue";
 import { useI18n } from "vue-i18n";
+import { RouterLink } from "vue-router";
 
 import EmptyState from "@/components/EmptyState.vue";
 import KpiTile from "@/components/KpiTile.vue";
@@ -11,15 +12,18 @@ import { usePageCrumb } from "@/composables/usePageCrumb";
 import { getHome } from "@/features/home/api";
 import HomeSetup from "@/features/home/components/HomeSetup.vue";
 import { useSetup } from "@/features/home/composables/useSetup";
+import { useAdminSessionStore } from "@/stores/adminSession";
 import { money } from "@/utils/money";
 
 // Admin's home, where signing in lands. Until anything has been billed it is the first day's page: what is left to set
 // up, for whoever may set it up; the four figures, at nothing, in the business's currency; and a card for the chart
 // and one for what needs somebody, each saying how it fills.
 //
-// The cards' buttons (a new invoice, the import) join with the pages they open; the figures, the chart, Needs
-// attention and the next runs, with the records they are counted from; and the greeting by name with the first of them.
+// The Billed card's New invoice is for the roles that write invoices; the drawing's import beside it joins with
+// importing. The figures, the chart, Needs attention and the next runs join with the records they are counted from;
+// and the greeting by name with the first of them.
 const { t, locale } = useI18n();
+const session = useAdminSessionStore();
 const home = useLoad(getHome);
 onMounted(home.load);
 const setup = useSetup(home.data);
@@ -64,7 +68,17 @@ const tiles = computed(() => {
             </div>
           </div>
           <div class="card-body">
-            <EmptyState :title="t('home.noInvoices')" :level="3">{{ t("home.billedEmpty") }}</EmptyState>
+            <EmptyState :title="t('home.noInvoices')" :level="3">
+              {{ t("home.billedEmpty") }}
+              <template v-if="session.can('documents.write')" #actions>
+                <RouterLink
+                  :to="{ name: 'admin-invoice-new' }"
+                  class="btn btn-primary d-inline-flex align-items-center gap-2"
+                >
+                  <i class="bi bi-plus-lg" aria-hidden="true"></i>{{ t("home.newInvoice") }}
+                </RouterLink>
+              </template>
+            </EmptyState>
           </div>
         </div>
       </div>

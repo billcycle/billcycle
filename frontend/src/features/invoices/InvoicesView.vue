@@ -1,0 +1,216 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
+import { RouterLink, useRoute, useRouter, type LocationQuery } from "vue-router";
+
+import BasePager from "@/components/BasePager.vue";
+import EmptyState from "@/components/EmptyState.vue";
+import PageHead from "@/components/PageHead.vue";
+import { useLoad } from "@/composables/useLoad";
+import { getInvoices, periods, type When } from "@/features/invoices/api";
+import InvoiceTable from "@/features/invoices/components/InvoiceTable.vue";
+import { useAdminSessionStore } from "@/stores/adminSession";
+
+// Invoices: every invoice, the latest dated first, a page at a time. All is every one; Drafts, those not sent yet. A
+// search finds words in the number, what it is for or the customer's name, or an invoice by its total typed as an
+// amount; Customer narrows the list to one customer's, and When to the invoices dated in a period, this year until
+// another is chosen. Each tab's count is how many it would list with the same search, customer and period; the line
+// under the title counts the year's, whatever the filters. The tab and the filters are in the address
+// (?status=draft&customer=kestrel-law&when=last-year&q=redesign), so that coming back from an invoice finds the list
+// as it was left.
+//
+// With no invoice yet, the page says how to begin rather than show an empty list: no customer has an invoice, which
+// the Customer filter's choices say whatever the filters. The drawing's Due, Overdue, Paid and Void tabs join as
+// invoices are sent and paid, with the outstanding total beside the year's count; Export, More filters and the boxes
+// for choosing several with what can be done to them.
+const { t, locale } = useI18n();
+const route = useRoute();
+const router = useRouter();
+const session = useAdminSessionStore();
+
+const LIMIT = 50;
+const drafts = computed(() => route.query.status === "draft");
+const customer = computed(() => (typeof route.query.customer === "string" ? route.query.customer : ""));
+const when = computed<When>(() =>
+  periods.includes(route.query.when as When) ? (route.query.when as When) : "this-year",
+);
+const searched = computed(() => (typeof route.query.q === "string" ? route.query.q.trim() : ""));
+const canWrite = computed(() => session.can("documents.write"));
+
+// The words typed go into the address a moment after typing stops, rather than at every key, and the list follows the
+// address.
+const words = ref(searched.value);
+let typing: ReturnType<typeof setTimeout> | undefined;
+watch(words, (typed) => {
+  clearTimeout(typing);
+  typing = setTimeout(() => changeQuery({ q: typed.trim() || undefined }), 250);
+});
+onBeforeUnmount(() => clearTimeout(typing));
+// Back to an address with other words in it puts them in the box.
+watch(searched, (q) => {
+  if (q !== words.value.trim()) {
+    words.value = q;
+  }
+});
+
+function changeQuery(change: Record<string, string | undefined>): void {
+  const query: LocationQuery = { ...route.query };
+  for (const [key, value] of Object.entries(change)) {
+    if (value === undefined) {
+      delete query[key];
+    } else {
+      query[key] = value;
+    }
+  }
+  void router.replace({ query });
+}
+
+const offset = ref(0);
+const list = useLoad(() =>
+  getInvoices({
+    status: drafts.value ? "draft" : undefined,
+    customer: customer.value || undefined,
+    q: searched.value,
+    when: when.value === "this-year" ? undefined : when.value,
+    limit: LIMIT,
+    offset: offset.value,
+  }),
+);
+const page = computed(() => list.data.value);
+onMounted(() => void list.load());
+// A new tab, search, customer or period starts at the first page, which is read once, whether or not the page changed.
+watch([drafts, customer, when, searched], () => {
+  if (offset.value === 0) {
+    void list.load();
+  } else {
+    offset.value = 0;
+  }
+});
+watch(offset, () => void list.load());
+
+const count = (n: number): string => new Intl.NumberFormat(locale.value).format(n);
+const nobody = computed(() => page.value !== null && page.value.customers.length === 0);
+const sub = computed(() => {
+  const year = page.value?.counts.this_year;
+  return page.value && !nobody.value ? t("invoices.count", { n: count(year ?? 0) }, year ?? 0) : "";
+});
+
+const tabs = computed(() => {
+  const counts = page.value?.counts;
+  const keep = { ...route.query };
+  delete keep.status;
+  return [
+    { id: false, label: t("invoices.all"), count: counts?.all, query: keep },
+    { id: true, label: t("invoices.drafts"), count: counts?.draft, query: { ...keep, status: "draft" } },
+  ];
+});
+
+// The customers the filter offers, with the one in the address among them even when it has no invoices, so that the
+// filter still says whose list it is.
+const customers = computed(() => {
+  const offered = page.value?.customers ?? [];
+  if (customer.value && !offered.some((c) => c.slug === customer.value)) {
+    return [...offered, { slug: customer.value, name: customer.value }];
+  }
+  return offered;
+});
+
+const matched = computed(() => {
+  const p = page.value;
+  if (!p || !searched.value) {
+    return "";
+  }
+  return t("invoices.matched", { n: count(p.total), q: searched.value }, p.total);
+});
+</script>
+
+<template>
+  <PageHead :title="t('invoices.title')" :sub="sub">
+    <template v-if="canWrite && !nobody" #actions>
+      <RouterLink :to="{ name: 'admin-invoice-new' }" class="btn btn-primary d-inline-flex align-items-center gap-2">
+        <i class="bi bi-plus-lg" aria-hidden="true"></i>{{ t("invoices.new") }}
+      </RouterLink>
+    </template>
+  </PageHead>
+  <div v-if="list.error.value" class="alert alert-danger" role="alert">{{ list.error.value }}</div>
+
+  <div v-if="nobody" class="card">
+    <div class="card-body">
+      <EmptyState :title="t('invoices.none')">
+        {{ t("invoices.noneMore") }}
+        <template v-if="canWrite" #actions>
+          <RouterLink
+            :to="{ name: 'admin-invoice-new' }"
+            class="btn btn-primary d-inline-flex align-items-center gap-2"
+          >
+            <i class="bi bi-plus-lg" aria-hidden="true"></i>{{ t("invoices.new") }}
+          </RouterLink>
+        </template>
+      </EmptyState>
+    </div>
+  </div>
+
+  <template v-else>
+    <div class="border-bottom mb-4">
+      <nav class="nav nav-underline bc-tabs" :aria-label="t('invoices.tabs')">
+        <RouterLink
+          v-for="tab in tabs"
+          :key="tab.label"
+          :to="{ query: tab.query }"
+          class="nav-link"
+          :class="{ active: tab.id === drafts }"
+          :aria-current="tab.id === drafts ? 'page' : undefined"
+        >
+          {{ tab.label }}
+          <span v-if="tab.count !== undefined" class="badge rounded-pill text-bg-secondary bg-opacity-25 text-body">{{
+            count(tab.count)
+          }}</span>
+        </RouterLink>
+      </nav>
+    </div>
+    <div class="bc-filters mb-3">
+      <div class="bc-find">
+        <div class="input-group">
+          <span class="input-group-text"><i class="bi bi-search" aria-hidden="true"></i></span>
+          <input
+            v-model="words"
+            type="search"
+            class="form-control"
+            :placeholder="t('invoices.find')"
+            :aria-label="t('invoices.find')"
+          />
+        </div>
+      </div>
+      <select
+        :value="customer"
+        class="form-select"
+        :aria-label="t('invoices.customer')"
+        @change="changeQuery({ customer: ($event.target as HTMLSelectElement).value || undefined })"
+      >
+        <option value="">{{ t("invoices.allCustomers") }}</option>
+        <option v-for="c in customers" :key="c.slug" :value="c.slug">{{ c.name }}</option>
+      </select>
+      <select
+        :value="when"
+        class="form-select"
+        :aria-label="t('invoices.when')"
+        @change="
+          changeQuery({
+            when:
+              ($event.target as HTMLSelectElement).value === 'this-year'
+                ? undefined
+                : ($event.target as HTMLSelectElement).value,
+          })
+        "
+      >
+        <option v-for="p in periods" :key="p" :value="p">{{ t(`invoices.periods.${p}`) }}</option>
+      </select>
+    </div>
+    <div v-if="page" class="card">
+      <InvoiceTable :invoices="page.items" :empty="t('invoices.noMatch')" />
+      <BasePager v-if="page.total > LIMIT" v-model:offset="offset" :total="page.total" :limit="LIMIT" />
+      <div v-else-if="matched" class="px-3 py-2 border-top small text-body-secondary">{{ matched }}</div>
+    </div>
+  </template>
+</template>

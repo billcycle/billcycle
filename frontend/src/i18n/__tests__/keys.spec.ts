@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { en } from "@/content/locales/en";
 import { usStates } from "@/content/places";
+import { periods } from "@/features/invoices/api";
 import { kinds, type TaxBy } from "@/features/products/api";
 import type { Device } from "@/features/profile/api";
 import type { Area } from "@/features/team/api";
@@ -210,6 +211,17 @@ describe("the words", () => {
     ...["before_tax", "including_tax"].map((prices) => `taxes.said.prices.${prices}`),
     ...["total", "line"].map((rounding) => `taxes.said.rounding.${rounding}`),
   ])("%s, which tax's words put together, has words in English", (key) => {
+    expect(typeof words(key), key).toBe("string");
+  });
+
+  // Invoices says the periods by the names the API gives them, an invoice's status by its name, and a draft's line
+  // under its title with its title and without.
+  it.each([
+    ...periods.map((when) => `invoices.periods.${when}`),
+    "invoices.statuses.draft",
+    "invoices.draftSub",
+    "invoices.draftSubUntitled",
+  ])("%s, which Invoices puts together, has words in English", (key) => {
     expect(typeof words(key), key).toBe("string");
   });
 

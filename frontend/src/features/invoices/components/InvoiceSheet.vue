@@ -1,0 +1,168 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<script setup lang="ts">
+import { computed } from "vue";
+import { useI18n } from "vue-i18n";
+
+import type { Customer } from "@/features/customers/api";
+import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
+import type { Business } from "@/features/invoices/api";
+import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
+import type { SheetInvoice, SheetLine } from "@/features/invoices/sheet";
+import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
+
+// An invoice drawn as the customer reads it, as the drawing's sheet: who it is from, with the invoice's number and its
+// days; who it is to and what it is for; its lines; the totals, with a line for each tax on what it is charged on;
+// how to pay and whom to ask; and at the foot, the business, the number and the page.
+//
+// It prints what the editor's fields say they print, each only when it has something to say: the invoice's note under
+// the totals, its terms at the foot, and the note Settings puts on every invoice under them; the business's legal name
+// over its address and its tax number under it; and the customer's contact, address, email and Tax ID. How to pay says
+// to send a check to the address above, while the business has one. The rate column shows when Settings › Taxes puts
+// each line's rate on documents (showRates). With no logo to print yet, the business's name heads the sheet.
+const props = defineProps<{
+  invoice: SheetInvoice;
+  business: Business;
+  customer: Customer;
+  showRates: boolean;
+  // The note Settings › Invoices & quotes puts at the foot of every invoice.
+  footNote: string;
+}>();
+const { t } = useI18n();
+const words = useInvoiceWords();
+const customerWords = useCustomerWords();
+const tax = useTaxWords();
+
+const inv = computed(() => props.invoice);
+const amount = (minor: number): string => words.amount(minor, inv.value.currency);
+const day = (d: string): string => words.day(d, props.business.date_format);
+
+const facts = computed(() => [
+  { label: t("invoices.sheet.number"), value: inv.value.number },
+  { label: t("invoices.sheet.date"), value: day(inv.value.issued_on) },
+  { label: t("invoices.sheet.due"), value: day(inv.value.due_on) },
+  { label: t("invoices.sheet.terms"), value: words.terms(inv.value.terms_days) },
+]);
+
+// Who it is to, a line at a time: their contact, their address, their email, and their Tax ID when they have one.
+const billTo = computed(() => {
+  const c = props.customer;
+  return [
+    c.contact,
+    ...customerWords.addressLines(c),
+    c.email,
+    c.tax_id ? t("invoices.sheet.taxId", { id: c.tax_id }) : "",
+  ].filter(Boolean);
+});
+
+// The rate beside a taxable line: every tax the invoice charges, together. A line that is not taxable, or an invoice
+// that charges none, shows a dash.
+const lineRate = computed(() => (inv.value.taxes.length > 0 ? words.rate(inv.value.taxes) : ""));
+function taxCell(l: SheetLine): string {
+  return l.kind === "item" && l.taxable && lineRate.value ? lineRate.value : t("invoices.nothing");
+}
+// What a discount takes off, beside it in the rate column: "10%" for a percent; an amount says it in the amount alone.
+const rateCell = (l: SheetLine): string =>
+  l.kind === "discount"
+    ? l.discount_percent > 0
+      ? tax.percent(String(l.discount_percent / 1000))
+      : ""
+    : amount(l.unit_price);
+
+// A tax on nothing (no line was taxable) is not printed.
+const taxes = computed(() => inv.value.taxes.filter((x) => x.base !== 0));
+
+const seller = computed(() => props.business.name);
+const questions = computed(() => [props.business.email, props.business.phone].filter(Boolean).join(" · "));
+const checksTo = computed(() => props.business.legal_name || props.business.name);
+</script>
+
+<template>
+  <article class="bc-sheet" :aria-label="`${t('invoices.sheet.word')} ${inv.number}`.trim()">
+    <div class="bc-sheet-top">
+      <div class="bc-sheet-from">
+        <p v-if="seller" class="bc-sheet-seller">{{ seller }}</p>
+        <p v-if="business.legal_name && business.legal_name !== seller">{{ business.legal_name }}</p>
+        <p v-if="business.address">{{ business.address }}</p>
+        <p v-if="business.tax_number">{{ t("invoices.sheet.taxId", { id: business.tax_number }) }}</p>
+        <p v-if="business.email">{{ business.email }}</p>
+      </div>
+      <div class="bc-sheet-heading">
+        <div class="bc-sheet-word">{{ t("invoices.sheet.word") }}</div>
+        <dl class="bc-sheet-facts">
+          <template v-for="fact in facts" :key="fact.label">
+            <dt>{{ fact.label }}</dt>
+            <dd>{{ fact.value }}</dd>
+          </template>
+        </dl>
+      </div>
+    </div>
+    <div class="bc-sheet-parties">
+      <div>
+        <p class="bc-sheet-label">{{ t("invoices.sheet.billTo") }}</p>
+        <p class="bc-sheet-party">
+          <b>{{ customer.name }}</b><template v-for="line in billTo" :key="line">{{ "\n" + line }}</template>
+        </p>
+      </div>
+      <div v-if="inv.title">
+        <p class="bc-sheet-label">{{ t("invoices.sheet.for") }}</p>
+        <p class="bc-sheet-party">{{ inv.title }}</p>
+      </div>
+    </div>
+    <div class="bc-sheet-scroll">
+      <table class="bc-lines">
+        <thead>
+          <tr>
+            <th>{{ t("invoices.sheet.description") }}</th>
+            <th class="r">{{ t("invoices.sheet.qty") }}</th>
+            <th class="r rate">{{ t("invoices.sheet.rate") }}</th>
+            <th v-if="showRates" class="r tax">{{ t("invoices.sheet.tax") }}</th>
+            <th class="r">{{ t("invoices.sheet.amount") }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="(l, i) in inv.lines" :key="i">
+            <td>
+              {{ l.description }}<span v-if="l.details" class="desc">{{ l.details }}</span>
+            </td>
+            <td class="r">{{ l.kind === "item" ? words.quantity(l.quantity) : "" }}</td>
+            <td class="r rate">{{ rateCell(l) }}</td>
+            <td v-if="showRates" class="r tax">{{ taxCell(l) }}</td>
+            <td class="r">{{ amount(l.amount) }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <dl class="bc-totals">
+      <dt>{{ t("invoices.sheet.subtotal") }}</dt>
+      <dd>{{ amount(inv.subtotal) }}</dd>
+      <template v-for="(x, i) in taxes" :key="i">
+        <dt>{{ t("invoices.sheet.taxOn", { tax: words.taxName(x), base: amount(x.base) }) }}</dt>
+        <dd>{{ amount(x.amount) }}</dd>
+      </template>
+      <dt class="total">{{ t("invoices.sheet.total") }}</dt>
+      <dd class="total">{{ amount(inv.total) }}</dd>
+      <dt class="due">{{ t("invoices.sheet.balanceDue") }}</dt>
+      <dd class="due">{{ amount(inv.total) }}</dd>
+    </dl>
+    <p v-if="inv.note" class="bc-sheet-message">{{ inv.note }}</p>
+    <div class="bc-sheet-notes">
+      <div v-if="business.address">
+        <b>{{ t("invoices.sheet.paying") }}</b>{{ t("invoices.sheet.byCheck", { name: checksTo }) }}
+      </div>
+      <div v-if="questions">
+        <b>{{ t("invoices.sheet.questions") }}</b>{{ questions }}
+      </div>
+      <div v-if="inv.terms_text">
+        <b>{{ t("invoices.sheet.terms") }}</b>{{ inv.terms_text }}
+      </div>
+    </div>
+    <p v-if="footNote" class="bc-sheet-message">{{ footNote }}</p>
+    <div class="bc-sheet-foot">
+      <span>{{
+        inv.number
+          ? t("invoices.sheet.foot", { seller, number: inv.number, page: 1, pages: 1 })
+          : t("invoices.sheet.footNoNumber", { seller, page: 1, pages: 1 })
+      }}</span>
+    </div>
+  </article>
+</template>

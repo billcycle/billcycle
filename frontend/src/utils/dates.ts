@@ -95,3 +95,11 @@ export function calendarDay(day: string, now = new Date()): string {
     year: year === now.getFullYear() ? undefined : "numeric",
   }).format(new Date(year!, month! - 1, date!));
 }
+
+// addDays is the day n days after a day the server sends as a date alone ("2026-12-08"), written the same way: the day
+// an invoice dated then falls due on terms of n days. It is counted on the calendar alone, so that no time zone or
+// change of the clocks can move it.
+export function addDays(day: string, n: number): string {
+  const [year, month, date] = day.split("-").map(Number);
+  return new Date(Date.UTC(year!, month! - 1, date! + n)).toISOString().slice(0, 10);
+}

@@ -14,10 +14,10 @@ import { useBusinessStore } from "@/stores/business";
 // a phone (AdminLayout).
 //
 // A place is here once its page is built, and only for a role that may open it: Home, above every group, for every
-// role; Customers, the first of Billing; Products, the last of Work; Emails and Activity, the first and last of
-// Records. The rest of the drawing's places join as their pages do, and Emails' count of failures with Home's Needs
-// attention. The place one is on is
-// marked for a screen reader (aria-current) and drawn with the mark's pulse beside it.
+// role; Customers and Invoices, the first of Billing; Products, the last of Work; Emails and Activity, the first and
+// last of Records. The rest of the drawing's places join as their pages do; Invoices' count of what is overdue with
+// sending, since nothing is due before it is sent; and Emails' count of failures with Home's Needs attention. The place
+// one is on is marked for a screen reader (aria-current) and drawn with the mark's pulse beside it.
 //
 // Under Settings, in small grey type, which BillCycle this is and whose, as the drawing has it: what somebody asking for
 // help is asked first.
@@ -25,10 +25,12 @@ const session = useAdminSessionStore();
 const route = useRoute();
 const { t } = useI18n();
 
-// A place is the one somebody is on anywhere under it: a customer's page and its form are in Customers.
+// A place is the one somebody is on anywhere under it: a customer's page and its form are in Customers, and a draft
+// in Invoices.
 const under = (place: string): boolean => route.path === place || route.path.startsWith(`${place}/`);
 const inSettings = computed(() => under("/settings"));
 const inCustomers = computed(() => under("/customers"));
+const inInvoices = computed(() => under("/invoices"));
 const inProducts = computed(() => under("/products"));
 
 const business = useBusinessStore();
@@ -62,6 +64,11 @@ const product = computed(() => {
           <RouterLink v-slot="{ href, navigate }" :to="{ name: 'admin-customers' }" custom>
             <a :href="href" class="bc-rail-link" :aria-current="inCustomers ? 'page' : undefined" @click="navigate">
               <i class="bi bi-people" aria-hidden="true"></i><span>{{ t("admin.customers") }}</span>
+            </a>
+          </RouterLink>
+          <RouterLink v-slot="{ href, navigate }" :to="{ name: 'admin-invoices' }" custom>
+            <a :href="href" class="bc-rail-link" :aria-current="inInvoices ? 'page' : undefined" @click="navigate">
+              <i class="bi bi-receipt" aria-hidden="true"></i><span>{{ t("admin.invoices") }}</span>
             </a>
           </RouterLink>
           <div class="bc-rail-group">{{ t("admin.work") }}</div>

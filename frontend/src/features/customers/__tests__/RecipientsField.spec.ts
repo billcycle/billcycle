@@ -127,6 +127,10 @@ describe("who a customer's invoices go to", () => {
       attachTo: document.body,
     });
     expect(wrapper.classes()).toContain("is-invalid");
+    // The chips are named as a customer's form names them, unless the field is named otherwise.
+    expect(wrapper.attributes("aria-label")).toBe("Send invoices to");
+    await wrapper.setProps({ label: "Send to" });
+    expect(wrapper.attributes("aria-label")).toBe("Send to");
     expect(wrapper.find("input").attributes("aria-describedby")).toBe("help");
     expect(wrapper.find("input").attributes("placeholder")).toBe("Add a recipient");
     await wrapper.trigger("click");
