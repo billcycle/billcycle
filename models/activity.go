@@ -74,4 +74,5 @@ func (Activity) TableName() string { return "activity" }
 const (
 	SubjectCustomer = "customer"
 	SubjectProduct  = "product"
+	SubjectInvoice  = "invoice"
 )
