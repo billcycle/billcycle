@@ -123,6 +123,34 @@ func TestEachIssueTakesTheNextNumber(t *testing.T) {
 	}
 }
 
+// The next number is the one the next document takes, in the form as it is
+// now, and reading it writes nothing; a kind there is not has none.
+func TestNextNumber(t *testing.T) {
+	w := newWorld(t)
+	next := func() string {
+		t.Helper()
+		got, err := w.svc.NextNumber(t.Context(), models.CounterInvoice)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := next(); got != "INV-2026-0001" {
+		t.Errorf("first next number %s, want INV-2026-0001", got)
+	}
+	if rows := w.rows(t); len(rows) != 0 {
+		t.Errorf("reading the next number wrote %+v", rows)
+	}
+	w.issue(t)
+	w.rules.v.Invoicing.InvoiceFormat = "{number}"
+	if got := next(); got != "0002" {
+		t.Errorf("next number %s, want 0002 in the new form", got)
+	}
+	if _, err := w.svc.NextNumber(t.Context(), "receipt"); err == nil {
+		t.Error("a count there is not gave a number")
+	}
+}
+
 // A document whose issue fails gives its number back with everything else
 // its transaction did, and the next document takes it.
 func TestAnIssueThatFailsGivesItsNumberBack(t *testing.T) {
