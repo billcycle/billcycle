@@ -14,13 +14,18 @@ import { useToastsStore } from "@/stores/toasts";
 import { entry, harbor, notes } from "./customers";
 
 const fetchMock = vi.fn<typeof fetch>();
-beforeEach(() => vi.stubGlobal("fetch", fetchMock));
+// Days are said as this year's, which leaves the year out, so the clock is held at a day in the year they are of.
+beforeEach(() => {
+  vi.stubGlobal("fetch", fetchMock);
+  vi.setSystemTime(new Date(2026, 11, 8, 12, 0));
+});
 let wrapper: VueWrapper | null = null;
 afterEach(() => {
   wrapper?.unmount();
   wrapper = null;
   fetchMock.mockReset();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 // The roles, by what they may do with customers.
