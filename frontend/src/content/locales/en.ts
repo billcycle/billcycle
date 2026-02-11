@@ -418,6 +418,17 @@ export const en = {
       note_added: "{who} wrote a note: “{note}”",
       note_pinned: "{who} pinned a note: “{note}”",
       note_unpinned: "{who} unpinned a note: “{note}”",
+      // A draft invoice, by what it comes to, and by what it is for when it says.
+      invoices: {
+        draft_made: "{who} drafted an invoice for {total}",
+        draft_changed: "{who} changed a draft invoice for {total}",
+        draft_deleted: "{who} deleted a draft invoice for {total}",
+      },
+      invoicesTitled: {
+        draft_made: "{who} drafted “{title}”, an invoice for {total}",
+        draft_changed: "{who} changed “{title}”, a draft invoice for {total}",
+        draft_deleted: "{who} deleted “{title}”, a draft invoice for {total}",
+      },
       // An action these words do not know yet, by its name.
       other: "{who}: {action}",
     },
@@ -1294,6 +1305,7 @@ export const en = {
     matchedIn: {
       sign_ins: "in sign-ins",
       settings: "in settings",
+      invoices: "about invoices",
       customers: "about customers",
       products: "about products",
     },
@@ -1309,6 +1321,7 @@ export const en = {
     areas: {
       sign_ins: "Sign-ins",
       settings: "Settings",
+      invoices: "Invoices",
       customers: "Customers",
       products: "Products",
       other: "Other",
@@ -1397,6 +1410,9 @@ export const en = {
       startsOn: "From {date}",
       // A product's price changed, as the product's form says the price it had: "Was $79.00, now $85.00".
       price: "Was {before}, now {after}",
+      // What a draft invoice is for, beside what it comes to, and what it came to before a change.
+      title: "“{title}”",
+      totalChanged: "Was {before}, now {after}",
       // The numbers a raise passed over.
       skipped: "{first} to {last} skipped on purpose",
       skippedOne: "{first} skipped on purpose",
@@ -1486,6 +1502,7 @@ export const en = {
       rate: "Rate",
       defaultRate: "Default rate",
       price: "Price",
+      total: "Total",
       nextNumber: "Next number",
       before: "Before",
       after: "After",

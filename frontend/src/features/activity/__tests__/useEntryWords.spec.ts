@@ -11,9 +11,9 @@ import { useAdminSessionStore, type Permission } from "@/stores/adminSession";
 
 import { at, byJuniper, bySystem, care, entry, harbor, juniper } from "./entries";
 
-// The words, as a page that uses them has them, for somebody with the permissions given; the settings pages and a
-// customer's are the pages there are.
-function words(permissions: Permission[] = ["records.read", "customers.read", "settings.read"]) {
+// The words, as a page that uses them has them, for somebody with the permissions given; the settings pages, a
+// customer's and a draft's are the pages there are, or without drafts, the pages before the editor.
+function words(permissions: Permission[] = ["records.read", "customers.read", "settings.read"], drafts = true) {
   useAdminSessionStore().me = { ...sam, permissions };
   const Blank = { template: "<p>page</p>" };
   const router = createRouter({
@@ -25,6 +25,7 @@ function words(permissions: Permission[] = ["records.read", "customers.read", "s
       { path: "/settings/mail", name: "admin-settings-mail", component: Blank },
       { path: "/settings/team", name: "admin-settings-team", component: Blank },
       { path: "/customers/:slug", name: "admin-customer", component: Blank },
+      ...(drafts ? [{ path: "/invoices/drafts/:id", name: "admin-invoice-draft", component: Blank }] : []),
     ],
   });
   let got: ReturnType<typeof useEntryWords> | null = null;
@@ -412,6 +413,33 @@ describe("an entry in words", () => {
       "raised the next quote number to QUO-2026-0100",
       "",
     ],
+    [
+      "a draft written, by what it is for and what it comes to",
+      entry(1, "invoices.draft_made", {
+        customer: harbor,
+        details: { title: "Website care, December", total: 103_869, currency: "USD" },
+      }),
+      "drafted an invoice for Harbor & Pine Dental",
+      "“Website care, December” · $1,038.69",
+    ],
+    [
+      "a draft changed, by what it came to before and after",
+      entry(1, "invoices.draft_changed", {
+        customer: harbor,
+        details: { title: "", total: 103_869, total_before: 100_800, currency: "USD" },
+      }),
+      "changed a draft invoice for Harbor & Pine Dental",
+      "Was $1,008.00, now $1,038.69",
+    ],
+    [
+      "a draft deleted",
+      entry(1, "invoices.draft_deleted", {
+        customer: harbor,
+        details: { title: "Website care", total: 50_000, currency: "USD" },
+      }),
+      "deleted a draft invoice for Harbor & Pine Dental",
+      "“Website care” · $500.00",
+    ],
     ["an action with no words yet", entry(1, "invoices.sent"), "did invoices.sent", ""],
     ["an action that is not a name", entry(1, "staff"), "did staff", ""],
   ])("says %s", (_, e, what, detail) => {
@@ -447,6 +475,18 @@ describe("an entry in words", () => {
     expect(said(entry(1, "customers.changed", { details: { fields: ["phone", 3] } }))[0]).toBe(
       "changed ’s phone number",
     );
+    // An invoice's total is a whole number of minor units in a currency's code, and one before it as well.
+    for (const details of [
+      { total: 50_000.5, currency: "USD" },
+      { total: "50000", currency: "USD" },
+      { total: 50_000, currency: "dollars" },
+      { total: 50_000 },
+    ]) {
+      expect(said(entry(1, "invoices.draft_made", { customer: harbor, details }))[1]).toBe("");
+    }
+    expect(
+      said(entry(1, "invoices.draft_changed", { details: { total: 50_000, total_before: "1", currency: "USD" } }))[1],
+    ).toBe("$500.00");
     // A price is a whole number of minor units, never less than nothing, in a currency's code.
     for (const details of [
       { price_before: 79.5, price_after: 8500, currency: "USD" },
@@ -461,9 +501,10 @@ describe("an entry in words", () => {
 
   it("names each area, and one with no words by its name", () => {
     const w = words();
-    expect(["sign_ins", "settings", "customers", "products", "other", "billing"].map(w.area)).toEqual([
+    expect(["sign_ins", "settings", "invoices", "customers", "products", "other", "billing"].map(w.area)).toEqual([
       "Sign-ins",
       "Settings",
+      "Invoices",
       "Customers",
       "Products",
       "Other",
@@ -478,6 +519,24 @@ describe("where an entry leads", () => {
     expect(words().target(about)).toEqual({ name: "admin-customer", params: { slug: "harbor-pine-dental" } });
     expect(words(["records.read"]).target(about)).toBeNull();
     expect(words().target(entry(1, "staff.signed_in"))).toBeNull();
+  });
+
+  it("leads an entry about a draft to its editor, for the roles that write invoices, and otherwise to its customer", () => {
+    const about = entry(1, "invoices.draft_made", {
+      customer: harbor,
+      invoice: { id: 4, number: "", status: "draft" },
+    });
+    const customer = { name: "admin-customer", params: { slug: "harbor-pine-dental" } };
+    const writer: Permission[] = ["customers.read", "documents.write"];
+    expect(words(writer).target(about)).toEqual({ name: "admin-invoice-draft", params: { id: "4" } });
+    expect(words(["customers.read"]).target(about)).toEqual(customer);
+    expect(words(writer, false).target(about)).toEqual(customer);
+    // An invoice sent leads to its customer until it has a page of its own, and so does a draft deleted since.
+    expect(words(writer).target({ ...about, invoice: { id: 4, number: "INV-2026-0001", status: "sent" } })).toEqual(
+      customer,
+    );
+    expect(words(writer).target({ ...about, invoice: null })).toEqual(customer);
+    expect(words(["records.read", "documents.write"]).target(about)).toBeNull();
   });
 
   it("leads an entry about a product to its window over the price list, for somebody who may see it", () => {
@@ -673,6 +732,19 @@ describe("what a change changed", () => {
       { what: "Price", before: "$79.00", after: "$85.00" },
     ]);
     expect(changed({ fields: ["sku"] })).toEqual([]);
+  });
+
+  it("shows a draft's total before and after a change, and nothing for a change that left it alone", () => {
+    const w = words();
+    const changed = (details: Record<string, unknown>) => w.changes(entry(1, "invoices.draft_changed", { details }));
+    expect(changed({ total: 103_869, total_before: 100_800, currency: "USD" })).toEqual([
+      { what: "Total", before: "$1,008.00", after: "$1,038.69" },
+    ]);
+    expect(changed({ total: 103_869, currency: "USD" })).toEqual([]);
+    expect(changed({ total: "103869", total_before: 100_800, currency: "USD" })).toEqual([]);
+    expect(
+      w.changes(entry(1, "invoices.draft_made", { details: { total: 1, total_before: 2, currency: "USD" } })),
+    ).toEqual([]);
   });
 
   it("shows the next number before and after a raise, and nothing when the entry does not say", () => {

@@ -180,8 +180,8 @@ describe("the words", () => {
   // name the API or the page gives it. The words for each action and each setting are the server's to check, as it
   // knows them all (services/activity and services/settings).
   it.each([
-    ...["sign_ins", "settings", "customers", "products", "other"].map((area) => `activity.areas.${area}`),
-    ...["sign_ins", "settings", "customers", "products"].map((area) => `activity.matchedIn.${area}`),
+    ...["sign_ins", "settings", "invoices", "customers", "products", "other"].map((area) => `activity.areas.${area}`),
+    ...["sign_ins", "settings", "invoices", "customers", "products"].map((area) => `activity.matchedIn.${area}`),
     ...["last7", "last30", "thisYear"].map((when) => `activity.matchedWhen.${when}`),
     ...["last7", "last30", "thisYear", "anyTime"].map((when) => `activity.${when}`),
     ...["day", "time", "who", "what", "detail", "area", "from"].map((column) => `activity.csv.${column}`),
@@ -213,6 +213,16 @@ describe("the words", () => {
   ])("%s, which tax's words put together, has words in English", (key) => {
     expect(typeof words(key), key).toBe("string");
   });
+
+  // What happened to an invoice, on its customer's page, by the action the server names (services/invoices): with its
+  // title, and without.
+  it.each(["draft_made", "draft_changed", "draft_deleted"])(
+    "customers.entries.invoices.%s and invoicesTitled, which a customer's activity puts together, have words in English",
+    (action) => {
+      expect(typeof words(`customers.entries.invoices.${action}`)).toBe("string");
+      expect(typeof words(`customers.entries.invoicesTitled.${action}`)).toBe("string");
+    },
+  );
 
   // Invoices says the periods by the names the API gives them, an invoice's status by its name, and a draft's line
   // under its title with its title and without.
