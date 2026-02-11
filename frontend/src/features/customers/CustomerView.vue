@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 
@@ -13,22 +13,25 @@ import { usePageTitle } from "@/composables/usePageTitle";
 import { getActivity, getCustomer, restoreCustomer } from "@/features/customers/api";
 import CustomerActivity from "@/features/customers/components/CustomerActivity.vue";
 import CustomerDetails from "@/features/customers/components/CustomerDetails.vue";
+import CustomerInvoices from "@/features/customers/components/CustomerInvoices.vue";
 import CustomerNotes from "@/features/customers/components/CustomerNotes.vue";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
+import { getInvoices } from "@/features/invoices/api";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
 import { monthAndYear, shortDay } from "@/utils/dates";
 
 // One customer, at /customers/{slug}: who they are, with a tab for each kind of thing they have. Overview has their
-// details and what happened lately; Notes (/customers/{slug}/notes) has what staff wrote about them beside everything
-// that happened. A customer nobody has is the not-found page, at the address asked for.
+// details and what happened lately; Invoices (/customers/{slug}/invoices), with how many they have, every invoice
+// written to them; Notes (/customers/{slug}/notes), what staff wrote about them beside everything that happened. New
+// invoice, in the head, starts one to them. A customer nobody has is the not-found page, at the address asked for.
 //
 // The drawing's Overview has the balance, the open invoices and the latest payments down its wide column, and the
-// details and the activity down its narrow one. Until the invoices come, the activity takes the wide column, and goes
-// back under the details when they do. The tabs, View as customer and New invoice join as what each names is built.
-// Activity is for the roles that may read it: Staff see the details and the notes alone. Its card on Notes leads to the
-// whole trail about the customer on the Activity page, from the first entry.
-const { t } = useI18n();
+// details and the activity down its narrow one. Until invoices are sent, and so can be open, the activity takes the
+// wide column, and goes back under the details when they can. The other tabs and View as customer join as what each
+// names is built. Activity is for the roles that may read it: Staff see the details and the notes alone. Its card on
+// Notes leads to the whole trail about the customer on the Activity page, from the first entry.
+const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const session = useAdminSessionStore();
@@ -36,13 +39,18 @@ const toasts = useToastsStore();
 const words = useCustomerWords();
 
 const slug = computed(() => String(route.params.slug ?? ""));
-const onNotes = computed(() => route.name === "admin-customer-notes");
+const tab = computed(() =>
+  route.name === "admin-customer-notes" ? "notes" : route.name === "admin-customer-invoices" ? "invoices" : "overview",
+);
+const onNotes = computed(() => tab.value === "notes");
 const canEdit = computed(() => session.can("customers.edit"));
+const canWrite = computed(() => session.can("documents.write"));
 const canSeeActivity = computed(() => session.can("records.read"));
 
-// The Overview shows the latest few; the Notes tab a screenful.
+// The Overview shows the latest few; the Notes tab a screenful; the Invoices tab a page of them at a time.
 const RECENT = 4;
 const SCREENFUL = 20;
+const INVOICES = 20;
 
 // A customer nobody has is the not-found page, put in this one's place at the same address; the read then has nothing.
 const customer = useLoad(async () => {
@@ -68,15 +76,38 @@ const entries = computed(() => {
   return onNotes.value ? all : all.slice(0, RECENT);
 });
 
+// Their invoices, whenever they are dated, for the tab and its count; and how many are dated this year, for the title
+// of the tab's card, which is counted when the tab is first opened.
+const invoicesFrom = ref(0);
+const invoices = useLoad(() =>
+  getInvoices({ customer: slug.value, when: "any-time", limit: INVOICES, offset: invoicesFrom.value }),
+);
+const year = useLoad(() => getInvoices({ customer: slug.value, limit: 1 }));
+watch(invoicesFrom, () => void invoices.load());
+watch(
+  [slug, tab],
+  ([now, on], before) => {
+    if (now && on === "invoices" && (before?.[0] !== now || year.data.value === null)) {
+      void year.load();
+    }
+  },
+  { immediate: true },
+);
+
 // The customer is read again when the address names another, and not at all once it names none, as it does for the
 // moment the not-found page takes this one's place.
 watch(
   slug,
-  (now) => {
+  (now, before) => {
     if (now) {
       void customer.load();
       if (canSeeActivity.value) {
         void activity.load();
+      }
+      if (before && invoicesFrom.value !== 0) {
+        invoicesFrom.value = 0;
+      } else {
+        void invoices.load();
       }
     }
   },
@@ -95,9 +126,16 @@ const sub = computed(() => {
     .join(" · ");
 });
 
+const count = (n: number): string => new Intl.NumberFormat(locale.value).format(n);
 const tabs = computed(() => [
-  { id: false, label: t("customers.overview"), to: { name: "admin-customer", params: { slug: slug.value } } },
-  { id: true, label: t("customers.notes"), to: { name: "admin-customer-notes", params: { slug: slug.value } } },
+  { id: "overview", label: t("customers.overview"), to: { name: "admin-customer", params: { slug: slug.value } } },
+  {
+    id: "invoices",
+    label: t("customers.invoices"),
+    to: { name: "admin-customer-invoices", params: { slug: slug.value } },
+    count: invoices.data.value?.total,
+  },
+  { id: "notes", label: t("customers.notes"), to: { name: "admin-customer-notes", params: { slug: slug.value } } },
 ]);
 
 const restoring = useAction(async () => {
@@ -123,26 +161,37 @@ function noted(): void {
       <template #title
         ><OrgTile :name="c.name" /><span>{{ c.name }}</span></template
       >
-      <template v-if="canEdit" #actions>
+      <template v-if="canEdit || (canWrite && !c.archived_at)" #actions>
         <RouterLink
+          v-if="canEdit"
           :to="{ name: 'admin-customer-edit', params: { slug: c.slug } }"
           class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
         >
           <i class="bi bi-pencil" aria-hidden="true"></i>{{ t("customers.edit") }}
+        </RouterLink>
+        <RouterLink
+          v-if="canWrite && !c.archived_at"
+          :to="{ name: 'admin-invoice-new', query: { customer: c.slug } }"
+          class="btn btn-primary d-inline-flex align-items-center gap-2"
+        >
+          <i class="bi bi-plus-lg" aria-hidden="true"></i>{{ t("customers.newInvoice") }}
         </RouterLink>
       </template>
     </PageHead>
     <div class="border-bottom mb-4">
       <nav class="nav nav-underline bc-tabs" :aria-label="t('customers.sections')">
         <RouterLink
-          v-for="tab in tabs"
-          :key="tab.label"
-          :to="tab.to"
+          v-for="one in tabs"
+          :key="one.id"
+          :to="one.to"
           class="nav-link"
-          :class="{ active: tab.id === onNotes }"
-          :aria-current="tab.id === onNotes ? 'page' : undefined"
+          :class="{ active: one.id === tab }"
+          :aria-current="one.id === tab ? 'page' : undefined"
         >
-          {{ tab.label }}
+          {{ one.label }}
+          <span v-if="one.count !== undefined" class="badge rounded-pill text-bg-secondary bg-opacity-25 text-body">{{
+            count(one.count)
+          }}</span>
         </RouterLink>
       </nav>
     </div>
@@ -171,7 +220,19 @@ function noted(): void {
       </div>
     </div>
 
-    <div v-if="onNotes" class="row g-4">
+    <template v-if="tab === 'invoices'">
+      <div v-if="invoices.error.value" class="alert alert-danger" role="alert">{{ invoices.error.value }}</div>
+      <CustomerInvoices
+        v-if="invoices.data.value"
+        v-model:offset="invoicesFrom"
+        :customer="c"
+        :page="invoices.data.value"
+        :year="year.data.value?.total ?? null"
+        :limit="INVOICES"
+      />
+    </template>
+
+    <div v-else-if="onNotes" class="row g-4">
       <div :class="canSeeActivity ? 'col-xl-6' : 'col-xl-8'">
         <CustomerNotes :slug="c.slug" :can-edit="canEdit" @changed="noted" />
       </div>

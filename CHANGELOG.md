@@ -45,6 +45,7 @@ release notes from pull request labels, not here.
 * [FEATURE] A draft is saved at an address of its own and has no number yet, so deleting one skips no number.
 * [FEATURE] Invoices lists this year's invoices, the latest first, with All and Drafts and their counts, found by number, title, customer or total and narrowed by customer and period.
 * [FEATURE] New invoice is on the Invoices list, Home's first day and the bar's New menu, where I does it while the menu is open.
+* [FEATURE] A customer's page lists their invoices on its Invoices tab, with New invoice to write them another.
 * [ENHANCEMENT] A customer's Notes lead to everything Activity holds about them.
 * [ENHANCEMENT] Activity says what was added to the price list or changed in it, with a price's before and after, and leads to the product.
 * [ENHANCEMENT] Settings › General says how many customers use each currency and language.

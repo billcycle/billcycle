@@ -361,7 +361,13 @@ export const en = {
     // One customer's page.
     sections: "Sections",
     overview: "Overview",
+    invoices: "Invoices",
     notes: "Notes",
+    newInvoice: "New invoice",
+    // The Invoices tab: "3 invoices this year" over every invoice they have, the latest dated first.
+    invoicesYear: "{n} invoices this year | {n} invoice this year | {n} invoices this year",
+    noInvoices: "No invoices yet",
+    noInvoicesMore: "Invoices written to {name} are listed here, drafts and sent alike.",
     // In the line under the name: "customer since Dec 2026".
     since: "customer since {date}",
     edit: "Edit",

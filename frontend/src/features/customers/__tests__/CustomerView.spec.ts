@@ -6,6 +6,7 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import { answer, asked, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import CustomerView from "@/features/customers/CustomerView.vue";
+import { invoicePage, listedDraft } from "@/features/invoices/__tests__/invoices";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useTitleStore } from "@/stores/title";
 import { useToastsStore } from "@/stores/toasts";
@@ -26,8 +27,12 @@ afterEach(() => {
 const admin: Staff = { ...sam, permissions: ["customers.read", "customers.edit", "records.read"] };
 const staff: Staff = { ...sam, role: "staff", permissions: ["customers.read", "customers.edit"] };
 const viewer: Staff = { ...sam, role: "viewer", permissions: ["customers.read", "records.read"] };
+const biller: Staff = { ...admin, role: "billing", permissions: [...admin.permissions, "documents.write"] };
 
 const HARBOR = "/admin/customers/harbor-pine-dental";
+// Their invoices, whenever they are dated, a page at a time; and how many are dated this year.
+const INVOICES = "/admin/invoices?customer=harbor-pine-dental&when=any-time&limit=20&offset=0";
+const YEAR = "/admin/invoices?customer=harbor-pine-dental&limit=1";
 const six = [6, 5, 4, 3, 2, 1].map((id) =>
   entry(id, id === 1 ? "customers.added" : "customers.note_added", { details: { note: `Note ${id}` } }),
 );
@@ -35,6 +40,9 @@ const answers = (more: Answers = {}): Answers => ({
   [`GET ${HARBOR}`]: harbor,
   [`GET ${HARBOR}/activity?limit=20`]: { items: six },
   [`GET ${HARBOR}/notes`]: { items: notes },
+  "GET /admin/invoices": invoicePage([]),
+  [`GET ${INVOICES}`]: invoicePage([listedDraft], { limit: 20 }),
+  [`GET ${YEAR}`]: invoicePage([listedDraft], { limit: 1 }),
   ...more,
 });
 
@@ -47,7 +55,10 @@ async function open(at: string, me: Staff = admin, more: Answers = {}): Promise<
     routes: [
       { path: "/customers", name: "admin-customers", component: Blank },
       { path: "/customers/:slug", name: "admin-customer", component: CustomerView },
+      { path: "/customers/:slug/invoices", name: "admin-customer-invoices", component: CustomerView },
       { path: "/customers/:slug/notes", name: "admin-customer-notes", component: CustomerView },
+      { path: "/invoices/new", name: "admin-invoice-new", component: Blank },
+      { path: "/invoices/drafts/:id", name: "admin-invoice-draft", component: Blank },
       { path: "/customers/:slug/edit", name: "admin-customer-edit", component: Blank },
       { path: "/activity", name: "admin-activity", component: Blank },
       { path: "/:pathMatch(.*)*", name: "admin-not-found", component: { template: "<p>Page not found</p>" } },
@@ -70,9 +81,12 @@ describe("a customer's page", () => {
     expect(useTitleStore().own).toBe("Harbor & Pine Dental");
     expect(wrapper!.find(".bc-head .bc-acts a").attributes("href")).toBe("/customers/harbor-pine-dental/edit");
     const tabs = wrapper!.findAll(".bc-tabs a");
-    expect(tabs.map((a) => a.text())).toEqual(["Overview", "Notes"]);
+    expect(tabs.map((a) => a.text())).toEqual(["Overview", "Invoices 1", "Notes"]);
     expect(tabs[0]!.attributes("aria-current")).toBe("page");
-    expect(tabs[1]!.attributes("href")).toBe("/customers/harbor-pine-dental/notes");
+    expect(tabs[1]!.attributes("href")).toBe("/customers/harbor-pine-dental/invoices");
+    expect(tabs[2]!.attributes("href")).toBe("/customers/harbor-pine-dental/notes");
+    // The year's invoices are counted for the Invoices tab alone.
+    expect(asked(fetchMock)).not.toContain(`GET ${YEAR}`);
     expect(wrapper!.findAll(".bc-tl li")).toHaveLength(4);
     expect(wrapper!.find(".col-xl-8 .bc-acts a").attributes("href")).toBe("/customers/harbor-pine-dental/notes");
     expect(wrapper!.find(".col-xl-4 h2").text()).toBe("Details");
@@ -81,14 +95,14 @@ describe("a customer's page", () => {
 
   it("shows Staff the details alone, wide, without asking what happened", async () => {
     await open("/customers/harbor-pine-dental", staff);
-    expect(asked(fetchMock)).toEqual([`GET ${HARBOR}`]);
+    expect(asked(fetchMock)).toEqual([`GET ${HARBOR}`, `GET ${INVOICES}`]);
     expect(wrapper!.find(".bc-tl").exists()).toBe(false);
     expect(wrapper!.find(".col-xl-8 h2").text()).toBe("Details");
   });
 
   it("has the notes beside everything that happened on its Notes tab, and says a new note there", async () => {
     await open("/customers/harbor-pine-dental/notes");
-    expect(wrapper!.findAll(".bc-tabs a")[1]!.attributes("aria-current")).toBe("page");
+    expect(wrapper!.findAll(".bc-tabs a")[2]!.attributes("aria-current")).toBe("page");
     expect(wrapper!.find(".col-xl-6 h2").text()).toBe("Notes");
     expect(wrapper!.findAll(".bc-tl li")).toHaveLength(6);
     // The whole trail about them is on the Activity page, from the first entry.
@@ -219,5 +233,122 @@ describe("a customer's page", () => {
     await router.push("/customers/juniper-ridge-veterinary");
     await flushPromises();
     expect(wrapper!.find("h1").text()).toBe("JRJuniper Ridge Veterinary");
+  });
+
+  it("has every invoice written to them on its Invoices tab, under how many are dated this year", async () => {
+    await open("/customers/harbor-pine-dental/invoices", biller);
+    expect(wrapper!.findAll(".bc-tabs a")[1]!.attributes("aria-current")).toBe("page");
+    const card = wrapper!.get(".card");
+    expect(card.get("h2").text()).toBe("1 invoice this year");
+    const row = card.get("tbody tr");
+    expect(row.text()).toContain("No number yet");
+    expect(row.text()).toContain("Website care, December");
+    // Their own invoices need no column saying whose they are.
+    expect(card.text()).not.toContain("Harbor & Pine Dental");
+    expect(row.get("a").attributes("href")).toBe("/invoices/drafts/4");
+    expect(asked(fetchMock)).toContain(`GET ${YEAR}`);
+  });
+
+  it("starts an invoice to them from the head and the tab, for the roles that write invoices", async () => {
+    await open("/customers/harbor-pine-dental/invoices", biller);
+    const head = wrapper!.findAll(".bc-head .bc-acts a");
+    expect(head.map((a) => a.text())).toEqual(["Edit", "New invoice"]);
+    expect(head[1]!.attributes("href")).toBe("/invoices/new?customer=harbor-pine-dental");
+    expect(head[1]!.classes()).toContain("btn-primary");
+    expect(wrapper!.get(".card .bc-acts a").attributes("href")).toBe("/invoices/new?customer=harbor-pine-dental");
+    wrapper!.unmount();
+
+    // An admin who writes no invoices has Edit alone; a role that writes them but changes no customers, New invoice.
+    await open("/customers/harbor-pine-dental/invoices", admin);
+    expect(wrapper!.findAll(".bc-head .bc-acts a").map((a) => a.text())).toEqual(["Edit"]);
+    expect(wrapper!.find(".card .bc-acts").exists()).toBe(false);
+    wrapper!.unmount();
+    await open("/customers/harbor-pine-dental", { ...viewer, permissions: [...viewer.permissions, "documents.write"] });
+    expect(wrapper!.findAll(".bc-head .bc-acts a").map((a) => a.text())).toEqual(["New invoice"]);
+  });
+
+  it("starts no invoice to an archived customer", async () => {
+    await open("/customers/harbor-pine-dental/invoices", biller, {
+      [`GET ${HARBOR}`]: { ...harbor, archived_at: "2026-12-07T16:00:00Z" },
+    });
+    expect(wrapper!.findAll(".bc-head .bc-acts a").map((a) => a.text())).toEqual(["Edit"]);
+    expect(wrapper!.find(".card .bc-acts").exists()).toBe(false);
+  });
+
+  it("says when they have no invoices yet", async () => {
+    await open("/customers/harbor-pine-dental/invoices", admin, {
+      [`GET ${INVOICES}`]: invoicePage([], { limit: 20 }),
+      [`GET ${YEAR}`]: invoicePage([], { limit: 1 }),
+    });
+    expect(wrapper!.findAll(".bc-tabs a")[1]!.text()).toBe("Invoices 0");
+    const card = wrapper!.get(".card");
+    expect(card.get("h2").text()).toBe("0 invoices this year");
+    expect(card.get(".bc-empty-title").text()).toBe("No invoices yet");
+    expect(card.text()).toContain("Invoices written to Harbor & Pine Dental are listed here, drafts and sent alike.");
+    expect(card.find("table").exists()).toBe(false);
+  });
+
+  it("titles the card plainly until the year's are counted, and pages through the rest", async () => {
+    const many = Array.from({ length: 20 }, (_, i) => ({ ...listedDraft, id: 100 + i }));
+    let yearAnswered: (r: Response) => void = () => {};
+    await open("/customers/harbor-pine-dental/invoices", admin, {
+      [`GET ${INVOICES}`]: invoicePage(many, { limit: 20, total: 45 }),
+      [`GET ${YEAR}`]: () => new Promise<Response>((resolve) => (yearAnswered = resolve)) as unknown as Response,
+      "GET /admin/invoices?customer=harbor-pine-dental&when=any-time&limit=20&offset=20": invoicePage(
+        many.slice(0, 5),
+        { limit: 20, offset: 20, total: 45 },
+      ),
+    });
+    expect(wrapper!.get(".card h2").text()).toBe("Invoices");
+    expect(wrapper!.findAll(".bc-tabs a")[1]!.text()).toBe("Invoices 45");
+    expect(wrapper!.findAll("tbody tr")).toHaveLength(20);
+    await wrapper!.get('.card button[aria-label="Next page"]').trigger("click");
+    await flushPromises();
+    expect(asked(fetchMock)).toContain(
+      "GET /admin/invoices?customer=harbor-pine-dental&when=any-time&limit=20&offset=20",
+    );
+    expect(wrapper!.findAll("tbody tr")).toHaveLength(5);
+    yearAnswered(new Response(JSON.stringify(invoicePage([], { total: 12 })), { status: 200 }));
+    await flushPromises();
+    expect(wrapper!.get(".card h2").text()).toBe("12 invoices this year");
+  });
+
+  it("counts the year's once for a customer, and again for the next, and starts the next at their first page", async () => {
+    const many = Array.from({ length: 20 }, (_, i) => ({ ...listedDraft, id: 100 + i }));
+    const router = await open("/customers/harbor-pine-dental", admin, {
+      [`GET ${INVOICES}`]: invoicePage(many, { limit: 20, total: 45 }),
+      "GET /admin/customers/juniper-ridge-veterinary": {
+        ...harbor,
+        slug: "juniper-ridge-veterinary",
+        name: "Juniper Ridge Veterinary",
+      },
+      "GET /admin/customers/juniper-ridge-veterinary/activity?limit=20": { items: [] },
+    });
+    const years = () => asked(fetchMock).filter((a) => a.endsWith("&limit=1"));
+    expect(years()).toEqual([]);
+    await router.push("/customers/harbor-pine-dental/invoices");
+    await flushPromises();
+    expect(years()).toEqual([`GET ${YEAR}`]);
+    await router.push("/customers/harbor-pine-dental/notes");
+    await flushPromises();
+    await router.push("/customers/harbor-pine-dental/invoices");
+    await flushPromises();
+    expect(years()).toEqual([`GET ${YEAR}`]);
+    await wrapper!.get('.card button[aria-label="Next page"]').trigger("click");
+    await flushPromises();
+    await router.push("/customers/juniper-ridge-veterinary/invoices");
+    await flushPromises();
+    expect(years()).toEqual([`GET ${YEAR}`, "GET /admin/invoices?customer=juniper-ridge-veterinary&limit=1"]);
+    expect(asked(fetchMock).filter((a) => a.includes("juniper-ridge-veterinary&when"))).toEqual([
+      "GET /admin/invoices?customer=juniper-ridge-veterinary&when=any-time&limit=20&offset=0",
+    ]);
+  });
+
+  it("says when their invoices could not be read", async () => {
+    await open("/customers/harbor-pine-dental/invoices", admin, {
+      [`GET ${INVOICES}`]: () => json({ error: "The database is not answering.", code: "internal_error" }, 500),
+    });
+    expect(wrapper!.get(".alert-danger").text()).toBe("The database is not answering.");
+    expect(wrapper!.find(".card").exists()).toBe(false);
   });
 });
