@@ -22,6 +22,7 @@ afterEach(() => {
 });
 
 const editor: Staff = { ...sam, permissions: ["customers.read", "customers.edit", "records.read", "settings.read"] };
+const biller: Staff = { ...editor, role: "billing", permissions: [...editor.permissions, "documents.write"] };
 const viewer: Staff = { ...sam, role: "viewer", permissions: ["customers.read", "records.read"] };
 const staff: Staff = { ...sam, role: "staff", permissions: ["customers.read", "customers.edit"] };
 
@@ -44,6 +45,14 @@ async function open(at: string, me: Staff): Promise<Router> {
           { path: "customers", name: "admin-customers", component: Page, meta: { title: "customers.title" } },
           { path: "products", name: "admin-products", component: Page, meta: { title: "products.title" } },
           { path: "products/:slug", name: "admin-product", component: Page, meta: { title: "products.title" } },
+          { path: "invoices", name: "admin-invoices", component: Page, meta: { title: "invoices.title" } },
+          { path: "invoices/new", name: "admin-invoice-new", component: Page, meta: { title: "invoices.newTitle" } },
+          {
+            path: "invoices/drafts/:id",
+            name: "admin-invoice-draft",
+            component: Page,
+            meta: { title: "invoices.draftTitle" },
+          },
           {
             path: "customers/new",
             name: "admin-customer-new",
@@ -111,6 +120,8 @@ describe("admin's bar", () => {
     expect(item.attributes("href")).toBe("/customers/new");
     expect(item.find(".bc-kbd").attributes("aria-hidden")).toBe("true");
 
+    expect(menu.findAll("a.dropdown-item")).toHaveLength(1);
+
     // Closed, a key does nothing.
     await button.trigger("keydown", { key: "c" });
     await flushPromises();
@@ -126,6 +137,24 @@ describe("admin's bar", () => {
     await flushPromises();
     expect(router.currentRoute.value.name).toBe("admin-customer-new");
     expect(button.attributes("aria-expanded")).toBe("false");
+  });
+
+  it("has Invoice first in the New menu for the roles that write invoices, which I makes", async () => {
+    const router = await open("/", biller);
+    const button = wrapper!.find(".bc-top .btn-primary");
+    const items = wrapper!.findAll(".bc-new-menu a.dropdown-item");
+    expect(items.map((a) => a.text())).toEqual(["InvoiceI", "CustomerC"]);
+    expect(items[0]!.attributes("href")).toBe("/invoices/new");
+    expect(items[0]!.find(".bi-receipt").exists()).toBe(true);
+    await button.trigger("click");
+    await button.trigger("keydown", { key: "i" });
+    await flushPromises();
+    expect(router.currentRoute.value.name).toBe("admin-invoice-new");
+  });
+
+  it("has only Invoice in the New menu for a role that writes invoices but adds no customers", async () => {
+    await open("/", { ...viewer, role: "billing", permissions: ["customers.read", "documents.write"] });
+    expect(wrapper!.findAll(".bc-new-menu a.dropdown-item").map((a) => a.text())).toEqual(["InvoiceI"]);
   });
 
   it("has no New menu for a role that may make nothing, and the account pill moves over", async () => {
@@ -154,6 +183,21 @@ describe("admin's rail", () => {
     await router.push("/");
     await flushPromises();
     expect(link("Customers")!.attributes("aria-current")).toBeUndefined();
+  });
+
+  it("has Invoices after Customers for every role that may see customers, marked with a draft open", async () => {
+    const router = await open("/invoices/drafts/4", viewer);
+    const billing = wrapper!.findAll(".bc-admin-rail .bc-rail-link").map((a) => a.text());
+    expect(billing.slice(1, 3)).toEqual(["Customers", "Invoices"]);
+    expect(link("Invoices")!.attributes("href")).toBe("/invoices");
+    expect(link("Invoices")!.find(".bi-receipt").exists()).toBe(true);
+    expect(link("Invoices")!.attributes("aria-current")).toBe("page");
+    await router.push("/invoices");
+    await flushPromises();
+    expect(link("Invoices")!.attributes("aria-current")).toBe("page");
+    await router.push("/customers");
+    await flushPromises();
+    expect(link("Invoices")!.attributes("aria-current")).toBeUndefined();
   });
 
   it("has Products under Work for every role that may see customers, marked with a product open", async () => {
@@ -191,5 +235,6 @@ describe("admin's rail", () => {
     await open("/", { ...sam, permissions: [] });
     expect(wrapper!.findAll(".bc-admin-rail .bc-rail-group")).toHaveLength(0);
     expect(link("Customers")).toBeUndefined();
+    expect(link("Invoices")).toBeUndefined();
   });
 });

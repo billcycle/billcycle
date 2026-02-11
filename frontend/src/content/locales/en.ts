@@ -64,6 +64,7 @@ export const en = {
     homePage: "Home",
     billing: "Billing",
     customers: "Customers",
+    invoices: "Invoices",
     work: "Work",
     products: "Products",
     records: "Records",
@@ -72,6 +73,7 @@ export const en = {
     // The bar's New button, and its menu of what can be made, each with the key that makes it while the menu is open.
     new: "New",
     create: "Create",
+    newInvoice: "Invoice",
     newCustomer: "Customer",
     breadcrumb: "Breadcrumb",
     settings: "Settings",
@@ -328,6 +330,7 @@ export const en = {
     noSubscriptions: "No subscriptions yet",
     billed: "Billed and collected",
     billedEmpty: "Invoices you send, and the ones subscriptions send for you, show here with what they bring in.",
+    newInvoice: "New invoice",
     attention: "Needs attention",
     attentionNone: "Nothing needs you",
     attentionEmpty: "Failed charges, overdue invoices and bounced emails land here.",
@@ -358,7 +361,13 @@ export const en = {
     // One customer's page.
     sections: "Sections",
     overview: "Overview",
+    invoices: "Invoices",
     notes: "Notes",
+    newInvoice: "New invoice",
+    // The Invoices tab: "3 invoices this year" over every invoice they have, the latest dated first.
+    invoicesYear: "{n} invoices this year | {n} invoice this year | {n} invoices this year",
+    noInvoices: "No invoices yet",
+    noInvoicesMore: "Invoices written to {name} are listed here, drafts and sent alike.",
     // In the line under the name: "customer since Dec 2026".
     since: "customer since {date}",
     edit: "Edit",
@@ -409,6 +418,17 @@ export const en = {
       note_added: "{who} wrote a note: “{note}”",
       note_pinned: "{who} pinned a note: “{note}”",
       note_unpinned: "{who} unpinned a note: “{note}”",
+      // A draft invoice, by what it comes to, and by what it is for when it says.
+      invoices: {
+        draft_made: "{who} drafted an invoice for {total}",
+        draft_changed: "{who} changed a draft invoice for {total}",
+        draft_deleted: "{who} deleted a draft invoice for {total}",
+      },
+      invoicesTitled: {
+        draft_made: "{who} drafted “{title}”, an invoice for {total}",
+        draft_changed: "{who} changed “{title}”, a draft invoice for {total}",
+        draft_deleted: "{who} deleted “{title}”, a draft invoice for {total}",
+      },
       // An action these words do not know yet, by its name.
       other: "{who}: {action}",
     },
@@ -574,6 +594,176 @@ export const en = {
     archivedToast: "{name} is archived.",
     archivedToastMore: "Show archived lists it, to bring it back.",
     restored: "{name} is back on the price list.",
+  },
+
+  // ---- invoices: the list of them, the editor a draft is written in, and the sheet it prints as
+  invoices: {
+    title: "Invoices",
+    new: "New invoice",
+    // Under the title: "14 invoices this year".
+    count: "{n} invoices this year | {n} invoice this year | {n} invoices this year",
+    tabs: "Invoices by status",
+    all: "All",
+    drafts: "Drafts",
+    find: "Find an invoice or a customer",
+    customer: "Customer",
+    allCustomers: "All customers",
+    when: "When",
+    // The periods a list covers, by the day each invoice is dated, by the names the API gives them.
+    periods: {
+      "this-year": "This year",
+      "last-30-days": "Last 30 days",
+      "last-quarter": "Last quarter",
+      "last-year": "Last year",
+      "any-time": "Any time",
+    },
+    // The list's columns. A draft has no number until it is sent, and is due nothing until then.
+    invoice: "Invoice",
+    issued: "Issued",
+    due: "Due",
+    total: "Total",
+    balance: "Balance",
+    status: "Status",
+    noNumber: "No number yet",
+    nothing: "—",
+    // Where an invoice stands, by the status the API gives.
+    statuses: {
+      draft: "Draft",
+    },
+    none: "No invoices yet",
+    noneMore: "Write one, and it is kept as a draft until it is sent.",
+    noMatch: "Nothing here matches. Try other filters.",
+    // Under a search: "2 invoices match “hosting”, by number, title, customer or total".
+    matched:
+      "{n} invoices match “{q}”, by number, title, customer or total | {n} invoice matches “{q}”, by number, title, customer or total | {n} invoices match “{q}”, by number, title, customer or total",
+
+    // ---- the editor
+    newTitle: "New invoice",
+    draftTitle: "Draft invoice",
+    draftCrumb: "Draft",
+    // Under the title: "Kestrel Law · Website redesign · no number until it is sent", the customer a link to them.
+    noNumberYet: "No number until it is sent",
+    draftSub: "{customer} · {title} · no number until it is sent",
+    draftSubUntitled: "{customer} · no number until it is sent",
+    views: "Edit or preview",
+    edit: "Edit",
+    preview: "Preview",
+    saveDraft: "Save draft",
+    saved: "Draft saved.",
+    // The menu beside Save draft, of what is done less often.
+    more: "More",
+    deleteDraft: "Delete draft",
+    deleteTitle: "Delete this draft?",
+    deleteBody: "It has no number yet, so no number is skipped. Activity keeps a line saying it was deleted.",
+    keep: "Keep it",
+    deleted: "Draft deleted.",
+    // Bill to.
+    billTo: "Bill to",
+    customerLabel: "Customer",
+    chooseCustomer: "Choose a customer",
+    sendTo: "Send to",
+    sendToAdd: "Add a recipient",
+    sendToWaits: "Filled in with the customer",
+    titleLabel: "Title",
+    optional: "(optional)",
+    titlePlaceholder: "What it is for, printed on the invoice",
+    issueDate: "Issue date",
+    terms: "Terms",
+    dueLabel: "Due",
+    number: "Number",
+    numberHelp: "Given when it is sent",
+    // The lines.
+    lines: "Lines",
+    linesSub:
+      "Drag to reorder. Products bring their price, and whether they are taxable; {name}’s address sets the rate.",
+    linesSubNoCustomer:
+      "Drag to reorder. Products bring their price, and whether they are taxable; the customer’s address sets the rate.",
+    linesSubOneRate: "Drag to reorder. Products bring their price, and whether they are taxable.",
+    item: "Item",
+    itemPlaceholder: "Product, service or description",
+    details: "Details",
+    detailsPlaceholder: "Details, printed under the item",
+    qty: "Qty",
+    quantity: "Quantity",
+    rate: "Rate",
+    tax: "Tax",
+    taxable: "Taxable",
+    notTaxable: "Not taxable",
+    amount: "Amount",
+    remove: "Remove the line",
+    removeHead: "Remove",
+    // The handle a line is dragged by, which the arrow keys move as well, and what a screen reader hears once it has.
+    move: "Move line {n}: drag it, or press the up or down arrow",
+    moved: "Line {n} of {total}.",
+    // A discount: what it is for, how much it takes off, and whether that is a percent or an amount.
+    discount: "Discount",
+    discountOff: "How much is taken off",
+    discountBy: "Taken off as",
+    byPercent: "%",
+    // What a line comes to before it is worked out: what it is for, or how many and at what, is still to be typed.
+    notYet: "—",
+    // What was typed and cannot be read.
+    quantityUnread: "Type a quantity, such as 1 or 2.5.",
+    priceUnread: "Type the rate as a number, such as {example}.",
+    percentUnread: "Type a percent, such as 10 or 12.5.",
+    amountUnread: "Type the amount as a number, such as {example}.",
+    // Add a line, and its menu.
+    addLine: "Add a line",
+    findProduct: "Find a product or service",
+    products: "Products and services",
+    // A product in the menu: "HW-7020 · $620.00 each · taxed".
+    productEach: "{price} each",
+    productPer: "{price} / {unit}",
+    taxed: "taxed",
+    noProducts: "No product in {currency} matches.",
+    noProductsYet: "No products in {currency} yet.",
+    discountMore: "A percent or an amount, off everything above it",
+    blankLine: "Blank line",
+    addDiscount: "Add a discount",
+    // The totals under the lines. Before a customer is chosen, the tax waits for their address.
+    subtotal: "Subtotal",
+    salesTax: "Sales tax",
+    fromAddress: "From the customer’s address",
+    noTaxable: "No taxable lines",
+    // Notes.
+    notes: "Notes",
+    note: "Note to the customer",
+    notePlaceholder: "Printed under the lines",
+    termsText: "Terms",
+    termsTextHelp: "Written from the terms, until it is changed for this invoice.",
+    termsTextTyped: "Changed for this invoice. Emptied, it is written from the terms again.",
+    // The terms in words, as an invoice prints them unless they were changed: "Payment is due within 15 days."
+    termsWords: "Payment is due within {n} days. | Payment is due within {n} day. | Payment is due within {n} days.",
+    termsNow: "Payment is due on receipt.",
+    // Preview.
+    previewWaits: "Choose a customer to see the invoice as they will.",
+    // The sheet: an invoice as the customer reads it, in their language.
+    sheet: {
+      word: "Invoice",
+      number: "Invoice",
+      date: "Date",
+      due: "Due",
+      terms: "Terms",
+      billTo: "Bill to",
+      for: "For",
+      taxId: "Tax ID {id}",
+      description: "Description",
+      qty: "Qty",
+      rate: "Rate",
+      tax: "Tax",
+      amount: "Amount",
+      subtotal: "Subtotal",
+      // A tax on what it is charged on: "Vermont sales tax 6% on $1,116.00".
+      taxOn: "{tax} on {base}",
+      total: "Total",
+      balanceDue: "Balance due",
+      paying: "Paying",
+      byCheck: "Checks to {name}, at the address above.",
+      questions: "Questions",
+      // The foot of each page: "Fjord Works · Invoice INV-2026-0142 · Page 1 of 1".
+      foot: "{seller} · Invoice {number} · Page {page} of {pages}",
+      footNoNumber: "{seller} · Invoice · Page {page} of {pages}",
+    },
   },
 
   // ---- your profile
@@ -1115,6 +1305,7 @@ export const en = {
     matchedIn: {
       sign_ins: "in sign-ins",
       settings: "in settings",
+      invoices: "about invoices",
       customers: "about customers",
       products: "about products",
     },
@@ -1130,6 +1321,7 @@ export const en = {
     areas: {
       sign_ins: "Sign-ins",
       settings: "Settings",
+      invoices: "Invoices",
       customers: "Customers",
       products: "Products",
       other: "Other",
@@ -1168,6 +1360,12 @@ export const en = {
         note_added: "wrote a note about {customer}",
         note_pinned: "pinned a note about {customer}",
         note_unpinned: "unpinned a note about {customer}",
+      },
+      // A draft invoice, named by whom it is to, as they are now.
+      invoices: {
+        draft_made: "drafted an invoice for {customer}",
+        draft_changed: "changed a draft invoice for {customer}",
+        draft_deleted: "deleted a draft invoice for {customer}",
       },
       // A product is named as it is now, and called a product where its name alone could read as something else:
       // "added the product IT support".
@@ -1212,6 +1410,9 @@ export const en = {
       startsOn: "From {date}",
       // A product's price changed, as the product's form says the price it had: "Was $79.00, now $85.00".
       price: "Was {before}, now {after}",
+      // What a draft invoice is for, beside what it comes to, and what it came to before a change.
+      title: "“{title}”",
+      totalChanged: "Was {before}, now {after}",
       // The numbers a raise passed over.
       skipped: "{first} to {last} skipped on purpose",
       skippedOne: "{first} skipped on purpose",
@@ -1301,6 +1502,7 @@ export const en = {
       rate: "Rate",
       defaultRate: "Default rate",
       price: "Price",
+      total: "Total",
       nextNumber: "Next number",
       before: "Before",
       after: "After",

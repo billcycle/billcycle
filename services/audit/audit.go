@@ -79,6 +79,12 @@ func Product(id uint64) Subject {
 	return Subject{Kind: models.SubjectProduct, ID: id}
 }
 
+// Invoice is an invoice as the subject of an entry, which concerns the
+// customer it is to.
+func Invoice(id, customerID uint64) Subject {
+	return Subject{Kind: models.SubjectInvoice, ID: id, CustomerID: customerID}
+}
+
 type requestKey struct{}
 
 // request is where a request came from, as the entries recorded during it are

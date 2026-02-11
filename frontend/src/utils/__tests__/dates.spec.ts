@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  addDays,
   calendarDay,
   dayAndTime,
   dayHeading,
@@ -39,6 +40,14 @@ describe("times as the pages write them", () => {
     expect(calendarDay("2026-12-20", now)).toBe("Dec 20");
     expect(calendarDay("2027-01-01", now)).toBe("Jan 1, 2027");
     expect(calendarDay("2025-12-31", now)).toBe("Dec 31, 2025");
+  });
+
+  it("count days on from a day the server sends as a date alone, across months and years, wherever the browser is", () => {
+    expect(addDays("2026-12-07", 15)).toBe("2026-12-22");
+    expect(addDays("2026-12-07", 0)).toBe("2026-12-07");
+    expect(addDays("2026-12-20", 30)).toBe("2027-01-19");
+    expect(addDays("2028-02-15", 14)).toBe("2028-02-29");
+    expect(addDays("2026-03-01", -1)).toBe("2026-02-28");
   });
 
   it("say today and yesterday in words", () => {

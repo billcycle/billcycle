@@ -53,6 +53,7 @@ async function open(answer: Home | Response, me: Staff = admin) {
       { path: "/settings/general", name: "admin-settings-general", component: Blank },
       { path: "/settings/mail", name: "admin-settings-mail", component: Blank },
       { path: "/settings/team", name: "admin-settings-team", component: Blank },
+      { path: "/invoices/new", name: "admin-invoice-new", component: Blank },
     ],
   });
   await router.push("/");
@@ -155,6 +156,7 @@ describe("admin's home, on the first day", () => {
   });
 
   it("says how each card fills, with no way on to a page not built", async () => {
+    // This Admin writes no invoices, so the Billed card offers no New invoice.
     const w = await open(home());
     const cards = w
       .findAll(".card")
@@ -169,6 +171,13 @@ describe("admin's home, on the first day", () => {
       ["Needs attention", "Nothing needs you", "Failed charges, overdue invoices and bounced emails land here."],
     ]);
     expect(w.findAll(".bc-empty .btn")).toHaveLength(0);
+  });
+
+  it("offers a New invoice in the Billed card to a role that writes invoices", async () => {
+    const w = await open(home(), { ...billing, permissions: [...billing.permissions, "documents.write"] });
+    const make = w.findAll(".bc-empty .btn");
+    expect(make.map((b) => [b.text(), b.attributes("href")])).toEqual([["New invoice", "/invoices/new"]]);
+    expect(make[0]!.element.closest(".card")!.querySelector("h2")!.textContent).toBe("Billed and collected");
   });
 
   it("says why when the page cannot be read", async () => {

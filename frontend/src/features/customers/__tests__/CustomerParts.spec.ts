@@ -199,6 +199,34 @@ describe("what happened with a customer", () => {
     expect(items[0]!.find(".when").text()).toMatch(/^\p{Lu}.*, \d{1,2}:\d{2}\s[AP]M$/u);
   });
 
+  it("says a draft invoice by what it comes to, and by what it is for when it says, a deletion in amber", () => {
+    const wrapper = mount(CustomerActivity, {
+      props: {
+        entries: [
+          entry(5, "invoices.draft_deleted", { details: { title: "", total: 50_000, currency: "USD" } }),
+          entry(4, "invoices.draft_changed", {
+            details: { title: "Website care, December", total: 103_869, total_before: 100_800, currency: "USD" },
+          }),
+          entry(3, "invoices.draft_made", { details: { title: "", total: 62_000, currency: "EUR" } }),
+          entry(2, "invoices.draft_made", { details: { title: "Hosting", total: "lots", currency: "USD" } }),
+          entry(1, "invoices.sent", { details: { title: "Hosting" } }),
+        ],
+      },
+    });
+    const items = wrapper.findAll("li");
+    const said = (li: (typeof items)[number]): string =>
+      li.text().replace(li.find(".when").text(), "").replace(/\s+/g, " ").trim();
+    expect(items.map(said)).toEqual([
+      "Sam Ortiz deleted a draft invoice for $500.00",
+      "Sam Ortiz changed “Website care, December”, a draft invoice for $1,038.69",
+      "Sam Ortiz drafted an invoice for €620.00",
+      // A total it cannot read is left out rather than guessed.
+      "Sam Ortiz drafted “Hosting”, an invoice for",
+      "Sam Ortiz: invoices.sent",
+    ]);
+    expect(items.map((li) => li.classes().join(" "))).toEqual(["warn", "", "", "", ""]);
+  });
+
   it("says a change that names no fields, and a note entry without its note, with what it has", () => {
     const wrapper = mount(CustomerActivity, {
       props: { entries: [entry(2, "customers.note_added", { details: { note: 12 } }), entry(1, "customers.changed")] },

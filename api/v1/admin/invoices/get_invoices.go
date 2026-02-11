@@ -1,0 +1,60 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package invoices
+
+import (
+	"github.com/gin-gonic/gin"
+
+	"github.com/billcycle/billcycle/middlewares/response"
+	invsvc "github.com/billcycle/billcycle/services/invoices"
+)
+
+// getInvoices lists the invoices, the latest dated first. status is draft,
+// or left out for every invoice; customer is a customer's slug; q is found
+// in the number, what the invoice is for or the customer's name, or is its
+// total; when is this-year (the default), last-30-days, last-quarter,
+// last-year or any-time. With the page come the tabs' counts, which follow
+// every filter but the status, and the customers the Customer filter offers.
+func (h *Handler) getInvoices(c *gin.Context) {
+	limit, offset := response.PageParams(c)
+	ctx := c.Request.Context()
+	o := invsvc.ListOptions{
+		Status: c.Query("status"), Customer: c.Query("customer"), Query: c.Query("q"), When: c.Query("when"),
+		Limit: limit, Offset: offset,
+	}
+	list, total, err := h.invoices.List(ctx, o)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	counts, err := h.invoices.Counts(ctx, o)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	with, err := h.invoices.Customers(ctx)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	items := make([]listedResponse, 0, len(list))
+	for i := range list {
+		items = append(items, newListedResponse(&list[i]))
+	}
+	response.OK(c, invoicesResponse{
+		Page:      response.Page[listedResponse]{Items: items, Total: total, Limit: limit, Offset: offset},
+		Counts:    countsResponse{All: counts.All, Draft: counts.Draft, ThisYear: counts.ThisYear},
+		Customers: customersOf(with),
+	})
+}

@@ -33,6 +33,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -168,6 +169,25 @@ func (s *Service) Counts(ctx context.Context) ([]Count, error) {
 		out = append(out, countOf(rolled(c, year, v.Invoicing.RestartEachYear)))
 	}
 	return out, nil
+}
+
+// NextNumber is the number the next document of the kind named takes, as
+// the count and the form stand now, for an editor to show before the
+// document is issued: another document issued first takes it instead.
+// Reading writes nothing.
+func (s *Service) NextNumber(ctx context.Context, name string) (string, error) {
+	k, err := kindNamed(name)
+	if err != nil {
+		return "", err
+	}
+	counts, err := s.Counts(ctx)
+	if err != nil {
+		return "", err
+	}
+	// Counts are in the kinds' order, every kind among them.
+	c := counts[slices.Index(Kinds(), k.name)]
+	form, digits := k.form(s.settings.Current().Invoicing)
+	return Format(form, digits, c.Year, c.Next), nil
 }
 
 // Raise moves the count of the kind named up to next, the place the next

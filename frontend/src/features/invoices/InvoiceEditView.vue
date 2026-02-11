@@ -1,0 +1,904 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<script setup lang="ts">
+import { computed, onBeforeUnmount, reactive, ref, useId, useTemplateRef, watch } from "vue";
+import { I18nT, useI18n } from "vue-i18n";
+import { RouterLink, useRoute, useRouter } from "vue-router";
+
+import { errorMessage, isRefusal, refusedField } from "@/api/http";
+import BaseModal from "@/components/BaseModal.vue";
+import PageHead from "@/components/PageHead.vue";
+import StatusBadge from "@/components/StatusBadge.vue";
+import { useAction } from "@/composables/useAction";
+import { useLoad } from "@/composables/useLoad";
+import { usePageCrumb } from "@/composables/usePageCrumb";
+import { usePageTitle } from "@/composables/usePageTitle";
+import { getCustomer, type Customer } from "@/features/customers/api";
+import RecipientsField from "@/features/customers/components/RecipientsField.vue";
+import {
+  createDraft,
+  deleteDraft,
+  getChoices,
+  getDraft,
+  saveDraft,
+  workOut,
+  type Draft,
+  type InvoiceForm,
+  type Line,
+  type Worked,
+} from "@/features/invoices/api";
+import AddLineMenu from "@/features/invoices/components/AddLineMenu.vue";
+import InvoiceSheet from "@/features/invoices/components/InvoiceSheet.vue";
+import LinesEditor from "@/features/invoices/components/LinesEditor.vue";
+import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
+import { asked, blankRow, discountRow, productRow, readRow, rowOf, type Row } from "@/features/invoices/lines";
+import type { SheetInvoice } from "@/features/invoices/sheet";
+import type { Product } from "@/features/products/api";
+import { useToastsStore } from "@/stores/toasts";
+import { addDays } from "@/utils/dates";
+import { money } from "@/utils/money";
+
+// Writing an invoice, at /invoices/new, or finishing a draft, at /invoices/drafts/{id}: who it is to and what it is
+// for, its lines, and its notes, with the totals worked out by the server as the lines are typed, so that what the
+// page shows is what will be kept, to the cent. Preview shows it as the customer will read it, given the number it
+// takes when it is sent. Save draft keeps it as it is; a draft kept can be deleted, from More. A draft has no number,
+// so deleting one skips none.
+//
+// Choosing the customer fills in where the invoice goes, their terms and their currency, which the lines are priced
+// in. The due day follows the issue day and the terms until a day is typed in it, and the terms printed at the foot
+// are written from the terms until they are changed for this invoice; choosing other terms makes the due day follow
+// them again. /invoices/new?customer={slug}, as a customer's page leads here, starts with that customer chosen.
+//
+// What the totals need (the customer, the issue day and the lines complete enough to be worked out) is sent a moment
+// after it changes; a problem with the rest, such as an address that is not one, waits for Save rather than stopping
+// the totals. What the server refuses is said under the field it names until that field is changed.
+//
+// The drawing's Send, PO number, project time, How they can pay, Autopay and Reminders join as each is built; and with
+// Send, the email and what sending does beside the preview.
+const { t, locale } = useI18n();
+const route = useRoute();
+const router = useRouter();
+const toasts = useToastsStore();
+const words = useInvoiceWords();
+const ids = {
+  customer: useId(),
+  sendTo: useId(),
+  title: useId(),
+  issued: useId(),
+  terms: useId(),
+  due: useId(),
+  number: useId(),
+  numberHelp: useId(),
+  note: useId(),
+  termsText: useId(),
+  termsTextHelp: useId(),
+};
+
+const id = computed(() => (route.name === "admin-invoice-draft" ? Number(route.params.id) : 0));
+const editing = computed(() => id.value > 0);
+// In Preview the form is hidden rather than taken away, so that Save draft still reads its rows. It is hidden with
+// d-none: v-show's display: none would lose to the d-grid it is laid out with, which is !important.
+const previewing = computed(() => route.query.view === "preview");
+
+const choices = useLoad(() => getChoices());
+// The draft as it was last kept, which the head says; null for a new invoice, and while it is read.
+const draft = ref<Draft | null>(null);
+const loadError = ref("");
+const ready = computed(() => choices.data.value !== null && (!editing.value || draft.value !== null));
+
+const form = reactive({
+  customer: "",
+  sendTo: [] as string[],
+  title: "",
+  issuedOn: "",
+  termsDays: 0,
+  // A due day typed, or "" while it follows the issue day and the terms.
+  dueOn: "",
+  note: "",
+  // The terms as changed for this invoice, or "" while they are written from the terms.
+  termsText: "",
+});
+const rows = ref<Row[]>([]);
+// The chosen customer, as their page has them: who the sheet is to, their address for the tax's words, and their
+// currency.
+const chosen = ref<Customer | null>(null);
+const customerError = ref("");
+
+const currency = computed(
+  () => chosen.value?.currency || draft.value?.currency || choices.data.value?.currency || "USD",
+);
+const dueFollows = computed(() => (form.issuedOn ? addDays(form.issuedOn, form.termsDays) : ""));
+const dueShown = computed(() => form.dueOn || dueFollows.value);
+const termsFollow = computed(() => words.termsWords(form.termsDays));
+const termsShown = computed(() => form.termsText || termsFollow.value);
+
+// A new invoice is dated today, on the terms new customers start with, with one empty line to type on.
+function startNew(): void {
+  const c = choices.data.value!;
+  Object.assign(form, {
+    customer: "",
+    sendTo: [],
+    title: "",
+    issuedOn: c.today,
+    termsDays: c.terms_days,
+    dueOn: "",
+    note: "",
+    termsText: "",
+  });
+  rows.value = [blankRow(locale.value)];
+  chosen.value = null;
+  worked.value = null;
+  const asked = typeof route.query.customer === "string" ? route.query.customer : "";
+  if (asked && c.customers.some((x) => x.slug === asked)) {
+    void choose(asked);
+  }
+}
+
+// fill puts a draft in the form as it was kept, with the totals it was kept with until the server has worked them out
+// again, which also says why there is no tax when there is none: a draft does not keep that, so it stays as the server
+// last said until it says again. A draft kept with no lines has an empty one to type on, as a new invoice has.
+function fill(d: Draft): void {
+  draft.value = d;
+  Object.assign(form, {
+    customer: d.customer.slug,
+    sendTo: [...d.send_to],
+    title: d.title,
+    issuedOn: d.issued_on,
+    termsDays: d.terms_days,
+    dueOn: d.due_on === addDays(d.issued_on, d.terms_days) ? "" : d.due_on,
+    note: d.note,
+    termsText: d.terms_text,
+  });
+  rows.value = d.lines.length > 0 ? d.lines.map((l) => rowOf(l, d.currency, locale.value)) : [blankRow(locale.value)];
+  worked.value = {
+    lines: d.lines.map((l) => l.amount),
+    subtotal: d.subtotal,
+    taxes: d.taxes,
+    tax_total: d.tax_total,
+    total: d.total,
+    none: worked.value?.none ?? "",
+    by: worked.value?.by ?? "",
+    including_tax: worked.value?.including_tax ?? false,
+  };
+  workedKeys.value = d.lines.length > 0 ? rows.value.map((r) => r.key) : [];
+  if (chosen.value?.slug !== d.customer.slug) {
+    chosen.value = null;
+    void readCustomer(d.customer.slug);
+  }
+}
+
+async function readCustomer(slug: string): Promise<Customer | null> {
+  customerError.value = "";
+  try {
+    const c = await getCustomer(slug);
+    if (form.customer === slug) {
+      chosen.value = c;
+    }
+    return c;
+  } catch (e) {
+    if (form.customer === slug) {
+      customerError.value = errorMessage(e);
+    }
+    return null;
+  }
+}
+
+// choose is a customer chosen: the invoice goes where theirs go, on their terms, due as the terms say.
+async function choose(slug: string): Promise<void> {
+  form.customer = slug;
+  chosen.value = null;
+  if (!slug) {
+    customerError.value = "";
+    form.sendTo = [];
+    return;
+  }
+  const c = await readCustomer(slug);
+  if (c && form.customer === slug) {
+    form.sendTo = [...c.send_to];
+    form.termsDays = c.terms_days;
+    form.dueOn = "";
+  }
+}
+
+// The customers a draft can be to, with its own among them when they are archived, so that the field says who it is.
+const customers = computed(() => {
+  const offered = choices.data.value?.customers ?? [];
+  const own = draft.value?.customer;
+  return own && !offered.some((c) => c.slug === own.slug) ? [own, ...offered] : offered;
+});
+// The terms offered, with the draft's own among them when the list has not got it.
+const terms = computed(() => {
+  const days = [...(choices.data.value?.terms ?? [])];
+  if (!days.includes(form.termsDays)) {
+    days.push(form.termsDays);
+    days.sort((a, b) => a - b);
+  }
+  return days;
+});
+
+function chooseTerms(days: number): void {
+  form.termsDays = days;
+  form.dueOn = "";
+}
+function typeDue(day: string): void {
+  form.dueOn = day === dueFollows.value ? "" : day;
+}
+// The terms printed are what is typed in their box, or the terms in words when it is emptied, which the box shows
+// again once it is left rather than while it is being typed in.
+const termsTyping = ref<string | null>(null);
+function typeTerms(text: string): void {
+  termsTyping.value = text;
+  form.termsText = text.trim() === termsFollow.value || text.trim() === "" ? "" : text;
+}
+
+// ---- the totals, worked out as the lines are typed
+const worked = ref<Worked | null>(null);
+// The rows the totals were worked out for, by their keys, in the order they were sent.
+const workedKeys = ref<number[]>([]);
+// What each line comes to, as last worked out. A line with nothing typed on it comes to nothing, as the drawing's new
+// invoice has it; one that cannot be worked out yet is a dash until it can.
+const amounts = computed(() =>
+  rows.value.map((r) => {
+    const at = workedKeys.value.indexOf(r.key);
+    if (at >= 0 && worked.value) {
+      return worked.value.lines[at] ?? null;
+    }
+    return r.kind === "item" && readRow(r, currency.value, locale.value).blank ? 0 : null;
+  }),
+);
+
+// What the totals need, and nothing else: the customer, for their rates; the issue day, for the rates on it; and
+// the rows complete enough to be worked out. Nothing is asked while the issue day is empty.
+const toWorkOut = computed(() => {
+  if (!ready.value || !form.issuedOn) {
+    return null;
+  }
+  const a = asked(rows.value, currency.value, locale.value);
+  const sent: InvoiceForm = {
+    customer: form.customer,
+    send_to: [],
+    title: "",
+    issued_on: form.issuedOn,
+    terms_days: form.termsDays,
+    due_on: "",
+    note: "",
+    terms_text: "",
+    lines: a.lines,
+  };
+  return { form: sent, keys: a.rows.map((i) => rows.value[i]!.key) };
+});
+let soon: ReturnType<typeof setTimeout> | undefined;
+let asking: AbortController | null = null;
+async function askNow(): Promise<void> {
+  const ask = toWorkOut.value;
+  if (!ask) {
+    return;
+  }
+  asking?.abort();
+  const mine = new AbortController();
+  asking = mine;
+  try {
+    const w = await workOut(ask.form, mine.signal);
+    if (asking === mine) {
+      worked.value = w;
+      workedKeys.value = ask.keys;
+      workRefusal.value = null;
+    }
+  } catch (e) {
+    if (asking === mine && !mine.signal.aborted) {
+      workRefusal.value = refusalOf(e, ask.keys);
+    }
+  }
+}
+watch(
+  () => JSON.stringify(toWorkOut.value),
+  (_now, before) => {
+    clearTimeout(soon);
+    // The first ask, once the page has what it needs, goes at once; the rest a moment after typing stops.
+    soon = setTimeout(() => void askNow(), before === "null" || before === undefined ? 0 : 300);
+  },
+);
+onBeforeUnmount(() => {
+  clearTimeout(soon);
+  asking?.abort();
+});
+
+// The tax under the subtotal: a line for each rate, or one saying why there is none.
+const taxRows = computed(() => {
+  const w = worked.value;
+  if (!w || w.none === "no_customer" || (w.taxes.length === 0 && !form.customer)) {
+    return [{ label: t("invoices.salesTax"), value: "", quiet: t("invoices.fromAddress") }];
+  }
+  if (w.taxes.length === 0) {
+    const where = { country: chosen.value?.country ?? "", region: chosen.value?.region ?? "" };
+    const why = words.noTax(w.none, where);
+    return why ? [{ label: t("invoices.salesTax"), value: "", quiet: why }] : [];
+  }
+  return w.taxes.map((x) => ({
+    label: words.taxName(x),
+    value: x.base === 0 ? "" : money(x.amount, currency.value, locale.value),
+    quiet: x.base === 0 ? t("invoices.noTaxable") : "",
+  }));
+});
+const subtotal = computed(() => money(worked.value?.subtotal ?? 0, currency.value, locale.value));
+const total = computed(() => money(worked.value?.total ?? 0, currency.value, locale.value));
+
+const linesSub = computed(() => {
+  if (choices.data.value?.tax_by === "one_rate") {
+    return t("invoices.linesSubOneRate");
+  }
+  return chosen.value ? t("invoices.linesSub", { name: chosen.value.name }) : t("invoices.linesSubNoCustomer");
+});
+
+// ---- adding lines
+const editor = useTemplateRef<InstanceType<typeof LinesEditor>>("editor");
+// A product fills in the empty line at the foot, as a new invoice's first is, or else a line of its own.
+function addProduct(p: Product): void {
+  const row = productRow(p, locale.value);
+  const last = rows.value[rows.value.length - 1];
+  if (last && readRow(last, currency.value, locale.value).blank) {
+    rows.value = [...rows.value.slice(0, -1), row];
+  } else {
+    rows.value = [...rows.value, row];
+  }
+}
+function addDiscount(): void {
+  const row = discountRow(t("invoices.discount"));
+  rows.value = [...rows.value, row];
+  void editor.value?.focus(row.key, "off");
+}
+function addBlank(): void {
+  const row = blankRow(locale.value);
+  rows.value = [...rows.value, row];
+  void editor.value?.focus(row.key, "description");
+}
+
+// ---- what the server refused
+// A refusal names the field it is about, and is said under it until what is in the field changes. A line's field is
+// held by the line's key rather than its place, so that the refusal stays with the line when lines move.
+interface Refusal {
+  field: string;
+  key: number;
+  part: string;
+  message: string;
+  seen: string;
+}
+const saveRefusal = ref<Refusal | null>(null);
+const workRefusal = ref<Refusal | null>(null);
+
+// held is what a field holds, as a refusal of it saw it.
+function held(field: string): string {
+  switch (field) {
+    case "customer":
+      return form.customer;
+    case "send_to":
+      return JSON.stringify(form.sendTo);
+    case "title":
+      return form.title;
+    case "issued_on":
+      return form.issuedOn;
+    case "terms_days":
+      return String(form.termsDays);
+    case "due_on":
+      return form.dueOn;
+    case "note":
+      return form.note;
+    case "terms_text":
+      return form.termsText;
+    case "lines":
+      return JSON.stringify(rows.value);
+    default:
+      return "";
+  }
+}
+function refusalOf(e: unknown, keys: number[]): Refusal {
+  const field = refusedField(e);
+  const line = /^lines\.(\d+)\.(\w+)$/.exec(field);
+  if (line) {
+    const key = keys[Number(line[1])] ?? 0;
+    const row = rows.value.find((r) => r.key === key);
+    return { field: "line", key, part: line[2]!, message: errorMessage(e), seen: JSON.stringify(row ?? null) };
+  }
+  return { field, key: 0, part: "", message: errorMessage(e), seen: held(field) };
+}
+function standing(r: Refusal | null): Refusal | null {
+  if (!r) {
+    return null;
+  }
+  if (r.field === "line") {
+    const row = rows.value.find((x) => x.key === r.key);
+    return row && JSON.stringify(row) === r.seen ? r : null;
+  }
+  return held(r.field) === r.seen ? r : null;
+}
+const refusals = computed(() =>
+  [standing(saveRefusal.value), standing(workRefusal.value)].filter((r): r is Refusal => r !== null),
+);
+const fieldError = (field: string): string => refusals.value.find((r) => r.field === field)?.message ?? "";
+const lineError = (key: number, part: string): string =>
+  refusals.value.find((r) => r.field === "line" && r.key === key && r.part === part)?.message ?? "";
+const FIELDS = new Set([
+  "customer",
+  "send_to",
+  "title",
+  "issued_on",
+  "terms_days",
+  "due_on",
+  "note",
+  "terms_text",
+  "lines",
+  "line",
+]);
+const formError = computed(() => {
+  const r = standing(saveRefusal.value);
+  return r && !FIELDS.has(r.field) ? r.message : "";
+});
+const workError = computed(() => {
+  const r = standing(workRefusal.value);
+  return r && !FIELDS.has(r.field) ? r.message : "";
+});
+
+// ---- saving
+const busy = ref(false);
+function sent(lines: Line[]): InvoiceForm {
+  return {
+    customer: form.customer,
+    send_to: form.sendTo,
+    title: form.title,
+    issued_on: form.issuedOn,
+    terms_days: form.termsDays,
+    due_on: form.dueOn,
+    note: form.note,
+    terms_text: form.termsText,
+    lines,
+  };
+}
+
+// save keeps the draft as it is. A number that cannot be read is said under it already, and the save waits until it
+// is changed. The draft as kept is put back in the form when nothing was typed while it was being kept, before a new
+// one's address becomes the draft's, so that the form stays as it is while the address changes.
+async function save(): Promise<void> {
+  const read = rows.value.map((r) => readRow(r, currency.value, locale.value));
+  if (busy.value || !ready.value || read.some((r) => r.unread.length > 0)) {
+    return;
+  }
+  busy.value = true;
+  saveRefusal.value = null;
+  const keys = rows.value.map((r) => r.key);
+  const out = sent(read.map((r) => r.line));
+  const asSent = JSON.stringify([form, rows.value]);
+  try {
+    const kept = editing.value ? await saveDraft(id.value, out) : await createDraft(out);
+    toasts.success(t("invoices.saved"));
+    if (JSON.stringify([form, rows.value]) === asSent) {
+      fill(kept);
+    } else {
+      draft.value = kept;
+    }
+    if (!editing.value) {
+      justMade = kept.id;
+      await router.replace({
+        name: "admin-invoice-draft",
+        params: { id: String(kept.id) },
+        query: previewing.value ? { view: "preview" } : {},
+      });
+    }
+  } catch (e) {
+    saveRefusal.value = refusalOf(e, keys);
+  } finally {
+    busy.value = false;
+  }
+}
+
+// ---- deleting
+// A draft deleted goes back to the list once its window has closed: a window taken away while it closes is left half
+// closed, the page under it held still.
+const confirming = ref(false);
+let deleted = false;
+const deleting = useAction(async () => {
+  await deleteDraft(id.value);
+  deleted = true;
+  toasts.success(t("invoices.deleted"));
+  confirming.value = false;
+});
+function confirmClosed(): void {
+  if (deleted) {
+    void router.push({ name: "admin-invoices" });
+  }
+}
+
+// ---- what the page says of itself
+const heading = computed(() => (editing.value ? t("invoices.draftTitle") : t("invoices.newTitle")));
+usePageTitle(heading);
+usePageCrumb(() => (editing.value ? t("invoices.draftCrumb") : ""));
+
+const views = computed(() => {
+  const keep = { ...route.query };
+  delete keep.view;
+  return [
+    { id: false, label: t("invoices.edit"), query: keep },
+    { id: true, label: t("invoices.preview"), query: { ...keep, view: "preview" } },
+  ];
+});
+
+// The sheet, as Preview shows it: the draft as it stands, given the number it takes when it is sent, its lines as the
+// server last worked them out.
+const sheet = computed<SheetInvoice | null>(() => {
+  const w = worked.value;
+  const ch = choices.data.value;
+  if (!w || !ch) {
+    return null;
+  }
+  const lines = workedKeys.value.flatMap((key, i) => {
+    const r = rows.value.find((x) => x.key === key);
+    if (!r) {
+      return [];
+    }
+    const l = readRow(r, currency.value, locale.value).line;
+    return [{ ...l, amount: w.lines[i] ?? 0 }];
+  });
+  return {
+    number: ch.next_number,
+    issued_on: form.issuedOn,
+    due_on: dueShown.value,
+    terms_days: form.termsDays,
+    title: form.title,
+    note: form.note,
+    terms_text: termsShown.value,
+    currency: currency.value,
+    lines,
+    taxes: w.taxes,
+    subtotal: w.subtotal,
+    total: w.total,
+  };
+});
+
+// ---- reading what the page needs
+// This runs as the page is set up, so it comes after everything it touches.
+// The draft just made is in the form already: its address changing to the draft's reads nothing.
+let justMade = 0;
+watch(
+  id,
+  async (now) => {
+    if (now !== 0 && now === justMade) {
+      justMade = 0;
+      return;
+    }
+    draft.value = null;
+    worked.value = null;
+    loadError.value = "";
+    saveRefusal.value = null;
+    workRefusal.value = null;
+    if (!choices.data.value) {
+      await choices.load();
+    }
+    if (id.value !== now) {
+      return;
+    }
+    if (now === 0) {
+      if (choices.data.value) {
+        startNew();
+      }
+      return;
+    }
+    try {
+      const d = await getDraft(now);
+      if (id.value === now) {
+        fill(d);
+      }
+    } catch (e) {
+      if (!isRefusal(e, "not_found")) {
+        loadError.value = errorMessage(e);
+        return;
+      }
+      // A draft nobody has, or one sent since, is the not-found page, at the address asked for.
+      await router.replace({
+        name: "admin-not-found",
+        params: { pathMatch: route.path.slice(1).split("/") },
+        query: route.query,
+        hash: route.hash,
+      });
+    }
+  },
+  { immediate: true },
+);
+</script>
+
+<template>
+  <PageHead :title="heading">
+    <template #title>
+      <span>{{ heading }}</span>
+      <StatusBadge v-if="editing">{{ words.status("draft") }}</StatusBadge>
+    </template>
+    <template #sub>
+      <I18nT v-if="draft" :keypath="draft.title ? 'invoices.draftSub' : 'invoices.draftSubUntitled'" scope="global">
+        <template #customer>
+          <RouterLink
+            :to="{ name: 'admin-customer', params: { slug: draft.customer.slug } }"
+            class="fw-semibold link-body-emphasis"
+            >{{ draft.customer.name }}</RouterLink
+          >
+        </template>
+        <template #title>{{ draft.title }}</template>
+      </I18nT>
+      <template v-else-if="!editing">{{ t("invoices.noNumberYet") }}</template>
+    </template>
+    <template #actions>
+      <button type="button" class="btn btn-outline-secondary" :disabled="!ready || busy" @click="save">
+        {{ t("invoices.saveDraft") }}
+      </button>
+      <div v-if="editing" class="dropdown">
+        <button
+          type="button"
+          class="btn btn-outline-secondary"
+          data-bs-toggle="dropdown"
+          aria-expanded="false"
+          :title="t('invoices.more')"
+          :aria-label="t('invoices.more')"
+          :disabled="!ready"
+        >
+          <i class="bi bi-three-dots" aria-hidden="true"></i>
+        </button>
+        <ul class="dropdown-menu dropdown-menu-end">
+          <li>
+            <button
+              type="button"
+              class="dropdown-item d-flex align-items-center gap-2 text-danger"
+              @click="confirming = true"
+            >
+              <i class="bi bi-trash" aria-hidden="true"></i>{{ t("invoices.deleteDraft") }}
+            </button>
+          </li>
+        </ul>
+      </div>
+    </template>
+  </PageHead>
+  <div class="border-bottom mb-4">
+    <nav class="nav nav-underline bc-tabs" :aria-label="t('invoices.views')">
+      <RouterLink
+        v-for="view in views"
+        :key="view.label"
+        :to="{ query: view.query }"
+        replace
+        class="nav-link"
+        :class="{ active: view.id === previewing }"
+        :aria-current="view.id === previewing ? 'page' : undefined"
+      >
+        {{ view.label }}
+      </RouterLink>
+    </nav>
+  </div>
+  <div v-if="loadError || choices.error.value" class="alert alert-danger" role="alert">
+    {{ loadError || choices.error.value }}
+  </div>
+  <div v-if="formError" class="alert alert-danger" role="alert">{{ formError }}</div>
+
+  <template v-if="ready && choices.data.value">
+    <form :class="previewing ? 'd-none' : 'd-grid'" class="gap-4" novalidate @submit.prevent="save">
+      <div class="card">
+        <div class="card-header">
+          <div class="min-w-0">
+            <h2>{{ t("invoices.billTo") }}</h2>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="row g-3">
+            <div class="col-md-6 col-xl-4">
+              <label class="form-label" :for="ids.customer">
+                {{ t("invoices.customerLabel") }} <span class="text-danger" aria-hidden="true">*</span>
+              </label>
+              <select
+                :id="ids.customer"
+                :value="form.customer"
+                class="form-select"
+                :class="{ 'is-invalid': fieldError('customer') || customerError }"
+                required
+                @change="choose(($event.target as HTMLSelectElement).value)"
+              >
+                <option value="">{{ t("invoices.chooseCustomer") }}</option>
+                <option v-for="c in customers" :key="c.slug" :value="c.slug">{{ c.name }}</option>
+              </select>
+              <div v-if="fieldError('customer') || customerError" class="invalid-feedback">
+                {{ fieldError("customer") || customerError }}
+              </div>
+            </div>
+            <div class="col-md-6 col-xl-4">
+              <label class="form-label" :for="ids.sendTo">{{ t("invoices.sendTo") }}</label>
+              <RecipientsField
+                :id="ids.sendTo"
+                v-model="form.sendTo"
+                :label="t('invoices.sendTo')"
+                :placeholder="form.customer ? t('invoices.sendToAdd') : t('invoices.sendToWaits')"
+                :invalid="fieldError('send_to') !== ''"
+              />
+              <div v-if="fieldError('send_to')" class="invalid-feedback d-block">{{ fieldError("send_to") }}</div>
+            </div>
+            <div class="col-md-12 col-xl-4">
+              <label class="form-label" :for="ids.title">
+                {{ t("invoices.titleLabel") }}
+                <span class="text-body-secondary fw-normal">{{ t("invoices.optional") }}</span>
+              </label>
+              <input
+                :id="ids.title"
+                v-model="form.title"
+                class="form-control"
+                :class="{ 'is-invalid': fieldError('title') }"
+                :placeholder="t('invoices.titlePlaceholder')"
+                autocomplete="off"
+              />
+              <div v-if="fieldError('title')" class="invalid-feedback">{{ fieldError("title") }}</div>
+            </div>
+            <div class="col-6 col-md-3">
+              <label class="form-label" :for="ids.issued">{{ t("invoices.issueDate") }}</label>
+              <input
+                :id="ids.issued"
+                v-model="form.issuedOn"
+                type="date"
+                class="form-control"
+                :class="{ 'is-invalid': fieldError('issued_on') }"
+                required
+              />
+              <div v-if="fieldError('issued_on')" class="invalid-feedback">{{ fieldError("issued_on") }}</div>
+            </div>
+            <div class="col-6 col-md-3">
+              <label class="form-label" :for="ids.terms">{{ t("invoices.terms") }}</label>
+              <select
+                :id="ids.terms"
+                :value="form.termsDays"
+                class="form-select"
+                :class="{ 'is-invalid': fieldError('terms_days') }"
+                @change="chooseTerms(Number(($event.target as HTMLSelectElement).value))"
+              >
+                <option v-for="days in terms" :key="days" :value="days">{{ words.terms(days) }}</option>
+              </select>
+              <div v-if="fieldError('terms_days')" class="invalid-feedback">{{ fieldError("terms_days") }}</div>
+            </div>
+            <div class="col-6 col-md-3">
+              <label class="form-label" :for="ids.due">{{ t("invoices.dueLabel") }}</label>
+              <input
+                :id="ids.due"
+                :value="dueShown"
+                type="date"
+                class="form-control"
+                :class="{ 'is-invalid': fieldError('due_on') }"
+                @input="typeDue(($event.target as HTMLInputElement).value)"
+              />
+              <div v-if="fieldError('due_on')" class="invalid-feedback">{{ fieldError("due_on") }}</div>
+            </div>
+            <div class="col-6 col-md-3">
+              <label class="form-label" :for="ids.number">{{ t("invoices.number") }}</label>
+              <input
+                :id="ids.number"
+                :value="choices.data.value.next_number"
+                class="form-control bg-body-tertiary"
+                readonly
+                :aria-describedby="ids.numberHelp"
+              />
+              <div :id="ids.numberHelp" class="form-text">{{ t("invoices.numberHelp") }}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="min-w-0">
+            <h2>{{ t("invoices.lines") }}</h2>
+            <p class="bc-sub">{{ linesSub }}</p>
+          </div>
+        </div>
+        <LinesEditor ref="editor" v-model:rows="rows" :amounts="amounts" :currency="currency" :error-of="lineError" />
+        <div class="d-flex flex-wrap align-items-start gap-3 border-top bc-admin-strip">
+          <div class="d-flex flex-wrap align-items-center gap-2">
+            <AddLineMenu :currency="currency" @product="addProduct" @discount="addDiscount" @blank="addBlank" />
+            <button type="button" class="btn btn-sm btn-link" @click="addDiscount">
+              {{ t("invoices.addDiscount") }}
+            </button>
+          </div>
+          <div class="ms-auto bc-admin-totals">
+            <div class="bc-row-line">
+              <span class="text-body-secondary">{{ t("invoices.subtotal") }}</span>
+              <span class="text-end"
+                ><span class="bc-money">{{ subtotal }}</span></span
+              >
+            </div>
+            <div v-for="(x, i) in taxRows" :key="i" class="bc-row-line">
+              <span class="text-body-secondary">{{ x.label }}</span>
+              <span class="text-end">
+                <span v-if="x.value" class="bc-money">{{ x.value }}</span>
+                <span v-else class="text-body-secondary">{{ x.quiet }}</span>
+              </span>
+            </div>
+            <div class="bc-row-line">
+              <span class="text-body-secondary"
+                ><b class="text-body">{{ t("invoices.total") }}</b></span
+              >
+              <span class="text-end"
+                ><b class="bc-money">{{ total }}</b></span
+              >
+            </div>
+            <p v-if="fieldError('lines')" class="small text-danger mb-0 mt-2" role="alert">{{ fieldError("lines") }}</p>
+            <p v-else-if="workError" class="small text-danger mb-0 mt-2" role="alert">{{ workError }}</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="row g-4">
+        <div class="col-lg-7 d-grid gap-4 align-content-start">
+          <div class="card">
+            <div class="card-header">
+              <div class="min-w-0">
+                <h2>{{ t("invoices.notes") }}</h2>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="mb-3">
+                <label class="form-label" :for="ids.note">
+                  {{ t("invoices.note") }}
+                  <span class="text-body-secondary fw-normal">{{ t("invoices.optional") }}</span>
+                </label>
+                <textarea
+                  :id="ids.note"
+                  v-model="form.note"
+                  class="form-control"
+                  :class="{ 'is-invalid': fieldError('note') }"
+                  rows="3"
+                  :placeholder="t('invoices.notePlaceholder')"
+                ></textarea>
+                <div v-if="fieldError('note')" class="invalid-feedback">{{ fieldError("note") }}</div>
+              </div>
+              <div>
+                <label class="form-label" :for="ids.termsText">{{ t("invoices.termsText") }}</label>
+                <textarea
+                  :id="ids.termsText"
+                  :value="termsTyping ?? termsShown"
+                  class="form-control"
+                  :class="{ 'is-invalid': fieldError('terms_text') }"
+                  rows="3"
+                  :aria-describedby="ids.termsTextHelp"
+                  @input="typeTerms(($event.target as HTMLTextAreaElement).value)"
+                  @blur="termsTyping = null"
+                ></textarea>
+                <div v-if="fieldError('terms_text')" class="invalid-feedback">{{ fieldError("terms_text") }}</div>
+                <div :id="ids.termsTextHelp" class="form-text">
+                  {{ form.termsText ? t("invoices.termsTextTyped") : t("invoices.termsTextHelp") }}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </form>
+
+    <div v-if="previewing" class="row g-4">
+      <div class="col-xl-8">
+        <div class="bc-preview-pane p-2 p-md-3">
+          <InvoiceSheet
+            v-if="sheet && chosen"
+            :invoice="sheet"
+            :business="choices.data.value.business"
+            :customer="chosen"
+            :show-rates="choices.data.value.show_rates"
+            :foot-note="choices.data.value.note"
+          />
+          <p v-else class="text-body-secondary text-center my-5">{{ t("invoices.previewWaits") }}</p>
+        </div>
+      </div>
+    </div>
+  </template>
+
+  <BaseModal
+    v-model:open="confirming"
+    :title="t('invoices.deleteTitle')"
+    @submit="deleting.run()"
+    @closed="confirmClosed"
+  >
+    <p class="mb-0">{{ t("invoices.deleteBody") }}</p>
+    <div v-if="deleting.error.value" class="alert alert-danger mt-3 mb-0" role="alert">{{ deleting.error.value }}</div>
+    <template #footer>
+      <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">{{ t("invoices.keep") }}</button>
+      <button type="submit" class="btn btn-danger" :disabled="deleting.busy.value">
+        {{ t("invoices.deleteDraft") }}
+      </button>
+    </template>
+  </BaseModal>
+</template>

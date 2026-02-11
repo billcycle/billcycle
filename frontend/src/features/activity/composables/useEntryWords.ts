@@ -72,6 +72,17 @@ export function useEntryWords() {
   const section = (name: string): string => known(`settings.${name}`, name);
   // A tax rate as the API writes it ("6.5"), as a percentage: "6.5%".
   const rate = (v: unknown): string => (text(v) ? tax.percent(text(v)) : "");
+  // An invoice's total as the entry recorded it, in its currency, and what it was before, for a change that changed
+  // it; null when the entry recorded no total it can say.
+  const totals = (e: Entry): { total: string; before: string } | null => {
+    const d = e.details;
+    const currency = text(d.currency);
+    if (!Number.isInteger(d.total) || !/^[A-Z]{3}$/.test(currency)) {
+      return null;
+    }
+    const say = (n: unknown): string => money(n as number, currency, locale.value);
+    return { total: say(d.total), before: Number.isInteger(d.total_before) ? say(d.total_before) : "" };
+  };
   // A product's price before and after a change, in its currency, or null when the change left the price alone.
   const prices = (e: Entry): { before: string; after: string } | null => {
     const d = e.details;
@@ -212,6 +223,21 @@ export function useEntryWords() {
         }
         break;
       }
+      // What the invoice is for, and what it comes to, or what it came to before the change and after.
+      case "invoices.draft_made":
+      case "invoices.draft_changed":
+      case "invoices.draft_deleted": {
+        if (text(d.title)) {
+          parts.push(t("activity.detail.title", { title: text(d.title) }));
+        }
+        const sums = totals(e);
+        if (sums?.before) {
+          parts.push(t("activity.detail.totalChanged", { before: sums.before, after: sums.total }));
+        } else if (sums) {
+          parts.push(sums.total);
+        }
+        break;
+      }
       case "counters.raised": {
         const [first, last] = [text(d.first_skipped), text(d.last_skipped)];
         if (first && last) {
@@ -234,11 +260,15 @@ export function useEntryWords() {
   // area is an area's name, as its chip and the What filter say it.
   const area = (name: string): string => known(`activity.areas.${name}`, name);
 
-  // target is the page an entry leads to, when what it is about has one: a customer's, or a product's, which opens in
-  // its window over the price list. Any other entry opens beside the list.
+  // target is the page an entry leads to, when what it is about has one: a draft's editor, for the roles that write
+  // invoices; a customer's page; or a product's, which opens in its window over the price list. An entry about an
+  // invoice sent, or a draft deleted, leads to the customer's page. Any other entry opens beside the list.
   function target(e: Entry): RouteLocationRaw | null {
     if (!session.can("customers.read")) {
       return null;
+    }
+    if (e.invoice?.status === "draft" && session.can("documents.write") && router.hasRoute("admin-invoice-draft")) {
+      return { name: "admin-invoice-draft", params: { id: String(e.invoice.id) } };
     }
     if (e.customer) {
       return { name: "admin-customer", params: { slug: e.customer.slug } };
@@ -367,6 +397,10 @@ export function useEntryWords() {
       case "products.changed": {
         const price = prices(e);
         return price ? [{ what: t("activity.panel.price"), ...price }] : [];
+      }
+      case "invoices.draft_changed": {
+        const sums = totals(e);
+        return sums?.before ? [{ what: t("activity.panel.total"), before: sums.before, after: sums.total }] : [];
       }
       // The next number before the raise, which is the first it skipped, and after it.
       case "counters.raised": {

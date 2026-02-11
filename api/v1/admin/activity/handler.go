@@ -49,7 +49,7 @@ type entryResponse struct {
 	ActorRole     string `json:"actor_role"`
 	Action        string `json:"action"`
 	// Area is the part of the business it is in: sign_ins, settings,
-	// customers, products, or other for an action no area names.
+	// invoices, customers, products, or other for an action no area names.
 	Area    string          `json:"area"`
 	Details json.RawMessage `json:"details"`
 	// Customer is the customer it concerns, as they are now, for the page
@@ -58,6 +58,10 @@ type entryResponse struct {
 	// Product is the product it is about, as it is now, for the page to
 	// lead to; null for none.
 	Product *productResponse `json:"product"`
+	// Invoice is the invoice it is about, as it is now, for the page to
+	// lead to: a draft to its editor, a sent one to its page. Null for none,
+	// and for one deleted since.
+	Invoice *invoiceResponse `json:"invoice"`
 	// IPAddress is the address the request came from; empty for what
 	// BillCycle did by itself.
 	IPAddress string `json:"ip_address"`
@@ -71,6 +75,14 @@ type customerResponse struct {
 type productResponse struct {
 	Slug string `json:"slug"`
 	Name string `json:"name"`
+}
+
+// invoiceResponse is an invoice an entry is about: its number, empty on a
+// draft, and its status.
+type invoiceResponse struct {
+	ID     uint64 `json:"id"`
+	Number string `json:"number"`
+	Status string `json:"status"`
 }
 
 func newEntryResponse(e *activitysvc.Entry) entryResponse {
@@ -90,6 +102,9 @@ func newEntryResponse(e *activitysvc.Entry) entryResponse {
 	}
 	if e.ProductSlug != "" {
 		out.Product = &productResponse{Slug: e.ProductSlug, Name: e.ProductName}
+	}
+	if e.InvoiceID != 0 {
+		out.Invoice = &invoiceResponse{ID: e.InvoiceID, Number: e.InvoiceNumber, Status: e.InvoiceStatus}
 	}
 	return out
 }

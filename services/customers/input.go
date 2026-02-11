@@ -15,7 +15,6 @@ package customers
 
 import (
 	"fmt"
-	"net/mail"
 	"slices"
 	"strings"
 	"time"
@@ -191,17 +190,14 @@ func text(field, typed string, limit int, needed string) (string, error) {
 	return t, nil
 }
 
-// address is an email address as it is kept, or "" when none was typed. Only
-// the address on its own is taken, with a dot in its domain: mail.ParseAddress
-// takes "Dana <dana@…>" too, and an address with no dot in its domain reaches
-// nobody outside a test.
+// address is an email address as it is kept, or "" when none was typed: the
+// address on its own, as utils.IsEmailAddress takes it.
 func address(field, typed string) (string, error) {
 	e := strings.TrimSpace(typed)
 	if e == "" {
 		return "", nil
 	}
-	a, err := mail.ParseAddress(e)
-	if err != nil || a.Address != e || !strings.Contains(e[strings.LastIndexByte(e, '@')+1:], ".") {
+	if !utils.IsEmailAddress(e) {
 		return "", invalid(field, "%q is not an email address.", e)
 	}
 	if len(e) > models.MaxToAddress {

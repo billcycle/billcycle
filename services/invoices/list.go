@@ -1,0 +1,267 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package invoices
+
+import (
+	"context"
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/db"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/utils"
+)
+
+// StatusDraft lists the drafts, and only them. A list without a status is
+// of every invoice.
+const StatusDraft = models.InvoiceDraft
+
+// The periods a list covers, by the day each invoice is dated, as the page's
+// When offers them. This year is the default. Each is worked out from the
+// day it is where the business is, and a year or a quarter is the
+// calendar's.
+const (
+	WhenThisYear    = "this-year"
+	WhenLast30Days  = "last-30-days"
+	WhenLastQuarter = "last-quarter"
+	WhenLastYear    = "last-year"
+	WhenAnyTime     = "any-time"
+)
+
+// ListOptions say which invoices a list is of.
+type ListOptions struct {
+	// Status is StatusDraft, or "" for every invoice.
+	Status string
+	// Customer is the slug of the customer whose invoices they are, or "".
+	Customer string
+	// Query is found in the number, what the invoice is for or the
+	// customer's name, or is the total when it reads as an amount.
+	Query string
+	// When is one of the periods; "" is WhenThisYear.
+	When          string
+	Limit, Offset int
+}
+
+// Listed is an invoice as a list shows it, with who it is to.
+type Listed struct {
+	Invoice  models.Invoice
+	Customer models.Customer
+}
+
+// List is a page of invoices, the latest dated first, and how many there
+// are in all with the same options.
+func (s *Service) List(ctx context.Context, o ListOptions) ([]Listed, int64, error) {
+	switch o.Status {
+	case "", StatusDraft:
+	default:
+		return nil, 0, apierr.Validation("There is no status %q: it is draft, or left out for every invoice.", o.Status).
+			WithDetails(map[string]any{"field": "status"})
+	}
+	q, err := s.filtered(ctx, o)
+	if err != nil {
+		return nil, 0, err
+	}
+	if o.Status != "" {
+		q = q.Where("invoices.status = ?", o.Status).Session(&gorm.Session{})
+	}
+	var total int64
+	if err := q.Count(&total).Error; err != nil {
+		return nil, 0, fmt.Errorf("count the invoices: %w", err)
+	}
+	var found []models.Invoice
+	if err := q.Select("invoices.*").Order("invoices.issued_on DESC").Order("invoices.id DESC").
+		Limit(o.Limit).Offset(o.Offset).Find(&found).Error; err != nil {
+		return nil, 0, fmt.Errorf("list the invoices: %w", err)
+	}
+	out, err := s.withCustomers(ctx, found)
+	if err != nil {
+		return nil, 0, err
+	}
+	return out, total, nil
+}
+
+// filtered is the invoices a list's period, customer and search leave,
+// whatever its status, as a session: each statement made from it starts from
+// these conditions rather than from what another left.
+func (s *Service) filtered(ctx context.Context, o ListOptions) (*gorm.DB, error) {
+	// Joined to the customers for their names and slugs to be searched and
+	// filtered by. Each invoice meets one customer, by its key, so the join
+	// adds no rows.
+	q := s.db.WithContext(ctx).Model(&models.Invoice{}).
+		Joins("JOIN customers ON customers.id = invoices.customer_id")
+	from, to, err := s.period(o.When)
+	if err != nil {
+		return nil, err
+	}
+	if from != "" {
+		q = q.Where("invoices.issued_on >= ?", from)
+	}
+	if to != "" {
+		q = q.Where("invoices.issued_on <= ?", to)
+	}
+	if o.Customer != "" {
+		q = q.Where("customers.slug = ?", o.Customer)
+	}
+	if text := strings.TrimSpace(o.Query); text != "" {
+		q = q.Where(s.matching(text))
+	}
+	return q.Session(&gorm.Session{}), nil
+}
+
+// matching is the search for text: in the number, what the invoice is for
+// and the customer's name, and, when text reads as an amount, a total of
+// that amount in the currency's minor units.
+func (s *Service) matching(text string) *gorm.DB {
+	// A statement of its own, so the group holds only the search, which
+	// narrows the list rather than widening it.
+	match := db.Search(s.db.Session(&gorm.Session{NewDB: true}), text,
+		"invoices.number", "invoices.title", "customers.name")
+	whole, cents, ok := amountOf(text)
+	if !ok {
+		return match
+	}
+	var none, some []string
+	for _, c := range utils.Currencies() {
+		if utils.CurrencyPlaces(c) == 0 {
+			none = append(none, c)
+		} else {
+			some = append(some, c)
+		}
+	}
+	match = match.Or("(invoices.currency IN ? AND invoices.total = ?)", some, whole*100+cents)
+	if cents == 0 {
+		match = match.Or("(invoices.currency IN ? AND invoices.total = ?)", none, whole)
+	}
+	return match
+}
+
+// typedAmount is an amount as an English reader types one: digits, with
+// commas between the thousands or none, and up to two places after a point,
+// after the currency's sign or not.
+var typedAmount = regexp.MustCompile(`^[$€£¥]?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?$`)
+
+// amountOf reads text as an amount: its whole units and its hundredths. An
+// amount past what an invoice comes to is not one.
+func amountOf(text string) (whole, cents int64, ok bool) {
+	m := typedAmount.FindStringSubmatch(strings.ReplaceAll(text, " ", ""))
+	if m == nil {
+		return 0, 0, false
+	}
+	whole, err := strconv.ParseInt(strings.ReplaceAll(m[1], ",", ""), 10, 64)
+	if err != nil || whole > maxAmount/100 {
+		return 0, 0, false
+	}
+	if m[2] != "" {
+		cents, _ = strconv.ParseInt((m[2] + "0")[:2], 10, 64)
+	}
+	return whole, cents, true
+}
+
+// period is the first and last day, as 2006-01-02, of the period when
+// names; an empty end is open.
+func (s *Service) period(when string) (from, to string, err error) {
+	today, _ := time.Parse(time.DateOnly, s.Today())
+	y, m, _ := today.Date()
+	day := func(t time.Time) string { return t.Format(time.DateOnly) }
+	switch when {
+	case "", WhenThisYear:
+		return day(time.Date(y, 1, 1, 0, 0, 0, 0, time.UTC)), day(time.Date(y, 12, 31, 0, 0, 0, 0, time.UTC)), nil
+	case WhenLast30Days:
+		// Open at its end, so that a draft dated ahead of today is not lost
+		// from a period that runs up to now.
+		return day(today.AddDate(0, 0, -30)), "", nil
+	case WhenLastQuarter:
+		start := time.Date(y, m-(m-1)%3, 1, 0, 0, 0, 0, time.UTC).AddDate(0, -3, 0)
+		return day(start), day(start.AddDate(0, 3, -1)), nil
+	case WhenLastYear:
+		return day(time.Date(y-1, 1, 1, 0, 0, 0, 0, time.UTC)), day(time.Date(y-1, 12, 31, 0, 0, 0, 0, time.UTC)), nil
+	case WhenAnyTime:
+		return "", "", nil
+	}
+	return "", "", apierr.Validation("There is no period %q: it is %s.", when,
+		strings.Join([]string{WhenThisYear, WhenLast30Days, WhenLastQuarter, WhenLastYear, WhenAnyTime}, ", ")).
+		WithDetails(map[string]any{"field": "when"})
+}
+
+// withCustomers is each invoice with its customer.
+func (s *Service) withCustomers(ctx context.Context, invs []models.Invoice) ([]Listed, error) {
+	out := make([]Listed, 0, len(invs))
+	if len(invs) == 0 {
+		return out, nil
+	}
+	var ids []uint64
+	for _, inv := range invs {
+		ids = append(ids, inv.CustomerID)
+	}
+	var found []models.Customer
+	if err := s.db.WithContext(ctx).Where("id IN ?", ids).Find(&found).Error; err != nil {
+		return nil, fmt.Errorf("find the invoices' customers: %w", err)
+	}
+	byID := make(map[uint64]models.Customer, len(found))
+	for _, c := range found {
+		byID[c.ID] = c
+	}
+	for _, inv := range invs {
+		out = append(out, Listed{Invoice: inv, Customer: byID[inv.CustomerID]})
+	}
+	return out, nil
+}
+
+// Counts are how many invoices each tab of a list holds with its period,
+// customer and search, which is how many the tab would list; and how many
+// are dated this year whatever the filters, which the page says under its
+// title.
+type Counts struct {
+	All, Draft, ThisYear int64
+}
+
+// Counts counts the invoices for the tabs of a list with options o, whose
+// status, limit and offset it leaves aside.
+func (s *Service) Counts(ctx context.Context, o ListOptions) (Counts, error) {
+	q, err := s.filtered(ctx, o)
+	if err != nil {
+		return Counts{}, err
+	}
+	var c Counts
+	if err := q.Count(&c.All).Error; err != nil {
+		return Counts{}, fmt.Errorf("count the invoices: %w", err)
+	}
+	if err := q.Where("invoices.status = ?", models.InvoiceDraft).Count(&c.Draft).Error; err != nil {
+		return Counts{}, fmt.Errorf("count the drafts: %w", err)
+	}
+	from, to, _ := s.period(WhenThisYear)
+	if err := s.db.WithContext(ctx).Model(&models.Invoice{}).Where("issued_on >= ? AND issued_on <= ?", from, to).
+		Count(&c.ThisYear).Error; err != nil {
+		return Counts{}, fmt.Errorf("count this year's invoices: %w", err)
+	}
+	return c, nil
+}
+
+// Customers are the customers who have invoices, by name, archived or not,
+// which the list's Customer filter offers.
+func (s *Service) Customers(ctx context.Context) ([]models.Customer, error) {
+	var out []models.Customer
+	if err := s.db.WithContext(ctx).
+		Where("id IN (?)", s.db.WithContext(ctx).Model(&models.Invoice{}).Select("customer_id")).
+		Order("name_key").Order("id").Find(&out).Error; err != nil {
+		return nil, fmt.Errorf("list the customers with invoices: %w", err)
+	}
+	return out, nil
+}

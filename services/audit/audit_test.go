@@ -160,7 +160,9 @@ func ptr(n uint64) *uint64 { return &n }
 
 // An entry about a customer says so twice over: as what it is about, for the
 // Activity page to lead to, and as the customer it concerns, for the
-// customer's page to list. One about nothing in particular says neither.
+// customer's page to list. One about an invoice is about the invoice, and
+// concerns its customer; one about a product concerns nobody; one about
+// nothing in particular says neither.
 func TestRecordWhatAnEntryIsAbout(t *testing.T) {
 	gdb := openDB(t)
 	at := time.Date(2026, 12, 5, 16, 20, 0, 0, time.UTC)
@@ -172,6 +174,8 @@ func TestRecordWhatAnEntryIsAbout(t *testing.T) {
 		customer *uint64
 	}{
 		{"a customer", audit.Customer(12), models.SubjectCustomer, ptr(12), ptr(12)},
+		{"a product", audit.Product(5), models.SubjectProduct, ptr(5), nil},
+		{"an invoice", audit.Invoice(40, 12), models.SubjectInvoice, ptr(40), ptr(12)},
 		{"nothing in particular", audit.Subject{}, "", nil, nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

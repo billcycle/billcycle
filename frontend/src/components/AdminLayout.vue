@@ -19,7 +19,7 @@ import { useTitleStore } from "@/stores/title";
 // page; below 768px the bar keeps only the menu, the icon and the account pill.
 //
 // The bar's New menu has what the person's role may make, each with the key that makes it while the menu is open, and is
-// not there for a role that may make nothing; the drawing's Invoice, Quote and the rest join it as each is built. The
+// not there for a role that may make nothing; the drawing's Quote, Payment and the rest join it as each is built. The
 // search joins when there is something to search. The account menu has Your profile and Sign out; Open the portal joins
 // it with the portal. The colour mode is in it too, which the drawing leaves out:
 // every page keeps the mode within reach, and this is where admin has room for the three choices.
@@ -39,11 +39,14 @@ const crumbs = computed<{ words: string; to: RouteLocationRaw | null }[]>(() => 
 
 // What the New menu makes, and the key for each. On a phone the button's word is hidden to leave room in the bar, so
 // the button carries the word for a screen reader as well.
-const makes = computed(() =>
-  session.can("customers.edit")
+const makes = computed(() => [
+  ...(session.can("documents.write")
+    ? [{ words: t("admin.newInvoice"), icon: "receipt", to: { name: "admin-invoice-new" }, key: "I" }]
+    : []),
+  ...(session.can("customers.edit")
     ? [{ words: t("admin.newCustomer"), icon: "person-plus", to: { name: "admin-customer-new" }, key: "C" }]
-    : [],
-);
+    : []),
+]);
 const newButton = useTemplateRef<HTMLButtonElement>("newButton");
 
 // A key pressed while the New menu is open makes what it is next to. The menu is open while its button says it is

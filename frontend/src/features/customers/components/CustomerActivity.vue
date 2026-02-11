@@ -4,11 +4,13 @@ import { I18nT, useI18n } from "vue-i18n";
 
 import type { Entry } from "@/features/customers/api";
 import { dayAndTime } from "@/utils/dates";
+import { money } from "@/utils/money";
 import { startSentence } from "@/utils/words";
 
 // What happened with a customer, newest first, as a line each with when under it: who did it, in bold for a member of
 // staff or BillCycle itself and plainly for the customer, and what they did. The dot beside an entry is green for one
-// that adds or brings back, amber for one that takes away.
+// that adds or brings back, amber for one that takes away. An invoice is said by what it comes to, and by what it is
+// for when it says.
 defineProps<{ entries: Entry[] }>();
 const { t, te, locale } = useI18n();
 
@@ -16,6 +18,7 @@ const TONES: Record<string, string> = {
   "customers.added": "ok",
   "customers.restored": "ok",
   "customers.archived": "warn",
+  "invoices.draft_deleted": "warn",
 };
 
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
@@ -27,10 +30,23 @@ function fields(e: Entry): string {
   return new Intl.ListFormat(locale.value, { type: "conjunction" }).format(words);
 }
 
-// keypath is the words for the entry's action, or the words for one these words do not know yet.
+// total is what an invoice came to, in its currency, as the entry recorded it.
+function total(e: Entry): string {
+  const [amount, currency] = [e.details.total, text(e.details.currency)];
+  return typeof amount === "number" && /^[A-Z]{3}$/.test(currency) ? money(amount, currency, locale.value) : "";
+}
+
+// keypath is the words for the entry's action, or the words for one these words do not know yet. An invoice's are
+// the ones that name it when it has a title.
 function keypath(e: Entry): string {
-  const action = e.action.startsWith("customers.") ? e.action.slice("customers.".length) : "";
-  return action && te(`customers.entries.${action}`) ? `customers.entries.${action}` : "customers.entries.other";
+  const [area, verb] = e.action.split(".");
+  let key = "";
+  if (area === "customers") {
+    key = `customers.entries.${verb}`;
+  } else if (area === "invoices") {
+    key = text(e.details.title) ? `customers.entries.invoicesTitled.${verb}` : `customers.entries.invoices.${verb}`;
+  }
+  return verb && te(key) ? key : "customers.entries.other";
 }
 </script>
 
@@ -44,6 +60,8 @@ function keypath(e: Entry): string {
         </template>
         <template #fields>{{ fields(e) }}</template>
         <template #note>{{ text(e.details.note) }}</template>
+        <template #title>{{ text(e.details.title) }}</template>
+        <template #total>{{ total(e) }}</template>
         <template #action>{{ e.action }}</template>
       </I18nT>
       <span class="when">{{ startSentence(dayAndTime(e.occurred_at)) }}</span>

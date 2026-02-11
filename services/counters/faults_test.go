@@ -53,6 +53,10 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		says    string
 	}{
 		{"counts", true, query(0), counts, "read the counts"},
+		{"the next number", true, query(0), func(w *world) error {
+			_, err := w.svc.NextNumber(t.Context(), models.CounterInvoice)
+			return err
+		}, "read the counts"},
 
 		{"raise: reading the count", true, query(0), raise, "read the invoice count"},
 		{"raise: starting the count", false, testsupport.Fault{Op: testsupport.Create, Table: "counters"}, raise, "start the invoice count"},

@@ -628,3 +628,28 @@
   border-color: var(--bc-accent);
   color: var(--bc-accent);
 }
+
+// ---- the lines of a document being written (an invoice now; a quote and a subscription to come)
+// Their fields are a size smaller than a form's, so that a line's six fit across a card; the handle a line is dragged
+// by is grey until it is held. The preview of a document sits in a dashed frame, so it reads as a picture of the page
+// and not the page itself.
+.bc-lines-edit td {
+  vertical-align: top;
+}
+.bc-lines-edit .form-control,
+.bc-lines-edit .form-select {
+  padding: 0.375rem 0.5rem;
+  font-size: 0.875rem;
+}
+.bc-handle {
+  color: var(--bs-secondary-color);
+  cursor: grab;
+}
+.bc-handle .btn {
+  color: inherit;
+  cursor: grab;
+}
+.bc-preview-pane {
+  border: 1px dashed var(--bs-border-color);
+  border-radius: $card-border-radius;
+}

@@ -1,0 +1,202 @@
+// SPDX-License-Identifier: Apache-2.0
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter, type Router } from "vue-router";
+
+import { answer, asked, type Answers } from "@/__tests__/answer";
+import { json, sam } from "@/__tests__/staff";
+import InvoicesView from "@/features/invoices/InvoicesView.vue";
+import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
+
+import { invoicePage, listedDraft, listedSent } from "./invoices";
+
+const fetchMock = vi.fn<typeof fetch>();
+beforeEach(() => vi.stubGlobal("fetch", fetchMock));
+let wrapper: VueWrapper | null = null;
+afterEach(() => {
+  wrapper?.unmount();
+  wrapper = null;
+  fetchMock.mockReset();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+const biller: Staff = { ...sam, role: "billing", permissions: ["customers.read", "documents.write"] };
+const viewer: Staff = { ...sam, role: "viewer", permissions: ["customers.read"] };
+
+const LIST = "/admin/invoices?limit=50&offset=0";
+const both = invoicePage([listedDraft, listedSent], { counts: { all: 2, draft: 1, this_year: 14 } });
+
+const Blank = { template: "<p>page</p>" };
+async function open(at = "/invoices", me: Staff = biller, answers: Answers = {}): Promise<Router> {
+  useAdminSessionStore().me = me;
+  answer(fetchMock, { "GET /admin/invoices": both, ...answers });
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/invoices", name: "admin-invoices", component: InvoicesView },
+      { path: "/invoices/new", name: "admin-invoice-new", component: Blank },
+      { path: "/invoices/drafts/:id", name: "admin-invoice-draft", component: Blank },
+    ],
+  });
+  await router.push(at);
+  wrapper = mount({ template: "<RouterView />" }, { global: { plugins: [router] } });
+  await flushPromises();
+  return router;
+}
+
+const tabs = () => wrapper!.findAll(".bc-tabs a");
+const selects = () => wrapper!.findAll(".bc-filters select");
+
+describe("Invoices", () => {
+  it("lists this year's invoices, the latest first, under the year's count, with each tab's count", async () => {
+    await open();
+    expect(asked(fetchMock)).toEqual([`GET ${LIST}`]);
+    expect(wrapper!.get("h1").text()).toBe("Invoices");
+    expect(wrapper!.get(".bc-sub").text()).toBe("14 invoices this year");
+    expect(tabs().map((a) => a.text())).toEqual(["All 2", "Drafts 1"]);
+    expect(tabs()[0]!.attributes("aria-current")).toBe("page");
+    expect(tabs()[1]!.attributes("href")).toBe("/invoices?status=draft");
+    expect(wrapper!.findAll("tbody tr")).toHaveLength(2);
+    const action = wrapper!.get(".bc-head .bc-acts a");
+    expect(action.text()).toBe("New invoice");
+    expect(action.attributes("href")).toBe("/invoices/new");
+    // The filters: a search, the customers with invoices, and the periods, this year chosen.
+    expect(wrapper!.get(".bc-filters input").attributes("placeholder")).toBe("Find an invoice or a customer");
+    expect(
+      selects()[0]!
+        .findAll("option")
+        .map((o) => o.text()),
+    ).toEqual(["All customers", "Harbor & Pine Dental", "Kestrel Law"]);
+    expect(
+      selects()[1]!
+        .findAll("option")
+        .map((o) => o.text()),
+    ).toEqual(["This year", "Last 30 days", "Last quarter", "Last year", "Any time"]);
+    expect((selects()[1]!.element as HTMLSelectElement).value).toBe("this-year");
+    expect(wrapper!.find(".pagination").exists()).toBe(false);
+  });
+
+  it("has no New invoice for a role that writes none, and says one invoice in the singular", async () => {
+    await open("/invoices", viewer, {
+      "GET /admin/invoices": invoicePage([listedSent], { counts: { all: 1, draft: 0, this_year: 1 } }),
+    });
+    expect(wrapper!.find(".bc-head .bc-acts").exists()).toBe(false);
+    expect(wrapper!.get(".bc-sub").text()).toBe("1 invoice this year");
+  });
+
+  it("says how to begin before any customer has an invoice, rather than an empty list", async () => {
+    await open("/invoices", biller, { "GET /admin/invoices": invoicePage([]) });
+    expect(wrapper!.find(".bc-sub").exists()).toBe(false);
+    expect(wrapper!.find(".bc-head .bc-acts").exists()).toBe(false);
+    expect(wrapper!.find(".bc-tabs").exists()).toBe(false);
+    expect(wrapper!.get(".bc-empty-title").text()).toBe("No invoices yet");
+    expect(wrapper!.get(".bc-empty").text()).toContain("Write one, and it is kept as a draft until it is sent.");
+    expect(wrapper!.get(".bc-empty a").attributes("href")).toBe("/invoices/new");
+    wrapper!.unmount();
+    await open("/invoices", viewer, { "GET /admin/invoices": invoicePage([]) });
+    expect(wrapper!.find(".bc-empty a").exists()).toBe(false);
+  });
+
+  it("lists the drafts on their tab, keeping the filters, and goes back to them all", async () => {
+    const router = await open("/invoices?customer=kestrel-law&status=draft");
+    expect(asked(fetchMock)).toEqual(["GET /admin/invoices?status=draft&customer=kestrel-law&limit=50&offset=0"]);
+    expect(tabs()[1]!.attributes("aria-current")).toBe("page");
+    expect(tabs()[0]!.attributes("href")).toBe("/invoices?customer=kestrel-law");
+    await router.push(tabs()[0]!.attributes("href")!);
+    await flushPromises();
+    expect(asked(fetchMock).at(-1)).toBe("GET /admin/invoices?customer=kestrel-law&limit=50&offset=0");
+  });
+
+  it("narrows the list to a customer's, and keeps one in the address the filter does not offer", async () => {
+    const router = await open();
+    await selects()[0]!.setValue("kestrel-law");
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({ customer: "kestrel-law" });
+    expect(asked(fetchMock).at(-1)).toBe("GET /admin/invoices?customer=kestrel-law&limit=50&offset=0");
+    await selects()[0]!.setValue("");
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({});
+    await router.push("/invoices?customer=gone-co");
+    await flushPromises();
+    expect(selects()[0]!.findAll("option").at(-1)!.text()).toBe("gone-co");
+    expect((selects()[0]!.element as HTMLSelectElement).value).toBe("gone-co");
+  });
+
+  it("lists another period's, and this year's again without it in the address", async () => {
+    const router = await open();
+    await selects()[1]!.setValue("last-year");
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({ when: "last-year" });
+    expect(asked(fetchMock).at(-1)).toBe("GET /admin/invoices?when=last-year&limit=50&offset=0");
+    await selects()[1]!.setValue("this-year");
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({});
+    expect(asked(fetchMock).at(-1)).toBe(`GET ${LIST}`);
+    // A period it does not know is this year.
+    await router.push("/invoices?when=fortnight");
+    await flushPromises();
+    expect((selects()[1]!.element as HTMLSelectElement).value).toBe("this-year");
+  });
+
+  it("puts the words typed in the address a moment after typing stops, and says how many matched", async () => {
+    const router = await open();
+    vi.useFakeTimers();
+    await wrapper!.get(".bc-filters input").setValue(" hosting ");
+    await vi.advanceTimersByTimeAsync(249);
+    expect(router.currentRoute.value.query.q).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({ q: "hosting" });
+    expect(asked(fetchMock).at(-1)).toBe("GET /admin/invoices?q=hosting&limit=50&offset=0");
+    expect(wrapper!.get(".card .border-top").text()).toBe(
+      "2 invoices match “hosting”, by number, title, customer or total",
+    );
+    await wrapper!.get(".bc-filters input").setValue("");
+    await vi.advanceTimersByTimeAsync(250);
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({});
+    expect(wrapper!.find(".card .border-top").exists()).toBe(false);
+  });
+
+  it("puts the words of an address it is sent back to in the box, and says when nothing matches", async () => {
+    const router = await open("/invoices?q=hosting");
+    expect((wrapper!.get(".bc-filters input").element as HTMLInputElement).value).toBe("hosting");
+    answer(fetchMock, {
+      "GET /admin/invoices": invoicePage([], { customers: [listedDraft.customer] }),
+    });
+    await router.push("/invoices?q=zebra");
+    await flushPromises();
+    expect((wrapper!.get(".bc-filters input").element as HTMLInputElement).value).toBe("zebra");
+    expect(wrapper!.get("tbody").text()).toBe("Nothing here matches. Try other filters.");
+    expect(wrapper!.get(".card .border-top").text()).toBe(
+      "0 invoices match “zebra”, by number, title, customer or total",
+    );
+  });
+
+  it("pages through a long list, and starts a new filter at its first page, read once", async () => {
+    const router = await open("/invoices", biller, {
+      "GET /admin/invoices": invoicePage([listedDraft], { total: 120, customers: [listedDraft.customer] }),
+    });
+    expect(wrapper!.find(".pagination").exists()).toBe(true);
+    await wrapper!.get('button[aria-label="Next page"]').trigger("click");
+    await flushPromises();
+    expect(asked(fetchMock).at(-1)).toBe("GET /admin/invoices?limit=50&offset=50");
+    const before = asked(fetchMock).length;
+    await router.push("/invoices?status=draft");
+    await flushPromises();
+    expect(asked(fetchMock).slice(before)).toEqual(["GET /admin/invoices?status=draft&limit=50&offset=0"]);
+    // On the first page, a new filter reads it again.
+    await router.push("/invoices");
+    await flushPromises();
+    expect(asked(fetchMock).at(-1)).toBe(`GET ${LIST}`);
+  });
+
+  it("says when the list could not be read", async () => {
+    await open("/invoices", biller, {
+      "GET /admin/invoices": () => json({ error: "The database is not answering.", code: "internal_error" }, 500),
+    });
+    expect(wrapper!.get(".alert-danger").text()).toBe("The database is not answering.");
+    expect(wrapper!.find(".bc-sub").exists()).toBe(false);
+  });
+});

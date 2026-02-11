@@ -43,3 +43,14 @@ func IsCurrency(code string) bool { return slices.Contains(currencies, code) }
 // NormalizeCurrency is a currency code as ISO writes it, from however it was
 // typed: " usd " is USD. It does not say whether it is one (IsCurrency).
 func NormalizeCurrency(code string) string { return strings.ToUpper(strings.TrimSpace(code)) }
+
+// CurrencyPlaces is how many places a currency's minor units take after the
+// point: 0 for the yen, which has none, and 2 for every other currency here.
+// An amount travels as a whole number of minor units, so this is what turns
+// it into the amount a person reads, as the interface's Intl formats do.
+func CurrencyPlaces(code string) int {
+	if code == "JPY" {
+		return 0
+	}
+	return 2
+}

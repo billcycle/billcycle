@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: Apache-2.0
+// Invoices for the tests of the invoice pages, as the API sends them.
+
+import type { Choices, CustomerRef, Draft, InvoicePage, Listed, Worked } from "@/features/invoices/api";
+import type { Product } from "@/features/products/api";
+
+export const harborRef: CustomerRef = { slug: "harbor-pine-dental", name: "Harbor & Pine Dental" };
+export const kestrelRef: CustomerRef = { slug: "kestrel-law", name: "Kestrel Law" };
+
+// listedDraft is a draft to Harbor & Pine Dental, with a title, as the list shows it.
+export const listedDraft: Listed = {
+  id: 4,
+  number: "",
+  status: "draft",
+  title: "Website care, December",
+  customer: harborRef,
+  issued_on: "2026-12-07",
+  due_on: "2026-12-22",
+  currency: "USD",
+  total: 103869,
+  updated_at: "2026-12-07T16:00:00Z",
+};
+
+// listedSent is an invoice sent to Kestrel Law, without a title.
+export const listedSent: Listed = {
+  id: 3,
+  number: "INV-2026-0001",
+  status: "sent",
+  title: "",
+  customer: kestrelRef,
+  issued_on: "2026-11-30",
+  due_on: "2026-12-30",
+  currency: "USD",
+  total: 62000,
+  updated_at: "2026-11-30T15:00:00Z",
+};
+
+// invoicePage is a page of invoices as the list sends it, counted as the server counts them with no filters.
+export function invoicePage(items: Listed[], more: Partial<InvoicePage> = {}): InvoicePage {
+  return {
+    items,
+    total: items.length,
+    limit: 50,
+    offset: 0,
+    counts: {
+      all: items.length,
+      draft: items.filter((i) => i.status === "draft").length,
+      this_year: items.length,
+    },
+    customers: [...new Map(items.map((i) => [i.customer.slug, i.customer])).values()],
+    ...more,
+  };
+}
+
+// choices are what the editor offers a business in Vermont that bills in US dollars, by where each customer is.
+export const choices: Choices = {
+  today: "2026-12-08",
+  next_number: "INV-2026-0002",
+  currency: "USD",
+  terms: [0, 7, 15, 30, 45, 60],
+  terms_days: 30,
+  tax_by: "location",
+  show_rates: false,
+  note: "Thank you for your business.",
+  business: {
+    name: "Fjord Works",
+    legal_name: "Fjord Works LLC",
+    address: "12 Church Street\nBurlington, VT 05401",
+    tax_number: "83-1234567",
+    email: "billing@fjordworks.example",
+    phone: "(802) 555-0140",
+    website: "",
+    date_format: "month_day_year",
+  },
+  customers: [harborRef, kestrelRef],
+};
+
+// draft is the draft listed above as the editor opens it: a service, a taxed workstation, and 10% off both, with
+// Maine's sales tax on what is left of the workstation.
+export const draft: Draft = {
+  id: 4,
+  status: "draft",
+  customer: harborRef,
+  send_to: ["billing@harborpine.example", "dana@harborpine.example"],
+  title: "Website care, December",
+  issued_on: "2026-12-07",
+  terms_days: 15,
+  due_on: "2026-12-22",
+  currency: "USD",
+  note: "",
+  terms_text: "",
+  lines: [
+    {
+      kind: "item",
+      product: "web-care",
+      description: "Website care",
+      details: "Updates, backups and monitoring",
+      quantity: 1000,
+      unit_price: 50000,
+      taxable: false,
+      discount_percent: 0,
+      discount_amount: 0,
+      amount: 50000,
+    },
+    {
+      kind: "item",
+      product: "",
+      description: "Desktop workstation",
+      details: "",
+      quantity: 1000,
+      unit_price: 62000,
+      taxable: true,
+      discount_percent: 0,
+      discount_amount: 0,
+      amount: 62000,
+    },
+    {
+      kind: "discount",
+      product: "",
+      description: "Discount",
+      details: "",
+      quantity: 0,
+      unit_price: 0,
+      taxable: false,
+      discount_percent: 10000,
+      discount_amount: 0,
+      amount: -11200,
+    },
+  ],
+  taxes: [{ kind: "state", region: "ME", town: "", name: "", rate: "5.5", base: 55800, amount: 3069 }],
+  subtotal: 100800,
+  tax_total: 3069,
+  total: 103869,
+  created_by: "Sam Ortiz",
+  created_at: "2026-12-07T16:00:00Z",
+  updated_at: "2026-12-07T16:00:00Z",
+};
+
+// worked is what the server works out for lines and taxes given in amounts: each line's amount, and the totals.
+export function worked(lines: number[], more: Partial<Worked> = {}): Worked {
+  const subtotal = lines.reduce((sum, n) => sum + n, 0);
+  return {
+    lines,
+    subtotal,
+    taxes: [],
+    tax_total: 0,
+    total: subtotal,
+    none: "",
+    by: "location",
+    including_tax: false,
+    ...more,
+  };
+}
+
+// product is a product on the price list, priced in US dollars, as the Add a line menu offers it.
+export function product(more: Partial<Product> = {}): Product {
+  return {
+    slug: "desktop-workstation",
+    name: "Desktop workstation",
+    sku: "HW-7020",
+    kind: "product",
+    description: "Tower, 32 GB",
+    unit: "",
+    price: 62000,
+    currency: "USD",
+    taxable: true,
+    archived_at: null,
+    created_at: "2026-12-07T14:00:00Z",
+    updated_at: "2026-12-07T14:00:00Z",
+    ...more,
+  };
+}

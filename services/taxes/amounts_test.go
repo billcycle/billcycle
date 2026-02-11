@@ -17,8 +17,30 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/taxes"
 )
+
+// How tax is worked out follows Settings › Taxes: prices before tax or
+// including it, rounded on the total or on each line.
+func TestHowFor(t *testing.T) {
+	tests := []struct {
+		prices, rounding string
+		want             taxes.How
+	}{
+		{"before_tax", "total", taxes.How{}},
+		{"including_tax", "total", taxes.How{IncludingTax: true}},
+		{"before_tax", "line", taxes.How{PerLine: true}},
+		{"including_tax", "line", taxes.How{IncludingTax: true, PerLine: true}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.prices+" "+tt.rounding, func(t *testing.T) {
+			if got := taxes.HowFor(settings.Taxes{Prices: tt.prices, Rounding: tt.rounding}); got != tt.want {
+				t.Fatalf("HowFor = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
 
 // The tax on a document's taxable lines, both ways prices can be given and
 // both ways it can be rounded. Prices including tax always split into a net

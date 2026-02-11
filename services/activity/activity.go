@@ -30,6 +30,7 @@ import (
 
 	"github.com/billcycle/billcycle/services/counters"
 	"github.com/billcycle/billcycle/services/customers"
+	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/products"
 	"github.com/billcycle/billcycle/services/settings"
@@ -45,6 +46,8 @@ const (
 	// AreaSettings is everything under Settings, the team and taxes
 	// included.
 	AreaSettings = "settings"
+	// AreaInvoices is the invoices, drafts included.
+	AreaInvoices = "invoices"
 	// AreaCustomers is the customers, and the notes staff keep about them.
 	AreaCustomers = "customers"
 	// AreaProducts is the price list.
@@ -55,7 +58,7 @@ const (
 )
 
 // areas are the areas in the order the page offers them.
-var areas = []string{AreaSignIns, AreaSettings, AreaCustomers, AreaProducts}
+var areas = []string{AreaSignIns, AreaSettings, AreaInvoices, AreaCustomers, AreaProducts}
 
 // actions are every action the trail records, by the area it is in. An
 // action added anywhere in services/ without a line here fails
@@ -92,6 +95,10 @@ var actions = map[string]string{
 	// The counts documents are numbered by are raised in Settings ›
 	// Invoices & quotes.
 	counters.ActionRaised: AreaSettings,
+
+	invoices.ActionDraftMade:    AreaInvoices,
+	invoices.ActionDraftChanged: AreaInvoices,
+	invoices.ActionDraftDeleted: AreaInvoices,
 
 	customers.ActionAdded:        AreaCustomers,
 	customers.ActionChanged:      AreaCustomers,

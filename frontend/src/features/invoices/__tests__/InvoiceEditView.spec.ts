@@ -1,0 +1,910 @@
+// SPDX-License-Identifier: Apache-2.0
+import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter, type Router } from "vue-router";
+
+import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { json, sam } from "@/__tests__/staff";
+import { harbor, juniper } from "@/features/customers/__tests__/customers";
+import type { Customer } from "@/features/customers/api";
+import type { Tax } from "@/features/invoices/api";
+import InvoiceEditView from "@/features/invoices/InvoiceEditView.vue";
+import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
+import { useTitleStore } from "@/stores/title";
+import { useToastsStore } from "@/stores/toasts";
+
+import { choices, draft, product, worked } from "./invoices";
+
+const fetchMock = vi.fn<typeof fetch>();
+beforeEach(() => vi.stubGlobal("fetch", fetchMock));
+let wrapper: VueWrapper | null = null;
+// jsdom's own offsetParent, which a test that lays the page out for itself puts back.
+const offsetParent = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetParent")!;
+afterEach(() => {
+  wrapper?.unmount();
+  wrapper = null;
+  fetchMock.mockReset();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+  Object.defineProperty(HTMLElement.prototype, "offsetParent", offsetParent);
+});
+
+const biller: Staff = { ...sam, role: "billing", permissions: ["customers.read", "documents.write"] };
+
+// Kestrel Law, in Vermont, on Net 30.
+const kestrel: Customer = {
+  ...harbor,
+  slug: "kestrel-law",
+  name: "Kestrel Law",
+  contact: "Maya Brooks",
+  email: "billing@kestrel.example",
+  send_to: ["billing@kestrel.example"],
+  address_line2: "",
+  city: "Burlington",
+  region: "VT",
+  postcode: "05401",
+  terms_days: 30,
+};
+const maine = (base: number, amount: number): Tax => ({
+  kind: "state",
+  region: "ME",
+  town: "",
+  name: "",
+  rate: "5.5",
+  base,
+  amount,
+});
+
+const WORK = "POST /admin/invoices/work-out";
+const DRAFT = "/admin/invoices/drafts/4";
+// What the server works out for the draft as it was kept.
+const draftWorked = worked([50_000, 62_000, -11_200], {
+  subtotal: 100_800,
+  taxes: draft.taxes,
+  tax_total: 3069,
+  total: 103_869,
+});
+const refused = (error: string, field?: string) => () =>
+  json({ error, code: "validation", details: field ? { field } : {} }, 422);
+// pending is an answer that never comes, or comes when it is let go.
+function pending(): { answer: () => Response; release: (r: Response) => void } {
+  let release: (r: Response) => void = () => {};
+  const waiting = new Promise<Response>((resolve) => (release = resolve));
+  return { answer: () => waiting as unknown as Response, release: (r) => release(r) };
+}
+
+const answers = (more: Answers = {}): Answers => ({
+  "GET /admin/invoices/choices": choices,
+  "GET /admin/customers/harbor-pine-dental": harbor,
+  "GET /admin/customers/kestrel-law": kestrel,
+  [WORK]: worked([]),
+  "POST /admin/invoices": draft,
+  [`GET ${DRAFT}`]: draft,
+  [`PUT ${DRAFT}`]: draft,
+  [`DELETE ${DRAFT}`]: () => new Response(null, { status: 204 }),
+  "GET /admin/products": { items: [product()], total: 1, limit: 100, offset: 0 },
+  ...more,
+});
+
+const Blank = { template: "<p>page</p>" };
+async function open(at: string, more: Answers = {}, me: Staff = biller): Promise<Router> {
+  useAdminSessionStore().me = me;
+  answer(fetchMock, answers(more));
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/invoices", name: "admin-invoices", component: Blank },
+      { path: "/invoices/new", name: "admin-invoice-new", component: InvoiceEditView },
+      { path: "/invoices/drafts/:id(\\d+)", name: "admin-invoice-draft", component: InvoiceEditView },
+      { path: "/customers/:slug", name: "admin-customer", component: Blank },
+      { path: "/:pathMatch(.*)*", name: "admin-not-found", component: { template: "<p>Page not found</p>" } },
+    ],
+  });
+  await router.push(at);
+  wrapper = mount({ template: "<RouterView />" }, { global: { plugins: [router] }, attachTo: document.body });
+  await settle();
+  return router;
+}
+
+// settle lets what the page asks for come back: with the clock stopped, after ms of it; the totals' first asking
+// goes at once.
+async function settle(ms = 0): Promise<void> {
+  await flushPromises();
+  if (vi.isFakeTimers()) {
+    await vi.advanceTimersByTimeAsync(ms);
+  } else {
+    await new Promise((resolve) => setTimeout(resolve, ms));
+  }
+  await flushPromises();
+}
+
+// field is the control a label names; tag tells apart two labels with the same words.
+function labelled(label: string, tag = ""): { control: DOMWrapper<HTMLElement>; col: DOMWrapper<HTMLElement> } {
+  for (const l of wrapper!.findAll("label")) {
+    const words = l
+      .text()
+      .replace(/\s*\*$/, "")
+      .replace(/\s*\(optional\)$/, "")
+      .trim();
+    const control = wrapper!.find<HTMLElement>(`[id="${l.attributes("for")}"]`);
+    if (words === label && control.exists() && (!tag || control.element.tagName.toLowerCase() === tag)) {
+      return { control, col: new DOMWrapper(l.element.parentElement!) };
+    }
+  }
+  throw new Error(`no field called ${label}`);
+}
+const field = (label: string, tag = "") => labelled(label, tag).control;
+const value = (label: string, tag = "") => (field(label, tag).element as HTMLInputElement).value;
+const feedback = (label: string, tag = "") => labelled(label, tag).col.find(".invalid-feedback");
+const chips = () => wrapper!.findAll(".bc-admin-to .badge .text-truncate").map((s) => s.text());
+const tableRows = () => wrapper!.findAll("table.bc-lines-edit tbody tr");
+const descriptions = () =>
+  tableRows().map((tr) => (tr.get('[data-part="description"]').element as HTMLInputElement).value);
+const amounts = () => tableRows().map((tr) => tr.get("td.bc-money").text());
+const totals = () =>
+  wrapper!
+    .findAll(".bc-admin-totals .bc-row-line")
+    .map((r) => [...r.element.children].map((c) => c.textContent!.trim()));
+const linesSub = () =>
+  wrapper!
+    .findAll(".card-header")
+    .find((h) => h.text().startsWith("Lines"))!
+    .get(".bc-sub")
+    .text();
+const saveButton = () => wrapper!.findAll(".bc-head .bc-acts button").find((b) => b.text() === "Save draft")!;
+const works = () => asked(fetchMock).filter((a) => a === WORK);
+const toasts = () => useToastsStore().items.map((t) => t.message);
+// once is when the window next says it has opened or closed: Bootstrap takes a moment over each.
+async function once(event: "shown.bs.modal" | "hidden.bs.modal"): Promise<void> {
+  const el = document.body.querySelector(".modal")!;
+  await new Promise<void>((resolve) => el.addEventListener(event, () => resolve(), { once: true }));
+  await flushPromises();
+}
+const win = () => new DOMWrapper(document.body.querySelector<HTMLElement>(".modal")!);
+// The table is taken to be what is on the screen, as it is from md up; jsdom lays nothing out.
+function onTheScreen(): void {
+  Object.defineProperty(HTMLElement.prototype, "offsetParent", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return this.closest("table") ? document.body : null;
+    },
+  });
+}
+async function typeLine(row: number, description: string, price: string, more: { quantity?: string } = {}) {
+  const tr = tableRows()[row]!;
+  await tr.get('[data-part="description"]').setValue(description);
+  if (more.quantity !== undefined) {
+    await tr.get('input[aria-label="Quantity"]').setValue(more.quantity);
+  }
+  await tr.get('input[aria-label="Rate"]').setValue(price);
+}
+
+describe("a new invoice", () => {
+  it("is dated today, on the terms new customers start with, with one empty line to type on", async () => {
+    await open("/invoices/new");
+    expect(wrapper!.get("h1").text()).toBe("New invoice");
+    expect(wrapper!.find("h1 .bc-badge").exists()).toBe(false);
+    expect(wrapper!.get(".bc-head .bc-sub").text()).toBe("No number until it is sent");
+    expect(useTitleStore().own).toBe("New invoice");
+    expect(useTitleStore().crumb).toBe("");
+    expect(wrapper!.findAll(".bc-head .bc-acts button").map((b) => b.text())).toEqual(["Save draft"]);
+    const views = wrapper!.findAll(".bc-tabs a");
+    expect(views.map((a) => a.text())).toEqual(["Edit", "Preview"]);
+    expect(views[0]!.attributes("aria-current")).toBe("page");
+    expect(views[1]!.attributes("href")).toBe("/invoices/new?view=preview");
+
+    expect(
+      field("Customer")
+        .findAll("option")
+        .map((o) => o.text()),
+    ).toEqual(["Choose a customer", "Harbor & Pine Dental", "Kestrel Law"]);
+    expect(value("Customer")).toBe("");
+    expect(field("Send to").attributes("placeholder")).toBe("Filled in with the customer");
+    expect(field("Title").attributes("placeholder")).toBe("What it is for, printed on the invoice");
+    expect(value("Issue date")).toBe("2026-12-08");
+    expect(
+      field("Terms", "select")
+        .findAll("option")
+        .map((o) => o.text()),
+    ).toEqual(["Due on receipt", "Net 7", "Net 15", "Net 30", "Net 45", "Net 60"]);
+    expect(value("Terms", "select")).toBe("30");
+    expect(value("Due")).toBe("2027-01-07");
+    expect(value("Number")).toBe("INV-2026-0002");
+    expect(field("Number").attributes("readonly")).toBeDefined();
+    expect(labelled("Number").col.get(".form-text").text()).toBe("Given when it is sent");
+
+    expect(linesSub()).toBe(
+      "Drag to reorder. Products bring their price, and whether they are taxable; the customer’s address sets the rate.",
+    );
+    expect(descriptions()).toEqual([""]);
+    // With nothing typed on it, the line comes to nothing, and its rate shows nothing in the currency's places.
+    expect(amounts()).toEqual(["$0.00"]);
+    expect(tableRows()[0]!.get("td.bc-money").classes()).not.toContain("text-body-secondary");
+    expect(tableRows()[0]!.get('input[aria-label="Rate"]').attributes("placeholder")).toBe("0.00");
+    expect((tableRows()[0]!.get('input[aria-label="Rate"]').element as HTMLInputElement).value).toBe("");
+    expect(totals()).toEqual([
+      ["Subtotal", "$0.00"],
+      ["Sales tax", "From the customer’s address"],
+      ["Total", "$0.00"],
+    ]);
+    expect(value("Terms", "textarea")).toBe("Payment is due within 30 days.");
+    expect(labelled("Terms", "textarea").col.get(".form-text").text()).toBe(
+      "Written from the terms, until it is changed for this invoice.",
+    );
+    // The totals are asked for at once, with what they need and nothing else.
+    expect(works()).toHaveLength(1);
+    expect(sent(fetchMock, WORK)).toEqual({
+      customer: "",
+      send_to: [],
+      title: "",
+      issued_on: "2026-12-08",
+      terms_days: 30,
+      due_on: "",
+      note: "",
+      terms_text: "",
+      lines: [],
+    });
+  });
+
+  it("puts a dash for what a line comes to until it can be worked out", async () => {
+    await open("/invoices/new");
+    // A rate with nothing it is for is not worked out.
+    await tableRows()[0]!.get('input[aria-label="Rate"]').setValue("150");
+    await flushPromises();
+    expect(amounts()).toEqual(["—"]);
+    expect(tableRows()[0]!.get("td.bc-money").classes()).toContain("text-body-secondary");
+  });
+
+  it("goes where the chosen customer's invoices go, on their terms, and lets go of them when none is chosen", async () => {
+    await open("/invoices/new");
+    await field("Customer").setValue("harbor-pine-dental");
+    await settle();
+    expect(asked(fetchMock)).toContain("GET /admin/customers/harbor-pine-dental");
+    expect(chips()).toEqual(["billing@harborpine.example", "dana@harborpine.example"]);
+    expect(field("Send to").attributes("placeholder")).toBe("Add a recipient");
+    expect(value("Terms", "select")).toBe("15");
+    expect(value("Due")).toBe("2026-12-23");
+    expect(linesSub()).toBe(
+      "Drag to reorder. Products bring their price, and whether they are taxable; Harbor & Pine Dental’s address sets the rate.",
+    );
+    await field("Customer").setValue("kestrel-law");
+    await settle();
+    expect(chips()).toEqual(["billing@kestrel.example"]);
+    expect(value("Terms", "select")).toBe("30");
+    await field("Customer").setValue("");
+    await settle();
+    expect(chips()).toEqual([]);
+    expect(field("Send to").attributes("placeholder")).toBe("Filled in with the customer");
+    expect(linesSub()).toContain("the customer’s address sets the rate.");
+  });
+
+  it("starts with the customer a customer's page asks for, and with none it cannot invoice", async () => {
+    await open("/invoices/new?customer=harbor-pine-dental");
+    expect(value("Customer")).toBe("harbor-pine-dental");
+    expect(chips()).toEqual(["billing@harborpine.example", "dana@harborpine.example"]);
+    wrapper!.unmount();
+    await open("/invoices/new?customer=gone-co");
+    expect(value("Customer")).toBe("");
+    expect(asked(fetchMock)).not.toContain("GET /admin/customers/gone-co");
+  });
+
+  it("says when the customer could not be read, under the field, until another is chosen", async () => {
+    await open("/invoices/new", {
+      "GET /admin/customers/kestrel-law": () =>
+        json({ error: "The database is not answering.", code: "internal_error" }, 500),
+    });
+    await field("Customer").setValue("kestrel-law");
+    await settle();
+    expect(field("Customer").classes()).toContain("is-invalid");
+    expect(feedback("Customer").text()).toBe("The database is not answering.");
+    expect(chips()).toEqual([]);
+    await field("Customer").setValue("harbor-pine-dental");
+    await settle();
+    expect(feedback("Customer").exists()).toBe(false);
+  });
+
+  it("works the totals out a moment after the lines change, from the lines ready to be", async () => {
+    await open("/invoices/new?customer=harbor-pine-dental", {
+      [WORK]: worked([30_000], { taxes: [maine(30_000, 1650)], tax_total: 1650, total: 31_650 }),
+    });
+    vi.useFakeTimers();
+    const before = works().length;
+    await typeLine(0, "Cabling", "150", { quantity: "2" });
+    await tableRows()[0]!.get('select[aria-label="Tax"]').setValue("true");
+    await settle(299);
+    expect(works()).toHaveLength(before);
+    await settle(1);
+    expect(works()).toHaveLength(before + 1);
+    expect(sent(fetchMock, WORK)).toMatchObject({
+      customer: "harbor-pine-dental",
+      send_to: [],
+      title: "",
+      terms_days: 15,
+      lines: [
+        {
+          kind: "item",
+          product: "",
+          description: "Cabling",
+          details: "",
+          quantity: 2000,
+          unit_price: 15_000,
+          taxable: true,
+          discount_percent: 0,
+          discount_amount: 0,
+        },
+      ],
+    });
+    expect(amounts()).toEqual(["$300.00"]);
+    expect(totals()).toEqual([
+      ["Subtotal", "$300.00"],
+      ["Maine sales tax 5.5%", "$16.50"],
+      ["Total", "$316.50"],
+    ]);
+    // What the totals do not need asks nothing.
+    await field("Title").setValue("Office move");
+    await field("Note to the customer").setValue("Thank you.");
+    await settle(300);
+    expect(works()).toHaveLength(before + 1);
+    // Nothing is asked while the issue day is empty.
+    await field("Issue date").setValue("");
+    await settle(300);
+    expect(works()).toHaveLength(before + 1);
+  });
+
+  it("keeps only the answer to the last asking, and says nothing of one given up", async () => {
+    const first = pending();
+    await open("/invoices/new?customer=harbor-pine-dental");
+    vi.useFakeTimers();
+    answer(fetchMock, answers({ [WORK]: first.answer }));
+    await typeLine(0, "Cabling", "100");
+    await settle(300);
+    answer(fetchMock, answers({ [WORK]: worked([20_000]) }));
+    await tableRows()[0]!.get('input[aria-label="Rate"]').setValue("200");
+    await settle(300);
+    expect(amounts()).toEqual(["$200.00"]);
+    first.release(json(worked([10_000])));
+    await settle();
+    expect(amounts()).toEqual(["$200.00"]);
+    const signals = fetchMock.mock.calls.filter(([, init]) => init?.method === "POST").map(([, init]) => init!.signal!);
+    expect(signals.at(-2)!.aborted).toBe(true);
+  });
+
+  it("names the tax on lines with nothing taxable, and says why there is none", async () => {
+    // The customer's terms come a moment after the page, and the totals are asked for a moment after that.
+    vi.useFakeTimers();
+    const at = async (path: string, more: Answers = {}): Promise<void> => {
+      wrapper?.unmount();
+      await open(path, more);
+      await settle(300);
+    };
+    await at("/invoices/new?customer=harbor-pine-dental", { [WORK]: worked([], { taxes: [maine(0, 0)] }) });
+    expect(totals()[1]).toEqual(["Maine sales tax 5.5%", "No taxable lines"]);
+    await at("/invoices/new?customer=harbor-pine-dental", { [WORK]: worked([], { none: "exempt" }) });
+    expect(totals()[1]).toEqual(["Sales tax", "Exempt"]);
+    await at("/invoices/new?customer=harbor-pine-dental", { [WORK]: worked([], { none: "not_registered" }) });
+    expect(totals()[1]).toEqual(["Sales tax", "None: not registered in Maine"]);
+    await at("/invoices/new?customer=juniper-ridge-veterinary", {
+      "GET /admin/invoices/choices": {
+        ...choices,
+        customers: [...choices.customers, { slug: juniper.slug, name: juniper.name }],
+      },
+      "GET /admin/customers/juniper-ridge-veterinary": juniper,
+      [WORK]: worked([], { none: "no_place" }),
+    });
+    expect(totals()[1]).toEqual(["Sales tax", "None until the address says where they are"]);
+    // No tax and no reason: nothing to say.
+    await at("/invoices/new?customer=harbor-pine-dental");
+    expect(totals()).toEqual([
+      ["Subtotal", "$0.00"],
+      ["Total", "$0.00"],
+    ]);
+    await at("/invoices/new", { [WORK]: worked([], { none: "no_customer" }) });
+    expect(totals()[1]).toEqual(["Sales tax", "From the customer’s address"]);
+  });
+
+  it("says the lines without the address's rate where the business charges one rate", async () => {
+    await open("/invoices/new", { "GET /admin/invoices/choices": { ...choices, tax_by: "one_rate" } });
+    expect(linesSub()).toBe("Drag to reorder. Products bring their price, and whether they are taxable.");
+  });
+
+  it("fills the empty line in with a product, adds a discount and a blank line, and puts the focus in each", async () => {
+    await open("/invoices/new?customer=harbor-pine-dental");
+    onTheScreen();
+    const menu = () => wrapper!.get(".bc-admin-strip button[data-bs-toggle]");
+    await menu().trigger("click");
+    await settle();
+    await wrapper!.get(".bc-admin-addmenu-list .dropdown-item").trigger("click");
+    expect(descriptions()).toEqual(["Desktop workstation"]);
+    expect((tableRows()[0]!.get('input[aria-label="Rate"]').element as HTMLInputElement).value).toBe("620.00");
+
+    await wrapper!
+      .findAll(".bc-admin-strip button")
+      .find((b) => b.text() === "Add a discount")!
+      .trigger("click");
+    await flushPromises();
+    expect(descriptions()).toEqual(["Desktop workstation", "Discount"]);
+    expect(document.activeElement).toBe(tableRows()[1]!.get('[data-part="off"]').element);
+
+    await menu().trigger("click");
+    await settle();
+    await wrapper!
+      .findAll(".bc-admin-addmenu > .dropdown-item")
+      .find((b) => b.text() === "Blank line")!
+      .trigger("click");
+    await flushPromises();
+    expect(descriptions()).toEqual(["Desktop workstation", "Discount", ""]);
+    expect(document.activeElement).toBe(tableRows()[2]!.get('[data-part="description"]').element);
+
+    // A product goes on a line of its own when the last line has something on it.
+    await tableRows()[2]!.get('[data-part="description"]').setValue("Setup");
+    await menu().trigger("click");
+    await settle();
+    await wrapper!.get(".bc-admin-addmenu-list .dropdown-item").trigger("click");
+    expect(descriptions()).toEqual(["Desktop workstation", "Discount", "Setup", "Desktop workstation"]);
+    // The menu's Discount does what Add a discount does.
+    await menu().trigger("click");
+    await settle();
+    await wrapper!
+      .findAll(".bc-admin-addmenu > .dropdown-item")
+      .find((b) => b.text().startsWith("Discount"))!
+      .trigger("click");
+    expect(descriptions()).toHaveLength(5);
+  });
+
+  it("follows the issue day and the terms with the due day, until a day is typed in it", async () => {
+    await open("/invoices/new");
+    await field("Issue date").setValue("2026-12-10");
+    expect(value("Due")).toBe("2027-01-09");
+    await field("Due").setValue("2027-01-31");
+    await field("Issue date").setValue("2026-12-12");
+    expect(value("Due")).toBe("2027-01-31");
+    // Choosing terms makes it follow them again.
+    await field("Terms", "select").setValue("45");
+    expect(value("Due")).toBe("2027-01-26");
+    // A day typed that is the one it would follow to is following.
+    await field("Due").setValue("2027-01-31");
+    await field("Due").setValue("2027-01-26");
+    await field("Issue date").setValue("2026-12-15");
+    expect(value("Due")).toBe("2027-01-29");
+  });
+
+  it("writes the terms printed from the terms until they are changed, and again once emptied and left", async () => {
+    await open("/invoices/new");
+    const terms = () => field("Terms", "textarea");
+    const help = () => labelled("Terms", "textarea").col.get(".form-text").text();
+    await terms().setValue("Payment is due within 30 days. Late payments pay 1.5% a month.");
+    expect(help()).toBe("Changed for this invoice. Emptied, it is written from the terms again.");
+    await terms().trigger("blur");
+    await field("Terms", "select").setValue("15");
+    expect(value("Terms", "textarea")).toBe("Payment is due within 30 days. Late payments pay 1.5% a month.");
+    // Emptied, it stays empty while it is typed in, and is written from the terms once it is left.
+    await terms().setValue("");
+    expect(value("Terms", "textarea")).toBe("");
+    expect(help()).toBe("Written from the terms, until it is changed for this invoice.");
+    await terms().trigger("blur");
+    expect(value("Terms", "textarea")).toBe("Payment is due within 15 days.");
+    // The terms in words, typed, are the terms in words.
+    await terms().setValue("Payment is due within 15 days. ");
+    expect(help()).toBe("Written from the terms, until it is changed for this invoice.");
+  });
+
+  it("saves a new draft with everything typed, says so, and goes to its address without reading it again", async () => {
+    const router = await open("/invoices/new?customer=harbor-pine-dental", { [WORK]: worked([50_000]) });
+    await field("Title").setValue("Website care, December");
+    await typeLine(0, "Website care", "500");
+    await saveButton().trigger("click");
+    await settle();
+    expect(sent(fetchMock, "POST /admin/invoices")).toEqual({
+      customer: "harbor-pine-dental",
+      send_to: ["billing@harborpine.example", "dana@harborpine.example"],
+      title: "Website care, December",
+      issued_on: "2026-12-08",
+      terms_days: 15,
+      due_on: "",
+      note: "",
+      terms_text: "",
+      lines: [
+        {
+          kind: "item",
+          product: "",
+          description: "Website care",
+          details: "",
+          quantity: 1000,
+          unit_price: 50_000,
+          taxable: false,
+          discount_percent: 0,
+          discount_amount: 0,
+        },
+      ],
+    });
+    expect(toasts()).toEqual(["Draft saved."]);
+    expect(router.currentRoute.value.fullPath).toBe("/invoices/drafts/4");
+    expect(asked(fetchMock)).not.toContain(`GET ${DRAFT}`);
+    expect(wrapper!.get("h1 span").text()).toBe("Draft invoice");
+    expect(wrapper!.get("h1 .bc-badge").text()).toBe("Draft");
+    expect(wrapper!.get(".bc-head .bc-sub").text()).toBe(
+      "Harbor & Pine Dental · Website care, December · no number until it is sent",
+    );
+    expect(wrapper!.get(".bc-head .bc-sub a").attributes("href")).toBe("/customers/harbor-pine-dental");
+    expect(useTitleStore().crumb).toBe("Draft");
+    // What was kept is put back in the form.
+    expect(descriptions()).toEqual(["Website care", "Desktop workstation", "Discount"]);
+    expect(wrapper!.find('.bc-head button[aria-label="More"]').exists()).toBe(true);
+  });
+
+  it("saves a blank line as nothing, a due day typed and terms changed as typed", async () => {
+    await open("/invoices/new?customer=harbor-pine-dental");
+    await field("Due").setValue("2027-01-31");
+    await field("Terms", "textarea").setValue("Net 30, by check.");
+    await saveButton().trigger("click");
+    await settle();
+    expect(sent(fetchMock, "POST /admin/invoices")).toMatchObject({
+      due_on: "2027-01-31",
+      terms_text: "Net 30, by check.",
+      lines: [expect.objectContaining({ description: "", unit_price: 0 })],
+    });
+  });
+
+  it("keeps the preview in the new draft's address when it is saved from there", async () => {
+    const router = await open("/invoices/new?customer=harbor-pine-dental&view=preview");
+    await saveButton().trigger("click");
+    await settle();
+    expect(router.currentRoute.value.fullPath).toBe("/invoices/drafts/4?view=preview");
+  });
+
+  it("waits to save while a number on a line cannot be read, which is said under it", async () => {
+    await open("/invoices/new?customer=harbor-pine-dental");
+    await typeLine(0, "Cabling", "lots");
+    expect(tableRows()[0]!.get(".invalid-feedback").text()).toBe("Type the rate as a number, such as 125.00.");
+    await saveButton().trigger("click");
+    await settle();
+    expect(asked(fetchMock)).not.toContain("POST /admin/invoices");
+    // The form's Enter saves as Save draft does.
+    await tableRows()[0]!.get('input[aria-label="Rate"]').setValue("125");
+    await wrapper!.get("form").trigger("submit");
+    await settle();
+    expect(asked(fetchMock)).toContain("POST /admin/invoices");
+  });
+});
+
+describe("a draft", () => {
+  it("opens as it was kept, with what it came to until the server works it out again", async () => {
+    const work = pending();
+    await open("/invoices/drafts/4", { [WORK]: work.answer });
+    expect(asked(fetchMock)).toContain(`GET ${DRAFT}`);
+    expect(useTitleStore().own).toBe("Draft invoice");
+    expect(value("Customer")).toBe("harbor-pine-dental");
+    expect(chips()).toEqual(["billing@harborpine.example", "dana@harborpine.example"]);
+    expect(value("Title")).toBe("Website care, December");
+    expect(value("Issue date")).toBe("2026-12-07");
+    expect(value("Terms", "select")).toBe("15");
+    expect(value("Due")).toBe("2026-12-22");
+    expect(descriptions()).toEqual(["Website care", "Desktop workstation", "Discount"]);
+    expect(amounts()).toEqual(["$500.00", "$620.00", "-$112.00"]);
+    expect(totals()).toEqual([
+      ["Subtotal", "$1,008.00"],
+      ["Maine sales tax 5.5%", "$30.69"],
+      ["Total", "$1,038.69"],
+    ]);
+    expect(value("Terms", "textarea")).toBe("Payment is due within 15 days.");
+  });
+
+  it("keeps a due day of its own, terms of its own, and a customer since archived among the choices", async () => {
+    await open("/invoices/drafts/4", {
+      [`GET ${DRAFT}`]: {
+        ...draft,
+        customer: { slug: "gone-co", name: "Gone Co" },
+        terms_days: 20,
+        due_on: "2027-01-15",
+        terms_text: "Net 20, by check.",
+        lines: [],
+        taxes: [],
+        subtotal: 0,
+        tax_total: 0,
+        total: 0,
+      },
+      "GET /admin/customers/gone-co": {
+        ...harbor,
+        slug: "gone-co",
+        name: "Gone Co",
+        archived_at: "2026-12-07T16:00:00Z",
+      },
+    });
+    expect(
+      field("Customer")
+        .findAll("option")
+        .map((o) => o.text()),
+    ).toEqual(["Choose a customer", "Gone Co", "Harbor & Pine Dental", "Kestrel Law"]);
+    expect(
+      field("Terms", "select")
+        .findAll("option")
+        .map((o) => o.text()),
+    ).toContain("Net 20");
+    expect(value("Terms", "select")).toBe("20");
+    expect(value("Due")).toBe("2027-01-15");
+    expect(value("Terms", "textarea")).toBe("Net 20, by check.");
+    expect(labelled("Terms", "textarea").col.get(".form-text").text()).toBe(
+      "Changed for this invoice. Emptied, it is written from the terms again.",
+    );
+    // A draft kept with no lines has an empty one to type on.
+    expect(descriptions()).toEqual([""]);
+    expect(wrapper!.get(".bc-head .bc-sub").text()).toBe(
+      "Gone Co · Website care, December · no number until it is sent",
+    );
+  });
+
+  it("says a draft without a title by its customer alone", async () => {
+    await open("/invoices/drafts/4", { [`GET ${DRAFT}`]: { ...draft, title: "" }, [WORK]: draftWorked });
+    expect(wrapper!.get(".bc-head .bc-sub").text()).toBe("Harbor & Pine Dental · no number until it is sent");
+  });
+
+  it("saves its changes with everything, and puts back what was kept", async () => {
+    await open("/invoices/drafts/4", {
+      [WORK]: draftWorked,
+      [`PUT ${DRAFT}`]: { ...draft, title: "Website care, January" },
+    });
+    await field("Title").setValue("Website care, January");
+    await saveButton().trigger("click");
+    await settle();
+    expect(sent(fetchMock, `PUT ${DRAFT}`)).toMatchObject({
+      customer: "harbor-pine-dental",
+      title: "Website care, January",
+      issued_on: "2026-12-07",
+      terms_days: 15,
+      due_on: "",
+      lines: [
+        expect.objectContaining({ description: "Website care", product: "web-care", unit_price: 50_000 }),
+        expect.objectContaining({ description: "Desktop workstation", taxable: true }),
+        expect.objectContaining({ kind: "discount", discount_percent: 10_000, discount_amount: 0 }),
+      ],
+    });
+    expect(toasts()).toEqual(["Draft saved."]);
+    expect(wrapper!.get(".bc-head .bc-sub").text()).toBe(
+      "Harbor & Pine Dental · Website care, January · no number until it is sent",
+    );
+  });
+
+  it("keeps what is typed while it is being saved, and is saved once at a time", async () => {
+    const put = pending();
+    await open("/invoices/drafts/4", { [WORK]: draftWorked, [`PUT ${DRAFT}`]: put.answer });
+    await saveButton().trigger("click");
+    await flushPromises();
+    expect(saveButton().attributes("disabled")).toBeDefined();
+    await wrapper!.get("form").trigger("submit");
+    await field("Title").setValue("Typed meanwhile");
+    put.release(json({ ...draft, title: "Kept" }));
+    await settle();
+    expect(asked(fetchMock).filter((a) => a === `PUT ${DRAFT}`)).toHaveLength(1);
+    expect(value("Title")).toBe("Typed meanwhile");
+    expect(wrapper!.get(".bc-head .bc-sub").text()).toBe("Harbor & Pine Dental · Kept · no number until it is sent");
+    expect(saveButton().attributes("disabled")).toBeUndefined();
+  });
+
+  it("says what the server refused under the field it names, until the field is changed", async () => {
+    await open("/invoices/drafts/4", {
+      [WORK]: draftWorked,
+      [`PUT ${DRAFT}`]: refused("“dana@” is not an email address.", "send_to"),
+    });
+    await saveButton().trigger("click");
+    await settle();
+    expect(toasts()).toEqual([]);
+    expect(feedback("Send to").text()).toBe("“dana@” is not an email address.");
+    expect(wrapper!.get(".bc-admin-to").classes()).toContain("is-invalid");
+    await wrapper!.findAll(".bc-admin-to .btn-close")[1]!.trigger("click");
+    expect(feedback("Send to").exists()).toBe(false);
+
+    for (const [name, label, tag] of [
+      ["title", "Title", ""],
+      ["issued_on", "Issue date", ""],
+      ["terms_days", "Terms", "select"],
+      ["due_on", "Due", ""],
+      ["note", "Note to the customer", ""],
+      ["terms_text", "Terms", "textarea"],
+      ["customer", "Customer", ""],
+    ] as const) {
+      answer(fetchMock, answers({ [WORK]: draftWorked, [`PUT ${DRAFT}`]: refused(`${name} is wrong.`, name) }));
+      await saveButton().trigger("click");
+      await settle();
+      expect(feedback(label, tag).text(), name).toBe(`${name} is wrong.`);
+    }
+  });
+
+  it("says what the server refused of a line under it, wherever the line is moved, until it is changed", async () => {
+    await open("/invoices/drafts/4", {
+      [WORK]: draftWorked,
+      [`PUT ${DRAFT}`]: refused("A quantity is above nothing.", "lines.1.quantity"),
+    });
+    await saveButton().trigger("click");
+    await settle();
+    expect(tableRows()[1]!.get(".invalid-feedback").text()).toBe("A quantity is above nothing.");
+    await tableRows()[1]!.get(".bc-handle button").trigger("keydown", { key: "ArrowUp" });
+    await flushPromises();
+    expect(descriptions()[0]).toBe("Desktop workstation");
+    expect(tableRows()[0]!.get(".invalid-feedback").text()).toBe("A quantity is above nothing.");
+    expect(tableRows()[1]!.find(".invalid-feedback").exists()).toBe(false);
+    await tableRows()[0]!.get('input[aria-label="Quantity"]').setValue("2");
+    expect(wrapper!.find("table .invalid-feedback").exists()).toBe(false);
+  });
+
+  it("says a refusal of the lines as a whole under the totals, and one of nothing it shows over the form", async () => {
+    await open("/invoices/drafts/4", {
+      [WORK]: draftWorked,
+      [`PUT ${DRAFT}`]: refused("An invoice can have 200 lines at most.", "lines"),
+    });
+    await saveButton().trigger("click");
+    await settle();
+    expect(wrapper!.get(".bc-admin-totals .text-danger").text()).toBe("An invoice can have 200 lines at most.");
+    answer(
+      fetchMock,
+      answers({ [WORK]: draftWorked, [`PUT ${DRAFT}`]: refused("The currency cannot change.", "currency") }),
+    );
+    await saveButton().trigger("click");
+    await settle();
+    expect(wrapper!.get(".alert-danger").text()).toBe("The currency cannot change.");
+    answer(fetchMock, answers({ [WORK]: draftWorked, [`PUT ${DRAFT}`]: refused("There is no draft 4.") }));
+    await saveButton().trigger("click");
+    await settle();
+    expect(wrapper!.get(".alert-danger").text()).toBe("There is no draft 4.");
+  });
+
+  it("says what the totals' asking was refused under the field it names, or under the totals", async () => {
+    await open("/invoices/drafts/4", {
+      [WORK]: refused("There is no customer harbor-pine-dental.", "customer"),
+    });
+    expect(feedback("Customer").text()).toBe("There is no customer harbor-pine-dental.");
+    wrapper!.unmount();
+    await open("/invoices/drafts/4", { [WORK]: refused("An invoice comes to 10,000,000,000.00 at most.", "lines") });
+    expect(wrapper!.get(".bc-admin-totals .text-danger").text()).toBe("An invoice comes to 10,000,000,000.00 at most.");
+    wrapper!.unmount();
+    await open("/invoices/drafts/4", { [WORK]: refused("The tax could not be worked out.") });
+    expect(wrapper!.get(".bc-admin-totals .text-danger").text()).toBe("The tax could not be worked out.");
+    expect(wrapper!.find(".alert-danger").exists()).toBe(false);
+    wrapper!.unmount();
+    await open("/invoices/drafts/4", { [WORK]: refused("A rate is 10,000,000.00 at most.", "lines.2.discount") });
+    expect(tableRows()[2]!.get(".invalid-feedback").text()).toBe("A rate is 10,000,000.00 at most.");
+  });
+
+  it("previews the invoice as the customer will read it, with the number it takes when it is sent", async () => {
+    const router = await open("/invoices/drafts/4", { [WORK]: draftWorked });
+    await router.push(wrapper!.findAll(".bc-tabs a")[1]!.attributes("href")!);
+    await settle();
+    expect(router.currentRoute.value.fullPath).toBe("/invoices/drafts/4?view=preview");
+    expect(wrapper!.findAll(".bc-tabs a")[1]!.attributes("aria-current")).toBe("page");
+    // Hidden by d-none, which d-grid's !important does not overrule as it would v-show's style.
+    expect(wrapper!.get("form").classes()).toContain("d-none");
+    expect(wrapper!.get("form").classes()).not.toContain("d-grid");
+    const sheet = wrapper!.get(".bc-sheet");
+    expect(sheet.findAll(".bc-sheet-facts dd").map((d) => d.text())).toEqual([
+      "INV-2026-0002",
+      "Dec 7, 2026",
+      "Dec 22, 2026",
+      "Net 15",
+    ]);
+    expect(sheet.findAll(".bc-lines tbody tr")).toHaveLength(3);
+    expect(sheet.findAll(".bc-lines th").map((th) => th.text())).not.toContain("Tax");
+    expect(sheet.get(".bc-totals dd.total").text()).toBe("$1,038.69");
+    expect(sheet.get(".bc-sheet-party b").text()).toBe("Harbor & Pine Dental");
+    expect(sheet.findAll(".bc-sheet-message").map((p) => p.text())).toEqual(["Thank you for your business."]);
+    expect(sheet.text()).toContain("TermsPayment is due within 15 days.");
+    // Back to Edit, as it was left.
+    await router.push(wrapper!.findAll(".bc-tabs a")[0]!.attributes("href")!);
+    await settle();
+    expect(router.currentRoute.value.fullPath).toBe("/invoices/drafts/4");
+    expect(wrapper!.get("form").classes()).toContain("d-grid");
+    expect(wrapper!.get("form").classes()).not.toContain("d-none");
+    expect(wrapper!.find(".bc-sheet").exists()).toBe(false);
+  });
+
+  it("previews nothing before a customer is chosen", async () => {
+    await open("/invoices/new?view=preview");
+    expect(wrapper!.find(".bc-sheet").exists()).toBe(false);
+    expect(wrapper!.get(".bc-preview-pane").text()).toBe("Choose a customer to see the invoice as they will.");
+  });
+
+  it("is deleted from More, once asked, and the list says so", async () => {
+    const router = await open("/invoices/drafts/4", { [WORK]: draftWorked });
+    await wrapper!.get('.bc-head button[aria-label="More"]').trigger("click");
+    const shown = once("shown.bs.modal");
+    await wrapper!.get(".bc-head .dropdown-menu .text-danger").trigger("click");
+    await shown;
+    expect(win().get(".modal-title").text()).toBe("Delete this draft?");
+    expect(win().get(".modal-body").text()).toBe(
+      "It has no number yet, so no number is skipped. Activity keeps a line saying it was deleted.",
+    );
+    expect(
+      win()
+        .findAll(".modal-footer button")
+        .map((b) => b.text()),
+    ).toEqual(["Keep it", "Delete draft"]);
+    const hidden = once("hidden.bs.modal");
+    await win().get("form").trigger("submit");
+    await flushPromises();
+    expect(asked(fetchMock)).toContain(`DELETE ${DRAFT}`);
+    expect(toasts()).toEqual(["Draft deleted."]);
+    // The list once the window has gone.
+    expect(router.currentRoute.value.name).toBe("admin-invoice-draft");
+    await hidden;
+    expect(router.currentRoute.value.name).toBe("admin-invoices");
+  });
+
+  it("is kept when the window is closed without deleting it", async () => {
+    const router = await open("/invoices/drafts/4", { [WORK]: draftWorked });
+    const shown = once("shown.bs.modal");
+    await wrapper!.get(".bc-head .dropdown-menu .text-danger").trigger("click");
+    await shown;
+    const hidden = once("hidden.bs.modal");
+    await win().get(".modal-footer button").trigger("click");
+    await hidden;
+    expect(asked(fetchMock)).not.toContain(`DELETE ${DRAFT}`);
+    expect(router.currentRoute.value.name).toBe("admin-invoice-draft");
+  });
+
+  it("says when it could not be deleted, in the window", async () => {
+    await open("/invoices/drafts/4", {
+      [WORK]: draftWorked,
+      [`DELETE ${DRAFT}`]: () => json({ error: "Only a draft can be deleted.", code: "conflict" }, 409),
+    });
+    const shown = once("shown.bs.modal");
+    await wrapper!.get(".bc-head .dropdown-menu .text-danger").trigger("click");
+    await shown;
+    await win().get("form").trigger("submit");
+    await settle();
+    expect(win().get(".alert-danger").text()).toBe("Only a draft can be deleted.");
+    expect(toasts()).toEqual([]);
+  });
+
+  it("is the not-found page, at the address asked for, for a draft nobody has", async () => {
+    const router = await open("/invoices/drafts/9?from=list", {
+      "GET /admin/invoices/drafts/9": () => json({ error: "There is no draft 9.", code: "not_found" }, 404),
+    });
+    expect(router.currentRoute.value.name).toBe("admin-not-found");
+    expect(router.currentRoute.value.fullPath).toBe("/invoices/drafts/9?from=list");
+  });
+
+  it("says when it could not be read, and when the editor's choices could not", async () => {
+    await open("/invoices/drafts/4", {
+      [`GET ${DRAFT}`]: () => json({ error: "The database is not answering.", code: "internal_error" }, 500),
+    });
+    expect(wrapper!.get(".alert-danger").text()).toBe("The database is not answering.");
+    expect(wrapper!.find("form").exists()).toBe(false);
+    wrapper!.unmount();
+    await open("/invoices/new", {
+      "GET /admin/invoices/choices": () =>
+        json({ error: "The database is not answering.", code: "internal_error" }, 500),
+    });
+    expect(wrapper!.get(".alert-danger").text()).toBe("The database is not answering.");
+    expect(wrapper!.find("form").exists()).toBe(false);
+    expect(saveButton().attributes("disabled")).toBeDefined();
+  });
+
+  it("reads another draft when the address names it, and starts afresh at a new invoice's", async () => {
+    const router = await open("/invoices/drafts/4", {
+      [WORK]: draftWorked,
+      "GET /admin/invoices/drafts/5": { ...draft, id: 5, title: "Hosting, December" },
+    });
+    await router.push("/invoices/drafts/5");
+    await settle();
+    expect(value("Title")).toBe("Hosting, December");
+    await router.push("/invoices/new");
+    await settle();
+    expect(value("Title")).toBe("");
+    expect(value("Customer")).toBe("");
+    expect(descriptions()).toEqual([""]);
+    expect(wrapper!.get("h1").text()).toBe("New invoice");
+  });
+
+  it("asks nothing more once it is gone", async () => {
+    const work = pending();
+    await open("/invoices/drafts/4", { [WORK]: work.answer });
+    vi.useFakeTimers();
+    await field("Title").setValue("Typed");
+    await typeLine(0, "Website care, more", "510");
+    wrapper!.unmount();
+    wrapper = null;
+    const before = works().length;
+    await vi.advanceTimersByTimeAsync(300);
+    expect(works()).toHaveLength(before);
+    const last = fetchMock.mock.calls.filter(([, init]) => init?.method === "POST").at(-1)!;
+    expect(last[1]!.signal!.aborted).toBe(true);
+  });
+});
