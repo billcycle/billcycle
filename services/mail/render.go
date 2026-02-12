@@ -128,6 +128,25 @@ func (r *Renderer) Subject(lang, template string, params map[string]any) (string
 	return strings.Join(strings.Fields(b.String()), " "), nil
 }
 
+// Block is one named block of an email's text template, written out: what
+// an email offers to be changed before it is sent, such as the message staff
+// may rewrite, comes from the template, so that its words are the
+// language's own. Blank lines inside it are kept; it is trimmed at either end.
+func (r *Renderer) Block(lang, template, block string, params map[string]any) (string, error) {
+	t, ok := r.text[language(lang)+"/"+template]
+	if !ok {
+		return "", fmt.Errorf("no email template %q", template)
+	}
+	if t.Lookup(block) == nil {
+		return "", fmt.Errorf("the %s email has no %s", template, block)
+	}
+	var b bytes.Buffer
+	if err := t.ExecuteTemplate(&b, block, r.data(lang, "", params)); err != nil {
+		return "", fmt.Errorf("write the %s email's %s: %w", template, block, err)
+	}
+	return strings.TrimSpace(b.String()), nil
+}
+
 // Render writes an email: its subject, plain text and HTML.
 func (r *Renderer) Render(lang, template string, params map[string]any) (Rendered, error) {
 	key := language(lang) + "/" + template
@@ -178,10 +197,33 @@ func language(lang string) string {
 	return "en"
 }
 
+// paragraphs is a message as it was typed, in paragraphs, each its lines:
+// a blank line ends a paragraph, and the lines of one are kept apart, as the
+// person who typed them broke them. Space at either end of a line goes.
+func paragraphs(text any) [][]string {
+	var out [][]string
+	var para []string
+	for line := range strings.Lines(strings.ReplaceAll(fmt.Sprint(text), "\r\n", "\n")) {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			if para != nil {
+				out, para = append(out, para), nil
+			}
+			continue
+		}
+		para = append(para, line)
+	}
+	if para != nil {
+		out = append(out, para)
+	}
+	return out
+}
+
 // The helpers the templates use.
 var (
 	shared = map[string]any{
-		"facts": facts,
+		"facts":      facts,
+		"paragraphs": paragraphs,
 	}
 	// A copy, so that the button is the HTML's alone.
 	htmlFuncs = withButton(htmltemplate.FuncMap(maps.Clone(shared)))

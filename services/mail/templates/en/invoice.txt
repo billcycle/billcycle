@@ -1,0 +1,25 @@
+{{define "subject"}}{{.Params.subject}}{{end}}
+{{define "default_subject"}}{{if .Params.title}}New invoice: {{.Params.title}}{{else}}New invoice {{.Params.number}} from {{or .Business.Name "BillCycle"}}{{end}}{{end}}
+{{define "default_message"}}{{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}
+
+Here is invoice {{.Params.number}}{{if .Params.title}}, for {{.Params.title}}{{end}}.{{end}}
+{{define "content"}}New invoice from {{or .Business.Name "BillCycle"}}
+{{range paragraphs .Params.message}}
+{{range .}}{{.}}
+{{end}}{{end}}
+{{.Params.amount}}
+Due {{.Params.due_long}}
+
+View invoice:
+{{.Params.link}}
+
+Invoice: {{.Params.number}}
+Issued: {{.Params.issued}}
+Due: {{.Params.due}}
+Amount: {{.Params.amount}}
+
+The link opens this invoice only, so it is safe to pass on to whoever pays.
+
+Thank you,
+{{or .Business.Name "BillCycle"}}{{end}}
+{{define "why"}}Sent because {{or .Business.Name "BillCycle"}} sent {{.Params.customer}} an invoice.{{end}}
