@@ -1,0 +1,244 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package links_test
+
+import (
+	"bytes"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/migrations"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/links"
+	"github.com/billcycle/billcycle/services/secrets"
+	"github.com/billcycle/billcycle/testsupport"
+)
+
+const site = "https://billing.example"
+
+// at is the clock the tests read, set by each test.
+type at struct{ now time.Time }
+
+func (a *at) clock() time.Time { return a.now }
+
+// newLinks is the service on a database of its own, with its clock, signing
+// with a key filled with fill.
+func newLinks(t *testing.T, fill byte) (*links.Service, *gorm.DB, *at) {
+	t.Helper()
+	gdb := testsupport.OpenDB(t)
+	if err := migrations.Run(gdb); err != nil {
+		t.Fatal(err)
+	}
+	clock := &at{now: time.Date(2026, 12, 8, 15, 0, 0, 0, time.UTC)}
+	return links.New(gdb, mustSecrets(t, fill), site, clock.clock), gdb, clock
+}
+
+// A link is made for its address and lasts 90 days; its token finds it again,
+// and its URL opens it on the site.
+func TestALinkIsMadeAndFound(t *testing.T) {
+	svc, gdb, clock := newLinks(t, 1)
+	ctx := t.Context()
+
+	l, err := svc.Make(ctx, gdb, models.LinkInvoice, 42, "billing@harborpine.example", "Dana Whitfield")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.ID == 0 || l.Email != "billing@harborpine.example" || l.Name != "Dana Whitfield" || !l.CreatedAt.Equal(clock.now) ||
+		!l.ExpiresAt.Equal(clock.now.AddDate(0, 0, links.Days)) || l.IsStaffs() {
+		t.Fatalf("Make = %+v, want it to the address, lasting %d days", l, links.Days)
+	}
+	token := svc.Token(l)
+	if svc.Token(l) != token || !strings.HasPrefix(svc.URL(l), site+"/i/") || !strings.HasSuffix(svc.URL(l), token) {
+		t.Fatalf("Token = %q, URL = %q: want the same token each time, opening at /i/", token, svc.URL(l))
+	}
+	found, err := svc.Find(ctx, gdb, models.LinkInvoice, token)
+	if err != nil || found.ID != l.ID || found.DocumentID != 42 {
+		t.Fatalf("Find = %+v, %v; want the link made", found, err)
+	}
+	if !svc.Opens(found) {
+		t.Error("a link just made does not open its document")
+	}
+	clock.now = l.ExpiresAt
+	if svc.Opens(found) {
+		t.Error("a link 90 days old still opens its document")
+	}
+
+	staffs, err := svc.Make(ctx, gdb, models.LinkInvoice, 42, "", "")
+	if err != nil || !staffs.IsStaffs() {
+		t.Fatalf("Make for staff = %+v, %v; want staff's own link", staffs, err)
+	}
+	all, err := svc.Of(ctx, gdb, models.LinkInvoice, 42)
+	if err != nil || len(all) != 2 || all[0].ID != l.ID || all[1].ID != staffs.ID {
+		t.Fatalf("Of = %+v, %v; want both links, the oldest first", all, err)
+	}
+}
+
+func mustSecrets(t *testing.T, fill byte) *secrets.Secrets {
+	t.Helper()
+	sec, err := secrets.New(bytes.Repeat([]byte{fill}, secrets.MinKeySize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sec
+}
+
+// A token changed in any way, signed under another key, for another kind of
+// document, or whose link is gone names no link.
+func TestATokenThatNamesNoLink(t *testing.T) {
+	svc, gdb, clock := newLinks(t, 1)
+	ctx := t.Context()
+	l, err := svc.Make(ctx, gdb, models.LinkInvoice, 7, "office@juniper.example", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := svc.Token(l)
+	id, mac, _ := strings.Cut(token, "-")
+	other := links.New(gdb, mustSecrets(t, 2), site, clock.clock)
+	gone := l
+	gone.ID = l.ID + 1000
+	flipped := []byte(mac)
+	flipped[0] ^= 1
+
+	tests := []struct {
+		name, kind, token string
+	}{
+		{"empty", models.LinkInvoice, ""},
+		{"no dash", models.LinkInvoice, id + mac},
+		{"no ID", models.LinkInvoice, "-" + mac},
+		{"an ID that is not base 36", models.LinkInvoice, "?!-" + mac},
+		{"an ID with a zero in front", models.LinkInvoice, "0" + id + "-" + mac},
+		{"a signature that is not base64", models.LinkInvoice, id + "-***"},
+		{"a signature changed", models.LinkInvoice, id + "-" + string(flipped)},
+		{"a signature cut short", models.LinkInvoice, id + "-" + mac[:10]},
+		{"signed under another key", models.LinkInvoice, other.Token(l)},
+		{"for another kind of document", "quote", token},
+		{"a link that is gone", models.LinkInvoice, svc.Token(gone)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := svc.Find(ctx, gdb, tt.kind, tt.token); !errors.Is(err, links.ErrNoLink) {
+				t.Fatalf("Find(%q) = %v, want ErrNoLink", tt.token, err)
+			}
+		})
+	}
+	// An ID with letters in it, which base 36 writes in small letters only, so
+	// that one link has one token.
+	lettered := models.DocumentLink{ID: 35, Kind: models.LinkInvoice, DocumentID: 7, CreatedAt: clock.now, ExpiresAt: clock.now}
+	if err := gdb.Create(&lettered).Error; err != nil {
+		t.Fatal(err)
+	}
+	small := svc.Token(lettered)
+	if got, err := svc.Find(ctx, gdb, models.LinkInvoice, small); err != nil || got.ID != 35 {
+		t.Fatalf("Find(%q) = %+v, %v; want link 35", small, got, err)
+	}
+	capital := strings.ToUpper(small[:1]) + small[1:]
+	if _, err := svc.Find(ctx, gdb, models.LinkInvoice, capital); !errors.Is(err, links.ErrNoLink) {
+		t.Fatalf("Find(%q) = %v, want ErrNoLink for an ID in capitals", capital, err)
+	}
+}
+
+// With no clock given, a link is made by the server's.
+func TestTheClockIsTheServersWhenNoneIsGiven(t *testing.T) {
+	_, gdb, _ := newLinks(t, 1)
+	svc := links.New(gdb, mustSecrets(t, 1), site, nil)
+	before := time.Now().UTC()
+	l, err := svc.Make(t.Context(), gdb, models.LinkInvoice, 1, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.CreatedAt.Before(before.Add(-time.Second)) || l.CreatedAt.After(time.Now().UTC().Add(time.Second)) {
+		t.Errorf("a link made by the server's clock is dated %v, want about %v", l.CreatedAt, before)
+	}
+}
+
+// Opening a link counts each time and remembers the first.
+func TestALinkSeen(t *testing.T) {
+	svc, gdb, clock := newLinks(t, 1)
+	ctx := t.Context()
+	l, err := svc.Make(ctx, gdb, models.LinkInvoice, 9, "books@cobaltcreek.example", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := clock.now.Add(time.Hour)
+	clock.now = first
+	if was, err := svc.Seen(ctx, gdb, &l); err != nil || !was {
+		t.Fatalf("Seen the first time = %v, %v; want it the first", was, err)
+	}
+	clock.now = first.Add(time.Hour)
+	if was, err := svc.Seen(ctx, gdb, &l); err != nil || was {
+		t.Fatalf("Seen again = %v, %v; want it not the first", was, err)
+	}
+	got, err := svc.Find(ctx, gdb, models.LinkInvoice, svc.Token(l))
+	if err != nil || got.Views != 2 || !got.FirstViewedAt.Equal(first) || !got.LastViewedAt.Equal(clock.now) {
+		t.Fatalf("the link once seen twice = %+v, %v", got, err)
+	}
+}
+
+// What fails in the database is an error naming what was being done.
+func TestLinksWhenTheDatabaseFails(t *testing.T) {
+	svc, gdb, _ := newLinks(t, 1)
+	ctx := t.Context()
+	l, err := svc.Make(ctx, gdb, models.LinkInvoice, 3, "office@juniper.example", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := svc.Token(l)
+	tests := []struct {
+		name  string
+		fault testsupport.Fault
+		run   func() error
+		says  string
+	}{
+		{"making", testsupport.Fault{Op: testsupport.Create, Table: "document_links"},
+			func() error { _, err := svc.Make(ctx, gdb, models.LinkInvoice, 3, "x@y.example", ""); return err },
+			"make a link to invoice 3"},
+		{"finding", testsupport.Fault{Op: testsupport.Query, Table: "document_links"},
+			func() error { _, err := svc.Find(ctx, gdb, models.LinkInvoice, token); return err }, "find a link"},
+		{"seeing", testsupport.Fault{Op: testsupport.Update, Table: "document_links"},
+			func() error { _, err := svc.Seen(ctx, gdb, &l); return err }, "record that a link was opened"},
+		{"listing", testsupport.Fault{Op: testsupport.Query, Table: "document_links"},
+			func() error { _, err := svc.Of(ctx, gdb, models.LinkInvoice, 3); return err }, "list the links to invoice 3"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			testsupport.Fail(t, gdb, tt.fault)
+			if err := tt.run(); !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), tt.says) {
+				t.Fatalf("err = %v, want the failure, saying %q", err, tt.says)
+			}
+		})
+	}
+}
+
+func TestMask(t *testing.T) {
+	tests := []struct{ email, want string }{
+		{"dana@harborpine.example", "d•••a@harborpine.example"},
+		{"jo@kestrellaw.example", "j•••@kestrellaw.example"},
+		{"x@juniper.example", "x•••@juniper.example"},
+		{"élodie@boreal.example", "é•••e@boreal.example"},
+		{"", ""},
+		{"not an address", ""},
+		{"@harborpine.example", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.email, func(t *testing.T) {
+			if got := links.Mask(tt.email); got != tt.want {
+				t.Errorf("Mask(%q) = %q, want %q", tt.email, got, tt.want)
+			}
+		})
+	}
+}

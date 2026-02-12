@@ -33,6 +33,7 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/hkdf"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -47,6 +48,7 @@ const MinKeySize = 32
 type Secrets struct {
 	setting cipher.AEAD
 	mail    cipher.AEAD
+	links   []byte
 }
 
 // New derives the purpose keys from key.
@@ -62,7 +64,11 @@ func New(key []byte) (*Secrets, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Secrets{setting: setting, mail: mail}, nil
+	links, err := hkdf.Key(sha256.New, key, nil, "billcycle document links v1", 32)
+	if err != nil {
+		return nil, fmt.Errorf("derive the key for document links: %w", err)
+	}
+	return &Secrets{setting: setting, mail: mail, links: links}, nil
 }
 
 // derive is the cipher for one purpose. The purpose and a version are the
@@ -115,6 +121,16 @@ func (s *Secrets) OpenParams(sealed string) ([]byte, error) {
 		return nil, fmt.Errorf("open an email's parameters: %w", err)
 	}
 	return b, nil
+}
+
+// SignLink is the signature a document link carries for what it opens,
+// named by what: an HMAC with a key of its own, so that a link can be checked
+// and written again while the database holds none of it, and a change to what
+// it names is a link that opens nothing.
+func (s *Secrets) SignLink(what string) []byte {
+	mac := hmac.New(sha256.New, s.links)
+	mac.Write([]byte(what))
+	return mac.Sum(nil)
 }
 
 // seal is plain sealed under a fresh nonce, which leads it, in base64: the
