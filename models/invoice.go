@@ -17,10 +17,19 @@ import "time"
 
 // The states of an invoice. A draft is the only one that can be changed or
 // deleted: sending one gives it its number, and from then on it is kept as
-// it was sent.
+// it was sent. A sent invoice is due until it is paid or voided; it is
+// overdue while it is due after its due day, which is worked out from the
+// day rather than kept, so that nothing has to change it when the day comes.
+// A void invoice is owed nothing, and keeps its number.
 const (
 	InvoiceDraft = "draft"
+	InvoiceDue   = "due"
+	InvoiceVoid  = "void"
 )
+
+// InvoiceOverdue is where a due invoice stands after its due day. It is never
+// kept as a status: Standing works it out from the day.
+const InvoiceOverdue = "overdue"
 
 // The kinds of line on an invoice: something billed, or a discount on the
 // lines above it.
@@ -76,6 +85,21 @@ type Invoice struct {
 	// UpdatedAt is when somebody last saved it, by the service's clock
 	// rather than GORM's.
 	UpdatedAt time.Time `gorm:"column:updated_at;not null;autoUpdateTime:false"`
+
+	// SentAt is when the invoice was sent, and SentBy who sent it, by name;
+	// nil and empty on a draft.
+	SentAt *time.Time `gorm:"column:sent_at"`
+	SentBy string     `gorm:"column:sent_by;size:255;not null;default:''"`
+	// VoidedAt is when it was voided, VoidedBy who voided it, by name, and
+	// VoidReason why, as they wrote it.
+	VoidedAt   *time.Time `gorm:"column:voided_at"`
+	VoidedBy   string     `gorm:"column:voided_by;size:255;not null;default:''"`
+	VoidReason string     `gorm:"column:void_reason;size:1000;not null;default:''"`
+	// SentAs is what the invoice said of who it was from and to when it was
+	// sent, and nil on a draft, which says what the settings and the
+	// customer say now. It is a column that can be empty, because a text
+	// column with a default is refused by MySQL.
+	SentAs *SentAs `gorm:"column:sent_as;type:text;serializer:json"`
 }
 
 // TableName is the invoices table.
@@ -83,6 +107,62 @@ func (Invoice) TableName() string { return "invoices" }
 
 // IsDraft reports whether the invoice can still be changed.
 func (i *Invoice) IsDraft() bool { return i.Status == InvoiceDraft }
+
+// IsOverdue reports whether the invoice is due and today, a day as
+// YYYY-MM-DD in the business's time, is after its due day.
+func (i *Invoice) IsOverdue(today string) bool { return i.Status == InvoiceDue && i.DueOn < today }
+
+// Standing is where the invoice stands on today, a day as YYYY-MM-DD in the
+// business's time: its status, or InvoiceOverdue when it is overdue.
+func (i *Invoice) Standing(today string) string {
+	if i.IsOverdue(today) {
+		return InvoiceOverdue
+	}
+	return i.Status
+}
+
+// SentAs is what a sent invoice said beside its lines: who it was from, who
+// it was to, and how it was laid out. It is kept with the invoice when it is
+// sent, so that a change to the business, the customer or the settings
+// afterwards never changes what an invoice already sent says.
+type SentAs struct {
+	Business SentBusiness `json:"business"`
+	Customer SentCustomer `json:"customer"`
+	// ShowRates is whether each taxable line printed its rate, and FootNote
+	// the note Settings put at the foot of every invoice.
+	ShowRates bool   `json:"show_rates"`
+	FootNote  string `json:"foot_note"`
+	// Language is the customer's, which the invoice and its emails are
+	// written in.
+	Language string `json:"language"`
+}
+
+// SentBusiness is who a sent invoice was from, as Settings › General had it,
+// with how it wrote a date in English.
+type SentBusiness struct {
+	Name       string `json:"name"`
+	LegalName  string `json:"legal_name"`
+	Address    string `json:"address"`
+	TaxNumber  string `json:"tax_number"`
+	Email      string `json:"email"`
+	Phone      string `json:"phone"`
+	Website    string `json:"website"`
+	DateFormat string `json:"date_format"`
+}
+
+// SentCustomer is who a sent invoice was to, as their record had them.
+type SentCustomer struct {
+	Name         string `json:"name"`
+	Contact      string `json:"contact"`
+	Email        string `json:"email"`
+	TaxID        string `json:"tax_id"`
+	AddressLine1 string `json:"address_line1"`
+	AddressLine2 string `json:"address_line2"`
+	City         string `json:"city"`
+	Region       string `json:"region"`
+	Postcode     string `json:"postcode"`
+	Country      string `json:"country"`
+}
 
 // InvoiceLine is one line of an invoice, in its place among the others
 // (LineNo, from 1).

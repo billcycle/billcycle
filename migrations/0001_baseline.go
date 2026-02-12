@@ -65,6 +65,9 @@ func baselineTables() []any {
 		&models.Invoice{},
 		&models.InvoiceLine{},
 		&models.InvoiceTax{},
+		// The links that open one document without signing in
+		// (services/links).
+		&models.DocumentLink{},
 	}
 }
 
