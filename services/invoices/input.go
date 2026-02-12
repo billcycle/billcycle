@@ -111,7 +111,7 @@ func tidy(in Input) (draft, error) {
 	d.customer = strings.TrimSpace(in.Customer)
 	inv := &d.invoice
 	var err error
-	if inv.SendTo, err = recipients(in.SendTo); err != nil {
+	if inv.SendTo, err = recipients("send_to", in.SendTo); err != nil {
 		return draft{}, err
 	}
 	if inv.Title, err = oneLine("title", in.Title, maxTitle); err != nil {
@@ -214,8 +214,8 @@ func tidyLine(n int, in LineInput) (line, bool, error) {
 }
 
 // recipients are the addresses an invoice goes to, each once, in the order
-// typed. A draft may have none yet.
-func recipients(typed []string) ([]string, error) {
+// typed, refused under field. A draft may have none yet.
+func recipients(field string, typed []string) ([]string, error) {
 	out := []string{}
 	for _, t := range typed {
 		e := strings.TrimSpace(t)
@@ -223,17 +223,17 @@ func recipients(typed []string) ([]string, error) {
 			continue
 		}
 		if !utils.IsEmailAddress(e) {
-			return nil, invalid("send_to", "%q is not an email address.", e)
+			return nil, invalid(field, "%q is not an email address.", e)
 		}
 		if len(e) > models.MaxToAddress {
-			return nil, invalid("send_to", "That address is too long to be delivered to.")
+			return nil, invalid(field, "That address is too long to be delivered to.")
 		}
 		if !slices.ContainsFunc(out, func(o string) bool { return strings.EqualFold(o, e) }) {
 			out = append(out, e)
 		}
 	}
 	if len(out) > maxSendTo {
-		return nil, invalid("send_to", "An invoice can go to %d addresses at most.", maxSendTo)
+		return nil, invalid(field, "An invoice can go to %d addresses at most.", maxSendTo)
 	}
 	return out, nil
 }

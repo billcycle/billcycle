@@ -56,6 +56,12 @@ const (
 
 	// Setting BillCycle up on its first start.
 	CodeSetupClosed Code = "setup_closed"
+
+	// Opening a document from the link in its email.
+	CodeLinkExpired Code = "link_expired"
+
+	// Sending a document, which numbers it.
+	CodeNumberChanged Code = "number_changed"
 )
 
 // Error is an API-level failure: something a client can be told about.
@@ -223,4 +229,21 @@ func ResetLinkExpired(format string, args ...any) *Error {
 // again, rather than showing the refusal on a form nobody can send.
 func SetupClosed(format string, args ...any) *Error {
 	return &Error{Code: CodeSetupClosed, Status: http.StatusForbidden, Message: fmt.Sprintf(format, args...)}
+}
+
+// LinkExpired is a link to a document that has run out, or been revoked. The
+// page says which document it opened and offers a fresh link to the address
+// it was sent to, which its details carry, masked.
+func LinkExpired(format string, args ...any) *Error {
+	return &Error{Code: CodeLinkExpired, Status: http.StatusGone, Message: fmt.Sprintf(format, args...)}
+}
+
+// NumberChanged is a document sent with an email written for a number that is
+// no longer the one sending gives: another document took it, or the count was
+// raised past it or started again with the year, since the email was
+// written. Nothing is sent, and its details carry the number sending gives
+// now, so that the send window can write it in and have the email checked
+// before it goes.
+func NumberChanged(format string, args ...any) *Error {
+	return &Error{Code: CodeNumberChanged, Status: http.StatusConflict, Message: fmt.Sprintf(format, args...)}
 }

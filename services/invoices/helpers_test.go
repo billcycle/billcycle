@@ -14,6 +14,7 @@
 package invoices_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,7 +28,11 @@ import (
 	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/counters"
 	"github.com/billcycle/billcycle/services/invoices"
+	"github.com/billcycle/billcycle/services/links"
+	"github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/secrets"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/taxes"
 	"github.com/billcycle/billcycle/testsupport"
@@ -46,20 +51,36 @@ func (r *rules) Current() settings.Values { return r.v }
 
 // byLocation is a business in New York that charges each customer the
 // rates where they are, with prices before tax and tax rounded on the total.
+// Its invoices are numbered INV-2026-0001 and on, and say how to reach it.
 func byLocation() *rules {
 	return &rules{v: settings.Values{
-		General: settings.General{BusinessName: "Fjord Works", Currency: "USD", Language: "en", TimeZone: "America/New_York"},
-		Taxes:   settings.Taxes{By: "location", Prices: "before_tax", Rounding: "total", ShowRates: true},
+		General: settings.General{
+			BusinessName: "Fjord Works", LegalName: "Fjord Works LLC", Address: "200 Main Street\nSpringfield, VT 05156",
+			TaxNumber: "83-1234567", BillingEmail: "billing@fjordworks.example", Phone: "(802) 555-0100",
+			Currency: "USD", Language: "en", TimeZone: "America/New_York", DateFormat: "month_day_year",
+		},
+		Taxes: settings.Taxes{By: "location", Prices: "before_tax", Rounding: "total", ShowRates: true},
+		Invoicing: settings.Invoicing{
+			InvoiceFormat: "INV-{year}-{number}", InvoiceDigits: 4, RestartEachYear: true, PaymentTerms: 30,
+			InvoiceNote: "Thank you for your business.",
+		},
 	}}
 }
+
+// site is where the tests' links open.
+const site = "https://billing.fjordworks.example"
 
 // world is the service over a database of its own, with the tax engine it
 // asks for rates.
 type world struct {
-	db    *gorm.DB
-	rules *rules
-	taxes *taxes.Service
-	svc   *invoices.Service
+	db       *gorm.DB
+	rules    *rules
+	taxes    *taxes.Service
+	counters *counters.Service
+	links    *links.Service
+	sending  invoices.Sending
+	svc      *invoices.Service
+	keys     *secrets.Secrets
 	// clock is what the services' clock says; a test moves it on.
 	clock time.Time
 }
@@ -73,7 +94,19 @@ func newWorld(t *testing.T) *world {
 	w := &world{db: gdb, rules: byLocation(), clock: now}
 	clock := func() time.Time { return w.clock }
 	w.taxes = taxes.New(gdb, w.rules, taxes.Options{Now: clock}, testsupport.Logger())
-	w.svc = invoices.New(gdb, w.rules, w.taxes, invoices.Options{Now: clock}, testsupport.Logger())
+	keys, err := secrets.New(bytes.Repeat([]byte("k"), secrets.MinKeySize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	renderer, err := mail.NewRenderer(site, w.rules.Current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.keys = keys
+	w.counters = counters.New(gdb, w.rules, counters.Options{Now: clock}, testsupport.Logger())
+	w.links = links.New(gdb, keys, site, clock)
+	w.sending = invoices.Sending{Counters: w.counters, Links: w.links, Outbox: mail.NewOutbox(keys, renderer, clock), Words: renderer}
+	w.svc = invoices.New(gdb, w.rules, w.taxes, w.sending, invoices.Options{Now: clock}, testsupport.Logger())
 	return w
 }
 
@@ -223,26 +256,35 @@ func saidUTC(t *testing.T, kept *invoices.Draft) string {
 }
 
 // snapshot is everything the service writes, as text, to tell whether a
-// failure changed any of it.
+// failure changed any of it: the invoices and their parts, the links and
+// emails sending makes, the counts that number invoices, and how long the
+// trail is.
 func (w *world) snapshot(t *testing.T) string {
 	t.Helper()
 	var (
-		invs  []models.Invoice
-		lines []models.InvoiceLine
-		taxes []models.InvoiceTax
-		n     int64
+		invs     []models.Invoice
+		lines    []models.InvoiceLine
+		taxes    []models.InvoiceTax
+		links    []models.DocumentLink
+		emails   []models.Email
+		counters []models.Counter
+		n        int64
 	)
 	for _, read := range []error{
 		w.db.Order("id").Find(&invs).Error,
 		w.db.Order("id").Find(&lines).Error,
 		w.db.Order("id").Find(&taxes).Error,
+		w.db.Order("id").Find(&links).Error,
+		w.db.Order("id").Find(&emails).Error,
+		w.db.Order("kind").Find(&counters).Error,
 		w.db.Model(&models.Activity{}).Count(&n).Error,
 	} {
 		if read != nil {
 			t.Fatal(read)
 		}
 	}
-	return fmt.Sprintf("%s\n%s\n%s\n%d entries", said(t, invs), said(t, lines), said(t, taxes), n)
+	return fmt.Sprintf("%s\n%s\n%s\n%s\n%s\n%s\n%d entries", said(t, invs), said(t, lines), said(t, taxes),
+		said(t, links), said(t, emails), said(t, counters), n)
 }
 
 // lineWords are a draft's lines as a test compares them: what each says and
@@ -273,4 +315,10 @@ func refusal(t *testing.T, err error) (*apierr.Error, string) {
 	}
 	field, _ := e.Details["field"].(string)
 	return e, field
+}
+
+// coded reports whether err is the API error with code.
+func coded(err error, code apierr.Code) bool {
+	e, ok := apierr.As(err)
+	return ok && e.Code == code
 }

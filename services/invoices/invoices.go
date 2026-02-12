@@ -290,7 +290,7 @@ func lockedDraft(ctx context.Context, tx *gorm.DB, id uint64) (*models.Invoice, 
 func linesOf(ctx context.Context, tx *gorm.DB, id uint64) ([]models.InvoiceLine, error) {
 	var out []models.InvoiceLine
 	if err := tx.WithContext(ctx).Where("invoice_id = ?", id).Order("line_no").Find(&out).Error; err != nil {
-		return nil, fmt.Errorf("read the draft's lines: %w", err)
+		return nil, fmt.Errorf("read the invoice's lines: %w", err)
 	}
 	return out, nil
 }
@@ -299,7 +299,7 @@ func linesOf(ctx context.Context, tx *gorm.DB, id uint64) ([]models.InvoiceLine,
 func taxesOf(ctx context.Context, tx *gorm.DB, id uint64) ([]models.InvoiceTax, error) {
 	var out []models.InvoiceTax
 	if err := tx.WithContext(ctx).Where("invoice_id = ?", id).Order("line_no").Find(&out).Error; err != nil {
-		return nil, fmt.Errorf("read the draft's taxes: %w", err)
+		return nil, fmt.Errorf("read the invoice's taxes: %w", err)
 	}
 	return out, nil
 }
@@ -356,7 +356,7 @@ func (s *Service) read(ctx context.Context, tx *gorm.DB, inv *models.Invoice) (*
 		return nil, err
 	}
 	if err := tx.WithContext(ctx).Take(&out.Customer, inv.CustomerID).Error; err != nil {
-		return nil, fmt.Errorf("find the draft's customer: %w", err)
+		return nil, fmt.Errorf("find the invoice's customer: %w", err)
 	}
 	var ids []uint64
 	for _, l := range out.Lines {
@@ -367,7 +367,7 @@ func (s *Service) read(ctx context.Context, tx *gorm.DB, inv *models.Invoice) (*
 	if len(ids) > 0 {
 		var found []models.Product
 		if err := tx.WithContext(ctx).Select("id", "slug").Where("id IN ?", ids).Find(&found).Error; err != nil {
-			return nil, fmt.Errorf("find the draft's products: %w", err)
+			return nil, fmt.Errorf("find the invoice's products: %w", err)
 		}
 		for _, p := range found {
 			out.Products[p.ID] = p.Slug

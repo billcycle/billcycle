@@ -21,7 +21,10 @@
 // editor's totals are the server's to the cent.
 //
 // A draft has no number until it is sent, and is the only invoice that can
-// be changed or deleted.
+// be changed or deleted. Sending gives it the next number, keeps what it
+// says of who it is from and to, and emails each address a link that opens
+// it without signing in; a sent invoice is voided rather than deleted, and
+// keeps its number.
 //
 // Who may do what is the route groups' to say (api/v1/routes.go); the
 // service takes who did it, for the trail.
@@ -35,6 +38,9 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/db"
+	"github.com/billcycle/billcycle/services/counters"
+	"github.com/billcycle/billcycle/services/links"
+	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/taxes"
 )
@@ -45,6 +51,14 @@ const (
 	ActionDraftMade    = "invoices.draft_made"
 	ActionDraftChanged = "invoices.draft_changed"
 	ActionDraftDeleted = "invoices.draft_deleted"
+	ActionSent         = "invoices.sent"
+	ActionSentAgain    = "invoices.sent_again"
+	ActionVoided       = "invoices.voided"
+	// ActionViewed is a customer opening an invoice from a link for the
+	// first time, and ActionLinkRenewed one asking for a fresh link in place
+	// of one that ran out.
+	ActionViewed      = "invoices.viewed"
+	ActionLinkRenewed = "invoices.link_renewed"
 )
 
 // Settings is where the service reads the business's rules: how tax is
@@ -59,6 +73,34 @@ type Taxes interface {
 	For(ctx context.Context, p taxes.Place, exempt bool, day string) (taxes.Result, error)
 }
 
+// Counters give a document its number, and say which it would be given
+// (services/counters).
+type Counters interface {
+	Issue(ctx context.Context, tx *gorm.DB, name string) (counters.Number, error)
+	NextNumber(ctx context.Context, name string) (string, error)
+}
+
+// Outbox queues email through the transaction of the change it is about
+// (services/mail).
+type Outbox interface {
+	Queue(ctx context.Context, tx *gorm.DB, m mail.Message) error
+}
+
+// Words writes the parts of an email that are offered to be changed before
+// it is sent, in the language it is written in (mail.Renderer).
+type Words interface {
+	Block(lang, template, block string, params map[string]any) (string, error)
+}
+
+// Sending is what sending an invoice needs beside the invoices: a number for
+// it, the links that open it, and the email that carries them.
+type Sending struct {
+	Counters Counters
+	Links    *links.Service
+	Outbox   Outbox
+	Words    Words
+}
+
 // Options configure the service.
 type Options struct {
 	// Now is the clock; nil means db.Now, the time in UTC.
@@ -70,17 +112,18 @@ type Service struct {
 	db       *gorm.DB
 	settings Settings
 	taxes    Taxes
+	sending  Sending
 	now      func() time.Time
 	log      *slog.Logger
 }
 
 // New returns the service.
-func New(gdb *gorm.DB, st Settings, tx Taxes, opts Options, log *slog.Logger) *Service {
+func New(gdb *gorm.DB, st Settings, tx Taxes, send Sending, opts Options, log *slog.Logger) *Service {
 	now := opts.Now
 	if now == nil {
 		now = db.Now
 	}
-	return &Service{db: gdb, settings: st, taxes: tx, now: now, log: log.With("component", "invoices")}
+	return &Service{db: gdb, settings: st, taxes: tx, sending: send, now: now, log: log.With("component", "invoices")}
 }
 
 // Today is the date it is now where the business is, as 2006-01-02: the day

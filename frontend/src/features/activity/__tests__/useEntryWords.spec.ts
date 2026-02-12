@@ -440,7 +440,7 @@ describe("an entry in words", () => {
       "deleted a draft invoice for Harbor & Pine Dental",
       "“Website care” · $500.00",
     ],
-    ["an action with no words yet", entry(1, "invoices.sent"), "did invoices.sent", ""],
+    ["an action with no words yet", entry(1, "invoices.paid"), "did invoices.paid", ""],
     ["an action that is not a name", entry(1, "staff"), "did staff", ""],
   ])("says %s", (_, e, what, detail) => {
     expect(said(e)).toEqual([what, detail]);

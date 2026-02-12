@@ -29,9 +29,15 @@ import (
 	"github.com/billcycle/billcycle/utils"
 )
 
-// StatusDraft lists the drafts, and only them. A list without a status is
-// of every invoice.
-const StatusDraft = models.InvoiceDraft
+// The statuses a list can be of, as its tabs are. A list without a status is
+// of every invoice. Due is what is due and not yet late, and Overdue what is
+// due after its due day, in the business's time.
+const (
+	StatusDraft   = models.InvoiceDraft
+	StatusDue     = models.InvoiceDue
+	StatusOverdue = models.InvoiceOverdue
+	StatusVoid    = models.InvoiceVoid
+)
 
 // The periods a list covers, by the day each invoice is dated, as the page's
 // When offers them. This year is the default. Each is worked out from the
@@ -47,7 +53,7 @@ const (
 
 // ListOptions say which invoices a list is of.
 type ListOptions struct {
-	// Status is StatusDraft, or "" for every invoice.
+	// Status is one of the statuses, or "" for every invoice.
 	Status string
 	// Customer is the slug of the customer whose invoices they are, or "".
 	Customer string
@@ -65,29 +71,35 @@ type Listed struct {
 	Customer models.Customer
 }
 
-// List is a page of invoices, the latest dated first, and how many there
-// are in all with the same options.
+// List is a page of invoices, the latest dated first, or on the Overdue tab
+// the longest overdue first, and how many there are in all with the same
+// options.
 func (s *Service) List(ctx context.Context, o ListOptions) ([]Listed, int64, error) {
 	switch o.Status {
-	case "", StatusDraft:
+	case "", StatusDraft, StatusDue, StatusOverdue, StatusVoid:
 	default:
-		return nil, 0, apierr.Validation("There is no status %q: it is draft, or left out for every invoice.", o.Status).
-			WithDetails(map[string]any{"field": "status"})
+		return nil, 0, apierr.Validation("There is no status %q: it is draft, due, overdue or void, or left out for every invoice.",
+			o.Status).WithDetails(map[string]any{"field": "status"})
 	}
 	q, err := s.filtered(ctx, o)
 	if err != nil {
 		return nil, 0, err
 	}
 	if o.Status != "" {
-		q = q.Where("invoices.status = ?", o.Status).Session(&gorm.Session{})
+		q = s.ofStatus(q, o.Status).Session(&gorm.Session{})
 	}
 	var total int64
 	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, fmt.Errorf("count the invoices: %w", err)
 	}
+	order := q.Select("invoices.*")
+	if o.Status == StatusOverdue {
+		order = order.Order("invoices.due_on").Order("invoices.id")
+	} else {
+		order = order.Order("invoices.issued_on DESC").Order("invoices.id DESC")
+	}
 	var found []models.Invoice
-	if err := q.Select("invoices.*").Order("invoices.issued_on DESC").Order("invoices.id DESC").
-		Limit(o.Limit).Offset(o.Offset).Find(&found).Error; err != nil {
+	if err := order.Limit(o.Limit).Offset(o.Offset).Find(&found).Error; err != nil {
 		return nil, 0, fmt.Errorf("list the invoices: %w", err)
 	}
 	out, err := s.withCustomers(ctx, found)
@@ -224,12 +236,24 @@ func (s *Service) withCustomers(ctx context.Context, invs []models.Invoice) ([]L
 	return out, nil
 }
 
+// ofStatus narrows q to the invoices of status, one of the statuses.
+func (s *Service) ofStatus(q *gorm.DB, status string) *gorm.DB {
+	switch status {
+	case StatusDue:
+		return q.Where("invoices.status = ? AND invoices.due_on >= ?", models.InvoiceDue, s.Today())
+	case StatusOverdue:
+		return q.Where("invoices.status = ? AND invoices.due_on < ?", models.InvoiceDue, s.Today())
+	default:
+		return q.Where("invoices.status = ?", status)
+	}
+}
+
 // Counts are how many invoices each tab of a list holds with its period,
 // customer and search, which is how many the tab would list; and how many
 // are dated this year whatever the filters, which the page says under its
 // title.
 type Counts struct {
-	All, Draft, ThisYear int64
+	All, Draft, Due, Overdue, Void, ThisYear int64
 }
 
 // Counts counts the invoices for the tabs of a list with options o, whose
@@ -243,8 +267,13 @@ func (s *Service) Counts(ctx context.Context, o ListOptions) (Counts, error) {
 	if err := q.Count(&c.All).Error; err != nil {
 		return Counts{}, fmt.Errorf("count the invoices: %w", err)
 	}
-	if err := q.Where("invoices.status = ?", models.InvoiceDraft).Count(&c.Draft).Error; err != nil {
-		return Counts{}, fmt.Errorf("count the drafts: %w", err)
+	for _, tab := range []struct {
+		status string
+		n      *int64
+	}{{StatusDraft, &c.Draft}, {StatusDue, &c.Due}, {StatusOverdue, &c.Overdue}, {StatusVoid, &c.Void}} {
+		if err := s.ofStatus(q, tab.status).Count(tab.n).Error; err != nil {
+			return Counts{}, fmt.Errorf("count the %s invoices: %w", tab.status, err)
+		}
 	}
 	from, to, _ := s.period(WhenThisYear)
 	if err := s.db.WithContext(ctx).Model(&models.Invoice{}).Where("issued_on >= ? AND issued_on <= ?", from, to).
@@ -252,6 +281,16 @@ func (s *Service) Counts(ctx context.Context, o ListOptions) (Counts, error) {
 		return Counts{}, fmt.Errorf("count this year's invoices: %w", err)
 	}
 	return c, nil
+}
+
+// Overdue is how many invoices are overdue, however long ago they were
+// dated, which the rail counts beside Invoices.
+func (s *Service) Overdue(ctx context.Context) (int64, error) {
+	var n int64
+	if err := s.ofStatus(s.db.WithContext(ctx).Model(&models.Invoice{}), StatusOverdue).Count(&n).Error; err != nil {
+		return 0, fmt.Errorf("count the overdue invoices: %w", err)
+	}
+	return n, nil
 }
 
 // Customers are the customers who have invoices, by name, archived or not,

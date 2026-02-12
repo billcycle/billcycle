@@ -1,0 +1,177 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package invoices
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/db"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
+)
+
+// maxVoidReason is the longest why an invoice was voided may be, in bytes.
+const maxVoidReason = 1000
+
+// Sent is a sent invoice as its page shows it: the invoice, with what it said
+// when it was sent, its lines and taxes; the customer it is to as they are
+// now, for the page to lead to; the address staff copy to open it without
+// signing in, from their newest link, which is "" when there is none that
+// still opens it; and what has happened to it, the latest first.
+type Sent struct {
+	Invoice   models.Invoice
+	Lines     []models.InvoiceLine
+	Taxes     []models.InvoiceTax
+	Customer  models.Customer
+	StaffLink string
+	History   []models.Activity
+}
+
+// historyActions are what an invoice's page lists of the entries about it:
+// what changed where it stands, rather than each save of the draft.
+var historyActions = []string{
+	ActionDraftMade, ActionSent, ActionSentAgain, ActionViewed, ActionLinkRenewed, ActionVoided,
+}
+
+// Sent is the sent invoice numbered number.
+func (s *Service) Sent(ctx context.Context, number string) (*Sent, error) {
+	var inv models.Invoice
+	err := s.db.WithContext(ctx).Where("number = ?", number).Take(&inv).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, noInvoice(number)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("find the invoice: %w", err)
+	}
+	return s.sent(ctx, s.db, &inv)
+}
+
+// sent is inv, which was sent, as its page shows it.
+func (s *Service) sent(ctx context.Context, tx *gorm.DB, inv *models.Invoice) (*Sent, error) {
+	d, err := s.read(ctx, tx, inv)
+	if err != nil {
+		return nil, err
+	}
+	out := &Sent{Invoice: d.Invoice, Lines: d.Lines, Taxes: d.Taxes, Customer: d.Customer}
+	ls, err := s.sending.Links.Of(ctx, tx, models.LinkInvoice, inv.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, l := range slices.Backward(ls) {
+		if l.IsStaffs() && s.sending.Links.Opens(l) {
+			out.StaffLink = s.sending.Links.URL(l)
+			break
+		}
+	}
+	if err := tx.WithContext(ctx).
+		Where("subject_kind = ? AND subject_id = ? AND action IN ?", models.SubjectInvoice, inv.ID, historyActions).
+		Order("id DESC").Find(&out.History).Error; err != nil {
+		return nil, fmt.Errorf("read what happened to the invoice: %w", err)
+	}
+	return out, nil
+}
+
+// lockedSent is the sent invoice numbered number, its row locked for the rest
+// of tx.
+func lockedSent(ctx context.Context, tx *gorm.DB, number string) (*models.Invoice, error) {
+	var inv models.Invoice
+	err := db.LockForUpdate(tx.WithContext(ctx)).Where("number = ?", number).Take(&inv).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, noInvoice(number)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("find the invoice: %w", err)
+	}
+	return &inv, nil
+}
+
+// noInvoice is the refusal of a number no invoice has.
+func noInvoice(number string) error {
+	return apierr.NotFound("There is no invoice %s.", number)
+}
+
+// MakeLink gives staff a fresh link to copy for the invoice numbered number,
+// in place of one that has run out.
+func (s *Service) MakeLink(ctx context.Context, by audit.Actor, number string) (*Sent, error) {
+	var out *Sent
+	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
+		inv, err := lockedSent(ctx, tx, number)
+		if err != nil {
+			return err
+		}
+		if _, err := s.sending.Links.Make(ctx, tx, models.LinkInvoice, inv.ID, "", ""); err != nil {
+			return err
+		}
+		out, err = s.sent(ctx, tx, inv)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	s.log.Info("invoice link made", "invoice", out.Invoice.ID, "number", number, "by", by.Name)
+	return out, nil
+}
+
+// Void voids the invoice numbered number, for the reason given, once typed
+// is its number, as the page asks to be sure. A void invoice is owed nothing
+// and keeps its number, so the year's numbers have no gap; its links show it
+// as void. It cannot be undone: to bill again, a new invoice is made.
+func (s *Service) Void(ctx context.Context, by audit.Actor, number, reason, typed string) (*Sent, error) {
+	why, err := paragraphsOf("reason", reason, maxVoidReason)
+	if err != nil {
+		return nil, err
+	}
+	if why == "" {
+		return nil, invalid("reason", "Say why it is voided.")
+	}
+	if strings.TrimSpace(typed) != number {
+		return nil, invalid("confirm", "Type %s to confirm.", number)
+	}
+	var out *Sent
+	err = db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
+		inv, err := lockedSent(ctx, tx, number)
+		if err != nil {
+			return err
+		}
+		if inv.Status == models.InvoiceVoid {
+			return apierr.Conflict("%s was voided already.", number)
+		}
+		now := s.now()
+		inv.Status, inv.VoidedAt, inv.VoidedBy, inv.VoidReason, inv.UpdatedAt = models.InvoiceVoid, &now, by.Name, why, now
+		if err := tx.WithContext(ctx).Save(inv).Error; err != nil {
+			return fmt.Errorf("void the invoice: %w", err)
+		}
+		ds := details(*inv)
+		ds["number"], ds["reason"] = number, why
+		if err := audit.Record(ctx, tx, now, audit.Event{
+			Actor: by, Action: ActionVoided, Details: ds, About: audit.Invoice(inv.ID, inv.CustomerID),
+		}); err != nil {
+			return err
+		}
+		out, err = s.sent(ctx, tx, inv)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	s.log.Info("invoice voided", "invoice", out.Invoice.ID, "number", number, "by", by.Name)
+	return out, nil
+}

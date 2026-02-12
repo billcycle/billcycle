@@ -1,0 +1,367 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package invoices
+
+import (
+	"context"
+	"fmt"
+	"net/mail"
+	"strings"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/db"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
+	mailer "github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/settings"
+	"github.com/billcycle/billcycle/utils"
+)
+
+// counterName is the count invoices are numbered from.
+const counterName = "invoice"
+
+// The longest an email's parts may be, in bytes.
+const (
+	maxSubject = 255
+	maxMessage = 5000
+)
+
+// SendInput is what the send window says: whom the email goes to, its
+// subject, and its message.
+//
+// Number is, for a draft, the number the email was written for: the one the
+// window said sending would give. It is a guess until the draft is sent,
+// since another invoice may take it first, or the count be raised past it, and
+// an email that names a number the invoice does not have would send the
+// customer looking for another's. So a draft whose number has changed is not
+// sent, and the refusal says the number it would have now (numberChanged).
+// Empty, the email goes as it is written. Sending again ignores it, as the
+// invoice has its number already.
+type SendInput struct {
+	To      []string
+	Subject string
+	Message string
+	Number  string
+}
+
+// Outgoing is the email an invoice would be sent with, as the send window and
+// Preview offer it: the addresses the invoice goes to, the subject and the
+// message its template writes, and the number it has, or for a draft the one
+// sending would give it.
+type Outgoing struct {
+	To      []string
+	Subject string
+	Message string
+	Number  string
+}
+
+// Outgoing is the email the draft with id would be sent with now.
+func (s *Service) Outgoing(ctx context.Context, id uint64) (Outgoing, error) {
+	d, err := s.Get(ctx, id)
+	if err != nil {
+		return Outgoing{}, err
+	}
+	number, err := s.sending.Counters.NextNumber(ctx, counterName)
+	if err != nil {
+		return Outgoing{}, err
+	}
+	return s.outgoing(d.Invoice, d.Customer, number)
+}
+
+// OutgoingSent is the email the sent invoice numbered number would be sent
+// again with.
+func (s *Service) OutgoingSent(ctx context.Context, number string) (Outgoing, error) {
+	sent, err := s.Sent(ctx, number)
+	if err != nil {
+		return Outgoing{}, err
+	}
+	return s.outgoing(sent.Invoice, sent.Customer, number)
+}
+
+func (s *Service) outgoing(inv models.Invoice, c models.Customer, number string) (Outgoing, error) {
+	params := map[string]any{"title": inv.Title, "first": firstName(c.Contact), "number": number}
+	subject, err := s.sending.Words.Block(c.Language, mailer.TemplateInvoice, "default_subject", params)
+	if err != nil {
+		return Outgoing{}, err
+	}
+	message, err := s.sending.Words.Block(c.Language, mailer.TemplateInvoice, "default_message", params)
+	if err != nil {
+		return Outgoing{}, err
+	}
+	return Outgoing{To: inv.SendTo, Subject: subject, Message: message, Number: number}, nil
+}
+
+// email is a SendInput as it is sent.
+type email struct {
+	to               []string
+	subject, message string
+}
+
+// tidyEmail checks in and returns it as it is sent, or says which part is
+// wrong.
+func tidyEmail(in SendInput) (email, error) {
+	var e email
+	var err error
+	if e.to, err = recipients("to", in.To); err != nil {
+		return email{}, err
+	}
+	if len(e.to) == 0 {
+		return email{}, invalid("to", "Add who the invoice goes to.")
+	}
+	if e.subject, err = oneLine("subject", in.Subject, maxSubject); err != nil {
+		return email{}, err
+	}
+	if e.subject == "" {
+		return email{}, invalid("subject", "Give the email a subject.")
+	}
+	if e.message, err = paragraphsOf("message", in.Message, maxMessage); err != nil {
+		return email{}, err
+	}
+	if e.message == "" {
+		return email{}, invalid("message", "Write what the email says.")
+	}
+	return e, nil
+}
+
+// Send sends the draft with id: it is worked out again by the rules as they
+// stand, given the next number, and kept as it is sent, with what it says of
+// the business and the customer; and each address in is emailed a link that
+// opens it. Staff get a link of their own to copy. All of it is one
+// transaction, so an invoice is never numbered without its email queued, or
+// the other way about.
+func (s *Service) Send(ctx context.Context, by audit.Actor, id uint64, in SendInput) (*Sent, error) {
+	e, err := tidyEmail(in)
+	if err != nil {
+		return nil, err
+	}
+	var out *Sent
+	err = db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
+		inv, err := lockedDraft(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		c, err := billed(ctx, tx, inv.CustomerID)
+		if err != nil {
+			return err
+		}
+		if err := s.workAgain(ctx, tx, inv, c); err != nil {
+			return err
+		}
+		n, err := s.sending.Counters.Issue(ctx, tx, counterName)
+		if err != nil {
+			return err
+		}
+		if in.Number != "" && in.Number != n.Text {
+			return numberChanged(in.Number, n.Text)
+		}
+		now := s.now()
+		inv.Number, inv.Status, inv.SendTo = &n.Text, models.InvoiceDue, e.to
+		inv.SentAt, inv.SentBy, inv.UpdatedAt = &now, by.Name, now
+		inv.SentAs = sentAs(s.settings.Current(), c)
+		if err := tx.WithContext(ctx).Save(inv).Error; err != nil {
+			return fmt.Errorf("keep the invoice as sent: %w", err)
+		}
+		if err := s.deliver(ctx, tx, inv, c, e); err != nil {
+			return err
+		}
+		if _, err := s.sending.Links.Make(ctx, tx, models.LinkInvoice, inv.ID, "", ""); err != nil {
+			return err
+		}
+		ds := details(*inv)
+		ds["number"], ds["to"] = n.Text, e.to
+		if err := audit.Record(ctx, tx, now, audit.Event{
+			Actor: by, Action: ActionSent, Details: ds, About: audit.Invoice(inv.ID, c.ID),
+		}); err != nil {
+			return err
+		}
+		out, err = s.sent(ctx, tx, inv)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	s.log.Info("invoice sent", "invoice", out.Invoice.ID, "number", *out.Invoice.Number, "to", len(e.to), "by", by.Name)
+	return out, nil
+}
+
+// SendAgain emails the invoice numbered number again, to the addresses in,
+// each with a fresh link. A void invoice is not sent again.
+func (s *Service) SendAgain(ctx context.Context, by audit.Actor, number string, in SendInput) (*Sent, error) {
+	e, err := tidyEmail(in)
+	if err != nil {
+		return nil, err
+	}
+	var out *Sent
+	err = db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
+		inv, err := lockedSent(ctx, tx, number)
+		if err != nil {
+			return err
+		}
+		if inv.Status == models.InvoiceVoid {
+			return apierr.Conflict("%s is void, so it is not sent again.", number)
+		}
+		var c models.Customer
+		if err := tx.WithContext(ctx).Take(&c, inv.CustomerID).Error; err != nil {
+			return fmt.Errorf("find the invoice's customer: %w", err)
+		}
+		if err := s.deliver(ctx, tx, inv, c, e); err != nil {
+			return err
+		}
+		if err := audit.Record(ctx, tx, s.now(), audit.Event{
+			Actor: by, Action: ActionSentAgain, Details: map[string]any{"number": number, "to": e.to},
+			About: audit.Invoice(inv.ID, c.ID),
+		}); err != nil {
+			return err
+		}
+		out, err = s.sent(ctx, tx, inv)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	s.log.Info("invoice sent again", "invoice", out.Invoice.ID, "number", number, "to", len(e.to), "by", by.Name)
+	return out, nil
+}
+
+// numberChanged refuses an email written for the number was when sending
+// gives the draft now. The refusal ends the transaction that issued now, so
+// now goes back to the count, to be given by the send that names it.
+func numberChanged(was, now string) error {
+	return apierr.NumberChanged("The next invoice number is %s now, not %s: check what the email says, then send it again.",
+		now, was).WithDetails(map[string]any{"number": now, "was": was})
+}
+
+// billed is the customer with id, refused when they are archived: nobody is
+// sent an invoice until they are brought back.
+func billed(ctx context.Context, tx *gorm.DB, id uint64) (models.Customer, error) {
+	var c models.Customer
+	if err := tx.WithContext(ctx).Take(&c, id).Error; err != nil {
+		return models.Customer{}, fmt.Errorf("find the draft's customer: %w", err)
+	}
+	if c.ArchivedAt != nil {
+		return models.Customer{}, apierr.Conflict("%s is archived: bring them back to send them an invoice.", c.Name)
+	}
+	return c, nil
+}
+
+// workAgain works inv's totals out again from its lines as the rules stand,
+// and writes them over what was kept when they differ: a rate changed, or the
+// customer moved, since the draft was saved. A draft with no lines is not
+// sent.
+func (s *Service) workAgain(ctx context.Context, tx *gorm.DB, inv *models.Invoice, c models.Customer) error {
+	rows, err := linesOf(ctx, tx, inv.ID)
+	if err != nil {
+		return err
+	}
+	if len(rows) == 0 {
+		return invalid("lines", "Add a line to the invoice before sending it.")
+	}
+	kept, err := taxesOf(ctx, tx, inv.ID)
+	if err != nil {
+		return err
+	}
+	ls := make([]line, len(rows))
+	for i, r := range rows {
+		ls[i] = line{InvoiceLine: r}
+		ls[i].ID = 0
+	}
+	worked, err := s.work(ctx, &c, inv.IssuedOn, ls)
+	if err != nil {
+		return err
+	}
+	after := *inv
+	totals(&after, worked)
+	if same(*inv, rows, kept, after, ls, worked.Taxes) {
+		return nil
+	}
+	*inv = after
+	if err := clearParts(ctx, tx, inv.ID); err != nil {
+		return err
+	}
+	_, err = writeParts(ctx, tx, *inv, draft{lines: ls}, worked, &c)
+	return err
+}
+
+// deliver makes a link for each address e goes to, and queues the email that
+// carries it, through tx.
+func (s *Service) deliver(ctx context.Context, tx *gorm.DB, inv *models.Invoice, c models.Customer, e email) error {
+	format := s.settings.Current().General.DateFormat
+	for _, address := range e.to {
+		name := ""
+		if strings.EqualFold(address, c.Email) {
+			name = c.Contact
+		}
+		l, err := s.sending.Links.Make(ctx, tx, models.LinkInvoice, inv.ID, address, name)
+		if err != nil {
+			return err
+		}
+		params := emailParams(*inv, c, format, s.sending.Links.URL(l))
+		params["subject"], params["message"] = e.subject, e.message
+		if err := s.sending.Outbox.Queue(ctx, tx, mailer.Message{
+			Template: mailer.TemplateInvoice, Language: c.Language,
+			To: mail.Address{Name: name, Address: address}, Params: params,
+			DedupeKey: fmt.Sprintf("invoice:%d:link:%d", inv.ID, l.ID),
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// emailParams are what the invoice email says of inv, sent to c, which link
+// opens.
+func emailParams(inv models.Invoice, c models.Customer, format, link string) map[string]any {
+	number := ""
+	if inv.Number != nil {
+		number = *inv.Number
+	}
+	return map[string]any{
+		"customer": c.Name, "first": firstName(c.Contact), "number": number, "title": inv.Title,
+		"issued": utils.WriteDay(format, inv.IssuedOn), "due": utils.WriteDay(format, inv.DueOn),
+		"due_long": utils.LongDay(inv.DueOn), "amount": utils.Money(inv.Total, inv.Currency), "link": link,
+	}
+}
+
+// firstName is what an email calls a contact: the first of their names, past
+// a title written with a full stop, "Nora" for "Dr. Nora Fields".
+func firstName(contact string) string {
+	names := strings.Fields(contact)
+	if len(names) > 1 && strings.HasSuffix(names[0], ".") {
+		names = names[1:]
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	return names[0]
+}
+
+// sentAs is what an invoice to c says beside its lines when it is sent, as the
+// settings v stand.
+func sentAs(v settings.Values, c models.Customer) *models.SentAs {
+	g := v.General
+	return &models.SentAs{
+		Business: models.SentBusiness{
+			Name: g.BusinessName, LegalName: g.LegalName, Address: g.Address, TaxNumber: g.TaxNumber,
+			Email: g.BillingEmail, Phone: g.Phone, Website: g.Website, DateFormat: g.DateFormat,
+		},
+		Customer: models.SentCustomer{
+			Name: c.Name, Contact: c.Contact, Email: c.Email, TaxID: c.TaxID,
+			AddressLine1: c.AddressLine1, AddressLine2: c.AddressLine2, City: c.City, Region: c.Region,
+			Postcode: c.Postcode, Country: c.Country,
+		},
+		ShowRates: v.Taxes.ShowRates, FootNote: v.Invoicing.InvoiceNote, Language: c.Language,
+	}
+}
