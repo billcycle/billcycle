@@ -1,0 +1,260 @@
+// SPDX-License-Identifier: Apache-2.0
+import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
+
+import { newEmail } from "./mail";
+import { ADDRESS, ADMIN } from "./server";
+
+// An invoice sent through the real server: a draft previewed with the email sending sends, sent from the editor, which
+// numbers it and moves on to its own page; the email the customer gets, whose link opens the invoice without signing in
+// and says how much is due; History saying the customer viewed it; and voiding, which the customer's link then shows.
+// One server serves every test in both browsers (e2e/global-setup.ts), and invoice numbers are counted across them all,
+// so each browser bills a customer of its own and reads the number it was given from the page. The count moves while
+// a send window is open, as another test sends an invoice or raises it: the window then writes in the number sending
+// gives now, and the test sends again (sent).
+
+// mine is a name no other test uses, in either browser, on a retry included.
+function mine(what: string): string {
+  return `${what} ${test.info().project.name} ${test.info().workerIndex} ${test.info().retry}`;
+}
+
+async function asAdmin(): Promise<APIRequestContext> {
+  const api = await request.newContext({ baseURL: ADDRESS });
+  expect(
+    (
+      await api.post("/api/v1/admin/sessions", { data: { username: ADMIN.username, password: ADMIN.password } })
+    ).status(),
+  ).toBe(201);
+  return api;
+}
+
+async function signIn(page: Page): Promise<void> {
+  await page.getByLabel("Username").fill(ADMIN.username);
+  await page.getByLabel("Password", { exact: true }).fill(ADMIN.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+}
+
+const toast = (page: Page, text: string | RegExp) => page.locator(".toast").filter({ hasText: text });
+const literally = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// sent sends the draft with id from its open send window, again with the number written in each time the window says
+// the count moved on first, until the server takes it.
+async function sent(page: Page, id: number): Promise<void> {
+  await expect(async () => {
+    const answered = page.waitForResponse(
+      (r) => r.request().method() === "POST" && r.url().endsWith(`/api/v1/admin/invoices/drafts/${id}/send`),
+    );
+    await page.getByRole("dialog").getByRole("button", { name: "Send invoice" }).click();
+    expect((await answered).status()).toBe(200);
+  }).toPass({ timeout: 20_000 });
+}
+
+// drafted adds a customer, with a contact and an address of their own, and a draft invoice to them of one line that is
+// not taxed, so that no setting another test saves changes what it comes to; it returns the draft's id.
+async function drafted(customer: string, contact: string, email: string, title: string): Promise<number> {
+  const api = await asAdmin();
+  const added = await api.post("/api/v1/admin/customers", {
+    data: {
+      name: customer,
+      contact,
+      email,
+      address_line1: "12 Mill Street",
+      city: "Riverton",
+      region: "VT",
+      postcode: "05401",
+      country: "US",
+    },
+  });
+  expect(added.status()).toBe(201);
+  const { slug } = (await added.json()) as { slug: string };
+  const { today } = (await (await api.get("/api/v1/admin/invoices/choices")).json()) as { today: string };
+  const made = await api.post("/api/v1/admin/invoices", {
+    data: {
+      customer: slug,
+      send_to: [email],
+      title,
+      issued_on: today,
+      terms_days: 30,
+      due_on: "",
+      note: "",
+      terms_text: "",
+      lines: [
+        {
+          kind: "item",
+          product: "",
+          description: "Website care",
+          details: "Updates, backups and monitoring",
+          quantity: 1000,
+          unit_price: 50_000,
+          taxable: false,
+          discount_percent: 0,
+          discount_amount: 0,
+        },
+      ],
+    },
+  });
+  expect(made.status()).toBe(201);
+  const { id } = (await made.json()) as { id: number };
+  await api.dispose();
+  return id;
+}
+
+test("staff send a draft, whose emailed link opens it without signing in, see it viewed, and void it", async ({
+  page,
+  browser,
+}) => {
+  const customer = mine("Juniper Ridge Veterinary");
+  const contact = "Priya Nair";
+  const email = `${mine("office").replaceAll(" ", "-").toLowerCase()}@juniper.example`;
+  const title = mine("Website care, December");
+  const id = await drafted(customer, contact, email, title);
+
+  // Previewed, with the email sending sends and what sending will do beside the sheet.
+  await page.goto(`/admin/invoices/drafts/${id}?view=preview`);
+  await signIn(page);
+  await expect(page.getByRole("heading", { level: 1, name: "Draft invoice" })).toBeVisible();
+  const mail = page.locator(".card").filter({ has: page.getByRole("heading", { name: "The email" }) });
+  await expect(mail).toContainText(`New invoice: ${title}`);
+  await expect(mail).toContainText(email);
+  await expect(mail).toContainText("$500.00");
+  const ready = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Ready to send" }) });
+  await expect(ready).toContainText(`In English and US dollars, as set for ${customer}`);
+  await expect(ready).toContainText(/Takes the number \S+/);
+
+  // Sent from the head, in the send window, to the address the customer's invoices go to.
+  await page.locator(".bc-head").getByRole("button", { name: "Send", exact: true }).click();
+  const sending = page.getByRole("dialog", { name: `Send the invoice to ${customer}` });
+  await expect(sending.locator(".bc-admin-to")).toContainText(email);
+  await expect(sending.getByRole("textbox", { name: "Subject" })).toHaveValue(`New invoice: ${title}`);
+  await expect(sending).toContainText(/Sending gives it the number \S+\./);
+  await sent(page, id);
+  await expect(toast(page, new RegExp(`^Sent \\S+ to ${literally(email)}\\.`))).toBeVisible();
+
+  // Its own page, by the number sending gave it, due, with the link staff copy and what has happened to it.
+  await expect(page).toHaveURL(/\/admin\/invoices\/[^/]+$/);
+  const number = decodeURIComponent(new URL(page.url()).pathname.split("/").at(-1)!);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(`${number}Due`);
+  await expect(page.locator(".bc-head .bc-sub")).toHaveText(`${customer} · ${title}`);
+  const owed = page.locator(".card").filter({ hasText: "Balance due" }).first();
+  await expect(owed.locator(".bc-figure")).toHaveText("$500.00");
+  await expect(owed.locator(".bc-code")).toContainText("127.0.0.1");
+  await expect(owed.locator(".bc-code")).toContainText("/i/");
+  const history = page.locator(".card").filter({ has: page.getByRole("heading", { name: "History" }) });
+  await expect(history).toContainText(`Sent to ${email}`);
+  await expect(history).toContainText(`Created by ${ADMIN.name}`);
+  await expect(page.getByRole("article", { name: `Invoice ${number}` }).locator(".bc-sheet-stamp")).toHaveText("Due");
+
+  // The customer's email, with the amount, the due day and the link to the invoice.
+  const received = await newEmail(email);
+  expect(received.subject).toBe(`New invoice: ${title}`);
+  expect(received.text).toContain(`Here is invoice ${number}, for ${title}.`);
+  expect(received.text).toContain("$500.00");
+  const link = new RegExp(`${literally(ADDRESS)}/i/[A-Za-z0-9_-]+`).exec(received.text)?.[0];
+  expect(link, `a link in the email to ${email}:\n${received.text}`).toBeTruthy();
+
+  // Opened by the customer, who has never signed in: the invoice as it was sent, and what is owed.
+  const visitor = await browser.newContext({ locale: "en-US" });
+  const theirs = await visitor.newPage();
+  await theirs.goto(link!);
+  await expect(theirs.getByText("Opened from your email link")).toBeVisible();
+  await expect(theirs).toHaveTitle(new RegExp(`Invoice ${number}`));
+  const box = theirs.locator(".card").filter({ hasText: "Amount due" });
+  await expect(box.locator(".bc-figure")).toHaveText("$500.00");
+  await expect(box).toContainText("This link opens this invoice only, so it is safe to forward to whoever pays.");
+  await expect(theirs.getByRole("article", { name: `Invoice ${number}` })).toContainText(customer);
+
+  // Staff see who viewed it.
+  await page.reload();
+  await expect(history).toContainText(`Viewed by ${contact}`);
+
+  // Voided from More, with why and the number typed, after which nothing is owed, here and on the customer's link.
+  await page.getByRole("button", { name: "More" }).click();
+  await page.locator(".bc-head .dropdown-menu").getByRole("button", { name: "Void invoice" }).click();
+  const voiding = page.getByRole("dialog", { name: `Void ${number}?` });
+  const confirm = voiding.getByRole("button", { name: "Void invoice" });
+  await voiding.getByRole("textbox", { name: "Why" }).fill("Billed twice.");
+  await expect(confirm).toBeDisabled();
+  await voiding.getByRole("textbox", { name: `Type ${number} to confirm` }).fill(number);
+  await confirm.click();
+  await expect(toast(page, `${number} is void.`)).toBeVisible();
+  await expect(page.locator(".alert-secondary")).toHaveText(
+    `Void. Billed twice. The number ${number} stays used, and the customer’s link shows the invoice as void.`,
+  );
+  await expect(page.locator(".bc-head").getByRole("button", { name: "Send", exact: true })).toHaveCount(0);
+  await expect(history).toContainText(`Voided by ${ADMIN.name}: Billed twice.`);
+  await theirs.reload();
+  await expect(theirs.locator(".card").filter({ hasText: "Nothing owed" })).toContainText(
+    "This invoice was voided, so nothing is owed on it.",
+  );
+  await visitor.close();
+
+  // On the list's Void tab, found by its customer, where it owes nothing.
+  await page
+    .locator(".bc-admin-rail")
+    .getByRole("link", { name: /^Invoices/ })
+    .click();
+  await page.getByRole("navigation", { name: "Invoices by status" }).getByRole("link", { name: /^Void/ }).click();
+  await expect(page).toHaveURL("/admin/invoices?status=void");
+  await page.getByRole("searchbox", { name: "Find an invoice or a customer" }).fill(customer);
+  const row = page.getByRole("row").filter({ hasText: number });
+  await expect(row).toContainText(customer);
+  await expect(row).toContainText("Void");
+  await row.getByRole("link", { name: number }).click();
+  await expect(page).toHaveURL(`/admin/invoices/${encodeURIComponent(number)}`);
+});
+
+test("a number another invoice takes while the send window is open is written into the email before it goes", async ({
+  page,
+}) => {
+  const customer = mine("Alder Creek Books");
+  const email = `${mine("ap").replaceAll(" ", "-").toLowerCase()}@aldercreek.example`;
+  const title = mine("Bookkeeping, December");
+  const id = await drafted(customer, "Wren Ellis", email, title);
+  const annex = `annex-${email}`;
+  const other = await drafted(mine("Alder Creek Annex"), "Wren Ellis", annex, mine("Annex bookkeeping"));
+
+  await page.goto(`/admin/invoices/drafts/${id}`);
+  await signIn(page);
+  await page.locator(".bc-head").getByRole("button", { name: "Send", exact: true }).click();
+  const sending = page.getByRole("dialog", { name: `Send the invoice to ${customer}` });
+  const message = sending.getByRole("textbox", { name: "Message" });
+  await expect(message).toHaveValue(/Here is invoice \S+, for /);
+  const was = /Here is invoice (\S+), for /.exec(await message.inputValue())![1]!;
+
+  // The other draft is sent meanwhile, with an email written for no number, which goes as it is; it takes the number
+  // the window was opened with, or one past it where another test sent first.
+  const api = await asAdmin();
+  const by = await api.post(`/api/v1/admin/invoices/drafts/${other}/send`, {
+    data: { to: [annex], subject: "Your invoice", message: "Here it is." },
+  });
+  expect(by.status()).toBe(200);
+  await api.dispose();
+
+  // So sending this one is refused, and the window writes in the number it would have now, and says so.
+  await sending.getByRole("button", { name: "Send invoice" }).click();
+  const warning = sending.getByRole("alert").filter({ hasText: "While this window was open" });
+  await expect(warning).toContainText(`Where the email said ${was}, it now says`);
+  const now = /moved on to (\S+)\./.exec((await warning.textContent()) ?? "")![1]!;
+  expect(now).not.toBe(was);
+  await expect(message).toHaveValue(new RegExp(`Here is invoice ${literally(now)}, for `));
+  await expect(sending.locator(".alert-info")).toContainText(`Sending gives it the number ${now}.`);
+
+  // Checked, it is sent, and its email names the number it has.
+  await sent(page, id);
+  await expect(page).toHaveURL(/\/admin\/invoices\/[^/]+$/);
+  const number = decodeURIComponent(new URL(page.url()).pathname.split("/").at(-1)!);
+  expect((await newEmail(email)).text).toContain(`Here is invoice ${number}, for ${title}.`);
+  expect((await newEmail(annex)).text).toContain("Here it is.");
+});
+
+test("a link that opens nothing is the not-found page, at the address asked for", async ({ page }) => {
+  await page.goto("/i/no-such-link");
+  await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
+  await expect(page).toHaveURL("/i/no-such-link");
+});
+
+test("an invoice nobody has is the not-found page, at the address asked for", async ({ page }) => {
+  await page.goto("/admin/invoices/INV-1999-0001");
+  await signIn(page);
+  await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
+  await expect(page).toHaveURL("/admin/invoices/INV-1999-0001");
+});
