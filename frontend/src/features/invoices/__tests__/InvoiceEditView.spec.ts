@@ -7,13 +7,13 @@ import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import { harbor, juniper } from "@/features/customers/__tests__/customers";
 import type { Customer } from "@/features/customers/api";
-import type { Tax } from "@/features/invoices/api";
+import type { Email, Tax } from "@/features/invoices/api";
 import InvoiceEditView from "@/features/invoices/InvoiceEditView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useTitleStore } from "@/stores/title";
 import { useToastsStore } from "@/stores/toasts";
 
-import { choices, draft, product, worked } from "./invoices";
+import { choices, draft, product, sentInvoice, worked } from "./invoices";
 
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => vi.stubGlobal("fetch", fetchMock));
@@ -30,6 +30,8 @@ afterEach(() => {
 });
 
 const biller: Staff = { ...sam, role: "billing", permissions: ["customers.read", "documents.write"] };
+// sender is Billing as it is: a role that writes invoices and sends them.
+const sender: Staff = { ...biller, permissions: [...biller.permissions, "invoices.send"] };
 
 // Kestrel Law, in Vermont, on Net 30.
 const kestrel: Customer = {
@@ -73,6 +75,14 @@ function pending(): { answer: () => Response; release: (r: Response) => void } {
   return { answer: () => waiting as unknown as Response, release: (r) => release(r) };
 }
 
+// The email the customer's template writes for the draft as kept, which sending numbers INV-2026-0004.
+const email: Email = {
+  to: ["billing@harborpine.example", "dana@harborpine.example"],
+  subject: "New invoice: Website care, December",
+  message: "Hi Dana,\n\n\nHere is invoice INV-2026-0004, for Website care, December.\n",
+  number: "INV-2026-0004",
+};
+
 const answers = (more: Answers = {}): Answers => ({
   "GET /admin/invoices/choices": choices,
   "GET /admin/customers/harbor-pine-dental": harbor,
@@ -82,6 +92,8 @@ const answers = (more: Answers = {}): Answers => ({
   [`GET ${DRAFT}`]: draft,
   [`PUT ${DRAFT}`]: draft,
   [`DELETE ${DRAFT}`]: () => new Response(null, { status: 204 }),
+  [`GET ${DRAFT}/email`]: email,
+  "GET /admin/invoices/overdue": { count: 0 },
   "GET /admin/products": { items: [product()], total: 1, limit: 100, offset: 0 },
   ...more,
 });
@@ -96,6 +108,7 @@ async function open(at: string, more: Answers = {}, me: Staff = biller): Promise
       { path: "/invoices", name: "admin-invoices", component: Blank },
       { path: "/invoices/new", name: "admin-invoice-new", component: InvoiceEditView },
       { path: "/invoices/drafts/:id(\\d+)", name: "admin-invoice-draft", component: InvoiceEditView },
+      { path: "/invoices/:number", name: "admin-invoice", component: Blank },
       { path: "/customers/:slug", name: "admin-customer", component: Blank },
       { path: "/:pathMatch(.*)*", name: "admin-not-found", component: { template: "<p>Page not found</p>" } },
     ],
@@ -161,6 +174,18 @@ async function once(event: "shown.bs.modal" | "hidden.bs.modal"): Promise<void> 
   await flushPromises();
 }
 const win = () => new DOMWrapper(document.body.querySelector<HTMLElement>(".modal")!);
+// opened is the window that is open, once it has finished opening, which is when it takes the focus: one drawn already
+// open says so as it is drawn, before anybody could wait on it.
+async function opened(): Promise<DOMWrapper<HTMLElement>> {
+  for (let tries = 0; tries < 100; tries++) {
+    const open = document.body.querySelector<HTMLElement>(".modal.show");
+    if (open?.contains(document.activeElement)) {
+      return new DOMWrapper(open);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error("no window opened");
+}
 // The table is taken to be what is on the screen, as it is from md up; jsdom lays nothing out.
 function onTheScreen(): void {
   Object.defineProperty(HTMLElement.prototype, "offsetParent", {
@@ -793,6 +818,219 @@ describe("a draft", () => {
     expect(wrapper!.get("form").classes()).toContain("d-grid");
     expect(wrapper!.get("form").classes()).not.toContain("d-none");
     expect(wrapper!.find(".bc-sheet").exists()).toBe(false);
+  });
+
+  it("previews beside a kept draft the email sending sends, and what sending will do", async () => {
+    await open("/invoices/drafts/4?view=preview", { [WORK]: draftWorked }, sender);
+    const [mail, ready] = wrapper!.findAll(".col-xl-4 .card");
+    expect(mail!.get("h2").text()).toBe("The email");
+    expect(mail!.findAll("dt").map((d) => d.text())).toEqual(["From", "To", "Subject"]);
+    const [from, to, subject] = mail!.findAll("dd");
+    expect(from!.text().replace(/\s+/g, " ")).toBe("Fjord Works <billing@fjordworks.example>");
+    // The address whole, on the name's line if it fits, parted after its @ only when it must be.
+    expect(from!.get("span").html()).toContain("&lt;billing@<wbr>fjordworks.example&gt;");
+    expect(to!.findAll("span").map((a) => a.text())).toEqual(["billing@harborpine.example", "dana@harborpine.example"]);
+    expect(subject!.text()).toBe("New invoice: Website care, December");
+    // The message, a paragraph at a time, then the amount and the due day under it, as the email has them.
+    expect(mail!.findAll(".bc-mail-para").map((p) => p.text())).toEqual([
+      "Hi Dana,",
+      "Here is invoice INV-2026-0004, for Website care, December.",
+    ]);
+    expect(mail!.get(".fs-5").text()).toBe("$1,038.69");
+    expect(mail!.get(".fs-5 + p").text()).toBe("Due December 22, 2026");
+    expect(mail!.get(".btn-primary").text()).toBe("View invoice");
+    expect(mail!.get(".btn-primary").attributes("aria-hidden")).toBe("true");
+    expect(mail!.get(".btn-primary + p").text()).toBe("The button opens this invoice only.");
+    expect(ready!.get("h2").text()).toBe("Ready to send");
+    expect(ready!.findAll("li").map((li) => li.text())).toEqual([
+      "Due December 22, 2026, net 15",
+      "In English and US dollars, as set for Harbor & Pine Dental",
+      "Takes the number INV-2026-0004",
+    ]);
+    expect(ready!.get("ul").classes()).toContain("mb-3");
+    expect(ready!.get("button").text()).toBe("Send");
+  });
+
+  it("says a draft due on receipt so, and has no Send beside the checks for a role that may not send", async () => {
+    await open(
+      "/invoices/drafts/4?view=preview",
+      { [`GET ${DRAFT}`]: { ...draft, terms_days: 0, due_on: "2026-12-07" }, [WORK]: draftWorked },
+      biller,
+    );
+    const ready = wrapper!.findAll(".col-xl-4 .card")[1]!;
+    expect(ready.findAll("li")[0]!.text()).toBe("Due December 7, 2026, on receipt");
+    expect(ready.get("ul").classes()).toContain("mb-0");
+    expect(ready.find("button").exists()).toBe(false);
+    expect(wrapper!.findAll(".bc-head .bc-acts > button").map((b) => b.text())).toEqual(["Save draft"]);
+  });
+
+  it("says a currency it has no word for by its code in the checks", async () => {
+    await open(
+      "/invoices/drafts/4?view=preview",
+      {
+        [`GET ${DRAFT}`]: { ...draft, currency: "XTS" },
+        "GET /admin/customers/harbor-pine-dental": { ...harbor, currency: "XTS" },
+        [WORK]: draftWorked,
+      },
+      sender,
+    );
+    expect(wrapper!.findAll(".col-xl-4 .card")[1]!.findAll("li")[1]!.text()).toBe(
+      "In English and XTS, as set for Harbor & Pine Dental",
+    );
+  });
+
+  it("says when the email could not be read, without the checks", async () => {
+    await open(
+      "/invoices/drafts/4?view=preview",
+      {
+        [WORK]: draftWorked,
+        [`GET ${DRAFT}/email`]: () => json({ error: "The database is not answering.", code: "internal_error" }, 500),
+      },
+      sender,
+    );
+    const cards = wrapper!.findAll(".col-xl-4 .card");
+    expect(cards).toHaveLength(1);
+    expect(cards[0]!.get(".alert-danger").text()).toBe("The database is not answering.");
+  });
+
+  it("asks for the email again each time the draft is kept, and keeps only the latest", async () => {
+    await open(
+      "/invoices/drafts/4?view=preview",
+      { [WORK]: draftWorked, [`PUT ${DRAFT}`]: { ...draft, title: "Website care, January" } },
+      sender,
+    );
+    const emails = () => asked(fetchMock).filter((a) => a === `GET ${DRAFT}/email`);
+    expect(emails()).toHaveLength(1);
+    answer(
+      fetchMock,
+      answers({
+        [WORK]: draftWorked,
+        [`PUT ${DRAFT}`]: { ...draft, title: "Website care, January" },
+        [`GET ${DRAFT}/email`]: { ...email, subject: "New invoice: Website care, January" },
+      }),
+    );
+    await saveButton().trigger("click");
+    await settle();
+    expect(emails()).toHaveLength(2);
+    expect(wrapper!.findAll(".col-xl-4 .card")[0]!.findAll("dd")[2]!.text()).toBe("New invoice: Website care, January");
+  });
+
+  it("leaves an email asked for an older draft where it is, and one refused for it too", async () => {
+    const slow = pending();
+    const router = await open(
+      "/invoices/drafts/4?view=preview",
+      { [WORK]: draftWorked, [`GET ${DRAFT}/email`]: slow.answer },
+      sender,
+    );
+    answer(
+      fetchMock,
+      answers({
+        [WORK]: draftWorked,
+        "GET /admin/invoices/drafts/5": { ...draft, id: 5, title: "Hosting" },
+        "GET /admin/invoices/drafts/5/email": { ...email, subject: "New invoice: Hosting" },
+      }),
+    );
+    await router.push("/invoices/drafts/5?view=preview");
+    await settle();
+    slow.release(json(email));
+    await settle();
+    expect(wrapper!.findAll(".col-xl-4 .card")[0]!.findAll("dd")[2]!.text()).toBe("New invoice: Hosting");
+
+    const refused = pending();
+    answer(fetchMock, answers({ [WORK]: draftWorked, [`GET ${DRAFT}/email`]: refused.answer }));
+    await router.push("/invoices/drafts/4?view=preview");
+    await settle();
+    answer(
+      fetchMock,
+      answers({
+        [WORK]: draftWorked,
+        "GET /admin/invoices/drafts/5": { ...draft, id: 5, title: "Hosting" },
+        "GET /admin/invoices/drafts/5/email": { ...email, subject: "New invoice: Hosting" },
+      }),
+    );
+    await router.push("/invoices/drafts/5?view=preview");
+    await settle();
+    refused.release(json({ error: "There is no draft 4.", code: "not_found" }, 404));
+    await settle();
+    expect(wrapper!.find(".col-xl-4 .alert-danger").exists()).toBe(false);
+  });
+
+  it("is sent from Send, which keeps it first, quietly, and then goes to the invoice it now is", async () => {
+    const router = await open(
+      "/invoices/drafts/4",
+      {
+        [WORK]: draftWorked,
+        [`POST ${DRAFT}/send`]: sentInvoice(),
+      },
+      sender,
+    );
+    const head = () => wrapper!.findAll(".bc-head .bc-acts > button");
+    expect(head().map((b) => b.text())).toEqual(["Save draft", "Send"]);
+    const shown = once("shown.bs.modal");
+    await head()[1]!.trigger("click");
+    await settle();
+    await shown;
+    // Kept first, saying nothing of it.
+    expect(asked(fetchMock)).toContain(`PUT ${DRAFT}`);
+    expect(toasts()).toEqual([]);
+    const send = new DOMWrapper(document.body.querySelectorAll<HTMLElement>(".modal")[0]!);
+    expect(send.get(".modal-title").text()).toBe("Send the invoice to Harbor & Pine Dental");
+    expect(send.get(".alert-info").text()).toBe(
+      "Sending gives it the number INV-2026-0004. The email’s View invoice button opens this invoice only.",
+    );
+    const hidden = once("hidden.bs.modal");
+    await send.get("form").trigger("submit");
+    await settle();
+    expect(sent(fetchMock, `POST ${DRAFT}/send`)).toEqual({
+      to: email.to,
+      subject: email.subject,
+      message: email.message,
+      number: "INV-2026-0004",
+    });
+    await hidden;
+    await settle();
+    expect(toasts()).toEqual(["Sent INV-2026-0004 to billing@harborpine.example and dana@harborpine.example."]);
+    expect(asked(fetchMock)).toContain("GET /admin/invoices/overdue");
+    expect(router.currentRoute.value.fullPath).toBe("/invoices/INV-2026-0004");
+  });
+
+  it("is sent from the checks beside its preview, as from the head", async () => {
+    await open("/invoices/drafts/4?view=preview", { [WORK]: draftWorked }, sender);
+    const shown = once("shown.bs.modal");
+    await wrapper!.findAll(".col-xl-4 .card")[1]!.get("button").trigger("click");
+    await settle();
+    await shown;
+    expect(document.body.querySelector(".modal.show .modal-title")!.textContent).toBe(
+      "Send the invoice to Harbor & Pine Dental",
+    );
+  });
+
+  it("opens no send window when it could not be kept, and says why", async () => {
+    await open(
+      "/invoices/drafts/4",
+      { [WORK]: draftWorked, [`PUT ${DRAFT}`]: refused("Choose who the invoice is to.", "customer") },
+      sender,
+    );
+    await wrapper!.findAll(".bc-head .bc-acts > button")[1]!.trigger("click");
+    await settle();
+    expect(feedback("Customer").text()).toBe("Choose who the invoice is to.");
+    expect(document.body.querySelector(".modal.show")).toBeNull();
+    expect(asked(fetchMock)).not.toContain(`GET ${DRAFT}/email`);
+  });
+
+  it("keeps a new invoice as a draft first, at its own address, and sends it from there", async () => {
+    const router = await open("/invoices/new?customer=harbor-pine-dental", { [WORK]: draftWorked }, sender);
+    await typeLine(0, "Website care", "500");
+    await settle(300);
+    await wrapper!.findAll(".bc-head .bc-acts > button")[1]!.trigger("click");
+    await settle();
+    // The send window is drawn once the draft has its address, and opens as it is drawn.
+    const send = await opened();
+    expect(send.get(".modal-title").text()).toBe("Send the invoice to Harbor & Pine Dental");
+    expect(asked(fetchMock)).toContain("POST /admin/invoices");
+    expect(router.currentRoute.value.fullPath).toBe("/invoices/drafts/4");
+    expect(toasts()).toEqual([]);
+    expect(asked(fetchMock)).toContain(`GET ${DRAFT}/email`);
   });
 
   it("previews nothing before a customer is chosen", async () => {

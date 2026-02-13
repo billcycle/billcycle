@@ -39,6 +39,19 @@ var samples = map[string]map[string]any{
 	TemplateTest: {"by": "Sam Ortiz", "server": "mail.fjord.example:587", "log": false, "from": "Fjord Works <billing@fjord.example>"},
 	TemplatePasswordReset: {"name": "Lee Chen", "username": "lchen", "minutes": 15, "by": "",
 		"link": "https://billing.fjord.example/admin/reset#bG9uZy1yYW5kb20tdG9rZW4"},
+	TemplateInvoice: invoiceSample(),
+}
+
+// invoiceSample is an invoice email's parameters: Harbor & Pine's invoice, as
+// the person sending it left the message.
+func invoiceSample() map[string]any {
+	return map[string]any{
+		"subject": "New invoice: Front desk refresh", "customer": "Harbor & Pine Dental", "first": "Dana",
+		"number": "INV-2026-0042", "title": "Front desk refresh", "issued": "Dec 8, 2026", "due": "Dec 23, 2026",
+		"due_long": "Wednesday, December 23", "amount": "$1,038.69",
+		"link":    "https://billing.fjord.example/i/16-eFwvFDqmxCAEIC3tpGYF4g",
+		"message": "Hi Dana,\n\nHere is invoice INV-2026-0042, for Front desk refresh.\nThe second workstation follows in January.",
+	}
 }
 
 func newRenderer(t *testing.T, v settings.Values) *Renderer {
@@ -293,5 +306,109 @@ func TestFactsComeInPairs(t *testing.T) {
 	if got, err := facts("Server", "mail.fjord.example:587", "Sent by"); err == nil ||
 		err.Error() != "facts takes a label and a value, in pairs, not 3 arguments" || got != nil {
 		t.Fatalf("a label without a value: %+v, %v", got, err)
+	}
+}
+
+// The invoice email says what is owed and when, leads to the invoice by its
+// link, and prints the message as it was typed: its paragraphs apart, and
+// the lines of one kept, escaped in the HTML.
+func TestTheInvoiceEmail(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	params := invoiceSample()
+	params["message"] = "Hi Dana,\r\n\r\n  Here is <b>invoice</b> INV-2026-0042.\r\nThe second one follows.\n\n\n\nSam  "
+	got, err := r.Render("en", TemplateInvoice, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Subject != "New invoice: Front desk refresh" {
+		t.Errorf("subject %q", got.Subject)
+	}
+	for _, want := range []string{
+		"New invoice from Fjord Works",
+		`<p style="margin:0 0 12px 0;">Hi Dana,</p>`,
+		`<p style="margin:0 0 12px 0;">Here is &lt;b&gt;invoice&lt;/b&gt; INV-2026-0042.<br>The second one follows.</p>`,
+		`<p style="margin:0 0 12px 0;">Sam</p>`,
+		"$1,038.69</div>", "Due Wednesday, December 23",
+		`href="https://billing.fjord.example/i/16-eFwvFDqmxCAEIC3tpGYF4g"`, ">View invoice</a>",
+		"INV-2026-0042", "Dec 8, 2026", "Dec 23, 2026",
+		"The link opens this invoice only, so it is safe to pass on to whoever pays.",
+		"Thank you,<br>Fjord Works",
+		"Sent because Fjord Works sent Harbor &amp; Pine Dental an invoice.",
+	} {
+		if !strings.Contains(got.HTML, want) {
+			t.Errorf("the HTML has no %q:\n%s", want, got.HTML)
+		}
+	}
+	for _, want := range []string{
+		"Hi Dana,\n\nHere is <b>invoice</b> INV-2026-0042.\nThe second one follows.\n\nSam\n",
+		"$1,038.69\nDue Wednesday, December 23",
+		"View invoice:\nhttps://billing.fjord.example/i/16-eFwvFDqmxCAEIC3tpGYF4g",
+		"Invoice: INV-2026-0042\nIssued: Dec 8, 2026\nDue: Dec 23, 2026\nAmount: $1,038.69",
+		"Sent because Fjord Works sent Harbor & Pine Dental an invoice.",
+	} {
+		if !strings.Contains(got.Text, want) {
+			t.Errorf("the text has no %q:\n%s", want, got.Text)
+		}
+	}
+}
+
+// What the invoice email offers to be changed is written by its template:
+// the subject, by the title or else by the number and the business; and the
+// message, to the contact by their first name, or to nobody in particular.
+func TestTheInvoiceEmailsDefaults(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	tests := []struct {
+		name, title, first, subject, message string
+	}{
+		{"with a title and a contact", "Front desk refresh", "Dana", "New invoice: Front desk refresh",
+			"Hi Dana,\n\nHere is invoice INV-2026-0042, for Front desk refresh."},
+		{"with neither", "", "", "New invoice INV-2026-0042 from Fjord Works", "Hello,\n\nHere is invoice INV-2026-0042."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			params := map[string]any{"title": tt.title, "first": tt.first, "number": "INV-2026-0042"}
+			if got, err := r.Block("en", TemplateInvoice, "default_subject", params); err != nil || got != tt.subject {
+				t.Errorf("default_subject = %q, %v; want %q", got, err, tt.subject)
+			}
+			if got, err := r.Block("en", TemplateInvoice, "default_message", params); err != nil || got != tt.message {
+				t.Errorf("default_message = %q, %v; want %q", got, err, tt.message)
+			}
+		})
+	}
+	if _, err := r.Block("en", "no_such_email", "default_subject", nil); err == nil || !strings.Contains(err.Error(), "no email template") {
+		t.Errorf("a block of no template = %v, want it refused", err)
+	}
+	if _, err := r.Block("en", TemplateInvoice, "no_such_block", nil); err == nil || !strings.Contains(err.Error(), "has no no_such_block") {
+		t.Errorf("a block the template has not = %v, want it refused", err)
+	}
+	if _, err := r.Block("en", TemplateInvoice, "default_message", map[string]any{"first": "Dana"}); err == nil ||
+		!strings.Contains(err.Error(), "write the invoice email's default_message") {
+		t.Errorf("a block missing a parameter = %v, want it refused", err)
+	}
+}
+
+func TestParagraphs(t *testing.T) {
+	tests := []struct {
+		text string
+		want [][]string
+	}{
+		{"", nil},
+		{"  \n \n", nil},
+		{"One line", [][]string{{"One line"}}},
+		{"Hi,\n\nTwo\nlines\n\n\nThree", [][]string{{"Hi,"}, {"Two", "lines"}, {"Three"}}},
+		{"\r\nKept\r\napart\r\n", [][]string{{"Kept", "apart"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.text, func(t *testing.T) {
+			got := paragraphs(tt.text)
+			if len(got) != len(tt.want) {
+				t.Fatalf("paragraphs(%q) = %q, want %q", tt.text, got, tt.want)
+			}
+			for i := range got {
+				if strings.Join(got[i], "|") != strings.Join(tt.want[i], "|") {
+					t.Fatalf("paragraphs(%q) = %q, want %q", tt.text, got, tt.want)
+				}
+			}
+		})
 	}
 }

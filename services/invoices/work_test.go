@@ -246,7 +246,7 @@ func TestWorkOutWhenTheRatesCannotBeRead(t *testing.T) {
 	w := newWorld(t)
 	c := w.kestrel(t)
 	w.product(t, "design-day", "Design, one day", 120000, false)
-	svc := invoices.New(w.db, w.rules, brokenTaxes{}, invoices.Options{}, testsupport.Logger())
+	svc := invoices.New(w.db, w.rules, brokenTaxes{}, w.sending, invoices.Options{}, testsupport.Logger())
 	if _, err := svc.WorkOut(t.Context(), redesign(c)); err == nil || err.Error() != "find the tax rates: the rates are unreadable" {
 		t.Errorf("WorkOut = %v, want the rates' failure", err)
 	}

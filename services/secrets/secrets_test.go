@@ -122,3 +122,22 @@ func TestParamsAreSealedApartFromSettings(t *testing.T) {
 		t.Fatal("a sealed setting opened as an email's parameters")
 	}
 }
+
+// A link's signature is the same each time for what it names, so a link can
+// be written again; it differs for anything else named, and under another
+// SECRET_KEY, so neither a changed link nor a copied database opens anything.
+func TestLinksAreSignedForWhatTheyOpen(t *testing.T) {
+	s := newSecrets(t, 1)
+	first, again := s.SignLink("invoice:42"), s.SignLink("invoice:42")
+	if len(first) != 32 || !bytes.Equal(first, again) {
+		t.Fatalf("SignLink = %x then %x, want the same 32 bytes each time", first, again)
+	}
+	for _, other := range []string{"invoice:43", "quote:42", ""} {
+		if bytes.Equal(s.SignLink(other), first) {
+			t.Errorf("SignLink(%q) is the signature of invoice:42", other)
+		}
+	}
+	if bytes.Equal(newSecrets(t, 2).SignLink("invoice:42"), first) {
+		t.Error("another SECRET_KEY signs a link the same way")
+	}
+}

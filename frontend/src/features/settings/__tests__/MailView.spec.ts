@@ -9,13 +9,18 @@ import MailView from "@/features/settings/MailView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 
 const fetchMock = vi.fn<typeof fetch>();
-beforeEach(() => vi.stubGlobal("fetch", fetchMock));
+// Days are said as this year's, which leaves the year out, so the clock is held at a day in the year they are of.
+beforeEach(() => {
+  vi.stubGlobal("fetch", fetchMock);
+  vi.setSystemTime(new Date(2026, 11, 8, 12, 0));
+});
 let wrapper: VueWrapper | null = null;
 afterEach(() => {
   wrapper?.unmount();
   wrapper = null;
   fetchMock.mockReset();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 const stamp = { at: "2026-11-02T14:00:00Z", by: "Sam Ortiz" };
@@ -347,7 +352,7 @@ describe("Settings › Sending mail", () => {
   it("says when there is no server, and saves without a test what does not need one", async () => {
     const w = await open(admin, bare());
     expect(w.get(".card:nth-of-type(2) .bc-sec-head").text()).toContain(
-      "Until a server is set, every email waits in the outbox.",
+      "Until a server is set, every email waits in the outbox. Invoices can still be shared by their link.",
     );
     expect(w.get(".bc-sidenav .bc-dot").classes()).toContain("warn");
     expect(w.get(".bc-sidenav .visually-hidden").text()).toBe("Needs attention");

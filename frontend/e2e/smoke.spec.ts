@@ -37,13 +37,13 @@ test("admin is a page of its own, under /admin, with every address under it", as
     await expect(page.locator('meta[name="billcycle-admin-base"]')).toHaveAttribute("content", "/admin/");
   }
   // A page that is not there says so to anybody, signed in or not.
-  await page.goto("/admin/invoices/INV-2026-9999");
+  await page.goto("/admin/nothing/here");
   await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
   await expect(page.locator('meta[name="billcycle-admin-base"]')).toHaveAttribute("content", "/admin/");
   // Its ways on stay in admin: its own words, and the logo, lead to admin's front page, and so to its sign-in.
   await page.getByRole("link", { name: "Go to the home page" }).click();
   await expect(page).toHaveURL(/\/admin\/sign-in\?next=/);
-  await page.goto("/admin/invoices/INV-2026-9999");
+  await page.goto("/admin/nothing/here");
   await page.getByRole("link", { name: "BillCycle" }).click();
   await expect(page).toHaveURL(/\/admin\/sign-in\?next=/);
 

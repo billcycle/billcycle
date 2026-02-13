@@ -1,0 +1,59 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<script setup lang="ts">
+import { useI18n } from "vue-i18n";
+
+import type { HistoryEntry } from "@/features/invoices/api";
+import { dayAndTime } from "@/utils/dates";
+import { startSentence } from "@/utils/words";
+
+// What happened to an invoice, the latest first, as the drawing's History card says it: made, sent (in blue), viewed by
+// whoever opened their link, sent again, a fresh link asked for, and voided (in red), each with when under it. A
+// change to it while it was a draft is left out: the invoice as sent is what the page is about, and Activity keeps
+// every change.
+defineProps<{ entries: HistoryEntry[] }>();
+const { t, te } = useI18n();
+
+const TONES: Record<string, string> = {
+  "invoices.sent": "accent",
+  "invoices.sent_again": "accent",
+  "invoices.link_renewed": "accent",
+  "invoices.voided": "danger",
+};
+
+// What an entry's details hold is whatever its action recorded, so each is read for the type it should be.
+const text = (v: unknown): string => (typeof v === "string" ? v : "");
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x) => typeof x === "string") : []);
+
+// to is whom it went to, by the first address and how many others: "billing@kestrel.example and 1 other".
+function to(v: unknown): string {
+  const all = strings(v);
+  return all.length > 1
+    ? t("invoices.history.toMore", { first: all[0], n: all.length - 1 }, all.length - 1)
+    : (all[0] ?? "");
+}
+
+// said is what the card says of an entry, or "" for one it leaves out.
+function said(e: HistoryEntry): string {
+  const verb = e.action.startsWith("invoices.") ? e.action.slice("invoices.".length) : "";
+  const key = `invoices.history.${verb}`;
+  if (!verb || verb === "toMore" || !te(key)) {
+    return "";
+  }
+  return t(key, {
+    who: e.actor_name,
+    to: to(e.details.to),
+    why: text(e.details.reason),
+    email: text(e.details.email),
+  });
+}
+</script>
+
+<template>
+  <ul class="bc-tl">
+    <template v-for="(e, i) in entries" :key="i">
+      <li v-if="said(e)" :class="TONES[e.action]">
+        {{ said(e) }}<span class="when">{{ startSentence(dayAndTime(e.occurred_at)) }}</span>
+      </li>
+    </template>
+  </ul>
+</template>

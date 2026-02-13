@@ -40,6 +40,7 @@ import (
 	admintaxes "github.com/billcycle/billcycle/api/v1/admin/taxes"
 	"github.com/billcycle/billcycle/api/v1/admin/team"
 	"github.com/billcycle/billcycle/api/v1/business"
+	"github.com/billcycle/billcycle/api/v1/links"
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/services/activity"
@@ -86,7 +87,8 @@ type Deps struct {
 	// Counters number documents, and keep the counts Settings › Invoices &
 	// quotes raises.
 	Counters *counters.Service
-	// Invoices are the invoices, and the drafts staff write.
+	// Invoices are the invoices: the drafts staff write, sending them, and
+	// what an invoice's link opens.
 	Invoices *invoices.Service
 }
 
@@ -147,6 +149,7 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	admintaxes.RegisterRoutes(can(staff.SeeSettings), can(staff.BillingSettings), can(staff.EditCustomers),
 		admintaxes.NewHandler(d.Taxes))
 	adminproducts.RegisterRoutes(can(staff.SeeCustomers), can(staff.EditProducts), adminproducts.NewHandler(d.Products))
-	admininvoices.RegisterRoutes(can(staff.SeeCustomers), can(staff.WriteDocuments),
-		admininvoices.NewHandler(d.Invoices, d.Counters))
+	admininvoices.RegisterRoutes(can(staff.SeeCustomers), can(staff.WriteDocuments), can(staff.SendInvoices),
+		can(staff.VoidInvoices), admininvoices.NewHandler(d.Invoices, d.Counters))
+	links.RegisterRoutes(site, links.NewHandler(d.Invoices))
 }

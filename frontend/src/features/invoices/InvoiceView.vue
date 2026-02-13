@@ -1,0 +1,297 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<script setup lang="ts">
+import { computed, ref, watch } from "vue";
+import { I18nT, useI18n } from "vue-i18n";
+import { RouterLink, useRoute, useRouter } from "vue-router";
+
+import { isRefusal } from "@/api/http";
+import PageHead from "@/components/PageHead.vue";
+import StatusBadge from "@/components/StatusBadge.vue";
+import { useAction } from "@/composables/useAction";
+import { useLoad } from "@/composables/useLoad";
+import { usePageTitle } from "@/composables/usePageTitle";
+import { getInvoice, getInvoiceEmail, makeLink, sendAgain, type Outgoing, type Sent } from "@/features/invoices/api";
+import InvoiceHistory from "@/features/invoices/components/InvoiceHistory.vue";
+import InvoiceSheet from "@/features/invoices/components/InvoiceSheet.vue";
+import SendModal from "@/features/invoices/components/SendModal.vue";
+import VoidModal from "@/features/invoices/components/VoidModal.vue";
+import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
+import { useAdminSessionStore } from "@/stores/adminSession";
+import { useOverdueStore } from "@/stores/overdue";
+import { useToastsStore } from "@/stores/toasts";
+import { calendarDay, daysApart, fromToday, localDay } from "@/utils/dates";
+
+// An invoice sent, at /invoices/{number}, as the drawing's: on the left the sheet the customer sees, stamped with where
+// it stands and printed as it was sent; on the right staff's side of it: what is owed and when, the link that opens it
+// for the customer, and what has happened to it. On a phone staff's side comes first.
+//
+// Send emails it again, with a link of its own for each address, for a role that may send invoices; More holds Void,
+// for a role that may void them. A void invoice is said to be so over everything else, with why, and is sent no more.
+// The link is the one staff copy, which opens it as the customer's does; once every link has run out (they last 90
+// days), a role that may send invoices makes a new one. An invoice nobody has is the not-found page, at the address
+// asked for. The drawing's PDF, View as customer, payments, reminders and autopay join as each is built.
+const { t, locale } = useI18n();
+const route = useRoute();
+const router = useRouter();
+const session = useAdminSessionStore();
+const toasts = useToastsStore();
+const overdue = useOverdueStore();
+const words = useInvoiceWords();
+
+const number = computed(() => String(route.params.number ?? ""));
+const canSend = computed(() => session.can("invoices.send"));
+const canVoid = computed(() => session.can("invoices.void"));
+
+const invoice = useLoad(async () => {
+  try {
+    return await getInvoice(number.value);
+  } catch (e) {
+    if (!isRefusal(e, "not_found")) {
+      throw e;
+    }
+    await router.replace({
+      name: "admin-not-found",
+      params: { pathMatch: route.path.slice(1).split("/") },
+      query: route.query,
+      hash: route.hash,
+    });
+    return null;
+  }
+});
+const inv = computed(() => invoice.data.value);
+// The invoice is read again when the address names another, and not at all once it names none, as it does for the
+// moment the not-found page takes this one's place.
+watch(
+  number,
+  (now) => {
+    if (now) {
+      void invoice.load();
+    }
+  },
+  { immediate: true },
+);
+usePageTitle(() => inv.value?.number ?? "");
+
+const voided = computed(() => inv.value?.status === "void");
+const amount = (minor: number): string => words.amount(minor, inv.value?.currency ?? "USD");
+
+// Under the figure: when it is due and how far off that is, how late it is, or when it was voided and by whom.
+const late = computed(() =>
+  inv.value?.status === "overdue" ? Math.max(1, daysApart(inv.value.due_on, inv.value.today)) : 0,
+);
+const dueLine = computed(() => {
+  const x = inv.value;
+  if (!x) {
+    return "";
+  }
+  if (x.status === "void") {
+    return t("invoices.view.voidedLine", {
+      date: x.voided_at ? calendarDay(localDay(x.voided_at)) : "",
+      who: x.voided_by,
+    });
+  }
+  const date = calendarDay(x.due_on);
+  return late.value
+    ? t("invoices.view.lateLine", { date, n: late.value }, late.value)
+    : t("invoices.view.dueLine", { date, when: fromToday(x.due_on, x.today) });
+});
+
+// The link as the drawing shows it: without its scheme, which a browser adds by itself, and free to break after the
+// site's address, so that a long one breaks where it reads well.
+const shownLink = computed(() => {
+  const bare = (inv.value?.staff_link ?? "").replace(/^https?:\/\//, "");
+  const cut = bare.indexOf("/") + 1 || bare.length;
+  return { site: bare.slice(0, cut), rest: bare.slice(cut) };
+});
+
+// The link, copied, all of it: the clipboard is there only on a page served over HTTPS or from the computer it is
+// opened on, so without it there is no Copy, and the link is there to select, with one click. Copied says so on the
+// button for a moment.
+const canCopy = !!globalThis.navigator?.clipboard;
+const copied = ref(false);
+async function copy(): Promise<void> {
+  if (!inv.value?.staff_link) {
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(inv.value.staff_link);
+  } catch {
+    // The browser said no: the link is still there to select.
+    return;
+  }
+  copied.value = true;
+  window.setTimeout(() => (copied.value = false), 2000);
+}
+
+const linking = useAction(async () => {
+  invoice.data.value = await makeLink(number.value);
+  toasts.success(t("invoices.view.linkMade"));
+});
+
+// ---- sending again and voiding
+const sending = ref(false);
+const loadEmail = () => getInvoiceEmail(number.value);
+const send = (o: Outgoing): Promise<Sent> => sendAgain(number.value, o);
+const and = (items: string[]): string => new Intl.ListFormat(locale.value, { type: "conjunction" }).format(items);
+function sentAgain(s: Sent): void {
+  invoice.data.value = s;
+  toasts.success(t("invoices.sending.sent", { number: s.number, to: and(s.send_to) }));
+}
+
+const voiding = ref(false);
+function wasVoided(s: Sent): void {
+  invoice.data.value = s;
+  toasts.success(t("invoices.voiding.voided", { number: s.number }));
+  void overdue.load();
+}
+</script>
+
+<template>
+  <div v-if="invoice.error.value" class="alert alert-danger" role="alert">{{ invoice.error.value }}</div>
+  <template v-if="inv">
+    <PageHead :title="inv.number">
+      <template #title>
+        <span>{{ inv.number }}</span>
+        <StatusBadge :status="inv.status === 'void' ? undefined : inv.status">{{
+          words.status(inv.status)
+        }}</StatusBadge>
+      </template>
+      <template #sub>
+        <I18nT :keypath="inv.title ? 'invoices.view.sub' : 'invoices.view.subUntitled'" scope="global">
+          <template #customer>
+            <RouterLink
+              :to="{ name: 'admin-customer', params: { slug: inv.customer.slug } }"
+              class="fw-semibold link-body-emphasis"
+              >{{ inv.customer.name }}</RouterLink
+            >
+          </template>
+          <template #title>{{ inv.title }}</template>
+        </I18nT>
+      </template>
+      <template v-if="(canSend && !voided) || (canVoid && !voided)" #actions>
+        <button
+          v-if="canSend && !voided"
+          type="button"
+          class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
+          @click="sending = true"
+        >
+          <i class="bi bi-send" aria-hidden="true"></i>{{ t("invoices.view.send") }}
+        </button>
+        <div v-if="canVoid && !voided" class="dropdown">
+          <button
+            type="button"
+            class="btn btn-outline-secondary"
+            data-bs-toggle="dropdown"
+            aria-expanded="false"
+            :title="t('invoices.view.more')"
+            :aria-label="t('invoices.view.more')"
+          >
+            <i class="bi bi-three-dots" aria-hidden="true"></i>
+          </button>
+          <ul class="dropdown-menu dropdown-menu-end">
+            <li>
+              <button
+                type="button"
+                class="dropdown-item d-flex align-items-center gap-2 text-danger"
+                @click="voiding = true"
+              >
+                <i class="bi bi-x-circle" aria-hidden="true"></i>{{ t("invoices.view.void") }}
+              </button>
+            </li>
+          </ul>
+        </div>
+      </template>
+    </PageHead>
+
+    <div v-if="voided" class="alert alert-secondary d-flex gap-2 align-items-start" role="status">
+      <i class="bi bi-info-circle flex-none mt-1" aria-hidden="true"></i>
+      <I18nT keypath="invoices.view.voidAlert" tag="div" class="flex-grow-1 min-w-0" scope="global">
+        <template #void
+          ><b>{{ t("invoices.view.voidWord") }}</b></template
+        >
+        <template #why>{{ inv.void_reason }}</template>
+        <template #number>{{ inv.number }}</template>
+      </I18nT>
+    </div>
+
+    <div class="row g-4">
+      <div class="col-xl-8 order-2 order-xl-1">
+        <InvoiceSheet
+          :invoice="inv"
+          :business="inv.sent_as.business"
+          :customer="inv.sent_as.customer"
+          :show-rates="inv.sent_as.show_rates"
+          :foot-note="inv.sent_as.foot_note"
+        />
+      </div>
+      <div class="col-xl-4 order-1 order-xl-2 d-grid gap-4 align-content-start">
+        <div class="card">
+          <div class="card-body">
+            <div class="bc-label">{{ voided ? t("invoices.view.nothingOwed") : t("invoices.view.balanceDue") }}</div>
+            <div class="bc-figure">{{ amount(voided ? 0 : inv.total) }}</div>
+            <p class="small mt-1 mb-3" :class="late ? 'text-danger fw-semibold' : 'text-body-secondary'">
+              {{ dueLine }}
+            </p>
+            <hr />
+            <div class="small text-body-secondary mb-1">{{ t("invoices.view.theLink") }}</div>
+            <template v-if="inv.staff_link">
+              <div class="bc-code">
+                <span class="user-select-all">{{ shownLink.site }}<wbr />{{ shownLink.rest }}</span>
+                <button
+                  v-if="canCopy"
+                  type="button"
+                  class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-2"
+                  :title="t('invoices.view.copy')"
+                  :aria-label="t('invoices.view.copy')"
+                  @click="copy"
+                >
+                  <i class="bi" :class="copied ? 'bi-check-lg' : 'bi-copy'" aria-hidden="true"></i>
+                  <span v-if="copied">{{ t("invoices.view.copied") }}</span>
+                </button>
+              </div>
+              <p class="small text-body-secondary mt-2 mb-0">{{ t("invoices.view.linkAbout") }}</p>
+            </template>
+            <template v-else>
+              <p class="small text-body-secondary" :class="canSend ? 'mb-2' : 'mb-0'">
+                {{ t("invoices.view.noLink") }}
+              </p>
+              <button
+                v-if="canSend"
+                type="button"
+                class="btn btn-sm btn-outline-secondary"
+                :disabled="linking.busy.value"
+                @click="linking.run()"
+              >
+                {{ t("invoices.view.makeLink") }}
+              </button>
+              <div v-if="linking.error.value" class="text-danger small mt-2" role="alert">
+                {{ linking.error.value }}
+              </div>
+            </template>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-header">
+            <div class="min-w-0">
+              <h2>{{ t("invoices.view.history") }}</h2>
+            </div>
+          </div>
+          <div class="card-body">
+            <InvoiceHistory :entries="inv.history" />
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <SendModal
+      v-if="canSend && !voided"
+      v-model:open="sending"
+      again
+      :customer="inv.customer.name"
+      :load="loadEmail"
+      :send="send"
+      @sent="sentAgain"
+    />
+    <VoidModal v-if="canVoid" v-model:open="voiding" :number="inv.number" @voided="wasVoided" />
+  </template>
+</template>

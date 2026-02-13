@@ -54,6 +54,28 @@ export const en = {
     },
     askAnAdmin: "An Admin can change your role.",
   },
+  // An invoice opened from the link in its email, without signing in, and the page a link that has run out opens.
+  links: {
+    bar: "Opened from your email link",
+    // The tab's title: "Invoice INV-2026-0142".
+    title: "Invoice {number}",
+    amountDue: "Amount due",
+    overdue: "Overdue",
+    nothingOwed: "Nothing owed",
+    due: "Due {date}",
+    wasDue: "Was due {date}, {n} days ago. | Was due {date}, {n} day ago. | Was due {date}, {n} days ago.",
+    voided: "This invoice was voided, so nothing is owed on it.",
+    safe: "This link opens this invoice only, so it is safe to forward to whoever pays.",
+    // A link that has run out: which invoice it opened, when it stopped, and where a fresh one would go, masked.
+    expired: "This link has expired",
+    stopped: "The link to invoice {number} stopped working on {date}. Links in emails work for 90 days.",
+    still: "The invoice is still there. We can email a fresh link to {address}, the address it was sent to.",
+    // A link staff copied, which was sent to nobody: nobody can be emailed a fresh one.
+    stillAsk: "The invoice is still there. Ask whoever gave you this link for a fresh one.",
+    renew: "Email me a new link",
+    renewed: "Check your email",
+    renewedBody: "A fresh link to invoice {number} is on its way to {address}. It works for 90 days.",
+  },
 
   // ---- admin's frame: the rail, the bar and the account menu
   admin: {
@@ -70,6 +92,8 @@ export const en = {
     records: "Records",
     emails: "Emails",
     activity: "Activity",
+    // The count beside Invoices, as a screen reader hears it: "3 overdue".
+    overdue: "{n} overdue",
     // The bar's New button, and its menu of what can be made, each with the key that makes it while the menu is open.
     new: "New",
     create: "Create",
@@ -418,16 +442,24 @@ export const en = {
       note_added: "{who} wrote a note: “{note}”",
       note_pinned: "{who} pinned a note: “{note}”",
       note_unpinned: "{who} unpinned a note: “{note}”",
-      // A draft invoice, by what it comes to, and by what it is for when it says.
+      // A draft invoice, by what it comes to, and by what it is for when it says; once sent, by its number, and by
+      // what it is for when it says.
       invoices: {
         draft_made: "{who} drafted an invoice for {total}",
         draft_changed: "{who} changed a draft invoice for {total}",
         draft_deleted: "{who} deleted a draft invoice for {total}",
+        sent: "{who} sent {number}",
+        sent_again: "{who} sent {number} again",
+        voided: "{who} voided {number}",
+        viewed: "{who} viewed {number}",
+        link_renewed: "{who} asked for a fresh link to {number}",
       },
       invoicesTitled: {
         draft_made: "{who} drafted “{title}”, an invoice for {total}",
         draft_changed: "{who} changed “{title}”, a draft invoice for {total}",
         draft_deleted: "{who} deleted “{title}”, a draft invoice for {total}",
+        sent: "{who} sent {number}, {title}",
+        voided: "{who} voided {number}, {title}",
       },
       // An action these words do not know yet, by its name.
       other: "{who}: {action}",
@@ -605,6 +637,10 @@ export const en = {
     tabs: "Invoices by status",
     all: "All",
     drafts: "Drafts",
+    // The tabs of invoices sent, by where they stand.
+    dueTab: "Due",
+    overdueTab: "Overdue",
+    voidTab: "Void",
     find: "Find an invoice or a customer",
     customer: "Customer",
     allCustomers: "All customers",
@@ -629,7 +665,12 @@ export const en = {
     // Where an invoice stands, by the status the API gives.
     statuses: {
       draft: "Draft",
+      due: "Due",
+      overdue: "Overdue",
+      void: "Void",
     },
+    // Under an overdue invoice's due day: "12 days late".
+    daysLate: "{n} days late | {n} day late | {n} days late",
     none: "No invoices yet",
     noneMore: "Write one, and it is kept as a draft until it is sent.",
     noMatch: "Nothing here matches. Try other filters.",
@@ -650,6 +691,7 @@ export const en = {
     preview: "Preview",
     saveDraft: "Save draft",
     saved: "Draft saved.",
+    send: "Send",
     // The menu beside Save draft, of what is done less often.
     more: "More",
     deleteDraft: "Delete draft",
@@ -737,6 +779,90 @@ export const en = {
     termsNow: "Payment is due on receipt.",
     // Preview.
     previewWaits: "Choose a customer to see the invoice as they will.",
+    // Beside it, the email sending sends, as the customer's template writes it, and what sending will do.
+    theEmail: "The email",
+    emailFrom: "From",
+    emailTo: "To",
+    emailSubject: "Subject",
+    // Under the amount in the email: "Due December 22, 2026".
+    mailDue: "Due {date}",
+    viewInvoice: "View invoice",
+    buttonOpens: "The button opens this invoice only.",
+    ready: "Ready to send",
+    readyDue: "Due {date}, net {n}",
+    readyDueNow: "Due {date}, on receipt",
+    // "In English and US dollars, as set for Kestrel Law".
+    readyLanguage: "In {language} and {currency}, as set for {name}",
+    readyNumber: "Takes the number {number}",
+    // The send window, from the editor and from an invoice sent.
+    sending: {
+      title: "Send the invoice to {name}",
+      to: "To",
+      toHelp: "Every address {name}’s invoices go to. Take one off for this invoice, or add another.",
+      toAdd: "Add a recipient",
+      subject: "Subject",
+      message: "Message",
+      numberNote: "Sending gives it the number {number}. The email’s View invoice button opens this invoice only.",
+      againNote: "Each address gets a link of its own. The email’s View invoice button opens this invoice only.",
+      // When another invoice took the number, or the count was raised, while the window was open: "While this window
+      // was open, the next number moved on to INV-2026-0143. Where the email said INV-2026-0142, it now says
+      // INV-2026-0143: check it, then send."
+      renumbered:
+        "While this window was open, the next number moved on to {now}. Where the email said {was}, it now says {now}: check it, then send.",
+      cancel: "Cancel",
+      send: "Send invoice",
+      // After it is sent: "Sent INV-2026-0142 to billing@kestrel.example."
+      sent: "Sent {number} to {to}.",
+    },
+    // An invoice sent, on its own page.
+    view: {
+      // Under the number: "Kestrel Law · Website redesign", the customer a link to them.
+      sub: "{customer} · {title}",
+      subUntitled: "{customer}",
+      send: "Send",
+      more: "More",
+      void: "Void invoice",
+      // Over a void invoice: "Void. Billed twice. The number INV-2026-0142 stays used, …"
+      voidWord: "Void.",
+      voidAlert: "{void} {why} The number {number} stays used, and the customer’s link shows the invoice as void.",
+      balanceDue: "Balance due",
+      nothingOwed: "Nothing owed",
+      // Under the figure: "Due Dec 23 · in 15 days", "Due Nov 3 · 35 days late", "Voided Dec 9 by Sam Ortiz".
+      dueLine: "Due {date} · {when}",
+      lateLine: "Due {date} · {n} days late | Due {date} · {n} day late | Due {date} · {n} days late",
+      voidedLine: "Voided {date} by {who}",
+      theLink: "The customer’s link",
+      copy: "Copy link",
+      copied: "Copied",
+      linkAbout: "Opens this invoice only, without signing in. Safe to forward.",
+      // When every link to it has run out: links last 90 days.
+      noLink: "Its links work for 90 days, and every one has run out.",
+      makeLink: "Make a new link",
+      linkMade: "A new link is ready to copy.",
+      history: "History",
+    },
+    // What happened to an invoice, as its History card says it, the latest first.
+    history: {
+      draft_made: "Created by {who}",
+      sent: "Sent to {to}",
+      sent_again: "Sent again to {to}",
+      viewed: "Viewed by {who}",
+      voided: "Voided by {who}: {why}",
+      link_renewed: "Fresh link sent to {email}",
+      // Whom it went to, by the first address: "billing@kestrel.example and 1 other".
+      toMore: "{first} and {n} others | {first} and {n} other | {first} and {n} others",
+    },
+    // Voiding, in its window.
+    voiding: {
+      title: "Void {number}?",
+      body: "The invoice stops being owed and the customer’s link shows it as void. The number stays used, so the year’s numbers keep no gaps. This cannot be undone: to bill again, make a new invoice.",
+      why: "Why",
+      whyPlaceholder: "Billed to the wrong customer",
+      confirm: "Type {number} to confirm",
+      cancel: "Cancel",
+      void: "Void invoice",
+      voided: "{number} is void.",
+    },
     // The sheet: an invoice as the customer reads it, in their language.
     sheet: {
       word: "Invoice",
@@ -757,7 +883,11 @@ export const en = {
       taxOn: "{tax} on {base}",
       total: "Total",
       balanceDue: "Balance due",
+      // What is left of a void invoice: nothing.
+      balance: "Balance",
       paying: "Paying",
+      void: "Void",
+      voidNote: "Nothing is owed on this invoice.",
       byCheck: "Checks to {name}, at the address above.",
       questions: "Questions",
       // The foot of each page: "Fjord Works · Invoice INV-2026-0142 · Page 1 of 1".
@@ -1361,11 +1491,17 @@ export const en = {
         note_pinned: "pinned a note about {customer}",
         note_unpinned: "unpinned a note about {customer}",
       },
-      // A draft invoice, named by whom it is to, as they are now.
+      // An invoice, named by whom it is to, as they are now, and once sent by its number. A customer opens one from its
+      // email, or asks for a fresh link to it, by the name or the address it was sent to.
       invoices: {
         draft_made: "drafted an invoice for {customer}",
         draft_changed: "changed a draft invoice for {customer}",
         draft_deleted: "deleted a draft invoice for {customer}",
+        sent: "sent invoice {number} to {customer}",
+        sent_again: "sent invoice {number} to {customer} again",
+        voided: "voided invoice {number}, to {customer}",
+        viewed: "opened invoice {number} from its email",
+        link_renewed: "asked for a fresh link to invoice {number}",
       },
       // A product is named as it is now, and called a product where its name alone could read as something else:
       // "added the product IT support".
@@ -1416,6 +1552,9 @@ export const en = {
       // The numbers a raise passed over.
       skipped: "{first} to {last} skipped on purpose",
       skippedOne: "{first} skipped on purpose",
+      // Why an invoice was voided, and which address's link a customer opened it by.
+      why: "Why: {why}",
+      byLink: "By the link sent to {email}",
     },
     // The kinds of document numbered, as a raise names them.
     numberKinds: {
@@ -1543,7 +1682,7 @@ export const en = {
     nobody: "Nobody",
     nobodyDefault: "nobody",
     server: "Mail server (SMTP)",
-    noServer: "Until a server is set, every email waits in the outbox.",
+    noServer: "Until a server is set, every email waits in the outbox. Invoices can still be shared by their link.",
     serverRow: "Server",
     serverPlaceholder: "smtp.example.com",
     port: "Port",

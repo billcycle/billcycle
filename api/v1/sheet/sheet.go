@@ -1,0 +1,162 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Package sheet is what an invoice's sheet prints, in the shape each page
+// that draws one is sent it: admin's editor and invoice page, and the page an
+// invoice's link opens. The pages draw it with one component, so its shape is
+// written in one place, rather than once by each resource that sends it.
+package sheet
+
+import (
+	"github.com/billcycle/billcycle/models"
+	invsvc "github.com/billcycle/billcycle/services/invoices"
+	"github.com/billcycle/billcycle/services/taxes"
+)
+
+// Line is a line as it was saved, with what it came to. Every amount is a
+// whole number: the quantity in thousandths (1500 is one and a half), the
+// price, a discount's amount and what the line comes to in minor units of
+// the invoice's currency, a discount's below zero, and a discount's percent
+// in thousandths of a percent (12500 is 12.5%). Product is the slug of the
+// product the line was filled in from, which the editor offers again; it is
+// empty where the invoice is printed as it was sent.
+type Line struct {
+	Kind            string `json:"kind"`
+	Product         string `json:"product"`
+	Description     string `json:"description"`
+	Details         string `json:"details"`
+	Quantity        int64  `json:"quantity"`
+	UnitPrice       int64  `json:"unit_price"`
+	Taxable         bool   `json:"taxable"`
+	DiscountPercent int    `json:"discount_percent"`
+	DiscountAmount  int64  `json:"discount_amount"`
+	Amount          int64  `json:"amount"`
+}
+
+// Lines are lines as they were saved, each naming the product it was filled
+// in from by its slug in products, when products has it.
+func Lines(lines []models.InvoiceLine, products map[uint64]string) []Line {
+	out := make([]Line, 0, len(lines))
+	for _, l := range lines {
+		product := ""
+		if l.ProductID != nil {
+			product = products[*l.ProductID]
+		}
+		out = append(out, Line{
+			Kind: l.Kind, Product: product, Description: l.Description, Details: l.Details, Quantity: l.Quantity,
+			UnitPrice: l.UnitPrice, Taxable: l.Taxable, DiscountPercent: l.DiscountPercent,
+			DiscountAmount: l.DiscountAmount, Amount: l.Amount,
+		})
+	}
+	return out
+}
+
+// Tax is one tax under the subtotal: a state's (Region, VT), a town's
+// (Region and Town), or one of the business's named rates (Name), which the
+// page writes in words; its rate as a percent, as the Taxes page writes it
+// ("6.5"); what it is on; and what it comes to.
+type Tax struct {
+	Kind   string `json:"kind"`
+	Region string `json:"region"`
+	Town   string `json:"town"`
+	Name   string `json:"name"`
+	Rate   string `json:"rate"`
+	Base   int64  `json:"base"`
+	Amount int64  `json:"amount"`
+}
+
+// Taxes are an invoice's taxes as they were kept.
+func Taxes(ts []models.InvoiceTax) []Tax {
+	out := make([]Tax, 0, len(ts))
+	for _, x := range ts {
+		out = append(out, Tax{
+			Kind: x.Kind, Region: x.Region, Town: x.Town, Name: x.Name, Rate: taxes.FormatRate(x.Rate), Base: x.Base,
+			Amount: x.Amount,
+		})
+	}
+	return out
+}
+
+// Worked are taxes as they were worked out for a draft as it is typed.
+func Worked(ts []invsvc.Tax) []Tax {
+	out := make([]Tax, 0, len(ts))
+	for _, x := range ts {
+		out = append(out, Tax{
+			Kind: x.Kind, Region: x.Region, Town: x.Town, Name: x.Name, Rate: taxes.FormatRate(x.Rate), Base: x.Base,
+			Amount: x.Amount,
+		})
+	}
+	return out
+}
+
+// Business is who an invoice is from: what the sheet prints at its head and
+// its foot, and how it writes a date in English (month_day_year,
+// day_month_year, numeric or iso).
+type Business struct {
+	Name       string `json:"name"`
+	LegalName  string `json:"legal_name"`
+	Address    string `json:"address"`
+	TaxNumber  string `json:"tax_number"`
+	Email      string `json:"email"`
+	Phone      string `json:"phone"`
+	Website    string `json:"website"`
+	DateFormat string `json:"date_format"`
+}
+
+// Billed is who a sent invoice was to, as it printed them: by the names the
+// customer form gives them, so that the sheet prints a customer kept and a
+// customer as they were sent alike.
+type Billed struct {
+	Name         string `json:"name"`
+	Contact      string `json:"contact"`
+	Email        string `json:"email"`
+	TaxID        string `json:"tax_id"`
+	AddressLine1 string `json:"address_line1"`
+	AddressLine2 string `json:"address_line2"`
+	City         string `json:"city"`
+	Region       string `json:"region"`
+	Postcode     string `json:"postcode"`
+	Country      string `json:"country"`
+}
+
+// SentAs is what a sent invoice said beside its lines: who it was from, who
+// it was to, whether each line showed its rate, the note at its foot, and
+// the language it was written in.
+type SentAs struct {
+	Business  Business `json:"business"`
+	Customer  Billed   `json:"customer"`
+	ShowRates bool     `json:"show_rates"`
+	FootNote  string   `json:"foot_note"`
+	Language  string   `json:"language"`
+}
+
+// NewSentAs is what a sent invoice said, a, as the sheet is sent it. Every
+// invoice is kept with it when it is sent, so a is nil only on a draft,
+// which says nothing yet.
+func NewSentAs(a *models.SentAs) SentAs {
+	if a == nil {
+		return SentAs{}
+	}
+	b, c := a.Business, a.Customer
+	return SentAs{
+		Business: Business{
+			Name: b.Name, LegalName: b.LegalName, Address: b.Address, TaxNumber: b.TaxNumber, Email: b.Email,
+			Phone: b.Phone, Website: b.Website, DateFormat: b.DateFormat,
+		},
+		Customer: Billed{
+			Name: c.Name, Contact: c.Contact, Email: c.Email, TaxID: c.TaxID, AddressLine1: c.AddressLine1,
+			AddressLine2: c.AddressLine2, City: c.City, Region: c.Region, Postcode: c.Postcode, Country: c.Country,
+		},
+		ShowRates: a.ShowRates, FootNote: a.FootNote, Language: a.Language,
+	}
+}

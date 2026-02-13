@@ -11,22 +11,26 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package invoices is admin's Invoices: the list of every invoice, and the
+// Package invoices is admin's Invoices: the list of every invoice; the
 // editor a draft is written in, its totals worked out by the server as it is
-// typed, so that what the editor shows is what will be kept, to the cent.
+// typed, so that what the editor shows is what will be kept, to the cent;
+// sending a draft; and a sent invoice's page, where it is sent again, its
+// link copied, and voided.
 //
 // A draft is addressed by its ID (/admin/invoices/drafts/12): it has no
-// number until it is sent.
+// number until it is sent. A sent invoice is addressed by its number
+// (/admin/invoices/INV-2026-0001), which never holds a slash: a number is
+// part of its PDF's name, so Settings refuses a form with one.
 package invoices
 
 import (
+	"encoding/json"
 	"time"
 
+	"github.com/billcycle/billcycle/api/v1/sheet"
 	"github.com/billcycle/billcycle/middlewares/response"
-	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/counters"
 	invsvc "github.com/billcycle/billcycle/services/invoices"
-	"github.com/billcycle/billcycle/services/taxes"
 )
 
 // Handler serves the invoices.
@@ -105,48 +109,20 @@ func (r invoiceRequest) input() invsvc.Input {
 // one_rate), and IncludingTax says the tax was taken out of the prices
 // rather than added to them.
 type workedResponse struct {
-	Lines        []int64       `json:"lines"`
-	Subtotal     int64         `json:"subtotal"`
-	Taxes        []taxResponse `json:"taxes"`
-	TaxTotal     int64         `json:"tax_total"`
-	Total        int64         `json:"total"`
-	None         string        `json:"none"`
-	By           string        `json:"by"`
-	IncludingTax bool          `json:"including_tax"`
+	Lines        []int64     `json:"lines"`
+	Subtotal     int64       `json:"subtotal"`
+	Taxes        []sheet.Tax `json:"taxes"`
+	TaxTotal     int64       `json:"tax_total"`
+	Total        int64       `json:"total"`
+	None         string      `json:"none"`
+	By           string      `json:"by"`
+	IncludingTax bool        `json:"including_tax"`
 }
 
 func newWorkedResponse(w invsvc.Worked) workedResponse {
-	out := workedResponse{
-		Lines: w.Lines, Subtotal: w.Subtotal, Taxes: make([]taxResponse, 0, len(w.Taxes)), TaxTotal: w.TaxTotal,
-		Total: w.Total, None: w.None, By: w.By, IncludingTax: w.IncludingTax,
-	}
-	for _, x := range w.Taxes {
-		out.Taxes = append(out.Taxes, taxResponse{
-			Kind: x.Kind, Region: x.Region, Town: x.Town, Name: x.Name, Rate: taxes.FormatRate(x.Rate), Base: x.Base,
-			Amount: x.Amount,
-		})
-	}
-	return out
-}
-
-// taxResponse is one tax under the subtotal: a state's (Region, VT), a
-// town's (Region and Town), or one of the business's named rates (Name),
-// which the page writes in words; its rate as a percent, as the Taxes page
-// writes it ("6.5"); what it is on; and what it comes to.
-type taxResponse struct {
-	Kind   string `json:"kind"`
-	Region string `json:"region"`
-	Town   string `json:"town"`
-	Name   string `json:"name"`
-	Rate   string `json:"rate"`
-	Base   int64  `json:"base"`
-	Amount int64  `json:"amount"`
-}
-
-func newTaxResponse(x *models.InvoiceTax) taxResponse {
-	return taxResponse{
-		Kind: x.Kind, Region: x.Region, Town: x.Town, Name: x.Name, Rate: taxes.FormatRate(x.Rate), Base: x.Base,
-		Amount: x.Amount,
+	return workedResponse{
+		Lines: w.Lines, Subtotal: w.Subtotal, Taxes: sheet.Worked(w.Taxes), TaxTotal: w.TaxTotal, Total: w.Total,
+		None: w.None, By: w.By, IncludingTax: w.IncludingTax,
 	}
 }
 
@@ -168,62 +144,33 @@ type draftResponse struct {
 	TermsDays int              `json:"terms_days"`
 	DueOn     string           `json:"due_on"`
 	// Currency is the customer's, which the amounts are in.
-	Currency  string         `json:"currency"`
-	Note      string         `json:"note"`
-	TermsText string         `json:"terms_text"`
-	Lines     []lineResponse `json:"lines"`
-	Taxes     []taxResponse  `json:"taxes"`
-	Subtotal  int64          `json:"subtotal"`
-	TaxTotal  int64          `json:"tax_total"`
-	Total     int64          `json:"total"`
-	CreatedBy string         `json:"created_by"`
-	CreatedAt time.Time      `json:"created_at"`
-	UpdatedAt time.Time      `json:"updated_at"`
-}
-
-// lineResponse is a line as it was saved, with what it came to. Product is
-// the slug of the product it was filled in from, or empty.
-type lineResponse struct {
-	Kind            string `json:"kind"`
-	Product         string `json:"product"`
-	Description     string `json:"description"`
-	Details         string `json:"details"`
-	Quantity        int64  `json:"quantity"`
-	UnitPrice       int64  `json:"unit_price"`
-	Taxable         bool   `json:"taxable"`
-	DiscountPercent int    `json:"discount_percent"`
-	DiscountAmount  int64  `json:"discount_amount"`
-	Amount          int64  `json:"amount"`
+	Currency  string       `json:"currency"`
+	Note      string       `json:"note"`
+	TermsText string       `json:"terms_text"`
+	Lines     []sheet.Line `json:"lines"`
+	Taxes     []sheet.Tax  `json:"taxes"`
+	Subtotal  int64        `json:"subtotal"`
+	TaxTotal  int64        `json:"tax_total"`
+	Total     int64        `json:"total"`
+	CreatedBy string       `json:"created_by"`
+	CreatedAt time.Time    `json:"created_at"`
+	UpdatedAt time.Time    `json:"updated_at"`
 }
 
 func newDraftResponse(d *invsvc.Draft) draftResponse {
 	inv := d.Invoice
-	out := draftResponse{
+	return draftResponse{
 		ID: inv.ID, Status: inv.Status, Customer: customerResponse{Slug: d.Customer.Slug, Name: d.Customer.Name},
 		SendTo: inv.SendTo, Title: inv.Title, IssuedOn: inv.IssuedOn, TermsDays: inv.TermsDays, DueOn: inv.DueOn,
-		Currency: inv.Currency, Note: inv.Note, TermsText: inv.TermsText, Lines: make([]lineResponse, 0, len(d.Lines)),
-		Taxes: make([]taxResponse, 0, len(d.Taxes)), Subtotal: inv.Subtotal, TaxTotal: inv.TaxTotal, Total: inv.Total,
+		Currency: inv.Currency, Note: inv.Note, TermsText: inv.TermsText, Lines: sheet.Lines(d.Lines, d.Products),
+		Taxes: sheet.Taxes(d.Taxes), Subtotal: inv.Subtotal, TaxTotal: inv.TaxTotal, Total: inv.Total,
 		CreatedBy: inv.CreatedBy, CreatedAt: inv.CreatedAt, UpdatedAt: inv.UpdatedAt,
 	}
-	for _, l := range d.Lines {
-		product := ""
-		if l.ProductID != nil {
-			product = d.Products[*l.ProductID]
-		}
-		out.Lines = append(out.Lines, lineResponse{
-			Kind: l.Kind, Product: product, Description: l.Description, Details: l.Details, Quantity: l.Quantity,
-			UnitPrice: l.UnitPrice, Taxable: l.Taxable, DiscountPercent: l.DiscountPercent,
-			DiscountAmount: l.DiscountAmount, Amount: l.Amount,
-		})
-	}
-	for i := range d.Taxes {
-		out.Taxes = append(out.Taxes, newTaxResponse(&d.Taxes[i]))
-	}
-	return out
 }
 
 // listedResponse is an invoice as the list shows it. Number is empty on a
-// draft, which has none until it is sent.
+// draft, which has none until it is sent. Status is where it stands, as the
+// tabs name it: draft, due, overdue or void.
 type listedResponse struct {
 	ID        uint64           `json:"id"`
 	Number    string           `json:"number"`
@@ -237,14 +184,14 @@ type listedResponse struct {
 	UpdatedAt time.Time        `json:"updated_at"`
 }
 
-func newListedResponse(l *invsvc.Listed) listedResponse {
+func newListedResponse(l *invsvc.Listed, today string) listedResponse {
 	inv := l.Invoice
 	number := ""
 	if inv.Number != nil {
 		number = *inv.Number
 	}
 	return listedResponse{
-		ID: inv.ID, Number: number, Status: inv.Status, Title: inv.Title,
+		ID: inv.ID, Number: number, Status: inv.Standing(today), Title: inv.Title,
 		Customer: customerResponse{Slug: l.Customer.Slug, Name: l.Customer.Name}, IssuedOn: inv.IssuedOn,
 		DueOn: inv.DueOn, Currency: inv.Currency, Total: inv.Total, UpdatedAt: inv.UpdatedAt,
 	}
@@ -252,17 +199,23 @@ func newListedResponse(l *invsvc.Listed) listedResponse {
 
 // invoicesResponse is a page of invoices, with what the page needs beside
 // them: how many each tab holds with the same period, customer and search;
-// how many are dated this year, whatever the filters; and the customers the
-// Customer filter offers, those with invoices.
+// how many are dated this year, whatever the filters; the customers the
+// Customer filter offers, those with invoices; and Today, the business's
+// day, which each invoice's status was worked out on and an overdue one is
+// late by.
 type invoicesResponse struct {
 	response.Page[listedResponse]
 	Counts    countsResponse     `json:"counts"`
 	Customers []customerResponse `json:"customers"`
+	Today     string             `json:"today"`
 }
 
 type countsResponse struct {
 	All      int64 `json:"all"`
 	Draft    int64 `json:"draft"`
+	Due      int64 `json:"due"`
+	Overdue  int64 `json:"overdue"`
+	Void     int64 `json:"void"`
 	ThisYear int64 `json:"this_year"`
 }
 
@@ -282,20 +235,138 @@ type choicesResponse struct {
 	TaxBy      string             `json:"tax_by"`
 	ShowRates  bool               `json:"show_rates"`
 	Note       string             `json:"note"`
-	Business   businessResponse   `json:"business"`
+	Business   sheet.Business     `json:"business"`
 	Customers  []customerResponse `json:"customers"`
 }
 
-// businessResponse is who an invoice is from, as Settings › General has it:
-// what the sheet prints at its head and its foot, and how it writes a date
-// in English (month_day_year, day_month_year, numeric or iso).
-type businessResponse struct {
-	Name       string `json:"name"`
-	LegalName  string `json:"legal_name"`
-	Address    string `json:"address"`
-	TaxNumber  string `json:"tax_number"`
-	Email      string `json:"email"`
-	Phone      string `json:"phone"`
-	Website    string `json:"website"`
-	DateFormat string `json:"date_format"`
+// emailRequest is the send window: the addresses the email goes to, its
+// subject, and its message, paragraphs apart by a blank line.
+type emailRequest struct {
+	To      []string `json:"to"`
+	Subject string   `json:"subject"`
+	Message string   `json:"message"`
+}
+
+func (r emailRequest) input() invsvc.SendInput {
+	return invsvc.SendInput{To: r.To, Subject: r.Subject, Message: r.Message}
+}
+
+// draftEmailRequest is the send window as it sends a draft: its email, and the
+// number the email was written for, the one the window said sending gives. A
+// draft that would be given another is refused (number_changed), so that the
+// window can write that one in and have the email checked; without a number,
+// the email goes as it is written.
+type draftEmailRequest struct {
+	emailRequest
+	Number string `json:"number"`
+}
+
+func (r draftEmailRequest) input() invsvc.SendInput {
+	in := r.emailRequest.input()
+	in.Number = r.Number
+	return in
+}
+
+// emailResponse is the email the send window offers, and Preview shows: the
+// addresses the invoice goes to, the subject and message its template
+// writes, and the number it has, or for a draft the one sending would give
+// it, if nothing else is sent first.
+type emailResponse struct {
+	To      []string `json:"to"`
+	Subject string   `json:"subject"`
+	Message string   `json:"message"`
+	Number  string   `json:"number"`
+}
+
+func newEmailResponse(o invsvc.Outgoing) emailResponse {
+	return emailResponse{To: o.To, Subject: o.Subject, Message: o.Message, Number: o.Number}
+}
+
+// voidRequest is the void window: why the invoice is voided, kept with it,
+// and its number typed to be sure.
+type voidRequest struct {
+	Reason  string `json:"reason"`
+	Confirm string `json:"confirm"`
+}
+
+// sentResponse is a sent invoice as its page shows it. Status is where it
+// stands on Today, the business's day: due, overdue or void. Customer is who
+// it is to as they are now, for the page to lead to; SentAs is what the
+// invoice said of the business and the customer when it was sent, which the
+// sheet prints. StaffLink is the address staff copy to open it without
+// signing in, empty when none still opens it; History is what has happened
+// to it, the latest first.
+type sentResponse struct {
+	ID         uint64            `json:"id"`
+	Number     string            `json:"number"`
+	Status     string            `json:"status"`
+	Today      string            `json:"today"`
+	Customer   customerResponse  `json:"customer"`
+	SendTo     []string          `json:"send_to"`
+	Title      string            `json:"title"`
+	IssuedOn   string            `json:"issued_on"`
+	TermsDays  int               `json:"terms_days"`
+	DueOn      string            `json:"due_on"`
+	Currency   string            `json:"currency"`
+	Note       string            `json:"note"`
+	TermsText  string            `json:"terms_text"`
+	Lines      []sheet.Line      `json:"lines"`
+	Taxes      []sheet.Tax       `json:"taxes"`
+	Subtotal   int64             `json:"subtotal"`
+	TaxTotal   int64             `json:"tax_total"`
+	Total      int64             `json:"total"`
+	SentAt     *time.Time        `json:"sent_at"`
+	SentBy     string            `json:"sent_by"`
+	VoidedAt   *time.Time        `json:"voided_at"`
+	VoidedBy   string            `json:"voided_by"`
+	VoidReason string            `json:"void_reason"`
+	SentAs     sheet.SentAs      `json:"sent_as"`
+	StaffLink  string            `json:"staff_link"`
+	History    []historyResponse `json:"history"`
+}
+
+// historyResponse is one thing that happened to an invoice, as its History
+// card says it: who did what, and when. Details are what the action's words
+// need, by the names the action gave them.
+type historyResponse struct {
+	OccurredAt time.Time       `json:"occurred_at"`
+	ActorKind  string          `json:"actor_kind"`
+	ActorName  string          `json:"actor_name"`
+	Action     string          `json:"action"`
+	Details    json.RawMessage `json:"details"`
+}
+
+// newSentResponse is s as its page shows it on today. Its lines name no
+// product: a sent invoice is printed as it was sent, whatever the price list
+// says now.
+func newSentResponse(s *invsvc.Sent, today string) sentResponse {
+	inv := s.Invoice
+	out := sentResponse{
+		ID: inv.ID, Number: *inv.Number, Status: inv.Standing(today), Today: today,
+		Customer: customerResponse{Slug: s.Customer.Slug, Name: s.Customer.Name}, SendTo: inv.SendTo, Title: inv.Title,
+		IssuedOn: inv.IssuedOn, TermsDays: inv.TermsDays, DueOn: inv.DueOn, Currency: inv.Currency, Note: inv.Note,
+		TermsText: inv.TermsText, Lines: sheet.Lines(s.Lines, nil), Taxes: sheet.Taxes(s.Taxes),
+		Subtotal: inv.Subtotal, TaxTotal: inv.TaxTotal, Total: inv.Total, SentAt: inv.SentAt, SentBy: inv.SentBy,
+		VoidedAt: inv.VoidedAt, VoidedBy: inv.VoidedBy, VoidReason: inv.VoidReason, SentAs: sheet.NewSentAs(inv.SentAs),
+		StaffLink: s.StaffLink, History: make([]historyResponse, 0, len(s.History)),
+	}
+	for _, a := range s.History {
+		// The details are written as a JSON object (services/audit), and
+		// sent as they are; an entry whose details are not one has none to
+		// give.
+		details := json.RawMessage(a.Details)
+		if !json.Valid(details) {
+			details = json.RawMessage("{}")
+		}
+		out.History = append(out.History, historyResponse{
+			OccurredAt: a.OccurredAt, ActorKind: a.ActorKind, ActorName: a.ActorName, Action: a.Action, Details: details,
+		})
+	}
+	return out
+}
+
+// overdueResponse is how many invoices are overdue, which the rail counts
+// beside Invoices.
+type overdueResponse struct {
+	Count int64 `json:"count"`
 }

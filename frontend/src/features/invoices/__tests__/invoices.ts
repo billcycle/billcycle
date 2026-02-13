@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Invoices for the tests of the invoice pages, as the API sends them.
 
-import type { Choices, CustomerRef, Draft, InvoicePage, Listed, Worked } from "@/features/invoices/api";
+import type { Billed, Choices, CustomerRef, Draft, InvoicePage, Listed, Sent, Worked } from "@/features/invoices/api";
+import type { Opened } from "@/features/links/api";
 import type { Product } from "@/features/products/api";
 
 export const harborRef: CustomerRef = { slug: "harbor-pine-dental", name: "Harbor & Pine Dental" };
@@ -21,11 +22,11 @@ export const listedDraft: Listed = {
   updated_at: "2026-12-07T16:00:00Z",
 };
 
-// listedSent is an invoice sent to Kestrel Law, without a title.
+// listedSent is an invoice sent to Kestrel Law, without a title, and due.
 export const listedSent: Listed = {
   id: 3,
   number: "INV-2026-0001",
-  status: "sent",
+  status: "due",
   title: "",
   customer: kestrelRef,
   issued_on: "2026-11-30",
@@ -33,6 +34,35 @@ export const listedSent: Listed = {
   currency: "USD",
   total: 62000,
   updated_at: "2026-11-30T15:00:00Z",
+};
+
+// listedOverdue is an invoice sent to Harbor & Pine Dental that was due on November 19, nineteen days before the list's
+// today.
+export const listedOverdue: Listed = {
+  id: 2,
+  number: "INV-2026-0002",
+  status: "overdue",
+  title: "Website care, October",
+  customer: harborRef,
+  issued_on: "2026-10-20",
+  due_on: "2026-11-19",
+  currency: "USD",
+  total: 50000,
+  updated_at: "2026-10-20T15:00:00Z",
+};
+
+// listedVoid is an invoice sent to Kestrel Law and voided, which owes nothing.
+export const listedVoid: Listed = {
+  id: 1,
+  number: "INV-2026-0003",
+  status: "void",
+  title: "Network survey",
+  customer: kestrelRef,
+  issued_on: "2026-12-01",
+  due_on: "2026-12-31",
+  currency: "USD",
+  total: 45000,
+  updated_at: "2026-12-02T15:00:00Z",
 };
 
 // invoicePage is a page of invoices as the list sends it, counted as the server counts them with no filters.
@@ -45,9 +75,13 @@ export function invoicePage(items: Listed[], more: Partial<InvoicePage> = {}): I
     counts: {
       all: items.length,
       draft: items.filter((i) => i.status === "draft").length,
+      due: items.filter((i) => i.status === "due").length,
+      overdue: items.filter((i) => i.status === "overdue").length,
+      void: items.filter((i) => i.status === "void").length,
       this_year: items.length,
     },
     customers: [...new Map(items.map((i) => [i.customer.slug, i.customer])).values()],
+    today: "2026-12-08",
     ...more,
   };
 }
@@ -167,6 +201,113 @@ export function product(more: Partial<Product> = {}): Product {
     archived_at: null,
     created_at: "2026-12-07T14:00:00Z",
     updated_at: "2026-12-07T14:00:00Z",
+    ...more,
+  };
+}
+
+// billed is Harbor & Pine Dental as an invoice sent to them printed them.
+export const billed: Billed = {
+  name: "Harbor & Pine Dental",
+  contact: "Dana Whitfield",
+  email: "dana@harborpine.example",
+  tax_id: "47-2918360",
+  address_line1: "88 Commercial Street",
+  address_line2: "",
+  city: "Portland",
+  region: "ME",
+  postcode: "04101",
+  country: "US",
+};
+
+// sentInvoice is the draft above as it was sent on December 7 and numbered, as its page shows it on December 8, due
+// in two weeks: with the link staff copy, and what has happened to it, the latest first.
+export function sentInvoice(more: Partial<Sent> = {}): Sent {
+  return {
+    id: 4,
+    number: "INV-2026-0004",
+    status: "due",
+    today: "2026-12-08",
+    customer: harborRef,
+    send_to: ["billing@harborpine.example", "dana@harborpine.example"],
+    title: draft.title,
+    issued_on: draft.issued_on,
+    terms_days: draft.terms_days,
+    due_on: draft.due_on,
+    currency: "USD",
+    note: "",
+    terms_text: "",
+    lines: draft.lines.map((l) => ({ ...l, product: "" })),
+    taxes: draft.taxes,
+    subtotal: draft.subtotal,
+    tax_total: draft.tax_total,
+    total: draft.total,
+    sent_at: "2026-12-07T17:00:00Z",
+    sent_by: "Sam Ortiz",
+    voided_at: null,
+    voided_by: "",
+    void_reason: "",
+    sent_as: {
+      business: choices.business,
+      customer: billed,
+      show_rates: false,
+      foot_note: "Thank you for your business.",
+      language: "en",
+    },
+    staff_link: "https://billing.fjordworks.example/i/4-Hq2Lk7",
+    history: [
+      {
+        occurred_at: "2026-12-08T15:24:00Z",
+        actor_kind: "customer",
+        actor_name: "Dana Whitfield",
+        action: "invoices.viewed",
+        details: { email: "dana@harborpine.example" },
+      },
+      {
+        occurred_at: "2026-12-07T17:00:00Z",
+        actor_kind: "staff",
+        actor_name: "Sam Ortiz",
+        action: "invoices.sent",
+        details: { to: ["billing@harborpine.example", "dana@harborpine.example"] },
+      },
+      {
+        occurred_at: "2026-12-07T16:30:00Z",
+        actor_kind: "staff",
+        actor_name: "Sam Ortiz",
+        action: "invoices.draft_changed",
+        details: {},
+      },
+      {
+        occurred_at: "2026-12-07T16:00:00Z",
+        actor_kind: "staff",
+        actor_name: "Sam Ortiz",
+        action: "invoices.draft_made",
+        details: {},
+      },
+    ],
+    ...more,
+  };
+}
+
+// openedInvoice is the same invoice as its link opens it.
+export function openedInvoice(more: Partial<Opened> = {}): Opened {
+  const s = sentInvoice();
+  return {
+    number: s.number,
+    status: s.status,
+    today: s.today,
+    title: s.title,
+    issued_on: s.issued_on,
+    terms_days: s.terms_days,
+    due_on: s.due_on,
+    currency: s.currency,
+    note: s.note,
+    terms_text: s.terms_text,
+    lines: s.lines,
+    taxes: s.taxes,
+    subtotal: s.subtotal,
+    tax_total: s.tax_total,
+    total: s.total,
+    sent_as: s.sent_as,
     ...more,
   };
 }

@@ -144,6 +144,18 @@ export const adminRoutes: RouteRecordRaw[] = [
           crumbs: [{ title: "invoices.title", name: "admin-invoices" }],
         },
       },
+      // An invoice sent, at its number, which never holds a slash. "new" is never one: every number has the counter's
+      // digits in it.
+      {
+        path: "invoices/:number",
+        name: "admin-invoice",
+        component: () => import("@/features/invoices/InvoiceView.vue"),
+        meta: {
+          title: "invoices.title",
+          permission: "customers.read",
+          crumbs: [{ title: "invoices.title", name: "admin-invoices" }],
+        },
+      },
       // Products: the price list, with each product in a window over it at an address of its own, and a new one at
       // products/new, which is why no product's slug is ever "new". Reading the list is for everybody who sees the
       // customers; adding one, for the roles that change products.

@@ -450,6 +450,7 @@ func TestAreaOf(t *testing.T) {
 		{settings.ActionChanged, activity.AreaSettings},
 		{customers.ActionNotePinned, activity.AreaCustomers},
 		{invoices.ActionDraftDeleted, activity.AreaInvoices},
+		{invoices.ActionViewed, activity.AreaInvoices},
 		{"unheard.of", activity.AreaOther},
 	}
 	for _, tt := range tests {

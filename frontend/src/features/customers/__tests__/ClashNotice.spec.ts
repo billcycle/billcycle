@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 import { mount } from "@vue/test-utils";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
 import type { Clash } from "@/features/customers/api";
 import ClashNotice from "@/features/customers/components/ClashNotice.vue";
+
+// Days are said as this year's, which leaves the year out, so the clock is held at a day in the year they are of.
+beforeEach(() => vi.setSystemTime(new Date(2026, 11, 8, 12, 0)));
+afterEach(() => vi.useRealTimers());
 
 const router = createRouter({
   history: createMemoryHistory(),

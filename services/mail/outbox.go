@@ -53,10 +53,18 @@ const (
 	// password with: params name, username, link, minutes (how long it
 	// works) and by (the Admin who sent it, or "" when they asked).
 	TemplatePasswordReset = "password_reset"
+	// TemplateInvoice is an invoice sent to a customer: params customer (who
+	// it is to), first (their contact's first name, or empty), number,
+	// title, issued and due (as the business writes a day), due_long (as a
+	// letter writes it), amount, link (the address that opens it), and
+	// message (what the person sending it wrote, or the default_message
+	// block). Its subject is params subject; default_subject is the one it
+	// offers.
+	TemplateInvoice = "invoice"
 )
 
 // templates are every template, for the renderer to parse at startup.
-var templates = []string{TemplateTest, TemplatePasswordReset}
+var templates = []string{TemplateTest, TemplatePasswordReset, TemplateInvoice}
 
 // Message is an email to queue.
 type Message struct {

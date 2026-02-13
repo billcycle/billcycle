@@ -48,6 +48,12 @@
   overflow-wrap: anywhere;
 }
 
+// ---- an email as an invoice's preview shows it: each paragraph keeps its lines as written, as the email will
+.bc-mail-para {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
 // ---- under the lines of an editor (an invoice now; a quote and a subscription to come)
 // The strip that holds "Add a line" and the totals, inside a flush card.
 .bc-admin-strip {

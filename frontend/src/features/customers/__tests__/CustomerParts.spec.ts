@@ -209,7 +209,7 @@ describe("what happened with a customer", () => {
           }),
           entry(3, "invoices.draft_made", { details: { title: "", total: 62_000, currency: "EUR" } }),
           entry(2, "invoices.draft_made", { details: { title: "Hosting", total: "lots", currency: "USD" } }),
-          entry(1, "invoices.sent", { details: { title: "Hosting" } }),
+          entry(1, "invoices.paid", { details: { title: "Hosting" } }),
         ],
       },
     });
@@ -222,9 +222,50 @@ describe("what happened with a customer", () => {
       "Sam Ortiz drafted an invoice for €620.00",
       // A total it cannot read is left out rather than guessed.
       "Sam Ortiz drafted “Hosting”, an invoice for",
-      "Sam Ortiz: invoices.sent",
+      "Sam Ortiz: invoices.paid",
     ]);
     expect(items.map((li) => li.classes().join(" "))).toEqual(["warn", "", "", "", ""]);
+  });
+
+  it("says an invoice sent by its number, sent in blue and voided in red, and the customer by name, plainly", () => {
+    const customer = { actor_kind: "customer" as const, actor_name: "Dana Whitfield" };
+    const wrapper = mount(CustomerActivity, {
+      props: {
+        entries: [
+          entry(7, "invoices.link_renewed", { ...customer, details: { number: "INV-2026-0003" } }),
+          entry(6, "invoices.viewed", { ...customer, details: { number: "INV-2026-0003" } }),
+          entry(5, "invoices.voided", { details: { number: "INV-2026-0002", title: "Fitting room network" } }),
+          entry(4, "invoices.voided", { details: { number: "INV-2026-0002" } }),
+          entry(3, "invoices.sent_again", { details: { number: "INV-2026-0003", title: "Front desk refresh" } }),
+          entry(2, "invoices.sent", { details: { number: "INV-2026-0003", title: "Front desk refresh" } }),
+          entry(1, "invoices.sent", { details: { number: "INV-2026-0001" } }),
+        ],
+      },
+    });
+    const items = wrapper.findAll("li");
+    const said = (li: (typeof items)[number]): string =>
+      li.text().replace(li.find(".when").text(), "").replace(/\s+/g, " ").trim();
+    expect(items.map(said)).toEqual([
+      "Dana Whitfield asked for a fresh link to INV-2026-0003",
+      "Dana Whitfield viewed INV-2026-0003",
+      "Sam Ortiz voided INV-2026-0002, Fitting room network",
+      "Sam Ortiz voided INV-2026-0002",
+      // Sent again, it is said by its number alone: the words for it have no title.
+      "Sam Ortiz sent INV-2026-0003 again",
+      "Sam Ortiz sent INV-2026-0003, Front desk refresh",
+      "Sam Ortiz sent INV-2026-0001",
+    ]);
+    expect(items.map((li) => li.classes().join(" "))).toEqual([
+      "",
+      "",
+      "danger",
+      "danger",
+      "accent",
+      "accent",
+      "accent",
+    ]);
+    expect(items[0]!.find("b").exists()).toBe(false);
+    expect(items[2]!.get("b").text()).toBe("Sam Ortiz");
   });
 
   it("says a change that names no fields, and a note entry without its note, with what it has", () => {

@@ -8,29 +8,34 @@ import BasePager from "@/components/BasePager.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
 import { useLoad } from "@/composables/useLoad";
-import { getInvoices, periods, type When } from "@/features/invoices/api";
+import { getInvoices, periods, type Standing, type When } from "@/features/invoices/api";
 import InvoiceTable from "@/features/invoices/components/InvoiceTable.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
 
-// Invoices: every invoice, the latest dated first, a page at a time. All is every one; Drafts, those not sent yet. A
+// Invoices: every invoice, the latest dated first, a page at a time. All is every one; Drafts, those not sent yet; Due,
+// those sent and not yet due; Overdue, those past their due day, the longest overdue first; Void, those voided. A
 // search finds words in the number, what it is for or the customer's name, or an invoice by its total typed as an
 // amount; Customer narrows the list to one customer's, and When to the invoices dated in a period, this year until
 // another is chosen. Each tab's count is how many it would list with the same search, customer and period; the line
 // under the title counts the year's, whatever the filters. The tab and the filters are in the address
-// (?status=draft&customer=kestrel-law&when=last-year&q=redesign), so that coming back from an invoice finds the list
+// (?status=overdue&customer=kestrel-law&when=last-year&q=redesign), so that coming back from an invoice finds the list
 // as it was left.
 //
 // With no invoice yet, the page says how to begin rather than show an empty list: no customer has an invoice, which
-// the Customer filter's choices say whatever the filters. The drawing's Due, Overdue, Paid and Void tabs join as
-// invoices are sent and paid, with the outstanding total beside the year's count; Export, More filters and the boxes
-// for choosing several with what can be done to them.
+// the Customer filter's choices say whatever the filters. The drawing's Paid tab joins as invoices are paid, with the
+// outstanding total beside the year's count; the Overdue tab's notice of what reminders do, with reminders; Export,
+// More filters and the boxes for choosing several with what can be done to them.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const session = useAdminSessionStore();
 
 const LIMIT = 50;
-const drafts = computed(() => route.query.status === "draft");
+const TABS: Standing[] = ["draft", "due", "overdue", "void"];
+// The tab the address names, or "" for All.
+const status = computed<Standing | "">(() =>
+  TABS.includes(route.query.status as Standing) ? (route.query.status as Standing) : "",
+);
 const customer = computed(() => (typeof route.query.customer === "string" ? route.query.customer : ""));
 const when = computed<When>(() =>
   periods.includes(route.query.when as When) ? (route.query.when as When) : "this-year",
@@ -69,7 +74,7 @@ function changeQuery(change: Record<string, string | undefined>): void {
 const offset = ref(0);
 const list = useLoad(() =>
   getInvoices({
-    status: drafts.value ? "draft" : undefined,
+    status: status.value || undefined,
     customer: customer.value || undefined,
     q: searched.value,
     when: when.value === "this-year" ? undefined : when.value,
@@ -80,7 +85,7 @@ const list = useLoad(() =>
 const page = computed(() => list.data.value);
 onMounted(() => void list.load());
 // A new tab, search, customer or period starts at the first page, which is read once, whether or not the page changed.
-watch([drafts, customer, when, searched], () => {
+watch([status, customer, when, searched], () => {
   if (offset.value === 0) {
     void list.load();
   } else {
@@ -101,8 +106,11 @@ const tabs = computed(() => {
   const keep = { ...route.query };
   delete keep.status;
   return [
-    { id: false, label: t("invoices.all"), count: counts?.all, query: keep },
-    { id: true, label: t("invoices.drafts"), count: counts?.draft, query: { ...keep, status: "draft" } },
+    { id: "", label: t("invoices.all"), count: counts?.all, query: keep },
+    { id: "draft", label: t("invoices.drafts"), count: counts?.draft, query: { ...keep, status: "draft" } },
+    { id: "due", label: t("invoices.dueTab"), count: counts?.due, query: { ...keep, status: "due" } },
+    { id: "overdue", label: t("invoices.overdueTab"), count: counts?.overdue, query: { ...keep, status: "overdue" } },
+    { id: "void", label: t("invoices.voidTab"), count: counts?.void, query: { ...keep, status: "void" } },
   ];
 });
 
@@ -159,8 +167,8 @@ const matched = computed(() => {
           :key="tab.label"
           :to="{ query: tab.query }"
           class="nav-link"
-          :class="{ active: tab.id === drafts }"
-          :aria-current="tab.id === drafts ? 'page' : undefined"
+          :class="{ active: tab.id === status }"
+          :aria-current="tab.id === status ? 'page' : undefined"
         >
           {{ tab.label }}
           <span v-if="tab.count !== undefined" class="badge rounded-pill text-bg-secondary bg-opacity-25 text-body">{{
@@ -208,7 +216,7 @@ const matched = computed(() => {
       </select>
     </div>
     <div v-if="page" class="card">
-      <InvoiceTable :invoices="page.items" :empty="t('invoices.noMatch')" />
+      <InvoiceTable :invoices="page.items" :empty="t('invoices.noMatch')" :today="page.today" />
       <BasePager v-if="page.total > LIMIT" v-model:offset="offset" :total="page.total" :limit="LIMIT" />
       <div v-else-if="matched" class="px-3 py-2 border-top small text-body-secondary">{{ matched }}</div>
     </div>

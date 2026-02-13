@@ -231,6 +231,44 @@ describe("admin's rail", () => {
     expect(link("Activity")).toBeUndefined();
   });
 
+  it("counts beside Invoices how many are overdue, in red, asked for once for a role that may see them", async () => {
+    const overdueAsked = () => fetchMock.mock.calls.filter(([u]) => String(u).endsWith("/admin/invoices/overdue"));
+    fetchMock.mockImplementation((input) =>
+      Promise.resolve(
+        String(input).endsWith("/admin/invoices/overdue")
+          ? json({ count: 2 })
+          : json({ name: "", email: "", phone: "", version: "" }),
+      ),
+    );
+    await open("/", viewer);
+    expect(overdueAsked()).toHaveLength(1);
+    // Both rails, the one down the side and the one a phone opens, say it.
+    const counts = wrapper!.findAll('a.bc-rail-link[href="/invoices"]').map((a) => a.get(".bc-count"));
+    expect(counts).toHaveLength(2);
+    expect(document.body.querySelectorAll('a.bc-rail-link[href="/invoices"] .bc-count')).toHaveLength(2);
+    const count = counts[0]!;
+    expect(count.classes()).toContain("danger");
+    expect(count.attributes("title")).toBe("2 overdue");
+    expect(count.get('[aria-hidden="true"]').text()).toBe("2");
+    expect(count.get(".visually-hidden").text()).toBe("2 overdue");
+  });
+
+  it("counts nothing beside Invoices while none is overdue, and asks nothing for a role that may not see them", async () => {
+    fetchMock.mockImplementation((input) =>
+      Promise.resolve(
+        String(input).endsWith("/admin/invoices/overdue")
+          ? json({ count: 0 })
+          : json({ name: "", email: "", phone: "", version: "" }),
+      ),
+    );
+    await open("/", viewer);
+    expect(wrapper!.find(".bc-count").exists()).toBe(false);
+    wrapper!.unmount();
+    fetchMock.mockClear();
+    await open("/", { ...sam, permissions: [] });
+    expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith("/admin/invoices/overdue"))).toBe(false);
+  });
+
   it("has neither for somebody who may see no customers and no records", async () => {
     await open("/", { ...sam, permissions: [] });
     expect(wrapper!.findAll(".bc-admin-rail .bc-rail-group")).toHaveLength(0);

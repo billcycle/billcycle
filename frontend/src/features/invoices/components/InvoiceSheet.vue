@@ -3,9 +3,8 @@
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 
-import type { Customer } from "@/features/customers/api";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
-import type { Business } from "@/features/invoices/api";
+import type { Billed, Business } from "@/features/invoices/api";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
 import type { SheetInvoice, SheetLine } from "@/features/invoices/sheet";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
@@ -19,10 +18,15 @@ import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 // over its address and its tax number under it; and the customer's contact, address, email and Tax ID. How to pay says
 // to send a check to the address above, while the business has one. The rate column shows when Settings › Taxes puts
 // each line's rate on documents (showRates). With no logo to print yet, the business's name heads the sheet.
+//
+// A sent invoice is stamped beside the parties with where it stands: due and overdue in the brand kit's stamps, void in
+// its plain frame. A void invoice leaves nothing to pay, so its balance is nothing and the note on paying says so
+// instead. A draft is not stamped: it is not the customer's yet. The customer is who it is to, as a customer kept, or
+// as a sent invoice kept them when it was sent.
 const props = defineProps<{
   invoice: SheetInvoice;
   business: Business;
-  customer: Customer;
+  customer: Billed;
   showRates: boolean;
   // The note Settings › Invoices & quotes puts at the foot of every invoice.
   footNote: string;
@@ -71,6 +75,16 @@ const rateCell = (l: SheetLine): string =>
 // A tax on nothing (no line was taxable) is not printed.
 const taxes = computed(() => inv.value.taxes.filter((x) => x.base !== 0));
 
+const voided = computed(() => inv.value.status === "void");
+// The stamp: the kit's own for due and overdue, which say their word in their colour; void in the plain frame.
+const stamp = computed(() => {
+  const s = inv.value.status;
+  if (s === "draft") {
+    return null;
+  }
+  return { status: s === "void" ? undefined : s, word: s === "void" ? t("invoices.sheet.void") : words.status(s) };
+});
+
 const seller = computed(() => props.business.name);
 const questions = computed(() => [props.business.email, props.business.phone].filter(Boolean).join(" · "));
 const checksTo = computed(() => props.business.legal_name || props.business.name);
@@ -107,6 +121,9 @@ const checksTo = computed(() => props.business.legal_name || props.business.name
         <p class="bc-sheet-label">{{ t("invoices.sheet.for") }}</p>
         <p class="bc-sheet-party">{{ inv.title }}</p>
       </div>
+      <div v-if="stamp" class="bc-sheet-stamp">
+        <span class="bc-stamp" :data-status="stamp.status">{{ stamp.word }}</span>
+      </div>
     </div>
     <div class="bc-sheet-scroll">
       <table class="bc-lines">
@@ -141,12 +158,21 @@ const checksTo = computed(() => props.business.legal_name || props.business.name
       </template>
       <dt class="total">{{ t("invoices.sheet.total") }}</dt>
       <dd class="total">{{ amount(inv.total) }}</dd>
-      <dt class="due">{{ t("invoices.sheet.balanceDue") }}</dt>
-      <dd class="due">{{ amount(inv.total) }}</dd>
+      <template v-if="voided">
+        <dt class="due">{{ t("invoices.sheet.balance") }}</dt>
+        <dd class="due">{{ amount(0) }}</dd>
+      </template>
+      <template v-else>
+        <dt class="due">{{ t("invoices.sheet.balanceDue") }}</dt>
+        <dd class="due">{{ amount(inv.total) }}</dd>
+      </template>
     </dl>
     <p v-if="inv.note" class="bc-sheet-message">{{ inv.note }}</p>
     <div class="bc-sheet-notes">
-      <div v-if="business.address">
+      <div v-if="voided">
+        <b>{{ t("invoices.sheet.void") }}</b>{{ t("invoices.sheet.voidNote") }}
+      </div>
+      <div v-else-if="business.address">
         <b>{{ t("invoices.sheet.paying") }}</b>{{ t("invoices.sheet.byCheck", { name: checksTo }) }}
       </div>
       <div v-if="questions">

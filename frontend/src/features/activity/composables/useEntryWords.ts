@@ -223,10 +223,13 @@ export function useEntryWords() {
         }
         break;
       }
-      // What the invoice is for, and what it comes to, or what it came to before the change and after.
+      // What the invoice is for, and what it comes to, or what it came to before the change and after; once sent, to
+      // whom, and once voided, why.
       case "invoices.draft_made":
       case "invoices.draft_changed":
-      case "invoices.draft_deleted": {
+      case "invoices.draft_deleted":
+      case "invoices.sent":
+      case "invoices.voided": {
         if (text(d.title)) {
           parts.push(t("activity.detail.title", { title: text(d.title) }));
         }
@@ -236,8 +239,31 @@ export function useEntryWords() {
         } else if (sums) {
           parts.push(sums.total);
         }
+        if (strings(d.to).length > 0) {
+          parts.push(t("activity.detail.to", { to: and(strings(d.to)) }));
+        }
+        if (text(d.reason)) {
+          parts.push(t("activity.detail.why", { why: text(d.reason) }));
+        }
         break;
       }
+      case "invoices.sent_again":
+        if (strings(d.to).length > 0) {
+          parts.push(t("activity.detail.to", { to: and(strings(d.to)) }));
+        }
+        break;
+      // Which address's link the customer opened the invoice by, or had a fresh one sent to. Someone known only by that
+      // address is already named by it, so it is not said twice.
+      case "invoices.viewed":
+        if (text(d.email) && text(d.email) !== e.actor_name) {
+          parts.push(t("activity.detail.byLink", { email: text(d.email) }));
+        }
+        break;
+      case "invoices.link_renewed":
+        if (text(d.email)) {
+          parts.push(t("activity.detail.sent", { to: text(d.email) }));
+        }
+        break;
       case "counters.raised": {
         const [first, last] = [text(d.first_skipped), text(d.last_skipped)];
         if (first && last) {
@@ -260,12 +286,15 @@ export function useEntryWords() {
   // area is an area's name, as its chip and the What filter say it.
   const area = (name: string): string => known(`activity.areas.${name}`, name);
 
-  // target is the page an entry leads to, when what it is about has one: a draft's editor, for the roles that write
-  // invoices; a customer's page; or a product's, which opens in its window over the price list. An entry about an
-  // invoice sent, or a draft deleted, leads to the customer's page. Any other entry opens beside the list.
+  // target is the page an entry leads to, when what it is about has one: an invoice sent, its page; a draft's editor,
+  // for the roles that write invoices; a customer's page; or a product's, which opens in its window over the price list.
+  // An entry about a draft deleted leads to the customer's page. Any other entry opens beside the list.
   function target(e: Entry): RouteLocationRaw | null {
     if (!session.can("customers.read")) {
       return null;
+    }
+    if (e.invoice?.number && router.hasRoute("admin-invoice")) {
+      return { name: "admin-invoice", params: { number: e.invoice.number } };
     }
     if (e.invoice?.status === "draft" && session.can("documents.write") && router.hasRoute("admin-invoice-draft")) {
       return { name: "admin-invoice-draft", params: { id: String(e.invoice.id) } };

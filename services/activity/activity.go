@@ -46,7 +46,8 @@ const (
 	// AreaSettings is everything under Settings, the team and taxes
 	// included.
 	AreaSettings = "settings"
-	// AreaInvoices is the invoices, drafts included.
+	// AreaInvoices is the invoices, from the draft to the sent invoice and
+	// its links.
 	AreaInvoices = "invoices"
 	// AreaCustomers is the customers, and the notes staff keep about them.
 	AreaCustomers = "customers"
@@ -99,6 +100,13 @@ var actions = map[string]string{
 	invoices.ActionDraftMade:    AreaInvoices,
 	invoices.ActionDraftChanged: AreaInvoices,
 	invoices.ActionDraftDeleted: AreaInvoices,
+	invoices.ActionSent:         AreaInvoices,
+	invoices.ActionSentAgain:    AreaInvoices,
+	invoices.ActionVoided:       AreaInvoices,
+	// A customer opening an invoice by its link, or asking for a fresh one,
+	// is something that happened to the invoice, so it is filed with it.
+	invoices.ActionViewed:      AreaInvoices,
+	invoices.ActionLinkRenewed: AreaInvoices,
 
 	customers.ActionAdded:        AreaCustomers,
 	customers.ActionChanged:      AreaCustomers,
