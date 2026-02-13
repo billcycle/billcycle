@@ -442,16 +442,24 @@ export const en = {
       note_added: "{who} wrote a note: “{note}”",
       note_pinned: "{who} pinned a note: “{note}”",
       note_unpinned: "{who} unpinned a note: “{note}”",
-      // A draft invoice, by what it comes to, and by what it is for when it says.
+      // A draft invoice, by what it comes to, and by what it is for when it says; once sent, by its number, and by
+      // what it is for when it says.
       invoices: {
         draft_made: "{who} drafted an invoice for {total}",
         draft_changed: "{who} changed a draft invoice for {total}",
         draft_deleted: "{who} deleted a draft invoice for {total}",
+        sent: "{who} sent {number}",
+        sent_again: "{who} sent {number} again",
+        voided: "{who} voided {number}",
+        viewed: "{who} viewed {number}",
+        link_renewed: "{who} asked for a fresh link to {number}",
       },
       invoicesTitled: {
         draft_made: "{who} drafted “{title}”, an invoice for {total}",
         draft_changed: "{who} changed “{title}”, a draft invoice for {total}",
         draft_deleted: "{who} deleted “{title}”, a draft invoice for {total}",
+        sent: "{who} sent {number}, {title}",
+        voided: "{who} voided {number}, {title}",
       },
       // An action these words do not know yet, by its name.
       other: "{who}: {action}",
@@ -1544,6 +1552,9 @@ export const en = {
       // The numbers a raise passed over.
       skipped: "{first} to {last} skipped on purpose",
       skippedOne: "{first} skipped on purpose",
+      // Why an invoice was voided, and which address's link a customer opened it by.
+      why: "Why: {why}",
+      byLink: "By the link sent to {email}",
     },
     // The kinds of document numbered, as a raise names them.
     numberKinds: {

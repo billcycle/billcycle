@@ -25,7 +25,12 @@ function words(permissions: Permission[] = ["records.read", "customers.read", "s
       { path: "/settings/mail", name: "admin-settings-mail", component: Blank },
       { path: "/settings/team", name: "admin-settings-team", component: Blank },
       { path: "/customers/:slug", name: "admin-customer", component: Blank },
-      ...(drafts ? [{ path: "/invoices/drafts/:id", name: "admin-invoice-draft", component: Blank }] : []),
+      ...(drafts
+        ? [
+            { path: "/invoices/drafts/:id", name: "admin-invoice-draft", component: Blank },
+            { path: "/invoices/:number", name: "admin-invoice", component: Blank },
+          ]
+        : []),
     ],
   });
   let got: ReturnType<typeof useEntryWords> | null = null;
@@ -440,6 +445,80 @@ describe("an entry in words", () => {
       "deleted a draft invoice for Harbor & Pine Dental",
       "“Website care” · $500.00",
     ],
+    [
+      "an invoice sent, by what it is for, what it comes to and whom it went to",
+      entry(1, "invoices.sent", {
+        customer: harbor,
+        details: {
+          number: "INV-2026-0003",
+          title: "Front desk refresh",
+          total: 103_869,
+          currency: "USD",
+          to: ["billing@harborpine.example", "dana@harborpine.example"],
+        },
+      }),
+      "sent invoice INV-2026-0003 to Harbor & Pine Dental",
+      "“Front desk refresh” · $1,038.69 · To billing@harborpine.example and dana@harborpine.example",
+    ],
+    [
+      "an invoice sent again, by whom it went to",
+      entry(1, "invoices.sent_again", {
+        customer: harbor,
+        details: { number: "INV-2026-0003", to: ["dana@harborpine.example"] },
+      }),
+      "sent invoice INV-2026-0003 to Harbor & Pine Dental again",
+      "To dana@harborpine.example",
+    ],
+    [
+      "an invoice voided, by why",
+      entry(1, "invoices.voided", {
+        customer: harbor,
+        details: { number: "INV-2026-0002", total: 50_000, currency: "USD", reason: "Billed to the wrong customer." },
+      }),
+      "voided invoice INV-2026-0002, to Harbor & Pine Dental",
+      "$500.00 · Why: Billed to the wrong customer.",
+    ],
+    [
+      "an invoice opened by somebody known by name, by the link they opened it with",
+      entry(1, "invoices.viewed", {
+        actor_kind: "customer",
+        actor_name: "Dana Whitfield",
+        customer: harbor,
+        details: { number: "INV-2026-0003", email: "dana@harborpine.example" },
+      }),
+      "opened invoice INV-2026-0003 from its email",
+      "By the link sent to dana@harborpine.example",
+    ],
+    [
+      "an invoice opened by somebody known only by the address, which is not said twice",
+      entry(1, "invoices.viewed", {
+        actor_kind: "customer",
+        actor_name: "billing@harborpine.example",
+        customer: harbor,
+        details: { number: "INV-2026-0003", email: "billing@harborpine.example" },
+      }),
+      "opened invoice INV-2026-0003 from its email",
+      "",
+    ],
+    [
+      "a fresh link asked for, by where it went",
+      entry(1, "invoices.link_renewed", {
+        actor_kind: "customer",
+        actor_name: "Dana Whitfield",
+        customer: harbor,
+        details: { number: "INV-2026-0003", email: "dana@harborpine.example" },
+      }),
+      "asked for a fresh link to invoice INV-2026-0003",
+      "Sent to dana@harborpine.example",
+    ],
+    ["an invoice entry that records nothing more", entry(1, "invoices.sent_again"), "sent invoice  to  again", ""],
+    ["a viewing that records no address", entry(1, "invoices.viewed"), "opened invoice  from its email", ""],
+    [
+      "a fresh link that records no address",
+      entry(1, "invoices.link_renewed"),
+      "asked for a fresh link to invoice ",
+      "",
+    ],
     ["an action with no words yet", entry(1, "invoices.paid"), "did invoices.paid", ""],
     ["an action that is not a name", entry(1, "staff"), "did staff", ""],
   ])("says %s", (_, e, what, detail) => {
@@ -531,10 +610,13 @@ describe("where an entry leads", () => {
     expect(words(writer).target(about)).toEqual({ name: "admin-invoice-draft", params: { id: "4" } });
     expect(words(["customers.read"]).target(about)).toEqual(customer);
     expect(words(writer, false).target(about)).toEqual(customer);
-    // An invoice sent leads to its customer until it has a page of its own, and so does a draft deleted since.
-    expect(words(writer).target({ ...about, invoice: { id: 4, number: "INV-2026-0001", status: "sent" } })).toEqual(
-      customer,
-    );
+    // An invoice sent leads to its own page, for every role that may see customers, and a draft deleted since to its
+    // customer. Where there is no invoice page, it leads to its customer too.
+    const sent = { ...about, invoice: { id: 4, number: "INV-2026-0001", status: "due" } };
+    const page = { name: "admin-invoice", params: { number: "INV-2026-0001" } };
+    expect(words(writer).target(sent)).toEqual(page);
+    expect(words(["customers.read"]).target(sent)).toEqual(page);
+    expect(words(writer, false).target(sent)).toEqual(customer);
     expect(words(writer).target({ ...about, invoice: null })).toEqual(customer);
     expect(words(["records.read", "documents.write"]).target(about)).toBeNull();
   });

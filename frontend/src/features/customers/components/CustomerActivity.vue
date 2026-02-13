@@ -9,8 +9,9 @@ import { startSentence } from "@/utils/words";
 
 // What happened with a customer, newest first, as a line each with when under it: who did it, in bold for a member of
 // staff or BillCycle itself and plainly for the customer, and what they did. The dot beside an entry is green for one
-// that adds or brings back, amber for one that takes away. An invoice is said by what it comes to, and by what it is
-// for when it says.
+// that adds or brings back, amber for one that takes away, blue for an invoice sent and red for one voided, which
+// cannot be undone. A draft invoice is said by what it comes to, and a sent one by its number; each by what it is for
+// when it says.
 defineProps<{ entries: Entry[] }>();
 const { t, te, locale } = useI18n();
 
@@ -19,6 +20,9 @@ const TONES: Record<string, string> = {
   "customers.restored": "ok",
   "customers.archived": "warn",
   "invoices.draft_deleted": "warn",
+  "invoices.sent": "accent",
+  "invoices.sent_again": "accent",
+  "invoices.voided": "danger",
 };
 
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
@@ -37,14 +41,15 @@ function total(e: Entry): string {
 }
 
 // keypath is the words for the entry's action, or the words for one these words do not know yet. An invoice's are
-// the ones that name it when it has a title.
+// the ones that name what it is for when it has a title and they can.
 function keypath(e: Entry): string {
   const [area, verb] = e.action.split(".");
   let key = "";
   if (area === "customers") {
     key = `customers.entries.${verb}`;
   } else if (area === "invoices") {
-    key = text(e.details.title) ? `customers.entries.invoicesTitled.${verb}` : `customers.entries.invoices.${verb}`;
+    const titled = `customers.entries.invoicesTitled.${verb}`;
+    key = text(e.details.title) && te(titled) ? titled : `customers.entries.invoices.${verb}`;
   }
   return verb && te(key) ? key : "customers.entries.other";
 }
@@ -62,6 +67,7 @@ function keypath(e: Entry): string {
         <template #note>{{ text(e.details.note) }}</template>
         <template #title>{{ text(e.details.title) }}</template>
         <template #total>{{ total(e) }}</template>
+        <template #number>{{ text(e.details.number) }}</template>
         <template #action>{{ e.action }}</template>
       </I18nT>
       <span class="when">{{ startSentence(dayAndTime(e.occurred_at)) }}</span>
