@@ -68,7 +68,9 @@ type Outgoing struct {
 	Number  string
 }
 
-// Outgoing is the email the draft with id would be sent with now.
+// Outgoing is the email the draft with id would be sent with now: for a
+// draft scheduled to be sent, the email it was scheduled with, written for the
+// number it would be given now.
 func (s *Service) Outgoing(ctx context.Context, id uint64) (Outgoing, error) {
 	d, err := s.Get(ctx, id)
 	if err != nil {
@@ -77,6 +79,10 @@ func (s *Service) Outgoing(ctx context.Context, id uint64) (Outgoing, error) {
 	number, err := s.sending.Counters.NextNumber(ctx, counterName)
 	if err != nil {
 		return Outgoing{}, err
+	}
+	if send := d.Schedule; send != nil {
+		e := email{to: send.SendTo, subject: send.Subject, message: send.Message}.renumbered(send.WrittenFor, number)
+		return Outgoing{To: e.to, Subject: e.subject, Message: e.message, Number: number}, nil
 	}
 	return s.outgoing(d.Invoice, d.Customer, number)
 }
@@ -147,8 +153,42 @@ func (s *Service) Send(ctx context.Context, by audit.Actor, id uint64, in SendIn
 	if err != nil {
 		return nil, err
 	}
+	out, err := s.send(ctx, id, sendJob{by: by, sentBy: by.Name, write: func(number string) (email, error) {
+		if in.Number != "" && in.Number != number {
+			return email{}, numberChanged(in.Number, number)
+		}
+		return e, nil
+	}})
+	if err != nil {
+		return nil, err
+	}
+	s.log.Info("invoice sent", "invoice", out.Invoice.ID, "number", *out.Invoice.Number, "to", len(e.to), "by", by.Name)
+	return out, nil
+}
+
+// sendJob is a draft being sent: who the trail says sent it, and who the
+// invoice says did; the email it goes with, given the number it is given;
+// and, for a send scheduled earlier, that send, which must still be the one
+// to make.
+type sendJob struct {
+	by     audit.Actor
+	sentBy string
+	write  func(number string) (email, error)
+	// scheduled is nil for a send made now.
+	scheduled *models.ScheduledSend
+}
+
+// send sends the draft with id as job says, which is Send, made now or later:
+// see Send. A scheduled send of the draft, waiting or one that could not be
+// made, goes with it, as there is nothing left to send.
+func (s *Service) send(ctx context.Context, id uint64, job sendJob) (*Sent, error) {
 	var out *Sent
-	err = db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
+	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
+		if job.scheduled != nil {
+			if err := stillDue(ctx, tx, job.scheduled, s.now()); err != nil {
+				return err
+			}
+		}
 		inv, err := lockedDraft(ctx, tx, id)
 		if err != nil {
 			return err
@@ -164,15 +204,19 @@ func (s *Service) Send(ctx context.Context, by audit.Actor, id uint64, in SendIn
 		if err != nil {
 			return err
 		}
-		if in.Number != "" && in.Number != n.Text {
-			return numberChanged(in.Number, n.Text)
+		e, err := job.write(n.Text)
+		if err != nil {
+			return err
 		}
 		now := s.now()
 		inv.Number, inv.Status, inv.SendTo = &n.Text, models.InvoiceDue, e.to
-		inv.SentAt, inv.SentBy, inv.UpdatedAt = &now, by.Name, now
+		inv.SentAt, inv.SentBy, inv.UpdatedAt = &now, job.sentBy, now
 		inv.SentAs = sentAs(s.settings.Current(), c)
 		if err := tx.WithContext(ctx).Save(inv).Error; err != nil {
 			return fmt.Errorf("keep the invoice as sent: %w", err)
+		}
+		if err := tx.WithContext(ctx).Where("invoice_id = ?", inv.ID).Delete(&models.ScheduledSend{}).Error; err != nil {
+			return fmt.Errorf("clear the invoice's scheduled send: %w", err)
 		}
 		if err := s.deliver(ctx, tx, inv, c, e); err != nil {
 			return err
@@ -182,8 +226,11 @@ func (s *Service) Send(ctx context.Context, by audit.Actor, id uint64, in SendIn
 		}
 		ds := details(*inv)
 		ds["number"], ds["to"] = n.Text, e.to
+		if job.scheduled != nil {
+			ds["scheduled_by"] = job.scheduled.ScheduledBy
+		}
 		if err := audit.Record(ctx, tx, now, audit.Event{
-			Actor: by, Action: ActionSent, Details: ds, About: audit.Invoice(inv.ID, c.ID),
+			Actor: job.by, Action: ActionSent, Details: ds, About: audit.Invoice(inv.ID, c.ID),
 		}); err != nil {
 			return err
 		}
@@ -193,7 +240,6 @@ func (s *Service) Send(ctx context.Context, by audit.Actor, id uint64, in SendIn
 	if err != nil {
 		return nil, err
 	}
-	s.log.Info("invoice sent", "invoice", out.Invoice.ID, "number", *out.Invoice.Number, "to", len(e.to), "by", by.Name)
 	return out, nil
 }
 

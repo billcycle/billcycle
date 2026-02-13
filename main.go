@@ -381,7 +381,7 @@ func runContext(ctx context.Context) error {
 	// counts, and queues its email, with its links, in the outbox.
 	invoiceService := invoices.New(gdb, store, taxService, invoices.Sending{
 		Counters: counterService, Links: linkService, Outbox: outbox, Words: renderer,
-	}, invoices.Options{}, log)
+	}, invoices.Options{Runs: runs}, log)
 
 	// The trail of who did what, which every service above writes to and
 	// Activity reads.
@@ -425,6 +425,7 @@ func runContext(ctx context.Context) error {
 	workers.Go(func() { store.Run(workCtx) })
 	workers.Go(func() { staffService.Run(workCtx) })
 	workers.Go(func() { mailer.Run(workCtx) })
+	workers.Go(func() { invoiceService.RunScheduled(workCtx) })
 
 	return serve(ctx, newServer(cfg, r), cfg, log)
 }

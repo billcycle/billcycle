@@ -33,6 +33,7 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/jobs"
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/settings"
@@ -71,6 +72,7 @@ type Schedule struct {
 var Workers = []Schedule{
 	{Name: jobs.Mail, Every: mail.Poll},
 	{Name: jobs.Cleanup, Every: staff.SweepEvery},
+	{Name: jobs.Sending, Every: invoices.ScheduleEvery},
 }
 
 // Mailer says whether the outbox is held for want of a mail server, or an

@@ -65,10 +65,12 @@ type ListOptions struct {
 	Limit, Offset int
 }
 
-// Listed is an invoice as a list shows it, with who it is to.
+// Listed is an invoice as a list shows it, with who it is to, and for a
+// draft scheduled to be sent, its scheduled send.
 type Listed struct {
 	Invoice  models.Invoice
 	Customer models.Customer
+	Schedule *models.ScheduledSend
 }
 
 // List is a page of invoices, the latest dated first, or on the Overdue tab
@@ -106,7 +108,35 @@ func (s *Service) List(ctx context.Context, o ListOptions) ([]Listed, int64, err
 	if err != nil {
 		return nil, 0, err
 	}
+	if err := s.withSchedules(ctx, out); err != nil {
+		return nil, 0, err
+	}
 	return out, total, nil
+}
+
+// withSchedules gives each draft listed its scheduled send, if it has one.
+func (s *Service) withSchedules(ctx context.Context, listed []Listed) error {
+	var drafts []uint64
+	for _, l := range listed {
+		if l.Invoice.IsDraft() {
+			drafts = append(drafts, l.Invoice.ID)
+		}
+	}
+	if len(drafts) == 0 {
+		return nil
+	}
+	var sends []models.ScheduledSend
+	if err := s.db.WithContext(ctx).Where("invoice_id IN ?", drafts).Find(&sends).Error; err != nil {
+		return fmt.Errorf("find the drafts' scheduled sends: %w", err)
+	}
+	byDraft := make(map[uint64]*models.ScheduledSend, len(sends))
+	for i := range sends {
+		byDraft[sends[i].InvoiceID] = &sends[i]
+	}
+	for i := range listed {
+		listed[i].Schedule = byDraft[listed[i].Invoice.ID]
+	}
+	return nil
 }
 
 // filtered is the invoices a list's period, customer and search leave,

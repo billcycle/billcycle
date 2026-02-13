@@ -1502,6 +1502,10 @@ export const en = {
         voided: "voided invoice {number}, to {customer}",
         viewed: "opened invoice {number} from its email",
         link_renewed: "asked for a fresh link to invoice {number}",
+        // A draft set to be sent later, that send cancelled, and one BillCycle could not make when it fell due.
+        scheduled: "scheduled an invoice for {customer} to be sent",
+        unscheduled: "cancelled sending an invoice for {customer}",
+        not_sent: "could not send an invoice for {customer} as scheduled",
       },
       // A product is named as it is now, and called a product where its name alone could read as something else:
       // "added the product IT support".
@@ -1810,6 +1814,10 @@ export const en = {
       cleanup: {
         name: "Clean-up",
         what: "Removes expired password reset links and sessions. Every hour.",
+      },
+      sending: {
+        name: "Scheduled sends",
+        what: "Sends the invoices scheduled to be sent later, when their time comes. Every minute.",
       },
     },
     lastRun: "Last run",

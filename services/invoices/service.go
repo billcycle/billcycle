@@ -59,6 +59,12 @@ const (
 	// of one that ran out.
 	ActionViewed      = "invoices.viewed"
 	ActionLinkRenewed = "invoices.link_renewed"
+	// ActionScheduled is a draft set to be sent later, ActionUnscheduled
+	// the send called off, and ActionNotSent one BillCycle could not make
+	// when it fell due. The send itself is ActionSent, by BillCycle.
+	ActionScheduled   = "invoices.scheduled"
+	ActionUnscheduled = "invoices.unscheduled"
+	ActionNotSent     = "invoices.not_sent"
 )
 
 // Settings is where the service reads the business's rules: how tax is
@@ -101,10 +107,19 @@ type Sending struct {
 	Words    Words
 }
 
+// Runs keeps how the worker that makes scheduled sends fared at each look,
+// for Settings › Server (services/jobs).
+type Runs interface {
+	Done(ctx context.Context, name string)
+	Failed(ctx context.Context, name string, problem error)
+}
+
 // Options configure the service.
 type Options struct {
 	// Now is the clock; nil means db.Now, the time in UTC.
 	Now func() time.Time
+	// Runs records each look for scheduled sends; nil records nothing.
+	Runs Runs
 }
 
 // Service keeps the invoices.
@@ -114,6 +129,7 @@ type Service struct {
 	taxes    Taxes
 	sending  Sending
 	now      func() time.Time
+	runs     Runs
 	log      *slog.Logger
 }
 
@@ -123,15 +139,22 @@ func New(gdb *gorm.DB, st Settings, tx Taxes, send Sending, opts Options, log *s
 	if now == nil {
 		now = db.Now
 	}
-	return &Service{db: gdb, settings: st, taxes: tx, sending: send, now: now, log: log.With("component", "invoices")}
+	return &Service{
+		db: gdb, settings: st, taxes: tx, sending: send, now: now, runs: opts.Runs, log: log.With("component", "invoices"),
+	}
 }
 
 // Today is the date it is now where the business is, as 2006-01-02: the day
 // a new invoice is dated unless another is chosen.
-func (s *Service) Today() string {
+func (s *Service) Today() string { return s.now().In(s.zone()).Format(time.DateOnly) }
+
+// zone is where the business is, as Settings › General says, whose time
+// says what day it is and when a send goes; UTC when it names no zone this
+// server knows.
+func (s *Service) zone() *time.Location {
 	loc, err := time.LoadLocation(s.settings.Current().General.TimeZone)
 	if err != nil {
-		loc = time.UTC
+		return time.UTC
 	}
-	return s.now().In(loc).Format(time.DateOnly)
+	return loc
 }
