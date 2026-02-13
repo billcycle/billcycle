@@ -352,7 +352,7 @@ describe("Settings › Sending mail", () => {
   it("says when there is no server, and saves without a test what does not need one", async () => {
     const w = await open(admin, bare());
     expect(w.get(".card:nth-of-type(2) .bc-sec-head").text()).toContain(
-      "Until a server is set, every email waits in the outbox.",
+      "Until a server is set, every email waits in the outbox. Invoices can still be shared by their link.",
     );
     expect(w.get(".bc-sidenav .bc-dot").classes()).toContain("warn");
     expect(w.get(".bc-sidenav .visually-hidden").text()).toBe("Needs attention");

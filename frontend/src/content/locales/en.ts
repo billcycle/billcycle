@@ -1682,7 +1682,7 @@ export const en = {
     nobody: "Nobody",
     nobodyDefault: "nobody",
     server: "Mail server (SMTP)",
-    noServer: "Until a server is set, every email waits in the outbox.",
+    noServer: "Until a server is set, every email waits in the outbox. Invoices can still be shared by their link.",
     serverRow: "Server",
     serverPlaceholder: "smtp.example.com",
     port: "Port",
