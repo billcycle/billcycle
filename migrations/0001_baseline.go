@@ -68,6 +68,10 @@ func baselineTables() []any {
 		// The links that open one document without signing in
 		// (services/links).
 		&models.DocumentLink{},
+		// Drafts to be sent later, each with the email it goes with: a table of
+		// its own rather than columns on invoices, as a send waits a while and
+		// is then gone (services/invoices).
+		&models.ScheduledSend{},
 	}
 }
 
