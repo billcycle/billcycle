@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { sam } from "@/__tests__/staff";
@@ -8,30 +8,39 @@ import type { Listed } from "@/features/invoices/api";
 import InvoiceTable from "@/features/invoices/components/InvoiceTable.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 
-import { listedDraft, listedSent } from "./invoices";
+import { listedDraft, listedOverdue, listedSent, listedVoid } from "./invoices";
 
+// The days are said as this year's, which leaves the year out, on the day the list's today is.
+beforeEach(() => vi.setSystemTime(new Date(2026, 11, 8, 12, 0)));
 let wrapper: VueWrapper | null = null;
 afterEach(() => {
   wrapper?.unmount();
   wrapper = null;
+  vi.useRealTimers();
 });
 
 const biller: Staff = { ...sam, role: "billing", permissions: ["customers.read", "documents.write"] };
 const viewer: Staff = { ...sam, role: "viewer", permissions: ["customers.read"] };
 
 const Blank = { template: "<p>page</p>" };
-async function open(invoices: Listed[], me: Staff = biller, withCustomer?: boolean): Promise<Router> {
+async function open(invoices: Listed[], me: Staff = biller, withCustomer?: boolean, today?: string): Promise<Router> {
   useAdminSessionStore().me = me;
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
       { path: "/", name: "admin-invoices", component: Blank },
       { path: "/invoices/drafts/:id", name: "admin-invoice-draft", component: Blank },
+      { path: "/invoices/:number", name: "admin-invoice", component: Blank },
     ],
   });
   await router.push("/");
   wrapper = mount(InvoiceTable, {
-    props: { invoices, empty: "Nothing here matches.", ...(withCustomer === undefined ? {} : { withCustomer }) },
+    props: {
+      invoices,
+      empty: "Nothing here matches.",
+      ...(withCustomer === undefined ? {} : { withCustomer }),
+      ...(today === undefined ? {} : { today }),
+    },
     global: { plugins: [router] },
   });
   await flushPromises();
@@ -46,7 +55,7 @@ const cells = (row: number) =>
 
 describe("a list of invoices", () => {
   it("says each invoice's number, who it is to, its days, its total, what it owes and where it stands", async () => {
-    await open([listedDraft, listedSent]);
+    await open([listedDraft, listedSent, listedOverdue, listedVoid], biller, undefined, "2026-12-08");
     expect(wrapper!.findAll("th").map((th) => th.text())).toEqual([
       "Invoice",
       "Customer",
@@ -66,7 +75,7 @@ describe("a list of invoices", () => {
       "$1,038.69",
       "Draft",
     ]);
-    // One sent owes its total too, and a status these words have no word for yet is said by its name.
+    // One sent owes its total too, until payments are taken.
     expect(cells(1)).toEqual([
       "INV-2026-0001Kestrel Law",
       "KLKestrel Law",
@@ -74,8 +83,44 @@ describe("a list of invoices", () => {
       "Dec 30",
       "$620.00",
       "$620.00",
-      "sent",
+      "Due",
     ]);
+    // An overdue one says under its due day how late it is, counted to the business's today.
+    expect(cells(2)).toEqual([
+      "INV-2026-0002Website care, OctoberHarbor & Pine Dental",
+      "HPHarbor & Pine Dental",
+      "Oct 20",
+      "Nov 1919 days late",
+      "$500.00",
+      "$500.00",
+      "Overdue",
+    ]);
+    expect(wrapper!.findAll("tbody tr")[2]!.get(".text-danger").text()).toBe("19 days late");
+    // A void one owes nothing.
+    expect(cells(3)).toEqual([
+      "INV-2026-0003Network surveyKestrel Law",
+      "KLKestrel Law",
+      "Dec 1",
+      "Dec 31",
+      "$450.00",
+      "—",
+      "Void",
+    ]);
+    // Each is badged as it stands: due and overdue in their colours, the rest plainly.
+    expect(wrapper!.findAll("tbody .bc-badge").map((b) => b.attributes("data-status") ?? "")).toEqual([
+      "",
+      "due",
+      "overdue",
+      "",
+    ]);
+  });
+
+  it("says no days late without the business's today, and one day late on the day after the due day", async () => {
+    await open([listedOverdue]);
+    expect(cells(0)[3]).toBe("Nov 19");
+    wrapper!.unmount();
+    await open([{ ...listedOverdue, due_on: "2026-12-08" }], biller, undefined, "2026-12-08");
+    expect(cells(0)[3]).toBe("Dec 81 day late");
   });
 
   it("opens a draft in the editor from its number or anywhere on its row, for a role that writes invoices", async () => {
@@ -85,12 +130,12 @@ describe("a list of invoices", () => {
     await wrapper!.findAll("tbody tr")[0]!.find("td:nth-child(3)").trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe("/invoices/drafts/4");
-    // An invoice sent opens nowhere yet.
+    // An invoice sent opens on its own page, by its number.
     await router.push("/");
-    expect(wrapper!.findAll("tbody tr")[1]!.find("a").exists()).toBe(false);
+    expect(wrapper!.findAll("tbody tr")[1]!.get("a").attributes("href")).toBe("/invoices/INV-2026-0001");
     await wrapper!.findAll("tbody tr")[1]!.find("td:nth-child(3)").trigger("click");
     await flushPromises();
-    expect(router.currentRoute.value.fullPath).toBe("/");
+    expect(router.currentRoute.value.fullPath).toBe("/invoices/INV-2026-0001");
   });
 
   it("leaves a click on the number to the link", async () => {
@@ -100,13 +145,16 @@ describe("a list of invoices", () => {
     expect(router.currentRoute.value.fullPath).toBe("/invoices/drafts/4");
   });
 
-  it("opens nothing for a role that writes no invoices", async () => {
-    const router = await open([listedDraft], viewer);
-    expect(wrapper!.find("tbody tr a").exists()).toBe(false);
+  it("opens no draft for a role that writes no invoices, but does open one sent", async () => {
+    const router = await open([listedDraft, listedSent], viewer);
+    expect(wrapper!.findAll("tbody tr")[0]!.find("a").exists()).toBe(false);
     expect(wrapper!.get("tbody tr td span.fw-semibold").text()).toBe("No number yet");
     await wrapper!.get("tbody tr").trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe("/");
+    await wrapper!.findAll("tbody tr")[1]!.trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/invoices/INV-2026-0001");
   });
 
   it("leaves out who it is to on a customer's own list, and says what each is for under its number", async () => {

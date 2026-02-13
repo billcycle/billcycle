@@ -92,6 +92,8 @@ export const en = {
     records: "Records",
     emails: "Emails",
     activity: "Activity",
+    // The count beside Invoices, as a screen reader hears it: "3 overdue".
+    overdue: "{n} overdue",
     // The bar's New button, and its menu of what can be made, each with the key that makes it while the menu is open.
     new: "New",
     create: "Create",
@@ -627,6 +629,10 @@ export const en = {
     tabs: "Invoices by status",
     all: "All",
     drafts: "Drafts",
+    // The tabs of invoices sent, by where they stand.
+    dueTab: "Due",
+    overdueTab: "Overdue",
+    voidTab: "Void",
     find: "Find an invoice or a customer",
     customer: "Customer",
     allCustomers: "All customers",
@@ -655,6 +661,8 @@ export const en = {
       overdue: "Overdue",
       void: "Void",
     },
+    // Under an overdue invoice's due day: "12 days late".
+    daysLate: "{n} days late | {n} day late | {n} days late",
     none: "No invoices yet",
     noneMore: "Write one, and it is kept as a draft until it is sent.",
     noMatch: "Nothing here matches. Try other filters.",

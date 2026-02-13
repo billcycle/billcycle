@@ -22,11 +22,11 @@ export const listedDraft: Listed = {
   updated_at: "2026-12-07T16:00:00Z",
 };
 
-// listedSent is an invoice sent to Kestrel Law, without a title.
+// listedSent is an invoice sent to Kestrel Law, without a title, and due.
 export const listedSent: Listed = {
   id: 3,
   number: "INV-2026-0001",
-  status: "sent",
+  status: "due",
   title: "",
   customer: kestrelRef,
   issued_on: "2026-11-30",
@@ -75,6 +75,9 @@ export function invoicePage(items: Listed[], more: Partial<InvoicePage> = {}): I
     counts: {
       all: items.length,
       draft: items.filter((i) => i.status === "draft").length,
+      due: items.filter((i) => i.status === "due").length,
+      overdue: items.filter((i) => i.status === "overdue").length,
+      void: items.filter((i) => i.status === "void").length,
       this_year: items.length,
     },
     customers: [...new Map(items.map((i) => [i.customer.slug, i.customer])).values()],

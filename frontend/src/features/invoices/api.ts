@@ -19,7 +19,7 @@ export type Standing = "draft" | "due" | "overdue" | "void";
 export interface Listed {
   id: number;
   number: string;
-  status: string;
+  status: Standing;
   title: string;
   customer: CustomerRef;
   issued_on: string;
@@ -34,6 +34,9 @@ export interface Listed {
 export interface Counts {
   all: number;
   draft: number;
+  due: number;
+  overdue: number;
+  void: number;
   this_year: number;
 }
 

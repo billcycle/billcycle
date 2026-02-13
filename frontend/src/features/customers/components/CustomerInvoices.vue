@@ -45,7 +45,12 @@ const title = computed(() =>
       </div>
     </div>
     <template v-if="page.total > 0">
-      <InvoiceTable :invoices="page.items" :empty="t('customers.noInvoices')" :with-customer="false" />
+      <InvoiceTable
+        :invoices="page.items"
+        :empty="t('customers.noInvoices')"
+        :with-customer="false"
+        :today="page.today"
+      />
       <BasePager v-if="page.total > limit" v-model:offset="offset" :total="page.total" :limit="limit" />
     </template>
     <div v-else class="card-body">

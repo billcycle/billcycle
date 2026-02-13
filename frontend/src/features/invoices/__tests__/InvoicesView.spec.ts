@@ -8,10 +8,14 @@ import { json, sam } from "@/__tests__/staff";
 import InvoicesView from "@/features/invoices/InvoicesView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 
-import { invoicePage, listedDraft, listedSent } from "./invoices";
+import { invoicePage, listedDraft, listedOverdue, listedSent } from "./invoices";
 
 const fetchMock = vi.fn<typeof fetch>();
-beforeEach(() => vi.stubGlobal("fetch", fetchMock));
+// The days are said as this year's, which leaves the year out, on the day the list's today is.
+beforeEach(() => {
+  vi.stubGlobal("fetch", fetchMock);
+  vi.setSystemTime(new Date(2026, 11, 8, 12, 0));
+});
 let wrapper: VueWrapper | null = null;
 afterEach(() => {
   wrapper?.unmount();
@@ -25,7 +29,9 @@ const biller: Staff = { ...sam, role: "billing", permissions: ["customers.read",
 const viewer: Staff = { ...sam, role: "viewer", permissions: ["customers.read"] };
 
 const LIST = "/admin/invoices?limit=50&offset=0";
-const both = invoicePage([listedDraft, listedSent], { counts: { all: 2, draft: 1, this_year: 14 } });
+const both = invoicePage([listedDraft, listedSent], {
+  counts: { all: 2, draft: 1, due: 1, overdue: 0, void: 0, this_year: 14 },
+});
 
 const Blank = { template: "<p>page</p>" };
 async function open(at = "/invoices", me: Staff = biller, answers: Answers = {}): Promise<Router> {
@@ -37,6 +43,7 @@ async function open(at = "/invoices", me: Staff = biller, answers: Answers = {})
       { path: "/invoices", name: "admin-invoices", component: InvoicesView },
       { path: "/invoices/new", name: "admin-invoice-new", component: Blank },
       { path: "/invoices/drafts/:id", name: "admin-invoice-draft", component: Blank },
+      { path: "/invoices/:number", name: "admin-invoice", component: Blank },
     ],
   });
   await router.push(at);
@@ -54,9 +61,15 @@ describe("Invoices", () => {
     expect(asked(fetchMock)).toEqual([`GET ${LIST}`]);
     expect(wrapper!.get("h1").text()).toBe("Invoices");
     expect(wrapper!.get(".bc-sub").text()).toBe("14 invoices this year");
-    expect(tabs().map((a) => a.text())).toEqual(["All 2", "Drafts 1"]);
+    expect(tabs().map((a) => a.text())).toEqual(["All 2", "Drafts 1", "Due 1", "Overdue 0", "Void 0"]);
     expect(tabs()[0]!.attributes("aria-current")).toBe("page");
-    expect(tabs()[1]!.attributes("href")).toBe("/invoices?status=draft");
+    expect(tabs().map((a) => a.attributes("href"))).toEqual([
+      "/invoices",
+      "/invoices?status=draft",
+      "/invoices?status=due",
+      "/invoices?status=overdue",
+      "/invoices?status=void",
+    ]);
     expect(wrapper!.findAll("tbody tr")).toHaveLength(2);
     const action = wrapper!.get(".bc-head .bc-acts a");
     expect(action.text()).toBe("New invoice");
@@ -79,7 +92,9 @@ describe("Invoices", () => {
 
   it("has no New invoice for a role that writes none, and says one invoice in the singular", async () => {
     await open("/invoices", viewer, {
-      "GET /admin/invoices": invoicePage([listedSent], { counts: { all: 1, draft: 0, this_year: 1 } }),
+      "GET /admin/invoices": invoicePage([listedSent], {
+        counts: { all: 1, draft: 0, due: 1, overdue: 0, void: 0, this_year: 1 },
+      }),
     });
     expect(wrapper!.find(".bc-head .bc-acts").exists()).toBe(false);
     expect(wrapper!.get(".bc-sub").text()).toBe("1 invoice this year");
@@ -106,6 +121,21 @@ describe("Invoices", () => {
     await router.push(tabs()[0]!.attributes("href")!);
     await flushPromises();
     expect(asked(fetchMock).at(-1)).toBe("GET /admin/invoices?customer=kestrel-law&limit=50&offset=0");
+  });
+
+  it("lists the overdue ones on their tab, each saying how late it is on the business's today", async () => {
+    await open("/invoices?status=overdue", biller, {
+      "GET /admin/invoices": invoicePage([listedOverdue], { today: "2026-12-08" }),
+    });
+    expect(asked(fetchMock)).toEqual(["GET /admin/invoices?status=overdue&limit=50&offset=0"]);
+    expect(tabs()[3]!.attributes("aria-current")).toBe("page");
+    expect(wrapper!.get("tbody .text-danger").text()).toBe("19 days late");
+  });
+
+  it("treats a status it does not offer as all of them", async () => {
+    await open("/invoices?status=paid");
+    expect(asked(fetchMock)).toEqual([`GET ${LIST}`]);
+    expect(tabs()[0]!.attributes("aria-current")).toBe("page");
   });
 
   it("narrows the list to a customer's, and keeps one in the address the filter does not offer", async () => {

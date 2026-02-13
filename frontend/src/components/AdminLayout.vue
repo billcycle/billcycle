@@ -12,6 +12,7 @@ import RecentPasswordModal from "@/components/RecentPasswordModal.vue";
 import StaffAvatar from "@/components/StaffAvatar.vue";
 import ThemeChoice from "@/components/ThemeChoice.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
+import { useOverdueStore } from "@/stores/overdue";
 import { useTitleStore } from "@/stores/title";
 
 // Admin's frame (the drawings' layout A): the ink rail down the left, and over the page a bar with where the page is
@@ -77,6 +78,20 @@ onBeforeUnmount(() => {
 watch(
   () => route.fullPath,
   () => offcanvas?.hide(),
+);
+
+// How many invoices are overdue, which the rail counts beside Invoices: asked for here, once for both rails, as soon as
+// the session says the role may see invoices, which it may say after the frame is drawn. A page that sends or voids an
+// invoice asks again.
+const overdue = useOverdueStore();
+watch(
+  () => session.can("customers.read"),
+  (may) => {
+    if (may) {
+      void overdue.load();
+    }
+  },
+  { immediate: true },
 );
 
 // Nobody signed in any more, because they signed out or because the server ended the session, leaves for the sign-in

@@ -8,7 +8,7 @@ import StatusBadge from "@/components/StatusBadge.vue";
 import type { Listed } from "@/features/invoices/api";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { calendarDay } from "@/utils/dates";
+import { calendarDay, daysApart } from "@/utils/dates";
 
 // A list of invoices, as the drawing's: each one's number, or that a draft has none yet, with what it is for under it;
 // who it is to; the days it was dated and is due; its total; what is left to pay; and where it stands. On a phone the
@@ -16,19 +16,32 @@ import { calendarDay } from "@/utils/dates";
 // customer's own list (withCustomer false) has no customer column, and its second line is always what it is for.
 //
 // A draft is due nothing until it is sent, so its due day is a dash; its balance is its total, as the drawing has it,
-// and so is an invoice sent's until payments are taken. A row opens the invoice, a draft in the editor, for a role
-// that may write one: the number is the link to it, for the keyboard. An invoice sent opens on its own page, which
-// joins with sending. The drawing's boxes for choosing several join with what can be done to several.
-withDefaults(defineProps<{ invoices: Listed[]; empty: string; withCustomer?: boolean }>(), { withCustomer: true });
+// and so is an invoice sent's until payments are taken. An overdue invoice says under its due day how late it is; a
+// void one owes nothing, so its balance is a dash. Each is badged with where it stands. A row opens the invoice: a
+// sent one on its own page, and a draft in the editor, for a role that may write one. The number is the link to it,
+// for the keyboard. The drawing's boxes for choosing several join with what can be done to several.
+const props = withDefaults(
+  defineProps<{ invoices: Listed[]; empty: string; withCustomer?: boolean; today?: string }>(),
+  {
+    withCustomer: true,
+    today: "",
+  },
+);
 const { t } = useI18n();
 const words = useInvoiceWords();
 const router = useRouter();
 const session = useAdminSessionStore();
 
-const opening = (inv: Listed): RouteLocationRaw | null =>
-  inv.status === "draft" && session.can("documents.write")
-    ? { name: "admin-invoice-draft", params: { id: String(inv.id) } }
-    : null;
+function opening(inv: Listed): RouteLocationRaw | null {
+  if (inv.status !== "draft") {
+    return { name: "admin-invoice", params: { number: inv.number } };
+  }
+  return session.can("documents.write") ? { name: "admin-invoice-draft", params: { id: String(inv.id) } } : null;
+}
+
+// How many days late an overdue invoice is, counted from its due day to the business's today, which the list is sent.
+const late = (inv: Listed): number =>
+  inv.status === "overdue" && props.today ? Math.max(1, daysApart(inv.due_on, props.today)) : 0;
 
 // A click anywhere on a row opens it, but a click on the link in it is the link's own.
 function open(inv: Listed, event: MouseEvent): void {
@@ -81,11 +94,19 @@ function open(inv: Listed, event: MouseEvent): void {
           </td>
           <td class="d-none d-md-table-cell">
             <span class="bc-num">{{ inv.status === "draft" ? t("invoices.nothing") : calendarDay(inv.due_on) }}</span>
+            <span v-if="late(inv)" class="bc-cell-sub text-danger">{{
+              t("invoices.daysLate", { n: late(inv) }, late(inv))
+            }}</span>
           </td>
           <td class="bc-money d-none d-lg-table-cell">{{ words.amount(inv.total, inv.currency) }}</td>
-          <td class="bc-money">{{ words.amount(inv.total, inv.currency) }}</td>
+          <td class="bc-money">
+            <span v-if="inv.status === 'void'" class="text-body-secondary">{{ t("invoices.nothing") }}</span>
+            <template v-else>{{ words.amount(inv.total, inv.currency) }}</template>
+          </td>
           <td>
-            <StatusBadge>{{ words.status(inv.status) }}</StatusBadge>
+            <StatusBadge :status="inv.status === 'due' || inv.status === 'overdue' ? inv.status : undefined">{{
+              words.status(inv.status)
+            }}</StatusBadge>
           </td>
         </tr>
         <tr v-if="invoices.length === 0">

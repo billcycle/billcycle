@@ -180,6 +180,26 @@ main:focus {
 .bc-rail-foot .bc-rail-link {
   margin: 0 -10px;
 }
+// How many of a place's things want a look, at the right of its link: white on the rail, or in a tone that says why
+// (danger for what is overdue). The tones are the rail's own, since the rail is ink in either mode.
+.bc-count {
+  margin-left: auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.bc-count.danger {
+  background: #ff6b6b;
+  color: #0e1017;
+}
+.bc-count.warn {
+  background: #f0b44c;
+  color: #0e1017;
+}
 
 .bc-main {
   min-width: 0;
