@@ -20,8 +20,9 @@ import (
 	invsvc "github.com/billcycle/billcycle/services/invoices"
 )
 
-// getInvoices lists the invoices, the latest dated first. status is draft,
-// or left out for every invoice; customer is a customer's slug; q is found
+// getInvoices lists the invoices, the latest dated first, or on the Overdue
+// tab the longest overdue first. status is draft, due, overdue or void, or
+// left out for every invoice; customer is a customer's slug; q is found
 // in the number, what the invoice is for or the customer's name, or is its
 // total; when is this-year (the default), last-30-days, last-quarter,
 // last-year or any-time. With the page come the tabs' counts, which follow
@@ -48,13 +49,18 @@ func (h *Handler) getInvoices(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
+	today := h.invoices.Today()
 	items := make([]listedResponse, 0, len(list))
 	for i := range list {
-		items = append(items, newListedResponse(&list[i]))
+		items = append(items, newListedResponse(&list[i], today))
 	}
 	response.OK(c, invoicesResponse{
-		Page:      response.Page[listedResponse]{Items: items, Total: total, Limit: limit, Offset: offset},
-		Counts:    countsResponse{All: counts.All, Draft: counts.Draft, ThisYear: counts.ThisYear},
+		Page: response.Page[listedResponse]{Items: items, Total: total, Limit: limit, Offset: offset},
+		Counts: countsResponse{
+			All: counts.All, Draft: counts.Draft, Due: counts.Due, Overdue: counts.Overdue, Void: counts.Void,
+			ThisYear: counts.ThisYear,
+		},
 		Customers: customersOf(with),
+		Today:     today,
 	})
 }

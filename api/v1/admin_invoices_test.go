@@ -97,9 +97,13 @@ type invoicesBody struct {
 	Counts struct {
 		All      int64 `json:"all"`
 		Draft    int64 `json:"draft"`
+		Due      int64 `json:"due"`
+		Overdue  int64 `json:"overdue"`
+		Void     int64 `json:"void"`
 		ThisYear int64 `json:"this_year"`
 	} `json:"counts"`
 	Customers []namedBody `json:"customers"`
+	Today     string      `json:"today"`
 }
 
 type invoiceChoicesBody struct {

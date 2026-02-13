@@ -16,6 +16,7 @@ package invoices
 import (
 	"github.com/gin-gonic/gin"
 
+	"github.com/billcycle/billcycle/api/v1/sheet"
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/models"
 )
@@ -40,7 +41,7 @@ func (h *Handler) getChoices(c *gin.Context) {
 	response.OK(c, choicesResponse{
 		Today: ch.Today, NextNumber: next, Currency: ch.Currency, Terms: ch.Terms, TermsDays: ch.TermsDays, TaxBy: ch.TaxBy,
 		ShowRates: ch.ShowRates, Note: ch.Note,
-		Business: businessResponse{
+		Business: sheet.Business{
 			Name: b.BusinessName, LegalName: b.LegalName, Address: b.Address, TaxNumber: b.TaxNumber,
 			Email: b.BillingEmail, Phone: b.Phone, Website: b.Website, DateFormat: b.DateFormat,
 		},
