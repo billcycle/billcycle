@@ -46,6 +46,9 @@ release notes from pull request labels, not here.
 * [FEATURE] Invoices lists this year's invoices, the latest first, with All and Drafts and their counts, found by number, title, customer or total and narrowed by customer and period.
 * [FEATURE] New invoice is on the Invoices list, Home's first day and the bar's New menu, where I does it while the menu is open.
 * [FEATURE] A customer's page lists their invoices on its Invoices tab, with New invoice to write them another.
+* [FEATURE] Send emails a draft to the addresses it goes to, each with a link that opens the invoice, and gives it the next number. The send window holds the email as the customer's template writes it, to change before it goes, and Preview shows that email beside the invoice. If the number goes to another invoice while the window is open, the window writes the new one into the email and asks for it to be checked first.
+* [FEATURE] A sent invoice has a page of its own, at its number: the invoice as it was sent, stamped due, overdue or void; what is owed, by when or how many days late; the link that opens it for the customer, with Copy; and its history, with who opened it. Send emails it again, each address with a fresh link.
+* [FEATURE] Void, under More on an invoice's page, keeps the invoice with why it was voided, and its number stays used. The customer's link then shows it as void, with nothing owed.
 * [ENHANCEMENT] A customer's Notes lead to everything Activity holds about them.
 * [ENHANCEMENT] Activity says what was added to the price list or changed in it, with a price's before and after, and leads to the product.
 * [ENHANCEMENT] Activity and a customer's timeline say when a draft invoice was made, changed or deleted, what it was for and what it came to. Activity leads to the draft, for those who write invoices.

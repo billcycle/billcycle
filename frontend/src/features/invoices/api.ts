@@ -10,6 +10,10 @@ export interface CustomerRef {
   name: string;
 }
 
+// Standing is where an invoice stands on the business's day: a draft, which has no number yet; due; overdue, which is
+// a due invoice past its due day, worked out from the day rather than kept; or void.
+export type Standing = "draft" | "due" | "overdue" | "void";
+
 // Listed is an invoice as the list shows it (listedResponse). number is "" on a draft, which has none until it is
 // sent. The days are the business's, as 2026-12-31; the total is in minor units of the currency.
 export interface Listed {
@@ -33,8 +37,8 @@ export interface Counts {
   this_year: number;
 }
 
-// InvoicePage is a page of invoices (invoicesResponse), with the tabs' counts and the customers the Customer filter
-// offers: those with invoices.
+// InvoicePage is a page of invoices (invoicesResponse), with the tabs' counts, the customers the Customer filter
+// offers (those with invoices), and today, the business's day, which each invoice's status was worked out on.
 export interface InvoicePage {
   items: Listed[];
   total: number;
@@ -42,6 +46,7 @@ export interface InvoicePage {
   offset: number;
   counts: Counts;
   customers: CustomerRef[];
+  today: string;
 }
 
 // The periods a list covers, by the day each invoice is dated, in the order the When filter offers them; this-year is
@@ -49,10 +54,10 @@ export interface InvoicePage {
 export const periods = ["this-year", "last-30-days", "last-quarter", "last-year", "any-time"] as const;
 export type When = (typeof periods)[number];
 
-// Filter is which invoices to list: the drafts alone (status), one customer's, words found in the number, the title or
-// the customer's name (or a total, typed as an amount), and the period. limit and offset are the page.
+// Filter is which invoices to list: those standing one way (status), one customer's, words found in the number, the
+// title or the customer's name (or a total, typed as an amount), and the period. limit and offset are the page.
 export interface Filter {
-  status?: "draft";
+  status?: Standing;
   customer?: string;
   q?: string;
   when?: When;
@@ -181,7 +186,103 @@ export interface Choices {
   customers: CustomerRef[];
 }
 
+// Email is an invoice's email as the send window offers it, and Preview shows it (emailResponse): the addresses it goes
+// to, its subject, and its message, paragraphs apart by a blank line; and the number the invoice has, or for a draft
+// the one sending would give it if nothing else is sent first.
+export interface Email {
+  to: string[];
+  subject: string;
+  message: string;
+  number: string;
+}
+
+// Outgoing is the send window as it is sent (emailRequest). A draft's carries the number its email was written for
+// (draftEmailRequest): once another invoice has taken that, the server refuses it as number_changed, naming the number
+// sending gives now.
+export interface Outgoing {
+  to: string[];
+  subject: string;
+  message: string;
+  number?: string;
+}
+
+// Billed is who a sent invoice was to, as it printed them, by the names the customer form gives them.
+export interface Billed {
+  name: string;
+  contact: string;
+  email: string;
+  tax_id: string;
+  address_line1: string;
+  address_line2: string;
+  city: string;
+  region: string;
+  postcode: string;
+  country: string;
+}
+
+// SentAs is what a sent invoice said beside its lines, kept as it was when it was sent: who it was from, who it was
+// to, whether each line showed its rate, the note at its foot, and the language it was written in.
+export interface SentAs {
+  business: Business;
+  customer: Billed;
+  show_rates: boolean;
+  foot_note: string;
+  language: string;
+}
+
+// HistoryEntry is one thing that happened to an invoice (historyResponse): who did it, what, and what the words for
+// it need, by the names the action gave them.
+export interface HistoryEntry {
+  occurred_at: string;
+  actor_kind: "staff" | "customer" | "system";
+  actor_name: string;
+  action: string;
+  details: Record<string, unknown>;
+}
+
+// Sent is a sent invoice as its page shows it (sentResponse). status is where it stands on today, the business's day.
+// customer is who it is to as they are now, for the page to lead to; sent_as is what it said of the business and the
+// customer when it was sent, which the sheet prints. Its lines name no product. staff_link is the address staff copy
+// to open it without signing in, "" when none still opens it; history is what has happened to it, the latest first.
+export interface Sent {
+  id: number;
+  number: string;
+  status: Exclude<Standing, "draft">;
+  today: string;
+  customer: CustomerRef;
+  send_to: string[];
+  title: string;
+  issued_on: string;
+  terms_days: number;
+  due_on: string;
+  currency: string;
+  note: string;
+  terms_text: string;
+  lines: (Line & { amount: number })[];
+  taxes: Tax[];
+  subtotal: number;
+  tax_total: number;
+  total: number;
+  sent_at: string | null;
+  sent_by: string;
+  voided_at: string | null;
+  voided_by: string;
+  void_reason: string;
+  sent_as: SentAs;
+  staff_link: string;
+  history: HistoryEntry[];
+}
+
+// Voiding is the void window as it is sent (voidRequest): why, kept with the invoice, and its number typed to be sure.
+export interface Voiding {
+  reason: string;
+  confirm: string;
+}
+
 const draftPath = (id: number): string => `/admin/invoices/drafts/${id}`;
+// A sent invoice's address is its number, which never holds a slash, written so that whatever else it holds is sent as
+// it is.
+const sentPath = (number: string): string => `/admin/invoices/${encodeURIComponent(number)}`;
 
 export function getInvoices(filter: Filter = {}, signal?: AbortSignal): Promise<InvoicePage> {
   const query = new URLSearchParams();
@@ -218,4 +319,37 @@ export function saveDraft(id: number, form: InvoiceForm): Promise<Draft> {
 
 export function deleteDraft(id: number): Promise<void> {
   return call<void>("DELETE", draftPath(id));
+}
+
+// getDraftEmail is the email sending the draft would send, as its customer's template writes it.
+export function getDraftEmail(id: number, signal?: AbortSignal): Promise<Email> {
+  return call<Email>("GET", `${draftPath(id)}/email`, undefined, signal);
+}
+
+// sendDraft numbers the draft and emails it to each address, and answers the invoice as its page shows it.
+export function sendDraft(id: number, email: Outgoing): Promise<Sent> {
+  return call<Sent>("POST", `${draftPath(id)}/send`, email);
+}
+
+export function getInvoice(number: string, signal?: AbortSignal): Promise<Sent> {
+  return call<Sent>("GET", sentPath(number), undefined, signal);
+}
+
+// getInvoiceEmail is the email sending the invoice again would send.
+export function getInvoiceEmail(number: string, signal?: AbortSignal): Promise<Email> {
+  return call<Email>("GET", `${sentPath(number)}/email`, undefined, signal);
+}
+
+// sendAgain emails a sent invoice again, with a fresh link for each address.
+export function sendAgain(number: string, email: Outgoing): Promise<Sent> {
+  return call<Sent>("POST", `${sentPath(number)}/send`, email);
+}
+
+// makeLink makes staff a fresh link to copy, in place of one that has run out.
+export function makeLink(number: string): Promise<Sent> {
+  return call<Sent>("POST", `${sentPath(number)}/link`);
+}
+
+export function voidInvoice(number: string, voiding: Voiding): Promise<Sent> {
+  return call<Sent>("PUT", `${sentPath(number)}/void`, voiding);
 }

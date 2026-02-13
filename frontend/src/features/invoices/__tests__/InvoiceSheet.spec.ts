@@ -6,11 +6,12 @@ import { harbor, juniper } from "@/features/customers/__tests__/customers";
 import InvoiceSheet from "@/features/invoices/components/InvoiceSheet.vue";
 import type { SheetInvoice } from "@/features/invoices/sheet";
 
-import { choices, draft } from "./invoices";
+import { billed, choices, draft } from "./invoices";
 
 // The draft as the editor's Preview draws it, given the number it takes when it is sent.
 const invoice: SheetInvoice = {
   number: "INV-2026-0002",
+  status: "draft",
   issued_on: draft.issued_on,
   due_on: draft.due_on,
   terms_days: draft.terms_days,
@@ -151,5 +152,36 @@ describe("an invoice as the customer reads it", () => {
     });
     expect(w.findAll(".bc-lines tbody tr")[1]!.findAll("td")[3]!.text()).toBe("—");
     expect(w.get(".bc-sheet-notes > div").text()).toBe("PayingChecks to Fjord Works, at the address above.");
+  });
+
+  it("stamps an invoice sent with where it stands, due and overdue in their colours and void plainly, and a draft not", () => {
+    const stamp = (status: SheetInvoice["status"]) => {
+      const w = sheet({ invoice: { ...invoice, status } });
+      const found = w.find(".bc-sheet-stamp .bc-stamp");
+      return found.exists() ? [found.text(), found.attributes("data-status") ?? ""] : null;
+    };
+    expect(stamp("draft")).toBeNull();
+    expect(stamp("due")).toEqual(["Due", "due"]);
+    expect(stamp("overdue")).toEqual(["Overdue", "overdue"]);
+    expect(stamp("void")).toEqual(["Void", ""]);
+  });
+
+  it("says a void invoice owes nothing, and says so where it would say how to pay", () => {
+    const w = sheet({ invoice: { ...invoice, status: "void" } });
+    expect(texts(w, ".bc-totals dt")).toEqual(["Subtotal", "Maine sales tax 5.5% on $558.00", "Total", "Balance"]);
+    expect(texts(w, ".bc-totals dd")).toEqual(["$1,008.00", "$30.69", "$1,038.69", "$0.00"]);
+    expect(texts(w, ".bc-sheet-notes > div")).toEqual([
+      "VoidNothing is owed on this invoice.",
+      "Questionsbilling@fjordworks.example · (802) 555-0140",
+      "TermsPayment is due within 15 days.",
+    ]);
+  });
+
+  it("prints who an invoice sent was to as it was sent to them", () => {
+    const w = sheet({ invoice: { ...invoice, status: "due" }, customer: billed });
+    expect(w.get(".bc-sheet-party").element.textContent).toBe(
+      "Harbor & Pine Dental\nDana Whitfield\n88 Commercial Street\nPortland, ME 04101\nUnited States\n" +
+        "dana@harborpine.example\nTax ID 47-2918360",
+    );
   });
 });

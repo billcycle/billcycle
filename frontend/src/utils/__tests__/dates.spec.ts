@@ -6,8 +6,11 @@ import {
   calendarDay,
   dayAndTime,
   dayHeading,
+  daysApart,
+  fromToday,
   fullDay,
   localDay,
+  longDay,
   localTime,
   monthAndYear,
   shortDay,
@@ -48,6 +51,33 @@ describe("times as the pages write them", () => {
     expect(addDays("2026-12-20", 30)).toBe("2027-01-19");
     expect(addDays("2028-02-15", 14)).toBe("2028-02-29");
     expect(addDays("2026-03-01", -1)).toBe("2026-02-28");
+  });
+
+  it("write a day the server sends as a date alone out in full, with its year", () => {
+    expect(longDay("2026-12-23")).toBe("December 23, 2026");
+    expect(longDay("2027-01-01")).toBe("January 1, 2027");
+  });
+
+  it("count the days from one day the server sends as a date alone to another, across months, years and clock changes", () => {
+    expect(daysApart("2026-11-19", "2026-12-08")).toBe(19);
+    expect(daysApart("2026-12-08", "2026-12-08")).toBe(0);
+    expect(daysApart("2026-12-08", "2026-11-19")).toBe(-19);
+    expect(daysApart("2026-12-20", "2027-01-19")).toBe(30);
+    expect(daysApart("2026-03-07", "2026-03-09")).toBe(2);
+    expect(daysApart("2028-02-28", "2028-03-01")).toBe(2);
+  });
+
+  it("say how far a day is from today as a person says it: days under two weeks, then weeks, then months", () => {
+    const today = "2026-12-08";
+    expect(fromToday("2026-12-08", today)).toBe("today");
+    expect(fromToday("2026-12-09", today)).toBe("tomorrow");
+    expect(fromToday("2026-12-07", today)).toBe("yesterday");
+    expect(fromToday("2026-12-21", today)).toBe("in 13 days");
+    expect(fromToday("2026-12-22", today)).toBe("in 2 weeks");
+    expect(fromToday("2026-11-19", today)).toBe("3 weeks ago");
+    expect(fromToday("2027-02-05", today)).toBe("in 8 weeks");
+    expect(fromToday("2027-02-06", today)).toBe("in 2 months");
+    expect(fromToday("2026-09-08", today)).toBe("3 months ago");
   });
 
   it("say today and yesterday in words", () => {

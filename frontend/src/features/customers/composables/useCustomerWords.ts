@@ -25,7 +25,9 @@ export function useCustomerWords() {
 
   // addressLines are the address as it prints, a line at a time: the street, its second line, the town with its state
   // and code, then the country.
-  const addressLines = (c: Customer): string[] =>
+  const addressLines = (
+    c: Pick<Customer, "address_line1" | "address_line2" | "city" | "region" | "postcode" | "country">,
+  ): string[] =>
     [c.address_line1, c.address_line2, [place(c), c.postcode].filter(Boolean).join(" "), country(c.country)].filter(
       Boolean,
     );

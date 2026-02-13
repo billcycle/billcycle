@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: Apache-2.0
+import { mount } from "@vue/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { HistoryEntry } from "@/features/invoices/api";
+import InvoiceHistory from "@/features/invoices/components/InvoiceHistory.vue";
+
+beforeEach(() => vi.setSystemTime(new Date(2026, 11, 8, 12, 0)));
+afterEach(() => vi.useRealTimers());
+
+// entry is one thing that happened to the invoice, by Sam Ortiz, at a local time on a day of December 2026.
+const entry = (action: string, details: Record<string, unknown> = {}, day = 8, more: Partial<HistoryEntry> = {}) => ({
+  occurred_at: new Date(2026, 11, day, 9, 30).toISOString(),
+  actor_kind: "staff" as const,
+  actor_name: "Sam Ortiz",
+  action,
+  details,
+  ...more,
+});
+
+const said = (entries: HistoryEntry[]) =>
+  mount(InvoiceHistory, { props: { entries } })
+    .findAll("li")
+    .map((li) => [li.text().replace(li.get(".when").text(), ""), li.get(".when").text(), li.classes().join(" ")]);
+
+describe("what happened to an invoice", () => {
+  it("says each thing in words, with when under it, sent in blue and voided in red", () => {
+    expect(
+      said([
+        entry("invoices.link_renewed", { email: "dana@harborpine.example" }, 8, {
+          actor_kind: "customer",
+          actor_name: "Dana Whitfield",
+        }),
+        entry("invoices.voided", { reason: "Sent twice." }, 7),
+        entry("invoices.sent_again", { to: ["dana@harborpine.example"] }, 2),
+        entry(
+          "invoices.sent",
+          { to: ["billing@harborpine.example", "dana@harborpine.example", "ap@harborpine.example"] },
+          1,
+        ),
+      ]),
+    ).toEqual([
+      ["Fresh link sent to dana@harborpine.example", "Today, 9:30 AM", "accent"],
+      ["Voided by Sam Ortiz: Sent twice.", "Yesterday, 9:30 AM", "danger"],
+      ["Sent again to dana@harborpine.example", "Dec 2, 9:30 AM", "accent"],
+      ["Sent to billing@harborpine.example and 2 others", "Dec 1, 9:30 AM", "accent"],
+    ]);
+  });
+
+  it("leaves out changes to the draft, what is not about the invoice, and what it has no words for", () => {
+    expect(
+      said([
+        entry("invoices.draft_changed"),
+        entry("customers.changed"),
+        entry("invoices.toMore"),
+        entry("invoices.paid"),
+        entry("invoices"),
+        entry("invoices.draft_made"),
+      ]),
+    ).toEqual([["Created by Sam Ortiz", "Today, 9:30 AM", ""]]);
+  });
+
+  it("reads details that are not what the action records as missing", () => {
+    expect(
+      said([
+        entry("invoices.sent", { to: "dana@harborpine.example" }),
+        entry("invoices.sent", { to: [7, "dana@harborpine.example"] }),
+        entry("invoices.voided", { reason: 12 }),
+        entry("invoices.link_renewed", { email: null }),
+      ]).map(([words]) => words),
+    ).toEqual(["Sent to ", "Sent to dana@harborpine.example", "Voided by Sam Ortiz: ", "Fresh link sent to "]);
+  });
+});

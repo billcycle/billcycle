@@ -103,3 +103,34 @@ export function addDays(day: string, n: number): string {
   const [year, month, date] = day.split("-").map(Number);
   return new Date(Date.UTC(year!, month! - 1, date! + n)).toISOString().slice(0, 10);
 }
+
+// longDay is a day the server sends as a date alone, written out as a document says when something is due: "December
+// 23, 2026". Like calendarDay, it is read as it is written.
+export function longDay(day: string): string {
+  const [year, month, date] = day.split("-").map(Number);
+  return new Intl.DateTimeFormat(locale(), { month: "long", day: "numeric", year: "numeric" }).format(
+    new Date(year!, month! - 1, date!),
+  );
+}
+
+// daysApart is how many days after the day from the day to is, both as the server sends a day alone, counted on the
+// calendar as addDays counts them: below zero when to comes first.
+export function daysApart(from: string, to: string): number {
+  const utc = (day: string): number => {
+    const [year, month, date] = day.split("-").map(Number);
+    return Date.UTC(year!, month! - 1, date!);
+  };
+  return Math.round((utc(to) - utc(from)) / 86_400_000);
+}
+
+// fromToday is how far a day is from today, both as the server sends a day alone, as a person says it: "today",
+// "tomorrow", "in 5 days", "3 weeks ago". Under two weeks it counts days, under two months weeks, and past that months.
+export function fromToday(day: string, today: string): string {
+  const n = daysApart(today, day);
+  const say = new Intl.RelativeTimeFormat(locale(), { numeric: "auto" });
+  const far = Math.abs(n);
+  if (far < 14) {
+    return say.format(n, "day");
+  }
+  return far < 60 ? say.format(Math.round(n / 7), "week") : say.format(Math.round(n / 30), "month");
+}

@@ -14,27 +14,35 @@ import { usePageCrumb } from "@/composables/usePageCrumb";
 import { usePageTitle } from "@/composables/usePageTitle";
 import { getCustomer, type Customer } from "@/features/customers/api";
 import RecipientsField from "@/features/customers/components/RecipientsField.vue";
+import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
 import {
   createDraft,
   deleteDraft,
   getChoices,
   getDraft,
+  getDraftEmail,
   saveDraft,
+  sendDraft,
   workOut,
   type Draft,
+  type Email,
   type InvoiceForm,
   type Line,
+  type Sent,
   type Worked,
 } from "@/features/invoices/api";
 import AddLineMenu from "@/features/invoices/components/AddLineMenu.vue";
 import InvoiceSheet from "@/features/invoices/components/InvoiceSheet.vue";
 import LinesEditor from "@/features/invoices/components/LinesEditor.vue";
+import SendModal from "@/features/invoices/components/SendModal.vue";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
 import { asked, blankRow, discountRow, productRow, readRow, rowOf, type Row } from "@/features/invoices/lines";
 import type { SheetInvoice } from "@/features/invoices/sheet";
 import type { Product } from "@/features/products/api";
+import { useAdminSessionStore } from "@/stores/adminSession";
+import { useOverdueStore } from "@/stores/overdue";
 import { useToastsStore } from "@/stores/toasts";
-import { addDays } from "@/utils/dates";
+import { addDays, longDay } from "@/utils/dates";
 import { money } from "@/utils/money";
 
 // Writing an invoice, at /invoices/new, or finishing a draft, at /invoices/drafts/{id}: who it is to and what it is
@@ -52,13 +60,19 @@ import { money } from "@/utils/money";
 // after it changes; a problem with the rest, such as an address that is not one, waits for Save rather than stopping
 // the totals. What the server refuses is said under the field it names until that field is changed.
 //
-// The drawing's Send, PO number, project time, How they can pay, Autopay and Reminders join as each is built; and with
-// Send, the email and what sending does beside the preview.
-const { t, locale } = useI18n();
+// Send, for a role that may send invoices, keeps the draft first, as Save draft does, so that what is sent is what the
+// page shows, and then opens the send window; once sent, the invoice has its number and its own page, which the editor
+// moves on to. Beside a kept draft's preview are the email sending sends, as the customer's template writes it for the
+// draft as last kept, with the amount and the due day under its message as the email has them, and what sending will
+// do. The drawing's PO number, project time, How they can pay, Autopay and
+// Reminders join as each is built, and with payments, what the email and the checks say of paying.
+const { t, te, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const toasts = useToastsStore();
+const session = useAdminSessionStore();
 const words = useInvoiceWords();
+const customerWords = useCustomerWords();
 const ids = {
   customer: useId(),
   sendTo: useId(),
@@ -453,13 +467,14 @@ function sent(lines: Line[]): InvoiceForm {
   };
 }
 
-// save keeps the draft as it is. A number that cannot be read is said under it already, and the save waits until it
-// is changed. The draft as kept is put back in the form when nothing was typed while it was being kept, before a new
-// one's address becomes the draft's, so that the form stays as it is while the address changes.
-async function save(): Promise<void> {
+// save keeps the draft as it is, and says whether it did; quiet, it says nothing of it, as when Send keeps it first. A
+// number that cannot be read is said under it already, and the save waits until it is changed. The draft as kept is
+// put back in the form when nothing was typed while it was being kept, before a new one's address becomes the draft's,
+// so that the form stays as it is while the address changes.
+async function save(quiet = false): Promise<boolean> {
   const read = rows.value.map((r) => readRow(r, currency.value, locale.value));
   if (busy.value || !ready.value || read.some((r) => r.unread.length > 0)) {
-    return;
+    return false;
   }
   busy.value = true;
   saveRefusal.value = null;
@@ -468,7 +483,9 @@ async function save(): Promise<void> {
   const asSent = JSON.stringify([form, rows.value]);
   try {
     const kept = editing.value ? await saveDraft(id.value, out) : await createDraft(out);
-    toasts.success(t("invoices.saved"));
+    if (!quiet) {
+      toasts.success(t("invoices.saved"));
+    }
     if (JSON.stringify([form, rows.value]) === asSent) {
       fill(kept);
     } else {
@@ -482,12 +499,90 @@ async function save(): Promise<void> {
         query: previewing.value ? { view: "preview" } : {},
       });
     }
+    return true;
   } catch (e) {
     saveRefusal.value = refusalOf(e, keys);
+    return false;
   } finally {
     busy.value = false;
   }
 }
+
+// ---- sending
+const canSend = computed(() => session.can("invoices.send"));
+const sending = ref(false);
+async function startSend(): Promise<void> {
+  if (await save(true)) {
+    sending.value = true;
+  }
+}
+const loadEmail = (): Promise<Email> => getDraftEmail(id.value);
+const send = (o: { to: string[]; subject: string; message: string }): Promise<Sent> => sendDraft(id.value, o);
+const and = (items: string[]): string => new Intl.ListFormat(locale.value, { type: "conjunction" }).format(items);
+const overdue = useOverdueStore();
+// wentOut is the draft sent, as the invoice it now is: a sent invoice is never edited, so the page moves on to its own.
+// An invoice dated long enough ago can be overdue as soon as it is sent, so the rail's count is asked for again.
+function wentOut(inv: Sent): void {
+  toasts.success(t("invoices.sending.sent", { number: inv.number, to: and(inv.send_to) }));
+  void overdue.load();
+  void router.push({ name: "admin-invoice", params: { number: inv.number } });
+}
+
+// The email beside a kept draft's preview, as sending would send it: asked for when Preview is opened, and again each
+// time the draft is kept, since what the template writes follows the draft as kept.
+const email = ref<Email | null>(null);
+const emailError = ref("");
+watch(
+  [previewing, draft],
+  async ([open, d]) => {
+    if (!open || !d) {
+      return;
+    }
+    try {
+      const e = await getDraftEmail(d.id);
+      if (draft.value === d) {
+        email.value = e;
+        emailError.value = "";
+      }
+    } catch (e) {
+      if (draft.value === d) {
+        emailError.value = errorMessage(e);
+      }
+    }
+  },
+  { immediate: true },
+);
+// The address the email comes from, as the drawing writes it after the business's name: whole, on the name's line if it
+// fits and on the next if not, and parted after its @ only when it is wider than a line by itself.
+const sender = computed(() => {
+  const address = choices.data.value?.business.email ?? "";
+  const at = address.lastIndexOf("@") + 1;
+  return { mailbox: address.slice(0, at), domain: address.slice(at) };
+});
+// The message as the email's paragraphs, which a blank line parts.
+const paragraphs = computed(() =>
+  (email.value?.message ?? "")
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .filter(Boolean),
+);
+// What sending will do, as the drawing's checks say it: when it is due and on what terms, the language and currency it
+// is written in, and the number it takes.
+const checks = computed(() => {
+  const c = chosen.value;
+  if (!c || !email.value) {
+    return [];
+  }
+  const due = longDay(dueShown.value);
+  const money = te(`currencies.${currency.value}`) ? t(`currencies.${currency.value}`, 2) : currency.value;
+  return [
+    form.termsDays === 0
+      ? t("invoices.readyDueNow", { date: due })
+      : t("invoices.readyDue", { date: due, n: form.termsDays }),
+    t("invoices.readyLanguage", { language: customerWords.language(c.language), currency: money, name: c.name }),
+    t("invoices.readyNumber", { number: email.value.number }),
+  ];
+});
 
 // ---- deleting
 // A draft deleted goes back to the list once its window has closed: a window taken away while it closes is left half
@@ -538,6 +633,7 @@ const sheet = computed<SheetInvoice | null>(() => {
   });
   return {
     number: ch.next_number,
+    status: "draft",
     issued_on: form.issuedOn,
     due_on: dueShown.value,
     terms_days: form.termsDays,
@@ -623,8 +719,17 @@ watch(
       <template v-else-if="!editing">{{ t("invoices.noNumberYet") }}</template>
     </template>
     <template #actions>
-      <button type="button" class="btn btn-outline-secondary" :disabled="!ready || busy" @click="save">
+      <button type="button" class="btn btn-outline-secondary" :disabled="!ready || busy" @click="save()">
         {{ t("invoices.saveDraft") }}
+      </button>
+      <button
+        v-if="canSend"
+        type="button"
+        class="btn btn-primary d-inline-flex align-items-center gap-2"
+        :disabled="!ready || busy"
+        @click="startSend"
+      >
+        <i class="bi bi-send" aria-hidden="true"></i>{{ t("invoices.send") }}
       </button>
       <div v-if="editing" class="dropdown">
         <button
@@ -673,7 +778,7 @@ watch(
   <div v-if="formError" class="alert alert-danger" role="alert">{{ formError }}</div>
 
   <template v-if="ready && choices.data.value">
-    <form :class="previewing ? 'd-none' : 'd-grid'" class="gap-4" novalidate @submit.prevent="save">
+    <form :class="previewing ? 'd-none' : 'd-grid'" class="gap-4" novalidate @submit.prevent="save()">
       <div class="card">
         <div class="card-header">
           <div class="min-w-0">
@@ -883,8 +988,77 @@ watch(
           <p v-else class="text-body-secondary text-center my-5">{{ t("invoices.previewWaits") }}</p>
         </div>
       </div>
+      <div v-if="editing && (email || emailError)" class="col-xl-4 d-grid gap-4 align-content-start">
+        <div class="card">
+          <div class="card-header">
+            <div class="min-w-0">
+              <h2>{{ t("invoices.theEmail") }}</h2>
+            </div>
+          </div>
+          <div class="card-body">
+            <div v-if="emailError" class="alert alert-danger mb-0" role="alert">{{ emailError }}</div>
+            <template v-else-if="email">
+              <dl class="bc-dl">
+                <dt>{{ t("invoices.emailFrom") }}</dt>
+                <dd>
+                  {{ choices.data.value.business.name }}
+                  <span class="d-inline-block mw-100 text-break"
+                    >&lt;{{ sender.mailbox }}<wbr />{{ sender.domain }}&gt;</span
+                  >
+                </dd>
+                <dt>{{ t("invoices.emailTo") }}</dt>
+                <dd>
+                  <span v-for="a in email.to" :key="a" class="d-block text-break">{{ a }}</span>
+                </dd>
+                <dt>{{ t("invoices.emailSubject") }}</dt>
+                <dd>{{ email.subject }}</dd>
+              </dl>
+              <div class="border rounded-3 p-3 mt-3 small">
+                <p v-for="(p, i) in paragraphs" :key="i" class="bc-mail-para mb-2">{{ p }}</p>
+                <p class="fs-5 fw-bold lh-sm mt-3 mb-0">{{ total }}</p>
+                <p class="mb-3">{{ t("invoices.mailDue", { date: longDay(dueShown) }) }}</p>
+                <span class="btn btn-sm btn-primary pe-none" aria-hidden="true">{{ t("invoices.viewInvoice") }}</span>
+                <p class="mt-3 mb-0 text-body-secondary">{{ t("invoices.buttonOpens") }}</p>
+              </div>
+            </template>
+          </div>
+        </div>
+        <div v-if="email && checks.length > 0" class="card">
+          <div class="card-header">
+            <div class="min-w-0">
+              <h2>{{ t("invoices.ready") }}</h2>
+            </div>
+          </div>
+          <div class="card-body">
+            <ul class="list-unstyled d-grid gap-2 small" :class="canSend ? 'mb-3' : 'mb-0'">
+              <li v-for="c in checks" :key="c" class="d-flex gap-2">
+                <i class="bi bi-check2 flex-none mt-1 text-success" aria-hidden="true"></i><span>{{ c }}</span>
+              </li>
+            </ul>
+            <div v-if="canSend" class="d-grid">
+              <button
+                type="button"
+                class="btn btn-primary d-inline-flex align-items-center justify-content-center gap-2"
+                :disabled="!ready || busy"
+                @click="startSend"
+              >
+                <i class="bi bi-send" aria-hidden="true"></i>{{ t("invoices.send") }}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   </template>
+
+  <SendModal
+    v-if="canSend && editing"
+    v-model:open="sending"
+    :customer="draft?.customer.name ?? ''"
+    :load="loadEmail"
+    :send="send"
+    @sent="wentOut"
+  />
 
   <BaseModal
     v-model:open="confirming"
