@@ -74,3 +74,35 @@ describe("the foot of a bare page", () => {
     expect(wrapper.get("footer [data-bs-toggle=dropdown]").attributes("aria-label")).toBe("Colour: System");
   });
 });
+
+describe("the top of a bare page", () => {
+  it("is the large logo over the card, leading to the front page", async () => {
+    fetchMock.mockResolvedValue(json(larkspur));
+    useBusinessStore().init("/business");
+    const wrapper = mount(BarePage, { slots: { default: "<p>card</p>" }, global: { plugins: [router()] } });
+    await flushPromises();
+    expect(wrapper.find("header").exists()).toBe(false);
+    expect(wrapper.get(".bc-bare > a").attributes("href")).toBe("/");
+    expect(wrapper.get(".bc-bare > a").attributes("aria-label")).toBe("BillCycle");
+    expect(wrapper.get(".bc-bare").classes()).not.toContain("under-bar");
+  });
+
+  it("is a bar with the logo and what the page is, on a document opened from an email", async () => {
+    fetchMock.mockResolvedValue(json(larkspur));
+    useBusinessStore().init("/business");
+    const wrapper = mount(BarePage, {
+      props: { bar: "Opened from your email link" },
+      slots: { default: "<p>card</p>" },
+      global: { plugins: [router()] },
+    });
+    await flushPromises();
+    expect(wrapper.get("header.bc-ptop a").attributes("href")).toBe("/");
+    expect(wrapper.get("header.bc-ptop a").attributes("aria-label")).toBe("BillCycle");
+    expect(wrapper.get("header.bc-ptop .small").text()).toBe("Opened from your email link");
+    // The logo is on the bar alone, and the page sits under it, with its foot as ever.
+    expect(wrapper.find(".bc-bare > a").exists()).toBe(false);
+    expect(wrapper.get(".bc-bare").classes()).toEqual(expect.arrayContaining(["under-bar", "pt-4"]));
+    expect(wrapper.get("main").text()).toBe("card");
+    expect(line(wrapper)).toBe("Larkspur Studio · accounts@larkspur.example · (802) 555-0188");
+  });
+});

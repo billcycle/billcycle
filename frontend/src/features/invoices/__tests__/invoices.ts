@@ -2,6 +2,7 @@
 // Invoices for the tests of the invoice pages, as the API sends them.
 
 import type { Billed, Choices, CustomerRef, Draft, InvoicePage, Listed, Sent, Worked } from "@/features/invoices/api";
+import type { Opened } from "@/features/links/api";
 import type { Product } from "@/features/products/api";
 
 export const harborRef: CustomerRef = { slug: "harbor-pine-dental", name: "Harbor & Pine Dental" };
@@ -280,6 +281,30 @@ export function sentInvoice(more: Partial<Sent> = {}): Sent {
         details: {},
       },
     ],
+    ...more,
+  };
+}
+
+// openedInvoice is the same invoice as its link opens it.
+export function openedInvoice(more: Partial<Opened> = {}): Opened {
+  const s = sentInvoice();
+  return {
+    number: s.number,
+    status: s.status,
+    today: s.today,
+    title: s.title,
+    issued_on: s.issued_on,
+    terms_days: s.terms_days,
+    due_on: s.due_on,
+    currency: s.currency,
+    note: s.note,
+    terms_text: s.terms_text,
+    lines: s.lines,
+    taxes: s.taxes,
+    subtotal: s.subtotal,
+    tax_total: s.tax_total,
+    total: s.total,
+    sent_as: s.sent_as,
     ...more,
   };
 }

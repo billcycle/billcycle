@@ -6,6 +6,8 @@ import type { RouteRecordRaw } from "vue-router";
 // first visited and not with the rest.
 export const routes: RouteRecordRaw[] = [
   { path: "/", name: "home", component: () => import("@/views/HomeView.vue") },
+  // An invoice opened from the link in its email, by the token in the link, without signing in.
+  { path: "/i/:token", name: "invoice-link", component: () => import("@/features/links/InvoiceLinkView.vue") },
   {
     path: "/:pathMatch(.*)*",
     name: "not-found",

@@ -1,0 +1,193 @@
+// SPDX-License-Identifier: Apache-2.0
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter, type Router } from "vue-router";
+
+import { answer, asked, type Answers } from "@/__tests__/answer";
+import { json } from "@/__tests__/staff";
+import { openedInvoice } from "@/features/invoices/__tests__/invoices";
+import InvoiceLinkView from "@/features/links/InvoiceLinkView.vue";
+import { useTitleStore } from "@/stores/title";
+
+const fetchMock = vi.fn<typeof fetch>();
+beforeEach(() => vi.stubGlobal("fetch", fetchMock));
+let wrapper: VueWrapper | null = null;
+afterEach(() => {
+  wrapper?.unmount();
+  wrapper = null;
+  fetchMock.mockReset();
+  vi.unstubAllGlobals();
+});
+
+const LINK = "/links/4-Hq2Lk7";
+// What a link that has run out says of itself, as the server refuses it.
+const expired = (sentTo: string) => () =>
+  json(
+    {
+      error: "This link has expired.",
+      code: "link_expired",
+      details: { number: "INV-2026-0004", stopped_at: "2026-11-30T17:00:00Z", sent_to: sentTo },
+    },
+    410,
+  );
+
+async function open(answers: Answers, at = "/i/4-Hq2Lk7"): Promise<Router> {
+  answer(fetchMock, answers);
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/", component: { template: "<p>front</p>" } },
+      { path: "/i/:token", name: "invoice-link", component: InvoiceLinkView },
+      { path: "/:pathMatch(.*)*", name: "not-found", component: { template: "<p>Page not found</p>" } },
+    ],
+  });
+  await router.push(at);
+  wrapper = mount({ template: "<RouterView />" }, { global: { plugins: [router] } });
+  await flushPromises();
+  return router;
+}
+
+const box = () => wrapper!.get(".col-lg-4 .card");
+
+describe("an invoice opened from its email", () => {
+  it("is the invoice as it was sent, under the bar, with what is owed and by when, and that the link is safe to pass on", async () => {
+    await open({ [`GET ${LINK}`]: openedInvoice() });
+    expect(asked(fetchMock)).toEqual([`GET ${LINK}`]);
+    expect(useTitleStore().own).toBe("Invoice INV-2026-0004");
+    expect(wrapper!.get("header.bc-ptop .small").text()).toBe("Opened from your email link");
+    expect(wrapper!.get("article").attributes("aria-label")).toBe("Invoice INV-2026-0004");
+    expect(wrapper!.get(".bc-sheet-stamp").text()).toBe("Due");
+    expect(box().get(".bc-label").text()).toBe("Amount due");
+    expect(box().get(".bc-figure").text()).toBe("$1,038.69");
+    expect(box().get("p").text()).toBe("Due December 22, 2026");
+    expect(box().get("p").classes()).toContain("text-body-secondary");
+    expect(box().get("p.mb-0").text()).toBe(
+      "This link opens this invoice only, so it is safe to forward to whoever pays.",
+    );
+  });
+
+  it("says in red how long ago an overdue invoice was due", async () => {
+    await open({ [`GET ${LINK}`]: openedInvoice({ status: "overdue", due_on: "2026-11-19" }) });
+    expect(box().get(".bc-label").text()).toBe("Overdue");
+    expect(box().get("p").text()).toBe("Was due November 19, 2026, 19 days ago.");
+    expect(box().get("p").classes()).toEqual(expect.arrayContaining(["text-danger", "fw-semibold"]));
+    expect(wrapper!.get(".bc-sheet-stamp").text()).toBe("Overdue");
+  });
+
+  it("says a day late in the singular, on the day after it was due", async () => {
+    await open({ [`GET ${LINK}`]: openedInvoice({ status: "overdue", due_on: "2026-12-08" }) });
+    expect(box().get("p").text()).toBe("Was due December 8, 2026, 1 day ago.");
+  });
+
+  it("says a void invoice owes nothing", async () => {
+    await open({ [`GET ${LINK}`]: openedInvoice({ status: "void" }) });
+    expect(box().get(".bc-label").text()).toBe("Nothing owed");
+    expect(box().get(".bc-figure").text()).toBe("$0.00");
+    expect(box().get("p").text()).toBe("This invoice was voided, so nothing is owed on it.");
+    expect(wrapper!.get(".bc-sheet-stamp").text()).toBe("Void");
+  });
+
+  it("says when a link has run out and emails a fresh one to the address it was sent to, once asked", async () => {
+    await open({
+      [`GET ${LINK}`]: expired("d•••a@harborpine.example"),
+      [`POST ${LINK}/renewals`]: { sent_to: "d•••a@harborpine.example" },
+    });
+    expect(useTitleStore().own).toBe("This link has expired");
+    expect(wrapper!.find("header.bc-ptop").exists()).toBe(false);
+    expect(wrapper!.get("h1").text()).toBe("This link has expired");
+    expect(wrapper!.get(".bc-entry-icon").classes()).toContain("bg-warning-subtle");
+    const said = wrapper!.findAll(".card-body > p").map((p) => p.text());
+    expect(said[0]).toMatch(
+      /^The link to invoice INV-2026-0004 stopped working on (November 30|December 1), 2026\. Links in emails work for 90 days\.$/,
+    );
+    expect(wrapper!.get(".card-body > p b").text()).toBe("INV-2026-0004");
+    expect(said[1]).toBe(
+      "The invoice is still there. We can email a fresh link to d•••a@harborpine.example, the address it was sent to.",
+    );
+    await wrapper!.get(".card button").trigger("click");
+    await flushPromises();
+    expect(asked(fetchMock)).toContain(`POST ${LINK}/renewals`);
+    expect(wrapper!.get("h1").text()).toBe("Check your email");
+    expect(wrapper!.get(".bc-entry-icon").classes()).toContain("bg-primary-subtle");
+    expect(wrapper!.get(".card-body > p").text()).toBe(
+      "A fresh link to invoice INV-2026-0004 is on its way to d•••a@harborpine.example. It works for 90 days.",
+    );
+  });
+
+  it("says when a fresh link could not be sent, and lets it be asked for again", async () => {
+    await open({
+      [`GET ${LINK}`]: expired("d•••a@harborpine.example"),
+      [`POST ${LINK}/renewals`]: () =>
+        json({ error: "Too many fresh links asked for. Try again later.", code: "rate_limited" }, 429),
+    });
+    await wrapper!.get(".card button").trigger("click");
+    await flushPromises();
+    expect(wrapper!.get(".alert-danger").text()).toBe("Too many fresh links asked for. Try again later.");
+    expect(wrapper!.get(".card button").attributes("disabled")).toBeUndefined();
+    expect(wrapper!.get("h1").text()).toBe("This link has expired");
+  });
+
+  it("says to ask for a fresh link when the one that ran out was sent to nobody", async () => {
+    await open({ [`GET ${LINK}`]: expired("") });
+    expect(wrapper!.findAll(".card-body > p").at(-1)!.text()).toBe(
+      "The invoice is still there. Ask whoever gave you this link for a fresh one.",
+    );
+    expect(wrapper!.find(".card button").exists()).toBe(false);
+  });
+
+  it("reads a refusal that does not say what it should as plainly as it can", async () => {
+    await open({
+      [`GET ${LINK}`]: () =>
+        json({ error: "This link has expired.", code: "link_expired", details: { number: 4 } }, 410),
+    });
+    expect(wrapper!.get(".card-body > p").text()).toBe(
+      "The link to invoice  stopped working on . Links in emails work for 90 days.",
+    );
+    expect(wrapper!.find(".card button").exists()).toBe(false);
+  });
+
+  it("is the not-found page, at the address asked for, for a link that opens nothing", async () => {
+    const router = await open(
+      { "GET /links/nope": () => json({ error: "There is no such link.", code: "not_found" }, 404) },
+      "/i/nope?utm=mail#token=x",
+    );
+    expect(router.currentRoute.value.name).toBe("not-found");
+    expect(router.currentRoute.value.fullPath).toBe("/i/nope?utm=mail#token=x");
+    expect(wrapper!.text()).toBe("Page not found");
+  });
+
+  it("says when the invoice could not be read", async () => {
+    await open({
+      [`GET ${LINK}`]: () => json({ error: "The database is not answering.", code: "internal_error" }, 500),
+    });
+    expect(wrapper!.get(".alert-danger").text()).toBe("The database is not answering.");
+    expect(useTitleStore().own).toBe("");
+  });
+
+  it("opens the invoice another link names, and leaves an answer for the link before it where it is", async () => {
+    let first: (r: Response) => void = () => {};
+    const router = await open({
+      [`GET ${LINK}`]: () => new Promise<Response>((resolve) => (first = resolve)) as unknown as Response,
+      "GET /links/5-Zx9": openedInvoice({ number: "INV-2026-0005" }),
+    });
+    await router.push("/i/5-Zx9");
+    await flushPromises();
+    first(json(openedInvoice()));
+    await flushPromises();
+    expect(wrapper!.get("article").attributes("aria-label")).toBe("Invoice INV-2026-0005");
+  });
+
+  it("leaves a refusal for the link before it where it is", async () => {
+    let first: (r: Response) => void = () => {};
+    const router = await open({
+      [`GET ${LINK}`]: () => new Promise<Response>((resolve) => (first = resolve)) as unknown as Response,
+      "GET /links/5-Zx9": openedInvoice({ number: "INV-2026-0005" }),
+    });
+    await router.push("/i/5-Zx9");
+    await flushPromises();
+    first(expired("d•••a@harborpine.example")());
+    await flushPromises();
+    expect(wrapper!.find(".bc-entry-icon").exists()).toBe(false);
+    expect(wrapper!.get("article").attributes("aria-label")).toBe("Invoice INV-2026-0005");
+  });
+});

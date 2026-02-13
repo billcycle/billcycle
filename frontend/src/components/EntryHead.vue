@@ -2,7 +2,7 @@
 <script setup lang="ts">
 // The head of a card in the bare shell that says how things stand rather than asking for anything, as getting in and the
 // system pages draw it: a mark in a circle, in its tone, over the title, and a line under it when there is one (sub).
-defineProps<{ icon: string; tone: "warning" | "success" | "danger"; title: string; sub?: string }>();
+defineProps<{ icon: string; tone: "primary" | "warning" | "success" | "danger"; title: string; sub?: string }>();
 </script>
 
 <template>

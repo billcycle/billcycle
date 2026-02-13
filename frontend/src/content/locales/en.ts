@@ -54,6 +54,28 @@ export const en = {
     },
     askAnAdmin: "An Admin can change your role.",
   },
+  // An invoice opened from the link in its email, without signing in, and the page a link that has run out opens.
+  links: {
+    bar: "Opened from your email link",
+    // The tab's title: "Invoice INV-2026-0142".
+    title: "Invoice {number}",
+    amountDue: "Amount due",
+    overdue: "Overdue",
+    nothingOwed: "Nothing owed",
+    due: "Due {date}",
+    wasDue: "Was due {date}, {n} days ago. | Was due {date}, {n} day ago. | Was due {date}, {n} days ago.",
+    voided: "This invoice was voided, so nothing is owed on it.",
+    safe: "This link opens this invoice only, so it is safe to forward to whoever pays.",
+    // A link that has run out: which invoice it opened, when it stopped, and where a fresh one would go, masked.
+    expired: "This link has expired",
+    stopped: "The link to invoice {number} stopped working on {date}. Links in emails work for 90 days.",
+    still: "The invoice is still there. We can email a fresh link to {address}, the address it was sent to.",
+    // A link staff copied, which was sent to nobody: nobody can be emailed a fresh one.
+    stillAsk: "The invoice is still there. Ask whoever gave you this link for a fresh one.",
+    renew: "Email me a new link",
+    renewed: "Check your email",
+    renewedBody: "A fresh link to invoice {number} is on its way to {address}. It works for 90 days.",
+  },
 
   // ---- admin's frame: the rail, the bar and the account menu
   admin: {

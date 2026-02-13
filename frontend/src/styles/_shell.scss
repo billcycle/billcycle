@@ -317,6 +317,37 @@ main:focus {
 .bc-bare-card > .card-body {
   padding: 28px;
 }
+// A document opened from an email, in the bare shell under its bar: the document and what can be done with it, side by
+// side, wider than a card.
+.bc-bare-doc {
+  width: 100%;
+  max-width: 1100px;
+  margin-top: 24px;
+}
+// The bar over a document opened from an email: the logo, and what the page is, across the window. Under it the bare
+// shell is as tall as what is left of the window, so that its foot is still at the bottom of a short page.
+.bc-wrap {
+  max-width: 1168px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+.bc-ptop {
+  border-bottom: 1px solid var(--bs-border-color);
+  background: var(--bc-surface);
+}
+.bc-ptop .bc-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 64px;
+}
+.bc-ptop .bc-logo {
+  margin-right: 18px;
+}
+.bc-bare.under-bar {
+  min-height: calc(100vh - 65px);
+  min-height: calc(100dvh - 65px);
+}
 .bc-bare-foot {
   display: flex;
   flex-wrap: wrap;
@@ -343,6 +374,9 @@ main:focus {
   }
   .bc-bare-card > .card-body {
     padding: 20px;
+  }
+  .bc-wrap {
+    padding: 0 14px;
   }
 }
 

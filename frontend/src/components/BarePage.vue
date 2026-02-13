@@ -22,7 +22,13 @@ import { useBusinessStore } from "@/stores/business";
 //             own ways in
 // Until the business has a name, every foot says which BillCycle this is. The colour mode follows the line as a single
 // button (ThemeMenu), since every page keeps it within reach.
-const props = withDefaults(defineProps<{ foot?: "contact" | "version" | "business" }>(), { foot: "contact" });
+//
+// A document opened from an email has a bar across the top instead of the logo over the card (bar): the logo, and what
+// the page is, the words bar gives. The drawing's Sign in on the bar joins with the customer's sign-in.
+const props = withDefaults(defineProps<{ foot?: "contact" | "version" | "business"; bar?: string }>(), {
+  foot: "contact",
+  bar: "",
+});
 
 const business = useBusinessStore();
 onMounted(() => void business.load());
@@ -43,9 +49,17 @@ const line = computed(() => {
 </script>
 
 <template>
-  <div class="bc-bare">
+  <header v-if="bar" class="bc-ptop">
+    <div class="bc-wrap">
+      <RouterLink to="/" class="d-inline-flex" :aria-label="app.name"><BaseLogo /></RouterLink>
+      <div class="ms-auto d-flex align-items-center gap-2">
+        <span class="small text-body-secondary d-none d-md-inline">{{ bar }}</span>
+      </div>
+    </div>
+  </header>
+  <div class="bc-bare" :class="{ 'under-bar pt-4': bar }">
     <!-- A flex box, so that the logo's own box is the link's, with no line of text round it to make it taller. -->
-    <RouterLink to="/" class="d-inline-flex" :aria-label="app.name"><BaseLogo class="lg" /></RouterLink>
+    <RouterLink v-if="!bar" to="/" class="d-inline-flex" :aria-label="app.name"><BaseLogo class="lg" /></RouterLink>
     <main id="main" class="bc-bare-main" tabindex="-1"><slot /></main>
     <footer class="bc-bare-foot">
       <span v-if="line">{{ line }}</span>
