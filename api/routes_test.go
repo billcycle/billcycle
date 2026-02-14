@@ -65,6 +65,7 @@ func TestRouteTable(t *testing.T) {
 	want := []string{
 		"DELETE /api/v1/admin/customers/:slug/archive",
 		"DELETE /api/v1/admin/invoices/drafts/:id",
+		"DELETE /api/v1/admin/invoices/drafts/:id/schedule",
 		"DELETE /api/v1/admin/products/:slug/archive",
 		"DELETE /api/v1/admin/profile/sessions",
 		"DELETE /api/v1/admin/profile/sessions/:id",
@@ -84,6 +85,7 @@ func TestRouteTable(t *testing.T) {
 		"GET /api/v1/admin/customers/choices",
 		"GET /api/v1/admin/emails",
 		"GET /api/v1/admin/emails/:id",
+		"GET /api/v1/admin/emails/coming-up",
 		"GET /api/v1/admin/home",
 		"GET /api/v1/admin/invoices",
 		"GET /api/v1/admin/invoices/:number",
@@ -121,6 +123,7 @@ func TestRouteTable(t *testing.T) {
 		"POST /api/v1/admin/invoices",
 		"POST /api/v1/admin/invoices/:number/link",
 		"POST /api/v1/admin/invoices/:number/send",
+		"POST /api/v1/admin/invoices/drafts/:id/schedule",
 		"POST /api/v1/admin/invoices/drafts/:id/send",
 		"POST /api/v1/admin/invoices/work-out",
 		"POST /api/v1/admin/password-resets",

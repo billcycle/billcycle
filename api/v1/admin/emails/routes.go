@@ -15,8 +15,10 @@ package emails
 
 import "github.com/gin-gonic/gin"
 
-// RegisterRoutes adds Emails. see may read every email and its tries.
+// RegisterRoutes adds Emails. see may read every email and its tries, and
+// what is coming up.
 func RegisterRoutes(see *gin.RouterGroup, h *Handler) {
 	see.GET("/emails", h.getEmails)
+	see.GET("/emails/coming-up", h.getComingUp)
 	see.GET("/emails/:id", h.getEmail)
 }

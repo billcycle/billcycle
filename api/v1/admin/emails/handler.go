@@ -18,20 +18,58 @@
 package emails
 
 import (
+	"context"
 	"time"
 
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/mail"
 )
 
+// comingUpWithin is how far ahead Coming up looks, as the drawing has it:
+// "the next 14 days".
+const comingUpWithin = 14 * 24 * time.Hour
+
+// Scheduled is where Coming up finds the invoices scheduled to be sent, and
+// writes when each goes where the business is (services/invoices).
+type Scheduled interface {
+	ComingUp(ctx context.Context, within time.Duration) ([]invoices.Upcoming, error)
+	Local(t time.Time) string
+}
+
 // Handler serves Emails.
 type Handler struct {
-	mail *mail.Service
+	mail      *mail.Service
+	scheduled Scheduled
 }
 
 // NewHandler returns the handler.
-func NewHandler(m *mail.Service) *Handler { return &Handler{mail: m} }
+func NewHandler(m *mail.Service, s Scheduled) *Handler { return &Handler{mail: m, scheduled: s} }
+
+// comingUpResponse is something BillCycle will send in the next 14 days, as
+// Coming up lists it: what it is (Kind), when it goes, as a moment and as a
+// day and time where the business is (2026-12-09T08:00), and how many emails
+// it sends. So far that is only invoice, a draft scheduled to be sent, with
+// the draft it sends (DraftID), who it is to, what it is for and what it
+// comes to; reminders and subscriptions join as they are built.
+type comingUpResponse struct {
+	Kind     string           `json:"kind"`
+	SendAt   time.Time        `json:"send_at"`
+	Local    string           `json:"local"`
+	Emails   int              `json:"emails"`
+	DraftID  uint64           `json:"draft_id"`
+	Customer customerResponse `json:"customer"`
+	Title    string           `json:"title"`
+	Total    int64            `json:"total"`
+	Currency string           `json:"currency"`
+}
+
+// customerResponse is who something is to, by the slug their page is at.
+type customerResponse struct {
+	Slug string `json:"slug"`
+	Name string `json:"name"`
+}
 
 // emailResponse is one email as Emails lists it.
 type emailResponse struct {
