@@ -15,6 +15,8 @@ import {
   monthAndYear,
   shortDay,
   timeOfDay,
+  wallTime,
+  weekday,
 } from "@/utils/dates";
 import { safeNext } from "@/utils/links";
 
@@ -78,6 +80,24 @@ describe("times as the pages write them", () => {
     expect(fromToday("2027-02-05", today)).toBe("in 8 weeks");
     expect(fromToday("2027-02-06", today)).toBe("in 2 months");
     expect(fromToday("2026-09-08", today)).toBe("3 months ago");
+  });
+
+  it("say a day and a time where the business is as they are written, with the year when it is not this year's", () => {
+    expect(wallTime("2026-12-09T08:00", now)).toBe("Wed, Dec 9, 8:00 AM");
+    expect(wallTime("2026-12-09T14:30", now)).toBe("Wed, Dec 9, 2:30 PM");
+    expect(wallTime("2027-01-08T08:00", now)).toBe("Fri, Jan 8, 2027, 8:00 AM");
+    // Eight on the morning the clocks go forward, and at half past one on the night they go back, read as eight and
+    // half past one wherever the browser is.
+    expect(wallTime("2027-03-14T08:00", now)).toBe("Sun, Mar 14, 2027, 8:00 AM");
+    expect(wallTime("2026-11-01T01:30", now)).toBe("Sun, Nov 1, 1:30 AM");
+  });
+
+  it("say the day of the week a day the server sends as a date alone falls on, wherever the browser is", () => {
+    expect(weekday("2026-12-13")).toBe(0);
+    expect(weekday("2026-12-14")).toBe(1);
+    expect(weekday("2026-12-08")).toBe(2);
+    expect(weekday("2026-12-19")).toBe(6);
+    expect(weekday("2028-02-29")).toBe(2);
   });
 
   it("say today and yesterday in words", () => {

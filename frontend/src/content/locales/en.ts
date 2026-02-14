@@ -668,7 +668,13 @@ export const en = {
       due: "Due",
       overdue: "Overdue",
       void: "Void",
+      // A draft waiting to be sent at a time chosen.
+      scheduled: "Scheduled",
     },
+    // Under a scheduled draft's badge, when it goes: "Sends Wed, Dec 9, 8:00 AM"; and under a draft that could not be
+    // sent as scheduled, that it was not.
+    sends: "Sends {when}",
+    notSent: "Not sent as scheduled",
     // Under an overdue invoice's due day: "12 days late".
     daysLate: "{n} days late | {n} day late | {n} days late",
     none: "No invoices yet",
@@ -699,6 +705,16 @@ export const en = {
     deleteBody: "It has no number yet, so no number is skipped. Activity keeps a line saying it was deleted.",
     keep: "Keep it",
     deleted: "Draft deleted.",
+    // A draft scheduled to be sent, over its form: "Sends Wed, Dec 9, 8:00 AM. To billing@kestrel.example, as Sam Ortiz
+    // scheduled it. …"
+    scheduledHead: "Sends {when}.",
+    scheduledMore: "To {to}, as {name} scheduled it. Until then it stays as it is: cancel the send to change it.",
+    cancelSend: "Cancel the send",
+    unscheduled: "The send is cancelled, and the draft can be changed again.",
+    // A draft that could not be sent as scheduled, with why: "Not sent as scheduled, Wed, Dec 9, 8:00 AM. Kestrel Law is
+    // archived: bring them back to send them an invoice."
+    notSentHead: "Not sent as scheduled, {when}.",
+    dismiss: "Dismiss",
     // Bill to.
     billTo: "Bill to",
     customerLabel: "Customer",
@@ -794,6 +810,9 @@ export const en = {
     // "In English and US dollars, as set for Kestrel Law".
     readyLanguage: "In {language} and {currency}, as set for {name}",
     readyNumber: "Takes the number {number}",
+    // For a draft scheduled to be sent, which takes its number when it goes: "Sends Wed, Dec 9, 8:00 AM, with the next
+    // number: INV-2026-0142 as things stand".
+    readySends: "Sends {when}, with the next number: {number} as things stand",
     // The send window, from the editor and from an invoice sent.
     sending: {
       title: "Send the invoice to {name}",
@@ -813,6 +832,27 @@ export const en = {
       send: "Send invoice",
       // After it is sent: "Sent INV-2026-0142 to billing@kestrel.example."
       sent: "Sent {number} to {to}.",
+      // Send later, and its menu: tomorrow morning and Monday morning, each at eight where the business is, under it the
+      // day and time it is ("Wed, Dec 9, 8:00 AM"); and a day and a time chosen in the window.
+      later: "Send later",
+      tomorrow: "Tomorrow morning",
+      monday: "Monday morning",
+      choose: "Choose a day and time…",
+      day: "Day",
+      time: "Time",
+      // Under the day and the time chosen: "Eastern time, where the business is."
+      zoneHelp: "{zone} time, where the business is.",
+      zoneHelpOther: "In the {zone} time zone, where the business is.",
+      sendNow: "Send it now instead",
+      schedule: "Schedule",
+      // A draft sent later takes the next number when it goes, which may not be the one it would take now.
+      laterNote:
+        "It takes the next number when it goes: {number}, unless another invoice is sent first. The email names the number it takes.",
+      // Opened on a draft scheduled already: "Scheduled to be sent Wed, Dec 9, 8:00 AM. …"
+      scheduledNote:
+        "Scheduled to be sent {when}. Sending it now gives it the number {number} and calls off the send; Send later chooses another time.",
+      // Once scheduled: "Scheduled to be sent Wed, Dec 9, 8:00 AM, to billing@kestrel.example."
+      scheduled: "Scheduled to be sent {when}, to {to}.",
     },
     // An invoice sent, on its own page.
     view: {

@@ -1,7 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 // Invoices for the tests of the invoice pages, as the API sends them.
 
-import type { Billed, Choices, CustomerRef, Draft, InvoicePage, Listed, Sent, Worked } from "@/features/invoices/api";
+import type {
+  Billed,
+  Choices,
+  CustomerRef,
+  Draft,
+  InvoicePage,
+  Listed,
+  Schedule,
+  Sent,
+  Worked,
+} from "@/features/invoices/api";
 import type { Opened } from "@/features/links/api";
 import type { Product } from "@/features/products/api";
 
@@ -20,6 +30,7 @@ export const listedDraft: Listed = {
   currency: "USD",
   total: 103869,
   updated_at: "2026-12-07T16:00:00Z",
+  schedule: null,
 };
 
 // listedSent is an invoice sent to Kestrel Law, without a title, and due.
@@ -34,6 +45,7 @@ export const listedSent: Listed = {
   currency: "USD",
   total: 62000,
   updated_at: "2026-11-30T15:00:00Z",
+  schedule: null,
 };
 
 // listedOverdue is an invoice sent to Harbor & Pine Dental that was due on November 19, nineteen days before the list's
@@ -49,6 +61,7 @@ export const listedOverdue: Listed = {
   currency: "USD",
   total: 50000,
   updated_at: "2026-10-20T15:00:00Z",
+  schedule: null,
 };
 
 // listedVoid is an invoice sent to Kestrel Law and voided, which owes nothing.
@@ -63,6 +76,7 @@ export const listedVoid: Listed = {
   currency: "USD",
   total: 45000,
   updated_at: "2026-12-02T15:00:00Z",
+  schedule: null,
 };
 
 // invoicePage is a page of invoices as the list sends it, counted as the server counts them with no filters.
@@ -89,6 +103,7 @@ export function invoicePage(items: Listed[], more: Partial<InvoicePage> = {}): I
 // choices are what the editor offers a business in Vermont that bills in US dollars, by where each customer is.
 export const choices: Choices = {
   today: "2026-12-08",
+  time_zone: "America/New_York",
   next_number: "INV-2026-0002",
   currency: "USD",
   terms: [0, 7, 15, 30, 45, 60],
@@ -168,7 +183,22 @@ export const draft: Draft = {
   created_by: "Sam Ortiz",
   created_at: "2026-12-07T16:00:00Z",
   updated_at: "2026-12-07T16:00:00Z",
+  schedule: null,
 };
+
+// schedule is the draft's send, as Sam Ortiz scheduled it for eight tomorrow morning where the business is, in Vermont,
+// to both of its addresses: waiting to be made, unless more says it could not be.
+export function schedule(more: Partial<Schedule> = {}): Schedule {
+  return {
+    send_at: "2026-12-09T13:00:00Z",
+    local: "2026-12-09T08:00",
+    scheduled_by: "Sam Ortiz",
+    to: ["billing@harborpine.example", "dana@harborpine.example"],
+    failed_at: null,
+    problem: "",
+    ...more,
+  };
+}
 
 // worked is what the server works out for lines and taxes given in amounts: each line's amount, and the totals.
 export function worked(lines: number[], more: Partial<Worked> = {}): Worked {

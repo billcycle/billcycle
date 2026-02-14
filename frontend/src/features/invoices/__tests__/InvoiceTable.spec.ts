@@ -8,7 +8,7 @@ import type { Listed } from "@/features/invoices/api";
 import InvoiceTable from "@/features/invoices/components/InvoiceTable.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 
-import { listedDraft, listedOverdue, listedSent, listedVoid } from "./invoices";
+import { listedDraft, listedOverdue, listedSent, listedVoid, schedule } from "./invoices";
 
 // The days are said as this year's, which leaves the year out, on the day the list's today is.
 beforeEach(() => vi.setSystemTime(new Date(2026, 11, 8, 12, 0)));
@@ -113,6 +113,20 @@ describe("a list of invoices", () => {
       "overdue",
       "",
     ]);
+  });
+
+  it("badges a draft scheduled to be sent so, with when it goes, and says of one that could not be sent", async () => {
+    const problem = "Harbor & Pine Dental is archived: bring them back to send them an invoice.";
+    await open([
+      { ...listedDraft, schedule: schedule() },
+      { ...listedDraft, id: 5, schedule: schedule({ failed_at: "2026-12-09T13:00:00Z", problem }) },
+    ]);
+    expect(cells(0)[6]).toBe("ScheduledSends Wed, Dec 9, 8:00 AM");
+    expect(cells(1)[6]).toBe("DraftNot sent as scheduled");
+    const [scheduled, failed] = wrapper!.findAll("tbody tr");
+    expect(scheduled!.get(".bc-badge").attributes("data-tone")).toBe("accent");
+    expect(failed!.get(".bc-badge").attributes("data-tone")).toBeUndefined();
+    expect(failed!.get(".bc-cell-sub.text-danger").text()).toBe("Not sent as scheduled");
   });
 
   it("says no days late without the business's today, and one day late on the day after the due day", async () => {

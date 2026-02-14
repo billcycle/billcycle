@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-utils";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/api/http";
-import type { Email, Outgoing, Sent } from "@/features/invoices/api";
+import type { Draft, Email, Later, Outgoing, Sent } from "@/features/invoices/api";
 import SendModal from "@/features/invoices/components/SendModal.vue";
 
-import { sentInvoice } from "./invoices";
+import { draft, schedule, sentInvoice } from "./invoices";
 
 let wrapper: VueWrapper | null = null;
 afterEach(() => {
@@ -42,26 +42,53 @@ const feedback = () =>
     .findAll(".invalid-feedback")
     .map((f) => f.text());
 
+// What the editor gives the window to send a draft later, as Opening's later changes it: a business in New York, on
+// Tuesday, December 8, with the draft due on December 22 and not scheduled yet, scheduled as the server answers.
+interface LaterGiven {
+  today: string;
+  timeZone: string;
+  dueOn: string;
+  sendsAt: string;
+  schedule: (l: Later) => Promise<Draft>;
+}
 interface Opening {
   load?: () => Promise<Email>;
   send?: (o: Outgoing) => Promise<Sent>;
   again?: boolean;
+  later?: Partial<LaterGiven>;
 }
 async function open({
   load = () => Promise.resolve(email),
   send = () => Promise.resolve(sentInvoice()),
   again,
+  later,
 }: Opening = {}) {
   const loads = vi.fn(load);
   const sends = vi.fn(send);
+  const schedules = vi.fn(later?.schedule ?? (() => Promise.resolve({ ...draft, schedule: schedule() })));
+  const given: LaterGiven | undefined = later && {
+    today: "2026-12-08",
+    timeZone: "America/New_York",
+    dueOn: "2026-12-22",
+    sendsAt: "",
+    ...later,
+    schedule: schedules,
+  };
   wrapper = mount(SendModal, {
-    props: { open: false, customer: "Harbor & Pine Dental", load: loads, send: sends, ...(again ? { again } : {}) },
+    props: {
+      open: false,
+      customer: "Harbor & Pine Dental",
+      load: loads,
+      send: sends,
+      ...(again ? { again } : {}),
+      ...(given ? { later: given } : {}),
+    },
     attachTo: document.body,
   });
   const shown = once(win().element, "shown.bs.modal");
   await wrapper.setProps({ open: true });
   await shown;
-  return { w: wrapper, loads, sends };
+  return { w: wrapper, loads, sends, schedules };
 }
 async function submit(closes = true): Promise<void> {
   const hidden = closes ? once(win().element, "hidden.bs.modal") : null;
@@ -284,5 +311,254 @@ describe("the send window", () => {
     release(email);
     await flushPromises();
     expect(win().find("textarea").exists()).toBe(false);
+  });
+});
+
+describe("sending later", () => {
+  // Days are said as this year's, which leaves the year out, so the clock is held at a day in the year they are of.
+  beforeEach(() => vi.setSystemTime(new Date(2026, 11, 8, 12, 0)));
+  afterEach(() => vi.useRealTimers());
+
+  const footer = () =>
+    win()
+      .findAll(".modal-footer > button, .modal-footer > .dropdown > button")
+      .map((b) => b.text());
+  const items = () => win().findAll(".modal-footer .dropdown-item");
+  // The menu, each time in it after what it is: "Tomorrow morning · Wed, Dec 9, 8:00 AM".
+  const menu = () =>
+    items().map((i) =>
+      i.findAll("span").length > 0
+        ? i
+            .findAll("span")
+            .map((s) => s.text())
+            .join(" · ")
+        : i.text(),
+    );
+  const item = (words: string) => items().find((i) => i.text().startsWith(words))!;
+  const day = () => win().get<HTMLInputElement>('input[type="date"]');
+  const time = () => win().get<HTMLInputElement>('input[type="time"]');
+  // reopen is the window opened again, given other things.
+  async function reopen(opening: Opening) {
+    wrapper!.unmount();
+    wrapper = null;
+    return open(opening);
+  }
+
+  it("offers tomorrow morning and Monday morning, at eight where the business is, or a day and a time", async () => {
+    await open({ later: {} });
+    expect(footer()).toEqual(["Cancel", "Send later", "Send invoice"]);
+    const toggle = win().get('.modal-footer [data-bs-toggle="dropdown"]');
+    expect(toggle.classes()).toContain("btn-outline-secondary");
+    expect(toggle.find(".bi-chevron-down").exists()).toBe(true);
+    expect(menu()).toEqual([
+      "Tomorrow morning · Wed, Dec 9, 8:00 AM",
+      "Monday morning · Mon, Dec 14, 8:00 AM",
+      "Choose a day and time…",
+    ]);
+    expect(win().findAll(".dropdown-divider")).toHaveLength(1);
+  });
+
+  it("schedules the email as it was changed from the menu, and says so once the window has closed", async () => {
+    const done = { ...draft, schedule: schedule() };
+    const { w, sends, schedules } = await open({ later: { schedule: () => Promise.resolve(done) } });
+    await subject().setValue("Invoice INV-2026-0004 from Fjord Works");
+    const hidden = once(win().element, "hidden.bs.modal");
+    await item("Tomorrow morning").trigger("click");
+    await flushPromises();
+    expect(schedules).toHaveBeenCalledWith({
+      to: email.to,
+      subject: "Invoice INV-2026-0004 from Fjord Works",
+      message: email.message,
+      number: "INV-2026-0004",
+      at: "2026-12-09T08:00",
+    });
+    expect(sends).not.toHaveBeenCalled();
+    // Not until the window has gone.
+    expect(w.emitted("scheduled")).toBeUndefined();
+    await hidden;
+    expect(w.emitted("scheduled")).toEqual([[done]]);
+    expect(w.emitted("sent")).toBeUndefined();
+  });
+
+  it("offers Monday morning as tomorrow's on a Sunday, and as next week's on a Monday", async () => {
+    await open({ later: { today: "2026-12-13" } });
+    expect(menu()).toEqual(["Tomorrow morning · Mon, Dec 14, 8:00 AM", "Choose a day and time…"]);
+    await reopen({ later: { today: "2026-12-14" } });
+    expect(menu()).toEqual([
+      "Tomorrow morning · Tue, Dec 15, 8:00 AM",
+      "Monday morning · Mon, Dec 21, 8:00 AM",
+      "Choose a day and time…",
+    ]);
+  });
+
+  it("offers no time after the invoice falls due, and no Send later once it is due, or for an invoice sent", async () => {
+    await open({ later: { dueOn: "2026-12-09" } });
+    expect(menu()).toEqual(["Tomorrow morning · Wed, Dec 9, 8:00 AM", "Choose a day and time…"]);
+    await reopen({ later: { dueOn: "2026-12-08" } });
+    expect(menu()).toEqual(["Choose a day and time…"]);
+    expect(win().find(".dropdown-divider").exists()).toBe(false);
+    await reopen({ later: { dueOn: "2026-12-07" } });
+    expect(footer()).toEqual(["Cancel", "Send invoice"]);
+    await reopen({ again: true, later: {} });
+    expect(footer()).toEqual(["Cancel", "Send invoice"]);
+  });
+
+  it("chooses a day and a time where the business is, and schedules the email for then", async () => {
+    const { schedules, sends } = await open({ later: {} });
+    await item("Choose a day and time").trigger("click");
+    await flushPromises();
+    expect(
+      win()
+        .findAll("label")
+        .map((l) => l.text()),
+    ).toEqual(["To", "Subject", "Message", "Day", "Time"]);
+    expect(day().element.value).toBe("2026-12-09");
+    expect(day().attributes("min")).toBe("2026-12-08");
+    expect(day().attributes("max")).toBe("2026-12-22");
+    expect(time().element.value).toBe("08:00");
+    expect(document.activeElement).toBe(day().element);
+    const help = win().get(`[id="${day().attributes("aria-describedby")}"]`);
+    expect(help.text()).toBe("Eastern time, where the business is.");
+    expect(time().attributes("aria-describedby")).toBe(help.attributes("id"));
+    expect(win().get(".alert-info").text()).toBe(
+      "It takes the next number when it goes: INV-2026-0004, unless another invoice is sent first. The email names the number it takes.",
+    );
+    expect(footer()).toEqual(["Cancel", "Schedule"]);
+    expect(win().find('.modal-footer button[type="submit"] .bi-clock').exists()).toBe(true);
+
+    await day().setValue("2026-12-10");
+    await time().setValue("14:30");
+    await submit();
+    expect(schedules).toHaveBeenCalledWith(
+      expect.objectContaining({ at: "2026-12-10T14:30", number: "INV-2026-0004" }),
+    );
+    expect(sends).not.toHaveBeenCalled();
+  });
+
+  it("names a time zone with no everyday name by its own name", async () => {
+    await open({ later: { timeZone: "Europe/Dublin" } });
+    await item("Choose a day and time").trigger("click");
+    await flushPromises();
+    expect(win().get("fieldset .form-text").text()).toBe("In the Europe/Dublin time zone, where the business is.");
+  });
+
+  it("puts a time from the menu that the server refuses in the fields, with why, until the time is changed", async () => {
+    const after =
+      "That is after the invoice is due, on Wednesday, December 23: choose an earlier day, or give it longer to pay.";
+    const { w } = await open({ later: { schedule: () => Promise.reject(refused(after, "at")) } });
+    await item("Monday morning").trigger("click");
+    await flushPromises();
+    expect(day().element.value).toBe("2026-12-14");
+    expect(time().element.value).toBe("08:00");
+    expect(feedback()).toEqual([after]);
+    expect(day().classes()).toContain("is-invalid");
+    expect(time().classes()).toContain("is-invalid");
+    expect(w.emitted("scheduled")).toBeUndefined();
+    expect(win().element.classList.contains("show")).toBe(true);
+    await time().setValue("07:00");
+    expect(feedback()).toEqual([]);
+  });
+
+  it("says what the server refused of the email under its field, and anything else under the fields", async () => {
+    let refusal = refused("Give it a subject.", "subject");
+    await open({ later: { schedule: () => Promise.reject(refusal) } });
+    await item("Tomorrow morning").trigger("click");
+    await flushPromises();
+    expect(feedback()).toEqual(["Give it a subject."]);
+    expect(win().find("fieldset").exists()).toBe(false);
+    refusal = refused("Add a line to the invoice before sending it.", "lines");
+    await item("Tomorrow morning").trigger("click");
+    await flushPromises();
+    expect(win().get(".alert-danger").text()).toBe("Add a line to the invoice before sending it.");
+    expect(feedback()).toEqual([]);
+  });
+
+  it("sends it now instead, putting the fields away and what was said of their time", async () => {
+    const { schedules, sends } = await open({
+      later: { schedule: () => Promise.reject(refused("That time has passed: choose a later one.", "at")) },
+    });
+    await item("Choose a day and time").trigger("click");
+    await submit(false);
+    expect(feedback()).toEqual(["That time has passed: choose a later one."]);
+    await win().get("fieldset .btn-link").trigger("click");
+    expect(win().find("fieldset").exists()).toBe(false);
+    expect(feedback()).toEqual([]);
+    expect(win().find(".alert-danger").exists()).toBe(false);
+    expect(footer()).toEqual(["Cancel", "Send later", "Send invoice"]);
+    await submit();
+    expect(schedules).toHaveBeenCalledTimes(1);
+    expect(sends).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a refusal of something else when it sends it now instead", async () => {
+    await open({ later: { schedule: () => Promise.reject(refused("Give it a subject.", "subject")) } });
+    await item("Choose a day and time").trigger("click");
+    await submit(false);
+    await win().get("fieldset .btn-link").trigger("click");
+    expect(feedback()).toEqual(["Give it a subject."]);
+  });
+
+  it("says when a draft scheduled already goes, and chooses from that time", async () => {
+    await open({ later: { sendsAt: "2026-12-11T09:30" } });
+    expect(win().get(".alert-info").text()).toBe(
+      "Scheduled to be sent Fri, Dec 11, 9:30 AM. Sending it now gives it the number INV-2026-0004 and calls off the send; Send later chooses another time.",
+    );
+    await item("Choose a day and time").trigger("click");
+    await flushPromises();
+    expect(day().element.value).toBe("2026-12-11");
+    expect(time().element.value).toBe("09:30");
+  });
+
+  it("chooses from this morning for an invoice due today", async () => {
+    await open({ later: { dueOn: "2026-12-08" } });
+    await item("Choose a day and time").trigger("click");
+    await flushPromises();
+    expect(day().element.value).toBe("2026-12-08");
+    expect(time().element.value).toBe("08:00");
+  });
+
+  it("schedules once however often it is asked while scheduling", async () => {
+    let release: (d: Draft) => void = () => {};
+    const { schedules } = await open({
+      later: { schedule: () => new Promise<Draft>((resolve) => (release = resolve)) },
+    });
+    await item("Tomorrow morning").trigger("click");
+    expect(win().get<HTMLButtonElement>('[data-bs-toggle="dropdown"]').element.disabled).toBe(true);
+    expect(sendButton().element.disabled).toBe(true);
+    await item("Monday morning").trigger("click");
+    expect(schedules).toHaveBeenCalledTimes(1);
+    const hidden = once(win().element, "hidden.bs.modal");
+    release({ ...draft, schedule: schedule() });
+    await flushPromises();
+    await hidden;
+  });
+
+  it("schedules nothing before the email has come", async () => {
+    let release: (e: Email) => void = () => {};
+    const { schedules } = await open({ load: () => new Promise<Email>((resolve) => (release = resolve)), later: {} });
+    const toggle = () => win().get<HTMLButtonElement>('[data-bs-toggle="dropdown"]');
+    expect(toggle().element.disabled).toBe(true);
+    await item("Tomorrow morning").trigger("click");
+    await flushPromises();
+    expect(schedules).not.toHaveBeenCalled();
+    release(email);
+    await flushPromises();
+    expect(toggle().element.disabled).toBe(false);
+  });
+
+  it("starts again without the day and time each time it opens", async () => {
+    const { w } = await open({ later: {} });
+    await item("Choose a day and time").trigger("click");
+    await flushPromises();
+    const hidden = once(win().element, "hidden.bs.modal");
+    await win().get(".modal-footer button").trigger("click");
+    await hidden;
+    expect(w.emitted("scheduled")).toBeUndefined();
+    await w.setProps({ open: false });
+    const shown = once(win().element, "shown.bs.modal");
+    await w.setProps({ open: true });
+    await shown;
+    expect(win().find("fieldset").exists()).toBe(false);
+    expect(footer()).toEqual(["Cancel", "Send later", "Send invoice"]);
   });
 });

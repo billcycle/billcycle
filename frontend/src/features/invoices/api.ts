@@ -14,8 +14,22 @@ export interface CustomerRef {
 // a due invoice past its due day, worked out from the day rather than kept; or void.
 export type Standing = "draft" | "due" | "overdue" | "void";
 
+// Schedule is a draft's send set for later (scheduleResponse): when it goes, as a moment and as a day and time where
+// the business is (2026-12-09T08:00), which is how the pages write it, whatever the browser's zone; who scheduled it,
+// and the addresses its email goes to. One that could not be made says when it was found so, and why, in the words the
+// send was refused with; both are empty on one still waiting.
+export interface Schedule {
+  send_at: string;
+  local: string;
+  scheduled_by: string;
+  to: string[];
+  failed_at: string | null;
+  problem: string;
+}
+
 // Listed is an invoice as the list shows it (listedResponse). number is "" on a draft, which has none until it is
-// sent. The days are the business's, as 2026-12-31; the total is in minor units of the currency.
+// sent. The days are the business's, as 2026-12-31; the total is in minor units of the currency. A draft scheduled to
+// be sent has its schedule; null on any other.
 export interface Listed {
   id: number;
   number: string;
@@ -27,6 +41,7 @@ export interface Listed {
   currency: string;
   total: number;
   updated_at: string;
+  schedule: Schedule | null;
 }
 
 // Counts are how many invoices each tab holds with the list's period, customer and search, and how many are dated
@@ -156,6 +171,7 @@ export interface Draft {
   created_by: string;
   created_at: string;
   updated_at: string;
+  schedule: Schedule | null;
 }
 
 // Business is who an invoice is from, as Settings › General has it (businessResponse), and how it writes a date in
@@ -172,12 +188,14 @@ export interface Business {
 }
 
 // Choices are what the editor offers and the sheet prints, as the settings stand (choicesResponse): today, the day a
-// new invoice is dated; the number the next invoice sent takes; the currency a draft is in until it has a customer;
+// new invoice is dated, and the time zone it is the day in, which a send scheduled for later is chosen in; the number
+// the next invoice sent takes; the currency a draft is in until it has a customer;
 // the terms offered, and those a draft starts with before it has a customer; how tax is charged, and whether the
 // sheet shows each line's rate; the note on every invoice; who invoices are from; and the customers a draft can be to,
 // those on the lists.
 export interface Choices {
   today: string;
+  time_zone: string;
   next_number: string;
   currency: string;
   terms: number[];
@@ -207,6 +225,13 @@ export interface Outgoing {
   subject: string;
   message: string;
   number?: string;
+}
+
+// Later is the send window as it schedules a draft to be sent later (scheduleRequest): its email, the number it was
+// written for, and when it goes, as a day and time where the business is (2026-12-09T08:00). The number is not
+// checked: the draft takes whichever is next when it goes, and the email names that one where it named this.
+export interface Later extends Outgoing {
+  at: string;
 }
 
 // Billed is who a sent invoice was to, as it printed them, by the names the customer form gives them.
@@ -332,6 +357,17 @@ export function getDraftEmail(id: number, signal?: AbortSignal): Promise<Email> 
 // sendDraft numbers the draft and emails it to each address, and answers the invoice as its page shows it.
 export function sendDraft(id: number, email: Outgoing): Promise<Sent> {
   return call<Sent>("POST", `${draftPath(id)}/send`, email);
+}
+
+// scheduleDraft sets the draft to be sent later, or sets it again, and answers it with its scheduled send.
+export function scheduleDraft(id: number, later: Later): Promise<Draft> {
+  return call<Draft>("POST", `${draftPath(id)}/schedule`, later);
+}
+
+// unscheduleDraft lets the draft's scheduled send go, called off or let go once it could not be made, and answers the
+// draft.
+export function unscheduleDraft(id: number): Promise<Draft> {
+  return call<Draft>("DELETE", `${draftPath(id)}/schedule`);
 }
 
 export function getInvoice(number: string, signal?: AbortSignal): Promise<Sent> {
