@@ -1429,6 +1429,23 @@ export const en = {
     handledRefusedMore: "marked failed at once, with what the server answered.",
     handledLink: "A link that runs out first,",
     handledLinkMore: "such as a password reset's: marked failed when it does, since it would no longer work.",
+    // Coming up, under Waiting to send: what BillCycle will send in the next 14 days.
+    comingUp: "Coming up",
+    comingUpAbout: "What BillCycle will send in the next 14 days, as things stand today",
+    comingWhen: "When",
+    comingWhat: "What",
+    comingWho: "Who",
+    comingEmails: "Emails",
+    // What is coming up, by the kind the API gives.
+    coming: {
+      invoice: "Scheduled invoice",
+    },
+    // Who and what a scheduled invoice is: "Kestrel Law, Website redesign, $2,274.12".
+    comingInvoice: "{customer}, {title}, {total}",
+    comingInvoiceUntitled: "{customer}, {total}",
+    comingCount: "{n} emails | {n} email | {n} emails",
+    nothingComing: "Nothing coming up",
+    nothingComingMore: "An invoice scheduled to be sent waits here until it goes.",
     // An email's delivery record, opened beside the list.
     record: {
       to: "To",

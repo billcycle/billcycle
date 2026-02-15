@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { en } from "@/content/locales/en";
 import { usStates } from "@/content/places";
+import type { ComingUp } from "@/features/emails/api";
 import { periods } from "@/features/invoices/api";
 import { kinds, type TaxBy } from "@/features/products/api";
 import type { Device } from "@/features/profile/api";
@@ -10,11 +11,12 @@ import type { Area } from "@/features/team/api";
 import { roles, type Permission } from "@/stores/adminSession";
 import { modes } from "@/stores/theme";
 
-// Every device, area, permission and way of taxing the API names, as the pages type them. Each list is checked against
-// its type both ways: a name that is not one fails to compile, and so does a name added to the type and not here
-// (Every).
+// Every device, area, permission, way of taxing and kind of thing coming up the API names, as the pages type them. Each
+// list is checked against its type both ways: a name that is not one fails to compile, and so does a name added to the
+// type and not here (Every).
 const devices = ["computer", "phone", "tablet"] as const satisfies readonly Device[];
 const taxBys = ["location", "one_rate"] as const satisfies readonly TaxBy[];
+const comingKinds = ["invoice"] as const satisfies readonly ComingUp["kind"][];
 const areas = ["customers", "documents", "money", "work", "records", "settings"] as const satisfies readonly Area[];
 const permissions = [
   "customers.read",
@@ -50,7 +52,8 @@ const everyName: [
   Every<Area, typeof areas>,
   Every<Permission, typeof permissions>,
   Every<TaxBy, typeof taxBys>,
-] = [true, true, true, true];
+  Every<ComingUp["kind"], typeof comingKinds>,
+] = [true, true, true, true, true];
 
 // Every word is reached by a key, and a key with no words behind it shows the key itself on the page ("notFound.title")
 // with nothing but a console warning to say so. This finds such a key before anybody sees it: every key written in the
@@ -96,8 +99,8 @@ describe("the words", () => {
     expect(typeof words(`theme.${mode}`)).toBe("string");
   });
 
-  it("lists every device, area, permission and way of taxing there is", () => {
-    expect(everyName).toEqual([true, true, true, true]);
+  it("lists every device, area, permission, way of taxing and kind of thing coming up there is", () => {
+    expect(everyName).toEqual([true, true, true, true, true]);
   });
 
   it.each(roles)("each family a role puts together has words in English for %s", (role) => {
@@ -233,6 +236,11 @@ describe("the words", () => {
     "invoices.draftSubUntitled",
   ])("%s, which Invoices puts together, has words in English", (key) => {
     expect(typeof words(key), key).toBe("string");
+  });
+
+  // Coming up, on Emails, says what will be sent by the kind the API names it (services/invoices).
+  it.each(comingKinds)("emails.coming.%s, which Coming up puts together, has words in English", (kind) => {
+    expect(typeof words(`emails.coming.${kind}`)).toBe("string");
   });
 
   // Invoices & quotes says the paper by the choices the server offers (services/settings).

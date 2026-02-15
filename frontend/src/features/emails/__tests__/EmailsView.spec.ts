@@ -5,7 +5,7 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { json, lee, sam } from "@/__tests__/staff";
 import BasePager from "@/components/BasePager.vue";
-import type { Email, EmailPage, EmailRecord } from "@/features/emails/api";
+import type { ComingUp, Email, EmailPage, EmailRecord } from "@/features/emails/api";
 import EmailsView from "@/features/emails/EmailsView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 
@@ -106,11 +106,18 @@ const page = (items: Email[], more: Partial<EmailPage> = {}): EmailPage => ({
 });
 const everything = page([waiting, given, sent]);
 
-// serve answers the page's calls as the server would: the list with list (or what list makes of the call's query), and
-// each email by its id.
-function serve(list: EmailPage | ((query: URLSearchParams) => EmailPage), byId: Record<number, EmailRecord> = records) {
+// serve answers the page's calls as the server would: the list with list (or what list makes of the call's query),
+// each email by its id, and what is coming up with coming, nothing unless it says.
+function serve(
+  list: EmailPage | ((query: URLSearchParams) => EmailPage),
+  byId: Record<number, EmailRecord> = records,
+  coming: ComingUp[] | (() => Response) = [],
+) {
   fetchMock.mockImplementation(async (input) => {
     const url = new URL(String(input), "http://billcycle.test");
+    if (url.pathname === "/api/v1/admin/emails/coming-up") {
+      return typeof coming === "function" ? coming() : json({ items: coming });
+    }
     const id = /^\/api\/v1\/admin\/emails\/(\d+)$/.exec(url.pathname)?.[1];
     if (id === undefined) {
       return json(typeof list === "function" ? list(url.searchParams) : list);
@@ -139,6 +146,7 @@ async function open(path = "/emails", me: Staff = admin) {
     routes: [
       { path: "/emails", name: "admin-emails", component: EmailsView },
       { path: "/settings/mail", name: "admin-settings-mail", component: Blank },
+      { path: "/invoices/drafts/:id", name: "admin-invoice-draft", component: Blank },
     ],
   });
   await router.push(path);
@@ -285,7 +293,7 @@ describe("Emails", () => {
     const w = await open("/emails?status=queued");
     expect(tabs(w).map((tab) => tab.count)).toEqual(["3", null, "1"]);
     expect(w.find("table").exists()).toBe(false);
-    expect(w.find(".card-header .bc-sub").exists()).toBe(false);
+    expect(w.get(".card").find(".card-header .bc-sub").exists()).toBe(false);
     expect(w.get(".card .fw-semibold").text()).toBe("Nothing waiting to send");
     expect(w.get(".card .text-body-secondary").text()).toBe(
       "Every email has gone to the mail server. An email waits here only while the server cannot be reached, and is tried again after a minute, then every 5 minutes.",
@@ -542,5 +550,125 @@ describe("Emails", () => {
     await open("/emails?email=99");
     expect(panelTitle().textContent!.trim()).toBe("Email");
     expect(panel().querySelector(".alert-danger")!.textContent).toBe("There is no email 99.");
+  });
+});
+
+describe("Coming up", () => {
+  // Two invoices scheduled to be sent: one to Kestrel Law tomorrow morning, to one address, and one without a title to
+  // Harbor & Pine Dental on Monday, to two.
+  const kestrel: ComingUp = {
+    kind: "invoice",
+    send_at: "2026-12-08T13:00:00Z",
+    local: "2026-12-08T08:00",
+    emails: 1,
+    draft_id: 7,
+    customer: { slug: "kestrel-law", name: "Kestrel Law" },
+    title: "Website redesign",
+    total: 227_412,
+    currency: "USD",
+  };
+  const harbor: ComingUp = {
+    ...kestrel,
+    send_at: "2026-12-14T13:00:00Z",
+    local: "2026-12-14T08:00",
+    emails: 2,
+    draft_id: 9,
+    customer: { slug: "harbor-pine-dental", name: "Harbor & Pine Dental" },
+    title: "",
+    total: 50_000,
+  };
+  const card = (w: VueWrapper) => w.findAll(".card").find((c) => c.find("h2").text() === "Coming up")!;
+  // comingRows are Coming up's rows as they read: when, what (and who, for a phone), who, and how many emails.
+  const comingRows = (w: VueWrapper) =>
+    card(w)
+      .findAll("tbody tr")
+      .map((tr) => tr.findAll("td").map((td) => td.text()));
+  const comings = () =>
+    fetchMock.mock.calls.filter(([input]) => String(input).endsWith("/admin/emails/coming-up")).length;
+  const writer: Staff = { ...admin, permissions: [...admin.permissions, "documents.write"] };
+
+  it("lists under what waits what BillCycle will send in the next 14 days, each leading to its draft", async () => {
+    serve(page([], { counts: { all: 3, queued: 0, failed: 0 } }), records, [kestrel, harbor]);
+    const w = await open("/emails?status=queued", writer);
+    expect(w.findAll(".card-header h2").map((h) => h.text())).toEqual(["Waiting to send", "Coming up"]);
+    expect(card(w).get(".bc-sub").text()).toBe("What BillCycle will send in the next 14 days, as things stand today");
+    expect(
+      card(w)
+        .findAll("th")
+        .map((th) => th.text()),
+    ).toEqual(["When", "What", "Who", "Emails"]);
+    expect(comingRows(w)).toEqual([
+      [
+        "Tue, Dec 8, 8:00 AM",
+        "Scheduled invoiceKestrel Law, Website redesign, $2,274.12",
+        "Kestrel Law, Website redesign, $2,274.12",
+        "1 email",
+      ],
+      [
+        "Mon, Dec 14, 8:00 AM",
+        "Scheduled invoiceHarbor & Pine Dental, $500.00",
+        "Harbor & Pine Dental, $500.00",
+        "2 emails",
+      ],
+    ]);
+    expect(
+      card(w)
+        .findAll("tbody a")
+        .map((a) => a.attributes("href")),
+    ).toEqual(["/invoices/drafts/7", "/invoices/drafts/9"]);
+    expect(card(w).get("table").classes()).toContain("bc-rows-open");
+
+    // A click anywhere on a row opens its draft; one on the link is the link's own.
+    await card(w).findAll("tbody tr")[1]!.get("td").trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/invoices/drafts/9");
+  });
+
+  it("leaves a click on what it is to the link", async () => {
+    serve(page([]), records, [kestrel]);
+    const w = await open("/emails?status=queued", writer);
+    const push = vi.spyOn(router, "push");
+    await card(w).get("tbody a").trigger("click");
+    await flushPromises();
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(router.currentRoute.value.fullPath).toBe("/invoices/drafts/7");
+  });
+
+  it("opens no draft for a role that writes none", async () => {
+    serve(page([]), records, [kestrel]);
+    const w = await open("/emails?status=queued");
+    expect(card(w).find("tbody a").exists()).toBe(false);
+    expect(card(w).get("table").classes()).not.toContain("bc-rows-open");
+    await card(w).get("tbody td").trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/emails?status=queued");
+  });
+
+  it("says when nothing is coming up", async () => {
+    serve(page([]));
+    const w = await open("/emails?status=queued");
+    expect(card(w).find("table").exists()).toBe(false);
+    expect(card(w).get(".card-body .fw-semibold").text()).toBe("Nothing coming up");
+    expect(card(w).get(".card-body .small").text()).toBe("An invoice scheduled to be sent waits here until it goes.");
+  });
+
+  it("says when what is coming up could not be read", async () => {
+    serve(page([]), records, () => json({ error: "The database is not answering.", code: "internal" }, 500));
+    const w = await open("/emails?status=queued");
+    expect(card(w).get(".alert-danger").text()).toBe("The database is not answering.");
+  });
+
+  it("is read each time Outbox is opened, and not on the other tabs", async () => {
+    serve(everything);
+    await open();
+    expect(comings()).toBe(0);
+    await router.push("/emails?status=queued");
+    await flushPromises();
+    expect(comings()).toBe(1);
+    await router.push("/emails?status=failed");
+    await flushPromises();
+    await router.push("/emails?status=queued");
+    await flushPromises();
+    expect(comings()).toBe(2);
   });
 });

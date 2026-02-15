@@ -9,7 +9,8 @@ import BasePanel from "@/components/BasePanel.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
 import { useLoad } from "@/composables/useLoad";
-import { getEmail, getEmails, type EmailStatus as Status, type Filter } from "@/features/emails/api";
+import { getComingUp, getEmail, getEmails, type EmailStatus as Status, type Filter } from "@/features/emails/api";
+import ComingUpTable from "@/features/emails/components/ComingUpTable.vue";
 import EmailRecord from "@/features/emails/components/EmailRecord.vue";
 import EmailStatus from "@/features/emails/components/EmailStatus.vue";
 import EmailTable from "@/features/emails/components/EmailTable.vue";
@@ -21,9 +22,10 @@ import { useAdminSessionStore } from "@/stores/adminSession";
 // only Sent has: words in the subject, the address or the name, a kind, and how far back. The tab is in the address
 // (?status=), and so is an email opened beside the list (?email=).
 //
-// The drawing's Coming up (what the subscriptions and reminders will send) joins with them, and its Resend, Change the
-// address and Mark as handled with the first emails to customers, which are worth sending again. What an email said is
-// not kept, so there is no message to open.
+// Outbox also lists what is coming up: what BillCycle will send in the next 14 days, as things stand, read each time the
+// tab is opened. So far that is the invoices scheduled to be sent; what the subscriptions and reminders will send joins
+// with them. The drawing's Resend, Change the address and Mark as handled join with the first emails to customers,
+// which are worth sending again. What an email said is not kept, so there is no message to open.
 const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -89,6 +91,18 @@ watch([status, searched, kind, when], () => {
   }
 });
 watch(offset, () => void list.load());
+
+// What is coming up, read each time Outbox is opened.
+const comingUp = useLoad(() => getComingUp());
+watch(
+  status,
+  (now) => {
+    if (now === "queued") {
+      void comingUp.load();
+    }
+  },
+  { immediate: true },
+);
 
 const tabs = computed(() => {
   const counts = page.value?.counts;
@@ -200,27 +214,50 @@ function closed(): void {
     </div>
   </template>
 
-  <div v-else-if="status === 'queued' && page" class="card">
-    <div class="card-header">
-      <div class="min-w-0">
-        <h2>{{ t("emails.waiting") }}</h2>
-        <p v-if="page.total > 0" class="bc-sub">{{ t("emails.waitingAbout") }}</p>
-      </div>
-    </div>
-    <div v-if="page.total === 0" class="card-body">
-      <div class="d-flex align-items-start gap-3">
-        <i class="bi bi-check-circle-fill flex-none mt-1 text-success" aria-hidden="true"></i>
-        <div>
-          <div class="fw-semibold">{{ t("emails.nothingWaiting") }}</div>
-          <div class="small text-body-secondary">{{ t("emails.nothingWaitingMore") }}</div>
+  <template v-else-if="status === 'queued' && page">
+    <div class="card">
+      <div class="card-header">
+        <div class="min-w-0">
+          <h2>{{ t("emails.waiting") }}</h2>
+          <p v-if="page.total > 0" class="bc-sub">{{ t("emails.waitingAbout") }}</p>
         </div>
       </div>
+      <div v-if="page.total === 0" class="card-body">
+        <div class="d-flex align-items-start gap-3">
+          <i class="bi bi-check-circle-fill flex-none mt-1 text-success" aria-hidden="true"></i>
+          <div>
+            <div class="fw-semibold">{{ t("emails.nothingWaiting") }}</div>
+            <div class="small text-body-secondary">{{ t("emails.nothingWaitingMore") }}</div>
+          </div>
+        </div>
+      </div>
+      <template v-else>
+        <EmailTable :emails="page.items" :held="page.held" :empty="t('emails.noMatch')" />
+        <BasePager v-if="page.total > LIMIT" v-model:offset="offset" :total="page.total" :limit="LIMIT" />
+      </template>
     </div>
-    <template v-else>
-      <EmailTable :emails="page.items" :held="page.held" :empty="t('emails.noMatch')" />
-      <BasePager v-if="page.total > LIMIT" v-model:offset="offset" :total="page.total" :limit="LIMIT" />
-    </template>
-  </div>
+    <div class="card mt-4">
+      <div class="card-header">
+        <div class="min-w-0">
+          <h2>{{ t("emails.comingUp") }}</h2>
+          <p class="bc-sub">{{ t("emails.comingUpAbout") }}</p>
+        </div>
+      </div>
+      <div v-if="comingUp.error.value" class="card-body">
+        <div class="alert alert-danger mb-0" role="alert">{{ comingUp.error.value }}</div>
+      </div>
+      <div v-else-if="comingUp.data.value?.items.length === 0" class="card-body">
+        <div class="d-flex align-items-start gap-3">
+          <i class="bi bi-calendar3 flex-none mt-1 text-body-secondary" aria-hidden="true"></i>
+          <div>
+            <div class="fw-semibold">{{ t("emails.nothingComing") }}</div>
+            <div class="small text-body-secondary">{{ t("emails.nothingComingMore") }}</div>
+          </div>
+        </div>
+      </div>
+      <ComingUpTable v-else-if="comingUp.data.value" :items="comingUp.data.value.items" />
+    </div>
+  </template>
 
   <template v-else-if="status === 'failed' && page">
     <div v-if="page.total > 0" class="alert alert-danger d-flex gap-2 align-items-start mb-3" role="note">
