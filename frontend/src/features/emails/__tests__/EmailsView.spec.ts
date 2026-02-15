@@ -222,7 +222,7 @@ describe("Emails", () => {
       { label: "Outbox", count: "1", href: "/emails?status=queued", current: false },
       { label: "Failed", count: "1", href: "/emails?status=failed", current: false },
     ]);
-    expect(options(w, "Kind")).toEqual(["Every kind", "Password resets"]);
+    expect(options(w, "Kind")).toEqual(["Every kind", "Invoices", "Password resets"]);
     expect(options(w, "When")).toEqual(["Last 30 days", "Last 7 days", "This year", "Any time"]);
     expect(rows(w)).toEqual([
       [
@@ -269,6 +269,15 @@ describe("Emails", () => {
     expect(w.get(".card-header h2").text()).toBe("Waiting to send");
     expect(w.get(".card-header .bc-sub").text()).toBe("Each is tried again after a minute, then every 5 minutes.");
     expect(rows(w).map((r) => r[1])).toEqual(["Choose a new password for BillCycle"]);
+  });
+
+  it("names an invoice email as one, and offers invoices among the kinds", async () => {
+    serve(page([email(9, { template: "invoice", subject: "Invoice INV-2026-0004 from Fjord Works" })]));
+    const w = await open();
+    expect(rows(w)[0]![2]).toBe("Invoice · Dec 2, 9:12 AM");
+    await w.get('select[aria-label="Kind"]').setValue("invoice");
+    await flushPromises();
+    expect(lists().at(-1)).toEqual({ template: "invoice", since: ago(30), limit: "50", offset: "0" });
   });
 
   it("says when nothing waits in the outbox", async () => {

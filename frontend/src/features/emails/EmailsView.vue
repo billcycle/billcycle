@@ -31,7 +31,7 @@ const session = useAdminSessionStore();
 
 const LIMIT = 50;
 // The kinds of email BillCycle sends so far, as the Kind filter offers them.
-const KINDS = ["password_reset"];
+const KINDS = ["invoice", "password_reset"];
 
 const status = computed<Status | undefined>(() =>
   route.query.status === "queued" || route.query.status === "failed" ? route.query.status : undefined,

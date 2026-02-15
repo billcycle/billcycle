@@ -1387,9 +1387,11 @@ export const en = {
     everyKind: "Every kind",
     // Each kind of email, as a row says it and as the Kind filter offers it.
     kinds: {
+      invoice: "Invoice",
       password_reset: "Password reset",
     },
     kindsOffered: {
+      invoice: "Invoices",
       password_reset: "Password resets",
     },
     when: "When",

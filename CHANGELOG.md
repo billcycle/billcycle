@@ -58,6 +58,7 @@ release notes from pull request labels, not here.
 * [ENHANCEMENT] Activity and a customer's timeline say when an invoice was sent, sent again, opened and by whom, or voided and why, and when a customer asked for a fresh link. Activity leads to the invoice by its number.
 * [ENHANCEMENT] Settings › Sending mail says that, until a mail server is set, invoices can still be shared by their link.
 * [ENHANCEMENT] Settings › Server lists the scheduled sends' worker, with when it last looked.
+* [ENHANCEMENT] Emails says which emails are invoices, and its Kind filter finds them.
 * [ENHANCEMENT] Settings › General says how many customers use each currency and language.
 * [ENHANCEMENT] A page somebody's role does not open says so, who they are signed in as and what their role allows, rather than saying the page was not found.
 * [ENHANCEMENT] Signing in, setup and the system's own pages end as drawn, with the business's name and how to reach it or which BillCycle runs, and a single button for the colour mode. Staff sign-in says whose billing it is, admin's rail ends with the version, and admin's account menu holds the colour mode.
