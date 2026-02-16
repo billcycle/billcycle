@@ -8,7 +8,7 @@ import StatusBadge from "@/components/StatusBadge.vue";
 import type { Listed } from "@/features/invoices/api";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { calendarDay, daysApart } from "@/utils/dates";
+import { calendarDay, daysApart, wallTime } from "@/utils/dates";
 
 // A list of invoices, as the drawing's: each one's number, or that a draft has none yet, with what it is for under it;
 // who it is to; the days it was dated and is due; its total; what is left to pay; and where it stands. On a phone the
@@ -17,9 +17,10 @@ import { calendarDay, daysApart } from "@/utils/dates";
 //
 // A draft is due nothing until it is sent, so its due day is a dash; its balance is its total, as the drawing has it,
 // and so is an invoice sent's until payments are taken. An overdue invoice says under its due day how late it is; a
-// void one owes nothing, so its balance is a dash. Each is badged with where it stands. A row opens the invoice: a
-// sent one on its own page, and a draft in the editor, for a role that may write one. The number is the link to it,
-// for the keyboard. The drawing's boxes for choosing several join with what can be done to several.
+// void one owes nothing, so its balance is a dash. Each is badged with where it stands: a draft scheduled to be sent
+// as scheduled, with when it goes under the badge, and one that could not be sent as scheduled says so. A row opens
+// the invoice: a sent one on its own page, and a draft in the editor, for a role that may write one. The number is the
+// link to it, for the keyboard. The drawing's boxes for choosing several join with what can be done to several.
 const props = withDefaults(
   defineProps<{ invoices: Listed[]; empty: string; withCustomer?: boolean; today?: string }>(),
   {
@@ -104,9 +105,18 @@ function open(inv: Listed, event: MouseEvent): void {
             <template v-else>{{ words.amount(inv.total, inv.currency) }}</template>
           </td>
           <td>
-            <StatusBadge :status="inv.status === 'due' || inv.status === 'overdue' ? inv.status : undefined">{{
-              words.status(inv.status)
-            }}</StatusBadge>
+            <template v-if="inv.schedule && !inv.schedule.failed_at">
+              <StatusBadge tone="accent">{{ words.status("scheduled") }}</StatusBadge>
+              <span class="bc-cell-sub text-nowrap">{{
+                t("invoices.sends", { when: wallTime(inv.schedule.local) })
+              }}</span>
+            </template>
+            <template v-else>
+              <StatusBadge :status="inv.status === 'due' || inv.status === 'overdue' ? inv.status : undefined">{{
+                words.status(inv.status)
+              }}</StatusBadge>
+              <span v-if="inv.schedule" class="bc-cell-sub text-danger">{{ t("invoices.notSent") }}</span>
+            </template>
           </td>
         </tr>
         <tr v-if="invoices.length === 0">

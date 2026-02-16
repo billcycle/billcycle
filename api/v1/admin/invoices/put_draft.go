@@ -38,5 +38,5 @@ func (h *Handler) putDraft(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, newDraftResponse(d))
+	response.OK(c, newDraftResponse(d, h.invoices.Local))
 }

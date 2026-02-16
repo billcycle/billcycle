@@ -102,6 +102,7 @@ func TestReport(t *testing.T) {
 	email(t, gdb, "Undeliverable", models.EmailFailed, nil)
 	run(t, gdb, models.JobRun{Name: jobs.Mail, LastRunAt: now.Add(-10 * time.Second)})
 	run(t, gdb, models.JobRun{Name: jobs.Cleanup, LastRunAt: now.Add(-20 * time.Minute)})
+	run(t, gdb, models.JobRun{Name: jobs.Sending, LastRunAt: now.Add(-30 * time.Second)})
 
 	r, err := newService(gdb, false, now).Report(t.Context())
 	if err != nil {
@@ -125,8 +126,9 @@ func TestReport(t *testing.T) {
 		t.Fatalf("mail: %+v", m)
 	}
 
-	if len(r.Workers) != 2 || r.Workers[0].Name != jobs.Mail || r.Workers[0].Every != 10*time.Second ||
-		r.Workers[1].Name != jobs.Cleanup || r.Workers[1].Every != time.Hour {
+	if len(r.Workers) != 3 || r.Workers[0].Name != jobs.Mail || r.Workers[0].Every != 10*time.Second ||
+		r.Workers[1].Name != jobs.Cleanup || r.Workers[1].Every != time.Hour ||
+		r.Workers[2].Name != jobs.Sending || r.Workers[2].Every != time.Minute {
 		t.Fatalf("workers: %+v", r.Workers)
 	}
 	for _, w := range r.Workers {
@@ -188,20 +190,27 @@ func TestWorkersLateAndFailing(t *testing.T) {
 		want    map[string]string // state by worker
 		late    []string
 	}{
-		{"both ran lately", []models.JobRun{
+		// Sending later looks every minute, and is late after five, as the
+		// mail worker is: three of its looks would be sooner than a busy
+		// minute allows.
+		{"all ran lately", []models.JobRun{
 			{Name: jobs.Mail, LastRunAt: ago(4 * time.Minute)}, {Name: jobs.Cleanup, LastRunAt: ago(2*time.Hour + 59*time.Minute)},
-		}, started, map[string]string{jobs.Mail: OK, jobs.Cleanup: OK}, nil},
-		{"neither ran for too long", []models.JobRun{
+			{Name: jobs.Sending, LastRunAt: ago(4 * time.Minute)},
+		}, started, map[string]string{jobs.Mail: OK, jobs.Cleanup: OK, jobs.Sending: OK}, nil},
+		{"none ran for too long", []models.JobRun{
 			{Name: jobs.Mail, LastRunAt: ago(6 * time.Minute)}, {Name: jobs.Cleanup, LastRunAt: ago(3*time.Hour + time.Minute)},
-		}, started, map[string]string{jobs.Mail: Warn, jobs.Cleanup: Warn}, []string{jobs.Mail, jobs.Cleanup}},
-		{"neither ran at all", nil, started, map[string]string{jobs.Mail: Warn, jobs.Cleanup: Warn},
-			[]string{jobs.Mail, jobs.Cleanup}},
+			{Name: jobs.Sending, LastRunAt: ago(6 * time.Minute)},
+		}, started, map[string]string{jobs.Mail: Warn, jobs.Cleanup: Warn, jobs.Sending: Warn},
+			[]string{jobs.Mail, jobs.Cleanup, jobs.Sending}},
+		{"none ran at all", nil, started, map[string]string{jobs.Mail: Warn, jobs.Cleanup: Warn, jobs.Sending: Warn},
+			[]string{jobs.Mail, jobs.Cleanup, jobs.Sending}},
 		{"the server only just started again", []models.JobRun{
 			{Name: jobs.Mail, LastRunAt: ago(7 * 24 * time.Hour)},
-		}, ago(time.Minute), map[string]string{jobs.Mail: OK, jobs.Cleanup: OK}, nil},
+		}, ago(time.Minute), map[string]string{jobs.Mail: OK, jobs.Cleanup: OK, jobs.Sending: OK}, nil},
 		{"failing, which is worse than late", []models.JobRun{
 			{Name: jobs.Mail, LastRunAt: ago(time.Hour), FailingSince: new(ago(2 * time.Hour)), Problem: "could not reach mail.example.com:587: it did not answer in time"},
-		}, started, map[string]string{jobs.Mail: Danger, jobs.Cleanup: Warn}, []string{jobs.Mail, jobs.Cleanup}},
+			{Name: jobs.Sending, LastRunAt: ago(time.Minute), FailingSince: new(ago(3 * time.Minute)), Problem: "read the scheduled sends: the database went away"},
+		}, started, map[string]string{jobs.Mail: Danger, jobs.Cleanup: Warn, jobs.Sending: Danger}, []string{jobs.Mail, jobs.Cleanup}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -243,10 +252,11 @@ func TestDots(t *testing.T) {
 		runs         []models.JobRun
 		mail, server string
 	}{
-		{"all running", false, []models.JobRun{well(jobs.Mail), well(jobs.Cleanup)}, OK, OK},
-		{"mail held", true, []models.JobRun{well(jobs.Mail), well(jobs.Cleanup)}, Warn, Warn},
-		{"mail failing", true, []models.JobRun{failing(jobs.Mail), well(jobs.Cleanup)}, Danger, Danger},
-		{"the clean-up failing", false, []models.JobRun{well(jobs.Mail), failing(jobs.Cleanup)}, OK, Danger},
+		{"all running", false, []models.JobRun{well(jobs.Mail), well(jobs.Cleanup), well(jobs.Sending)}, OK, OK},
+		{"mail held", true, []models.JobRun{well(jobs.Mail), well(jobs.Cleanup), well(jobs.Sending)}, Warn, Warn},
+		{"mail failing", true, []models.JobRun{failing(jobs.Mail), well(jobs.Cleanup), well(jobs.Sending)}, Danger, Danger},
+		{"the clean-up failing", false, []models.JobRun{well(jobs.Mail), failing(jobs.Cleanup), well(jobs.Sending)}, OK, Danger},
+		{"sending later failing", false, []models.JobRun{well(jobs.Mail), well(jobs.Cleanup), failing(jobs.Sending)}, OK, Danger},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

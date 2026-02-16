@@ -113,6 +113,33 @@ export function longDay(day: string): string {
   );
 }
 
+// wallTime is a day and a time the server sends as they read where the business is ("2026-12-09T08:00"), as the drawing
+// writes a time to come: "Wed, Dec 9, 8:00 AM", with the year when it is not this year's: "Fri, Jan 8, 2027, 8:00 AM".
+// Like calendarDay, it is read as it is written rather than moved into the browser's zone: a send set for eight in the
+// morning where the business is says 8:00 AM wherever it is read.
+export function wallTime(local: string, now = new Date()): string {
+  const [day = "", time = ""] = local.split("T");
+  const [year, month, date] = day.split("-").map(Number);
+  const [hour, minute] = time.split(":").map(Number);
+  // Written in UTC, where no change of the clocks can move eight o'clock to nine.
+  return new Intl.DateTimeFormat(locale(), {
+    timeZone: "UTC",
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    year: year === now.getFullYear() ? undefined : "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date(Date.UTC(year!, month! - 1, date!, hour!, minute!)));
+}
+
+// weekday is the day of the week a day the server sends as a date alone falls on, from 0 for Sunday to 6 for Saturday.
+// Like addDays, it is counted on the calendar alone.
+export function weekday(day: string): number {
+  const [year, month, date] = day.split("-").map(Number);
+  return new Date(Date.UTC(year!, month! - 1, date!)).getUTCDay();
+}
+
 // daysApart is how many days after the day from the day to is, both as the server sends a day alone, counted on the
 // calendar as addDays counts them: below zero when to comes first.
 export function daysApart(from: string, to: string): number {

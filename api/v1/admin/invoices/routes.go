@@ -18,8 +18,9 @@ import "github.com/gin-gonic/gin"
 // RegisterRoutes adds the invoices. see may read the list and how many are
 // overdue, the editor's choices, each draft and each sent invoice, and the
 // email each would be sent with; write may work a draft's totals out, save
-// drafts and delete them; send may send a draft, send an invoice again, and
-// make staff a fresh link to it; void may void one.
+// drafts and delete them; send may send a draft, now or later, call a later
+// send off, send an invoice again, and make staff a fresh link to it; void
+// may void one.
 //
 // A draft is under drafts/ by its ID, and a sent invoice by its number. A
 // number always has a digit in it, so it is never one of the words beside
@@ -37,6 +38,8 @@ func RegisterRoutes(see, write, send, void *gin.RouterGroup, h *Handler) {
 	write.PUT("/invoices/drafts/:id", h.putDraft)
 	write.DELETE("/invoices/drafts/:id", h.deleteDraft)
 	send.POST("/invoices/drafts/:id/send", h.postDraftSend)
+	send.POST("/invoices/drafts/:id/schedule", h.postDraftSchedule)
+	send.DELETE("/invoices/drafts/:id/schedule", h.deleteDraftSchedule)
 	send.POST("/invoices/:number/send", h.postInvoiceSend)
 	send.POST("/invoices/:number/link", h.postLink)
 	void.PUT("/invoices/:number/void", h.putVoid)

@@ -108,6 +108,7 @@ type invoicesBody struct {
 
 type invoiceChoicesBody struct {
 	Today      string `json:"today"`
+	TimeZone   string `json:"time_zone"`
 	NextNumber string `json:"next_number"`
 	Currency   string `json:"currency"`
 	Terms      []int  `json:"terms"`
@@ -178,7 +179,7 @@ func TestInvoicesThroughTheAPI(t *testing.T) {
 	rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/invoices/choices", cookie: sam})
 	expect(t, rec, http.StatusOK, "")
 	choices := decode[invoiceChoicesBody](t, rec)
-	if choices.Today != today || choices.NextNumber != fmt.Sprintf("INV-%s-0001", today[:4]) ||
+	if choices.Today != today || choices.TimeZone != "UTC" || choices.NextNumber != fmt.Sprintf("INV-%s-0001", today[:4]) ||
 		!slices.Equal(choices.Terms, []int{0, 7, 15, 30, 45, 60}) || choices.TermsDays != 30 || choices.TaxBy != "location" ||
 		choices.Business.DateFormat != "month_day_year" || choices.Currency != "USD" ||
 		len(choices.Customers) != 1 || choices.Customers[0] != (namedBody{"kestrel-law", "Kestrel Law"}) {

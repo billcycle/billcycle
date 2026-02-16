@@ -453,6 +453,11 @@ export const en = {
         voided: "{who} voided {number}",
         viewed: "{who} viewed {number}",
         link_renewed: "{who} asked for a fresh link to {number}",
+        // A draft set to be sent later, by when it goes: "Sam Ortiz scheduled an invoice for $1,200.00 to be sent Wed,
+        // Dec 9, 8:00 AM".
+        scheduled: "{who} scheduled an invoice for {total} to be sent {when}",
+        unscheduled: "{who} cancelled sending an invoice for {total}",
+        not_sent: "{who} could not send an invoice for {total} as scheduled",
       },
       invoicesTitled: {
         draft_made: "{who} drafted “{title}”, an invoice for {total}",
@@ -460,6 +465,9 @@ export const en = {
         draft_deleted: "{who} deleted “{title}”, a draft invoice for {total}",
         sent: "{who} sent {number}, {title}",
         voided: "{who} voided {number}, {title}",
+        scheduled: "{who} scheduled “{title}”, an invoice for {total}, to be sent {when}",
+        unscheduled: "{who} cancelled sending “{title}”, an invoice for {total}",
+        not_sent: "{who} could not send “{title}”, an invoice for {total}, as scheduled",
       },
       // An action these words do not know yet, by its name.
       other: "{who}: {action}",
@@ -668,7 +676,13 @@ export const en = {
       due: "Due",
       overdue: "Overdue",
       void: "Void",
+      // A draft waiting to be sent at a time chosen.
+      scheduled: "Scheduled",
     },
+    // Under a scheduled draft's badge, when it goes: "Sends Wed, Dec 9, 8:00 AM"; and under a draft that could not be
+    // sent as scheduled, that it was not.
+    sends: "Sends {when}",
+    notSent: "Not sent as scheduled",
     // Under an overdue invoice's due day: "12 days late".
     daysLate: "{n} days late | {n} day late | {n} days late",
     none: "No invoices yet",
@@ -699,6 +713,16 @@ export const en = {
     deleteBody: "It has no number yet, so no number is skipped. Activity keeps a line saying it was deleted.",
     keep: "Keep it",
     deleted: "Draft deleted.",
+    // A draft scheduled to be sent, over its form: "Sends Wed, Dec 9, 8:00 AM. To billing@kestrel.example, as Sam Ortiz
+    // scheduled it. …"
+    scheduledHead: "Sends {when}.",
+    scheduledMore: "To {to}, as {name} scheduled it. Until then it stays as it is: cancel the send to change it.",
+    cancelSend: "Cancel the send",
+    unscheduled: "The send is cancelled, and the draft can be changed again.",
+    // A draft that could not be sent as scheduled, with why: "Not sent as scheduled, Wed, Dec 9, 8:00 AM. Kestrel Law is
+    // archived: bring them back to send them an invoice."
+    notSentHead: "Not sent as scheduled, {when}.",
+    dismiss: "Dismiss",
     // Bill to.
     billTo: "Bill to",
     customerLabel: "Customer",
@@ -794,6 +818,9 @@ export const en = {
     // "In English and US dollars, as set for Kestrel Law".
     readyLanguage: "In {language} and {currency}, as set for {name}",
     readyNumber: "Takes the number {number}",
+    // For a draft scheduled to be sent, which takes its number when it goes: "Sends Wed, Dec 9, 8:00 AM, with the next
+    // number: INV-2026-0142 as things stand".
+    readySends: "Sends {when}, with the next number: {number} as things stand",
     // The send window, from the editor and from an invoice sent.
     sending: {
       title: "Send the invoice to {name}",
@@ -813,6 +840,27 @@ export const en = {
       send: "Send invoice",
       // After it is sent: "Sent INV-2026-0142 to billing@kestrel.example."
       sent: "Sent {number} to {to}.",
+      // Send later, and its menu: tomorrow morning and Monday morning, each at eight where the business is, under it the
+      // day and time it is ("Wed, Dec 9, 8:00 AM"); and a day and a time chosen in the window.
+      later: "Send later",
+      tomorrow: "Tomorrow morning",
+      monday: "Monday morning",
+      choose: "Choose a day and time…",
+      day: "Day",
+      time: "Time",
+      // Under the day and the time chosen: "Eastern time, where the business is."
+      zoneHelp: "{zone} time, where the business is.",
+      zoneHelpOther: "In the {zone} time zone, where the business is.",
+      sendNow: "Send it now instead",
+      schedule: "Schedule",
+      // A draft sent later takes the next number when it goes, which may not be the one it would take now.
+      laterNote:
+        "It takes the next number when it goes: {number}, unless another invoice is sent first. The email names the number it takes.",
+      // Opened on a draft scheduled already: "Scheduled to be sent Wed, Dec 9, 8:00 AM. …"
+      scheduledNote:
+        "Scheduled to be sent {when}. Sending it now gives it the number {number} and calls off the send; Send later chooses another time.",
+      // Once scheduled: "Scheduled to be sent Wed, Dec 9, 8:00 AM, to billing@kestrel.example."
+      scheduled: "Scheduled to be sent {when}, to {to}.",
     },
     // An invoice sent, on its own page.
     view: {
@@ -852,6 +900,8 @@ export const en = {
       // Whom it went to, by the first address: "billing@kestrel.example and 1 other".
       toMore: "{first} and {n} others | {first} and {n} other | {first} and {n} others",
     },
+    // Sent by BillCycle at the time somebody scheduled it for: "Sent to billing@kestrel.example, as Sam Ortiz scheduled it".
+    sentAsScheduled: "Sent to {to}, as {name} scheduled it",
     // Voiding, in its window.
     voiding: {
       title: "Void {number}?",
@@ -1347,9 +1397,11 @@ export const en = {
     everyKind: "Every kind",
     // Each kind of email, as a row says it and as the Kind filter offers it.
     kinds: {
+      invoice: "Invoice",
       password_reset: "Password reset",
     },
     kindsOffered: {
+      invoice: "Invoices",
       password_reset: "Password resets",
     },
     when: "When",
@@ -1387,6 +1439,23 @@ export const en = {
     handledRefusedMore: "marked failed at once, with what the server answered.",
     handledLink: "A link that runs out first,",
     handledLinkMore: "such as a password reset's: marked failed when it does, since it would no longer work.",
+    // Coming up, under Waiting to send: what BillCycle will send in the next 14 days.
+    comingUp: "Coming up",
+    comingUpAbout: "What BillCycle will send in the next 14 days, as things stand today",
+    comingWhen: "When",
+    comingWhat: "What",
+    comingWho: "Who",
+    comingEmails: "Emails",
+    // What is coming up, by the kind the API gives.
+    coming: {
+      invoice: "Scheduled invoice",
+    },
+    // Who and what a scheduled invoice is: "Kestrel Law, Website redesign, $2,274.12".
+    comingInvoice: "{customer}, {title}, {total}",
+    comingInvoiceUntitled: "{customer}, {total}",
+    comingCount: "{n} emails | {n} email | {n} emails",
+    nothingComing: "Nothing coming up",
+    nothingComingMore: "An invoice scheduled to be sent waits here until it goes.",
     // An email's delivery record, opened beside the list.
     record: {
       to: "To",
@@ -1502,6 +1571,10 @@ export const en = {
         voided: "voided invoice {number}, to {customer}",
         viewed: "opened invoice {number} from its email",
         link_renewed: "asked for a fresh link to invoice {number}",
+        // A draft set to be sent later, that send cancelled, and one BillCycle could not make when it fell due.
+        scheduled: "scheduled an invoice for {customer} to be sent",
+        unscheduled: "cancelled sending an invoice for {customer}",
+        not_sent: "could not send an invoice for {customer} as scheduled",
       },
       // A product is named as it is now, and called a product where its name alone could read as something else:
       // "added the product IT support".
@@ -1555,6 +1628,11 @@ export const en = {
       // Why an invoice was voided, and which address's link a customer opened it by.
       why: "Why: {why}",
       byLink: "By the link sent to {email}",
+      // When a scheduled send goes, or was to go, as a day and time where the business is; and who scheduled one
+      // that BillCycle sent.
+      sends: "Sends {when}",
+      wasToSend: "Was to be sent {when}",
+      scheduledBy: "Scheduled by {name}",
     },
     // The kinds of document numbered, as a raise names them.
     numberKinds: {
@@ -1810,6 +1888,10 @@ export const en = {
       cleanup: {
         name: "Clean-up",
         what: "Removes expired password reset links and sessions. Every hour.",
+      },
+      sending: {
+        name: "Scheduled sends",
+        what: "Sends the invoices scheduled to be sent later, when their time comes. Every minute.",
       },
     },
     lastRun: "Last run",

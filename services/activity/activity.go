@@ -107,6 +107,9 @@ var actions = map[string]string{
 	// is something that happened to the invoice, so it is filed with it.
 	invoices.ActionViewed:      AreaInvoices,
 	invoices.ActionLinkRenewed: AreaInvoices,
+	invoices.ActionScheduled:   AreaInvoices,
+	invoices.ActionUnscheduled: AreaInvoices,
+	invoices.ActionNotSent:     AreaInvoices,
 
 	customers.ActionAdded:        AreaCustomers,
 	customers.ActionChanged:      AreaCustomers,

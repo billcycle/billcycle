@@ -13,7 +13,7 @@ import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useTitleStore } from "@/stores/title";
 import { useToastsStore } from "@/stores/toasts";
 
-import { choices, draft, product, sentInvoice, worked } from "./invoices";
+import { choices, draft, product, schedule, sentInvoice, worked } from "./invoices";
 
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => vi.stubGlobal("fetch", fetchMock));
@@ -815,7 +815,7 @@ describe("a draft", () => {
     await router.push(wrapper!.findAll(".bc-tabs a")[0]!.attributes("href")!);
     await settle();
     expect(router.currentRoute.value.fullPath).toBe("/invoices/drafts/4");
-    expect(wrapper!.get("form").classes()).toContain("d-grid");
+    expect(wrapper!.get("form > fieldset").classes()).toContain("d-grid");
     expect(wrapper!.get("form").classes()).not.toContain("d-none");
     expect(wrapper!.find(".bc-sheet").exists()).toBe(false);
   });
@@ -1144,5 +1144,199 @@ describe("a draft", () => {
     expect(works()).toHaveLength(before);
     const last = fetchMock.mock.calls.filter(([, init]) => init?.method === "POST").at(-1)!;
     expect(last[1]!.signal!.aborted).toBe(true);
+  });
+});
+
+describe("a draft sent later", () => {
+  // Times are said as this year's, which leaves the year out, so the clock is held at a day in the year they are of.
+  beforeEach(() => vi.setSystemTime(new Date(2026, 11, 8, 12, 0)));
+
+  const waiting = { ...draft, schedule: schedule() };
+  const notSent = {
+    ...draft,
+    schedule: schedule({
+      failed_at: "2026-12-09T13:00:00Z",
+      problem: "Harbor & Pine Dental is archived: bring them back to send them an invoice.",
+    }),
+  };
+  const head = () => wrapper!.findAll(".bc-head .bc-acts > button").map((b) => b.text());
+  const badge = () => wrapper!.get(".bc-head .bc-badge");
+  const fieldset = () => wrapper!.get<HTMLFieldSetElement>("form > fieldset");
+
+  it("is scheduled from the send window, and stays on its page, saying when it goes", async () => {
+    const router = await open(
+      "/invoices/drafts/4",
+      { [WORK]: draftWorked, [`POST ${DRAFT}/schedule`]: waiting },
+      sender,
+    );
+    const shown = once("shown.bs.modal");
+    await wrapper!.findAll(".bc-head .bc-acts > button")[1]!.trigger("click");
+    await settle();
+    await shown;
+    expect(asked(fetchMock)).toContain(`PUT ${DRAFT}`);
+    const items = win().findAll(".modal-footer .dropdown-item");
+    expect(items.map((i) => i.text())).toEqual([
+      "Tomorrow morningWed, Dec 9, 8:00 AM",
+      "Monday morningMon, Dec 14, 8:00 AM",
+      "Choose a day and time…",
+    ]);
+    const hidden = once("hidden.bs.modal");
+    await items[0]!.trigger("click");
+    await settle();
+    expect(sent(fetchMock, `POST ${DRAFT}/schedule`)).toEqual({
+      to: email.to,
+      subject: email.subject,
+      message: email.message,
+      number: "INV-2026-0004",
+      at: "2026-12-09T08:00",
+    });
+    await hidden;
+    await settle();
+    expect(toasts()).toEqual([
+      "Scheduled to be sent Wed, Dec 9, 8:00 AM, to billing@harborpine.example and dana@harborpine.example.",
+    ]);
+    expect(router.currentRoute.value.fullPath).toBe("/invoices/drafts/4");
+    expect(badge().text()).toBe("Scheduled");
+    expect(wrapper!.find(".alert-info").exists()).toBe(true);
+  });
+
+  it("chooses from the day and time zone of the business, and offers no time after the draft as kept is due", async () => {
+    await open(
+      "/invoices/drafts/4",
+      {
+        "GET /admin/invoices/choices": { ...choices, time_zone: "America/Chicago" },
+        [WORK]: draftWorked,
+        [`PUT ${DRAFT}`]: { ...draft, due_on: "2026-12-09" },
+      },
+      sender,
+    );
+    const shown = once("shown.bs.modal");
+    await wrapper!.findAll(".bc-head .bc-acts > button")[1]!.trigger("click");
+    await settle();
+    await shown;
+    const items = win().findAll(".modal-footer .dropdown-item");
+    expect(items.map((i) => i.text())).toEqual(["Tomorrow morningWed, Dec 9, 8:00 AM", "Choose a day and time…"]);
+    await items[1]!.trigger("click");
+    await flushPromises();
+    expect(win().get("fieldset .form-text").text()).toBe("Central time, where the business is.");
+    expect(win().get('input[type="date"]').attributes("max")).toBe("2026-12-09");
+  });
+
+  it("says when it goes, to whom and who scheduled it, and is kept as it is until the send is cancelled", async () => {
+    await open(
+      "/invoices/drafts/4",
+      { [`GET ${DRAFT}`]: waiting, [WORK]: draftWorked, [`DELETE ${DRAFT}/schedule`]: draft },
+      sender,
+    );
+    expect(badge().text()).toBe("Scheduled");
+    expect(badge().attributes("data-tone")).toBe("accent");
+    const alert = wrapper!.get(".alert-info");
+    expect(alert.attributes("role")).toBe("status");
+    expect(alert.get(".flex-grow-1").text()).toBe(
+      "Sends Wed, Dec 9, 8:00 AM. To billing@harborpine.example and dana@harborpine.example, as Sam Ortiz scheduled it. Until then it stays as it is: cancel the send to change it.",
+    );
+    // Nothing that would change it: Save draft and More are put away, and the form cannot be typed in.
+    expect(head()).toEqual(["Send"]);
+    expect(wrapper!.find('.bc-head button[aria-label="More"]').exists()).toBe(false);
+    expect(fieldset().element.disabled).toBe(true);
+
+    await alert.get("button").trigger("click");
+    await settle();
+    expect(asked(fetchMock)).toContain(`DELETE ${DRAFT}/schedule`);
+    expect(toasts()).toEqual(["The send is cancelled, and the draft can be changed again."]);
+    expect(badge().text()).toBe("Draft");
+    expect(badge().attributes("data-tone")).toBeUndefined();
+    expect(wrapper!.find(".alert-info").exists()).toBe(false);
+    expect(head()).toEqual(["Save draft", "Send"]);
+    expect(fieldset().element.disabled).toBe(false);
+  });
+
+  it("opens the send window without keeping it first, to send it now or schedule it again", async () => {
+    await open("/invoices/drafts/4", { [`GET ${DRAFT}`]: waiting, [WORK]: draftWorked }, sender);
+    const shown = once("shown.bs.modal");
+    await wrapper!.get(".bc-head .bc-acts > button").trigger("click");
+    await settle();
+    await shown;
+    expect(asked(fetchMock)).not.toContain(`PUT ${DRAFT}`);
+    expect(win().get(".alert-info").text()).toBe(
+      "Scheduled to be sent Wed, Dec 9, 8:00 AM. Sending it now gives it the number INV-2026-0004 and calls off the send; Send later chooses another time.",
+    );
+  });
+
+  it("says when its send could not be cancelled, and stays as it is", async () => {
+    await open(
+      "/invoices/drafts/4",
+      {
+        [`GET ${DRAFT}`]: waiting,
+        [WORK]: draftWorked,
+        [`DELETE ${DRAFT}/schedule`]: () =>
+          json({ error: "This draft is not scheduled to be sent.", code: "conflict" }, 409),
+      },
+      sender,
+    );
+    await wrapper!.get(".alert-info button").trigger("click");
+    await settle();
+    expect(wrapper!.get(".alert-info [role=alert]").text()).toBe("This draft is not scheduled to be sent.");
+    expect(toasts()).toEqual([]);
+    expect(badge().text()).toBe("Scheduled");
+  });
+
+  it("previews with when it goes and the number it takes as things stand", async () => {
+    await open("/invoices/drafts/4?view=preview", { [`GET ${DRAFT}`]: waiting, [WORK]: draftWorked }, sender);
+    const ready = wrapper!.findAll(".col-xl-4 .card")[1]!;
+    expect(ready.findAll("li").map((li) => li.text())[2]).toBe(
+      "Sends Wed, Dec 9, 8:00 AM, with the next number: INV-2026-0004 as things stand",
+    );
+  });
+
+  it("shows a role that may not send when it goes, without cancelling it", async () => {
+    await open("/invoices/drafts/4", { [`GET ${DRAFT}`]: waiting, [WORK]: draftWorked }, biller);
+    expect(wrapper!.get(".alert-info").find("button").exists()).toBe(false);
+    expect(head()).toEqual([]);
+  });
+
+  it("says why a send could not be made over its form, which can be changed, until it is dismissed", async () => {
+    await open(
+      "/invoices/drafts/4",
+      { [`GET ${DRAFT}`]: notSent, [WORK]: draftWorked, [`DELETE ${DRAFT}/schedule`]: draft },
+      sender,
+    );
+    const alert = wrapper!.get(".alert-danger");
+    expect(alert.attributes("role")).toBe("alert");
+    expect(alert.get(".flex-grow-1").text()).toBe(
+      "Not sent as scheduled, Wed, Dec 9, 8:00 AM. Harbor & Pine Dental is archived: bring them back to send them an invoice.",
+    );
+    expect(badge().text()).toBe("Draft");
+    expect(head()).toEqual(["Save draft", "Send"]);
+    expect(fieldset().element.disabled).toBe(false);
+    await field("Title").setValue("Website care, December and January");
+
+    await alert.get("button").trigger("click");
+    await settle();
+    expect(asked(fetchMock)).toContain(`DELETE ${DRAFT}/schedule`);
+    expect(wrapper!.find(".alert-danger").exists()).toBe(false);
+    expect(toasts()).toEqual([]);
+    // What was typed stays, to be kept.
+    expect(value("Title")).toBe("Website care, December and January");
+  });
+
+  it("says when a send that could not be made could not be dismissed", async () => {
+    await open(
+      "/invoices/drafts/4",
+      {
+        [`GET ${DRAFT}`]: notSent,
+        [WORK]: draftWorked,
+        [`DELETE ${DRAFT}/schedule`]: () => {
+          throw new TypeError("Failed to fetch");
+        },
+      },
+      sender,
+    );
+    await wrapper!.get(".alert-danger button").trigger("click");
+    await settle();
+    expect(wrapper!.get(".alert-danger .flex-grow-1 div").text()).toBe(
+      "Couldn't reach the server. Check your connection and try again.",
+    );
+    expect(wrapper!.find(".alert-danger button").exists()).toBe(true);
   });
 });

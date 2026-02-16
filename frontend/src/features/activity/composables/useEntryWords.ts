@@ -7,7 +7,7 @@ import { useCustomerWords } from "@/features/customers/composables/useCustomerWo
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { writeDate } from "@/utils/dateFormats";
-import { calendarDay, timeOfDay } from "@/utils/dates";
+import { calendarDay, timeOfDay, wallTime } from "@/utils/dates";
 import { seconds } from "@/utils/durations";
 import { money } from "@/utils/money";
 import { upperFirst } from "@/utils/words";
@@ -224,7 +224,7 @@ export function useEntryWords() {
         break;
       }
       // What the invoice is for, and what it comes to, or what it came to before the change and after; once sent, to
-      // whom, and once voided, why.
+      // whom, and who scheduled it when BillCycle sent it later; once voided, why.
       case "invoices.draft_made":
       case "invoices.draft_changed":
       case "invoices.draft_deleted":
@@ -242,8 +242,35 @@ export function useEntryWords() {
         if (strings(d.to).length > 0) {
           parts.push(t("activity.detail.to", { to: and(strings(d.to)) }));
         }
+        if (text(d.scheduled_by)) {
+          parts.push(t("activity.detail.scheduledBy", { name: text(d.scheduled_by) }));
+        }
         if (text(d.reason)) {
           parts.push(t("activity.detail.why", { why: text(d.reason) }));
+        }
+        break;
+      }
+      // A send later: what the invoice is for and what it comes to; when it goes, or was to go, as a day and a time
+      // where the business is; to whom, and why it could not be made.
+      case "invoices.scheduled":
+      case "invoices.unscheduled":
+      case "invoices.not_sent": {
+        if (text(d.title)) {
+          parts.push(t("activity.detail.title", { title: text(d.title) }));
+        }
+        const sums = totals(e);
+        if (sums) {
+          parts.push(sums.total);
+        }
+        if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(text(d.at))) {
+          const key = e.action === "invoices.scheduled" ? "activity.detail.sends" : "activity.detail.wasToSend";
+          parts.push(t(key, { when: wallTime(text(d.at)) }));
+        }
+        if (strings(d.to).length > 0) {
+          parts.push(t("activity.detail.to", { to: and(strings(d.to)) }));
+        }
+        if (text(d.problem)) {
+          parts.push(t("activity.detail.why", { why: text(d.problem) }));
         }
         break;
       }

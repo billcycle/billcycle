@@ -51,11 +51,16 @@ release notes from pull request labels, not here.
 * [FEATURE] Void, under More on an invoice's page, keeps the invoice with why it was voided, and its number stays used. The customer's link then shows it as void, with nothing owed.
 * [FEATURE] The link in an invoice's email opens it without signing in, for 90 days, with what is owed and by when. A link that has run out says so, and on request emails a fresh one to the address it went to.
 * [FEATURE] Invoices has Due, Overdue and Void tabs, with how many days late each overdue invoice is, and the rail counts the overdue invoices.
+* [FEATURE] Send later, in the send window, sends a draft tomorrow morning, on Monday morning, or at a day and time chosen, where the business is. It takes the next number when it goes, and its email names that number. Until then the draft is badged Scheduled on its page and the list, and stays as it is until the send is cancelled. A send that cannot be made, such as to a customer archived since, is kept with why, and the draft says so.
+* [FEATURE] Emails' Outbox lists what BillCycle will send in the next 14 days, each scheduled invoice with when it goes, and leads to its draft.
 * [ENHANCEMENT] A customer's Notes lead to everything Activity holds about them.
 * [ENHANCEMENT] Activity says what was added to the price list or changed in it, with a price's before and after, and leads to the product.
 * [ENHANCEMENT] Activity and a customer's timeline say when a draft invoice was made, changed or deleted, what it was for and what it came to. Activity leads to the draft, for those who write invoices.
 * [ENHANCEMENT] Activity and a customer's timeline say when an invoice was sent, sent again, opened and by whom, or voided and why, and when a customer asked for a fresh link. Activity leads to the invoice by its number.
+* [ENHANCEMENT] Activity, a customer's timeline and an invoice's history say when a send was scheduled, cancelled or could not be made, and who scheduled an invoice BillCycle sent.
 * [ENHANCEMENT] Settings › Sending mail says that, until a mail server is set, invoices can still be shared by their link.
+* [ENHANCEMENT] Settings › Server lists the scheduled sends' worker, with when it last looked.
+* [ENHANCEMENT] Emails says which emails are invoices, and its Kind filter finds them.
 * [ENHANCEMENT] Settings › General says how many customers use each currency and language.
 * [ENHANCEMENT] A page somebody's role does not open says so, who they are signed in as and what their role allows, rather than saying the page was not found.
 * [ENHANCEMENT] Signing in, setup and the system's own pages end as drawn, with the business's name and how to reach it or which BillCycle runs, and a single button for the colour mode. Staff sign-in says whose billing it is, admin's rail ends with the version, and admin's account menu holds the colour mode.

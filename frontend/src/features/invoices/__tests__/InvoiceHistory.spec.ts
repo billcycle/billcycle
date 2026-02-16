@@ -47,6 +47,18 @@ describe("what happened to an invoice", () => {
     ]);
   });
 
+  it("says who scheduled one BillCycle sent later, and leaves out its sending scheduled and called off", () => {
+    const system = { actor_kind: "system" as const, actor_name: "BillCycle" };
+    expect(
+      said([
+        entry("invoices.sent", { to: ["dana@harborpine.example"], scheduled_by: "Sam Ortiz" }, 8, system),
+        entry("invoices.not_sent", { problem: "Harbor & Pine Dental is archived." }, 7, system),
+        entry("invoices.scheduled", { at: "2026-12-08T08:00" }, 6),
+        entry("invoices.unscheduled", { at: "2026-12-07T08:00" }, 5),
+      ]),
+    ).toEqual([["Sent to dana@harborpine.example, as Sam Ortiz scheduled it", "Today, 9:30 AM", "accent"]]);
+  });
+
   it("leaves out changes to the draft, what is not about the invoice, and what it has no words for", () => {
     expect(
       said([

@@ -86,3 +86,23 @@ export function getEmails(filter: Filter = {}, signal?: AbortSignal): Promise<Em
 export function getEmail(id: number, signal?: AbortSignal): Promise<EmailRecord> {
   return call<EmailRecord>("GET", `/admin/emails/${encodeURIComponent(String(id))}`, undefined, signal);
 }
+
+// ComingUp is something BillCycle will send in the next 14 days, as things stand (comingUpResponse): what it is, when
+// it goes, as a moment and as a day and time where the business is (2026-12-09T08:00), and how many emails it sends.
+// So far that is only invoice, a draft scheduled to be sent, with the draft, who it is to, what it is for and what it
+// comes to, in minor units of its currency.
+export interface ComingUp {
+  kind: "invoice";
+  send_at: string;
+  local: string;
+  emails: number;
+  draft_id: number;
+  customer: { slug: string; name: string };
+  title: string;
+  total: number;
+  currency: string;
+}
+
+export function getComingUp(signal?: AbortSignal): Promise<{ items: ComingUp[] }> {
+  return call<{ items: ComingUp[] }>("GET", "/admin/emails/coming-up", undefined, signal);
+}

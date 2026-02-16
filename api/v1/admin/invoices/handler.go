@@ -29,6 +29,7 @@ import (
 
 	"github.com/billcycle/billcycle/api/v1/sheet"
 	"github.com/billcycle/billcycle/middlewares/response"
+	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/counters"
 	invsvc "github.com/billcycle/billcycle/services/invoices"
 )
@@ -133,7 +134,8 @@ type customerResponse struct {
 }
 
 // draftResponse is a draft as the editor opens it: what it says, its lines
-// and its taxes as they were worked out when it was saved, and its totals.
+// and its taxes as they were worked out when it was saved, and its totals;
+// and its scheduled send, null when it has none.
 type draftResponse struct {
 	ID        uint64           `json:"id"`
 	Status    string           `json:"status"`
@@ -144,20 +146,48 @@ type draftResponse struct {
 	TermsDays int              `json:"terms_days"`
 	DueOn     string           `json:"due_on"`
 	// Currency is the customer's, which the amounts are in.
-	Currency  string       `json:"currency"`
-	Note      string       `json:"note"`
-	TermsText string       `json:"terms_text"`
-	Lines     []sheet.Line `json:"lines"`
-	Taxes     []sheet.Tax  `json:"taxes"`
-	Subtotal  int64        `json:"subtotal"`
-	TaxTotal  int64        `json:"tax_total"`
-	Total     int64        `json:"total"`
-	CreatedBy string       `json:"created_by"`
-	CreatedAt time.Time    `json:"created_at"`
-	UpdatedAt time.Time    `json:"updated_at"`
+	Currency  string            `json:"currency"`
+	Note      string            `json:"note"`
+	TermsText string            `json:"terms_text"`
+	Lines     []sheet.Line      `json:"lines"`
+	Taxes     []sheet.Tax       `json:"taxes"`
+	Subtotal  int64             `json:"subtotal"`
+	TaxTotal  int64             `json:"tax_total"`
+	Total     int64             `json:"total"`
+	CreatedBy string            `json:"created_by"`
+	CreatedAt time.Time         `json:"created_at"`
+	UpdatedAt time.Time         `json:"updated_at"`
+	Schedule  *scheduleResponse `json:"schedule"`
 }
 
-func newDraftResponse(d *invsvc.Draft) draftResponse {
+// scheduleResponse is a draft's scheduled send: when it goes, as a moment and
+// as a day and time where the business is (2026-12-09T08:00), which is how
+// the pages write it, whatever the browser's time; who scheduled it, and the
+// addresses its email goes to. A send that could not be made says when it
+// found so, FailedAt, and why, in the words the send was refused with; both
+// are empty on a send still waiting.
+type scheduleResponse struct {
+	SendAt      time.Time  `json:"send_at"`
+	Local       string     `json:"local"`
+	ScheduledBy string     `json:"scheduled_by"`
+	To          []string   `json:"to"`
+	FailedAt    *time.Time `json:"failed_at"`
+	Problem     string     `json:"problem"`
+}
+
+func newScheduleResponse(send *models.ScheduledSend, local func(time.Time) string) *scheduleResponse {
+	if send == nil {
+		return nil
+	}
+	return &scheduleResponse{
+		SendAt: send.SendAt, Local: local(send.SendAt), ScheduledBy: send.ScheduledBy, To: send.SendTo,
+		FailedAt: send.FailedAt, Problem: send.Problem,
+	}
+}
+
+// newDraftResponse is d as the editor opens it, local writing when its send
+// goes where the business is.
+func newDraftResponse(d *invsvc.Draft, local func(time.Time) string) draftResponse {
 	inv := d.Invoice
 	return draftResponse{
 		ID: inv.ID, Status: inv.Status, Customer: customerResponse{Slug: d.Customer.Slug, Name: d.Customer.Name},
@@ -165,26 +195,31 @@ func newDraftResponse(d *invsvc.Draft) draftResponse {
 		Currency: inv.Currency, Note: inv.Note, TermsText: inv.TermsText, Lines: sheet.Lines(d.Lines, d.Products),
 		Taxes: sheet.Taxes(d.Taxes), Subtotal: inv.Subtotal, TaxTotal: inv.TaxTotal, Total: inv.Total,
 		CreatedBy: inv.CreatedBy, CreatedAt: inv.CreatedAt, UpdatedAt: inv.UpdatedAt,
+		Schedule: newScheduleResponse(d.Schedule, local),
 	}
 }
 
 // listedResponse is an invoice as the list shows it. Number is empty on a
 // draft, which has none until it is sent. Status is where it stands, as the
-// tabs name it: draft, due, overdue or void.
+// tabs name it: draft, due, overdue or void. Schedule is a draft's scheduled
+// send, null when it has none.
 type listedResponse struct {
-	ID        uint64           `json:"id"`
-	Number    string           `json:"number"`
-	Status    string           `json:"status"`
-	Title     string           `json:"title"`
-	Customer  customerResponse `json:"customer"`
-	IssuedOn  string           `json:"issued_on"`
-	DueOn     string           `json:"due_on"`
-	Currency  string           `json:"currency"`
-	Total     int64            `json:"total"`
-	UpdatedAt time.Time        `json:"updated_at"`
+	ID        uint64            `json:"id"`
+	Number    string            `json:"number"`
+	Status    string            `json:"status"`
+	Title     string            `json:"title"`
+	Customer  customerResponse  `json:"customer"`
+	IssuedOn  string            `json:"issued_on"`
+	DueOn     string            `json:"due_on"`
+	Currency  string            `json:"currency"`
+	Total     int64             `json:"total"`
+	UpdatedAt time.Time         `json:"updated_at"`
+	Schedule  *scheduleResponse `json:"schedule"`
 }
 
-func newListedResponse(l *invsvc.Listed, today string) listedResponse {
+// newListedResponse is l as the list shows it on today, local writing when a
+// send goes where the business is.
+func newListedResponse(l *invsvc.Listed, today string, local func(time.Time) string) listedResponse {
 	inv := l.Invoice
 	number := ""
 	if inv.Number != nil {
@@ -194,6 +229,7 @@ func newListedResponse(l *invsvc.Listed, today string) listedResponse {
 		ID: inv.ID, Number: number, Status: inv.Standing(today), Title: inv.Title,
 		Customer: customerResponse{Slug: l.Customer.Slug, Name: l.Customer.Name}, IssuedOn: inv.IssuedOn,
 		DueOn: inv.DueOn, Currency: inv.Currency, Total: inv.Total, UpdatedAt: inv.UpdatedAt,
+		Schedule: newScheduleResponse(l.Schedule, local),
 	}
 }
 
@@ -220,14 +256,16 @@ type countsResponse struct {
 }
 
 // choicesResponse is what the editor offers and the sheet prints, as the
-// settings stand: today, the day a new invoice is dated; the number the
-// next invoice sent takes; the currency a draft is in until it has a
-// customer; the terms offered, and those a draft starts with before it has
-// a customer; how tax is charged, and whether the sheet shows each line's
-// rate; the note on every invoice; who invoices are from; and the customers
-// a draft can be to, those on the lists.
+// settings stand: today, the day a new invoice is dated, and the time zone
+// it is the day in, which a send scheduled for later is chosen in; the
+// number the next invoice sent takes; the currency a draft is in until it
+// has a customer; the terms offered, and those a draft starts with before it
+// has a customer; how tax is charged, and whether the sheet shows each
+// line's rate; the note on every invoice; who invoices are from; and the
+// customers a draft can be to, those on the lists.
 type choicesResponse struct {
 	Today      string             `json:"today"`
+	TimeZone   string             `json:"time_zone"`
 	NextNumber string             `json:"next_number"`
 	Currency   string             `json:"currency"`
 	Terms      []int              `json:"terms"`
@@ -265,6 +303,20 @@ func (r draftEmailRequest) input() invsvc.SendInput {
 	in := r.emailRequest.input()
 	in.Number = r.Number
 	return in
+}
+
+// scheduleRequest is the send window as it schedules a draft to be sent
+// later: its email, the number the email was written for, and when it goes,
+// as a day and a time where the business is (2026-12-09T08:00). The number
+// is not checked: the draft takes whichever is next when it goes, and where
+// the email names the one it was written for, it names that one instead.
+type scheduleRequest struct {
+	draftEmailRequest
+	At string `json:"at"`
+}
+
+func (r scheduleRequest) input() invsvc.ScheduleInput {
+	return invsvc.ScheduleInput{SendInput: r.draftEmailRequest.input(), At: r.At}
 }
 
 // emailResponse is the email the send window offers, and Preview shows: the

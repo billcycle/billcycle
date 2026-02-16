@@ -36,6 +36,9 @@ type Draft struct {
 	Taxes    []models.InvoiceTax
 	Customer models.Customer
 	Products map[uint64]string
+	// Schedule is the draft's scheduled send, waiting or one that could not
+	// be made, and nil when it has none.
+	Schedule *models.ScheduledSend
 }
 
 // WorkOut works out a draft's totals as it is typed, without saving it. A
@@ -101,6 +104,9 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Inpu
 		if err != nil {
 			return err
 		}
+		if err := unscheduled(ctx, tx, id); err != nil {
+			return err
+		}
 		beforeLines, err := linesOf(ctx, tx, id)
 		if err != nil {
 			return err
@@ -151,6 +157,13 @@ func (s *Service) Delete(ctx context.Context, by audit.Actor, id uint64) error {
 		var err error
 		if inv, err = lockedDraft(ctx, tx, id); err != nil {
 			return err
+		}
+		if err := unscheduled(ctx, tx, id); err != nil {
+			return err
+		}
+		// A send that could not be made goes with its draft.
+		if err := tx.WithContext(ctx).Where("invoice_id = ?", id).Delete(&models.ScheduledSend{}).Error; err != nil {
+			return fmt.Errorf("clear the draft's scheduled send: %w", err)
 		}
 		if err := clearParts(ctx, tx, id); err != nil {
 			return err
@@ -357,6 +370,11 @@ func (s *Service) read(ctx context.Context, tx *gorm.DB, inv *models.Invoice) (*
 	}
 	if err := tx.WithContext(ctx).Take(&out.Customer, inv.CustomerID).Error; err != nil {
 		return nil, fmt.Errorf("find the invoice's customer: %w", err)
+	}
+	if inv.IsDraft() {
+		if out.Schedule, err = scheduleOf(ctx, tx, inv.ID); err != nil {
+			return nil, err
+		}
 	}
 	var ids []uint64
 	for _, l := range out.Lines {

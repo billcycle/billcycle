@@ -22,11 +22,14 @@ import {
   getDraft,
   getDraftEmail,
   saveDraft,
+  scheduleDraft,
   sendDraft,
+  unscheduleDraft,
   workOut,
   type Draft,
   type Email,
   type InvoiceForm,
+  type Later,
   type Line,
   type Sent,
   type Worked,
@@ -42,7 +45,7 @@ import type { Product } from "@/features/products/api";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useOverdueStore } from "@/stores/overdue";
 import { useToastsStore } from "@/stores/toasts";
-import { addDays, longDay } from "@/utils/dates";
+import { addDays, longDay, wallTime } from "@/utils/dates";
 import { money } from "@/utils/money";
 
 // Writing an invoice, at /invoices/new, or finishing a draft, at /invoices/drafts/{id}: who it is to and what it is
@@ -66,6 +69,13 @@ import { money } from "@/utils/money";
 // draft as last kept, with the amount and the due day under its message as the email has them, and what sending will
 // do. The drawing's PO number, project time, How they can pay, Autopay and
 // Reminders join as each is built, and with payments, what the email and the checks say of paying.
+//
+// The send window also sends a draft later. A draft scheduled to be sent is badged so, says over its form when it
+// goes, to whom, and who scheduled it, and is kept as it is until it goes: its form is shown but cannot be changed,
+// Save draft and More are put away, and Cancel the send makes it a draft that can be changed again. Send opens the
+// window, to send it now or schedule it again, without keeping the draft first, since nothing in it can have changed.
+// A send that could not be made says why over the form, which can be changed again, until it is dismissed or the
+// draft is sent.
 const { t, te, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -90,7 +100,8 @@ const ids = {
 const id = computed(() => (route.name === "admin-invoice-draft" ? Number(route.params.id) : 0));
 const editing = computed(() => id.value > 0);
 // In Preview the form is hidden rather than taken away, so that Save draft still reads its rows. It is hidden with
-// d-none: v-show's display: none would lose to the d-grid it is laid out with, which is !important.
+// d-none, as the fieldset its fields are laid out in (which keeps a scheduled draft's from being changed) is shown with
+// d-grid, which is !important.
 const previewing = computed(() => route.query.view === "preview");
 
 const choices = useLoad(() => getChoices());
@@ -512,7 +523,7 @@ async function save(quiet = false): Promise<boolean> {
 const canSend = computed(() => session.can("invoices.send"));
 const sending = ref(false);
 async function startSend(): Promise<void> {
-  if (await save(true)) {
+  if (waiting.value || (await save(true))) {
     sending.value = true;
   }
 }
@@ -527,6 +538,44 @@ function wentOut(inv: Sent): void {
   void overdue.load();
   void router.push({ name: "admin-invoice", params: { number: inv.number } });
 }
+
+// ---- sending later
+// The draft's send, while it waits to be made, and one that could not be made.
+const waiting = computed(() =>
+  draft.value?.schedule && !draft.value.schedule.failed_at ? draft.value.schedule : null,
+);
+const notSent = computed(() => (draft.value?.schedule?.failed_at ? draft.value.schedule : null));
+// What the window needs to send the draft later: the business's today and time zone, the day the draft as kept falls
+// due, and when it goes if it is scheduled already.
+const later = computed(() => {
+  const ch = choices.data.value;
+  const d = draft.value;
+  if (!ch || !d) {
+    return undefined;
+  }
+  return {
+    today: ch.today,
+    timeZone: ch.time_zone,
+    dueOn: d.due_on,
+    sendsAt: waiting.value?.local ?? "",
+    schedule: (l: Later): Promise<Draft> => scheduleDraft(d.id, l),
+  };
+});
+// wentLater is the draft scheduled: the same draft, now waiting to be sent, which the page shows as it is.
+function wentLater(d: Draft): void {
+  draft.value = d;
+  if (d.schedule) {
+    toasts.success(t("invoices.sending.scheduled", { when: wallTime(d.schedule.local), to: and(d.schedule.to) }));
+  }
+}
+// Cancel the send, and Dismiss of one that could not be made, both take the draft's send away: only the first says
+// so, as only it changes what the draft can be.
+const unscheduling = useAction(async (cancelled: boolean) => {
+  draft.value = await unscheduleDraft(id.value);
+  if (cancelled) {
+    toasts.success(t("invoices.unscheduled"));
+  }
+});
 
 // The email beside a kept draft's preview, as sending would send it: asked for when Preview is opened, and again each
 // time the draft is kept, since what the template writes follows the draft as kept.
@@ -575,12 +624,15 @@ const checks = computed(() => {
   }
   const due = longDay(dueShown.value);
   const money = te(`currencies.${currency.value}`) ? t(`currencies.${currency.value}`, 2) : currency.value;
+  const number = email.value.number;
   return [
     form.termsDays === 0
       ? t("invoices.readyDueNow", { date: due })
       : t("invoices.readyDue", { date: due, n: form.termsDays }),
     t("invoices.readyLanguage", { language: customerWords.language(c.language), currency: money, name: c.name }),
-    t("invoices.readyNumber", { number: email.value.number }),
+    waiting.value
+      ? t("invoices.readySends", { when: wallTime(waiting.value.local), number })
+      : t("invoices.readyNumber", { number }),
   ];
 });
 
@@ -703,7 +755,9 @@ watch(
   <PageHead :title="heading">
     <template #title>
       <span>{{ heading }}</span>
-      <StatusBadge v-if="editing">{{ words.status("draft") }}</StatusBadge>
+      <StatusBadge v-if="editing" :tone="waiting ? 'accent' : undefined">{{
+        words.status(waiting ? "scheduled" : "draft")
+      }}</StatusBadge>
     </template>
     <template #sub>
       <I18nT v-if="draft" :keypath="draft.title ? 'invoices.draftSub' : 'invoices.draftSubUntitled'" scope="global">
@@ -719,7 +773,13 @@ watch(
       <template v-else-if="!editing">{{ t("invoices.noNumberYet") }}</template>
     </template>
     <template #actions>
-      <button type="button" class="btn btn-outline-secondary" :disabled="!ready || busy" @click="save()">
+      <button
+        v-if="!waiting"
+        type="button"
+        class="btn btn-outline-secondary"
+        :disabled="!ready || busy"
+        @click="save()"
+      >
         {{ t("invoices.saveDraft") }}
       </button>
       <button
@@ -731,7 +791,7 @@ watch(
       >
         <i class="bi bi-send" aria-hidden="true"></i>{{ t("invoices.send") }}
       </button>
-      <div v-if="editing" class="dropdown">
+      <div v-if="editing && !waiting" class="dropdown">
         <button
           type="button"
           class="btn btn-outline-secondary"
@@ -776,202 +836,241 @@ watch(
     {{ loadError || choices.error.value }}
   </div>
   <div v-if="formError" class="alert alert-danger" role="alert">{{ formError }}</div>
+  <div v-if="waiting" class="alert alert-info d-flex gap-2 align-items-start bc-alert-acts" role="status">
+    <i class="bi bi-clock-fill flex-none mt-1" aria-hidden="true"></i>
+    <div class="flex-grow-1 min-w-0">
+      <b>{{ t("invoices.scheduledHead", { when: wallTime(waiting.local) }) }}</b>
+      {{ t("invoices.scheduledMore", { to: and(waiting.to), name: waiting.scheduled_by }) }}
+      <div v-if="unscheduling.error.value" class="text-danger mt-1" role="alert">{{ unscheduling.error.value }}</div>
+    </div>
+    <div v-if="canSend" class="flex-none d-flex flex-wrap gap-2 bc-alert-act">
+      <button
+        type="button"
+        class="btn btn-sm btn-outline-secondary"
+        :disabled="unscheduling.busy.value"
+        @click="unscheduling.run(true)"
+      >
+        {{ t("invoices.cancelSend") }}
+      </button>
+    </div>
+  </div>
+  <div v-else-if="notSent" class="alert alert-danger d-flex gap-2 align-items-start bc-alert-acts" role="alert">
+    <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
+    <div class="flex-grow-1 min-w-0">
+      <b>{{ t("invoices.notSentHead", { when: wallTime(notSent.local) }) }}</b> {{ notSent.problem }}
+      <div v-if="unscheduling.error.value" class="mt-1">{{ unscheduling.error.value }}</div>
+    </div>
+    <div v-if="canSend" class="flex-none d-flex flex-wrap gap-2 bc-alert-act">
+      <button
+        type="button"
+        class="btn btn-sm btn-outline-secondary"
+        :disabled="unscheduling.busy.value"
+        @click="unscheduling.run(false)"
+      >
+        {{ t("invoices.dismiss") }}
+      </button>
+    </div>
+  </div>
 
   <template v-if="ready && choices.data.value">
-    <form :class="previewing ? 'd-none' : 'd-grid'" class="gap-4" novalidate @submit.prevent="save()">
-      <div class="card">
-        <div class="card-header">
-          <div class="min-w-0">
-            <h2>{{ t("invoices.billTo") }}</h2>
+    <form :class="{ 'd-none': previewing }" novalidate @submit.prevent="save()">
+      <fieldset :disabled="waiting !== null" class="d-grid gap-4">
+        <div class="card">
+          <div class="card-header">
+            <div class="min-w-0">
+              <h2>{{ t("invoices.billTo") }}</h2>
+            </div>
           </div>
-        </div>
-        <div class="card-body">
-          <div class="row g-3">
-            <div class="col-md-6 col-xl-4">
-              <label class="form-label" :for="ids.customer">
-                {{ t("invoices.customerLabel") }} <span class="text-danger" aria-hidden="true">*</span>
-              </label>
-              <select
-                :id="ids.customer"
-                :value="form.customer"
-                class="form-select"
-                :class="{ 'is-invalid': fieldError('customer') || customerError }"
-                required
-                @change="choose(($event.target as HTMLSelectElement).value)"
-              >
-                <option value="">{{ t("invoices.chooseCustomer") }}</option>
-                <option v-for="c in customers" :key="c.slug" :value="c.slug">{{ c.name }}</option>
-              </select>
-              <div v-if="fieldError('customer') || customerError" class="invalid-feedback">
-                {{ fieldError("customer") || customerError }}
+          <div class="card-body">
+            <div class="row g-3">
+              <div class="col-md-6 col-xl-4">
+                <label class="form-label" :for="ids.customer">
+                  {{ t("invoices.customerLabel") }} <span class="text-danger" aria-hidden="true">*</span>
+                </label>
+                <select
+                  :id="ids.customer"
+                  :value="form.customer"
+                  class="form-select"
+                  :class="{ 'is-invalid': fieldError('customer') || customerError }"
+                  required
+                  @change="choose(($event.target as HTMLSelectElement).value)"
+                >
+                  <option value="">{{ t("invoices.chooseCustomer") }}</option>
+                  <option v-for="c in customers" :key="c.slug" :value="c.slug">{{ c.name }}</option>
+                </select>
+                <div v-if="fieldError('customer') || customerError" class="invalid-feedback">
+                  {{ fieldError("customer") || customerError }}
+                </div>
               </div>
-            </div>
-            <div class="col-md-6 col-xl-4">
-              <label class="form-label" :for="ids.sendTo">{{ t("invoices.sendTo") }}</label>
-              <RecipientsField
-                :id="ids.sendTo"
-                v-model="form.sendTo"
-                :label="t('invoices.sendTo')"
-                :placeholder="form.customer ? t('invoices.sendToAdd') : t('invoices.sendToWaits')"
-                :invalid="fieldError('send_to') !== ''"
-              />
-              <div v-if="fieldError('send_to')" class="invalid-feedback d-block">{{ fieldError("send_to") }}</div>
-            </div>
-            <div class="col-md-12 col-xl-4">
-              <label class="form-label" :for="ids.title">
-                {{ t("invoices.titleLabel") }}
-                <span class="text-body-secondary fw-normal">{{ t("invoices.optional") }}</span>
-              </label>
-              <input
-                :id="ids.title"
-                v-model="form.title"
-                class="form-control"
-                :class="{ 'is-invalid': fieldError('title') }"
-                :placeholder="t('invoices.titlePlaceholder')"
-                autocomplete="off"
-              />
-              <div v-if="fieldError('title')" class="invalid-feedback">{{ fieldError("title") }}</div>
-            </div>
-            <div class="col-6 col-md-3">
-              <label class="form-label" :for="ids.issued">{{ t("invoices.issueDate") }}</label>
-              <input
-                :id="ids.issued"
-                v-model="form.issuedOn"
-                type="date"
-                class="form-control"
-                :class="{ 'is-invalid': fieldError('issued_on') }"
-                required
-              />
-              <div v-if="fieldError('issued_on')" class="invalid-feedback">{{ fieldError("issued_on") }}</div>
-            </div>
-            <div class="col-6 col-md-3">
-              <label class="form-label" :for="ids.terms">{{ t("invoices.terms") }}</label>
-              <select
-                :id="ids.terms"
-                :value="form.termsDays"
-                class="form-select"
-                :class="{ 'is-invalid': fieldError('terms_days') }"
-                @change="chooseTerms(Number(($event.target as HTMLSelectElement).value))"
-              >
-                <option v-for="days in terms" :key="days" :value="days">{{ words.terms(days) }}</option>
-              </select>
-              <div v-if="fieldError('terms_days')" class="invalid-feedback">{{ fieldError("terms_days") }}</div>
-            </div>
-            <div class="col-6 col-md-3">
-              <label class="form-label" :for="ids.due">{{ t("invoices.dueLabel") }}</label>
-              <input
-                :id="ids.due"
-                :value="dueShown"
-                type="date"
-                class="form-control"
-                :class="{ 'is-invalid': fieldError('due_on') }"
-                @input="typeDue(($event.target as HTMLInputElement).value)"
-              />
-              <div v-if="fieldError('due_on')" class="invalid-feedback">{{ fieldError("due_on") }}</div>
-            </div>
-            <div class="col-6 col-md-3">
-              <label class="form-label" :for="ids.number">{{ t("invoices.number") }}</label>
-              <input
-                :id="ids.number"
-                :value="choices.data.value.next_number"
-                class="form-control bg-body-tertiary"
-                readonly
-                :aria-describedby="ids.numberHelp"
-              />
-              <div :id="ids.numberHelp" class="form-text">{{ t("invoices.numberHelp") }}</div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-header">
-          <div class="min-w-0">
-            <h2>{{ t("invoices.lines") }}</h2>
-            <p class="bc-sub">{{ linesSub }}</p>
-          </div>
-        </div>
-        <LinesEditor ref="editor" v-model:rows="rows" :amounts="amounts" :currency="currency" :error-of="lineError" />
-        <div class="d-flex flex-wrap align-items-start gap-3 border-top bc-admin-strip">
-          <div class="d-flex flex-wrap align-items-center gap-2">
-            <AddLineMenu :currency="currency" @product="addProduct" @discount="addDiscount" @blank="addBlank" />
-            <button type="button" class="btn btn-sm btn-link" @click="addDiscount">
-              {{ t("invoices.addDiscount") }}
-            </button>
-          </div>
-          <div class="ms-auto bc-admin-totals">
-            <div class="bc-row-line">
-              <span class="text-body-secondary">{{ t("invoices.subtotal") }}</span>
-              <span class="text-end"
-                ><span class="bc-money">{{ subtotal }}</span></span
-              >
-            </div>
-            <div v-for="(x, i) in taxRows" :key="i" class="bc-row-line">
-              <span class="text-body-secondary">{{ x.label }}</span>
-              <span class="text-end">
-                <span v-if="x.value" class="bc-money">{{ x.value }}</span>
-                <span v-else class="text-body-secondary">{{ x.quiet }}</span>
-              </span>
-            </div>
-            <div class="bc-row-line">
-              <span class="text-body-secondary"
-                ><b class="text-body">{{ t("invoices.total") }}</b></span
-              >
-              <span class="text-end"
-                ><b class="bc-money">{{ total }}</b></span
-              >
-            </div>
-            <p v-if="fieldError('lines')" class="small text-danger mb-0 mt-2" role="alert">{{ fieldError("lines") }}</p>
-            <p v-else-if="workError" class="small text-danger mb-0 mt-2" role="alert">{{ workError }}</p>
-          </div>
-        </div>
-      </div>
-
-      <div class="row g-4">
-        <div class="col-lg-7 d-grid gap-4 align-content-start">
-          <div class="card">
-            <div class="card-header">
-              <div class="min-w-0">
-                <h2>{{ t("invoices.notes") }}</h2>
+              <div class="col-md-6 col-xl-4">
+                <label class="form-label" :for="ids.sendTo">{{ t("invoices.sendTo") }}</label>
+                <RecipientsField
+                  :id="ids.sendTo"
+                  v-model="form.sendTo"
+                  :label="t('invoices.sendTo')"
+                  :placeholder="form.customer ? t('invoices.sendToAdd') : t('invoices.sendToWaits')"
+                  :invalid="fieldError('send_to') !== ''"
+                />
+                <div v-if="fieldError('send_to')" class="invalid-feedback d-block">{{ fieldError("send_to") }}</div>
               </div>
-            </div>
-            <div class="card-body">
-              <div class="mb-3">
-                <label class="form-label" :for="ids.note">
-                  {{ t("invoices.note") }}
+              <div class="col-md-12 col-xl-4">
+                <label class="form-label" :for="ids.title">
+                  {{ t("invoices.titleLabel") }}
                   <span class="text-body-secondary fw-normal">{{ t("invoices.optional") }}</span>
                 </label>
-                <textarea
-                  :id="ids.note"
-                  v-model="form.note"
+                <input
+                  :id="ids.title"
+                  v-model="form.title"
                   class="form-control"
-                  :class="{ 'is-invalid': fieldError('note') }"
-                  rows="3"
-                  :placeholder="t('invoices.notePlaceholder')"
-                ></textarea>
-                <div v-if="fieldError('note')" class="invalid-feedback">{{ fieldError("note") }}</div>
+                  :class="{ 'is-invalid': fieldError('title') }"
+                  :placeholder="t('invoices.titlePlaceholder')"
+                  autocomplete="off"
+                />
+                <div v-if="fieldError('title')" class="invalid-feedback">{{ fieldError("title") }}</div>
               </div>
-              <div>
-                <label class="form-label" :for="ids.termsText">{{ t("invoices.termsText") }}</label>
-                <textarea
-                  :id="ids.termsText"
-                  :value="termsTyping ?? termsShown"
+              <div class="col-6 col-md-3">
+                <label class="form-label" :for="ids.issued">{{ t("invoices.issueDate") }}</label>
+                <input
+                  :id="ids.issued"
+                  v-model="form.issuedOn"
+                  type="date"
                   class="form-control"
-                  :class="{ 'is-invalid': fieldError('terms_text') }"
-                  rows="3"
-                  :aria-describedby="ids.termsTextHelp"
-                  @input="typeTerms(($event.target as HTMLTextAreaElement).value)"
-                  @blur="termsTyping = null"
-                ></textarea>
-                <div v-if="fieldError('terms_text')" class="invalid-feedback">{{ fieldError("terms_text") }}</div>
-                <div :id="ids.termsTextHelp" class="form-text">
-                  {{ form.termsText ? t("invoices.termsTextTyped") : t("invoices.termsTextHelp") }}
+                  :class="{ 'is-invalid': fieldError('issued_on') }"
+                  required
+                />
+                <div v-if="fieldError('issued_on')" class="invalid-feedback">{{ fieldError("issued_on") }}</div>
+              </div>
+              <div class="col-6 col-md-3">
+                <label class="form-label" :for="ids.terms">{{ t("invoices.terms") }}</label>
+                <select
+                  :id="ids.terms"
+                  :value="form.termsDays"
+                  class="form-select"
+                  :class="{ 'is-invalid': fieldError('terms_days') }"
+                  @change="chooseTerms(Number(($event.target as HTMLSelectElement).value))"
+                >
+                  <option v-for="days in terms" :key="days" :value="days">{{ words.terms(days) }}</option>
+                </select>
+                <div v-if="fieldError('terms_days')" class="invalid-feedback">{{ fieldError("terms_days") }}</div>
+              </div>
+              <div class="col-6 col-md-3">
+                <label class="form-label" :for="ids.due">{{ t("invoices.dueLabel") }}</label>
+                <input
+                  :id="ids.due"
+                  :value="dueShown"
+                  type="date"
+                  class="form-control"
+                  :class="{ 'is-invalid': fieldError('due_on') }"
+                  @input="typeDue(($event.target as HTMLInputElement).value)"
+                />
+                <div v-if="fieldError('due_on')" class="invalid-feedback">{{ fieldError("due_on") }}</div>
+              </div>
+              <div class="col-6 col-md-3">
+                <label class="form-label" :for="ids.number">{{ t("invoices.number") }}</label>
+                <input
+                  :id="ids.number"
+                  :value="choices.data.value.next_number"
+                  class="form-control bg-body-tertiary"
+                  readonly
+                  :aria-describedby="ids.numberHelp"
+                />
+                <div :id="ids.numberHelp" class="form-text">{{ t("invoices.numberHelp") }}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div class="min-w-0">
+              <h2>{{ t("invoices.lines") }}</h2>
+              <p class="bc-sub">{{ linesSub }}</p>
+            </div>
+          </div>
+          <LinesEditor ref="editor" v-model:rows="rows" :amounts="amounts" :currency="currency" :error-of="lineError" />
+          <div class="d-flex flex-wrap align-items-start gap-3 border-top bc-admin-strip">
+            <div class="d-flex flex-wrap align-items-center gap-2">
+              <AddLineMenu :currency="currency" @product="addProduct" @discount="addDiscount" @blank="addBlank" />
+              <button type="button" class="btn btn-sm btn-link" @click="addDiscount">
+                {{ t("invoices.addDiscount") }}
+              </button>
+            </div>
+            <div class="ms-auto bc-admin-totals">
+              <div class="bc-row-line">
+                <span class="text-body-secondary">{{ t("invoices.subtotal") }}</span>
+                <span class="text-end"
+                  ><span class="bc-money">{{ subtotal }}</span></span
+                >
+              </div>
+              <div v-for="(x, i) in taxRows" :key="i" class="bc-row-line">
+                <span class="text-body-secondary">{{ x.label }}</span>
+                <span class="text-end">
+                  <span v-if="x.value" class="bc-money">{{ x.value }}</span>
+                  <span v-else class="text-body-secondary">{{ x.quiet }}</span>
+                </span>
+              </div>
+              <div class="bc-row-line">
+                <span class="text-body-secondary"
+                  ><b class="text-body">{{ t("invoices.total") }}</b></span
+                >
+                <span class="text-end"
+                  ><b class="bc-money">{{ total }}</b></span
+                >
+              </div>
+              <p v-if="fieldError('lines')" class="small text-danger mb-0 mt-2" role="alert">
+                {{ fieldError("lines") }}
+              </p>
+              <p v-else-if="workError" class="small text-danger mb-0 mt-2" role="alert">{{ workError }}</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="row g-4">
+          <div class="col-lg-7 d-grid gap-4 align-content-start">
+            <div class="card">
+              <div class="card-header">
+                <div class="min-w-0">
+                  <h2>{{ t("invoices.notes") }}</h2>
+                </div>
+              </div>
+              <div class="card-body">
+                <div class="mb-3">
+                  <label class="form-label" :for="ids.note">
+                    {{ t("invoices.note") }}
+                    <span class="text-body-secondary fw-normal">{{ t("invoices.optional") }}</span>
+                  </label>
+                  <textarea
+                    :id="ids.note"
+                    v-model="form.note"
+                    class="form-control"
+                    :class="{ 'is-invalid': fieldError('note') }"
+                    rows="3"
+                    :placeholder="t('invoices.notePlaceholder')"
+                  ></textarea>
+                  <div v-if="fieldError('note')" class="invalid-feedback">{{ fieldError("note") }}</div>
+                </div>
+                <div>
+                  <label class="form-label" :for="ids.termsText">{{ t("invoices.termsText") }}</label>
+                  <textarea
+                    :id="ids.termsText"
+                    :value="termsTyping ?? termsShown"
+                    class="form-control"
+                    :class="{ 'is-invalid': fieldError('terms_text') }"
+                    rows="3"
+                    :aria-describedby="ids.termsTextHelp"
+                    @input="typeTerms(($event.target as HTMLTextAreaElement).value)"
+                    @blur="termsTyping = null"
+                  ></textarea>
+                  <div v-if="fieldError('terms_text')" class="invalid-feedback">{{ fieldError("terms_text") }}</div>
+                  <div :id="ids.termsTextHelp" class="form-text">
+                    {{ form.termsText ? t("invoices.termsTextTyped") : t("invoices.termsTextHelp") }}
+                  </div>
                 </div>
               </div>
             </div>
           </div>
         </div>
-      </div>
+      </fieldset>
     </form>
 
     <div v-if="previewing" class="row g-4">
@@ -1057,7 +1156,9 @@ watch(
     :customer="draft?.customer.name ?? ''"
     :load="loadEmail"
     :send="send"
+    :later="later"
     @sent="wentOut"
+    @scheduled="wentLater"
   />
 
   <BaseModal

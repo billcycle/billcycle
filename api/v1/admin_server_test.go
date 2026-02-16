@@ -103,7 +103,7 @@ func TestTheServerReport(t *testing.T) {
 		m.LastSentAt != nil || m.Queued != 0 {
 		t.Fatalf("mail: %+v", m)
 	}
-	if len(r.Workers) != 2 {
+	if len(r.Workers) != 3 {
 		t.Fatalf("workers: %+v", r.Workers)
 	}
 	if w := r.Workers[0]; w.Name != "mail" || w.EverySeconds != 10 || w.State != "danger" || w.FailingSince == nil ||
@@ -112,6 +112,11 @@ func TestTheServerReport(t *testing.T) {
 	}
 	if w := r.Workers[1]; w.Name != "cleanup" || w.EverySeconds != 3600 || w.State != "ok" || w.Problem != "" {
 		t.Fatalf("the clean-up: %+v", w)
+	}
+	// Sending later has not looked yet on a server that has only just
+	// started, which is not late.
+	if w := r.Workers[2]; w.Name != "sending" || w.EverySeconds != 60 || w.State != "ok" || w.LastRunAt != nil || w.Late {
+		t.Fatalf("sending later: %+v", w)
 	}
 	if e := r.Environment; e.Addr != "0.0.0.0:8080" || e.PublicURL != "http://localhost:8080" || e.AppEnv != "production" ||
 		e.LogFormat != "json" || e.DatabaseDriver != "mysql" || e.Database != "10.0.4.12:3306/billcycle" ||

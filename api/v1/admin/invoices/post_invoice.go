@@ -33,5 +33,5 @@ func (h *Handler) postInvoice(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	response.Created(c, newDraftResponse(d))
+	response.Created(c, newDraftResponse(d, h.invoices.Local))
 }

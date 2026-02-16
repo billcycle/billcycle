@@ -461,6 +461,23 @@ describe("an entry in words", () => {
       "“Front desk refresh” · $1,038.69 · To billing@harborpine.example and dana@harborpine.example",
     ],
     [
+      "an invoice BillCycle sent as scheduled, by who scheduled it",
+      entry(1, "invoices.sent", {
+        ...bySystem,
+        customer: harbor,
+        details: {
+          number: "INV-2026-0004",
+          title: "",
+          total: 103_869,
+          currency: "USD",
+          to: ["dana@harborpine.example"],
+          scheduled_by: "Sam Ortiz",
+        },
+      }),
+      "sent invoice INV-2026-0004 to Harbor & Pine Dental",
+      "$1,038.69 · To dana@harborpine.example · Scheduled by Sam Ortiz",
+    ],
+    [
       "an invoice sent again, by whom it went to",
       entry(1, "invoices.sent_again", {
         customer: harbor,
@@ -534,6 +551,46 @@ describe("an entry in words", () => {
       expect(changed("2026-12-20")).toEqual(["changed Vermont’s sales tax from 6% to 6.5%", "From Dec 20"]);
       expect(changed("soon")[1]).toBe("");
       expect(changed(undefined)[1]).toBe("");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says when a send later goes, or was to go, as a day and a time where the business is, and why it was not made", () => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 8, 12), toFake: ["Date"] });
+    try {
+      const details = { title: "Website care, December", total: 103_869, currency: "USD", at: "2026-12-09T08:00" };
+      expect(
+        said(
+          entry(1, "invoices.scheduled", {
+            customer: harbor,
+            details: { ...details, to: ["billing@harborpine.example", "dana@harborpine.example"] },
+          }),
+        ),
+      ).toEqual([
+        "scheduled an invoice for Harbor & Pine Dental to be sent",
+        "“Website care, December” · $1,038.69 · Sends Wed, Dec 9, 8:00 AM · To billing@harborpine.example and dana@harborpine.example",
+      ]);
+      expect(said(entry(1, "invoices.unscheduled", { customer: harbor, details: { ...details, title: "" } }))).toEqual([
+        "cancelled sending an invoice for Harbor & Pine Dental",
+        "$1,038.69 · Was to be sent Wed, Dec 9, 8:00 AM",
+      ]);
+      const problem = "Harbor & Pine Dental is archived: bring them back to send them an invoice.";
+      expect(
+        said(
+          entry(1, "invoices.not_sent", {
+            ...bySystem,
+            customer: harbor,
+            details: { ...details, at: "2027-01-04T08:00", problem },
+          }),
+        ),
+      ).toEqual([
+        "could not send an invoice for Harbor & Pine Dental as scheduled",
+        `“Website care, December” · $1,038.69 · Was to be sent Mon, Jan 4, 2027, 8:00 AM · Why: ${problem}`,
+      ]);
+      // A time that is not a day and a time, and an entry that records nothing more, say what they can.
+      expect(said(entry(1, "invoices.scheduled", { customer: harbor, details: { at: "tomorrow" } }))[1]).toBe("");
+      expect(said(entry(1, "invoices.not_sent"))[1]).toBe("");
     } finally {
       vi.useRealTimers();
     }

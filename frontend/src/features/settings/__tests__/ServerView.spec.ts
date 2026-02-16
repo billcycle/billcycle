@@ -75,7 +75,7 @@ function view(change: Record<string, Partial<Setting>> = {}, debugEndsAt: string
 
 const worker = (name: string, more: Partial<ServerWorker> = {}): ServerWorker => ({
   name,
-  every_seconds: name === "mail" ? 10 : 3600,
+  every_seconds: { mail: 10, sending: 60 }[name] ?? 3600,
   state: "ok",
   last_run_at: name === "mail" ? at(7, 16, 59) : at(7, 16, 0),
   failing_since: null,
@@ -84,7 +84,7 @@ const worker = (name: string, more: Partial<ServerWorker> = {}): ServerWorker =>
   ...more,
 });
 
-// A server where everything runs: MariaDB, mail last sent this morning, both workers lately.
+// A server where everything runs: MariaDB, mail last sent this morning, every worker lately.
 function report(more: Partial<ServerReport> = {}): ServerReport {
   return {
     version: "1.0.0",
@@ -108,7 +108,7 @@ function report(more: Partial<ServerReport> = {}): ServerReport {
       last_subject: "Choose a new password for BillCycle",
       queued: 0,
     },
-    workers: [worker("mail"), worker("cleanup")],
+    workers: [worker("mail"), worker("cleanup"), worker("sending")],
     environment: {
       addr: "0.0.0.0:8080",
       public_url: "https://billing.harborpine.example",
@@ -211,6 +211,7 @@ describe("Settings › Server", () => {
     expect(items(w, "Workers")).toEqual([
       "Mail | Sends what is in the outbox, and tries again when the server is down. Every 10 seconds. | Last run today, 4:59 PM | Sent: Choose a new password for BillCycle",
       "Clean-up | Removes expired password reset links and sessions. Every hour. | Last run today, 4:00 PM | Done",
+      "Scheduled sends | Sends the invoices scheduled to be sent later, when their time comes. Every minute. | Last run today, 4:00 PM | Done",
     ]);
     expect(w.find(".alert-danger").exists()).toBe(false);
     expect(dot(w, "Server").classes()).toContain("ok");

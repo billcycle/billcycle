@@ -47,6 +47,9 @@ const (
 	// Cleanup deletes ended sessions and reset links that ran out
 	// (services/staff).
 	Cleanup = "cleanup"
+	// Sending sends the invoices scheduled to be sent later as they fall
+	// due (services/invoices).
+	Sending = "sending"
 )
 
 // maxProblem is the most of what went wrong that is kept: enough for any
