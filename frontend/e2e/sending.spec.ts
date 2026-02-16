@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 
-import { newEmail } from "./mail";
+import { inbox, newEmail } from "./mail";
 import { ADDRESS, ADMIN } from "./server";
 
 // An invoice sent through the real server: a draft previewed with the email sending sends, sent from the editor, which
@@ -11,6 +11,10 @@ import { ADDRESS, ADMIN } from "./server";
 // so each browser bills a customer of its own and reads the number it was given from the page. The count moves while
 // a send window is open, as another test sends an invoice or raises it: the window then writes in the number sending
 // gives now, and the test sends again (sent).
+//
+// A draft sent later: scheduled from the send window, kept as it is until it goes, on the list and in Emails' Coming
+// up, and called off; and one BillCycle sends itself when the time it was scheduled for comes, which takes as long as
+// the worker takes to look, once a minute.
 
 // mine is a name no other test uses, in either browser, on a retry included.
 function mine(what: string): string {
@@ -244,6 +248,117 @@ test("a number another invoice takes while the send window is open is written in
   const number = decodeURIComponent(new URL(page.url()).pathname.split("/").at(-1)!);
   expect((await newEmail(email)).text).toContain(`Here is invoice ${number}, for ${title}.`);
   expect((await newEmail(annex)).text).toContain("Here it is.");
+});
+
+test("staff schedule a draft to be sent later, find it on the list and in Coming up, and call the send off", async ({
+  page,
+}) => {
+  const customer = mine("Birch Hollow Florist");
+  const email = `${mine("orders").replaceAll(" ", "-").toLowerCase()}@birchhollow.example`;
+  const title = mine("Shop website, December");
+  const id = await drafted(customer, "Ada Moss", email, title);
+
+  // Scheduled from the send window's Send later, for tomorrow morning.
+  await page.goto(`/admin/invoices/drafts/${id}`);
+  await signIn(page);
+  await page.locator(".bc-head").getByRole("button", { name: "Send", exact: true }).click();
+  const sending = page.getByRole("dialog", { name: `Send the invoice to ${customer}` });
+  await expect(sending.getByRole("textbox", { name: "Subject" })).toHaveValue(`New invoice: ${title}`);
+  await sending.getByRole("button", { name: "Send later" }).click();
+  await sending.getByRole("button", { name: /^Tomorrow morning/ }).click();
+  await expect(toast(page, new RegExp(`^Scheduled to be sent .+, 8:00 AM, to ${literally(email)}\\.`))).toBeVisible();
+
+  // The draft stays where it is, kept as it is until it goes.
+  await expect(page).toHaveURL(`/admin/invoices/drafts/${id}`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Draft invoiceScheduled");
+  const waiting = page.getByRole("status").filter({ hasText: "Until then it stays as it is" });
+  await expect(waiting).toContainText(`To ${email}, as ${ADMIN.name} scheduled it.`);
+  await expect(page.getByRole("textbox", { name: "Title" })).toBeDisabled();
+  await expect(page.locator(".bc-head").getByRole("button", { name: "Save draft" })).toHaveCount(0);
+
+  // Badged on the list's Drafts tab, with when it goes.
+  await page.goto("/admin/invoices?status=draft");
+  await page.getByRole("searchbox", { name: "Find an invoice or a customer" }).fill(customer);
+  const row = page.getByRole("row").filter({ hasText: customer });
+  await expect(row).toContainText("Scheduled");
+  await expect(row).toContainText(/Sends \w{3}, \w{3} \d+(, \d{4})?, 8:00 AM/);
+
+  // In what BillCycle will send in the next 14 days, which leads back to the draft.
+  await page.goto("/admin/emails?status=queued");
+  const coming = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Coming up" }) });
+  const planned = coming.getByRole("row").filter({ hasText: customer });
+  await expect(planned).toContainText(`${customer}, ${title}, $500.00`);
+  await expect(planned).toContainText("1 email");
+  await planned.getByRole("link", { name: "Scheduled invoice" }).click();
+  await expect(page).toHaveURL(`/admin/invoices/drafts/${id}`);
+
+  // Called off, it is a draft that can be changed again, and Coming up has it no more.
+  await waiting.getByRole("button", { name: "Cancel the send" }).click();
+  await expect(toast(page, "The send is cancelled, and the draft can be changed again.")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Draft invoiceDraft");
+  await expect(page.getByRole("textbox", { name: "Title" })).toBeEnabled();
+  await page.goto("/admin/emails?status=queued");
+  await expect(
+    page.locator(".card").filter({ has: page.getByRole("heading", { name: "Coming up" }) }),
+  ).not.toContainText(customer);
+});
+
+test("BillCycle sends a draft itself when the time it was scheduled for comes, and the customer gets it", async ({
+  page,
+}) => {
+  // The worker looks once a minute, so the send goes within a minute of its time, two minutes from now.
+  test.setTimeout(240_000);
+  const customer = mine("Larkspur Dental");
+  const email = `${mine("front-desk").replaceAll(" ", "-").toLowerCase()}@larkspur.example`;
+  const title = mine("Patient portal, December");
+  const id = await drafted(customer, "Noor Haddad", email, title);
+  const api = await asAdmin();
+  const { time_zone } = (await (await api.get("/api/v1/admin/invoices/choices")).json()) as { time_zone: string };
+  await api.dispose();
+  // Two minutes from now, where the business is, as the day and time fields take it.
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", {
+      timeZone: time_zone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    })
+      .formatToParts(new Date(Date.now() + 2 * 60_000))
+      .map((p) => [p.type, p.value]),
+  );
+
+  // Scheduled for a day and a time chosen in the send window.
+  await page.goto(`/admin/invoices/drafts/${id}`);
+  await signIn(page);
+  await page.locator(".bc-head").getByRole("button", { name: "Send", exact: true }).click();
+  const sending = page.getByRole("dialog", { name: `Send the invoice to ${customer}` });
+  await expect(sending.getByRole("textbox", { name: "Subject" })).toHaveValue(`New invoice: ${title}`);
+  await sending.getByRole("button", { name: "Send later" }).click();
+  await sending.getByRole("button", { name: "Choose a day and time…" }).click();
+  await sending.getByLabel("Day").fill(`${parts.year}-${parts.month}-${parts.day}`);
+  await sending.getByLabel("Time").fill(`${parts.hour}:${parts.minute}`);
+  await sending.getByRole("button", { name: "Schedule" }).click();
+  await expect(toast(page, new RegExp(`^Scheduled to be sent .+, to ${literally(email)}\\.`))).toBeVisible();
+
+  // Sent by BillCycle once its time has come, with the number it took then, which the email names.
+  const received = await (async () => {
+    await expect
+      .poll(() => inbox(email).length, { message: `the scheduled email to ${email}`, timeout: 200_000 })
+      .toBe(1);
+    return inbox(email)[0]!;
+  })();
+  expect(received.subject).toBe(`New invoice: ${title}`);
+  const number = /Here is invoice (\S+), for /.exec(received.text)?.[1];
+  expect(number, `the number in the email to ${email}:\n${received.text}`).toBeTruthy();
+
+  // Its page says it was sent as scheduled, and by whom.
+  await page.goto(`/admin/invoices/${encodeURIComponent(number!)}`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(`${number}Due`);
+  const history = page.locator(".card").filter({ has: page.getByRole("heading", { name: "History" }) });
+  await expect(history).toContainText(`Sent to ${email}, as ${ADMIN.name} scheduled it`);
 });
 
 test("a link that opens nothing is the not-found page, at the address asked for", async ({ page }) => {
