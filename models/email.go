@@ -45,7 +45,9 @@ const (
 //
 // What the email's template needs is sealed while it waits (services/secrets)
 // and cleared once the email is done with: a reset link does not stay at rest
-// a moment longer than it must.
+// a moment longer than it must. What it says without what opens anything is
+// kept beside it from the start (Kept), so that it can be shown as it was
+// sent.
 type Email struct {
 	ID uint64 `gorm:"column:id;primaryKey;autoIncrement"`
 	// Template is which email it is (services/mail), and Language the one it
@@ -86,6 +88,28 @@ type Email struct {
 
 	CreatedAt time.Time `gorm:"column:created_at;not null;index:idx_emails_created_at"`
 	UpdatedAt time.Time `gorm:"column:updated_at;not null"`
+
+	// CustomerID is the customer the email is about, and DocumentKind and
+	// DocumentID the document, when it is about one (LinkInvoice, so far):
+	// what Emails names it by, and what Resend sends again. An email to
+	// staff has neither, and so has one sent before they were kept.
+	CustomerID   *uint64 `gorm:"column:customer_id;index:idx_emails_customer_id"`
+	DocumentKind string  `gorm:"column:document_kind;size:16;not null;default:''"`
+	DocumentID   *uint64 `gorm:"column:document_id"`
+	// Kept is what the template was given, but for what opens anything (a
+	// reset link, the link to an invoice: mail's secret params), for showing
+	// the email as it was sent. Nil for an email from before it was kept.
+	Kept map[string]any `gorm:"column:kept;type:text;serializer:json"`
+	// FromName and FromAddress are who it was from when it was last tried,
+	// as Settings › Sending mail said then: the From its message shows.
+	FromName    string `gorm:"column:from_name;size:200;not null;default:''"`
+	FromAddress string `gorm:"column:from_address;size:254;not null;default:''"`
+	// HandledAt and HandledBy are when a failed email was dealt with, and by
+	// whom, so that it no longer waits on Failed for somebody to; ResentAs
+	// is the email that sent it again, when that is how it was.
+	HandledAt *time.Time `gorm:"column:handled_at"`
+	HandledBy string     `gorm:"column:handled_by;size:255;not null;default:''"`
+	ResentAs  *uint64    `gorm:"column:resent_as"`
 }
 
 // TableName is the emails table.
@@ -93,6 +117,10 @@ func (Email) TableName() string { return "emails" }
 
 // Done reports whether the email will not be tried again.
 func (e Email) Done() bool { return e.Status != EmailQueued }
+
+// Unhandled reports whether the email failed and nobody has dealt with it
+// yet, by sending it again or marking it handled: what Failed lists.
+func (e Email) Unhandled() bool { return e.Status == EmailFailed && e.HandledAt == nil }
 
 // What came of a try.
 const (
