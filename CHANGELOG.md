@@ -53,6 +53,7 @@ release notes from pull request labels, not here.
 * [FEATURE] Invoices has Due, Overdue and Void tabs, with how many days late each overdue invoice is, and the rail counts the overdue invoices.
 * [FEATURE] Send later, in the send window, sends a draft tomorrow morning, on Monday morning, or at a day and time chosen, where the business is. It takes the next number when it goes, and its email names that number. Until then the draft is badged Scheduled on its page and the list, and stays as it is until the send is cancelled. A send that cannot be made, such as to a customer archived since, is kept with why, and the draft says so.
 * [FEATURE] Emails' Outbox lists what BillCycle will send in the next 14 days, each scheduled invoice with when it goes, and leads to its draft.
+* [ENHANCEMENT] `MAIL_SENDER=log` refuses an address at `.invalid`, as a mail server would, so that a failed email can be tried in development.
 * [ENHANCEMENT] A customer's Notes lead to everything Activity holds about them.
 * [ENHANCEMENT] Activity says what was added to the price list or changed in it, with a price's before and after, and leads to the product.
 * [ENHANCEMENT] Activity and a customer's timeline say when a draft invoice was made, changed or deleted, what it was for and what it came to. Activity leads to the draft, for those who write invoices.

@@ -129,12 +129,20 @@ func stepOf(err error) string {
 // LogSender writes each email to the log instead of sending it, for
 // development: the text, links and all, is how a developer follows them.
 // Configuration refuses it in production.
+//
+// An address at .invalid, the domain kept for addresses that can never
+// exist, is refused for good, as a mail server would refuse it: that is how
+// a developer, or a test, sees what a failed email looks like and is dealt
+// with, without a mail server to refuse one.
 type LogSender struct {
 	Log *slog.Logger
 }
 
-// Send logs the email.
+// Send logs the email, or refuses it when it is to nowhere.
 func (l LogSender) Send(_ context.Context, e Envelope) (Receipt, error) {
+	if _, domain, _ := strings.Cut(e.To.Address, "@"); strings.HasSuffix(strings.ToLower(domain), ".invalid") {
+		return Receipt{}, permanent(fmt.Errorf("550 5.1.2 %s does not exist: MAIL_SENDER=log refuses .invalid, as a mail server would", domain))
+	}
 	id := messageID(e.From.Address)
 	l.Log.Info("email written to the log, not sent (MAIL_SENDER=log)",
 		"to", e.To.Address, "subject", e.Subject, "message_id", id, "text", e.Text)
