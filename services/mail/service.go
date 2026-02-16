@@ -16,7 +16,6 @@ package mail
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -199,11 +198,14 @@ func (s *Service) Held() bool { return s.worker.Held() }
 
 // ListOptions say which emails to list.
 type ListOptions struct {
-	// Status is one of the models' statuses, or "" for every email.
+	// Status is one of the models' statuses, or "" for every email. Failed
+	// is the failures nobody has dealt with yet: one sent again, or marked
+	// handled, is listed with every email, and no longer with them.
 	Status string
 	// Template is one kind of email, or "" for every kind.
 	Template string
-	// Query is found in the subject or the address, as typed.
+	// Query is found in the subject, the address, the name it went to or the
+	// customer's, as typed.
 	Query string
 	// Since is the earliest an email may have been queued; zero for any.
 	Since time.Time
@@ -211,32 +213,35 @@ type ListOptions struct {
 	Limit, Offset int
 }
 
-// Counts are how many emails there are of each status, for Emails' tabs.
+// Counts are how many emails there are on each of Emails' tabs: every one,
+// those waiting to send, and the failures nobody has dealt with yet.
 type Counts struct {
 	All    int64
 	Queued int64
 	Failed int64
 }
 
-// List is a page of the emails options describe, the newest first, and how
-// many there are in all.
-func (s *Service) List(ctx context.Context, o ListOptions) ([]models.Email, int64, error) {
-	q := s.db.WithContext(ctx).Model(&models.Email{})
+// List is a page of the emails options describe, the newest first, each with
+// what it is about, and how many there are in all.
+func (s *Service) List(ctx context.Context, o ListOptions) ([]Listed, int64, error) {
+	q := s.listed(ctx)
 	switch o.Status {
 	case "":
-	case models.EmailQueued, models.EmailSent, models.EmailFailed:
-		q = q.Where("status = ?", o.Status)
+	case models.EmailQueued, models.EmailSent:
+		q = q.Where("emails.status = ?", o.Status)
+	case models.EmailFailed:
+		q = q.Where("emails.status = ? AND emails.handled_at IS NULL", o.Status)
 	default:
 		return nil, 0, apierr.Validation("There is no status %q: it is queued, sent or failed.", o.Status)
 	}
 	if o.Template != "" {
-		q = q.Where("template = ?", o.Template)
+		q = q.Where("emails.template = ?", o.Template)
 	}
 	if text := strings.TrimSpace(o.Query); text != "" {
-		q = db.Search(q, text, "subject", "to_address", "to_name")
+		q = db.Search(q, text, "emails.subject", "emails.to_address", "emails.to_name", "customers.name")
 	}
 	if !o.Since.IsZero() {
-		q = q.Where("created_at >= ?", o.Since.UTC())
+		q = q.Where("emails.created_at >= ?", o.Since.UTC())
 	}
 	// A session from here, so the count and the page each start from the
 	// conditions rather than one from what the other left.
@@ -245,20 +250,23 @@ func (s *Service) List(ctx context.Context, o ListOptions) ([]models.Email, int6
 	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, fmt.Errorf("count the emails: %w", err)
 	}
-	var out []models.Email
-	if err := q.Order("created_at DESC").Order("id DESC").Limit(o.Limit).Offset(o.Offset).Find(&out).Error; err != nil {
+	out := []Listed{}
+	if err := q.Select(listedColumns).Order("emails.created_at DESC").Order("emails.id DESC").
+		Limit(o.Limit).Offset(o.Offset).Scan(&out).Error; err != nil {
 		return nil, 0, fmt.Errorf("list the emails: %w", err)
 	}
 	return out, total, nil
 }
 
-// Counts is how many emails there are of each status.
+// Counts is how many emails there are on each of Emails' tabs.
 func (s *Service) Counts(ctx context.Context) (Counts, error) {
 	var rows []struct {
-		Status string
-		N      int64
+		Status  string
+		N       int64
+		Handled int64
 	}
-	if err := s.db.WithContext(ctx).Model(&models.Email{}).Select("status, COUNT(*) AS n").
+	if err := s.db.WithContext(ctx).Model(&models.Email{}).
+		Select("status, COUNT(*) AS n, COUNT(handled_at) AS handled").
 		Group("status").Scan(&rows).Error; err != nil {
 		return Counts{}, fmt.Errorf("count the emails: %w", err)
 	}
@@ -269,24 +277,8 @@ func (s *Service) Counts(ctx context.Context) (Counts, error) {
 		case models.EmailQueued:
 			c.Queued = r.N
 		case models.EmailFailed:
-			c.Failed = r.N
+			c.Failed = r.N - r.Handled
 		}
 	}
 	return c, nil
-}
-
-// Get is one email and its tries, the first first.
-func (s *Service) Get(ctx context.Context, id uint64) (models.Email, []models.EmailAttempt, error) {
-	var e models.Email
-	if err := s.db.WithContext(ctx).First(&e, id).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return models.Email{}, nil, apierr.NotFound("There is no email %d.", id)
-		}
-		return models.Email{}, nil, fmt.Errorf("read email %d: %w", id, err)
-	}
-	var tries []models.EmailAttempt
-	if err := s.db.WithContext(ctx).Where("email_id = ?", id).Order("attempted_at, id").Find(&tries).Error; err != nil {
-		return models.Email{}, nil, fmt.Errorf("read email %d's tries: %w", id, err)
-	}
-	return e, tries, nil
 }

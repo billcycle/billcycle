@@ -24,12 +24,16 @@
 // Each email is a pair of templates, HTML and plain text, written for each
 // language BillCycle writes in (templates/<language>/), inside one layout.
 // Its subject is in its text template.
+//
+// What an email says is kept with it, but for what opens anything, so that
+// Emails can show it as it was sent, and a failed one can be dealt with.
 package mail
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/mail"
 	"time"
 
@@ -38,6 +42,7 @@ import (
 
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/secrets"
 	"github.com/billcycle/billcycle/utils"
 )
@@ -50,14 +55,14 @@ const (
 	// server as typed, at once, and never through the outbox.
 	TemplateTest = "test"
 	// TemplatePasswordReset is the link a member of staff chooses a new
-	// password with: params name, username, link, minutes (how long it
-	// works) and by (the Admin who sent it, or "" when they asked).
+	// password with: params name, username, link (not kept), minutes (how
+	// long it works) and by (the Admin who sent it, or "" when they asked).
 	TemplatePasswordReset = "password_reset"
 	// TemplateInvoice is an invoice sent to a customer: params customer (who
 	// it is to), first (their contact's first name, or empty), number,
 	// title, issued and due (as the business writes a day), due_long (as a
-	// letter writes it), amount, link (the address that opens it), and
-	// message (what the person sending it wrote, or the default_message
+	// letter writes it), amount, link (the address that opens it, not kept),
+	// and message (what the person sending it wrote, or the default_message
 	// block). Its subject is params subject; default_subject is the one it
 	// offers.
 	TemplateInvoice = "invoice"
@@ -65,6 +70,25 @@ const (
 
 // templates are every template, for the renderer to parse at startup.
 var templates = []string{TemplateTest, TemplatePasswordReset, TemplateInvoice}
+
+// secretParams are each template's params that open something, which are
+// not kept with the email: only the outbox holds them, sealed, while the
+// email waits. When the email is shown again, each stands in as standIn.
+var secretParams = map[string][]string{
+	TemplatePasswordReset: {"link"},
+	TemplateInvoice:       {"link"},
+}
+
+// standIn is what a param that opened something says in an email shown
+// again: a link to nowhere.
+const standIn = "#"
+
+// Document is what an email is about of its customer's: a kind of document
+// (models.LinkInvoice, so far) and its row.
+type Document struct {
+	Kind string
+	ID   uint64
+}
 
 // Message is an email to queue.
 type Message struct {
@@ -75,6 +99,11 @@ type Message struct {
 	To       mail.Address
 	// StaffID is the member of staff it goes to, when it is one.
 	StaffID *uint64
+	// CustomerID is the customer the email is about, and Document what of
+	// theirs, when it is: what Emails names it by, and what Resend sends
+	// again.
+	CustomerID *uint64
+	Document   *Document
 	// Params are what the template needs. They are sealed until the email
 	// is sent, then cleared.
 	Params map[string]any
@@ -146,6 +175,11 @@ func (o *Outbox) Queue(ctx context.Context, tx *gorm.DB, m Message) error {
 		key := m.DedupeKey
 		row.DedupeKey = &key
 	}
+	row.CustomerID, row.Kept = m.CustomerID, kept(m.Template, m.Params)
+	if m.Document != nil {
+		id := m.Document.ID
+		row.DocumentKind, row.DocumentID = m.Document.Kind, &id
+	}
 	if m.Expires != nil {
 		at := m.Expires.UTC()
 		row.ExpiresAt = &at
@@ -160,4 +194,34 @@ func (o *Outbox) Queue(ctx context.Context, tx *gorm.DB, m Message) error {
 		o.notify()
 	}
 	return nil
+}
+
+// kept is params without what opens anything, kept with the email for
+// showing it again. It is never nil, even for an email that needs nothing,
+// so that nil is an email from before what emails say was kept.
+func kept(template string, params map[string]any) map[string]any {
+	out := maps.Clone(params)
+	if out == nil {
+		out = map[string]any{}
+	}
+	for _, name := range secretParams[template] {
+		delete(out, name)
+	}
+	return out
+}
+
+// Unhandled is the failed email with id, locked through tx, for sending it
+// again: refused unless it failed and nobody has dealt with it yet.
+func (o *Outbox) Unhandled(ctx context.Context, tx *gorm.DB, id uint64) (models.Email, error) {
+	return unhandled(ctx, tx, id)
+}
+
+// Resent marks the failed email with id dealt with by by, through tx, as
+// sent again in the email queued under key, and says which that is.
+func (o *Outbox) Resent(ctx context.Context, tx *gorm.DB, id uint64, by audit.Actor, key string) (uint64, error) {
+	var again models.Email
+	if err := tx.WithContext(ctx).Where("dedupe_key = ?", key).Take(&again).Error; err != nil {
+		return 0, fmt.Errorf("find the email that sent email %d again: %w", id, err)
+	}
+	return again.ID, handled(ctx, tx, id, by, o.now().UTC(), &again.ID)
 }

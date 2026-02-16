@@ -218,7 +218,7 @@ func (s *Service) send(ctx context.Context, id uint64, job sendJob) (*Sent, erro
 		if err := tx.WithContext(ctx).Where("invoice_id = ?", inv.ID).Delete(&models.ScheduledSend{}).Error; err != nil {
 			return fmt.Errorf("clear the invoice's scheduled send: %w", err)
 		}
-		if err := s.deliver(ctx, tx, inv, c, e); err != nil {
+		if _, err := s.deliver(ctx, tx, inv, c, e); err != nil {
 			return err
 		}
 		if _, err := s.sending.Links.Make(ctx, tx, models.LinkInvoice, inv.ID, "", ""); err != nil {
@@ -263,7 +263,7 @@ func (s *Service) SendAgain(ctx context.Context, by audit.Actor, number string, 
 		if err := tx.WithContext(ctx).Take(&c, inv.CustomerID).Error; err != nil {
 			return fmt.Errorf("find the invoice's customer: %w", err)
 		}
-		if err := s.deliver(ctx, tx, inv, c, e); err != nil {
+		if _, err := s.deliver(ctx, tx, inv, c, e); err != nil {
 			return err
 		}
 		if err := audit.Record(ctx, tx, s.now(), audit.Event{
@@ -342,9 +342,11 @@ func (s *Service) workAgain(ctx context.Context, tx *gorm.DB, inv *models.Invoic
 }
 
 // deliver makes a link for each address e goes to, and queues the email that
-// carries it, through tx.
-func (s *Service) deliver(ctx context.Context, tx *gorm.DB, inv *models.Invoice, c models.Customer, e email) error {
+// carries it, through tx. It says the key each email was queued under, in
+// the order of the addresses.
+func (s *Service) deliver(ctx context.Context, tx *gorm.DB, inv *models.Invoice, c models.Customer, e email) ([]string, error) {
 	format := s.settings.Current().General.DateFormat
+	keys := make([]string, 0, len(e.to))
 	for _, address := range e.to {
 		name := ""
 		if strings.EqualFold(address, c.Email) {
@@ -352,19 +354,28 @@ func (s *Service) deliver(ctx context.Context, tx *gorm.DB, inv *models.Invoice,
 		}
 		l, err := s.sending.Links.Make(ctx, tx, models.LinkInvoice, inv.ID, address, name)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		params := emailParams(*inv, c, format, s.sending.Links.URL(l))
 		params["subject"], params["message"] = e.subject, e.message
-		if err := s.sending.Outbox.Queue(ctx, tx, mailer.Message{
-			Template: mailer.TemplateInvoice, Language: c.Language,
-			To: mail.Address{Name: name, Address: address}, Params: params,
-			DedupeKey: fmt.Sprintf("invoice:%d:link:%d", inv.ID, l.ID),
-		}); err != nil {
-			return err
+		m := invoiceMessage(*inv, c, mail.Address{Name: name, Address: address}, params, l.ID)
+		if err := s.sending.Outbox.Queue(ctx, tx, m); err != nil {
+			return nil, err
 		}
+		keys = append(keys, m.DedupeKey)
 	}
-	return nil
+	return keys, nil
+}
+
+// invoiceMessage is the email that carries inv, sent to c, to who with the
+// link numbered link and the params it is written with: about the customer
+// and the invoice, for Emails, and queued once for each link.
+func invoiceMessage(inv models.Invoice, c models.Customer, who mail.Address, params map[string]any, link uint64) mailer.Message {
+	return mailer.Message{
+		Template: mailer.TemplateInvoice, Language: c.Language, To: who, Params: params,
+		CustomerID: &c.ID, Document: &mailer.Document{Kind: models.LinkInvoice, ID: inv.ID},
+		DedupeKey: fmt.Sprintf("invoice:%d:link:%d", inv.ID, link),
+	}
 }
 
 // emailParams are what the invoice email says of inv, sent to c, which link

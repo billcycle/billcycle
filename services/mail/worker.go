@@ -143,6 +143,10 @@ func (w *Worker) Configure(d Delivery) {
 // or of an address to send from.
 func (w *Worker) Held() bool { return !w.live.Load().ready() }
 
+// From is who email leaves from now, as Sending mail says: who an email not
+// tried yet will be from.
+func (w *Worker) From() mail.Address { return w.live.Load().From }
+
 // Nudge asks the worker to look at the outbox now rather than at its next
 // look. A reset link should not wait ten seconds.
 func (w *Worker) Nudge() {
@@ -265,7 +269,7 @@ func (w *Worker) expire(ctx context.Context, now time.Time) error {
 	}
 	for i := range gone {
 		cause := errors.New("the link in it ran out before it could be sent, so it was not")
-		if err := w.finish(ctx, &gone[i], models.EmailFailed, Receipt{}, cause, now); err != nil {
+		if err := w.finish(ctx, &gone[i], models.EmailFailed, mail.Address{}, Receipt{}, cause, now); err != nil {
 			return err
 		}
 		w.log.Warn("email given up on: its link ran out before it could be sent",
@@ -300,18 +304,18 @@ func (w *Worker) send(ctx context.Context, d *Delivery, m *models.Email, now tim
 	}
 	switch {
 	case err == nil:
-		return true, nil, w.finish(record, m, models.EmailSent, receipt, nil, now)
+		return true, nil, w.finish(record, m, models.EmailSent, d.From, receipt, nil, now)
 	case ctx.Err() != nil:
 		// Stopped mid-send: not a try, so it is let go as it was.
 		return false, nil, w.db.WithContext(record).Model(&models.Email{}).Where("id = ?", m.ID).
 			Updates(map[string]any{"next_attempt_at": now, "attempts": gorm.Expr("attempts - 1")}).Error
 	case isPermanent(err):
 		w.log.Error("email refused for good", "id", m.ID, "template", m.Template, "error", err)
-		return prepared, nil, w.finish(record, m, models.EmailFailed, Receipt{}, err, now)
+		return prepared, nil, w.finish(record, m, models.EmailFailed, d.From, Receipt{}, err, now)
 	case !now.Before(m.CreatedAt.Add(d.KeepTrying)):
 		cause := fmt.Errorf("gave up after trying for %s: %w", formatSpan(d.KeepTrying), err)
 		w.log.Error("email given up on", "id", m.ID, "template", m.Template, "attempts", m.Attempts, "error", err)
-		return true, serverTrouble(err), w.finish(record, m, models.EmailFailed, Receipt{}, cause, now)
+		return true, serverTrouble(err), w.finish(record, m, models.EmailFailed, d.From, Receipt{}, cause, now)
 	}
 	next := now.Add(retryEvery)
 	if m.Attempts == 1 {
@@ -320,8 +324,8 @@ func (w *Worker) send(ctx context.Context, d *Delivery, m *models.Email, now tim
 	w.log.Warn("email not sent; it is tried again", "id", m.ID, "template", m.Template,
 		"attempts", m.Attempts, "next", next, "error", err)
 	return true, serverTrouble(err), db.WithTx(record, w.db, db.DefaultRetries, func(tx *gorm.DB) error {
-		if err := tx.Model(&models.Email{}).Where("id = ?", m.ID).
-			Updates(map[string]any{"next_attempt_at": next, "last_error": clipped(err.Error()), "updated_at": now}).Error; err != nil {
+		updates := map[string]any{"next_attempt_at": next, "last_error": clipped(err.Error()), "updated_at": now}
+		if err := tx.Model(&models.Email{}).Where("id = ?", m.ID).Updates(from(updates, d.From)).Error; err != nil {
 			return fmt.Errorf("record email %d's try: %w", m.ID, err)
 		}
 		if err := tx.Create(&models.EmailAttempt{
@@ -358,10 +362,12 @@ func (w *Worker) prepare(d *Delivery, m *models.Email) (Envelope, error) {
 }
 
 // finish records the end of an email, sent or given up on, with its last
-// try, and clears its parameters: nothing an email carried stays at rest
-// once it is done with.
-func (w *Worker) finish(ctx context.Context, m *models.Email, status string, r Receipt, cause error, now time.Time) error {
-	updates := map[string]any{"status": status, "params_sealed": "", "next_attempt_at": nil, "updated_at": now}
+// try and who it was from, when it was tried, and clears its parameters:
+// nothing an email carried stays at rest once it is done with.
+func (w *Worker) finish(ctx context.Context, m *models.Email, status string, sender mail.Address, r Receipt, cause error,
+	now time.Time,
+) error {
+	updates := from(map[string]any{"status": status, "params_sealed": "", "next_attempt_at": nil, "updated_at": now}, sender)
 	attempt := models.EmailAttempt{EmailID: m.ID, AttemptedAt: now}
 	if status == models.EmailSent {
 		updates["sent_at"], updates["message_id"], updates["last_error"] = now, r.MessageID, ""
@@ -379,6 +385,19 @@ func (w *Worker) finish(ctx context.Context, m *models.Email, status string, r R
 		}
 		return nil
 	})
+}
+
+// from adds who an email was from to updates, the row's changes at a try,
+// so that its message shows the From it went with. An email given up on
+// without a try (its link ran out) keeps the From of its last one. Each is
+// cut to its column, as the address to send to is not: a record a byte
+// short is better than a row refused, and a sent email tried again.
+func from(updates map[string]any, sender mail.Address) map[string]any {
+	if sender.Address != "" {
+		updates["from_name"] = utils.Truncate(sender.Name, models.MaxToName)
+		updates["from_address"] = utils.Truncate(sender.Address, models.MaxToAddress)
+	}
+	return updates
 }
 
 // serverTrouble is err when the mail server itself was the trouble, which

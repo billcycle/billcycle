@@ -27,7 +27,6 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/links"
-	mailer "github.com/billcycle/billcycle/services/mail"
 )
 
 // renewWait is how long after a fresh link is sent that asking again sends
@@ -128,11 +127,8 @@ func (s *Service) Renew(ctx context.Context, token string) (string, error) {
 			return err
 		}
 		params["subject"], params["message"] = o.Subject, o.Message
-		if err := s.sending.Outbox.Queue(ctx, tx, mailer.Message{
-			Template: mailer.TemplateInvoice, Language: c.Language,
-			To: mail.Address{Name: l.Name, Address: l.Email}, Params: params,
-			DedupeKey: fmt.Sprintf("invoice:%d:link:%d", inv.ID, fresh.ID),
-		}); err != nil {
+		if err := s.sending.Outbox.Queue(ctx, tx,
+			invoiceMessage(inv, c, mail.Address{Name: l.Name, Address: l.Email}, params, fresh.ID)); err != nil {
 			return err
 		}
 		sent = true

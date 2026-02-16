@@ -38,6 +38,8 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/db"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/counters"
 	"github.com/billcycle/billcycle/services/links"
 	"github.com/billcycle/billcycle/services/mail"
@@ -86,10 +88,19 @@ type Counters interface {
 	NextNumber(ctx context.Context, name string) (string, error)
 }
 
-// Outbox queues email through the transaction of the change it is about
-// (services/mail).
+// Outbox queues email through the transaction of the change it is about,
+// and hands over an invoice's email that failed to be sent again, then marks
+// it sent again (services/mail).
 type Outbox interface {
 	Queue(ctx context.Context, tx *gorm.DB, m mail.Message) error
+	Unhandled(ctx context.Context, tx *gorm.DB, id uint64) (models.Email, error)
+	Resent(ctx context.Context, tx *gorm.DB, id uint64, by audit.Actor, key string) (uint64, error)
+}
+
+// Customers changes where a customer's invoices go, through the transaction
+// of the send that found an address wrong (services/customers).
+type Customers interface {
+	Readdress(ctx context.Context, tx *gorm.DB, by audit.Actor, id uint64, from, to string) error
 }
 
 // Words writes the parts of an email that are offered to be changed before
@@ -99,12 +110,14 @@ type Words interface {
 }
 
 // Sending is what sending an invoice needs beside the invoices: a number for
-// it, the links that open it, and the email that carries them.
+// it, the links that open it, the email that carries them, and the
+// customer's addresses, which sending a failed email again may change.
 type Sending struct {
-	Counters Counters
-	Links    *links.Service
-	Outbox   Outbox
-	Words    Words
+	Counters  Counters
+	Links     *links.Service
+	Outbox    Outbox
+	Words     Words
+	Customers Customers
 }
 
 // Runs keeps how the worker that makes scheduled sends fared at each look,

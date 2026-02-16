@@ -339,16 +339,21 @@ func TestAnEmailIsRead(t *testing.T) {
 	h.run()
 	s := h.service(config.MailSMTP)
 
-	e, tries, err := s.Get(t.Context(), id)
+	r, err := s.Get(t.Context(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e.ID != id || e.Status != models.EmailSent || len(tries) != 2 ||
-		tries[0].Result != models.AttemptRetry || tries[1].Result != models.AttemptSent {
-		t.Fatalf("got %+v with %+v", e, tries)
+	if r.ID != id || r.Status != models.EmailSent || len(r.Tries) != 2 ||
+		r.Tries[0].Result != models.AttemptRetry || r.Tries[1].Result != models.AttemptSent || r.About != (About{}) {
+		t.Fatalf("got %+v", r)
 	}
 
-	if _, _, err := s.Get(t.Context(), id+1); !isCode(err, apierr.CodeNotFound) {
+	// One not tried yet has no tries, rather than none to list.
+	if r, err := s.Get(t.Context(), h.queue(test())); err != nil || r.Tries == nil || len(r.Tries) != 0 {
+		t.Fatalf("got %+v, %v", r, err)
+	}
+
+	if _, err := s.Get(t.Context(), id+100); !isCode(err, apierr.CodeNotFound) {
 		t.Fatalf("an email there is none of: %v", err)
 	}
 }
@@ -491,7 +496,8 @@ func TestTheEmailsCannotBeRead(t *testing.T) {
 		return err
 	}
 	counts := func(ctx context.Context, s *Service, _ uint64) error { _, err := s.Counts(ctx); return err }
-	get := func(ctx context.Context, s *Service, id uint64) error { _, _, err := s.Get(ctx, id); return err }
+	get := func(ctx context.Context, s *Service, id uint64) error { _, err := s.Get(ctx, id); return err }
+	message := func(ctx context.Context, s *Service, id uint64) error { _, err := s.Message(ctx, id); return err }
 	tests := []struct {
 		name  string
 		fault testsupport.Fault
@@ -499,10 +505,11 @@ func TestTheEmailsCannotBeRead(t *testing.T) {
 		says  string // %d is the email
 	}{
 		{"counting a page's emails", testsupport.Fault{Op: testsupport.Query, Table: "emails"}, list, "count the emails: "},
-		{"listing them", testsupport.Fault{Op: testsupport.Query, Table: "emails", After: 1}, list, "list the emails: "},
+		{"listing them", testsupport.Fault{Op: testsupport.Row, Table: "emails"}, list, "list the emails: "},
 		{"counting them by status", testsupport.Fault{Op: testsupport.Row, Table: "emails"}, counts, "count the emails: "},
-		{"reading one", testsupport.Fault{Op: testsupport.Query, Table: "emails"}, get, "read email %d: "},
+		{"reading one", testsupport.Fault{Op: testsupport.Row, Table: "emails"}, get, "read email %d: "},
 		{"reading its tries", testsupport.Fault{Op: testsupport.Query, Table: "email_attempts"}, get, "read email %d's tries: "},
+		{"reading one to show", testsupport.Fault{Op: testsupport.Row, Table: "emails"}, message, "read email %d: "},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
