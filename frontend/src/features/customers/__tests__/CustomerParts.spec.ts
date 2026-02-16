@@ -268,6 +268,38 @@ describe("what happened with a customer", () => {
     expect(items[2]!.get("b").text()).toBe("Sam Ortiz");
   });
 
+  it("says a send later by when it goes, scheduled in blue, called off in amber and not made in red", () => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 8, 12), toFake: ["Date"] });
+    const details = { title: "Website care, December", total: 103_869, currency: "USD", at: "2026-12-09T08:00" };
+    const wrapper = mount(CustomerActivity, {
+      props: {
+        entries: [
+          entry(4, "invoices.not_sent", {
+            actor_kind: "system",
+            actor_name: "BillCycle",
+            details: { ...details, title: "", problem: "Harbor & Pine Dental is archived." },
+          }),
+          entry(3, "invoices.unscheduled", { details }),
+          entry(2, "invoices.scheduled", { details: { ...details, to: ["dana@harborpine.example"] } }),
+          entry(1, "invoices.scheduled", { details: { ...details, title: "", at: "soon" } }),
+        ],
+      },
+    });
+    const items = wrapper.findAll("li");
+    const said = (li: (typeof items)[number]): string =>
+      li.text().replace(li.find(".when").text(), "").replace(/\s+/g, " ").trim();
+    expect(items.map(said)).toEqual([
+      "BillCycle could not send an invoice for $1,038.69 as scheduled",
+      "Sam Ortiz cancelled sending “Website care, December”, an invoice for $1,038.69",
+      "Sam Ortiz scheduled “Website care, December”, an invoice for $1,038.69, to be sent Wed, Dec 9, 8:00 AM",
+      // A time it cannot read is left out rather than guessed.
+      "Sam Ortiz scheduled an invoice for $1,038.69 to be sent",
+    ]);
+    expect(items.map((li) => li.classes().join(" "))).toEqual(["danger", "warn", "accent", "accent"]);
+    expect(items[0]!.get("b").text()).toBe("BillCycle");
+    vi.useRealTimers();
+  });
+
   it("says a change that names no fields, and a note entry without its note, with what it has", () => {
     const wrapper = mount(CustomerActivity, {
       props: { entries: [entry(2, "customers.note_added", { details: { note: 12 } }), entry(1, "customers.changed")] },

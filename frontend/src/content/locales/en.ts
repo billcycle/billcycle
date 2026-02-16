@@ -453,6 +453,11 @@ export const en = {
         voided: "{who} voided {number}",
         viewed: "{who} viewed {number}",
         link_renewed: "{who} asked for a fresh link to {number}",
+        // A draft set to be sent later, by when it goes: "Sam Ortiz scheduled an invoice for $1,200.00 to be sent Wed,
+        // Dec 9, 8:00 AM".
+        scheduled: "{who} scheduled an invoice for {total} to be sent {when}",
+        unscheduled: "{who} cancelled sending an invoice for {total}",
+        not_sent: "{who} could not send an invoice for {total} as scheduled",
       },
       invoicesTitled: {
         draft_made: "{who} drafted “{title}”, an invoice for {total}",
@@ -460,6 +465,9 @@ export const en = {
         draft_deleted: "{who} deleted “{title}”, a draft invoice for {total}",
         sent: "{who} sent {number}, {title}",
         voided: "{who} voided {number}, {title}",
+        scheduled: "{who} scheduled “{title}”, an invoice for {total}, to be sent {when}",
+        unscheduled: "{who} cancelled sending “{title}”, an invoice for {total}",
+        not_sent: "{who} could not send “{title}”, an invoice for {total}, as scheduled",
       },
       // An action these words do not know yet, by its name.
       other: "{who}: {action}",
@@ -892,6 +900,8 @@ export const en = {
       // Whom it went to, by the first address: "billing@kestrel.example and 1 other".
       toMore: "{first} and {n} others | {first} and {n} other | {first} and {n} others",
     },
+    // Sent by BillCycle at the time somebody scheduled it for: "Sent to billing@kestrel.example, as Sam Ortiz scheduled it".
+    sentAsScheduled: "Sent to {to}, as {name} scheduled it",
     // Voiding, in its window.
     voiding: {
       title: "Void {number}?",
@@ -1618,6 +1628,11 @@ export const en = {
       // Why an invoice was voided, and which address's link a customer opened it by.
       why: "Why: {why}",
       byLink: "By the link sent to {email}",
+      // When a scheduled send goes, or was to go, as a day and time where the business is; and who scheduled one
+      // that BillCycle sent.
+      sends: "Sends {when}",
+      wasToSend: "Was to be sent {when}",
+      scheduledBy: "Scheduled by {name}",
     },
     // The kinds of document numbered, as a raise names them.
     numberKinds: {

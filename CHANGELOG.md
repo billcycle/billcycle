@@ -57,6 +57,7 @@ release notes from pull request labels, not here.
 * [ENHANCEMENT] Activity says what was added to the price list or changed in it, with a price's before and after, and leads to the product.
 * [ENHANCEMENT] Activity and a customer's timeline say when a draft invoice was made, changed or deleted, what it was for and what it came to. Activity leads to the draft, for those who write invoices.
 * [ENHANCEMENT] Activity and a customer's timeline say when an invoice was sent, sent again, opened and by whom, or voided and why, and when a customer asked for a fresh link. Activity leads to the invoice by its number.
+* [ENHANCEMENT] Activity, a customer's timeline and an invoice's history say when a send was scheduled, cancelled or could not be made, and who scheduled an invoice BillCycle sent.
 * [ENHANCEMENT] Settings › Sending mail says that, until a mail server is set, invoices can still be shared by their link.
 * [ENHANCEMENT] Settings › Server lists the scheduled sends' worker, with when it last looked.
 * [ENHANCEMENT] Emails says which emails are invoices, and its Kind filter finds them.

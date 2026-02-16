@@ -218,12 +218,19 @@ describe("the words", () => {
   });
 
   // What happened to an invoice, on its customer's page, by the action the server names (services/invoices): with its
-  // title, and without.
-  it.each(["draft_made", "draft_changed", "draft_deleted"])(
+  // title, and without; and what is said the same either way, only without.
+  it.each(["draft_made", "draft_changed", "draft_deleted", "sent", "voided", "scheduled", "unscheduled", "not_sent"])(
     "customers.entries.invoices.%s and invoicesTitled, which a customer's activity puts together, have words in English",
     (action) => {
       expect(typeof words(`customers.entries.invoices.${action}`)).toBe("string");
       expect(typeof words(`customers.entries.invoicesTitled.${action}`)).toBe("string");
+    },
+  );
+
+  it.each(["sent_again", "viewed", "link_renewed"])(
+    "customers.entries.invoices.%s, which a customer's activity puts together, has words in English",
+    (action) => {
+      expect(typeof words(`customers.entries.invoices.${action}`)).toBe("string");
     },
   );
 

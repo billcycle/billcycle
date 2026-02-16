@@ -7,9 +7,9 @@ import { dayAndTime } from "@/utils/dates";
 import { startSentence } from "@/utils/words";
 
 // What happened to an invoice, the latest first, as the drawing's History card says it: made, sent (in blue), viewed by
-// whoever opened their link, sent again, a fresh link asked for, and voided (in red), each with when under it. A
-// change to it while it was a draft is left out: the invoice as sent is what the page is about, and Activity keeps
-// every change.
+// whoever opened their link, sent again, a fresh link asked for, and voided (in red), each with when under it. One
+// BillCycle sent later says who scheduled it. A change to it while it was a draft, and its sending scheduled or called
+// off, are left out: the invoice as sent is what the page is about, and Activity keeps every change.
 defineProps<{ entries: HistoryEntry[] }>();
 const { t, te } = useI18n();
 
@@ -38,6 +38,9 @@ function said(e: HistoryEntry): string {
   const key = `invoices.history.${verb}`;
   if (!verb || verb === "toMore" || !te(key)) {
     return "";
+  }
+  if (verb === "sent" && text(e.details.scheduled_by)) {
+    return t("invoices.sentAsScheduled", { to: to(e.details.to), name: text(e.details.scheduled_by) });
   }
   return t(key, {
     who: e.actor_name,

@@ -3,15 +3,16 @@
 import { I18nT, useI18n } from "vue-i18n";
 
 import type { Entry } from "@/features/customers/api";
-import { dayAndTime } from "@/utils/dates";
+import { dayAndTime, wallTime } from "@/utils/dates";
 import { money } from "@/utils/money";
 import { startSentence } from "@/utils/words";
 
 // What happened with a customer, newest first, as a line each with when under it: who did it, in bold for a member of
 // staff or BillCycle itself and plainly for the customer, and what they did. The dot beside an entry is green for one
-// that adds or brings back, amber for one that takes away, blue for an invoice sent and red for one voided, which
-// cannot be undone. A draft invoice is said by what it comes to, and a sent one by its number; each by what it is for
-// when it says.
+// that adds or brings back, amber for one that takes away or calls off a send, blue for an invoice sent or scheduled
+// to be, and red for one voided, which cannot be undone, or a send that could not be made. A draft invoice is said by
+// what it comes to, and a sent one by its number; each by what it is for when it says. A send later is said by when it
+// goes, as a day and a time where the business is.
 defineProps<{ entries: Entry[] }>();
 const { t, te, locale } = useI18n();
 
@@ -23,6 +24,9 @@ const TONES: Record<string, string> = {
   "invoices.sent": "accent",
   "invoices.sent_again": "accent",
   "invoices.voided": "danger",
+  "invoices.scheduled": "accent",
+  "invoices.unscheduled": "warn",
+  "invoices.not_sent": "danger",
 };
 
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
@@ -38,6 +42,12 @@ function fields(e: Entry): string {
 function total(e: Entry): string {
   const [amount, currency] = [e.details.total, text(e.details.currency)];
   return typeof amount === "number" && /^[A-Z]{3}$/.test(currency) ? money(amount, currency, locale.value) : "";
+}
+
+// when is when a send later goes, as the entry recorded it: "Wed, Dec 9, 8:00 AM".
+function when(e: Entry): string {
+  const at = text(e.details.at);
+  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(at) ? wallTime(at) : "";
 }
 
 // keypath is the words for the entry's action, or the words for one these words do not know yet. An invoice's are
@@ -68,6 +78,7 @@ function keypath(e: Entry): string {
         <template #title>{{ text(e.details.title) }}</template>
         <template #total>{{ total(e) }}</template>
         <template #number>{{ text(e.details.number) }}</template>
+        <template #when>{{ when(e) }}</template>
         <template #action>{{ e.action }}</template>
       </I18nT>
       <span class="when">{{ startSentence(dayAndTime(e.occurred_at)) }}</span>
