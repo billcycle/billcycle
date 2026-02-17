@@ -24,8 +24,9 @@ import (
 )
 
 // getEmails lists the emails, the newest first. status is queued (the
-// Outbox), failed, or left out for every one (Sent); template is one kind;
-// q is found in the subject, the address or the name; since is the earliest
+// Outbox), failed (the failures nobody has dealt with yet), or left out for
+// every one (Sent); template is one kind; q is found in the subject, the
+// address, the name it went to or the customer's; since is the earliest
 // an email was queued, such as 2026-11-07T05:00:00Z, which the page works
 // out in the business's time zone. With the page come each tab's count and
 // whether the outbox is held.

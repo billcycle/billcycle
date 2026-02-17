@@ -372,6 +372,11 @@
   flex: 1 1 220px;
   max-width: 340px;
 }
+// A search field keeps room for its clear button even while it is empty, and that room cuts short a placeholder the
+// drawing shows whole. An empty field has nothing to clear, so the button gives the room back until something is typed.
+.bc-find input[type="search"]:placeholder-shown::-webkit-search-cancel-button {
+  display: none;
+}
 
 // ---- a page in sections: the sections down the side (settings), the section beside them
 .bc-side {

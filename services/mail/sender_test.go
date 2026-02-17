@@ -117,6 +117,19 @@ func TestLogSender(t *testing.T) {
 	if got := buf.String(); !strings.Contains(got, "ana@harborpine.example") || !strings.Contains(got, "Your email is working") {
 		t.Fatalf("logged %q", got)
 	}
+
+	// An address that can never exist is refused for good, and nothing is
+	// written.
+	buf.Reset()
+	e := envelope()
+	e.To.Address = "dana@harborpine.INVALID"
+	_, err = LogSender{Log: slog.New(slog.NewTextHandler(&buf, nil))}.Send(t.Context(), e)
+	if !isPermanent(err) || !strings.HasPrefix(err.Error(), "550 5.1.2 harborpine.INVALID does not exist") {
+		t.Fatalf("err = %v, want it refused for good", err)
+	}
+	if buf.Len() != 0 {
+		t.Fatalf("logged %q", buf.String())
+	}
 }
 
 func TestSMTPSends(t *testing.T) {

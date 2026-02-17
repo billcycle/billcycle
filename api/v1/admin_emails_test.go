@@ -188,11 +188,15 @@ func TestReadingEmailsWhenTheDatabaseFails(t *testing.T) {
 		path  string
 		fault testsupport.Fault
 	}{
-		{"the page", "/api/v1/admin/emails", testsupport.Fault{Op: testsupport.Query, Table: "emails"}},
-		// The tabs' counts are read apart from the page, grouped by status,
-		// which is a statement of the row kind.
-		{"the tabs' counts", "/api/v1/admin/emails", testsupport.Fault{Op: testsupport.Row, Table: "emails"}},
-		{"an email", one, testsupport.Fault{Op: testsupport.Query, Table: "emails"}},
+		{"counting the page", "/api/v1/admin/emails", testsupport.Fault{Op: testsupport.Query, Table: "emails"}},
+		// The page is read with what each email is about joined, then the
+		// tabs' counts apart from it, grouped by status: both statements of
+		// the row kind.
+		{"the page", "/api/v1/admin/emails", testsupport.Fault{Op: testsupport.Row, Table: "emails"}},
+		{"the tabs' counts", "/api/v1/admin/emails", testsupport.Fault{Op: testsupport.Row, Table: "emails", After: 1}},
+		// An email is read with what it is about joined, which is a
+		// statement of the row kind too.
+		{"an email", one, testsupport.Fault{Op: testsupport.Row, Table: "emails"}},
 		{"its tries", one, testsupport.Fault{Op: testsupport.Query, Table: "email_attempts"}},
 		{"what is coming up", "/api/v1/admin/emails/coming-up", testsupport.Fault{Op: testsupport.Query, Table: "scheduled_sends"}},
 	}

@@ -23,7 +23,7 @@ import (
 // stand now, the soonest first: the drafts scheduled to be sent, each with
 // an email to every address it goes to.
 func (h *Handler) getComingUp(c *gin.Context) {
-	upcoming, err := h.scheduled.ComingUp(c.Request.Context(), comingUpWithin)
+	upcoming, err := h.invoices.ComingUp(c.Request.Context(), comingUpWithin)
 	if err != nil {
 		response.Fail(c, err)
 		return
@@ -31,7 +31,7 @@ func (h *Handler) getComingUp(c *gin.Context) {
 	items := make([]comingUpResponse, 0, len(upcoming))
 	for _, u := range upcoming {
 		items = append(items, comingUpResponse{
-			Kind: "invoice", SendAt: u.Send.SendAt, Local: h.scheduled.Local(u.Send.SendAt), Emails: len(u.Send.SendTo),
+			Kind: "invoice", SendAt: u.Send.SendAt, Local: h.invoices.Local(u.Send.SendAt), Emails: len(u.Send.SendTo),
 			DraftID: u.Invoice.ID, Customer: customerResponse{Slug: u.Customer.Slug, Name: u.Customer.Name},
 			Title: u.Invoice.Title, Total: u.Invoice.Total, Currency: u.Invoice.Currency,
 		})

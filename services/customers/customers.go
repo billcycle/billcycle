@@ -135,6 +135,48 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, slug string, in In
 	return c, nil
 }
 
+// Readdress puts to in place of from among the addresses the customer with
+// id's invoices go to, through tx, the transaction of what found from wrong:
+// a failed invoice email sent again to another address, with "Make it the
+// billing email" ticked. The trail says the invoice recipients changed, as
+// the form's save would. An address their invoices do not go to is refused,
+// as there is nothing to put in its place; one they go to already is not
+// added twice; and from itself, in any case, changes nothing.
+func (s *Service) Readdress(ctx context.Context, tx *gorm.DB, by audit.Actor, id uint64, from, to string) error {
+	if strings.EqualFold(from, to) {
+		return nil
+	}
+	var c models.Customer
+	err := db.LockForUpdate(tx.WithContext(ctx)).Take(&c, id).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return apierr.NotFound("There is no customer %d.", id)
+	}
+	if err != nil {
+		return fmt.Errorf("read the customer: %w", err)
+	}
+	same := func(address string) func(string) bool {
+		return func(a string) bool { return strings.EqualFold(a, address) }
+	}
+	at := slices.IndexFunc(c.SendTo, same(from))
+	if at < 0 {
+		return apierr.Conflict("%s's invoices do not go to %s, so there is nothing to put in its place.", c.Name, from)
+	}
+	if slices.ContainsFunc(c.SendTo, same(to)) {
+		c.SendTo = slices.Delete(c.SendTo, at, at+1)
+	} else {
+		c.SendTo[at] = to
+	}
+	now := s.now()
+	c.UpdatedAt = now
+	if err := tx.WithContext(ctx).Model(&c).Select("send_to", "updated_at").Updates(&c).Error; err != nil {
+		return fmt.Errorf("change where the customer's invoices go: %w", err)
+	}
+	return audit.Record(ctx, tx, now, audit.Event{
+		Actor: by, Action: ActionChanged, Details: map[string]any{"name": c.Name, "fields": []string{"send_to"}},
+		About: audit.Customer(c.ID),
+	})
+}
+
 // Archive takes a customer off the lists, keeping everything they have. A
 // customer archived already stays as they are.
 func (s *Service) Archive(ctx context.Context, by audit.Actor, slug string) (*models.Customer, error) {

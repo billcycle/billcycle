@@ -20,21 +20,22 @@ import (
 )
 
 // getEmail is one email and each try at sending it, with what the server
-// answered: its delivery record.
+// answered: its delivery record, with what it was about and how a failure
+// was dealt with.
 func (h *Handler) getEmail(c *gin.Context) {
 	id, ok := response.PathID(c, "id")
 	if !ok {
 		return
 	}
-	e, tries, err := h.mail.Get(c.Request.Context(), id)
+	h.record(c, id)
+}
+
+// record answers with the record of the email with id, as it stands.
+func (h *Handler) record(c *gin.Context, id uint64) {
+	r, err := h.mail.Get(c.Request.Context(), id)
 	if err != nil {
 		response.Fail(c, err)
 		return
 	}
-	out := emailDetailResponse{emailResponse: newEmailResponse(&e), MessageID: e.MessageID,
-		Tries: make([]tryResponse, 0, len(tries))}
-	for _, t := range tries {
-		out.Tries = append(out.Tries, tryResponse{At: t.AttemptedAt, Result: t.Result, Reply: t.Reply})
-	}
-	response.OK(c, out)
+	response.OK(c, newEmailDetailResponse(&r))
 }

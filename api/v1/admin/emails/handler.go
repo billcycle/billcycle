@@ -12,9 +12,9 @@
 // limitations under the License.
 
 // Package emails is admin's Emails: every email BillCycle sends, and what
-// became of it, for staff to answer "did they get it?" and see why one did
-// not go. What an email said is not kept once it is done with, only its
-// subject and the server's answers.
+// became of it, for staff to answer "did they get it?", see why one did not
+// go, and deal with it. What an email said is kept, but for what opens
+// anything, so that it can be shown as it was sent.
 package emails
 
 import (
@@ -22,7 +22,7 @@ import (
 	"time"
 
 	"github.com/billcycle/billcycle/middlewares/response"
-	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/mail"
 )
@@ -31,21 +31,23 @@ import (
 // "the next 14 days".
 const comingUpWithin = 14 * 24 * time.Hour
 
-// Scheduled is where Coming up finds the invoices scheduled to be sent, and
-// writes when each goes where the business is (services/invoices).
-type Scheduled interface {
+// Invoices are where Coming up finds the invoices scheduled to be sent, and
+// writes when each goes where the business is, and what sends a failed
+// invoice email again (services/invoices).
+type Invoices interface {
 	ComingUp(ctx context.Context, within time.Duration) ([]invoices.Upcoming, error)
 	Local(t time.Time) string
+	Resend(ctx context.Context, by audit.Actor, emailID uint64, to string, billing bool) (uint64, error)
 }
 
 // Handler serves Emails.
 type Handler struct {
-	mail      *mail.Service
-	scheduled Scheduled
+	mail     *mail.Service
+	invoices Invoices
 }
 
 // NewHandler returns the handler.
-func NewHandler(m *mail.Service, s Scheduled) *Handler { return &Handler{mail: m, scheduled: s} }
+func NewHandler(m *mail.Service, i Invoices) *Handler { return &Handler{mail: m, invoices: i} }
 
 // comingUpResponse is something BillCycle will send in the next 14 days, as
 // Coming up lists it: what it is (Kind), when it goes, as a moment and as a
@@ -97,15 +99,43 @@ type emailResponse struct {
 	LastError string     `json:"last_error"`
 	SentAt    *time.Time `json:"sent_at"`
 	CreatedAt time.Time  `json:"created_at"`
+	// Customer is who the email is about, as they are now; null when it is
+	// about nobody, as an email to staff is.
+	Customer *customerResponse `json:"customer"`
+	// Handled is whether a failed email was dealt with, by sending it again
+	// or marking it handled, so that it no longer waits on Failed.
+	Handled bool `json:"handled"`
+	// Resendable is whether it can be sent again from Emails: an invoice's
+	// email that failed, which nobody has dealt with, whose invoice is not
+	// void.
+	Resendable bool `json:"resendable"`
 }
 
-func newEmailResponse(e *models.Email) emailResponse {
-	return emailResponse{
-		ID: e.ID, Template: e.Template, Language: e.Language, ToName: e.ToName, ToAddress: e.ToAddress,
-		StaffID: e.StaffID, Subject: e.Subject, Status: e.Status, Attempts: e.Attempts,
-		NextAttemptAt: e.NextAttemptAt, ExpiresAt: e.ExpiresAt, LastError: e.LastError,
-		SentAt: e.SentAt, CreatedAt: e.CreatedAt,
+func newEmailResponse(l *mail.Listed) emailResponse {
+	out := emailResponse{
+		ID: l.ID, Template: l.Template, Language: l.Language, ToName: l.ToName, ToAddress: l.ToAddress,
+		StaffID: l.StaffID, Subject: l.Subject, Status: l.Status, Attempts: l.Attempts,
+		NextAttemptAt: l.NextAttemptAt, ExpiresAt: l.ExpiresAt, LastError: l.LastError,
+		SentAt: l.SentAt, CreatedAt: l.CreatedAt, Handled: l.HandledAt != nil, Resendable: l.Resendable(),
 	}
+	if l.CustomerSlug != "" {
+		out.Customer = &customerResponse{Slug: l.CustomerSlug, Name: l.CustomerName}
+	}
+	return out
+}
+
+// invoiceResponse is the invoice an email carried, by its number and its
+// status as it is now, for the record to lead to.
+type invoiceResponse struct {
+	Number string `json:"number"`
+	Status string `json:"status"`
+}
+
+func newInvoiceResponse(a mail.About) *invoiceResponse {
+	if a.InvoiceNumber == "" {
+		return nil
+	}
+	return &invoiceResponse{Number: a.InvoiceNumber, Status: a.InvoiceStatus}
 }
 
 // emailsResponse is a page of the emails asked for, with how many there are
@@ -118,7 +148,8 @@ type emailsResponse struct {
 }
 
 // countsResponse is how many emails there are: every one, the Sent tab's;
-// those waiting to send, the Outbox's; and those that failed.
+// those waiting to send, the Outbox's; and the failures nobody has dealt
+// with yet, Failed's.
 type countsResponse struct {
 	All    int64 `json:"all"`
 	Queued int64 `json:"queued"`
@@ -126,13 +157,43 @@ type countsResponse struct {
 }
 
 // emailDetailResponse is one email, its message ID at the mail server, and
-// each try at sending it, the first first.
+// each try at sending it, the first first, with what it carried, who it was
+// from, and how a failure was dealt with.
 type emailDetailResponse struct {
 	emailResponse
 	// MessageID is the Message-ID it was sent with, by which the mail
 	// server's own log finds it; "" until it is sent.
 	MessageID string        `json:"message_id"`
 	Tries     []tryResponse `json:"tries"`
+	// Invoice is the invoice it carried; null when it carried none.
+	Invoice *invoiceResponse `json:"invoice"`
+	// FromName and FromAddress are who it was from when it was last tried;
+	// "" until it was.
+	FromName    string `json:"from_name"`
+	FromAddress string `json:"from_address"`
+	// HandledAt and HandledBy are when a failed email was dealt with, and by
+	// whom; ResentAs is the email that sent it again, when that is how.
+	HandledAt *time.Time `json:"handled_at"`
+	HandledBy string     `json:"handled_by"`
+	ResentAs  *uint64    `json:"resent_as"`
+	// Kept is whether what it said was kept, which See the message shows;
+	// false for an email from before it was.
+	Kept bool `json:"kept"`
+	// Billing is whether the address it went to is one the customer's
+	// invoices go to, which Resend offers to put another in place of.
+	Billing bool `json:"billing"`
+}
+
+func newEmailDetailResponse(r *mail.Record) emailDetailResponse {
+	out := emailDetailResponse{
+		emailResponse: newEmailResponse(&r.Listed), MessageID: r.MessageID, Tries: make([]tryResponse, 0, len(r.Tries)),
+		Invoice: newInvoiceResponse(r.About), FromName: r.FromName, FromAddress: r.FromAddress,
+		HandledAt: r.HandledAt, HandledBy: r.HandledBy, ResentAs: r.ResentAs, Kept: r.Kept != nil, Billing: r.Billing,
+	}
+	for _, t := range r.Tries {
+		out.Tries = append(out.Tries, tryResponse{At: t.AttemptedAt, Result: t.Result, Reply: t.Reply})
+	}
+	return out
 }
 
 // tryResponse is one try at sending an email, and what the server answered.
@@ -141,4 +202,33 @@ type tryResponse struct {
 	// Result is sent, retry (tried again later) or failed.
 	Result string `json:"result"`
 	Reply  string `json:"reply"`
+}
+
+// messageResponse is an email as See the message shows it: who it was from
+// and to, its subject and when, over what it said, written again with each
+// link leading nowhere. SentAt is null for an email that was not sent, which
+// the page dates by CreatedAt, when it was queued. Hidden is whether a link
+// in it was not kept, which the page says beside the invoice it was about.
+type messageResponse struct {
+	ID          uint64           `json:"id"`
+	Template    string           `json:"template"`
+	Status      string           `json:"status"`
+	Subject     string           `json:"subject"`
+	FromName    string           `json:"from_name"`
+	FromAddress string           `json:"from_address"`
+	ToName      string           `json:"to_name"`
+	ToAddress   string           `json:"to_address"`
+	SentAt      *time.Time       `json:"sent_at"`
+	CreatedAt   time.Time        `json:"created_at"`
+	Invoice     *invoiceResponse `json:"invoice"`
+	Hidden      bool             `json:"hidden"`
+	HTML        string           `json:"html"`
+}
+
+// resendRequest is the Resend window: the address to send to, and whether
+// it goes in place of the one that failed among those the customer's
+// invoices go to.
+type resendRequest struct {
+	To      string `json:"to"`
+	Billing bool   `json:"billing"`
 }

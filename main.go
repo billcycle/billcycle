@@ -378,9 +378,10 @@ func runContext(ctx context.Context) error {
 	// The invoices, whose totals take each customer's rates from the tax
 	// engine above and how tax is worked out from the settings as they
 	// stand when each draft is saved. Sending one numbers it from the
-	// counts, and queues its email, with its links, in the outbox.
+	// counts, and queues its email, with its links, in the outbox; sending
+	// a failed one again may change where the customer's invoices go.
 	invoiceService := invoices.New(gdb, store, taxService, invoices.Sending{
-		Counters: counterService, Links: linkService, Outbox: outbox, Words: renderer,
+		Counters: counterService, Links: linkService, Outbox: outbox, Words: renderer, Customers: customerService,
 	}, invoices.Options{Runs: runs}, log)
 
 	// The trail of who did what, which every service above writes to and
