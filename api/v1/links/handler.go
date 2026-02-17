@@ -12,8 +12,8 @@
 // limitations under the License.
 
 // Package links is the site's side of an invoice's link: the invoice it
-// opens, without signing in, and a fresh link emailed in place of one that
-// has run out.
+// opens, without signing in, and its PDF; and a fresh link emailed in place
+// of one that has run out.
 //
 // The link is the credential. It opens its one invoice and nothing else of
 // the customer's account, and what it shows is what the invoice said when it
