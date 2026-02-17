@@ -1,0 +1,168 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package documents
+
+import (
+	"embed"
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"path"
+	"strconv"
+	"strings"
+
+	"github.com/billcycle/billcycle/models"
+)
+
+// Every word a document prints comes from a catalog of the language it is
+// written in, words/<language>.json, which holds what the pages' catalog
+// (frontend/src/content/locales) says of the same things, so that paper and
+// screen say them alike: the sheet's words, where an invoice stands, its
+// terms, the names taxes go by, and the names of the US states and of the
+// countries, the latter as a browser names them in that language. A
+// language with no catalog is written in English.
+//
+//go:embed words/*.json
+var wordFiles embed.FS
+
+// fallback is the language a document is written in when its own has no
+// catalog.
+const fallback = "en"
+
+// words are one language's catalog, its keys flattened to "sheet.total".
+type words map[string]string
+
+// loadWords reads every catalog from files (wordFiles, but for a test), by
+// language.
+func loadWords(files fs.FS) (map[string]words, error) {
+	// Glob fails only on a malformed pattern, which this is not.
+	names, _ := fs.Glob(files, "words/*.json")
+	out := make(map[string]words, len(names))
+	for _, f := range names {
+		b, err := fs.ReadFile(files, f)
+		if err != nil {
+			return nil, err
+		}
+		var tree map[string]any
+		if err := json.Unmarshal(b, &tree); err != nil {
+			return nil, fmt.Errorf("read %s: %w", f, err)
+		}
+		w := words{}
+		flatten(w, "", tree)
+		out[strings.TrimSuffix(path.Base(f), ".json")] = w
+	}
+	if out[fallback] == nil {
+		return nil, fmt.Errorf("no catalog for %s, which every document falls back to", fallback)
+	}
+	return out, nil
+}
+
+// flatten puts tree's words in w under their dotted keys.
+func flatten(w words, prefix string, tree map[string]any) {
+	for k, v := range tree {
+		switch v := v.(type) {
+		case string:
+			w[prefix+k] = v
+		case map[string]any:
+			flatten(w, prefix+k+".", v)
+		}
+	}
+}
+
+// t is the words under key with each {name} filled in from args, given as
+// name and value in turn. A key the catalog lacks is said as itself, as the
+// pages say one, so that it shows rather than vanishes.
+func (w words) t(key string, args ...string) string {
+	s, ok := w[key]
+	if !ok {
+		return key
+	}
+	for i := 0; i+1 < len(args); i += 2 {
+		s = strings.ReplaceAll(s, "{"+args[i]+"}", args[i+1])
+	}
+	return s
+}
+
+// terms are the terms in a word: "Due on receipt", or "Net 30".
+func (w words) terms(days int) string {
+	if days == 0 {
+		return w.t("terms.now")
+	}
+	return w.t("terms.net", "n", strconv.Itoa(days))
+}
+
+// state is a US state, district or territory by its name, or by its code
+// when the catalog has none for it.
+func (w words) state(code string) string {
+	if name, ok := w["usStates."+code]; ok {
+		return name
+	}
+	return code
+}
+
+// country is a country by its name, or by its code when the catalog has
+// none for it.
+func (w words) country(code string) string {
+	if name, ok := w["countries."+code]; ok {
+		return name
+	}
+	return code
+}
+
+// tax is a tax by its name and rate, as the sheet prints it under the
+// subtotal: "Vermont sales tax 6%", "Burlington local tax 1%", or the name
+// the business gave a rate of its own.
+func (w words) tax(x models.InvoiceTax) string {
+	name := x.Name
+	switch x.Kind {
+	case "state":
+		name = w.t("taxes.state", "state", w.state(x.Region))
+	case "local":
+		name = w.t("taxes.local", "town", x.Town)
+	}
+	return w.t("taxes.applied", "name", name, "rate", percent(x.Rate))
+}
+
+// The numbers below are written as English writes them, as utils.Money
+// writes amounts; the languages to come will bring their own marks.
+
+// quantity is a quantity in thousandths as a document prints it, with the
+// places it needs and no more, the thousands marked: "1", "2.5", "1,250".
+func quantity(thousandths int64) string {
+	return thousandthsWritten(thousandths)
+}
+
+// percent is a rate in thousandths of a percent as a percentage: "6%",
+// "5.5%", "9.975%".
+func percent(thousandths int) string {
+	return thousandthsWritten(int64(thousandths)) + "%"
+}
+
+// thousandthsWritten is a number kept in thousandths, written with up to
+// three places, the zeros at their end dropped, and the thousands marked.
+func thousandthsWritten(n int64) string {
+	sign := ""
+	if n < 0 {
+		sign, n = "-", -n
+	}
+	whole := strconv.FormatInt(n/1000, 10)
+	for i := len(whole) - 3; i > 0; i -= 3 {
+		whole = whole[:i] + "," + whole[i:]
+	}
+	part := strings.TrimRight(fmt.Sprintf("%03d", n%1000), "0")
+	if part == "" {
+		return sign + whole
+	}
+	return sign + whole + "." + part
+}

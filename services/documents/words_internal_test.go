@@ -1,0 +1,86 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package documents
+
+import (
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"github.com/billcycle/billcycle/models"
+)
+
+func TestLoadWords(t *testing.T) {
+	en := &fstest.MapFile{Data: []byte(`{"sheet": {"total": "Total", "pages": 2, "list": ["x"]}, "top": "Top"}`)}
+	got, err := loadWords(fstest.MapFS{"words/en.json": en, "words/fr.json": {Data: []byte(`{"sheet": {"total": "Total TTC"}}`)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Keys are flattened, and what is not a word is left out.
+	if len(got) != 2 || len(got["en"]) != 2 || got["en"]["sheet.total"] != "Total" || got["en"]["top"] != "Top" || got["fr"]["sheet.total"] != "Total TTC" {
+		t.Errorf("loadWords = %v", got)
+	}
+	for name, files := range map[string]fstest.MapFS{
+		"words/de.json":     {"words/en.json": en, "words/de.json": {Data: []byte(`{"sheet": `)}},
+		"no catalog for en": {"words/fr.json": en},
+		// A folder that looks like a catalog cannot be read as one.
+		"words/es.json": {"words/en.json": en, "words/es.json/x": {Data: []byte(`{}`)}},
+	} {
+		if _, err := loadWords(files); err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("loadWords = %v, want it to say %s", err, name)
+		}
+	}
+}
+
+func TestWords(t *testing.T) {
+	w := service(t).words["en"]
+	for _, c := range []struct{ got, want string }{
+		{w.t("sheet.total"), "Total"},
+		{w.t("sheet.taxId", "id", "83-1234567"), "Tax ID 83-1234567"},
+		{w.t("sheet.foot", "seller", "Larkspur Studio", "number", "INV-0001", "page", "1", "pages", "2"), "Larkspur Studio · Invoice INV-0001 · Page 1 of 2"},
+		// A name with no value is left as it is, and a key the catalog
+		// lacks says itself.
+		{w.t("sheet.taxId", "id"), "Tax ID {id}"},
+		{w.t("sheet.nope"), "sheet.nope"},
+		{w.terms(0), "Due on receipt"},
+		{w.terms(30), "Net 30"},
+		{w.state("VT"), "Vermont"},
+		{w.state("ZZ"), "ZZ"},
+		{w.country("CA"), "Canada"},
+		{w.country("QQ"), "QQ"},
+		{w.tax(models.InvoiceTax{Kind: "state", Region: "VT", Rate: 6000}), "Vermont sales tax 6%"},
+		{w.tax(models.InvoiceTax{Kind: "local", Region: "VT", Town: "Burlington", Rate: 1000}), "Burlington local tax 1%"},
+		{w.tax(models.InvoiceTax{Kind: "named", Name: "Hospitality levy", Rate: 2500}), "Hospitality levy 2.5%"},
+	} {
+		if c.got != c.want {
+			t.Errorf("got %q, want %q", c.got, c.want)
+		}
+	}
+}
+
+func TestNumbersWritten(t *testing.T) {
+	for n, want := range map[int64]string{
+		0: "0", 5: "0.005", 1000: "1", 2500: "2.5", 1250000: "1,250", 1234567890: "1,234,567.89",
+		100000000: "100,000", -1500: "-1.5",
+	} {
+		if got := quantity(n); got != want {
+			t.Errorf("quantity(%d) = %q, want %q", n, got, want)
+		}
+	}
+	for n, want := range map[int]string{6000: "6%", 5500: "5.5%", 9975: "9.975%"} {
+		if got := percent(n); got != want {
+			t.Errorf("percent(%d) = %q, want %q", n, got, want)
+		}
+	}
+}
