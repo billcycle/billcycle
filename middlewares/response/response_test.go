@@ -199,6 +199,32 @@ func TestOKCreatedNoContent(t *testing.T) {
 	}
 }
 
+// File names the file both ways RFC 6266 offers: in plain ASCII, with what a
+// quoted value cannot hold replaced, and percent-encoded UTF-8 for every
+// browser that reads it, which is all of them now.
+func TestFile(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		download bool
+		want     string
+	}{
+		{"INV-0001 Kestrel Law.pdf", false, `inline; filename="INV-0001 Kestrel Law.pdf"; filename*=UTF-8''INV-0001%20Kestrel%20Law.pdf`},
+		{"INV-0001 Kestrel Law.pdf", true, `attachment; filename="INV-0001 Kestrel Law.pdf"; filename*=UTF-8''INV-0001%20Kestrel%20Law.pdf`},
+		{"INV-0001 Café \"Łódź\"\\\t.pdf", true,
+			`attachment; filename="INV-0001 Caf_ ___d____.pdf"; filename*=UTF-8''INV-0001%20Caf%C3%A9%20%22%C5%81%C3%B3d%C5%BA%22%5C%09.pdf`},
+		{"a!#$&+-.^_`|~b.pdf", false, "inline; filename=\"a!#$&+-.^_`|~b.pdf\"; filename*=UTF-8''a!#$&+-.^_`|~b.pdf"},
+	} {
+		w := run(t, func(ctx *gin.Context) { response.File(ctx, "application/pdf", c.name, []byte("%PDF-1.4"), c.download) },
+			newReq(t, http.MethodGet, "/t", ""))
+		if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "application/pdf" || w.Body.String() != "%PDF-1.4" {
+			t.Errorf("File wrote %d, %q: %q", w.Code, w.Header().Get("Content-Type"), w.Body)
+		}
+		if got := w.Header().Get("Content-Disposition"); got != c.want {
+			t.Errorf("File(%q) said\n%s\nwant\n%s", c.name, got, c.want)
+		}
+	}
+}
+
 func TestBind(t *testing.T) {
 	type payload struct {
 		Name string `json:"name" binding:"required"`

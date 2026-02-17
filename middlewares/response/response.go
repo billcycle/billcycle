@@ -14,16 +14,18 @@
 // Package response writes every HTTP response this API produces.
 //
 // One envelope for success, one for errors, one place that decides which status
-// an error becomes. Handlers call OK, Created, Items, Paginated or Fail and do
-// not build a body themselves, which is what keeps the shape of the API a
+// an error becomes. Handlers call OK, Created, Items, Paginated, File or Fail
+// and do not build a body themselves, which is what keeps the shape of the API a
 // property of the codebase rather than of whoever wrote the newest endpoint.
 package response
 
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -85,6 +87,47 @@ func Paginated[T any](c *gin.Context, items []T, total int64, limit, offset int)
 		items = []T{}
 	}
 	c.JSON(http.StatusOK, Page[T]{Items: items, Total: total, Limit: limit, Offset: offset})
+}
+
+// File writes 200 with data as a file of contentType named name: one the
+// browser shows (inline), or saves under that name when download is set
+// (attachment). The name is given both ways RFC 6266 offers: in UTF-8, which
+// every browser now reads, and in plain ASCII, with whatever it cannot hold
+// replaced, for anything older.
+func File(c *gin.Context, contentType, name string, data []byte, download bool) {
+	kind := "inline"
+	if download {
+		kind = "attachment"
+	}
+	c.Header("Content-Disposition", kind+`; filename="`+asciiName(name)+`"; filename*=UTF-8''`+encodeName(name))
+	c.Data(http.StatusOK, contentType, data)
+}
+
+// asciiName is name with every character a quoted header value cannot hold
+// as itself replaced: a control character, a quote, a backslash, or anything
+// outside ASCII.
+func asciiName(name string) string {
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 || r > 0x7e || r == '"' || r == '\\' {
+			return '_'
+		}
+		return r
+	}, name)
+}
+
+// encodeName is name's UTF-8 percent-encoded as RFC 8187 has an extended
+// value: every byte but a letter, a digit, or one of !#$&+-.^_`|~.
+func encodeName(name string) string {
+	var b strings.Builder
+	for i := range len(name) {
+		c := name[i]
+		if 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || strings.IndexByte("!#$&+-.^_`|~", c) >= 0 {
+			b.WriteByte(c)
+		} else {
+			fmt.Fprintf(&b, "%%%02X", c)
+		}
+	}
+	return b.String()
 }
 
 // Fail writes the response for err and aborts the handler chain.
