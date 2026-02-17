@@ -6,7 +6,13 @@ import { call } from "@/api/http";
 // Where an email stands: waiting in the outbox, taken by the mail server, or given up on.
 export type EmailStatus = "queued" | "sent" | "failed";
 
-// Email is one email as Emails lists it (emailResponse). What it said is not kept, only its subject.
+// Customer is who an email is about, by the slug their page is at, as they are now.
+export interface Customer {
+  slug: string;
+  name: string;
+}
+
+// Email is one email as Emails lists it (emailResponse).
 export interface Email {
   id: number;
   // The kind of email, such as password_reset, and the language it was written in.
@@ -27,6 +33,13 @@ export interface Email {
   last_error: string;
   sent_at: string | null;
   created_at: string;
+  // Who it is about; null when it is about nobody, as an email to staff is.
+  customer: Customer | null;
+  // Whether a failed email was dealt with, by sending it again or marking it handled, so that it no longer waits on
+  // Failed.
+  handled: boolean;
+  // Whether it can be sent again: an invoice's email that failed, which nobody has dealt with, whose invoice is not void.
+  resendable: boolean;
 }
 
 // Counts are how many emails each of Emails' tabs holds, whatever the filters.
@@ -54,11 +67,25 @@ export interface Try {
   reply: string;
 }
 
-// EmailRecord is one email with its delivery record (emailDetailResponse).
+// EmailRecord is one email with its delivery record (emailDetailResponse): what it carried, who it was from, and how a
+// failure was dealt with.
 export interface EmailRecord extends Email {
   // The Message-ID it was sent with, by which the mail server's own log finds it; "" until it is sent.
   message_id: string;
   tries: Try[];
+  // The invoice it carried, by its number and its status now; null when it carried none.
+  invoice: { number: string; status: string } | null;
+  // Who it was from when it was last tried; "" until it was.
+  from_name: string;
+  from_address: string;
+  // When a failed email was dealt with, and by whom; resent_as is the email that sent it again, when that is how.
+  handled_at: string | null;
+  handled_by: string;
+  resent_as: number | null;
+  // Whether what it said was kept, which See the message shows; false for an email from before it was.
+  kept: boolean;
+  // Whether the address it went to is one the customer's invoices go to, which Resend offers to put another in place of.
+  billing: boolean;
 }
 
 // Filter is which emails to list: a status (left out for every one), a kind, words found in the subject, the address or
@@ -85,6 +112,42 @@ export function getEmails(filter: Filter = {}, signal?: AbortSignal): Promise<Em
 
 export function getEmail(id: number, signal?: AbortSignal): Promise<EmailRecord> {
   return call<EmailRecord>("GET", `/admin/emails/${encodeURIComponent(String(id))}`, undefined, signal);
+}
+
+// Message is an email as See the message shows it (messageResponse): who it was from and to, its subject and when, over
+// what it said, written again with each link leading nowhere. An email not tried yet is from whoever email leaves from
+// now. sent_at is null for an email that was not sent, which is dated by when it was queued.
+export interface Message {
+  id: number;
+  template: string;
+  status: EmailStatus;
+  subject: string;
+  from_name: string;
+  from_address: string;
+  to_name: string;
+  to_address: string;
+  sent_at: string | null;
+  created_at: string;
+  invoice: { number: string; status: string } | null;
+  // Whether a link in it was not kept, so that its button leads nowhere here.
+  hidden: boolean;
+  html: string;
+}
+
+export function getMessage(id: number, signal?: AbortSignal): Promise<Message> {
+  return call<Message>("GET", `/admin/emails/${encodeURIComponent(String(id))}/message`, undefined, signal);
+}
+
+// markHandled marks a failed email dealt with some other way than sending it again, and answers with its record.
+export function markHandled(id: number): Promise<EmailRecord> {
+  return call<EmailRecord>("PUT", `/admin/emails/${encodeURIComponent(String(id))}/handled`);
+}
+
+// resend sends the invoice a failed email carried again, to the address given, which also goes in place of the failed
+// one among those the customer's invoices go to when billing is set. It answers with the failed email's record, which
+// names the email that sent it again.
+export function resend(id: number, to: string, billing: boolean): Promise<EmailRecord> {
+  return call<EmailRecord>("POST", `/admin/emails/${encodeURIComponent(String(id))}/resend`, { to, billing });
 }
 
 // ComingUp is something BillCycle will send in the next 14 days, as things stand (comingUpResponse): what it is, when

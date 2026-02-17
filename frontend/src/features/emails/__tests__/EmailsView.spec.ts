@@ -6,8 +6,10 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import { json, lee, sam } from "@/__tests__/staff";
 import BasePager from "@/components/BasePager.vue";
 import type { ComingUp, Email, EmailPage, EmailRecord } from "@/features/emails/api";
+import ResendModal from "@/features/emails/components/ResendModal.vue";
 import EmailsView from "@/features/emails/EmailsView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
+import { useToastsStore } from "@/stores/toasts";
 
 // The tests run at 5 PM on Dec 7 wherever they run, so that the times read the same in every time zone: today and
 // yesterday, and Dec 2 before them. Bootstrap's panel opens and closes on the same clock, a few moments at a time.
@@ -49,6 +51,25 @@ const email = (id: number, more: Partial<Email> = {}): Email => ({
   last_error: "",
   sent_at: at(2, 9, 12),
   created_at: at(2, 9, 12),
+  customer: null,
+  handled: false,
+  resendable: false,
+  ...more,
+});
+// detail is an email's record, with what only the record says: nothing carried, from nobody yet, not dealt with, and
+// its words not kept, unless more says.
+const detail = (e: Email, more: Partial<EmailRecord> = {}): EmailRecord => ({
+  ...e,
+  message_id: "",
+  tries: [],
+  invoice: null,
+  from_name: "",
+  from_address: "",
+  handled_at: null,
+  handled_by: "",
+  resent_as: null,
+  kept: false,
+  billing: false,
   ...more,
 });
 
@@ -77,21 +98,18 @@ const given = email(4, {
 const sent = email(1);
 
 const records: Record<number, EmailRecord> = {
-  1: {
-    ...sent,
+  1: detail(sent, {
     message_id: "<5f1c0e9a7b2d4c3e@harborpine.example>",
     tries: [{ at: at(2, 9, 12), result: "sent", reply: "250 2.0.0 Ok: queued as 4F2A1C" }],
-  },
-  3: { ...waiting, message_id: "", tries: [{ at: at(7, 16, 55), result: "retry", reply: REFUSED }] },
-  4: {
-    ...given,
-    message_id: "",
+  }),
+  3: detail(waiting, { tries: [{ at: at(7, 16, 55), result: "retry", reply: REFUSED }] }),
+  4: detail(given, {
     tries: [
       { at: at(6, 16, 5), result: "retry", reply: REFUSED },
       { at: at(6, 16, 6), result: "retry", reply: REFUSED },
       { at: at(7, 16, 10), result: "failed", reply: `gave up after trying for 24 hours: ${REFUSED}` },
     ],
-  },
+  }),
 };
 
 const counted = { all: 3, queued: 1, failed: 1 };
@@ -106,33 +124,50 @@ const page = (items: Email[], more: Partial<EmailPage> = {}): EmailPage => ({
 });
 const everything = page([waiting, given, sent]);
 
-// serve answers the page's calls as the server would: the list with list (or what list makes of the call's query),
-// each email by its id, and what is coming up with coming, nothing unless it says.
+// isLatest is whether a query is Sent's read of the latest failure, which it warns of.
+const isLatest = (query: URLSearchParams) => query.get("status") === "failed" && query.get("limit") === "1";
+
+// serve answers the page's calls as the server would: the list with list (or what list makes of the call's query), and
+// the latest failure from it, each email by its id, and what is coming up with coming, nothing unless it says. What the
+// page sends or changes is answered by act, when it is given.
 function serve(
   list: EmailPage | ((query: URLSearchParams) => EmailPage),
   byId: Record<number, EmailRecord> = records,
   coming: ComingUp[] | (() => Response) = [],
+  act?: (method: string, path: string, body: unknown) => Response,
 ) {
-  fetchMock.mockImplementation(async (input) => {
+  fetchMock.mockImplementation(async (input, init) => {
     const url = new URL(String(input), "http://billcycle.test");
+    const method = init?.method ?? "GET";
+    if (method !== "GET" && act) {
+      return act(method, url.pathname, init?.body ? JSON.parse(String(init.body)) : undefined);
+    }
     if (url.pathname === "/api/v1/admin/emails/coming-up") {
       return typeof coming === "function" ? coming() : json({ items: coming });
     }
     const id = /^\/api\/v1\/admin\/emails\/(\d+)$/.exec(url.pathname)?.[1];
     if (id === undefined) {
-      return json(typeof list === "function" ? list(url.searchParams) : list);
+      const listed = typeof list === "function" ? list(url.searchParams) : list;
+      if (isLatest(url.searchParams)) {
+        return json({ ...listed, items: listed.items.filter((e) => e.status === "failed" && !e.handled).slice(0, 1) });
+      }
+      return json(listed);
     }
     const found = byId[Number(id)];
     return found ? json(found) : json({ error: `There is no email ${id}.`, code: "not_found" }, 404);
   });
 }
 
-// lists are the queries the page has listed emails with, in order.
+// lists are the queries the page has listed emails with, in order, leaving out Sent's read of the latest failure.
 const lists = () =>
   fetchMock.mock.calls
     .map(([input]) => new URL(String(input), "http://billcycle.test"))
-    .filter((url) => url.pathname === "/api/v1/admin/emails")
+    .filter((url) => url.pathname === "/api/v1/admin/emails" && !isLatest(url.searchParams))
     .map((url) => Object.fromEntries(url.searchParams));
+// latests is how many times Sent has read the latest failure.
+const latests = () =>
+  fetchMock.mock.calls.filter(([input]) => isLatest(new URL(String(input), "http://billcycle.test").searchParams))
+    .length;
 // ago is the time days before from, as the When filter asks for it.
 const ago = (days: number, from = NOW) => new Date(from.getTime() - days * DAY).toISOString();
 
@@ -145,8 +180,11 @@ async function open(path = "/emails", me: Staff = admin) {
     history: createMemoryHistory(),
     routes: [
       { path: "/emails", name: "admin-emails", component: EmailsView },
+      { path: "/emails/:id(\\d+)", name: "admin-email-message", component: Blank },
       { path: "/settings/mail", name: "admin-settings-mail", component: Blank },
       { path: "/invoices/drafts/:id", name: "admin-invoice-draft", component: Blank },
+      { path: "/customers/:slug", name: "admin-customer", component: Blank },
+      { path: "/customers/:slug/edit", name: "admin-customer-edit", component: Blank },
     ],
   });
   await router.push(path);
@@ -259,7 +297,7 @@ describe("Emails", () => {
       ],
     ]);
     expect(w.find(".pagination").exists()).toBe(false);
-    expect(w.find(".alert").exists()).toBe(false);
+    expect(w.find(".alert-danger").exists()).toBe(false);
   });
 
   it("names a kind of email it has no words for by its own name", async () => {
@@ -306,7 +344,7 @@ describe("Emails", () => {
     const w = await open("/emails?status=failed");
     expect(lists()).toEqual([{ status: "failed", limit: "50", offset: "0" }]);
     expect(w.get(".alert-danger").text()).toBe(
-      "2 emails could not be delivered. Open one to see what the mail server answered.",
+      "2 emails could not be delivered. Whoever it went to does not know it failed, so fix the address or resend it.",
     );
     expect(rows(w).map((r) => r[4])).toEqual(["Failed", "Failed"]);
     const handled = w.findAll(".card").at(-1)!;
@@ -435,7 +473,7 @@ describe("Emails", () => {
       created_at: at(7, 16, 58),
     });
     serve(page([held], { held: true, counts: { all: 1, queued: 1, failed: 0 } }), {
-      6: { ...held, message_id: "", tries: [] },
+      6: detail(held),
     });
     const w = await open();
     expect(w.get(".alert-warning .flex-grow-1").text()).toBe(
@@ -670,5 +708,303 @@ describe("Coming up", () => {
     await router.push("/emails?status=queued");
     await flushPromises();
     expect(comings()).toBe(2);
+  });
+});
+
+describe("Failures", () => {
+  // Harbor & Pine Dental's invoice, which their mailbox refused this morning: an email that can be sent again, to the
+  // address their invoices go to, whose words were kept.
+  const harbor = { slug: "harbor-pine-dental", name: "Harbor & Pine Dental" };
+  const FULL = "552 5.2.2 Mailbox full";
+  const bounced = email(8, {
+    template: "invoice",
+    to_name: "Dana Fields",
+    to_address: "dana@harborpine.example",
+    staff_id: null,
+    subject: "New invoice: Website redesign",
+    status: "failed",
+    last_error: FULL,
+    sent_at: null,
+    created_at: at(7, 9, 24),
+    customer: harbor,
+    resendable: true,
+  });
+  const bouncedRecord = detail(bounced, {
+    tries: [{ at: at(7, 9, 24), result: "failed", reply: FULL }],
+    invoice: { number: "INV-2026-0042", status: "due" },
+    from_name: "Fjord Works",
+    from_address: "billing@fjord.example",
+    kept: true,
+    billing: true,
+  });
+  // dealt is the bounce as it is once somebody has dealt with it, at 5 PM, and how.
+  const dealt = (more: Partial<EmailRecord>): EmailRecord => ({
+    ...bouncedRecord,
+    handled: true,
+    resendable: false,
+    handled_at: at(7, 17, 0),
+    ...more,
+  });
+  const withBounce = { ...records, 8: bouncedRecord };
+  const failedPage = page([bounced, given], { counts: { all: 4, queued: 0, failed: 2 } });
+  const resender: Staff = { ...admin, permissions: [...admin.permissions, "records.resend", "customers.edit"] };
+
+  const toasts = () => useToastsStore().items.map((toast) => [toast.kind, toast.message]);
+  // opened lets Bootstrap finish opening the window, as it would on a page, so that it is not left opening when the
+  // test ends.
+  async function opened(): Promise<void> {
+    await flushPromises();
+    vi.advanceTimersByTime(500);
+    await flushPromises();
+  }
+  // actions are what can be done about the opened failure, as they read.
+  const actions = () =>
+    [...(panel().querySelector(".offcanvas-body > .d-flex.mb-4")?.children ?? [])].map((a) => a.textContent!.trim());
+  const action = (label: string) =>
+    [...panel().querySelectorAll<HTMLElement>(".offcanvas-body > .d-flex.mb-4 > *")].find(
+      (a) => a.textContent!.trim() === label,
+    )!;
+
+  it("warns on Sent of the latest failure nobody has dealt with, and opens it", async () => {
+    serve(page([waiting, bounced, given, sent], { counts: { all: 4, queued: 1, failed: 2 } }), withBounce);
+    const w = await open();
+    expect(latests()).toBe(1);
+    const warning = w.get(".alert-warning");
+    expect(warning.get(".flex-grow-1").text()).toBe(
+      "An invoice could not be delivered. The email to dana@harborpine.example on Dec 7 failed, and BillCycle " +
+        "stopped trying. One more is waiting on Failed.",
+    );
+    expect(warning.get("a").text()).toBe("Open");
+    await warning.get("a").trigger("click");
+    await flushPromises();
+    vi.advanceTimersByTime(10);
+    expect(router.currentRoute.value.fullPath).toBe("/emails?email=8");
+    expect(panelTitle().querySelector(".min-w-0")!.textContent).toBe("New invoice: Website redesign");
+
+    // It is read again with each page of the list.
+    await w.get('select[aria-label="When"]').setValue("last7");
+    await flushPromises();
+    expect(latests()).toBe(2);
+  });
+
+  it("names the kind of email that failed, and says no more when it is the only one", async () => {
+    serve(everything);
+    let w = await open();
+    expect(w.get(".alert-warning .flex-grow-1").text()).toBe(
+      "A password reset could not be delivered. The email to jordan@harborpine.example on Dec 6 failed, and " +
+        "BillCycle stopped trying.",
+    );
+    wrapper!.unmount();
+
+    const statement = email(9, { template: "statement", status: "failed", sent_at: null });
+    serve(page([statement], { counts: { all: 1, queued: 0, failed: 1 } }));
+    w = await open();
+    expect(w.get(".alert-warning b").text()).toBe("An email could not be delivered.");
+  });
+
+  it("warns of nothing when nothing has failed, nor on the other tabs", async () => {
+    serve(page([sent], { counts: { all: 1, queued: 0, failed: 0 } }));
+    let w = await open();
+    expect(w.find(".alert-warning").exists()).toBe(false);
+    wrapper!.unmount();
+
+    serve(failedPage, withBounce);
+    w = await open("/emails?status=failed");
+    expect(w.find(".alert-warning").exists()).toBe(false);
+    expect(latests()).toBe(0);
+  });
+
+  it("offers Resend on each failure that can be sent again, to a role that may", async () => {
+    serve(failedPage, withBounce);
+    let w = await open("/emails?status=failed", resender);
+    expect(w.findAll("tbody .btn").map((b) => b.text())).toEqual(["Resend"]);
+    expect(rows(w)[0]![3]).toBe("dana@harborpine.example Harbor & Pine Dental");
+    expect(rows(w)[1]![3]).toBe("jordan@harborpine.example Jordan Park");
+
+    // The row's record is read for the window, which opens over the list as it is.
+    await w.get("tbody .btn").trigger("click");
+    await opened();
+    expect(router.currentRoute.value.fullPath).toBe("/emails?status=failed");
+    const modal = w.getComponent(ResendModal);
+    expect(modal.props("open")).toBe(true);
+    expect(modal.props("record")).toEqual(bouncedRecord);
+    wrapper!.unmount();
+
+    serve(failedPage, withBounce);
+    w = await open("/emails?status=failed");
+    expect(w.find("tbody .btn").exists()).toBe(false);
+  });
+
+  it("says when the record for the window cannot be read", async () => {
+    serve(failedPage);
+    const w = await open("/emails?status=failed", resender);
+    await w.get("tbody .btn").trigger("click");
+    await flushPromises();
+    expect(toasts()).toEqual([["danger", "There is no email 8."]]);
+    expect(w.findComponent(ResendModal).exists()).toBe(false);
+  });
+
+  it("opens a failure with what can be done about it, as the drawing has it", async () => {
+    serve(failedPage, withBounce);
+    await open("/emails?status=failed&email=8", resender);
+    vi.advanceTimersByTime(10);
+    expect(actions()).toEqual(["Resend", "Change the address", "Mark as handled"]);
+    expect(action("Change the address").getAttribute("href")).toBe("/customers/harbor-pine-dental/edit");
+    expect(record()).toEqual([
+      ["To", "dana@harborpine.example"],
+      ["Name", "Dana Fields"],
+      ["Customer", "Harbor & Pine Dental"],
+      ["Kind", "Invoice"],
+      ["Queued", "Today, 9:24 AM"],
+      ["Why", FULL],
+    ]);
+    expect(panel().querySelector("dl a")!.getAttribute("href")).toBe("/customers/harbor-pine-dental");
+    const message = panel().querySelector("hr + div")!;
+    expect(message.querySelector("span")!.textContent).toBe("The message, as it was sent");
+    expect(message.querySelector("a")!.textContent!.trim()).toBe("See the message");
+    expect(message.querySelector("a")!.getAttribute("href")).toBe("/emails/8");
+  });
+
+  it("offers each action only to a role that may, and only what fits the email", async () => {
+    serve(failedPage, withBounce);
+    await open("/emails?status=failed&email=8");
+    expect(panel().querySelector(".offcanvas-body > .d-flex.mb-4")).toBeNull();
+    wrapper!.unmount();
+
+    serve(failedPage, withBounce);
+    await open("/emails?status=failed&email=8", { ...admin, permissions: [...admin.permissions, "records.resend"] });
+    expect(actions()).toEqual(["Resend", "Mark as handled"]);
+    wrapper!.unmount();
+
+    // A password reset is not sent again from here, and goes to no customer.
+    serve(failedPage, withBounce);
+    await open("/emails?status=failed&email=4", resender);
+    expect(actions()).toEqual(["Mark as handled"]);
+    expect(panel().querySelector("hr")).toBeNull();
+    wrapper!.unmount();
+
+    // Nor is an email that went.
+    serve(everything, { ...records, 1: { ...records[1]!, kept: true } });
+    await open("/emails?email=1", resender);
+    expect(panel().querySelector(".offcanvas-body > .d-flex.mb-4")).toBeNull();
+    expect(panel().querySelector("hr + div span")!.textContent).toBe("The message, as it was sent");
+  });
+
+  it("says a queued email's message is as it will be sent", async () => {
+    serve(everything, { ...records, 3: { ...records[3]!, kept: true } });
+    await open("/emails?status=queued&email=3", resender);
+    expect(panel().querySelector("hr + div span")!.textContent).toBe("The message, as it will be sent");
+  });
+
+  it("marks a failure handled, and says who did and when", async () => {
+    let done = false;
+    serve(
+      () => page(done ? [given] : [bounced, given], { counts: { all: 4, queued: 0, failed: done ? 1 : 2 } }),
+      withBounce,
+      [],
+      (method, path) => {
+        expect([method, path]).toEqual(["PUT", "/api/v1/admin/emails/8/handled"]);
+        done = true;
+        return json(dealt({ handled_by: "Sam Ortiz" }));
+      },
+    );
+    const w = await open("/emails?status=failed&email=8", resender);
+    const listed = lists().length;
+    action("Mark as handled").click();
+    await flushPromises();
+    expect(toasts()).toEqual([["success", "Marked as handled."]]);
+    expect(panel().querySelector(".offcanvas-body > .d-flex.mb-4")).toBeNull();
+    expect(record()).toContainEqual(["Handled", "Marked as handled by Sam Ortiz, today, 5:00 PM"]);
+    expect(lists()).toHaveLength(listed + 1);
+    expect(rows(w).map((r) => r[1])).toEqual(["Choose a new password for BillCycle"]);
+    expect(w.get(".alert-danger b").text()).toBe("1 email could not be delivered.");
+  });
+
+  it("says what the server refuses when marking one handled, over its record read again", async () => {
+    let refused = false;
+    const theirs = dealt({ handled_by: "Lee Chen", handled_at: at(7, 16, 59) });
+    serve(
+      failedPage,
+      {
+        ...records,
+        get 8() {
+          return refused ? theirs : bouncedRecord;
+        },
+      },
+      [],
+      () => {
+        refused = true;
+        return json({ error: "Lee Chen dealt with this email already.", code: "conflict" }, 409);
+      },
+    );
+    const w = await open("/emails?status=failed&email=8", resender);
+    action("Mark as handled").click();
+    await flushPromises();
+    expect(panel().querySelector(".alert-danger")!.textContent).toBe("Lee Chen dealt with this email already.");
+    expect(record()).toContainEqual(["Handled", "Marked as handled by Lee Chen, today, 4:59 PM"]);
+    expect(actions()).toEqual([]);
+    expect(toasts()).toEqual([]);
+
+    // Another email opened in the panel leaves it behind.
+    await w.findAll("tbody tr")[1]!.get("a").trigger("click");
+    await flushPromises();
+    expect(panel().querySelector(".alert-danger")).toBeNull();
+  });
+
+  it("marks one handled once however often it is asked while marking", async () => {
+    let release: (r: Response) => void = () => {};
+    serve(
+      failedPage,
+      withBounce,
+      [],
+      () => new Promise<Response>((resolve) => (release = resolve)) as unknown as Response,
+    );
+    await open("/emails?status=failed&email=8", resender);
+    const marking = () => fetchMock.mock.calls.filter(([, init]) => init?.method === "PUT").length;
+    action("Mark as handled").click();
+    await flushPromises();
+    expect((action("Mark as handled") as HTMLButtonElement).disabled).toBe(true);
+    expect((action("Resend") as HTMLButtonElement).disabled).toBe(true);
+    action("Mark as handled").dispatchEvent(new Event("click"));
+    expect(marking()).toBe(1);
+    release(json(dealt({ handled_by: "Sam Ortiz" })));
+    await flushPromises();
+    expect(marking()).toBe(1);
+  });
+
+  it("resends from the record, and leads to the email that sent it again", async () => {
+    serve(failedPage, withBounce);
+    const w = await open("/emails?status=failed&email=8", resender);
+    action("Resend").click();
+    await opened();
+    const modal = w.getComponent(ResendModal);
+    expect(modal.props("open")).toBe(true);
+    expect(modal.props("record")).toEqual(bouncedRecord);
+
+    const listed = lists().length;
+    modal.vm.$emit("resent", dealt({ handled_by: "Sam Ortiz", resent_as: 9 }), "accounts@harborpine.example");
+    await flushPromises();
+    expect(toasts()).toEqual([["success", "Sent INV-2026-0042 again, to accounts@harborpine.example."]]);
+    expect(record()).toContainEqual(["Handled", "Sent again by Sam Ortiz, today, 5:00 PM See the new email"]);
+    expect(lists()).toHaveLength(listed + 1);
+
+    panel().querySelector<HTMLAnchorElement>("dl a.small")!.click();
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/emails?status=failed&email=9");
+  });
+
+  it("leaves the opened record as it is when the email resent from a row is another", async () => {
+    serve(failedPage, withBounce);
+    const w = await open("/emails?status=failed&email=4", resender);
+    await w.get("tbody .btn").trigger("click");
+    await opened();
+    w.getComponent(ResendModal).vm.$emit(
+      "resent",
+      dealt({ handled_by: "Sam Ortiz", resent_as: 9 }),
+      "dana@harborpine.example",
+    );
+    await flushPromises();
+    expect(toasts()).toEqual([["success", "Sent INV-2026-0042 again, to dana@harborpine.example."]]);
+    expect(record()[0]).toEqual(["To", "jordan@harborpine.example"]);
   });
 });

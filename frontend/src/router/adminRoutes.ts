@@ -38,6 +38,13 @@ export const adminRoutes: RouteRecordRaw[] = [
     component: () => import("@/features/signin/ResetView.vue"),
     meta: { title: "reset.title" },
   },
+  // An email as it landed, drawn as a mail app shows it, outside admin's frame, as the drawing has it.
+  {
+    path: "/emails/:id(\\d+)",
+    name: "admin-email-message",
+    component: () => import("@/features/emails/EmailMessageView.vue"),
+    meta: { title: "emails.message.title", signedIn: true, permission: "records.read" },
+  },
   // Everything else, in admin's frame, for somebody signed in.
   {
     path: "/",

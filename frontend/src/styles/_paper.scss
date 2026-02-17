@@ -237,3 +237,47 @@
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
+
+// ---- an email, as it lands: the mail app's head, then the message, which is always light, as most mail apps show
+// mail. The message is the email's own page in a frame, with its own ground, margins and card, so the body is only the
+// frame's edge, on the same ground as the email's.
+.bc-mail {
+  max-width: 820px;
+  margin: 0 auto;
+}
+.bc-mail-head {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 14px;
+  padding: 16px 20px;
+  border: 1px solid var(--bs-border-color);
+  border-bottom: 0;
+  border-radius: $card-border-radius $card-border-radius 0 0;
+  background: var(--bc-surface);
+  font-size: 0.875rem;
+}
+.bc-mail-head dt {
+  color: var(--bs-secondary-color);
+  font-weight: 500;
+}
+.bc-mail-head dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.bc-mail-head .subj {
+  font-weight: 700;
+}
+.bc-mail-body {
+  overflow: hidden;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0 0 $card-border-radius $card-border-radius;
+  background: var(--bc-bg);
+  color: var(--bc-fg);
+}
+.bc-mail-frame {
+  display: block;
+  width: 100%;
+  min-height: 240px;
+  border: 0;
+}

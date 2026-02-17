@@ -6,19 +6,25 @@ import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from "vue-rout
 import type { Email } from "@/features/emails/api";
 import EmailStatus from "@/features/emails/components/EmailStatus.vue";
 import { useEmailWords } from "@/features/emails/composables/useEmailWords";
+import { useAdminSessionStore } from "@/stores/adminSession";
 import { dayAndTime, timeOfDay } from "@/utils/dates";
 import { startSentence } from "@/utils/words";
 
-// A list of emails: when each went (or was queued, until it goes), its subject and kind, who it went to, and where it
-// stands. Each row opens the email's delivery record beside the list, by its address (?email=), so that Back closes it;
-// its subject is the link to it, for the keyboard. On a phone the time moves under the subject, and the address goes.
+// A list of emails: when each went (or was queued, until it goes), its subject and kind, who it went to, for which
+// customer, and where it stands. Each row opens the email's delivery record beside the list, by its address (?email=),
+// so that Back closes it; its subject is the link to it, for the keyboard. On a phone the time moves under the subject,
+// and the address goes.
 //
-// A queued email says when it is tried next, or that it waits for a server while the outbox is held (held).
-defineProps<{ emails: Email[]; held: boolean; empty: string }>();
+// A queued email says when it is tried next, or that it waits for a server while the outbox is held (held). Where the
+// list offers it (resends), a failure that can be sent again has Resend beside its status, for a role that may, which
+// the page answers with its window (resend).
+withDefaults(defineProps<{ emails: Email[]; held: boolean; empty: string; resends?: boolean }>(), { resends: false });
+const emit = defineEmits<{ resend: [email: Email] }>();
 const { t } = useI18n();
 const { kind } = useEmailWords();
 const route = useRoute();
 const router = useRouter();
+const session = useAdminSessionStore();
 
 const when = (e: Email): string => startSentence(dayAndTime(e.sent_at ?? e.created_at));
 const opening = (e: Email): RouteLocationRaw => ({ query: { ...route.query, email: String(e.id) } });
@@ -57,10 +63,21 @@ function open(e: Email, event: MouseEvent): void {
           </td>
           <td class="d-none d-md-table-cell">
             {{ e.to_address }}
-            <span v-if="e.to_name" class="bc-cell-sub">{{ e.to_name }}</span>
+            <span v-if="e.customer || e.to_name" class="bc-cell-sub">{{ e.customer?.name || e.to_name }}</span>
           </td>
           <td>
             <EmailStatus :status="e.status" />
+            <span
+              v-if="resends && e.resendable && session.can('records.resend')"
+              class="d-inline-flex flex-wrap gap-2 ms-2"
+            >
+              <button type="button" class="btn btn-outline-secondary btn-sm" @click="emit('resend', e)">
+                {{ t("emails.resend") }}
+              </button>
+            </span>
+            <span v-if="e.status === 'failed' && e.handled" class="bc-cell-sub text-nowrap">{{
+              t("emails.record.handled")
+            }}</span>
             <span v-if="e.status === 'queued'" class="bc-cell-sub text-nowrap">
               {{
                 held || !e.next_attempt_at

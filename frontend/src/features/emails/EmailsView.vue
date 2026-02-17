@@ -4,32 +4,51 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 
+import { errorMessage } from "@/api/http";
 import BasePager from "@/components/BasePager.vue";
 import BasePanel from "@/components/BasePanel.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
 import { useLoad } from "@/composables/useLoad";
-import { getComingUp, getEmail, getEmails, type EmailStatus as Status, type Filter } from "@/features/emails/api";
+import {
+  getComingUp,
+  getEmail,
+  getEmails,
+  markHandled,
+  type Email,
+  type EmailRecord as EmailDetail,
+  type EmailStatus as Status,
+  type Filter,
+} from "@/features/emails/api";
 import ComingUpTable from "@/features/emails/components/ComingUpTable.vue";
 import EmailRecord from "@/features/emails/components/EmailRecord.vue";
 import EmailStatus from "@/features/emails/components/EmailStatus.vue";
 import EmailTable from "@/features/emails/components/EmailTable.vue";
+import ResendModal from "@/features/emails/components/ResendModal.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
+import { useToastsStore } from "@/stores/toasts";
+import { shortDay } from "@/utils/dates";
 
-// Emails: everything BillCycle sends, and what became of it, so that staff can answer "did they get it?" and see why
-// one did not go. Sent is every email; Outbox is what waits for the mail server, normally nothing; Failed is what the
-// server would not take, or what was given up on. Each tab's count is the outbox's whole, whatever the filters, which
-// only Sent has: words in the subject, the address or the name, a kind, and how far back. The tab is in the address
-// (?status=), and so is an email opened beside the list (?email=).
+// Emails: everything BillCycle sends, and what became of it, so that staff can answer "did they get it?" and fix the
+// ones that failed. Sent is every email; Outbox is what waits for the mail server, normally nothing; Failed is what the
+// server would not take, or what was given up on, until somebody deals with it. Each tab's count is the outbox's whole,
+// whatever the filters, which only Sent has: words in the subject, the address or the customer's name, a kind, and how
+// far back. The tab is in the address (?status=), and so is an email opened beside the list (?email=).
+//
+// Sent warns of the latest failure nobody has dealt with, with Open. A failure is dealt with from its record, as the
+// drawing has it: Resend, for an invoice's email, in a window that sends the invoice to the same address or another
+// (also offered on each row of Failed), Change the address, on the customer's form, and Mark as handled. Each changes
+// the list, which is read again; the record shows who dealt with it. Under the record is the message, as it was sent,
+// on a page of its own.
 //
 // Outbox also lists what is coming up: what BillCycle will send in the next 14 days, as things stand, read each time the
 // tab is opened. So far that is the invoices scheduled to be sent; what the subscriptions and reminders will send joins
-// with them. The drawing's Resend, Change the address and Mark as handled join with the first emails to customers,
-// which are worth sending again. What an email said is not kept, so there is no message to open.
-const { t } = useI18n();
+// with them.
+const { t, te } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const session = useAdminSessionStore();
+const toasts = useToastsStore();
 
 const LIMIT = 50;
 // The kinds of email BillCycle sends so far, as the Kind filter offers them.
@@ -139,6 +158,70 @@ function closed(): void {
     void router.replace({ query });
   }
 }
+
+// The latest failure nobody has dealt with, which Sent warns of, read again with each page of the list while there is
+// one.
+const latest = useLoad(() => getEmails({ status: "failed", limit: 1 }));
+const failures = computed(() => page.value?.counts.failed ?? 0);
+watch(page, (now) => {
+  if (now && now.counts.failed > 0 && status.value === undefined) {
+    void latest.load();
+  }
+});
+const warning = computed<Email | null>(() =>
+  status.value === undefined && failures.value > 0 ? (latest.data.value?.items[0] ?? null) : null,
+);
+const warningTitle = (e: Email): string =>
+  te(`emails.failedKinds.${e.template}`) ? t(`emails.failedKinds.${e.template}`) : t("emails.failedKind");
+
+// Marking the opened failure handled. What the server refuses (somebody dealt with it first, say) is said in the panel,
+// over the record read again.
+const acting = ref(false);
+const actionError = ref("");
+watch(opened, () => (actionError.value = ""));
+async function handle(): Promise<void> {
+  const r = record.data.value;
+  if (!r || acting.value) {
+    return;
+  }
+  acting.value = true;
+  actionError.value = "";
+  try {
+    record.data.value = await markHandled(r.id);
+    toasts.success(t("emails.record.marked"));
+  } catch (e) {
+    actionError.value = errorMessage(e);
+    void record.load();
+  } finally {
+    acting.value = false;
+  }
+  void list.load();
+}
+
+// Resending, from the opened record or from a row of Failed, whose record is read for the window: whether the address
+// is one the customer's invoices go to is the record's alone.
+const resending = ref<EmailDetail | null>(null);
+const resendOpen = ref(false);
+function resendOpened(): void {
+  resending.value = record.data.value;
+  resendOpen.value = true;
+}
+async function resendRow(e: Email): Promise<void> {
+  try {
+    resending.value = await getEmail(e.id);
+    resendOpen.value = true;
+  } catch (err) {
+    toasts.error(errorMessage(err));
+  }
+}
+function resent(r: EmailDetail, to: string): void {
+  if (record.data.value?.id === r.id) {
+    record.data.value = r;
+    actionError.value = "";
+  }
+  toasts.success(t("emails.resending.sent", { number: r.invoice?.number ?? "", to }));
+  void list.load();
+}
 </script>
 
 <template>
@@ -184,6 +267,22 @@ function closed(): void {
   <div v-if="list.error.value" class="alert alert-danger" role="alert">{{ list.error.value }}</div>
 
   <template v-if="status === undefined">
+    <div v-if="warning" class="alert alert-warning d-flex gap-2 align-items-start bc-alert-acts mb-3" role="status">
+      <i class="bi bi-exclamation-triangle-fill flex-none mt-1" aria-hidden="true"></i>
+      <div class="flex-grow-1 min-w-0">
+        <b>{{ warningTitle(warning) }}</b>
+        {{ t("emails.failedMore", { address: warning.to_address, day: shortDay(warning.created_at) }) }}
+        <template v-if="failures > 1">{{ t("emails.failedOthers", failures - 1) }}</template>
+      </div>
+      <div class="flex-none d-flex flex-wrap gap-2 bc-alert-act">
+        <RouterLink
+          :to="{ query: { ...route.query, email: String(warning.id) } }"
+          class="btn btn-sm btn-outline-secondary"
+        >
+          {{ t("emails.open") }}
+        </RouterLink>
+      </div>
+    </div>
     <div class="bc-filters mb-3">
       <div class="bc-find">
         <div class="input-group">
@@ -277,7 +376,7 @@ function closed(): void {
         </div>
       </div>
       <template v-else>
-        <EmailTable :emails="page.items" :held="page.held" :empty="t('emails.noMatch')" />
+        <EmailTable :emails="page.items" :held="page.held" :empty="t('emails.noMatch')" resends @resend="resendRow" />
         <BasePager v-if="page.total > LIMIT" v-model:offset="offset" :total="page.total" :limit="LIMIT" />
       </template>
     </div>
@@ -312,6 +411,16 @@ function closed(): void {
       <template v-else>{{ t("emails.email") }}</template>
     </template>
     <div v-if="record.error.value" class="alert alert-danger" role="alert">{{ record.error.value }}</div>
-    <EmailRecord v-else-if="record.data.value" :record="record.data.value" :held="!!page?.held" />
+    <template v-else-if="record.data.value">
+      <div v-if="actionError" class="alert alert-danger" role="alert">{{ actionError }}</div>
+      <EmailRecord
+        :record="record.data.value"
+        :held="!!page?.held"
+        :busy="acting"
+        @resend="resendOpened"
+        @handle="handle"
+      />
+    </template>
   </BasePanel>
+  <ResendModal v-if="resending" v-model:open="resendOpen" :record="resending" @resent="resent" />
 </template>

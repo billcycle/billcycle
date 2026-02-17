@@ -60,6 +60,18 @@ export function fullDay(iso: string): string {
   );
 }
 
+// mailDate is a moment as a mail app heads a message with it: "Wed, Nov 18, 2026, 10:24 AM".
+export function mailDate(iso: string): string {
+  return new Intl.DateTimeFormat(locale(), {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date(iso));
+}
+
 // localDay and localTime are a moment as a spreadsheet reads it, in the browser's zone: "2026-12-07" and "14:05". The
 // day is also how a list tells which day a moment falls on, wherever the browser is.
 export function localDay(iso: string): string {

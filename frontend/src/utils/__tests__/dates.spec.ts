@@ -12,6 +12,7 @@ import {
   localDay,
   longDay,
   localTime,
+  mailDate,
   monthAndYear,
   shortDay,
   timeOfDay,
@@ -120,6 +121,11 @@ describe("days as a list grouped by day heads them", () => {
 
   it("write a day out in full", () => {
     expect(fullDay(at(2026, 12, 7, 15, 0))).toBe("Monday, December 7, 2026");
+  });
+
+  it("head a message as a mail app does", () => {
+    expect(mailDate(at(2026, 11, 18, 10, 24))).toBe("Wed, Nov 18, 2026, 10:24 AM");
+    expect(mailDate(at(2027, 1, 4, 17, 5))).toBe("Mon, Jan 4, 2027, 5:05 PM");
   });
 
   it("give the day and the time in the browser's zone as a spreadsheet reads them", () => {

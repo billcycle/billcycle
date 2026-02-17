@@ -1,0 +1,105 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from "vue";
+import { useI18n } from "vue-i18n";
+import { RouterLink, useRoute } from "vue-router";
+
+import { usePageTitle } from "@/composables/usePageTitle";
+import { useLoad } from "@/composables/useLoad";
+import { getMessage } from "@/features/emails/api";
+import { mailDate } from "@/utils/dates";
+
+// See the message: an email as it landed, as the drawing has it, outside admin's frame, with a mail app's head over the
+// message: who it was from and to, its subject and when. What it said is written again by the server from what was kept
+// of it (api/v1/admin/emails), and shown in a frame of its own, always light, as most mail apps show mail, sized to it so
+// that the page scrolls rather than the frame.
+//
+// The frame is sandboxed with nothing allowed but its origin, so that nothing in the email runs, while the page can
+// still measure it and reach into it. What opened anything was never kept, so each such link was written as "#". In a
+// frame written from srcdoc that is read against admin's own address, and a click would load admin in the frame, which
+// admin's headers refuse: the page takes those links out once the frame has loaded, and the head says why the button
+// leads nowhere (hidden), with the invoice the email carried for whoever came for it.
+const { t } = useI18n();
+const route = useRoute();
+
+const id = computed(() => Number(route.params.id));
+const message = useLoad(() => getMessage(id.value));
+const m = computed(() => message.data.value);
+onMounted(() => void message.load());
+usePageTitle(() => m.value?.subject ?? "");
+
+const address = (name: string, email: string): string => (name ? `${name} <${email}>` : email);
+
+const frame = useTemplateRef<HTMLIFrameElement>("frame");
+const height = ref(0);
+const STAND_IN = "#";
+
+function fit(): void {
+  const doc = frame.value?.contentDocument;
+  if (doc?.documentElement) {
+    height.value = Math.ceil(doc.documentElement.getBoundingClientRect().height);
+  }
+}
+
+function loaded(): void {
+  const doc = frame.value?.contentDocument;
+  doc?.querySelectorAll("a").forEach((a) => {
+    if (a.getAttribute("href") === STAND_IN) {
+      a.removeAttribute("href");
+    }
+  });
+  fit();
+}
+
+// A narrower window makes the message longer, so the frame is measured again.
+let pending = 0;
+function resized(): void {
+  cancelAnimationFrame(pending);
+  pending = requestAnimationFrame(fit);
+}
+onMounted(() => window.addEventListener("resize", resized));
+onBeforeUnmount(() => {
+  window.removeEventListener("resize", resized);
+  cancelAnimationFrame(pending);
+});
+</script>
+
+<template>
+  <main class="bc-content">
+    <div class="bc-mail">
+      <div v-if="message.error.value" class="alert alert-danger" role="alert">{{ message.error.value }}</div>
+      <template v-else-if="m">
+        <dl class="bc-mail-head">
+          <dt>{{ t("emails.message.from") }}</dt>
+          <dd>{{ address(m.from_name, m.from_address) }}</dd>
+          <dt>{{ t("emails.message.to") }}</dt>
+          <dd>{{ address(m.to_name, m.to_address) }}</dd>
+          <dt>{{ t("emails.message.subject") }}</dt>
+          <dd class="subj">{{ m.subject }}</dd>
+          <dt>{{ t("emails.message.date") }}</dt>
+          <dd>{{ mailDate(m.sent_at ?? m.created_at) }}</dd>
+          <template v-if="m.hidden">
+            <dt>{{ t("emails.message.link") }}</dt>
+            <dd>
+              {{ t("emails.message.notKept") }}
+              <RouterLink v-if="m.invoice" :to="{ name: 'admin-invoice', params: { number: m.invoice.number } }">{{
+                t("emails.message.openInvoice", { number: m.invoice.number })
+              }}</RouterLink>
+            </dd>
+          </template>
+        </dl>
+        <div class="bc-mail-body" data-bs-theme="light">
+          <iframe
+            ref="frame"
+            class="bc-mail-frame"
+            :srcdoc="m.html"
+            sandbox="allow-same-origin"
+            :title="m.subject"
+            :style="height ? { height: `${height}px` } : undefined"
+            @load="loaded"
+          ></iframe>
+        </div>
+      </template>
+    </div>
+  </main>
+</template>
