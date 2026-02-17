@@ -1,0 +1,74 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package invoices
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/documents"
+)
+
+// PDF is the sent invoice numbered number drawn as its PDF, as staff open it
+// from its page. A draft has no number, and no PDF: it is not the customer's
+// yet.
+func (s *Service) PDF(ctx context.Context, number string) (*documents.File, error) {
+	var inv models.Invoice
+	err := s.db.WithContext(ctx).Where("number = ?", number).Take(&inv).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, noInvoice(number)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("find the invoice: %w", err)
+	}
+	return s.drawn(ctx, s.db, inv)
+}
+
+// LinkPDF is the invoice the link token opens drawn as its PDF, as the page
+// the link opens offers it. It records nothing: opening the page that offers
+// it was the view. A token that opens nothing is not found, and a link that
+// has run out is refused as the page is refused.
+func (s *Service) LinkPDF(ctx context.Context, token string) (*documents.File, error) {
+	l, inv, err := s.linked(ctx, s.db, token)
+	if err != nil {
+		return nil, err
+	}
+	if !s.sending.Links.Opens(l) {
+		return nil, expired(l, inv)
+	}
+	return s.drawn(ctx, s.db, inv)
+}
+
+// drawn is inv, a sent invoice, drawn as its PDF: what it said when it was
+// sent, stamped with where it stands today, on the paper, with the stamps and
+// under the file name that Settings › Invoices & quotes gives documents now.
+func (s *Service) drawn(ctx context.Context, tx *gorm.DB, inv models.Invoice) (*documents.File, error) {
+	lines, err := linesOf(ctx, tx, inv.ID)
+	if err != nil {
+		return nil, err
+	}
+	taxes, err := taxesOf(ctx, tx, inv.ID)
+	if err != nil {
+		return nil, err
+	}
+	st := s.settings.Current().Invoicing
+	return s.sending.Documents.Invoice(
+		documents.Invoice{Invoice: inv, Lines: lines, Taxes: taxes, Standing: inv.Standing(s.Today())},
+		documents.Options{Paper: st.PaperSize, Stamps: st.Stamps, Name: st.PDFName},
+	)
+}

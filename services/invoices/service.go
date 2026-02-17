@@ -41,6 +41,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/counters"
+	"github.com/billcycle/billcycle/services/documents"
 	"github.com/billcycle/billcycle/services/links"
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/settings"
@@ -109,12 +110,19 @@ type Words interface {
 	Block(lang, template, block string, params map[string]any) (string, error)
 }
 
+// Documents draws a sent invoice as its PDF (services/documents).
+type Documents interface {
+	Invoice(inv documents.Invoice, opt documents.Options) (*documents.File, error)
+}
+
 // Sending is what sending an invoice needs beside the invoices: a number for
-// it, the links that open it, the email that carries them, and the
-// customer's addresses, which sending a failed email again may change.
+// it, the links that open it, the PDF it is drawn as, the email that carries
+// them, and the customer's addresses, which sending a failed email again may
+// change.
 type Sending struct {
 	Counters  Counters
 	Links     *links.Service
+	Documents Documents
 	Outbox    Outbox
 	Words     Words
 	Customers Customers

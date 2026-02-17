@@ -48,6 +48,7 @@ import (
 	"github.com/billcycle/billcycle/services/activity"
 	"github.com/billcycle/billcycle/services/counters"
 	"github.com/billcycle/billcycle/services/customers"
+	"github.com/billcycle/billcycle/services/documents"
 	"github.com/billcycle/billcycle/services/home"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/jobs"
@@ -375,13 +376,22 @@ func runContext(ctx context.Context) error {
 	// key of their own from SECRET_KEY and opening on the public site.
 	linkService := links.New(gdb, keys, cfg.App.PublicURL, nil)
 
+	// Documents drawn as PDFs, in the typefaces and words built into the
+	// binary, read once here.
+	documentService, err := documents.New()
+	if err != nil {
+		return fmt.Errorf("documents: %w", err)
+	}
+
 	// The invoices, whose totals take each customer's rates from the tax
 	// engine above and how tax is worked out from the settings as they
 	// stand when each draft is saved. Sending one numbers it from the
 	// counts, and queues its email, with its links, in the outbox; sending
-	// a failed one again may change where the customer's invoices go.
+	// a failed one again may change where the customer's invoices go. A
+	// sent one is drawn as its PDF by the documents above.
 	invoiceService := invoices.New(gdb, store, taxService, invoices.Sending{
-		Counters: counterService, Links: linkService, Outbox: outbox, Words: renderer, Customers: customerService,
+		Counters: counterService, Links: linkService, Documents: documentService, Outbox: outbox, Words: renderer,
+		Customers: customerService,
 	}, invoices.Options{Runs: runs}, log)
 
 	// The trail of who did what, which every service above writes to and

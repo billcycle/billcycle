@@ -30,6 +30,7 @@ import (
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/counters"
 	"github.com/billcycle/billcycle/services/customers"
+	"github.com/billcycle/billcycle/services/documents"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/links"
 	"github.com/billcycle/billcycle/services/mail"
@@ -106,9 +107,13 @@ func newWorld(t *testing.T) *world {
 	w.keys = keys
 	w.counters = counters.New(gdb, w.rules, counters.Options{Now: clock}, testsupport.Logger())
 	w.links = links.New(gdb, keys, site, clock)
+	docs, err := documents.New()
+	if err != nil {
+		t.Fatal(err)
+	}
 	w.sending = invoices.Sending{
-		Counters: w.counters, Links: w.links, Outbox: mail.NewOutbox(keys, renderer, clock), Words: renderer,
-		Customers: customers.New(gdb, w.rules, customers.Options{Now: clock}, testsupport.Logger()),
+		Counters: w.counters, Links: w.links, Documents: docs, Outbox: mail.NewOutbox(keys, renderer, clock),
+		Words: renderer, Customers: customers.New(gdb, w.rules, customers.Options{Now: clock}, testsupport.Logger()),
 	}
 	w.svc = invoices.New(gdb, w.rules, w.taxes, w.sending, invoices.Options{Now: clock}, testsupport.Logger())
 	return w
