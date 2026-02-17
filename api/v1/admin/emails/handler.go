@@ -12,8 +12,9 @@
 // limitations under the License.
 
 // Package emails is admin's Emails: every email BillCycle sends, and what
-// became of it, for staff to answer "did they get it?" and see why one did
-// not go. What an email said is kept, but for what opens anything.
+// became of it, for staff to answer "did they get it?", see why one did not
+// go, and deal with it. What an email said is kept, but for what opens
+// anything, so that it can be shown as it was sent.
 package emails
 
 import (
@@ -21,6 +22,7 @@ import (
 	"time"
 
 	"github.com/billcycle/billcycle/middlewares/response"
+	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/mail"
 )
@@ -30,10 +32,12 @@ import (
 const comingUpWithin = 14 * 24 * time.Hour
 
 // Invoices are where Coming up finds the invoices scheduled to be sent, and
-// writes when each goes where the business is (services/invoices).
+// writes when each goes where the business is, and what sends a failed
+// invoice email again (services/invoices).
 type Invoices interface {
 	ComingUp(ctx context.Context, within time.Duration) ([]invoices.Upcoming, error)
 	Local(t time.Time) string
+	Resend(ctx context.Context, by audit.Actor, emailID uint64, to string, billing bool) (uint64, error)
 }
 
 // Handler serves Emails.
@@ -200,3 +204,31 @@ type tryResponse struct {
 	Reply  string `json:"reply"`
 }
 
+// messageResponse is an email as See the message shows it: who it was from
+// and to, its subject and when, over what it said, written again with each
+// link leading nowhere. SentAt is null for an email that was not sent, which
+// the page dates by CreatedAt, when it was queued. Hidden is whether a link
+// in it was not kept, which the page says beside the invoice it was about.
+type messageResponse struct {
+	ID          uint64           `json:"id"`
+	Template    string           `json:"template"`
+	Status      string           `json:"status"`
+	Subject     string           `json:"subject"`
+	FromName    string           `json:"from_name"`
+	FromAddress string           `json:"from_address"`
+	ToName      string           `json:"to_name"`
+	ToAddress   string           `json:"to_address"`
+	SentAt      *time.Time       `json:"sent_at"`
+	CreatedAt   time.Time        `json:"created_at"`
+	Invoice     *invoiceResponse `json:"invoice"`
+	Hidden      bool             `json:"hidden"`
+	HTML        string           `json:"html"`
+}
+
+// resendRequest is the Resend window: the address to send to, and whether
+// it goes in place of the one that failed among those the customer's
+// invoices go to.
+type resendRequest struct {
+	To      string `json:"to"`
+	Billing bool   `json:"billing"`
+}

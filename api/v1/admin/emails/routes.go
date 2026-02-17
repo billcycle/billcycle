@@ -15,10 +15,14 @@ package emails
 
 import "github.com/gin-gonic/gin"
 
-// RegisterRoutes adds Emails. see may read every email and its tries, and
-// what is coming up.
-func RegisterRoutes(see *gin.RouterGroup, h *Handler) {
+// RegisterRoutes adds Emails. see may read every email and its tries, what
+// it said, and what is coming up; resend may deal with one that failed, by
+// sending it again or marking it handled.
+func RegisterRoutes(see, resend *gin.RouterGroup, h *Handler) {
 	see.GET("/emails", h.getEmails)
 	see.GET("/emails/coming-up", h.getComingUp)
 	see.GET("/emails/:id", h.getEmail)
+	see.GET("/emails/:id/message", h.getEmailMessage)
+	resend.PUT("/emails/:id/handled", h.putEmailHandled)
+	resend.POST("/emails/:id/resend", h.postEmailResend)
 }
