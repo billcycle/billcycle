@@ -325,9 +325,9 @@ func TestTheInvoiceEmail(t *testing.T) {
 	}
 	for _, want := range []string{
 		"New invoice from Fjord Works",
-		`<p style="margin:0 0 12px 0;">Hi Dana,</p>`,
-		`<p style="margin:0 0 12px 0;">Here is &lt;b&gt;invoice&lt;/b&gt; INV-2026-0042.<br>The second one follows.</p>`,
-		`<p style="margin:0 0 12px 0;">Sam</p>`,
+		`<p style="margin:0 0 16px 0;">Hi Dana,</p>`,
+		`<p style="margin:0 0 16px 0;">Here is &lt;b&gt;invoice&lt;/b&gt; INV-2026-0042.<br>The second one follows.</p>`,
+		`<p style="margin:0 0 16px 0;">Sam</p>`,
 		"$1,038.69</div>", "Due Wednesday, December 23",
 		`href="https://billing.fjord.example/i/16-eFwvFDqmxCAEIC3tpGYF4g"`, ">View invoice</a>",
 		"INV-2026-0042", "Dec 8, 2026", "Dec 23, 2026",
