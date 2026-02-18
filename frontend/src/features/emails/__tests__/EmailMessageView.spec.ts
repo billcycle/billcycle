@@ -95,7 +95,7 @@ describe("See the message", () => {
 
     // Always light, and nothing in it runs.
     expect(w.get(".bc-mail-body").attributes("data-bs-theme")).toBe("light");
-    expect(frame(w).attributes("sandbox")).toBe("allow-same-origin");
+    expect(frame(w).attributes("sandbox")).toBe("allow-same-origin allow-popups allow-popups-to-escape-sandbox");
     expect(frame(w).attributes("title")).toBe("New invoice: Website redesign");
     expect(frame(w).element.srcdoc).toBe(HTML);
   });
@@ -120,6 +120,26 @@ describe("See the message", () => {
     vi.advanceTimersToNextFrame();
     await flushPromises();
     expect(frame(w).attributes("style")).toBe("height: 1040px;");
+  });
+
+  it("points the file the email carried at its invoice's PDF, in a tab of its own", async () => {
+    const carried =
+      '<!DOCTYPE html><html><body><a href="#">View invoice</a><p><a href="#" data-attachment>INV-2026-0042.pdf</a>' +
+      " · PDF, 1 page</p></body></html>";
+    let w = await open({ "GET /admin/emails/8/message": { ...invoice, html: carried } });
+    let links = [...(await load(w, 600)).contentDocument!.querySelectorAll("a")];
+    expect(
+      links.map((a) => [a.textContent, a.getAttribute("href"), a.getAttribute("target"), a.getAttribute("rel")]),
+    ).toEqual([
+      ["View invoice", null, null, null],
+      ["INV-2026-0042.pdf", "/api/v1/admin/invoices/INV-2026-0042/pdf", "_blank", "noopener"],
+    ]);
+    w.unmount();
+
+    // Without its invoice, the file's link leads nowhere, as the rest.
+    w = await open({ "GET /admin/emails/8/message": { ...invoice, invoice: null, html: carried } });
+    links = [...(await load(w, 600)).contentDocument!.querySelectorAll("a")];
+    expect(links.map((a) => a.getAttribute("href"))).toEqual([null, null]);
   });
 
   it("is from whoever and to wherever by the address alone, dated when it was queued until it is sent", async () => {

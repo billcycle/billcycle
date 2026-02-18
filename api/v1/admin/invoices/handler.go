@@ -278,15 +278,18 @@ type choicesResponse struct {
 }
 
 // emailRequest is the send window: the addresses the email goes to, its
-// subject, and its message, paragraphs apart by a blank line.
+// subject, its message, paragraphs apart by a blank line, and whether it
+// carries the invoice's PDF; left out, it carries it as Settings › Invoices &
+// quotes says.
 type emailRequest struct {
-	To      []string `json:"to"`
-	Subject string   `json:"subject"`
-	Message string   `json:"message"`
+	To        []string `json:"to"`
+	Subject   string   `json:"subject"`
+	Message   string   `json:"message"`
+	AttachPDF *bool    `json:"attach_pdf"`
 }
 
 func (r emailRequest) input() invsvc.SendInput {
-	return invsvc.SendInput{To: r.To, Subject: r.Subject, Message: r.Message}
+	return invsvc.SendInput{To: r.To, Subject: r.Subject, Message: r.Message, AttachPDF: r.AttachPDF}
 }
 
 // draftEmailRequest is the send window as it sends a draft: its email, and the
@@ -321,17 +324,18 @@ func (r scheduleRequest) input() invsvc.ScheduleInput {
 
 // emailResponse is the email the send window offers, and Preview shows: the
 // addresses the invoice goes to, the subject and message its template
-// writes, and the number it has, or for a draft the one sending would give
-// it, if nothing else is sent first.
+// writes, the number it has, or for a draft the one sending would give it, if
+// nothing else is sent first, and whether it carries the PDF.
 type emailResponse struct {
-	To      []string `json:"to"`
-	Subject string   `json:"subject"`
-	Message string   `json:"message"`
-	Number  string   `json:"number"`
+	To        []string `json:"to"`
+	Subject   string   `json:"subject"`
+	Message   string   `json:"message"`
+	Number    string   `json:"number"`
+	AttachPDF bool     `json:"attach_pdf"`
 }
 
 func newEmailResponse(o invsvc.Outgoing) emailResponse {
-	return emailResponse{To: o.To, Subject: o.Subject, Message: o.Message, Number: o.Number}
+	return emailResponse{To: o.To, Subject: o.Subject, Message: o.Message, Number: o.Number, AttachPDF: o.AttachPDF}
 }
 
 // voidRequest is the void window: why the invoice is voided, kept with it,

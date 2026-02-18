@@ -84,10 +84,12 @@ var secretParams = map[string][]string{
 const standIn = "#"
 
 // Document is what an email is about of its customer's: a kind of document
-// (models.LinkInvoice, so far) and its row.
+// (models.LinkInvoice, so far) and its row; and whether the email carries
+// the document's PDF, which the worker draws when it sends it (Documents).
 type Document struct {
-	Kind string
-	ID   uint64
+	Kind      string
+	ID        uint64
+	AttachPDF bool
 }
 
 // Message is an email to queue.
@@ -178,7 +180,7 @@ func (o *Outbox) Queue(ctx context.Context, tx *gorm.DB, m Message) error {
 	row.CustomerID, row.Kept = m.CustomerID, kept(m.Template, m.Params)
 	if m.Document != nil {
 		id := m.Document.ID
-		row.DocumentKind, row.DocumentID = m.Document.Kind, &id
+		row.DocumentKind, row.DocumentID, row.AttachPDF = m.Document.Kind, &id, m.Document.AttachPDF
 	}
 	if m.Expires != nil {
 		at := m.Expires.UTC()

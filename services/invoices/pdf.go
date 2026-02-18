@@ -22,6 +22,7 @@ import (
 
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/documents"
+	mailer "github.com/billcycle/billcycle/services/mail"
 )
 
 // PDF is the sent invoice numbered number drawn as its PDF, as staff open it
@@ -52,6 +53,24 @@ func (s *Service) LinkPDF(ctx context.Context, token string) (*documents.File, e
 		return nil, expired(l, inv)
 	}
 	return s.drawn(ctx, s.db, inv)
+}
+
+// Attachment is the PDF of the invoice with id, as the email carrying it
+// attaches it when it goes (mail.Documents): drawn as PDF draws it, as the
+// invoice stands then. Only an invoice is drawn, and only a sent one.
+func (s *Service) Attachment(ctx context.Context, kind string, id uint64) (*mailer.Attachment, error) {
+	if kind != models.LinkInvoice {
+		return nil, fmt.Errorf("draw a %q: only an invoice is drawn", kind)
+	}
+	var inv models.Invoice
+	if err := s.db.WithContext(ctx).Where("number IS NOT NULL").Take(&inv, id).Error; err != nil {
+		return nil, fmt.Errorf("find invoice %d to draw: %w", id, err)
+	}
+	f, err := s.drawn(ctx, s.db, inv)
+	if err != nil {
+		return nil, err
+	}
+	return &mailer.Attachment{Name: f.Name, Type: "application/pdf", Data: f.Data, Pages: f.Pages}, nil
 }
 
 // drawn is inv, a sent invoice, drawn as its PDF: what it said when it was

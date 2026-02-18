@@ -128,7 +128,7 @@ func (s *Service) Renew(ctx context.Context, token string) (string, error) {
 		}
 		params["subject"], params["message"] = o.Subject, o.Message
 		if err := s.sending.Outbox.Queue(ctx, tx,
-			invoiceMessage(inv, c, mail.Address{Name: l.Name, Address: l.Email}, params, fresh.ID)); err != nil {
+			invoiceMessage(inv, c, mail.Address{Name: l.Name, Address: l.Email}, params, fresh.ID, o.AttachPDF)); err != nil {
 			return err
 		}
 		sent = true

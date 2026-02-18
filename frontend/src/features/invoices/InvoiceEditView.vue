@@ -28,6 +28,7 @@ import {
   workOut,
   type Draft,
   type Email,
+  type Outgoing,
   type InvoiceForm,
   type Later,
   type Line,
@@ -528,7 +529,7 @@ async function startSend(): Promise<void> {
   }
 }
 const loadEmail = (): Promise<Email> => getDraftEmail(id.value);
-const send = (o: { to: string[]; subject: string; message: string }): Promise<Sent> => sendDraft(id.value, o);
+const send = (o: Outgoing): Promise<Sent> => sendDraft(id.value, o);
 const and = (items: string[]): string => new Intl.ListFormat(locale.value, { type: "conjunction" }).format(items);
 const overdue = useOverdueStore();
 // wentOut is the draft sent, as the invoice it now is: a sent invoice is never edited, so the page moves on to its own.

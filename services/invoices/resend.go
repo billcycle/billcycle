@@ -100,7 +100,7 @@ func (s *Service) Resend(ctx context.Context, by audit.Actor, emailID uint64, to
 }
 
 // saidBy is what the failed invoice email said, to say again: its subject
-// and message as they were kept. An email that carried no invoice is not
+// and message as they were kept, and the PDF when it carried it. An email that carried no invoice is not
 // sent again from Emails, nor one from before what emails say was kept,
 // whose words are gone: its invoice's page sends it again, written afresh.
 func saidBy(failed models.Email) (email, error) {
@@ -112,7 +112,7 @@ func saidBy(failed models.Email) (email, error) {
 	if subject == "" || message == "" {
 		return email{}, apierr.Conflict("What this email said was not kept: send the invoice again from its page.")
 	}
-	return email{subject: subject, message: message}, nil
+	return email{subject: subject, message: message, attach: failed.AttachPDF}, nil
 }
 
 // carried is the sent invoice the failed email carried, locked through tx,

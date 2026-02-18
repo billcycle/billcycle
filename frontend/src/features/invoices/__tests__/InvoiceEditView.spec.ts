@@ -81,6 +81,7 @@ const email: Email = {
   subject: "New invoice: Website care, December",
   message: "Hi Dana,\n\n\nHere is invoice INV-2026-0004, for Website care, December.\n",
   number: "INV-2026-0004",
+  attach_pdf: true,
 };
 
 const answers = (more: Answers = {}): Answers => ({
@@ -985,6 +986,7 @@ describe("a draft", () => {
       to: email.to,
       subject: email.subject,
       message: email.message,
+      attach_pdf: true,
       number: "INV-2026-0004",
     });
     await hidden;
@@ -1187,6 +1189,7 @@ describe("a draft sent later", () => {
       to: email.to,
       subject: email.subject,
       message: email.message,
+      attach_pdf: true,
       number: "INV-2026-0004",
       at: "2026-12-09T08:00",
     });

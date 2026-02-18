@@ -20,6 +20,7 @@ const email: Email = {
   subject: "New invoice: Website care, December",
   message: "Hi Dana,\n\nHere is invoice INV-2026-0004, for Website care, December.",
   number: "INV-2026-0004",
+  attach_pdf: true,
 };
 const refused = (message: string, field?: string) =>
   new ApiError(422, message, "validation", field === undefined ? {} : { field });
@@ -107,7 +108,7 @@ describe("the send window", () => {
       win()
         .findAll("label")
         .map((l) => l.text()),
-    ).toEqual(["To", "Subject", "Message"]);
+    ).toEqual(["To", "Subject", "Message", "Attach the PDF"]);
     expect(chips()).toEqual(["billing@harborpine.example", "dana@harborpine.example"]);
     expect(win().get(".form-text").text()).toBe(
       "Every address Harbor & Pine Dental’s invoices go to. Take one off for this invoice, or add another.",
@@ -125,6 +126,24 @@ describe("the send window", () => {
     expect(sendButton().element.disabled).toBe(false);
   });
 
+  it("says whether the email carries the PDF, starting as Settings says, and sends it as the switch is left", async () => {
+    const { sends } = await open();
+    const attach = win().get<HTMLInputElement>('input[role="switch"]');
+    expect(attach.element.checked).toBe(true);
+    expect(
+      win()
+        .get(`label[for="${attach.attributes("id")}"]`)
+        .text(),
+    ).toBe("Attach the PDF");
+    await attach.setValue(false);
+    await submit();
+    expect(sends).toHaveBeenCalledWith(expect.objectContaining({ attach_pdf: false }));
+    wrapper?.unmount();
+
+    await open({ load: () => Promise.resolve({ ...email, attach_pdf: false }) });
+    expect(win().get<HTMLInputElement>('input[role="switch"]').element.checked).toBe(false);
+  });
+
   it("sends the email as it was changed, and says it was sent once the window has closed", async () => {
     const done = sentInvoice();
     const { w, sends } = await open({ send: () => Promise.resolve(done) });
@@ -138,6 +157,7 @@ describe("the send window", () => {
       to: ["dana@harborpine.example"],
       subject: "Invoice INV-2026-0004 from Fjord Works",
       message: "Hi Dana,\n\nThe December invoice.",
+      attach_pdf: true,
       number: "INV-2026-0004",
     });
     // Not until the window has gone.
@@ -196,6 +216,7 @@ describe("the send window", () => {
       subject: "INV-2026-0007: Website care, December",
       message:
         "Hi Dana,\n\nHere is invoice INV-2026-0007 (INV-2026-0007 in full).\n\nNot INV-2026-00041, XINV-2026-0004 or INV-2026-0004b.",
+      attach_pdf: true,
       number: "INV-2026-0007",
     });
     expect(w.emitted("sent")).toEqual([[done]]);
@@ -369,6 +390,7 @@ describe("sending later", () => {
       to: email.to,
       subject: "Invoice INV-2026-0004 from Fjord Works",
       message: email.message,
+      attach_pdf: true,
       number: "INV-2026-0004",
       at: "2026-12-09T08:00",
     });
@@ -411,7 +433,7 @@ describe("sending later", () => {
       win()
         .findAll("label")
         .map((l) => l.text()),
-    ).toEqual(["To", "Subject", "Message", "Day", "Time"]);
+    ).toEqual(["To", "Subject", "Message", "Attach the PDF", "Day", "Time"]);
     expect(day().element.value).toBe("2026-12-09");
     expect(day().attributes("min")).toBe("2026-12-08");
     expect(day().attributes("max")).toBe("2026-12-22");

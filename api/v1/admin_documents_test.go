@@ -16,6 +16,7 @@ package v1_test
 import (
 	"bytes"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -105,4 +106,35 @@ func TestPDFsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	expect(t, a.do(request{method: http.MethodGet, path: link}), http.StatusGone, "link_expired")
+}
+
+// The send window offers to attach the PDF as Settings › Invoices & quotes
+// says, and the email carries it as the window then says, or as Settings
+// says when the window says nothing.
+func TestTheSendWindowChoosesWhetherThePDFGoes(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	d := decode[draftBody](t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/invoices", cookie: sam,
+		body: redesignBody("kestrel-law")}))
+	draft := "/api/v1/admin/invoices/drafts/" + strconv.FormatUint(d.ID, 10)
+	offered := decode[struct {
+		AttachPDF bool `json:"attach_pdf"`
+	}](t, a.do(request{method: http.MethodGet, path: draft + "/email", cookie: sam}))
+	if !offered.AttachPDF {
+		t.Error("the window does not offer the PDF, as Settings does")
+	}
+	body := sendBody("billing@kestrel.example")
+	body["attach_pdf"] = false
+	rec := a.do(request{method: http.MethodPost, path: draft + "/send", cookie: sam, body: body})
+	expect(t, rec, http.StatusOK, "")
+	number := decode[sentBody](t, rec).Number
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/invoices/" + number + "/send", cookie: sam,
+		body: sendBody("ap@kestrel.example")}), http.StatusOK, "")
+	var carried []bool
+	if err := a.db.Model(&models.Email{}).Where("template = ?", "invoice").Order("id").Pluck("attach_pdf", &carried).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(carried) != 2 || carried[0] || !carried[1] {
+		t.Errorf("the emails carry the PDF: %v, want [false true]", carried)
+	}
 }

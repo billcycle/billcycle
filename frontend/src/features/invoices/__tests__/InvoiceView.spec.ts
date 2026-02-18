@@ -50,6 +50,7 @@ const email: Email = {
   subject: "New invoice: Website care, December",
   message: "Hi Dana,\n\nHere is invoice INV-2026-0004, for Website care, December.",
   number: "INV-2026-0004",
+  attach_pdf: true,
 };
 const voided: Sent = sentInvoice({
   status: "void",
@@ -287,6 +288,7 @@ describe("an invoice sent", () => {
       to: ["dana@harborpine.example"],
       subject: email.subject,
       message: email.message,
+      attach_pdf: true,
     });
     await hidden;
     expect(toasts()).toEqual(["Sent INV-2026-0004 to dana@harborpine.example."]);

@@ -53,6 +53,9 @@ type ScheduledSend struct {
 	// the send was refused with.
 	FailedAt *time.Time `gorm:"column:failed_at"`
 	Problem  string     `gorm:"column:problem;size:1000;not null"`
+	// AttachPDF is whether the email carries the invoice's PDF, as the send
+	// window said.
+	AttachPDF bool `gorm:"column:attach_pdf;not null;default:false"`
 }
 
 // TableName is the scheduled_sends table.

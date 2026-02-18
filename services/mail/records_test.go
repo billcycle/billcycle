@@ -486,6 +486,42 @@ func TestAMessageIsShownAsItWasSent(t *testing.T) {
 	}
 }
 
+// An email that carried its invoice's PDF is shown with the file under the
+// message, by its name and pages, as a mail app shows it, its link standing
+// in like the rest; one that carried nothing shows no file.
+func TestAMessageShowsTheFileItCarried(t *testing.T) {
+	h := newHarness(t)
+	c, inv := h.harbor(models.InvoiceDue)
+	drawn := &pdfs{files: map[uint64]*Attachment{
+		inv.ID: {Name: "INV-2026-0042 Harbor & Pine Dental.pdf", Type: "application/pdf", Data: []byte("%PDF-1.7"), Pages: 2},
+	}}
+	h.worker.DrawWith(drawn)
+	m := invoiceEmail(c, inv, 1)
+	m.Document.AttachPDF = true
+	two := h.queue(m)
+	plain := h.queue(invoiceEmail(c, inv, 2))
+	h.run()
+	drawn.files[inv.ID].Pages = 1
+	m = invoiceEmail(c, inv, 3)
+	m.Document.AttachPDF = true
+	one := h.queue(m)
+	h.run()
+	s := h.service(config.MailSMTP)
+
+	for id, want := range map[uint64]string{
+		two: `<a href="#" data-attachment style="color:#2f5bff;text-decoration:none;">INV-2026-0042 Harbor &amp; Pine Dental.pdf</a> · PDF, 2 pages`,
+		one: `INV-2026-0042 Harbor &amp; Pine Dental.pdf</a> · PDF, 1 page</p>`,
+	} {
+		shown, err := s.Message(t.Context(), id)
+		if err != nil || !strings.Contains(shown.HTML, want) {
+			t.Errorf("email %d shown without its file: %v\n%s", id, err, shown.HTML)
+		}
+	}
+	if shown, err := s.Message(t.Context(), plain); err != nil || strings.Contains(shown.HTML, "data-attachment") {
+		t.Errorf("an email that carried nothing shown with a file: %v", err)
+	}
+}
+
 // An email whose words were not kept, or cannot be written again, is not
 // shown; nor is one there is none of.
 func TestAMessageThatCannotBeShown(t *testing.T) {

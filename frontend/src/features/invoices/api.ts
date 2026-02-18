@@ -208,22 +208,25 @@ export interface Choices {
 }
 
 // Email is an invoice's email as the send window offers it, and Preview shows it (emailResponse): the addresses it goes
-// to, its subject, and its message, paragraphs apart by a blank line; and the number the invoice has, or for a draft
-// the one sending would give it if nothing else is sent first.
+// to, its subject, and its message, paragraphs apart by a blank line; the number the invoice has, or for a draft the one
+// sending would give it if nothing else is sent first; and whether it carries the invoice's PDF, as Settings › Invoices
+// & quotes says, or as a draft's scheduled send was set.
 export interface Email {
   to: string[];
   subject: string;
   message: string;
   number: string;
+  attach_pdf: boolean;
 }
 
-// Outgoing is the send window as it is sent (emailRequest). A draft's carries the number its email was written for
-// (draftEmailRequest): once another invoice has taken that, the server refuses it as number_changed, naming the number
-// sending gives now.
+// Outgoing is the send window as it is sent (emailRequest), with whether the email carries the invoice's PDF. A draft's
+// carries the number its email was written for (draftEmailRequest): once another invoice has taken that, the server
+// refuses it as number_changed, naming the number sending gives now.
 export interface Outgoing {
   to: string[];
   subject: string;
   message: string;
+  attach_pdf: boolean;
   number?: string;
 }
 
