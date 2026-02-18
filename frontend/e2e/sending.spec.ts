@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+import { readFileSync } from "node:fs";
+
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 
 import { inbox, newEmail } from "./mail";
@@ -11,6 +13,9 @@ import { ADDRESS, ADMIN } from "./server";
 // so each browser bills a customer of its own and reads the number it was given from the page. The count moves while
 // a send window is open, as another test sends an invoice or raises it: the window then writes in the number sending
 // gives now, and the test sends again (sent).
+//
+// A sent invoice's PDF: opened from its page in a tab of its own, and saved from the customer's link under its file's
+// name.
 //
 // A draft sent later: scheduled from the send window, kept as it is until it goes, on the list and in Emails' Coming
 // up, and called off; and one BillCycle sends itself when the time it was scheduled for comes, which takes as long as
@@ -204,6 +209,56 @@ test("staff send a draft, whose emailed link opens it without signing in, see it
   await expect(row).toContainText("Void");
   await row.getByRole("link", { name: number }).click();
   await expect(page).toHaveURL(`/admin/invoices/${encodeURIComponent(number)}`);
+});
+
+test("a sent invoice's PDF opens from its page in a tab of its own, and the customer's link saves it", async ({
+  page,
+  browser,
+}) => {
+  const customer = mine("Alder Creek Bakery");
+  const email = `${mine("orders").replaceAll(" ", "-").toLowerCase()}@aldercreek.example`;
+  const id = await drafted(customer, "Tomas Lindqvist", email, mine("Website care, January"));
+  await page.goto(`/admin/invoices/drafts/${id}`);
+  await signIn(page);
+  await page.locator(".bc-head").getByRole("button", { name: "Send", exact: true }).click();
+  await sent(page, id);
+  await expect(page).toHaveURL(/\/admin\/invoices\/[^/]+$/);
+  const number = decodeURIComponent(new URL(page.url()).pathname.split("/").at(-1)!);
+  // The file is named as Settings › Invoices & quotes names PDFs, which the invoicing test in Firefox saves with
+  // " invoice" before ".pdf" while the tests run.
+  const named = new RegExp(`^${literally(`${number} ${customer}`)}( invoice)?\\.pdf$`);
+
+  // PDF opens it in a tab of its own, for the browser to show.
+  const answered = page
+    .context()
+    .waitForEvent("response", (r) => r.url().endsWith(`/api/v1/admin/invoices/${encodeURIComponent(number)}/pdf`));
+  const opened = page.context().waitForEvent("page");
+  await page.locator(".bc-head").getByRole("link", { name: "PDF" }).click();
+  const shown = await answered;
+  expect(shown.status()).toBe(200);
+  expect(shown.headers()["content-type"]).toBe("application/pdf");
+  const disposition = shown.headers()["content-disposition"] ?? "";
+  expect(disposition).toMatch(/^inline; filename="/);
+  expect(/filename="([^"]*)"/.exec(disposition)?.[1]).toMatch(named);
+  await (await opened).close();
+
+  // The customer's link saves it, under the same name.
+  const received = await newEmail(email);
+  const link = new RegExp(`${literally(ADDRESS)}/i/[A-Za-z0-9_-]+`).exec(received.text)?.[0];
+  expect(link, `a link in the email to ${email}:\n${received.text}`).toBeTruthy();
+  const visitor = await browser.newContext({ locale: "en-US" });
+  const theirs = await visitor.newPage();
+  await theirs.goto(link!);
+  const saving = theirs.waitForEvent("download");
+  await theirs.getByRole("link", { name: "Download PDF" }).click();
+  const download = await saving;
+  expect(download.suggestedFilename()).toMatch(named);
+  expect(
+    readFileSync(await download.path())
+      .subarray(0, 5)
+      .toString(),
+  ).toBe("%PDF-");
+  await visitor.close();
 });
 
 test("a number another invoice takes while the send window is open is written into the email before it goes", async ({
