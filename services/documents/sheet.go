@@ -43,6 +43,7 @@ const (
 type page struct {
 	texts  []textMark
 	rules  []ruleMark
+	frames []frameMark
 	stamps []stampMark
 }
 
@@ -57,6 +58,13 @@ type textMark struct {
 type ruleMark struct {
 	x, y, w, h float64
 	ink        color
+}
+
+// frameMark is a border with rounded corners, a pixel wide: a box's outline,
+// as a statement draws its ages in one.
+type frameMark struct {
+	x, y, w, h, radius float64
+	ink                color
 }
 
 // stampMark is the stamp pressed beside who an invoice is to: the box the
@@ -80,6 +88,10 @@ func (p *page) place(from *page, x, y float64) {
 	for _, r := range from.rules {
 		r.x, r.y = r.x+x, r.y+y
 		p.rules = append(p.rules, r)
+	}
+	for _, f := range from.frames {
+		f.x, f.y = f.x+x, f.y+y
+		p.frames = append(p.frames, f)
 	}
 	for _, s := range from.stamps {
 		s.x, s.y = s.x+x, s.y+y

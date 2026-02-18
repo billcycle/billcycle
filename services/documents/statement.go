@@ -1,0 +1,369 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package documents
+
+import (
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/billcycle/billcycle/models"
+)
+
+// A statement is a customer's account over a period, as the drawing's
+// doc-statement prints it, in the parts every document is laid out in (doc):
+// from what they owed when the period began, everything that raised what
+// they owe, by day, with the balance after each, to what they owe today;
+// what they owe by how late it is; and which invoices are late. Payments,
+// which lower it, and late fees, which raise it, join as each is built.
+
+// Statement is a customer's account as its PDF prints it: who it is from and
+// for, as they are today, in the customer's language and currency; the day
+// it is drawn (Today, where the business is) and the first day of its period
+// (From); what was owed when the period began (Opening); what changed it in
+// the period (Lines), the oldest first; and the invoices still open (Open).
+type Statement struct {
+	Business models.SentBusiness
+	Customer models.SentCustomer
+	Language string
+	Currency string
+	Today    string
+	From     string
+	Opening  int64
+	Lines    []StatementLine
+	Open     []OpenInvoice
+}
+
+// StatementLine is an invoice that raised what the customer owes: the day it
+// was issued, its number, what it was for, and what it came to.
+type StatementLine struct {
+	Day    string
+	Number string
+	Title  string
+	Amount int64
+}
+
+// OpenInvoice is an invoice not paid yet: its number, the day it is due, and
+// what is owed on it.
+type OpenInvoice struct {
+	Number string
+	DueOn  string
+	Owed   int64
+}
+
+// Statement draws st as a PDF, in the customer's language (English when
+// there is no catalog for it), on the paper opt names (Letter when it names
+// none known), stamped overdue when an invoice is late and Settings stamps
+// documents. It is numbered by the customer's initials and the month it is
+// drawn in ("HP-2026-12"), and its file is named for that.
+func (s *Service) Statement(st Statement, opt Options) (*File, error) {
+	sh, pp := s.statementLayout(st, opt)
+	pages := sh.paginate(pp)
+	data, err := render(pages, pp, info{title: sh.w.t("statement.word") + " " + sh.num, author: st.Business.Name})
+	if err != nil {
+		return nil, fmt.Errorf("draw statement %s: %w", sh.num, err)
+	}
+	return &File{Name: "Statement-" + sh.num + ".pdf", Data: data, Pages: len(pages)}, nil
+}
+
+// statementLayout is the sheet st is laid out as, and the paper it goes on.
+func (s *Service) statementLayout(st Statement, opt Options) (*statementSheet, paper) {
+	lang := st.Language
+	w, ok := s.words[lang]
+	if !ok {
+		lang, w = fallback, s.words[fallback]
+	}
+	pp, ok := papers[opt.Paper]
+	if !ok {
+		pp = papers[PaperLetter]
+	}
+	return &statementSheet{
+		doc: doc{
+			tf: s.faces, w: w, lang: lang, business: st.Business, currency: st.Currency, opt: opt, stamps: s.stamps,
+			width: pp.w - 2*marginX,
+		},
+		st: st, num: statementNumber(st.Customer.Name, st.Today),
+	}, pp
+}
+
+// statementNumber is a statement's number: the customer's initials, the
+// first letter of each of the first two words of their name that start with
+// one (or a figure), and the month it is drawn in. A name of one word gives
+// its first two letters; a name with none gives X.
+func statementNumber(customer, today string) string {
+	var initials []rune
+	for _, word := range strings.Fields(customer) {
+		r := []rune(word)
+		if unicode.IsLetter(r[0]) || unicode.IsDigit(r[0]) {
+			initials = append(initials, unicode.ToUpper(r[0]))
+		}
+	}
+	if len(initials) == 1 {
+		for _, word := range strings.Fields(customer) {
+			if r := []rune(word); unicode.ToUpper(r[0]) == initials[0] && len(r) > 1 {
+				initials = append(initials, unicode.ToUpper(r[1]))
+				break
+			}
+		}
+	}
+	if len(initials) == 0 {
+		initials = []rune{'X'}
+	}
+	return string(initials[:min(len(initials), 2)]) + "-" + today[:min(len(today), 7)]
+}
+
+// statementSheet lays one statement out, and st.Lines and st.Open are its.
+type statementSheet struct {
+	doc
+	st  Statement
+	num string
+}
+
+// paginate lays the statement onto pages of the paper, each ending with its
+// foot, which names it.
+func (s *statementSheet) paginate(pp paper) []page {
+	before, lines, after := s.blocks()
+	return s.onto(pp, before, lines, after, s.w.t("statement.word")+" "+s.num)
+}
+
+// blocks are the statement from the top: who it is from, with its facts; who
+// it is for, and how many invoices are open; then its lines; then the
+// totals, what is owed by how late it is, and the notes.
+func (s *statementSheet) blocks() (before []block, lines lineTable, after []block) {
+	before = []block{s.top(s.w.t("statement.word"), s.facts()), s.parties()}
+	after = []block{s.totals(), s.ages(), s.notes()}
+	return before, s.lines(), after
+}
+
+// closing is what the customer owes today.
+func (s *statementSheet) closing() int64 {
+	owed := s.st.Opening
+	for _, l := range s.st.Lines {
+		owed += l.Amount
+	}
+	return owed
+}
+
+// late are the open invoices past their due day, the one late longest first.
+func (s *statementSheet) late() []OpenInvoice {
+	var out []OpenInvoice
+	for _, o := range s.st.Open {
+		if o.DueOn < s.st.Today {
+			out = append(out, o)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b OpenInvoice) int { return strings.Compare(a.DueOn, b.DueOn) })
+	return out
+}
+
+// facts are the statement's facts under its word: the day it was drawn, its
+// period, and what is owed.
+func (s *statementSheet) facts() [][2]string {
+	return [][2]string{
+		{s.w.t("statement.date"), s.day(s.st.Today)},
+		{s.w.t("statement.period"), s.w.t("statement.between", "from", s.short(s.st.From), "to", s.short(s.st.Today))},
+		{s.w.t("statement.balanceDue"), s.amount(s.closing())},
+	}
+}
+
+// parties are who the statement is for, as the drawing names them (their
+// name, their contact, their town, their email), and how many of their
+// invoices are open and what of it is overdue, with the overdue stamp at the
+// right when anything is.
+func (s *statementSheet) parties() block {
+	body, bold := s.text(400, sizeText, inkText), s.text(700, sizeText, inkText)
+	c := s.st.Customer
+	who := column{line(c.Name, bold)}
+	for _, l := range nonEmpty(c.Contact, strings.Join(nonEmpty(c.City, c.Region), ", "), c.Email) {
+		who = append(who, line(l, body))
+	}
+	count := s.w.t("statement.invoicesMany", "n", strconv.Itoa(len(s.st.Open)))
+	switch len(s.st.Open) {
+	case 0:
+		count = s.w.t("statement.invoicesNone")
+	case 1:
+		count = s.w.t("statement.invoicesOne")
+	}
+	late := s.late()
+	overdue := s.w.t("statement.nothingOverdue")
+	if len(late) > 0 {
+		var owed int64
+		for _, o := range late {
+			owed += o.Owed
+		}
+		overdue = s.w.t("statement.overdueAmount", "amount", s.amount(owed))
+	}
+	boxes := []box{
+		s.labelled(s.w.t("statement.for"), who),
+		s.labelled(s.w.t("statement.open"), column{line(count, bold), line(overdue, body)}),
+	}
+	if st, ok := s.stamp(models.InvoiceOverdue); ok && len(late) > 0 {
+		boxes = append(boxes, stampBox(st))
+	}
+	return s.partyRow(boxes)
+}
+
+// lines is the statement's table: from the opening balance, each invoice by
+// the day it was issued, with what it was for under it, what it charged, and
+// the balance after it. A payment, which lowers the balance, is said in
+// Payments.
+func (s *statementSheet) lines() lineTable {
+	body, sub := s.text(400, sizeText, inkText), s.text(400, sizeNote, inkMuted)
+	amounts := s.figures(400, sizeText, inkText)
+	money := func(minor int64) column { return column{line(s.amount(minor), amounts)} }
+	blank := column{line("", amounts)}
+	cols := []col{
+		{s.w.t("statement.day"), oneLine}, {s.w.t("statement.description"), wraps},
+		{s.w.t("statement.charges"), figure}, {s.w.t("statement.payments"), figure}, {s.w.t("statement.balance"), figure},
+	}
+	balance := s.st.Opening
+	rows := [][]column{{{line(s.short(s.st.From), body)}, {line(s.w.t("statement.opening"), body)}, blank, blank, money(balance)}}
+	for _, l := range s.st.Lines {
+		balance += l.Amount
+		what := column{line(s.w.t("statement.invoice", "number", l.Number), body)}
+		if l.Title != "" {
+			what = append(what, line(l.Title, sub))
+		}
+		charge, payment := money(l.Amount), blank
+		if l.Amount < 0 {
+			charge, payment = blank, money(-l.Amount)
+		}
+		rows = append(rows, []column{{line(s.short(l.Day), body)}, what, charge, payment, money(balance)})
+	}
+	return s.table(cols, rows)
+}
+
+// totals are the statement's sums: the opening balance, what the period
+// charged, what was paid in it, and what is owed.
+func (s *statementSheet) totals() block {
+	var charges, paid int64
+	for _, l := range s.st.Lines {
+		if l.Amount < 0 {
+			paid -= l.Amount
+		} else {
+			charges += l.Amount
+		}
+	}
+	return s.sums([]totalRow{
+		s.mutedRow(s.w.t("statement.openingOn", "date", s.short(s.st.From)), s.amount(s.st.Opening)),
+		s.mutedRow(s.w.t("statement.invoicesAndFees"), s.amount(charges)),
+		s.mutedRow(s.w.t("statement.paymentsTotal"), s.amount(-paid)),
+		s.dueRow(s.w.t("statement.balanceDue"), s.amount(s.closing())),
+	})
+}
+
+// ages are what the open invoices owe by how late each is (.bc-docs-aging),
+// 24 pixels under the totals: five boxes in a row, as wide as one another, a
+// pixel apart inside a frame with corners of 6 pixels, each its age over
+// what is owed at it in 13 pixel type, 2 pixels apart, padded 8 pixels above
+// and below and 12 at the sides. Five fit on either paper's sheet, which the
+// drawing wraps only on a page narrower than either.
+func (s *statementSheet) ages() block {
+	var owed [5]int64
+	for _, o := range s.st.Open {
+		owed[lateness(o.DueOn, s.st.Today)] += o.Owed
+	}
+	ages := []string{
+		s.w.t("statement.notYetDue"), s.w.t("statement.late30"), s.w.t("statement.late60"),
+		s.w.t("statement.late90"), s.w.t("statement.lateOver"),
+	}
+	const padY, padX, gap, between, radius = 8.0, 12.0, 1.0, 2.0, 6.0
+	label, value := s.text(400, sizeNote, inkMuted), s.figures(700, sizeNote, inkText)
+	lineH := sizeNote * leading
+	n := float64(len(ages))
+	width := (s.width - 2 - gap*(n-1)) / n
+	h := 1 + padY + lineH + between + lineH + padY + 1
+	out := block{margin: 24, height: h}
+	out.frames = append(out.frames, frameMark{w: s.width, h: h, radius: radius, ink: inkBorder})
+	for i, age := range ages {
+		x := 1 + float64(i)*(width+gap)
+		if i > 0 {
+			out.rule(x-gap, 1, gap, h-2, inkBorder)
+		}
+		line(age, label).draw(&out.page, x+padX, 1+padY, width-2*padX, false)
+		line(s.amount(owed[i]), value).draw(&out.page, x+padX, 1+padY+lineH+between, width-2*padX, false)
+	}
+	return out
+}
+
+// lateness is which of the ages an invoice due on due is at on today: not
+// yet due, then 1 to 30, 31 to 60, 61 to 90 and over 90 days late.
+func lateness(due, today string) int {
+	d, err := time.Parse(time.DateOnly, due)
+	t, err2 := time.Parse(time.DateOnly, today)
+	if err != nil || err2 != nil || !d.Before(t) {
+		return 0
+	}
+	switch days := int(t.Sub(d).Hours() / 24); {
+	case days <= 30:
+		return 1
+	case days <= 60:
+		return 2
+	case days <= 90:
+		return 3
+	}
+	return 4
+}
+
+// notes are the statement's notes: which invoices are late, and since when,
+// while any are; how to pay by check; and whom to ask.
+func (s *statementSheet) notes() block {
+	var notes []note
+	if late := s.late(); len(late) > 0 {
+		said := make([]string, len(late))
+		for i, o := range late {
+			said[i] = s.w.t("statement.wasDue", "number", o.Number, "date", longDay(o.DueOn))
+		}
+		notes = append(notes, note{s.w.t("statement.overdue"), strings.Join(said, "; ") + "."})
+	}
+	if n, ok := s.paying(); ok {
+		notes = append(notes, n)
+	}
+	if n, ok := s.questions(); ok {
+		notes = append(notes, n)
+	}
+	return s.doc.notes(notes)
+}
+
+// short is a day as the statement writes the days of its period, as the
+// business writes dates but without the year when it is this one ("Nov 1 to
+// Dec 6", as drawn); a day of another year, or a date written in figures,
+// keeps its year.
+func (s *statementSheet) short(day string) string {
+	d, err := time.Parse(time.DateOnly, day)
+	if err != nil || day[:4] != s.st.Today[:4] {
+		return s.day(day)
+	}
+	switch s.business.DateFormat {
+	case "numeric", "iso":
+		return s.day(day)
+	case "day_month_year":
+		return d.Format("2 Jan")
+	}
+	return d.Format("Jan 2")
+}
+
+// longDay is a day written out in full, as the statement's note on a late
+// invoice says it: "December 18, 2026". The languages to come will bring
+// their own.
+func longDay(day string) string {
+	d, err := time.Parse(time.DateOnly, day)
+	if err != nil {
+		return day
+	}
+	return d.Format("January 2, 2006")
+}

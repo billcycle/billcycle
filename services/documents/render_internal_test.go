@@ -84,3 +84,18 @@ func TestDrawStamp(t *testing.T) {
 		t.Errorf("drawStamp = %v", err)
 	}
 }
+
+// A frame with no room for its corners is refused, and so is the page that
+// draws it.
+func TestDrawFrame(t *testing.T) {
+	if err := drawFrame(blank(t, nil), frameMark{w: 100, h: 59, radius: 6, ink: inkBorder}); err != nil {
+		t.Errorf("drawFrame = %v", err)
+	}
+	tiny := frameMark{w: 4, h: 4, radius: 6, ink: inkBorder}
+	if err := drawFrame(blank(t, nil), tiny); err == nil {
+		t.Error("a frame with no room for its corners was drawn")
+	}
+	if _, err := render([]page{{frames: []frameMark{tiny}}}, papers[PaperLetter], info{}); err == nil {
+		t.Error("a page with a frame that cannot be drawn was written")
+	}
+}
