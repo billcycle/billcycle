@@ -393,6 +393,9 @@ func runContext(ctx context.Context) error {
 		Counters: counterService, Links: linkService, Documents: documentService, Outbox: outbox, Words: renderer,
 		Customers: customerService,
 	}, invoices.Options{Runs: runs}, log)
+	// An invoice's email carries its PDF, which the mail worker, built
+	// before the invoices, asks them to draw when the email goes.
+	mailer.DrawWith(invoiceService)
 
 	// The trail of who did what, which every service above writes to and
 	// Activity reads.

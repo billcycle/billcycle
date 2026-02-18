@@ -40,7 +40,8 @@ const (
 )
 
 // SendInput is what the send window says: whom the email goes to, its
-// subject, and its message.
+// subject, its message, and whether it carries the invoice's PDF (AttachPDF;
+// nil is as Settings › Invoices & quotes says).
 //
 // Number is, for a draft, the number the email was written for: the one the
 // window said sending would give. It is a guess until the draft is sent,
@@ -51,21 +52,24 @@ const (
 // Empty, the email goes as it is written. Sending again ignores it, as the
 // invoice has its number already.
 type SendInput struct {
-	To      []string
-	Subject string
-	Message string
-	Number  string
+	To        []string
+	Subject   string
+	Message   string
+	Number    string
+	AttachPDF *bool
 }
 
 // Outgoing is the email an invoice would be sent with, as the send window and
 // Preview offer it: the addresses the invoice goes to, the subject and the
-// message its template writes, and the number it has, or for a draft the one
-// sending would give it.
+// message its template writes, the number it has, or for a draft the one
+// sending would give it, and whether it carries the PDF, as Settings ›
+// Invoices & quotes says.
 type Outgoing struct {
-	To      []string
-	Subject string
-	Message string
-	Number  string
+	To        []string
+	Subject   string
+	Message   string
+	Number    string
+	AttachPDF bool
 }
 
 // Outgoing is the email the draft with id would be sent with now: for a
@@ -82,7 +86,7 @@ func (s *Service) Outgoing(ctx context.Context, id uint64) (Outgoing, error) {
 	}
 	if send := d.Schedule; send != nil {
 		e := email{to: send.SendTo, subject: send.Subject, message: send.Message}.renumbered(send.WrittenFor, number)
-		return Outgoing{To: e.to, Subject: e.subject, Message: e.message, Number: number}, nil
+		return Outgoing{To: e.to, Subject: e.subject, Message: e.message, Number: number, AttachPDF: send.AttachPDF}, nil
 	}
 	return s.outgoing(d.Invoice, d.Customer, number)
 }
@@ -107,19 +111,26 @@ func (s *Service) outgoing(inv models.Invoice, c models.Customer, number string)
 	if err != nil {
 		return Outgoing{}, err
 	}
-	return Outgoing{To: inv.SendTo, Subject: subject, Message: message, Number: number}, nil
+	return Outgoing{
+		To: inv.SendTo, Subject: subject, Message: message, Number: number, AttachPDF: s.settings.Current().Invoicing.AttachPDF,
+	}, nil
 }
 
 // email is a SendInput as it is sent.
 type email struct {
 	to               []string
 	subject, message string
+	attach           bool
 }
 
 // tidyEmail checks in and returns it as it is sent, or says which part is
-// wrong.
-func tidyEmail(in SendInput) (email, error) {
-	var e email
+// wrong: carrying the PDF as in says, or else as attach, Settings' choice,
+// does.
+func tidyEmail(in SendInput, attach bool) (email, error) {
+	e := email{attach: attach}
+	if in.AttachPDF != nil {
+		e.attach = *in.AttachPDF
+	}
 	var err error
 	if e.to, err = recipients("to", in.To); err != nil {
 		return email{}, err
@@ -149,7 +160,7 @@ func tidyEmail(in SendInput) (email, error) {
 // transaction, so an invoice is never numbered without its email queued, or
 // the other way about.
 func (s *Service) Send(ctx context.Context, by audit.Actor, id uint64, in SendInput) (*Sent, error) {
-	e, err := tidyEmail(in)
+	e, err := tidyEmail(in, s.settings.Current().Invoicing.AttachPDF)
 	if err != nil {
 		return nil, err
 	}
@@ -246,7 +257,7 @@ func (s *Service) send(ctx context.Context, id uint64, job sendJob) (*Sent, erro
 // SendAgain emails the invoice numbered number again, to the addresses in,
 // each with a fresh link. A void invoice is not sent again.
 func (s *Service) SendAgain(ctx context.Context, by audit.Actor, number string, in SendInput) (*Sent, error) {
-	e, err := tidyEmail(in)
+	e, err := tidyEmail(in, s.settings.Current().Invoicing.AttachPDF)
 	if err != nil {
 		return nil, err
 	}
@@ -358,7 +369,7 @@ func (s *Service) deliver(ctx context.Context, tx *gorm.DB, inv *models.Invoice,
 		}
 		params := emailParams(*inv, c, format, s.sending.Links.URL(l))
 		params["subject"], params["message"] = e.subject, e.message
-		m := invoiceMessage(*inv, c, mail.Address{Name: name, Address: address}, params, l.ID)
+		m := invoiceMessage(*inv, c, mail.Address{Name: name, Address: address}, params, l.ID, e.attach)
 		if err := s.sending.Outbox.Queue(ctx, tx, m); err != nil {
 			return nil, err
 		}
@@ -368,12 +379,15 @@ func (s *Service) deliver(ctx context.Context, tx *gorm.DB, inv *models.Invoice,
 }
 
 // invoiceMessage is the email that carries inv, sent to c, to who with the
-// link numbered link and the params it is written with: about the customer
-// and the invoice, for Emails, and queued once for each link.
-func invoiceMessage(inv models.Invoice, c models.Customer, who mail.Address, params map[string]any, link uint64) mailer.Message {
+// link numbered link and the params it is written with, and the invoice's
+// PDF when attach says: about the customer and the invoice, for Emails, and
+// queued once for each link.
+func invoiceMessage(inv models.Invoice, c models.Customer, who mail.Address, params map[string]any, link uint64,
+	attach bool,
+) mailer.Message {
 	return mailer.Message{
 		Template: mailer.TemplateInvoice, Language: c.Language, To: who, Params: params,
-		CustomerID: &c.ID, Document: &mailer.Document{Kind: models.LinkInvoice, ID: inv.ID},
+		CustomerID: &c.ID, Document: &mailer.Document{Kind: models.LinkInvoice, ID: inv.ID, AttachPDF: attach},
 		DedupeKey: fmt.Sprintf("invoice:%d:link:%d", inv.ID, link),
 	}
 }

@@ -95,6 +95,10 @@ func TestEverySendingStatementThatFailsChangesNothing(t *testing.T) {
 		_, err := s.w.svc.LinkPDF(t.Context(), s.w.links.Token(s.link))
 		return err
 	}
+	attachment := func(t *testing.T, s *stage) error {
+		_, err := s.w.svc.Attachment(t.Context(), models.LinkInvoice, s.link.DocumentID)
+		return err
+	}
 	// moved has the customer move out of town before the draft is sent, so
 	// that sending works its tax out again and writes it over.
 	moved := func(t *testing.T, s *stage) {
@@ -179,6 +183,8 @@ func TestEverySendingStatementThatFailsChangesNothing(t *testing.T) {
 		{"link pdf: the link", nil, q("document_links", 0), linkPDF, "find a link"},
 		{"link pdf: the invoice", nil, q("invoices", 0), linkPDF, "find the linked invoice"},
 		{"link pdf: its lines", nil, q("invoice_lines", 0), linkPDF, "read the invoice's lines"},
+		{"attachment: the invoice", nil, q("invoices", 0), attachment, "find invoice"},
+		{"attachment: its lines", nil, q("invoice_lines", 0), attachment, "read the invoice's lines"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

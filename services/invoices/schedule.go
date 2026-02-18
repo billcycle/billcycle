@@ -87,7 +87,7 @@ func (s *Service) Local(t time.Time) string { return t.In(s.zone()).Format(Local
 // While it waits, the draft is not changed or deleted: its email was written
 // for it as it is. Unschedule calls the send off.
 func (s *Service) Schedule(ctx context.Context, by audit.Actor, id uint64, in ScheduleInput) (*Draft, error) {
-	e, err := tidyEmail(in.SendInput)
+	e, err := tidyEmail(in.SendInput, s.settings.Current().Invoicing.AttachPDF)
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +123,7 @@ func (s *Service) Schedule(ctx context.Context, by audit.Actor, id uint64, in Sc
 		now := s.now()
 		send := models.ScheduledSend{
 			InvoiceID: id, SendAt: at, SendTo: e.to, Subject: e.subject, Message: e.message,
-			WrittenFor: strings.TrimSpace(in.Number), ScheduledBy: by.Name, CreatedAt: now,
+			WrittenFor: strings.TrimSpace(in.Number), ScheduledBy: by.Name, CreatedAt: now, AttachPDF: e.attach,
 		}
 		if err := tx.WithContext(ctx).Create(&send).Error; err != nil {
 			return fmt.Errorf("schedule the send: %w", err)
@@ -296,7 +296,7 @@ func (s *Service) SendDue(ctx context.Context) (int, error) {
 // waited is kept as one that could not be made, with why. One no longer due
 // is left alone.
 func (s *Service) sendScheduled(ctx context.Context, send *models.ScheduledSend) (bool, error) {
-	written := email{to: send.SendTo, subject: send.Subject, message: send.Message}
+	written := email{to: send.SendTo, subject: send.Subject, message: send.Message, attach: send.AttachPDF}
 	sent, err := s.send(ctx, send.InvoiceID, sendJob{
 		by: audit.System, sentBy: send.ScheduledBy, scheduled: send,
 		write: func(number string) (email, error) { return written.renumbered(send.WrittenFor, number), nil },
