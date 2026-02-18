@@ -24,7 +24,7 @@
     "voidNote": "Nothing is owed on this invoice.",
     "byCheck": "Checks to {name}, at the address above.",
     "questions": "Questions",
-    "foot": "{seller} · Invoice {number} · Page {page} of {pages}"
+    "foot": "{seller} · {document} · Page {page} of {pages}"
   },
   "statuses": {
     "due": "Due",

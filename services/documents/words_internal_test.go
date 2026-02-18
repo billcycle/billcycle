@@ -48,7 +48,7 @@ func TestWords(t *testing.T) {
 	for _, c := range []struct{ got, want string }{
 		{w.t("sheet.total"), "Total"},
 		{w.t("sheet.taxId", "id", "83-1234567"), "Tax ID 83-1234567"},
-		{w.t("sheet.foot", "seller", "Larkspur Studio", "number", "INV-0001", "page", "1", "pages", "2"), "Larkspur Studio · Invoice INV-0001 · Page 1 of 2"},
+		{w.t("sheet.foot", "seller", "Larkspur Studio", "document", "Invoice INV-0001", "page", "1", "pages", "2"), "Larkspur Studio · Invoice INV-0001 · Page 1 of 2"},
 		// A name with no value is left as it is, and a key the catalog
 		// lacks says itself.
 		{w.t("sheet.taxId", "id"), "Tax ID {id}"},
