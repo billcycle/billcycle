@@ -13,6 +13,8 @@ export interface Email {
   to: string;
   subject: string;
   text: string;
+  // attachments are the files it carried, by name.
+  attachments: string[];
 }
 
 // The line the server logs an email with, as services/mail's LogSender writes it.
@@ -29,14 +31,14 @@ export function inbox(address: string): Email[] {
     .flatMap((line): Email[] => {
       // The log is JSON, a line to an entry, but for what the web framework prints itself as it starts; and the line
       // being written as the log is read may not have ended yet. Neither is an email.
-      let entry: { msg?: string; to?: string; subject?: string; text?: string };
+      let entry: { msg?: string; to?: string; subject?: string; text?: string; attachments?: string[] };
       try {
         entry = JSON.parse(line) as typeof entry;
       } catch {
         return [];
       }
       return entry.msg === WRITTEN && entry.to === address
-        ? [{ to: entry.to, subject: entry.subject ?? "", text: entry.text ?? "" }]
+        ? [{ to: entry.to, subject: entry.subject ?? "", text: entry.text ?? "", attachments: entry.attachments ?? [] }]
         : [];
     });
 }

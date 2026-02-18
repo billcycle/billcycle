@@ -221,6 +221,8 @@ test("a sent invoice's PDF opens from its page in a tab of its own, and the cust
   await page.goto(`/admin/invoices/drafts/${id}`);
   await signIn(page);
   await page.locator(".bc-head").getByRole("button", { name: "Send", exact: true }).click();
+  // Attached, as Settings says until the window says otherwise.
+  await expect(page.getByRole("dialog").getByRole("switch", { name: "Attach the PDF" })).toBeChecked();
   await sent(page, id);
   await expect(page).toHaveURL(/\/admin\/invoices\/[^/]+$/);
   const number = decodeURIComponent(new URL(page.url()).pathname.split("/").at(-1)!);
@@ -242,8 +244,33 @@ test("a sent invoice's PDF opens from its page in a tab of its own, and the cust
   expect(/filename="([^"]*)"/.exec(disposition)?.[1]).toMatch(named);
   await (await opened).close();
 
-  // The customer's link saves it, under the same name.
+  // The customer's email carries it, under the same name.
   const received = await newEmail(email);
+  expect(received.attachments).toHaveLength(1);
+  expect(received.attachments[0]).toMatch(named);
+
+  // See the message ends with the file, as a mail app shows it, which opens the PDF in a tab of its own.
+  const api = await asAdmin();
+  const listed = (await (await api.get(`/api/v1/admin/emails?q=${encodeURIComponent(email)}&limit=5`)).json()) as {
+    items: { id: number }[];
+  };
+  await api.dispose();
+  await page.goto(`/admin/emails/${listed.items[0]!.id}`);
+  const frame = page.locator("iframe.bc-mail-frame");
+  const pdf = `/api/v1/admin/invoices/${encodeURIComponent(number)}/pdf`;
+  await expect
+    .poll(() =>
+      frame.evaluate((el: HTMLIFrameElement) =>
+        [...el.contentDocument!.querySelectorAll("a")].map((a) => a.getAttribute("href")),
+      ),
+    )
+    .toEqual([null, pdf]);
+  await expect(page.frameLocator("iframe.bc-mail-frame").getByText(/PDF, 1 page/)).toBeVisible();
+  const fromMessage = page.context().waitForEvent("response", (r) => r.url().endsWith(pdf));
+  await page.frameLocator("iframe.bc-mail-frame").getByRole("link", { name: named }).click();
+  expect((await fromMessage).headers()["content-type"]).toBe("application/pdf");
+
+  // The customer's link saves it, under the same name.
   const link = new RegExp(`${literally(ADDRESS)}/i/[A-Za-z0-9_-]+`).exec(received.text)?.[0];
   expect(link, `a link in the email to ${email}:\n${received.text}`).toBeTruthy();
   const visitor = await browser.newContext({ locale: "en-US" });
