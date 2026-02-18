@@ -95,8 +95,9 @@ async function once(event: "shown.bs.modal" | "hidden.bs.modal", at = 0): Promis
 const windows = () => [...document.body.querySelectorAll<HTMLElement>(".modal")].map((m) => new DOMWrapper(m));
 const actions = () =>
   wrapper!
-    .findAll(".bc-head .bc-acts > button, .bc-head .bc-acts > .dropdown > button")
+    .findAll(".bc-head .bc-acts > button, .bc-head .bc-acts > a, .bc-head .bc-acts > .dropdown > button")
     .map((b) => b.text() || b.attributes("aria-label"));
+const pdf = () => wrapper!.get(".bc-head .bc-acts > a");
 const summary = () => new DOMWrapper(wrapper!.findAll(".card")[0]!.element);
 const history = () =>
   wrapper!
@@ -113,7 +114,14 @@ describe("an invoice sent", () => {
     expect(wrapper!.get("h1 .bc-badge").attributes("data-status")).toBe("due");
     expect(wrapper!.get(".bc-sub").text()).toBe("Harbor & Pine Dental · Website care, December");
     expect(wrapper!.get(".bc-sub a").attributes("href")).toBe("/customers/harbor-pine-dental");
-    expect(actions()).toEqual(["Send", "More"]);
+    expect(actions()).toEqual(["Send", "PDF", "More"]);
+    // PDF opens the invoice as its PDF prints, in a tab of its own.
+    expect(pdf().attributes()).toMatchObject({
+      href: "/api/v1/admin/invoices/INV-2026-0004/pdf",
+      target: "_blank",
+      rel: "noopener",
+    });
+    expect(pdf().find(".bi-file-earmark-pdf").exists()).toBe(true);
     expect(wrapper!.find(".alert").exists()).toBe(false);
     // The sheet, as it was sent, stamped.
     expect(wrapper!.get("article").attributes("aria-label")).toBe("Invoice INV-2026-0004");
@@ -152,7 +160,7 @@ describe("an invoice sent", () => {
     await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: voided });
     expect(wrapper!.get("h1").text()).toBe("INV-2026-0004Void");
     expect(wrapper!.get("h1 .bc-badge").attributes("data-status")).toBeUndefined();
-    expect(wrapper!.find(".bc-head .bc-acts").exists()).toBe(false);
+    expect(actions()).toEqual(["PDF"]);
     expect(wrapper!.get(".alert-secondary").text()).toBe(
       "Void. Billed to the wrong customer. The number INV-2026-0004 stays used, and the customer’s link shows the " +
         "invoice as void.",
@@ -176,18 +184,18 @@ describe("an invoice sent", () => {
     expect(wrapper!.get(".bc-sub").text()).toBe("Harbor & Pine Dental");
   });
 
-  it("offers nothing to do to a role that may only look", async () => {
+  it("offers the PDF alone to a role that may only look", async () => {
     await open("/invoices/INV-2026-0004", {}, viewer);
-    expect(wrapper!.find(".bc-head .bc-acts").exists()).toBe(false);
+    expect(actions()).toEqual(["PDF"]);
     expect(windows()).toHaveLength(0);
   });
 
-  it("offers Send alone to a role that may send but not void, and More alone to one that may void", async () => {
+  it("offers Send and the PDF to a role that may send but not void, and More to one that may void", async () => {
     await open("/invoices/INV-2026-0004", {}, { ...biller, permissions: ["customers.read", "invoices.send"] });
-    expect(actions()).toEqual(["Send"]);
+    expect(actions()).toEqual(["Send", "PDF"]);
     wrapper!.unmount();
     await open("/invoices/INV-2026-0004", {}, { ...biller, permissions: ["customers.read", "invoices.void"] });
-    expect(actions()).toEqual(["More"]);
+    expect(actions()).toEqual(["PDF", "More"]);
   });
 
   it("copies the whole link, and says so on the button for a moment", async () => {
@@ -304,7 +312,7 @@ describe("an invoice sent", () => {
     expect(toasts()).toEqual(["INV-2026-0004 is void."]);
     expect(asked(fetchMock)).toContain("GET /admin/invoices/overdue");
     expect(wrapper!.get(".alert-secondary").text()).toContain("Billed to the wrong customer.");
-    expect(wrapper!.find(".bc-head .bc-acts").exists()).toBe(false);
+    expect(actions()).toEqual(["PDF"]);
   });
 
   it("is the not-found page, at the address asked for, for an invoice nobody has", async () => {

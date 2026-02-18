@@ -66,6 +66,7 @@ export const en = {
     wasDue: "Was due {date}, {n} days ago. | Was due {date}, {n} day ago. | Was due {date}, {n} days ago.",
     voided: "This invoice was voided, so nothing is owed on it.",
     safe: "This link opens this invoice only, so it is safe to forward to whoever pays.",
+    pdf: "Download PDF",
     // A link that has run out: which invoice it opened, when it stopped, and where a fresh one would go, masked.
     expired: "This link has expired",
     stopped: "The link to invoice {number} stopped working on {date}. Links in emails work for 90 days.",
@@ -868,6 +869,7 @@ export const en = {
       sub: "{customer} · {title}",
       subUntitled: "{customer}",
       send: "Send",
+      pdf: "PDF",
       more: "More",
       void: "Void invoice",
       // Over a void invoice: "Void. Billed twice. The number INV-2026-0142 stays used, …"

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // The calls an invoice's link makes, with what they answer (api/v1/links). The link is the credential: nobody signs in.
 
-import { call } from "@/api/http";
+import { apiURL, call } from "@/api/http";
 import type { Line, SentAs, Standing, Tax } from "@/features/invoices/api";
 
 // Opened is an invoice as its link shows it (openedResponse): what the sheet prints, as it was sent, and where it
@@ -38,6 +38,11 @@ const linkPath = (token: string): string => `/links/${encodeURIComponent(token)}
 
 export function getLink(token: string, signal?: AbortSignal): Promise<Opened> {
   return call<Opened>("GET", linkPath(token), undefined, signal);
+}
+
+// linkPDF is the address that saves the PDF of the invoice a link opens, under the PDF's name.
+export function linkPDF(token: string): string {
+  return apiURL(`${linkPath(token)}/pdf?download=1`);
 }
 
 // renewLink emails a fresh link in place of one that has run out, to the address that one was sent to, and answers

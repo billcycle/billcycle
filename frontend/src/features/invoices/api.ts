@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // The calls Invoices makes, with what they answer (api/v1/admin/invoices).
 
-import { call } from "@/api/http";
+import { apiURL, call } from "@/api/http";
 import type { TaxBy } from "@/features/taxes/api";
 
 // CustomerRef is who an invoice is to, by the slug their page is at (customerResponse).
@@ -387,6 +387,11 @@ export function sendAgain(number: string, email: Outgoing): Promise<Sent> {
 // makeLink makes staff a fresh link to copy, in place of one that has run out.
 export function makeLink(number: string): Promise<Sent> {
   return call<Sent>("POST", `${sentPath(number)}/link`);
+}
+
+// invoicePDF is the address of a sent invoice's PDF, which the browser opens in its own viewer.
+export function invoicePDF(number: string): string {
+  return apiURL(`${sentPath(number)}/pdf`);
 }
 
 export function voidInvoice(number: string, voiding: Voiding): Promise<Sent> {

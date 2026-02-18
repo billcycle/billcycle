@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ApiError, call, errorMessage, isRefusal, onUnauthorized, refusal } from "@/api/http";
+import { ApiError, apiURL, call, errorMessage, isRefusal, onUnauthorized, refusal } from "@/api/http";
 import { en } from "@/content/locales/en";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -11,6 +11,12 @@ beforeEach(() => vi.stubGlobal("fetch", fetchMock));
 afterEach(() => {
   fetchMock.mockReset();
   vi.unstubAllGlobals();
+});
+
+describe("apiURL", () => {
+  it("is the address under /api/v1 of what the browser opens itself, with its query", () => {
+    expect(apiURL("/links/4-Hq2Lk7/pdf?download=1")).toBe("/api/v1/links/4-Hq2Lk7/pdf?download=1");
+  });
 });
 
 describe("call", () => {

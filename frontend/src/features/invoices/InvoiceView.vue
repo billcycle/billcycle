@@ -10,7 +10,15 @@ import StatusBadge from "@/components/StatusBadge.vue";
 import { useAction } from "@/composables/useAction";
 import { useLoad } from "@/composables/useLoad";
 import { usePageTitle } from "@/composables/usePageTitle";
-import { getInvoice, getInvoiceEmail, makeLink, sendAgain, type Outgoing, type Sent } from "@/features/invoices/api";
+import {
+  getInvoice,
+  getInvoiceEmail,
+  invoicePDF,
+  makeLink,
+  sendAgain,
+  type Outgoing,
+  type Sent,
+} from "@/features/invoices/api";
 import InvoiceHistory from "@/features/invoices/components/InvoiceHistory.vue";
 import InvoiceSheet from "@/features/invoices/components/InvoiceSheet.vue";
 import SendModal from "@/features/invoices/components/SendModal.vue";
@@ -25,11 +33,12 @@ import { calendarDay, daysApart, fromToday, localDay } from "@/utils/dates";
 // it stands and printed as it was sent; on the right staff's side of it: what is owed and when, the link that opens it
 // for the customer, and what has happened to it. On a phone staff's side comes first.
 //
-// Send emails it again, with a link of its own for each address, for a role that may send invoices; More holds Void,
-// for a role that may void them. A void invoice is said to be so over everything else, with why, and is sent no more.
+// Send emails it again, with a link of its own for each address, for a role that may send invoices; PDF opens it as its
+// PDF prints, in a tab of its own, for everybody who sees it; More holds Void, for a role that may void them. A void
+// invoice is said to be so over everything else, with why, and is sent no more.
 // The link is the one staff copy, which opens it as the customer's does; once every link has run out (they last 90
 // days), a role that may send invoices makes a new one. An invoice nobody has is the not-found page, at the address
-// asked for. The drawing's PDF, View as customer, payments, reminders and autopay join as each is built.
+// asked for. The drawing's View as customer, payments, reminders and autopay join as each is built.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -168,7 +177,7 @@ function wasVoided(s: Sent): void {
           <template #title>{{ inv.title }}</template>
         </I18nT>
       </template>
-      <template v-if="(canSend && !voided) || (canVoid && !voided)" #actions>
+      <template #actions>
         <button
           v-if="canSend && !voided"
           type="button"
@@ -177,6 +186,14 @@ function wasVoided(s: Sent): void {
         >
           <i class="bi bi-send" aria-hidden="true"></i>{{ t("invoices.view.send") }}
         </button>
+        <a
+          :href="invoicePDF(inv.number)"
+          target="_blank"
+          rel="noopener"
+          class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
+        >
+          <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i>{{ t("invoices.view.pdf") }}
+        </a>
         <div v-if="canVoid && !voided" class="dropdown">
           <button
             type="button"

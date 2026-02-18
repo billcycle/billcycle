@@ -80,11 +80,17 @@ export function refusal(path: string, status: number, statusText: string, data: 
   );
 }
 
+// apiURL is the address of what the API serves at path (what follows /api/v1, with its query), for the browser to open
+// itself rather than through call(): a PDF, which it shows in its own viewer or saves.
+export function apiURL(path: string): string {
+  return `/api/v1${path}`;
+}
+
 // call makes a request to the API under /api/v1 and returns its JSON, or throws an ApiError with the server's words.
 // path is what follows /api/v1, with its query. The session cookie goes with it on its own: the API is on the same
 // origin.
 export async function call<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
-  const res = await fetch(`/api/v1${path}`, {
+  const res = await fetch(apiURL(path), {
     method,
     signal,
     headers:
