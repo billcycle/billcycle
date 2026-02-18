@@ -61,6 +61,11 @@ describe("an invoice opened from its email", () => {
     expect(box().get(".bc-figure").text()).toBe("$1,038.69");
     expect(box().get("p").text()).toBe("Due December 22, 2026");
     expect(box().get("p").classes()).toContain("text-body-secondary");
+    // Download PDF saves the invoice as its PDF prints, under its name.
+    const pdf = box().get(".d-grid a.btn");
+    expect(pdf.text()).toBe("Download PDF");
+    expect(pdf.attributes("href")).toBe("/api/v1/links/4-Hq2Lk7/pdf?download=1");
+    expect(pdf.find(".bi-file-earmark-pdf").exists()).toBe(true);
     expect(box().get("p.mb-0").text()).toBe(
       "This link opens this invoice only, so it is safe to forward to whoever pays.",
     );
@@ -85,6 +90,7 @@ describe("an invoice opened from its email", () => {
     expect(box().get(".bc-figure").text()).toBe("$0.00");
     expect(box().get("p").text()).toBe("This invoice was voided, so nothing is owed on it.");
     expect(wrapper!.get(".bc-sheet-stamp").text()).toBe("Void");
+    expect(box().get(".d-grid a.btn").text()).toBe("Download PDF");
   });
 
   it("says when a link has run out and emails a fresh one to the address it was sent to, once asked", async () => {

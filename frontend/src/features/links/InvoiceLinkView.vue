@@ -11,18 +11,18 @@ import { useAction } from "@/composables/useAction";
 import { usePageTitle } from "@/composables/usePageTitle";
 import InvoiceSheet from "@/features/invoices/components/InvoiceSheet.vue";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
-import { getLink, renewLink, type Opened, type Stopped } from "@/features/links/api";
+import { getLink, linkPDF, renewLink, type Opened, type Stopped } from "@/features/links/api";
 import { daysApart, localDay, longDay } from "@/utils/dates";
 
 // What View invoice in an email opens, at /i/{token}, without signing in, as the drawing's: under the bar, the invoice
 // as it was sent, stamped with where it stands, and beside it what is owed and by when, and that the link opens this
-// invoice alone, so it is safe to forward. A void invoice is owed nothing, and says so. On a phone the box comes first.
+// invoice alone, so it is safe to forward. Download PDF saves it as its PDF prints, void or not. A void invoice is owed
+// nothing, and says so. On a phone the box comes first.
 //
 // A link that has run out (links last 90 days) is the drawing's expired page instead: which invoice it opened and when
 // it stopped, and Email me a new link, which sends a fresh one to the address this one was sent to, masked; a link staff
 // copied was sent to nobody, so it says to ask for one. A link that opens nothing is the not-found page, at the address
-// asked for. The drawing's Pay and Download PDF join with payments and the PDF, and its Sign in with the customer's
-// sign-in.
+// asked for. The drawing's Pay joins with payments, and its Sign in with the customer's sign-in.
 const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -125,6 +125,11 @@ const renewing = useAction(async () => {
                 <div class="bc-label">{{ label }}</div>
                 <div class="bc-figure">{{ amount(opened.status === "void" ? 0 : opened.total) }}</div>
                 <p class="small mt-1" :class="late ? 'text-danger fw-semibold' : 'text-body-secondary'">{{ line }}</p>
+                <div class="d-grid gap-2">
+                  <a :href="linkPDF(token)" class="btn btn-outline-secondary d-inline-flex align-items-center gap-2">
+                    <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i>{{ t("links.pdf") }}
+                  </a>
+                </div>
                 <hr />
                 <p class="small text-body-secondary mb-0">
                   <i class="bi bi-shield-check" aria-hidden="true"></i> {{ t("links.safe") }}

@@ -87,6 +87,14 @@ func TestEverySendingStatementThatFailsChangesNothing(t *testing.T) {
 		_, err := s.w.svc.Overdue(t.Context())
 		return err
 	}
+	pdf := func(t *testing.T, s *stage) error {
+		_, err := s.w.svc.PDF(t.Context(), s.number)
+		return err
+	}
+	linkPDF := func(t *testing.T, s *stage) error {
+		_, err := s.w.svc.LinkPDF(t.Context(), s.w.links.Token(s.link))
+		return err
+	}
 	// moved has the customer move out of town before the draft is sent, so
 	// that sending works its tax out again and writes it over.
 	moved := func(t *testing.T, s *stage) {
@@ -164,6 +172,13 @@ func TestEverySendingStatementThatFailsChangesNothing(t *testing.T) {
 		{"renew: the trail", nil, op(testsupport.Create, "activity", 0), renew, "record invoices.link_renewed"},
 
 		{"overdue", nil, q("invoices", 0), overdue, "count the overdue invoices"},
+
+		{"pdf: the invoice", nil, q("invoices", 0), pdf, "find the invoice"},
+		{"pdf: its lines", nil, q("invoice_lines", 0), pdf, "read the invoice's lines"},
+		{"pdf: its taxes", nil, q("invoice_taxes", 0), pdf, "read the invoice's taxes"},
+		{"link pdf: the link", nil, q("document_links", 0), linkPDF, "find a link"},
+		{"link pdf: the invoice", nil, q("invoices", 0), linkPDF, "find the linked invoice"},
+		{"link pdf: its lines", nil, q("invoice_lines", 0), linkPDF, "read the invoice's lines"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

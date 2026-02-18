@@ -55,6 +55,7 @@ release notes from pull request labels, not here.
 * [FEATURE] Emails' Outbox lists what BillCycle will send in the next 14 days, each scheduled invoice with when it goes, and leads to its draft.
 * [FEATURE] A failed email is dealt with from Emails. Resend sends an invoice again, to the address it failed at or another, which can become the customer's billing email from then on; Change the address opens the customer's form; and Mark as handled takes it off Failed. Its record then says who dealt with it and when, and leads to the email sent in its place.
 * [FEATURE] See the message shows an email as it was sent, or as it will be sent, with who it is from and to, and when. An invoice's button leads nowhere there, since its link is not kept, so the page leads to the invoice instead.
+* [FEATURE] A sent invoice is a PDF: PDF on its page opens it in a new tab, and Download PDF on the customer's link saves it. It is the invoice as its page shows it, on the paper, under the file name and with the stamp Settings › Invoices & quotes gives, and runs onto as many pages as it needs, each saying which of how many it is.
 * [ENHANCEMENT] Emails' Sent tab says when an email could not be delivered, with Open to deal with it, and how many more wait on Failed.
 * [ENHANCEMENT] Emails finds an email by its customer as well as by its subject and address, and names the customer under each address.
 * [ENHANCEMENT] `MAIL_SENDER=log` refuses an address at `.invalid`, as a mail server would, so that a failed email can be tried in development.

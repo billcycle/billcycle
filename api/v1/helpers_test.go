@@ -33,6 +33,7 @@ import (
 	"github.com/billcycle/billcycle/services/activity"
 	"github.com/billcycle/billcycle/services/counters"
 	"github.com/billcycle/billcycle/services/customers"
+	"github.com/billcycle/billcycle/services/documents"
 	"github.com/billcycle/billcycle/services/home"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/jobs"
@@ -133,11 +134,22 @@ func newAPIFor(t *testing.T, cfg config.Config) *api {
 		Products: products.New(gdb, store, products.Options{}, log),
 		Counters: counts,
 		Invoices: invoices.New(gdb, store, taxEngine, invoices.Sending{
-			Counters: counts, Links: links.New(gdb, keys, cfg.App.PublicURL, nil), Outbox: outbox, Words: renderer,
-			Customers: people,
+			Counters: counts, Links: links.New(gdb, keys, cfg.App.PublicURL, nil), Documents: drawer(t),
+			Outbox: outbox, Words: renderer, Customers: people,
 		}, invoices.Options{}, log),
 	})
 	return &api{t: t, r: r, db: gdb, settings: store, keys: keys, runs: runs, staff: svc}
+}
+
+// drawer is the documents service, which reads the typefaces built into the
+// binary once for every test that draws a PDF.
+func drawer(t *testing.T) *documents.Service {
+	t.Helper()
+	docs, err := documents.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return docs
 }
 
 // member adds somebody with a password of their own.
