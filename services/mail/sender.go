@@ -19,9 +19,11 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"mime"
 	"mime/multipart"
@@ -48,6 +50,18 @@ type Envelope struct {
 	Subject string
 	Text    string
 	HTML    string
+	// Attachments are the files the email carries: its document's PDF, when
+	// it carries one.
+	Attachments []Attachment
+}
+
+// Attachment is a file an email carries: its name and media type, what it
+// holds, and how many pages it has, for a document's PDF.
+type Attachment struct {
+	Name  string
+	Type  string
+	Data  []byte
+	Pages int
 }
 
 // Receipt is what the mail server said when it took an email.
@@ -144,8 +158,16 @@ func (l LogSender) Send(_ context.Context, e Envelope) (Receipt, error) {
 		return Receipt{}, permanent(fmt.Errorf("550 5.1.2 %s does not exist: MAIL_SENDER=log refuses .invalid, as a mail server would", domain))
 	}
 	id := messageID(e.From.Address)
-	l.Log.Info("email written to the log, not sent (MAIL_SENDER=log)",
-		"to", e.To.Address, "subject", e.Subject, "message_id", id, "text", e.Text)
+	attrs := []any{"to", e.To.Address, "subject", e.Subject, "message_id", id, "text", e.Text}
+	if len(e.Attachments) > 0 {
+		// What it carries, by name, for a developer to see it went.
+		names := make([]string, len(e.Attachments))
+		for i, a := range e.Attachments {
+			names[i] = a.Name
+		}
+		attrs = append(attrs, "attachments", names)
+	}
+	l.Log.Info("email written to the log, not sent (MAIL_SENDER=log)", attrs...)
 	return Receipt{MessageID: id, Reply: "Written to the server's log, as MAIL_SENDER=log says"}, nil
 }
 
@@ -395,7 +417,9 @@ func why(err error) string {
 }
 
 // Build writes an email as MIME: a plain-text part and an HTML part,
-// quoted-printable, its headers encoded for anything beyond ASCII.
+// quoted-printable, its headers encoded for anything beyond ASCII; and the
+// files it carries after them, each in base64 under its own name, the two
+// parts then being the first of a mixed message.
 func Build(e Envelope, id string, date time.Time) ([]byte, error) {
 	if strings.ContainsAny(e.From.Name+e.From.Address+e.To.Name+e.To.Address+e.ReplyTo+e.Subject, "\r\n") {
 		return nil, errors.New("a header holds a line break")
@@ -425,11 +449,41 @@ func Build(e Envelope, id string, date time.Time) ([]byte, error) {
 	header("MIME-Version", "1.0")
 	// Sent by BillCycle itself, so that out-of-office replies stay quiet.
 	header("Auto-Submitted", "auto-generated")
-	header("Content-Type", `multipart/alternative; boundary="`+mw.Boundary()+`"`)
+	if len(e.Attachments) == 0 {
+		header("Content-Type", `multipart/alternative; boundary="`+mw.Boundary()+`"`)
+		buf.WriteString("\r\n")
+		texts(mw, e)
+		_ = mw.Close()
+		return buf.Bytes(), nil
+	}
+	header("Content-Type", `multipart/mixed; boundary="`+mw.Boundary()+`"`)
 	buf.WriteString("\r\n")
-
-	// The parts are written to buf too, which never fails a write: their
+	// The parts are written to buffers too, which never fail a write: their
 	// errors are always nil, as the headers' are, and go unchecked like them.
+	var alternatives bytes.Buffer
+	inner := multipart.NewWriter(&alternatives)
+	texts(inner, e)
+	_ = inner.Close()
+	w, _ := mw.CreatePart(textproto.MIMEHeader{"Content-Type": {`multipart/alternative; boundary="` + inner.Boundary() + `"`}})
+	_, _ = w.Write(alternatives.Bytes())
+	for _, a := range e.Attachments {
+		w, _ := mw.CreatePart(textproto.MIMEHeader{
+			"Content-Type":              {mime.FormatMediaType(a.Type, map[string]string{"name": a.Name})},
+			"Content-Disposition":       {mime.FormatMediaType("attachment", map[string]string{"filename": a.Name})},
+			"Content-Transfer-Encoding": {"base64"},
+		})
+		enc := base64.NewEncoder(base64.StdEncoding, &lines{w: w})
+		_, _ = enc.Write(a.Data)
+		_ = enc.Close()
+	}
+	_ = mw.Close()
+	return buf.Bytes(), nil
+}
+
+// texts writes the email's plain-text and HTML parts to mw, quoted-printable.
+// It writes to a buffer, which never fails a write, so its errors go
+// unchecked, as Build's do.
+func texts(mw *multipart.Writer, e Envelope) {
 	for _, part := range []struct{ kind, body string }{{"text/plain", e.Text}, {"text/html", e.HTML}} {
 		w, _ := mw.CreatePart(textproto.MIMEHeader{
 			"Content-Type":              {part.kind + "; charset=utf-8"},
@@ -439,8 +493,28 @@ func Build(e Envelope, id string, date time.Time) ([]byte, error) {
 		_, _ = qp.Write([]byte(part.body))
 		_ = qp.Close()
 	}
-	_ = mw.Close()
-	return buf.Bytes(), nil
+}
+
+// lines writes what it is given in lines of 76 characters, as MIME has
+// base64 written (RFC 2045). It writes to a part of a buffer, which never
+// fails a write, so it says it wrote everything, as it did.
+type lines struct {
+	w io.Writer
+	n int
+}
+
+func (l *lines) Write(p []byte) (int, error) {
+	n := len(p)
+	for len(p) > 0 {
+		if l.n == 76 {
+			_, _ = l.w.Write([]byte("\r\n"))
+			l.n = 0
+		}
+		k := min(76-l.n, len(p))
+		_, _ = l.w.Write(p[:k])
+		l.n, p = l.n+k, p[k:]
+	}
+	return n, nil
 }
 
 // messageID is a Message-ID at the domain email is sent from.

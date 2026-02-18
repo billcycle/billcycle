@@ -146,6 +146,12 @@ func (s *Service) Message(ctx context.Context, id uint64) (Shown, error) {
 	for _, name := range secretParams[l.Template] {
 		params[name] = standIn
 	}
+	if l.AttachedName != "" {
+		// The file it carried, which a mail app shows under the message, as
+		// the template does when it is given one: never in the email itself.
+		// Its link stands in like the rest, for the page to point at the PDF.
+		params["attached"] = map[string]any{"name": l.AttachedName, "pages": l.AttachedPages}
+	}
 	written, err := s.renderer.Render(l.Language, l.Template, params)
 	if err != nil {
 		return Shown{}, fmt.Errorf("write email %d again: %w", id, err)

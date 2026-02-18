@@ -16,6 +16,7 @@ package mail
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"io"
 	"log/slog"
@@ -105,6 +106,74 @@ func TestBuild(t *testing.T) {
 	}
 }
 
+// An email that carries a file is a mixed message: its two parts first, as
+// an email without one has them, then the file in base64, in lines of 76
+// characters, under its name, written both ways for a name beyond ASCII.
+func TestBuildWithAnAttachment(t *testing.T) {
+	e := envelope()
+	pdf := bytes.Repeat([]byte("%PDF-1.7 pages and fonts "), 20)
+	e.Attachments = []Attachment{{Name: "INV-2026-0007 Café Łódź.pdf", Type: "application/pdf", Data: pdf, Pages: 1}}
+	raw, err := Build(e, "<42@fjord.example>", time.Date(2026, 12, 7, 15, 4, 5, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg, err := mail.ReadMessage(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	kind, params, err := mime.ParseMediaType(msg.Header.Get("Content-Type"))
+	if err != nil || kind != "multipart/mixed" {
+		t.Fatalf("the message is %q, %v", kind, err)
+	}
+	mr := multipart.NewReader(msg.Body, params["boundary"])
+	first, err := mr.NextPart()
+	if err != nil {
+		t.Fatal(err)
+	}
+	kind, inner, err := mime.ParseMediaType(first.Header.Get("Content-Type"))
+	if err != nil || kind != "multipart/alternative" {
+		t.Fatalf("its first part is %q, %v", kind, err)
+	}
+	var texts []string
+	ir := multipart.NewReader(first, inner["boundary"])
+	for {
+		p, err := ir.NextPart()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		texts = append(texts, p.Header.Get("Content-Type"))
+	}
+	if strings.Join(texts, ", ") != "text/plain; charset=utf-8, text/html; charset=utf-8" {
+		t.Errorf("its texts are %q", texts)
+	}
+	file, err := mr.NextPart()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, named, _ := mime.ParseMediaType(file.Header.Get("Content-Type"))
+	disposition, saved, _ := mime.ParseMediaType(file.Header.Get("Content-Disposition"))
+	if !strings.HasPrefix(file.Header.Get("Content-Type"), "application/pdf;") || named["name"] != e.Attachments[0].Name ||
+		disposition != "attachment" || saved["filename"] != e.Attachments[0].Name || file.Header.Get("Content-Transfer-Encoding") != "base64" {
+		t.Errorf("the file's headers are %v", file.Header)
+	}
+	body, _ := io.ReadAll(file)
+	lines := strings.Split(strings.TrimRight(string(body), "\r\n"), "\r\n")
+	for i, l := range lines {
+		if len(l) > 76 || (i < len(lines)-1 && len(l) != 76) {
+			t.Fatalf("line %d of the file is %d characters", i, len(l))
+		}
+	}
+	if got, err := base64.StdEncoding.DecodeString(strings.Join(lines, "")); err != nil || !bytes.Equal(got, pdf) {
+		t.Errorf("the file decodes to %q, %v", got, err)
+	}
+	if _, err := mr.NextPart(); err != io.EOF {
+		t.Errorf("after the file, %v", err)
+	}
+}
+
 func TestLogSender(t *testing.T) {
 	var buf bytes.Buffer
 	r, err := LogSender{Log: slog.New(slog.NewTextHandler(&buf, nil))}.Send(t.Context(), envelope())
@@ -118,10 +187,19 @@ func TestLogSender(t *testing.T) {
 		t.Fatalf("logged %q", got)
 	}
 
+	// What an email carries is logged by name.
+	buf.Reset()
+	e := envelope()
+	e.Attachments = []Attachment{{Name: "INV-2026-0007.pdf", Type: "application/pdf", Data: []byte("%PDF-1.7")}}
+	if _, err := (LogSender{Log: slog.New(slog.NewTextHandler(&buf, nil))}).Send(t.Context(), e); err != nil ||
+		!strings.Contains(buf.String(), "attachments=[INV-2026-0007.pdf]") {
+		t.Fatalf("logged %q, %v", buf.String(), err)
+	}
+
 	// An address that can never exist is refused for good, and nothing is
 	// written.
 	buf.Reset()
-	e := envelope()
+	e = envelope()
 	e.To.Address = "dana@harborpine.INVALID"
 	_, err = LogSender{Log: slog.New(slog.NewTextHandler(&buf, nil))}.Send(t.Context(), e)
 	if !isPermanent(err) || !strings.HasPrefix(err.Error(), "550 5.1.2 harborpine.INVALID does not exist") {

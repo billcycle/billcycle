@@ -117,7 +117,20 @@ type Worker struct {
 	// troubled is whether this instance last found the server down, which
 	// only a look that gets past it, or finds nothing waiting, ends.
 	troubled atomic.Bool
+	// documents draws the PDFs emails carry (DrawWith).
+	documents Documents
 }
+
+// Documents draws the document an email is about as the file it carries:
+// the invoices service, for an invoice's PDF.
+type Documents interface {
+	Attachment(ctx context.Context, kind string, id uint64) (*Attachment, error)
+}
+
+// DrawWith gives the worker what draws the PDFs emails carry. main builds
+// that after the worker, as the invoices are built after the email that
+// sends them, and gives it before the worker runs.
+func (w *Worker) DrawWith(d Documents) { w.documents = d }
 
 // NewWorker returns a worker that holds the outbox until Configure gives it
 // a way to send.
@@ -297,13 +310,17 @@ func (w *Worker) send(ctx context.Context, d *Delivery, m *models.Email, now tim
 	record := context.WithoutCancel(ctx)
 
 	var receipt Receipt
-	env, err := w.prepare(d, m)
+	env, err := w.prepare(ctx, d, m)
 	prepared := err == nil
 	if prepared {
 		receipt, err = d.Sender.Send(ctx, env)
 	}
 	switch {
 	case err == nil:
+		if len(env.Attachments) > 0 {
+			a := env.Attachments[0]
+			m.AttachedName, m.AttachedPages = utils.Truncate(a.Name, models.MaxAttachedName), a.Pages
+		}
 		return true, nil, w.finish(record, m, models.EmailSent, d.From, receipt, nil, now)
 	case ctx.Err() != nil:
 		// Stopped mid-send: not a try, so it is let go as it was.
@@ -315,7 +332,7 @@ func (w *Worker) send(ctx context.Context, d *Delivery, m *models.Email, now tim
 	case !now.Before(m.CreatedAt.Add(d.KeepTrying)):
 		cause := fmt.Errorf("gave up after trying for %s: %w", formatSpan(d.KeepTrying), err)
 		w.log.Error("email given up on", "id", m.ID, "template", m.Template, "attempts", m.Attempts, "error", err)
-		return true, serverTrouble(err), w.finish(record, m, models.EmailFailed, d.From, Receipt{}, cause, now)
+		return prepared, serverTrouble(err), w.finish(record, m, models.EmailFailed, d.From, Receipt{}, cause, now)
 	}
 	next := now.Add(retryEvery)
 	if m.Attempts == 1 {
@@ -323,7 +340,8 @@ func (w *Worker) send(ctx context.Context, d *Delivery, m *models.Email, now tim
 	}
 	w.log.Warn("email not sent; it is tried again", "id", m.ID, "template", m.Template,
 		"attempts", m.Attempts, "next", next, "error", err)
-	return true, serverTrouble(err), db.WithTx(record, w.db, db.DefaultRetries, func(tx *gorm.DB) error {
+	// An email whose PDF could not be drawn was not handed to the server.
+	return prepared, serverTrouble(err), db.WithTx(record, w.db, db.DefaultRetries, func(tx *gorm.DB) error {
 		updates := map[string]any{"next_attempt_at": next, "last_error": clipped(err.Error()), "updated_at": now}
 		if err := tx.Model(&models.Email{}).Where("id = ?", m.ID).Updates(from(updates, d.From)).Error; err != nil {
 			return fmt.Errorf("record email %d's try: %w", m.ID, err)
@@ -337,9 +355,10 @@ func (w *Worker) send(ctx context.Context, d *Delivery, m *models.Email, now tim
 	})
 }
 
-// prepare opens the email's parameters and writes it. Neither goes better
-// for trying again, so either failing is for good.
-func (w *Worker) prepare(d *Delivery, m *models.Email) (Envelope, error) {
+// prepare opens the email's parameters and writes it, neither of which goes
+// better for trying again, so either failing is for good; then draws the PDF
+// it carries, which reads the database, which may answer the next time.
+func (w *Worker) prepare(ctx context.Context, d *Delivery, m *models.Email) (Envelope, error) {
 	params := map[string]any{}
 	if m.ParamsSealed != "" {
 		raw, err := w.secrets.OpenParams(m.ParamsSealed)
@@ -354,11 +373,23 @@ func (w *Worker) prepare(d *Delivery, m *models.Email) (Envelope, error) {
 	if err != nil {
 		return Envelope{}, permanent(err)
 	}
-	return Envelope{
+	env := Envelope{
 		From: d.From, ReplyTo: d.ReplyTo, To: mail.Address{Name: m.ToName, Address: m.ToAddress},
 		// The subject as queued, which is what Emails lists it by.
 		Subject: m.Subject, Text: r.Text, HTML: r.HTML,
-	}, nil
+	}
+	if !m.AttachPDF {
+		return env, nil
+	}
+	if w.documents == nil || m.DocumentID == nil {
+		return Envelope{}, permanent(errors.New("it carries its document's PDF, and nothing here draws one"))
+	}
+	a, err := w.documents.Attachment(ctx, m.DocumentKind, *m.DocumentID)
+	if err != nil {
+		return Envelope{}, fmt.Errorf("draw its PDF: %w", err)
+	}
+	env.Attachments = []Attachment{*a}
+	return env, nil
 }
 
 // finish records the end of an email, sent or given up on, with its last
@@ -372,6 +403,9 @@ func (w *Worker) finish(ctx context.Context, m *models.Email, status string, sen
 	if status == models.EmailSent {
 		updates["sent_at"], updates["message_id"], updates["last_error"] = now, r.MessageID, ""
 		attempt.Result, attempt.Reply = models.AttemptSent, clipped(r.Reply)
+		if m.AttachedName != "" {
+			updates["attached_name"], updates["attached_pages"] = m.AttachedName, m.AttachedPages
+		}
 	} else {
 		updates["last_error"] = clipped(cause.Error())
 		attempt.Result, attempt.Reply = models.AttemptFailed, clipped(cause.Error())
