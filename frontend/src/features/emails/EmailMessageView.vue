@@ -7,6 +7,7 @@ import { RouterLink, useRoute } from "vue-router";
 import { usePageTitle } from "@/composables/usePageTitle";
 import { useLoad } from "@/composables/useLoad";
 import { getMessage } from "@/features/emails/api";
+import { invoicePDF } from "@/features/invoices/api";
 import { mailDate } from "@/utils/dates";
 
 // See the message: an email as it landed, as the drawing has it, outside admin's frame, with a mail app's head over the
@@ -14,11 +15,15 @@ import { mailDate } from "@/utils/dates";
 // of it (api/v1/admin/emails), and shown in a frame of its own, always light, as most mail apps show mail, sized to it so
 // that the page scrolls rather than the frame.
 //
-// The frame is sandboxed with nothing allowed but its origin, so that nothing in the email runs, while the page can
-// still measure it and reach into it. What opened anything was never kept, so each such link was written as "#". In a
-// frame written from srcdoc that is read against admin's own address, and a click would load admin in the frame, which
-// admin's headers refuse: the page takes those links out once the frame has loaded, and the head says why the button
-// leads nowhere (hidden), with the invoice the email carried for whoever came for it.
+// The frame is sandboxed so that nothing in the email runs, while the page can still measure it and reach into it. What
+// opened anything was never kept, so each such link was written as "#". In a frame written from srcdoc that is read
+// against admin's own address, and a click would load admin in the frame, which admin's headers refuse: the page takes
+// those links out once the frame has loaded, and the head says why the button leads nowhere (hidden), with the invoice
+// the email carried for whoever came for it.
+//
+// An email that carried its invoice's PDF ends with the file, as a mail app shows it under the message: its link stands
+// in too, and the page points it at the invoice's PDF, in a tab of its own, which the sandbox lets it open (and lets the
+// tab out of the sandbox, for the browser's viewer to show it).
 const { t } = useI18n();
 const route = useRoute();
 
@@ -43,8 +48,13 @@ function fit(): void {
 
 function loaded(): void {
   const doc = frame.value?.contentDocument;
+  const number = m.value?.invoice?.number;
   doc?.querySelectorAll("a").forEach((a) => {
-    if (a.getAttribute("href") === STAND_IN) {
+    if (number && a.hasAttribute("data-attachment")) {
+      a.setAttribute("href", invoicePDF(number));
+      a.setAttribute("target", "_blank");
+      a.setAttribute("rel", "noopener");
+    } else if (a.getAttribute("href") === STAND_IN) {
       a.removeAttribute("href");
     }
   });
@@ -93,7 +103,7 @@ onBeforeUnmount(() => {
             ref="frame"
             class="bc-mail-frame"
             :srcdoc="m.html"
-            sandbox="allow-same-origin"
+            sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
             :title="m.subject"
             :style="height ? { height: `${height}px` } : undefined"
             @load="loaded"

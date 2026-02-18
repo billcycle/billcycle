@@ -830,6 +830,7 @@ export const en = {
       toAdd: "Add a recipient",
       subject: "Subject",
       message: "Message",
+      attach: "Attach the PDF",
       numberNote: "Sending gives it the number {number}. The email’s View invoice button opens this invoice only.",
       againNote: "Each address gets a link of its own. The email’s View invoice button opens this invoice only.",
       // When another invoice took the number, or the count was raised, while the window was open: "While this window

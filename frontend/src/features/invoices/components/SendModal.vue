@@ -19,7 +19,8 @@ import { namedZone } from "@/utils/zones";
 //
 // What the server refuses is said under the field it names until that field is changed, and anything else under the
 // fields. Once sent, the window closes, and only then says so (sent), so that a page that moves on when it hears does
-// not take the window away half closed. The drawing's Attach the PDF joins with the PDF.
+// not take the window away half closed. Attach the PDF says whether the email carries the invoice's PDF, as Settings ›
+// Invoices & quotes says until it is changed here.
 //
 // Send later, for a draft (later), sends the email at a time to come instead: tomorrow morning or Monday morning, at
 // eight where the business is, from its menu, or a day and a time chosen in the window, which Schedule keeps. A time
@@ -60,9 +61,10 @@ const ids = {
   day: useId(),
   time: useId(),
   zone: useId(),
+  attach: useId(),
 };
 
-const form = reactive({ to: [] as string[], subject: "", message: "" });
+const form = reactive({ to: [] as string[], subject: "", message: "", attach: true });
 const email = ref<Email | null>(null);
 const loadError = ref("");
 const busy = ref(false);
@@ -115,7 +117,7 @@ watch(
       if (open.value) {
         // A copy, the window's own, as it may write another number in.
         email.value = { ...e };
-        Object.assign(form, { to: [...e.to], subject: e.subject, message: e.message });
+        Object.assign(form, { to: [...e.to], subject: e.subject, message: e.message, attach: e.attach_pdf });
       }
     } catch (e) {
       loadError.value = errorMessage(e);
@@ -199,6 +201,7 @@ async function scheduleAt(when: string): Promise<void> {
       to: form.to,
       subject: form.subject,
       message: form.message,
+      attach_pdf: form.attach,
       number: shown.number,
       at: when,
     });
@@ -238,7 +241,7 @@ async function submit(): Promise<void> {
   busy.value = true;
   refusal.value = null;
   moved.value = null;
-  const outgoing: Outgoing = { to: form.to, subject: form.subject, message: form.message };
+  const outgoing: Outgoing = { to: form.to, subject: form.subject, message: form.message, attach_pdf: form.attach };
   if (!props.again) {
     outgoing.number = shown.number;
   }
@@ -315,6 +318,10 @@ function closed(): void {
           rows="6"
         ></textarea>
         <div v-if="fieldError('message')" class="invalid-feedback">{{ fieldError("message") }}</div>
+      </div>
+      <div class="form-check form-switch mb-3">
+        <input :id="ids.attach" v-model="form.attach" class="form-check-input" type="checkbox" role="switch" />
+        <label class="form-check-label" :for="ids.attach">{{ t("invoices.sending.attach") }}</label>
       </div>
       <fieldset v-if="choosing && later" class="border rounded-3 p-3 mb-3">
         <legend class="visually-hidden">{{ t("invoices.sending.later") }}</legend>
