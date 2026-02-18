@@ -37,6 +37,9 @@ const (
 	// to (RFC 5321), so it is never cut, only refused.
 	MaxToAddress = 254
 	MaxSubject   = 255
+	// MaxAttachedName is the longest the name of a file an email carried is
+	// kept: a customer's long name in a long file name is cut to fit.
+	MaxAttachedName = 255
 )
 
 // Email is one email BillCycle sends, from the moment it is queued, which is
@@ -110,6 +113,13 @@ type Email struct {
 	HandledAt *time.Time `gorm:"column:handled_at"`
 	HandledBy string     `gorm:"column:handled_by;size:255;not null;default:''"`
 	ResentAs  *uint64    `gorm:"column:resent_as"`
+	// AttachPDF is whether the email carries its document's PDF, drawn when
+	// it goes, as the send window or Settings › Invoices & quotes said; and
+	// AttachedName and AttachedPages the file it carried, once it went, for
+	// showing the email as it was sent.
+	AttachPDF     bool   `gorm:"column:attach_pdf;not null;default:false"`
+	AttachedName  string `gorm:"column:attached_name;size:255;not null;default:''"`
+	AttachedPages int    `gorm:"column:attached_pages;not null;default:0"`
 }
 
 // TableName is the emails table.
