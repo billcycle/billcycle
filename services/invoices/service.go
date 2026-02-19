@@ -110,9 +110,11 @@ type Words interface {
 	Block(lang, template, block string, params map[string]any) (string, error)
 }
 
-// Documents draws a sent invoice as its PDF (services/documents).
+// Documents draws a sent invoice, and a customer's statement, as PDFs
+// (services/documents).
 type Documents interface {
 	Invoice(inv documents.Invoice, opt documents.Options) (*documents.File, error)
+	Statement(st documents.Statement, opt documents.Options) (*documents.File, error)
 }
 
 // Sending is what sending an invoice needs beside the invoices: a number for

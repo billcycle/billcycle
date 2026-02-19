@@ -30,10 +30,11 @@ import (
 // what it is asked to draw, and draws it with the real one, or fails with
 // err.
 type drawer struct {
-	real  invoices.Documents
-	asked []documents.Invoice
-	opts  []documents.Options
-	err   error
+	real       invoices.Documents
+	asked      []documents.Invoice
+	statements []documents.Statement
+	opts       []documents.Options
+	err        error
 }
 
 func (d *drawer) Invoice(inv documents.Invoice, opt documents.Options) (*documents.File, error) {
@@ -42,6 +43,14 @@ func (d *drawer) Invoice(inv documents.Invoice, opt documents.Options) (*documen
 		return nil, d.err
 	}
 	return d.real.Invoice(inv, opt)
+}
+
+func (d *drawer) Statement(st documents.Statement, opt documents.Options) (*documents.File, error) {
+	d.statements, d.opts = append(d.statements, st), append(d.opts, opt)
+	if d.err != nil {
+		return nil, d.err
+	}
+	return d.real.Statement(st, opt)
 }
 
 // drawing puts a drawer in place of w's documents.
