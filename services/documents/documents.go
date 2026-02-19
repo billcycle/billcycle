@@ -152,9 +152,13 @@ func (s *Service) layout(inv Invoice, opt Options) (*sheet, paper, error) {
 	if !ok {
 		pp = papers[PaperLetter]
 	}
+	as := *inv.Invoice.SentAs
 	return &sheet{
-		tf: s.faces, w: w, lang: lang, inv: inv, as: *inv.Invoice.SentAs, num: *inv.Invoice.Number,
-		opt: opt, stamps: s.stamps, width: pp.w - 2*marginX,
+		doc: doc{
+			tf: s.faces, w: w, lang: lang, business: as.Business, currency: inv.Invoice.Currency, opt: opt, stamps: s.stamps,
+			width: pp.w - 2*marginX,
+		},
+		inv: inv, as: as, num: *inv.Invoice.Number,
 	}, pp, nil
 }
 
@@ -178,20 +182,19 @@ func FileName(form, number, customer string) string {
 	return strings.Join(strings.Fields(strings.TrimSuffix(name, ext)), " ") + ext
 }
 
-// paginate lays the sheet onto pages of the paper: each block under the one
-// before it, the margin between them kept, and onto the next page when it
+// onto lays a document's blocks onto pages of the paper: each block under the
+// one before it, the margin between them kept, and onto the next page when it
 // would run into the room the foot needs at the bottom, where its margin is
 // dropped. The lines run onto as many pages as they need, a row at a time,
 // and every page they continue on starts with their head again; their head
 // never ends a page without a row under it, and when the totals do not fit
 // under the last row, the last row goes over with them (unless it is the
 // only one on its page), so that no page opens on the totals alone. Every
-// page ends with its foot, under its last block, saying which page of how
-// many it is.
-func (s *sheet) paginate(pp paper) []page {
-	before, lines, after := s.blocks()
+// page ends with its foot, under its last block, naming the document and
+// saying which page of how many it is.
+func (d *doc) onto(pp paper, before []block, lines lineTable, after []block, document string) []page {
 	top, bottom := marginY, pp.h-marginY
-	sample := s.foot(1, 1)
+	sample := d.foot(document, 1, 1)
 	room := sample.margin + sample.height
 
 	type placed struct {
@@ -248,7 +251,7 @@ func (s *sheet) paginate(pp paper) []page {
 			out[i].place(&p.b.page, marginX, p.y)
 			last = p.y + p.b.height
 		}
-		f := s.foot(i+1, len(pages))
+		f := d.foot(document, i+1, len(pages))
 		out[i].place(&f.page, marginX, last+f.margin)
 	}
 	return out

@@ -1,0 +1,107 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package invoices
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/documents"
+)
+
+// Statement is the account of the customer whose address name is slug, from
+// the day from to today, where the business is, drawn as its PDF: what they
+// owed when it began, each invoice sent to them since, by the day it was
+// issued, and what is still open. A void invoice owes nothing and is left
+// out, and one issued after today is not on the account yet. Without a day
+// to start, it starts at the beginning of last month, as the drawing's
+// statement does; it can start no later than today.
+//
+// Until payments come, every sent invoice is open, owing its total. The
+// statement is drawn from the business and the customer as they are now, on
+// the paper and with the stamps Settings › Invoices & quotes gives documents.
+func (s *Service) Statement(ctx context.Context, slug, from string) (*documents.File, error) {
+	today := s.Today()
+	switch {
+	case from == "":
+		from = startOfLastMonth(today)
+	case !isDay(from):
+		return nil, invalid("from", "Give the day the statement starts as a date.")
+	case from > today:
+		return nil, invalid("from", "A statement cannot start after today.")
+	}
+	var c models.Customer
+	err := s.db.WithContext(ctx).Where("slug = ?", slug).Take(&c).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, apierr.NotFound("There is no customer %q.", slug)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("find the customer: %w", err)
+	}
+	var sent []models.Invoice
+	if err := s.db.WithContext(ctx).
+		Where("customer_id = ? AND number IS NOT NULL AND status <> ? AND issued_on <= ?", c.ID, models.InvoiceVoid, today).
+		Order("issued_on, id").Find(&sent).Error; err != nil {
+		return nil, fmt.Errorf("read the customer's invoices: %w", err)
+	}
+	v := s.settings.Current()
+	as := sentAs(v, c)
+	st := documents.Statement{
+		Business: as.Business, Customer: as.Customer, Language: c.Language, Currency: c.Currency, Today: today, From: from,
+	}
+	for _, inv := range sent {
+		st.Open = append(st.Open, documents.OpenInvoice{Number: *inv.Number, DueOn: inv.DueOn, Owed: inv.Total})
+		if inv.IssuedOn < from {
+			st.Opening += inv.Total
+			continue
+		}
+		title, err := s.titleOf(ctx, inv)
+		if err != nil {
+			return nil, err
+		}
+		st.Lines = append(st.Lines, documents.StatementLine{Day: inv.IssuedOn, Number: *inv.Number, Title: title, Amount: inv.Total})
+	}
+	return s.sending.Documents.Statement(st, documents.Options{Paper: v.Invoicing.PaperSize, Stamps: v.Invoicing.Stamps})
+}
+
+// titleOf is what a statement says an invoice was for: its title, or, for
+// one without, what its first line was.
+func (s *Service) titleOf(ctx context.Context, inv models.Invoice) (string, error) {
+	if inv.Title != "" {
+		return inv.Title, nil
+	}
+	lines, err := linesOf(ctx, s.db, inv.ID)
+	if err != nil || len(lines) == 0 {
+		return "", err
+	}
+	return lines[0].Description, nil
+}
+
+// startOfLastMonth is the first day of the month before today's.
+func startOfLastMonth(today string) string {
+	d, _ := time.Parse(time.DateOnly, today)
+	return time.Date(d.Year(), d.Month()-1, 1, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
+}
+
+// isDay reports whether s is a day written as 2026-12-08.
+func isDay(s string) bool {
+	_, err := time.Parse(time.DateOnly, s)
+	return err == nil
+}

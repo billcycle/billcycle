@@ -6,16 +6,17 @@ import { RouterLink } from "vue-router";
 
 import BasePager from "@/components/BasePager.vue";
 import EmptyState from "@/components/EmptyState.vue";
-import type { Customer } from "@/features/customers/api";
+import { customerStatement, type Customer } from "@/features/customers/api";
 import type { InvoicePage } from "@/features/invoices/api";
 import InvoiceTable from "@/features/invoices/components/InvoiceTable.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
 
 // The Invoices tab of a customer's page: every invoice written to them, the latest dated first, a page at a time, under
-// how many are dated this year (year, null until it has been counted), as the drawing's card has it. New invoice starts
-// one to them, for the roles that write invoices, unless they are archived, since an archived customer is invoiced no
-// more. The drawing's line under the title, of what was billed and what is open, joins as invoices are sent and paid,
-// and its Statement with statements.
+// how many are dated this year (year, null until it has been counted), as the drawing's card has it. Statement opens
+// their statement, from the start of last month, as its PDF in a tab of its own, for everybody who sees them; New
+// invoice starts one to them, for the roles that write invoices, unless they are archived, since an archived customer is
+// invoiced no more. The drawing's line under the title, of what was billed and what is open, joins as invoices are sent
+// and paid.
 const offset = defineModel<number>("offset", { required: true });
 const props = defineProps<{ customer: Customer; page: InvoicePage; year: number | null; limit: number }>();
 const { t, locale } = useI18n();
@@ -35,8 +36,17 @@ const title = computed(() =>
       <div class="min-w-0">
         <h2>{{ title }}</h2>
       </div>
-      <div v-if="canWrite" class="bc-acts">
+      <div class="bc-acts">
+        <a
+          :href="customerStatement(customer.slug)"
+          target="_blank"
+          rel="noopener"
+          class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-2"
+        >
+          <i class="bi bi-file-earmark-text" aria-hidden="true"></i>{{ t("customers.statement") }}
+        </a>
         <RouterLink
+          v-if="canWrite"
           :to="{ name: 'admin-invoice-new', query: { customer: customer.slug } }"
           class="btn btn-sm btn-primary d-inline-flex align-items-center gap-2"
         >

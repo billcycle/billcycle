@@ -27,18 +27,21 @@ import (
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/models"
 	custsvc "github.com/billcycle/billcycle/services/customers"
+	invsvc "github.com/billcycle/billcycle/services/invoices"
 	taxsvc "github.com/billcycle/billcycle/services/taxes"
 )
 
-// Handler serves the customers.
+// Handler serves the customers, and draws each one's statement from their
+// invoices.
 type Handler struct {
 	customers *custsvc.Service
 	taxes     *taxsvc.Service
+	invoices  *invsvc.Service
 }
 
 // NewHandler returns the handler.
-func NewHandler(s *custsvc.Service, t *taxsvc.Service) *Handler {
-	return &Handler{customers: s, taxes: t}
+func NewHandler(s *custsvc.Service, t *taxsvc.Service, i *invsvc.Service) *Handler {
+	return &Handler{customers: s, taxes: t, invoices: i}
 }
 
 // customerRequest is the customer form, every field each time it is sent: a

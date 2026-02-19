@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // The calls the customer pages make, with what they answer (api/v1/admin/customers).
 
-import { call } from "@/api/http";
+import { apiURL, call } from "@/api/http";
 import type { Tax } from "@/features/taxes/api";
 
 // Customer is a customer as admin shows them (customerResponse). A customer is addressed by its slug, which never
@@ -152,6 +152,12 @@ export function getCustomers(filter: Filter = {}, signal?: AbortSignal): Promise
   }
   const qs = query.toString();
   return call<CustomerPage>("GET", `/admin/customers${qs ? `?${qs}` : ""}`, undefined, signal);
+}
+
+// customerStatement is the address of the customer's statement, from the start of last month, as its PDF, which the
+// browser opens in its own viewer.
+export function customerStatement(slug: string): string {
+  return apiURL(`${path(slug)}/statement`);
 }
 
 export function getCustomer(slug: string, signal?: AbortSignal): Promise<Customer> {

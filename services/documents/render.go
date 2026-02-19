@@ -78,6 +78,11 @@ func render(pages []page, pp paper, meta info) ([]byte, error) {
 			pdf.SetFillColor(r.ink.r, r.ink.g, r.ink.b)
 			pdf.RectFromUpperLeftWithStyle(r.x*ptPerPx, r.y*ptPerPx, r.w*ptPerPx, r.h*ptPerPx, "F")
 		}
+		for _, f := range p.frames {
+			if err := drawFrame(pdf, f); err != nil {
+				return nil, err
+			}
+		}
 		for _, t := range p.texts {
 			if err := drawText(pdf, t); err != nil {
 				return nil, err
@@ -110,6 +115,16 @@ func drawText(pdf *gopdf.GoPdf, t textMark) error {
 		x += r.width
 	}
 	return nil
+}
+
+// drawFrame draws a border a pixel wide with rounded corners, as a line along
+// its middle, its corners rounded to the border's outer radius less half its
+// width, as the stamp's are.
+func drawFrame(pdf *gopdf.GoPdf, f frameMark) error {
+	pdf.SetStrokeColor(f.ink.r, f.ink.g, f.ink.b)
+	pdf.SetLineWidth(ptPerPx)
+	return pdf.Rectangle((f.x+0.5)*ptPerPx, (f.y+0.5)*ptPerPx, (f.x+f.w-0.5)*ptPerPx, (f.y+f.h-0.5)*ptPerPx, "D",
+		(f.radius-0.5)*ptPerPx, 12)
 }
 
 // stampTilt is how far the stamp is turned, anticlockwise, in degrees

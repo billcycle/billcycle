@@ -16,6 +16,7 @@ package v1_test
 import (
 	"bytes"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -137,4 +138,47 @@ func TestTheSendWindowChoosesWhetherThePDFGoes(t *testing.T) {
 	if len(carried) != 2 || carried[0] || !carried[1] {
 		t.Errorf("the emails carry the PDF: %v, want [false true]", carried)
 	}
+}
+
+// A customer's statement, from their page: shown in the browser, or saved
+// under its name, for whoever may see customers; from a day that is not one,
+// or for a customer nobody has, refused.
+func TestStatementsThroughTheAPI(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	a.member("kpark", "Kim Park", models.RoleViewer, kimPassword)
+	kim := a.signIn("kpark", kimPassword, computerUA)
+	sentDraft(t, a, sam)
+	path := "/api/v1/admin/customers/kestrel-law/statement"
+	named := regexp.MustCompile(`^(inline|attachment); filename="Statement-KL-\d{4}-\d{2}\.pdf"; filename\*=UTF-8''Statement-KL-\d{4}-\d{2}\.pdf$`)
+	for _, c := range []struct {
+		query  string
+		cookie *http.Cookie
+		kind   string
+	}{{"", sam, "inline"}, {"?download=1", sam, "attachment"}, {"", kim, "inline"}} {
+		rec := a.do(request{method: http.MethodGet, path: path + c.query, cookie: c.cookie})
+		expect(t, rec, http.StatusOK, "")
+		h := rec.Header()
+		if h.Get("Content-Type") != "application/pdf" || !named.MatchString(h.Get("Content-Disposition")) ||
+			!strings.HasPrefix(h.Get("Content-Disposition"), c.kind) || !bytes.HasPrefix(rec.Body.Bytes(), []byte("%PDF-")) {
+			t.Errorf("%s: %v", c.query, h)
+		}
+	}
+	for name, c := range map[string]struct {
+		path, code string
+		cookie     *http.Cookie
+		status     int
+	}{
+		"from a day that is not one": {path + "?from=soon", "validation_failed", sam, http.StatusUnprocessableEntity},
+		"for a customer nobody has":  {"/api/v1/admin/customers/nobody/statement", "not_found", sam, http.StatusNotFound},
+		"for nobody signed in":       {path, "", nil, http.StatusUnauthorized},
+	} {
+		t.Run(name, func(t *testing.T) {
+			expect(t, a.do(request{method: http.MethodGet, path: c.path, cookie: c.cookie}), c.status, c.code)
+		})
+	}
+	t.Run("when the database fails", func(t *testing.T) {
+		testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Query, Table: "invoices"})
+		failed(t, a.do(request{method: http.MethodGet, path: path, cookie: sam}))
+	})
 }

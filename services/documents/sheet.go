@@ -22,12 +22,14 @@ import (
 	"github.com/billcycle/billcycle/utils"
 )
 
-// An invoice is laid out here as the pages' sheet lays it out
+// A document is laid out here as the pages' sheet lays one out
 // (InvoiceSheet.vue, _paper.scss), on a page as the drawing's PDF pads it
 // (.bc-desk .bc-sheet), in CSS pixels. Each measure below is the
 // stylesheet's; where CSS works a size out (a table's columns, a grid's
 // tracks, where a row of boxes wraps), it is worked out as a browser works it
-// out, so that the paper matches the screen.
+// out, so that the paper matches the screen. Every document is drawn in the
+// same parts (doc), as the drawing draws every one in the sheet's: each says
+// what goes in them (invoice.go).
 
 // The page's margins, as the drawing pads its PDF's sheet: 56 pixels at the
 // top and bottom, 60 at the sides.
@@ -41,6 +43,7 @@ const (
 type page struct {
 	texts  []textMark
 	rules  []ruleMark
+	frames []frameMark
 	stamps []stampMark
 }
 
@@ -55,6 +58,13 @@ type textMark struct {
 type ruleMark struct {
 	x, y, w, h float64
 	ink        color
+}
+
+// frameMark is a border with rounded corners, a pixel wide: a box's outline,
+// as a statement draws its ages in one.
+type frameMark struct {
+	x, y, w, h, radius float64
+	ink                color
 }
 
 // stampMark is the stamp pressed beside who an invoice is to: the box the
@@ -78,6 +88,10 @@ func (p *page) place(from *page, x, y float64) {
 	for _, r := range from.rules {
 		r.x, r.y = r.x+x, r.y+y
 		p.rules = append(p.rules, r)
+	}
+	for _, f := range from.frames {
+		f.x, f.y = f.x+x, f.y+y
+		p.frames = append(p.frames, f)
 	}
 	for _, s := range from.stamps {
 		s.x, s.y = s.x+x, s.y+y
@@ -217,71 +231,56 @@ func border(w float64) float64 {
 	return w
 }
 
-// sheet lays one invoice out, width wide: the page's width less its margins.
-// It is a sent invoice, so it has what it said when it was sent (as) and its
-// number (num).
-type sheet struct {
-	tf     *typefaces
-	w      words
-	lang   string
-	inv    Invoice
-	as     models.SentAs
-	num    string
-	opt    Options
-	stamps map[string]art
-	width  float64
+// doc is what every document is laid out with, whatever it is: the faces,
+// the words of its language and that language, who it is from, the currency
+// its amounts are in, the options it is drawn with, the brand kit's stamps,
+// and how wide it is: the page's width less its margins. Each document is
+// drawn in the same parts, as the drawing's are, so that every one looks like
+// one family: its head (top), its parties (partyRow), a table of lines
+// (table), its totals (sums), its notes, and the foot of each page.
+type doc struct {
+	tf       *typefaces
+	w        words
+	lang     string
+	business models.SentBusiness
+	currency string
+	opt      Options
+	stamps   map[string]art
+	width    float64
 }
 
 // text is Inter at a weight and size, in an ink.
-func (s *sheet) text(weight int, size float64, ink color) style {
-	return style{face: s.tf.inter[weight], size: size, ink: ink}
+func (d *doc) text(weight int, size float64, ink color) style {
+	return style{face: d.tf.inter[weight], size: size, ink: ink}
 }
 
 // figures is Inter with tabular figures, as the sheet sets its amounts and
 // the facts that stand in columns (font-variant-numeric: tabular-nums).
-func (s *sheet) figures(weight int, size float64, ink color) style {
-	return style{face: s.tf.tabular[weight], size: size, ink: ink}
+func (d *doc) figures(weight int, size float64, ink color) style {
+	return style{face: d.tf.tabular[weight], size: size, ink: ink}
 }
 
-// amount is an amount in minor units of the invoice's currency.
-func (s *sheet) amount(minor int64) string { return utils.Money(minor, s.inv.Invoice.Currency) }
+// amount is an amount in minor units of the document's currency.
+func (d *doc) amount(minor int64) string { return utils.Money(minor, d.currency) }
 
 // day is a day as the business writes dates on what it sends.
-func (s *sheet) day(d string) string { return utils.WriteDay(s.as.Business.DateFormat, d) }
+func (d *doc) day(s string) string { return utils.WriteDay(d.business.DateFormat, s) }
 
-func (s *sheet) voided() bool { return s.inv.Standing == models.InvoiceVoid }
-
-// blocks are the sheet from the top: who it is from, with its facts; who it
-// is to; then the lines; then the totals, the invoice's note, the notes on
-// paying and asking, and the note at the foot of every invoice. The foot that
-// ends each page is laid out apart, knowing its page (foot).
-func (s *sheet) blocks() (before []block, lines lineTable, after []block) {
-	before = []block{s.top(), s.parties()}
-	after = []block{s.totals()}
-	if n := s.inv.Invoice.Note; strings.TrimSpace(n) != "" {
-		after = append(after, s.message(n))
-	}
-	after = append(after, s.notes())
-	if n := s.as.FootNote; strings.TrimSpace(n) != "" {
-		after = append(after, s.message(n))
-	}
-	return before, s.lines(), after
-}
-
-// top is the sheet's head (.bc-sheet-top): who it is from on the left, and on
-// the right the word Invoice over its facts; then 22 pixels and a hairline.
+// top is a document's head (.bc-sheet-top): who it is from on the left, and
+// on the right its word (Invoice, Statement) over its facts, each a label and
+// a value; then 22 pixels and a hairline.
 // The two sit side by side when they fit, and otherwise, as a wrapping flex
 // row puts them, the facts go under, 20 pixels down, at the left.
-func (s *sheet) top() block {
-	b := s.as.Business
+func (d *doc) top(word string, facts [][2]string) block {
+	b := d.business
 	var from column
 	if b.Name != "" {
-		seller := line(b.Name, s.text(700, sizeLarge, inkText))
+		seller := line(b.Name, d.text(700, sizeLarge, inkText))
 		seller.after = 2
 		from = append(from, seller)
 	}
-	body := s.text(400, sizeText, inkText)
-	for _, l := range []string{legalName(b), b.Address, s.taxID(b.TaxNumber), b.Email} {
+	body := d.text(400, sizeText, inkText)
+	for _, l := range []string{legalName(b), b.Address, d.taxID(b.TaxNumber), b.Email} {
 		if l != "" {
 			pa := line(l, body)
 			pa.white = preLine
@@ -289,16 +288,10 @@ func (s *sheet) top() block {
 		}
 	}
 
-	word := line(s.w.t("sheet.word"), s.text(700, sizeHeading, inkText))
-	word.lineHeight = sizeHeading * 1.1
-	word.st.spacing = -0.01 * sizeHeading
-	label, value := s.text(400, sizeText, inkMuted), s.figures(400, sizeText, inkText)
-	facts := [][2]string{
-		{s.w.t("sheet.number"), s.num},
-		{s.w.t("sheet.date"), s.day(s.inv.Invoice.IssuedOn)},
-		{s.w.t("sheet.due"), s.day(s.inv.Invoice.DueOn)},
-		{s.w.t("sheet.terms"), s.w.terms(s.inv.Invoice.TermsDays)},
-	}
+	title := line(word, d.text(700, sizeHeading, inkText))
+	title.lineHeight = sizeHeading * 1.1
+	title.st.spacing = -0.01 * sizeHeading
+	label, value := d.text(400, sizeText, inkMuted), d.figures(400, sizeText, inkText)
 	labelsW, valuesW := 0.0, 0.0
 	for _, f := range facts {
 		labelsW, valuesW = max(labelsW, label.width(f[0])), max(valuesW, value.width(f[1]))
@@ -308,9 +301,9 @@ func (s *sheet) top() block {
 	// heading, everything in it set against the right (text-align: right).
 	const factsGap, factsRowGap, factsTop = 16.0, 3.0, 10.0
 	factsW := labelsW + factsGap + valuesW
-	headingW := max(word.widest(), factsW)
+	headingW := max(title.widest(), factsW)
 	var heading page
-	y := word.draw(&heading, 0, 0, headingW, true) + factsTop
+	y := title.draw(&heading, 0, 0, headingW, true) + factsTop
 	gridX := headingW - factsW
 	for i, f := range facts {
 		if i > 0 {
@@ -325,16 +318,16 @@ func (s *sheet) top() block {
 	var out block
 	fromW := from.widest()
 	var rowH float64
-	if fromW+gapX+headingW <= s.width {
+	if fromW+gapX+headingW <= d.width {
 		fromH := from.draw(&out.page, 0, 0, fromW)
-		out.place(&heading, s.width-headingW, 0)
+		out.place(&heading, d.width-headingW, 0)
 		rowH = max(fromH, headingH)
 	} else {
-		fromH := from.draw(&out.page, 0, 0, min(fromW, s.width))
+		fromH := from.draw(&out.page, 0, 0, min(fromW, d.width))
 		out.place(&heading, 0, fromH+gapY)
 		rowH = fromH + gapY + headingH
 	}
-	out.rule(0, rowH+padding, s.width, 1, inkBorder)
+	out.rule(0, rowH+padding, d.width, 1, inkBorder)
 	out.height = rowH + padding + 1
 	return out
 }
@@ -348,12 +341,12 @@ func legalName(b models.SentBusiness) string {
 	return b.LegalName
 }
 
-// taxID is a tax number as the sheet prints it, or nothing for none.
-func (s *sheet) taxID(id string) string {
+// taxID is a tax number as a document prints it, or nothing for none.
+func (d *doc) taxID(id string) string {
 	if id == "" {
 		return ""
 	}
-	return s.w.t("sheet.taxId", "id", id)
+	return d.w.t("sheet.taxId", "id", id)
 }
 
 // box is one of the boxes of the parties' row: how wide it would be with
@@ -365,54 +358,42 @@ type box struct {
 	stamp bool
 }
 
-// parties are who the invoice is to and what it is for (.bc-sheet-parties),
-// with the stamp of where it stands at the right: boxes 64 pixels apart in a
-// row that wraps as a flex row wraps, 20 pixels between its lines, with 22
-// pixels above and below.
-func (s *sheet) parties() block {
-	label := s.text(600, sizeLabel, inkMuted)
-	body := s.text(400, sizeText, inkText)
-	labelled := func(name string, lines column) box {
-		head := line(name, label)
-		head.after = 6
-		c := append(column{head}, lines...)
-		return box{width: c.widest(), draw: func(p *page, width float64) float64 { return c.draw(p, 0, 0, width) }}
-	}
-	c := s.as.Customer
-	billTo := column{line(c.Name, s.text(700, sizeText, inkText))}
-	for _, l := range s.billTo(c) {
-		pa := line(l, body)
-		pa.white = preLine
-		billTo = append(billTo, pa)
-	}
-	boxes := []box{labelled(s.w.t("sheet.billTo"), billTo)}
-	if t := s.inv.Invoice.Title; t != "" {
-		pa := line(t, body)
-		pa.white = preLine
-		boxes = append(boxes, labelled(s.w.t("sheet.for"), column{pa}))
-	}
-	if st, ok := s.stamp(); ok {
-		boxes = append(boxes, box{width: st.w, stamp: true, draw: func(p *page, _ float64) float64 {
-			st.y = 2
-			p.stamps = append(p.stamps, st)
-			return 2 + st.h
-		}})
-	}
+// labelled is a box of the parties' row: its label, 6 pixels over its lines.
+func (d *doc) labelled(name string, lines column) box {
+	head := line(name, d.text(600, sizeLabel, inkMuted))
+	head.after = 6
+	c := append(column{head}, lines...)
+	return box{width: c.widest(), draw: func(p *page, width float64) float64 { return c.draw(p, 0, 0, width) }}
+}
 
+// stampBox is the stamp as the box at the end of the parties' row, set 2
+// pixels down, as its margin sets it on the screen.
+func stampBox(st stampMark) box {
+	return box{width: st.w, stamp: true, draw: func(p *page, _ float64) float64 {
+		st.y = 2
+		p.stamps = append(p.stamps, st)
+		return 2 + st.h
+	}}
+}
+
+// partyRow is a document's parties (.bc-sheet-parties): boxes 64 pixels apart
+// in a row that wraps as a flex row wraps, 20 pixels between its lines, with
+// 22 pixels above and below, and the stamp, when there is one, at the right.
+func (d *doc) partyRow(boxes []box) block {
 	const gapX, gapY, padding = 64.0, 20.0, 22.0
 	var out block
 	x, y, lineH := 0.0, padding, 0.0
 	for i, bx := range boxes {
-		w := min(bx.width, s.width)
+		w := min(bx.width, d.width)
 		switch {
 		case i == 0:
-		case x+gapX+w > s.width:
+		case x+gapX+w > d.width:
 			x, y, lineH = 0, y+lineH+gapY, 0
 		default:
 			x += gapX
 		}
 		if bx.stamp {
-			x = s.width - w
+			x = d.width - w
 		}
 		var p page
 		lineH = max(lineH, bx.draw(&p, w))
@@ -423,28 +404,12 @@ func (s *sheet) parties() block {
 	return out
 }
 
-// billTo is who the invoice is to, a line at a time, under their name: their
-// contact, their address (the street, its second line, the town with its
-// state and postcode, the country), their email, and their tax ID.
-func (s *sheet) billTo(c models.SentCustomer) []string {
-	place := strings.Join(nonEmpty(c.City, c.Region), ", ")
-	return nonEmpty(
-		c.Contact,
-		c.AddressLine1,
-		c.AddressLine2,
-		strings.Join(nonEmpty(place, c.Postcode), " "),
-		s.country(c.Country),
-		c.Email,
-		s.taxID(c.TaxID),
-	)
-}
-
 // country is a country's name from its code, or nothing for none.
-func (s *sheet) country(code string) string {
+func (d *doc) country(code string) string {
 	if code == "" {
 		return ""
 	}
-	return s.w.country(code)
+	return d.w.country(code)
 }
 
 // nonEmpty is the strings that say something.
@@ -471,138 +436,121 @@ const (
 	stampSpacing = 0.04
 )
 
-// stamp is the stamp where the invoice stands, when Settings › Invoices &
-// quotes stamps documents: due and overdue are the brand kit's own stamps,
+// stamp is the stamp of where a document stands (due, overdue or void), when
+// Settings › Invoices & quotes stamps documents: due and overdue are the brand kit's own stamps,
 // worn as the screen wears them, which say their word in English; void, and
 // any state in another language, is the word drawn in the stamp's frame in
 // the secondary text's ink, as the screen draws a state the kit has no stamp
 // for. Its box is the one the screen lays the stamp out in.
-func (s *sheet) stamp() (stampMark, bool) {
-	if !s.opt.Stamps {
+func (d *doc) stamp(standing string) (stampMark, bool) {
+	if !d.opt.Stamps {
 		return stampMark{}, false
 	}
-	word := s.w.t("statuses." + s.inv.Standing)
-	if s.voided() {
-		word = s.w.t("sheet.void")
+	word := d.w.t("statuses." + standing)
+	if standing == models.InvoiceVoid {
+		word = d.w.t("sheet.void")
 	}
-	st := style{face: s.tf.stamp, size: stampSize, spacing: stampSpacing * stampSize, ink: inkMuted}
+	st := style{face: d.tf.stamp, size: stampSize, spacing: stampSpacing * stampSize, ink: inkMuted}
 	m := stampMark{word: strings.ToUpper(word), st: st}
 	m.w = (2*stampFrame+stampLeft+stampRight)*stampSize + st.width(m.word)
 	m.h = (2*stampFrame + stampTop + stampBottom + 1) * stampSize
-	if s.lang == fallback {
-		if a, ok := s.stamps[s.inv.Standing]; ok {
+	if d.lang == fallback {
+		if a, ok := d.stamps[standing]; ok {
 			m.art, m.artW, m.artH = a.png, a.w, a.h
 		}
 	}
 	return m, true
 }
 
-// lines is the table of lines (.bc-lines): what each was, how many, at what
-// rate, the rate of tax when Settings › Taxes prints it, and what it came to;
-// its head over a rule in the text's ink, and a hairline under each row.
-// Every cell is padded 10 pixels above and below and 16 at its left, but the
-// first; the columns are as wide as a browser makes an automatic table's
-// (autoColumns).
-func (s *sheet) lines() lineTable {
-	head := s.text(600, sizeLabel, inkMuted)
-	headFigures := s.figures(600, sizeLabel, inkMuted)
-	body := s.text(400, sizeText, inkText)
-	details := s.text(400, sizeNote, inkMuted)
-	amounts := s.figures(400, sizeText, inkText)
-	showRates := s.as.ShowRates
+// colKind is how a column of a table of lines is set: as text that wraps (a
+// description), as text held on one line (a date), or as an amount, in
+// tabular figures against the right.
+type colKind int
 
-	heads := []string{s.w.t("sheet.description"), s.w.t("sheet.qty"), s.w.t("sheet.rate")}
-	if showRates {
-		heads = append(heads, s.w.t("sheet.tax"))
-	}
-	heads = append(heads, s.w.t("sheet.amount"))
+const (
+	wraps colKind = iota
+	oneLine
+	figure
+)
 
-	descriptions := make([]column, len(s.inv.Lines))
-	cells := make([][]string, len(s.inv.Lines))
-	for i, l := range s.inv.Lines {
-		descriptions[i] = column{line(l.Description, body)}
-		if l.Details != "" {
-			descriptions[i] = append(descriptions[i], line(l.Details, details))
-		}
-		qty := ""
-		if l.Kind == models.LineItem {
-			qty = quantity(l.Quantity)
-		}
-		row := []string{qty, s.rateCell(l)}
-		if showRates {
-			row = append(row, s.taxCell(l))
-		}
-		cells[i] = append(row, s.amount(l.Amount))
-	}
+// col is a column of a table of lines: its head, and how it is set.
+type col struct {
+	head string
+	kind colKind
+}
 
+// table is a table of lines (.bc-lines): its head over a rule in the text's
+// ink, and a hairline under each row, whose every cell is a column of
+// paragraphs. Every cell is padded 10 pixels above and below and 16 at its
+// left, but the first; the columns are as wide as a browser makes an
+// automatic table's (autoColumns): one that wraps as narrow as its widest
+// word and as wide as its longest line, and one held on a line, or of
+// amounts, as wide as its widest.
+func (d *doc) table(cols []col, rows [][]column) lineTable {
+	head := d.text(600, sizeLabel, inkMuted)
 	const padY, padX = 10.0, 16.0
-	n := len(heads)
+	n := len(cols)
+	heads := make([]para, n)
 	mins, maxs := make([]float64, n), make([]float64, n)
-	mins[0] = line(heads[0], head).narrowest()
-	maxs[0] = head.width(heads[0])
-	for _, d := range descriptions {
-		mins[0], maxs[0] = max(mins[0], d.narrowest()), max(maxs[0], d.widest())
-	}
-	for c := 1; c < n; c++ {
-		w := headFigures.width(heads[c])
-		for _, row := range cells {
-			w = max(w, amounts.width(row[c-1]))
+	for c, k := range cols {
+		heads[c] = line(k.head, head)
+		if k.kind == figure {
+			heads[c].st = d.figures(600, sizeLabel, inkMuted)
 		}
-		mins[c], maxs[c] = w+padX, w+padX
+		mins[c], maxs[c] = heads[c].narrowest(), heads[c].widest()
+		if k.kind != wraps {
+			mins[c] = maxs[c]
+		}
+		for _, r := range rows {
+			if k.kind == wraps {
+				mins[c] = max(mins[c], r[c].narrowest())
+			} else {
+				mins[c] = max(mins[c], r[c].widest())
+			}
+			maxs[c] = max(maxs[c], r[c].widest())
+		}
+		if c > 0 {
+			mins[c], maxs[c] = mins[c]+padX, maxs[c]+padX
+		}
 	}
-	widths := autoColumns(mins, maxs, s.width)
+	widths := autoColumns(mins, maxs, d.width)
 	lefts := make([]float64, n)
 	for c := 1; c < n; c++ {
 		lefts[c] = lefts[c-1] + widths[c-1]
 	}
+	// cell is where a cell's paragraphs go: right of its padding.
+	cell := func(c int) (x, width float64) {
+		if c == 0 {
+			return 0, widths[0]
+		}
+		return lefts[c] + padX, widths[c] - padX
+	}
 
 	var out lineTable
 	headH := line("", head).lineHeight
-	line(heads[0], head).draw(&out.head.page, 0, padY, widths[0], false)
-	for c := 1; c < n; c++ {
-		line(heads[c], headFigures).draw(&out.head.page, lefts[c]+padX, padY, widths[c]-padX, true)
+	for c, k := range cols {
+		x, width := cell(c)
+		heads[c].draw(&out.head.page, x, padY, width, k.kind == figure)
 	}
 	under := border(1.5)
-	out.head.rule(0, padY+headH+padY, s.width, under, inkText)
+	out.head.rule(0, padY+headH+padY, d.width, under, inkText)
 	out.head.height = padY + headH + padY + under
-	for i, d := range descriptions {
+	for _, r := range rows {
 		var row block
-		h := d.draw(&row.page, 0, padY, widths[0])
-		for c := 1; c < n; c++ {
-			h = max(h, line(cells[i][c-1], amounts).draw(&row.page, lefts[c]+padX, padY, widths[c]-padX, true))
+		h := 0.0
+		for c, k := range cols {
+			x, width := cell(c)
+			cellH := 0.0
+			for _, pa := range r[c] {
+				cellH += pa.draw(&row.page, x, padY+cellH, width, k.kind == figure)
+			}
+			h = max(h, cellH)
 		}
-		row.rule(0, padY+h+padY, s.width, 1, inkBorder)
+		row.rule(0, padY+h+padY, d.width, 1, inkBorder)
 		row.height = padY + h + padY + 1
 		out.rows = append(out.rows, row)
 	}
 	return out
-}
-
-// rateCell is what a line shows in the rate column: an item's price, a
-// discount's percent ("10%"), or nothing for a discount of an amount, which
-// says it in the amount alone.
-func (s *sheet) rateCell(l models.InvoiceLine) string {
-	if l.Kind != models.LineDiscount {
-		return s.amount(l.UnitPrice)
-	}
-	if l.DiscountPercent > 0 {
-		return percent(l.DiscountPercent)
-	}
-	return ""
-}
-
-// taxCell is the rate a taxable item pays, every tax the invoice charges
-// together; a line that is not taxable, or an invoice that charges none,
-// shows a dash.
-func (s *sheet) taxCell(l models.InvoiceLine) string {
-	rate := 0
-	for _, x := range s.inv.Taxes {
-		rate += x.Rate
-	}
-	if l.Kind != models.LineItem || !l.Taxable || len(s.inv.Taxes) == 0 {
-		return s.w.t("sheet.nothing")
-	}
-	return percent(rate)
 }
 
 // autoColumns are the widths a browser gives the columns of a table width
@@ -642,46 +590,35 @@ type totalRow struct {
 	pad          float64
 }
 
-// totals are the sums under the lines (.bc-totals), 340 pixels wide against
-// the right, 18 below the lines: the subtotal; a line for each tax, on what it
-// was charged on; the total, over a hairline and 8 pixels; and the balance
-// due, or on a void invoice the balance, which is nothing, 17 pixels tall over
-// a rule in the text's ink and 10 pixels. The amounts stand in a column as
-// wide as the widest of them; the words take the rest, 24 pixels from them,
-// and break when they must. Rows are 6 pixels apart.
-func (s *sheet) totals() block {
-	const width, gap, rowGap = 340.0, 24.0, 6.0
-	muted, figs := s.text(400, sizeText, inkMuted), s.figures(400, sizeText, inkText)
-	rows := []totalRow{{label: s.w.t("sheet.subtotal"), value: s.amount(s.inv.Invoice.Subtotal), words: muted, figs: figs}}
-	for _, x := range s.inv.Taxes {
-		if x.Base == 0 {
-			continue
-		}
-		rows = append(rows, totalRow{
-			label: s.w.t("sheet.taxOn", "tax", s.w.tax(x), "base", s.amount(x.Base)), value: s.amount(x.Amount),
-			words: muted, figs: figs,
-		})
-	}
-	rows = append(rows, totalRow{
-		label: s.w.t("sheet.total"), value: s.amount(s.inv.Invoice.Total),
-		words: s.text(700, sizeText, inkText), figs: s.figures(700, sizeText, inkText), rule: 1, ruleInk: inkBorder, pad: 8,
-	})
-	due := totalRow{
-		label: s.w.t("sheet.balanceDue"), value: s.amount(s.inv.Invoice.Total),
-		words: s.text(700, sizeLarge, inkText), figs: s.figures(700, sizeLarge, inkText), rule: border(1.5), ruleInk: inkText, pad: 10,
-	}
-	if s.voided() {
-		due.label, due.value = s.w.t("sheet.balance"), s.amount(0)
-	}
-	rows = append(rows, due)
+// mutedRow is a row of the totals in the secondary text's ink: a subtotal, a
+// tax, an opening balance.
+func (d *doc) mutedRow(label, value string) totalRow {
+	return totalRow{label: label, value: value, words: d.text(400, sizeText, inkMuted), figs: d.figures(400, sizeText, inkText)}
+}
 
+// dueRow is the totals' last row: what is owed, 17 pixels tall over a rule
+// in the text's ink and 10 pixels.
+func (d *doc) dueRow(label, value string) totalRow {
+	return totalRow{
+		label: label, value: value, words: d.text(700, sizeLarge, inkText), figs: d.figures(700, sizeLarge, inkText),
+		rule: border(1.5), ruleInk: inkText, pad: 10,
+	}
+}
+
+// sums are the totals under a table of lines (.bc-totals), 340 pixels wide
+// against the right, 18 below the lines. The amounts stand in a column as
+// wide as the widest of them; the words take the rest, 24 pixels from them,
+// and break when they must. Rows are 6 pixels apart, a row's rule, when it
+// has one, over both.
+func (d *doc) sums(rows []totalRow) block {
+	const width, gap, rowGap = 340.0, 24.0, 6.0
 	valuesW := 0.0
 	for _, r := range rows {
 		valuesW = max(valuesW, r.figs.width(r.value))
 	}
 	labelsW := max(width-gap-valuesW, 0)
 	out := block{margin: 18}
-	x, y := s.width-width, 0.0
+	x, y := d.width-width, 0.0
 	for i, r := range rows {
 		if i > 0 {
 			y += rowGap
@@ -699,61 +636,65 @@ func (s *sheet) totals() block {
 	return out
 }
 
-// message is a note the invoice prints across the sheet (.bc-sheet-message),
-// 18 pixels below what comes before: the invoice's own under its totals, and
+// message is a note a document prints across the sheet (.bc-sheet-message),
+// 18 pixels below what comes before: an invoice's own under its totals, and
 // the one Settings puts at the foot of every invoice. Its paragraphs are kept
 // as typed, and a word too long for the line is broken.
-func (s *sheet) message(text string) block {
-	pa := line(text, s.text(400, sizeText, inkText))
+func (d *doc) message(text string) block {
+	pa := line(text, d.text(400, sizeText, inkText))
 	pa.white = preLine
 	out := block{margin: 18}
-	out.height = pa.draw(&out.page, 0, 0, s.width, false)
+	out.height = pa.draw(&out.page, 0, 0, d.width, false)
 	return out
 }
 
-// notes are the sheet's notes (.bc-sheet-notes), under a hairline 28 pixels
-// below what comes before them and 20 above them: how to pay by check while
-// the business has an address to send one to, or on a void invoice that
-// nothing is owed; whom to ask; and the invoice's terms. Each is a heading
-// over its words, in tracks of at least 240 pixels, 32 apart, as many as fit
-// and no more than there are notes; rows are 18 pixels apart.
-func (s *sheet) notes() block {
-	b := s.as.Business
-	type note struct{ head, text string }
-	var notes []note
-	switch {
-	case s.voided():
-		notes = append(notes, note{s.w.t("sheet.void"), s.w.t("sheet.voidNote")})
-	case b.Address != "":
-		name := b.LegalName
-		if name == "" {
-			name = b.Name
-		}
-		notes = append(notes, note{s.w.t("sheet.paying"), s.w.t("sheet.byCheck", "name", name)})
-	}
-	if q := strings.Join(nonEmpty(b.Email, b.Phone), " · "); q != "" {
-		notes = append(notes, note{s.w.t("sheet.questions"), q})
-	}
-	if t := s.inv.Invoice.TermsText; t != "" {
-		notes = append(notes, note{s.w.t("sheet.terms"), t})
-	}
+// note is one of a document's notes: its heading and what it says.
+type note struct{ head, text string }
 
+// paying is the note on how to pay by check, while the business has an
+// address to send one to.
+func (d *doc) paying() (note, bool) {
+	b := d.business
+	if b.Address == "" {
+		return note{}, false
+	}
+	name := b.LegalName
+	if name == "" {
+		name = b.Name
+	}
+	return note{d.w.t("sheet.paying"), d.w.t("sheet.byCheck", "name", name)}, true
+}
+
+// questions is the note on whom to ask, while the business can be reached.
+func (d *doc) questions() (note, bool) {
+	b := d.business
+	if q := strings.Join(nonEmpty(b.Email, b.Phone), " · "); q != "" {
+		return note{d.w.t("sheet.questions"), q}, true
+	}
+	return note{}, false
+}
+
+// notes are a document's notes (.bc-sheet-notes), under a hairline 28 pixels
+// below what comes before them and 20 above them. Each is a heading over its
+// words, in tracks of at least 240 pixels, 32 apart, as many as fit and no
+// more than there are notes; rows are 18 pixels apart.
+func (d *doc) notes(notes []note) block {
 	const minTrack, gapX, gapY, padding = 240.0, 32.0, 18.0, 20.0
 	out := block{margin: 28}
-	out.rule(0, 0, s.width, 1, inkBorder)
-	cols := min(len(notes), max(1, int((s.width+gapX)/(minTrack+gapX))))
+	out.rule(0, 0, d.width, 1, inkBorder)
+	cols := min(len(notes), max(1, int((d.width+gapX)/(minTrack+gapX))))
 	y := 1 + padding
 	for row := 0; row*cols < len(notes); row++ {
 		if row > 0 {
 			y += gapY
 		}
-		track := (s.width - gapX*float64(cols-1)) / float64(cols)
+		track := (d.width - gapX*float64(cols-1)) / float64(cols)
 		rowH := 0.0
 		for c := 0; c < cols && row*cols+c < len(notes); c++ {
 			n := notes[row*cols+c]
-			head := line(n.head, s.text(600, sizeLabel, inkText))
+			head := line(n.head, d.text(600, sizeLabel, inkText))
 			head.after = 4
-			h := column{head, line(n.text, s.text(400, sizeNote, inkMuted))}.draw(&out.page, float64(c)*(track+gapX), y, track)
+			h := column{head, line(n.text, d.text(400, sizeNote, inkMuted))}.draw(&out.page, float64(c)*(track+gapX), y, track)
 			rowH = max(rowH, h)
 		}
 		y += rowH
@@ -763,14 +704,14 @@ func (s *sheet) notes() block {
 }
 
 // foot ends each page (.bc-sheet-foot), 24 pixels under its last block: a
-// hairline, and 16 pixels below it who the invoice is from, its number, and
-// which page of how many this is.
-func (s *sheet) foot(n, of int) block {
+// hairline, and 16 pixels below it who the document is from, which it is
+// ("Invoice INV-2026-0142"), and which page of how many this is.
+func (d *doc) foot(document string, n, of int) block {
 	const padding = 16.0
 	out := block{margin: 24}
-	out.rule(0, 0, s.width, 1, inkBorder)
-	pa := line(s.w.t("sheet.foot", "seller", s.as.Business.Name, "number", s.num,
-		"page", strconv.Itoa(n), "pages", strconv.Itoa(of)), s.text(400, sizeLabel, inkMuted))
-	out.height = 1 + padding + pa.draw(&out.page, 0, 1+padding, s.width, false)
+	out.rule(0, 0, d.width, 1, inkBorder)
+	pa := line(d.w.t("sheet.foot", "seller", d.business.Name, "document", document,
+		"page", strconv.Itoa(n), "pages", strconv.Itoa(of)), d.text(400, sizeLabel, inkMuted))
+	out.height = 1 + padding + pa.draw(&out.page, 0, 1+padding, d.width, false)
 	return out
 }
