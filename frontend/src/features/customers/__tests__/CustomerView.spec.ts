@@ -260,13 +260,15 @@ describe("a customer's page", () => {
     expect(head.map((a) => a.text())).toEqual(["Edit", "New invoice"]);
     expect(head[1]!.attributes("href")).toBe("/invoices/new?customer=harbor-pine-dental");
     expect(head[1]!.classes()).toContain("btn-primary");
-    expect(wrapper!.get(".card .bc-acts a").attributes("href")).toBe("/invoices/new?customer=harbor-pine-dental");
+    const tab = wrapper!.findAll(".card .bc-acts a");
+    expect(tab.map((a) => a.text())).toEqual(["Statement", "New invoice"]);
+    expect(tab[1]!.attributes("href")).toBe("/invoices/new?customer=harbor-pine-dental");
     wrapper!.unmount();
 
     // An admin who writes no invoices has Edit alone; a role that writes them but changes no customers, New invoice.
     await open("/customers/harbor-pine-dental/invoices", admin);
     expect(wrapper!.findAll(".bc-head .bc-acts a").map((a) => a.text())).toEqual(["Edit"]);
-    expect(wrapper!.find(".card .bc-acts").exists()).toBe(false);
+    expect(wrapper!.findAll(".card .bc-acts a").map((a) => a.text())).toEqual(["Statement"]);
     wrapper!.unmount();
     await open("/customers/harbor-pine-dental", { ...viewer, permissions: [...viewer.permissions, "documents.write"] });
     expect(wrapper!.findAll(".bc-head .bc-acts a").map((a) => a.text())).toEqual(["New invoice"]);
@@ -277,7 +279,18 @@ describe("a customer's page", () => {
       [`GET ${HARBOR}`]: { ...harbor, archived_at: "2026-12-07T16:00:00Z" },
     });
     expect(wrapper!.findAll(".bc-head .bc-acts a").map((a) => a.text())).toEqual(["Edit"]);
-    expect(wrapper!.find(".card .bc-acts").exists()).toBe(false);
+    expect(wrapper!.findAll(".card .bc-acts a").map((a) => a.text())).toEqual(["Statement"]);
+  });
+
+  it("opens their statement as its PDF, in a tab of its own, for everybody who sees them", async () => {
+    await open("/customers/harbor-pine-dental/invoices", viewer);
+    const statement = wrapper!.get(".card .bc-acts a");
+    expect(statement.text()).toBe("Statement");
+    expect(statement.attributes("href")).toBe("/api/v1/admin/customers/harbor-pine-dental/statement");
+    expect(statement.attributes("target")).toBe("_blank");
+    expect(statement.attributes("rel")).toBe("noopener");
+    expect(statement.classes()).toContain("btn-outline-secondary");
+    expect(statement.find(".bi-file-earmark-text").exists()).toBe(true);
   });
 
   it("says when they have no invoices yet", async () => {

@@ -389,6 +389,7 @@ export const en = {
     invoices: "Invoices",
     notes: "Notes",
     newInvoice: "New invoice",
+    statement: "Statement",
     // The Invoices tab: "3 invoices this year" over every invoice they have, the latest dated first.
     invoicesYear: "{n} invoices this year | {n} invoice this year | {n} invoices this year",
     noInvoices: "No invoices yet",
