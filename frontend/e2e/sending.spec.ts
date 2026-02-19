@@ -15,7 +15,7 @@ import { ADDRESS, ADMIN } from "./server";
 // gives now, and the test sends again (sent).
 //
 // A sent invoice's PDF: opened from its page in a tab of its own, and saved from the customer's link under its file's
-// name.
+// name; and the customer's statement, from their page.
 //
 // A draft sent later: scheduled from the send window, kept as it is until it goes, on the list and in Emails' Coming
 // up, and called off; and one BillCycle sends itself when the time it was scheduled for comes, which takes as long as
@@ -286,6 +286,25 @@ test("a sent invoice's PDF opens from its page in a tab of its own, and the cust
       .toString(),
   ).toBe("%PDF-");
   await visitor.close();
+
+  // The customer's page opens their statement, named for their initials and the month, in a tab of its own.
+  const lookup = await asAdmin();
+  const found = (await (await lookup.get(`/api/v1/admin/customers?q=${encodeURIComponent(customer)}`)).json()) as {
+    items: { slug: string }[];
+  };
+  await lookup.dispose();
+  const slug = found.items[0]!.slug;
+  await page.goto(`/admin/customers/${slug}/invoices`);
+  const statement = page
+    .context()
+    .waitForEvent("response", (r) => r.url().endsWith(`/api/v1/admin/customers/${slug}/statement`));
+  const statementTab = page.context().waitForEvent("page");
+  await page.locator(".card .bc-acts").getByRole("link", { name: "Statement" }).click();
+  const drawn = await statement;
+  expect(drawn.status()).toBe(200);
+  expect(drawn.headers()["content-type"]).toBe("application/pdf");
+  expect(drawn.headers()["content-disposition"]).toMatch(/^inline; filename="Statement-AC-\d{4}-\d{2}\.pdf"/);
+  await (await statementTab).close();
 });
 
 test("a number another invoice takes while the send window is open is written into the email before it goes", async ({
