@@ -693,6 +693,13 @@ export const en = {
     // Under a search: "2 invoices match “hosting”, by number, title, customer or total".
     matched:
       "{n} invoices match “{q}”, by number, title, customer or total | {n} invoice matches “{q}”, by number, title, customer or total | {n} invoices match “{q}”, by number, title, customer or total",
+    // The boxes for choosing several, and the bar over the list once some are chosen: "3 chosen".
+    selectAll: "Select all",
+    select: "Select {number}",
+    selectDraft: "Select draft",
+    chosen: "{n} chosen",
+    downloadPDFs: "Download PDFs",
+    clear: "Clear",
 
     // ---- the editor
     newTitle: "New invoice",

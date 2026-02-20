@@ -187,3 +187,60 @@ describe("a list of invoices", () => {
     expect(wrapper!.get("tbody td").attributes("colspan")).toBe("6");
   });
 });
+
+describe("choosing several", () => {
+  // picked is what the boxes have chosen, kept as the page holding the list keeps it.
+  let picked: number[] = [];
+  // choose mounts the list of every invoice with its boxes, chosen as given, keeping what the boxes choose.
+  async function choose(invoices: Listed[], chosen: number[] = []): Promise<Router> {
+    picked = chosen;
+    const router = await open(invoices);
+    await wrapper!.setProps({
+      choosing: true,
+      chosen,
+      "onUpdate:chosen": (ids: number[]) => {
+        picked = ids;
+        return wrapper!.setProps({ chosen: ids });
+      },
+    });
+    return router;
+  }
+  const boxes = () => wrapper!.findAll<HTMLInputElement>('tbody input[type="checkbox"]');
+  const head = () => wrapper!.get<HTMLInputElement>('thead input[type="checkbox"]');
+
+  it("has no boxes on a list that chooses nothing", async () => {
+    await open([listedDraft, listedSent]);
+    expect(wrapper!.find('input[type="checkbox"]').exists()).toBe(false);
+  });
+
+  it("chooses a row by its box, which opens nothing, and shades it", async () => {
+    const router = await choose([listedDraft, listedSent]);
+    expect(boxes().map((b) => b.attributes("aria-label"))).toEqual(["Select draft", "Select INV-2026-0001"]);
+    expect(head().attributes("aria-label")).toBe("Select all");
+    // Folded away on a phone, as the drawing has them.
+    expect(head().element.closest("th")!.classList).toContain("d-md-table-cell");
+    await boxes()[1]!.setValue(true);
+    expect(picked).toEqual([listedSent.id]);
+    expect(router.currentRoute.value.path).toBe("/");
+    expect(wrapper!.findAll("tbody tr").map((r) => r.classes().includes("bc-picked"))).toEqual([false, true]);
+    // Some, not all, are chosen.
+    expect(head().element.checked).toBe(false);
+    expect(head().element.indeterminate).toBe(true);
+  });
+
+  it("chooses every row from the head, and none once all are", async () => {
+    await choose([listedDraft, listedSent, listedOverdue]);
+    await head().trigger("change");
+    expect(picked).toEqual([listedDraft.id, listedSent.id, listedOverdue.id]);
+    expect(head().element.checked).toBe(true);
+    expect(head().element.indeterminate).toBe(false);
+    await head().trigger("change");
+    expect(picked).toEqual([]);
+  });
+
+  it("spans the box's column too when there is nothing to list", async () => {
+    await choose([]);
+    expect(wrapper!.get("tbody td").attributes("colspan")).toBe("8");
+    expect(head().element.checked).toBe(false);
+  });
+});

@@ -392,6 +392,11 @@ export function makeLink(number: string): Promise<Sent> {
   return call<Sent>("POST", `${sentPath(number)}/link`);
 }
 
+// invoicePDFs is the address of the PDFs of the sent invoices with numbers, in one zip, which the browser saves.
+export function invoicePDFs(numbers: string[]): string {
+  return apiURL(`/admin/invoices/pdfs?${numbers.map((n) => `number=${encodeURIComponent(n)}`).join("&")}`);
+}
+
 // invoicePDF is the address of a sent invoice's PDF, which the browser opens in its own viewer.
 export function invoicePDF(number: string): string {
   return apiURL(`${sentPath(number)}/pdf`);

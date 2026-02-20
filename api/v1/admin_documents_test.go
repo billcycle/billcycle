@@ -182,3 +182,28 @@ func TestStatementsThroughTheAPI(t *testing.T) {
 		failed(t, a.do(request{method: http.MethodGet, path: path, cookie: sam}))
 	})
 }
+
+// The invoices chosen on the list download in one zip, named for today, for
+// whoever may see invoices; choosing nothing, or an invoice nobody has, is
+// refused.
+func TestDownloadingSeveralPDFs(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	a.member("kpark", "Kim Park", models.RoleViewer, kimPassword)
+	kim := a.signIn("kpark", kimPassword, computerUA)
+	first, second := sentDraft(t, a, sam).Number, sentDraft(t, a, sam).Number
+	path := "/api/v1/admin/invoices/pdfs?number=" + first + "&number=" + second
+	named := regexp.MustCompile(`^attachment; filename="Invoices \d{4}-\d{2}-\d{2}\.zip"; filename\*=UTF-8''Invoices%20\d{4}-\d{2}-\d{2}\.zip$`)
+	for _, who := range []*http.Cookie{sam, kim} {
+		rec := a.do(request{method: http.MethodGet, path: path, cookie: who})
+		expect(t, rec, http.StatusOK, "")
+		if h := rec.Header(); h.Get("Content-Type") != "application/zip" || !named.MatchString(h.Get("Content-Disposition")) ||
+			!bytes.HasPrefix(rec.Body.Bytes(), []byte("PK")) {
+			t.Errorf("the zip: %v", h)
+		}
+	}
+	expect(t, a.do(request{method: http.MethodGet, path: "/api/v1/admin/invoices/pdfs", cookie: sam}),
+		http.StatusUnprocessableEntity, "validation_failed")
+	expect(t, a.do(request{method: http.MethodGet, path: path + "&number=INV-1999-0042", cookie: sam}), http.StatusNotFound, "not_found")
+	expect(t, a.do(request{method: http.MethodGet, path: path}), http.StatusUnauthorized, "")
+}

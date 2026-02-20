@@ -8,7 +8,7 @@ import BasePager from "@/components/BasePager.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
 import { useLoad } from "@/composables/useLoad";
-import { getInvoices, periods, type Standing, type When } from "@/features/invoices/api";
+import { getInvoices, invoicePDFs, periods, type Standing, type When } from "@/features/invoices/api";
 import InvoiceTable from "@/features/invoices/components/InvoiceTable.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
 
@@ -23,8 +23,12 @@ import { useAdminSessionStore } from "@/stores/adminSession";
 //
 // With no invoice yet, the page says how to begin rather than show an empty list: no customer has an invoice, which
 // the Customer filter's choices say whatever the filters. The drawing's Paid tab joins as invoices are paid, with the
-// outstanding total beside the year's count; the Overdue tab's notice of what reminders do, with reminders; Export,
-// More filters and the boxes for choosing several with what can be done to them.
+// outstanding total beside the year's count; the Overdue tab's notice of what reminders do, with reminders; Export and
+// More filters with what they name.
+//
+// Rows chosen by their boxes bring the drawing's bar over the list: how many are chosen, Download PDFs, which saves the
+// PDFs of those sent in one zip (a draft has none, so it waits until one sent is chosen), and Clear. Send reminders and
+// Record payments join the bar with reminders and payments. What is chosen is of the page listed, and goes with it.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -84,6 +88,14 @@ const list = useLoad(() =>
 );
 const page = computed(() => list.data.value);
 onMounted(() => void list.load());
+const chosen = ref<number[]>([]);
+watch(page, () => {
+  chosen.value = [];
+});
+// The numbers of the chosen invoices that have been sent, whose PDFs Download PDFs saves.
+const numbers = computed(() =>
+  (page.value?.items ?? []).filter((inv) => chosen.value.includes(inv.id) && inv.number).map((inv) => inv.number),
+);
 // A new tab, search, customer or period starts at the first page, which is read once, whether or not the page changed.
 watch([status, customer, when, searched], () => {
   if (offset.value === 0) {
@@ -216,7 +228,32 @@ const matched = computed(() => {
       </select>
     </div>
     <div v-if="page" class="card">
-      <InvoiceTable :invoices="page.items" :empty="t('invoices.noMatch')" :today="page.today" />
+      <div
+        v-if="chosen.length"
+        class="d-flex flex-wrap align-items-center gap-2 px-3 py-2 border-bottom bg-primary-subtle"
+        role="region"
+        :aria-label="t('invoices.chosen', { n: count(chosen.length) })"
+      >
+        <b class="me-2">{{ t("invoices.chosen", { n: count(chosen.length) }) }}</b>
+        <a
+          :href="numbers.length ? invoicePDFs(numbers) : undefined"
+          class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-2"
+          :class="{ disabled: !numbers.length }"
+          :aria-disabled="!numbers.length"
+        >
+          <i class="bi bi-download" aria-hidden="true"></i>{{ t("invoices.downloadPDFs") }}
+        </a>
+        <span class="ms-auto">
+          <button type="button" class="btn btn-sm btn-link" @click="chosen = []">{{ t("invoices.clear") }}</button>
+        </span>
+      </div>
+      <InvoiceTable
+        v-model:chosen="chosen"
+        choosing
+        :invoices="page.items"
+        :empty="t('invoices.noMatch')"
+        :today="page.today"
+      />
       <BasePager v-if="page.total > LIMIT" v-model:offset="offset" :total="page.total" :limit="LIMIT" />
       <div v-else-if="matched" class="px-3 py-2 border-top small text-body-secondary">{{ matched }}</div>
     </div>

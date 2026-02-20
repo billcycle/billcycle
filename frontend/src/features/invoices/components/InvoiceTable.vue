@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
+import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink, useRouter, type RouteLocationRaw } from "vue-router";
 
@@ -20,14 +21,20 @@ import { calendarDay, daysApart, wallTime } from "@/utils/dates";
 // void one owes nothing, so its balance is a dash. Each is badged with where it stands: a draft scheduled to be sent
 // as scheduled, with when it goes under the badge, and one that could not be sent as scheduled says so. A row opens
 // the invoice: a sent one on its own page, and a draft in the editor, for a role that may write one. The number is the
-// link to it, for the keyboard. The drawing's boxes for choosing several join with what can be done to several.
+// link to it, for the keyboard.
+//
+// The list of every invoice (choosing) has the drawing's boxes for choosing several, by their IDs (chosen), with one in
+// the head that chooses every one listed, or none once all are; it shows that some are when some are. A box is the box's
+// own, not the row's to open. A chosen row is shaded. On a phone the boxes fold away, as the drawing has them.
 const props = withDefaults(
-  defineProps<{ invoices: Listed[]; empty: string; withCustomer?: boolean; today?: string }>(),
+  defineProps<{ invoices: Listed[]; empty: string; withCustomer?: boolean; today?: string; choosing?: boolean }>(),
   {
     withCustomer: true,
     today: "",
+    choosing: false,
   },
 );
+const chosen = defineModel<number[]>("chosen", { default: () => [] });
 const { t } = useI18n();
 const words = useInvoiceWords();
 const router = useRouter();
@@ -44,12 +51,18 @@ function opening(inv: Listed): RouteLocationRaw | null {
 const late = (inv: Listed): number =>
   inv.status === "overdue" && props.today ? Math.max(1, daysApart(inv.due_on, props.today)) : 0;
 
-// A click anywhere on a row opens it, but a click on the link in it is the link's own.
+// A click anywhere on a row opens it, but a click on the link or the box in it is theirs.
 function open(inv: Listed, event: MouseEvent): void {
   const to = opening(inv);
-  if (to && !(event.target as Element).closest("a, button")) {
+  if (to && !(event.target as Element).closest("a, button, input")) {
     void router.push(to);
   }
+}
+
+const all = computed(() => props.invoices.length > 0 && props.invoices.every((inv) => chosen.value.includes(inv.id)));
+const some = computed(() => !all.value && props.invoices.some((inv) => chosen.value.includes(inv.id)));
+function chooseAll(): void {
+  chosen.value = all.value ? [] : props.invoices.map((inv) => inv.id);
 }
 </script>
 
@@ -58,6 +71,16 @@ function open(inv: Listed, event: MouseEvent): void {
     <table class="table table-hover align-middle mb-0 bc-rows-open">
       <thead>
         <tr>
+          <th v-if="choosing" scope="col" class="text-center d-none d-md-table-cell">
+            <input
+              class="form-check-input"
+              type="checkbox"
+              :checked="all"
+              :indeterminate="some"
+              :aria-label="t('invoices.selectAll')"
+              @change="chooseAll"
+            />
+          </th>
           <th scope="col">{{ t("invoices.invoice") }}</th>
           <th v-if="withCustomer" scope="col" class="d-none d-md-table-cell">{{ t("invoices.customer") }}</th>
           <th scope="col" class="d-none d-md-table-cell">{{ t("invoices.issued") }}</th>
@@ -68,7 +91,21 @@ function open(inv: Listed, event: MouseEvent): void {
         </tr>
       </thead>
       <tbody>
-        <tr v-for="inv in invoices" :key="inv.id" @click="open(inv, $event)">
+        <tr
+          v-for="inv in invoices"
+          :key="inv.id"
+          :class="{ 'bc-picked': chosen.includes(inv.id) }"
+          @click="open(inv, $event)"
+        >
+          <td v-if="choosing" class="text-center d-none d-md-table-cell">
+            <input
+              v-model="chosen"
+              class="form-check-input"
+              type="checkbox"
+              :value="inv.id"
+              :aria-label="inv.number ? t('invoices.select', { number: inv.number }) : t('invoices.selectDraft')"
+            />
+          </td>
           <td>
             <component
               :is="opening(inv) ? RouterLink : 'span'"
@@ -120,7 +157,9 @@ function open(inv: Listed, event: MouseEvent): void {
           </td>
         </tr>
         <tr v-if="invoices.length === 0">
-          <td :colspan="withCustomer ? 7 : 6" class="text-center text-body-secondary py-4">{{ empty }}</td>
+          <td :colspan="(withCustomer ? 7 : 6) + (choosing ? 1 : 0)" class="text-center text-body-secondary py-4">
+            {{ empty }}
+          </td>
         </tr>
       </tbody>
     </table>
