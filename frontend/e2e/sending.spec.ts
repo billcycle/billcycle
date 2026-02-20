@@ -15,7 +15,7 @@ import { ADDRESS, ADMIN } from "./server";
 // gives now, and the test sends again (sent).
 //
 // A sent invoice's PDF: opened from its page in a tab of its own, and saved from the customer's link under its file's
-// name; and the customer's statement, from their page.
+// name; the customer's statement, from their page; and the PDFs of several chosen on the list, saved in one zip.
 //
 // A draft sent later: scheduled from the send window, kept as it is until it goes, on the list and in Emails' Coming
 // up, and called off; and one BillCycle sends itself when the time it was scheduled for comes, which takes as long as
@@ -57,11 +57,16 @@ async function sent(page: Page, id: number): Promise<void> {
   }).toPass({ timeout: 20_000 });
 }
 
-// drafted adds a customer, with a contact and an address of their own, and a draft invoice to them of one line that is
-// not taxed, so that no setting another test saves changes what it comes to; it returns the draft's id.
+// drafted adds a customer, with a contact and an address of their own, and a draft invoice to them; it returns the
+// draft's id.
 async function drafted(customer: string, contact: string, email: string, title: string): Promise<number> {
+  return draftFor(await added(customer, contact, email), email, title);
+}
+
+// added adds a customer, with a contact and an address of their own, and returns their slug.
+async function added(customer: string, contact: string, email: string): Promise<string> {
   const api = await asAdmin();
-  const added = await api.post("/api/v1/admin/customers", {
+  const made = await api.post("/api/v1/admin/customers", {
     data: {
       name: customer,
       contact,
@@ -73,8 +78,16 @@ async function drafted(customer: string, contact: string, email: string, title: 
       country: "US",
     },
   });
-  expect(added.status()).toBe(201);
-  const { slug } = (await added.json()) as { slug: string };
+  expect(made.status()).toBe(201);
+  const { slug } = (await made.json()) as { slug: string };
+  await api.dispose();
+  return slug;
+}
+
+// draftFor makes a draft invoice to the customer with slug, sent to email, of one line that is not taxed, so that no
+// setting another test saves changes what it comes to; it returns the draft's id.
+async function draftFor(slug: string, email: string, title: string): Promise<number> {
+  const api = await asAdmin();
   const { today } = (await (await api.get("/api/v1/admin/invoices/choices")).json()) as { today: string };
   const made = await api.post("/api/v1/admin/invoices", {
     data: {
@@ -305,6 +318,56 @@ test("a sent invoice's PDF opens from its page in a tab of its own, and the cust
   expect(drawn.headers()["content-type"]).toBe("application/pdf");
   expect(drawn.headers()["content-disposition"]).toMatch(/^inline; filename="Statement-AC-\d{4}-\d{2}\.pdf"/);
   await (await statementTab).close();
+});
+
+test("invoices chosen on the list save as their PDFs in one zip, a draft chosen beside them adding nothing", async ({
+  page,
+}) => {
+  const customer = mine("Fernhill Florists");
+  const email = `${mine("accounts").replaceAll(" ", "-").toLowerCase()}@fernhill.example`;
+  const slug = await added(customer, "Ines Okafor", email);
+  const api = await asAdmin();
+  const numbers: string[] = [];
+  for (const title of ["Spring planting", "Summer care"]) {
+    const id = await draftFor(slug, email, mine(title));
+    const sending = await api.post(`/api/v1/admin/invoices/drafts/${id}/send`, {
+      data: { to: [email], subject: "Your invoice", message: "Here it is." },
+    });
+    expect(sending.status()).toBe(200);
+    numbers.push(((await sending.json()) as { number: string }).number);
+  }
+  await api.dispose();
+  await draftFor(slug, email, mine("Autumn tidy"));
+
+  await page.goto(`/admin/invoices?customer=${slug}`);
+  await signIn(page);
+  await expect(page.locator("tbody tr")).toHaveCount(3);
+  const bar = page.getByRole("region", { name: /chosen$/ });
+  await expect(bar).toHaveCount(0);
+  for (const number of numbers) {
+    await page.getByRole("checkbox", { name: `Select ${number}` }).check();
+  }
+  await page.getByRole("checkbox", { name: "Select draft" }).check();
+  await expect(bar).toContainText("3 chosen");
+
+  const saving = page.waitForEvent("download");
+  await bar.getByRole("link", { name: "Download PDFs" }).click();
+  const download = await saving;
+  expect(download.suggestedFilename()).toMatch(/^Invoices \d{4}-\d{2}-\d{2}\.zip$/);
+  const zip = readFileSync(await download.path());
+  expect(zip.subarray(0, 4).toString("latin1")).toBe("PK\u0003\u0004");
+  // A zip keeps its files' names as they are, so each sent invoice's PDF is found by its name, and it ends with a record
+  // counting its files (22 bytes, as it has no comment): the two sent, and nothing for the draft.
+  for (const number of numbers) {
+    expect(zip.includes(`${number} ${customer}`), `${number}'s PDF in the zip`).toBe(true);
+  }
+  const end = zip.subarray(zip.length - 22);
+  expect(end.readUInt32LE(0)).toBe(0x06054b50);
+  expect(end.readUInt16LE(10)).toBe(2);
+
+  await bar.getByRole("button", { name: "Clear" }).click();
+  await expect(bar).toHaveCount(0);
+  await expect(page.getByRole("checkbox", { name: "Select all" })).not.toBeChecked();
 });
 
 test("a number another invoice takes while the send window is open is written into the email before it goes", async ({
