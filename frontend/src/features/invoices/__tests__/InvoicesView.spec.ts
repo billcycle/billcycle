@@ -230,3 +230,53 @@ describe("Invoices", () => {
     expect(wrapper!.find(".bc-sub").exists()).toBe(false);
   });
 });
+
+describe("choosing several", () => {
+  const three = invoicePage([listedDraft, listedSent, listedOverdue]);
+  const bar = () => wrapper!.find('.card > [role="region"]');
+  const boxes = () => wrapper!.findAll<HTMLInputElement>('tbody input[type="checkbox"]');
+
+  it("offers the bar once rows are chosen: how many, Download PDFs of those chosen in one zip, and Clear", async () => {
+    await open("/invoices", biller, { "GET /admin/invoices": three });
+    expect(bar().exists()).toBe(false);
+    await boxes()[1]!.setValue(true);
+    expect(bar().attributes("aria-label")).toBe("1 chosen");
+    expect(bar().get("b").text()).toBe("1 chosen");
+    const download = () => bar().get("a");
+    expect(download().text()).toBe("Download PDFs");
+    expect(download().attributes("href")).toBe("/api/v1/admin/invoices/pdfs?number=INV-2026-0001");
+    expect(download().classes()).not.toContain("disabled");
+    // A draft chosen beside them has no PDF, so it adds nothing to the zip.
+    await boxes()[2]!.setValue(true);
+    await boxes()[0]!.setValue(true);
+    expect(bar().get("b").text()).toBe("3 chosen");
+    expect(download().attributes("href")).toBe("/api/v1/admin/invoices/pdfs?number=INV-2026-0001&number=INV-2026-0002");
+    await bar().get("button").trigger("click");
+    expect(bar().exists()).toBe(false);
+    expect(boxes().map((b) => b.element.checked)).toEqual([false, false, false]);
+  });
+
+  it("downloads nothing while only drafts are chosen, as a draft has no PDF", async () => {
+    await open("/invoices", biller, { "GET /admin/invoices": three });
+    await boxes()[0]!.setValue(true);
+    const download = bar().get("a");
+    expect(download.attributes("href")).toBeUndefined();
+    expect(download.classes()).toContain("disabled");
+    expect(download.attributes("aria-disabled")).toBe("true");
+  });
+
+  it("chooses every row listed from the head", async () => {
+    await open("/invoices", biller, { "GET /admin/invoices": three });
+    await wrapper!.get('thead input[type="checkbox"]').trigger("change");
+    expect(bar().get("b").text()).toBe("3 chosen");
+  });
+
+  it("lets go of what was chosen when another list is read", async () => {
+    const router = await open("/invoices", biller, { "GET /admin/invoices": three });
+    await boxes()[1]!.setValue(true);
+    await router.push("/invoices?status=due");
+    await flushPromises();
+    expect(bar().exists()).toBe(false);
+    expect(boxes().map((b) => b.element.checked)).toEqual([false, false, false]);
+  });
+});
