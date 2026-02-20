@@ -488,6 +488,7 @@ export const en = {
       language: "language",
       tax_exempt: "sales tax",
       exemption_certificate: "exemption certificate",
+      reminders: "reminders",
     },
     // The form.
     newSub: "Name and email are all it needs; the rest can come later.",

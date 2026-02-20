@@ -184,6 +184,7 @@ export const draft: Draft = {
   created_at: "2026-12-07T16:00:00Z",
   updated_at: "2026-12-07T16:00:00Z",
   schedule: null,
+  reminders: true,
 };
 
 // schedule is the draft's send, as Sam Ortiz scheduled it for eight tomorrow morning where the business is, in Vermont,

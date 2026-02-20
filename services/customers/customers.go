@@ -343,6 +343,7 @@ func changed(before, after *models.Customer) []string {
 		{"tax_exempt", before.TaxExempt == after.TaxExempt},
 		{"exemption_certificate", before.ExemptionCertificate == after.ExemptionCertificate &&
 			before.ExemptionExpires == after.ExemptionExpires},
+		{"reminders", before.RemindersOff == after.RemindersOff},
 	} {
 		if !f.same {
 			fields = append(fields, f.name)

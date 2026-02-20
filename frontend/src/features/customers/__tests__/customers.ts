@@ -29,6 +29,7 @@ export const harbor: Customer = {
   tax_exempt: false,
   exemption_certificate: "",
   exemption_expires: "",
+  reminders: true,
   tax: { by: "location", rates: [{ kind: "state", region: "ME", town: "", name: "", rate: "5.5" }], none: "" },
 };
 

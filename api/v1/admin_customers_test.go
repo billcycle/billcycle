@@ -46,6 +46,7 @@ type customerBody struct {
 	AddedBy    string   `json:"added_by"`
 	ArchivedAt *string  `json:"archived_at"`
 	CreatedAt  string   `json:"created_at"`
+	Reminders  bool     `json:"reminders"`
 }
 
 type customersBody struct {
@@ -136,7 +137,7 @@ func TestCustomersThroughTheAPI(t *testing.T) {
 	c := decode[customerBody](t, rec)
 	if c.Slug != "harbor-pine-dental" || c.Region != "ME" || c.Country != "US" || c.TermsDays != 15 ||
 		c.Currency != "USD" || c.Language != "en" || !slices.Equal(c.SendTo, []string{"billing@harborpine.example"}) ||
-		c.AddedBy != "Sam Ortiz" || c.ArchivedAt != nil || c.Since == "" || c.Line2 != "Suite 2" {
+		c.AddedBy != "Sam Ortiz" || c.ArchivedAt != nil || c.Since == "" || c.Line2 != "Suite 2" || !c.Reminders {
 		t.Fatalf("added %s", rec.Body)
 	}
 	path := "/api/v1/admin/customers/" + c.Slug
@@ -192,16 +193,16 @@ func TestCustomersThroughTheAPI(t *testing.T) {
 	}
 
 	// Changed: the slug stays, and what was left out is emptied, but for the
-	// terms, which are kept.
+	// terms, which are kept; and they are left out of reminders.
 	changed := map[string]any{
 		"name": "Harbor & Pine Family Dental", "contact": "Dana Whitfield", "email": "billing@harborpine.example",
 		"send_to": []string{"billing@harborpine.example", "dana@harborpine.example"}, "city": "Portland",
-		"region": "ME", "country": "US",
+		"region": "ME", "country": "US", "reminders": false,
 	}
 	rec = a.do(request{method: http.MethodPut, path: path, cookie: sam, body: changed})
 	expect(t, rec, http.StatusOK, "")
 	if got := decode[customerBody](t, rec); got.Slug != c.Slug || got.Name != "Harbor & Pine Family Dental" ||
-		got.Phone != "" || got.Line1 != "" || got.TermsDays != 15 || len(got.SendTo) != 2 {
+		got.Phone != "" || got.Line1 != "" || got.TermsDays != 15 || len(got.SendTo) != 2 || got.Reminders {
 		t.Fatalf("changed %s", rec.Body)
 	}
 

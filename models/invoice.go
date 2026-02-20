@@ -100,6 +100,10 @@ type Invoice struct {
 	// customer say now. It is a column that can be empty, because a text
 	// column with a default is refused by MySQL.
 	SentAs *SentAs `gorm:"column:sent_as;type:text;serializer:json"`
+	// RemindersOff leaves the invoice out of reminders though its customer
+	// is in them: turned off on the draft, and kept once it is sent. It says
+	// what is turned off for the reason Customer.RemindersOff does.
+	RemindersOff bool `gorm:"column:reminders_off;not null;default:false"`
 }
 
 // TableName is the invoices table.

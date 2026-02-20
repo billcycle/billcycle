@@ -338,6 +338,7 @@ func TestChangeNamesEachField(t *testing.T) {
 		{"phone", func(in *customers.Input) { in.Phone = "207-555-0148" }},
 		{"tax_id", func(in *customers.Input) { in.TaxID = "01-2345678" }},
 		{"currency", func(in *customers.Input) { in.Currency = "CAD" }},
+		{"reminders", func(in *customers.Input) { in.Reminders = ptr(false) }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.field, func(t *testing.T) {
@@ -357,6 +358,38 @@ func TestChangeNamesEachField(t *testing.T) {
 				t.Errorf("fields %q, want %q", d.Fields, tt.field)
 			}
 		})
+	}
+}
+
+// A customer is in reminders unless the form leaves them out, from the
+// start or later; a form that says nothing of it leaves them as they are.
+func TestACustomerLeftOutOfReminders(t *testing.T) {
+	w := newWorld(t, oneCurrency())
+	c := w.add(t, harbor())
+	if c.RemindersOff {
+		t.Fatalf("added with nothing said = %+v, want them in reminders", c)
+	}
+	in := harbor()
+	in.Reminders = ptr(false)
+	if got, err := w.svc.Change(t.Context(), sam, c.Slug, in); err != nil || !got.RemindersOff {
+		t.Fatalf("left out = %+v, %v", got, err)
+	}
+	entries := len(w.entries(t))
+	in.Reminders = nil
+	if got, err := w.svc.Change(t.Context(), sam, c.Slug, in); err != nil || !got.RemindersOff {
+		t.Fatalf("saved saying nothing of it = %+v, %v; want them left out still", got, err)
+	}
+	if n := len(w.entries(t)); n != entries {
+		t.Errorf("%d entries after saving nothing new, want %d", n, entries)
+	}
+	in.Reminders = ptr(true)
+	if got, err := w.svc.Change(t.Context(), sam, c.Slug, in); err != nil || got.RemindersOff {
+		t.Fatalf("put back = %+v, %v", got, err)
+	}
+
+	out := w.add(t, customers.Input{Name: "Juniper Ridge Veterinary", Email: "billing@juniper.example", Reminders: ptr(false)})
+	if stored := w.stored(t, out.ID); !stored.RemindersOff {
+		t.Errorf("added left out = %+v", stored)
 	}
 }
 

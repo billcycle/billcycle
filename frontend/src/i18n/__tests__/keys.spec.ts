@@ -158,6 +158,7 @@ describe("the words", () => {
     "language",
     "tax_exempt",
     "exemption_certificate",
+    "reminders",
   ])("customers.fields.%s, which a change on a customer's activity names, has words in English", (field) => {
     expect(typeof words(`customers.fields.${field}`)).toBe("string");
   });

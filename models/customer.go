@@ -94,6 +94,13 @@ type Customer struct {
 	TaxExempt            bool   `gorm:"column:tax_exempt;not null;default:false"`
 	ExemptionCertificate string `gorm:"column:exemption_certificate;size:64;not null;default:''"`
 	ExemptionExpires     string `gorm:"column:exemption_expires;size:10;not null;default:''"`
+	// RemindersOff leaves the customer out of reminders: none of their
+	// invoices is reminded of, whatever Settings › Late fees says. The column
+	// says what is turned off, so that every customer from before it, and
+	// one added with nothing said about it, is reminded; a column defaulting
+	// to true would be turned on again by GORM, which leaves a false with a
+	// default out of an insert.
+	RemindersOff bool `gorm:"column:reminders_off;not null;default:false"`
 }
 
 // TableName is the customers table.

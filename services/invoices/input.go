@@ -42,6 +42,9 @@ type Input struct {
 	Note      string
 	TermsText string
 	Lines     []LineInput
+	// Reminders keeps the invoice in reminders, or leaves it out. Nil leaves
+	// a draft's as it is, and puts a new one in.
+	Reminders *bool
 }
 
 // LineInput is one line as the editor sends it.
@@ -142,6 +145,9 @@ func tidy(in Input) (draft, error) {
 	}
 	if inv.TermsText, err = paragraphs("terms_text", in.TermsText); err != nil {
 		return draft{}, err
+	}
+	if in.Reminders != nil {
+		inv.RemindersOff = !*in.Reminders
 	}
 	if len(in.Lines) > maxLines {
 		return draft{}, invalid("lines", "An invoice can have %d lines at most.", maxLines)

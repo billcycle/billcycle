@@ -39,6 +39,8 @@ export interface Customer {
   tax_exempt: boolean;
   exemption_certificate: string;
   exemption_expires: string;
+  // Whether their invoices are reminded of, on the days Settings › Late fees sets; false once they are left out.
+  reminders: boolean;
   // What they pay today, as their address and Settings › Taxes have it: on a customer read alone, not in a list.
   tax?: Tax;
 }
@@ -64,6 +66,8 @@ export interface CustomerForm {
   tax_exempt: boolean;
   exemption_certificate: string;
   exemption_expires: string;
+  // Left out, a customer's stays as it is, and a new one is reminded.
+  reminders?: boolean;
 }
 
 // Counts are how many customers each tab of the list holds, whatever the search.

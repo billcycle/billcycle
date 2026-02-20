@@ -54,6 +54,9 @@ type Input struct {
 	Exempt      bool
 	Certificate string
 	Expires     string
+	// Reminders keeps the customer's invoices in reminders, or leaves them
+	// all out. Nil leaves a customer's as it is, and puts a new one in.
+	Reminders *bool
 }
 
 // Address is where a customer is, as invoices print it.
@@ -147,6 +150,9 @@ func (s *Service) fill(c *models.Customer, in Input, isNew bool) error {
 	c.Region, c.Postcode, c.Country = where.Region, where.Postcode, where.Country
 	c.TermsDays, c.Currency, c.Language = terms, currency, language
 	c.TaxExempt, c.ExemptionCertificate, c.ExemptionExpires = in.Exempt, certificate, expires
+	if in.Reminders != nil {
+		c.RemindersOff = !*in.Reminders
+	}
 	return nil
 }
 
