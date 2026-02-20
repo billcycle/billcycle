@@ -68,11 +68,13 @@ type Schedule struct {
 	Every time.Duration
 }
 
-// Workers are the workers Settings › Server lists, in its order.
+// Workers are the workers Settings › Server lists, in its order: those that
+// run once a day first, and the clean-up last, as the page is drawn.
 var Workers = []Schedule{
+	{Name: jobs.Reminders, Every: invoices.RemindDaily},
 	{Name: jobs.Mail, Every: mail.Poll},
-	{Name: jobs.Cleanup, Every: staff.SweepEvery},
 	{Name: jobs.Sending, Every: invoices.ScheduleEvery},
+	{Name: jobs.Cleanup, Every: staff.SweepEvery},
 }
 
 // Mailer says whether the outbox is held for want of a mail server, or an
@@ -178,6 +180,9 @@ type Worker struct {
 	// Late is a worker that has not run for far longer than it should, as a
 	// worker stopped by a fault would not.
 	Late bool
+	// Count is how many things its last run that did its work did, for a
+	// worker that counts them: the reminders sent. Zero for the others.
+	Count int
 }
 
 // Environment is what the server's environment set, which the server reads
@@ -317,7 +322,7 @@ func (s *Service) workers(runs map[string]models.JobRun, now time.Time) []Worker
 		since := s.opts.StartedAt
 		if run, ok := runs[sched.Name]; ok {
 			w.LastRunAt = new(run.LastRunAt)
-			w.FailingSince, w.Problem = run.FailingSince, run.Problem
+			w.FailingSince, w.Problem, w.Count = run.FailingSince, run.Problem, run.LastCount
 			if run.LastRunAt.After(since) {
 				since = run.LastRunAt
 			}

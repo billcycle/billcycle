@@ -66,10 +66,22 @@ const (
 	// block). Its subject is params subject; default_subject is the one it
 	// offers.
 	TemplateInvoice = "invoice"
+	// TemplateReminder asks for an invoice to be paid before it is due:
+	// params customer, first, number, title, due (as the business writes a
+	// day), due_long (as a letter writes it), days (how many until it is
+	// due, as text), tomorrow (whether that is one), amount and link (not
+	// kept).
+	TemplateReminder = "reminder"
+	// TemplateOverdue asks for an invoice to be paid after it was due:
+	// params customer, first, number, title, due, due_full (with its year,
+	// as a letter writes a day past), due_short (as a subject writes it),
+	// days (how many since, as text), yesterday (whether that is one),
+	// amount and link (not kept).
+	TemplateOverdue = "overdue"
 )
 
 // templates are every template, for the renderer to parse at startup.
-var templates = []string{TemplateTest, TemplatePasswordReset, TemplateInvoice}
+var templates = []string{TemplateTest, TemplatePasswordReset, TemplateInvoice, TemplateReminder, TemplateOverdue}
 
 // secretParams are each template's params that open something, which are
 // not kept with the email: only the outbox holds them, sealed, while the
@@ -77,6 +89,8 @@ var templates = []string{TemplateTest, TemplatePasswordReset, TemplateInvoice}
 var secretParams = map[string][]string{
 	TemplatePasswordReset: {"link"},
 	TemplateInvoice:       {"link"},
+	TemplateReminder:      {"link"},
+	TemplateOverdue:       {"link"},
 }
 
 // standIn is what a param that opened something says in an email shown

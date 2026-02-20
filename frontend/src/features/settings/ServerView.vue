@@ -27,7 +27,7 @@ import { startSentence } from "@/utils/words";
 // milestones that build them, as admin's own address joins the environment with its listener (ADMIN_ADDR).
 const CHECK_EVERY = 60_000;
 const ENGINES = ["sqlite", "postgres", "mysql", "mariadb"];
-const JOBS = ["mail", "cleanup", "sending"];
+const JOBS = ["reminders", "mail", "sending", "cleanup"];
 const LEVELS = ["debug", "info", "warn", "error"];
 const FORS = ["1h", "24h", "until_changed"];
 // The variables that say where the database is, by engine: SQLite needs only its file.
@@ -193,6 +193,8 @@ function job(w: ServerWorker, r: ServerReport): Job {
     out.result = r.mail.last_subject
       ? t("server.sent", { subject: r.mail.last_subject })
       : t("server.nothingSentShort");
+  } else if (w.name === "reminders") {
+    out.result = t("server.jobs.reminders.result", w.count);
   } else {
     out.result = t("server.done");
   }

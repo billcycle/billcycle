@@ -300,6 +300,30 @@ describe("what happened with a customer", () => {
     vi.useRealTimers();
   });
 
+  it("says a reminder by the invoice's number and what it is for, in amber once the invoice was overdue", () => {
+    const system = { actor_kind: "system" as const, actor_name: "BillCycle" };
+    const wrapper = mount(CustomerActivity, {
+      props: {
+        entries: [
+          entry(2, "invoices.reminded", {
+            ...system,
+            details: { number: "INV-2026-0003", title: "Front desk refresh", step: "after", days: 3 },
+          }),
+          entry(1, "invoices.reminded", { ...system, details: { number: "INV-2026-0003", step: "before", days: 3 } }),
+        ],
+      },
+    });
+    const items = wrapper.findAll("li");
+    const said = (li: (typeof items)[number]): string =>
+      li.text().replace(li.find(".when").text(), "").replace(/\s+/g, " ").trim();
+    expect(items.map(said)).toEqual([
+      "BillCycle sent a reminder for INV-2026-0003, Front desk refresh",
+      "BillCycle sent a reminder for INV-2026-0003",
+    ]);
+    expect(items.map((li) => li.classes().join(" "))).toEqual(["warn", ""]);
+    expect(items[0]!.get("b").text()).toBe("BillCycle");
+  });
+
   it("says a change that names no fields, and a note entry without its note, with what it has", () => {
     const wrapper = mount(CustomerActivity, {
       props: { entries: [entry(2, "customers.note_added", { details: { note: 12 } }), entry(1, "customers.changed")] },

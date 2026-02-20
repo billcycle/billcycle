@@ -9,8 +9,9 @@ import { startSentence } from "@/utils/words";
 
 // What happened with a customer, newest first, as a line each with when under it: who did it, in bold for a member of
 // staff or BillCycle itself and plainly for the customer, and what they did. The dot beside an entry is green for one
-// that adds or brings back, amber for one that takes away or calls off a send, blue for an invoice sent or scheduled
-// to be, and red for one voided, which cannot be undone, or a send that could not be made. A draft invoice is said by
+// that adds or brings back, amber for one that takes away or calls off a send, or a reminder after the due date, blue
+// for an invoice sent or scheduled to be, and red for one voided, which cannot be undone, or a send that could not be
+// made. A draft invoice is said by
 // what it comes to, and a sent one by its number; each by what it is for when it says. A send later is said by when it
 // goes, as a day and a time where the business is.
 defineProps<{ entries: Entry[] }>();
@@ -30,6 +31,10 @@ const TONES: Record<string, string> = {
 };
 
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
+
+// tone is an entry's dot, by its action; a reminder's is amber once the invoice was overdue, as on its History card.
+const tone = (e: Entry): string =>
+  e.action === "invoices.reminded" ? (e.details.step === "after" ? "warn" : "") : (TONES[e.action] ?? "");
 
 // fields are the fields a change names, in the words' order of them: "name, address and terms".
 function fields(e: Entry): string {
@@ -67,7 +72,7 @@ function keypath(e: Entry): string {
 
 <template>
   <ul class="bc-tl">
-    <li v-for="e in entries" :key="e.id" :class="TONES[e.action]">
+    <li v-for="e in entries" :key="e.id" :class="tone(e)">
       <I18nT :keypath="keypath(e)" scope="global">
         <template #who>
           <template v-if="e.actor_kind === 'customer'">{{ e.actor_name }}</template>

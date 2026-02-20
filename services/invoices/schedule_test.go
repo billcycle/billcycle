@@ -16,6 +16,7 @@ package invoices_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -571,12 +572,19 @@ func TestSendDueGoesOnPastTrouble(t *testing.T) {
 	}
 }
 
-// fakeRuns passes on what each look recorded.
+// fakeRuns passes on what each look recorded, and says no worker has run
+// before.
 type fakeRuns struct{ got chan string }
 
 func (f fakeRuns) Done(_ context.Context, name string) { f.got <- "done " + name }
+func (f fakeRuns) Counted(_ context.Context, name string, n int) {
+	f.got <- fmt.Sprintf("counted %s: %d", name, n)
+}
 func (f fakeRuns) Failed(_ context.Context, name string, problem error) {
 	f.got <- "failed " + name + ": " + problem.Error()
+}
+func (fakeRuns) Last(context.Context, string) (models.JobRun, bool, error) {
+	return models.JobRun{}, false, nil
 }
 
 // Each look for sends that are due is recorded for Settings › Server: done

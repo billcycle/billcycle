@@ -460,6 +460,7 @@ export const en = {
         scheduled: "{who} scheduled an invoice for {total} to be sent {when}",
         unscheduled: "{who} cancelled sending an invoice for {total}",
         not_sent: "{who} could not send an invoice for {total} as scheduled",
+        reminded: "{who} sent a reminder for {number}",
       },
       invoicesTitled: {
         draft_made: "{who} drafted “{title}”, an invoice for {total}",
@@ -470,6 +471,7 @@ export const en = {
         scheduled: "{who} scheduled “{title}”, an invoice for {total}, to be sent {when}",
         unscheduled: "{who} cancelled sending “{title}”, an invoice for {total}",
         not_sent: "{who} could not send “{title}”, an invoice for {total}, as scheduled",
+        reminded: "{who} sent a reminder for {number}, {title}",
       },
       // An action these words do not know yet, by its name.
       other: "{who}: {action}",
@@ -909,6 +911,9 @@ export const en = {
       viewed: "Viewed by {who}",
       voided: "Voided by {who}: {why}",
       link_renewed: "Fresh link sent to {email}",
+      // A reminder sent, by how long until the invoice was due, or how long since: "Reminder sent: 3 days overdue".
+      remindedBefore: "Reminder sent: due in {n} days | Reminder sent: due tomorrow | Reminder sent: due in {n} days",
+      remindedAfter: "Reminder sent: {n} days overdue | Reminder sent: 1 day overdue | Reminder sent: {n} days overdue",
       // Whom it went to, by the first address: "billing@kestrel.example and 1 other".
       toMore: "{first} and {n} others | {first} and {n} other | {first} and {n} others",
     },
@@ -1435,10 +1440,14 @@ export const en = {
     // Each kind of email, as a row says it and as the Kind filter offers it.
     kinds: {
       invoice: "Invoice",
+      reminder: "Reminder",
+      overdue: "Overdue reminder",
       password_reset: "Password reset",
     },
+    // The Kind filter's reminders are both kinds, before the due date and after.
     kindsOffered: {
       invoice: "Invoices",
+      reminders: "Reminders",
       password_reset: "Password resets",
     },
     when: "When",
@@ -1470,6 +1479,8 @@ export const en = {
     // Sent's warning, about the latest failure nobody has dealt with: its kind, then who it went to and when.
     failedKinds: {
       invoice: "An invoice could not be delivered.",
+      reminder: "A reminder could not be delivered.",
+      overdue: "A reminder could not be delivered.",
       password_reset: "A password reset could not be delivered.",
     },
     failedKind: "An email could not be delivered.",
@@ -1657,6 +1668,7 @@ export const en = {
         scheduled: "scheduled an invoice for {customer} to be sent",
         unscheduled: "cancelled sending an invoice for {customer}",
         not_sent: "could not send an invoice for {customer} as scheduled",
+        reminded: "reminded {customer} to pay invoice {number}",
       },
       // A product is named as it is now, and called a product where its name alone could read as something else:
       // "added the product IT support".
@@ -1715,6 +1727,9 @@ export const en = {
       sends: "Sends {when}",
       wasToSend: "Was to be sent {when}",
       scheduledBy: "Scheduled by {name}",
+      // When a reminder went, as Settings › Late fees sets the days: "3 days after the due date".
+      daysBefore: "{n} days before the due date | {n} day before the due date | {n} days before the due date",
+      daysAfter: "{n} days after the due date | {n} day after the due date | {n} days after the due date",
     },
     // The kinds of document numbered, as a raise names them.
     numberKinds: {
@@ -1977,6 +1992,13 @@ export const en = {
       sending: {
         name: "Scheduled sends",
         what: "Sends the invoices scheduled to be sent later, when their time comes. Every minute.",
+      },
+      // The time is where the business is, as Settings › General sets it.
+      reminders: {
+        name: "Reminders",
+        what: "Sends reminders, as Late fees sets them. Daily at 7:00 AM.",
+        // What its last run did, by how many invoices it reminded.
+        result: "No reminders due | {n} reminder sent | {n} reminders sent",
       },
     },
     lastRun: "Last run",

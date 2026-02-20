@@ -39,6 +39,26 @@ func TestWriteDay(t *testing.T) {
 	}
 }
 
+// A day in the past, with its year, and a day short, as a subject writes it.
+func TestFullAndMonthDay(t *testing.T) {
+	tests := []struct{ day, full, short string }{
+		{"2026-11-14", "November 14, 2026", "Nov 14"},
+		{"2027-01-01", "January 1, 2027", "Jan 1"},
+		{"", "", ""},
+		{"soon", "soon", "soon"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.day, func(t *testing.T) {
+			if got := utils.FullDay(tt.day); got != tt.full {
+				t.Errorf("FullDay(%q) = %q, want %q", tt.day, got, tt.full)
+			}
+			if got := utils.MonthDay(tt.day); got != tt.short {
+				t.Errorf("MonthDay(%q) = %q, want %q", tt.day, got, tt.short)
+			}
+		})
+	}
+}
+
 func TestLongDay(t *testing.T) {
 	tests := []struct{ day, want string }{
 		{"2026-12-22", "Tuesday, December 22"},

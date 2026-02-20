@@ -68,6 +68,9 @@ const (
 	ActionScheduled   = "invoices.scheduled"
 	ActionUnscheduled = "invoices.unscheduled"
 	ActionNotSent     = "invoices.not_sent"
+	// ActionReminded is an invoice's customer reminded to pay it, before it
+	// is due or after, by BillCycle as Settings › Late fees sets it.
+	ActionReminded = "invoices.reminded"
 )
 
 // Settings is where the service reads the business's rules: how tax is
@@ -130,18 +133,23 @@ type Sending struct {
 	Customers Customers
 }
 
-// Runs keeps how the worker that makes scheduled sends fared at each look,
-// for Settings › Server (services/jobs).
+// Runs keeps how the workers that make scheduled sends and send reminders
+// fared at each run, for Settings › Server, and says how the last went, which
+// is how the reminders worker knows the day's reminders went (services/jobs).
 type Runs interface {
 	Done(ctx context.Context, name string)
+	Counted(ctx context.Context, name string, n int)
 	Failed(ctx context.Context, name string, problem error)
+	Last(ctx context.Context, name string) (models.JobRun, bool, error)
 }
 
 // Options configure the service.
 type Options struct {
 	// Now is the clock; nil means db.Now, the time in UTC.
 	Now func() time.Time
-	// Runs records each look for scheduled sends; nil records nothing.
+	// Runs records each run of the workers; nil records nothing, and leaves
+	// the reminders worker nothing to say the day's reminders went but its
+	// own memory.
 	Runs Runs
 }
 

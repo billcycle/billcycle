@@ -279,6 +279,25 @@ export function useEntryWords() {
           parts.push(t("activity.detail.to", { to: and(strings(d.to)) }));
         }
         break;
+      // A reminder: when it went, as Settings › Late fees sets the days; what the invoice is for, and what it comes to;
+      // and to whom.
+      case "invoices.reminded": {
+        const n = count(d.days);
+        if (n) {
+          parts.push(t(d.step === "after" ? "activity.detail.daysAfter" : "activity.detail.daysBefore", n));
+        }
+        if (text(d.title)) {
+          parts.push(t("activity.detail.title", { title: text(d.title) }));
+        }
+        const sums = totals(e);
+        if (sums) {
+          parts.push(sums.total);
+        }
+        if (strings(d.to).length > 0) {
+          parts.push(t("activity.detail.to", { to: and(strings(d.to)) }));
+        }
+        break;
+      }
       // Which address's link the customer opened the invoice by, or had a fresh one sent to. Someone known only by that
       // address is already named by it, so it is not said twice.
       case "invoices.viewed":

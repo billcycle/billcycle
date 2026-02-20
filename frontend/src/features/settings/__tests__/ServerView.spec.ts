@@ -75,12 +75,13 @@ function view(change: Record<string, Partial<Setting>> = {}, debugEndsAt: string
 
 const worker = (name: string, more: Partial<ServerWorker> = {}): ServerWorker => ({
   name,
-  every_seconds: { mail: 10, sending: 60 }[name] ?? 3600,
+  every_seconds: { mail: 10, sending: 60, reminders: 86_400 }[name] ?? 3600,
   state: "ok",
-  last_run_at: name === "mail" ? at(7, 16, 59) : at(7, 16, 0),
+  last_run_at: { mail: at(7, 16, 59), reminders: at(7, 7, 0) }[name] ?? at(7, 16, 0),
   failing_since: null,
   problem: "",
   late: false,
+  count: name === "reminders" ? 3 : 0,
   ...more,
 });
 
@@ -108,7 +109,7 @@ function report(more: Partial<ServerReport> = {}): ServerReport {
       last_subject: "Choose a new password for BillCycle",
       queued: 0,
     },
-    workers: [worker("mail"), worker("cleanup"), worker("sending")],
+    workers: [worker("reminders"), worker("mail"), worker("sending"), worker("cleanup")],
     environment: {
       addr: "0.0.0.0:8080",
       public_url: "https://billing.harborpine.example",
@@ -210,9 +211,10 @@ describe("Settings › Server", () => {
       "Mail | Last sent today, 9:31 AM. | Running",
     ]);
     expect(items(w, "Workers")).toEqual([
+      "Reminders | Sends reminders, as Late fees sets them. Daily at 7:00 AM. | Last run today, 7:00 AM | 3 reminders sent",
       "Mail | Sends what is in the outbox, and tries again when the server is down. Every 10 seconds. | Last run today, 4:59 PM | Sent: Choose a new password for BillCycle",
-      "Clean-up | Removes expired password reset links and sessions. Every hour. | Last run today, 4:00 PM | Done",
       "Scheduled sends | Sends the invoices scheduled to be sent later, when their time comes. Every minute. | Last run today, 4:00 PM | Done",
+      "Clean-up | Removes expired password reset links and sessions. Every hour. | Last run today, 4:00 PM | Done",
     ]);
     expect(w.find(".alert-danger").exists()).toBe(false);
     expect(dot(w, "Server").classes()).toContain("ok");
@@ -305,6 +307,24 @@ describe("Settings › Server", () => {
     );
     expect(row(w, "Development stand-ins").get<HTMLInputElement>("input").element.value).toBe("MAIL_SENDER=log");
     expect(source(w, "Database")).toBe("DB_DRIVER DB_NAME Set in the server's environment, so it is changed there");
+  });
+
+  it("says how many invoices the reminders' last run reminded, and when none were due", async () => {
+    const w = await open(
+      admin,
+      report({
+        workers: [
+          worker("reminders", { count: 1 }),
+          worker("reminders", { count: 0 }),
+          worker("reminders", { last_run_at: null, count: 0 }),
+        ],
+      }),
+    );
+    expect(items(w, "Workers")).toEqual([
+      "Reminders | Sends reminders, as Late fees sets them. Daily at 7:00 AM. | Last run today, 7:00 AM | 1 reminder sent",
+      "Reminders | Sends reminders, as Late fees sets them. Daily at 7:00 AM. | Last run today, 7:00 AM | No reminders due",
+      "Reminders | Sends reminders, as Late fees sets them. Daily at 7:00 AM. | Not run yet",
+    ]);
   });
 
   it("checks again at Check now, and every minute on its own", async () => {

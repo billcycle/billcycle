@@ -50,6 +50,9 @@ const (
 	// Sending sends the invoices scheduled to be sent later as they fall
 	// due (services/invoices).
 	Sending = "sending"
+	// Reminders sends the reminders that ask for payment, once a day
+	// (services/invoices).
+	Reminders = "reminders"
 )
 
 // maxProblem is the most of what went wrong that is kept: enough for any
@@ -92,6 +95,13 @@ func (r *Runs) Done(ctx context.Context, name string) {
 	r.record(ctx, name, map[string]any{"last_run_at": r.now(), "failing_since": nil, "problem": ""})
 }
 
+// Counted records a run that did its work, and how many things it did,
+// which the page says: the reminders sent. It ends any trouble the worker
+// was in, as Done does.
+func (r *Runs) Counted(ctx context.Context, name string, n int) {
+	r.record(ctx, name, map[string]any{"last_run_at": r.now(), "failing_since": nil, "problem": "", "last_count": n})
+}
+
 // Failed records a run that met trouble it will try again, and what went
 // wrong (problem). The trouble is taken to have begun at the first run that
 // met it, which a run after keeps.
@@ -102,6 +112,18 @@ func (r *Runs) Failed(ctx context.Context, name string, problem error) {
 		"failing_since": gorm.Expr("COALESCE(failing_since, ?)", now),
 		"problem":       utils.Truncate(problem.Error(), maxProblem),
 	})
+}
+
+// Last is how the worker named name last fared, and false when it has not
+// run yet, on any instance: what a worker that runs once a day reads to know
+// whether it has run today.
+func (r *Runs) Last(ctx context.Context, name string) (models.JobRun, bool, error) {
+	var row models.JobRun
+	err := r.db.WithContext(ctx).Where("name = ?", name).Limit(1).Find(&row).Error
+	if err != nil {
+		return models.JobRun{}, false, fmt.Errorf("read the %s worker's last run: %w", name, err)
+	}
+	return row, row.Name != "", nil
 }
 
 // All is how each worker last fared, by name. A worker that has not run yet,

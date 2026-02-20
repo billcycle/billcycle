@@ -440,6 +440,7 @@ func runContext(ctx context.Context) error {
 	workers.Go(func() { staffService.Run(workCtx) })
 	workers.Go(func() { mailer.Run(workCtx) })
 	workers.Go(func() { invoiceService.RunScheduled(workCtx) })
+	workers.Go(func() { invoiceService.RunReminders(workCtx) })
 
 	return serve(ctx, newServer(cfg, r), cfg, log)
 }

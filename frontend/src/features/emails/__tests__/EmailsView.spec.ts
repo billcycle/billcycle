@@ -164,6 +164,13 @@ const lists = () =>
     .map(([input]) => new URL(String(input), "http://billcycle.test"))
     .filter((url) => url.pathname === "/api/v1/admin/emails" && !isLatest(url.searchParams))
     .map((url) => Object.fromEntries(url.searchParams));
+// kindsAsked are the kinds the last list asked for, each given once.
+const kindsAsked = () =>
+  fetchMock.mock.calls
+    .map(([input]) => new URL(String(input), "http://billcycle.test"))
+    .filter((url) => url.pathname === "/api/v1/admin/emails" && !isLatest(url.searchParams))
+    .at(-1)
+    ?.searchParams.getAll("template");
 // latests is how many times Sent has read the latest failure.
 const latests = () =>
   fetchMock.mock.calls.filter(([input]) => isLatest(new URL(String(input), "http://billcycle.test").searchParams))
@@ -268,7 +275,7 @@ describe("Emails", () => {
       { label: "Outbox", count: "1", href: "/emails?status=queued", current: false },
       { label: "Failed", count: "1", href: "/emails?status=failed", current: false },
     ]);
-    expect(options(w, "Kind")).toEqual(["Every kind", "Invoices", "Password resets"]);
+    expect(options(w, "Kind")).toEqual(["Every kind", "Invoices", "Reminders", "Password resets"]);
     expect(options(w, "When")).toEqual(["Last 30 days", "Last 7 days", "This year", "Any time"]);
     expect(rows(w)).toEqual([
       [
@@ -324,6 +331,23 @@ describe("Emails", () => {
     await w.get('select[aria-label="Kind"]').setValue("invoice");
     await flushPromises();
     expect(lists().at(-1)).toEqual({ template: "invoice", since: ago(30), limit: "50", offset: "0" });
+  });
+
+  it("names each reminder by its kind, and lists both kinds under Reminders", async () => {
+    serve(
+      page([
+        email(9, { template: "reminder", subject: "Payment reminder: due in 3 days" }),
+        email(8, { template: "overdue", subject: "Overdue: invoice was due Nov 24" }),
+      ]),
+    );
+    const w = await open();
+    expect(rows(w).map((r) => r[2])).toEqual(["Reminder · Dec 2, 9:12 AM", "Overdue reminder · Dec 2, 9:12 AM"]);
+    await w.get('select[aria-label="Kind"]').setValue("reminders");
+    await flushPromises();
+    expect(kindsAsked()).toEqual(["reminder", "overdue"]);
+    await w.get('select[aria-label="Kind"]').setValue("");
+    await flushPromises();
+    expect(kindsAsked()).toEqual([]);
   });
 
   it("says when nothing waits in the outbox", async () => {

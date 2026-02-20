@@ -25,15 +25,16 @@ import (
 
 // getEmails lists the emails, the newest first. status is queued (the
 // Outbox), failed (the failures nobody has dealt with yet), or left out for
-// every one (Sent); template is one kind; q is found in the subject, the
-// address, the name it went to or the customer's; since is the earliest
-// an email was queued, such as 2026-11-07T05:00:00Z, which the page works
-// out in the business's time zone. With the page come each tab's count and
-// whether the outbox is held.
+// every one (Sent); template is a kind, given once for each kind listed, as
+// the reminders before and after the due date are; q is found in the
+// subject, the address, the name it went to or the customer's; since is the
+// earliest an email was queued, such as 2026-11-07T05:00:00Z, which the page
+// works out in the business's time zone. With the page come each tab's count
+// and whether the outbox is held.
 func (h *Handler) getEmails(c *gin.Context) {
 	limit, offset := response.PageParams(c)
 	opts := mail.ListOptions{
-		Status: c.Query("status"), Template: c.Query("template"), Query: c.Query("q"), Limit: limit, Offset: offset,
+		Status: c.Query("status"), Templates: c.QueryArray("template"), Query: c.Query("q"), Limit: limit, Offset: offset,
 	}
 	if raw := c.Query("since"); raw != "" {
 		since, err := time.Parse(time.RFC3339, raw)

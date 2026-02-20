@@ -155,7 +155,7 @@ export interface ServerReport {
   health: Record<string, Health>;
 }
 
-// ServerWorker is how one worker last fared. Its name is mail or cleanup.
+// ServerWorker is how one worker last fared. Its name is reminders, mail, sending or cleanup.
 export interface ServerWorker {
   name: string;
   every_seconds: number;
@@ -165,6 +165,8 @@ export interface ServerWorker {
   problem: string;
   // It has not run for far longer than it should.
   late: boolean;
+  // How many things its last run did, for a worker that counts them: the invoices reminded. Zero for the others.
+  count: number;
 }
 
 export function getSettings(signal?: AbortSignal): Promise<Settings> {
