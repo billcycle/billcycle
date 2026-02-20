@@ -77,6 +77,7 @@ release notes from pull request labels, not here.
 * [ENHANCEMENT] Signing in, setup and the system's own pages end as drawn, with the business's name and how to reach it or which BillCycle runs, and a single button for the colour mode. Staff sign-in says whose billing it is, admin's rail ends with the version, and admin's account menu holds the colour mode.
 * [ENHANCEMENT] Settings › Server lists the reminders' worker, with how many reminders its last run sent.
 * [ENHANCEMENT] Emails says which emails are reminders, and its Kind filter finds them.
+* [ENHANCEMENT] Resending a failed invoice email to another address puts that address in place of the one that failed among those the invoice goes to, so that its reminders go there too.
 
 ## 0.1.0 / 2026-12-07
 

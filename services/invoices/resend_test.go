@@ -75,7 +75,9 @@ func (w *world) email(t *testing.T, id uint64) mailed {
 
 // A failed invoice email is sent again to the address given, with a fresh
 // link, saying what it said; it is marked sent again, and the trail says the
-// invoice was. Where the customer's invoices go stays as it was.
+// invoice was. The address goes in place of the failed one among those the
+// invoice goes to, which its reminders follow; where the customer's invoices
+// go stays as it was.
 func TestResendSendsAFailedEmailAgain(t *testing.T) {
 	w := newWorld(t)
 	c, sent, failed := w.bounced(t)
@@ -110,6 +112,61 @@ func TestResendSendsAFailedEmailAgain(t *testing.T) {
 	}
 	if !slices.Equal(kestrel.SendTo, []string{"billing@kestrel.example"}) {
 		t.Fatalf("Kestrel Law's invoices go to %q", kestrel.SendTo)
+	}
+	if got := w.sendTo(t, sent.Invoice.ID); !slices.Equal(got, []string{"ap@kestrel.example"}) {
+		t.Fatalf("the invoice goes to %q", got)
+	}
+}
+
+// sendTo is where the invoice with id goes, as it is kept.
+func (w *world) sendTo(t *testing.T, id uint64) []string {
+	t.Helper()
+	var inv models.Invoice
+	if err := w.db.Take(&inv, id).Error; err != nil {
+		t.Fatal(err)
+	}
+	return inv.SendTo
+}
+
+// Sent again elsewhere, a failed email's address is put in place of the one
+// that failed among the invoice's, keeping its place, or taken away when the
+// invoice goes to the new one already; sent where it failed, or for an
+// address the invoice was only sent again to, the invoice's stay as they were.
+func TestResendPutsTheAddressInPlaceOnTheInvoice(t *testing.T) {
+	tests := []struct {
+		name   string
+		sendTo []string
+		failed string
+		to     string
+		want   []string
+	}{
+		{"in its place", []string{"billing@kestrel.example", "nora@kestrel.example"}, "billing@kestrel.example",
+			"ap@kestrel.example", []string{"ap@kestrel.example", "nora@kestrel.example"}},
+		{"one it goes to already", []string{"billing@kestrel.example", "nora@kestrel.example"}, "billing@kestrel.example",
+			"NORA@kestrel.example", []string{"nora@kestrel.example"}},
+		{"where it failed", []string{"billing@kestrel.example"}, "billing@kestrel.example", "Billing@Kestrel.example",
+			[]string{"billing@kestrel.example"}},
+		{"one it was only sent again to", []string{"billing@kestrel.example"}, "old@kestrel.example",
+			"ap@kestrel.example", []string{"billing@kestrel.example"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			_, sent, failed := w.bounced(t)
+			if err := w.db.Model(&models.Invoice{}).Where("id = ?", sent.Invoice.ID).
+				Update("send_to", said(t, tt.sendTo)).Error; err != nil {
+				t.Fatal(err)
+			}
+			if err := w.db.Model(&models.Email{}).Where("id = ?", failed.ID).Update("to_address", tt.failed).Error; err != nil {
+				t.Fatal(err)
+			}
+			if _, err := w.svc.Resend(t.Context(), sam, failed.ID, tt.to, false); err != nil {
+				t.Fatal(err)
+			}
+			if got := w.sendTo(t, sent.Invoice.ID); !slices.Equal(got, tt.want) {
+				t.Fatalf("the invoice goes to %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 
@@ -223,7 +280,7 @@ func TestResendRefuses(t *testing.T) {
 // Each statement sending a failed email again makes, failed in turn, is an
 // error that says what was being done, and leaves everything as it was: the
 // email is not marked sent again without the email that sends it, nor the
-// customer's invoices sent elsewhere without it.
+// invoice or the customer's invoices sent elsewhere without it.
 func TestEveryResendStatementThatFailsChangesNothing(t *testing.T) {
 	op := func(o testsupport.Op, table string, after int) testsupport.Fault {
 		return testsupport.Fault{Op: o, Table: table, After: after}
@@ -236,6 +293,7 @@ func TestEveryResendStatementThatFailsChangesNothing(t *testing.T) {
 		{"locking the email", op(testsupport.Query, "emails", 0), "read email %d: "},
 		{"finding its invoice", op(testsupport.Query, "invoices", 0), "find the invoice the email carried: "},
 		{"finding the customer", op(testsupport.Query, "customers", 0), "find the invoice's customer: "},
+		{"changing where the invoice goes", op(testsupport.Update, "invoices", 0), "change where the invoice goes: "},
 		{"reading where their invoices go", op(testsupport.Query, "customers", 1), "read the customer: "},
 		{"changing it", op(testsupport.Update, "customers", 0), "change where the customer's invoices go: "},
 		{"its entry", op(testsupport.Create, "activity", 0), "record customers.changed: "},
