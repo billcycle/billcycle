@@ -17,16 +17,19 @@ import "github.com/gin-gonic/gin"
 
 // RegisterRoutes adds the settings. see may read every one; billing may
 // change the business's own (Settings › General), how its invoices are
-// numbered and drawn (Settings › Invoices & quotes) and how it charges tax
-// (Settings › Taxes); providers may change how mail is sent (Settings ›
-// Sending mail), which decides where every email, a password reset link
-// among them, goes, and try it before saving; server may change how the
-// server logs (Settings › Server).
+// numbered and drawn (Settings › Invoices & quotes), how it charges tax
+// (Settings › Taxes) and when reminders go (Settings › Late fees);
+// providers may change how mail is sent (Settings › Sending mail), which
+// decides where every email, a password reset link among them, goes, and
+// try it before saving; server may change how the server logs (Settings ›
+// Server). A section's path is its name as an address writes it, with
+// hyphens: late_fees is /settings/late-fees.
 func RegisterRoutes(see, billing, providers, server *gin.RouterGroup, h *Handler) {
 	see.GET("/settings", h.getSettings)
 	billing.PATCH("/settings/general", h.patchGeneral)
 	billing.PATCH("/settings/invoicing", h.patchInvoicing)
 	billing.PATCH("/settings/taxes", h.patchTaxes)
+	billing.PATCH("/settings/late-fees", h.patchLateFees)
 	providers.PATCH("/settings/mail", h.patchMail)
 	providers.POST("/settings/mail/tests", h.postMailTests)
 	server.PATCH("/settings/server", h.patchServer)

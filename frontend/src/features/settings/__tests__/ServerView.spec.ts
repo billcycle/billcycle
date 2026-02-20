@@ -150,6 +150,7 @@ async function open(me: Staff = admin, r: ServerReport = report(), settings: Set
       { path: "/settings/general", name: "admin-settings-general", component: Blank },
       { path: "/settings/invoicing", name: "admin-settings-invoicing", component: Blank },
       { path: "/settings/taxes", name: "admin-settings-taxes", component: Blank },
+      { path: "/settings/late-fees", name: "admin-settings-late-fees", component: Blank },
       { path: "/settings/mail", name: "admin-settings-mail", component: Blank },
       { path: "/settings/team", name: "admin-settings-team", component: Blank },
       { path: "/settings/roles", name: "admin-settings-roles", component: Blank },
@@ -402,7 +403,7 @@ describe("Settings › Server", () => {
     answer("GET /api/v1/admin/server", () => json({ error: "Something went wrong.", code: "internal" }, 500));
     const router = createRouter({
       history: createMemoryHistory(),
-      routes: ["general", "invoicing", "taxes", "mail", "team", "roles", "server"].map((n) => ({
+      routes: ["general", "invoicing", "taxes", "late-fees", "mail", "team", "roles", "server"].map((n) => ({
         path: `/settings/${n}`,
         name: `admin-settings-${n}`,
         component: Blank,

@@ -229,6 +229,16 @@ export const adminRoutes: RouteRecordRaw[] = [
         },
       },
       {
+        path: "settings/late-fees",
+        name: "admin-settings-late-fees",
+        component: () => import("@/features/settings/LateFeesView.vue"),
+        meta: {
+          title: "settings.late_fees",
+          permission: "settings.read",
+          crumbs: [{ title: "settings.title", name: "admin-settings" }],
+        },
+      },
+      {
         path: "settings/mail",
         name: "admin-settings-mail",
         component: () => import("@/features/settings/MailView.vue"),

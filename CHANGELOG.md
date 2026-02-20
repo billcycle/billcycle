@@ -59,6 +59,7 @@ release notes from pull request labels, not here.
 * [FEATURE] An invoice's email carries its PDF, as Settings › Invoices & quotes says, or as Attach the PDF in the send window says for that email; a send scheduled for later keeps what its window said. See the message ends with the file it carried, by name and pages, which opens the PDF.
 * [FEATURE] Statement, on a customer's Invoices tab, opens their statement of account as a PDF: from the start of last month, what they owed then and each invoice since, with the balance after each; what they owe by how late it is; and which invoices are late, stamped overdue when any is.
 * [FEATURE] The invoices list has boxes for choosing several, or every one listed at once, and Download PDFs in the bar over them saves the PDFs of those sent in one zip, each under its file's name. A draft chosen beside them adds nothing, as it has no PDF yet.
+* [FEATURE] Settings › Late fees sets when payment reminders go: one before the due date, a day, three days or a week ahead, and up to three after it, by default 3, 7 and 14 days after.
 * [ENHANCEMENT] Emails' Sent tab says when an email could not be delivered, with Open to deal with it, and how many more wait on Failed.
 * [ENHANCEMENT] Emails finds an email by its customer as well as by its subject and address, and names the customer under each address.
 * [ENHANCEMENT] `MAIL_SENDER=log` refuses an address at `.invalid`, as a mail server would, so that a failed email can be tried in development.

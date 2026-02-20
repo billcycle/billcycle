@@ -22,6 +22,7 @@ function words(permissions: Permission[] = ["records.read", "customers.read", "s
       { path: "/settings/general", name: "admin-settings-general", component: Blank },
       { path: "/settings/invoicing", name: "admin-settings-invoicing", component: Blank },
       { path: "/settings/taxes", name: "admin-settings-taxes", component: Blank },
+      { path: "/settings/late-fees", name: "admin-settings-late-fees", component: Blank },
       { path: "/settings/mail", name: "admin-settings-mail", component: Blank },
       { path: "/settings/team", name: "admin-settings-team", component: Blank },
       { path: "/customers/:slug", name: "admin-customer", component: Blank },
@@ -208,9 +209,9 @@ describe("an entry in words", () => {
     ],
     [
       "a setting with no words yet, in a section with none",
-      entry(1, "settings.changed", { details: { section: "late_fees", changes: [setting("late_fee")] } }),
-      "changed the late_fee",
-      "Settings › late_fees",
+      entry(1, "settings.changed", { details: { section: "autopay", changes: [setting("retry_days")] } }),
+      "changed the retry_days",
+      "Settings › autopay",
     ],
     [
       "a test email sent",
@@ -693,8 +694,8 @@ describe("where an entry leads", () => {
       to: { name: "admin-settings-invoicing" },
     });
     // A section with no page yet is said by its name.
-    expect(w.where(entry(1, "settings.changed", { details: { section: "late_fees" } }))).toEqual({
-      label: "Settings › late_fees",
+    expect(w.where(entry(1, "settings.changed", { details: { section: "autopay" } }))).toEqual({
+      label: "Settings › autopay",
       to: null,
     });
     expect(w.where(entry(1, "counters.raised"))).toEqual({
@@ -717,6 +718,11 @@ describe("where an entry leads", () => {
     expect(w.where(entry(1, "settings.changed", { details: { section: "taxes" } }))).toEqual({
       label: "Settings › Taxes",
       to: { name: "admin-settings-taxes" },
+    });
+    // A section named with an underscore has its page named with a hyphen.
+    expect(w.where(entry(1, "settings.changed", { details: { section: "late_fees" } }))).toEqual({
+      label: "Settings › Late fees",
+      to: { name: "admin-settings-late-fees" },
     });
     expect(w.where(entry(1, "staff.added", { details: { via: "setup" } }))).toBeNull();
     expect(

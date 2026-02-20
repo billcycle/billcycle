@@ -340,8 +340,9 @@ export function useEntryWords() {
       to: session.can("settings.read") && router.hasRoute(name) ? { name } : null,
     });
     if (e.action === "settings.changed" && text(e.details.section)) {
+      // A section's page is named as its address is written, with hyphens: late_fees is admin-settings-late-fees.
       const name = text(e.details.section);
-      return page(`admin-settings-${name}`, section(name));
+      return page(`admin-settings-${name.replaceAll("_", "-")}`, section(name));
     }
     if (e.action === "mail.tested") {
       return page("admin-settings-mail", section("mail"));

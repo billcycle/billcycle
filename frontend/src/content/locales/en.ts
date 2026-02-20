@@ -1003,6 +1003,8 @@ export const en = {
     general: "General",
     invoicing: "Invoices & quotes",
     taxes: "Taxes",
+    // By the section's name, as Activity names a section that changed.
+    late_fees: "Late fees",
     mail: "Sending mail",
     team: "Team",
     roles: "Roles",
@@ -1387,6 +1389,29 @@ export const en = {
       no_rate: "None: no rate is set",
     },
   },
+  // Settings › Late fees: when reminders ask for payment. How to pay, and the late fee itself, join its words with them.
+  lateFees: {
+    sub: "Reminders before and after the due date.",
+    reminders: "Reminders",
+    remindersSub: "Emails that ask for payment, before and after the due date.",
+    before: "Before the due date",
+    beforeSwitch: "Remind before it is due",
+    howLong: "How long before",
+    daysBefore: "{n} day before | {n} days before",
+    noneBefore: "none before",
+    after: "After the due date",
+    afterHelp: "Then they stop, and the invoice waits for a person.",
+    afterLabel: "Reminder after the due date {n}",
+    days: "days",
+    // The days after the due date as a list: "3, 7, and 14 days after".
+    daysAfter: "{list} day after | {list} days after",
+    noneAfter: "none after",
+    optOut: "Opting out",
+    optOutHelp: "A customer, or a single invoice, can be left out of reminders, on its own page.",
+    onCustomer: "On the customer",
+    onInvoice: "on the invoice",
+    perEach: "Per customer and per invoice",
+  },
   // The foot of a list too long for one page.
   pager: {
     shown: "{from}–{to} of {total}",
@@ -1758,6 +1783,9 @@ export const en = {
       tax_rounding: "tax rounding",
       tax_show_rates: "rates on documents",
       tax_ask_certificate: "certificate asked of exempt customers",
+      remind_before: "reminder before the due date",
+      remind_before_days: "days before the due date for reminders",
+      remind_after: "days after the due date for reminders",
     },
     // More settings than a sentence names: "changed the business name, time zone and 3 more settings".
     moreSettings: "{n} more settings | {n} more setting | {n} more settings",
