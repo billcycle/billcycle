@@ -557,6 +557,24 @@ describe("an entry in words", () => {
       "reminded Harbor & Pine Dental to pay invoice INV-2026-0002",
       "1 day after the due date · To dana@harborpine.example",
     ],
+    [
+      "a reminder sent by hand on the due date",
+      entry(1, "invoices.reminded", {
+        customer: harbor,
+        details: { number: "INV-2026-0002", title: "", step: "before", days: 0, to: ["dana@harborpine.example"] },
+      }),
+      "reminded Harbor & Pine Dental to pay invoice INV-2026-0002",
+      "On the due date · To dana@harborpine.example",
+    ],
+    [
+      "a reminder after the due date that says it was on it",
+      entry(1, "invoices.reminded", {
+        customer: harbor,
+        details: { number: "INV-2026-0002", title: "", step: "after", days: 0, to: ["dana@harborpine.example"] },
+      }),
+      "reminded Harbor & Pine Dental to pay invoice INV-2026-0002",
+      "To dana@harborpine.example",
+    ],
     ["a reminder that records nothing more", entry(1, "invoices.reminded"), "reminded  to pay invoice ", ""],
     ["an invoice entry that records nothing more", entry(1, "invoices.sent_again"), "sent invoice  to  again", ""],
     ["a viewing that records no address", entry(1, "invoices.viewed"), "opened invoice  from its email", ""],

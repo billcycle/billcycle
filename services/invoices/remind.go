@@ -173,9 +173,7 @@ func (s *Service) remindedSince(ctx context.Context, from time.Time) (bool, erro
 // database, is left to the next run, and the others still go; the last such
 // trouble is returned.
 func (s *Service) RemindDue(ctx context.Context) (int, error) {
-	loc := s.zone()
-	now := s.now().In(loc)
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
+	today := s.midnight()
 	steps := remindersOn(s.settings.Current().LateFees, today)
 	if len(steps) == 0 {
 		return 0, nil
@@ -246,25 +244,20 @@ func (s *Service) remind(ctx context.Context, id uint64, steps map[string]remind
 		if c.ArchivedAt != nil || c.RemindersOff {
 			return nil
 		}
-		var n int64
-		if err := tx.WithContext(ctx).Model(&models.Activity{}).
-			Where("customer_id = ? AND action = ? AND subject_kind = ? AND subject_id = ? AND occurred_at >= ?",
-				c.ID, ActionReminded, models.SubjectInvoice, inv.ID, today.UTC()).
-			Count(&n).Error; err != nil {
-			return fmt.Errorf("find whether the invoice was reminded today: %w", err)
+		n, err := remindersSince(ctx, tx, &inv, today)
+		if err != nil {
+			return err
 		}
 		if n > 0 {
 			reminded = true
 			return nil
 		}
-		if err := s.queueReminder(ctx, tx, &inv, c, r, today.Format(time.DateOnly)); err != nil {
+		day := today.Format(time.DateOnly)
+		key := func(at int, _ models.DocumentLink) string { return fmt.Sprintf("reminder:%d:%s:%d", inv.ID, day, at) }
+		if err := s.queueReminder(ctx, tx, &inv, c, r, key); err != nil {
 			return err
 		}
-		ds := details(inv)
-		ds["number"], ds["step"], ds["days"], ds["to"] = *inv.Number, r.step, r.days, inv.SendTo
-		if err := audit.Record(ctx, tx, s.now(), audit.Event{
-			Actor: audit.System, Action: ActionReminded, Details: ds, About: audit.Invoice(inv.ID, c.ID),
-		}); err != nil {
+		if err := s.recordReminder(ctx, tx, audit.System, &inv, r); err != nil {
 			return err
 		}
 		reminded = true
@@ -273,14 +266,48 @@ func (s *Service) remind(ctx context.Context, id uint64, steps map[string]remind
 	return reminded, err
 }
 
+// midnight is when today began where the business is, from which a reminder
+// counts as today's.
+func (s *Service) midnight() time.Time {
+	loc := s.zone()
+	now := s.now().In(loc)
+	return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
+}
+
+// remindersSince counts the reminders inv was sent from since on, by anybody,
+// as the trail has them: read with the invoice locked, it is what a reminder
+// written in the same transaction is checked against.
+func remindersSince(ctx context.Context, tx *gorm.DB, inv *models.Invoice, since time.Time) (int64, error) {
+	var n int64
+	if err := tx.WithContext(ctx).Model(&models.Activity{}).
+		Where("customer_id = ? AND action = ? AND subject_kind = ? AND subject_id = ? AND occurred_at >= ?",
+			inv.CustomerID, ActionReminded, models.SubjectInvoice, inv.ID, since.UTC()).
+		Count(&n).Error; err != nil {
+		return 0, fmt.Errorf("find whether the invoice was reminded today: %w", err)
+	}
+	return n, nil
+}
+
+// recordReminder writes on the trail that by sent inv r's reminder, to the
+// addresses it goes to.
+func (s *Service) recordReminder(ctx context.Context, tx *gorm.DB, by audit.Actor, inv *models.Invoice, r reminder) error {
+	ds := details(*inv)
+	ds["number"], ds["step"], ds["days"], ds["to"] = *inv.Number, r.step, r.days, inv.SendTo
+	return audit.Record(ctx, tx, s.now(), audit.Event{
+		Actor: by, Action: ActionReminded, Details: ds, About: audit.Invoice(inv.ID, inv.CustomerID),
+	})
+}
+
 // queueReminder queues r's email of inv, sent to c, to each address the
 // invoice goes to, each with a fresh link, through tx. Before the due date
 // it is the reminder, which carries nothing; after, the overdue email, which
 // carries the PDF when Settings › Invoices & quotes says invoices do. Each is
-// keyed by the invoice, the day and the address's place among those it goes
-// to, so that it is queued once that day.
+// keyed by what key makes of the address's place among those the invoice goes
+// to and its link: the worker keys them by the invoice, the day and the
+// place, so that each is queued once that day; one sent by hand, by its link,
+// so that each is queued however many go.
 func (s *Service) queueReminder(ctx context.Context, tx *gorm.DB, inv *models.Invoice, c models.Customer, r reminder,
-	day string,
+	key func(at int, l models.DocumentLink) string,
 ) error {
 	v := s.settings.Current()
 	template, attach := mailer.TemplateReminder, false
@@ -293,7 +320,7 @@ func (s *Service) queueReminder(ctx context.Context, tx *gorm.DB, inv *models.In
 		return mailer.Message{
 			Template: template, Language: c.Language, To: who, Params: params, CustomerID: &c.ID,
 			Document:  &mailer.Document{Kind: models.LinkInvoice, ID: inv.ID, AttachPDF: attach},
-			DedupeKey: fmt.Sprintf("reminder:%d:%s:%d", inv.ID, day, at),
+			DedupeKey: key(at, l),
 		}
 	})
 	return err
@@ -301,8 +328,9 @@ func (s *Service) queueReminder(ctx context.Context, tx *gorm.DB, inv *models.In
 
 // reminderParams adds to params, the invoice email's of inv, what r's email
 // says beside: how many days until it is due or since it was, as text for the
-// templates to compare, whether that is tomorrow or yesterday, and the due
-// date as the overdue email writes it.
+// templates to compare ("0" is the day itself, which only a reminder sent by
+// hand falls on), whether that is tomorrow or yesterday, and the due date as
+// the overdue email writes it.
 func reminderParams(params map[string]any, inv models.Invoice, r reminder) {
 	params["days"] = strconv.Itoa(r.days)
 	if r.step == stepBefore {

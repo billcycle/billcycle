@@ -100,6 +100,9 @@ const actions = () =>
     .map((b) => b.text() || b.attributes("aria-label"));
 const pdf = () => wrapper!.get(".bc-head .bc-acts > a");
 const summary = () => new DOMWrapper(wrapper!.findAll(".card")[0]!.element);
+// The summary card's buttons by what they do: Send a reminder, under what is owed, and Make a new link, under the link.
+const remindButton = () => summary().find(".d-grid > button");
+const linkButton = () => summary().get("hr ~ button");
 const history = () =>
   wrapper!
     .findAll(".bc-tl li")
@@ -234,7 +237,7 @@ describe("an invoice sent", () => {
     });
     expect(summary().find(".bc-code").exists()).toBe(false);
     expect(summary().get("p.mb-2").text()).toBe("Its links work for 90 days, and every one has run out.");
-    await summary().get("button").trigger("click");
+    await linkButton().trigger("click");
     await flushPromises();
     expect(asked(fetchMock)).toContain(`POST ${INVOICE}/link`);
     expect(summary().get(".bc-code span").text()).toBe("billing.fjordworks.example/i/4-Hq2Lk7");
@@ -246,7 +249,7 @@ describe("an invoice sent", () => {
       [`GET ${INVOICE}`]: sentInvoice({ staff_link: "" }),
       [`POST ${INVOICE}/link`]: () => json({ error: "INV-2026-0004 is void.", code: "conflict" }, 409),
     });
-    await summary().get("button").trigger("click");
+    await linkButton().trigger("click");
     await flushPromises();
     expect(summary().get("[role=alert]").text()).toBe("INV-2026-0004 is void.");
     expect(toasts()).toEqual([]);
@@ -254,6 +257,64 @@ describe("an invoice sent", () => {
     await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: sentInvoice({ staff_link: "" }) }, viewer);
     expect(summary().get("p.mb-0").text()).toBe("Its links work for 90 days, and every one has run out.");
     expect(summary().find("button").exists()).toBe(false);
+  });
+
+  it("sends a reminder from under what is owed, says to whom, and puts who sent it first in History", async () => {
+    const reminded = sentInvoice({
+      history: [
+        {
+          occurred_at: "2026-12-08T17:00:00Z",
+          actor_kind: "staff",
+          actor_name: "Sam Ortiz",
+          action: "invoices.reminded",
+          details: { step: "before", days: 14, to: ["billing@harborpine.example", "dana@harborpine.example"] },
+        },
+        ...due.history,
+      ],
+    });
+    await open("/invoices/INV-2026-0004", { [`POST ${INVOICE}/reminders`]: reminded });
+    // As the drawing has it: across the card, under the line saying when it is due, before the link.
+    const button = remindButton();
+    expect(button.text()).toBe("Send a reminder");
+    expect(button.classes()).toEqual(expect.arrayContaining(["btn-outline-secondary", "d-inline-flex"]));
+    expect(button.find(".bi-envelope").exists()).toBe(true);
+    expect(summary().get(".d-grid").element.previousElementSibling!.textContent!.trim()).toBe(
+      "Due Dec 22 · in 2 weeks",
+    );
+    expect(summary().get(".d-grid").element.nextElementSibling!.tagName).toBe("HR");
+    await button.trigger("click");
+    expect(button.attributes("disabled")).toBeDefined();
+    await flushPromises();
+    expect(asked(fetchMock)).toContain(`POST ${INVOICE}/reminders`);
+    expect(toasts()).toEqual([
+      "Sent a reminder for INV-2026-0004 to billing@harborpine.example and dana@harborpine.example.",
+    ]);
+    expect(history()[0]).toBe("Reminder sent by Sam Ortiz: due in 14 days | Today, 12:00 PM");
+    expect(button.attributes("disabled")).toBeUndefined();
+  });
+
+  it("says when a reminder could not be sent", async () => {
+    await open("/invoices/INV-2026-0004", {
+      [`POST ${INVOICE}/reminders`]: () =>
+        json({ error: "INV-2026-0004 is void, so it is sent no reminder.", code: "conflict" }, 409),
+    });
+    await remindButton().trigger("click");
+    await flushPromises();
+    expect(summary().get(".d-grid [role=alert]").text()).toBe("INV-2026-0004 is void, so it is sent no reminder.");
+    expect(toasts()).toEqual([]);
+  });
+
+  it("offers a reminder for an overdue invoice too, but none for a void one, nor to a role that may not send", async () => {
+    await open("/invoices/INV-2026-0004", {
+      [`GET ${INVOICE}`]: sentInvoice({ status: "overdue", issued_on: "2026-10-20", due_on: "2026-11-19" }),
+    });
+    expect(remindButton().text()).toBe("Send a reminder");
+    wrapper!.unmount();
+    await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: voided });
+    expect(remindButton().exists()).toBe(false);
+    wrapper!.unmount();
+    await open("/invoices/INV-2026-0004", {}, { ...biller, permissions: ["customers.read", "invoices.void"] });
+    expect(remindButton().exists()).toBe(false);
   });
 
   it("is sent again from Send, and says to whom", async () => {

@@ -377,8 +377,9 @@ func TestTheInvoiceEmail(t *testing.T) {
 
 // The reminder before the due date says how long is left, the day it is due
 // and what it comes to, with the button that opens it and the reassurance
-// for whoever has paid; tomorrow is said as a person would, and a contact
-// with no name, or an invoice with no title, leaves them out.
+// for whoever has paid; tomorrow and today, which only a reminder sent by
+// hand falls on, are said as a person would, and a contact with no name, or
+// an invoice with no title, leaves them out.
 func TestTheReminderEmail(t *testing.T) {
 	r := newRenderer(t, fjordWorks())
 	got, err := r.Render("en", TemplateReminder, reminderSample())
@@ -419,6 +420,20 @@ func TestTheReminderEmail(t *testing.T) {
 	if got.Subject != "Payment reminder: due tomorrow" || !strings.Contains(got.Text, "A reminder: due tomorrow\n\nHello,\n\n"+
 		"Invoice INV-2026-0042 is due on Wednesday, December 23.") {
 		t.Errorf("due tomorrow: %q\n%s", got.Subject, got.Text)
+	}
+
+	today := reminderSample()
+	today["days"] = "0"
+	got, err = r.Render("en", TemplateReminder, today)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Subject != "Payment reminder: due today" ||
+		!strings.Contains(got.Text, "A reminder: due today\n\nHi Dana,\n\n"+
+			"Invoice INV-2026-0042, for Front desk refresh, is due today, Wednesday, December 23.") ||
+		!strings.Contains(got.HTML, ">A reminder: due today</h1>") ||
+		!strings.Contains(got.HTML, "is due today, Wednesday, December 23.</p>") {
+		t.Errorf("due today: %q\n%s\n%s", got.Subject, got.Text, got.HTML)
 	}
 }
 

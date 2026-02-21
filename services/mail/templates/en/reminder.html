@@ -1,7 +1,7 @@
 {{define "content"}}
-<h1 style="margin:22px 0 6px 0;font-size:20px;line-height:1.2;font-weight:700;">{{if .Params.tomorrow}}A reminder: due tomorrow{{else}}A reminder: due in {{.Params.days}} days{{end}}</h1>
+<h1 style="margin:22px 0 6px 0;font-size:20px;line-height:1.2;font-weight:700;">{{if eq .Params.days "0"}}A reminder: due today{{else if .Params.tomorrow}}A reminder: due tomorrow{{else}}A reminder: due in {{.Params.days}} days{{end}}</h1>
 <p style="margin:0 0 16px 0;">{{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}</p>
-<p style="margin:0 0 16px 0;">Invoice {{.Params.number}}{{if .Params.title}}, for {{.Params.title}},{{end}} is due on {{.Params.due_long}}.</p>
+<p style="margin:0 0 16px 0;">Invoice {{.Params.number}}{{if .Params.title}}, for {{.Params.title}},{{end}} {{if eq .Params.days "0"}}is due today, {{.Params.due_long}}{{else}}is due on {{.Params.due_long}}{{end}}.</p>
 <div style="margin:16px 0 4px 0;font-size:32px;line-height:1.6;font-weight:700;letter-spacing:-0.02em;font-variant-numeric:tabular-nums;">{{.Params.amount}}</div>
 {{template "button" (btn .Params.link "View invoice")}}
 {{template "facts" (facts "Invoice" .Params.number "Due" .Params.due "Balance" .Params.amount)}}

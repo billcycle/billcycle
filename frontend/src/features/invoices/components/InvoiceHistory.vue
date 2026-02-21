@@ -8,7 +8,8 @@ import { startSentence } from "@/utils/words";
 
 // What happened to an invoice, the latest first, as the drawing's History card says it: made, sent (in blue), viewed by
 // whoever opened their link, sent again, a fresh link asked for, reminded (in amber once it is overdue), and voided (in
-// red), each with when under it. One BillCycle sent later says who scheduled it. A change to it while it was a draft,
+// red), each with when under it. One BillCycle sent later says who scheduled it, and a reminder somebody sent says who
+// did. A change to it while it was a draft,
 // and its sending scheduled or called off, are left out: the invoice as sent is what the page is about, and Activity
 // keeps every change.
 defineProps<{ entries: HistoryEntry[] }>();
@@ -24,7 +25,7 @@ const TONES: Record<string, string> = {
 // What an entry's details hold is whatever its action recorded, so each is read for the type it should be.
 const text = (v: unknown): string => (typeof v === "string" ? v : "");
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x) => typeof x === "string") : []);
-const days = (v: unknown): number => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : 0);
+const days = (v: unknown): number => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : -1);
 
 // tone is an entry's dot: a reminder after the due date is amber, as the drawing has it, and one before it plain.
 const tone = (e: HistoryEntry): string =>
@@ -43,10 +44,14 @@ function said(e: HistoryEntry): string {
   const verb = e.action.startsWith("invoices.") ? e.action.slice("invoices.".length) : "";
   const key = `invoices.history.${verb}`;
   if (verb === "reminded") {
+    // One after the due date is a day after it at least; one before it, on the day itself at the latest.
+    const after = e.details.step === "after";
     const n = days(e.details.days);
-    return n
-      ? t(e.details.step === "after" ? "invoices.history.remindedAfter" : "invoices.history.remindedBefore", n)
-      : "";
+    if (n < (after ? 1 : 0)) {
+      return "";
+    }
+    const by = e.actor_kind === "staff" ? "By" : "";
+    return t(`invoices.history.reminded${after ? "After" : "Before"}${by}`, { n, who: e.actor_name }, n);
   }
   if (!verb || verb === "toMore" || !te(key)) {
     return "";

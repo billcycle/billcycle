@@ -924,6 +924,10 @@ export const en = {
       makeLink: "Make a new link",
       linkMade: "A new link is ready to copy.",
       history: "History",
+      // Sends the reminder that fits the day now, to each address the invoice goes to: "Sent a reminder for
+      // INV-2026-0142 to billing@kestrel.example."
+      remind: "Send a reminder",
+      reminded: "Sent a reminder for {number} to {to}.",
     },
     // What happened to an invoice, as its History card says it, the latest first.
     history: {
@@ -934,8 +938,14 @@ export const en = {
       voided: "Voided by {who}: {why}",
       link_renewed: "Fresh link sent to {email}",
       // A reminder sent, by how long until the invoice was due, or how long since: "Reminder sent: 3 days overdue".
-      remindedBefore: "Reminder sent: due in {n} days | Reminder sent: due tomorrow | Reminder sent: due in {n} days",
+      // Only one sent by hand falls on the due date itself, and says who sent it: "Reminder sent by Sam Ortiz: due
+      // today".
+      remindedBefore: "Reminder sent: due today | Reminder sent: due tomorrow | Reminder sent: due in {n} days",
       remindedAfter: "Reminder sent: {n} days overdue | Reminder sent: 1 day overdue | Reminder sent: {n} days overdue",
+      remindedBeforeBy:
+        "Reminder sent by {who}: due today | Reminder sent by {who}: due tomorrow | Reminder sent by {who}: due in {n} days",
+      remindedAfterBy:
+        "Reminder sent by {who}: {n} days overdue | Reminder sent by {who}: 1 day overdue | Reminder sent by {who}: {n} days overdue",
       // Whom it went to, by the first address: "billing@kestrel.example and 1 other".
       toMore: "{first} and {n} others | {first} and {n} other | {first} and {n} others",
     },
@@ -1749,8 +1759,9 @@ export const en = {
       sends: "Sends {when}",
       wasToSend: "Was to be sent {when}",
       scheduledBy: "Scheduled by {name}",
-      // When a reminder went, as Settings › Late fees sets the days: "3 days after the due date".
-      daysBefore: "{n} days before the due date | {n} day before the due date | {n} days before the due date",
+      // When a reminder went, as Settings › Late fees sets the days: "3 days after the due date"; or on the day, as
+      // only one sent by hand does.
+      daysBefore: "On the due date | {n} day before the due date | {n} days before the due date",
       daysAfter: "{n} days after the due date | {n} day after the due date | {n} days after the due date",
     },
     // The kinds of document numbered, as a raise names them.

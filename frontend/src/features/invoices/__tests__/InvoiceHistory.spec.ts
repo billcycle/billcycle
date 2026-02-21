@@ -78,6 +78,28 @@ describe("what happened to an invoice", () => {
     ]);
   });
 
+  it("says who sent a reminder by hand, which alone falls on the due date itself", () => {
+    const system = { actor_kind: "system" as const, actor_name: "BillCycle" };
+    expect(
+      said([
+        entry("invoices.reminded", { step: "after", days: 3 }, 8),
+        entry("invoices.reminded", { step: "after", days: 1 }, 8),
+        entry("invoices.reminded", { step: "before", days: 0 }, 8),
+        entry("invoices.reminded", { step: "before", days: 1 }, 8),
+        entry("invoices.reminded", { step: "before", days: 5 }, 8),
+        entry("invoices.reminded", { step: "before", days: 0 }, 8, system),
+        entry("invoices.reminded", { step: "before", days: -1 }, 8),
+      ]).map(([words, , tone]) => `${words} (${tone})`),
+    ).toEqual([
+      "Reminder sent by Sam Ortiz: 3 days overdue (warn)",
+      "Reminder sent by Sam Ortiz: 1 day overdue (warn)",
+      "Reminder sent by Sam Ortiz: due today ()",
+      "Reminder sent by Sam Ortiz: due tomorrow ()",
+      "Reminder sent by Sam Ortiz: due in 5 days ()",
+      "Reminder sent: due today ()",
+    ]);
+  });
+
   it("leaves out changes to the draft, what is not about the invoice, and what it has no words for", () => {
     expect(
       said([
