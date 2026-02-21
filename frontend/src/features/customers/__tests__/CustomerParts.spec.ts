@@ -85,6 +85,7 @@ describe("a customer's details", () => {
       "Sales tax": "Maine sales tax 5.5% From the address, on taxable products",
       Currency: "US dollar (USD)",
       Language: "English",
+      Reminders: "On",
     });
     expect(wrapper.findAll(".small .d-block").map((s) => s.text())).toEqual([
       "billing@harborpine.example",
@@ -105,6 +106,7 @@ describe("a customer's details", () => {
       "Sales tax",
       "Currency",
       "Language",
+      "Reminders",
     ]);
     expect(wrapper.findAll("dd").map((dd) => dd.text())).toEqual([
       "—",
@@ -113,6 +115,7 @@ describe("a customer's details", () => {
       "None until the address says where they are From the address, on taxable products",
       "US dollar (USD)",
       "English",
+      "On",
     ]);
     expect(wrapper.find(".bc-acts").exists()).toBe(false);
   });
@@ -152,6 +155,15 @@ describe("a customer's details", () => {
       }),
     ).toBe("Sales tax 6% The business’s rate, on taxable products");
     expect(tax({ ...harbor, tax: undefined })).toBe("");
+  });
+
+  it("say when the customer is left out of reminders", () => {
+    const wrapper = mount(CustomerDetails, {
+      props: { customer: { ...harbor, reminders: false }, canEdit: false },
+      global: { plugins: [makeRouter()] },
+    });
+    const at = wrapper.findAll("dt").findIndex((dt) => dt.text() === "Reminders");
+    expect(wrapper.findAll("dd")[at]!.text()).toBe("Off");
   });
 
   it("say a currency and a language the words have no name for by their codes", () => {

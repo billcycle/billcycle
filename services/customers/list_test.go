@@ -22,6 +22,7 @@ import (
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/customers"
+	"github.com/billcycle/billcycle/services/settings"
 )
 
 // several adds customers a minute apart, in the order given, and archives
@@ -136,8 +137,8 @@ func TestInUse(t *testing.T) {
 
 // The form offers the business's one currency, or those offered when
 // customers choose, as the settings stand when it asks; the terms, the
-// languages and the places a customer may have; and whether an exempt
-// customer needs a certificate number.
+// languages and the places a customer may have; whether an exempt customer
+// needs a certificate number; and when reminders go.
 func TestChoices(t *testing.T) {
 	st := oneCurrency()
 	w := newWorld(t, st)
@@ -145,8 +146,13 @@ func TestChoices(t *testing.T) {
 	if !slices.Equal(got.Currencies, []string{"USD"}) || got.Choose || got.Currency != "USD" || got.Language != "en" ||
 		!slices.Equal(got.Languages, []string{"en"}) || !slices.Equal(got.Terms, customers.TermsOffered()) ||
 		got.TermsDays != 30 || len(got.Countries) != 249 || !slices.Contains(got.USRegions, "VT") ||
-		got.AskCertificate {
+		got.AskCertificate || got.RemindBefore || got.RemindAfter == nil || len(got.RemindAfter) != 0 {
 		t.Errorf("choices with one currency %+v", got)
+	}
+	st.v.LateFees = settings.LateFees{RemindBefore: true, RemindBeforeDays: 3, RemindAfter: "3,7,14"}
+	if got := w.svc.Choices(); !got.RemindBefore || !slices.Equal(got.RemindAfter, []int{3, 7, 14}) {
+		t.Errorf("reminders go before %t and after %v, want before, and 3, 7 and 14 days after", got.RemindBefore,
+			got.RemindAfter)
 	}
 	st.v.Invoicing.PaymentTerms = 15
 	if got := w.svc.Choices().TermsDays; got != 15 {

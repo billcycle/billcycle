@@ -217,6 +217,16 @@ type choicesResponse struct {
 	// AskCertificate is whether an exempt customer needs their
 	// certificate's number (Settings › Taxes).
 	AskCertificate bool `json:"ask_certificate"`
+	// Reminders are when reminders go, as Settings › Late fees sets them,
+	// which the form says beside the switch that leaves a customer out.
+	Reminders remindersResponse `json:"reminders"`
+}
+
+// remindersResponse is when reminders go: before the due date or not, and
+// the days after it, in order.
+type remindersResponse struct {
+	Before bool  `json:"before"`
+	After  []int `json:"after"`
 }
 
 // checkRequest asks who already has a name or an email, as the form is

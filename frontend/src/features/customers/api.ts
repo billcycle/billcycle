@@ -101,7 +101,8 @@ export interface Filter {
 // Choices are what the customer form offers (choicesResponse), as the settings stand: the currencies a customer may be
 // billed in (the business's one, or those offered when customers choose), the languages, the terms in days, and the
 // places an address may be. currency, language and terms_days are what a new customer starts with. ask_certificate is
-// whether an exempt customer needs their certificate's number (Settings › Taxes).
+// whether an exempt customer needs their certificate's number (Settings › Taxes). reminders are when reminders go, as
+// Settings › Late fees sets them: before the due date or not, and the days after it, in order.
 export interface Choices {
   currencies: string[];
   choose: boolean;
@@ -113,6 +114,7 @@ export interface Choices {
   countries: string[];
   us_regions: string[];
   ask_certificate: boolean;
+  reminders: { before: boolean; after: number[] };
 }
 
 // Clash is a customer who already has a name or an email typed (clashResponse): the form says so before saving, and a

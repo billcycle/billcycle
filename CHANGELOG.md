@@ -61,6 +61,7 @@ release notes from pull request labels, not here.
 * [FEATURE] The invoices list has boxes for choosing several, or every one listed at once, and Download PDFs in the bar over them saves the PDFs of those sent in one zip, each under its file's name. A draft chosen beside them adds nothing, as it has no PDF yet.
 * [FEATURE] Settings › Late fees sets when payment reminders go: one before the due date, a day, three days or a week ahead, and up to three after it, by default 3, 7 and 14 days after.
 * [FEATURE] Reminders go out on their own each morning at 7:00, where the business is, on the days Settings › Late fees sets: a reminder before an invoice is due, and an overdue email after, which carries the PDF when Settings › Invoices & quotes attaches it. Each goes to every address the invoice went to, with a fresh link, once a day at most, and Activity, the customer's timeline and the invoice's history say so.
+* [FEATURE] A customer can be left out of reminders on their form, and a single invoice in the editor, which says so when its customer is left out. The customer's page says whether their reminders are on.
 * [ENHANCEMENT] Emails' Sent tab says when an email could not be delivered, with Open to deal with it, and how many more wait on Failed.
 * [ENHANCEMENT] Emails finds an email by its customer as well as by its subject and address, and names the customer under each address.
 * [ENHANCEMENT] `MAIL_SENDER=log` refuses an address at `.invalid`, as a mail server would, so that a failed email can be tried in development.

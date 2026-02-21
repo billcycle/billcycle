@@ -65,6 +65,7 @@ export const choices: Choices = {
   countries: ["CA", "GB", "US"],
   us_regions: ["ME", "NH", "VT"],
   ask_certificate: true,
+  reminders: { before: true, after: [3, 7, 14] },
 };
 
 // The notes on harbor: one pinned, one not.

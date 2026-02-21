@@ -124,11 +124,16 @@ func TestCustomersThroughTheAPI(t *testing.T) {
 		TermsDays  int      `json:"terms_days"`
 		Countries  []string `json:"countries"`
 		USRegions  []string `json:"us_regions"`
+		Reminders  struct {
+			Before bool  `json:"before"`
+			After  []int `json:"after"`
+		} `json:"reminders"`
 	}](t, rec)
 	if !slices.Equal(choices.Currencies, []string{"USD"}) || choices.Choose || choices.Currency != "USD" ||
 		!slices.Equal(choices.Languages, []string{"en"}) || choices.Language != "en" ||
 		!slices.Equal(choices.Terms, []int{0, 7, 15, 30, 45, 60}) || choices.TermsDays != 30 ||
-		!slices.Contains(choices.Countries, "US") || !slices.Contains(choices.USRegions, "ME") {
+		!slices.Contains(choices.Countries, "US") || !slices.Contains(choices.USRegions, "ME") ||
+		!choices.Reminders.Before || !slices.Equal(choices.Reminders.After, []int{3, 7, 14}) {
 		t.Fatalf("choices %s", rec.Body)
 	}
 

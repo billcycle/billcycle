@@ -176,6 +176,12 @@ type Choices struct {
 	// AskCertificate is whether an exempt customer's certificate number is
 	// needed (Settings › Taxes).
 	AskCertificate bool
+	// RemindBefore and RemindAfter are when reminders go, as Settings › Late
+	// fees sets them, which the form says beside the switch that leaves a
+	// customer out of them: before the due date or not, and the days after
+	// it, which are never nil.
+	RemindBefore bool
+	RemindAfter  []int
 }
 
 // Choices says what the customer form offers.
@@ -192,5 +198,6 @@ func (s *Service) Choices() Choices {
 		Terms: TermsOffered(), TermsDays: v.Invoicing.PaymentTerms,
 		Countries: utils.Countries(), USRegions: utils.USRegions(),
 		AskCertificate: v.Taxes.AskCertificate,
+		RemindBefore:   v.LateFees.RemindBefore, RemindAfter: append([]int{}, v.LateFees.After()...),
 	}
 }

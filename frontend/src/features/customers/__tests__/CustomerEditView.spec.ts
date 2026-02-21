@@ -58,6 +58,7 @@ async function open(at: string, me: Staff = admin, more: Answers = {}): Promise<
       { path: "/customers/:slug/edit", name: "admin-customer-edit", component: CustomerEditView },
       { path: "/settings/general", name: "admin-settings-general", component: Blank },
       { path: "/settings/taxes", name: "admin-settings-taxes", component: Blank },
+      { path: "/settings/late-fees", name: "admin-settings-late-fees", component: Blank },
       { path: "/:pathMatch(.*)*", name: "admin-not-found", component: { template: "<p>Page not found</p>" } },
     ],
   });
@@ -90,6 +91,8 @@ const options = (label: string) =>
   field(label)
     .findAll("option")
     .map((o) => o.text());
+// The help under the reminders switch, which says when reminders go.
+const remindersHelp = () => wrapper!.get(`[id="${field("Send payment reminders").attributes("aria-describedby")}"]`);
 
 describe("the form for a new customer", () => {
   it("starts with the business's terms, currency and language, and the browser's country", async () => {
@@ -156,6 +159,7 @@ describe("the form for a new customer", () => {
       tax_exempt: false,
       exemption_certificate: "",
       exemption_expires: "",
+      reminders: true,
     });
     expect(router.currentRoute.value.fullPath).toBe("/customers/harbor-pine-dental");
     expect(useToastsStore().items.map((t) => t.message)).toEqual(["Added Harbor & Pine Dental."]);
@@ -183,6 +187,63 @@ describe("the form for a new customer", () => {
     await open("/customers/new", staff, { "GET /admin/business": { ...business, name: "" } });
     expect(under("Currency")).toBe("Everyone is billed in US dollars, as Settings › General has it.");
     expect(wrapper!.find(".form-text a").exists()).toBe(false);
+  });
+
+  it("says when reminders go, as Settings › Late fees sets them, and can leave the customer out of them", async () => {
+    await open("/customers/new", admin, { "POST /admin/customers": () => json(harbor, 201) });
+    const card = wrapper!.findAll(".card").find((c) => c.find(".card-header h2").text() === "Reminders")!;
+    expect(card.get(".bc-sub").text()).toBe("They follow the settings, and can be turned off for this customer alone.");
+    expect(field("Send payment reminders").element.checked).toBe(true);
+    expect(remindersHelp().text()).toBe(
+      "Before the due date, and 3, 7, and 14 days after it, as Settings › Late fees sets them.",
+    );
+    expect(remindersHelp().get("a").attributes("href")).toBe("/settings/late-fees");
+    await field("Company name").setValue("Harbor & Pine Dental");
+    await field("Email").setValue("billing@harborpine.example");
+    await field("Send payment reminders").setValue(false);
+    await wrapper!.find("form").trigger("submit");
+    await flushPromises();
+    expect(sent(fetchMock, "POST /admin/customers")).toMatchObject({ reminders: false });
+  });
+
+  it.each([
+    [
+      "before the due date alone",
+      { before: true, after: [] },
+      "Before the due date, as Settings › Late fees sets them.",
+    ],
+    [
+      "before it, and a day after it",
+      { before: true, after: [1] },
+      "Before the due date, and 1 day after it, as Settings › Late fees sets them.",
+    ],
+    [
+      "one day after it alone",
+      { before: false, after: [5] },
+      "5 days after the due date, as Settings › Late fees sets them.",
+    ],
+    [
+      "the day after it alone",
+      { before: false, after: [1] },
+      "1 day after the due date, as Settings › Late fees sets them.",
+    ],
+    [
+      "days after it alone",
+      { before: false, after: [7, 30] },
+      "7 and 30 days after the due date, as Settings › Late fees sets them.",
+    ],
+    ["none at all", { before: false, after: [] }, "None go at the moment: Settings › Late fees has them turned off."],
+  ])("says when reminders go with %s", async (_, reminders, words) => {
+    await open("/customers/new", admin, { "GET /admin/customers/choices": { ...choices, reminders } });
+    expect(remindersHelp().text()).toBe(words);
+  });
+
+  it("names Settings › Late fees without a link for a role that cannot open it", async () => {
+    await open("/customers/new", staff);
+    expect(remindersHelp().text()).toBe(
+      "Before the due date, and 3, 7, and 14 days after it, as Settings › Late fees sets them.",
+    );
+    expect(remindersHelp().find("a").exists()).toBe(false);
   });
 
   it("asks for a state or region and a postcode outside the United States", async () => {
@@ -374,6 +435,22 @@ describe("the form for a customer being changed", () => {
     expect((sent(fetchMock, `PUT ${HARBOR}`) as { contact: string }).contact).toBe("Riley Chen");
     expect(router.currentRoute.value.fullPath).toBe("/customers/harbor-pine-dental");
     expect(useToastsStore().items.map((t) => t.message)).toEqual(["Saved Harbor & Pine Dental."]);
+  });
+
+  it("is filled in left out of reminders when they are, and keeps them out", async () => {
+    await open("/customers/harbor-pine-dental/edit", admin, { [`GET ${HARBOR}`]: { ...harbor, reminders: false } });
+    expect(field("Send payment reminders").element.checked).toBe(false);
+    await save().trigger("click");
+    await flushPromises();
+    expect(sent(fetchMock, `PUT ${HARBOR}`)).toMatchObject({ reminders: false });
+  });
+
+  it("puts a customer left out of reminders back in them", async () => {
+    await open("/customers/harbor-pine-dental/edit", admin, { [`GET ${HARBOR}`]: { ...harbor, reminders: false } });
+    await field("Send payment reminders").setValue(true);
+    await save().trigger("click");
+    await flushPromises();
+    expect(sent(fetchMock, `PUT ${HARBOR}`)).toMatchObject({ reminders: true });
   });
 
   it("archives the customer, and goes to their page saying how to bring them back", async () => {

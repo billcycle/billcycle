@@ -548,6 +548,22 @@ export const en = {
     certificatePlaceholder: "As the certificate gives it",
     expires: "Expires",
     expiresHelp: "The last day it holds. Left empty, it does not run out.",
+    // The form's Reminders card, and when they go as Settings › Late fees sets them, by the days after the due date:
+    // "Before the due date, and 3, 7, and 14 days after it, as Settings › Late fees sets them."
+    remindersCard: "Reminders",
+    remindersSub: "They follow the settings, and can be turned off for this customer alone.",
+    sendReminders: "Send payment reminders",
+    remindersBoth:
+      "Before the due date, and {after} day after it, as {settings} sets them. | Before the due date, and {after} days after it, as {settings} sets them.",
+    remindersBefore: "Before the due date, as {settings} sets them.",
+    remindersAfter:
+      "{after} day after the due date, as {settings} sets them. | {after} days after the due date, as {settings} sets them.",
+    remindersNone: "None go at the moment: {settings} has them turned off.",
+    settingsLateFees: "Settings › Late fees",
+    // On their page: whether they are in reminders.
+    remindersRow: "Reminders",
+    remindersOn: "On",
+    remindersOff: "Off",
     whenYouSave: "When you save",
     whenAdded: "The customer is added, with nothing billed yet.",
     customerSince: "Customer since",
@@ -810,6 +826,12 @@ export const en = {
     termsText: "Terms",
     termsTextHelp: "Written from the terms, until it is changed for this invoice.",
     termsTextTyped: "Changed for this invoice. Emptied, it is written from the terms again.",
+    // The editor's Reminders card: an invoice can be left out of them, unless its customer is already.
+    reminders: "Reminders",
+    sendReminders: "Send reminders",
+    remindersAsSetFor: "As set for {name}.",
+    remindersAsSet: "As set for the customer.",
+    remindersLeftOut: "{name} is left out of reminders, on their page.",
     // The terms in words, as an invoice prints them unless they were changed: "Payment is due within 15 days."
     termsWords: "Payment is due within {n} days. | Payment is due within {n} day. | Payment is due within {n} days.",
     termsNow: "Payment is due on receipt.",
