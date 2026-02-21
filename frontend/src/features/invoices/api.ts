@@ -115,6 +115,8 @@ export interface InvoiceForm {
   note: string;
   terms_text: string;
   lines: Line[];
+  // Whether the invoice is reminded of, once sent; left out, a draft's stays as it is and a new one is.
+  reminders?: boolean;
 }
 
 // Tax is one tax under the subtotal (taxResponse): a state's (region), a town's (region and town), or one of the
@@ -172,6 +174,8 @@ export interface Draft {
   created_at: string;
   updated_at: string;
   schedule: Schedule | null;
+  // False for a draft left out of reminders, which it stays once sent.
+  reminders: boolean;
 }
 
 // Business is who an invoice is from, as Settings › General has it (businessResponse), and how it writes a date in

@@ -69,7 +69,7 @@ export interface Saved {
 }
 
 // The sections a page saves, by the names the API gives them.
-export type SectionName = "general" | "invoicing" | "taxes" | "mail" | "server";
+export type SectionName = "general" | "invoicing" | "taxes" | "late_fees" | "mail" | "server";
 
 // What a page sends of a section: a setting's new value, or, for a secret, null to keep it and "" to remove it.
 export type Changes = Record<string, Value | null>;
@@ -155,7 +155,7 @@ export interface ServerReport {
   health: Record<string, Health>;
 }
 
-// ServerWorker is how one worker last fared. Its name is mail or cleanup.
+// ServerWorker is how one worker last fared. Its name is reminders, mail, sending or cleanup.
 export interface ServerWorker {
   name: string;
   every_seconds: number;
@@ -165,15 +165,18 @@ export interface ServerWorker {
   problem: string;
   // It has not run for far longer than it should.
   late: boolean;
+  // How many things its last run did, for a worker that counts them: the invoices reminded. Zero for the others.
+  count: number;
 }
 
 export function getSettings(signal?: AbortSignal): Promise<Settings> {
   return call<Settings>("GET", "/admin/settings", undefined, signal);
 }
 
-// saveSection saves the settings given, by their own names; a setting left out stays as it is.
+// saveSection saves the settings given, by their own names; a setting left out stays as it is. A section's address is
+// its name with hyphens, as an address is written: late_fees is saved at /admin/settings/late-fees.
 export function saveSection(section: SectionName, values: Changes): Promise<Saved> {
-  return call<Saved>("PATCH", `/admin/settings/${section}`, values);
+  return call<Saved>("PATCH", `/admin/settings/${section.replaceAll("_", "-")}`, values);
 }
 
 // getCounters reads where each count stands now, in the order Invoices & quotes shows them.

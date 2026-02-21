@@ -39,6 +39,8 @@ export interface Customer {
   tax_exempt: boolean;
   exemption_certificate: string;
   exemption_expires: string;
+  // Whether their invoices are reminded of, on the days Settings › Late fees sets; false once they are left out.
+  reminders: boolean;
   // What they pay today, as their address and Settings › Taxes have it: on a customer read alone, not in a list.
   tax?: Tax;
 }
@@ -64,6 +66,8 @@ export interface CustomerForm {
   tax_exempt: boolean;
   exemption_certificate: string;
   exemption_expires: string;
+  // Left out, a customer's stays as it is, and a new one is reminded.
+  reminders?: boolean;
 }
 
 // Counts are how many customers each tab of the list holds, whatever the search.
@@ -97,7 +101,8 @@ export interface Filter {
 // Choices are what the customer form offers (choicesResponse), as the settings stand: the currencies a customer may be
 // billed in (the business's one, or those offered when customers choose), the languages, the terms in days, and the
 // places an address may be. currency, language and terms_days are what a new customer starts with. ask_certificate is
-// whether an exempt customer needs their certificate's number (Settings › Taxes).
+// whether an exempt customer needs their certificate's number (Settings › Taxes). reminders are when reminders go, as
+// Settings › Late fees sets them: before the due date or not, and the days after it, in order.
 export interface Choices {
   currencies: string[];
   choose: boolean;
@@ -109,6 +114,7 @@ export interface Choices {
   countries: string[];
   us_regions: string[];
   ask_certificate: boolean;
+  reminders: { before: boolean; after: number[] };
 }
 
 // Clash is a customer who already has a name or an email typed (clashResponse): the form says so before saving, and a

@@ -48,7 +48,7 @@ type Sent struct {
 // historyActions are what an invoice's page lists of the entries about it:
 // what changed where it stands, rather than each save of the draft.
 var historyActions = []string{
-	ActionDraftMade, ActionSent, ActionSentAgain, ActionViewed, ActionLinkRenewed, ActionVoided,
+	ActionDraftMade, ActionSent, ActionSentAgain, ActionReminded, ActionViewed, ActionLinkRenewed, ActionVoided,
 }
 
 // Sent is the sent invoice numbered number.

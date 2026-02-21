@@ -1,0 +1,21 @@
+{{define "subject"}}{{if .Params.tomorrow}}Payment reminder: due tomorrow{{else}}Payment reminder: due in {{.Params.days}} days{{end}}{{end}}
+{{define "content"}}{{if .Params.tomorrow}}A reminder: due tomorrow{{else}}A reminder: due in {{.Params.days}} days{{end}}
+
+{{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}
+
+Invoice {{.Params.number}}{{if .Params.title}}, for {{.Params.title}},{{end}} is due on {{.Params.due_long}}.
+
+{{.Params.amount}}
+
+View invoice:
+{{.Params.link}}
+
+Invoice: {{.Params.number}}
+Due: {{.Params.due}}
+Balance: {{.Params.amount}}
+
+Paid already? Thank you; it can take a moment to show.
+
+Thank you,
+{{or .Business.Name "BillCycle"}}{{end}}
+{{define "why"}}You get this because you are a billing contact for {{.Params.customer}}.{{end}}

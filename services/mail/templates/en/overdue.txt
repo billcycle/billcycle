@@ -1,0 +1,21 @@
+{{define "subject"}}Overdue: invoice was due {{.Params.due_short}}{{end}}
+{{define "content"}}Your invoice is overdue
+
+{{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}
+
+Invoice {{.Params.number}}{{if .Params.title}}, for {{.Params.title}},{{end}} {{if .Params.yesterday}}was due yesterday, {{.Params.due_full}}{{else}}was due on {{.Params.due_full}}, {{.Params.days}} days ago{{end}}.
+
+{{.Params.amount}}
+
+View invoice:
+{{.Params.link}}
+
+Invoice: {{.Params.number}}
+Was due: {{.Params.due}}
+Balance: {{.Params.amount}}
+
+If something on the invoice is wrong, reply to this email and we will put it right.
+
+Thank you,
+{{or .Business.Name "BillCycle"}}{{end}}
+{{define "why"}}You get this because you are a billing contact for {{.Params.customer}}.{{end}}

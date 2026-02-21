@@ -85,6 +85,7 @@ describe("a customer's details", () => {
       "Sales tax": "Maine sales tax 5.5% From the address, on taxable products",
       Currency: "US dollar (USD)",
       Language: "English",
+      Reminders: "On",
     });
     expect(wrapper.findAll(".small .d-block").map((s) => s.text())).toEqual([
       "billing@harborpine.example",
@@ -105,6 +106,7 @@ describe("a customer's details", () => {
       "Sales tax",
       "Currency",
       "Language",
+      "Reminders",
     ]);
     expect(wrapper.findAll("dd").map((dd) => dd.text())).toEqual([
       "—",
@@ -113,6 +115,7 @@ describe("a customer's details", () => {
       "None until the address says where they are From the address, on taxable products",
       "US dollar (USD)",
       "English",
+      "On",
     ]);
     expect(wrapper.find(".bc-acts").exists()).toBe(false);
   });
@@ -152,6 +155,15 @@ describe("a customer's details", () => {
       }),
     ).toBe("Sales tax 6% The business’s rate, on taxable products");
     expect(tax({ ...harbor, tax: undefined })).toBe("");
+  });
+
+  it("say when the customer is left out of reminders", () => {
+    const wrapper = mount(CustomerDetails, {
+      props: { customer: { ...harbor, reminders: false }, canEdit: false },
+      global: { plugins: [makeRouter()] },
+    });
+    const at = wrapper.findAll("dt").findIndex((dt) => dt.text() === "Reminders");
+    expect(wrapper.findAll("dd")[at]!.text()).toBe("Off");
   });
 
   it("say a currency and a language the words have no name for by their codes", () => {
@@ -298,6 +310,30 @@ describe("what happened with a customer", () => {
     expect(items.map((li) => li.classes().join(" "))).toEqual(["danger", "warn", "accent", "accent"]);
     expect(items[0]!.get("b").text()).toBe("BillCycle");
     vi.useRealTimers();
+  });
+
+  it("says a reminder by the invoice's number and what it is for, in amber once the invoice was overdue", () => {
+    const system = { actor_kind: "system" as const, actor_name: "BillCycle" };
+    const wrapper = mount(CustomerActivity, {
+      props: {
+        entries: [
+          entry(2, "invoices.reminded", {
+            ...system,
+            details: { number: "INV-2026-0003", title: "Front desk refresh", step: "after", days: 3 },
+          }),
+          entry(1, "invoices.reminded", { ...system, details: { number: "INV-2026-0003", step: "before", days: 3 } }),
+        ],
+      },
+    });
+    const items = wrapper.findAll("li");
+    const said = (li: (typeof items)[number]): string =>
+      li.text().replace(li.find(".when").text(), "").replace(/\s+/g, " ").trim();
+    expect(items.map(said)).toEqual([
+      "BillCycle sent a reminder for INV-2026-0003, Front desk refresh",
+      "BillCycle sent a reminder for INV-2026-0003",
+    ]);
+    expect(items.map((li) => li.classes().join(" "))).toEqual(["warn", ""]);
+    expect(items[0]!.get("b").text()).toBe("BillCycle");
   });
 
   it("says a change that names no fields, and a note entry without its note, with what it has", () => {

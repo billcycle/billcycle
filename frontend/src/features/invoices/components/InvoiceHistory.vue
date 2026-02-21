@@ -7,9 +7,10 @@ import { dayAndTime } from "@/utils/dates";
 import { startSentence } from "@/utils/words";
 
 // What happened to an invoice, the latest first, as the drawing's History card says it: made, sent (in blue), viewed by
-// whoever opened their link, sent again, a fresh link asked for, and voided (in red), each with when under it. One
-// BillCycle sent later says who scheduled it. A change to it while it was a draft, and its sending scheduled or called
-// off, are left out: the invoice as sent is what the page is about, and Activity keeps every change.
+// whoever opened their link, sent again, a fresh link asked for, reminded (in amber once it is overdue), and voided (in
+// red), each with when under it. One BillCycle sent later says who scheduled it. A change to it while it was a draft,
+// and its sending scheduled or called off, are left out: the invoice as sent is what the page is about, and Activity
+// keeps every change.
 defineProps<{ entries: HistoryEntry[] }>();
 const { t, te } = useI18n();
 
@@ -23,6 +24,11 @@ const TONES: Record<string, string> = {
 // What an entry's details hold is whatever its action recorded, so each is read for the type it should be.
 const text = (v: unknown): string => (typeof v === "string" ? v : "");
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x) => typeof x === "string") : []);
+const days = (v: unknown): number => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : 0);
+
+// tone is an entry's dot: a reminder after the due date is amber, as the drawing has it, and one before it plain.
+const tone = (e: HistoryEntry): string =>
+  e.action === "invoices.reminded" ? (e.details.step === "after" ? "warn" : "") : (TONES[e.action] ?? "");
 
 // to is whom it went to, by the first address and how many others: "billing@kestrel.example and 1 other".
 function to(v: unknown): string {
@@ -36,6 +42,12 @@ function to(v: unknown): string {
 function said(e: HistoryEntry): string {
   const verb = e.action.startsWith("invoices.") ? e.action.slice("invoices.".length) : "";
   const key = `invoices.history.${verb}`;
+  if (verb === "reminded") {
+    const n = days(e.details.days);
+    return n
+      ? t(e.details.step === "after" ? "invoices.history.remindedAfter" : "invoices.history.remindedBefore", n)
+      : "";
+  }
   if (!verb || verb === "toMore" || !te(key)) {
     return "";
   }
@@ -54,7 +66,7 @@ function said(e: HistoryEntry): string {
 <template>
   <ul class="bc-tl">
     <template v-for="(e, i) in entries" :key="i">
-      <li v-if="said(e)" :class="TONES[e.action]">
+      <li v-if="said(e)" :class="tone(e)">
         {{ said(e) }}<span class="when">{{ startSentence(dayAndTime(e.occurred_at)) }}</span>
       </li>
     </template>

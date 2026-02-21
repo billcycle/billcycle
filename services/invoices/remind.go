@@ -1,0 +1,314 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package invoices
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/mail"
+	"strconv"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/db"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/jobs"
+	mailer "github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/settings"
+	"github.com/billcycle/billcycle/utils"
+)
+
+const (
+	// RemindEvery is how often the reminders worker looks whether the day's
+	// reminders are due: how late after 7:00 they go at most, and how soon a
+	// run that met trouble is tried again.
+	RemindEvery = time.Minute
+	// RemindDaily is how often the reminders go, which is what Settings ›
+	// Server counts the worker late from: unlike the looks, only a run that
+	// sends them is recorded.
+	RemindDaily = 24 * time.Hour
+	// remindHour is the hour where the business is from which the day's
+	// reminders go: early enough to be read that morning, and late enough
+	// not to arrive in the night.
+	remindHour = 7
+)
+
+// The steps of reminding, as the trail names them: before the invoice is due,
+// or after.
+const (
+	stepBefore = "before"
+	stepAfter  = "after"
+)
+
+// reminder is a step of reminding that falls today, for the invoices due on
+// dueOn: the one before the due date, days ahead of it, or one after it,
+// days past it.
+type reminder struct {
+	step  string
+	days  int
+	dueOn string
+}
+
+// remindersOn are the steps Settings › Late fees sets that fall on day, a
+// midnight where the business is, each for the invoices due on a day of its
+// own: the days after are rising, so no two fall on one invoice.
+func remindersOn(l settings.LateFees, day time.Time) []reminder {
+	var out []reminder
+	if l.RemindBefore && l.RemindBeforeDays > 0 {
+		out = append(out, reminder{
+			step: stepBefore, days: l.RemindBeforeDays, dueOn: day.AddDate(0, 0, l.RemindBeforeDays).Format(time.DateOnly),
+		})
+	}
+	for _, d := range l.After() {
+		out = append(out, reminder{step: stepAfter, days: d, dueOn: day.AddDate(0, 0, -d).Format(time.DateOnly)})
+	}
+	return out
+}
+
+// RunReminders sends the day's reminders once a day, from 7:00 where the
+// business is, looking every minute until ctx ends, and records how each run
+// went for Settings › Server. A server that was down at 7:00 sends them when
+// it is back, that day; a day it is down throughout, its reminders are not
+// sent, as one a day late would say the wrong thing.
+func (s *Service) RunReminders(ctx context.Context) {
+	tick := time.NewTicker(RemindEvery)
+	defer tick.Stop()
+	// done is the day this instance knows the reminders went, so that it
+	// does not ask the database again until the next.
+	done := ""
+	for {
+		done = s.lookForReminders(ctx, done)
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+// lookForReminders sends today's reminders when they are due, unless they went
+// already (done, or the job's last run says so), and records the run. It
+// returns the day the reminders are known to have gone.
+//
+// Whether they went is the last run's to say, as it is kept for every
+// instance: one that started after another sent them sends nothing. Two
+// running at once send each reminder once still (remind), and record the
+// same count.
+func (s *Service) lookForReminders(ctx context.Context, done string) string {
+	now := s.now().In(s.zone())
+	today := now.Format(time.DateOnly)
+	if today == done || now.Hour() < remindHour {
+		return done
+	}
+	gone, err := s.remindedSince(ctx, time.Date(now.Year(), now.Month(), now.Day(), remindHour, 0, 0, 0, now.Location()))
+	if err != nil {
+		s.remindingFailed(ctx, err)
+		return done
+	}
+	if gone {
+		return today
+	}
+	n, err := s.RemindDue(ctx)
+	if err != nil {
+		s.remindingFailed(ctx, err)
+		return done
+	}
+	s.log.Info("the day's reminders went", "invoices", n)
+	if s.runs != nil {
+		s.runs.Counted(ctx, jobs.Reminders, n)
+	}
+	return today
+}
+
+// remindingFailed records a run that met trouble, which the next look tries
+// again. One cut short as the server stops met none of its own, and is not
+// recorded: the next start sends what it did not.
+func (s *Service) remindingFailed(ctx context.Context, err error) {
+	if ctx.Err() != nil {
+		return
+	}
+	s.log.Error("could not send every reminder; trying again in a minute", "error", err)
+	if s.runs != nil {
+		s.runs.Failed(ctx, jobs.Reminders, err)
+	}
+}
+
+// remindedSince reports whether the reminders went at or after from, today's
+// 7:00: the job's last run, from then, met no trouble. Without the runs kept,
+// nothing says so.
+func (s *Service) remindedSince(ctx context.Context, from time.Time) (bool, error) {
+	if s.runs == nil {
+		return false, nil
+	}
+	last, ok, err := s.runs.Last(ctx, jobs.Reminders)
+	if err != nil || !ok {
+		return false, err
+	}
+	return last.FailingSince == nil && !last.LastRunAt.Before(from), nil
+}
+
+// RemindDue sends today's reminders, as Settings › Late fees sets them: for
+// each invoice that one falls on today, an email to each address it was sent
+// to. It says how many invoices were reminded today, by this run or one
+// before it.
+//
+// An invoice is reminded while it is open, its customer is on the lists, and
+// neither it nor its customer is left out of reminders; and only from the day
+// after it was sent, so that a reminder never arrives with the invoice. Each
+// is its own transaction (remind). One that meets trouble, such as the
+// database, is left to the next run, and the others still go; the last such
+// trouble is returned.
+func (s *Service) RemindDue(ctx context.Context) (int, error) {
+	loc := s.zone()
+	now := s.now().In(loc)
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
+	steps := remindersOn(s.settings.Current().LateFees, today)
+	if len(steps) == 0 {
+		return 0, nil
+	}
+	byDue := make(map[string]reminder, len(steps))
+	days := make([]string, 0, len(steps))
+	for _, r := range steps {
+		byDue[r.dueOn] = r
+		days = append(days, r.dueOn)
+	}
+	listed := s.db.WithContext(ctx).Model(&models.Customer{}).Select("id").
+		Where("archived_at IS NULL AND reminders_off = ?", false)
+	var ids []uint64
+	if err := s.db.WithContext(ctx).Model(&models.Invoice{}).
+		Where("status = ? AND reminders_off = ? AND due_on IN ? AND sent_at < ?", models.InvoiceDue, false, days, today.UTC()).
+		Where("customer_id IN (?)", listed).Order("due_on, id").Pluck("id", &ids).Error; err != nil {
+		return 0, fmt.Errorf("find the invoices to remind: %w", err)
+	}
+	reminded := 0
+	var trouble error
+	for _, id := range ids {
+		ok, err := s.remind(ctx, id, byDue, today)
+		if ctx.Err() != nil {
+			return reminded, ctx.Err()
+		}
+		if err != nil {
+			trouble = err
+			s.log.Error("reminder not sent; trying again at the next run", "invoice", id, "error", err)
+			continue
+		}
+		if ok {
+			reminded++
+		}
+	}
+	return reminded, trouble
+}
+
+// remind sends the invoice with id the reminder of steps that falls on the day
+// it is due, and reports whether it was reminded today: now, or by a run
+// before this one. One that is no longer to be reminded, being paid, void,
+// or left out since it was found, is left alone.
+//
+// The invoice is locked first, and the trail read for a reminder since today
+// began, which is written in the same transaction as the emails: so a second
+// run, or another instance's, sends nothing more, whatever Settings came to
+// meanwhile. Each email's dedupe key says the same to the outbox, should
+// anything get past that.
+func (s *Service) remind(ctx context.Context, id uint64, steps map[string]reminder, today time.Time) (bool, error) {
+	var reminded bool
+	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
+		reminded = false
+		var inv models.Invoice
+		err := db.LockForUpdate(tx.WithContext(ctx)).Take(&inv, id).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("find the invoice to remind: %w", err)
+		}
+		r, ok := steps[inv.DueOn]
+		if !ok || inv.Status != models.InvoiceDue || inv.RemindersOff || inv.SentAt == nil || !inv.SentAt.Before(today) {
+			return nil
+		}
+		var c models.Customer
+		if err := tx.WithContext(ctx).Take(&c, inv.CustomerID).Error; err != nil {
+			return fmt.Errorf("find the invoice's customer: %w", err)
+		}
+		if c.ArchivedAt != nil || c.RemindersOff {
+			return nil
+		}
+		var n int64
+		if err := tx.WithContext(ctx).Model(&models.Activity{}).
+			Where("customer_id = ? AND action = ? AND subject_kind = ? AND subject_id = ? AND occurred_at >= ?",
+				c.ID, ActionReminded, models.SubjectInvoice, inv.ID, today.UTC()).
+			Count(&n).Error; err != nil {
+			return fmt.Errorf("find whether the invoice was reminded today: %w", err)
+		}
+		if n > 0 {
+			reminded = true
+			return nil
+		}
+		if err := s.queueReminder(ctx, tx, &inv, c, r, today.Format(time.DateOnly)); err != nil {
+			return err
+		}
+		ds := details(inv)
+		ds["number"], ds["step"], ds["days"], ds["to"] = *inv.Number, r.step, r.days, inv.SendTo
+		if err := audit.Record(ctx, tx, s.now(), audit.Event{
+			Actor: audit.System, Action: ActionReminded, Details: ds, About: audit.Invoice(inv.ID, c.ID),
+		}); err != nil {
+			return err
+		}
+		reminded = true
+		return nil
+	})
+	return reminded, err
+}
+
+// queueReminder queues r's email of inv, sent to c, to each address the
+// invoice goes to, each with a fresh link, through tx. Before the due date
+// it is the reminder, which carries nothing; after, the overdue email, which
+// carries the PDF when Settings › Invoices & quotes says invoices do. Each is
+// keyed by the invoice, the day and the address's place among those it goes
+// to, so that it is queued once that day.
+func (s *Service) queueReminder(ctx context.Context, tx *gorm.DB, inv *models.Invoice, c models.Customer, r reminder,
+	day string,
+) error {
+	v := s.settings.Current()
+	template, attach := mailer.TemplateReminder, false
+	if r.step == stepAfter {
+		template, attach = mailer.TemplateOverdue, v.Invoicing.AttachPDF
+	}
+	_, err := s.mailEach(ctx, tx, inv, c, inv.SendTo, func(at int, who mail.Address, l models.DocumentLink) mailer.Message {
+		params := emailParams(*inv, c, v.General.DateFormat, s.sending.Links.URL(l))
+		reminderParams(params, *inv, r)
+		return mailer.Message{
+			Template: template, Language: c.Language, To: who, Params: params, CustomerID: &c.ID,
+			Document:  &mailer.Document{Kind: models.LinkInvoice, ID: inv.ID, AttachPDF: attach},
+			DedupeKey: fmt.Sprintf("reminder:%d:%s:%d", inv.ID, day, at),
+		}
+	})
+	return err
+}
+
+// reminderParams adds to params, the invoice email's of inv, what r's email
+// says beside: how many days until it is due or since it was, as text for the
+// templates to compare, whether that is tomorrow or yesterday, and the due
+// date as the overdue email writes it.
+func reminderParams(params map[string]any, inv models.Invoice, r reminder) {
+	params["days"] = strconv.Itoa(r.days)
+	if r.step == stepBefore {
+		params["tomorrow"] = r.days == 1
+		return
+	}
+	params["yesterday"] = r.days == 1
+	params["due_full"], params["due_short"] = utils.FullDay(inv.DueOn), utils.MonthDay(inv.DueOn)
+}

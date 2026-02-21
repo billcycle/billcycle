@@ -39,10 +39,11 @@ import { monthAndYear, shortDay } from "@/utils/dates";
 // The drawing's address is one box; here it is the parts the portal's form has (street, its second line, town, state
 // or region, postcode, country), since the tax a customer pays is worked out from their state and town, which a box
 // would leave to guesswork. Sales tax says what the address pays as it is typed, asked of the server a moment after it
-// changes, or Exempt, with the certificate's number and the last day it holds. The drawing's processing fee, autopay,
-// custom fields, reminders and portal invitation join the form as each is built, and so does the balance in the side
-// card.
-const { t, te } = useI18n();
+// changes, or Exempt, with the certificate's number and the last day it holds. Reminders can be turned off for the
+// customer alone, under when they go as Settings › Late fees sets them; the drawing's card is "Reminders and late
+// fees", whose late fees come with theirs. The drawing's processing fee, autopay, custom fields and portal invitation
+// join the form as each is built, and so does the balance in the side card.
+const { t, te, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const session = useAdminSessionStore();
@@ -83,6 +84,8 @@ const ids = {
   certificate: useId(),
   expires: useId(),
   expiresHelp: useId(),
+  reminders: useId(),
+  remindersHelp: useId(),
 };
 
 const slug = computed(() => String(route.params.slug ?? ""));
@@ -107,6 +110,7 @@ const blank = () => ({
   exempt: false,
   certificate: "",
   expires: "",
+  reminders: true,
 });
 const form = reactive(blank());
 
@@ -166,6 +170,7 @@ function fill(x: Customer): void {
     exempt: x.tax_exempt,
     certificate: x.exemption_certificate,
     expires: x.exemption_expires,
+    reminders: x.reminders,
   });
   // An exempt customer's own tax says only that they are exempt, and the first choice says what their address pays: it
   // is asked for, as a new customer's is.
@@ -352,6 +357,20 @@ const taxHelp = computed(() => {
   }
   return p.rates.length > 0 ? "customers.taxRatesOf" : "customers.taxWorkedOut";
 });
+// When reminders go, as Settings › Late fees sets them, for the help under the switch: the words, the days after the
+// due date as a list ("3, 7, and 14"), and the number that picks the plural, which is the day itself for one alone.
+const remindersHelp = computed(() => {
+  const r = o.value?.reminders ?? { before: false, after: [] };
+  const after = new Intl.ListFormat(locale.value, { type: "conjunction" }).format(r.after.map(String));
+  const n = r.after.length === 1 ? r.after[0]! : 2;
+  if (r.before && r.after.length > 0) {
+    return { key: "customers.remindersBoth", after, n };
+  }
+  if (r.before) {
+    return { key: "customers.remindersBefore", after, n };
+  }
+  return { key: r.after.length > 0 ? "customers.remindersAfter" : "customers.remindersNone", after, n };
+});
 // Whose rates they are, as a list says where a customer is ("Portland, ME"), or the state's name with no town typed.
 const taxPlace = computed(() => {
   const region = taxWords.regionCode(form.country, form.region);
@@ -408,6 +427,7 @@ function sent(): CustomerForm {
     tax_exempt: form.exempt,
     exemption_certificate: form.certificate,
     exemption_expires: form.expires,
+    reminders: form.reminders,
   };
 }
 
@@ -804,6 +824,38 @@ const sideError = computed(() => archiving.error.value || restoring.error.value)
                   <div :id="ids.expiresHelp" class="form-text">{{ t("customers.expiresHelp") }}</div>
                 </div>
               </template>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-header">
+            <div class="min-w-0">
+              <h2>{{ t("customers.remindersCard") }}</h2>
+              <p class="bc-sub">{{ t("customers.remindersSub") }}</p>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="form-check form-switch">
+              <input
+                :id="ids.reminders"
+                v-model="form.reminders"
+                class="form-check-input"
+                type="checkbox"
+                role="switch"
+                :aria-describedby="ids.remindersHelp"
+              />
+              <label class="form-check-label" :for="ids.reminders">{{ t("customers.sendReminders") }}</label>
+              <div :id="ids.remindersHelp" class="form-text mt-0">
+                <I18nT :keypath="remindersHelp.key" :plural="remindersHelp.n" scope="global">
+                  <template #after>{{ remindersHelp.after }}</template>
+                  <template #settings>
+                    <RouterLink v-if="session.can('settings.read')" :to="{ name: 'admin-settings-late-fees' }">{{
+                      t("customers.settingsLateFees")
+                    }}</RouterLink>
+                    <template v-else>{{ t("customers.settingsLateFees") }}</template>
+                  </template>
+                </I18nT>
+              </div>
             </div>
           </div>
         </div>

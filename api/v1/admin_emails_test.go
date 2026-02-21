@@ -118,6 +118,7 @@ func TestReadingEmails(t *testing.T) {
 		{"status=failed", "lee@ironbridge.example", 1},
 		{"status=queued", "ana@harborpine.example", 1},
 		{"template=test", "sam@fjord.example", 1},
+		{"template=test&template=password_reset", "ana@harborpine.example,lee@ironbridge.example,sam@fjord.example", 3},
 		{"q=HARBOR", "ana@harborpine.example", 1},
 		{"q=reset&limit=1&offset=1", "lee@ironbridge.example", 2},
 		{"since=" + now.Add(-2*time.Hour).Format(time.RFC3339), "ana@harborpine.example,lee@ironbridge.example", 2},

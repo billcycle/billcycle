@@ -101,6 +101,43 @@ func TestARunEndsTroubleOnlyByGettingPastIt(t *testing.T) {
 	}
 }
 
+// A worker that counts what it does keeps the count of its last run that did
+// its work, which ends any trouble as Done does; a run that meets trouble
+// keeps the count of the one before. Last reads the worker's run, and says
+// when there is none.
+func TestACountedRun(t *testing.T) {
+	gdb := openDB(t)
+	c := &clock{at: time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)}
+	r := jobs.New(gdb, jobs.Options{Now: c.now}, testsupport.Logger())
+	if _, ok, err := r.Last(t.Context(), jobs.Reminders); ok || err != nil {
+		t.Fatalf("Last before any run = %v, %v; want none", ok, err)
+	}
+
+	r.Failed(t.Context(), jobs.Reminders, errors.New("database is locked"))
+	c.at = c.at.Add(time.Minute)
+	r.Counted(t.Context(), jobs.Reminders, 3)
+	got, ok, err := r.Last(t.Context(), jobs.Reminders)
+	if err != nil || !ok || got.LastCount != 3 || got.FailingSince != nil || got.Problem != "" || !got.LastRunAt.Equal(c.at) {
+		t.Fatalf("Last after a counted run = %+v, %v, %v", got, ok, err)
+	}
+	c.at = c.at.Add(24 * time.Hour)
+	r.Failed(t.Context(), jobs.Reminders, errors.New("database is locked"))
+	if got := lastRun(t, r, jobs.Reminders); got.LastCount != 3 || got.FailingSince == nil {
+		t.Errorf("after trouble %+v, want the count before kept, and the trouble", got)
+	}
+	c.at = c.at.Add(time.Minute)
+	r.Counted(t.Context(), jobs.Reminders, 0)
+	if got := lastRun(t, r, jobs.Reminders); got.LastCount != 0 || got.FailingSince != nil {
+		t.Errorf("after a run with nothing to count %+v", got)
+	}
+
+	testsupport.Fail(t, gdb, testsupport.Fault{Op: testsupport.Query, Table: "job_runs"})
+	if _, _, err := r.Last(t.Context(), jobs.Reminders); !errors.Is(err, testsupport.ErrInjected) ||
+		!strings.Contains(err.Error(), "reminders worker's last run") {
+		t.Errorf("Last that cannot read = %v", err)
+	}
+}
+
 func TestAnotherInstanceRecordsOverTheSameRow(t *testing.T) {
 	gdb := openDB(t)
 	c := &clock{at: time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)}

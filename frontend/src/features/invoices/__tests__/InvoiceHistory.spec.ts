@@ -59,6 +59,25 @@ describe("what happened to an invoice", () => {
     ).toEqual([["Sent to dana@harborpine.example, as Sam Ortiz scheduled it", "Today, 9:30 AM", "accent"]]);
   });
 
+  it("says each reminder by how long until the invoice was due or since, in amber once it was overdue", () => {
+    const system = { actor_kind: "system" as const, actor_name: "BillCycle" };
+    expect(
+      said([
+        entry("invoices.reminded", { step: "after", days: 14 }, 8, system),
+        entry("invoices.reminded", { step: "after", days: 1 }, 7, system),
+        entry("invoices.reminded", { step: "before", days: 1 }, 5, system),
+        entry("invoices.reminded", { step: "before", days: 3 }, 3, system),
+        entry("invoices.reminded", { step: "after", days: 0 }, 2, system),
+        entry("invoices.reminded", { step: "before", days: "3" }, 2, system),
+      ]),
+    ).toEqual([
+      ["Reminder sent: 14 days overdue", "Today, 9:30 AM", "warn"],
+      ["Reminder sent: 1 day overdue", "Yesterday, 9:30 AM", "warn"],
+      ["Reminder sent: due tomorrow", "Dec 5, 9:30 AM", ""],
+      ["Reminder sent: due in 3 days", "Dec 3, 9:30 AM", ""],
+    ]);
+  });
+
   it("leaves out changes to the draft, what is not about the invoice, and what it has no words for", () => {
     expect(
       said([

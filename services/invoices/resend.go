@@ -17,6 +17,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"gorm.io/gorm"
@@ -30,11 +31,12 @@ import (
 
 // Resend sends the invoice a failed email carried again, as Emails' Resend
 // does: to the one address to, which is the address it failed at or
-// another, with a fresh link, and saying what the failed email said. With
-// billing set, to also goes in place of the failed address among those the
-// customer's invoices go to ("Make it the billing email"). The failed email
-// is marked dealt with, as sent again in the new one, which is the ID
-// returned.
+// another, with a fresh link, and saying what the failed email said. Another
+// address goes in place of the failed one among those the invoice goes to,
+// so that its reminders go there too; with billing set, among those the
+// customer's invoices go to as well ("Make it the billing email"). The
+// failed email is marked dealt with, as sent again in the new one, which is
+// the ID returned.
 //
 // All of it is one transaction, which locks the failed email first: two
 // people dealing with one failure at once send it once. A void invoice is
@@ -73,6 +75,11 @@ func (s *Service) Resend(ctx context.Context, by audit.Actor, emailID uint64, to
 			return fmt.Errorf("find the invoice's customer: %w", err)
 		}
 		elsewhere = !strings.EqualFold(address, failed.ToAddress)
+		if elsewhere {
+			if err := readdress(ctx, tx, inv, failed.ToAddress, address); err != nil {
+				return err
+			}
+		}
 		if billing {
 			if err := s.sending.Customers.Readdress(ctx, tx, by, c.ID, failed.ToAddress, address); err != nil {
 				return err
@@ -97,6 +104,30 @@ func (s *Service) Resend(ctx context.Context, by audit.Actor, emailID uint64, to
 	s.log.Info("failed invoice email sent again", "email", emailID, "as", again, "number", number,
 		"elsewhere", elsewhere, "billing", billing, "by", by.Name)
 	return again, nil
+}
+
+// readdress puts to in place of from among the addresses inv goes to, through
+// tx, or takes from away when it goes to to already. An invoice that does not
+// go to from, sent again to it alone, is left as it is.
+func readdress(ctx context.Context, tx *gorm.DB, inv *models.Invoice, from, to string) error {
+	same := func(address string) func(string) bool {
+		return func(a string) bool { return strings.EqualFold(a, address) }
+	}
+	at := slices.IndexFunc(inv.SendTo, same(from))
+	if at < 0 {
+		return nil
+	}
+	sendTo := slices.Clone(inv.SendTo)
+	if slices.ContainsFunc(sendTo, same(to)) {
+		sendTo = slices.Delete(sendTo, at, at+1)
+	} else {
+		sendTo[at] = to
+	}
+	inv.SendTo = sendTo
+	if err := tx.WithContext(ctx).Model(inv).Select("send_to").Updates(inv).Error; err != nil {
+		return fmt.Errorf("change where the invoice goes: %w", err)
+	}
+	return nil
 }
 
 // saidBy is what the failed invoice email said, to say again: its subject

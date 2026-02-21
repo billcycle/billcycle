@@ -226,6 +226,38 @@ func TestChangeThatChangesNothing(t *testing.T) {
 	}
 }
 
+// A draft is in reminders unless it is left out, when it is made or later;
+// a save that says nothing of it leaves it as it is, and writes nothing.
+func TestADraftLeftOutOfReminders(t *testing.T) {
+	w := newWorld(t)
+	w.vermont(t)
+	c := w.kestrel(t)
+	w.product(t, "design-day", "Design, one day", 120000, false)
+	on, off := true, false
+	if d := w.make(t, redesign(c)); d.Invoice.RemindersOff {
+		t.Fatalf("made with nothing said = %+v, want it in reminders", d.Invoice)
+	}
+
+	in := redesign(c)
+	in.Reminders = &off
+	d := w.make(t, in)
+	if !d.Invoice.RemindersOff {
+		t.Fatalf("made left out = %+v", d.Invoice)
+	}
+	before := w.snapshot(t)
+	got, err := w.svc.Change(t.Context(), sam, d.Invoice.ID, redesign(c))
+	if err != nil || !got.Invoice.RemindersOff {
+		t.Fatalf("saved saying nothing of it = %+v, %v; want it left out still", got, err)
+	}
+	if w.snapshot(t) != before {
+		t.Error("a save that changed nothing wrote")
+	}
+	in.Reminders = &on
+	if got, err = w.svc.Change(t.Context(), sam, d.Invoice.ID, in); err != nil || got.Invoice.RemindersOff {
+		t.Fatalf("put back = %+v, %v", got, err)
+	}
+}
+
 // Each difference is a change: to any part of the draft, any part of a
 // line, or the taxes alone, as when a town's rate moves to the state.
 func TestEachDifferenceIsAChange(t *testing.T) {
@@ -241,6 +273,10 @@ func TestEachDifferenceIsAChange(t *testing.T) {
 		{"the due date alone", func(_ *testing.T, _ *world, in *invoices.Input) { in.DueOn = "2026-12-24" }},
 		{"the date", func(_ *testing.T, _ *world, in *invoices.Input) { in.IssuedOn = "2026-12-09" }},
 		{"the terms text", func(_ *testing.T, _ *world, in *invoices.Input) { in.TermsText = "Due in 15 days." }},
+		{"left out of reminders", func(_ *testing.T, _ *world, in *invoices.Input) {
+			off := false
+			in.Reminders = &off
+		}},
 		{"a line's details", func(_ *testing.T, _ *world, in *invoices.Input) { in.Lines[1].Details = "Two." }},
 		{"a line's product", func(_ *testing.T, _ *world, in *invoices.Input) { in.Lines[0].Product = "" }},
 		{"a line's product, for another", func(t *testing.T, w *world, in *invoices.Input) {

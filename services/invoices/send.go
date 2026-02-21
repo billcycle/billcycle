@@ -357,8 +357,22 @@ func (s *Service) workAgain(ctx context.Context, tx *gorm.DB, inv *models.Invoic
 // the order of the addresses.
 func (s *Service) deliver(ctx context.Context, tx *gorm.DB, inv *models.Invoice, c models.Customer, e email) ([]string, error) {
 	format := s.settings.Current().General.DateFormat
-	keys := make([]string, 0, len(e.to))
-	for _, address := range e.to {
+	return s.mailEach(ctx, tx, inv, c, e.to, func(_ int, who mail.Address, l models.DocumentLink) mailer.Message {
+		params := emailParams(*inv, c, format, s.sending.Links.URL(l))
+		params["subject"], params["message"] = e.subject, e.message
+		return invoiceMessage(*inv, c, who, params, l.ID, e.attach)
+	})
+}
+
+// mailEach makes a link to inv for each address in to, and queues through tx
+// the email write makes of it, given the address's place among them, who it
+// goes to (named, when it is the customer's own address), and the link. It
+// says the key each email was queued under, in the order of the addresses.
+func (s *Service) mailEach(ctx context.Context, tx *gorm.DB, inv *models.Invoice, c models.Customer, to []string,
+	write func(at int, who mail.Address, l models.DocumentLink) mailer.Message,
+) ([]string, error) {
+	keys := make([]string, 0, len(to))
+	for i, address := range to {
 		name := ""
 		if strings.EqualFold(address, c.Email) {
 			name = c.Contact
@@ -367,9 +381,7 @@ func (s *Service) deliver(ctx context.Context, tx *gorm.DB, inv *models.Invoice,
 		if err != nil {
 			return nil, err
 		}
-		params := emailParams(*inv, c, format, s.sending.Links.URL(l))
-		params["subject"], params["message"] = e.subject, e.message
-		m := invoiceMessage(*inv, c, mail.Address{Name: name, Address: address}, params, l.ID, e.attach)
+		m := write(i, mail.Address{Name: name, Address: address}, l)
 		if err := s.sending.Outbox.Queue(ctx, tx, m); err != nil {
 			return nil, err
 		}

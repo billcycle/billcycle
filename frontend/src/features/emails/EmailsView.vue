@@ -51,8 +51,13 @@ const session = useAdminSessionStore();
 const toasts = useToastsStore();
 
 const LIMIT = 50;
-// The kinds of email BillCycle sends so far, as the Kind filter offers them.
-const KINDS = ["invoice", "password_reset"];
+// The kinds of email BillCycle sends so far, as the Kind filter offers them, each with the templates it lists: the
+// reminders are those before the due date and after it.
+const KINDS: Record<string, string[]> = {
+  invoice: ["invoice"],
+  reminders: ["reminder", "overdue"],
+  password_reset: ["password_reset"],
+};
 
 const status = computed<Status | undefined>(() =>
   route.query.status === "queued" || route.query.status === "failed" ? route.query.status : undefined,
@@ -92,7 +97,7 @@ function filter(): Filter {
   return {
     status: status.value,
     q: sent ? searched.value : undefined,
-    template: sent ? kind.value : undefined,
+    templates: sent ? KINDS[kind.value] : undefined,
     since: sent ? since(when.value) : undefined,
     limit: LIMIT,
     offset: offset.value,
@@ -298,7 +303,7 @@ function resent(r: EmailDetail, to: string): void {
       </div>
       <select v-model="kind" class="form-select" :aria-label="t('emails.kind')">
         <option value="">{{ t("emails.everyKind") }}</option>
-        <option v-for="k in KINDS" :key="k" :value="k">{{ t(`emails.kindsOffered.${k}`) }}</option>
+        <option v-for="k in Object.keys(KINDS)" :key="k" :value="k">{{ t(`emails.kindsOffered.${k}`) }}</option>
       </select>
       <select v-model="when" class="form-select" :aria-label="t('emails.when')">
         <option v-for="w in WHENS" :key="w" :value="w">{{ t(`emails.${w}`) }}</option>

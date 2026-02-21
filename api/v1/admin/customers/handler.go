@@ -72,6 +72,10 @@ type customerRequest struct {
 	TaxExempt            bool   `json:"tax_exempt"`
 	ExemptionCertificate string `json:"exemption_certificate"`
 	ExemptionExpires     string `json:"exemption_expires"`
+	// Reminders keeps the customer's invoices in reminders, or leaves them
+	// out; left out of the body, a customer's stays as it is and a new one
+	// is reminded.
+	Reminders *bool `json:"reminders"`
 }
 
 func (r customerRequest) input() custsvc.Input {
@@ -83,6 +87,7 @@ func (r customerRequest) input() custsvc.Input {
 		},
 		TermsDays: r.TermsDays, Currency: r.Currency, Language: r.Language,
 		Exempt: r.TaxExempt, Certificate: r.ExemptionCertificate, Expires: r.ExemptionExpires,
+		Reminders: r.Reminders,
 	}
 }
 
@@ -110,6 +115,9 @@ type customerResponse struct {
 	TaxExempt            bool   `json:"tax_exempt"`
 	ExemptionCertificate string `json:"exemption_certificate"`
 	ExemptionExpires     string `json:"exemption_expires"`
+	// Reminders is whether their invoices are reminded of, as Settings ›
+	// Late fees sets the days; false when they have been left out.
+	Reminders bool `json:"reminders"`
 	// Tax is what they pay today, on their own page only: left out of a
 	// list, and of the answer to a change, which the page reads again.
 	Tax *taxResponse `json:"tax,omitempty"`
@@ -130,8 +138,8 @@ func newCustomerResponse(c *models.Customer) customerResponse {
 		TaxID: c.TaxID, AddressLine1: c.AddressLine1, AddressLine2: c.AddressLine2, City: c.City, Region: c.Region,
 		Postcode: c.Postcode, Country: c.Country, TermsDays: c.TermsDays, Currency: c.Currency,
 		Language: c.Language, TaxExempt: c.TaxExempt, ExemptionCertificate: c.ExemptionCertificate,
-		ExemptionExpires: c.ExemptionExpires, Since: c.Since, AddedBy: c.AddedBy, ArchivedAt: c.ArchivedAt,
-		CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
+		ExemptionExpires: c.ExemptionExpires, Reminders: !c.RemindersOff, Since: c.Since, AddedBy: c.AddedBy,
+		ArchivedAt: c.ArchivedAt, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
 	}
 }
 
@@ -209,6 +217,16 @@ type choicesResponse struct {
 	// AskCertificate is whether an exempt customer needs their
 	// certificate's number (Settings › Taxes).
 	AskCertificate bool `json:"ask_certificate"`
+	// Reminders are when reminders go, as Settings › Late fees sets them,
+	// which the form says beside the switch that leaves a customer out.
+	Reminders remindersResponse `json:"reminders"`
+}
+
+// remindersResponse is when reminders go: before the due date or not, and
+// the days after it, in order.
+type remindersResponse struct {
+	Before bool  `json:"before"`
+	After  []int `json:"after"`
 }
 
 // checkRequest asks who already has a name or an email, as the form is

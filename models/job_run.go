@@ -22,7 +22,8 @@ import "time"
 //
 // It holds the last run only, whichever instance ran it. What each run did
 // is on the records it touched (an email's tries, the Activity page), not
-// here.
+// here; only how many things it did, for a worker that counts them, is kept
+// for the page to say.
 type JobRun struct {
 	// Name is the worker's, as services/jobs names them.
 	Name string `gorm:"column:name;primaryKey;size:40"`
@@ -34,6 +35,10 @@ type JobRun struct {
 	// Problem is what went wrong at the last run that met the trouble, in
 	// the words of whatever refused: "" when it is not in trouble.
 	Problem string `gorm:"column:problem;size:1000;not null"`
+	// LastCount is how many things the last run that did its work did, for a
+	// worker that counts them: the reminders sent, which the page says as "3
+	// reminders sent". Zero for a worker that does not count.
+	LastCount int `gorm:"column:last_count;not null;default:0"`
 }
 
 // TableName is the job runs table.

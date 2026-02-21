@@ -41,10 +41,22 @@ func WriteDay(format, day string) string {
 
 // LongDay is a day kept as 2026-12-22 as a letter writes it, with its
 // weekday and without its year: "Tuesday, December 22".
-func LongDay(day string) string {
+func LongDay(day string) string { return dayAs("Monday, January 2", day) }
+
+// FullDay is a day kept as 2026-11-14 as a letter writes one in the past,
+// with its year and without its weekday: "November 14, 2026".
+func FullDay(day string) string { return dayAs("January 2, 2006", day) }
+
+// MonthDay is a day kept as 2026-11-14 as a subject line writes it, short
+// and without its year: "Nov 14".
+func MonthDay(day string) string { return dayAs("Jan 2", day) }
+
+// dayAs is a day kept as 2026-12-22 written in layout. What is not a day is
+// left as it is.
+func dayAs(layout, day string) string {
 	d, err := time.Parse(time.DateOnly, day)
 	if err != nil {
 		return day
 	}
-	return d.Format("Monday, January 2")
+	return d.Format(layout)
 }

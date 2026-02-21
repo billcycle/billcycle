@@ -36,12 +36,13 @@ const (
 	SectionGeneral   = "general"
 	SectionInvoicing = "invoicing"
 	SectionTaxes     = "taxes"
+	SectionLateFees  = "late_fees"
 	SectionMail      = "mail"
 	SectionServer    = "server"
 )
 
 // Sections is every section, in the order admin shows them.
-var Sections = []string{SectionGeneral, SectionInvoicing, SectionTaxes, SectionMail, SectionServer}
+var Sections = []string{SectionGeneral, SectionInvoicing, SectionTaxes, SectionLateFees, SectionMail, SectionServer}
 
 // Values is every setting, as the server goes by it now.
 //
@@ -70,6 +71,7 @@ type Values struct {
 	General   General   `section:"general"`
 	Invoicing Invoicing `section:"invoicing"`
 	Taxes     Taxes     `section:"taxes"`
+	LateFees  LateFees  `section:"late_fees"`
 	Mail      Mail      `section:"mail"`
 	Server    Server    `section:"server"`
 }
@@ -185,6 +187,35 @@ type Taxes struct {
 
 // ByLocation reports whether each customer pays the rates where they are.
 func (t Taxes) ByLocation() bool { return t.By == "location" }
+
+// LateFees is what happens to an invoice that is not paid on time: the
+// reminders that ask for payment, before its due date and after it. The
+// late fee itself joins them on the same page later.
+type LateFees struct {
+	// RemindBefore sends a reminder while an invoice is not due yet,
+	// RemindBeforeDays before its due date.
+	RemindBefore bool `setting:"remind_before"`
+	// RemindBeforeDays is how many days before the due date that reminder
+	// goes, one of RemindBeforeDaysOffered.
+	RemindBeforeDays int `setting:"remind_before_days"`
+	// RemindAfter is the days after the due date that reminders go, rising
+	// and separated by commas: "3,7,14". Then they stop, and the invoice
+	// waits for a person. Empty, none goes once an invoice is overdue.
+	RemindAfter string `setting:"remind_after"`
+}
+
+// After is the days after the due date that reminders go, rising. An item
+// that is not a day leaves nothing out but itself, though no saved value
+// has one: the check refuses it.
+func (l LateFees) After() []int {
+	var days []int
+	for _, item := range splitList(l.RemindAfter) {
+		if n, err := strconv.Atoi(item); err == nil && n > 0 {
+			days = append(days, n)
+		}
+	}
+	return days
+}
 
 // Mail is how BillCycle sends its email: who it is from and where replies
 // go, the server it leaves through, and how long to keep trying when that
@@ -319,26 +350,30 @@ var (
 	NumberDigits = []int{3, 4, 5, 6}
 	// PaperSizes are US Letter and A4.
 	PaperSizes = []string{"letter", "a4"}
+	// RemindBeforeDaysOffered are how long before the due date a reminder
+	// may go: a day, three days or a week.
+	RemindBeforeDaysOffered = []int{1, 3, 7}
 )
 
 // choices are the settings that take one of a fixed few, by whole name, for
 // admin to offer and for the checks to hold to. A setting whose choices are
 // the currencies offers every one BillCycle bills in.
 var choices = map[string][]string{
-	"general.date_format":      DateFormats,
-	"general.week_start":       WeekStarts,
-	"general.currency":         utils.Currencies(),
-	"general.language":         Languages,
-	"invoicing.invoice_digits": numbers(NumberDigits),
-	"invoicing.payment_terms":  numbers(PaymentTermsDays),
-	"invoicing.paper_size":     PaperSizes,
-	"taxes.tax_by":             TaxBys,
-	"taxes.tax_prices":         TaxPrices,
-	"taxes.tax_rounding":       TaxRoundings,
-	"mail.smtp_security":       SMTPSecurities,
-	"mail.keep_trying":         KeepTryingFor,
-	"server.log_level":         LogLevels,
-	"server.debug_for":         DebugFors,
+	"general.date_format":          DateFormats,
+	"general.week_start":           WeekStarts,
+	"general.currency":             utils.Currencies(),
+	"general.language":             Languages,
+	"invoicing.invoice_digits":     numbers(NumberDigits),
+	"invoicing.payment_terms":      numbers(PaymentTermsDays),
+	"invoicing.paper_size":         PaperSizes,
+	"taxes.tax_by":                 TaxBys,
+	"taxes.tax_prices":             TaxPrices,
+	"taxes.tax_rounding":           TaxRoundings,
+	"late_fees.remind_before_days": numbers(RemindBeforeDaysOffered),
+	"mail.smtp_security":           SMTPSecurities,
+	"mail.keep_trying":             KeepTryingFor,
+	"server.log_level":             LogLevels,
+	"server.debug_for":             DebugFors,
 }
 
 // numbers are whole numbers as the choices of a setting are given: as text,
@@ -361,6 +396,9 @@ func numbers(list []int) []string {
 // An invoice is numbered INV-2026-0001, each year starting again at 1, and a
 // new customer is given Net 30. A PDF is drawn on US Letter, attached to the
 // email that sends it, named by its number and customer, and stamped.
+//
+// Reminders go 3 days before an invoice is due, and 3, 7 and 14 days after
+// its due date, as the businesses BillCycle was made for send them.
 //
 // Tax is one rate for everyone, and there is none until one is added: a new
 // business charges no tax until it says where it collects it. Prices are
@@ -397,6 +435,7 @@ func FromConfig(cfg config.Config) Values {
 			ShowRates:      true,
 			AskCertificate: true,
 		},
+		LateFees: LateFees{RemindBefore: true, RemindBeforeDays: 3, RemindAfter: "3,7,14"},
 		Mail: Mail{
 			SMTPPort:     587,
 			SMTPSecurity: "starttls",
@@ -445,6 +484,8 @@ func tidy(v Values) Values {
 	for _, s := range []*string{&tx.By, &tx.Prices, &tx.Rounding} {
 		*s = strings.ToLower(strings.TrimSpace(*s))
 	}
+
+	v.LateFees.RemindAfter = tidyDays(v.LateFees.RemindAfter)
 
 	// The password is kept as typed: spaces may be part of it.
 	m := &v.Mail
@@ -519,6 +560,19 @@ func tidyOffered(s, currency string, choose bool) string {
 	return strings.Join(out, ",")
 }
 
+// tidyDays is a list of days as it is kept: each a whole number written
+// plainly, 7 rather than 07, and no empty items. What is not a whole number
+// is kept as it was typed, for the check to refuse.
+func tidyDays(s string) string {
+	items := splitList(s)
+	for i, item := range items {
+		if n, err := strconv.Atoi(item); err == nil {
+			items[i] = strconv.Itoa(n)
+		}
+	}
+	return strings.Join(items, ",")
+}
+
 // splitList is a list kept as text: its items, separated by commas.
 func splitList(s string) []string {
 	var out []string
@@ -539,6 +593,8 @@ func check(section string, v Values) error {
 		return checkInvoicing(v.Invoicing)
 	case SectionTaxes:
 		return checkTaxes(v.Taxes)
+	case SectionLateFees:
+		return checkLateFees(v.LateFees)
 	case SectionMail:
 		return checkMail(v.Mail)
 	case SectionServer:
@@ -725,6 +781,36 @@ func checkTaxes(t Taxes) error {
 	return nil
 }
 
+// maxReminders is how many reminders may go after the due date: the page
+// has three boxes for them, and more would ask a customer too often. The
+// last may be a year after the due date, which is long past asking.
+const (
+	maxReminders   = 3
+	maxReminderDay = 365
+)
+
+func checkLateFees(l LateFees) error {
+	if err := oneOf(SectionLateFees, "remind_before_days", strconv.Itoa(l.RemindBeforeDays)); err != nil {
+		return err
+	}
+	items := splitList(l.RemindAfter)
+	if len(items) > maxReminders {
+		return invalid(SectionLateFees, "remind_after", "%s are %d at most.", maxReminders)
+	}
+	last := 0
+	for _, item := range items {
+		n, err := strconv.Atoi(item)
+		if err != nil || n < 1 || n > maxReminderDay {
+			return invalid(SectionLateFees, "remind_after", "%s are whole numbers of days, from 1 to %d.", maxReminderDay)
+		}
+		if n <= last {
+			return invalid(SectionLateFees, "remind_after", "%s must rise, each later than the one before.")
+		}
+		last = n
+	}
+	return nil
+}
+
 func checkServer(s Server) error {
 	if err := oneOf(SectionServer, "log_level", s.LogLevel); err != nil {
 		return err
@@ -779,6 +865,9 @@ var labels = map[string]string{
 	"taxes.tax_rounding":                "The rounding",
 	"taxes.tax_show_rates":              "Whether documents show each rate",
 	"taxes.tax_ask_certificate":         "Whether exempt customers need a certificate number",
+	"late_fees.remind_before":           "Whether a reminder goes before the due date",
+	"late_fees.remind_before_days":      "The days before the due date",
+	"late_fees.remind_after":            "The days after the due date",
 	"mail.from_name":                    "The from name",
 	"mail.from_address":                 "The from address",
 	"mail.reply_to":                     "The reply-to address",

@@ -158,6 +158,7 @@ describe("the words", () => {
     "language",
     "tax_exempt",
     "exemption_certificate",
+    "reminders",
   ])("customers.fields.%s, which a change on a customer's activity names, has words in English", (field) => {
     expect(typeof words(`customers.fields.${field}`)).toBe("string");
   });
@@ -195,7 +196,7 @@ describe("the words", () => {
     ...["name", "sku", "kind", "unit", "price", "taxable", "description"].map(
       (field) => `activity.productFields.${field}`,
     ),
-    ...["general", "invoicing", "taxes", "mail", "server", "team"].map((section) => `settings.${section}`),
+    ...["general", "invoicing", "taxes", "late_fees", "mail", "server", "team"].map((section) => `settings.${section}`),
     ...["invoice"].map((kind) => `activity.numberKinds.${kind}`),
   ])("%s, which Activity puts together, has words in English", (key) => {
     expect(typeof words(key), key).toBe("string");

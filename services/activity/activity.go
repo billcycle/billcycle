@@ -110,6 +110,7 @@ var actions = map[string]string{
 	invoices.ActionScheduled:   AreaInvoices,
 	invoices.ActionUnscheduled: AreaInvoices,
 	invoices.ActionNotSent:     AreaInvoices,
+	invoices.ActionReminded:    AreaInvoices,
 
 	customers.ActionAdded:        AreaCustomers,
 	customers.ActionChanged:      AreaCustomers,

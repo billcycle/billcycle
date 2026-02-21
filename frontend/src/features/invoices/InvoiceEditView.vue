@@ -68,8 +68,13 @@ import { money } from "@/utils/money";
 // page shows, and then opens the send window; once sent, the invoice has its number and its own page, which the editor
 // moves on to. Beside a kept draft's preview are the email sending sends, as the customer's template writes it for the
 // draft as last kept, with the amount and the due day under its message as the email has them, and what sending will
-// do. The drawing's PO number, project time, How they can pay, Autopay and
-// Reminders join as each is built, and with payments, what the email and the checks say of paying.
+// do. The drawing's PO number, project time, How they can pay and Autopay join as each is built, and with payments,
+// what the email and the checks say of paying.
+//
+// Reminders, beside the notes, leaves this invoice out of the reminders Settings › Late fees sends, or keeps it in them;
+// the invoice keeps the choice once sent. A customer left out of reminders, on their page, leaves out every invoice of
+// theirs, so the switch is shown off and cannot be changed while they are, and says so; what the invoice was set to is
+// kept, for if they are put back.
 //
 // The send window also sends a draft later. A draft scheduled to be sent is badged so, says over its form when it
 // goes, to whom, and who scheduled it, and is kept as it is until it goes: its form is shown but cannot be changed,
@@ -96,6 +101,8 @@ const ids = {
   note: useId(),
   termsText: useId(),
   termsTextHelp: useId(),
+  reminders: useId(),
+  remindersHelp: useId(),
 };
 
 const id = computed(() => (route.name === "admin-invoice-draft" ? Number(route.params.id) : 0));
@@ -122,12 +129,16 @@ const form = reactive({
   note: "",
   // The terms as changed for this invoice, or "" while they are written from the terms.
   termsText: "",
+  // Whether this invoice is reminded, which a new one is.
+  reminders: true,
 });
 const rows = ref<Row[]>([]);
 // The chosen customer, as their page has them: who the sheet is to, their address for the tax's words, and their
 // currency.
 const chosen = ref<Customer | null>(null);
 const customerError = ref("");
+// A customer left out of reminders leaves out every invoice of theirs, whatever the invoice says.
+const leftOut = computed(() => chosen.value?.reminders === false);
 
 const currency = computed(
   () => chosen.value?.currency || draft.value?.currency || choices.data.value?.currency || "USD",
@@ -149,6 +160,7 @@ function startNew(): void {
     dueOn: "",
     note: "",
     termsText: "",
+    reminders: true,
   });
   rows.value = [blankRow(locale.value)];
   chosen.value = null;
@@ -173,6 +185,7 @@ function fill(d: Draft): void {
     dueOn: d.due_on === addDays(d.issued_on, d.terms_days) ? "" : d.due_on,
     note: d.note,
     termsText: d.terms_text,
+    reminders: d.reminders,
   });
   rows.value = d.lines.length > 0 ? d.lines.map((l) => rowOf(l, d.currency, locale.value)) : [blankRow(locale.value)];
   worked.value = {
@@ -475,6 +488,7 @@ function sent(lines: Line[]): InvoiceForm {
     due_on: form.dueOn,
     note: form.note,
     terms_text: form.termsText,
+    reminders: form.reminders,
     lines,
   };
 }
@@ -1067,6 +1081,39 @@ watch(
                     {{ form.termsText ? t("invoices.termsTextTyped") : t("invoices.termsTextHelp") }}
                   </div>
                 </div>
+              </div>
+            </div>
+          </div>
+          <div class="col-lg-5 d-grid gap-4 align-content-start">
+            <div class="card">
+              <div class="card-header">
+                <div class="min-w-0">
+                  <h2>{{ t("invoices.reminders") }}</h2>
+                </div>
+              </div>
+              <div class="card-body">
+                <div class="form-check form-switch">
+                  <input
+                    :id="ids.reminders"
+                    class="form-check-input"
+                    type="checkbox"
+                    role="switch"
+                    :checked="form.reminders && !leftOut"
+                    :disabled="leftOut"
+                    :aria-describedby="ids.remindersHelp"
+                    @change="form.reminders = ($event.target as HTMLInputElement).checked"
+                  />
+                  <label class="form-check-label" :for="ids.reminders">{{ t("invoices.sendReminders") }}</label>
+                </div>
+                <p :id="ids.remindersHelp" class="small text-body-secondary mt-2 mb-0">
+                  {{
+                    leftOut
+                      ? t("invoices.remindersLeftOut", { name: chosen?.name })
+                      : chosen
+                        ? t("invoices.remindersAsSetFor", { name: chosen.name })
+                        : t("invoices.remindersAsSet")
+                  }}
+                </p>
               </div>
             </div>
           </div>

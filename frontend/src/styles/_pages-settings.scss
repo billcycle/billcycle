@@ -93,3 +93,12 @@
     padding-left: 16px;
   }
 }
+
+// Late fees: how long before the due date a reminder goes, as wide as its longest choice; and each box of the days after
+// it, with its unit, a steady width in a row that folds on a phone.
+.bc-remind-before {
+  max-width: 14rem;
+}
+.bc-remind-day {
+  width: 7.5rem;
+}

@@ -84,7 +84,7 @@ type mailResponse struct {
 }
 
 // workerResponse is how one worker last fared. Name is the worker's, which
-// admin has words for: mail or cleanup.
+// admin has words for: reminders, mail, sending or cleanup.
 type workerResponse struct {
 	Name string `json:"name"`
 	// EverySeconds is how often it runs.
@@ -95,6 +95,9 @@ type workerResponse struct {
 	Problem      string     `json:"problem"`
 	// Late is a worker that has not run for far longer than it should.
 	Late bool `json:"late"`
+	// Count is how many things its last run did, for a worker that counts
+	// them: the reminders sent. Zero for the others.
+	Count int `json:"count"`
 }
 
 // environmentResponse is what the server's environment set, each as the
@@ -121,7 +124,7 @@ func toResponse(r status.Report) serverResponse {
 	for _, w := range r.Workers {
 		workers = append(workers, workerResponse{
 			Name: w.Name, EverySeconds: int64(w.Every / time.Second), State: w.State,
-			LastRunAt: w.LastRunAt, FailingSince: w.FailingSince, Problem: w.Problem, Late: w.Late,
+			LastRunAt: w.LastRunAt, FailingSince: w.FailingSince, Problem: w.Problem, Late: w.Late, Count: w.Count,
 		})
 	}
 	d, m, e := r.Database, r.Mail, r.Environment

@@ -43,6 +43,7 @@ func TestTheSettings(t *testing.T) {
 		"invoicing.attach_pdf boolean", "invoicing.pdf_name text", "invoicing.stamps boolean",
 		"taxes.tax_by text", "taxes.tax_prices text", "taxes.tax_rounding text", "taxes.tax_show_rates boolean",
 		"taxes.tax_ask_certificate boolean",
+		"late_fees.remind_before boolean", "late_fees.remind_before_days integer", "late_fees.remind_after text",
 		"mail.from_name text", "mail.from_address text", "mail.reply_to text", "mail.copy_to text",
 		"mail.smtp_host text", "mail.smtp_port integer", "mail.smtp_security text", "mail.smtp_username text",
 		"mail.smtp_password text", "mail.smtp_timeout duration", "mail.keep_trying duration",

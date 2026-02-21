@@ -78,6 +78,7 @@ type draftBody struct {
 	Subtotal  int64         `json:"subtotal"`
 	TaxTotal  int64         `json:"tax_total"`
 	Total     int64         `json:"total"`
+	Reminders bool          `json:"reminders"`
 	CreatedBy string        `json:"created_by"`
 }
 
@@ -206,7 +207,7 @@ func TestInvoicesThroughTheAPI(t *testing.T) {
 	if d.ID == 0 || d.Status != "draft" || d.Customer != (namedBody{"kestrel-law", "Kestrel Law"}) || d.Currency != "USD" ||
 		d.Total != 227412 || d.DueOn != time.Now().UTC().AddDate(0, 0, 15).Format(time.DateOnly) || len(d.Lines) != 3 ||
 		d.Lines[1].Product != "hw-7020" || d.Lines[0].Product != "" || d.Lines[2].Amount != -24400 ||
-		taxed(d.Taxes) != taxed(w.Taxes) || d.CreatedBy != "Sam Ortiz" {
+		taxed(d.Taxes) != taxed(w.Taxes) || d.CreatedBy != "Sam Ortiz" || !d.Reminders {
 		t.Fatalf("made: %s", rec.Body)
 	}
 	path := fmt.Sprintf("/api/v1/admin/invoices/drafts/%d", d.ID)
@@ -234,9 +235,11 @@ func TestInvoicesThroughTheAPI(t *testing.T) {
 	changed := redesignBody("kestrel-law")
 	changed["title"] = "Website redesign, first half"
 	changed["lines"] = []map[string]any{{"description": "Design, half a day", "quantity": 500, "unit_price": 120000}}
+	changed["reminders"] = false
 	rec = a.do(request{method: http.MethodPut, path: path, cookie: sam, body: changed})
 	expect(t, rec, http.StatusOK, "")
-	if got := decode[draftBody](t, rec); got.Title != "Website redesign, first half" || got.Total != 60000 || len(got.Taxes) != 2 {
+	if got := decode[draftBody](t, rec); got.Title != "Website redesign, first half" || got.Total != 60000 || len(got.Taxes) != 2 ||
+		got.Reminders {
 		t.Fatalf("changed: %s", rec.Body)
 	}
 

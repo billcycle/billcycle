@@ -166,6 +166,9 @@ const linesSub = () =>
     .get(".bc-sub")
     .text();
 const saveButton = () => wrapper!.findAll(".bc-head .bc-acts button").find((b) => b.text() === "Save draft")!;
+// The Reminders card's switch, and the line under it.
+const reminding = () => field("Send reminders").element as HTMLInputElement;
+const remindersLine = () => wrapper!.get(`[id="${field("Send reminders").attributes("aria-describedby")}"]`).text();
 const works = () => asked(fetchMock).filter((a) => a === WORK);
 const toasts = () => useToastsStore().items.map((t) => t.message);
 // once is when the window next says it has opened or closed: Bootstrap takes a moment over each.
@@ -529,6 +532,7 @@ describe("a new invoice", () => {
       due_on: "",
       note: "",
       terms_text: "",
+      reminders: true,
       lines: [
         {
           kind: "item",
@@ -569,6 +573,39 @@ describe("a new invoice", () => {
       terms_text: "Net 30, by check.",
       lines: [expect.objectContaining({ description: "", unit_price: 0 })],
     });
+  });
+
+  it("is reminded as set for the customer, unless it is left out of reminders", async () => {
+    await open("/invoices/new");
+    expect(wrapper!.findAll(".card-header h2").map((h) => h.text())).toContain("Reminders");
+    expect(reminding().checked).toBe(true);
+    expect(reminding().disabled).toBe(false);
+    expect(remindersLine()).toBe("As set for the customer.");
+    await field("Customer").setValue("harbor-pine-dental");
+    await settle();
+    expect(remindersLine()).toBe("As set for Harbor & Pine Dental.");
+    await field("Send reminders").setValue(false);
+    await saveButton().trigger("click");
+    await settle();
+    expect(sent(fetchMock, "POST /admin/invoices")).toMatchObject({ reminders: false });
+  });
+
+  it("is left out of reminders with a customer who is, and keeps what it was set to for if they are put back", async () => {
+    await open("/invoices/new?customer=harbor-pine-dental", {
+      "GET /admin/customers/harbor-pine-dental": { ...harbor, reminders: false },
+    });
+    expect(reminding().checked).toBe(false);
+    expect(reminding().disabled).toBe(true);
+    expect(remindersLine()).toBe("Harbor & Pine Dental is left out of reminders, on their page.");
+    await saveButton().trigger("click");
+    await settle();
+    expect(sent(fetchMock, "POST /admin/invoices")).toMatchObject({ reminders: true });
+    // Another customer, who is reminded, has it reminded again.
+    await field("Customer").setValue("kestrel-law");
+    await settle();
+    expect(reminding().checked).toBe(true);
+    expect(reminding().disabled).toBe(false);
+    expect(remindersLine()).toBe("As set for Kestrel Law.");
   });
 
   it("keeps the preview in the new draft's address when it is saved from there", async () => {
@@ -688,6 +725,24 @@ describe("a draft", () => {
     expect(wrapper!.get(".bc-head .bc-sub").text()).toBe(
       "Harbor & Pine Dental · Website care, January · no number until it is sent",
     );
+  });
+
+  it("opens left out of reminders when it was kept so, and is put back in them", async () => {
+    await open("/invoices/drafts/4", {
+      [WORK]: draftWorked,
+      [`GET ${DRAFT}`]: { ...draft, reminders: false },
+      [`PUT ${DRAFT}`]: { ...draft, reminders: false },
+    });
+    expect(reminding().checked).toBe(false);
+    expect(reminding().disabled).toBe(false);
+    expect(remindersLine()).toBe("As set for Harbor & Pine Dental.");
+    await saveButton().trigger("click");
+    await settle();
+    expect(sent(fetchMock, `PUT ${DRAFT}`)).toMatchObject({ reminders: false });
+    await field("Send reminders").setValue(true);
+    await saveButton().trigger("click");
+    await settle();
+    expect(sent(fetchMock, `PUT ${DRAFT}`)).toMatchObject({ reminders: true });
   });
 
   it("keeps what is typed while it is being saved, and is saved once at a time", async () => {

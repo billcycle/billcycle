@@ -202,8 +202,9 @@ type ListOptions struct {
 	// is the failures nobody has dealt with yet: one sent again, or marked
 	// handled, is listed with every email, and no longer with them.
 	Status string
-	// Template is one kind of email, or "" for every kind.
-	Template string
+	// Templates are the kinds of email listed, or none for every kind: the
+	// reminders are two, before the due date and after it.
+	Templates []string
 	// Query is found in the subject, the address, the name it went to or the
 	// customer's, as typed.
 	Query string
@@ -234,8 +235,8 @@ func (s *Service) List(ctx context.Context, o ListOptions) ([]Listed, int64, err
 	default:
 		return nil, 0, apierr.Validation("There is no status %q: it is queued, sent or failed.", o.Status)
 	}
-	if o.Template != "" {
-		q = q.Where("emails.template = ?", o.Template)
+	if len(o.Templates) > 0 {
+		q = q.Where("emails.template IN ?", o.Templates)
 	}
 	if text := strings.TrimSpace(o.Query); text != "" {
 		q = db.Search(q, text, "emails.subject", "emails.to_address", "emails.to_name", "customers.name")

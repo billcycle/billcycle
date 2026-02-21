@@ -55,6 +55,7 @@ type serverBody struct {
 		FailingSince *time.Time `json:"failing_since"`
 		Problem      string     `json:"problem"`
 		Late         bool       `json:"late"`
+		Count        int        `json:"count"`
 	} `json:"workers"`
 	Environment struct {
 		Addr           string   `json:"addr"`
@@ -87,6 +88,7 @@ func TestTheServerReport(t *testing.T) {
 	a.member("pat", "Pat Lee", models.RoleStaff, patPassword)
 	a.runs.Failed(t.Context(), jobs.Mail, errors.New("could not reach mail.example.com:587: it did not answer in time"))
 	a.runs.Done(t.Context(), jobs.Cleanup)
+	a.runs.Counted(t.Context(), jobs.Reminders, 3)
 	path := "/api/v1/admin/server"
 
 	rec := a.do(request{method: http.MethodGet, path: path, cookie: a.signIn("kim", kimPassword, computerUA)})
@@ -103,20 +105,24 @@ func TestTheServerReport(t *testing.T) {
 		m.LastSentAt != nil || m.Queued != 0 {
 		t.Fatalf("mail: %+v", m)
 	}
-	if len(r.Workers) != 3 {
+	if len(r.Workers) != 4 {
 		t.Fatalf("workers: %+v", r.Workers)
 	}
-	if w := r.Workers[0]; w.Name != "mail" || w.EverySeconds != 10 || w.State != "danger" || w.FailingSince == nil ||
-		w.LastRunAt == nil || w.Late {
-		t.Fatalf("the mail worker: %+v", w)
+	if w := r.Workers[0]; w.Name != "reminders" || w.EverySeconds != 86400 || w.State != "ok" || w.LastRunAt == nil ||
+		w.Count != 3 {
+		t.Fatalf("the reminders: %+v", w)
 	}
-	if w := r.Workers[1]; w.Name != "cleanup" || w.EverySeconds != 3600 || w.State != "ok" || w.Problem != "" {
-		t.Fatalf("the clean-up: %+v", w)
+	if w := r.Workers[1]; w.Name != "mail" || w.EverySeconds != 10 || w.State != "danger" || w.FailingSince == nil ||
+		w.LastRunAt == nil || w.Late || w.Count != 0 {
+		t.Fatalf("the mail worker: %+v", w)
 	}
 	// Sending later has not looked yet on a server that has only just
 	// started, which is not late.
 	if w := r.Workers[2]; w.Name != "sending" || w.EverySeconds != 60 || w.State != "ok" || w.LastRunAt != nil || w.Late {
 		t.Fatalf("sending later: %+v", w)
+	}
+	if w := r.Workers[3]; w.Name != "cleanup" || w.EverySeconds != 3600 || w.State != "ok" || w.Problem != "" {
+		t.Fatalf("the clean-up: %+v", w)
 	}
 	if e := r.Environment; e.Addr != "0.0.0.0:8080" || e.PublicURL != "http://localhost:8080" || e.AppEnv != "production" ||
 		e.LogFormat != "json" || e.DatabaseDriver != "mysql" || e.Database != "10.0.4.12:3306/billcycle" ||

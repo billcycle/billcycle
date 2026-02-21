@@ -39,7 +39,30 @@ var samples = map[string]map[string]any{
 	TemplateTest: {"by": "Sam Ortiz", "server": "mail.fjord.example:587", "log": false, "from": "Fjord Works <billing@fjord.example>"},
 	TemplatePasswordReset: {"name": "Lee Chen", "username": "lchen", "minutes": 15, "by": "",
 		"link": "https://billing.fjord.example/admin/reset#bG9uZy1yYW5kb20tdG9rZW4"},
-	TemplateInvoice: invoiceSample(),
+	TemplateInvoice:  invoiceSample(),
+	TemplateReminder: reminderSample(),
+	TemplateOverdue:  overdueSample(),
+}
+
+// reminderSample is a reminder's parameters: Harbor & Pine's invoice, three
+// days before it is due.
+func reminderSample() map[string]any {
+	return map[string]any{
+		"customer": "Harbor & Pine Dental", "first": "Dana", "number": "INV-2026-0042", "title": "Front desk refresh",
+		"issued": "Dec 8, 2026", "due": "Dec 23, 2026", "due_long": "Wednesday, December 23", "amount": "$1,038.69",
+		"link": "https://billing.fjord.example/i/16-eFwvFDqmxCAEIC3tpGYF4g", "days": "3", "tomorrow": false,
+	}
+}
+
+// overdueSample is an overdue email's parameters: Harbor & Pine's invoice,
+// fourteen days after it was due.
+func overdueSample() map[string]any {
+	return map[string]any{
+		"customer": "Harbor & Pine Dental", "first": "Dana", "number": "INV-2026-0042", "title": "Front desk refresh",
+		"issued": "Nov 9, 2026", "due": "Nov 24, 2026", "due_long": "Tuesday, November 24", "due_full": "November 24, 2026",
+		"due_short": "Nov 24", "amount": "$1,038.69", "link": "https://billing.fjord.example/i/16-eFwvFDqmxCAEIC3tpGYF4g",
+		"days": "14", "yesterday": false,
+	}
 }
 
 // invoiceSample is an invoice email's parameters: Harbor & Pine's invoice, as
@@ -349,6 +372,100 @@ func TestTheInvoiceEmail(t *testing.T) {
 		if !strings.Contains(got.Text, want) {
 			t.Errorf("the text has no %q:\n%s", want, got.Text)
 		}
+	}
+}
+
+// The reminder before the due date says how long is left, the day it is due
+// and what it comes to, with the button that opens it and the reassurance
+// for whoever has paid; tomorrow is said as a person would, and a contact
+// with no name, or an invoice with no title, leaves them out.
+func TestTheReminderEmail(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	got, err := r.Render("en", TemplateReminder, reminderSample())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Subject != "Payment reminder: due in 3 days" {
+		t.Errorf("subject %q", got.Subject)
+	}
+	for _, want := range []string{
+		">A reminder: due in 3 days</h1>", `<p style="margin:0 0 16px 0;">Hi Dana,</p>`,
+		"Invoice INV-2026-0042, for Front desk refresh, is due on Wednesday, December 23.", "$1,038.69</div>",
+		`href="https://billing.fjord.example/i/16-eFwvFDqmxCAEIC3tpGYF4g"`, ">View invoice</a>",
+		"Paid already? Thank you; it can take a moment to show.", "Thank you,<br>Fjord Works",
+		"You get this because you are a billing contact for Harbor &amp; Pine Dental.",
+	} {
+		if !strings.Contains(got.HTML, want) {
+			t.Errorf("the HTML has no %q:\n%s", want, got.HTML)
+		}
+	}
+	for _, want := range []string{
+		"A reminder: due in 3 days\n\nHi Dana,\n\nInvoice INV-2026-0042, for Front desk refresh, is due on Wednesday, December 23.",
+		"View invoice:\nhttps://billing.fjord.example/i/16-eFwvFDqmxCAEIC3tpGYF4g",
+		"Invoice: INV-2026-0042\nDue: Dec 23, 2026\nBalance: $1,038.69",
+		"You get this because you are a billing contact for Harbor & Pine Dental.",
+	} {
+		if !strings.Contains(got.Text, want) {
+			t.Errorf("the text has no %q:\n%s", want, got.Text)
+		}
+	}
+
+	tomorrow := reminderSample()
+	tomorrow["tomorrow"], tomorrow["days"], tomorrow["first"], tomorrow["title"] = true, "1", "", ""
+	got, err = r.Render("en", TemplateReminder, tomorrow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Subject != "Payment reminder: due tomorrow" || !strings.Contains(got.Text, "A reminder: due tomorrow\n\nHello,\n\n"+
+		"Invoice INV-2026-0042 is due on Wednesday, December 23.") {
+		t.Errorf("due tomorrow: %q\n%s", got.Subject, got.Text)
+	}
+}
+
+// The overdue email says how long ago the invoice was due, yesterday as a
+// person would say it, with what to do if something on it is wrong; and,
+// shown again, the PDF it carried.
+func TestTheOverdueEmail(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	got, err := r.Render("en", TemplateOverdue, overdueSample())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Subject != "Overdue: invoice was due Nov 24" {
+		t.Errorf("subject %q", got.Subject)
+	}
+	for _, want := range []string{
+		">Your invoice is overdue</h1>", `<p style="margin:0 0 16px 0;">Hi Dana,</p>`,
+		"Invoice INV-2026-0042, for Front desk refresh, was due on November 24, 2026, 14 days ago.", "$1,038.69</div>",
+		">View invoice</a>", "Was due", "If something on the invoice is wrong, reply to this email and we will put it right.",
+		"Thank you,<br>Fjord Works", "You get this because you are a billing contact for Harbor &amp; Pine Dental.",
+	} {
+		if !strings.Contains(got.HTML, want) {
+			t.Errorf("the HTML has no %q:\n%s", want, got.HTML)
+		}
+	}
+	if strings.Contains(got.HTML, "data-attachment") {
+		t.Errorf("an attachment named in an email that carries none:\n%s", got.HTML)
+	}
+	for _, want := range []string{
+		"Your invoice is overdue\n\nHi Dana,\n\nInvoice INV-2026-0042, for Front desk refresh, was due on November 24, 2026, 14 days ago.",
+		"Invoice: INV-2026-0042\nWas due: Nov 24, 2026\nBalance: $1,038.69",
+	} {
+		if !strings.Contains(got.Text, want) {
+			t.Errorf("the text has no %q:\n%s", want, got.Text)
+		}
+	}
+
+	yesterday := overdueSample()
+	yesterday["yesterday"], yesterday["days"], yesterday["title"] = true, "1", ""
+	yesterday["attached"] = map[string]any{"name": "INV-2026-0042 Harbor & Pine Dental.pdf", "pages": 1}
+	got, err = r.Render("en", TemplateOverdue, yesterday)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got.Text, "Invoice INV-2026-0042 was due yesterday, November 24, 2026.") ||
+		!strings.Contains(got.HTML, ">INV-2026-0042 Harbor &amp; Pine Dental.pdf</a> · PDF, 1 page</p>") {
+		t.Errorf("due yesterday, with its PDF:\n%s\n%s", got.Text, got.HTML)
 	}
 }
 

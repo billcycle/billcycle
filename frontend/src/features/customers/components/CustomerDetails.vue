@@ -11,8 +11,8 @@ import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 // A customer's details, on their page: who to deal with, where they are, how they are billed, the sales tax they pay,
 // and who their invoices go to, with Edit for whoever may change them (canEdit). The phone and the tax ID show when
 // there are any. Under the sales tax, where it comes from: the address, the business's one rate, or, for a customer
-// who is exempt, their certificate. Reminders and the portal join as each is built; autopay, late fees and custom
-// fields with theirs.
+// who is exempt, their certificate. Then whether they are in reminders; the portal joins when it is built, and autopay,
+// late fees and custom fields with theirs.
 const props = defineProps<{ customer: Customer; canEdit: boolean }>();
 const { t } = useI18n();
 const words = useCustomerWords();
@@ -82,6 +82,8 @@ const taxFrom = computed(() => {
         <dd>{{ words.currency(customer.currency) }}</dd>
         <dt>{{ t("customers.language") }}</dt>
         <dd>{{ words.language(customer.language) }}</dd>
+        <dt>{{ t("customers.remindersRow") }}</dt>
+        <dd>{{ customer.reminders ? t("customers.remindersOn") : t("customers.remindersOff") }}</dd>
       </dl>
       <hr />
       <div class="bc-label mb-2">{{ t("customers.sendTo") }}</div>

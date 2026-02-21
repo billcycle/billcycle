@@ -29,6 +29,7 @@ export const harbor: Customer = {
   tax_exempt: false,
   exemption_certificate: "",
   exemption_expires: "",
+  reminders: true,
   tax: { by: "location", rates: [{ kind: "state", region: "ME", town: "", name: "", rate: "5.5" }], none: "" },
 };
 
@@ -64,6 +65,7 @@ export const choices: Choices = {
   countries: ["CA", "GB", "US"],
   us_regions: ["ME", "NH", "VT"],
   ask_certificate: true,
+  reminders: { before: true, after: [3, 7, 14] },
 };
 
 // The notes on harbor: one pinned, one not.

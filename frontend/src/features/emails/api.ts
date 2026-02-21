@@ -88,11 +88,12 @@ export interface EmailRecord extends Email {
   billing: boolean;
 }
 
-// Filter is which emails to list: a status (left out for every one), a kind, words found in the subject, the address or
-// the name, and the earliest an email was queued (an ISO time). limit and offset are the page.
+// Filter is which emails to list: a status (left out for every one), the kinds (templates; none for every kind), words
+// found in the subject, the address or the name, and the earliest an email was queued (an ISO time). limit and offset
+// are the page.
 export interface Filter {
   status?: EmailStatus;
-  template?: string;
+  templates?: string[];
   q?: string;
   since?: string;
   limit?: number;
@@ -101,10 +102,15 @@ export interface Filter {
 
 export function getEmails(filter: Filter = {}, signal?: AbortSignal): Promise<EmailPage> {
   const query = new URLSearchParams();
-  for (const [key, value] of Object.entries(filter)) {
+  const { templates, ...rest } = filter;
+  for (const [key, value] of Object.entries(rest)) {
     if (value !== undefined && value !== "") {
       query.set(key, String(value));
     }
+  }
+  // Each kind is given once, as the API takes several: the reminders are two.
+  for (const template of templates ?? []) {
+    query.append("template", template);
   }
   const qs = query.toString();
   return call<EmailPage>("GET", `/admin/emails${qs ? `?${qs}` : ""}`, undefined, signal);
