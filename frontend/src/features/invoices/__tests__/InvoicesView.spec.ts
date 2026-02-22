@@ -3,10 +3,11 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
-import { answer, asked, type Answers } from "@/__tests__/answer";
+import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import InvoicesView from "@/features/invoices/InvoicesView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
+import { useToastsStore } from "@/stores/toasts";
 
 import { invoicePage, listedDraft, listedOverdue, listedSent } from "./invoices";
 
@@ -269,6 +270,59 @@ describe("choosing several", () => {
     await open("/invoices", biller, { "GET /admin/invoices": three });
     await wrapper!.get('thead input[type="checkbox"]').trigger("change");
     expect(bar().get("b").text()).toBe("3 chosen");
+  });
+
+  // A role that may send invoices, and so remind them.
+  const sender: Staff = { ...biller, permissions: [...biller.permissions, "invoices.send"] };
+  const remindButton = () => bar().get("button.btn-outline-secondary");
+  const told = () => useToastsStore().items.map((t) => [t.kind, t.message, t.detail]);
+
+  it("sends those chosen that are owed a reminder, first in the bar, and says what was passed over", async () => {
+    await open("/invoices", sender, {
+      "GET /admin/invoices": three,
+      "POST /admin/invoices/reminders": { sent: 1, left_out: 1, today: 0, not_open: 0 },
+    });
+    // A draft alone is owed nothing, so there is nothing to remind.
+    await boxes()[0]!.setValue(true);
+    expect(
+      bar()
+        .findAll(".btn")
+        .map((b) => b.text()),
+    ).toEqual(["Send reminders", "Download PDFs", "Clear"]);
+    expect(remindButton().classes()).toEqual(expect.arrayContaining(["btn-sm", "d-inline-flex"]));
+    expect(remindButton().find(".bi-envelope").exists()).toBe(true);
+    expect(remindButton().attributes("disabled")).toBeDefined();
+    await boxes()[1]!.setValue(true);
+    await boxes()[2]!.setValue(true);
+    expect(remindButton().attributes("disabled")).toBeUndefined();
+    await remindButton().trigger("click");
+    expect(remindButton().attributes("disabled")).toBeDefined();
+    await flushPromises();
+    // The draft beside them is not sent, rather than said to be passed over.
+    expect(sent(fetchMock, "POST /admin/invoices/reminders")).toEqual({ ids: [listedSent.id, listedOverdue.id] });
+    expect(told()).toEqual([["success", "Sent a reminder for 1 invoice.", "Passed over: 1 left out of reminders."]]);
+    expect(remindButton().attributes("disabled")).toBeUndefined();
+    expect(bar().get("b").text()).toBe("3 chosen");
+  });
+
+  it("says why reminders could not be sent, and offers none to a role that may not send", async () => {
+    await open("/invoices", sender, {
+      "GET /admin/invoices": three,
+      "POST /admin/invoices/reminders": () => json({ error: "Something went wrong.", code: "internal_error" }, 500),
+    });
+    await boxes()[1]!.setValue(true);
+    await remindButton().trigger("click");
+    await flushPromises();
+    expect(told()).toEqual([["danger", "Something went wrong.", undefined]]);
+    expect(remindButton().attributes("disabled")).toBeUndefined();
+    wrapper!.unmount();
+    await open("/invoices", biller, { "GET /admin/invoices": three });
+    await boxes()[1]!.setValue(true);
+    expect(
+      bar()
+        .findAll(".btn")
+        .map((b) => b.text()),
+    ).toEqual(["Download PDFs", "Clear"]);
   });
 
   it("lets go of what was chosen when another list is read", async () => {

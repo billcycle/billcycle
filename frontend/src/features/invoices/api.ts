@@ -396,6 +396,22 @@ export function remind(number: string): Promise<Sent> {
   return call<Sent>("POST", `${sentPath(number)}/reminders`);
 }
 
+// Reminded is what reminding several at once came to (remindedResponse): how many were sent a reminder, and how many
+// were passed over, by why: left out of reminders (or their customer archived), reminded already today, or no longer
+// open.
+export interface Reminded {
+  sent: number;
+  left_out: number;
+  today: number;
+  not_open: number;
+}
+
+// remindChosen sends each open invoice of those with ids a reminder now, passing over those left out of reminders and
+// those reminded today.
+export function remindChosen(ids: number[]): Promise<Reminded> {
+  return call<Reminded>("POST", "/admin/invoices/reminders", { ids });
+}
+
 // makeLink makes staff a fresh link to copy, in place of one that has run out.
 export function makeLink(number: string): Promise<Sent> {
   return call<Sent>("POST", `${sentPath(number)}/link`);

@@ -717,8 +717,18 @@ export const en = {
     select: "Select {number}",
     selectDraft: "Select draft",
     chosen: "{n} chosen",
+    remindChosen: "Send reminders",
     downloadPDFs: "Download PDFs",
     clear: "Clear",
+    // What reminding several at once came to, in a toast: "Sent reminders for 3 invoices. Passed over: 1 left out of
+    // reminders and 2 reminded today already."
+    remindedSeveral: {
+      sent: "No reminders sent. | Sent a reminder for {n} invoice. | Sent reminders for {n} invoices.",
+      passedOver: "Passed over: {list}.",
+      leftOut: "{n} left out of reminders",
+      today: "{n} reminded today already",
+      notOpen: "{n} no longer open",
+    },
 
     // ---- the editor
     newTitle: "New invoice",

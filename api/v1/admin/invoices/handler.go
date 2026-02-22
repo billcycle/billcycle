@@ -432,3 +432,24 @@ func newSentResponse(s *invsvc.Sent, today string) sentResponse {
 type overdueResponse struct {
 	Count int64 `json:"count"`
 }
+
+// remindersRequest is the invoices chosen on the list to remind, by their
+// IDs, which a draft has as well as a sent invoice.
+type remindersRequest struct {
+	IDs []uint64 `json:"ids"`
+}
+
+// remindedResponse is what reminding several invoices at once came to: how
+// many were sent a reminder, and how many were passed over, by why: left out
+// of reminders (or their customer archived), reminded already today, or not
+// open.
+type remindedResponse struct {
+	Sent    int `json:"sent"`
+	LeftOut int `json:"left_out"`
+	Today   int `json:"today"`
+	NotOpen int `json:"not_open"`
+}
+
+func newRemindedResponse(r invsvc.Reminded) remindedResponse {
+	return remindedResponse{Sent: r.Sent, LeftOut: r.LeftOut, Today: r.Today, NotOpen: r.NotOpen}
+}

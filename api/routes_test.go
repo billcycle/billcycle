@@ -133,6 +133,7 @@ func TestRouteTable(t *testing.T) {
 		"POST /api/v1/admin/invoices/:number/send",
 		"POST /api/v1/admin/invoices/drafts/:id/schedule",
 		"POST /api/v1/admin/invoices/drafts/:id/send",
+		"POST /api/v1/admin/invoices/reminders",
 		"POST /api/v1/admin/invoices/work-out",
 		"POST /api/v1/admin/password-resets",
 		"POST /api/v1/admin/password-resets/checks",

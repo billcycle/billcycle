@@ -4,13 +4,16 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink, useRoute, useRouter, type LocationQuery } from "vue-router";
 
+import { errorMessage } from "@/api/http";
 import BasePager from "@/components/BasePager.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
 import { useLoad } from "@/composables/useLoad";
-import { getInvoices, invoicePDFs, periods, type Standing, type When } from "@/features/invoices/api";
+import { getInvoices, invoicePDFs, periods, remindChosen, type Standing, type When } from "@/features/invoices/api";
 import InvoiceTable from "@/features/invoices/components/InvoiceTable.vue";
+import { useReminded } from "@/features/invoices/composables/useReminded";
 import { useAdminSessionStore } from "@/stores/adminSession";
+import { useToastsStore } from "@/stores/toasts";
 
 // Invoices: every invoice, the latest dated first, a page at a time. All is every one; Drafts, those not sent yet; Due,
 // those sent and not yet due; Overdue, those past their due day, the longest overdue first; Void, those voided. A
@@ -26,9 +29,11 @@ import { useAdminSessionStore } from "@/stores/adminSession";
 // outstanding total beside the year's count; the Overdue tab's notice of what reminders do, with reminders; Export and
 // More filters with what they name.
 //
-// Rows chosen by their boxes bring the drawing's bar over the list: how many are chosen, Download PDFs, which saves the
-// PDFs of those sent in one zip (a draft has none, so it waits until one sent is chosen), and Clear. Send reminders and
-// Record payments join the bar with reminders and payments. What is chosen is of the page listed, and goes with it.
+// Rows chosen by their boxes bring the drawing's bar over the list: how many are chosen; Send reminders, for a role that
+// may send invoices, which sends those owed the reminder that fits the day, passing over, as the daily reminders do,
+// those left out and those reminded today, and says so (it waits until one owed is chosen); Download PDFs, which saves
+// the PDFs of those sent in one zip (a draft has none, so it waits until one sent is chosen); and Clear. Record
+// payments joins the bar with payments. What is chosen is of the page listed, and goes with it.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -46,6 +51,7 @@ const when = computed<When>(() =>
 );
 const searched = computed(() => (typeof route.query.q === "string" ? route.query.q.trim() : ""));
 const canWrite = computed(() => session.can("documents.write"));
+const canSend = computed(() => session.can("invoices.send"));
 
 // The words typed go into the address a moment after typing stops, rather than at every key, and the list follows the
 // address.
@@ -96,6 +102,26 @@ watch(page, () => {
 const numbers = computed(() =>
   (page.value?.items ?? []).filter((inv) => chosen.value.includes(inv.id) && inv.number).map((inv) => inv.number),
 );
+// The chosen invoices that are owed, which Send reminders reminds: a draft or a void invoice beside them is left out
+// here, rather than said to be passed over.
+const owed = computed(() =>
+  (page.value?.items ?? [])
+    .filter((inv) => chosen.value.includes(inv.id) && (inv.status === "due" || inv.status === "overdue"))
+    .map((inv) => inv.id),
+);
+const toasts = useToastsStore();
+const told = useReminded();
+const reminding = ref(false);
+async function remindOwed(): Promise<void> {
+  reminding.value = true;
+  try {
+    told(await remindChosen(owed.value));
+  } catch (e) {
+    toasts.error(errorMessage(e));
+  } finally {
+    reminding.value = false;
+  }
+}
 // A new tab, search, customer or period starts at the first page, which is read once, whether or not the page changed.
 watch([status, customer, when, searched], () => {
   if (offset.value === 0) {
@@ -235,6 +261,15 @@ const matched = computed(() => {
         :aria-label="t('invoices.chosen', { n: count(chosen.length) })"
       >
         <b class="me-2">{{ t("invoices.chosen", { n: count(chosen.length) }) }}</b>
+        <button
+          v-if="canSend"
+          type="button"
+          class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-2"
+          :disabled="!owed.length || reminding"
+          @click="remindOwed"
+        >
+          <i class="bi bi-envelope" aria-hidden="true"></i>{{ t("invoices.remindChosen") }}
+        </button>
         <a
           :href="numbers.length ? invoicePDFs(numbers) : undefined"
           class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-2"

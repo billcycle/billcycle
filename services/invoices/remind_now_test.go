@@ -237,3 +237,149 @@ func TestARemindByHandThatFailsLeavesNothing(t *testing.T) {
 		})
 	}
 }
+
+// Choosing several sends each open invoice the reminder that fits the day,
+// as Remind does, but passes over, as the daily reminders do, an invoice left
+// out of reminders, on its own or with its customer, one whose customer is
+// archived, and one reminded already that day; and counts each, with those
+// not open (a draft, a void invoice, one nobody has). An invoice chosen twice
+// is reminded once.
+func TestRemindingChosenInvoices(t *testing.T) {
+	w := reminding(t)
+	to := []string{"billing@kestrel.example"}
+	off := false
+	kestrel := w.fields(t)
+	soon := w.owing(t, kestrel, "Due in five days", "2026-12-13", to).Invoice
+	late := w.owing(t, kestrel, "Two days late", "2026-12-06", to).Invoice
+	reminded := w.owing(t, kestrel, "Reminded today", "2026-12-11", to).Invoice
+	w.remindDue(t, 1)
+	leftOut := w.owing(t, kestrel, "Left out on its own", "2026-12-13", to,
+		func(in *invoices.Input) { in.Reminders = &off }).Invoice
+	alder := w.customer(t, "Alder Books", "", "", func(c *models.Customer) { c.RemindersOff = true })
+	itsCustomer := w.owing(t, alder, "Its customer left out", "2026-12-13", to).Invoice
+	fern := w.customer(t, "Fern Cafe", "", "")
+	archived := w.owing(t, fern, "Its customer archived", "2026-12-13", to).Invoice
+	w.archive(t, fern)
+	void := w.owing(t, kestrel, "Void", "2026-12-13", to).Invoice
+	if _, err := w.svc.Void(t.Context(), sam, *void.Number, "Billed twice.", *void.Number); err != nil {
+		t.Fatal(err)
+	}
+	draft := redesign(kestrel)
+	draft.Title, draft.Lines = "A draft", draft.Lines[:1]
+	d := w.make(t, draft)
+	before := len(w.reminders(t))
+
+	got, err := w.svc.RemindChosen(t.Context(), sam, []uint64{
+		late.ID, soon.ID, reminded.ID, leftOut.ID, itsCustomer.ID, archived.ID, void.ID, d.Invoice.ID, 9999, soon.ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (invoices.Reminded{Sent: 2, LeftOut: 3, Today: 1, NotOpen: 3}); got != want {
+		t.Fatalf("RemindChosen = %+v, want %+v", got, want)
+	}
+	sent := w.reminders(t)[before:]
+	titles := []string{}
+	for _, m := range sent {
+		titles = append(titles, fmt.Sprintf("%s %s", m.Template, m.Params["title"]))
+		ls := w.linksOf(t, *m.DocumentID)
+		if *m.DedupeKey != fmt.Sprintf("reminder:%d:link:%d", *m.DocumentID, ls[len(ls)-1].ID) {
+			t.Errorf("%s keyed %s", m.Params["title"], *m.DedupeKey)
+		}
+	}
+	if want := []string{"reminder Due in five days", "overdue Two days late"}; !slices.Equal(titles, want) {
+		t.Fatalf("reminded %q, want %q", titles, want)
+	}
+	trail := w.reminded(t)
+	if len(trail) != 3 || trail[1].Actor != "Sam Ortiz" || trail[2].Actor != "Sam Ortiz" ||
+		trail[2].Details["step"] != "after" || trail[2].Details["days"] != float64(2) {
+		t.Fatalf("the trail says %+v", trail)
+	}
+
+	// Chosen again, each was reminded today.
+	got, err = w.svc.RemindChosen(t.Context(), sam, []uint64{soon.ID, late.ID})
+	if want := (invoices.Reminded{Today: 2}); got != want || err != nil {
+		t.Fatalf("RemindChosen again = %+v, %v; want %+v", got, err, want)
+	}
+}
+
+// Choosing none, or more than a page and then some, is refused, naming the
+// choice, and sends nothing.
+func TestRemindingTooFewOrTooManyChosen(t *testing.T) {
+	w := reminding(t)
+	w.owing(t, w.fields(t), "Website redesign", "2026-12-11", []string{"billing@kestrel.example"})
+	many := make([]uint64, invoices.MaxChosen+1)
+	for i := range many {
+		many[i] = uint64(i + 1)
+	}
+	for _, ids := range [][]uint64{nil, many} {
+		got, err := w.svc.RemindChosen(t.Context(), sam, ids)
+		if e, field := refusal(t, err); e.Code != apierr.CodeValidation || field != "ids" || got != (invoices.Reminded{}) {
+			t.Fatalf("RemindChosen of %d = %+v, %v", len(ids), got, err)
+		}
+	}
+	if n := len(w.reminders(t)); n != 0 {
+		t.Fatalf("%d reminders, want none", n)
+	}
+}
+
+// Trouble at any step of reminding one of several leaves nothing of that one,
+// keeps those reminded before it, and stops the rest: it is returned with the
+// count so far. Chosen again, those reminded are passed over and the rest go.
+func TestRemindingChosenInvoicesStopsAtTrouble(t *testing.T) {
+	tests := []struct {
+		name  string
+		fault *testsupport.Fault
+		want  string
+	}{
+		{"locking the invoice", &testsupport.Fault{Op: testsupport.Query, Table: "invoices", After: 1},
+			"find the invoice to remind"},
+		{"reading the customer", &testsupport.Fault{Op: testsupport.Query, Table: "customers", After: 1},
+			"find the invoice's customer"},
+		{"reading the trail", &testsupport.Fault{Op: testsupport.Query, Table: "activity", After: 1},
+			"find whether the invoice was reminded today"},
+		{"making the link", &testsupport.Fault{Op: testsupport.Create, Table: "document_links", After: 1}, ""},
+		{"queueing the email", &testsupport.Fault{Op: testsupport.Create, Table: "emails", After: 1},
+			"queue the reminder email"},
+		{"keeping the entry", &testsupport.Fault{Op: testsupport.Create, Table: "activity", After: 1}, ""},
+		{"a due date that is no day", nil, "read the invoice's due date"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := reminding(t)
+			c := w.fields(t)
+			to := []string{"billing@kestrel.example"}
+			first := w.owing(t, c, "First", "2026-12-11", to).Invoice
+			second := w.owing(t, c, "Second", "2026-12-11", to).Invoice
+			if tt.fault == nil {
+				if err := w.db.Model(&models.Invoice{}).Where("id = ?", second.ID).
+					Update("due_on", "soon").Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Run("in trouble", func(t *testing.T) {
+				if tt.fault != nil {
+					testsupport.Fail(t, w.db, *tt.fault)
+				}
+				got, err := w.svc.RemindChosen(t.Context(), sam, []uint64{first.ID, second.ID})
+				if got != (invoices.Reminded{Sent: 1}) || err == nil || !strings.Contains(err.Error(), tt.want) ||
+					(tt.fault != nil && !errors.Is(err, testsupport.ErrInjected)) {
+					t.Fatalf("RemindChosen = %+v, %v; want the first sent, and trouble saying %q", got, err, tt.want)
+				}
+			})
+			if got := w.reminders(t); len(got) != 1 || *got[0].DocumentID != first.ID {
+				t.Fatalf("reminded %d, want the first alone", len(got))
+			}
+			if n := len(w.reminded(t)); n != 1 {
+				t.Fatalf("%d entries, want the first's alone", n)
+			}
+			if tt.fault == nil {
+				return
+			}
+			got, err := w.svc.RemindChosen(t.Context(), sam, []uint64{first.ID, second.ID})
+			if want := (invoices.Reminded{Sent: 1, Today: 1}); got != want || err != nil {
+				t.Fatalf("chosen again: %+v, %v; want %+v", got, err, want)
+			}
+		})
+	}
+}

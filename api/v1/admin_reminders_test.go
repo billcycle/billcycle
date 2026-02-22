@@ -91,6 +91,62 @@ func TestRemindingThroughTheAPI(t *testing.T) {
 	}
 }
 
+// remindedBody is what reminding several at once came to.
+type remindedBody struct {
+	Sent    int `json:"sent"`
+	LeftOut int `json:"left_out"`
+	Today   int `json:"today"`
+	NotOpen int `json:"not_open"`
+}
+
+// Invoices chosen on the list are each sent a reminder, passing over those
+// reminded today and those not open, which the answer counts; choosing none,
+// or sending what is not a choice, is refused before anything goes.
+func TestRemindingChosenThroughTheAPI(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	sent := sentDraft(t, a, sam)
+	draft := decode[draftBody](t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/invoices", cookie: sam,
+		body: redesignBody("kestrel-law")}))
+	chosen := "/api/v1/admin/invoices/reminders"
+
+	rec := a.do(request{method: http.MethodPost, path: chosen, cookie: sam,
+		body: map[string]any{"ids": []uint64{sent.ID, draft.ID}}})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[remindedBody](t, rec); got != (remindedBody{Sent: 1, NotOpen: 1}) {
+		t.Fatalf("reminded: %s", rec.Body)
+	}
+	rec = a.do(request{method: http.MethodPost, path: chosen, cookie: sam, body: map[string]any{"ids": []uint64{sent.ID}}})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[remindedBody](t, rec); got != (remindedBody{Today: 1}) {
+		t.Fatalf("reminded again: %s", rec.Body)
+	}
+	if q := a.remindersQueued(); len(q) != 1 {
+		t.Fatalf("queued %q, want the one", q)
+	}
+
+	for _, tt := range []struct {
+		name  string
+		body  any
+		field string
+	}{
+		{"none chosen", map[string]any{"ids": []uint64{}}, "ids"},
+		{"nothing said", map[string]any{}, "ids"},
+		{"not a choice", map[string]any{"ids": "all"}, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := a.do(request{method: http.MethodPost, path: chosen, cookie: sam, body: tt.body})
+			expect(t, rec, http.StatusUnprocessableEntity, "validation_failed")
+			if got, _ := decode[errorBody](t, rec).Details["field"].(string); got != tt.field {
+				t.Errorf("field %q, want %q", got, tt.field)
+			}
+		})
+	}
+	if q := a.remindersQueued(); len(q) != 1 {
+		t.Fatalf("queued %q after the refusals, want nothing more", q)
+	}
+}
+
 // Billing sends reminders, as they send invoices; a Viewer and Staff do not,
 // and nobody signed out reaches it.
 func TestWhoSendsAReminder(t *testing.T) {
@@ -99,20 +155,31 @@ func TestWhoSendsAReminder(t *testing.T) {
 	a.member("kpark", "Kim Park", models.RoleViewer, kimPassword)
 	a.member("lchen", "Lee Chen", models.RoleStaff, leePassword)
 	a.member("pjones", "Pat Jones", models.RoleBilling, patPassword)
-	page := "/api/v1/admin/invoices/" + sentDraft(t, a, sam).Number + "/reminders"
+	sent := sentDraft(t, a, sam)
+	page := "/api/v1/admin/invoices/" + sent.Number + "/reminders"
+	chosen := map[string]any{"ids": []uint64{sent.ID}}
+	kim := a.signIn("kpark", kimPassword, computerUA)
+	lee := a.signIn("lchen", leePassword, computerUA)
+	pat := a.signIn("pjones", patPassword, computerUA)
 	tests := []struct {
 		name   string
 		cookie *http.Cookie
+		body   any
+		path   string
 		status int
 	}{
-		{"a Viewer", a.signIn("kpark", kimPassword, computerUA), http.StatusForbidden},
-		{"Staff", a.signIn("lchen", leePassword, computerUA), http.StatusForbidden},
-		{"Billing", a.signIn("pjones", patPassword, computerUA), http.StatusOK},
-		{"nobody", nil, http.StatusUnauthorized},
+		{"a Viewer reminds one", kim, nil, page, http.StatusForbidden},
+		{"a Viewer reminds those chosen", kim, chosen, "/api/v1/admin/invoices/reminders", http.StatusForbidden},
+		{"Staff remind one", lee, nil, page, http.StatusForbidden},
+		{"Staff remind those chosen", lee, chosen, "/api/v1/admin/invoices/reminders", http.StatusForbidden},
+		{"Billing remind one", pat, nil, page, http.StatusOK},
+		{"Billing remind those chosen", pat, chosen, "/api/v1/admin/invoices/reminders", http.StatusOK},
+		{"nobody reminds one", nil, nil, page, http.StatusUnauthorized},
+		{"nobody reminds those chosen", nil, chosen, "/api/v1/admin/invoices/reminders", http.StatusUnauthorized},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			expect(t, a.do(request{method: http.MethodPost, path: page, cookie: tt.cookie}), tt.status, "")
+			expect(t, a.do(request{method: http.MethodPost, path: tt.path, cookie: tt.cookie, body: tt.body}), tt.status, "")
 		})
 	}
 }
@@ -122,16 +189,27 @@ func TestWhoSendsAReminder(t *testing.T) {
 func TestRemindingWhenTheDatabaseFails(t *testing.T) {
 	a := newAPI(t, "http://localhost:8080")
 	sam := billing(t, a)
-	page := "/api/v1/admin/invoices/" + sentDraft(t, a, sam).Number + "/reminders"
-	t.Run("failing", func(t *testing.T) {
-		testsupport.Fail(t, a.db, trail)
-		rec := a.do(request{method: http.MethodPost, path: page, cookie: sam})
-		expect(t, rec, http.StatusInternalServerError, "internal_error")
-		if strings.Contains(rec.Body.String(), "injected") {
-			t.Errorf("the 500 says why: %s", rec.Body)
-		}
-	})
-	if q := a.remindersQueued(); len(q) != 0 {
-		t.Fatalf("queued %q, want nothing", q)
+	sent := sentDraft(t, a, sam)
+	for _, tt := range []struct {
+		name string
+		req  request
+	}{
+		{"one", request{method: http.MethodPost, path: "/api/v1/admin/invoices/" + sent.Number + "/reminders", cookie: sam}},
+		{"those chosen", request{method: http.MethodPost, path: "/api/v1/admin/invoices/reminders", cookie: sam,
+			body: map[string]any{"ids": []uint64{sent.ID}}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Run("failing", func(t *testing.T) {
+				testsupport.Fail(t, a.db, trail)
+				rec := a.do(tt.req)
+				expect(t, rec, http.StatusInternalServerError, "internal_error")
+				if strings.Contains(rec.Body.String(), "injected") {
+					t.Errorf("the 500 says why: %s", rec.Body)
+				}
+			})
+			if q := a.remindersQueued(); len(q) != 0 {
+				t.Fatalf("queued %q, want nothing", q)
+			}
+		})
 	}
 }

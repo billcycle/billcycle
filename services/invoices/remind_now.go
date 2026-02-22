@@ -15,7 +15,9 @@ package invoices
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"gorm.io/gorm"
@@ -56,10 +58,7 @@ func (s *Service) Remind(ctx context.Context, by audit.Actor, number string) (*S
 		if err := tx.WithContext(ctx).Take(&c, inv.CustomerID).Error; err != nil {
 			return fmt.Errorf("find the invoice's customer: %w", err)
 		}
-		// Each is keyed by its link, which is new, as the invoice email is:
-		// however many are sent, none is taken for one sent before.
-		key := func(_ int, l models.DocumentLink) string { return fmt.Sprintf("reminder:%d:link:%d", inv.ID, l.ID) }
-		if err := s.queueReminder(ctx, tx, inv, c, r, key); err != nil {
+		if err := s.queueReminder(ctx, tx, inv, c, r, byLink(inv.ID)); err != nil {
 			return err
 		}
 		if err := s.recordReminder(ctx, tx, by, inv, r); err != nil {
@@ -74,6 +73,132 @@ func (s *Service) Remind(ctx context.Context, by audit.Actor, number string) (*S
 	s.log.Info("reminder sent", "invoice", out.Invoice.ID, "number", number, "step", r.step, "days", r.days,
 		"to", len(out.Invoice.SendTo), "by", by.Name)
 	return out, nil
+}
+
+// byLink keys each email of a reminder somebody sent of the invoice with id
+// by its link, which is new, as the invoice email is: however many are sent,
+// none is taken for one sent before.
+func byLink(id uint64) func(int, models.DocumentLink) string {
+	return func(_ int, l models.DocumentLink) string { return fmt.Sprintf("reminder:%d:link:%d", id, l.ID) }
+}
+
+// MaxChosen is how many invoices may be reminded at once by choosing them:
+// more than the list shows on a page, so that a page is never too many.
+const MaxChosen = 100
+
+// Reminded is what reminding several invoices at once came to: how many were
+// sent a reminder, and how many were passed over, by why. LeftOut were left
+// out of reminders, on their own or with their customer, or their customer
+// is archived; Today were reminded already that day; NotOpen were not owed
+// when it came to them, being drafts, void, or deleted.
+type Reminded struct {
+	Sent, LeftOut, Today, NotOpen int
+}
+
+// The outcomes of reminding one invoice of several.
+const (
+	outcomeSent = iota
+	outcomeLeftOut
+	outcomeToday
+	outcomeNotOpen
+)
+
+// RemindChosen sends each of the invoices with ids a reminder now, as by
+// chose to, as Remind does: the email that fits the day, to each address it
+// goes to. Unlike one sent from an invoice's page, choosing several does not
+// look at each, so the reminders go as the daily ones do: passing over an
+// invoice left out of reminders or reminded already that day, which the
+// answer counts.
+//
+// Each is its own transaction, so that a reminder sent stays sent whatever
+// meets the next. Trouble stops the rest, and is returned; sending them
+// again then passes over those already reminded.
+func (s *Service) RemindChosen(ctx context.Context, by audit.Actor, ids []uint64) (Reminded, error) {
+	if len(ids) == 0 {
+		return Reminded{}, invalid("ids", "Choose the invoices to remind.")
+	}
+	if len(ids) > MaxChosen {
+		return Reminded{}, invalid("ids", "Choose at most %d invoices to remind at once.", MaxChosen)
+	}
+	return s.remindEach(ctx, by, slices.Compact(slices.Sorted(slices.Values(ids))))
+}
+
+// remindEach sends each of the invoices with ids a reminder as by chose to,
+// as RemindChosen says, and says what that came to.
+func (s *Service) remindEach(ctx context.Context, by audit.Actor, ids []uint64) (Reminded, error) {
+	today := s.midnight()
+	var out Reminded
+	for _, id := range ids {
+		outcome, err := s.remindOne(ctx, by, id, today)
+		if err != nil {
+			return out, err
+		}
+		switch outcome {
+		case outcomeSent:
+			out.Sent++
+		case outcomeLeftOut:
+			out.LeftOut++
+		case outcomeToday:
+			out.Today++
+		default:
+			out.NotOpen++
+		}
+	}
+	s.log.Info("reminders sent", "sent", out.Sent, "left_out", out.LeftOut, "today", out.Today,
+		"not_open", out.NotOpen, "by", by.Name)
+	return out, nil
+}
+
+// remindOne sends the invoice with id a reminder as by chose to, in a
+// transaction of its own, unless it is not open, is left out of reminders, or
+// was reminded today already; and says which. The invoice is locked first,
+// and the trail read for a reminder since today began, as the worker reads
+// it: so neither sends one the other did.
+func (s *Service) remindOne(ctx context.Context, by audit.Actor, id uint64, today time.Time) (int, error) {
+	var outcome int
+	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
+		outcome = outcomeNotOpen
+		var inv models.Invoice
+		err := db.LockForUpdate(tx.WithContext(ctx)).Take(&inv, id).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("find the invoice to remind: %w", err)
+		}
+		if inv.Status != models.InvoiceDue {
+			return nil
+		}
+		var c models.Customer
+		if err := tx.WithContext(ctx).Take(&c, inv.CustomerID).Error; err != nil {
+			return fmt.Errorf("find the invoice's customer: %w", err)
+		}
+		if inv.RemindersOff || c.RemindersOff || c.ArchivedAt != nil {
+			outcome = outcomeLeftOut
+			return nil
+		}
+		n, err := remindersSince(ctx, tx, &inv, today)
+		if err != nil {
+			return err
+		}
+		if n > 0 {
+			outcome = outcomeToday
+			return nil
+		}
+		r, err := reminderOn(inv.DueOn, today)
+		if err != nil {
+			return err
+		}
+		if err := s.queueReminder(ctx, tx, &inv, c, r, byLink(inv.ID)); err != nil {
+			return err
+		}
+		if err := s.recordReminder(ctx, tx, by, &inv, r); err != nil {
+			return err
+		}
+		outcome = outcomeSent
+		return nil
+	})
+	return outcome, err
 }
 
 // reminderOn is the step of reminding that an invoice due on dueOn, kept as
