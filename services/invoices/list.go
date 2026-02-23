@@ -313,15 +313,45 @@ func (s *Service) Counts(ctx context.Context, o ListOptions) (Counts, error) {
 	return c, nil
 }
 
-// Overdue is how many invoices are overdue, however long ago they were
-// dated, which the rail counts beside Invoices.
-func (s *Service) Overdue(ctx context.Context) (int64, error) {
-	var n int64
-	if err := s.ofStatus(s.db.WithContext(ctx).Model(&models.Invoice{}), StatusOverdue).Count(&n).Error; err != nil {
-		return 0, fmt.Errorf("count the overdue invoices: %w", err)
-	}
-	return n, nil
+// Owed is what invoices come to in one currency.
+type Owed struct {
+	Currency string
+	Total    int64
 }
+
+// OverdueSum is what is overdue, however long ago it was dated: how many
+// invoices, which the rail counts beside Invoices, and what they come to in
+// each currency they are owed in, by its code, which the Overdue tab's notice
+// says. Nothing is converted, so each currency is a sum of its own.
+type OverdueSum struct {
+	Count  int64
+	Totals []Owed
+}
+
+// Overdue is what is overdue. Each invoice's currency and total are read and
+// added up here, rather than by the database, whose sums are a different
+// type on each engine; there are never so many overdue that it matters.
+func (s *Service) Overdue(ctx context.Context) (OverdueSum, error) {
+	var rows []Owed
+	if err := s.ofStatus(s.db.WithContext(ctx).Model(&models.Invoice{}), StatusOverdue).
+		Select("currency", "total").Order("currency").Find(&rows).Error; err != nil {
+		return OverdueSum{}, fmt.Errorf("find the overdue invoices: %w", err)
+	}
+	out := OverdueSum{Count: int64(len(rows)), Totals: []Owed{}}
+	for _, r := range rows {
+		if n := len(out.Totals); n > 0 && out.Totals[n-1].Currency == r.Currency {
+			out.Totals[n-1].Total += r.Total
+			continue
+		}
+		out.Totals = append(out.Totals, r)
+	}
+	return out, nil
+}
+
+// RemindsAfter are the days after the due date that reminders go out on their
+// own, as Settings › Late fees sets them, the soonest first, which the
+// Overdue tab's notice says.
+func (s *Service) RemindsAfter() []int { return s.settings.Current().LateFees.After() }
 
 // Customers are the customers who have invoices, by name, archived or not,
 // which the list's Customer filter offers.

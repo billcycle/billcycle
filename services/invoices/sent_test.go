@@ -259,8 +259,8 @@ func TestTheTabsFollowWhereEachInvoiceStands(t *testing.T) {
 	if want := (invoices.Counts{All: 6, Draft: 1, Due: 2, Overdue: 2, Void: 1, ThisYear: 6}); counts != want {
 		t.Errorf("counts %+v, want %+v", counts, want)
 	}
-	if n, err := w.svc.Overdue(t.Context()); err != nil || n != 2 {
-		t.Errorf("overdue %d, %v; want 2", n, err)
+	if o, err := w.svc.Overdue(t.Context()); err != nil || o.Count != 2 {
+		t.Errorf("overdue %+v, %v; want 2", o, err)
 	}
 
 	// Past midnight where the business is, the one due yesterday is late too.
@@ -268,8 +268,8 @@ func TestTheTabsFollowWhereEachInvoiceStands(t *testing.T) {
 	if got := titles(invoices.StatusOverdue); !slices.Equal(got, []string{"Late", "Later", "Due today"}) {
 		t.Errorf("a day on, Overdue lists %q", got)
 	}
-	if n, err := w.svc.Overdue(t.Context()); err != nil || n != 3 {
-		t.Errorf("a day on, overdue %d, %v; want 3", n, err)
+	if o, err := w.svc.Overdue(t.Context()); err != nil || o.Count != 3 {
+		t.Errorf("a day on, overdue %+v, %v; want 3", o, err)
 	}
 }
 

@@ -147,6 +147,41 @@ func TestRemindingChosenThroughTheAPI(t *testing.T) {
 	}
 }
 
+// What is overdue says how many invoices are, what they come to in each
+// currency and the days after the due date reminders go; and Remind all now
+// sends each a reminder, passing over those reminded today.
+func TestRemindingEveryOverdueThroughTheAPI(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	sent := sentDraft(t, a, sam)
+	sentDraft(t, a, sam)
+	if err := a.db.Model(&models.Invoice{}).Where("id = ?", sent.ID).
+		Update("due_on", time.Now().UTC().AddDate(0, 0, -2).Format(time.DateOnly)).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/invoices/overdue", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := rec.Body.String(); got != `{"count":1,"totals":[{"currency":"USD","total":227412}],"remind_after":[3,7,14]}` {
+		t.Fatalf("overdue: %s", got)
+	}
+
+	all := "/api/v1/admin/invoices/overdue/reminders"
+	rec = a.do(request{method: http.MethodPost, path: all, cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[remindedBody](t, rec); got != (remindedBody{Sent: 1}) {
+		t.Fatalf("reminded: %s", rec.Body)
+	}
+	rec = a.do(request{method: http.MethodPost, path: all, cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[remindedBody](t, rec); got != (remindedBody{Today: 1}) {
+		t.Fatalf("reminded again: %s", rec.Body)
+	}
+	if q := a.remindersQueued(); !slices.Equal(q, []string{"overdue"}) {
+		t.Fatalf("queued %q", q)
+	}
+}
+
 // Billing sends reminders, as they send invoices; a Viewer and Staff do not,
 // and nobody signed out reaches it.
 func TestWhoSendsAReminder(t *testing.T) {
@@ -176,6 +211,10 @@ func TestWhoSendsAReminder(t *testing.T) {
 		{"Billing remind those chosen", pat, chosen, "/api/v1/admin/invoices/reminders", http.StatusOK},
 		{"nobody reminds one", nil, nil, page, http.StatusUnauthorized},
 		{"nobody reminds those chosen", nil, chosen, "/api/v1/admin/invoices/reminders", http.StatusUnauthorized},
+		{"a Viewer reminds every one overdue", kim, nil, "/api/v1/admin/invoices/overdue/reminders", http.StatusForbidden},
+		{"Staff remind every one overdue", lee, nil, "/api/v1/admin/invoices/overdue/reminders", http.StatusForbidden},
+		{"Billing remind every one overdue", pat, nil, "/api/v1/admin/invoices/overdue/reminders", http.StatusOK},
+		{"nobody reminds every one overdue", nil, nil, "/api/v1/admin/invoices/overdue/reminders", http.StatusUnauthorized},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -191,16 +230,20 @@ func TestRemindingWhenTheDatabaseFails(t *testing.T) {
 	sam := billing(t, a)
 	sent := sentDraft(t, a, sam)
 	for _, tt := range []struct {
-		name string
-		req  request
+		name  string
+		fault testsupport.Fault
+		req   request
 	}{
-		{"one", request{method: http.MethodPost, path: "/api/v1/admin/invoices/" + sent.Number + "/reminders", cookie: sam}},
-		{"those chosen", request{method: http.MethodPost, path: "/api/v1/admin/invoices/reminders", cookie: sam,
+		{"one", trail, request{method: http.MethodPost, path: "/api/v1/admin/invoices/" + sent.Number + "/reminders",
+			cookie: sam}},
+		{"those chosen", trail, request{method: http.MethodPost, path: "/api/v1/admin/invoices/reminders", cookie: sam,
 			body: map[string]any{"ids": []uint64{sent.ID}}}},
+		{"every one overdue", testsupport.Fault{Op: testsupport.Query, Table: "invoices"},
+			request{method: http.MethodPost, path: "/api/v1/admin/invoices/overdue/reminders", cookie: sam}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Run("failing", func(t *testing.T) {
-				testsupport.Fail(t, a.db, trail)
+				testsupport.Fail(t, a.db, tt.fault)
 				rec := a.do(tt.req)
 				expect(t, rec, http.StatusInternalServerError, "internal_error")
 				if strings.Contains(rec.Body.String(), "injected") {

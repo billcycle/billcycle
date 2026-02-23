@@ -729,6 +729,20 @@ export const en = {
       today: "{n} reminded today already",
       notOpen: "{n} no longer open",
     },
+    // Over the Overdue tab: "$6,112.50 is overdue across 6 invoices. Reminders go out on their own, 3, 7, and 14 days
+    // after the due date. Change the rules." Owed in several currencies, each is said: "$6,112.50 and €200.00 are
+    // overdue across 7 invoices."
+    overdueNotice: {
+      title:
+        "{total} is overdue across {n} invoices. | {total} is overdue across {n} invoice. | {total} is overdue across {n} invoices.",
+      titleSeveral:
+        "{total} are overdue across {n} invoices. | {total} are overdue across {n} invoice. | {total} are overdue across {n} invoices.",
+      reminders:
+        "Reminders go out on their own, {list} day after the due date. | Reminders go out on their own, {list} days after the due date.",
+      noReminders: "No reminders go out on their own after the due date.",
+      rules: "Change the rules",
+      remindAll: "Remind all now",
+    },
 
     // ---- the editor
     newTitle: "New invoice",

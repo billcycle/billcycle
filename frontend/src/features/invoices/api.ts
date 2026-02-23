@@ -412,6 +412,11 @@ export function remindChosen(ids: number[]): Promise<Reminded> {
   return call<Reminded>("POST", "/admin/invoices/reminders", { ids });
 }
 
+// remindOverdue sends every overdue invoice a reminder now, as remindChosen does: the Overdue tab's Remind all now.
+export function remindOverdue(): Promise<Reminded> {
+  return call<Reminded>("POST", "/admin/invoices/overdue/reminders");
+}
+
 // makeLink makes staff a fresh link to copy, in place of one that has run out.
 export function makeLink(number: string): Promise<Sent> {
   return call<Sent>("POST", `${sentPath(number)}/link`);

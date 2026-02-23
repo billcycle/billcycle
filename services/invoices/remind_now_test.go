@@ -383,3 +383,79 @@ func TestRemindingChosenInvoicesStopsAtTrouble(t *testing.T) {
 		})
 	}
 }
+
+// What is overdue is how many invoices are, and what they come to in each
+// currency, by its code, none converted; and the notice beside it says the
+// days after the due date that reminders go, as Late fees sets them.
+func TestWhatIsOverdue(t *testing.T) {
+	w := reminding(t)
+	c := w.fields(t)
+	to := []string{"billing@kestrel.example"}
+	w.owing(t, c, "Two days late", "2026-12-06", to)
+	w.owing(t, c, "A week late", "2026-12-01", to)
+	w.owing(t, c, "Due in five days", "2026-12-13", to)
+	euros := w.owing(t, c, "Paid in euros", "2026-12-02", to).Invoice
+	if err := w.db.Model(&models.Invoice{}).Where("id = ?", euros.ID).Update("currency", "EUR").Error; err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := w.svc.Overdue(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (invoices.OverdueSum{Count: 3, Totals: []invoices.Owed{{"EUR", 120000}, {"USD", 240000}}}); fmt.Sprint(got) !=
+		fmt.Sprint(want) {
+		t.Fatalf("Overdue = %+v, want %+v", got, want)
+	}
+	if got := w.svc.RemindsAfter(); !slices.Equal(got, []int{3, 7, 14}) {
+		t.Fatalf("RemindsAfter = %v", got)
+	}
+	w.rules.v.LateFees.RemindAfter = ""
+	if got := w.svc.RemindsAfter(); len(got) != 0 {
+		t.Fatalf("RemindsAfter with none = %v", got)
+	}
+
+	// With nothing overdue, there is nothing to add up.
+	none, err := newWorld(t).svc.Overdue(t.Context())
+	if err != nil || none.Count != 0 || none.Totals == nil || len(none.Totals) != 0 {
+		t.Fatalf("Overdue of none = %+v, %v", none, err)
+	}
+}
+
+// Remind all now sends every overdue invoice the overdue email, the longest
+// overdue first, passing over, as the daily reminders do, those left out and
+// those reminded already that day; an invoice not yet late is not reminded.
+func TestRemindingEveryOverdueInvoice(t *testing.T) {
+	w := reminding(t)
+	to := []string{"billing@kestrel.example"}
+	off := false
+	c := w.fields(t)
+	w.owing(t, c, "Two days late", "2026-12-06", to)
+	w.owing(t, c, "Eight days late", "2026-11-30", to)
+	w.owing(t, c, "Left out", "2026-12-02", to, func(in *invoices.Input) { in.Reminders = &off })
+	// Three days after its due date, the morning's reminders wrote about it.
+	w.owing(t, c, "Three days late", "2026-12-05", to)
+	w.owing(t, c, "Due in five days", "2026-12-13", to)
+	w.remindDue(t, 1)
+
+	got, err := w.svc.RemindOverdue(t.Context(), sam)
+	if want := (invoices.Reminded{Sent: 2, LeftOut: 1, Today: 1}); got != want || err != nil {
+		t.Fatalf("RemindOverdue = %+v, %v; want %+v", got, err, want)
+	}
+	titles := []string{}
+	for _, m := range w.reminders(t) {
+		titles = append(titles, fmt.Sprintf("%s %s", m.Template, m.Params["title"]))
+	}
+	if want := []string{"overdue Three days late", "overdue Eight days late", "overdue Two days late"}; !slices.Equal(titles, want) {
+		t.Fatalf("reminded %q, want %q", titles, want)
+	}
+
+	t.Run("in trouble", func(t *testing.T) {
+		testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: "invoices"})
+		got, err := w.svc.RemindOverdue(t.Context(), sam)
+		if got != (invoices.Reminded{}) || !errors.Is(err, testsupport.ErrInjected) ||
+			!strings.Contains(err.Error(), "find the overdue invoices to remind") {
+			t.Fatalf("RemindOverdue = %+v, %v; want trouble finding them", got, err)
+		}
+	})
+}

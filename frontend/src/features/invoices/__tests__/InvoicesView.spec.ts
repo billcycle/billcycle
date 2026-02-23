@@ -45,6 +45,7 @@ async function open(at = "/invoices", me: Staff = biller, answers: Answers = {})
       { path: "/invoices/new", name: "admin-invoice-new", component: Blank },
       { path: "/invoices/drafts/:id", name: "admin-invoice-draft", component: Blank },
       { path: "/invoices/:number", name: "admin-invoice", component: Blank },
+      { path: "/settings/late-fees", name: "admin-settings-late-fees", component: Blank },
     ],
   });
   await router.push(at);
@@ -127,8 +128,14 @@ describe("Invoices", () => {
   it("lists the overdue ones on their tab, each saying how late it is on the business's today", async () => {
     await open("/invoices?status=overdue", biller, {
       "GET /admin/invoices": invoicePage([listedOverdue], { today: "2026-12-08" }),
+      "GET /admin/invoices/overdue": { count: 0, totals: [], remind_after: [3, 7, 14] },
     });
-    expect(asked(fetchMock)).toEqual(["GET /admin/invoices?status=overdue&limit=50&offset=0"]);
+    // What is overdue is asked afresh for the tab's notice, which says nothing while nothing is.
+    expect(asked(fetchMock)).toEqual([
+      "GET /admin/invoices/overdue",
+      "GET /admin/invoices?status=overdue&limit=50&offset=0",
+    ]);
+    expect(wrapper!.find(".alert-warning").exists()).toBe(false);
     expect(tabs()[3]!.attributes("aria-current")).toBe("page");
     expect(wrapper!.get("tbody .text-danger").text()).toBe("19 days late");
   });
@@ -332,5 +339,98 @@ describe("choosing several", () => {
     await flushPromises();
     expect(bar().exists()).toBe(false);
     expect(boxes().map((b) => b.element.checked)).toEqual([false, false, false]);
+  });
+});
+
+describe("the Overdue tab's notice", () => {
+  const OVERDUE = "/invoices?status=overdue";
+  const page = invoicePage([listedOverdue], { today: "2026-12-08" });
+  const sixOwed = { count: 6, totals: [{ currency: "USD", total: 611250 }], remind_after: [3, 7, 14] };
+  // A role that may send invoices and read Settings.
+  const admin: Staff = { ...biller, permissions: [...biller.permissions, "invoices.send", "settings.read"] };
+  const notice = () => wrapper!.find(".alert-warning");
+  const told = () => useToastsStore().items.map((t) => [t.kind, t.message, t.detail]);
+
+  it("says what is overdue and when reminders go, as the drawing has it, with Remind all now", async () => {
+    await open(OVERDUE, admin, {
+      "GET /admin/invoices": page,
+      "GET /admin/invoices/overdue": sixOwed,
+      "POST /admin/invoices/overdue/reminders": { sent: 4, left_out: 1, today: 1, not_open: 0 },
+    });
+    expect(notice().classes()).toEqual(expect.arrayContaining(["bc-alert-acts", "mb-3"]));
+    expect(notice().attributes("role")).toBe("status");
+    expect(notice().get("b").text()).toBe("$6,112.50 is overdue across 6 invoices.");
+    expect(notice().get(".flex-grow-1").text()).toBe(
+      "$6,112.50 is overdue across 6 invoices. Reminders go out on their own, 3, 7, and 14 days after the due date. " +
+        "Change the rules.",
+    );
+    expect(notice().get("a").attributes("href")).toBe("/settings/late-fees");
+    // It comes between the tabs and the filters.
+    expect(notice().element.nextElementSibling!.classList.contains("bc-filters")).toBe(true);
+    const button = notice().get(".bc-alert-act button");
+    expect(button.text()).toBe("Remind all now");
+    expect(button.classes()).toEqual(expect.arrayContaining(["btn-sm", "btn-outline-secondary"]));
+    await button.trigger("click");
+    expect(button.attributes("disabled")).toBeDefined();
+    await flushPromises();
+    expect(asked(fetchMock)).toContain("POST /admin/invoices/overdue/reminders");
+    expect(told()).toEqual([
+      [
+        "success",
+        "Sent reminders for 4 invoices.",
+        "Passed over: 1 left out of reminders and 1 reminded today already.",
+      ],
+    ]);
+    expect(button.attributes("disabled")).toBeUndefined();
+  });
+
+  it("says each currency owed in, a day after as a day, and when no reminders go after the due date", async () => {
+    await open(OVERDUE, admin, {
+      "GET /admin/invoices": page,
+      "GET /admin/invoices/overdue": {
+        count: 1,
+        totals: [
+          { currency: "EUR", total: 20000 },
+          { currency: "USD", total: 611250 },
+        ],
+        remind_after: [1],
+      },
+    });
+    expect(notice().get(".flex-grow-1").text()).toBe(
+      "€200.00 and $6,112.50 are overdue across 1 invoice. Reminders go out on their own, 1 day after the due date. " +
+        "Change the rules.",
+    );
+    wrapper!.unmount();
+    await open(OVERDUE, admin, {
+      "GET /admin/invoices": page,
+      "GET /admin/invoices/overdue": { ...sixOwed, remind_after: [] },
+    });
+    expect(notice().get(".flex-grow-1").text()).toBe(
+      "$6,112.50 is overdue across 6 invoices. No reminders go out on their own after the due date. Change the rules.",
+    );
+  });
+
+  it("offers Remind all now only to a role that may send, and Change the rules only to one that may read Settings", async () => {
+    await open(OVERDUE, biller, { "GET /admin/invoices": page, "GET /admin/invoices/overdue": sixOwed });
+    expect(notice().get(".flex-grow-1").text()).toBe(
+      "$6,112.50 is overdue across 6 invoices. Reminders go out on their own, 3, 7, and 14 days after the due date.",
+    );
+    expect(notice().find("a").exists()).toBe(false);
+    expect(notice().find("button").exists()).toBe(false);
+  });
+
+  it("says why reminders could not be sent, and is not on another tab", async () => {
+    const router = await open(OVERDUE, admin, {
+      "GET /admin/invoices": page,
+      "GET /admin/invoices/overdue": sixOwed,
+      "POST /admin/invoices/overdue/reminders": () =>
+        json({ error: "Something went wrong.", code: "internal_error" }, 500),
+    });
+    await notice().get("button").trigger("click");
+    await flushPromises();
+    expect(told()).toEqual([["danger", "Something went wrong.", undefined]]);
+    await router.push("/invoices?status=due");
+    await flushPromises();
+    expect(notice().exists()).toBe(false);
   });
 });

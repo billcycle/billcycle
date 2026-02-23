@@ -123,6 +123,20 @@ func (s *Service) RemindChosen(ctx context.Context, by audit.Actor, ids []uint64
 	return s.remindEach(ctx, by, slices.Compact(slices.Sorted(slices.Values(ids))))
 }
 
+// RemindOverdue sends every overdue invoice a reminder now, as by chose to,
+// as RemindChosen does, the longest overdue first: the Overdue tab's Remind
+// all now. Those left out of reminders and those reminded already that day
+// are passed over, so that the customers the morning's reminders wrote to
+// hear nothing more that day.
+func (s *Service) RemindOverdue(ctx context.Context, by audit.Actor) (Reminded, error) {
+	var ids []uint64
+	if err := s.ofStatus(s.db.WithContext(ctx).Model(&models.Invoice{}), StatusOverdue).
+		Order("due_on").Order("id").Pluck("id", &ids).Error; err != nil {
+		return Reminded{}, fmt.Errorf("find the overdue invoices to remind: %w", err)
+	}
+	return s.remindEach(ctx, by, ids)
+}
+
 // remindEach sends each of the invoices with ids a reminder as by chose to,
 // as RemindChosen says, and says what that came to.
 func (s *Service) remindEach(ctx context.Context, by audit.Actor, ids []uint64) (Reminded, error) {
