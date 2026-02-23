@@ -555,3 +555,42 @@ func TestAMessageThatCannotBeShown(t *testing.T) {
 		t.Fatalf("err = %v, want the server's, not the client's", err)
 	}
 }
+
+// An email not queued yet is written as it will be sent: from whoever email
+// leaves from now, its link standing in, as that is made when it goes, and
+// the file it will carry under it, leaving the message it was given as it
+// was. One that cannot be written is an error that says so.
+func TestAnEmailComingIsWrittenAsItWillBeSent(t *testing.T) {
+	h := newHarness(t)
+	c, inv := h.harbor(models.InvoiceDue)
+	s := h.service(config.MailSMTP)
+	m := invoiceEmail(c, inv, 1)
+	link := invoiceSample()["link"].(string)
+
+	got, err := s.Preview(m, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Subject != "New invoice: Front desk refresh" || got.FromAddress != "billing@fjord.example" ||
+		strings.Contains(got.HTML, link) || !strings.Contains(got.HTML, `href="#"`) ||
+		!strings.Contains(got.HTML, "$1,038.69") || strings.Contains(got.HTML, "data-attachment") {
+		t.Fatalf("written %+v", got)
+	}
+	if m.Params["link"] != link {
+		t.Fatalf("the message given now links to %v", m.Params["link"])
+	}
+
+	d := h.delivery()
+	d.From = mail.Address{Name: "Fjord Works billing", Address: "accounts@fjord.example"}
+	h.worker.Configure(d)
+	got, err = s.Preview(m, &Attachment{Name: "INV-2026-0042 Harbor & Pine Dental.pdf", Pages: 2})
+	if err != nil || got.FromName != "Fjord Works billing" || got.FromAddress != "accounts@fjord.example" ||
+		!strings.Contains(got.HTML, "INV-2026-0042 Harbor &amp; Pine Dental.pdf</a> · PDF, 2 pages") {
+		t.Fatalf("from another, with its file: %v\n%+v", err, got)
+	}
+
+	m.Template = "no-such-template"
+	if _, err := s.Preview(m, nil); err == nil || !strings.Contains(err.Error(), "write the email as it will be sent") {
+		t.Fatalf("one that cannot be written: %v", err)
+	}
+}

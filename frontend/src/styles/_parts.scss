@@ -231,9 +231,11 @@
 .table tr.bc-picked > * {
   background: var(--bc-accent-wash);
 }
-// A table or a list whose rows each open something: the row is the target, as the link in it is for the keyboard.
+// A table or a list whose rows each open something: the row is the target, as the link in it is for the keyboard. In a
+// table where only some rows open something, each of those is marked on its own.
 .bc-rows-open > tbody > tr,
-.bc-rows-open > .list-group-item-action {
+.bc-rows-open > .list-group-item-action,
+.table tr.bc-row-open {
   cursor: pointer;
 }
 // Facts as a list of names and values, two columns wide.

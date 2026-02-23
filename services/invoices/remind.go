@@ -47,11 +47,11 @@ const (
 	remindHour = 7
 )
 
-// The steps of reminding, as the trail names them: before the invoice is due,
-// or after.
+// The steps of reminding, as the trail names them and Coming up tells its
+// rows apart: before the invoice is due, or after.
 const (
-	stepBefore = "before"
-	stepAfter  = "after"
+	StepBefore = "before"
+	StepAfter  = "after"
 )
 
 // reminder is a step of reminding that falls today, for the invoices due on
@@ -70,11 +70,11 @@ func remindersOn(l settings.LateFees, day time.Time) []reminder {
 	var out []reminder
 	if l.RemindBefore && l.RemindBeforeDays > 0 {
 		out = append(out, reminder{
-			step: stepBefore, days: l.RemindBeforeDays, dueOn: day.AddDate(0, 0, l.RemindBeforeDays).Format(time.DateOnly),
+			step: StepBefore, days: l.RemindBeforeDays, dueOn: day.AddDate(0, 0, l.RemindBeforeDays).Format(time.DateOnly),
 		})
 	}
 	for _, d := range l.After() {
-		out = append(out, reminder{step: stepAfter, days: d, dueOn: day.AddDate(0, 0, -d).Format(time.DateOnly)})
+		out = append(out, reminder{step: StepAfter, days: d, dueOn: day.AddDate(0, 0, -d).Format(time.DateOnly)})
 	}
 	return out
 }
@@ -311,7 +311,7 @@ func (s *Service) queueReminder(ctx context.Context, tx *gorm.DB, inv *models.In
 ) error {
 	v := s.settings.Current()
 	template, attach := mailer.TemplateReminder, false
-	if r.step == stepAfter {
+	if r.step == StepAfter {
 		template, attach = mailer.TemplateOverdue, v.Invoicing.AttachPDF
 	}
 	_, err := s.mailEach(ctx, tx, inv, c, inv.SendTo, func(at int, who mail.Address, l models.DocumentLink) mailer.Message {
@@ -333,7 +333,7 @@ func (s *Service) queueReminder(ctx context.Context, tx *gorm.DB, inv *models.In
 // the overdue email writes it.
 func reminderParams(params map[string]any, inv models.Invoice, r reminder) {
 	params["days"] = strconv.Itoa(r.days)
-	if r.step == stepBefore {
+	if r.step == StepBefore {
 		params["tomorrow"] = r.days == 1
 		return
 	}

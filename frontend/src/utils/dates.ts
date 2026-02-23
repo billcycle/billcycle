@@ -130,6 +130,19 @@ export function longDay(day: string): string {
 // Like calendarDay, it is read as it is written rather than moved into the browser's zone: a send set for eight in the
 // morning where the business is says 8:00 AM wherever it is read.
 export function wallTime(local: string, now = new Date()): string {
+  return wallWritten(local, (year) => year !== now.getFullYear());
+}
+
+// wallMailDate is a day and a time the server sends as they read where the business is, as a mail app heads a message
+// with it, always with its year, as mailDate writes a moment: "Tue, Dec 15, 2026, 7:00 AM". Like wallTime, it is read
+// as it is written: an email that goes at seven in the morning where the business is is dated 7:00 AM wherever it is
+// read.
+export function wallMailDate(local: string): string {
+  return wallWritten(local, () => true);
+}
+
+// wallWritten writes local, a day and a time where the business is, with its year when withYear says so of the year.
+function wallWritten(local: string, withYear: (year: number) => boolean): string {
   const [day = "", time = ""] = local.split("T");
   const [year, month, date] = day.split("-").map(Number);
   const [hour, minute] = time.split(":").map(Number);
@@ -139,7 +152,7 @@ export function wallTime(local: string, now = new Date()): string {
     weekday: "short",
     month: "short",
     day: "numeric",
-    year: year === now.getFullYear() ? undefined : "numeric",
+    year: withYear(year!) ? "numeric" : undefined,
     hour: "numeric",
     minute: "2-digit",
   }).format(new Date(Date.UTC(year!, month! - 1, date!, hour!, minute!)));

@@ -14,6 +14,8 @@
 package emails
 
 import (
+	"slices"
+
 	"github.com/gin-gonic/gin"
 
 	"github.com/billcycle/billcycle/middlewares/response"
@@ -21,20 +23,28 @@ import (
 
 // getComingUp is what BillCycle will send in the next 14 days, as things
 // stand now, the soonest first: the drafts scheduled to be sent, each with
-// an email to every address it goes to.
+// an email to every address it goes to, and the daily reminders, a row for
+// each day's step, with an email to every address each invoice goes to. A
+// draft scheduled for the very time reminders go is listed before them.
 func (h *Handler) getComingUp(c *gin.Context) {
-	upcoming, err := h.invoices.ComingUp(c.Request.Context(), comingUpWithin)
+	ctx := c.Request.Context()
+	sends, err := h.invoices.ComingUp(ctx, comingUpWithin)
 	if err != nil {
 		response.Fail(c, err)
 		return
 	}
-	items := make([]comingUpResponse, 0, len(upcoming))
-	for _, u := range upcoming {
-		items = append(items, comingUpResponse{
-			Kind: "invoice", SendAt: u.Send.SendAt, Local: h.invoices.Local(u.Send.SendAt), Emails: len(u.Send.SendTo),
-			DraftID: u.Invoice.ID, Customer: customerResponse{Slug: u.Customer.Slug, Name: u.Customer.Name},
-			Title: u.Invoice.Title, Total: u.Invoice.Total, Currency: u.Invoice.Currency,
-		})
+	reminders, err := h.invoices.RemindersComing(ctx, comingUpWithin)
+	if err != nil {
+		response.Fail(c, err)
+		return
 	}
+	items := make([]comingUpResponse, 0, len(sends)+len(reminders))
+	for _, u := range sends {
+		items = append(items, newComingInvoice(u, h.invoices.Local))
+	}
+	for _, r := range reminders {
+		items = append(items, newComingReminders(r, h.invoices.Local))
+	}
+	slices.SortStableFunc(items, func(a, b comingUpResponse) int { return a.SendAt.Compare(b.SendAt) })
 	response.Items(c, items)
 }

@@ -85,6 +85,14 @@ func (s *Service) drawn(ctx context.Context, tx *gorm.DB, inv models.Invoice) (*
 	if err != nil {
 		return nil, err
 	}
+	return s.draw(inv, lines, taxes)
+}
+
+// draw is inv drawn as its PDF with lines and taxes, as drawn draws a sent
+// invoice: stamped with where it stands today, on the paper, with the stamps
+// and under the file name that Settings › Invoices & quotes gives documents
+// now. Coming up draws a scheduled draft so, as it would be sent now.
+func (s *Service) draw(inv models.Invoice, lines []models.InvoiceLine, taxes []models.InvoiceTax) (*documents.File, error) {
 	st := s.settings.Current().Invoicing
 	return s.sending.Documents.Invoice(
 		documents.Invoice{Invoice: inv, Lines: lines, Taxes: taxes, Standing: inv.Standing(s.Today())},

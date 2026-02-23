@@ -1560,16 +1560,21 @@ export const en = {
     comingWhat: "What",
     comingWho: "Who",
     comingEmails: "Emails",
-    // What is coming up, by the kind the API gives.
+    // What is coming up, by the kind the API gives, and for a day's reminders, how many invoices they are for.
     coming: {
       invoice: "Scheduled invoice",
+      reminder: "Reminder | Reminders",
+      overdue: "Overdue reminder | Overdue reminders",
     },
     // Who and what a scheduled invoice is: "Kestrel Law, Website redesign, $2,274.12".
     comingInvoice: "{customer}, {title}, {total}",
     comingInvoiceUntitled: "{customer}, {total}",
+    // Who a day's reminders are for: "Copperline Logistics, INV-2026-0402, due Dec 15", or "10 invoices due Dec 16".
+    comingReminder: "{customer}, {number}, due {due}",
+    comingReminders: "{n} invoices due {due}",
     comingCount: "{n} emails | {n} email | {n} emails",
     nothingComing: "Nothing coming up",
-    nothingComingMore: "An invoice scheduled to be sent waits here until it goes.",
+    nothingComingMore: "An invoice scheduled to be sent, or a reminder to go out on its own, waits here until it goes.",
     // An email's delivery record, opened beside the list.
     record: {
       to: "To",
@@ -1619,9 +1624,18 @@ export const en = {
       to: "To",
       subject: "Subject",
       date: "Date",
+      // Beside the date of an email not sent yet.
+      scheduled: "Scheduled",
+      number: "Number",
       link: "Link",
       notKept: "Not kept, so its button leads nowhere here.",
+      // An email not sent yet: its link is made when it goes, for each address it goes to.
+      comingLink:
+        "Made when it goes, so its button leads nowhere here. | Made when it goes, one for each of the {n} addresses it goes to, so its button leads nowhere here.",
+      // A scheduled invoice, which takes its number when it goes, as the send window says it.
+      comingNumber: "It takes the next number when it goes: {number}, unless another invoice is sent first.",
       openInvoice: "Open {number}",
+      openDraft: "Open the draft",
     },
   },
   // Activity: who did what, staff, customers and BillCycle itself, newest first (api/v1/admin/activity).

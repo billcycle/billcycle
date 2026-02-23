@@ -447,13 +447,30 @@ test("staff schedule a draft to be sent later, find it on the list and in Coming
   await expect(row).toContainText("Scheduled");
   await expect(row).toContainText(/Sends \w{3}, \w{3} \d+(, \d{4})?, 8:00 AM/);
 
-  // In what BillCycle will send in the next 14 days, which leads back to the draft.
+  // In what BillCycle will send in the next 14 days, which opens the email it will be sent with, as the send would
+  // write it now, and leads on to the draft.
   await page.goto("/admin/emails?status=queued");
   const coming = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Coming up" }) });
   const planned = coming.getByRole("row").filter({ hasText: customer });
   await expect(planned).toContainText(`${customer}, ${title}, $500.00`);
   await expect(planned).toContainText("1 email");
   await planned.getByRole("link", { name: "Scheduled invoice" }).click();
+  await expect(page).toHaveURL(`/admin/emails/coming-up/invoices/${id}`);
+  const head = page.locator(".bc-mail-head");
+  await expect(head.locator(".subj")).toHaveText(`New invoice: ${title}`);
+  await expect(head).toContainText(`Ada Moss <${email}>`);
+  // It names the number it would take now, as the head says, which it takes only when it goes.
+  const takes = head.locator("dt").filter({ hasText: "Number" }).locator("xpath=following-sibling::dd[1]");
+  await expect(takes).toHaveText(
+    /^It takes the next number when it goes: \S+, unless another invoice is sent first\.$/,
+  );
+  const number = /: (\S+), unless/.exec((await takes.textContent()) ?? "")![1]!;
+  await expect
+    .poll(() =>
+      page.locator("iframe.bc-mail-frame").evaluate((el: HTMLIFrameElement) => el.contentDocument?.body?.textContent),
+    )
+    .toContain(`Here is invoice ${number}, for ${title}.`);
+  await head.getByRole("link", { name: "Open the draft" }).click();
   await expect(page).toHaveURL(`/admin/invoices/drafts/${id}`);
 
   // Called off, it is a draft that can be changed again, and Coming up has it no more.

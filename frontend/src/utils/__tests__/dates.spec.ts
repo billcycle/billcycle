@@ -16,6 +16,7 @@ import {
   monthAndYear,
   shortDay,
   timeOfDay,
+  wallMailDate,
   wallTime,
   weekday,
 } from "@/utils/dates";
@@ -91,6 +92,11 @@ describe("times as the pages write them", () => {
     // half past one wherever the browser is.
     expect(wallTime("2027-03-14T08:00", now)).toBe("Sun, Mar 14, 2027, 8:00 AM");
     expect(wallTime("2026-11-01T01:30", now)).toBe("Sun, Nov 1, 1:30 AM");
+  });
+
+  it("say a day and a time where the business is as a mail app dates a message, always with the year", () => {
+    expect(wallMailDate("2026-12-15T07:00")).toBe("Tue, Dec 15, 2026, 7:00 AM");
+    expect(wallMailDate("2027-03-14T07:00")).toBe("Sun, Mar 14, 2027, 7:00 AM");
   });
 
   it("say the day of the week a day the server sends as a date alone falls on, wherever the browser is", () => {
