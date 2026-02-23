@@ -1,0 +1,182 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package invoices
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/billcycle/billcycle/models"
+)
+
+// Coming is a day's reminders of one step, as Emails' Coming up lists them:
+// when they go, at 7:00 where the business is that day; the step, and how
+// many days the day is from the invoices' due date, which they share; the
+// invoices, with their customers, the first numbered first; and how many
+// emails go, one to each address each invoice goes to.
+type Coming struct {
+	At       time.Time
+	Step     string
+	Days     int
+	DueOn    string
+	Invoices []Listed
+	Emails   int
+}
+
+// RemindersComing is what the daily reminders will send within the time
+// given from now, as things stand today, the soonest first: for each day
+// whose reminders have not gone, today's while they have not, the invoices
+// RemindDue would remind that day, in a Coming for each step.
+//
+// It is worked out from today's figures, so the days ahead can change: an
+// invoice paid, voided or left out of reminders before its day is not
+// reminded then, and one sent since is. Today's leave out the invoices
+// reminded today already, by hand, as the worker passes them over.
+func (s *Service) RemindersComing(ctx context.Context, within time.Duration) ([]Coming, error) {
+	out := []Coming{}
+	type step struct {
+		day int
+		r   reminder
+	}
+	var (
+		now     = s.now()
+		today   = s.midnight()
+		lf      = s.settings.Current().LateFees
+		days    []time.Time
+		byDue   = map[string][]step{}
+		dueDays []string
+	)
+	for d := today; ; d = d.AddDate(0, 0, 1) {
+		at := time.Date(d.Year(), d.Month(), d.Day(), remindHour, 0, 0, 0, d.Location())
+		if at.After(now.Add(within)) {
+			break
+		}
+		if d.Equal(today) && !at.After(now) {
+			// Past 7:00, today's are coming only while the worker has yet
+			// to send them: it looks every minute, and when it was down at
+			// 7:00, as soon as it is back.
+			gone, err := s.remindedSince(ctx, at)
+			if err != nil {
+				return nil, fmt.Errorf("find whether today's reminders went: %w", err)
+			}
+			if gone {
+				continue
+			}
+		}
+		days = append(days, d)
+		for _, r := range remindersOn(lf, d) {
+			if byDue[r.dueOn] == nil {
+				dueDays = append(dueDays, r.dueOn)
+			}
+			// An invoice due on one day can be reminded on more than one
+			// within the time: before it is due, and after.
+			byDue[r.dueOn] = append(byDue[r.dueOn], step{day: len(days) - 1, r: r})
+		}
+	}
+	if len(dueDays) == 0 {
+		return out, nil
+	}
+
+	listed := s.db.WithContext(ctx).Model(&models.Customer{}).Select("id").
+		Where("archived_at IS NULL AND reminders_off = ?", false)
+	var invs []models.Invoice
+	if err := s.db.WithContext(ctx).
+		Where("status = ? AND reminders_off = ? AND due_on IN ? AND sent_at IS NOT NULL", models.InvoiceDue, false, dueDays).
+		Where("customer_id IN (?)", listed).Order("due_on, id").Find(&invs).Error; err != nil {
+		return nil, fmt.Errorf("find the invoices to be reminded: %w", err)
+	}
+	remindedToday, err := s.remindedToday(ctx, invs, today)
+	if err != nil {
+		return nil, err
+	}
+	all, err := s.withCustomers(ctx, invs)
+	if err != nil {
+		return nil, err
+	}
+
+	type key struct {
+		day   int
+		dueOn string
+	}
+	rows := map[key]*Coming{}
+	for _, l := range all {
+		for _, st := range byDue[l.Invoice.DueOn] {
+			// As RemindDue: only from the day after an invoice was sent, and
+			// once a day, today's reminder by hand counting.
+			if d := days[st.day]; !l.Invoice.SentAt.Before(d) || (d.Equal(today) && remindedToday[l.Invoice.ID]) {
+				continue
+			}
+			k := key{st.day, st.r.dueOn}
+			row := rows[k]
+			if row == nil {
+				d := days[st.day]
+				row = &Coming{
+					At:   time.Date(d.Year(), d.Month(), d.Day(), remindHour, 0, 0, 0, d.Location()),
+					Step: st.r.step, Days: st.r.days, DueOn: st.r.dueOn,
+				}
+				rows[k] = row
+			}
+			row.Invoices = append(row.Invoices, l)
+			row.Emails += len(l.Invoice.SendTo)
+		}
+	}
+	for _, row := range rows {
+		out = append(out, *row)
+	}
+	// The soonest first; on one day the reminder before the due date first,
+	// as it is the first of an invoice's, then the overdue emails, the least
+	// late first.
+	slices.SortFunc(out, func(a, b Coming) int {
+		return cmp.Or(a.At.Compare(b.At), cmp.Compare(stepOrder(a.Step), stepOrder(b.Step)), cmp.Compare(a.Days, b.Days))
+	})
+	return out, nil
+}
+
+// stepOrder is where a step's reminders come among a day's: the one before the
+// due date first.
+func stepOrder(step string) int {
+	if step == StepBefore {
+		return 0
+	}
+	return 1
+}
+
+// remindedToday are those of invs reminded since today, a midnight where the
+// business is: by hand, as the day's reminders have not gone when this is
+// asked.
+func (s *Service) remindedToday(ctx context.Context, invs []models.Invoice, today time.Time) (map[uint64]bool, error) {
+	done := map[uint64]bool{}
+	if len(invs) == 0 {
+		return done, nil
+	}
+	ids := make([]uint64, 0, len(invs))
+	for _, inv := range invs {
+		ids = append(ids, inv.ID)
+	}
+	var rows []struct {
+		SubjectID uint64 `gorm:"column:subject_id"`
+	}
+	if err := s.db.WithContext(ctx).Model(&models.Activity{}).Select("subject_id").
+		Where("action = ? AND subject_kind = ? AND subject_id IN ? AND occurred_at >= ?",
+			ActionReminded, models.SubjectInvoice, ids, today.UTC()).Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("find the invoices reminded today: %w", err)
+	}
+	for _, r := range rows {
+		done[r.SubjectID] = true
+	}
+	return done, nil
+}

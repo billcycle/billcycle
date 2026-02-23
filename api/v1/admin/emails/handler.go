@@ -31,11 +31,12 @@ import (
 // "the next 14 days".
 const comingUpWithin = 14 * 24 * time.Hour
 
-// Invoices are where Coming up finds the invoices scheduled to be sent, and
-// writes when each goes where the business is, and what sends a failed
-// invoice email again (services/invoices).
+// Invoices are where Coming up finds the invoices scheduled to be sent and
+// the reminders coming, and writes when each goes where the business is, and
+// what sends a failed invoice email again (services/invoices).
 type Invoices interface {
 	ComingUp(ctx context.Context, within time.Duration) ([]invoices.Upcoming, error)
+	RemindersComing(ctx context.Context, within time.Duration) ([]invoices.Coming, error)
 	Local(t time.Time) string
 	Resend(ctx context.Context, by audit.Actor, emailID uint64, to string, billing bool) (uint64, error)
 }
@@ -51,20 +52,71 @@ func NewHandler(m *mail.Service, i Invoices) *Handler { return &Handler{mail: m,
 
 // comingUpResponse is something BillCycle will send in the next 14 days, as
 // Coming up lists it: what it is (Kind), when it goes, as a moment and as a
-// day and time where the business is (2026-12-09T08:00), and how many emails
-// it sends. So far that is only invoice, a draft scheduled to be sent, with
-// the draft it sends (DraftID), who it is to, what it is for and what it
-// comes to; reminders and subscriptions join as they are built.
+// day and time where the business is (2026-12-09T08:00), how many emails it
+// sends, and who it is to, when that is one customer (null for several).
+// Subscriptions join as they are built.
+//
+// The rest is the kind's own, and the kinds' fields are in structs of their
+// own, which JSON leaves out when nil: invoice, a draft scheduled to be sent
+// (comingInvoiceResponse); reminder and overdue, a day's reminders of one
+// step, before the due date and after it (comingRemindersResponse).
 type comingUpResponse struct {
-	Kind     string           `json:"kind"`
-	SendAt   time.Time        `json:"send_at"`
-	Local    string           `json:"local"`
-	Emails   int              `json:"emails"`
-	DraftID  uint64           `json:"draft_id"`
-	Customer customerResponse `json:"customer"`
-	Title    string           `json:"title"`
-	Total    int64            `json:"total"`
-	Currency string           `json:"currency"`
+	Kind     string            `json:"kind"`
+	SendAt   time.Time         `json:"send_at"`
+	Local    string            `json:"local"`
+	Emails   int               `json:"emails"`
+	Customer *customerResponse `json:"customer"`
+	*comingInvoiceResponse
+	*comingRemindersResponse
+}
+
+// comingInvoiceResponse is a scheduled invoice as Coming up lists it: the
+// draft it sends, what it is for and what it comes to.
+type comingInvoiceResponse struct {
+	DraftID  uint64 `json:"draft_id"`
+	Title    string `json:"title"`
+	Total    int64  `json:"total"`
+	Currency string `json:"currency"`
+}
+
+// comingRemindersResponse are a day's reminders of one step as Coming up
+// lists them: the day the invoices are due, which they share, how many
+// invoices there are, and, when there is one, its number, as the row names
+// it (empty for several).
+type comingRemindersResponse struct {
+	DueOn    string `json:"due_on"`
+	Invoices int    `json:"invoices"`
+	Number   string `json:"number"`
+}
+
+// newComingInvoice is the scheduled send u as Coming up lists it, local
+// writing when it goes where the business is.
+func newComingInvoice(u invoices.Upcoming, local func(time.Time) string) comingUpResponse {
+	return comingUpResponse{
+		Kind: "invoice", SendAt: u.Send.SendAt, Local: local(u.Send.SendAt), Emails: len(u.Send.SendTo),
+		Customer: &customerResponse{Slug: u.Customer.Slug, Name: u.Customer.Name},
+		comingInvoiceResponse: &comingInvoiceResponse{
+			DraftID: u.Invoice.ID, Title: u.Invoice.Title, Total: u.Invoice.Total, Currency: u.Invoice.Currency,
+		},
+	}
+}
+
+// newComingReminders is the day's reminders r as Coming up lists them: the
+// reminder before the due date, or the overdue email after it.
+func newComingReminders(r invoices.Coming, local func(time.Time) string) comingUpResponse {
+	out := comingUpResponse{
+		Kind: mail.TemplateReminder, SendAt: r.At, Local: local(r.At), Emails: r.Emails,
+		comingRemindersResponse: &comingRemindersResponse{DueOn: r.DueOn, Invoices: len(r.Invoices)},
+	}
+	if r.Step == invoices.StepAfter {
+		out.Kind = mail.TemplateOverdue
+	}
+	if len(r.Invoices) == 1 {
+		l := r.Invoices[0]
+		out.Customer = &customerResponse{Slug: l.Customer.Slug, Name: l.Customer.Name}
+		out.Number = *l.Invoice.Number
+	}
+	return out
 }
 
 // customerResponse is who something is to, by the slug their page is at.

@@ -200,6 +200,9 @@ func TestReadingEmailsWhenTheDatabaseFails(t *testing.T) {
 		{"an email", one, testsupport.Fault{Op: testsupport.Row, Table: "emails"}},
 		{"its tries", one, testsupport.Fault{Op: testsupport.Query, Table: "email_attempts"}},
 		{"what is coming up", "/api/v1/admin/emails/coming-up", testsupport.Fault{Op: testsupport.Query, Table: "scheduled_sends"}},
+		// Nothing is scheduled, so the first statement on invoices is the
+		// one finding the invoices the reminders coming are for.
+		{"the reminders coming", "/api/v1/admin/emails/coming-up", testsupport.Fault{Op: testsupport.Query, Table: "invoices"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

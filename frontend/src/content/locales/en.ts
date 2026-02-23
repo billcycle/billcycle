@@ -1560,16 +1560,21 @@ export const en = {
     comingWhat: "What",
     comingWho: "Who",
     comingEmails: "Emails",
-    // What is coming up, by the kind the API gives.
+    // What is coming up, by the kind the API gives, and for a day's reminders, how many invoices they are for.
     coming: {
       invoice: "Scheduled invoice",
+      reminder: "Reminder | Reminders",
+      overdue: "Overdue reminder | Overdue reminders",
     },
     // Who and what a scheduled invoice is: "Kestrel Law, Website redesign, $2,274.12".
     comingInvoice: "{customer}, {title}, {total}",
     comingInvoiceUntitled: "{customer}, {total}",
+    // Who a day's reminders are for: "Copperline Logistics, INV-2026-0402, due Dec 15", or "10 invoices due Dec 16".
+    comingReminder: "{customer}, {number}, due {due}",
+    comingReminders: "{n} invoices due {due}",
     comingCount: "{n} emails | {n} email | {n} emails",
     nothingComing: "Nothing coming up",
-    nothingComingMore: "An invoice scheduled to be sent waits here until it goes.",
+    nothingComingMore: "An invoice scheduled to be sent, or a reminder to go out on its own, waits here until it goes.",
     // An email's delivery record, opened beside the list.
     record: {
       to: "To",

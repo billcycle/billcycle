@@ -48,13 +48,13 @@ func TestRemindersOn(t *testing.T) {
 	}{
 		{"before and after", settings.LateFees{RemindBefore: true, RemindBeforeDays: 3, RemindAfter: "3,7,14"},
 			time.Date(2026, 12, 9, 0, 0, 0, 0, newYork), []reminder{
-				{stepBefore, 3, "2026-12-12"}, {stepAfter, 3, "2026-12-06"}, {stepAfter, 7, "2026-12-02"},
-				{stepAfter, 14, "2026-11-25"},
+				{StepBefore, 3, "2026-12-12"}, {StepAfter, 3, "2026-12-06"}, {StepAfter, 7, "2026-12-02"},
+				{StepAfter, 14, "2026-11-25"},
 			}},
 		{"after alone, into last year", settings.LateFees{RemindBeforeDays: 3, RemindAfter: "3"},
-			time.Date(2027, 1, 2, 0, 0, 0, 0, newYork), []reminder{{stepAfter, 3, "2026-12-30"}}},
+			time.Date(2027, 1, 2, 0, 0, 0, 0, newYork), []reminder{{StepAfter, 3, "2026-12-30"}}},
 		{"before alone, across the change of the clocks", settings.LateFees{RemindBefore: true, RemindBeforeDays: 7},
-			time.Date(2026, 3, 7, 0, 0, 0, 0, newYork), []reminder{{stepBefore, 7, "2026-03-14"}}},
+			time.Date(2026, 3, 7, 0, 0, 0, 0, newYork), []reminder{{StepBefore, 7, "2026-03-14"}}},
 		{"a day before of none", settings.LateFees{RemindBefore: true}, time.Date(2026, 12, 9, 0, 0, 0, 0, newYork), nil},
 	}
 	for _, tt := range tests {
@@ -194,7 +194,7 @@ func TestLookingForReminders(t *testing.T) {
 // nothing more.
 func TestARemindNoLongerDueIsLeftAlone(t *testing.T) {
 	today := time.Date(2026, 12, 9, 0, 0, 0, 0, newYork)
-	steps := map[string]reminder{"2026-12-12": {stepBefore, 3, "2026-12-12"}}
+	steps := map[string]reminder{"2026-12-12": {StepBefore, 3, "2026-12-12"}}
 	yesterday := today.Add(-time.Hour)
 	tests := []struct {
 		name     string

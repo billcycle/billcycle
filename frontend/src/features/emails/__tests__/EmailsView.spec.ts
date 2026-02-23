@@ -678,7 +678,11 @@ describe("Coming up", () => {
         .findAll("tbody a")
         .map((a) => a.attributes("href")),
     ).toEqual(["/invoices/drafts/7", "/invoices/drafts/9"]);
-    expect(card(w).get("table").classes()).toContain("bc-rows-open");
+    expect(
+      card(w)
+        .findAll("tbody tr")
+        .map((tr) => tr.classes("bc-row-open")),
+    ).toEqual([true, true]);
 
     // A click anywhere on a row opens its draft; one on the link is the link's own.
     await card(w).findAll("tbody tr")[1]!.get("td").trigger("click");
@@ -700,8 +704,88 @@ describe("Coming up", () => {
     serve(page([]), records, [kestrel]);
     const w = await open("/emails?status=queued");
     expect(card(w).find("tbody a").exists()).toBe(false);
-    expect(card(w).get("table").classes()).not.toContain("bc-rows-open");
+    expect(card(w).get("tbody tr").classes()).not.toContain("bc-row-open");
     await card(w).get("tbody td").trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/emails?status=queued");
+  });
+
+  // The reminders that go out on their own: on Saturday the one before Copperline's invoice is due, then on Sunday the
+  // reminders of ten due in three days and the overdue email of Harbor's, three days late, to its two addresses, and on
+  // Monday the overdue emails of three a week late.
+  const copperline: ComingUp = {
+    kind: "reminder",
+    send_at: "2026-12-12T12:00:00Z",
+    local: "2026-12-12T07:00",
+    emails: 1,
+    customer: { slug: "copperline-logistics", name: "Copperline Logistics" },
+    due_on: "2026-12-15",
+    invoices: 1,
+    number: "INV-2026-0402",
+  };
+  const ten: ComingUp = {
+    ...copperline,
+    send_at: "2026-12-13T12:00:00Z",
+    local: "2026-12-13T07:00",
+    emails: 10,
+    customer: null,
+    due_on: "2026-12-16",
+    invoices: 10,
+    number: "",
+  };
+  const harborLate: ComingUp = {
+    ...copperline,
+    kind: "overdue",
+    send_at: "2026-12-13T12:00:00Z",
+    local: "2026-12-13T07:00",
+    emails: 2,
+    customer: { slug: "harbor-pine-dental", name: "Harbor & Pine Dental" },
+    due_on: "2026-12-10",
+    number: "INV-2026-0358",
+  };
+  const weekLate: ComingUp = {
+    ...ten,
+    kind: "overdue",
+    send_at: "2026-12-14T12:00:00Z",
+    local: "2026-12-14T07:00",
+    emails: 3,
+    due_on: "2026-12-07",
+    invoices: 3,
+  };
+
+  it("lists the reminders that go out on their own, a row for each day's step, naming the invoice or counting them", async () => {
+    serve(page([]), records, [kestrel, copperline, ten, harborLate, weekLate]);
+    const w = await open("/emails?status=queued", writer);
+    expect(comingRows(w)).toEqual([
+      [
+        "Tue, Dec 8, 8:00 AM",
+        "Scheduled invoiceKestrel Law, Website redesign, $2,274.12",
+        "Kestrel Law, Website redesign, $2,274.12",
+        "1 email",
+      ],
+      [
+        "Sat, Dec 12, 7:00 AM",
+        "ReminderCopperline Logistics, INV-2026-0402, due Dec 15",
+        "Copperline Logistics, INV-2026-0402, due Dec 15",
+        "1 email",
+      ],
+      ["Sun, Dec 13, 7:00 AM", "Reminders10 invoices due Dec 16", "10 invoices due Dec 16", "10 emails"],
+      [
+        "Sun, Dec 13, 7:00 AM",
+        "Overdue reminderHarbor & Pine Dental, INV-2026-0358, due Dec 10",
+        "Harbor & Pine Dental, INV-2026-0358, due Dec 10",
+        "2 emails",
+      ],
+      ["Mon, Dec 14, 7:00 AM", "Overdue reminders3 invoices due Dec 7", "3 invoices due Dec 7", "3 emails"],
+    ]);
+    // Only the scheduled invoice opens something.
+    expect(
+      card(w)
+        .findAll("tbody tr")
+        .map((tr) => tr.classes("bc-row-open")),
+    ).toEqual([true, false, false, false, false]);
+    expect(card(w).findAll("tbody a")).toHaveLength(1);
+    await card(w).findAll("tbody tr")[1]!.get("td").trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe("/emails?status=queued");
   });
@@ -711,7 +795,9 @@ describe("Coming up", () => {
     const w = await open("/emails?status=queued");
     expect(card(w).find("table").exists()).toBe(false);
     expect(card(w).get(".card-body .fw-semibold").text()).toBe("Nothing coming up");
-    expect(card(w).get(".card-body .small").text()).toBe("An invoice scheduled to be sent waits here until it goes.");
+    expect(card(w).get(".card-body .small").text()).toBe(
+      "An invoice scheduled to be sent, or a reminder to go out on its own, waits here until it goes.",
+    );
   });
 
   it("says when what is coming up could not be read", async () => {

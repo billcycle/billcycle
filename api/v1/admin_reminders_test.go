@@ -14,6 +14,7 @@
 package v1_test
 
 import (
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -254,5 +255,97 @@ func TestRemindingWhenTheDatabaseFails(t *testing.T) {
 				t.Fatalf("queued %q, want nothing", q)
 			}
 		})
+	}
+}
+
+// comingRowBody is a row of Coming up, with the fields of both kinds it can
+// be: a day's reminders, or a scheduled invoice.
+type comingRowBody struct {
+	Kind     string     `json:"kind"`
+	SendAt   time.Time  `json:"send_at"`
+	Local    string     `json:"local"`
+	Emails   int        `json:"emails"`
+	Customer *namedBody `json:"customer"`
+	DueOn    string     `json:"due_on"`
+	Invoices int        `json:"invoices"`
+	Number   string     `json:"number"`
+	DraftID  uint64     `json:"draft_id"`
+}
+
+// Coming up lists the reminders the days ahead will send beside a scheduled
+// invoice, the soonest first: a row for each day's step, naming the invoice
+// it reminds when there is one, and counting them when there are several.
+// Each row carries its own kind's fields and not the other's.
+func TestRemindersComingThroughTheAPI(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/late-fees", cookie: sam,
+		body: map[string]any{"remind_before": true, "remind_before_days": 3, "remind_after": "3,7,14"}}), http.StatusOK, "")
+	day := func(n int) string { return time.Now().UTC().AddDate(0, 0, n).Format(time.DateOnly) }
+	dueIn5 := func(id uint64) {
+		t.Helper()
+		if err := a.db.Model(&models.Invoice{}).Where("id = ?", id).Update("due_on", day(5)).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	sent := sentDraft(t, a, sam)
+	dueIn5(sent.ID)
+	draft := decode[draftBody](t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/invoices", cookie: sam,
+		body: redesignBody("kestrel-law")}))
+	expect(t, a.do(request{method: http.MethodPost, path: fmt.Sprintf("/api/v1/admin/invoices/drafts/%d/schedule", draft.ID),
+		cookie: sam, body: scheduleBody(day(1)+"T08:00", "", "billing@kestrel.example")}), http.StatusOK, "")
+
+	coming := func() ([]comingRowBody, []map[string]any) {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/emails/coming-up", cookie: sam})
+		expect(t, rec, http.StatusOK, "")
+		return decode[struct {
+				Items []comingRowBody `json:"items"`
+			}](t, rec).Items, decode[struct {
+				Items []map[string]any `json:"items"`
+			}](t, rec).Items
+	}
+	line := func(r comingRowBody) string {
+		who := "nobody"
+		if r.Customer != nil {
+			who = r.Customer.Slug
+		}
+		return fmt.Sprintf("%s %s for %s: due %s, %d invoices, number %q, draft %d, %d emails",
+			r.Local, r.Kind, who, r.DueOn, r.Invoices, r.Number, r.DraftID, r.Emails)
+	}
+	rows, raw := coming()
+	got := make([]string, 0, len(rows))
+	for _, r := range rows {
+		got = append(got, line(r))
+	}
+	want := []string{
+		fmt.Sprintf(`%sT08:00 invoice for kestrel-law: due , 0 invoices, number "", draft %d, 1 emails`, day(1), draft.ID),
+		fmt.Sprintf(`%sT07:00 reminder for kestrel-law: due %s, 1 invoices, number %q, draft 0, 1 emails`, day(2), day(5), sent.Number),
+		fmt.Sprintf(`%sT07:00 overdue for kestrel-law: due %s, 1 invoices, number %q, draft 0, 1 emails`, day(8), day(5), sent.Number),
+		fmt.Sprintf(`%sT07:00 overdue for kestrel-law: due %s, 1 invoices, number %q, draft 0, 1 emails`, day(12), day(5), sent.Number),
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("coming up:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if !rows[1].SendAt.Equal(time.Date(rows[1].SendAt.Year(), rows[1].SendAt.Month(), rows[1].SendAt.Day(), 7, 0, 0, 0, time.UTC)) {
+		t.Errorf("the reminder goes at %v, want 7:00 where the business is (UTC)", rows[1].SendAt)
+	}
+	for _, k := range []string{"due_on", "invoices", "number"} {
+		if _, ok := raw[0][k]; ok {
+			t.Errorf("the scheduled invoice has %q", k)
+		}
+	}
+	for _, k := range []string{"draft_id", "title", "total", "currency"} {
+		if _, ok := raw[1][k]; ok {
+			t.Errorf("the reminder has %q", k)
+		}
+	}
+
+	// Two due on one day: each of its rows counts them, and names neither.
+	dueIn5(sentDraft(t, a, sam).ID)
+	rows, _ = coming()
+	if r := rows[1]; len(rows) != 4 || r.Kind != "reminder" || r.Invoices != 2 || r.Customer != nil || r.Number != "" ||
+		r.Emails != 2 || r.DueOn != day(5) {
+		t.Fatalf("with two due on one day: %+v", rows)
 	}
 }

@@ -228,7 +228,7 @@ func reminderOn(dueOn string, today time.Time) (reminder, error) {
 	// between them are whole days.
 	days := int(due.Sub(time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, time.UTC)).Hours() / 24)
 	if days >= 0 {
-		return reminder{step: stepBefore, days: days, dueOn: dueOn}, nil
+		return reminder{step: StepBefore, days: days, dueOn: dueOn}, nil
 	}
-	return reminder{step: stepAfter, days: -days, dueOn: dueOn}, nil
+	return reminder{step: StepAfter, days: -days, dueOn: dueOn}, nil
 }

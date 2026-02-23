@@ -157,19 +157,36 @@ export function resend(id: number, to: string, billing: boolean): Promise<EmailR
 }
 
 // ComingUp is something BillCycle will send in the next 14 days, as things stand (comingUpResponse): what it is, when
-// it goes, as a moment and as a day and time where the business is (2026-12-09T08:00), and how many emails it sends.
-// So far that is only invoice, a draft scheduled to be sent, with the draft, who it is to, what it is for and what it
-// comes to, in minor units of its currency.
-export interface ComingUp {
-  kind: "invoice";
+// it goes, as a moment and as a day and time where the business is (2026-12-09T08:00), how many emails it sends, and
+// the rest as its kind has it: a scheduled invoice (ComingInvoice), or a day's reminders of one step (ComingReminders).
+export type ComingUp = ComingInvoice | ComingReminders;
+
+interface Coming {
   send_at: string;
   local: string;
   emails: number;
-  draft_id: number;
+}
+
+// ComingInvoice is a draft scheduled to be sent: the draft, who it is to, what it is for and what it comes to, in minor
+// units of its currency.
+export interface ComingInvoice extends Coming {
+  kind: "invoice";
   customer: { slug: string; name: string };
+  draft_id: number;
   title: string;
   total: number;
   currency: string;
+}
+
+// ComingReminders are a day's reminders of one step, before the due date (reminder) or after it (overdue): the day the
+// invoices are due, which they share, how many there are, and, when there is one, its number and its customer (for
+// several, an empty number and no customer).
+export interface ComingReminders extends Coming {
+  kind: "reminder" | "overdue";
+  customer: { slug: string; name: string } | null;
+  due_on: string;
+  invoices: number;
+  number: string;
 }
 
 export function getComingUp(signal?: AbortSignal): Promise<{ items: ComingUp[] }> {
