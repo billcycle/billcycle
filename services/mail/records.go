@@ -163,6 +163,36 @@ func (s *Service) Message(ctx context.Context, id uint64) (Shown, error) {
 	return Shown{Listed: l, HTML: written.HTML, Hidden: len(secretParams[l.Template]) > 0}, nil
 }
 
+// Coming is an email not queued yet, written as it will be sent: who it will
+// be from, as Sending mail says email leaves now, its subject, and what it
+// says.
+type Coming struct {
+	FromName    string
+	FromAddress string
+	Subject     string
+	HTML        string
+}
+
+// Preview writes m as it will be sent, for a page to show before it goes, as
+// Message writes a kept email again: each link that opens anything stands
+// in, as it is made only when the email goes, and the file it will carry,
+// attached, ends it as a mail app shows one.
+func (s *Service) Preview(m Message, attached *Attachment) (Coming, error) {
+	params := maps.Clone(m.Params)
+	for _, name := range secretParams[m.Template] {
+		params[name] = standIn
+	}
+	if attached != nil {
+		params["attached"] = map[string]any{"name": attached.Name, "pages": attached.Pages}
+	}
+	written, err := s.renderer.Render(m.Language, m.Template, params)
+	if err != nil {
+		return Coming{}, fmt.Errorf("write the email as it will be sent: %w", err)
+	}
+	from := s.worker.From()
+	return Coming{FromName: from.Name, FromAddress: from.Address, Subject: written.Subject, HTML: written.HTML}, nil
+}
+
 // Handle marks the failed email with id dealt with by by some other way than
 // sending it again from Emails: the customer was called, say, or the address
 // was put right and the invoice sent again from its own page. It leaves

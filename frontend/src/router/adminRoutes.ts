@@ -45,6 +45,13 @@ export const adminRoutes: RouteRecordRaw[] = [
     component: () => import("@/features/emails/EmailMessageView.vue"),
     meta: { title: "emails.message.title", signedIn: true, permission: "records.read" },
   },
+  // A reminder Coming up lists, opened as it will be sent, on the same page as an email that went.
+  {
+    path: "/emails/coming-up/reminders/:number/:day",
+    name: "admin-email-coming-reminder",
+    component: () => import("@/features/emails/EmailMessageView.vue"),
+    meta: { title: "emails.message.title", signedIn: true, permission: "records.read" },
+  },
   // Everything else, in admin's frame, for somebody signed in.
   {
     path: "/",

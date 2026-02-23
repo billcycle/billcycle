@@ -5,7 +5,7 @@ import { createMemoryHistory, createRouter } from "vue-router";
 
 import { answer, asked } from "@/__tests__/answer";
 import { json } from "@/__tests__/staff";
-import type { Message } from "@/features/emails/api";
+import type { ComingMessage, Message } from "@/features/emails/api";
 import EmailMessageView from "@/features/emails/EmailMessageView.vue";
 import { useTitleStore } from "@/stores/title";
 
@@ -49,6 +49,11 @@ async function open(answers: Record<string, unknown>, path = "/emails/8") {
     history: createMemoryHistory(),
     routes: [
       { path: "/emails/:id(\\d+)", name: "admin-email-message", component: EmailMessageView },
+      {
+        path: "/emails/coming-up/reminders/:number/:day",
+        name: "admin-email-coming-reminder",
+        component: EmailMessageView,
+      },
       { path: "/invoices/:number", name: "admin-invoice", component: { template: "<p>invoice</p>" } },
     ],
   });
@@ -205,5 +210,92 @@ describe("See the message", () => {
     window.dispatchEvent(new Event("resize"));
     vi.advanceTimersToNextFrame();
     expect(measure).not.toHaveBeenCalled();
+  });
+});
+
+describe("A reminder coming, opened", () => {
+  // The tests run on Wednesday, Dec 9, 2026, so that a day this year is written without its year and one in the next
+  // with it.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "Date"] });
+    vi.setSystemTime(new Date(2026, 11, 9, 9, 0));
+  });
+
+  // The reminder the daily reminders will send on Saturday, three days before INV-2026-0042 is due, at 7:00 AM where the
+  // business is, to the first of the two addresses its invoices go to.
+  const reminder: ComingMessage = {
+    template: "reminder",
+    subject: "Payment reminder: due in 3 days",
+    from_name: "Fjord Works",
+    from_address: "billing@fjord.example",
+    to_name: "Dana Fields",
+    to_address: "dana@harborpine.example",
+    addresses: 2,
+    send_at: "2026-12-12T12:00:00Z",
+    local: "2026-12-12T07:00",
+    invoice: { number: "INV-2026-0042", status: "due" },
+    html: '<!DOCTYPE html><html><body><h1>Payment reminder</h1><a href="#">View invoice</a></body></html>',
+  };
+  const SATURDAY = "GET /admin/emails/coming-up/reminders/INV-2026-0042/2026-12-12";
+
+  it("heads it as it will be sent, dated when it goes where the business is, saying its link is made then", async () => {
+    const w = await open({ [SATURDAY]: reminder }, "/emails/coming-up/reminders/INV-2026-0042/2026-12-12");
+    expect(asked(fetchMock)).toEqual([SATURDAY]);
+    expect(head(w)).toEqual([
+      ["From", "Fjord Works <billing@fjord.example>"],
+      ["To", "Dana Fields <dana@harborpine.example>"],
+      ["Subject", "Payment reminder: due in 3 days"],
+      ["Date", "Sat, Dec 12, 7:00 AM"],
+      [
+        "Link",
+        "Made when it goes, one for each of the 2 addresses it goes to, so its button leads nowhere here. Open " +
+          "INV-2026-0042",
+      ],
+    ]);
+    expect(w.get(".bc-mail-head a").attributes("href")).toBe("/invoices/INV-2026-0042");
+    expect(useTitleStore().own).toBe("Payment reminder: due in 3 days");
+    expect(frame(w).element.srcdoc).toBe(reminder.html);
+    const links = [...(await load(w, 640)).contentDocument!.querySelectorAll("a")];
+    expect(links.map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["View invoice", null]]);
+  });
+
+  it("writes the year of a day in the next, and points the file an overdue email will carry at the invoice's PDF", async () => {
+    const overdue: ComingMessage = {
+      ...reminder,
+      template: "overdue",
+      subject: "Overdue: INV-2026-0042",
+      addresses: 1,
+      send_at: "2027-01-05T12:00:00Z",
+      local: "2027-01-05T07:00",
+      html:
+        '<!DOCTYPE html><html><body><a href="#">View invoice</a><p><a href="#" data-attachment>INV-2026-0042.pdf</a>' +
+        " · PDF, 1 page</p></body></html>",
+    };
+    const w = await open(
+      { "GET /admin/emails/coming-up/reminders/INV-2026-0042/2027-01-05": overdue },
+      "/emails/coming-up/reminders/INV-2026-0042/2027-01-05",
+    );
+    expect(head(w).slice(3)).toEqual([
+      ["Date", "Tue, Jan 5, 2027, 7:00 AM"],
+      ["Link", "Made when it goes, so its button leads nowhere here. Open INV-2026-0042"],
+    ]);
+    const links = [...(await load(w, 600)).contentDocument!.querySelectorAll("a")];
+    expect(links.map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["View invoice", null],
+      ["INV-2026-0042.pdf", "/api/v1/admin/invoices/INV-2026-0042/pdf"],
+    ]);
+  });
+
+  it("says when the reminder is no longer coming", async () => {
+    const w = await open(
+      {
+        [SATURDAY]: () =>
+          json({ error: "No reminder of INV-2026-0042 goes out on December 12, 2026.", code: "not_found" }, 404),
+      },
+      "/emails/coming-up/reminders/INV-2026-0042/2026-12-12",
+    );
+    expect(w.get(".alert-danger").text()).toBe("No reminder of INV-2026-0042 goes out on December 12, 2026.");
+    expect(w.find(".bc-mail-head").exists()).toBe(false);
+    expect(w.find("iframe").exists()).toBe(false);
   });
 });

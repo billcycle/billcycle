@@ -1626,6 +1626,9 @@ export const en = {
       date: "Date",
       link: "Link",
       notKept: "Not kept, so its button leads nowhere here.",
+      // A reminder not sent yet: its link is made when it goes, for each address it goes to.
+      comingLink:
+        "Made when it goes, so its button leads nowhere here. | Made when it goes, one for each of the {n} addresses it goes to, so its button leads nowhere here.",
       openInvoice: "Open {number}",
     },
   },

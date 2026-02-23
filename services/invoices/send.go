@@ -373,21 +373,27 @@ func (s *Service) mailEach(ctx context.Context, tx *gorm.DB, inv *models.Invoice
 ) ([]string, error) {
 	keys := make([]string, 0, len(to))
 	for i, address := range to {
-		name := ""
-		if strings.EqualFold(address, c.Email) {
-			name = c.Contact
-		}
-		l, err := s.sending.Links.Make(ctx, tx, models.LinkInvoice, inv.ID, address, name)
+		who := addressed(address, c)
+		l, err := s.sending.Links.Make(ctx, tx, models.LinkInvoice, inv.ID, address, who.Name)
 		if err != nil {
 			return nil, err
 		}
-		m := write(i, mail.Address{Name: name, Address: address}, l)
+		m := write(i, who, l)
 		if err := s.sending.Outbox.Queue(ctx, tx, m); err != nil {
 			return nil, err
 		}
 		keys = append(keys, m.DedupeKey)
 	}
 	return keys, nil
+}
+
+// addressed is address as an email to c goes to it: by the contact's name
+// when it is the customer's own address, and by the address alone otherwise.
+func addressed(address string, c models.Customer) mail.Address {
+	if strings.EqualFold(address, c.Email) {
+		return mail.Address{Name: c.Contact, Address: address}
+	}
+	return mail.Address{Address: address}
 }
 
 // invoiceMessage is the email that carries inv, sent to c, to who with the

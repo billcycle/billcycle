@@ -20,7 +20,10 @@ import (
 	"slices"
 	"time"
 
+	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
+	mailer "github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // Coming is a day's reminders of one step, as Emails' Coming up lists them:
@@ -116,8 +119,10 @@ func (s *Service) RemindersComing(ctx context.Context, within time.Duration) ([]
 	for _, l := range all {
 		for _, st := range byDue[l.Invoice.DueOn] {
 			// As RemindDue: only from the day after an invoice was sent, and
-			// once a day, today's reminder by hand counting.
-			if d := days[st.day]; !l.Invoice.SentAt.Before(d) || (d.Equal(today) && remindedToday[l.Invoice.ID]) {
+			// once a day, today's reminder by hand counting. One that goes to
+			// no address sends nothing, so nothing of it is coming.
+			if d := days[st.day]; !l.Invoice.SentAt.Before(d) || (d.Equal(today) && remindedToday[l.Invoice.ID]) ||
+				len(l.Invoice.SendTo) == 0 {
 				continue
 			}
 			k := key{st.day, st.r.dueOn}
@@ -179,4 +184,70 @@ func (s *Service) remindedToday(ctx context.Context, invs []models.Invoice, toda
 		done[r.SubjectID] = true
 	}
 	return done, nil
+}
+
+// ComingEmail is an email the daily reminders will send, as it will be sent
+// with today's figures, for Coming up to open: the message to the first
+// address its invoice goes to, which every other is sent the same but for
+// its link; when it goes; how many addresses it goes to; its invoice; and
+// the file it carries, when it carries one.
+type ComingEmail struct {
+	Message   mailer.Message
+	At        time.Time
+	Addresses int
+	Invoice   models.Invoice
+	Attached  *mailer.Attachment
+}
+
+// ComingReminder is the reminder of the invoice numbered number that goes on
+// day, a date where the business is, as Coming up lists it within the time
+// given from now: the reminder before its due date or the overdue email
+// after it, with today's figures. Its link is made when it goes, so the
+// message has none. One that Coming up does not list, because no reminder of
+// that invoice goes then, is not found.
+func (s *Service) ComingReminder(ctx context.Context, number, day string, within time.Duration) (ComingEmail, error) {
+	coming, err := s.RemindersComing(ctx, within)
+	if err != nil {
+		return ComingEmail{}, err
+	}
+	zone := s.zone()
+	for _, c := range coming {
+		if c.At.In(zone).Format(time.DateOnly) != day {
+			continue
+		}
+		for _, l := range c.Invoices {
+			if *l.Invoice.Number == number {
+				return s.comingEmail(ctx, c, l)
+			}
+		}
+	}
+	return ComingEmail{}, apierr.NotFound("No reminder of %s goes out on %s.", number, utils.LongDay(day))
+}
+
+// comingEmail is the email of c's step to l's invoice, as queueReminder would
+// queue it to the first address the invoice goes to.
+func (s *Service) comingEmail(ctx context.Context, c Coming, l Listed) (ComingEmail, error) {
+	v := s.settings.Current()
+	inv, cust := l.Invoice, l.Customer
+	template, attach := mailer.TemplateReminder, false
+	if c.Step == StepAfter {
+		template, attach = mailer.TemplateOverdue, v.Invoicing.AttachPDF
+	}
+	params := emailParams(inv, cust, v.General.DateFormat, "")
+	reminderParams(params, inv, reminder{step: c.Step, days: c.Days, dueOn: c.DueOn})
+	out := ComingEmail{
+		Message: mailer.Message{
+			Template: template, Language: cust.Language, To: addressed(inv.SendTo[0], cust), Params: params,
+			CustomerID: &cust.ID, Document: &mailer.Document{Kind: models.LinkInvoice, ID: inv.ID, AttachPDF: attach},
+		},
+		At: c.At, Addresses: len(inv.SendTo), Invoice: inv,
+	}
+	if attach {
+		a, err := s.Attachment(ctx, models.LinkInvoice, inv.ID)
+		if err != nil {
+			return ComingEmail{}, err
+		}
+		out.Attached = a
+	}
+	return out, nil
 }

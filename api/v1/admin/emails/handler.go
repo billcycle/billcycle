@@ -37,6 +37,7 @@ const comingUpWithin = 14 * 24 * time.Hour
 type Invoices interface {
 	ComingUp(ctx context.Context, within time.Duration) ([]invoices.Upcoming, error)
 	RemindersComing(ctx context.Context, within time.Duration) ([]invoices.Coming, error)
+	ComingReminder(ctx context.Context, number, day string, within time.Duration) (invoices.ComingEmail, error)
 	Local(t time.Time) string
 	Resend(ctx context.Context, by audit.Actor, emailID uint64, to string, billing bool) (uint64, error)
 }
@@ -254,6 +255,26 @@ type tryResponse struct {
 	// Result is sent, retry (tried again later) or failed.
 	Result string `json:"result"`
 	Reply  string `json:"reply"`
+}
+
+// comingMessageResponse is an email not sent yet, as it will be sent, for
+// the page that shows it as a mail app would: its template; who it will be
+// from and to, the first of the addresses it goes to, and how many there are
+// in all, each sent the same but for its link; its subject; when it goes, as
+// a moment and as a day and time where the business is; the invoice it is
+// about; and what it says.
+type comingMessageResponse struct {
+	Template    string           `json:"template"`
+	Subject     string           `json:"subject"`
+	FromName    string           `json:"from_name"`
+	FromAddress string           `json:"from_address"`
+	ToName      string           `json:"to_name"`
+	ToAddress   string           `json:"to_address"`
+	Addresses   int              `json:"addresses"`
+	SendAt      time.Time        `json:"send_at"`
+	Local       string           `json:"local"`
+	Invoice     *invoiceResponse `json:"invoice"`
+	HTML        string           `json:"html"`
 }
 
 // messageResponse is an email as See the message shows it: who it was from

@@ -6,9 +6,9 @@ import { RouterLink, useRoute } from "vue-router";
 
 import { usePageTitle } from "@/composables/usePageTitle";
 import { useLoad } from "@/composables/useLoad";
-import { getMessage } from "@/features/emails/api";
+import { getComingReminder, getMessage, type ComingMessage, type Message } from "@/features/emails/api";
 import { invoicePDF } from "@/features/invoices/api";
-import { mailDate } from "@/utils/dates";
+import { mailDate, wallTime } from "@/utils/dates";
 
 // See the message: an email as it landed, as the drawing has it, outside admin's frame, with a mail app's head over the
 // message: who it was from and to, its subject and when. What it said is written again by the server from what was kept
@@ -24,14 +24,33 @@ import { mailDate } from "@/utils/dates";
 // An email that carried its invoice's PDF ends with the file, as a mail app shows it under the message: its link stands
 // in too, and the page points it at the invoice's PDF, in a tab of its own, which the sandbox lets it open (and lets the
 // tab out of the sandbox, for the browser's viewer to show it).
+//
+// A reminder Coming up lists opens here too, as it will be sent, with today's figures: dated when it goes, as Coming up
+// writes it, where the business is. Its link is made only when it goes, one for each address the invoice goes to, so
+// its button leads nowhere either, and the head says so, and how many addresses it goes to past the one it names.
 const { t } = useI18n();
 const route = useRoute();
 
-const id = computed(() => Number(route.params.id));
-const message = useLoad(() => getMessage(id.value));
+const coming = route.name === "admin-email-coming-reminder";
+const message = useLoad<Message | ComingMessage>(() =>
+  coming
+    ? getComingReminder(String(route.params.number), String(route.params.day))
+    : getMessage(Number(route.params.id)),
+);
 const m = computed(() => message.data.value);
 onMounted(() => void message.load());
 usePageTitle(() => m.value?.subject ?? "");
+
+// When it is dated, and why its button leads nowhere here, if it does: its link was not kept, or is made when it goes.
+const said = computed(() => {
+  const v = m.value;
+  if (!v) {
+    return null;
+  }
+  return "addresses" in v
+    ? { date: wallTime(v.local), link: t("emails.message.comingLink", { n: v.addresses }, v.addresses) }
+    : { date: mailDate(v.sent_at ?? v.created_at), link: v.hidden ? t("emails.message.notKept") : "" };
+});
 
 const address = (name: string, email: string): string => (name ? `${name} <${email}>` : email);
 
@@ -78,7 +97,7 @@ onBeforeUnmount(() => {
   <main class="bc-content">
     <div class="bc-mail">
       <div v-if="message.error.value" class="alert alert-danger" role="alert">{{ message.error.value }}</div>
-      <template v-else-if="m">
+      <template v-else-if="m && said">
         <dl class="bc-mail-head">
           <dt>{{ t("emails.message.from") }}</dt>
           <dd>{{ address(m.from_name, m.from_address) }}</dd>
@@ -87,11 +106,11 @@ onBeforeUnmount(() => {
           <dt>{{ t("emails.message.subject") }}</dt>
           <dd class="subj">{{ m.subject }}</dd>
           <dt>{{ t("emails.message.date") }}</dt>
-          <dd>{{ mailDate(m.sent_at ?? m.created_at) }}</dd>
-          <template v-if="m.hidden">
+          <dd>{{ said.date }}</dd>
+          <template v-if="said.link">
             <dt>{{ t("emails.message.link") }}</dt>
             <dd>
-              {{ t("emails.message.notKept") }}
+              {{ said.link }}
               <RouterLink v-if="m.invoice" :to="{ name: 'admin-invoice', params: { number: m.invoice.number } }">{{
                 t("emails.message.openInvoice", { number: m.invoice.number })
               }}</RouterLink>

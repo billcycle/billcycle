@@ -16,6 +16,7 @@ package v1_test
 import (
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -347,5 +348,65 @@ func TestRemindersComingThroughTheAPI(t *testing.T) {
 	if r := rows[1]; len(rows) != 4 || r.Kind != "reminder" || r.Invoices != 2 || r.Customer != nil || r.Number != "" ||
 		r.Emails != 2 || r.DueOn != day(5) {
 		t.Fatalf("with two due on one day: %+v", rows)
+	}
+}
+
+// comingMessageBody is an email Coming up opens, as it will be sent.
+type comingMessageBody struct {
+	Template    string    `json:"template"`
+	Subject     string    `json:"subject"`
+	FromAddress string    `json:"from_address"`
+	ToName      string    `json:"to_name"`
+	ToAddress   string    `json:"to_address"`
+	Addresses   int       `json:"addresses"`
+	SendAt      time.Time `json:"send_at"`
+	Local       string    `json:"local"`
+	Invoice     *struct {
+		Number string `json:"number"`
+		Status string `json:"status"`
+	} `json:"invoice"`
+	HTML string `json:"html"`
+}
+
+// A reminder Coming up lists opens as the email it will be, to the first
+// address its invoice goes to, its button leading nowhere until its link is
+// made when it goes: the reminder before the due date, and the overdue email
+// after it. A day none of that invoice's goes is not found.
+func TestAComingReminderThroughTheAPI(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/late-fees", cookie: sam,
+		body: map[string]any{"remind_before": true, "remind_before_days": 3, "remind_after": "3,7,14"}}), http.StatusOK, "")
+	day := func(n int) string { return time.Now().UTC().AddDate(0, 0, n).Format(time.DateOnly) }
+	sent := sentDraft(t, a, sam)
+	if err := a.db.Model(&models.Invoice{}).Where("id = ?", sent.ID).Update("due_on", day(5)).Error; err != nil {
+		t.Fatal(err)
+	}
+	opened := func(on string) *httptest.ResponseRecorder {
+		return a.do(request{method: http.MethodGet, cookie: sam,
+			path: "/api/v1/admin/emails/coming-up/reminders/" + sent.Number + "/" + on})
+	}
+
+	rec := opened(day(2))
+	expect(t, rec, http.StatusOK, "")
+	got := decode[comingMessageBody](t, rec)
+	if got.Template != "reminder" || got.Subject != "Payment reminder: due in 3 days" ||
+		got.ToAddress != "billing@kestrel.example" || got.Addresses != 1 || got.Local != day(2)+"T07:00" ||
+		got.Invoice == nil || got.Invoice.Number != sent.Number || got.Invoice.Status != "due" ||
+		!strings.Contains(got.HTML, `href="#"`) || !strings.Contains(got.HTML, sent.Number) {
+		t.Fatalf("the reminder coming: %s", rec.Body)
+	}
+
+	rec = opened(day(8))
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[comingMessageBody](t, rec); got.Template != "overdue" ||
+		!strings.HasPrefix(got.Subject, "Overdue: invoice was due ") || got.Local != day(8)+"T07:00" {
+		t.Fatalf("the overdue email coming: %s", rec.Body)
+	}
+
+	rec = opened(day(3))
+	expect(t, rec, http.StatusNotFound, "not_found")
+	if e := decode[errorBody](t, rec); !strings.HasPrefix(e.Error, "No reminder of "+sent.Number+" goes out on ") {
+		t.Errorf("refused: %s", rec.Body)
 	}
 }

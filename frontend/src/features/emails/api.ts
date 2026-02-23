@@ -192,3 +192,32 @@ export interface ComingReminders extends Coming {
 export function getComingUp(signal?: AbortSignal): Promise<{ items: ComingUp[] }> {
   return call<{ items: ComingUp[] }>("GET", "/admin/emails/coming-up", undefined, signal);
 }
+
+// ComingMessage is an email not sent yet, as it will be sent (comingMessageResponse), for See the message to show as it
+// shows one that was: who it will be from and to, the first of the addresses it goes to and how many there are in all,
+// each sent the same but for its link; its subject; when it goes, as a moment and as a day and time where the business
+// is; the invoice it is about; and what it says, with each link that is made only when it goes leading nowhere.
+export interface ComingMessage {
+  template: string;
+  subject: string;
+  from_name: string;
+  from_address: string;
+  to_name: string;
+  to_address: string;
+  addresses: number;
+  send_at: string;
+  local: string;
+  invoice: { number: string; status: string } | null;
+  html: string;
+}
+
+// getComingReminder is the reminder Coming up lists for the invoice numbered number on day, a date where the business
+// is ("2026-12-11"), written as it will be sent with today's figures.
+export function getComingReminder(number: string, day: string, signal?: AbortSignal): Promise<ComingMessage> {
+  return call<ComingMessage>(
+    "GET",
+    `/admin/emails/coming-up/reminders/${encodeURIComponent(number)}/${encodeURIComponent(day)}`,
+    undefined,
+    signal,
+  );
+}

@@ -189,6 +189,7 @@ async function open(path = "/emails", me: Staff = admin) {
       { path: "/emails", name: "admin-emails", component: EmailsView },
       { path: "/emails/:id(\\d+)", name: "admin-email-message", component: Blank },
       { path: "/settings/mail", name: "admin-settings-mail", component: Blank },
+      { path: "/emails/coming-up/reminders/:number/:day", name: "admin-email-coming-reminder", component: Blank },
       { path: "/invoices/drafts/:id", name: "admin-invoice-draft", component: Blank },
       { path: "/customers/:slug", name: "admin-customer", component: Blank },
       { path: "/customers/:slug/edit", name: "admin-customer-edit", component: Blank },
@@ -778,16 +779,39 @@ describe("Coming up", () => {
       ],
       ["Mon, Dec 14, 7:00 AM", "Overdue reminders3 invoices due Dec 7", "3 invoices due Dec 7", "3 emails"],
     ]);
-    // Only the scheduled invoice opens something.
+    // The scheduled invoice opens its draft, and a reminder of one invoice the email as it will be sent, on its day; a
+    // day's reminders of several open nothing.
     expect(
       card(w)
         .findAll("tbody tr")
         .map((tr) => tr.classes("bc-row-open")),
-    ).toEqual([true, false, false, false, false]);
-    expect(card(w).findAll("tbody a")).toHaveLength(1);
-    await card(w).findAll("tbody tr")[1]!.get("td").trigger("click");
+    ).toEqual([true, true, false, true, false]);
+    expect(
+      card(w)
+        .findAll("tbody a")
+        .map((a) => a.attributes("href")),
+    ).toEqual([
+      "/invoices/drafts/7",
+      "/emails/coming-up/reminders/INV-2026-0402/2026-12-12",
+      "/emails/coming-up/reminders/INV-2026-0358/2026-12-13",
+    ]);
+    await card(w).findAll("tbody tr")[2]!.get("td").trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe("/emails?status=queued");
+    await card(w).findAll("tbody tr")[3]!.get("td").trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/emails/coming-up/reminders/INV-2026-0358/2026-12-13");
+  });
+
+  it("opens a reminder of one invoice for a role that writes no invoices", async () => {
+    serve(page([]), records, [kestrel, copperline]);
+    const w = await open("/emails?status=queued");
+    expect(
+      card(w)
+        .findAll("tbody tr")
+        .map((tr) => tr.classes("bc-row-open")),
+    ).toEqual([false, true]);
+    expect(card(w).get("tbody a").attributes("href")).toBe("/emails/coming-up/reminders/INV-2026-0402/2026-12-12");
   });
 
   it("says when nothing is coming up", async () => {
