@@ -717,8 +717,32 @@ export const en = {
     select: "Select {number}",
     selectDraft: "Select draft",
     chosen: "{n} chosen",
+    remindChosen: "Send reminders",
     downloadPDFs: "Download PDFs",
     clear: "Clear",
+    // What reminding several at once came to, in a toast: "Sent reminders for 3 invoices. Passed over: 1 left out of
+    // reminders and 2 reminded today already."
+    remindedSeveral: {
+      sent: "No reminders sent. | Sent a reminder for {n} invoice. | Sent reminders for {n} invoices.",
+      passedOver: "Passed over: {list}.",
+      leftOut: "{n} left out of reminders",
+      today: "{n} reminded today already",
+      notOpen: "{n} no longer open",
+    },
+    // Over the Overdue tab: "$6,112.50 is overdue across 6 invoices. Reminders go out on their own, 3, 7, and 14 days
+    // after the due date. Change the rules." Owed in several currencies, each is said: "$6,112.50 and €200.00 are
+    // overdue across 7 invoices."
+    overdueNotice: {
+      title:
+        "{total} is overdue across {n} invoices. | {total} is overdue across {n} invoice. | {total} is overdue across {n} invoices.",
+      titleSeveral:
+        "{total} are overdue across {n} invoices. | {total} are overdue across {n} invoice. | {total} are overdue across {n} invoices.",
+      reminders:
+        "Reminders go out on their own, {list} day after the due date. | Reminders go out on their own, {list} days after the due date.",
+      noReminders: "No reminders go out on their own after the due date.",
+      rules: "Change the rules",
+      remindAll: "Remind all now",
+    },
 
     // ---- the editor
     newTitle: "New invoice",
@@ -924,6 +948,10 @@ export const en = {
       makeLink: "Make a new link",
       linkMade: "A new link is ready to copy.",
       history: "History",
+      // Sends the reminder that fits the day now, to each address the invoice goes to: "Sent a reminder for
+      // INV-2026-0142 to billing@kestrel.example."
+      remind: "Send a reminder",
+      reminded: "Sent a reminder for {number} to {to}.",
     },
     // What happened to an invoice, as its History card says it, the latest first.
     history: {
@@ -934,8 +962,14 @@ export const en = {
       voided: "Voided by {who}: {why}",
       link_renewed: "Fresh link sent to {email}",
       // A reminder sent, by how long until the invoice was due, or how long since: "Reminder sent: 3 days overdue".
-      remindedBefore: "Reminder sent: due in {n} days | Reminder sent: due tomorrow | Reminder sent: due in {n} days",
+      // Only one sent by hand falls on the due date itself, and says who sent it: "Reminder sent by Sam Ortiz: due
+      // today".
+      remindedBefore: "Reminder sent: due today | Reminder sent: due tomorrow | Reminder sent: due in {n} days",
       remindedAfter: "Reminder sent: {n} days overdue | Reminder sent: 1 day overdue | Reminder sent: {n} days overdue",
+      remindedBeforeBy:
+        "Reminder sent by {who}: due today | Reminder sent by {who}: due tomorrow | Reminder sent by {who}: due in {n} days",
+      remindedAfterBy:
+        "Reminder sent by {who}: {n} days overdue | Reminder sent by {who}: 1 day overdue | Reminder sent by {who}: {n} days overdue",
       // Whom it went to, by the first address: "billing@kestrel.example and 1 other".
       toMore: "{first} and {n} others | {first} and {n} other | {first} and {n} others",
     },
@@ -1749,8 +1783,9 @@ export const en = {
       sends: "Sends {when}",
       wasToSend: "Was to be sent {when}",
       scheduledBy: "Scheduled by {name}",
-      // When a reminder went, as Settings › Late fees sets the days: "3 days after the due date".
-      daysBefore: "{n} days before the due date | {n} day before the due date | {n} days before the due date",
+      // When a reminder went, as Settings › Late fees sets the days: "3 days after the due date"; or on the day, as
+      // only one sent by hand does.
+      daysBefore: "On the due date | {n} day before the due date | {n} days before the due date",
       daysAfter: "{n} days after the due date | {n} day after the due date | {n} days after the due date",
     },
     // The kinds of document numbered, as a raise names them.

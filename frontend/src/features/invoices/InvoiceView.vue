@@ -15,6 +15,7 @@ import {
   getInvoiceEmail,
   invoicePDF,
   makeLink,
+  remind,
   sendAgain,
   type Outgoing,
   type Sent,
@@ -35,10 +36,12 @@ import { calendarDay, daysApart, fromToday, localDay } from "@/utils/dates";
 //
 // Send emails it again, with a link of its own for each address, for a role that may send invoices; PDF opens it as its
 // PDF prints, in a tab of its own, for everybody who sees it; More holds Void, for a role that may void them. A void
-// invoice is said to be so over everything else, with why, and is sent no more.
+// invoice is said to be so over everything else, with why, and is sent no more. Send a reminder, under what is owed,
+// sends an open invoice the reminder that fits the day now, for a role that may send invoices: a person chose it, so it
+// goes even to an invoice or customer left out of reminders, and History says who sent it.
 // The link is the one staff copy, which opens it as the customer's does; once every link has run out (they last 90
 // days), a role that may send invoices makes a new one. An invoice nobody has is the not-found page, at the address
-// asked for. The drawing's View as customer, payments, reminders and autopay join as each is built.
+// asked for. The drawing's View as customer, payments and autopay join as each is built.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -82,6 +85,8 @@ watch(
 usePageTitle(() => inv.value?.number ?? "");
 
 const voided = computed(() => inv.value?.status === "void");
+// Open is owed: due, or overdue.
+const open = computed(() => inv.value?.status === "due" || inv.value?.status === "overdue");
 const amount = (minor: number): string => words.amount(minor, inv.value?.currency ?? "USD");
 
 // Under the figure: when it is due and how far off that is, how late it is, or when it was voided and by whom.
@@ -146,6 +151,12 @@ function sentAgain(s: Sent): void {
   invoice.data.value = s;
   toasts.success(t("invoices.sending.sent", { number: s.number, to: and(s.send_to) }));
 }
+
+const reminding = useAction(async () => {
+  const s = await remind(number.value);
+  invoice.data.value = s;
+  toasts.success(t("invoices.view.reminded", { number: s.number, to: and(s.send_to) }));
+});
 
 const voiding = ref(false);
 function wasVoided(s: Sent): void {
@@ -249,6 +260,19 @@ function wasVoided(s: Sent): void {
             <p class="small mt-1 mb-3" :class="late ? 'text-danger fw-semibold' : 'text-body-secondary'">
               {{ dueLine }}
             </p>
+            <div v-if="canSend && open" class="d-grid gap-2">
+              <button
+                type="button"
+                class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
+                :disabled="reminding.busy.value"
+                @click="reminding.run()"
+              >
+                <i class="bi bi-envelope" aria-hidden="true"></i>{{ t("invoices.view.remind") }}
+              </button>
+              <div v-if="reminding.error.value" class="text-danger small" role="alert">
+                {{ reminding.error.value }}
+              </div>
+            </div>
             <hr />
             <div class="small text-body-secondary mb-1">{{ t("invoices.view.theLink") }}</div>
             <template v-if="inv.staff_link">

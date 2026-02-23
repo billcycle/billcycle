@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 
+import { newEmail } from "./mail";
 import { ADDRESS, ADMIN } from "./server";
 
-// Reminders through the real server: when they go, set on Settings › Late fees, which stays set; and a customer left out
-// of them, which their form, their page and the invoice editor say, and an invoice left out on its own. One server
-// serves every test in both browsers (e2e/global-setup.ts), and these settings are one per install, so each browser
-// saves a setting of its own, first put back to its default where a try before this one left it saved: Chromium how
-// long before the due date the reminder goes, Firefox the last day after it. Neither turns off the reminder before the
-// due date, which the customer form's help starts with; the days after it are whatever they are at the time.
+// Reminders through the real server: when they go, set on Settings › Late fees, which stays set; a customer left out of
+// them, which their form, their page and the invoice editor say, and an invoice left out on its own; and reminders sent
+// by hand, from an invoice's page, from those chosen on the list and to every one overdue. One server serves every test
+// in both browsers (e2e/global-setup.ts), and these settings are one per install, so each browser saves a setting of
+// its own, first put back to its default where a try before this one left it saved: Chromium how long before the due
+// date the reminder goes, Firefox the last day after it. Neither turns off the reminder before the due date, which the
+// customer form's help starts with; the days after it are whatever they are at the time.
 
 // Each browser's own setting: the default it starts from, put back by name, and how the page changes it and shows it.
 const OWN = {
@@ -53,7 +55,7 @@ async function signIn(page: Page): Promise<void> {
   await page.getByRole("button", { name: "Sign in" }).click();
 }
 
-const toast = (page: Page, text: string) => page.locator(".toast").filter({ hasText: text });
+const toast = (page: Page, text: string | RegExp) => page.locator(".toast").filter({ hasText: text });
 // fact is what a customer's details say beside a title.
 const fact = (page: Page, title: string) =>
   page.locator("dt").filter({ hasText: title }).locator("xpath=following-sibling::dd[1]");
@@ -150,4 +152,93 @@ test("a customer left out of reminders leaves out their invoices, and an invoice
   const draft = new URL(page.url()).pathname.replace(/^\/admin/, "");
   expect((await api.delete(`/api/v1/admin${draft}`)).status()).toBe(204);
   await api.dispose();
+});
+
+// owing adds a customer of its own and sends them an invoice through the API, of one line that is not taxed, dated ago
+// days back and due 15 days after that; it returns the invoice's number and the address it went to, once its email has.
+async function owing(api: APIRequestContext, who: string, ago: number): Promise<{ number: string; email: string }> {
+  const name = mine(who);
+  const email = `${name.replaceAll(" ", "-").toLowerCase()}@reminded.example`;
+  const added = await api.post("/api/v1/admin/customers", { data: { name, email } });
+  expect(added.status()).toBe(201);
+  const { slug } = (await added.json()) as { slug: string };
+  const { today } = (await (await api.get("/api/v1/admin/invoices/choices")).json()) as { today: string };
+  const issued = new Date(`${today}T12:00:00Z`);
+  issued.setUTCDate(issued.getUTCDate() - ago);
+  const made = await api.post("/api/v1/admin/invoices", {
+    data: {
+      customer: slug,
+      send_to: [email],
+      title: name,
+      issued_on: issued.toISOString().slice(0, 10),
+      terms_days: 15,
+      due_on: "",
+      note: "",
+      terms_text: "",
+      lines: [
+        {
+          kind: "item",
+          product: "",
+          description: "Website care",
+          details: "",
+          quantity: 1000,
+          unit_price: 50_000,
+          taxable: false,
+          discount_percent: 0,
+          discount_amount: 0,
+        },
+      ],
+    },
+  });
+  expect(made.status()).toBe(201);
+  const { id } = (await made.json()) as { id: number };
+  const sent = await api.post(`/api/v1/admin/invoices/drafts/${id}/send`, {
+    data: { to: [email], subject: `New invoice: ${name}`, message: "Here it is." },
+  });
+  expect(sent.status()).toBe(200);
+  const { number } = (await sent.json()) as { number: string };
+  await newEmail(email);
+  return { number, email };
+}
+
+test("staff send a reminder from an invoice's page, to those chosen on the list, and to every one overdue", async ({
+  page,
+}) => {
+  // Neither falls on a day the daily reminders go: 15 days before the due date, and 10 after it.
+  const api = await asAdmin();
+  const soon = await owing(api, "Heron Dental", 0);
+  const late = await owing(api, "Kite Surveying", 25);
+  await api.dispose();
+
+  // From its page: the reminder that fits the day, to the address it went to, which History says who sent.
+  await page.goto(`/admin/invoices/${soon.number}`);
+  await signIn(page);
+  await page.getByRole("button", { name: "Send a reminder" }).click();
+  await expect(toast(page, `Sent a reminder for ${soon.number} to ${soon.email}.`)).toBeVisible();
+  await expect(page.locator(".bc-tl li").first()).toContainText(`Reminder sent by ${ADMIN.name}: due in 15 days`);
+  const reminder = await newEmail(soon.email, 1);
+  expect(reminder.subject).toBe("Payment reminder: due in 15 days");
+  expect(reminder.text).toContain(`Invoice ${soon.number}`);
+
+  // Chosen on the list the same day, it is passed over, as it was reminded today.
+  await page.goto(`/admin/invoices?q=${encodeURIComponent(soon.number)}`);
+  await page.getByRole("checkbox", { name: `Select ${soon.number}` }).check();
+  await page.getByRole("region", { name: "1 chosen" }).getByRole("button", { name: "Send reminders" }).click();
+  await expect(toast(page, "No reminders sent.")).toContainText("Passed over: 1 reminded today already.");
+
+  // The Overdue tab says what is overdue, and Remind all now sends the late one the overdue email. The other browser's
+  // try may send it first, as one server serves both, so the toast is either's, and the email is what is checked.
+  await page.goto("/admin/invoices?status=overdue&when=any-time");
+  const notice = page.locator(".alert-warning");
+  await expect(notice).toContainText(/\$[\d,.]+ (is|are) overdue across \d+ invoices?\./);
+  await expect(notice).toContainText(/Reminders go out on their own, .+ days? after the due date\./);
+  await expect(notice.getByRole("link", { name: "Change the rules" })).toHaveAttribute(
+    "href",
+    "/admin/settings/late-fees",
+  );
+  await notice.getByRole("button", { name: "Remind all now" }).click();
+  await expect(toast(page, /Sent a reminder for|Sent reminders for|No reminders sent/)).toBeVisible();
+  const overdue = await newEmail(late.email, 1);
+  expect(overdue.subject).toMatch(/^Overdue: invoice was due /);
+  expect(overdue.text).toContain(late.number);
 });

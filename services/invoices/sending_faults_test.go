@@ -175,7 +175,7 @@ func TestEverySendingStatementThatFailsChangesNothing(t *testing.T) {
 		{"renew: its email", nil, op(testsupport.Create, "emails", 0), renew, "queue the invoice email"},
 		{"renew: the trail", nil, op(testsupport.Create, "activity", 0), renew, "record invoices.link_renewed"},
 
-		{"overdue", nil, q("invoices", 0), overdue, "count the overdue invoices"},
+		{"overdue", nil, q("invoices", 0), overdue, "find the overdue invoices"},
 
 		{"pdf: the invoice", nil, q("invoices", 0), pdf, "find the invoice"},
 		{"pdf: its lines", nil, q("invoice_lines", 0), pdf, "read the invoice's lines"},

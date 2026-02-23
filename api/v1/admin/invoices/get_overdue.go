@@ -19,13 +19,15 @@ import (
 	"github.com/billcycle/billcycle/middlewares/response"
 )
 
-// getOverdue is how many invoices are overdue, however long ago they were
-// dated, which the rail counts beside Invoices.
+// getOverdue is what is overdue, however long ago it was dated: how many
+// invoices, which the rail counts beside Invoices, and what they come to in
+// each currency; with the days after the due date that reminders go out on
+// their own, which the Overdue tab's notice says beside it.
 func (h *Handler) getOverdue(c *gin.Context) {
-	n, err := h.invoices.Overdue(c.Request.Context())
+	o, err := h.invoices.Overdue(c.Request.Context())
 	if err != nil {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, overdueResponse{Count: n})
+	response.OK(c, newOverdueResponse(o, h.invoices.RemindsAfter()))
 }

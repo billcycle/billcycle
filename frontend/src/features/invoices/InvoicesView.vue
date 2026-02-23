@@ -4,13 +4,26 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink, useRoute, useRouter, type LocationQuery } from "vue-router";
 
+import { errorMessage } from "@/api/http";
 import BasePager from "@/components/BasePager.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
 import { useLoad } from "@/composables/useLoad";
-import { getInvoices, invoicePDFs, periods, type Standing, type When } from "@/features/invoices/api";
+import {
+  getInvoices,
+  invoicePDFs,
+  periods,
+  remindChosen,
+  remindOverdue,
+  type Standing,
+  type When,
+} from "@/features/invoices/api";
 import InvoiceTable from "@/features/invoices/components/InvoiceTable.vue";
+import { useReminded } from "@/features/invoices/composables/useReminded";
 import { useAdminSessionStore } from "@/stores/adminSession";
+import { useOverdueStore } from "@/stores/overdue";
+import { useToastsStore } from "@/stores/toasts";
+import { money } from "@/utils/money";
 
 // Invoices: every invoice, the latest dated first, a page at a time. All is every one; Drafts, those not sent yet; Due,
 // those sent and not yet due; Overdue, those past their due day, the longest overdue first; Void, those voided. A
@@ -23,12 +36,19 @@ import { useAdminSessionStore } from "@/stores/adminSession";
 //
 // With no invoice yet, the page says how to begin rather than show an empty list: no customer has an invoice, which
 // the Customer filter's choices say whatever the filters. The drawing's Paid tab joins as invoices are paid, with the
-// outstanding total beside the year's count; the Overdue tab's notice of what reminders do, with reminders; Export and
-// More filters with what they name.
+// outstanding total beside the year's count; Export and More filters with what they name.
 //
-// Rows chosen by their boxes bring the drawing's bar over the list: how many are chosen, Download PDFs, which saves the
-// PDFs of those sent in one zip (a draft has none, so it waits until one sent is chosen), and Clear. Send reminders and
-// Record payments join the bar with reminders and payments. What is chosen is of the page listed, and goes with it.
+// Over the Overdue tab, while anything is, the drawing's notice says what is overdue across every invoice, whatever the
+// filters, in each currency it is owed in, and when reminders go out on their own, as Settings › Late fees sets them,
+// with Change the rules for a role that may read Settings. Remind all now, for a role that may send invoices, sends each
+// overdue invoice a reminder there and then, passing over, as the daily reminders do, those left out and those
+// reminded today, and says so. The drawing's late-fee sentence joins with late fees.
+//
+// Rows chosen by their boxes bring the drawing's bar over the list: how many are chosen; Send reminders, for a role that
+// may send invoices, which sends those owed the reminder that fits the day, passing over, as the daily reminders do,
+// those left out and those reminded today, and says so (it waits until one owed is chosen); Download PDFs, which saves
+// the PDFs of those sent in one zip (a draft has none, so it waits until one sent is chosen); and Clear. Record
+// payments joins the bar with payments. What is chosen is of the page listed, and goes with it.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -46,6 +66,8 @@ const when = computed<When>(() =>
 );
 const searched = computed(() => (typeof route.query.q === "string" ? route.query.q.trim() : ""));
 const canWrite = computed(() => session.can("documents.write"));
+const canSend = computed(() => session.can("invoices.send"));
+const canSettings = computed(() => session.can("settings.read"));
 
 // The words typed go into the address a moment after typing stops, rather than at every key, and the list follows the
 // address.
@@ -96,6 +118,56 @@ watch(page, () => {
 const numbers = computed(() =>
   (page.value?.items ?? []).filter((inv) => chosen.value.includes(inv.id) && inv.number).map((inv) => inv.number),
 );
+// The chosen invoices that are owed, which Send reminders reminds: a draft or a void invoice beside them is left out
+// here, rather than said to be passed over.
+const owed = computed(() =>
+  (page.value?.items ?? [])
+    .filter((inv) => chosen.value.includes(inv.id) && (inv.status === "due" || inv.status === "overdue"))
+    .map((inv) => inv.id),
+);
+const toasts = useToastsStore();
+const told = useReminded();
+// reminding is which of the two is sending reminders: those chosen, or every one overdue.
+const reminding = ref<"" | "chosen" | "overdue">("");
+async function sendReminders(which: "chosen" | "overdue"): Promise<void> {
+  reminding.value = which;
+  try {
+    told(await (which === "chosen" ? remindChosen(owed.value) : remindOverdue()));
+  } catch (e) {
+    toasts.error(errorMessage(e));
+  } finally {
+    reminding.value = "";
+  }
+}
+
+// ---- the Overdue tab's notice, of every invoice overdue whatever the filters, read afresh as the tab is shown.
+const overdue = useOverdueStore();
+watch(
+  status,
+  (now) => {
+    if (now === "overdue") {
+      void overdue.load();
+    }
+  },
+  { immediate: true },
+);
+const and = (items: string[]): string => new Intl.ListFormat(locale.value, { type: "conjunction" }).format(items);
+const overdueTitle = computed(() => {
+  const n = overdue.count;
+  const total = and(overdue.totals.map((o) => money(o.total, o.currency, locale.value)));
+  const key = overdue.totals.length > 1 ? "invoices.overdueNotice.titleSeveral" : "invoices.overdueNotice.title";
+  return t(key, { total, n: count(n) }, n);
+});
+// The days after the due date reminders go, as the source lines of Settings › Late fees say them: a day after is "1
+// day after", and any other list is days.
+const remindersLine = computed(() => {
+  const days = overdue.remindAfter;
+  if (days.length === 0) {
+    return t("invoices.overdueNotice.noReminders");
+  }
+  const one = days.length === 1 && days[0] === 1;
+  return t("invoices.overdueNotice.reminders", { list: and(days.map(count)) }, one ? 1 : 2);
+});
 // A new tab, search, customer or period starts at the first page, which is read once, whether or not the page changed.
 watch([status, customer, when, searched], () => {
   if (offset.value === 0) {
@@ -189,6 +261,29 @@ const matched = computed(() => {
         </RouterLink>
       </nav>
     </div>
+    <div
+      v-if="status === 'overdue' && overdue.count > 0"
+      class="alert alert-warning d-flex gap-2 align-items-start bc-alert-acts mb-3"
+      role="status"
+    >
+      <i class="bi bi-exclamation-triangle-fill flex-none mt-1" aria-hidden="true"></i>
+      <div class="flex-grow-1 min-w-0">
+        <b>{{ overdueTitle }}</b> {{ remindersLine }}
+        <template v-if="canSettings">
+          <RouterLink :to="{ name: 'admin-settings-late-fees' }">{{ t("invoices.overdueNotice.rules") }}</RouterLink>.
+        </template>
+      </div>
+      <div v-if="canSend" class="flex-none d-flex flex-wrap gap-2 bc-alert-act">
+        <button
+          type="button"
+          class="btn btn-sm btn-outline-secondary"
+          :disabled="reminding !== ''"
+          @click="sendReminders('overdue')"
+        >
+          {{ t("invoices.overdueNotice.remindAll") }}
+        </button>
+      </div>
+    </div>
     <div class="bc-filters mb-3">
       <div class="bc-find">
         <div class="input-group">
@@ -235,6 +330,15 @@ const matched = computed(() => {
         :aria-label="t('invoices.chosen', { n: count(chosen.length) })"
       >
         <b class="me-2">{{ t("invoices.chosen", { n: count(chosen.length) }) }}</b>
+        <button
+          v-if="canSend"
+          type="button"
+          class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-2"
+          :disabled="!owed.length || reminding !== ''"
+          @click="sendReminders('chosen')"
+        >
+          <i class="bi bi-envelope" aria-hidden="true"></i>{{ t("invoices.remindChosen") }}
+        </button>
         <a
           :href="numbers.length ? invoicePDFs(numbers) : undefined"
           class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-2"

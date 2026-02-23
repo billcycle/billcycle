@@ -467,22 +467,11 @@ test("staff schedule a draft to be sent later, find it on the list and in Coming
   ).not.toContainText(customer);
 });
 
-test("BillCycle sends a draft itself when the time it was scheduled for comes, and the customer gets it", async ({
-  page,
-}) => {
-  // The worker looks once a minute, so the send goes within a minute of its time, two minutes from now.
-  test.setTimeout(240_000);
-  const customer = mine("Larkspur Dental");
-  const email = `${mine("front-desk").replaceAll(" ", "-").toLowerCase()}@larkspur.example`;
-  const title = mine("Patient portal, December");
-  const id = await drafted(customer, "Noor Haddad", email, title);
-  const api = await asAdmin();
-  const { time_zone } = (await (await api.get("/api/v1/admin/invoices/choices")).json()) as { time_zone: string };
-  await api.dispose();
-  // Two minutes from now, where the business is, as the day and time fields take it.
+// inTwoMinutes is two minutes from now in zone, as the send window's day and time fields take it.
+function inTwoMinutes(zone: string): { day: string; time: string } {
   const parts = Object.fromEntries(
     new Intl.DateTimeFormat("en-US", {
-      timeZone: time_zone,
+      timeZone: zone,
       year: "numeric",
       month: "2-digit",
       day: "2-digit",
@@ -493,18 +482,49 @@ test("BillCycle sends a draft itself when the time it was scheduled for comes, a
       .formatToParts(new Date(Date.now() + 2 * 60_000))
       .map((p) => [p.type, p.value]),
   );
+  return { day: `${parts.year}-${parts.month}-${parts.day}`, time: `${parts.hour}:${parts.minute}` };
+}
 
-  // Scheduled for a day and a time chosen in the send window.
+test("BillCycle sends a draft itself when the time it was scheduled for comes, and the customer gets it", async ({
+  page,
+}) => {
+  // The worker looks once a minute, so the send goes within a minute of its time, two minutes from now.
+  test.setTimeout(240_000);
+  const customer = mine("Larkspur Dental");
+  const email = `${mine("front-desk").replaceAll(" ", "-").toLowerCase()}@larkspur.example`;
+  const title = mine("Patient portal, December");
+  const id = await drafted(customer, "Noor Haddad", email, title);
+
+  // Scheduled for a day and a time chosen in the send window, two minutes from now where the business is. The server
+  // reads them in the time zone the business has when the window schedules, and that zone is one setting on a server
+  // every test shares, which Settings' own test moves (e2e/settings.spec.ts). Moved between reading it here and
+  // scheduling, the time is read hours from the one meant, or as passed; so the moment the server took is checked, and
+  // the send called off and scheduled again until it is the one meant.
   await page.goto(`/admin/invoices/drafts/${id}`);
   await signIn(page);
-  await page.locator(".bc-head").getByRole("button", { name: "Send", exact: true }).click();
   const sending = page.getByRole("dialog", { name: `Send the invoice to ${customer}` });
-  await expect(sending.getByRole("textbox", { name: "Subject" })).toHaveValue(`New invoice: ${title}`);
-  await sending.getByRole("button", { name: "Send later" }).click();
-  await sending.getByRole("button", { name: "Choose a day and time…" }).click();
-  await sending.getByLabel("Day").fill(`${parts.year}-${parts.month}-${parts.day}`);
-  await sending.getByLabel("Time").fill(`${parts.hour}:${parts.minute}`);
-  await sending.getByRole("button", { name: "Schedule" }).click();
+  await expect(async () => {
+    const api = await asAdmin();
+    expect([200, 409]).toContain((await api.delete(`/api/v1/admin/invoices/drafts/${id}/schedule`)).status());
+    const { time_zone } = (await (await api.get("/api/v1/admin/invoices/choices")).json()) as { time_zone: string };
+    await api.dispose();
+    const at = inTwoMinutes(time_zone);
+    await page.goto(`/admin/invoices/drafts/${id}`);
+    await page.locator(".bc-head").getByRole("button", { name: "Send", exact: true }).click();
+    await expect(sending.getByRole("textbox", { name: "Subject" })).toHaveValue(`New invoice: ${title}`);
+    await sending.getByRole("button", { name: "Send later" }).click();
+    await sending.getByRole("button", { name: "Choose a day and time…" }).click();
+    await sending.getByLabel("Day").fill(at.day);
+    await sending.getByLabel("Time").fill(at.time);
+    const answered = page.waitForResponse(
+      (r) => r.request().method() === "POST" && r.url().endsWith(`/api/v1/admin/invoices/drafts/${id}/schedule`),
+    );
+    await sending.getByRole("button", { name: "Schedule" }).click();
+    const scheduled = await answered;
+    expect(scheduled.status(), "the time, read where the business is").toBe(200);
+    const { schedule } = (await scheduled.json()) as { schedule: { send_at: string } };
+    expect(Date.parse(schedule.send_at) - Date.now(), "the wait for the moment the server took").toBeLessThan(150_000);
+  }).toPass({ timeout: 90_000 });
   await expect(toast(page, new RegExp(`^Scheduled to be sent .+, to ${literally(email)}\\.`))).toBeVisible();
 
   // Sent by BillCycle once its time has come, with the number it took then, which the email names.

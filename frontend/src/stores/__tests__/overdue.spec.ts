@@ -11,14 +11,20 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("how many invoices are overdue", () => {
+describe("what is overdue", () => {
   it("is nothing until the server has said, and then what it said", async () => {
-    fetchMock.mockResolvedValue(json({ count: 3 }));
+    fetchMock.mockResolvedValue(
+      json({ count: 3, totals: [{ currency: "USD", total: 611250 }], remind_after: [3, 7, 14] }),
+    );
     const overdue = useOverdueStore();
-    expect(overdue.count).toBe(0);
+    expect([overdue.count, overdue.totals, overdue.remindAfter]).toEqual([0, [], []]);
     await overdue.load();
     expect(fetchMock.mock.calls[0]![0]).toBe("/api/v1/admin/invoices/overdue");
-    expect(overdue.count).toBe(3);
+    expect([overdue.count, overdue.totals, overdue.remindAfter]).toEqual([
+      3,
+      [{ currency: "USD", total: 611250 }],
+      [3, 7, 14],
+    ]);
   });
 
   it("keeps the count it has when the server could not give one", async () => {
