@@ -4,9 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
 import { answer, asked } from "@/__tests__/answer";
-import { json } from "@/__tests__/staff";
+import { json, sam } from "@/__tests__/staff";
 import type { ComingMessage, Message } from "@/features/emails/api";
 import EmailMessageView from "@/features/emails/EmailMessageView.vue";
+import { useAdminSessionStore } from "@/stores/adminSession";
 import { useTitleStore } from "@/stores/title";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -54,7 +55,9 @@ async function open(answers: Record<string, unknown>, path = "/emails/8") {
         name: "admin-email-coming-reminder",
         component: EmailMessageView,
       },
+      { path: "/emails/coming-up/invoices/:id(\\d+)", name: "admin-email-coming-invoice", component: EmailMessageView },
       { path: "/invoices/:number", name: "admin-invoice", component: { template: "<p>invoice</p>" } },
+      { path: "/invoices/drafts/:id", name: "admin-invoice-draft", component: { template: "<p>draft</p>" } },
     ],
   });
   await router.push(path);
@@ -234,6 +237,7 @@ describe("A reminder coming, opened", () => {
     send_at: "2026-12-12T12:00:00Z",
     local: "2026-12-12T07:00",
     invoice: { number: "INV-2026-0042", status: "due" },
+    draft: null,
     html: '<!DOCTYPE html><html><body><h1>Payment reminder</h1><a href="#">View invoice</a></body></html>',
   };
   const SATURDAY = "GET /admin/emails/coming-up/reminders/INV-2026-0042/2026-12-12";
@@ -297,5 +301,62 @@ describe("A reminder coming, opened", () => {
     expect(w.get(".alert-danger").text()).toBe("No reminder of INV-2026-0042 goes out on December 12, 2026.");
     expect(w.find(".bc-mail-head").exists()).toBe(false);
     expect(w.find("iframe").exists()).toBe(false);
+  });
+});
+
+describe("A scheduled invoice coming, opened", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "Date"] });
+    vi.setSystemTime(new Date(2026, 11, 9, 9, 0));
+  });
+
+  // The redesign for Kestrel Law, scheduled to go on Thursday at 8:00 AM where the business is, to the firm's own
+  // address, with its PDF: it would take INV-2026-0043 if it went now, and its email says so.
+  const scheduled: ComingMessage = {
+    template: "invoice",
+    subject: "Invoice INV-2026-0043 from Fjord Works",
+    from_name: "Fjord Works",
+    from_address: "billing@fjord.example",
+    to_name: "Dr. Nora Fields",
+    to_address: "kestrel-law@example.com",
+    addresses: 1,
+    send_at: "2026-12-10T13:00:00Z",
+    local: "2026-12-10T08:00",
+    invoice: null,
+    draft: { id: 7, number: "INV-2026-0043" },
+    html:
+      '<!DOCTYPE html><html><body><a href="#">View invoice</a><p><a href="#" data-attachment>' +
+      "INV-2026-0043 Kestrel Law.pdf</a> · PDF, 1 page</p></body></html>",
+  };
+  const THURSDAY = { "GET /admin/emails/coming-up/invoices/7": scheduled };
+
+  it("says the number it would take, and leads to its draft for a role that may change it", async () => {
+    useAdminSessionStore().me = { ...sam, permissions: [...sam.permissions, "records.read", "documents.write"] };
+    const w = await open(THURSDAY, "/emails/coming-up/invoices/7");
+    expect(asked(fetchMock)).toEqual(["GET /admin/emails/coming-up/invoices/7"]);
+    expect(head(w)).toEqual([
+      ["From", "Fjord Works <billing@fjord.example>"],
+      ["To", "Dr. Nora Fields <kestrel-law@example.com>"],
+      ["Subject", "Invoice INV-2026-0043 from Fjord Works"],
+      ["Date", "Thu, Dec 10, 8:00 AM"],
+      ["Number", "It takes the next number when it goes: INV-2026-0043, unless another invoice is sent first."],
+      ["Link", "Made when it goes, so its button leads nowhere here. Open the draft"],
+    ]);
+    expect(w.get(".bc-mail-head a").attributes("href")).toBe("/invoices/drafts/7");
+    expect(useTitleStore().own).toBe("Invoice INV-2026-0043 from Fjord Works");
+
+    // Its PDF is drawn only when it goes, so the file leads nowhere either.
+    const links = [...(await load(w, 600)).contentDocument!.querySelectorAll("a")];
+    expect(links.map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["View invoice", null],
+      ["INV-2026-0043 Kestrel Law.pdf", null],
+    ]);
+  });
+
+  it("leads nowhere for a role that may not change a draft", async () => {
+    useAdminSessionStore().me = { ...sam, permissions: [...sam.permissions, "records.read"] };
+    const w = await open(THURSDAY, "/emails/coming-up/invoices/7");
+    expect(head(w).at(-1)).toEqual(["Link", "Made when it goes, so its button leads nowhere here."]);
+    expect(w.find(".bc-mail-head a").exists()).toBe(false);
   });
 });

@@ -38,6 +38,7 @@ type Invoices interface {
 	ComingUp(ctx context.Context, within time.Duration) ([]invoices.Upcoming, error)
 	RemindersComing(ctx context.Context, within time.Duration) ([]invoices.Coming, error)
 	ComingReminder(ctx context.Context, number, day string, within time.Duration) (invoices.ComingEmail, error)
+	ComingInvoice(ctx context.Context, id uint64, within time.Duration) (invoices.ComingEmail, error)
 	Local(t time.Time) string
 	Resend(ctx context.Context, by audit.Actor, emailID uint64, to string, billing bool) (uint64, error)
 }
@@ -261,20 +262,40 @@ type tryResponse struct {
 // the page that shows it as a mail app would: its template; who it will be
 // from and to, the first of the addresses it goes to, and how many there are
 // in all, each sent the same but for its link; its subject; when it goes, as
-// a moment and as a day and time where the business is; the invoice it is
-// about; and what it says.
+// a moment and as a day and time where the business is; what it is about;
+// and what it says. A reminder is about an invoice, and a scheduled invoice
+// about the draft it sends, which has no number until it goes; each leaves
+// the other null.
 type comingMessageResponse struct {
-	Template    string           `json:"template"`
-	Subject     string           `json:"subject"`
-	FromName    string           `json:"from_name"`
-	FromAddress string           `json:"from_address"`
-	ToName      string           `json:"to_name"`
-	ToAddress   string           `json:"to_address"`
-	Addresses   int              `json:"addresses"`
-	SendAt      time.Time        `json:"send_at"`
-	Local       string           `json:"local"`
-	Invoice     *invoiceResponse `json:"invoice"`
-	HTML        string           `json:"html"`
+	Template    string               `json:"template"`
+	Subject     string               `json:"subject"`
+	FromName    string               `json:"from_name"`
+	FromAddress string               `json:"from_address"`
+	ToName      string               `json:"to_name"`
+	ToAddress   string               `json:"to_address"`
+	Addresses   int                  `json:"addresses"`
+	SendAt      time.Time            `json:"send_at"`
+	Local       string               `json:"local"`
+	Invoice     *invoiceResponse     `json:"invoice"`
+	Draft       *comingDraftResponse `json:"draft"`
+	HTML        string               `json:"html"`
+}
+
+// comingDraftResponse is the draft a scheduled invoice sends, and the number
+// it would be given if it went now, which the email names.
+type comingDraftResponse struct {
+	ID     uint64 `json:"id"`
+	Number string `json:"number"`
+}
+
+// newComingMessage is e, written as shown, as the page shows it, with when it
+// goes where the business is (local); what it is about is the caller's.
+func newComingMessage(e invoices.ComingEmail, shown mail.Coming, local string) comingMessageResponse {
+	return comingMessageResponse{
+		Template: e.Message.Template, Subject: shown.Subject, FromName: shown.FromName, FromAddress: shown.FromAddress,
+		ToName: e.Message.To.Name, ToAddress: e.Message.To.Address, Addresses: e.Addresses,
+		SendAt: e.At, Local: local, HTML: shown.HTML,
+	}
 }
 
 // messageResponse is an email as See the message shows it: who it was from

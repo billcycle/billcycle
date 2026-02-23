@@ -1,11 +1,9 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink, useRouter, type RouteLocationRaw } from "vue-router";
 
 import type { ComingUp } from "@/features/emails/api";
-import { useAdminSessionStore } from "@/stores/adminSession";
 import { calendarDay, wallTime } from "@/utils/dates";
 import { money } from "@/utils/money";
 
@@ -16,23 +14,22 @@ import { money } from "@/utils/money";
 // Logistics, INV-2026-0402, due Dec 15") and counting them when there are several ("Reminders", "10 invoices due
 // Dec 16").
 //
-// A scheduled invoice opens its draft in the editor, for a role that may write one, and a reminder of one invoice opens
-// the email as it will be sent, with today's figures, on the day it goes (its day where the business is). A day's
-// reminders of several invoices open nothing, as drawn. What it is is the link, for the keyboard, and only the rows that
-// open something are marked so. On a phone who it is to moves under what it is, and the count goes.
+// A scheduled invoice opens the email it will be sent with, and a reminder of one invoice the email it will be, on the
+// day it goes (its day where the business is), each as it will be sent, with today's figures; the email leads on to the
+// draft, or to the invoice. A day's reminders of several invoices open nothing, as drawn. What it is is the link, for
+// the keyboard, and only the rows that open something are marked so. On a phone who it is to moves under what it is,
+// and the count goes.
 defineProps<{ items: ComingUp[] }>();
 const { t, locale } = useI18n();
 const router = useRouter();
-const session = useAdminSessionStore();
 
-const opens = computed(() => session.can("documents.write"));
 function opening(c: ComingUp): RouteLocationRaw | null {
-  if (c.kind !== "invoice") {
-    return c.number
-      ? { name: "admin-email-coming-reminder", params: { number: c.number, day: c.local.slice(0, 10) } }
-      : null;
+  if (c.kind === "invoice") {
+    return { name: "admin-email-coming-invoice", params: { id: String(c.draft_id) } };
   }
-  return opens.value ? { name: "admin-invoice-draft", params: { id: String(c.draft_id) } } : null;
+  return c.number
+    ? { name: "admin-email-coming-reminder", params: { number: c.number, day: c.local.slice(0, 10) } }
+    : null;
 }
 
 // What it is: a scheduled invoice, or a day's reminders, named for one invoice or for several.

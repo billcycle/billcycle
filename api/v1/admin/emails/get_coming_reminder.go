@@ -40,10 +40,7 @@ func (h *Handler) getComingReminder(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, comingMessageResponse{
-		Template: e.Message.Template, Subject: shown.Subject, FromName: shown.FromName, FromAddress: shown.FromAddress,
-		ToName: e.Message.To.Name, ToAddress: e.Message.To.Address, Addresses: e.Addresses,
-		SendAt: e.At, Local: h.invoices.Local(e.At),
-		Invoice: &invoiceResponse{Number: *e.Invoice.Number, Status: e.Invoice.Status}, HTML: shown.HTML,
-	})
+	out := newComingMessage(e, shown, h.invoices.Local(e.At))
+	out.Invoice = &invoiceResponse{Number: *e.Invoice.Number, Status: e.Invoice.Status}
+	response.OK(c, out)
 }

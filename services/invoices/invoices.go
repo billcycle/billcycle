@@ -342,12 +342,7 @@ func writeParts(ctx context.Context, tx *gorm.DB, inv models.Invoice, d draft, w
 			out.Products[*kept.ProductID] = l.product
 		}
 	}
-	for i, t := range worked.Taxes {
-		out.Taxes = append(out.Taxes, models.InvoiceTax{
-			InvoiceID: inv.ID, LineNo: i + 1, Kind: t.Kind, Region: t.Region, Town: t.Town, Name: t.Name,
-			Rate: t.Rate, Base: t.Base, Amount: t.Amount,
-		})
-	}
+	out.Taxes = taxRows(inv.ID, worked)
 	if len(out.Lines) > 0 {
 		if err := tx.WithContext(ctx).Create(&out.Lines).Error; err != nil {
 			return nil, fmt.Errorf("write the draft's lines: %w", err)
@@ -359,6 +354,19 @@ func writeParts(ctx context.Context, tx *gorm.DB, inv models.Invoice, d draft, w
 		}
 	}
 	return out, nil
+}
+
+// taxRows are the rates worked found, as the invoice with id keeps them, a
+// line each under its subtotal; none when there are none.
+func taxRows(id uint64, worked Worked) []models.InvoiceTax {
+	var out []models.InvoiceTax
+	for i, t := range worked.Taxes {
+		out = append(out, models.InvoiceTax{
+			InvoiceID: id, LineNo: i + 1, Kind: t.Kind, Region: t.Region, Town: t.Town, Name: t.Name,
+			Rate: t.Rate, Base: t.Base, Amount: t.Amount,
+		})
+	}
+	return out
 }
 
 // read is inv with its lines, its taxes, its customer and its products.

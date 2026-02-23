@@ -16,9 +16,12 @@ package invoices
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
+
+	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
@@ -186,11 +189,12 @@ func (s *Service) remindedToday(ctx context.Context, invs []models.Invoice, toda
 	return done, nil
 }
 
-// ComingEmail is an email the daily reminders will send, as it will be sent
-// with today's figures, for Coming up to open: the message to the first
-// address its invoice goes to, which every other is sent the same but for
-// its link; when it goes; how many addresses it goes to; its invoice; and
-// the file it carries, when it carries one.
+// ComingEmail is an email Coming up lists, as it will be sent with today's
+// figures, for Coming up to open: the message to the first address it goes
+// to, which every other is sent the same but for its link; when it goes; how
+// many addresses it goes to; its invoice, which for a scheduled draft is the
+// draft as it would be sent now, numbered as it would be; and the file it
+// carries, when it carries one.
 type ComingEmail struct {
 	Message   mailer.Message
 	At        time.Time
@@ -248,6 +252,81 @@ func (s *Service) comingEmail(ctx context.Context, c Coming, l Listed) (ComingEm
 			return ComingEmail{}, err
 		}
 		out.Attached = a
+	}
+	return out, nil
+}
+
+// ComingInvoice is the email the scheduled send of the draft with id will
+// make, as Coming up lists it within the time given from now, written as the
+// send would write it now: the subject and message it was scheduled with,
+// written for the number the draft would be given now, over the draft's
+// totals worked out again by the rules as they stand, with the PDF drawn so
+// when it carries one. Nothing is kept or numbered.
+//
+// A draft that is not scheduled to go within that time is not found, and one
+// whose customer was archived since is refused, as its send would be: what
+// the page shows is then why it will not be sent.
+func (s *Service) ComingInvoice(ctx context.Context, id uint64, within time.Duration) (ComingEmail, error) {
+	var inv models.Invoice
+	if err := s.db.WithContext(ctx).Where("status = ?", models.InvoiceDraft).Take(&inv, id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ComingEmail{}, noDraft(id)
+		}
+		return ComingEmail{}, fmt.Errorf("find the draft: %w", err)
+	}
+	var send models.ScheduledSend
+	err := s.db.WithContext(ctx).Where("invoice_id = ? AND failed_at IS NULL AND send_at <= ?", id, s.now().Add(within)).
+		Take(&send).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return ComingEmail{}, apierr.NotFound("No send of draft invoice %d is coming up.", id)
+	}
+	if err != nil {
+		return ComingEmail{}, fmt.Errorf("find the draft's scheduled send: %w", err)
+	}
+	c, err := billed(ctx, s.db, inv.CustomerID)
+	if err != nil {
+		return ComingEmail{}, err
+	}
+	rows, err := linesOf(ctx, s.db, id)
+	if err != nil {
+		return ComingEmail{}, err
+	}
+	// The lines are worked out again as the send works them, but kept as
+	// they are: a scheduled draft's lines cannot change, while a rate can.
+	ls := make([]line, len(rows))
+	for i, r := range rows {
+		ls[i] = line{InvoiceLine: r}
+	}
+	worked, err := s.work(ctx, &c, inv.IssuedOn, ls)
+	if err != nil {
+		return ComingEmail{}, err
+	}
+	number, err := s.sending.Counters.NextNumber(ctx, counterName)
+	if err != nil {
+		return ComingEmail{}, err
+	}
+	v := s.settings.Current()
+	totals(&inv, worked)
+	inv.Number, inv.Status, inv.SendTo, inv.SentAt, inv.SentAs = &number, models.InvoiceDue, send.SendTo, &send.SendAt,
+		sentAs(v, c)
+	e := email{to: send.SendTo, subject: send.Subject, message: send.Message, attach: send.AttachPDF}.
+		renumbered(send.WrittenFor, number)
+	params := emailParams(inv, c, v.General.DateFormat, "")
+	params["subject"], params["message"] = e.subject, e.message
+	out := ComingEmail{
+		Message: invoiceMessage(inv, c, addressed(e.to[0], c), params, 0, e.attach),
+		At:      send.SendAt, Addresses: len(e.to), Invoice: inv,
+	}
+	if e.attach {
+		drawn := make([]models.InvoiceLine, len(ls))
+		for i, l := range ls {
+			drawn[i] = l.InvoiceLine
+		}
+		f, err := s.draw(inv, drawn, taxRows(id, worked))
+		if err != nil {
+			return ComingEmail{}, err
+		}
+		out.Attached = &mailer.Attachment{Name: f.Name, Type: "application/pdf", Data: f.Data, Pages: f.Pages}
 	}
 	return out, nil
 }

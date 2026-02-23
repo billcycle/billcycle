@@ -314,3 +314,152 @@ func TestRemindersComingWhenTheDatabaseFails(t *testing.T) {
 		})
 	}
 }
+
+// scheduledToKestrel is a world where the redesign for Kestrel Law, of
+// Burlington, is scheduled to go at eight tomorrow morning to the firm's own
+// address and its billing address, written for INV-2026-0001; with the firm,
+// and the draft.
+func scheduledToKestrel(t *testing.T) (*world, *models.Customer, *invoices.Draft) {
+	t.Helper()
+	w := newWorld(t)
+	w.vermont(t)
+	w.product(t, "design-day", "Design, one day", 120000, false)
+	c := w.fields(t)
+	d := w.make(t, redesign(c))
+	in := later("2026-12-09T08:00", "kestrel-law@example.com", "billing@kestrel.example")
+	in.Subject = "Invoice INV-2026-0001 from Fjord Works"
+	if _, err := w.svc.Schedule(t.Context(), sam, d.Invoice.ID, in); err != nil {
+		t.Fatal(err)
+	}
+	return w, c, d
+}
+
+// A scheduled invoice opened from Coming up is its email as the send would
+// write it now: the subject and message it was scheduled with, written for
+// the number the draft would be given now, over its totals worked out again
+// by the rules as they stand, to the first address it goes to, by the
+// contact's name when it is the firm's own; with the PDF drawn so, when it
+// carries one. Nothing is numbered or kept.
+func TestAComingInvoiceOpened(t *testing.T) {
+	w, kestrel, waiting := scheduledToKestrel(t)
+	weeks := 14 * 24 * time.Hour
+	// Another invoice takes INV-2026-0001 while it waits, and Kestrel moves
+	// out of Burlington, whose 1% it no longer pays: 6% of $1,116.00 is
+	// $66.96, where it was $78.12.
+	other := w.make(t, redesign(kestrel))
+	w.send(t, other, "billing@kestrel.example")
+	if err := w.db.Model(&models.Customer{}).Where("id = ?", kestrel.ID).Update("city", "Montpelier").Error; err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := w.svc.ComingInvoice(t.Context(), waiting.Invoice.ID, weeks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := got.Message
+	if m.Template != "invoice" || m.To.Address != "kestrel-law@example.com" || m.To.Name != "Dr. Nora Fields" ||
+		m.Params["subject"] != "Invoice INV-2026-0002 from Fjord Works" || m.Params["number"] != "INV-2026-0002" ||
+		m.Params["amount"] != "$2,262.96" || m.Params["link"] != "" || m.Document.AttachPDF || got.Attached != nil ||
+		got.Addresses != 2 || !got.At.Equal(tomorrow) || got.Invoice.ID != waiting.Invoice.ID ||
+		*got.Invoice.Number != "INV-2026-0002" {
+		t.Fatalf("the coming invoice: %+v", got)
+	}
+	d, err := w.svc.Get(t.Context(), waiting.Invoice.ID)
+	if err != nil || d.Invoice.Number != nil || d.Invoice.Total != 227412 || d.Schedule == nil {
+		t.Fatalf("the draft after: %+v, %v", d, err)
+	}
+	if next, err := w.counters.NextNumber(t.Context(), "invoice"); err != nil || next != "INV-2026-0002" {
+		t.Fatalf("the next number after: %q, %v", next, err)
+	}
+
+	// One that carries its PDF is drawn as it would be sent: numbered, with
+	// what it says of the business and the customer, and today's tax.
+	w.rules.v.Invoicing.PDFName = "{number} {customer}.pdf"
+	carried := w.make(t, redesign(kestrel))
+	in, yes := later("2026-12-10T08:00", "billing@kestrel.example"), true
+	in.AttachPDF = &yes
+	if _, err := w.svc.Schedule(t.Context(), sam, carried.Invoice.ID, in); err != nil {
+		t.Fatal(err)
+	}
+	drawn := w.drawing()
+	got, err = w.svc.ComingInvoice(t.Context(), carried.Invoice.ID, weeks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Message.Document.AttachPDF || got.Attached == nil || got.Attached.Pages != 1 ||
+		got.Attached.Name != "INV-2026-0002 Kestrel Law.pdf" || got.Message.To.Name != "" {
+		t.Fatalf("the one carrying its PDF: %+v, attached %+v", got, got.Attached)
+	}
+	if a := drawn.asked[0]; *a.Invoice.Number != "INV-2026-0002" || a.Invoice.Status != models.InvoiceDue ||
+		a.Invoice.Total != 226296 || len(a.Lines) != 3 || a.Lines[2].Amount != -24400 || len(a.Taxes) != 1 ||
+		a.Taxes[0].Amount != 6696 || a.Invoice.SentAs == nil || a.Invoice.SentAs.Customer.City != "Montpelier" {
+		t.Fatalf("drawn: %+v", a)
+	}
+
+	for _, tt := range []struct {
+		name string
+		id   uint64
+		says string
+	}{
+		{"one sent", other.Invoice.ID, fmt.Sprintf("There is no draft invoice %d.", other.Invoice.ID)},
+		{"one nobody has", 9999, "There is no draft invoice 9999."},
+		{"a draft not scheduled", w.make(t, redesign(kestrel)).Invoice.ID, "is coming up."},
+		{"one going later", func() uint64 {
+			d := w.make(t, redesign(kestrel))
+			w.schedule(t, d, "2026-12-23T08:00", "billing@kestrel.example")
+			return d.Invoice.ID
+		}(), "is coming up."},
+		{"one whose send could not be made", func() uint64 {
+			d := w.make(t, redesign(kestrel))
+			w.schedule(t, d, "2026-12-11T08:00", "billing@kestrel.example")
+			if err := w.db.Model(&models.ScheduledSend{}).Where("invoice_id = ?", d.Invoice.ID).
+				Update("failed_at", w.clock).Error; err != nil {
+				t.Fatal(err)
+			}
+			return d.Invoice.ID
+		}(), "is coming up."},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := w.svc.ComingInvoice(t.Context(), tt.id, weeks)
+			if ae, ok := apierr.As(err); !ok || ae.Code != apierr.CodeNotFound || !strings.Contains(ae.Message, tt.says) {
+				t.Fatalf("err = %v, want not found saying %q", err, tt.says)
+			}
+		})
+	}
+
+	t.Run("the PDF not drawn", func(t *testing.T) {
+		drawn.err = errors.New("out of ink")
+		if _, err := w.svc.ComingInvoice(t.Context(), carried.Invoice.ID, weeks); err == nil || err.Error() != "out of ink" {
+			t.Fatalf("err = %v", err)
+		}
+	})
+	t.Run("to a customer archived since", func(t *testing.T) {
+		w.archive(t, kestrel)
+		_, err := w.svc.ComingInvoice(t.Context(), waiting.Invoice.ID, weeks)
+		if ae, ok := apierr.As(err); !ok || ae.Code != apierr.CodeConflict || !strings.Contains(ae.Message, "Kestrel Law is archived") {
+			t.Fatalf("err = %v", err)
+		}
+	})
+}
+
+// Each statement that writes a scheduled invoice's coming email, failed in
+// turn, is an error that says what was being read.
+func TestAComingInvoiceWhenTheDatabaseFails(t *testing.T) {
+	for _, tt := range []struct{ table, says string }{
+		{"invoices", "find the draft"},
+		{"scheduled_sends", "find the draft's scheduled send"},
+		{"customers", "find the draft's customer"},
+		{"invoice_lines", "read the invoice's lines"},
+		{"tax_regions", "find the tax rates"},
+		{"counters", "read the counts"},
+	} {
+		t.Run(tt.table, func(t *testing.T) {
+			w, _, d := scheduledToKestrel(t)
+			testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: tt.table})
+			_, err := w.svc.ComingInvoice(t.Context(), d.Invoice.ID, 14*24*time.Hour)
+			if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), tt.says) {
+				t.Fatalf("err = %v, want one saying %q", err, tt.says)
+			}
+		})
+	}
+}

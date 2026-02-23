@@ -2,12 +2,19 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from "vue";
 import { useI18n } from "vue-i18n";
-import { RouterLink, useRoute } from "vue-router";
+import { RouterLink, useRoute, type RouteLocationRaw } from "vue-router";
 
 import { usePageTitle } from "@/composables/usePageTitle";
 import { useLoad } from "@/composables/useLoad";
-import { getComingReminder, getMessage, type ComingMessage, type Message } from "@/features/emails/api";
+import {
+  getComingInvoice,
+  getComingReminder,
+  getMessage,
+  type ComingMessage,
+  type Message,
+} from "@/features/emails/api";
 import { invoicePDF } from "@/features/invoices/api";
+import { useAdminSessionStore } from "@/stores/adminSession";
 import { mailDate, wallTime } from "@/utils/dates";
 
 // See the message: an email as it landed, as the drawing has it, outside admin's frame, with a mail app's head over the
@@ -25,31 +32,64 @@ import { mailDate, wallTime } from "@/utils/dates";
 // in too, and the page points it at the invoice's PDF, in a tab of its own, which the sandbox lets it open (and lets the
 // tab out of the sandbox, for the browser's viewer to show it).
 //
-// A reminder Coming up lists opens here too, as it will be sent, with today's figures: dated when it goes, as Coming up
-// writes it, where the business is. Its link is made only when it goes, one for each address the invoice goes to, so
-// its button leads nowhere either, and the head says so, and how many addresses it goes to past the one it names.
+// A reminder or a scheduled invoice Coming up lists opens here too, as it will be sent, with today's figures: dated
+// when it goes, as Coming up writes it, where the business is. Its link is made only when it goes, one for each address
+// it goes to, so its button leads nowhere either, and the head says so, and how many addresses it goes to past the one
+// it names. A scheduled invoice takes its number when it goes, so its email names the number it would take now, and
+// the head says that too; it leads to its draft, for a role that may change one, where a reminder leads to its invoice.
 const { t } = useI18n();
 const route = useRoute();
+const session = useAdminSessionStore();
 
-const coming = route.name === "admin-email-coming-reminder";
-const message = useLoad<Message | ComingMessage>(() =>
-  coming
-    ? getComingReminder(String(route.params.number), String(route.params.day))
-    : getMessage(Number(route.params.id)),
-);
+// What the page was opened for: an email that went, or one coming.
+function read(): Promise<Message | ComingMessage> {
+  switch (route.name) {
+    case "admin-email-coming-reminder":
+      return getComingReminder(String(route.params.number), String(route.params.day));
+    case "admin-email-coming-invoice":
+      return getComingInvoice(Number(route.params.id));
+    default:
+      return getMessage(Number(route.params.id));
+  }
+}
+const message = useLoad(read);
 const m = computed(() => message.data.value);
 onMounted(() => void message.load());
 usePageTitle(() => m.value?.subject ?? "");
 
-// When it is dated, and why its button leads nowhere here, if it does: its link was not kept, or is made when it goes.
+// When it is dated, the number a scheduled invoice would take, and why its button leads nowhere here, if it does: its
+// link was not kept, or is made when it goes.
 const said = computed(() => {
   const v = m.value;
   if (!v) {
     return null;
   }
-  return "addresses" in v
-    ? { date: wallTime(v.local), link: t("emails.message.comingLink", { n: v.addresses }, v.addresses) }
-    : { date: mailDate(v.sent_at ?? v.created_at), link: v.hidden ? t("emails.message.notKept") : "" };
+  if (!("addresses" in v)) {
+    return { date: mailDate(v.sent_at ?? v.created_at), number: "", link: v.hidden ? t("emails.message.notKept") : "" };
+  }
+  return {
+    date: wallTime(v.local),
+    number: v.draft ? t("emails.message.comingNumber", { number: v.draft.number }) : "",
+    link: t("emails.message.comingLink", { n: v.addresses }, v.addresses),
+  };
+});
+
+// Where the head leads: to the invoice the email is about, or to the draft a scheduled invoice sends.
+const leads = computed((): { to: RouteLocationRaw; label: string } | null => {
+  const v = m.value;
+  if (v?.invoice) {
+    return {
+      to: { name: "admin-invoice", params: { number: v.invoice.number } },
+      label: t("emails.message.openInvoice", { number: v.invoice.number }),
+    };
+  }
+  if (v && "draft" in v && v.draft && session.can("documents.write")) {
+    return {
+      to: { name: "admin-invoice-draft", params: { id: String(v.draft.id) } },
+      label: t("emails.message.openDraft"),
+    };
+  }
+  return null;
 });
 
 const address = (name: string, email: string): string => (name ? `${name} <${email}>` : email);
@@ -107,13 +147,15 @@ onBeforeUnmount(() => {
           <dd class="subj">{{ m.subject }}</dd>
           <dt>{{ t("emails.message.date") }}</dt>
           <dd>{{ said.date }}</dd>
+          <template v-if="said.number">
+            <dt>{{ t("emails.message.number") }}</dt>
+            <dd>{{ said.number }}</dd>
+          </template>
           <template v-if="said.link">
             <dt>{{ t("emails.message.link") }}</dt>
             <dd>
               {{ said.link }}
-              <RouterLink v-if="m.invoice" :to="{ name: 'admin-invoice', params: { number: m.invoice.number } }">{{
-                t("emails.message.openInvoice", { number: m.invoice.number })
-              }}</RouterLink>
+              <RouterLink v-if="leads" :to="leads.to">{{ leads.label }}</RouterLink>
             </dd>
           </template>
         </dl>

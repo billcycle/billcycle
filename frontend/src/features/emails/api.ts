@@ -196,7 +196,9 @@ export function getComingUp(signal?: AbortSignal): Promise<{ items: ComingUp[] }
 // ComingMessage is an email not sent yet, as it will be sent (comingMessageResponse), for See the message to show as it
 // shows one that was: who it will be from and to, the first of the addresses it goes to and how many there are in all,
 // each sent the same but for its link; its subject; when it goes, as a moment and as a day and time where the business
-// is; the invoice it is about; and what it says, with each link that is made only when it goes leading nowhere.
+// is; what it is about; and what it says, with each link that is made only when it goes leading nowhere. A reminder is
+// about an invoice, and a scheduled invoice about the draft it sends, with the number it would be given if it went now,
+// which the email names; each leaves the other null.
 export interface ComingMessage {
   template: string;
   subject: string;
@@ -208,6 +210,7 @@ export interface ComingMessage {
   send_at: string;
   local: string;
   invoice: { number: string; status: string } | null;
+  draft: { id: number; number: string } | null;
   html: string;
 }
 
@@ -217,6 +220,17 @@ export function getComingReminder(number: string, day: string, signal?: AbortSig
   return call<ComingMessage>(
     "GET",
     `/admin/emails/coming-up/reminders/${encodeURIComponent(number)}/${encodeURIComponent(day)}`,
+    undefined,
+    signal,
+  );
+}
+
+// getComingInvoice is the email the scheduled send of the draft with id will make, written as the send would write it
+// now: numbered as the draft would be, with today's totals.
+export function getComingInvoice(id: number, signal?: AbortSignal): Promise<ComingMessage> {
+  return call<ComingMessage>(
+    "GET",
+    `/admin/emails/coming-up/invoices/${encodeURIComponent(String(id))}`,
     undefined,
     signal,
   );

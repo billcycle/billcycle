@@ -1624,12 +1624,16 @@ export const en = {
       to: "To",
       subject: "Subject",
       date: "Date",
+      number: "Number",
       link: "Link",
       notKept: "Not kept, so its button leads nowhere here.",
-      // A reminder not sent yet: its link is made when it goes, for each address it goes to.
+      // An email not sent yet: its link is made when it goes, for each address it goes to.
       comingLink:
         "Made when it goes, so its button leads nowhere here. | Made when it goes, one for each of the {n} addresses it goes to, so its button leads nowhere here.",
+      // A scheduled invoice, which takes its number when it goes, as the send window says it.
+      comingNumber: "It takes the next number when it goes: {number}, unless another invoice is sent first.",
       openInvoice: "Open {number}",
+      openDraft: "Open the draft",
     },
   },
   // Activity: who did what, staff, customers and BillCycle itself, newest first (api/v1/admin/activity).

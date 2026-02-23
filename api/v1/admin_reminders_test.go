@@ -365,6 +365,10 @@ type comingMessageBody struct {
 		Number string `json:"number"`
 		Status string `json:"status"`
 	} `json:"invoice"`
+	Draft *struct {
+		ID     uint64 `json:"id"`
+		Number string `json:"number"`
+	} `json:"draft"`
 	HTML string `json:"html"`
 }
 
@@ -409,4 +413,55 @@ func TestAComingReminderThroughTheAPI(t *testing.T) {
 	if e := decode[errorBody](t, rec); !strings.HasPrefix(e.Error, "No reminder of "+sent.Number+" goes out on ") {
 		t.Errorf("refused: %s", rec.Body)
 	}
+}
+
+// A scheduled invoice Coming up lists opens as the email its send would make
+// now, to the first address it goes to: the subject it was scheduled with,
+// naming the number the draft would be given now, which moves on when
+// another invoice takes it, over what the invoice comes to, its button
+// leading nowhere until its link is made when it goes. It is about the
+// draft, not an invoice. A draft that is not scheduled is not found.
+func TestAComingInvoiceThroughTheAPI(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	year := time.Now().UTC().Format("2006")
+	tomorrow := time.Now().UTC().AddDate(0, 0, 1).Format(time.DateOnly)
+	first, second := fmt.Sprintf("INV-%s-0001", year), fmt.Sprintf("INV-%s-0002", year)
+	d := decode[draftBody](t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/invoices", cookie: sam,
+		body: redesignBody("kestrel-law")}))
+	body := scheduleBody(tomorrow+"T08:00", first, "billing@kestrel.example", "ap@kestrel.example")
+	body["subject"] = "Invoice " + first
+	expect(t, a.do(request{method: http.MethodPost, path: fmt.Sprintf("/api/v1/admin/invoices/drafts/%d/schedule", d.ID),
+		cookie: sam, body: body}), http.StatusOK, "")
+	opened := func(id uint64) *httptest.ResponseRecorder {
+		return a.do(request{method: http.MethodGet, cookie: sam,
+			path: fmt.Sprintf("/api/v1/admin/emails/coming-up/invoices/%d", id)})
+	}
+
+	rec := opened(d.ID)
+	expect(t, rec, http.StatusOK, "")
+	got := decode[comingMessageBody](t, rec)
+	if got.Template != "invoice" || got.Subject != "Invoice "+first || got.ToAddress != "billing@kestrel.example" ||
+		got.Addresses != 2 || got.Local != tomorrow+"T08:00" || got.Invoice != nil || got.Draft == nil ||
+		got.Draft.ID != d.ID || got.Draft.Number != first || !strings.Contains(got.HTML, `href="#"`) ||
+		!strings.Contains(got.HTML, "$2,274.12") {
+		t.Fatalf("the invoice coming: %s", rec.Body)
+	}
+
+	sent := sentDraft(t, a, sam)
+	rec = opened(d.ID)
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[comingMessageBody](t, rec); got.Subject != "Invoice "+second || got.Draft == nil ||
+		got.Draft.Number != second {
+		t.Fatalf("once another took its number: %s", rec.Body)
+	}
+
+	other := decode[draftBody](t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/invoices", cookie: sam,
+		body: redesignBody("kestrel-law")}))
+	rec = opened(other.ID)
+	expect(t, rec, http.StatusNotFound, "not_found")
+	if e := decode[errorBody](t, rec); e.Error != fmt.Sprintf("No send of draft invoice %d is coming up.", other.ID) {
+		t.Errorf("a draft not scheduled: %s", rec.Body)
+	}
+	expect(t, opened(sent.ID), http.StatusNotFound, "not_found")
 }
