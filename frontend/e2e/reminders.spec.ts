@@ -242,3 +242,57 @@ test("staff send a reminder from an invoice's page, to those chosen on the list,
   expect(overdue.subject).toMatch(/^Overdue: invoice was due /);
   expect(overdue.text).toContain(late.number);
 });
+
+// How many days ahead each browser's invoice coming up falls due on a first try; a retry is two days on.
+const AHEAD = { chromium: 9, firefox: 10 } as const;
+
+test("a reminder going out in the next days is on Emails › Coming up, and opens as the email it will be", async ({
+  page,
+}) => {
+  // Due in 9 to 14 days, on a day no other try's invoice falls due, so that its reminder is a row of its own: the
+  // reminder before the due date goes within 14 days, whether 3 days before it or 7, as either browser may have it.
+  const ahead = AHEAD[test.info().project.name as keyof typeof AHEAD] + 2 * test.info().retry;
+  const api = await asAdmin();
+  const owed = await owing(api, "Wren Bakery", 15 - ahead);
+  await api.dispose();
+  const name = mine("Wren Bakery");
+
+  // Listed with the invoice it reminds, and opened. The other browser's try may change how long before the due date it
+  // goes while this one looks, which moves the reminder to another day, so it is looked for again until the two agree.
+  await page.goto("/admin/emails?status=queued");
+  await signIn(page);
+  const coming = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Coming up" }) });
+  await expect(coming).toContainText(owed.number);
+  const head = page.locator(".bc-mail-head");
+  await expect(async () => {
+    await page.goto("/admin/emails?status=queued");
+    const row = coming
+      .getByRole("row")
+      .filter({ hasText: `${owed.number},` })
+      .filter({ has: page.getByRole("link", { name: "Reminder", exact: true }) });
+    await expect(row).toContainText(`${name}, ${owed.number}, due `, { timeout: 2_000 });
+    await expect(row).toContainText("1 email");
+    await row.getByRole("link", { name: "Reminder", exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/admin/emails/coming-up/reminders/${owed.number}/\\d{4}-\\d{2}-\\d{2}$`));
+    await expect(head.locator(".subj")).toHaveText(/^Payment reminder: due in \d+ days$/, { timeout: 2_000 });
+  }).toPass();
+
+  // As it will be sent: to the address the invoice goes to, its button leading nowhere until its link is made when it
+  // goes, and naming the invoice, which the head leads to.
+  await expect(head).toContainText(owed.email);
+  await expect(head.locator(".bc-badge")).toHaveText("Scheduled");
+  await expect(head).toContainText("Made when it goes, so its button leads nowhere here.");
+  const message = page.locator("iframe.bc-mail-frame");
+  const inside = () =>
+    message.evaluate((el: HTMLIFrameElement) => {
+      const doc = el.contentDocument!;
+      return {
+        said: doc.body?.textContent ?? "",
+        links: [...doc.querySelectorAll("a")].map((a) => [a.textContent!.trim(), a.getAttribute("href")]),
+      };
+    });
+  await expect.poll(async () => (await inside()).links).toEqual([["View invoice", null]]);
+  expect((await inside()).said).toContain(`Invoice ${owed.number}`);
+  await head.getByRole("link", { name: `Open ${owed.number}` }).click();
+  await expect(page).toHaveURL(`/admin/invoices/${owed.number}`);
+});
