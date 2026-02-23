@@ -204,9 +204,12 @@
   }
 }
 // A narrow sheet (a phone, or a column beside the pay box): the heading goes under the seller, the stamp moves up to the
-// corner beside the logo, and the rate and tax columns go, leaving what was bought, how many, and the amount.
+// corner beside the logo, and the rate and tax columns go, leaving what was bought, how many, and the amount. The
+// heading takes a line of its own however little the seller's lines take: left to wrap, it stays beside a seller with no
+// logo and a short address, in the corner the stamp moves to.
 @container sheet (max-width: 500px) {
   .bc-sheet-heading {
+    flex-basis: 100%;
     text-align: left;
   }
   .bc-sheet-facts {
