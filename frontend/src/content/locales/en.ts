@@ -1624,6 +1624,8 @@ export const en = {
       to: "To",
       subject: "Subject",
       date: "Date",
+      // Beside the date of an email not sent yet.
+      scheduled: "Scheduled",
       number: "Number",
       link: "Link",
       notKept: "Not kept, so its button leads nowhere here.",

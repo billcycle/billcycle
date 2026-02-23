@@ -14,8 +14,9 @@ import {
   type Message,
 } from "@/features/emails/api";
 import { invoicePDF } from "@/features/invoices/api";
+import StatusBadge from "@/components/StatusBadge.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { mailDate, wallTime } from "@/utils/dates";
+import { mailDate, wallMailDate } from "@/utils/dates";
 
 // See the message: an email as it landed, as the drawing has it, outside admin's frame, with a mail app's head over the
 // message: who it was from and to, its subject and when. What it said is written again by the server from what was kept
@@ -33,7 +34,8 @@ import { mailDate, wallTime } from "@/utils/dates";
 // tab out of the sandbox, for the browser's viewer to show it).
 //
 // A reminder or a scheduled invoice Coming up lists opens here too, as it will be sent, with today's figures: dated
-// when it goes, as Coming up writes it, where the business is. Its link is made only when it goes, one for each address
+// when it goes where the business is, and badged Scheduled, as the drawing heads it. Its link is made only when it goes,
+// one for each address
 // it goes to, so its button leads nowhere either, and the head says so, and how many addresses it goes to past the one
 // it names. A scheduled invoice takes its number when it goes, so its email names the number it would take now, and
 // the head says that too; it leads to its draft, for a role that may change one, where a reminder leads to its invoice.
@@ -57,18 +59,24 @@ const m = computed(() => message.data.value);
 onMounted(() => void message.load());
 usePageTitle(() => m.value?.subject ?? "");
 
-// When it is dated, the number a scheduled invoice would take, and why its button leads nowhere here, if it does: its
-// link was not kept, or is made when it goes.
+// When it is dated, whether it is still to go, the number a scheduled invoice would take, and why its button leads
+// nowhere here, if it does: its link was not kept, or is made when it goes.
 const said = computed(() => {
   const v = m.value;
   if (!v) {
     return null;
   }
   if (!("addresses" in v)) {
-    return { date: mailDate(v.sent_at ?? v.created_at), number: "", link: v.hidden ? t("emails.message.notKept") : "" };
+    return {
+      date: mailDate(v.sent_at ?? v.created_at),
+      coming: false,
+      number: "",
+      link: v.hidden ? t("emails.message.notKept") : "",
+    };
   }
   return {
-    date: wallTime(v.local),
+    date: wallMailDate(v.local),
+    coming: true,
     number: v.draft ? t("emails.message.comingNumber", { number: v.draft.number }) : "",
     link: t("emails.message.comingLink", { n: v.addresses }, v.addresses),
   };
@@ -146,7 +154,10 @@ onBeforeUnmount(() => {
           <dt>{{ t("emails.message.subject") }}</dt>
           <dd class="subj">{{ m.subject }}</dd>
           <dt>{{ t("emails.message.date") }}</dt>
-          <dd>{{ said.date }}</dd>
+          <dd>
+            {{ said.date }}
+            <StatusBadge v-if="said.coming" tone="accent">{{ t("emails.message.scheduled") }}</StatusBadge>
+          </dd>
           <template v-if="said.number">
             <dt>{{ t("emails.message.number") }}</dt>
             <dd>{{ said.number }}</dd>

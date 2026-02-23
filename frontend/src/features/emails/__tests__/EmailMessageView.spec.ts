@@ -98,6 +98,7 @@ describe("See the message", () => {
       ["Link", "Not kept, so its button leads nowhere here. Open INV-2026-0042"],
     ]);
     expect(w.get(".bc-mail-head .subj").text()).toBe("New invoice: Website redesign");
+    expect(w.find(".bc-mail-head .bc-badge").exists()).toBe(false);
     expect(w.get(".bc-mail-head a").attributes("href")).toBe("/invoices/INV-2026-0042");
     expect(useTitleStore().own).toBe("New invoice: Website redesign");
 
@@ -217,13 +218,6 @@ describe("See the message", () => {
 });
 
 describe("A reminder coming, opened", () => {
-  // The tests run on Wednesday, Dec 9, 2026, so that a day this year is written without its year and one in the next
-  // with it.
-  beforeEach(() => {
-    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "Date"] });
-    vi.setSystemTime(new Date(2026, 11, 9, 9, 0));
-  });
-
   // The reminder the daily reminders will send on Saturday, three days before INV-2026-0042 is due, at 7:00 AM where the
   // business is, to the first of the two addresses its invoices go to.
   const reminder: ComingMessage = {
@@ -242,20 +236,21 @@ describe("A reminder coming, opened", () => {
   };
   const SATURDAY = "GET /admin/emails/coming-up/reminders/INV-2026-0042/2026-12-12";
 
-  it("heads it as it will be sent, dated when it goes where the business is, saying its link is made then", async () => {
+  it("heads it as it will be sent, dated and badged as it goes where the business is, its link made then", async () => {
     const w = await open({ [SATURDAY]: reminder }, "/emails/coming-up/reminders/INV-2026-0042/2026-12-12");
     expect(asked(fetchMock)).toEqual([SATURDAY]);
     expect(head(w)).toEqual([
       ["From", "Fjord Works <billing@fjord.example>"],
       ["To", "Dana Fields <dana@harborpine.example>"],
       ["Subject", "Payment reminder: due in 3 days"],
-      ["Date", "Sat, Dec 12, 7:00 AM"],
+      ["Date", "Sat, Dec 12, 2026, 7:00 AM Scheduled"],
       [
         "Link",
         "Made when it goes, one for each of the 2 addresses it goes to, so its button leads nowhere here. Open " +
           "INV-2026-0042",
       ],
     ]);
+    expect(w.get(".bc-mail-head .bc-badge").attributes("data-tone")).toBe("accent");
     expect(w.get(".bc-mail-head a").attributes("href")).toBe("/invoices/INV-2026-0042");
     expect(useTitleStore().own).toBe("Payment reminder: due in 3 days");
     expect(frame(w).element.srcdoc).toBe(reminder.html);
@@ -263,7 +258,7 @@ describe("A reminder coming, opened", () => {
     expect(links.map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["View invoice", null]]);
   });
 
-  it("writes the year of a day in the next, and points the file an overdue email will carry at the invoice's PDF", async () => {
+  it("points the file an overdue email will carry at the invoice's PDF", async () => {
     const overdue: ComingMessage = {
       ...reminder,
       template: "overdue",
@@ -280,7 +275,7 @@ describe("A reminder coming, opened", () => {
       "/emails/coming-up/reminders/INV-2026-0042/2027-01-05",
     );
     expect(head(w).slice(3)).toEqual([
-      ["Date", "Tue, Jan 5, 2027, 7:00 AM"],
+      ["Date", "Tue, Jan 5, 2027, 7:00 AM Scheduled"],
       ["Link", "Made when it goes, so its button leads nowhere here. Open INV-2026-0042"],
     ]);
     const links = [...(await load(w, 600)).contentDocument!.querySelectorAll("a")];
@@ -305,11 +300,6 @@ describe("A reminder coming, opened", () => {
 });
 
 describe("A scheduled invoice coming, opened", () => {
-  beforeEach(() => {
-    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "Date"] });
-    vi.setSystemTime(new Date(2026, 11, 9, 9, 0));
-  });
-
   // The redesign for Kestrel Law, scheduled to go on Thursday at 8:00 AM where the business is, to the firm's own
   // address, with its PDF: it would take INV-2026-0043 if it went now, and its email says so.
   const scheduled: ComingMessage = {
@@ -338,7 +328,7 @@ describe("A scheduled invoice coming, opened", () => {
       ["From", "Fjord Works <billing@fjord.example>"],
       ["To", "Dr. Nora Fields <kestrel-law@example.com>"],
       ["Subject", "Invoice INV-2026-0043 from Fjord Works"],
-      ["Date", "Thu, Dec 10, 8:00 AM"],
+      ["Date", "Thu, Dec 10, 2026, 8:00 AM Scheduled"],
       ["Number", "It takes the next number when it goes: INV-2026-0043, unless another invoice is sent first."],
       ["Link", "Made when it goes, so its button leads nowhere here. Open the draft"],
     ]);
