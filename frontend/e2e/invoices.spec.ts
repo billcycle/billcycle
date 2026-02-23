@@ -94,7 +94,8 @@ test("staff draft an invoice with a product, a line and a discount, taxed as the
   await page.locator(".bc-head").getByRole("link", { name: "New invoice" }).click();
   await expect(page).toHaveURL(`/admin/invoices/new?customer=${slug}`);
   await expect(page.getByRole("heading", { level: 1, name: "New invoice" })).toBeVisible();
-  await expect(page.locator(".bc-admin-rail").getByRole("link", { name: "Invoices", exact: true })).toHaveAttribute(
+  // The rail's link is named for its overdue count too, while other tests leave invoices overdue on the shared server.
+  await expect(page.locator(".bc-admin-rail").getByRole("link", { name: /^Invoices/ })).toHaveAttribute(
     "aria-current",
     "page",
   );
@@ -156,7 +157,10 @@ test("staff draft an invoice with a product, a line and a discount, taxed as the
   await expect(page.locator(".bc-head .bc-sub")).toHaveText(`${customer} · ${title} · no number until it is sent`);
 
   // On the list's Drafts, found by its customer, and opened from there.
-  await page.locator(".bc-admin-rail").getByRole("link", { name: "Invoices", exact: true }).click();
+  await page
+    .locator(".bc-admin-rail")
+    .getByRole("link", { name: /^Invoices/ })
+    .click();
   await expect(page.getByRole("heading", { level: 1, name: "Invoices" })).toBeVisible();
   await page
     .getByRole("navigation", { name: "Invoices by status" })
