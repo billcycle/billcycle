@@ -26,7 +26,7 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
-	"github.com/billcycle/billcycle/services/staff/password"
+	"github.com/billcycle/billcycle/services/password"
 )
 
 // SignedIn is a new session and the token for its cookie.
@@ -58,8 +58,8 @@ func (s *Service) SignIn(ctx context.Context, username, plain string, client Cli
 	if a == nil {
 		return nil, s.refuseUnknown(ctx, username, plain, client, now)
 	}
-	if l := lockoutOf(a); l.locked(now) {
-		return nil, accountLocked(l.lockedUntil)
+	if l := lockoutOf(a); l.Locked(now) {
+		return nil, accountLocked(l.LockedUntil)
 	}
 
 	// An account has one password that works at a time: setting a temporary
@@ -109,13 +109,13 @@ func (s *Service) SignIn(ctx context.Context, username, plain string, client Cli
 		if temporary && cur.TemporaryUsedAt != nil {
 			return temporaryExpired(cur)
 		}
-		if l := lockoutOf(cur); l.locked(now) {
-			return accountLocked(l.lockedUntil)
+		if l := lockoutOf(cur); l.Locked(now) {
+			return accountLocked(l.LockedUntil)
 		}
 		if cur.Disabled {
 			return apierr.Forbidden("This account is turned off. An Admin can turn it on again in Settings › Team.")
 		}
-		updates := lockout{}.columns()
+		updates := lockoutColumns(password.Lockout{})
 		updates["last_sign_in_at"], updates["updated_at"] = now, now
 		if rehash != "" {
 			updates["password_hash"] = rehash
@@ -160,16 +160,16 @@ func (s *Service) SignIn(ctx context.Context, username, plain string, client Cli
 // password would be answered, after as long as checking one takes, and
 // counts it towards that username's lock.
 func (s *Service) refuseUnknown(ctx context.Context, username, plain string, client Client, now time.Time) error {
-	if l := s.unknown.get(username); l.locked(now) {
-		return accountLocked(l.lockedUntil)
+	if l := s.unknown.Get(username); l.Locked(now) {
+		return accountLocked(l.LockedUntil)
 	}
 	if err := s.check(ctx, plain, ""); !errors.Is(err, password.ErrMismatch) {
 		return fmt.Errorf("check a password: %w", err)
 	}
 	s.countFrom(client)
 	s.log.Warn("admin sign-in refused", "username", username, "known", false)
-	if l, lockedNow := s.unknown.fail(username, now); lockedNow {
-		return accountLocked(l.lockedUntil)
+	if l, lockedNow := s.unknown.Fail(username, now); lockedNow {
+		return accountLocked(l.LockedUntil)
 	}
 	return wrongPassword()
 }
@@ -185,20 +185,20 @@ func (s *Service) failed(ctx context.Context, id uint64, client Client) error {
 		if err != nil {
 			return err
 		}
-		l, lockedNow := lockoutOf(a).fail(now)
-		if err := tx.WithContext(ctx).Model(&models.Staff{}).Where("id = ?", a.ID).Updates(l.columns()).Error; err != nil {
+		l, lockedNow := lockoutOf(a).Fail(now)
+		if err := tx.WithContext(ctx).Model(&models.Staff{}).Where("id = ?", a.ID).Updates(lockoutColumns(l)).Error; err != nil {
 			return fmt.Errorf("count a wrong password: %w", err)
 		}
 		answer = wrongPassword()
 		if !lockedNow {
-			s.log.Warn("admin sign-in refused", "username", a.Username, "known", true, "in_a_row", l.failures)
+			s.log.Warn("admin sign-in refused", "username", a.Username, "known", true, "in_a_row", l.Failures)
 			return nil
 		}
-		answer = accountLocked(l.lockedUntil)
-		s.log.Warn("five wrong passwords in a row locked an admin account", "username", a.Username, "until", l.lockedUntil)
+		answer = accountLocked(l.LockedUntil)
+		s.log.Warn("five wrong passwords in a row locked an admin account", "username", a.Username, "until", l.LockedUntil)
 		return audit.Record(ctx, tx, now, audit.Event{
 			Actor: audit.System, Action: ActionLocked,
-			Details: map[string]any{"staff_id": a.ID, "name": a.Name, "until": l.lockedUntil.UTC()},
+			Details: map[string]any{"staff_id": a.ID, "name": a.Name, "until": l.LockedUntil.UTC()},
 		})
 	})
 	if err != nil {

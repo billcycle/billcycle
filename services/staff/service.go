@@ -15,7 +15,7 @@
 // rules for their passwords and their accounts.
 //
 // Staff sign in with a username and a password kept here, hashed
-// (services/staff/password). Five wrong passwords in a row lock an account
+// (services/password). Five wrong passwords in a row lock an account
 // for fifteen minutes, and a username nobody has locks the same way, so that
 // the answers never say who has an account. An Admin who sets a temporary
 // password replaces the password with it; the session the temporary password
@@ -28,7 +28,6 @@ package staff
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"time"
 
@@ -39,8 +38,8 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/jobs"
+	"github.com/billcycle/billcycle/services/password"
 	"github.com/billcycle/billcycle/services/ratelimit"
-	"github.com/billcycle/billcycle/services/staff/password"
 )
 
 // The limits on sessions and sign-ins.
@@ -56,11 +55,11 @@ const (
 	TemporaryLifetime = 24 * time.Hour
 
 	// failuresToLock wrong passwords in a row lock an account for lockFor,
-	// as the sign-in page says. A wrong password is forgotten once
-	// failuresForgotten pass without another, so a typo a day locks nobody.
-	failuresToLock    = 5
-	lockFor           = 15 * time.Minute
-	failuresForgotten = 15 * time.Minute
+	// as the sign-in page says, and as they lock a customer
+	// (services/password).
+	failuresToLock    = password.FailuresToLock
+	lockFor           = password.LockFor
+	failuresForgotten = password.FailuresForgotten
 	// failuresPerAddress wrong passwords from one address in failureWindow
 	// refuse the next unchecked, whatever username it is for: the lock
 	// guards one account, and this one address trying many.
@@ -70,10 +69,6 @@ const (
 	// touchEvery bounds how often a busy session's last-seen time is written:
 	// once a minute is plenty for an idle timeout of an hour.
 	touchEvery = time.Minute
-	// hashesAtOnce bounds the password hashes worked on at once. Each takes
-	// 64 MiB while it runs, and a burst of sign-ins must not take the
-	// server's memory with it: the rest wait their turn.
-	hashesAtOnce = 2
 	// SweepEvery is how often sessions that ended unseen, and reset links
 	// that ran out, are deleted: what Settings › Server says of the clean-up.
 	SweepEvery = time.Hour
@@ -96,6 +91,9 @@ type Options struct {
 	// Limits counts wrong passwords by address. Nil makes one for the
 	// service alone.
 	Limits *ratelimit.Memory
+	// Hasher hashes and checks passwords, a few at a time, shared with
+	// whatever else takes one. Nil makes one for the service alone.
+	Hasher *password.Hasher
 	// Mailer queues the reset links, and ResetURL is the page they open,
 	// such as https://billing.example.com/admin/reset. The token goes after
 	// a "#": a fragment never leaves the browser, so it is in no server's
@@ -124,10 +122,8 @@ type Service struct {
 	runs     Runs
 	now      func() time.Time
 	log      *slog.Logger
-	unknown  *unknownLocks
-	// hashing holds a place for each password hash being worked on, so that
-	// only hashesAtOnce run at once.
-	hashing chan struct{}
+	unknown  *password.UnknownLocks
+	hasher   *password.Hasher
 	// setupUntil is when the setup page stops making the first Admin: a
 	// window from when the server started, as it builds the service once at
 	// its start (SetupWindow).
@@ -144,10 +140,14 @@ func New(gdb *gorm.DB, opts Options, log *slog.Logger) *Service {
 	if limits == nil {
 		limits = ratelimit.NewMemory(now)
 	}
+	hasher := opts.Hasher
+	if hasher == nil {
+		hasher = password.NewHasher(password.HashesAtOnce)
+	}
 	return &Service{
 		db: gdb, limits: limits, mailer: opts.Mailer, resetURL: opts.ResetURL, runs: opts.Runs, now: now,
 		log:     log.With("component", "staff"),
-		unknown: newUnknownLocks(), hashing: make(chan struct{}, hashesAtOnce),
+		unknown: password.NewUnknownLocks(), hasher: hasher,
 		setupUntil: now().Add(SetupWindow),
 	}
 }
@@ -182,46 +182,19 @@ func (s *Service) RequireRecent(p *Principal) error {
 }
 
 // check checks plain against a stored hash, or against none for an account
-// without a password: that is checked against the dummy, to take as long as
-// any other check, and never matches, whatever was typed.
+// without a password, which never matches (password.Hasher.Check).
 func (s *Service) check(ctx context.Context, plain, hash string) error {
-	if hash != "" {
-		return s.verify(ctx, plain, hash)
-	}
-	if err := s.verify(ctx, plain, password.Dummy()); err != nil && !errors.Is(err, password.ErrMismatch) {
-		return err
-	}
-	return password.ErrMismatch
+	return s.hasher.Check(ctx, plain, hash)
 }
 
-// hash hashes a new password, a few at a time (hashesAtOnce).
+// hash hashes a new password, in its turn.
 func (s *Service) hash(ctx context.Context, plain string) (string, error) {
-	release, err := s.hashTurn(ctx)
-	if err != nil {
-		return "", err
-	}
-	defer release()
-	return password.Hash(plain)
+	return s.hasher.Hash(ctx, plain)
 }
 
-// verify checks a password against a hash, a few at a time (hashesAtOnce).
+// verify checks a password against a hash, in its turn.
 func (s *Service) verify(ctx context.Context, plain, hash string) error {
-	release, err := s.hashTurn(ctx)
-	if err != nil {
-		return err
-	}
-	defer release()
-	return password.Verify(plain, hash)
-}
-
-// hashTurn waits for a turn to hash, or for the request to be given up.
-func (s *Service) hashTurn(ctx context.Context) (func(), error) {
-	select {
-	case s.hashing <- struct{}{}:
-		return func() { <-s.hashing }, nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
+	return s.hasher.Verify(ctx, plain, hash)
 }
 
 // Run deletes sessions that ended without being seen again, and reset links

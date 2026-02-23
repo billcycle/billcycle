@@ -26,7 +26,7 @@ import (
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
-	"github.com/billcycle/billcycle/services/staff/password"
+	"github.com/billcycle/billcycle/services/password"
 	"github.com/billcycle/billcycle/testsupport"
 )
 

@@ -28,7 +28,7 @@ import (
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
-	"github.com/billcycle/billcycle/services/staff/password"
+	"github.com/billcycle/billcycle/services/password"
 	"github.com/billcycle/billcycle/testsupport"
 	"github.com/billcycle/billcycle/utils"
 )
@@ -381,9 +381,7 @@ func TestACheaperHashIsRedone(t *testing.T) {
 // A request given up while waiting for its turn to hash is not kept waiting.
 func TestWaitingToHashEndsWithTheRequest(t *testing.T) {
 	s := newService(openDB(t), newClock())
-	for range hashesAtOnce {
-		s.hashing <- struct{}{}
-	}
+	allTurnsTaken(s)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	if err := s.verify(ctx, leePassword, password.Dummy()); !errors.Is(err, context.Canceled) {
@@ -422,8 +420,8 @@ func TestASignInGivenUpWhileItsPasswordWaits(t *testing.T) {
 				t.Fatalf("SignIn = %v, want it given up", err)
 			}
 			unchanged(t, gdb, lee.ID, before)
-			if l := s.unknown.get(username); l.failures != 0 {
-				t.Fatalf("%d wrong passwords counted against the username", l.failures)
+			if l := s.unknown.Get(username); l.Failures != 0 {
+				t.Fatalf("%d wrong passwords counted against the username", l.Failures)
 			}
 			if s.limits.Full(addressKey(laptop), 1, failureWindow) {
 				t.Fatal("a wrong password was counted against the network")

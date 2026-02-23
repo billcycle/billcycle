@@ -54,6 +54,7 @@ import (
 	"github.com/billcycle/billcycle/services/jobs"
 	"github.com/billcycle/billcycle/services/links"
 	"github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/password"
 	"github.com/billcycle/billcycle/services/products"
 	"github.com/billcycle/billcycle/services/ratelimit"
 	"github.com/billcycle/billcycle/services/secrets"
@@ -337,10 +338,12 @@ func runContext(ctx context.Context) error {
 
 	// Wrong passwords are counted by address in memory, shared by whatever
 	// takes a password, so that one address trying many places is counted
-	// once.
+	// once. Passwords are hashed a few at a time, by one hasher for staff
+	// and customers alike, as each hash takes 64 MiB while it runs.
 	limits := ratelimit.NewMemory(nil)
+	hasher := password.NewHasher(password.HashesAtOnce)
 	staffService := staff.New(gdb, staff.Options{
-		Limits: limits, Mailer: outbox, ResetURL: cfg.App.PublicURL + ui.AdminPath + "/reset", Runs: runs,
+		Limits: limits, Hasher: hasher, Mailer: outbox, ResetURL: cfg.App.PublicURL + ui.AdminPath + "/reset", Runs: runs,
 	}, log)
 	// A new install has nobody to sign in as. Whoever started it reads this
 	// log, and is told where the first Admin is made, and until when.
