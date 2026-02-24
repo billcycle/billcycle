@@ -101,6 +101,22 @@ type Customer struct {
 	// to true would be turned on again by GORM, which leaves a false with a
 	// default out of an insert.
 	RemindersOff bool `gorm:"column:reminders_off;not null;default:false"`
+
+	// The contact's way into the portal. PortalPasswordHash is the password
+	// they chose for it, hashed (services/password), or "" while they sign
+	// in with emailed links alone, which always work; PortalPasswordAt is
+	// when they chose it.
+	PortalPasswordHash string     `gorm:"column:portal_password_hash;size:255;not null;default:''"`
+	PortalPasswordAt   *time.Time `gorm:"column:portal_password_at"`
+	// The lock wrong passwords put on it (password.Lockout), on the row as
+	// staff's is: wrong passwords in a row, when the last was typed, and
+	// when a lock they caused ends.
+	PortalFailedSignIns int        `gorm:"column:portal_failed_sign_ins;not null;default:0"`
+	PortalFailedAt      *time.Time `gorm:"column:portal_failed_at"`
+	PortalLockedUntil   *time.Time `gorm:"column:portal_locked_until"`
+	// PortalVisitedAt is when the contact last used the portal: signed in,
+	// or came back to a session they had.
+	PortalVisitedAt *time.Time `gorm:"column:portal_visited_at"`
 }
 
 // TableName is the customers table.

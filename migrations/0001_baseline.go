@@ -72,6 +72,10 @@ func baselineTables() []any {
 		// its own rather than columns on invoices, as a send waits a while and
 		// is then gone (services/invoices).
 		&models.ScheduledSend{},
+		// Where customers are signed in to the portal, and the links emailed
+		// to sign them in (services/portal).
+		&models.PortalSession{},
+		&models.SignInLink{},
 	}
 }
 
