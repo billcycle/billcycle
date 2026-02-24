@@ -1,0 +1,70 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<script setup lang="ts">
+import { onMounted, ref } from "vue";
+import { useI18n } from "vue-i18n";
+import { RouterLink, useRoute, useRouter } from "vue-router";
+
+import { errorMessage, isRefusal } from "@/api/http";
+import BarePage from "@/components/BarePage.vue";
+import EntryHead from "@/components/EntryHead.vue";
+import { usePortalSessionStore } from "@/stores/portalSession";
+
+// The page a sign-in link opens. Its token is after the "#", which a browser never sends to a server, so it is in no log
+// on the way; the page sends it to sign in, and then leaves for the overview in place of itself, so that the link is not
+// left in the history to be opened again.
+//
+// A link that no longer works, used or run out, leaves for the sign-in page, which says so, with the address it went to
+// when the server says it, kept in the history entry rather than the address bar, for a new link in one click. One that
+// cannot be used for another reason, such as a network that has sent too many, says what the server said.
+const route = useRoute();
+const router = useRouter();
+const session = usePortalSessionStore();
+const { t } = useI18n();
+const problem = ref("");
+
+function expired(email: string): Promise<unknown> {
+  return router.replace({ name: "portal-signin", query: { link: "expired" }, state: email ? { email } : {} });
+}
+
+onMounted(async () => {
+  const token = route.hash.slice(1);
+  if (!token) {
+    await expired("");
+    return;
+  }
+  try {
+    await session.signInWithLink(token);
+    await router.replace({ name: "portal-home" });
+  } catch (e) {
+    if (isRefusal(e, "sign_in_link_expired")) {
+      await expired(typeof e.details.email === "string" ? e.details.email : "");
+      return;
+    }
+    problem.value = errorMessage(e);
+  }
+});
+</script>
+
+<template>
+  <BarePage>
+    <div class="card bc-bare-card">
+      <div class="card-body">
+        <template v-if="problem">
+          <EntryHead icon="exclamation-octagon" tone="danger" :title="t('portalSignIn.linkProblem')" />
+          <p>{{ problem }}</p>
+          <RouterLink :to="{ name: 'portal-signin' }" class="btn btn-primary w-100">{{
+            t("portalSignIn.back")
+          }}</RouterLink>
+        </template>
+        <div
+          v-else
+          class="d-flex align-items-center justify-content-center gap-2 py-4 text-body-secondary"
+          role="status"
+        >
+          <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+          <span>{{ t("portalSignIn.signingIn") }}</span>
+        </div>
+      </div>
+    </div>
+  </BarePage>
+</template>

@@ -37,6 +37,7 @@ export const en = {
     // Admin's: the people who run the business open invoices in admin, not from an email.
     bodyAdmin: "The address may be mistyped, or the page may have moved.",
     toAccount: "Go to your account",
+    signIn: "Sign in",
     toAdminHome: "Go to the home page",
   },
   // A page of admin the person's role does not open. Each role says what it allows, and what it does not
@@ -185,6 +186,49 @@ export const en = {
     sentLead: "A reset link is on its way to {email}.",
     sentRest: "It works once, within {minutes} minutes.",
     again: "Send it again",
+    back: "Back to sign-in",
+  },
+  // The customers' sign-in, on the site: a link emailed to them, or a password of their own. Asking for a link answers
+  // alike whether one was sent or not, so the page says nothing of who is a customer.
+  portalSignIn: {
+    title: "Sign in",
+    // Under the title: whose invoices. Paying joins it with payments.
+    lead: "to see your invoices from {business}.",
+    leadNoName: "to see your invoices.",
+    email: "Email",
+    emailPlaceholder: "you{'@'}company.example",
+    password: "Password",
+    sendLink: "Email me a sign-in link",
+    sendNewLink: "Email me a new link",
+    // Between two ways in.
+    or: "or",
+    withPassword: "Sign in with a password",
+    forgot: "Forgot it? Email me a sign-in link",
+    submit: "Sign in",
+    linkInstead: "Email me a sign-in link instead",
+    fromEmail: "Have an email with an invoice or a quote? Its link opens it without signing in.",
+    sentTitle: "Check your email",
+    // "If office@harborpine.example has an account with Fjord Works, a sign-in link is on its way. …", the address bold.
+    sentBody:
+      "If {email} has an account with {business}, a sign-in link is on its way. It works once, within {minutes} minutes, on any device.",
+    sentBodyNoName:
+      "If {email} has an account, a sign-in link is on its way. It works once, within {minutes} minutes, on any device.",
+    sentMore: "Nothing after a few minutes? Look in your spam folder, or send it again.",
+    sendAgain: "Send it again",
+    sentAgain: "Another link is on its way.",
+    otherEmail: "Use a different email",
+    expiredLead: "That sign-in link has expired.",
+    expiredRest: "A link works once, within 15 minutes of being sent. Send yourself a new one.",
+    wrongLead: "That email and password do not match.",
+    wrongRest: "Check both, or email yourself a sign-in link.",
+    lockedLead: "The password is locked for now.",
+    lockedRest:
+      "Five wrong passwords were typed in a row. It unlocks by itself at {time}, and an emailed link works now.",
+    closedLead: "This account is closed.",
+    closedRest: "It can no longer be signed in to. Get in touch if that is a mistake.",
+    // The page a sign-in link opens, while it signs in, and when the link cannot be used for another reason.
+    signingIn: "Signing you in…",
+    linkProblem: "This sign-in link could not be used",
     back: "Back to sign-in",
   },
   firstPassword: {

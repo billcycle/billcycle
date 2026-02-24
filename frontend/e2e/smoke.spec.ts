@@ -5,9 +5,9 @@ import { expect, test } from "@playwright/test";
 // holds across a reload, and an address that leads nowhere says so. These hold for every page that comes later, so they
 // are tested once here.
 
-// The two pages, the site's and admin's, each at its front page. Admin's front page, for nobody signed in, is its sign-in.
+// The two pages, the site's and admin's, each at its front page. Each front page, for nobody signed in, is its sign-in.
 const pages = [
-  { name: "the site's page", address: "/", heading: "BillCycle" },
+  { name: "the site's page", address: "/", heading: "Sign in" },
   { name: "admin's page", address: "/admin/", heading: "Staff sign-in" },
 ];
 
@@ -53,35 +53,42 @@ test("admin is a page of its own, under /admin, with every address under it", as
   await expect(page.locator('meta[name="billcycle-admin-base"]')).toHaveCount(0);
 });
 
-test("the front page is the interface, in the mode the system prefers until another is chosen", async ({ page }) => {
+test("the front page asks a customer to sign in, in the mode the system prefers until another is chosen", async ({
+  page,
+}) => {
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/");
-  await expect(page).toHaveTitle("BillCycle");
-  await expect(page.getByRole("heading", { level: 1, name: "BillCycle" })).toBeVisible();
+  await expect(page).toHaveURL("/sign-in");
+  await expect(page).toHaveTitle("Sign in · BillCycle");
+  await expect(page.getByRole("heading", { level: 1, name: "Sign in" })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("data-bs-theme", "dark");
 
-  const colour = page.getByRole("group", { name: "Colour" });
-  await expect(colour.getByRole("button", { name: "System" })).toHaveAttribute("aria-pressed", "true");
-  await colour.getByRole("button", { name: "Light" }).click();
+  const foot = page.locator("footer.bc-bare-foot");
+  await foot.getByRole("button", { name: "Colour: System" }).click();
+  await foot.getByRole("button", { name: "Light" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-bs-theme", "light");
 
   // The choice is applied before the first paint on the next load, by index.html's own script.
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-bs-theme", "light");
-  await expect(colour.getByRole("button", { name: "Light" })).toHaveAttribute("aria-pressed", "true");
+  await expect(foot.getByRole("button", { name: "Colour: Light" })).toBeVisible();
 });
 
 test("an address that leads nowhere says so, with a way back", async ({ page }) => {
   await page.goto("/invoices/INV-2026-9999");
   await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
   await expect(page).toHaveTitle("Page not found · BillCycle");
+  // The account, which for nobody signed in is its sign-in, and the sign-in itself.
   await page.getByRole("link", { name: "Go to your account" }).click();
-  await expect(page).toHaveURL("/");
+  await expect(page).toHaveURL("/sign-in");
+  await page.goto("/invoices/INV-2026-9999");
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await expect(page).toHaveURL("/sign-in");
 
   // The logo leads to the front page as well.
   await page.goto("/invoices/INV-2026-9999");
   await page.getByRole("link", { name: "BillCycle" }).click();
-  await expect(page).toHaveURL("/");
+  await expect(page).toHaveURL("/sign-in");
 });
 
 test("a bare page's foot says whose it is, and keeps the colour mode in one button", async ({ page }) => {
@@ -99,6 +106,8 @@ test("a bare page's foot says whose it is, and keeps the colour mode in one butt
 
 test("the skip link is the first thing a keyboard reaches, and goes to the page", async ({ page }) => {
   await page.goto("/");
+  // The front page asks who is signed in before it shows anything, so the keyboard waits for the page, as a person would.
+  await expect(page.getByRole("heading", { level: 1, name: "Sign in" })).toBeVisible();
   await page.keyboard.press("Tab");
   const skip = page.getByRole("link", { name: "Skip to the content" });
   await expect(skip).toBeFocused();

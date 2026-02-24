@@ -5,7 +5,21 @@ import type { RouteRecordRaw } from "vue-router";
 // server's own. Each page is imported where its route is, as a function, so that its code is fetched when the page is
 // first visited and not with the rest.
 export const routes: RouteRecordRaw[] = [
-  { path: "/", name: "home", component: () => import("@/views/HomeView.vue") },
+  // The customer's account, for their contact signed in to the portal (router/portalGuards.ts).
+  { path: "/", name: "portal-home", component: () => import("@/views/HomeView.vue"), meta: { customer: true } },
+  // Signing in to it, with a link emailed or a password, and the page a link opens, with its token after the "#".
+  {
+    path: "/sign-in",
+    name: "portal-signin",
+    component: () => import("@/features/portal-signin/PortalSignInView.vue"),
+    meta: { title: "portalSignIn.title" },
+  },
+  {
+    path: "/sign-in/link",
+    name: "portal-signin-link",
+    component: () => import("@/features/portal-signin/PortalLinkView.vue"),
+    meta: { title: "portalSignIn.title" },
+  },
   // An invoice opened from the link in its email, by the token in the link, without signing in.
   { path: "/i/:token", name: "invoice-link", component: () => import("@/features/links/InvoiceLinkView.vue") },
   {

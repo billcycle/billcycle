@@ -12,6 +12,9 @@ declare module "vue-router" {
     // tab says until it does.
     title?: string;
 
+    // The site's alone: the page needs a customer's contact signed in to the portal (router/portalGuards.ts).
+    customer?: boolean;
+
     // Admin's alone, from here down.
     // The page needs somebody signed in to admin; the pages within it inherit it.
     signedIn?: boolean;
