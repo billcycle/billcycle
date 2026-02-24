@@ -1,0 +1,193 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package portal
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/mail"
+	"strings"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/db"
+	"github.com/billcycle/billcycle/models"
+	billmail "github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/utils"
+)
+
+// AskLink emails a link to sign in to the contact whose address email is,
+// when there is one and their customer is not archived. The answer is the
+// same whether a link was sent or not, so the sign-in page says nothing of
+// who is a customer; what was done goes to the log.
+//
+// The bounds are counted before the customer is looked for, so they too
+// answer alike for an address nobody has. Within them, the answer takes a
+// moment longer when a link is queued; with so few allowed from one network,
+// that is no way to tell who is a customer.
+func (s *Service) AskLink(ctx context.Context, email string, client Client) error {
+	email = strings.TrimSpace(email)
+	switch {
+	case email == "":
+		return apierr.Validation("Type your email address.").WithDetails(map[string]any{"field": "email"})
+	case len(email) > maxEmail || !utils.IsEmailAddress(email):
+		return apierr.Validation("That is not an email address. Check it and try again.").
+			WithDetails(map[string]any{"field": "email"})
+	}
+	if client.IP != "" && !s.limits.Take("portal-link:addr:"+client.IP, linksPerNetwork, linkWindow) {
+		return apierr.RateLimited("Too many sign-in links have been asked for from your network. Try again in a few minutes.")
+	}
+	key := utils.FoldEmail(email)
+	if !s.limits.Take("portal-link:email:"+key, linksPerAddress, linkWindow) {
+		s.log.Warn("sign-in link not sent: asked for too often", "email", email)
+		return nil
+	}
+	c, err := s.byEmail(ctx, key)
+	if err != nil {
+		return err
+	}
+	if why := cannotSignIn(c); why != "" {
+		s.log.Info("sign-in link asked for, and not sent", "email", email, "why", why)
+		return nil
+	}
+	return s.sendLink(ctx, c, models.SignInAsked)
+}
+
+// cannotSignIn is why c's contact may not sign in, or "".
+func cannotSignIn(c *models.Customer) string {
+	switch {
+	case c == nil:
+		return "no customer's contact has the address"
+	case c.Archived():
+		return "the customer is archived"
+	}
+	return ""
+}
+
+// sendLink makes a link for c's contact and queues the email that carries
+// it, in one transaction, so that there is never a link without its email,
+// or an email with a link that does not work.
+func (s *Service) sendLink(ctx context.Context, c *models.Customer, purpose string) error {
+	if s.mailer == nil {
+		return errors.New("send a sign-in link: the service has no mailer")
+	}
+	token := utils.NewToken()
+	now := s.now()
+	expires := now.Add(LinkFor)
+	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
+		if err := tx.WithContext(ctx).Create(&models.SignInLink{
+			CustomerID: c.ID, TokenHash: utils.HashToken(token), Email: c.Email, Purpose: purpose,
+			CreatedAt: now, ExpiresAt: expires,
+		}).Error; err != nil {
+			return fmt.Errorf("make a sign-in link: %w", err)
+		}
+		// It expires with the link: a link that ran out before the email
+		// could go is not sent at all.
+		id := c.ID
+		return s.mailer.Queue(ctx, tx, billmail.Message{
+			Template:   billmail.TemplateSignInLink,
+			Language:   c.Language,
+			To:         mail.Address{Name: c.Contact, Address: c.Email},
+			CustomerID: &id,
+			Params: map[string]any{
+				"customer": c.Name, "first": utils.FirstName(c.Contact), "link": s.linkURL + "#" + token,
+				"minutes": int(LinkFor / time.Minute),
+			},
+			Expires: &expires,
+		})
+	})
+	if err != nil {
+		return err
+	}
+	s.log.Info("sign-in link queued", "customer", c.Slug, "purpose", purpose)
+	return nil
+}
+
+// errNoLink is a token that was never a link's, counted against the network
+// it came from once the transaction that looked for it is over.
+var errNoLink = errors.New("no sign-in link has this token")
+
+// SignInWithLink signs in with the link token came in, which then works no
+// more, and starts a session.
+//
+// A link that ran out, or was used, says so, with the address it went to,
+// for the page to send a new one to in one click: whoever has the link had
+// the email. A token that was never a link's says only that the link does
+// not work, and counts against the network as a wrong password does: no
+// guesser finds a link, but one trying is slowed as one trying passwords
+// is. So does a link to a customer archived since, or one sent to an
+// address that is no longer the contact's, whose new one is not for the
+// link's holder to learn.
+func (s *Service) SignInWithLink(ctx context.Context, token string, client Client) (*SignedIn, error) {
+	if err := s.tooManyFrom(client); err != nil {
+		return nil, err
+	}
+	if token == "" || len(token) > maxToken {
+		s.countFrom(client)
+		return nil, linkExpired("")
+	}
+	now := s.now()
+	var out *SignedIn
+	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
+		// Locked, so that two pages opening one link at once sign in once
+		// between them.
+		var l models.SignInLink
+		err := db.LockForUpdate(tx.WithContext(ctx)).Where("token_hash = ?", utils.HashToken(token)).First(&l).Error
+		switch {
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			return errNoLink
+		case err != nil:
+			return fmt.Errorf("read the sign-in link: %w", err)
+		}
+		c, err := lockCustomer(ctx, tx, l.CustomerID)
+		if err != nil {
+			return err
+		}
+		if cannotSignIn(c) != "" || utils.FoldEmail(l.Email) != c.EmailKey {
+			return linkExpired("")
+		}
+		if l.UsedAt != nil || !now.Before(l.ExpiresAt) {
+			return linkExpired(l.Email)
+		}
+		if err := tx.WithContext(ctx).Model(&models.SignInLink{}).Where("id = ?", l.ID).Update("used_at", now).Error; err != nil {
+			return fmt.Errorf("spend the sign-in link: %w", err)
+		}
+		in, err := s.start(ctx, tx, c, client, now)
+		out = in
+		return err
+	})
+	if errors.Is(err, errNoLink) {
+		s.countFrom(client)
+		return nil, linkExpired("")
+	}
+	if err != nil {
+		return nil, err
+	}
+	s.log.Info("signed in to the portal", "customer", out.Customer.Slug, "with", "a link")
+	return out, nil
+}
+
+// linkExpired is the answer to a sign-in link that no longer works, with the
+// address it went to when that may be said, or "".
+func linkExpired(email string) error {
+	e := apierr.SignInLinkExpired("That sign-in link has expired. A link works once, within %d minutes of being sent.",
+		int(LinkFor/time.Minute))
+	if email != "" {
+		e = e.WithDetails(map[string]any{"email": email})
+	}
+	return e
+}

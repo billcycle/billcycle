@@ -103,6 +103,10 @@ type Options struct {
 	// Runs records each clean-up, for Settings › Server (services/jobs);
 	// nil records nothing.
 	Runs Runs
+	// AlsoSweep is more for each clean-up to delete, after staff's: the
+	// portal's sessions and sign-in links, so that Settings › Server has one
+	// clean-up to show. Nil is nothing more.
+	AlsoSweep func(context.Context) error
 	// Now is the clock; nil means db.Now, the time in UTC.
 	Now func() time.Time
 }
@@ -120,6 +124,7 @@ type Service struct {
 	mailer   Mailer
 	resetURL string
 	runs     Runs
+	more     func(context.Context) error
 	now      func() time.Time
 	log      *slog.Logger
 	unknown  *password.UnknownLocks
@@ -145,7 +150,7 @@ func New(gdb *gorm.DB, opts Options, log *slog.Logger) *Service {
 		hasher = password.NewHasher(password.HashesAtOnce)
 	}
 	return &Service{
-		db: gdb, limits: limits, mailer: opts.Mailer, resetURL: opts.ResetURL, runs: opts.Runs, now: now,
+		db: gdb, limits: limits, mailer: opts.Mailer, resetURL: opts.ResetURL, runs: opts.Runs, more: opts.AlsoSweep, now: now,
 		log:     log.With("component", "staff"),
 		unknown: password.NewUnknownLocks(), hasher: hasher,
 		setupUntil: now().Add(SetupWindow),

@@ -214,7 +214,7 @@ describe("Settings › Server", () => {
       "Reminders | Sends reminders, as Late fees sets them. Daily at 7:00 AM. | Last run today, 7:00 AM | 3 reminders sent",
       "Mail | Sends what is in the outbox, and tries again when the server is down. Every 10 seconds. | Last run today, 4:59 PM | Sent: Choose a new password for BillCycle",
       "Scheduled sends | Sends the invoices scheduled to be sent later, when their time comes. Every minute. | Last run today, 4:00 PM | Done",
-      "Clean-up | Removes expired password reset links and sessions. Every hour. | Last run today, 4:00 PM | Done",
+      "Clean-up | Removes expired sign-in links, password reset links and sessions. Every hour. | Last run today, 4:00 PM | Done",
     ]);
     expect(w.find(".alert-danger").exists()).toBe(false);
     expect(dot(w, "Server").classes()).toContain("ok");

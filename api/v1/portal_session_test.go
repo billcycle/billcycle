@@ -1,0 +1,301 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package v1_test
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/password"
+	"github.com/billcycle/billcycle/testsupport"
+)
+
+// portalSessionBody is who is signed in to the portal.
+type portalSessionBody struct {
+	Person struct {
+		Name  string `json:"name"`
+		Email string `json:"email"`
+	} `json:"person"`
+	Customer struct {
+		Name     string `json:"name"`
+		Since    string `json:"since"`
+		Currency string `json:"currency"`
+		Language string `json:"language"`
+	} `json:"customer"`
+}
+
+// harborCustomer adds Harbor & Pine Dental through admin, as staff do, and
+// returns it.
+func (a *api) harborCustomer() models.Customer {
+	a.t.Helper()
+	if a.rows(&models.Staff{}, "username = ?", "sortiz") == 0 {
+		a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+	}
+	sam := a.signIn("sortiz", samPassword, computerUA)
+	expect(a.t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/customers", cookie: sam, body: harborPine()}),
+		http.StatusCreated, "")
+	var c models.Customer
+	if err := a.db.Where("email_key = ?", "billing@harborpine.example").First(&c).Error; err != nil {
+		a.t.Fatal(err)
+	}
+	return c
+}
+
+// signInLink is the link in the sign-in email queued last for a customer,
+// opened as the worker would open it, and the email.
+func (a *api) signInLink(customerID uint64) (string, models.Email) {
+	a.t.Helper()
+	var e models.Email
+	if err := a.db.Where("customer_id = ? AND template = ?", customerID, "signin_link").Order("id DESC").First(&e).Error; err != nil {
+		a.t.Fatal(err)
+	}
+	raw, err := a.keys.OpenParams(e.ParamsSealed)
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	var params map[string]any
+	if err := json.Unmarshal(raw, &params); err != nil {
+		a.t.Fatal(err)
+	}
+	link, _ := params["link"].(string)
+	return link, e
+}
+
+// askForLink asks for a sign-in link to email, and returns the token in the
+// one sent to the customer.
+func (a *api) askForLink(customerID uint64, email string) string {
+	a.t.Helper()
+	expect(a.t, a.do(request{method: http.MethodPost, path: "/api/v1/portal/sign-in-links", body: map[string]string{"email": email}}),
+		http.StatusOK, "")
+	link, _ := a.signInLink(customerID)
+	_, token, _ := strings.Cut(link, "#")
+	return token
+}
+
+// portalCookie is the portal session cookie a response set, or nil.
+func portalCookie(rec *httptest.ResponseRecorder) *http.Cookie {
+	for _, c := range rec.Result().Cookies() {
+		if strings.HasSuffix(c.Name, "billcycle_portal") {
+			return c
+		}
+	}
+	return nil
+}
+
+// A customer's contact asks for a link, signs in with it, sees who they are,
+// and signs out; a link works once, and neither site's cookie opens the
+// other.
+func TestSigningInToThePortal(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	hp := a.harborCustomer()
+
+	// The same answer for the contact's address, in any case, and for one
+	// nobody has; only an address is taken.
+	for _, email := range []string{"Billing@HarborPine.example", "nobody@harborpine.example"} {
+		rec := a.do(request{method: http.MethodPost, path: "/api/v1/portal/sign-in-links", body: map[string]string{"email": email}})
+		expect(t, rec, http.StatusOK, "")
+		if got := strings.TrimSpace(rec.Body.String()); got != `{"minutes":15}` {
+			t.Fatalf("for %s: %s", email, got)
+		}
+	}
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/portal/sign-in-links", body: map[string]string{"email": "harborpine"}})
+	expect(t, rec, http.StatusUnprocessableEntity, "validation_failed")
+	if got := decode[errorBody](t, rec).Details["field"]; got != "email" {
+		t.Fatalf("field %v", got)
+	}
+
+	// One email, to the contact, that is not sent once its link has run out;
+	// the link opens the site's sign-in page, with the token after the "#".
+	if n := a.rows(&models.Email{}, "template = ?", "signin_link"); n != 1 {
+		t.Fatalf("%d sign-in emails queued", n)
+	}
+	link, email := a.signInLink(hp.ID)
+	page, token, _ := strings.Cut(link, "#")
+	if page != "http://localhost:8080/sign-in/link" || len(token) != 43 || email.ToAddress != "billing@harborpine.example" ||
+		email.ToName != "Dana Whitfield" || email.Subject != "Sign-in link" || email.ExpiresAt == nil ||
+		email.ExpiresAt.Sub(email.CreatedAt) > 15*time.Minute || email.ExpiresAt.Sub(email.CreatedAt) < 15*time.Minute-time.Second {
+		t.Fatalf("queued %s for %+v", link, email)
+	}
+
+	expect(t, a.do(request{method: http.MethodGet, path: "/api/v1/portal/session"}), http.StatusUnauthorized, "unauthorized")
+	signIn := request{method: http.MethodPost, path: "/api/v1/portal/sessions", body: map[string]string{"token": token}}
+	rec = a.do(signIn)
+	expect(t, rec, http.StatusCreated, "")
+	cookie := portalCookie(rec)
+	if cookie == nil || cookie.Name != "billcycle_portal" || cookie.MaxAge != 30*24*60*60 || !cookie.HttpOnly ||
+		cookie.SameSite != http.SameSiteStrictMode || cookie.Path != "/" {
+		t.Fatalf("cookie %+v", cookie)
+	}
+	who := decode[portalSessionBody](t, rec)
+	if who.Person.Name != "Dana Whitfield" || who.Person.Email != "billing@harborpine.example" ||
+		who.Customer.Name != "Harbor & Pine Dental" || who.Customer.Since != hp.Since || who.Customer.Currency != "USD" ||
+		who.Customer.Language != "en" {
+		t.Fatalf("signed in: %s", rec.Body)
+	}
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/portal/session", cookie: cookie})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[portalSessionBody](t, rec); got != who {
+		t.Fatalf("session: %s", rec.Body)
+	}
+	// Used within a minute of signing in, the cookie is not written again.
+	if c := portalCookie(rec); c != nil {
+		t.Fatalf("cookie written again: %+v", c)
+	}
+
+	// Admin's cookie is not a portal session, nor the portal's an admin one.
+	sam := a.signIn("sortiz", samPassword, computerUA)
+	expect(t, a.do(request{method: http.MethodGet, path: "/api/v1/portal/session", cookie: sam}), http.StatusUnauthorized, "")
+	expect(t, a.do(request{method: http.MethodGet, path: "/api/v1/admin/session",
+		cookie: &http.Cookie{Name: "billcycle_admin", Value: cookie.Value}}), http.StatusUnauthorized, "")
+
+	// It works once, and says where it went.
+	rec = a.do(signIn)
+	expect(t, rec, http.StatusGone, "sign_in_link_expired")
+	if got := decode[errorBody](t, rec).Details["email"]; got != "billing@harborpine.example" {
+		t.Fatalf("email %v", got)
+	}
+
+	// No password was chosen, so none signs in.
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/portal/sessions",
+		body: map[string]string{"email": "billing@harborpine.example", "password": "harbor-pine-front-desk"}}),
+		http.StatusUnauthorized, "invalid_credentials")
+
+	// Signing out ends the session and clears the cookie, and answers alike
+	// when there was none.
+	rec = a.do(request{method: http.MethodDelete, path: "/api/v1/portal/sessions/current", cookie: cookie})
+	expect(t, rec, http.StatusNoContent, "")
+	if c := portalCookie(rec); c == nil || c.MaxAge >= 0 {
+		t.Fatalf("cookie not cleared: %+v", c)
+	}
+	expect(t, a.do(request{method: http.MethodGet, path: "/api/v1/portal/session", cookie: cookie}), http.StatusUnauthorized, "")
+	expect(t, a.do(request{method: http.MethodDelete, path: "/api/v1/portal/sessions/current"}), http.StatusNoContent, "")
+	if n := a.rows(&models.PortalSession{}); n != 0 {
+		t.Fatalf("%d sessions", n)
+	}
+}
+
+// A contact who chose a password signs in with it; a wrong one is answered
+// as wrong, and five lock it.
+func TestSigningInToThePortalWithAPassword(t *testing.T) {
+	a := newAPI(t, "https://billing.fjord.example")
+	hp := a.harborCustomer()
+	hash, err := password.Hash("harbor-pine-front-desk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.db.Model(&hp).Update("portal_password_hash", hash).Error; err != nil {
+		t.Fatal(err)
+	}
+	wrong := request{method: http.MethodPost, path: "/api/v1/portal/sessions",
+		body: map[string]string{"email": "billing@harborpine.example", "password": "harbor-pine-back-door"}}
+	for range password.FailuresToLock - 1 {
+		expect(t, a.do(wrong), http.StatusUnauthorized, "invalid_credentials")
+	}
+	rec := a.do(wrong)
+	expect(t, rec, http.StatusLocked, "account_locked")
+	if decode[errorBody](t, rec).Details["until"] == nil {
+		t.Fatalf("locked without saying until when: %s", rec.Body)
+	}
+	if err := a.db.Model(&hp).Updates(map[string]any{"portal_locked_until": nil, "portal_failed_sign_ins": 0}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	rec = a.do(request{method: http.MethodPost, path: "/api/v1/portal/sessions",
+		body: map[string]string{"email": " billing@harborpine.example", "password": "harbor-pine-front-desk"}})
+	expect(t, rec, http.StatusCreated, "")
+	// Over https the cookie is one only this site can set.
+	cookie := portalCookie(rec)
+	if cookie == nil || cookie.Name != "__Host-billcycle_portal" || !cookie.Secure {
+		t.Fatalf("cookie %+v", cookie)
+	}
+	expect(t, a.do(request{method: http.MethodGet, path: "/api/v1/portal/session", cookie: cookie}), http.StatusOK, "")
+}
+
+// A session used after a minute lasts thirty days from then, and its cookie
+// is written again to last as long.
+func TestThePortalCookieSlides(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	hp := a.harborCustomer()
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/portal/sessions",
+		body: map[string]string{"token": a.askForLink(hp.ID, "billing@harborpine.example")}})
+	expect(t, rec, http.StatusCreated, "")
+	cookie := portalCookie(rec)
+
+	// As if it had last been used ten days ago.
+	ago := time.Now().UTC().Add(-10 * 24 * time.Hour)
+	if err := a.db.Model(&models.PortalSession{}).Where("customer_id = ?", hp.ID).
+		Updates(map[string]any{"last_seen_at": ago, "expires_at": ago.Add(30 * 24 * time.Hour)}).Error; err != nil {
+		t.Fatal(err)
+	}
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/portal/session", cookie: cookie})
+	expect(t, rec, http.StatusOK, "")
+	again := portalCookie(rec)
+	if again == nil || again.Value != cookie.Value || again.MaxAge != 30*24*60*60 {
+		t.Fatalf("cookie written again as %+v", again)
+	}
+	var sess models.PortalSession
+	if err := a.db.Where("customer_id = ?", hp.ID).First(&sess).Error; err != nil {
+		t.Fatal(err)
+	}
+	if time.Until(sess.ExpiresAt) < 30*24*time.Hour-time.Minute {
+		t.Fatalf("the session ends %v", sess.ExpiresAt)
+	}
+}
+
+// The portal's sign-in when the database fails answers 500, and says
+// nothing of why.
+func TestThePortalsSignInWhenTheDatabaseFails(t *testing.T) {
+	tests := []struct {
+		name  string
+		fault testsupport.Fault
+		// call is the request, given a token and a session's cookie.
+		call func(token string, cookie *http.Cookie) request
+	}{
+		{"asking for a link", testsupport.Fault{Op: testsupport.Create, Table: "sign_in_links"},
+			func(string, *http.Cookie) request {
+				return request{method: http.MethodPost, path: "/api/v1/portal/sign-in-links",
+					body: map[string]string{"email": "billing@harborpine.example"}}
+			}},
+		{"signing in", testsupport.Fault{Op: testsupport.Create, Table: "portal_sessions"},
+			func(token string, _ *http.Cookie) request {
+				return request{method: http.MethodPost, path: "/api/v1/portal/sessions", body: map[string]string{"token": token}}
+			}},
+		{"finding the session", testsupport.Fault{Op: testsupport.Query, Table: "portal_sessions"},
+			func(_ string, cookie *http.Cookie) request {
+				return request{method: http.MethodGet, path: "/api/v1/portal/session", cookie: cookie}
+			}},
+		{"signing out", testsupport.Fault{Op: testsupport.Delete, Table: "portal_sessions"},
+			func(_ string, cookie *http.Cookie) request {
+				return request{method: http.MethodDelete, path: "/api/v1/portal/sessions/current", cookie: cookie}
+			}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a := newAPI(t, "http://localhost:8080")
+			hp := a.harborCustomer()
+			rec := a.do(request{method: http.MethodPost, path: "/api/v1/portal/sessions",
+				body: map[string]string{"token": a.askForLink(hp.ID, "billing@harborpine.example")}})
+			expect(t, rec, http.StatusCreated, "")
+			cookie := portalCookie(rec)
+			token := a.askForLink(hp.ID, "billing@harborpine.example")
+			testsupport.Fail(t, a.db, tt.fault)
+			failed(t, a.do(tt.call(token, cookie)))
+		})
+	}
+}

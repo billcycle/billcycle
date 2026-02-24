@@ -338,17 +338,21 @@ func TestEachCleanUpIsRecorded(t *testing.T) {
 	tests := []struct {
 		name   string
 		before func(t *testing.T, gdb *gorm.DB)
+		more   func(context.Context) error
 		want   string
 	}{
-		{"done", nil, "done cleanup"},
+		{"done", nil, nil, "done cleanup"},
+		{"done, with more swept", nil, func(context.Context) error { return nil }, "done cleanup"},
+		{"stopped at what more it sweeps", nil, func(context.Context) error { return errors.New("delete the portal's sessions") },
+			"failed cleanup: delete the portal's sessions"},
 		{"stopped", func(t *testing.T, gdb *gorm.DB) {
 			if err := gdb.Migrator().DropTable(&models.StaffSession{}); err != nil {
 				t.Fatal(err)
 			}
-		}, "failed cleanup: delete ended sessions: "},
+		}, nil, "failed cleanup: delete ended sessions: "},
 		{"stopped at the reset links", func(t *testing.T, gdb *gorm.DB) {
 			testsupport.Fail(t, gdb, testsupport.Fault{Op: testsupport.Delete, Table: "password_resets"})
-		}, "failed cleanup: delete reset links that ran out: "},
+		}, nil, "failed cleanup: delete reset links that ran out: "},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -357,7 +361,7 @@ func TestEachCleanUpIsRecorded(t *testing.T) {
 				tt.before(t, gdb)
 			}
 			runs := fakeRuns{got: make(chan string, 1)}
-			s := New(gdb, Options{Now: newClock().now, Runs: runs}, testsupport.Logger())
+			s := New(gdb, Options{Now: newClock().now, Runs: runs, AlsoSweep: tt.more}, testsupport.Logger())
 			ctx, cancel := context.WithCancel(t.Context())
 			done := make(chan struct{})
 			go func() {

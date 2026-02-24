@@ -202,7 +202,7 @@ func (s *Service) ConfirmPassword(ctx context.Context, p *Principal, plain strin
 }
 
 // sweep deletes the sessions past either limit, and the reset links that ran
-// out.
+// out, then whatever else each clean-up deletes (Options.AlsoSweep).
 func (s *Service) sweep(ctx context.Context) error {
 	now := s.now()
 	res := s.db.WithContext(ctx).
@@ -218,6 +218,9 @@ func (s *Service) sweep(ctx context.Context) error {
 	// the link has run out.
 	if err := s.db.WithContext(ctx).Where("expires_at <= ?", now).Delete(&models.PasswordReset{}).Error; err != nil {
 		return fmt.Errorf("delete reset links that ran out: %w", err)
+	}
+	if s.more != nil {
+		return s.more(ctx)
 	}
 	return nil
 }

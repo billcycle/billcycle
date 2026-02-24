@@ -1,0 +1,179 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Package portal signs customers in to the portal and keeps their sessions.
+//
+// The one who signs in for a customer is its contact, at the contact's
+// email, until people of their own come with the People page. They sign in
+// with a link emailed to them, which works once within fifteen minutes and
+// needs nothing remembered, or with a password, which is theirs to choose.
+// Asking for a link answers alike whether one was sent or not, and a wrong
+// password alike whoever it was typed for, so that the sign-in page says
+// nothing of who is a customer. Five wrong passwords in a row lock the
+// password for fifteen minutes, as they lock staff's; a link still works.
+//
+// A session lasts thirty days from when it was last used, so a customer who
+// comes back now and then stays signed in, and a device left alone for a
+// month is signed out. An archived customer is signed in no more.
+package portal
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/db"
+	"github.com/billcycle/billcycle/models"
+	billmail "github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/password"
+	"github.com/billcycle/billcycle/services/ratelimit"
+)
+
+// The limits on sign-in links, sessions and passwords.
+const (
+	// LinkFor is how long a sign-in link works, once: long enough to find
+	// the email, short enough that one left lying in an inbox is soon no
+	// use, as the sign-in page and the email say.
+	LinkFor = 15 * time.Minute
+	// linkKept is how long a link's row is kept after it runs out, so that
+	// the page an old link opens can say it ran out, and to which address a
+	// new one goes, rather than that it never was.
+	linkKept = 7 * 24 * time.Hour
+	// SessionFor is how long a session lasts from its last use.
+	SessionFor = 30 * 24 * time.Hour
+	// touchEvery bounds how often a busy session's use is written: it moves
+	// the session's end, and the customer's last visit, at most once a
+	// minute.
+	touchEvery = time.Minute
+
+	// A person who did not get the link asks again, and nobody needs more
+	// than a few in a quarter of an hour. The bounds keep the sign-in page
+	// from being a way to fill somebody's inbox, or to try many addresses
+	// from one network.
+	linksPerAddress = 3
+	linksPerNetwork = 10
+	linkWindow      = 15 * time.Minute
+	// failuresPerNetwork wrong passwords, or tokens that were never a
+	// link's, from one network in failureWindow refuse the next unchecked,
+	// whoever it is for: the lock guards one customer, and this one network
+	// trying many.
+	failuresPerNetwork = 30
+	failureWindow      = 15 * time.Minute
+
+	// maxToken is longer than any token BillCycle makes, which is 43
+	// characters: anything longer is not one, and is not worth a hash.
+	maxToken = 100
+	// maxEmail is the longest address a contact can have.
+	maxEmail = 254
+)
+
+// Mailer queues an email in the transaction of the change it is about
+// (mail.Outbox).
+type Mailer interface {
+	Queue(ctx context.Context, tx *gorm.DB, m billmail.Message) error
+}
+
+// Options configure the service.
+type Options struct {
+	// Limits counts links asked for and wrong passwords by address, shared
+	// with staff's sign-in so that one network trying both is counted once.
+	// Nil makes one for the service alone.
+	Limits *ratelimit.Memory
+	// Hasher hashes and checks passwords, shared with staff's. Nil makes one
+	// for the service alone.
+	Hasher *password.Hasher
+	// Mailer queues the sign-in links, and LinkURL is the page they open,
+	// such as https://billing.example.com/sign-in/link. The token goes
+	// after a "#": a fragment never leaves the browser, so it is in no
+	// server's access log on the way. Without a Mailer no link can be sent.
+	Mailer  Mailer
+	LinkURL string
+	// Now is the clock; nil means db.Now, the time in UTC.
+	Now func() time.Time
+}
+
+// Service signs customers in to the portal.
+type Service struct {
+	db      *gorm.DB
+	limits  *ratelimit.Memory
+	hasher  *password.Hasher
+	mailer  Mailer
+	linkURL string
+	now     func() time.Time
+	log     *slog.Logger
+	unknown *password.UnknownLocks
+}
+
+// New returns the service.
+func New(gdb *gorm.DB, opts Options, log *slog.Logger) *Service {
+	now := opts.Now
+	if now == nil {
+		now = db.Now
+	}
+	limits := opts.Limits
+	if limits == nil {
+		limits = ratelimit.NewMemory(now)
+	}
+	hasher := opts.Hasher
+	if hasher == nil {
+		hasher = password.NewHasher(password.HashesAtOnce)
+	}
+	return &Service{
+		db: gdb, limits: limits, hasher: hasher, mailer: opts.Mailer, linkURL: opts.LinkURL, now: now,
+		log: log.With("component", "portal"), unknown: password.NewUnknownLocks(),
+	}
+}
+
+// Client is the browser asking.
+type Client struct {
+	IP        string
+	UserAgent string
+}
+
+// Principal is a customer's contact, signed in to the portal.
+type Principal struct {
+	Customer models.Customer
+	Session  models.PortalSession
+	// Renewed is whether finding the session moved its end, so that the
+	// cookie is written again to last as long: written once, it would end
+	// thirty days after signing in however often it was used.
+	Renewed bool
+}
+
+// SignedIn is a new session and the token for its cookie.
+type SignedIn struct {
+	Principal
+	Token string
+}
+
+// Sweep deletes the sessions that ended unseen, and the sign-in links kept
+// past their use. Nothing depends on it: a session that ended, or a link, is
+// refused when it is next presented, whether or not its row is still there.
+// Staff's clean-up runs it, so that Settings › Server shows one clean-up.
+func (s *Service) Sweep(ctx context.Context) error {
+	now := s.now()
+	res := s.db.WithContext(ctx).Where("expires_at <= ?", now).Delete(&models.PortalSession{})
+	if res.Error != nil {
+		return fmt.Errorf("delete the portal's ended sessions: %w", res.Error)
+	}
+	if res.RowsAffected > 0 {
+		s.log.Debug("deleted ended portal sessions", "count", res.RowsAffected)
+	}
+	if err := s.db.WithContext(ctx).Where("expires_at <= ?", now.Add(-linkKept)).Delete(&models.SignInLink{}).Error; err != nil {
+		return fmt.Errorf("delete old sign-in links: %w", err)
+	}
+	return nil
+}

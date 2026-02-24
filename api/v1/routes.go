@@ -41,6 +41,7 @@ import (
 	"github.com/billcycle/billcycle/api/v1/admin/team"
 	"github.com/billcycle/billcycle/api/v1/business"
 	"github.com/billcycle/billcycle/api/v1/links"
+	portalsession "github.com/billcycle/billcycle/api/v1/portal/session"
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/services/activity"
@@ -49,6 +50,7 @@ import (
 	"github.com/billcycle/billcycle/services/home"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/portal"
 	"github.com/billcycle/billcycle/services/products"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
@@ -90,6 +92,8 @@ type Deps struct {
 	// Invoices are the invoices: the drafts staff write, sending them, and
 	// what an invoice's link opens.
 	Invoices *invoices.Service
+	// Portal signs customers in to the portal.
+	Portal *portal.Service
 }
 
 // RegisterRoutes mounts every v1 resource on g.
@@ -98,6 +102,9 @@ type Deps struct {
 // expressed once, here:
 //
 //	site      no credential at all, outside admin: the site's own pages'
+//	visitor   site, under the portal, reading a portal session if there is
+//	          one: signing in to the portal, and out of it
+//	customer  a portal session: a customer's contact, signed in
 //	public    no credential at all, under admin
 //	unset     no credential, and only while BillCycle has no account at all:
 //	          the setup page's, which make the first Admin
@@ -118,6 +125,8 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	cookies := middlewares.Cookies{Secure: d.Config.App.SecureCookies()}
 
 	site := api.Group("")
+	visitor := site.Group("/portal", middlewares.OptionalCustomer(d.Portal, cookies))
+	customer := site.Group("/portal", middlewares.RequireCustomer(d.Portal, cookies))
 	admin := api.Group("/admin")
 	public := admin.Group("", middlewares.OptionalStaff(d.Staff, cookies))
 	unset := admin.Group("", middlewares.RequireSetupIncomplete(d.Staff))
@@ -152,4 +161,5 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	admininvoices.RegisterRoutes(can(staff.SeeCustomers), can(staff.WriteDocuments), can(staff.SendInvoices),
 		can(staff.VoidInvoices), admininvoices.NewHandler(d.Invoices, d.Counters))
 	links.RegisterRoutes(site, links.NewHandler(d.Invoices))
+	portalsession.RegisterRoutes(visitor, customer, portalsession.NewHandler(d.Portal, cookies))
 }

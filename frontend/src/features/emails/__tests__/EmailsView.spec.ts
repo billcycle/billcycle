@@ -277,7 +277,7 @@ describe("Emails", () => {
       { label: "Outbox", count: "1", href: "/emails?status=queued", current: false },
       { label: "Failed", count: "1", href: "/emails?status=failed", current: false },
     ]);
-    expect(options(w, "Kind")).toEqual(["Every kind", "Invoices", "Reminders", "Password resets"]);
+    expect(options(w, "Kind")).toEqual(["Every kind", "Invoices", "Reminders", "Sign-in links", "Password resets"]);
     expect(options(w, "When")).toEqual(["Last 30 days", "Last 7 days", "This year", "Any time"]);
     expect(rows(w)).toEqual([
       [
