@@ -144,7 +144,7 @@ func (s *Service) fill(c *models.Customer, in Input, isNew bool) error {
 	}
 
 	c.Name, c.NameKey, c.Contact = name, utils.FoldName(name), contact
-	c.Email, c.EmailKey, c.SendTo = email, emailKey(email), sendTo
+	c.Email, c.EmailKey, c.SendTo = email, utils.FoldEmail(email), sendTo
 	c.Phone, c.TaxID = phone, taxID
 	c.AddressLine1, c.AddressLine2, c.City = where.Line1, where.Line2, where.City
 	c.Region, c.Postcode, c.Country = where.Region, where.Postcode, where.Country
@@ -309,10 +309,6 @@ func languageOf(g settings.General, typed, current string, isNew bool) (string, 
 	}
 	return lang, nil
 }
-
-// emailKey is an address folded for comparing. An address's mailbox may in
-// principle tell case apart, but none that bills does.
-func emailKey(email string) string { return strings.ToLower(email) }
 
 // reservedSlugs are addresses admin's pages and the API use beside a
 // customer's own: /customers/new is the form, /customers/checks the question
