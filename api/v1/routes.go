@@ -41,6 +41,7 @@ import (
 	"github.com/billcycle/billcycle/api/v1/admin/team"
 	"github.com/billcycle/billcycle/api/v1/business"
 	"github.com/billcycle/billcycle/api/v1/links"
+	portaloverview "github.com/billcycle/billcycle/api/v1/portal/overview"
 	portalsession "github.com/billcycle/billcycle/api/v1/portal/session"
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/middlewares"
@@ -162,4 +163,5 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 		can(staff.VoidInvoices), admininvoices.NewHandler(d.Invoices, d.Counters))
 	links.RegisterRoutes(site, links.NewHandler(d.Invoices))
 	portalsession.RegisterRoutes(visitor, customer, portalsession.NewHandler(d.Portal, cookies))
+	portaloverview.RegisterRoutes(customer, portaloverview.NewHandler(d.Invoices))
 }
