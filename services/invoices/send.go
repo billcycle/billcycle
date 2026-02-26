@@ -102,7 +102,7 @@ func (s *Service) OutgoingSent(ctx context.Context, number string) (Outgoing, er
 }
 
 func (s *Service) outgoing(inv models.Invoice, c models.Customer, number string) (Outgoing, error) {
-	params := map[string]any{"title": inv.Title, "first": firstName(c.Contact), "number": number}
+	params := map[string]any{"title": inv.Title, "first": utils.FirstName(c.Contact), "number": number}
 	subject, err := s.sending.Words.Block(c.Language, mailer.TemplateInvoice, "default_subject", params)
 	if err != nil {
 		return Outgoing{}, err
@@ -418,23 +418,10 @@ func emailParams(inv models.Invoice, c models.Customer, format, link string) map
 		number = *inv.Number
 	}
 	return map[string]any{
-		"customer": c.Name, "first": firstName(c.Contact), "number": number, "title": inv.Title,
+		"customer": c.Name, "first": utils.FirstName(c.Contact), "number": number, "title": inv.Title,
 		"issued": utils.WriteDay(format, inv.IssuedOn), "due": utils.WriteDay(format, inv.DueOn),
 		"due_long": utils.LongDay(inv.DueOn), "amount": utils.Money(inv.Total, inv.Currency), "link": link,
 	}
-}
-
-// firstName is what an email calls a contact: the first of their names, past
-// a title written with a full stop, "Nora" for "Dr. Nora Fields".
-func firstName(contact string) string {
-	names := strings.Fields(contact)
-	if len(names) > 1 && strings.HasSuffix(names[0], ".") {
-		names = names[1:]
-	}
-	if len(names) == 0 {
-		return ""
-	}
-	return names[0]
 }
 
 // sentAs is what an invoice to c says beside its lines when it is sent, as the

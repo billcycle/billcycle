@@ -27,3 +27,9 @@ func IsEmailAddress(s string) bool {
 	a, err := mail.ParseAddress(s)
 	return err == nil && a.Address == s && strings.Contains(s[strings.LastIndexByte(s, '@')+1:], ".")
 }
+
+// FoldEmail is an address folded for comparing. An address's mailbox may in
+// principle tell case apart, but none that bills does, so the customers keep
+// each contact's folded, with a unique index on it, and the portal finds who
+// is signing in by it.
+func FoldEmail(address string) string { return strings.ToLower(address) }

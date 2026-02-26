@@ -25,7 +25,7 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
-	"github.com/billcycle/billcycle/services/staff/password"
+	"github.com/billcycle/billcycle/services/password"
 )
 
 // ChoosePassword sets the password of somebody signed in with a temporary
@@ -62,7 +62,7 @@ func (s *Service) ChoosePassword(ctx context.Context, p *Principal, plain string
 		if a.TemporaryHash != p.Staff.TemporaryHash {
 			return apierr.Unauthorized("Sign in to go on.")
 		}
-		updates := lockout{}.columns()
+		updates := lockoutColumns(password.Lockout{})
 		updates["password_hash"], updates["password_changed_at"], updates["updated_at"] = hash, now, now
 		updates["temporary_hash"], updates["temporary_set_by"] = "", ""
 		updates["temporary_set_at"], updates["temporary_expires_at"], updates["temporary_used_at"] = nil, nil, nil
@@ -198,8 +198,8 @@ func (s *Service) checkOwn(ctx context.Context, p *Principal, plain string, clie
 	if err := s.db.WithContext(ctx).First(&a, p.Staff.ID).Error; err != nil {
 		return "", fmt.Errorf("read the account: %w", err)
 	}
-	if l := lockoutOf(&a); l.locked(s.now()) {
-		return "", accountLocked(l.lockedUntil)
+	if l := lockoutOf(&a); l.Locked(s.now()) {
+		return "", accountLocked(l.LockedUntil)
 	}
 	switch err := s.check(ctx, plain, a.PasswordHash); {
 	case errors.Is(err, password.ErrMismatch):

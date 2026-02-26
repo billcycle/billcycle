@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
-import { useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute, useRouter } from "vue-router";
 
 import { ApiError, errorMessage, isRefusal } from "@/api/http";
 import BarePage from "@/components/BarePage.vue";
@@ -16,13 +16,14 @@ import { daysApart, localDay, longDay } from "@/utils/dates";
 
 // What View invoice in an email opens, at /i/{token}, without signing in, as the drawing's: under the bar, the invoice
 // as it was sent, stamped with where it stands, and beside it what is owed and by when, and that the link opens this
-// invoice alone, so it is safe to forward. Download PDF saves it as its PDF prints, void or not. A void invoice is owed
-// nothing, and says so. On a phone the box comes first.
+// invoice alone, so it is safe to forward, with the way to sign in to the account. Download PDF saves it as its PDF
+// prints, void or not. A void invoice is owed nothing, and says so. On a phone the box comes first.
 //
 // A link that has run out (links last 90 days) is the drawing's expired page instead: which invoice it opened and when
 // it stopped, and Email me a new link, which sends a fresh one to the address this one was sent to, masked; a link staff
-// copied was sent to nobody, so it says to ask for one. A link that opens nothing is the not-found page, at the address
-// asked for. The drawing's Pay joins with payments, and its Sign in with the customer's sign-in.
+// copied was sent to nobody, so it says to ask for one. Either way a customer can sign in instead, to see every invoice
+// they have. A link that opens nothing is the not-found page, at the address asked for. The drawing's Pay joins with
+// payments.
 const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -133,6 +134,11 @@ const renewing = useAction(async () => {
                 <hr />
                 <p class="small text-body-secondary mb-0">
                   <i class="bi bi-shield-check" aria-hidden="true"></i> {{ t("links.safe") }}
+                  <I18nT keypath="links.account" scope="global">
+                    <template #signIn>
+                      <RouterLink :to="{ name: 'portal-signin' }">{{ t("links.accountSignIn") }}</RouterLink>
+                    </template>
+                  </I18nT>
                 </p>
               </div>
             </div>
@@ -155,16 +161,24 @@ const renewing = useAction(async () => {
             >
             <template #date>{{ stopped.stopped_at ? longDay(localDay(stopped.stopped_at)) : "" }}</template>
           </I18nT>
-          <template v-if="stopped.sent_to">
-            <p class="mb-4">{{ t("links.still", { address: stopped.sent_to }) }}</p>
-            <div v-if="renewing.error.value" class="alert alert-danger" role="alert">{{ renewing.error.value }}</div>
-            <div class="d-grid gap-2">
-              <button type="button" class="btn btn-primary" :disabled="renewing.busy.value" @click="renewing.run()">
-                {{ t("links.renew") }}
-              </button>
-            </div>
-          </template>
-          <p v-else class="mb-0">{{ t("links.stillAsk") }}</p>
+          <p class="mb-4">
+            {{ stopped.sent_to ? t("links.still", { address: stopped.sent_to }) : t("links.stillAsk") }}
+          </p>
+          <div v-if="renewing.error.value" class="alert alert-danger" role="alert">{{ renewing.error.value }}</div>
+          <div class="d-grid gap-2">
+            <button
+              v-if="stopped.sent_to"
+              type="button"
+              class="btn btn-primary"
+              :disabled="renewing.busy.value"
+              @click="renewing.run()"
+            >
+              {{ t("links.renew") }}
+            </button>
+            <RouterLink :to="{ name: 'portal-signin' }" class="btn btn-outline-secondary">{{
+              t("links.signInAll")
+            }}</RouterLink>
+          </div>
         </template>
       </div>
     </div>

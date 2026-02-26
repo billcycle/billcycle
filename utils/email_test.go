@@ -38,3 +38,15 @@ func TestIsEmailAddress(t *testing.T) {
 		})
 	}
 }
+
+func TestFoldEmail(t *testing.T) {
+	for in, want := range map[string]string{
+		"Office@HarborPine.example": "office@harborpine.example",
+		"office@harborpine.example": "office@harborpine.example",
+		"":                          "",
+	} {
+		if got := FoldEmail(in); got != want {
+			t.Errorf("FoldEmail(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

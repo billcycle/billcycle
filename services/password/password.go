@@ -11,8 +11,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package password hashes and checks the passwords of staff with local
-// accounts, and says whether a new one may be used.
+// Package password hashes and checks passwords, says whether a new one may
+// be used, and locks whoever too many wrong ones are typed for: the
+// passwords of staff with local accounts, and those customers choose for the
+// portal.
 //
 // The hash is Argon2id in the PHC string form. Memory-hard is the point: a
 // password here guards the business's billing, and a copy of the database

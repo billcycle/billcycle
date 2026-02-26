@@ -54,6 +54,8 @@ import (
 	"github.com/billcycle/billcycle/services/jobs"
 	"github.com/billcycle/billcycle/services/links"
 	"github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/password"
+	"github.com/billcycle/billcycle/services/portal"
 	"github.com/billcycle/billcycle/services/products"
 	"github.com/billcycle/billcycle/services/ratelimit"
 	"github.com/billcycle/billcycle/services/secrets"
@@ -337,10 +339,20 @@ func runContext(ctx context.Context) error {
 
 	// Wrong passwords are counted by address in memory, shared by whatever
 	// takes a password, so that one address trying many places is counted
-	// once.
+	// once. Passwords are hashed a few at a time, by one hasher for staff
+	// and customers alike, as each hash takes 64 MiB while it runs.
 	limits := ratelimit.NewMemory(nil)
+	hasher := password.NewHasher(password.HashesAtOnce)
+	// Customers sign in to the portal with a link emailed to them, which
+	// opens the site's sign-in page, or with a password of their own.
+	portalService := portal.New(gdb, portal.Options{
+		Limits: limits, Hasher: hasher, Mailer: outbox, LinkURL: cfg.App.PublicURL + "/sign-in/link",
+	}, log)
+	// Staff's clean-up sweeps the portal's ended sessions and old links too,
+	// so that Settings › Server shows one clean-up.
 	staffService := staff.New(gdb, staff.Options{
-		Limits: limits, Mailer: outbox, ResetURL: cfg.App.PublicURL + ui.AdminPath + "/reset", Runs: runs,
+		Limits: limits, Hasher: hasher, Mailer: outbox, ResetURL: cfg.App.PublicURL + ui.AdminPath + "/reset", Runs: runs,
+		AlsoSweep: portalService.Sweep,
 	}, log)
 	// A new install has nobody to sign in as. Whoever started it reads this
 	// log, and is told where the first Admin is made, and until when.
@@ -417,6 +429,7 @@ func runContext(ctx context.Context) error {
 		Products:  productService,
 		Counters:  counterService,
 		Invoices:  invoiceService,
+		Portal:    portalService,
 	}
 
 	r := newEngine(cfg, log, reg)

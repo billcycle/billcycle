@@ -1,0 +1,120 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<script setup lang="ts">
+import "bootstrap/js/dist/dropdown";
+import { computed, onMounted, watch } from "vue";
+import { useI18n } from "vue-i18n";
+import { RouterLink, RouterView, useRoute, useRouter } from "vue-router";
+
+import BaseLogo from "@/components/BaseLogo.vue";
+import PortalAccountCard from "@/components/PortalAccountCard.vue";
+import StaffAvatar from "@/components/StaffAvatar.vue";
+import ThemeChoice from "@/components/ThemeChoice.vue";
+import { useBusinessStore } from "@/stores/business";
+import { usePortalAccountStore } from "@/stores/portalAccount";
+import { usePortalSessionStore } from "@/stores/portalSession";
+
+// The portal's frame (the drawings' layout B): a bar with the logo, whose billing this is and who is signed in; down
+// the left the account card and the places in the account; the page beside them; and a foot with how to reach the
+// business and the colour mode. Below 992px it is one column: the card, the places as a row that scrolls, then the
+// page.
+//
+// The places are those built: Invoices joins Overview with its count, and Company details, Signing in and Emails join
+// under a rule and in the account menu, each with its page. The menu has who is signed in and Sign out, which the
+// drawing defines but never draws open. The foot's Language waits for a second language to choose.
+const session = usePortalSessionStore();
+const account = usePortalAccountStore();
+const business = useBusinessStore();
+const route = useRoute();
+const router = useRouter();
+const { t } = useI18n();
+
+// Where the customer stands, which the card shows beside every page, is asked once for the frame; the business's facts
+// are for the foot.
+onMounted(() => {
+  void account.load();
+  void business.load();
+});
+
+// Who the bar names: the contact, or their address when the customer names no contact.
+const who = computed(() => session.me?.person.name || session.me?.person.email || "");
+
+const foot = computed(() => {
+  const facts = business.facts;
+  return facts ? [facts.name, facts.email, facts.phone].filter(Boolean).join(" · ") : "";
+});
+
+// Nobody signed in any more, because they signed out or because the server ended the session, leaves for the sign-in
+// page, and what was said of the account is forgotten. A session the server ended comes back to this page after
+// signing in again; one signed out of starts afresh.
+watch(
+  () => session.me,
+  (me) => {
+    if (!me) {
+      account.forget();
+      const back = session.ended && route.fullPath !== "/";
+      void router.replace({ name: "portal-signin", query: back ? { next: route.fullPath } : {} });
+    }
+  },
+);
+
+// Signing out forgets the session even when the server cannot be told, and the watch above leaves the page.
+function signOut(): void {
+  void session.signOut().catch(() => undefined);
+}
+</script>
+
+<template>
+  <div v-if="session.me" class="bc-portal bc-b">
+    <header class="bc-pbar">
+      <div class="bc-wrap">
+        <RouterLink :to="{ name: 'portal-home' }" class="bc-logo" :aria-label="t('portal.home')">
+          <BaseLogo />
+        </RouterLink>
+        <span class="small text-body-secondary d-none d-md-inline">
+          {{ t("portal.billingFor", { name: session.me.customer.name }) }}
+        </span>
+        <div class="dropdown ms-auto">
+          <button type="button" class="bc-acct" data-bs-toggle="dropdown" aria-expanded="false" aria-haspopup="menu">
+            <StaffAvatar :name="who" accent />
+            <b>{{ who }}</b>
+            <i class="bi bi-chevron-down" aria-hidden="true"></i>
+          </button>
+          <ul class="dropdown-menu dropdown-menu-end bc-acct-menu">
+            <li>
+              <h6 class="dropdown-header">
+                <b class="d-block text-body">{{ who }}</b>
+                {{ session.me.customer.name }}
+              </h6>
+            </li>
+            <li><hr class="dropdown-divider" /></li>
+            <li>
+              <button type="button" class="dropdown-item d-flex align-items-center gap-2" @click="signOut">
+                <i class="bi bi-box-arrow-right" aria-hidden="true"></i
+                ><span class="flex-grow-1">{{ t("portal.signOut") }}</span>
+              </button>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </header>
+    <div class="bc-pgrid">
+      <aside class="bc-pside">
+        <PortalAccountCard :customer="session.me.customer" :overview="account.overview" />
+        <nav class="bc-snav" :aria-label="t('portal.nav')">
+          <RouterLink :to="{ name: 'portal-home' }">
+            <i class="bi bi-house" aria-hidden="true"></i><span>{{ t("portal.overview") }}</span>
+          </RouterLink>
+        </nav>
+      </aside>
+      <main id="main" class="min-w-0" tabindex="-1">
+        <RouterView />
+      </main>
+    </div>
+    <footer class="bc-pfoot">
+      <div class="bc-wrap">
+        <span>{{ foot }}</span>
+        <span class="d-inline-flex align-items-center gap-2">{{ t("theme.label") }} <ThemeChoice /></span>
+      </div>
+    </footer>
+  </div>
+</template>

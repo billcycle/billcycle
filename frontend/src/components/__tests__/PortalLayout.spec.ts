@@ -1,0 +1,135 @@
+// SPDX-License-Identifier: Apache-2.0
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter, type Router } from "vue-router";
+
+import { answer, asked } from "@/__tests__/answer";
+import { dana, owing } from "@/__tests__/portal";
+import { json } from "@/__tests__/staff";
+import PortalAccountCard from "@/components/PortalAccountCard.vue";
+import PortalLayout from "@/components/PortalLayout.vue";
+import { useBusinessStore } from "@/stores/business";
+import { usePortalAccountStore } from "@/stores/portalAccount";
+import { usePortalSessionStore, type PortalSession } from "@/stores/portalSession";
+
+const fetchMock = vi.fn<typeof fetch>();
+const business = { name: "Fjord Works", email: "billing@fjord.example", phone: "(802) 555-0142", version: "1.0.0" };
+beforeEach(() => {
+  vi.stubGlobal("fetch", fetchMock);
+  vi.setSystemTime(new Date(2026, 11, 6, 9, 2));
+  answer(fetchMock, {
+    "GET /portal/overview": owing,
+    "GET /business": business,
+    "DELETE /portal/sessions/current": () => new Response(null, { status: 204 }),
+  });
+});
+let wrapper: VueWrapper | null = null;
+afterEach(() => {
+  wrapper?.unmount();
+  wrapper = null;
+  fetchMock.mockReset();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+const Page = { template: "<p>page</p>" };
+async function open(at: string, me: PortalSession | null = dana): Promise<Router> {
+  const session = usePortalSessionStore();
+  session.me = me;
+  session.known = true;
+  useBusinessStore().init("/business");
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/sign-in", name: "portal-signin", component: Page },
+      {
+        path: "/",
+        component: PortalLayout,
+        children: [
+          { path: "", name: "portal-home", component: Page },
+          { path: "invoices", name: "portal-invoices", component: Page },
+        ],
+      },
+    ],
+  });
+  await router.push(at);
+  wrapper = mount({ template: "<RouterView />" }, { global: { plugins: [router] }, attachTo: document.body });
+  await flushPromises();
+  return router;
+}
+
+describe("the portal's frame", () => {
+  it("says whose billing this is, who is signed in, and how to reach the business", async () => {
+    await open("/");
+    const w = wrapper!;
+    expect(w.get(".bc-pbar").text()).toContain("Billing for Harbor & Pine Dental");
+    expect(w.get(".bc-pbar a.bc-logo").attributes("aria-label")).toBe("Billing home");
+    expect(w.get(".bc-acct .bc-av").text()).toBe("DW");
+    expect(w.get(".bc-acct b").text()).toBe("Dana Whitlock");
+    expect(w.get(".bc-acct-menu .dropdown-header").text()).toBe("Dana Whitlock Harbor & Pine Dental");
+    expect(w.get(".bc-pfoot").text()).toContain("Fjord Works · billing@fjord.example · (802) 555-0142");
+    expect(w.get('.bc-pfoot [role="group"]').attributes("aria-label")).toBe("Colour");
+    expect(w.get("main#main").text()).toBe("page");
+  });
+
+  it("asks once where the customer stands, for the account card", async () => {
+    await open("/");
+    expect(asked(fetchMock).filter((a) => a === "GET /portal/overview")).toHaveLength(1);
+    expect(wrapper!.getComponent(PortalAccountCard).props()).toMatchObject({
+      customer: dana.customer,
+      overview: owing,
+    });
+  });
+
+  it("marks the place the page is in", async () => {
+    const router = await open("/");
+    const overview = wrapper!.get('nav[aria-label="Your account"] a');
+    expect(overview.text()).toBe("Overview");
+    expect(overview.attributes("aria-current")).toBe("page");
+    await router.push("/invoices");
+    expect(overview.attributes("aria-current")).toBeUndefined();
+  });
+
+  it("names the contact by their address when the customer names none", async () => {
+    await open("/", { ...dana, person: { name: "", first_name: "", email: "office@harborpine.example" } });
+    expect(wrapper!.get(".bc-acct b").text()).toBe("office@harborpine.example");
+  });
+
+  it("draws nothing for nobody signed in", async () => {
+    await open("/", null);
+    expect(wrapper!.find(".bc-portal").exists()).toBe(false);
+  });
+
+  it("signs out, forgets the account and leaves for the sign-in page, starting afresh", async () => {
+    const router = await open("/invoices");
+    await wrapper!.get(".bc-acct-menu button.dropdown-item").trigger("click");
+    await flushPromises();
+    expect(asked(fetchMock)).toContain("DELETE /portal/sessions/current");
+    expect(router.currentRoute.value.fullPath).toBe("/sign-in");
+    expect(usePortalAccountStore().overview).toBeNull();
+  });
+
+  it("signs out even when the server cannot be told", async () => {
+    answer(fetchMock, {
+      "GET /portal/overview": owing,
+      "GET /business": business,
+      "DELETE /portal/sessions/current": () => json({ error: "Something went wrong.", code: "internal_error" }, 500),
+    });
+    const router = await open("/");
+    await wrapper!.get(".bc-acct-menu button.dropdown-item").trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.name).toBe("portal-signin");
+  });
+
+  it("comes back to the page after signing in again, when the server ended the session", async () => {
+    const router = await open("/invoices");
+    usePortalSessionStore().forget(true);
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/sign-in?next=/invoices");
+
+    const home = await open("/");
+    usePortalSessionStore().forget(true);
+    await flushPromises();
+    expect(home.currentRoute.value.fullPath).toBe("/sign-in");
+  });
+});

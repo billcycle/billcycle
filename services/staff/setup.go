@@ -26,7 +26,7 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
-	"github.com/billcycle/billcycle/services/staff/password"
+	"github.com/billcycle/billcycle/services/password"
 )
 
 // Setting BillCycle up on its first start: the first Admin, made with no

@@ -32,6 +32,19 @@ func FoldName(name string) string {
 	return strings.ToLower(norm.NFC.String(strings.Join(strings.Fields(name), " ")))
 }
 
+// FirstName is what an email or a page calls somebody: the first of their
+// names, past a title written with a full stop, "Nora" for "Dr. Nora Fields".
+func FirstName(name string) string {
+	names := strings.Fields(name)
+	if len(names) > 1 && strings.HasSuffix(names[0], ".") {
+		names = names[1:]
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	return names[0]
+}
+
 // MaxSlug keeps an address short enough to read, and well within a slug
 // column with a number after it.
 const MaxSlug = 80

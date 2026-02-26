@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
 import { computed, onMounted } from "vue";
+import { useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 
 import BaseLogo from "@/components/BaseLogo.vue";
@@ -23,13 +24,15 @@ import { useBusinessStore } from "@/stores/business";
 // Until the business has a name, every foot says which BillCycle this is. The colour mode follows the line as a single
 // button (ThemeMenu), since every page keeps it within reach.
 //
-// A document opened from an email has a bar across the top instead of the logo over the card (bar): the logo, and what
-// the page is, the words bar gives. The drawing's Sign in on the bar joins with the customer's sign-in.
+// A document opened from an email has a bar across the top instead of the logo over the card (bar): the logo, what the
+// page is, the words bar gives, and Sign in, for the customer's account. Only the site's page opens documents, so Sign in
+// is the site's own path, as the logo's is.
 const props = withDefaults(defineProps<{ foot?: "contact" | "version" | "business"; bar?: string }>(), {
   foot: "contact",
   bar: "",
 });
 
+const { t } = useI18n();
 const business = useBusinessStore();
 onMounted(() => void business.load());
 
@@ -54,6 +57,7 @@ const line = computed(() => {
       <RouterLink to="/" class="d-inline-flex" :aria-label="app.name"><BaseLogo /></RouterLink>
       <div class="ms-auto d-flex align-items-center gap-2">
         <span class="small text-body-secondary d-none d-md-inline">{{ bar }}</span>
+        <RouterLink to="/sign-in" class="btn btn-outline-secondary btn-sm">{{ t("portal.signIn") }}</RouterLink>
       </div>
     </div>
   </header>

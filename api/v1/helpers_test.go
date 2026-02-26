@@ -39,11 +39,12 @@ import (
 	"github.com/billcycle/billcycle/services/jobs"
 	"github.com/billcycle/billcycle/services/links"
 	"github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/password"
+	"github.com/billcycle/billcycle/services/portal"
 	"github.com/billcycle/billcycle/services/products"
 	"github.com/billcycle/billcycle/services/secrets"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
-	"github.com/billcycle/billcycle/services/staff/password"
 	"github.com/billcycle/billcycle/services/status"
 	"github.com/billcycle/billcycle/services/taxes"
 	"github.com/billcycle/billcycle/testsupport"
@@ -125,6 +126,10 @@ func newAPIFor(t *testing.T, cfg config.Config) *api {
 	counts := counters.New(gdb, store, counters.Options{}, log)
 	people := customers.New(gdb, store, customers.Options{}, log)
 
+	// The portal as main builds it, with its links opening the site's
+	// sign-in page.
+	customerSignIn := portal.New(gdb, portal.Options{Mailer: outbox, LinkURL: cfg.App.PublicURL + "/sign-in/link"}, log)
+
 	r := gin.New()
 	r.Use(middlewares.RequestID(log))
 	v1.RegisterRoutes(r.Group("/api/v1"), v1.Deps{
@@ -137,6 +142,7 @@ func newAPIFor(t *testing.T, cfg config.Config) *api {
 			Counters: counts, Links: links.New(gdb, keys, cfg.App.PublicURL, nil), Documents: drawer(t),
 			Outbox: outbox, Words: renderer, Customers: people,
 		}, invoices.Options{}, log),
+		Portal: customerSignIn,
 	})
 	return &api{t: t, r: r, db: gdb, settings: store, keys: keys, runs: runs, staff: svc}
 }

@@ -28,7 +28,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	billmail "github.com/billcycle/billcycle/services/mail"
-	"github.com/billcycle/billcycle/services/staff/password"
+	"github.com/billcycle/billcycle/services/password"
 	"github.com/billcycle/billcycle/utils"
 )
 
@@ -226,7 +226,7 @@ func (s *Service) Reset(ctx context.Context, token, plain string, client Client)
 		if err != nil {
 			return err
 		}
-		updates := lockout{}.columns()
+		updates := lockoutColumns(password.Lockout{})
 		updates["password_hash"], updates["password_changed_at"], updates["updated_at"] = hash, now, now
 		updates["temporary_hash"], updates["temporary_set_by"] = "", ""
 		updates["temporary_set_at"], updates["temporary_expires_at"], updates["temporary_used_at"] = nil, nil, nil

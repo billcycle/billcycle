@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
 import { json, lee, sam } from "@/__tests__/staff";
+import CustomersSignIn from "@/features/signin/components/CustomersSignIn.vue";
 import SignInView from "@/features/signin/SignInView.vue";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -44,6 +45,12 @@ async function signInAs(username: string, password: string, next = "") {
 }
 
 describe("staff sign-in", () => {
+  it("says under the card where customers sign in", async () => {
+    const { wrapper } = await open();
+    expect(wrapper.findComponent(CustomersSignIn).exists()).toBe(true);
+    expect(wrapper.find(".card").findComponent(CustomersSignIn).exists()).toBe(false);
+  });
+
   it("goes to the page the link asked for", async () => {
     fetchMock.mockResolvedValue(json({ staff: sam }, 201));
     const { router } = await signInAs("SOrtiz ", "harbor-lantern-26-fig", "/settings/team");

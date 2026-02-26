@@ -1,0 +1,215 @@
+// SPDX-License-Identifier: Apache-2.0
+import { expect, request, test, type APIRequestContext } from "@playwright/test";
+
+import { newEmail } from "./mail";
+import { ADDRESS, ADMIN } from "./server";
+
+// Signing in to the portal through the real server. A customer's contact asks for a link at the sign-in page, reads it
+// in their email (the server's log, as a development server writes email), and opens it to their account. The link
+// works once: opened again, it says so with the address filled in, to send another in one click. The page answers alike
+// for an address nobody has, and a wrong password says only that the two do not match. Signed in, the overview says
+// what the customer owes once an invoice is sent them, and signing out leaves it. A customer who comes in at staff's
+// sign-in, or from an invoice's link, is shown the way to their own. One server serves every test in both browsers
+// (e2e/global-setup.ts), so each test's customer has an address no other test uses.
+
+// mine is an address no other test uses, in either browser, on a retry included.
+function mine(who: string): string {
+  const info = test.info();
+  return `${who}.${info.project.name}.${info.workerIndex}.${info.retry}@harborpine.example`;
+}
+
+// staff is the admin API, signed in as the Admin every test shares.
+async function staff(): Promise<APIRequestContext> {
+  const api = await request.newContext({ baseURL: ADDRESS });
+  const signedIn = await api.post("/api/v1/admin/sessions", {
+    data: { username: ADMIN.username, password: ADMIN.password },
+  });
+  expect(signedIn.status()).toBe(201);
+  return api;
+}
+
+// addCustomer adds a customer, as staff do, whose contact is Dana Whitlock at email, and returns its slug.
+async function addCustomer(name: string, email: string): Promise<string> {
+  const api = await staff();
+  const added = await api.post("/api/v1/admin/customers", { data: { name, contact: "Dana Whitlock", email } });
+  expect(added.status()).toBe(201);
+  const { slug } = (await added.json()) as { slug: string };
+  await api.dispose();
+  return slug;
+}
+
+// sendInvoice sends the customer an invoice dated today for one line of cents, due in 30 days, and returns its number.
+async function sendInvoice(customer: string, email: string, title: string, cents: number): Promise<string> {
+  const api = await staff();
+  const { today } = (await (await api.get("/api/v1/admin/invoices/choices")).json()) as { today: string };
+  const made = await api.post("/api/v1/admin/invoices", {
+    data: {
+      customer,
+      send_to: [email],
+      title,
+      issued_on: today,
+      terms_days: 30,
+      due_on: "",
+      note: "",
+      terms_text: "",
+      lines: [
+        {
+          kind: "item",
+          product: "",
+          description: title,
+          details: "",
+          quantity: 1000,
+          unit_price: cents,
+          taxable: false,
+          discount_percent: 0,
+          discount_amount: 0,
+        },
+      ],
+    },
+  });
+  expect(made.status()).toBe(201);
+  const { id } = (await made.json()) as { id: number };
+  const sent = await api.post(`/api/v1/admin/invoices/drafts/${id}/send`, {
+    data: { to: [email], subject: `New invoice: ${title}`, message: "Here is this month's invoice." },
+  });
+  expect(sent.status()).toBe(200);
+  const { number } = (await sent.json()) as { number: string };
+  await api.dispose();
+  return number;
+}
+
+// signInLink is the link to sign in in an email, which leads back to the server under test.
+function signInLink(text: string): string {
+  const link = new RegExp(`${ADDRESS.replaceAll(".", "\\.")}/sign-in/link#[A-Za-z0-9_-]+`).exec(text)?.[0];
+  if (!link) {
+    throw new Error(`there is no sign-in link in:\n${text}`);
+  }
+  return link;
+}
+
+test("a customer signs in to the portal with a link emailed to them, which works once", async ({ page, browser }) => {
+  const email = mine("dana");
+  await addCustomer(`Harbor & Pine Dental ${test.info().project.name} ${test.info().workerIndex}`, email);
+
+  // The account asks who is there first.
+  await page.goto("/");
+  await expect(page).toHaveURL("/sign-in");
+  await expect(page.getByRole("heading", { level: 1, name: "Sign in" })).toBeVisible();
+  await page.getByLabel("Email").fill(` ${email.toUpperCase()} `);
+  await page.getByRole("button", { name: "Email me a sign-in link" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Check your email" })).toBeVisible();
+  await expect(page.getByText("a sign-in link is on its way. It works once, within 15 minutes")).toBeVisible();
+
+  const mail = await newEmail(email);
+  expect(mail.subject).toBe("Sign-in link");
+  expect(mail.text).toContain("Hi Dana,");
+  const link = signInLink(mail.text);
+
+  // Opened, it signs in, and leaves for the account in place of itself.
+  await page.goto(link);
+  await expect(page).toHaveURL("/");
+  await expect(page.getByRole("heading", { level: 1, name: "Welcome, Dana" })).toBeVisible();
+  // Signed in, the sign-in page goes on to the account.
+  await page.goto("/sign-in");
+  await expect(page).toHaveURL("/");
+
+  // In another browser, the same link says it has run out, with the address it went to, to send another.
+  const elsewhere = await browser.newContext();
+  const other = await elsewhere.newPage();
+  await other.goto(link);
+  await expect(other).toHaveURL("/sign-in?link=expired");
+  await expect(other.getByRole("alert")).toContainText("That sign-in link has expired.");
+  await expect(other.getByLabel("Email")).toHaveValue(email);
+  await other.getByRole("button", { name: "Email me a new link" }).click();
+  await expect(other.getByRole("heading", { level: 1, name: "Check your email" })).toBeVisible();
+  await expect(other).toHaveURL("/sign-in");
+  await newEmail(email, 1);
+  await elsewhere.close();
+});
+
+test("the sign-in page says nothing of who is a customer", async ({ page }) => {
+  await page.goto("/sign-in");
+  await page.getByLabel("Email").fill(mine("nobody"));
+  await page.getByRole("button", { name: "Email me a sign-in link" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Check your email" })).toBeVisible();
+  await page.getByRole("button", { name: "Use a different email" }).click();
+
+  // A password for an address nobody has is answered as a wrong one is.
+  await page.getByRole("button", { name: "Sign in with a password" }).click();
+  await page.getByLabel("Email").fill(mine("nobody"));
+  await page.getByLabel("Password").fill("harbor-pine-front-desk");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("alert")).toHaveText(
+    "That email and password do not match. Check both, or email yourself a sign-in link.",
+  );
+  await expect(page.getByLabel("Password")).toHaveValue("");
+});
+
+test("a customer's overview says what they owe once an invoice is sent them, and signing out leaves it", async ({
+  page,
+}) => {
+  const email = mine("overview");
+  const name = `Harbor & Pine Dental ${test.info().project.name} ${test.info().workerIndex} overview`;
+  const slug = await addCustomer(name, email);
+  const api = await request.newContext({ baseURL: ADDRESS });
+  expect((await api.post("/api/v1/portal/sign-in-links", { data: { email } })).status()).toBe(200);
+  await api.dispose();
+  await page.goto(signInLink((await newEmail(email)).text));
+  await expect(page).toHaveURL("/");
+
+  // Sent nothing yet, they are welcomed, and owe nothing.
+  await expect(page.getByRole("heading", { level: 1, name: "Welcome, Dana" })).toBeVisible();
+  await expect(page.getByText(`Billing for ${name}`)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "No invoices yet" })).toBeVisible();
+  const card = page.locator(".bc-acard");
+  await expect(card).toContainText("$0.00");
+  await expect(card).toContainText("Nothing to pay. Thank you.");
+
+  // Sent one, they see it to pay, and their balance over the year.
+  const number = await sendInvoice(slug, email, "Website care, December", 50_000);
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1, name: "Hello, Dana" })).toBeVisible();
+  await expect(card).toContainText("$500.00");
+  await expect(card).toContainText("1 invoice · next due");
+  await expect(page.getByRole("img", { name: "Your balance over the last twelve months" })).toBeVisible();
+  const row = page.getByRole("row", { name: new RegExp(number) });
+  await expect(row).toContainText("Website care, December");
+  await expect(row).toContainText("in 4 weeks");
+  await expect(row).toContainText("$500.00");
+
+  // Signing out, from the menu by their name, leaves for the sign-in page, and the account asks who is there again.
+  await page.getByRole("button", { name: "Dana Whitlock" }).click();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page).toHaveURL("/sign-in");
+  await page.goto("/");
+  await expect(page).toHaveURL("/sign-in");
+});
+
+test("a customer at staff's sign-in, or on an invoice's link, is shown the way to their own sign-in", async ({
+  page,
+}) => {
+  // At staff's door, under the card.
+  await page.goto("/admin/");
+  await page.getByRole("link", { name: "Customers sign in here" }).click();
+  await expect(page).toHaveURL("/sign-in");
+  await expect(page.getByRole("heading", { level: 1, name: "Sign in" })).toBeVisible();
+
+  // On an invoice opened from its email: by the line under what is owed, and by the bar's Sign in.
+  const email = mine("doors");
+  const slug = await addCustomer(
+    `Harbor & Pine Dental ${test.info().project.name} ${test.info().workerIndex} doors`,
+    email,
+  );
+  await sendInvoice(slug, email, "Website care, December", 50_000);
+  const link = new RegExp(`${ADDRESS.replaceAll(".", "\\.")}/i/[A-Za-z0-9_-]+`).exec((await newEmail(email)).text)?.[0];
+  expect(link, `a link in the email to ${email}`).toBeTruthy();
+  await page.goto(link!);
+  const box = page.locator(".card").filter({ hasText: "Amount due" });
+  await expect(box).toContainText("To see your account, sign in.");
+  await box.getByRole("link", { name: "sign in" }).click();
+  await expect(page).toHaveURL("/sign-in");
+  await page.goBack();
+  await page.getByRole("banner").getByRole("link", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL("/sign-in");
+  await expect(page.getByRole("heading", { level: 1, name: "Sign in" })).toBeVisible();
+});

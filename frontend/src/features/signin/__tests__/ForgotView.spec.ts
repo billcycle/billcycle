@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
 import { json } from "@/__tests__/staff";
+import CustomersSignIn from "@/features/signin/components/CustomersSignIn.vue";
 import ForgotView from "@/features/signin/ForgotView.vue";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -33,6 +34,12 @@ const asked = (call: number) => {
 };
 
 describe("Forgot your password?", () => {
+  it("says under the card where customers sign in, as signing in does", async () => {
+    const w = await open();
+    expect(w.findComponent(CustomersSignIn).exists()).toBe(true);
+    expect(w.find(".card").findComponent(CustomersSignIn).exists()).toBe(false);
+  });
+
   it("emails a link, and says the same whether or not there is such an account", async () => {
     const w = await open("/forgot?username=lchen");
     expect(w.get("h2").text()).toBe("Forgot your password?");

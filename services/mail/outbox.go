@@ -78,10 +78,17 @@ const (
 	// days (how many since, as text), yesterday (whether that is one),
 	// amount and link (not kept).
 	TemplateOverdue = "overdue"
+	// TemplateSignInLink is the link a customer's contact signs in to the
+	// portal with, which they asked for: params customer (who it is for),
+	// first (the contact's first name, or empty), minutes (how long it
+	// works) and link (not kept).
+	TemplateSignInLink = "signin_link"
 )
 
 // templates are every template, for the renderer to parse at startup.
-var templates = []string{TemplateTest, TemplatePasswordReset, TemplateInvoice, TemplateReminder, TemplateOverdue}
+var templates = []string{
+	TemplateTest, TemplatePasswordReset, TemplateInvoice, TemplateReminder, TemplateOverdue, TemplateSignInLink,
+}
 
 // secretParams are each template's params that open something, which are
 // not kept with the email: only the outbox holds them, sealed, while the
@@ -91,6 +98,7 @@ var secretParams = map[string][]string{
 	TemplateInvoice:       {"link"},
 	TemplateReminder:      {"link"},
 	TemplateOverdue:       {"link"},
+	TemplateSignInLink:    {"link"},
 }
 
 // standIn is what a param that opened something says in an email shown

@@ -53,6 +53,7 @@ const (
 	CodeRecentSignInRequired   Code = "recent_sign_in_required"
 	CodePasswordChangeRequired Code = "password_change_required" //nolint:gosec // an error code, not a credential
 	CodeResetLinkExpired       Code = "reset_link_expired"
+	CodeSignInLinkExpired      Code = "sign_in_link_expired"
 
 	// Setting BillCycle up on its first start.
 	CodeSetupClosed Code = "setup_closed"
@@ -222,6 +223,14 @@ func PasswordChangeRequired(format string, args ...any) *Error {
 // the one answer, as the page offers to send another whichever it was.
 func ResetLinkExpired(format string, args ...any) *Error {
 	return &Error{Code: CodeResetLinkExpired, Status: http.StatusGone, Message: fmt.Sprintf(format, args...)}
+}
+
+// SignInLinkExpired is a link to sign in to the portal that no longer works:
+// used, too late, or never one at all. Its details carry the address it was
+// sent to when that is known, for the page to send a new one to in one
+// click.
+func SignInLinkExpired(format string, args ...any) *Error {
+	return &Error{Code: CodeSignInLinkExpired, Status: http.StatusGone, Message: fmt.Sprintf(format, args...)}
 }
 
 // SetupClosed is the setup page asked to make the first Admin after its

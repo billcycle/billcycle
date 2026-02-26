@@ -7,6 +7,7 @@ import { RouterLink, useRoute } from "vue-router";
 import { errorMessage, refusedField } from "@/api/http";
 import BarePage from "@/components/BarePage.vue";
 import { requestReset } from "@/features/signin/api";
+import CustomersSignIn from "@/features/signin/components/CustomersSignIn.vue";
 import StaffSignInHead from "@/features/signin/components/StaffSignInHead.vue";
 
 // Forgot your password?: a username, and a link to choose a new password emailed to the address on its account. The
@@ -98,5 +99,6 @@ const back = computed(() => ({
         </form>
       </div>
     </div>
+    <CustomersSignIn />
   </BarePage>
 </template>

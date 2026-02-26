@@ -109,7 +109,7 @@ for (const [file, targets] of graph) {
 // in views/, which are drawn in the bare shell on either) is anybody's.
 const admins = (file) =>
   ["admin.ts", "router/admin.ts", "router/adminRoutes.ts", "router/adminGuards.ts"].includes(file);
-const sites = (file) => ["main.ts", "router/index.ts", "router/routes.ts"].includes(file);
+const sites = (file) => ["main.ts", "router/index.ts", "router/routes.ts", "router/portalGuards.ts"].includes(file);
 const pages = [
   { name: "the site's page", entry: "main.ts", others: admins, whose: "admin's" },
   { name: "admin's page", entry: "admin.ts", others: sites, whose: "the site's" },

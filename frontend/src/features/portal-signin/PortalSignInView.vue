@@ -1,0 +1,322 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<script setup lang="ts">
+import { computed, onBeforeUnmount, ref, useId } from "vue";
+import { Translation, useI18n } from "vue-i18n";
+import { useRoute, useRouter } from "vue-router";
+
+import { ApiError, errorMessage, isRefusal, refusedField } from "@/api/http";
+import BarePage from "@/components/BarePage.vue";
+import EntryHead from "@/components/EntryHead.vue";
+import { askLink } from "@/features/portal-signin/api";
+import { useBusinessStore } from "@/stores/business";
+import { usePortalSessionStore } from "@/stores/portalSession";
+import { useToastsStore } from "@/stores/toasts";
+import { timeOfDay } from "@/utils/dates";
+import { safeNext } from "@/utils/links";
+
+// How a customer's contact signs in to the portal: with a link emailed to them, which works once within fifteen
+// minutes and needs nothing remembered, or with a password, if they chose one. The page has three states, as the drawing
+// does, at one address: the email to send a link to, the email and a password, and Link sent.
+//
+// Link sent never says whether the address has an account, as the server does not: the page cannot be used to find out
+// who is a customer. Send it again asks again for the same address, which the server bounds as it bounds any ask.
+//
+// A link that no longer works opens this page as /sign-in?link=expired, with the address it went to, when the server
+// said it, in the history entry rather than the address bar (PortalLinkView): the warning says so, and the address is
+// filled in, so that a new link is one click away.
+//
+// A wrong password gets one message that does not say which of the two was wrong; five in a row lock the password, and
+// the page says until when, and takes no password until then, while an emailed link still works; an archived customer is
+// told the account is closed, which the server says only to somebody who typed the right password. None of these is
+// drawn: they are drawn as staff's sign-in draws its own. Signing in with a password goes to the page the link asked for
+// (?next=), or to the overview.
+//
+// The drawing's line under the title says "to see and pay your invoices": paying joins it with payments.
+const route = useRoute();
+const router = useRouter();
+const session = usePortalSessionStore();
+const business = useBusinessStore();
+const toasts = useToastsStore();
+const { t } = useI18n();
+const ids = { email: useId(), password: useId(), emailError: useId() };
+
+const name = computed(() => business.facts?.name ?? "");
+
+type Mode = "email" | "password" | "sent";
+const mode = ref<Mode>("email");
+// expired is set while the page says the link that opened it had run out, until a new one is asked for.
+const expired = ref(route.query.link === "expired");
+const remembered = router.options.history.state.email;
+const email = ref(expired.value && typeof remembered === "string" ? remembered : "");
+const password = ref("");
+const busy = ref(false);
+// sent is the address a link was last asked for, and how long it works.
+const sent = ref<{ email: string; minutes: number } | null>(null);
+
+type Problem =
+  | { kind: "wrong" }
+  | { kind: "locked"; until: string }
+  | { kind: "closed" }
+  | { kind: "field"; message: string }
+  | { kind: "other"; message: string };
+const problem = ref<Problem | null>(null);
+
+const locked = computed(() => problem.value?.kind === "locked");
+const until = computed(() => (problem.value?.kind === "locked" ? timeOfDay(problem.value.until) : ""));
+
+// A lock lifts by itself at its time, and the password is taken again then.
+let unlock = 0;
+function lockUntil(when: string): void {
+  window.clearTimeout(unlock);
+  unlock = window.setTimeout(
+    () => {
+      if (problem.value?.kind === "locked") {
+        problem.value = null;
+      }
+    },
+    Math.max(0, new Date(when).getTime() - Date.now()),
+  );
+}
+onBeforeUnmount(() => window.clearTimeout(unlock));
+
+// The address bar loses ?link=expired once the page no longer says so, and keeps where signing in goes.
+function forgetExpired(): void {
+  if (expired.value) {
+    expired.value = false;
+    const query = { ...route.query };
+    delete query.link;
+    void router.replace({ query });
+  }
+}
+
+// sendLink asks for a link to the address typed, from the first state, or from the password's two ways to a link.
+async function sendLink(): Promise<void> {
+  busy.value = true;
+  problem.value = null;
+  const to = email.value.trim();
+  try {
+    const asked = await askLink(to);
+    sent.value = { email: to, minutes: asked.minutes };
+    mode.value = "sent";
+    password.value = "";
+    forgetExpired();
+  } catch (e) {
+    problem.value =
+      refusedField(e) === "email"
+        ? { kind: "field", message: errorMessage(e) }
+        : { kind: "other", message: errorMessage(e) };
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function sendAgain(): Promise<void> {
+  if (!sent.value) {
+    return;
+  }
+  busy.value = true;
+  problem.value = null;
+  try {
+    await askLink(sent.value.email);
+    toasts.success(t("portalSignIn.sentAgain"));
+  } catch (e) {
+    problem.value = { kind: "other", message: errorMessage(e) };
+  } finally {
+    busy.value = false;
+  }
+}
+
+// detail is what the server added to its refusal under key, as words.
+function detail(e: unknown, key: string): string {
+  const value = e instanceof ApiError ? e.details[key] : undefined;
+  return typeof value === "string" ? value : "";
+}
+
+async function signIn(): Promise<void> {
+  busy.value = true;
+  problem.value = null;
+  try {
+    await session.signInWithPassword(email.value.trim(), password.value);
+    await router.replace(safeNext(route.query.next));
+  } catch (e) {
+    if (isRefusal(e, "invalid_credentials")) {
+      password.value = "";
+      problem.value = { kind: "wrong" };
+    } else if (isRefusal(e, "account_locked")) {
+      problem.value = { kind: "locked", until: detail(e, "until") };
+      lockUntil(detail(e, "until"));
+    } else if (isRefusal(e, "forbidden")) {
+      problem.value = { kind: "closed" };
+    } else {
+      problem.value = { kind: "other", message: errorMessage(e) };
+    }
+  } finally {
+    busy.value = false;
+  }
+}
+
+function submit(): void {
+  void (mode.value === "password" ? signIn() : sendLink());
+}
+
+function usePassword(): void {
+  mode.value = "password";
+  problem.value = null;
+  forgetExpired();
+}
+
+// Use a different email starts afresh.
+function otherEmail(): void {
+  mode.value = "email";
+  email.value = "";
+  sent.value = null;
+  problem.value = null;
+}
+</script>
+
+<template>
+  <BarePage>
+    <div class="card bc-bare-card">
+      <div class="card-body">
+        <template v-if="mode === 'sent' && sent">
+          <EntryHead icon="envelope-check" tone="primary" :title="t('portalSignIn.sentTitle')" />
+          <Translation :keypath="name ? 'portalSignIn.sentBody' : 'portalSignIn.sentBodyNoName'" tag="p" scope="global">
+            <template #email>
+              <b class="text-break">{{ sent.email }}</b>
+            </template>
+            <template #business>{{ name }}</template>
+            <template #minutes>{{ sent.minutes }}</template>
+          </Translation>
+          <p class="small text-body-secondary">{{ t("portalSignIn.sentMore") }}</p>
+          <div v-if="problem" class="alert alert-danger d-flex gap-2 align-items-start mb-3" role="alert">
+            <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
+            <div class="flex-grow-1 min-w-0">{{ problem.kind === "other" ? problem.message : "" }}</div>
+          </div>
+          <div class="d-grid gap-2">
+            <button type="button" class="btn btn-outline-secondary" :disabled="busy" @click="sendAgain">
+              {{ t("portalSignIn.sendAgain") }}
+            </button>
+            <button type="button" class="btn btn-link" @click="otherEmail">{{ t("portalSignIn.otherEmail") }}</button>
+          </div>
+        </template>
+        <form v-else novalidate @submit.prevent="submit">
+          <h1 class="h2 mb-1">{{ t("portalSignIn.title") }}</h1>
+          <p class="bc-whose text-body-secondary mb-4">
+            {{
+              business.facts === null
+                ? ""
+                : name
+                  ? t("portalSignIn.lead", { business: name })
+                  : t("portalSignIn.leadNoName")
+            }}
+          </p>
+          <div v-if="expired" class="alert alert-warning d-flex gap-2 align-items-start mb-3" role="alert">
+            <i class="bi bi-exclamation-triangle-fill flex-none mt-1" aria-hidden="true"></i>
+            <div class="flex-grow-1 min-w-0">
+              <b>{{ t("portalSignIn.expiredLead") }}</b> {{ t("portalSignIn.expiredRest") }}
+            </div>
+          </div>
+          <div
+            v-if="problem?.kind === 'wrong' || problem?.kind === 'closed'"
+            class="alert alert-danger d-flex gap-2 align-items-start mb-3"
+            role="alert"
+          >
+            <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
+            <div class="flex-grow-1 min-w-0">
+              <template v-if="problem.kind === 'wrong'">
+                <b>{{ t("portalSignIn.wrongLead") }}</b> {{ t("portalSignIn.wrongRest") }}
+              </template>
+              <template v-else>
+                <b>{{ t("portalSignIn.closedLead") }}</b> {{ t("portalSignIn.closedRest") }}
+              </template>
+            </div>
+          </div>
+          <div v-else-if="locked" class="alert alert-warning d-flex gap-2 align-items-start mb-3" role="alert">
+            <i class="bi bi-exclamation-triangle-fill flex-none mt-1" aria-hidden="true"></i>
+            <div class="flex-grow-1 min-w-0">
+              <b>{{ t("portalSignIn.lockedLead") }}</b> {{ t("portalSignIn.lockedRest", { time: until }) }}
+            </div>
+          </div>
+          <div
+            v-else-if="problem?.kind === 'other'"
+            class="alert alert-danger d-flex gap-2 align-items-start mb-3"
+            role="alert"
+          >
+            <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
+            <div class="flex-grow-1 min-w-0">{{ problem.message }}</div>
+          </div>
+          <div class="mb-3">
+            <label class="form-label" :for="ids.email">{{ t("portalSignIn.email") }}</label>
+            <input
+              :id="ids.email"
+              v-model="email"
+              type="email"
+              class="form-control"
+              :class="{ 'is-invalid': problem?.kind === 'field' }"
+              :placeholder="t('portalSignIn.emailPlaceholder')"
+              :autocomplete="mode === 'password' ? 'username' : 'email'"
+              autocapitalize="none"
+              spellcheck="false"
+              :aria-describedby="problem?.kind === 'field' ? ids.emailError : undefined"
+            />
+            <div v-if="problem?.kind === 'field'" :id="ids.emailError" class="invalid-feedback">
+              {{ problem.message }}
+            </div>
+          </div>
+          <template v-if="mode === 'password'">
+            <div class="mb-2">
+              <label class="form-label" :for="ids.password">{{ t("portalSignIn.password") }}</label>
+              <input
+                :id="ids.password"
+                v-model="password"
+                type="password"
+                class="form-control"
+                :class="{ 'is-invalid': problem?.kind === 'wrong' }"
+                autocomplete="current-password"
+                :disabled="locked"
+              />
+            </div>
+            <p class="small mb-3">
+              <button
+                type="button"
+                class="btn btn-link btn-sm p-0 border-0 align-baseline"
+                :disabled="busy"
+                @click="sendLink"
+              >
+                {{ t("portalSignIn.forgot") }}
+              </button>
+            </p>
+            <button type="submit" class="btn btn-primary w-100" :disabled="busy || locked">
+              {{ t("portalSignIn.submit") }}
+            </button>
+            <div class="d-flex align-items-center gap-3 my-3 small text-body-secondary" aria-hidden="true">
+              <hr class="flex-grow-1 m-0" />
+              <span>{{ t("portalSignIn.or") }}</span>
+              <hr class="flex-grow-1 m-0" />
+            </div>
+            <button type="button" class="btn btn-outline-secondary w-100" :disabled="busy" @click="sendLink">
+              {{ t("portalSignIn.linkInstead") }}
+            </button>
+          </template>
+          <template v-else>
+            <button type="submit" class="btn btn-primary w-100" :disabled="busy">
+              {{ expired ? t("portalSignIn.sendNewLink") : t("portalSignIn.sendLink") }}
+            </button>
+            <div class="d-flex align-items-center gap-3 my-3 small text-body-secondary" aria-hidden="true">
+              <hr class="flex-grow-1 m-0" />
+              <span>{{ t("portalSignIn.or") }}</span>
+              <hr class="flex-grow-1 m-0" />
+            </div>
+            <button type="button" class="btn btn-outline-secondary w-100" @click="usePassword">
+              {{ t("portalSignIn.withPassword") }}
+            </button>
+            <p class="small text-body-secondary d-flex gap-2 mt-4 mb-0">
+              <i class="bi bi-info-circle flex-none mt-1" aria-hidden="true"></i>
+              <span>{{ t("portalSignIn.fromEmail") }}</span>
+            </p>
+          </template>
+        </form>
+      </div>
+    </div>
+  </BarePage>
+</template>

@@ -51,7 +51,7 @@ func (s *Service) Get(ctx context.Context, slug string) (*models.Customer, error
 // asks as each is typed, so that a second record is never begun. A name or
 // an email left empty is not looked for.
 func (s *Service) Check(ctx context.Context, name, email string, except uint64) ([]Clash, error) {
-	return clashes(ctx, s.db, utils.FoldName(name), emailKey(strings.TrimSpace(email)), except)
+	return clashes(ctx, s.db, utils.FoldName(name), utils.FoldEmail(strings.TrimSpace(email)), except)
 }
 
 // Add adds a customer, with nothing billed yet.

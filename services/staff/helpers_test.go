@@ -30,7 +30,7 @@ import (
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
-	"github.com/billcycle/billcycle/services/staff/password"
+	"github.com/billcycle/billcycle/services/password"
 	"github.com/billcycle/billcycle/testsupport"
 )
 
@@ -250,9 +250,9 @@ func whileFailing(t *testing.T, gdb *gorm.DB, f testsupport.Fault, call func() e
 // allTurnsTaken takes every turn to hash, as a burst of sign-ins would, so
 // that a request has to wait for one.
 func allTurnsTaken(s *Service) {
-	for len(s.hashing) < cap(s.hashing) {
-		s.hashing <- struct{}{}
-	}
+	full := make(chan struct{}, 1)
+	full <- struct{}{}
+	s.hasher = password.HasherOn(full)
 }
 
 // givenUp is the context of a request whose browser has already gone.
@@ -283,8 +283,8 @@ func givenUpAfterHashing(t *testing.T, s *Service, n int, call func(ctx context.
 	// Unbuffered, a turn is taken only as the test hands it over, and given
 	// back only as the test takes it back, so the request is given up between
 	// the two exactly. The service has its own turns back once call returns.
-	turns := s.hashing
-	s.hashing = make(chan struct{})
+	own, turns := s.hasher, make(chan struct{})
+	s.hasher = password.HasherOn(turns)
 	if n == 0 {
 		cancel()
 	}
@@ -292,7 +292,7 @@ func givenUpAfterHashing(t *testing.T, s *Service, n int, call func(ctx context.
 	go func() { done <- call(ctx) }()
 	for i := range n {
 		select {
-		case <-s.hashing:
+		case <-turns:
 		case err := <-done:
 			t.Fatalf("returned %v after %d turns to hash, want %d", err, i, n)
 		}
@@ -300,13 +300,13 @@ func givenUpAfterHashing(t *testing.T, s *Service, n int, call func(ctx context.
 			cancel()
 		}
 		select {
-		case s.hashing <- struct{}{}:
+		case turns <- struct{}{}:
 		case err := <-done:
 			t.Fatalf("returned %v holding a turn to hash", err)
 		}
 	}
 	err := <-done
-	s.hashing = turns
+	s.hasher = own
 	return err
 }
 

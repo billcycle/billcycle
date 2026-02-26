@@ -60,3 +60,23 @@ func TestSlug(t *testing.T) {
 		})
 	}
 }
+
+func TestFirstName(t *testing.T) {
+	tests := []struct {
+		name, in, want string
+	}{
+		{"two names", "Dana Whitlock", "Dana"},
+		{"a title", "Dr. Nora Fields", "Nora"},
+		{"a title alone", "Dr.", "Dr."},
+		{"one name", "Hannah", "Hannah"},
+		{"spaces", "  Sam   Ortiz ", "Sam"},
+		{"none", "  ", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := FirstName(tt.in); got != tt.want {
+				t.Fatalf("FirstName(%q) = %q, want %q", tt.in, got, tt.want)
+			}
+		})
+	}
+}

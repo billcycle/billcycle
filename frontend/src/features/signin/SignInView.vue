@@ -6,6 +6,7 @@ import { RouterLink, useRoute, useRouter } from "vue-router";
 
 import { ApiError, errorMessage, isRefusal } from "@/api/http";
 import BarePage from "@/components/BarePage.vue";
+import CustomersSignIn from "@/features/signin/components/CustomersSignIn.vue";
 import StaffSignInHead from "@/features/signin/components/StaffSignInHead.vue";
 import TemporaryExpired from "@/features/signin/components/TemporaryExpired.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
@@ -180,5 +181,6 @@ function back(): void {
         </form>
       </div>
     </div>
+    <CustomersSignIn />
   </BarePage>
 </template>

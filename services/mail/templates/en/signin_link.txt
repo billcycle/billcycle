@@ -1,0 +1,15 @@
+{{define "subject"}}Sign-in link{{end}}
+{{define "content"}}Your sign-in link
+
+{{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}
+
+Here is the link you asked for, to sign in to your {{or .Business.Name "BillCycle"}} billing account.
+
+Sign in:
+{{.Params.link}}
+
+It works once, within {{.Params.minutes}} minutes, on any device. If you did not ask for it, you can ignore this email: nobody can sign in without the link.
+
+Thank you,
+{{or .Business.Name "BillCycle"}}{{end}}
+{{define "why"}}Sent because a sign-in link was asked for at {{.Host}}.{{end}}

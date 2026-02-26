@@ -31,3 +31,13 @@ if (typeof window.matchMedia !== "function") {
       dispatchEvent: () => false,
     }) as MediaQueryList;
 }
+
+// jsdom draws nothing, so nothing in it has a size, and it has no ResizeObserver to say when a size changes. Here one
+// watches and never calls; a test about a size gives one for itself (StepsChart.spec.ts).
+if (typeof window.ResizeObserver !== "function") {
+  window.ResizeObserver = class {
+    observe(): void {}
+    unobserve(): void {}
+    disconnect(): void {}
+  };
+}

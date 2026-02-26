@@ -8,7 +8,6 @@
 
 export const en = {
   app: {
-    tagline: "Billing from quote to paid: invoices, payments, subscriptions and a portal for your customers.",
     skipToContent: "Skip to the content",
   },
   theme: {
@@ -37,6 +36,7 @@ export const en = {
     // Admin's: the people who run the business open invoices in admin, not from an email.
     bodyAdmin: "The address may be mistyped, or the page may have moved.",
     toAccount: "Go to your account",
+    signIn: "Sign in",
     toAdminHome: "Go to the home page",
   },
   // A page of admin the person's role does not open. Each role says what it allows, and what it does not
@@ -66,6 +66,9 @@ export const en = {
     wasDue: "Was due {date}, {n} days ago. | Was due {date}, {n} day ago. | Was due {date}, {n} days ago.",
     voided: "This invoice was voided, so nothing is owed on it.",
     safe: "This link opens this invoice only, so it is safe to forward to whoever pays.",
+    // After it: "To see your account, sign in.", the last words leading to the customers' sign-in.
+    account: "To see your account, {signIn}.",
+    accountSignIn: "sign in",
     pdf: "Download PDF",
     // A link that has run out: which invoice it opened, when it stopped, and where a fresh one would go, masked.
     expired: "This link has expired",
@@ -74,6 +77,7 @@ export const en = {
     // A link staff copied, which was sent to nobody: nobody can be emailed a fresh one.
     stillAsk: "The invoice is still there. Ask whoever gave you this link for a fresh one.",
     renew: "Email me a new link",
+    signInAll: "Sign in to see all your invoices",
     renewed: "Check your email",
     renewedBody: "A fresh link to invoice {number} is on its way to {address}. It works for 90 days.",
   },
@@ -147,6 +151,9 @@ export const en = {
     lockedRest:
       "Five wrong passwords were typed in a row. It unlocks by itself at {time}, or an Admin can unlock it now in Settings › Team.",
     forgot: "Forgot your password?",
+    // Under the card, for a customer at staff's door: "Paying an invoice? Customers sign in here."
+    customers: "Paying an invoice? {link}.",
+    customersLink: "Customers sign in here",
   },
   // Forgot your password?: the answer is the same whether or not there is such an account.
   forgot: {
@@ -186,6 +193,94 @@ export const en = {
     sentRest: "It works once, within {minutes} minutes.",
     again: "Send it again",
     back: "Back to sign-in",
+  },
+  // The customers' sign-in, on the site: a link emailed to them, or a password of their own. Asking for a link answers
+  // alike whether one was sent or not, so the page says nothing of who is a customer.
+  portalSignIn: {
+    title: "Sign in",
+    // Under the title: whose invoices. Paying joins it with payments.
+    lead: "to see your invoices from {business}.",
+    leadNoName: "to see your invoices.",
+    email: "Email",
+    emailPlaceholder: "you{'@'}company.example",
+    password: "Password",
+    sendLink: "Email me a sign-in link",
+    sendNewLink: "Email me a new link",
+    // Between two ways in.
+    or: "or",
+    withPassword: "Sign in with a password",
+    forgot: "Forgot it? Email me a sign-in link",
+    submit: "Sign in",
+    linkInstead: "Email me a sign-in link instead",
+    fromEmail: "Have an email with an invoice or a quote? Its link opens it without signing in.",
+    sentTitle: "Check your email",
+    // "If office@harborpine.example has an account with Fjord Works, a sign-in link is on its way. …", the address bold.
+    sentBody:
+      "If {email} has an account with {business}, a sign-in link is on its way. It works once, within {minutes} minutes, on any device.",
+    sentBodyNoName:
+      "If {email} has an account, a sign-in link is on its way. It works once, within {minutes} minutes, on any device.",
+    sentMore: "Nothing after a few minutes? Look in your spam folder, or send it again.",
+    sendAgain: "Send it again",
+    sentAgain: "Another link is on its way.",
+    otherEmail: "Use a different email",
+    expiredLead: "That sign-in link has expired.",
+    expiredRest: "A link works once, within 15 minutes of being sent. Send yourself a new one.",
+    wrongLead: "That email and password do not match.",
+    wrongRest: "Check both, or email yourself a sign-in link.",
+    lockedLead: "The password is locked for now.",
+    lockedRest:
+      "Five wrong passwords were typed in a row. It unlocks by itself at {time}, and an emailed link works now.",
+    closedLead: "This account is closed.",
+    closedRest: "It can no longer be signed in to. Get in touch if that is a mistake.",
+    // The page a sign-in link opens, while it signs in, and when the link cannot be used for another reason.
+    signingIn: "Signing you in…",
+    linkProblem: "This sign-in link could not be used",
+    back: "Back to sign-in",
+  },
+  // The portal's frame: its bar, the account card and the places down the side.
+  portal: {
+    home: "Billing home",
+    billingFor: "Billing for {name}",
+    nav: "Your account",
+    overview: "Overview",
+    // The bar over a document opened from an email, to go from it to the account.
+    signIn: "Sign in",
+    signOut: "Sign out",
+    accountSince: "Account since {month}",
+    balanceDue: "Balance due",
+    // What is owed in currencies other than the customer's own, after the figure: "plus €800.00 and CA$650.00".
+    alsoOwed: "plus {amounts}",
+    openCount: "{n} invoices | {n} invoice | {n} invoices",
+    nextDue: "{invoices} · next due {day}",
+    overdueSince: "{invoices} · {n} overdue since {day}",
+    nothingToPay: "Nothing to pay. Thank you.",
+    balanceYear: "Your balance over the last year",
+    // What a step of the balance's chart says when it is pointed at.
+    stepTitle: "{day}: balance {amount}",
+  },
+  portalHome: {
+    title: "Overview",
+    hello: "Hello, {name}",
+    helloNoName: "Hello",
+    welcome: "Welcome, {name}",
+    welcomeNoName: "Welcome",
+    billsYou: "{customer} · {business} bills you here",
+    chartTitle: "Your balance over the last twelve months",
+    upAndDown: "Up when an invoice is sent, down when it is paid.",
+    nextDue: "The next is due {day}.",
+    overdueSince: "Overdue since {day}.",
+    allPaid: "All paid up: thank you.",
+    toPay: "To pay",
+    invoice: "Invoice",
+    for: "For",
+    due: "Due",
+    amount: "Amount",
+    noneToPay: "No invoices to pay.",
+    invoices: "Invoices",
+    noInvoices: "No invoices yet",
+    noInvoicesBody: "They show here as {business} sends them, and arrive by email too.",
+    noInvoicesBodyNoName: "They show here as they are sent, and arrive by email too.",
+    tryAgain: "Try again",
   },
   firstPassword: {
     title: "Choose your password",
@@ -1498,12 +1593,14 @@ export const en = {
       invoice: "Invoice",
       reminder: "Reminder",
       overdue: "Overdue reminder",
+      signin_link: "Sign-in link",
       password_reset: "Password reset",
     },
     // The Kind filter's reminders are both kinds, before the due date and after.
     kindsOffered: {
       invoice: "Invoices",
       reminders: "Reminders",
+      signin_links: "Sign-in links",
       password_reset: "Password resets",
     },
     when: "When",
@@ -1537,6 +1634,7 @@ export const en = {
       invoice: "An invoice could not be delivered.",
       reminder: "A reminder could not be delivered.",
       overdue: "A reminder could not be delivered.",
+      signin_link: "A sign-in link could not be delivered.",
       password_reset: "A password reset could not be delivered.",
     },
     failedKind: "An email could not be delivered.",
@@ -2058,7 +2156,7 @@ export const en = {
       },
       cleanup: {
         name: "Clean-up",
-        what: "Removes expired password reset links and sessions. Every hour.",
+        what: "Removes expired sign-in links, password reset links and sessions. Every hour.",
       },
       sending: {
         name: "Scheduled sends",

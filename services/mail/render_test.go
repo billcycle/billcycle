@@ -42,6 +42,8 @@ var samples = map[string]map[string]any{
 	TemplateInvoice:  invoiceSample(),
 	TemplateReminder: reminderSample(),
 	TemplateOverdue:  overdueSample(),
+	TemplateSignInLink: {"customer": "Harbor & Pine Dental", "first": "Dana", "minutes": 15,
+		"link": "https://billing.fjord.example/sign-in/link#bG9uZy1yYW5kb20tdG9rZW4"},
 }
 
 // reminderSample is a reminder's parameters: Harbor & Pine's invoice, three
@@ -204,6 +206,42 @@ func TestThePasswordResetEmail(t *testing.T) {
 	if !strings.Contains(sent.Text, "Sam Ortiz sent you this link") || !strings.Contains(sent.Text, "Ask Sam Ortiz why") ||
 		strings.Contains(sent.Text, "Somebody asked") {
 		t.Fatalf("sent by an Admin: %q", sent.Text)
+	}
+}
+
+// The sign-in link says it was asked for, works once within its minutes, and
+// may be ignored; and its foot says where it was asked for.
+func TestTheSignInLinkEmail(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	link := "https://billing.fjord.example/sign-in/link#bG9uZy1yYW5kb20tdG9rZW4"
+	got, err := r.Render("en", TemplateSignInLink, samples[TemplateSignInLink])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Subject != "Sign-in link" {
+		t.Fatalf("subject %q", got.Subject)
+	}
+	if !strings.Contains(got.Text, "\n"+link+"\n") || !strings.Contains(got.HTML, `href="`+link+`"`) {
+		t.Fatalf("no link in %q", got.Text)
+	}
+	for _, part := range []string{got.Text, got.HTML} {
+		for _, want := range []string{"Your sign-in link", "Hi Dana,", "Here is the link you asked for",
+			"your Fjord Works billing account", "It works once, within 15 minutes, on any device.",
+			"nobody can sign in without the link", "Sent because a sign-in link was asked for at billing.fjord.example."} {
+			if !strings.Contains(part, want) {
+				t.Fatalf("%q is not in %q", want, part)
+			}
+		}
+	}
+	// A contact with no name is greeted all the same.
+	params := maps.Clone(samples[TemplateSignInLink])
+	params["first"] = ""
+	nameless, err := r.Render("en", TemplateSignInLink, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(nameless.Text, "Hello,") || strings.Contains(nameless.Text, "Hi ,") {
+		t.Fatalf("with no name: %q", nameless.Text)
 	}
 }
 
