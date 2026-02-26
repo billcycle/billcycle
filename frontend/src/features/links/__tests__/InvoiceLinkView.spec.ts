@@ -37,6 +37,7 @@ async function open(answers: Answers, at = "/i/4-Hq2Lk7"): Promise<Router> {
     history: createMemoryHistory(),
     routes: [
       { path: "/", component: { template: "<p>front</p>" } },
+      { path: "/sign-in", name: "portal-signin", component: { template: "<p>Sign in</p>" } },
       { path: "/i/:token", name: "invoice-link", component: InvoiceLinkView },
       { path: "/:pathMatch(.*)*", name: "not-found", component: { template: "<p>Page not found</p>" } },
     ],
@@ -67,8 +68,12 @@ describe("an invoice opened from its email", () => {
     expect(pdf.attributes("href")).toBe("/api/v1/links/4-Hq2Lk7/pdf?download=1");
     expect(pdf.find(".bi-file-earmark-pdf").exists()).toBe(true);
     expect(box().get("p.mb-0").text()).toBe(
-      "This link opens this invoice only, so it is safe to forward to whoever pays.",
+      "This link opens this invoice only, so it is safe to forward to whoever pays. To see your account, sign in.",
     );
+    // Signing in, from the box or the bar, leads to the customer's account.
+    expect(box().get("p.mb-0 a").text()).toBe("sign in");
+    expect(box().get("p.mb-0 a").attributes("href")).toBe("/sign-in");
+    expect(wrapper!.get("header.bc-ptop a.btn").attributes("href")).toBe("/sign-in");
   });
 
   it("says in red how long ago an overdue invoice was due", async () => {
@@ -110,6 +115,10 @@ describe("an invoice opened from its email", () => {
     expect(said[1]).toBe(
       "The invoice is still there. We can email a fresh link to d•••a@harborpine.example, the address it was sent to.",
     );
+    // Signing in shows every invoice instead.
+    const signIn = wrapper!.get(".card .d-grid a.btn");
+    expect(signIn.text()).toBe("Sign in to see all your invoices");
+    expect(signIn.attributes("href")).toBe("/sign-in");
     await wrapper!.get(".card button").trigger("click");
     await flushPromises();
     expect(asked(fetchMock)).toContain(`POST ${LINK}/renewals`);
@@ -139,6 +148,7 @@ describe("an invoice opened from its email", () => {
       "The invoice is still there. Ask whoever gave you this link for a fresh one.",
     );
     expect(wrapper!.find(".card button").exists()).toBe(false);
+    expect(wrapper!.get(".card .d-grid a.btn").text()).toBe("Sign in to see all your invoices");
   });
 
   it("reads a refusal that does not say what it should as plainly as it can", async () => {

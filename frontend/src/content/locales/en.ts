@@ -66,6 +66,9 @@ export const en = {
     wasDue: "Was due {date}, {n} days ago. | Was due {date}, {n} day ago. | Was due {date}, {n} days ago.",
     voided: "This invoice was voided, so nothing is owed on it.",
     safe: "This link opens this invoice only, so it is safe to forward to whoever pays.",
+    // After it: "To see your account, sign in.", the last words leading to the customers' sign-in.
+    account: "To see your account, {signIn}.",
+    accountSignIn: "sign in",
     pdf: "Download PDF",
     // A link that has run out: which invoice it opened, when it stopped, and where a fresh one would go, masked.
     expired: "This link has expired",
@@ -74,6 +77,7 @@ export const en = {
     // A link staff copied, which was sent to nobody: nobody can be emailed a fresh one.
     stillAsk: "The invoice is still there. Ask whoever gave you this link for a fresh one.",
     renew: "Email me a new link",
+    signInAll: "Sign in to see all your invoices",
     renewed: "Check your email",
     renewedBody: "A fresh link to invoice {number} is on its way to {address}. It works for 90 days.",
   },
@@ -147,6 +151,9 @@ export const en = {
     lockedRest:
       "Five wrong passwords were typed in a row. It unlocks by itself at {time}, or an Admin can unlock it now in Settings › Team.",
     forgot: "Forgot your password?",
+    // Under the card, for a customer at staff's door: "Paying an invoice? Customers sign in here."
+    customers: "Paying an invoice? {link}.",
+    customersLink: "Customers sign in here",
   },
   // Forgot your password?: the answer is the same whether or not there is such an account.
   forgot: {
@@ -236,6 +243,8 @@ export const en = {
     billingFor: "Billing for {name}",
     nav: "Your account",
     overview: "Overview",
+    // The bar over a document opened from an email, to go from it to the account.
+    signIn: "Sign in",
     signOut: "Sign out",
     accountSince: "Account since {month}",
     balanceDue: "Balance due",

@@ -23,7 +23,10 @@ const larkspur: Business = {
 };
 
 const router = () =>
-  createRouter({ history: createMemoryHistory(), routes: [{ path: "/", component: { template: "<p/>" } }] });
+  createRouter({
+    history: createMemoryHistory(),
+    routes: ["/", "/sign-in"].map((path) => ({ path, component: { template: "<p/>" } })),
+  });
 
 // The line of a bare page's foot, once the server has answered what it knows of the business. The colour menu beside
 // it keeps its choices in the page, hidden until it opens, so its words are left out.
@@ -82,12 +85,13 @@ describe("the top of a bare page", () => {
     const wrapper = mount(BarePage, { slots: { default: "<p>card</p>" }, global: { plugins: [router()] } });
     await flushPromises();
     expect(wrapper.find("header").exists()).toBe(false);
+    expect(wrapper.find("a.btn").exists()).toBe(false);
     expect(wrapper.get(".bc-bare > a").attributes("href")).toBe("/");
     expect(wrapper.get(".bc-bare > a").attributes("aria-label")).toBe("BillCycle");
     expect(wrapper.get(".bc-bare").classes()).not.toContain("under-bar");
   });
 
-  it("is a bar with the logo and what the page is, on a document opened from an email", async () => {
+  it("is a bar with the logo, what the page is and Sign in, on a document opened from an email", async () => {
     fetchMock.mockResolvedValue(json(larkspur));
     useBusinessStore().init("/business");
     const wrapper = mount(BarePage, {
@@ -99,6 +103,9 @@ describe("the top of a bare page", () => {
     expect(wrapper.get("header.bc-ptop a").attributes("href")).toBe("/");
     expect(wrapper.get("header.bc-ptop a").attributes("aria-label")).toBe("BillCycle");
     expect(wrapper.get("header.bc-ptop .small").text()).toBe("Opened from your email link");
+    const signIn = wrapper.get("header.bc-ptop a.btn");
+    expect(signIn.text()).toBe("Sign in");
+    expect(signIn.attributes("href")).toBe("/sign-in");
     // The logo is on the bar alone, and the page sits under it, with its foot as ever.
     expect(wrapper.find(".bc-bare > a").exists()).toBe(false);
     expect(wrapper.get(".bc-bare").classes()).toEqual(expect.arrayContaining(["under-bar", "pt-4"]));

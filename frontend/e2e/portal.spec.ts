@@ -8,8 +8,9 @@ import { ADDRESS, ADMIN } from "./server";
 // in their email (the server's log, as a development server writes email), and opens it to their account. The link
 // works once: opened again, it says so with the address filled in, to send another in one click. The page answers alike
 // for an address nobody has, and a wrong password says only that the two do not match. Signed in, the overview says
-// what the customer owes once an invoice is sent them, and signing out leaves it. One server serves every test in both
-// browsers (e2e/global-setup.ts), so each test's customer has an address no other test uses.
+// what the customer owes once an invoice is sent them, and signing out leaves it. A customer who comes in at staff's
+// sign-in, or from an invoice's link, is shown the way to their own. One server serves every test in both browsers
+// (e2e/global-setup.ts), so each test's customer has an address no other test uses.
 
 // mine is an address no other test uses, in either browser, on a retry included.
 function mine(who: string): string {
@@ -182,4 +183,33 @@ test("a customer's overview says what they owe once an invoice is sent them, and
   await expect(page).toHaveURL("/sign-in");
   await page.goto("/");
   await expect(page).toHaveURL("/sign-in");
+});
+
+test("a customer at staff's sign-in, or on an invoice's link, is shown the way to their own sign-in", async ({
+  page,
+}) => {
+  // At staff's door, under the card.
+  await page.goto("/admin/");
+  await page.getByRole("link", { name: "Customers sign in here" }).click();
+  await expect(page).toHaveURL("/sign-in");
+  await expect(page.getByRole("heading", { level: 1, name: "Sign in" })).toBeVisible();
+
+  // On an invoice opened from its email: by the line under what is owed, and by the bar's Sign in.
+  const email = mine("doors");
+  const slug = await addCustomer(
+    `Harbor & Pine Dental ${test.info().project.name} ${test.info().workerIndex} doors`,
+    email,
+  );
+  await sendInvoice(slug, email, "Website care, December", 50_000);
+  const link = new RegExp(`${ADDRESS.replaceAll(".", "\\.")}/i/[A-Za-z0-9_-]+`).exec((await newEmail(email)).text)?.[0];
+  expect(link, `a link in the email to ${email}`).toBeTruthy();
+  await page.goto(link!);
+  const box = page.locator(".card").filter({ hasText: "Amount due" });
+  await expect(box).toContainText("To see your account, sign in.");
+  await box.getByRole("link", { name: "sign in" }).click();
+  await expect(page).toHaveURL("/sign-in");
+  await page.goBack();
+  await page.getByRole("banner").getByRole("link", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL("/sign-in");
+  await expect(page.getByRole("heading", { level: 1, name: "Sign in" })).toBeVisible();
 });
