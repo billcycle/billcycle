@@ -9,9 +9,11 @@ import { onScopeDispose, ref } from "vue";
 import { ApiError, call, onUnauthorized } from "@/api/http";
 
 // PortalPerson is who is signed in: the customer's contact, until people of their own come with the People page
-// (api/v1/portal/session, PersonResponse).
+// (api/v1/portal/session, PersonResponse). first_name is what the portal calls them, by the rule the emails follow, and
+// "" when no contact is named.
 export interface PortalPerson {
   name: string;
+  first_name: string;
   email: string;
 }
 

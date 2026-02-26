@@ -20,6 +20,7 @@ import (
 
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/services/portal"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // Handler serves the portal's sign-in.
@@ -53,10 +54,13 @@ type signInRequest struct {
 }
 
 // PersonResponse is who is signed in: the customer's contact, until people
-// of their own come with the People page.
+// of their own come with the People page. FirstName is what the portal calls
+// them, worked out here by the one rule the emails follow, "" when no
+// contact is named.
 type PersonResponse struct {
-	Name  string `json:"name"`
-	Email string `json:"email"`
+	Name      string `json:"name"`
+	FirstName string `json:"first_name"`
+	Email     string `json:"email"`
 }
 
 // CustomerResponse is the customer they are signed in for, as the portal's
@@ -79,7 +83,7 @@ type sessionResponse struct {
 func newSessionResponse(p *portal.Principal) sessionResponse {
 	c := p.Customer
 	return sessionResponse{
-		Person:   PersonResponse{Name: c.Contact, Email: c.Email},
+		Person:   PersonResponse{Name: c.Contact, FirstName: utils.FirstName(c.Contact), Email: c.Email},
 		Customer: CustomerResponse{Name: c.Name, Since: c.Since, Currency: c.Currency, Language: c.Language},
 	}
 }

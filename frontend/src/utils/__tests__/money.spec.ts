@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from "vitest";
 
-import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
+import { currencySymbol, money, moneyShort, moneyTyped, parseMoney } from "@/utils/money";
 
 // A French amount is spaced with narrow no-break spaces, which are compared as plain ones.
 const plain = (s: string): string => s.replace(/[\u202f\u00a0]/g, " ");
@@ -23,6 +23,20 @@ describe("money as the pages write it", () => {
     ["euros, to a French reader", "EUR", "fr-FR", "€"],
   ])("gives the sign of %s", (_, currency, locale, want) => {
     expect(currencySymbol(currency, locale)).toBe(want);
+  });
+});
+
+describe("money written short, on a chart's axis", () => {
+  it.each([
+    ["nothing", 0, "USD", "en-US", "$0"],
+    ["hundreds", 95000, "USD", "en-US", "$950"],
+    ["thousands, with a small k", 200000, "USD", "en-US", "$2k"],
+    ["a thousand and a quarter", 125000, "USD", "en-US", "$1.3k"],
+    ["millions", 120000000, "USD", "en-US", "$1.2M"],
+    ["yen, which have no minor units", 50000, "JPY", "en-US", "¥50k"],
+    ["Canadian dollars, to an American reader", 1950000, "CAD", "en-US", "CA$20k"],
+  ])("writes %s", (_, minor, currency, locale, want) => {
+    expect(moneyShort(minor, currency, locale)).toBe(want);
   });
 });
 

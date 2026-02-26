@@ -400,6 +400,119 @@ main:focus {
   }
 }
 
+// ---- portal, layout B: a bar across the top, the account card and the places down the left, the page beside them,
+// and a foot. Below 992px it is one column, and the places are a row that scrolls under the card.
+.bc-pbar {
+  border-bottom: 1px solid var(--bs-border-color);
+  background: var(--bc-surface);
+}
+.bc-pbar .bc-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 1240px;
+  min-height: 56px;
+}
+.bc-pgrid {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 24px 24px 56px;
+}
+.bc-pside {
+  display: grid;
+  gap: 14px;
+}
+.bc-acard .card-body {
+  padding: 20px;
+}
+.bc-acard .bc-figure {
+  font-size: 2.125rem;
+}
+.bc-acard-wave {
+  display: block;
+  width: 100%;
+  height: 34px;
+  margin: 14px 0 4px;
+}
+.bc-snav {
+  display: grid;
+  gap: 2px;
+}
+.bc-snav a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: $border-radius;
+  color: var(--bs-body-color);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  white-space: nowrap;
+  text-decoration: none;
+}
+.bc-snav a:hover {
+  background: var(--bc-hover);
+}
+.bc-snav a[aria-current="page"] {
+  background: var(--bc-accent-wash);
+  color: var(--bc-accent);
+  font-weight: 600;
+}
+.bc-snav a .bi {
+  color: var(--bs-secondary-color);
+}
+.bc-snav a[aria-current="page"] .bi {
+  color: var(--bc-accent);
+}
+.bc-snav a .badge {
+  margin-left: auto;
+}
+.bc-snav hr {
+  margin: 6px 12px;
+}
+.bc-pfoot {
+  border-top: 1px solid var(--bs-border-color);
+  padding: 22px 0 28px;
+  color: var(--bs-secondary-color);
+  font-size: 0.8125rem;
+}
+.bc-pfoot .bc-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  max-width: 1240px;
+}
+@include media-breakpoint-down(lg) {
+  .bc-pgrid {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 16px 14px 40px;
+    gap: 16px;
+  }
+  .bc-snav {
+    display: flex;
+    gap: 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .bc-snav hr {
+    display: none;
+  }
+  .bc-snav a {
+    border: 1px solid var(--bs-border-color);
+    background: var(--bc-surface);
+    font-size: 0.875rem;
+  }
+  .bc-snav a .badge {
+    margin-left: 4px;
+  }
+}
+
 // ---- the page's notices: at its top right, under the bar
 .bc-toasts {
   position: fixed;

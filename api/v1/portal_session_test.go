@@ -29,8 +29,9 @@ import (
 // portalSessionBody is who is signed in to the portal.
 type portalSessionBody struct {
 	Person struct {
-		Name  string `json:"name"`
-		Email string `json:"email"`
+		Name      string `json:"name"`
+		FirstName string `json:"first_name"`
+		Email     string `json:"email"`
 	} `json:"person"`
 	Customer struct {
 		Name     string `json:"name"`
@@ -143,7 +144,7 @@ func TestSigningInToThePortal(t *testing.T) {
 		t.Fatalf("cookie %+v", cookie)
 	}
 	who := decode[portalSessionBody](t, rec)
-	if who.Person.Name != "Dana Whitfield" || who.Person.Email != "billing@harborpine.example" ||
+	if who.Person.Name != "Dana Whitfield" || who.Person.FirstName != "Dana" || who.Person.Email != "billing@harborpine.example" ||
 		who.Customer.Name != "Harbor & Pine Dental" || who.Customer.Since != hp.Since || who.Customer.Currency != "USD" ||
 		who.Customer.Language != "en" {
 		t.Fatalf("signed in: %s", rec.Body)

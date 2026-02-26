@@ -11,6 +11,16 @@ export function money(minor: number, currency: string, locale: string): string {
   return format.format(minor / 10 ** digits(format));
 }
 
+// moneyShort is an amount in minor units written short, as a chart's axis writes it: $950, $1.3k, $20k, $1.2M. A
+// thousand is a small k, as the drawings write it, where the reader's language writes a capital K.
+// The places come from the currency written in full, as written short it rounds to none.
+export function moneyShort(minor: number, currency: string, locale: string): string {
+  const places = digits(new Intl.NumberFormat(locale, { style: "currency", currency }));
+  return new Intl.NumberFormat(locale, { style: "currency", currency, notation: "compact" })
+    .format(minor / 10 ** places)
+    .replace(/(\d)K/, "$1k");
+}
+
 // currencySymbol is the sign an amount in the currency is written with for the reader's language, as a price field
 // shows it before the amount: $ for the dollar to an American reader, CA$ for the Canadian dollar.
 export function currencySymbol(currency: string, locale: string): string {

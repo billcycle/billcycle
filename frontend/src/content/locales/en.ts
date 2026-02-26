@@ -8,7 +8,6 @@
 
 export const en = {
   app: {
-    tagline: "Billing from quote to paid: invoices, payments, subscriptions and a portal for your customers.",
     skipToContent: "Skip to the content",
   },
   theme: {
@@ -230,6 +229,49 @@ export const en = {
     signingIn: "Signing you in…",
     linkProblem: "This sign-in link could not be used",
     back: "Back to sign-in",
+  },
+  // The portal's frame: its bar, the account card and the places down the side.
+  portal: {
+    home: "Billing home",
+    billingFor: "Billing for {name}",
+    nav: "Your account",
+    overview: "Overview",
+    signOut: "Sign out",
+    accountSince: "Account since {month}",
+    balanceDue: "Balance due",
+    // What is owed in currencies other than the customer's own, after the figure: "plus €800.00 and CA$650.00".
+    alsoOwed: "plus {amounts}",
+    openCount: "{n} invoices | {n} invoice | {n} invoices",
+    nextDue: "{invoices} · next due {day}",
+    overdueSince: "{invoices} · {n} overdue since {day}",
+    nothingToPay: "Nothing to pay. Thank you.",
+    balanceYear: "Your balance over the last year",
+    // What a step of the balance's chart says when it is pointed at.
+    stepTitle: "{day}: balance {amount}",
+  },
+  portalHome: {
+    title: "Overview",
+    hello: "Hello, {name}",
+    helloNoName: "Hello",
+    welcome: "Welcome, {name}",
+    welcomeNoName: "Welcome",
+    billsYou: "{customer} · {business} bills you here",
+    chartTitle: "Your balance over the last twelve months",
+    upAndDown: "Up when an invoice is sent, down when it is paid.",
+    nextDue: "The next is due {day}.",
+    overdueSince: "Overdue since {day}.",
+    allPaid: "All paid up: thank you.",
+    toPay: "To pay",
+    invoice: "Invoice",
+    for: "For",
+    due: "Due",
+    amount: "Amount",
+    noneToPay: "No invoices to pay.",
+    invoices: "Invoices",
+    noInvoices: "No invoices yet",
+    noInvoicesBody: "They show here as {business} sends them, and arrive by email too.",
+    noInvoicesBodyNoName: "They show here as they are sent, and arrive by email too.",
+    tryAgain: "Try again",
   },
   firstPassword: {
     title: "Choose your password",
