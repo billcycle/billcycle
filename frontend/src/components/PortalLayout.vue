@@ -18,8 +18,8 @@ import { usePortalSessionStore } from "@/stores/portalSession";
 // business and the colour mode. Below 992px it is one column: the card, the places as a row that scrolls, then the
 // page.
 //
-// The places are those built: Invoices joins Overview with its count, and Company details, Signing in and Emails join
-// under a rule and in the account menu, each with its page. The menu has who is signed in and Sign out, which the
+// The places are those built: Overview, and Invoices with how many there are to pay, which is the place an invoice's own
+// page is in. Company details, Signing in and Emails join under a rule and in the account menu, each with its page. The menu has who is signed in and Sign out, which the
 // drawing defines but never draws open. The foot's Language waits for a second language to choose.
 const session = usePortalSessionStore();
 const account = usePortalAccountStore();
@@ -34,6 +34,10 @@ onMounted(() => {
   void account.load();
   void business.load();
 });
+
+// How many invoices there are to pay, beside Invoices, while there are any.
+const toPay = computed(() => account.overview?.open.length ?? 0);
+const onInvoices = computed(() => route.name === "portal-invoices" || route.name === "portal-invoice");
 
 // Who the bar names: the contact, or their address when the customer names no contact.
 const who = computed(() => session.me?.person.name || session.me?.person.email || "");
@@ -103,6 +107,13 @@ function signOut(): void {
         <nav class="bc-snav" :aria-label="t('portal.nav')">
           <RouterLink :to="{ name: 'portal-home' }">
             <i class="bi bi-house" aria-hidden="true"></i><span>{{ t("portal.overview") }}</span>
+          </RouterLink>
+          <RouterLink :to="{ name: 'portal-invoices' }" :aria-current="onInvoices ? 'page' : undefined">
+            <i class="bi bi-receipt" aria-hidden="true"></i><span>{{ t("portal.invoices") }}</span>
+            <span v-if="toPay > 0" class="badge rounded-pill text-bg-primary"
+              ><span aria-hidden="true">{{ toPay }}</span
+              ><span class="visually-hidden">{{ t("portal.toPay", { n: toPay }) }}</span></span
+            >
           </RouterLink>
         </nav>
       </aside>

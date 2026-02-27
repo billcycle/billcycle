@@ -16,6 +16,7 @@ package links
 import (
 	"github.com/gin-gonic/gin"
 
+	"github.com/billcycle/billcycle/api/v1/sheet"
 	"github.com/billcycle/billcycle/middlewares/response"
 )
 
@@ -26,5 +27,5 @@ func (h *Handler) getLink(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, newOpenedResponse(o, h.invoices.Today()))
+	response.OK(c, sheet.NewInvoice(o, h.invoices.Today()))
 }

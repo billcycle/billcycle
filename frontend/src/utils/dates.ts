@@ -108,6 +108,15 @@ export function calendarDay(day: string, now = new Date()): string {
   }).format(new Date(year!, month! - 1, date!));
 }
 
+// dayAndYear is a day the server sends as a date alone ("2026-11-18") as a short date with its year, this year's too:
+// "Nov 18, 2026". It is how the portal says when an invoice was sent, which the year makes plain at a glance.
+export function dayAndYear(day: string): string {
+  const [year, month, date] = day.split("-").map(Number);
+  return new Intl.DateTimeFormat(locale(), { month: "short", day: "numeric", year: "numeric" }).format(
+    new Date(year!, month! - 1, date!),
+  );
+}
+
 // addDays is the day n days after a day the server sends as a date alone ("2026-12-08"), written the same way: the day
 // an invoice dated then falls due on terms of n days. It is counted on the calendar alone, so that no time zone or
 // change of the clocks can move it.

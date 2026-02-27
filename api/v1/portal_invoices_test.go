@@ -1,0 +1,141 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package v1_test
+
+import (
+	"bytes"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/testsupport"
+)
+
+// portalInvoiceBody is an invoice as the portal's page reads it.
+type portalInvoiceBody struct {
+	sheetBody
+	SentOn string `json:"sent_on"`
+}
+
+// harborPineSignedIn is Harbor & Pine Dental, added by sam, with its contact
+// signed in to the portal, as the cookie it set.
+func (a *api) harborPineSignedIn(sam *http.Cookie) *http.Cookie {
+	a.t.Helper()
+	expect(a.t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/customers", cookie: sam, body: harborPine()}),
+		http.StatusCreated, "")
+	var hp models.Customer
+	if err := a.db.Where("slug = ?", "harbor-pine-dental").First(&hp).Error; err != nil {
+		a.t.Fatal(err)
+	}
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/portal/sessions",
+		body: map[string]string{"token": a.askForLink(hp.ID, "billing@harborpine.example")}})
+	expect(a.t, rec, http.StatusCreated, "")
+	return portalCookie(rec)
+}
+
+// A signed-in customer opens an invoice sent to them, as its link would show
+// it, with the day it was sent; its PDF; and their statement.
+func TestThePortalsInvoices(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	cookie := a.kestrelSignedIn()
+	sent := sentDraft(t, a, sam)
+
+	rec := a.do(request{method: http.MethodGet, path: "/api/v1/portal/invoices/" + sent.Number, cookie: cookie})
+	expect(t, rec, http.StatusOK, "")
+	got := decode[portalInvoiceBody](t, rec)
+	at, err := time.Parse(time.RFC3339Nano, *sent.SentAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The business is in UTC, as a new one is.
+	if got.Number != sent.Number || got.Status != "due" || got.Title != "Website redesign" || got.Total != sent.Total ||
+		got.DueOn != sent.DueOn || len(got.Lines) != len(sent.Lines) || got.Lines[0].Product != "" ||
+		got.SentAs.Customer.Name != "Kestrel Law" || got.SentOn != at.UTC().Format(time.DateOnly) || got.Today == "" {
+		t.Fatalf("the invoice: %s", rec.Body)
+	}
+
+	name := sent.Number + " Kestrel Law.pdf"
+	for _, c := range []struct {
+		path, kind, name string
+	}{
+		{"/api/v1/portal/invoices/" + sent.Number + "/pdf", "inline", name},
+		{"/api/v1/portal/invoices/" + sent.Number + "/pdf?download=1", "attachment", name},
+		{"/api/v1/portal/statement", "inline", ""},
+		{"/api/v1/portal/statement?download=1", "attachment", ""},
+	} {
+		rec := a.do(request{method: http.MethodGet, path: c.path, cookie: cookie})
+		expect(t, rec, http.StatusOK, "")
+		h := rec.Header()
+		if h.Get("Content-Type") != "application/pdf" || h.Get("Cache-Control") != "no-store" ||
+			!strings.HasPrefix(h.Get("Content-Disposition"), c.kind+`; filename="`+c.name) ||
+			!bytes.HasPrefix(rec.Body.Bytes(), []byte("%PDF-")) {
+			t.Errorf("%s: %v, starting %q", c.path, h, rec.Body.Bytes()[:min(8, rec.Body.Len())])
+		}
+	}
+}
+
+// Only a customer signed in opens anything, and only an invoice sent to them
+// that is not void: another's, a number nobody has and a void one are not
+// found alike.
+func TestThePortalsInvoicesRefused(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	kestrel := a.kestrelSignedIn()
+	harbor := a.harborPineSignedIn(sam)
+	sent := sentDraft(t, a, sam)
+	page := "/api/v1/portal/invoices/" + sent.Number
+	tests := []struct {
+		name   string
+		cookie *http.Cookie
+		path   string
+		status int
+		code   string
+	}{
+		{"nobody opens one", nil, page, http.StatusUnauthorized, "unauthorized"},
+		{"nobody opens its PDF", nil, page + "/pdf", http.StatusUnauthorized, "unauthorized"},
+		{"nobody opens a statement", nil, "/api/v1/portal/statement", http.StatusUnauthorized, "unauthorized"},
+		{"staff open one", sam, page, http.StatusUnauthorized, "unauthorized"},
+		{"another customer opens it", harbor, page, http.StatusNotFound, "not_found"},
+		{"another customer opens its PDF", harbor, page + "/pdf", http.StatusNotFound, "not_found"},
+		{"a number nobody has", kestrel, "/api/v1/portal/invoices/INV-1999-0001", http.StatusNotFound, "not_found"},
+	}
+	for _, c := range tests {
+		t.Run(c.name, func(t *testing.T) {
+			expect(t, a.do(request{method: http.MethodGet, path: c.path, cookie: c.cookie}), c.status, c.code)
+		})
+	}
+
+	expect(t, a.do(request{method: http.MethodPut, path: "/api/v1/admin/invoices/" + sent.Number + "/void", cookie: sam,
+		body: map[string]any{"reason": "Billed twice.", "confirm": sent.Number}}), http.StatusOK, "")
+	expect(t, a.do(request{method: http.MethodGet, path: page, cookie: kestrel}), http.StatusNotFound, "not_found")
+	expect(t, a.do(request{method: http.MethodGet, path: page + "/pdf", cookie: kestrel}), http.StatusNotFound, "not_found")
+}
+
+// The portal's invoice, its PDF and the statement, when the database fails,
+// answer 500, and say nothing of why.
+func TestThePortalsInvoicesWhenTheDatabaseFails(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	cookie := a.kestrelSignedIn()
+	sent := sentDraft(t, a, sam)
+	testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Query, Table: "invoices"})
+	for _, path := range []string{
+		"/api/v1/portal/invoices/" + sent.Number, "/api/v1/portal/invoices/" + sent.Number + "/pdf", "/api/v1/portal/statement",
+	} {
+		failed(t, a.do(request{method: http.MethodGet, path: path, cookie: cookie}))
+	}
+}

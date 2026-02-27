@@ -243,6 +243,9 @@ export const en = {
     billingFor: "Billing for {name}",
     nav: "Your account",
     overview: "Overview",
+    invoices: "Invoices",
+    // Beside Invoices in the places, as a screen reader hears the count: "2 to pay".
+    toPay: "{n} to pay",
     // The bar over a document opened from an email, to go from it to the account.
     signIn: "Sign in",
     signOut: "Sign out",
@@ -257,6 +260,16 @@ export const en = {
     balanceYear: "Your balance over the last year",
     // What a step of the balance's chart says when it is pointed at.
     stepTitle: "{day}: balance {amount}",
+    // The invoices to pay, as the overview and the invoices page list them.
+    invoice: "Invoice",
+    for: "For",
+    due: "Due",
+    amount: "Amount",
+    // A customer not sent an invoice yet, on the overview and the invoices page.
+    noInvoices: "No invoices yet",
+    noInvoicesBody: "They show here as {business} sends them, and arrive by email too.",
+    noInvoicesBodyNoName: "They show here as they are sent, and arrive by email too.",
+    tryAgain: "Try again",
   },
   portalHome: {
     title: "Overview",
@@ -271,16 +284,40 @@ export const en = {
     overdueSince: "Overdue since {day}.",
     allPaid: "All paid up: thank you.",
     toPay: "To pay",
-    invoice: "Invoice",
-    for: "For",
-    due: "Due",
-    amount: "Amount",
+    allInvoices: "All invoices",
     noneToPay: "No invoices to pay.",
-    invoices: "Invoices",
-    noInvoices: "No invoices yet",
-    noInvoicesBody: "They show here as {business} sends them, and arrive by email too.",
-    noInvoicesBodyNoName: "They show here as they are sent, and arrive by email too.",
-    tryAgain: "Try again",
+  },
+  // Every invoice the customer has had: the ones to pay, the soonest due first, and a statement of the account.
+  portalInvoices: {
+    title: "Invoices",
+    // "$4,294.80 to pay · the next is due December 18, 2026"
+    sub: "{amount} to pay · the next is due {day}",
+    subOverdue: "{amount} to pay · overdue since {day}",
+    statement: "Statement",
+    find: "Find an invoice or amount",
+    toPay: "To pay",
+    // "2 invoices · $4,294.80"
+    count: "{n} invoices · {amount} | {n} invoice · {amount} | {n} invoices · {amount}",
+    noMatch: "No invoice to pay matches “{query}”.",
+  },
+  // One invoice as the customer sees it: what is owed and by when, the invoice as it was sent, and the others open.
+  portalInvoice: {
+    // The tab's title: "Invoice INV-2026-0406".
+    title: "Invoice {number}",
+    back: "Invoices",
+    // "Workstation replacements · sent Nov 18, 2026"
+    sub: "{title} · sent {day}",
+    subUntitled: "Sent {day}",
+    amountDue: "Amount due",
+    overdue: "Overdue",
+    // "Due December 18, 2026, in 12 days"; late, the days are counted: "Was due November 14, 2026, 22 days ago".
+    due: "Due {day}, {when}",
+    wasDue: "Was due {day}, {n} days ago | Was due {day}, {n} day ago | Was due {day}, {n} days ago",
+    pdf: "Download PDF",
+    alsoOpen: "Also open",
+    // "Patient portal integration, November · due Jan 2, 2027"
+    alsoDue: "{title} · due {day}",
+    alsoDueUntitled: "Due {day}",
   },
   firstPassword: {
     title: "Choose your password",

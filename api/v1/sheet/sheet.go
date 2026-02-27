@@ -12,9 +12,10 @@
 // limitations under the License.
 
 // Package sheet is what an invoice's sheet prints, in the shape each page
-// that draws one is sent it: admin's editor and invoice page, and the page an
-// invoice's link opens. The pages draw it with one component, so its shape is
-// written in one place, rather than once by each resource that sends it.
+// that draws one is sent it: admin's editor and invoice page, the page an
+// invoice's link opens, and the portal's invoice page. The pages draw it with
+// one component, so its shape is written in one place, rather than once by
+// each resource that sends it.
 package sheet
 
 import (
@@ -158,5 +159,41 @@ func NewSentAs(a *models.SentAs) SentAs {
 			AddressLine2: c.AddressLine2, City: c.City, Region: c.Region, Postcode: c.Postcode, Country: c.Country,
 		},
 		ShowRates: a.ShowRates, FootNote: a.FootNote, Language: a.Language,
+	}
+}
+
+// Invoice is a sent invoice as the pages that show it to its customer are
+// sent it, the page its link opens and the portal's: what the sheet prints,
+// and where it stands on Today, the business's day: due, overdue or void.
+// The amounts are in minor units of Currency. Its lines name no product,
+// which is the business's own word for what it sells.
+type Invoice struct {
+	Number    string `json:"number"`
+	Status    string `json:"status"`
+	Today     string `json:"today"`
+	Title     string `json:"title"`
+	IssuedOn  string `json:"issued_on"`
+	TermsDays int    `json:"terms_days"`
+	DueOn     string `json:"due_on"`
+	Currency  string `json:"currency"`
+	Note      string `json:"note"`
+	TermsText string `json:"terms_text"`
+	Lines     []Line `json:"lines"`
+	Taxes     []Tax  `json:"taxes"`
+	Subtotal  int64  `json:"subtotal"`
+	TaxTotal  int64  `json:"tax_total"`
+	Total     int64  `json:"total"`
+	SentAs    SentAs `json:"sent_as"`
+}
+
+// NewInvoice is o, a sent invoice, as its customer is shown it on today.
+// Every sent invoice has its number.
+func NewInvoice(o *invsvc.Opened, today string) Invoice {
+	inv := o.Invoice
+	return Invoice{
+		Number: *inv.Number, Status: inv.Standing(today), Today: today, Title: inv.Title, IssuedOn: inv.IssuedOn,
+		TermsDays: inv.TermsDays, DueOn: inv.DueOn, Currency: inv.Currency, Note: inv.Note, TermsText: inv.TermsText,
+		Lines: Lines(o.Lines, nil), Taxes: Taxes(o.Taxes), Subtotal: inv.Subtotal, TaxTotal: inv.TaxTotal,
+		Total: inv.Total, SentAs: NewSentAs(inv.SentAs),
 	}
 }

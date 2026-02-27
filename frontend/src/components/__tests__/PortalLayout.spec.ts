@@ -48,6 +48,7 @@ async function open(at: string, me: PortalSession | null = dana): Promise<Router
         children: [
           { path: "", name: "portal-home", component: Page },
           { path: "invoices", name: "portal-invoices", component: Page },
+          { path: "invoices/:number", name: "portal-invoice", component: Page },
         ],
       },
     ],
@@ -81,13 +82,28 @@ describe("the portal's frame", () => {
     });
   });
 
-  it("marks the place the page is in", async () => {
+  it("marks the place the page is in, an invoice's page being in Invoices", async () => {
     const router = await open("/");
-    const overview = wrapper!.get('nav[aria-label="Your account"] a');
-    expect(overview.text()).toBe("Overview");
-    expect(overview.attributes("aria-current")).toBe("page");
+    const [overview, invoices] = wrapper!.findAll('nav[aria-label="Your account"] a');
+    expect(overview!.text()).toBe("Overview");
+    expect(overview!.attributes("aria-current")).toBe("page");
+    expect(invoices!.attributes("aria-current")).toBeUndefined();
     await router.push("/invoices");
-    expect(overview.attributes("aria-current")).toBeUndefined();
+    expect(overview!.attributes("aria-current")).toBeUndefined();
+    expect(invoices!.attributes("aria-current")).toBe("page");
+    await router.push("/invoices/INV-2026-0406");
+    expect(invoices!.attributes("aria-current")).toBe("page");
+  });
+
+  it("counts the invoices to pay beside Invoices, while there are any", async () => {
+    await open("/");
+    const invoices = wrapper!.findAll('nav[aria-label="Your account"] a')[1]!;
+    expect(invoices.attributes("href")).toBe("/invoices");
+    expect(invoices.get(".badge [aria-hidden]").text()).toBe("2");
+    expect(invoices.get(".badge .visually-hidden").text()).toBe("2 to pay");
+    usePortalAccountStore().overview = { ...owing, open: [] };
+    await flushPromises();
+    expect(invoices.find(".badge").exists()).toBe(false);
   });
 
   it("names the contact by their address when the customer names none", async () => {

@@ -2,31 +2,31 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
+import { RouterLink } from "vue-router";
 
 import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
+import PortalInvoiceTable from "@/components/PortalInvoiceTable.vue";
 import StepsChart from "@/components/StepsChart.vue";
 import { useBusinessStore } from "@/stores/business";
 import { usePortalAccountStore } from "@/stores/portalAccount";
 import { usePortalSessionStore } from "@/stores/portalSession";
-import { calendarDay, fromToday, longDay } from "@/utils/dates";
-import { money } from "@/utils/money";
+import { longDay } from "@/utils/dates";
 
 // The customer's front page in the portal (the drawings' portal-home, layout B, where what they owe is in the account
 // card beside it): their balance over the last twelve months, as the mark draws it, and the invoices to pay, the
-// soonest due first. A customer who has not been sent an invoice yet is welcomed instead, with whose billing this is,
-// and told that their invoices will show here.
+// soonest due first, each opening the invoice, with All invoices. A customer who has not been sent an invoice yet is
+// welcomed instead, with whose billing this is, and told that their invoices will show here.
 //
 // The frame asks where the customer stands, for the card; this page shows the rest of the same answer, and, if the
 // server could not give it, says so with a way to ask again.
 //
 // What waits on later work is left out: Waiting for you (quotes), Subscription, Recent payments, Pay beside each
-// invoice, the getting-started card of a new customer (its four steps are about payments, subscriptions and people), and
-// All invoices, with the invoices' own page, which is also when a row opens its invoice.
+// invoice, and the getting-started card of a new customer (its four steps are about payments, subscriptions and people).
 const session = usePortalSessionStore();
 const account = usePortalAccountStore();
 const business = useBusinessStore();
-const { t, locale } = useI18n();
+const { t } = useI18n();
 
 const first = computed(() => session.me?.person.first_name ?? "");
 const customer = computed(() => session.me?.customer.name ?? "");
@@ -66,7 +66,7 @@ const outlook = computed(() => {
     <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
     <div class="flex-grow-1 min-w-0">{{ account.problem }}</div>
     <button type="button" class="btn btn-sm btn-outline-danger flex-none" @click="account.load()">
-      {{ t("portalHome.tryAgain") }}
+      {{ t("portal.tryAgain") }}
     </button>
   </div>
   <template v-else-if="overview?.invoiced">
@@ -86,49 +86,28 @@ const outlook = computed(() => {
         <div class="min-w-0">
           <h2>{{ t("portalHome.toPay") }}</h2>
         </div>
+        <div class="bc-acts">
+          <RouterLink :to="{ name: 'portal-invoices' }" class="btn btn-sm btn-outline-secondary">{{
+            t("portalHome.allInvoices")
+          }}</RouterLink>
+        </div>
       </div>
-      <div v-if="overview.open.length > 0" class="table-responsive">
-        <table class="table align-middle mb-0">
-          <thead>
-            <tr>
-              <th scope="col">{{ t("portalHome.invoice") }}</th>
-              <th scope="col" class="d-none d-md-table-cell">{{ t("portalHome.for") }}</th>
-              <th scope="col">{{ t("portalHome.due") }}</th>
-              <th scope="col" class="bc-money">{{ t("portalHome.amount") }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="invoice in overview.open" :key="invoice.number">
-              <td>
-                <span class="fw-semibold text-nowrap">{{ invoice.number }}</span>
-              </td>
-              <td class="d-none d-md-table-cell">{{ invoice.title }}</td>
-              <td>
-                <span class="bc-num">{{ calendarDay(invoice.due_on) }}</span>
-                <span class="bc-cell-sub" :class="{ 'text-danger': invoice.due_on < overview.today }">
-                  {{ fromToday(invoice.due_on, overview.today) }}
-                </span>
-              </td>
-              <td class="bc-money">{{ money(invoice.total, invoice.currency, locale) }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      <PortalInvoiceTable v-if="overview.open.length > 0" :invoices="overview.open" :today="overview.today" />
       <p v-else class="text-body-secondary m-0 p-3">{{ t("portalHome.noneToPay") }}</p>
     </div>
   </template>
   <div v-else-if="overview" class="card">
     <div class="card-header">
       <div class="min-w-0">
-        <h2>{{ t("portalHome.invoices") }}</h2>
+        <h2>{{ t("portal.invoices") }}</h2>
       </div>
     </div>
     <div class="card-body">
-      <EmptyState :title="t('portalHome.noInvoices')" :level="3">
+      <EmptyState :title="t('portal.noInvoices')" :level="3">
         {{
           business.facts?.name
-            ? t("portalHome.noInvoicesBody", { business: business.facts.name })
-            : t("portalHome.noInvoicesBodyNoName")
+            ? t("portal.noInvoicesBody", { business: business.facts.name })
+            : t("portal.noInvoicesBodyNoName")
         }}
       </EmptyState>
     </div>

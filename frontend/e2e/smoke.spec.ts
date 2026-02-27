@@ -75,25 +75,25 @@ test("the front page asks a customer to sign in, in the mode the system prefers 
 });
 
 test("an address that leads nowhere says so, with a way back", async ({ page }) => {
-  await page.goto("/invoices/INV-2026-9999");
+  await page.goto("/nowhere/at-all");
   await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
   await expect(page).toHaveTitle("Page not found · BillCycle");
   // The account, which for nobody signed in is its sign-in, and the sign-in itself.
   await page.getByRole("link", { name: "Go to your account" }).click();
   await expect(page).toHaveURL("/sign-in");
-  await page.goto("/invoices/INV-2026-9999");
+  await page.goto("/nowhere/at-all");
   await page.getByRole("link", { name: "Sign in" }).click();
   await expect(page).toHaveURL("/sign-in");
 
   // The logo leads to the front page as well.
-  await page.goto("/invoices/INV-2026-9999");
+  await page.goto("/nowhere/at-all");
   await page.getByRole("link", { name: "BillCycle" }).click();
   await expect(page).toHaveURL("/sign-in");
 });
 
 test("a bare page's foot says whose it is, and keeps the colour mode in one button", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light" });
-  await page.goto("/invoices/INV-2026-9999");
+  await page.goto("/nowhere/at-all");
   // The business's name and how to reach it, which no test gives, so which BillCycle this is instead.
   const foot = page.locator("footer.bc-bare-foot");
   await expect(foot.locator(":scope > span")).toHaveText(/^BillCycle \S+$/);
