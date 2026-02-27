@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter } from "vue-router";
 
 import { answer, asked } from "@/__tests__/answer";
 import { dana, fresh, late, owing, paid } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import EmptyState from "@/components/EmptyState.vue";
+import PortalInvoiceTable from "@/components/PortalInvoiceTable.vue";
 import StepsChart from "@/components/StepsChart.vue";
 import PortalHomeView from "@/features/portal-home/PortalHomeView.vue";
 import { useBusinessStore } from "@/stores/business";
@@ -25,12 +27,22 @@ afterEach(() => {
 
 const business = { name: "Fjord Works", email: "billing@fjord.example", phone: "(802) 555-0142", version: "1.0.0" };
 
+const Blank = { template: "<p>page</p>" };
+
 // open shows the overview to who is signed in, where their customer stands as the frame was told.
 function open(overview: PortalOverview | null, me: PortalSession = dana) {
   usePortalSessionStore().me = me;
   usePortalAccountStore().overview = overview;
   useBusinessStore().facts = business;
-  return mount(PortalHomeView);
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/", name: "portal-home", component: PortalHomeView },
+      { path: "/invoices", name: "portal-invoices", component: Blank },
+      { path: "/invoices/:number", name: "portal-invoice", component: Blank },
+    ],
+  });
+  return mount(PortalHomeView, { global: { plugins: [router] } });
 }
 
 // rows are the table's cells, each part of a cell (the due day, and how far off it is, on the line under it) apart.
@@ -62,6 +74,11 @@ describe("the customer's overview", () => {
     // What it is for is left out on a phone.
     expect(w.findAll("tbody tr td")[1]!.classes()).toEqual(["d-none", "d-md-table-cell"]);
     expect(w.find(".text-danger").exists()).toBe(false);
+    // The table is the invoices page's, and every invoice is one click away.
+    expect(w.getComponent(PortalInvoiceTable).props()).toMatchObject({ invoices: owing.open, today: owing.today });
+    const all = w.get(".card-header .bc-acts a");
+    expect(all.text()).toBe("All invoices");
+    expect(all.attributes("href")).toBe("/invoices");
   });
 
   it("says since when invoices are late, and marks how long ago each was due", () => {

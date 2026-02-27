@@ -1,0 +1,165 @@
+// SPDX-License-Identifier: Apache-2.0
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter, type Router } from "vue-router";
+
+import { answer, asked, type Answers } from "@/__tests__/answer";
+import { owing } from "@/__tests__/portal";
+import { json } from "@/__tests__/staff";
+import { openedInvoice } from "@/features/invoices/__tests__/invoices";
+import InvoiceSheet from "@/features/invoices/components/InvoiceSheet.vue";
+import type { PortalInvoice } from "@/features/portal-invoices/api";
+import PortalInvoiceView from "@/features/portal-invoices/PortalInvoiceView.vue";
+import { usePortalAccountStore } from "@/stores/portalAccount";
+import { useTitleStore } from "@/stores/title";
+
+const fetchMock = vi.fn<typeof fetch>();
+beforeEach(() => {
+  vi.stubGlobal("fetch", fetchMock);
+  vi.setSystemTime(new Date(2026, 11, 8, 9, 2));
+});
+let wrapper: VueWrapper | null = null;
+afterEach(() => {
+  wrapper?.unmount();
+  wrapper = null;
+  fetchMock.mockReset();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+const INVOICE = "/portal/invoices/INV-2026-0004";
+const Page = { template: "<p>page</p>" };
+
+// website is the invoice as the portal shows it, sent the day it is dated.
+const website = (more: Partial<PortalInvoice> = {}): PortalInvoice => ({
+  ...openedInvoice(),
+  sent_on: "2026-12-07",
+  ...more,
+});
+
+// The customer owes it and the overview's second invoice, as the frame was told.
+const open2 = {
+  number: "INV-2026-0004",
+  title: "Website care, December",
+  issued_on: "2026-12-07",
+  due_on: "2026-12-22",
+  currency: "USD",
+  total: 103869,
+};
+
+async function open(
+  answers: Answers,
+  at = "/invoices/INV-2026-0004",
+  others = [open2, owing.open[1]!],
+): Promise<Router> {
+  answer(fetchMock, answers);
+  usePortalAccountStore().overview = { ...owing, open: others };
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/invoices", name: "portal-invoices", component: Page },
+      { path: "/invoices/:number", name: "portal-invoice", component: PortalInvoiceView },
+      { path: "/:pathMatch(.*)*", name: "not-found", component: { template: "<p>Page not found</p>" } },
+    ],
+  });
+  await router.push(at);
+  wrapper = mount({ template: "<RouterView />" }, { global: { plugins: [router] } });
+  await flushPromises();
+  return router;
+}
+
+const box = () => wrapper!.get(".vstack > .card");
+
+describe("an invoice in the portal", () => {
+  it("is what is owed and by when, the invoice as it was sent, and the others open", async () => {
+    await open({ [`GET ${INVOICE}`]: website() });
+    expect(asked(fetchMock)).toEqual([`GET ${INVOICE}`]);
+    expect(useTitleStore().own).toBe("Invoice INV-2026-0004");
+    const back = wrapper!.get(".mb-2 a");
+    expect(back.text()).toBe("Invoices");
+    expect(back.attributes("href")).toBe("/invoices");
+    expect(wrapper!.get("h1 .text-nowrap").text()).toBe("INV-2026-0004");
+    expect(wrapper!.get("h1 .bc-badge").text()).toBe("Due");
+    expect(wrapper!.get("h1 .bc-badge").attributes("data-status")).toBe("due");
+    expect(wrapper!.get(".bc-head .bc-sub").text()).toBe("Website care, December · sent Dec 7, 2026");
+    expect(box().get(".bc-label").text()).toBe("Amount due");
+    expect(box().get(".bc-figure-plain").text()).toBe("$1,038.69");
+    expect(box().get("p").text()).toBe("Due December 22, 2026, in 2 weeks");
+    expect(box().get("p").classes()).toContain("text-body-secondary");
+    const pdf = box().get("a.btn");
+    expect(pdf.text()).toBe("Download PDF");
+    expect(pdf.attributes("href")).toBe("/api/v1/portal/invoices/INV-2026-0004/pdf?download=1");
+    expect(wrapper!.getComponent(InvoiceSheet).props()).toMatchObject({
+      invoice: website(),
+      business: website().sent_as.business,
+      customer: website().sent_as.customer,
+    });
+    // The other invoice open, which opens its own page; this one is not listed again.
+    const also = wrapper!.findAll(".card").at(-1)!;
+    expect(also.get(".card-header h2").text()).toBe("Also open");
+    expect(also.findAll("li")).toHaveLength(1);
+    expect(also.get("li a").text()).toBe("INV-2026-0435");
+    expect(also.get("li a").attributes("href")).toBe("/invoices/INV-2026-0435");
+    expect(also.get("li .small").text()).toBe("Patient portal integration, November · due Jan 2, 2027");
+    expect(also.get("li > span").text()).toBe("$1,957.50");
+  });
+
+  it("counts the days an overdue invoice is late, in red", async () => {
+    await open({ [`GET ${INVOICE}`]: website({ status: "overdue", due_on: "2026-11-19" }) });
+    expect(wrapper!.get("h1 .bc-badge").text()).toBe("Overdue");
+    expect(box().get(".bc-label").text()).toBe("Overdue");
+    expect(box().get(".bc-label").classes()).toContain("text-danger");
+    expect(box().get("p").text()).toBe("Was due November 19, 2026, 19 days ago");
+    expect(box().get("p").classes()).toEqual(expect.arrayContaining(["text-danger", "fw-semibold"]));
+  });
+
+  it("says a day late in the singular", async () => {
+    await open({ [`GET ${INVOICE}`]: website({ status: "overdue", due_on: "2026-12-07" }) });
+    expect(box().get("p").text()).toBe("Was due December 7, 2026, 1 day ago");
+  });
+
+  it("says when an invoice with no title was sent, and has no Also open when it is the only one open", async () => {
+    await open({ [`GET ${INVOICE}`]: website({ title: "" }) }, undefined, [open2]);
+    expect(wrapper!.get(".bc-head .bc-sub").text()).toBe("Sent Dec 7, 2026");
+    expect(wrapper!.text()).not.toContain("Also open");
+  });
+
+  it("names another invoice open by when it is due when it has no title", async () => {
+    await open({ [`GET ${INVOICE}`]: website() }, undefined, [open2, { ...owing.open[1]!, title: "" }]);
+    expect(wrapper!.get("li .small").text()).toBe("Due Jan 2, 2027");
+  });
+
+  it("reads the other invoice when Also open opens it", async () => {
+    const router = await open({
+      [`GET ${INVOICE}`]: website(),
+      "GET /portal/invoices/INV-2026-0435": website({ number: "INV-2026-0435", title: "Patient portal integration" }),
+    });
+    await router.push("/invoices/INV-2026-0435");
+    await flushPromises();
+    expect(asked(fetchMock)).toEqual([`GET ${INVOICE}`, "GET /portal/invoices/INV-2026-0435"]);
+    expect(wrapper!.get("h1 .text-nowrap").text()).toBe("INV-2026-0435");
+    expect(wrapper!.get("li a").text()).toBe("INV-2026-0004");
+  });
+
+  it("is the not-found page, at the address asked for, for an invoice the customer does not have", async () => {
+    const router = await open(
+      {
+        "GET /portal/invoices/INV-2026-9999": () =>
+          json({ error: "There is no such invoice.", code: "not_found" }, 404),
+      },
+      "/invoices/INV-2026-9999",
+    );
+    expect(router.currentRoute.value.name).toBe("not-found");
+    expect(router.currentRoute.value.fullPath).toBe("/invoices/INV-2026-9999");
+    expect(wrapper!.text()).toBe("Page not found");
+  });
+
+  it("says what went wrong when the invoice cannot be read", async () => {
+    await open({
+      [`GET ${INVOICE}`]: () => json({ error: "Something went wrong on the server.", code: "internal" }, 500),
+    });
+    expect(wrapper!.get('[role="alert"]').text()).toBe("Something went wrong on the server.");
+    expect(wrapper!.find("h1").exists()).toBe(false);
+    expect(wrapper!.get(".mb-2 a").text()).toBe("Invoices");
+  });
+});

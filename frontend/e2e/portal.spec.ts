@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
-import { expect, request, test, type APIRequestContext } from "@playwright/test";
+import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 
-import { newEmail } from "./mail";
+import { inbox, newEmail } from "./mail";
 import { ADDRESS, ADMIN } from "./server";
 
 // Signing in to the portal through the real server. A customer's contact asks for a link at the sign-in page, reads it
 // in their email (the server's log, as a development server writes email), and opens it to their account. The link
 // works once: opened again, it says so with the address filled in, to send another in one click. The page answers alike
 // for an address nobody has, and a wrong password says only that the two do not match. Signed in, the overview says
-// what the customer owes once an invoice is sent them, and signing out leaves it. A customer who comes in at staff's
+// what the customer owes once an invoice is sent them, and signing out leaves it; their invoices are listed, found, and
+// opened, each with its PDF, and the statement of their account is a click away. A customer who comes in at staff's
 // sign-in, or from an invoice's link, is shown the way to their own. One server serves every test in both browsers
 // (e2e/global-setup.ts), so each test's customer has an address no other test uses.
 
@@ -76,6 +77,16 @@ async function sendInvoice(customer: string, email: string, title: string, cents
   const { number } = (await sent.json()) as { number: string };
   await api.dispose();
   return number;
+}
+
+// signIn signs the customer whose contact is at email in to the portal, with a link emailed to them, as they would.
+async function signIn(page: Page, email: string): Promise<void> {
+  const seen = inbox(email).length;
+  const api = await request.newContext({ baseURL: ADDRESS });
+  expect((await api.post("/api/v1/portal/sign-in-links", { data: { email } })).status()).toBe(200);
+  await api.dispose();
+  await page.goto(signInLink((await newEmail(email, seen)).text));
+  await expect(page).toHaveURL("/");
 }
 
 // signInLink is the link to sign in in an email, which leads back to the server under test.
@@ -151,11 +162,7 @@ test("a customer's overview says what they owe once an invoice is sent them, and
   const email = mine("overview");
   const name = `Harbor & Pine Dental ${test.info().project.name} ${test.info().workerIndex} overview`;
   const slug = await addCustomer(name, email);
-  const api = await request.newContext({ baseURL: ADDRESS });
-  expect((await api.post("/api/v1/portal/sign-in-links", { data: { email } })).status()).toBe(200);
-  await api.dispose();
-  await page.goto(signInLink((await newEmail(email)).text));
-  await expect(page).toHaveURL("/");
+  await signIn(page, email);
 
   // Sent nothing yet, they are welcomed, and owe nothing.
   await expect(page.getByRole("heading", { level: 1, name: "Welcome, Dana" })).toBeVisible();
@@ -212,4 +219,63 @@ test("a customer at staff's sign-in, or on an invoice's link, is shown the way t
   await page.getByRole("banner").getByRole("link", { name: "Sign in", exact: true }).click();
   await expect(page).toHaveURL("/sign-in");
   await expect(page.getByRole("heading", { level: 1, name: "Sign in" })).toBeVisible();
+});
+
+test("a customer lists their invoices, finds one, opens it, and downloads it and their statement", async ({ page }) => {
+  const email = mine("invoices");
+  const slug = await addCustomer(
+    `Harbor & Pine Dental ${test.info().project.name} ${test.info().workerIndex} invoices`,
+    email,
+  );
+  await signIn(page, email);
+  const first = await sendInvoice(slug, email, "Workstation replacements", 233_730);
+  const second = await sendInvoice(slug, email, "Patient portal integration", 195_750);
+  await page.reload();
+
+  // From the overview, every invoice to pay, the soonest due first: both are due in 30 days, so the first sent leads.
+  await page.getByRole("link", { name: "All invoices" }).click();
+  await expect(page).toHaveURL("/invoices");
+  await expect(page.getByRole("heading", { level: 1, name: "Invoices" })).toBeVisible();
+  await expect(page.getByText("$4,294.80 to pay · the next is due")).toBeVisible();
+  const invoices = page.getByRole("navigation", { name: "Your account" }).getByRole("link", { name: /^Invoices/ });
+  await expect(invoices).toHaveAttribute("aria-current", "page");
+  await expect(invoices).toContainText("2 to pay");
+  const rows = page.locator("tbody tr");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText(first);
+
+  // The search finds one by its amount, written as it is shown.
+  const find = page.getByRole("searchbox", { name: "Find an invoice or amount" });
+  await find.fill("$1,957.50");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText(second);
+  await find.fill("");
+  await expect(rows).toHaveCount(2);
+
+  // The statement of the account is a PDF.
+  const statement = await page.request.get((await page.getByRole("link", { name: "Statement" }).getAttribute("href"))!);
+  expect(statement.status()).toBe(200);
+  expect(statement.headers()["content-type"]).toBe("application/pdf");
+
+  // A row opens its invoice: what is owed, the invoice as it was sent, its PDF, and the other one still open.
+  await page
+    .getByRole("row", { name: new RegExp(first) })
+    .getByRole("cell")
+    .nth(1)
+    .click();
+  await expect(page).toHaveURL(`/invoices/${first}`);
+  await expect(page.getByRole("heading", { level: 1 })).toContainText(first);
+  await expect(page.getByText("Amount due")).toBeVisible();
+  await expect(page.getByRole("article", { name: `Invoice ${first}` })).toContainText("Workstation replacements");
+  const pdf = await page.request.get((await page.getByRole("link", { name: "Download PDF" }).getAttribute("href"))!);
+  expect(pdf.status()).toBe(200);
+  expect(pdf.headers()["content-type"]).toBe("application/pdf");
+  expect((await pdf.body()).subarray(0, 5).toString()).toBe("%PDF-");
+  await page.getByRole("link", { name: second }).click();
+  await expect(page).toHaveURL(`/invoices/${second}`);
+  await expect(page.getByRole("heading", { level: 1 })).toContainText(second);
+
+  // An invoice that is not theirs is no page of theirs at all.
+  await page.goto("/invoices/INV-1999-0001");
+  await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
 });

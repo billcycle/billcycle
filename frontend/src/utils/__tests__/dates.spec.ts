@@ -5,6 +5,7 @@ import {
   addDays,
   calendarDay,
   dayAndTime,
+  dayAndYear,
   dayHeading,
   daysApart,
   fromToday,
@@ -47,6 +48,11 @@ describe("times as the pages write them", () => {
     expect(calendarDay("2026-12-20", now)).toBe("Dec 20");
     expect(calendarDay("2027-01-01", now)).toBe("Jan 1, 2027");
     expect(calendarDay("2025-12-31", now)).toBe("Dec 31, 2025");
+  });
+
+  it("say a day the server sends as a date alone with its year, this year's too", () => {
+    expect(dayAndYear("2026-11-18")).toBe("Nov 18, 2026");
+    expect(dayAndYear("2027-01-02")).toBe("Jan 2, 2027");
   });
 
   it("count days on from a day the server sends as a date alone, across months and years, wherever the browser is", () => {

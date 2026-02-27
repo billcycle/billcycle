@@ -17,6 +17,18 @@ export const routes: RouteRecordRaw[] = [
         component: () => import("@/features/portal-home/PortalHomeView.vue"),
         meta: { title: "portalHome.title" },
       },
+      {
+        path: "invoices",
+        name: "portal-invoices",
+        component: () => import("@/features/portal-invoices/PortalInvoicesView.vue"),
+        meta: { title: "portalInvoices.title" },
+      },
+      // An invoice's page titles itself with its number, once it has it.
+      {
+        path: "invoices/:number",
+        name: "portal-invoice",
+        component: () => import("@/features/portal-invoices/PortalInvoiceView.vue"),
+      },
     ],
   },
   // Signing in to it, with a link emailed or a password, and the page a link opens, with its token after the "#".
