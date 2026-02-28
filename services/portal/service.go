@@ -37,6 +37,7 @@ import (
 
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
 	billmail "github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/password"
 	"github.com/billcycle/billcycle/services/ratelimit"
@@ -152,6 +153,10 @@ type Principal struct {
 	// thirty days after signing in however often it was used.
 	Renewed bool
 }
+
+// Actor is who the trail says did what this principal does: the customer's
+// contact.
+func (p *Principal) Actor() audit.Actor { return audit.Contact(p.Customer) }
 
 // SignedIn is a new session and the token for its cookie.
 type SignedIn struct {

@@ -1,0 +1,218 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package customers
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/db"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/utils"
+)
+
+// What a customer's contact changes of their own company in the portal. Each
+// change is the contact's, recorded as theirs with the fields it changed, as
+// staff's form records its own, which is how staff are told of it. A change
+// shows on invoices sent after it: those already sent keep what they said.
+
+// Company is the portal's Company card: the company's name, its address but
+// for the country, which staff set, its tax ID and its phone.
+type Company struct {
+	Name    string
+	Address Address
+	TaxID   string
+	Phone   string
+}
+
+// ChangeCompany saves the Company card over the customer whose address name is
+// slug, as their contact, by, saves it. Their country stays as staff set it,
+// as the card has none, and nothing is written when nothing changed.
+//
+// A name another customer has is refused without saying whose it is: a
+// customer learns nothing of the business's other customers.
+func (s *Service) ChangeCompany(ctx context.Context, by audit.Actor, slug string, in Company) (*models.Customer, error) {
+	return s.changeOwn(ctx, by, slug, func(_ *gorm.DB, c *models.Customer) error {
+		name, err := text("name", in.Name, maxText, "Your company needs a name.")
+		if err != nil {
+			return err
+		}
+		taxID, err := text("tax_id", in.TaxID, maxShort, "")
+		if err != nil {
+			return err
+		}
+		phone, err := text("phone", in.Phone, maxShort, "")
+		if err != nil {
+			return err
+		}
+		typed := in.Address
+		typed.Country = c.Country
+		where, err := place(typed)
+		if err != nil {
+			return err
+		}
+		c.Name, c.NameKey, c.TaxID, c.Phone = name, utils.FoldName(name), taxID, phone
+		c.AddressLine1, c.AddressLine2, c.City = where.Line1, where.Line2, where.City
+		c.Region, c.Postcode = where.Region, where.Postcode
+		return nil
+	})
+}
+
+// AddRecipient adds email to the addresses the invoices of the customer whose
+// address name is slug go to, as their contact, by, adds it. An address they
+// go to already is refused, as is one past the most an invoice goes to.
+func (s *Service) AddRecipient(ctx context.Context, by audit.Actor, slug, email string) (*models.Customer, error) {
+	return s.changeOwn(ctx, by, slug, func(_ *gorm.DB, c *models.Customer) error {
+		e, err := address("email", email)
+		if err != nil {
+			return err
+		}
+		switch {
+		case e == "":
+			return invalid("email", "Type the address to add.")
+		case slices.ContainsFunc(c.SendTo, func(o string) bool { return strings.EqualFold(o, e) }):
+			return invalid("email", "Your invoices go to %s already.", e)
+		case len(c.SendTo) >= maxSendTo:
+			return invalid("email", "Invoices can go to %d addresses at most.", maxSendTo)
+		}
+		c.SendTo = append(c.SendTo, e)
+		return nil
+	})
+}
+
+// RemoveRecipient takes email off the addresses the invoices of the customer
+// whose address name is slug go to, as their contact, by, takes it off. An
+// address they do not go to is not found, and the last one stays, as
+// invoices go somewhere.
+func (s *Service) RemoveRecipient(ctx context.Context, by audit.Actor, slug, email string) (*models.Customer, error) {
+	return s.changeOwn(ctx, by, slug, func(_ *gorm.DB, c *models.Customer) error {
+		e := strings.TrimSpace(email)
+		i := slices.IndexFunc(c.SendTo, func(o string) bool { return strings.EqualFold(o, e) })
+		switch {
+		case i < 0:
+			return apierr.NotFound("Your invoices do not go to %s.", e)
+		case len(c.SendTo) == 1:
+			return apierr.Conflict("Invoices go to one address at least, so the last one stays.")
+		}
+		c.SendTo = slices.Delete(c.SendTo, i, i+1)
+		return nil
+	})
+}
+
+// ChooseCurrency bills the customer whose address name is slug in currency,
+// as their contact, by, chooses it: one of the currencies offered, when
+// Settings › General lets customers choose, and only before their first
+// invoice, as nothing already billed is converted.
+func (s *Service) ChooseCurrency(ctx context.Context, by audit.Actor, slug, currency string) (*models.Customer, error) {
+	return s.changeOwn(ctx, by, slug, func(tx *gorm.DB, c *models.Customer) error {
+		g := s.settings.Current().General
+		cur := utils.NormalizeCurrency(currency)
+		switch {
+		case cur == c.Currency:
+			return nil
+		case !g.CustomersChoose:
+			return invalid("currency", "%s bills everyone in %s.", g.BusinessName, g.Currency)
+		case !slices.Contains(g.Offered(), cur):
+			return invalid("currency", "%q is not one of the currencies offered.", strings.TrimSpace(currency))
+		}
+		was, err := billed(ctx, tx, c.ID)
+		if err != nil {
+			return err
+		}
+		if was {
+			return apierr.Conflict("You have been billed in %s since your first invoice, so it stays.", c.Currency)
+		}
+		c.Currency = cur
+		return nil
+	})
+}
+
+// Billed reports whether the customer with id has been sent an invoice, void
+// or not, after which the currency they are billed in stays.
+func (s *Service) Billed(ctx context.Context, id uint64) (bool, error) {
+	return billed(ctx, s.db, id)
+}
+
+func billed(ctx context.Context, q *gorm.DB, id uint64) (bool, error) {
+	var n int64
+	if err := q.WithContext(ctx).Model(&models.Invoice{}).Where("customer_id = ? AND number IS NOT NULL", id).
+		Count(&n).Error; err != nil {
+		return false, fmt.Errorf("find whether the customer was billed: %w", err)
+	}
+	return n > 0, nil
+}
+
+// changeOwn makes edit to the customer whose address name is slug, as their
+// contact, by, makes it in the portal: in a transaction that locks them,
+// recording the fields that changed as staff's form does, and writing
+// nothing when none did.
+func (s *Service) changeOwn(ctx context.Context, by audit.Actor, slug string,
+	edit func(tx *gorm.DB, c *models.Customer) error,
+) (*models.Customer, error) {
+	var c *models.Customer
+	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
+		var err error
+		if c, err = find(ctx, tx, slug, true); err != nil {
+			return err
+		}
+		before := *c
+		before.SendTo = slices.Clone(c.SendTo)
+		if err := edit(tx, c); err != nil {
+			return err
+		}
+		fields := changed(&before, c)
+		if len(fields) == 0 {
+			return nil
+		}
+		if c.NameKey != before.NameKey {
+			found, err := clashes(ctx, tx, c.NameKey, "", c.ID)
+			if err != nil {
+				return err
+			}
+			if len(found) > 0 {
+				return s.nameTaken()
+			}
+		}
+		now := s.now()
+		c.UpdatedAt = now
+		if err := tx.WithContext(ctx).Save(c).Error; err != nil {
+			if errors.Is(err, gorm.ErrDuplicatedKey) || db.IsDuplicateKey(err) {
+				return s.nameTaken()
+			}
+			return fmt.Errorf("change the customer: %w", err)
+		}
+		return audit.Record(ctx, tx, now, audit.Event{
+			Actor: by, Action: ActionChanged, Details: map[string]any{"name": c.Name, "fields": fields},
+			About: audit.Customer(c.ID),
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// nameTaken refuses a company name another customer has, as the portal says
+// it: without whose it is.
+func (s *Service) nameTaken() error {
+	return invalid("name", "That name cannot be used here. Ask %s to change it for you.",
+		s.settings.Current().General.BusinessName)
+}

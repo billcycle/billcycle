@@ -1,0 +1,334 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package customers_test
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/customers"
+	"github.com/billcycle/billcycle/testsupport"
+)
+
+// dana adds Harbor & Pine Dental with its contact, Dana Whitlock, at its
+// address in Maine.
+func (w *world) dana(t *testing.T) *models.Customer {
+	t.Helper()
+	in := harbor()
+	in.Contact = "Dana Whitlock"
+	in.Address = customers.Address{Line1: "88 Commercial Street", City: "Portland", Region: "ME", Postcode: "04101", Country: "US"}
+	return w.add(t, in)
+}
+
+// card is Harbor & Pine Dental's Company card as the portal sends it.
+func card() customers.Company {
+	return customers.Company{
+		Name: "Harbor & Pine Dental", TaxID: "47-2918360", Phone: "(207) 555-0186",
+		Address: customers.Address{Line1: "88 Commercial Street", Line2: "Suite 2", City: "Portland", Region: "ME", Postcode: "04101"},
+	}
+}
+
+// lastSaid is the newest entry's actor, action and details, as JSON.
+func (w *world) lastSaid(t *testing.T) string {
+	t.Helper()
+	all := w.entries(t)
+	e := all[len(all)-1]
+	var details map[string]any
+	if err := json.Unmarshal([]byte(e.Details), &details); err != nil {
+		t.Fatal(err)
+	}
+	var b strings.Builder
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(details); err != nil {
+		t.Fatal(err)
+	}
+	return fmt.Sprintf("%s %s %s %s", e.ActorKind, e.ActorName, e.Action, strings.TrimSpace(b.String()))
+}
+
+// The contact saves the Company card: what changed is kept, the country
+// stays as staff set it, and the trail says the contact changed which
+// fields; saved again unchanged, nothing is written.
+func TestChangeCompany(t *testing.T) {
+	w := newWorld(t, oneCurrency())
+	c := w.dana(t)
+	w.clock = now.Add(time.Hour)
+
+	in := card()
+	in.Name = "  Harbor &   Pine Dental "
+	in.Address.Country = "CA"
+	got, err := w.svc.ChangeCompany(t.Context(), audit.Contact(*c), c.Slug, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := w.stored(t, c.ID)
+	if kept.Name != "Harbor & Pine Dental" || kept.AddressLine2 != "Suite 2" || kept.Country != "US" || kept.Region != "ME" ||
+		kept.TaxID != "47-2918360" || kept.Phone != "(207) 555-0186" || !kept.UpdatedAt.Equal(w.clock) ||
+		got.TaxID != kept.TaxID {
+		t.Errorf("kept %+v", kept)
+	}
+	if said := w.lastSaid(t); said !=
+		`customer Dana Whitlock customers.changed {"fields":["phone","tax_id","address"],"name":"Harbor & Pine Dental"}` {
+		t.Errorf("the trail says %s", said)
+	}
+
+	entries := len(w.entries(t))
+	w.clock = now.Add(2 * time.Hour)
+	if _, err := w.svc.ChangeCompany(t.Context(), audit.Contact(*c), c.Slug, card()); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(w.entries(t)); n != entries || !w.stored(t, c.ID).UpdatedAt.Equal(now.Add(time.Hour)) {
+		t.Errorf("saved unchanged: %d entries, want %d", n, entries)
+	}
+
+	// A new name is kept, and named by the trail.
+	in = card()
+	in.Name = "Harbor & Pine Family Dental"
+	if _, err := w.svc.ChangeCompany(t.Context(), audit.Contact(*c), c.Slug, in); err != nil {
+		t.Fatal(err)
+	}
+	if said := w.lastSaid(t); said !=
+		`customer Dana Whitlock customers.changed {"fields":["name"],"name":"Harbor & Pine Family Dental"}` {
+		t.Errorf("renamed, the trail says %s", said)
+	}
+}
+
+// What the Company card cannot keep is refused under its field, and a name
+// another customer has is refused without saying whose it is.
+func TestChangeCompanyRefuses(t *testing.T) {
+	w := newWorld(t, oneCurrency())
+	c := w.dana(t)
+	w.add(t, customers.Input{Name: "Birchwood Books", Email: "hello@birchwood.example"})
+	long := strings.Repeat("x", 300)
+	tests := []struct {
+		name  string
+		edit  func(*customers.Company)
+		field string
+	}{
+		{"no name", func(in *customers.Company) { in.Name = "  " }, "name"},
+		{"a name too long", func(in *customers.Company) { in.Name = long }, "name"},
+		{"another customer's name", func(in *customers.Company) { in.Name = "birchwood books" }, "name"},
+		{"a tax ID too long", func(in *customers.Company) { in.TaxID = long }, "tax_id"},
+		{"a phone too long", func(in *customers.Company) { in.Phone = long }, "phone"},
+		{"a city too long", func(in *customers.Company) { in.Address.City = long }, "city"},
+	}
+	before := w.snapshot(t)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			in := card()
+			tc.edit(&in)
+			_, err := w.svc.ChangeCompany(t.Context(), audit.Contact(*c), c.Slug, in)
+			e, field := refusal(t, err)
+			if e.Code != apierr.CodeValidation || field != tc.field {
+				t.Errorf("refused as %s under %q, want %q", e.Code, field, tc.field)
+			}
+			if strings.Contains(e.Message, "Sam Ortiz") || strings.Contains(e.Message, "Birchwood") {
+				t.Errorf("the refusal says whose the name is: %q", e.Message)
+			}
+		})
+	}
+	if after := w.snapshot(t); after != before {
+		t.Errorf("a refusal changed what was there:\nbefore %s\nafter  %s", before, after)
+	}
+	_, err := w.svc.ChangeCompany(t.Context(), audit.Contact(*c), c.Slug, func() customers.Company {
+		in := card()
+		in.Name = "Birchwood Books"
+		return in
+	}())
+	if e, _ := refusal(t, err); e.Message != "That name cannot be used here. Ask Fjord Works to change it for you." {
+		t.Errorf("another customer's name: %q", e.Message)
+	}
+}
+
+// The contact adds an address for invoices to go to and takes one off, each
+// change on the trail as theirs; an address there already, one past the
+// most, one they do not go to and the last are refused.
+func TestRecipients(t *testing.T) {
+	w := newWorld(t, oneCurrency())
+	c := w.dana(t)
+	who := audit.Contact(*c)
+
+	got, err := w.svc.AddRecipient(t.Context(), who, c.Slug, "  jamie.cole@bookkeeping.example ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"office@harborpine.example", "jamie.cole@bookkeeping.example"}; !reflect.DeepEqual(got.SendTo, want) ||
+		!reflect.DeepEqual(w.stored(t, c.ID).SendTo, want) {
+		t.Errorf("sent to %v", got.SendTo)
+	}
+	if said := w.lastSaid(t); said != `customer Dana Whitlock customers.changed {"fields":["send_to"],"name":"Harbor & Pine Dental"}` {
+		t.Errorf("the trail says %s", said)
+	}
+	for _, typed := range []string{"JAMIE.COLE@bookkeeping.example", "", "not an address"} {
+		if _, err := w.svc.AddRecipient(t.Context(), who, c.Slug, typed); err == nil {
+			t.Errorf("added %q", typed)
+		} else if e, field := refusal(t, err); e.Code != apierr.CodeValidation || field != "email" {
+			t.Errorf("adding %q: %s under %q", typed, e.Code, field)
+		}
+	}
+
+	got, err = w.svc.RemoveRecipient(t.Context(), who, c.Slug, "OFFICE@harborpine.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got.SendTo, []string{"jamie.cole@bookkeeping.example"}) {
+		t.Errorf("after taking one off, sent to %v", got.SendTo)
+	}
+	if _, err := w.svc.RemoveRecipient(t.Context(), who, c.Slug, "nobody@example.com"); err == nil {
+		t.Error("took off an address invoices do not go to")
+	} else if e, _ := refusal(t, err); e.Code != apierr.CodeNotFound {
+		t.Errorf("an address they do not go to: %s", e.Code)
+	}
+	if _, err := w.svc.RemoveRecipient(t.Context(), who, c.Slug, "jamie.cole@bookkeeping.example"); err == nil {
+		t.Error("took off the last address")
+	} else if e, _ := refusal(t, err); e.Code != apierr.CodeConflict {
+		t.Errorf("the last address: %s", e.Code)
+	}
+
+	// Twenty addresses are the most.
+	for i := len(got.SendTo); i < 20; i++ {
+		if _, err := w.svc.AddRecipient(t.Context(), who, c.Slug, fmt.Sprintf("person%d@harborpine.example", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := w.svc.AddRecipient(t.Context(), who, c.Slug, "one-more@harborpine.example"); err == nil {
+		t.Error("added a twenty-first address")
+	}
+}
+
+// A customer chooses what they are billed in only when the business lets
+// customers choose, from the currencies it offers, and only before their
+// first invoice.
+func TestChooseCurrency(t *testing.T) {
+	w := newWorld(t, oneCurrency())
+	c := w.dana(t)
+	who := audit.Contact(*c)
+	if _, err := w.svc.ChooseCurrency(t.Context(), who, c.Slug, "CAD"); err == nil {
+		t.Error("chose a currency with one for everyone")
+	} else if e, field := refusal(t, err); field != "currency" || e.Message != "Fjord Works bills everyone in USD." {
+		t.Errorf("one for everyone: %q under %q", e.Message, field)
+	}
+	entries := len(w.entries(t))
+	if got, err := w.svc.ChooseCurrency(t.Context(), who, c.Slug, "usd"); err != nil || got.Currency != "USD" ||
+		len(w.entries(t)) != entries {
+		t.Errorf("choosing the one they have: %v, %v", got, err)
+	}
+
+	w = newWorld(t, choosing())
+	c = w.dana(t)
+	who = audit.Contact(*c)
+	if _, err := w.svc.ChooseCurrency(t.Context(), who, c.Slug, "EUR"); err == nil {
+		t.Error("chose a currency not offered")
+	} else if _, field := refusal(t, err); field != "currency" {
+		t.Errorf("a currency not offered, under %q", field)
+	}
+	got, err := w.svc.ChooseCurrency(t.Context(), who, c.Slug, " cad ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Currency != "CAD" || w.stored(t, c.ID).Currency != "CAD" {
+		t.Errorf("billed in %s", got.Currency)
+	}
+	if said := w.lastSaid(t); said != `customer Dana Whitlock customers.changed {"fields":["currency"],"name":"Harbor & Pine Dental"}` {
+		t.Errorf("the trail says %s", said)
+	}
+
+	// Sent an invoice, void or not, they are billed in it from then on.
+	if billed, err := w.svc.Billed(t.Context(), c.ID); err != nil || billed {
+		t.Errorf("before any invoice, Billed = %v, %v", billed, err)
+	}
+	number := "INV-2026-0001"
+	if err := w.db.Create(&models.Invoice{
+		CustomerID: c.ID, Status: models.InvoiceVoid, Number: &number, IssuedOn: "2026-12-06", DueOn: "2026-12-06",
+		Currency: "CAD", SendTo: []string{c.Email}, CreatedAt: now, UpdatedAt: now,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if billed, err := w.svc.Billed(t.Context(), c.ID); err != nil || !billed {
+		t.Errorf("after an invoice, Billed = %v, %v", billed, err)
+	}
+	if _, err := w.svc.ChooseCurrency(t.Context(), who, c.Slug, "USD"); err == nil {
+		t.Error("changed the currency after the first invoice")
+	} else if e, _ := refusal(t, err); e.Code != apierr.CodeConflict ||
+		e.Message != "You have been billed in CAD since your first invoice, so it stays." {
+		t.Errorf("after the first invoice: %s %q", e.Code, e.Message)
+	}
+}
+
+// Each statement a change in the portal sends, failed, is an error that says
+// what was being done, and changes nothing; a name taken between looking and
+// saving is refused as one taken before.
+func TestAPortalChangeWhenTheDatabaseFails(t *testing.T) {
+	rename := func(w *world, c *models.Customer) error {
+		in := card()
+		in.Name = "Harbor & Pine Family Dental"
+		_, err := w.svc.ChangeCompany(t.Context(), audit.Contact(*c), c.Slug, in)
+		return err
+	}
+	choose := func(w *world, c *models.Customer) error {
+		_, err := w.svc.ChooseCurrency(t.Context(), audit.Contact(*c), c.Slug, "CAD")
+		return err
+	}
+	billed := func(w *world, c *models.Customer) error {
+		_, err := w.svc.Billed(t.Context(), c.ID)
+		return err
+	}
+	for _, tc := range []struct {
+		name  string
+		fault testsupport.Fault
+		do    func(*world, *models.Customer) error
+		says  string
+	}{
+		{"reading the customer", testsupport.Fault{Op: testsupport.Query, Table: "customers"}, rename, "read the customer"},
+		{"looking for the name", testsupport.Fault{Op: testsupport.Query, Table: "customers", After: 1}, rename, "look for a customer with that name"},
+		{"the customer", testsupport.Fault{Op: testsupport.Update, Table: "customers"}, rename, "change the customer"},
+		{"the trail", testsupport.Fault{Op: testsupport.Create, Table: "activity"}, rename, "record customers.changed"},
+		{"whether they were billed, choosing", testsupport.Fault{Op: testsupport.Query, Table: "invoices"}, choose, "find whether the customer was billed"},
+		{"whether they were billed", testsupport.Fault{Op: testsupport.Query, Table: "invoices"}, billed, "find whether the customer was billed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWorld(t, choosing())
+			c := w.dana(t)
+			before := w.snapshot(t)
+			// The fault holds for the subtest alone, so that what is there
+			// afterwards can be read.
+			t.Run("failing", func(t *testing.T) {
+				testsupport.Fail(t, w.db, tc.fault)
+				if err := tc.do(w, c); !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), tc.says) {
+					t.Errorf("= %v, want the failure, saying %q", err, tc.says)
+				}
+			})
+			if after := w.snapshot(t); after != before {
+				t.Errorf("the failure changed what was there:\nbefore %s\nafter  %s", before, after)
+			}
+		})
+	}
+
+	w := newWorld(t, oneCurrency())
+	c := w.dana(t)
+	testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Update, Table: "customers", Err: gorm.ErrDuplicatedKey})
+	if e, field := refusal(t, rename(w, c)); e.Code != apierr.CodeValidation || field != "name" {
+		t.Errorf("a name taken meanwhile: %s under %q", e.Code, field)
+	}
+}
