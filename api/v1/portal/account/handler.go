@@ -1,0 +1,117 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Package account is a signed-in customer's company in the portal: its name,
+// address, tax ID and phone as their invoices print them, the addresses their
+// invoices go to, and the currency they are billed in.
+//
+// Every change is the customer's contact's, recorded as theirs, which is how
+// staff are told of it. The language they are written to in is shown and not
+// changed while BillCycle writes in one.
+package account
+
+import (
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/billcycle/billcycle/middlewares/response"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/customers"
+)
+
+// Handler serves a customer's company.
+type Handler struct {
+	customers *customers.Service
+}
+
+// NewHandler returns the handler.
+func NewHandler(s *customers.Service) *Handler {
+	return &Handler{customers: s}
+}
+
+// companyRequest is the Company card as it is saved: every field, each time.
+type companyRequest struct {
+	Name         string `json:"name"`
+	AddressLine1 string `json:"address_line1"`
+	AddressLine2 string `json:"address_line2"`
+	City         string `json:"city"`
+	Region       string `json:"region"`
+	Postcode     string `json:"postcode"`
+	TaxID        string `json:"tax_id"`
+	Phone        string `json:"phone"`
+}
+
+func (r companyRequest) company() customers.Company {
+	return customers.Company{
+		Name: r.Name, TaxID: r.TaxID, Phone: r.Phone,
+		Address: customers.Address{
+			Line1: r.AddressLine1, Line2: r.AddressLine2, City: r.City, Region: r.Region, Postcode: r.Postcode,
+		},
+	}
+}
+
+// addressRequest is an address for the customer's invoices to go to.
+type addressRequest struct {
+	Email string `json:"email"`
+}
+
+// currencyRequest is the currency the customer chose.
+type currencyRequest struct {
+	Currency string `json:"currency"`
+}
+
+// accountResponse is the customer's company as the page shows it: the Company
+// card, with the country staff set, which the card does not change; the
+// contact, whom invoices name under the company; the addresses invoices go
+// to; and the language and currency they are written to and billed in.
+// Currencies are those the page offers, the business's one or those offered
+// when customers choose (Choose), and Billed whether they have been sent an
+// invoice, after which their currency stays.
+type accountResponse struct {
+	Name         string    `json:"name"`
+	AddressLine1 string    `json:"address_line1"`
+	AddressLine2 string    `json:"address_line2"`
+	City         string    `json:"city"`
+	Region       string    `json:"region"`
+	Postcode     string    `json:"postcode"`
+	Country      string    `json:"country"`
+	TaxID        string    `json:"tax_id"`
+	Phone        string    `json:"phone"`
+	Contact      string    `json:"contact"`
+	Email        string    `json:"email"`
+	SendTo       []string  `json:"send_to"`
+	Language     string    `json:"language"`
+	Currency     string    `json:"currency"`
+	Currencies   []string  `json:"currencies"`
+	Choose       bool      `json:"choose"`
+	Billed       bool      `json:"billed"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+// answer is customer c's company, as every one of the account's endpoints
+// answers.
+func (h *Handler) answer(gc *gin.Context, c *models.Customer) {
+	billed, err := h.customers.Billed(gc.Request.Context(), c.ID)
+	if err != nil {
+		response.Fail(gc, err)
+		return
+	}
+	choices := h.customers.Choices()
+	response.OK(gc, accountResponse{
+		Name: c.Name, AddressLine1: c.AddressLine1, AddressLine2: c.AddressLine2, City: c.City, Region: c.Region,
+		Postcode: c.Postcode, Country: c.Country, TaxID: c.TaxID, Phone: c.Phone, Contact: c.Contact, Email: c.Email,
+		SendTo: append([]string{}, c.SendTo...), Language: c.Language, Currency: c.Currency,
+		Currencies: choices.Currencies, Choose: choices.Choose, Billed: billed, UpdatedAt: c.UpdatedAt,
+	})
+}
