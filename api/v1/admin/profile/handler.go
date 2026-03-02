@@ -17,13 +17,13 @@
 package profile
 
 import (
-	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/staff"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // Handler serves the profile.
@@ -73,7 +73,7 @@ type SessionResponse struct {
 func newSessionResponse(s *models.StaffSession, current uint64) SessionResponse {
 	return SessionResponse{
 		ID: s.ID, CreatedAt: s.CreatedAt, LastSeenAt: s.LastSeenAt, IPAddress: s.IPAddress,
-		Device: device(s.UserAgent), Current: s.ID == current,
+		Device: utils.ReadAgent(s.UserAgent).Device, Current: s.ID == current,
 	}
 }
 
@@ -94,22 +94,6 @@ type passwordResponse struct {
 // signedOutResponse is how many sessions signing out everywhere else ended.
 type signedOutResponse struct {
 	SignedOut int `json:"signed_out"`
-}
-
-// device is what a browser was on, from what its user agent says: enough
-// for somebody to tell their phone from their computer in the list, which is
-// all the list is for. A browser that says nothing recognisable is a
-// computer.
-func device(userAgent string) string {
-	ua := strings.ToLower(userAgent)
-	switch {
-	case strings.Contains(ua, "ipad") || strings.Contains(ua, "tablet") ||
-		(strings.Contains(ua, "android") && !strings.Contains(ua, "mobile")):
-		return "tablet"
-	case strings.Contains(ua, "iphone") || strings.Contains(ua, "mobile"):
-		return "phone"
-	}
-	return "computer"
 }
 
 // client is the browser asking, as the service records it.
