@@ -19,8 +19,9 @@ import { usePortalSessionStore } from "@/stores/portalSession";
 // page.
 //
 // The places are those built: Overview, and Invoices with how many there are to pay, which is the place an invoice's own
-// page is in. Company details, Signing in and Emails join under a rule and in the account menu, each with its page. The menu has who is signed in and Sign out, which the
-// drawing defines but never draws open. The foot's Language waits for a second language to choose.
+// page is in; then under a rule the account's own, Company details, which the account menu has too, between who is
+// signed in and Sign out, as the drawing's open menu has them. Signing in and Emails join both with their pages. The
+// foot's Language waits for a second language to choose.
 const session = usePortalSessionStore();
 const account = usePortalAccountStore();
 const business = useBusinessStore();
@@ -92,6 +93,13 @@ function signOut(): void {
             </li>
             <li><hr class="dropdown-divider" /></li>
             <li>
+              <RouterLink :to="{ name: 'portal-account' }" class="dropdown-item d-flex align-items-center gap-2">
+                <i class="bi bi-building" aria-hidden="true"></i
+                ><span class="flex-grow-1">{{ t("portal.account") }}</span>
+              </RouterLink>
+            </li>
+            <li><hr class="dropdown-divider" /></li>
+            <li>
               <button type="button" class="dropdown-item d-flex align-items-center gap-2" @click="signOut">
                 <i class="bi bi-box-arrow-right" aria-hidden="true"></i
                 ><span class="flex-grow-1">{{ t("portal.signOut") }}</span>
@@ -114,6 +122,10 @@ function signOut(): void {
               ><span aria-hidden="true">{{ toPay }}</span
               ><span class="visually-hidden">{{ t("portal.toPay", { n: toPay }) }}</span></span
             >
+          </RouterLink>
+          <hr />
+          <RouterLink :to="{ name: 'portal-account' }">
+            <i class="bi bi-building" aria-hidden="true"></i><span>{{ t("portal.account") }}</span>
           </RouterLink>
         </nav>
       </aside>

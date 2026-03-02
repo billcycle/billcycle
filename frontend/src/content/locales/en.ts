@@ -244,6 +244,7 @@ export const en = {
     nav: "Your account",
     overview: "Overview",
     invoices: "Invoices",
+    account: "Company details",
     // Beside Invoices in the places, as a screen reader hears the count: "2 to pay".
     toPay: "{n} to pay",
     // The bar over a document opened from an email, to go from it to the account.
@@ -318,6 +319,70 @@ export const en = {
     // "Patient portal integration, November · due Jan 2, 2027"
     alsoDue: "{title} · due {day}",
     alsoDueUntitled: "Due {day}",
+  },
+  // The customer's company as invoices print it, the addresses invoices go to, and what they are written to and billed in.
+  portalAccount: {
+    title: "Company details",
+    sub: "The name and address on your invoices, and where they are sent.",
+    company: "Company",
+    name: "Company name",
+    address: "Address",
+    line2: "Address line 2",
+    city: "City",
+    // Outside the US, the state is a region and the ZIP code a postcode, as the customer form has them.
+    state: "State",
+    region: "Region",
+    zip: "ZIP code",
+    postcode: "Postcode",
+    taxId: "Tax ID",
+    taxIdPlaceholder: "12-3456789",
+    taxIdHelp: "Printed on your invoices.",
+    phone: "Phone",
+    optional: "(optional)",
+    onInvoices: "On your invoices",
+    told: "A change shows on invoices sent after it; invoices already sent keep what they said. {business} is told of each change.",
+    toldNoName:
+      "A change shows on invoices sent after it; invoices already sent keep what they said. Staff are told of each change.",
+    // The card's foot: "1 change not saved yet", or once saved "Saved today at 10:32 AM".
+    unsaved: "{n} changes not saved yet | {n} change not saved yet | {n} changes not saved yet",
+    noChanges: "No changes",
+    savedAt: "Saved today at {time}",
+    discard: "Discard",
+    save: "Save changes",
+    // After a save: "Saved. Invoices from now on show your tax ID, and Fjord Works has been told." One change is named
+    // (savedWhat), several are "your changes", and a phone number, which invoices do not print, is only told.
+    saved: "Saved. Invoices from now on show {what}, and {business} has been told.",
+    savedNoName: "Saved. Invoices from now on show {what}, and staff have been told.",
+    savedTold: "Saved, and {business} has been told.",
+    savedToldNoName: "Saved, and staff have been told.",
+    savedWhat: {
+      name: "your company's new name",
+      address: "your new address",
+      tax_id: "your tax ID",
+      changes: "your changes",
+    },
+    invoicesAndEmails: "Invoices and emails",
+    invoicesSub: "Every invoice goes to each address here.",
+    remove: "Remove",
+    // Remove, as a screen reader hears it: "Stop sending invoices to office@harborpine.example".
+    removeAbout: "Stop sending invoices to {email}",
+    addLabel: "Add an address",
+    addPlaceholder: "name{'@'}company.example",
+    add: "Add",
+    added: "Invoices go to {email} too from now on.",
+    removed: "Invoices no longer go to {email}.",
+    language: "Language",
+    languageHelp: "Your invoices and emails are written in it.",
+    currency: "Currency",
+    // With one currency for everyone: "Fjord Works bills everyone in US dollars."
+    currencyOne: "{business} bills everyone in {currency}.",
+    currencyOneNoName: "Everyone is billed in {currency}.",
+    currencyChoose:
+      "You are billed and pay in it, at prices {business} sets in it; nothing is converted. Choose before your first invoice; after that it stays.",
+    currencyChooseNoName:
+      "You are billed and pay in it, at prices set in it; nothing is converted. Choose before your first invoice; after that it stays.",
+    currencyFixed: "You have been billed in it since your first invoice, so it stays.",
+    currencyChosen: "You are billed in {currency} from now on.",
   },
   firstPassword: {
     title: "Choose your password",

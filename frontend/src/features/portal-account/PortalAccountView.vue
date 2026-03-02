@@ -1,0 +1,493 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from "vue";
+import { useI18n } from "vue-i18n";
+
+import { errorMessage, refusedField } from "@/api/http";
+import PageHead from "@/components/PageHead.vue";
+import { useLoad } from "@/composables/useLoad";
+import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
+import {
+  addAddress,
+  chooseCurrency,
+  getAccount,
+  removeAddress,
+  saveCompany,
+  type Account,
+  type CompanyCard,
+} from "@/features/portal-account/api";
+import { useBusinessStore } from "@/stores/business";
+import { usePortalSessionStore } from "@/stores/portalSession";
+import { useToastsStore } from "@/stores/toasts";
+import { timeOfDay } from "@/utils/dates";
+
+// The customer's company as the drawing's portal-account has it. The Company card is a form beside a box that shows it
+// as an invoice prints it, as it is typed, and saves with the card's foot, which counts what is not saved yet. Under it,
+// the addresses every invoice goes to, each taken off with Remove (the last stays) and another added with Add, then the
+// language and the currency they are written to and billed in. Each of those is saved as it is made.
+//
+// The language offers the one BillCycle writes in, as the customer form does, so there is nothing to save until there
+// are more. The currency is chosen here only when the business lets customers choose, and only before their first
+// invoice; with one for everyone it says so. Who each address belongs to, and People, which sets what else each person
+// gets, wait for People. The box prints the address as invoices do: its second line under the street, and the country.
+const { t, te } = useI18n();
+const words = useCustomerWords();
+const business = useBusinessStore();
+const session = usePortalSessionStore();
+const toasts = useToastsStore();
+
+// The Company card's fields, in the order the form has them, and the card as it was last saved.
+const FIELDS = ["name", "address_line1", "address_line2", "city", "region", "postcode", "tax_id", "phone"] as const;
+type Field = (typeof FIELDS)[number];
+const cardOf = (from: CompanyCard): CompanyCard =>
+  Object.fromEntries(FIELDS.map((f) => [f, from[f]])) as unknown as CompanyCard;
+const form = reactive<CompanyCard>(cardOf({} as CompanyCard));
+const kept = ref<CompanyCard>(cardOf({} as CompanyCard));
+
+// What is typed, as the server keeps it: trimmed, its runs of spaces made one.
+const tidy = (s: string | undefined): string => (s ?? "").trim().replace(/\s+/g, " ");
+const changes = computed(() => FIELDS.filter((f) => tidy(form[f]) !== tidy(kept.value[f])).length);
+
+const load = useLoad(() => getAccount());
+const account = computed(() => load.data.value);
+
+// keep takes what the server said of the company as the way it stands, and the card's form with it. The frame's name
+// for the customer follows, so that the account card says what was saved.
+function keep(a: Account): void {
+  load.data.value = a;
+  kept.value = cardOf(a);
+  Object.assign(form, cardOf(a));
+  session.renamed(a.name);
+}
+
+// read is the first read, again from Try again when it failed. Only it fills the form: a later answer, to a change
+// below, leaves what is being typed alone.
+async function read(): Promise<void> {
+  await load.load();
+  if (load.data.value) {
+    keep(load.data.value);
+  }
+}
+onMounted(() => void read());
+
+// The business by name where the words have it, or without it before the business has one.
+const businessName = computed(() => business.facts?.name ?? "");
+const said = (key: string, args: Record<string, unknown> = {}): string =>
+  businessName.value
+    ? t(`portalAccount.${key}`, { ...args, business: businessName.value })
+    : t(`portalAccount.${key}NoName`, args);
+
+// The state and ZIP code are a region and a postcode outside the US, as the customer form has them.
+const inUS = computed(() => account.value?.country === "US");
+
+// The box beside the form: who an invoice is to, as the sheet prints it, from what is typed.
+const billTo = computed(() => {
+  const a = account.value!;
+  const typed = {
+    address_line1: tidy(form.address_line1),
+    address_line2: tidy(form.address_line2),
+    city: tidy(form.city),
+    region: tidy(form.region),
+    postcode: tidy(form.postcode),
+    country: a.country,
+  };
+  const taxID = tidy(form.tax_id);
+  return [
+    a.contact,
+    ...words.addressLines(typed),
+    a.email,
+    taxID ? t("invoices.sheet.taxId", { id: taxID }) : "",
+  ].filter(Boolean);
+});
+
+// What a save changed, as its notice names it: the address is its fields together.
+const PART: Record<Field, string> = {
+  name: "name",
+  address_line1: "address",
+  address_line2: "address",
+  city: "address",
+  region: "address",
+  postcode: "address",
+  tax_id: "tax_id",
+  phone: "phone",
+};
+
+// savedNotice says what a save changed, as the drawing's does: one thing an invoice prints by name ("your tax ID"),
+// several as "your changes", and a phone number, which invoices do not print, only as told. Something taken off, as a
+// tax ID cleared, is a change and not shown.
+function savedNotice(parts: Set<string>, typed: CompanyCard): string {
+  if (parts.size === 1 && parts.has("phone")) {
+    return said("savedTold");
+  }
+  const [one] = [...parts];
+  const shown = parts.size === 1 && FIELDS.some((f) => PART[f] === one && typed[f] !== "");
+  return said("saved", { what: t(`portalAccount.savedWhat.${shown ? one : "changes"}`) });
+}
+
+// Saving the card. What the server refuses about a field is said under it; anything else above the form.
+const busy = ref(false);
+const saveError = ref("");
+const refused = ref<{ field: string; message: string } | null>(null);
+const savedAt = ref("");
+const refusal = (f: Field): string => (refused.value?.field === f ? refused.value.message : "");
+
+async function save(): Promise<void> {
+  if (changes.value === 0 || busy.value) {
+    return;
+  }
+  busy.value = true;
+  saveError.value = "";
+  refused.value = null;
+  try {
+    const typed = Object.fromEntries(FIELDS.map((f) => [f, tidy(form[f])])) as unknown as CompanyCard;
+    const parts = new Set(FIELDS.filter((f) => typed[f] !== tidy(kept.value[f])).map((f) => PART[f]));
+    const a = await saveCompany(typed);
+    keep(a);
+    savedAt.value = timeOfDay(a.updated_at);
+    toasts.success(savedNotice(parts, typed));
+  } catch (e) {
+    const field = refusedField(e);
+    if ((FIELDS as readonly string[]).includes(field)) {
+      refused.value = { field, message: errorMessage(e) };
+    } else {
+      saveError.value = errorMessage(e);
+    }
+  } finally {
+    busy.value = false;
+  }
+}
+
+function discard(): void {
+  Object.assign(form, kept.value);
+  refused.value = null;
+  saveError.value = "";
+}
+
+// Who an address belongs to: the contact, for theirs. Everyone else is named once People comes.
+function whose(email: string): string {
+  const a = account.value!;
+  return a.contact && a.email.toLowerCase() === email.toLowerCase() ? a.contact : "";
+}
+
+// Adding and taking off an address, and choosing the currency: each saved as it is made, with what went wrong said
+// beside it. One at a time, so that two quick clicks make one change.
+const adding = ref("");
+const addError = ref("");
+const listError = ref("");
+const currencyError = ref("");
+const changing = ref(false);
+
+async function change(
+  make: () => Promise<Account>,
+  error: { value: string },
+  done: (a: Account) => void,
+): Promise<void> {
+  if (changing.value) {
+    return;
+  }
+  changing.value = true;
+  addError.value = listError.value = currencyError.value = "";
+  try {
+    const a = await make();
+    load.data.value = a;
+    done(a);
+  } catch (e) {
+    error.value = errorMessage(e);
+  } finally {
+    changing.value = false;
+  }
+}
+
+function add(): void {
+  const email = adding.value.trim();
+  void change(
+    () => addAddress(email),
+    addError,
+    () => {
+      adding.value = "";
+      toasts.success(t("portalAccount.added", { email }));
+    },
+  );
+}
+
+function remove(email: string): void {
+  void change(
+    () => removeAddress(email),
+    listError,
+    () => toasts.success(t("portalAccount.removed", { email })),
+  );
+}
+
+// choose saves the currency picked. The select is put back to the one that stands afterwards, so that a refusal does
+// not leave it showing a currency that was not saved.
+async function choose(event: Event): Promise<void> {
+  const select = event.target as HTMLSelectElement;
+  await change(
+    () => chooseCurrency(select.value),
+    currencyError,
+    (a) => toasts.success(t("portalAccount.currencyChosen", { currency: words.currency(a.currency) })),
+  );
+  select.value = account.value!.currency;
+}
+
+// The currency: chosen from those offered while the business lets customers choose and nothing has been billed yet;
+// otherwise shown, with why it stays.
+const canChoose = computed(() => account.value!.choose && !account.value!.billed);
+const currencies = computed(() => (canChoose.value ? account.value!.currencies : [account.value!.currency]));
+// Currencies by their name for many of them, "US dollars", or their code when the words have no name.
+const inPlural = (code: string): string => (te(`currencies.${code}`) ? t(`currencies.${code}`, 2) : code);
+const currencyHelp = computed(() => {
+  const a = account.value!;
+  if (!a.choose) {
+    return said("currencyOne", { currency: inPlural(a.currency) });
+  }
+  return a.billed ? t("portalAccount.currencyFixed") : said("currencyChoose");
+});
+</script>
+
+<template>
+  <PageHead :title="t('portalAccount.title')" :sub="t('portalAccount.sub')" />
+  <div v-if="load.error.value && !account" class="alert alert-danger d-flex gap-2 align-items-start" role="alert">
+    <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
+    <div class="flex-grow-1 min-w-0">{{ load.error.value }}</div>
+    <button type="button" class="btn btn-sm btn-outline-danger flex-none" @click="read()">
+      {{ t("portal.tryAgain") }}
+    </button>
+  </div>
+  <div v-if="account" class="vstack gap-4">
+    <form class="card" novalidate @submit.prevent="save">
+      <div class="card-header">
+        <div class="min-w-0">
+          <h2>{{ t("portalAccount.company") }}</h2>
+        </div>
+      </div>
+      <div class="card-body">
+        <div v-if="saveError" class="alert alert-danger" role="alert">{{ saveError }}</div>
+        <div class="row g-4">
+          <div class="col-lg-7">
+            <div class="row g-3">
+              <div class="col-12">
+                <label class="form-label" for="pa-name">{{ t("portalAccount.name") }}</label>
+                <input
+                  id="pa-name"
+                  v-model="form.name"
+                  class="form-control"
+                  :class="{ 'is-invalid': refusal('name') }"
+                  autocomplete="organization"
+                />
+                <div v-if="refusal('name')" class="invalid-feedback d-block">{{ refusal("name") }}</div>
+              </div>
+              <div class="col-12">
+                <label class="form-label" for="pa-line1">{{ t("portalAccount.address") }}</label>
+                <input
+                  id="pa-line1"
+                  v-model="form.address_line1"
+                  class="form-control"
+                  :class="{ 'is-invalid': refusal('address_line1') }"
+                  autocomplete="address-line1"
+                />
+                <div v-if="refusal('address_line1')" class="invalid-feedback d-block">
+                  {{ refusal("address_line1") }}
+                </div>
+              </div>
+              <div class="col-12">
+                <label class="form-label" for="pa-line2"
+                  >{{ t("portalAccount.line2") }}
+                  <span class="text-body-secondary fw-normal">{{ t("portalAccount.optional") }}</span></label
+                >
+                <input
+                  id="pa-line2"
+                  v-model="form.address_line2"
+                  class="form-control"
+                  :class="{ 'is-invalid': refusal('address_line2') }"
+                  autocomplete="address-line2"
+                />
+                <div v-if="refusal('address_line2')" class="invalid-feedback d-block">
+                  {{ refusal("address_line2") }}
+                </div>
+              </div>
+              <div class="col-sm-6">
+                <label class="form-label" for="pa-city">{{ t("portalAccount.city") }}</label>
+                <input
+                  id="pa-city"
+                  v-model="form.city"
+                  class="form-control"
+                  :class="{ 'is-invalid': refusal('city') }"
+                  autocomplete="address-level2"
+                />
+                <div v-if="refusal('city')" class="invalid-feedback d-block">{{ refusal("city") }}</div>
+              </div>
+              <div class="col-6 col-sm-3">
+                <label class="form-label" for="pa-state">{{
+                  inUS ? t("portalAccount.state") : t("portalAccount.region")
+                }}</label>
+                <input
+                  id="pa-state"
+                  v-model="form.region"
+                  class="form-control"
+                  :class="{ 'is-invalid': refusal('region') }"
+                  autocomplete="address-level1"
+                />
+                <div v-if="refusal('region')" class="invalid-feedback d-block">{{ refusal("region") }}</div>
+              </div>
+              <div class="col-6 col-sm-3">
+                <label class="form-label" for="pa-zip">{{
+                  inUS ? t("portalAccount.zip") : t("portalAccount.postcode")
+                }}</label>
+                <input
+                  id="pa-zip"
+                  v-model="form.postcode"
+                  class="form-control"
+                  :class="{ 'is-invalid': refusal('postcode') }"
+                  autocomplete="postal-code"
+                />
+                <div v-if="refusal('postcode')" class="invalid-feedback d-block">{{ refusal("postcode") }}</div>
+              </div>
+              <div class="col-sm-6">
+                <label class="form-label" for="pa-tax"
+                  >{{ t("portalAccount.taxId") }}
+                  <span class="text-body-secondary fw-normal">{{ t("portalAccount.optional") }}</span></label
+                >
+                <input
+                  id="pa-tax"
+                  v-model="form.tax_id"
+                  class="form-control"
+                  :class="{ 'is-invalid': refusal('tax_id') }"
+                  :placeholder="t('portalAccount.taxIdPlaceholder')"
+                  aria-describedby="pa-tax-help"
+                />
+                <div id="pa-tax-help" class="form-text">{{ t("portalAccount.taxIdHelp") }}</div>
+                <div v-if="refusal('tax_id')" class="invalid-feedback d-block">{{ refusal("tax_id") }}</div>
+              </div>
+              <div class="col-sm-6">
+                <label class="form-label" for="pa-phone"
+                  >{{ t("portalAccount.phone") }}
+                  <span class="text-body-secondary fw-normal">{{ t("portalAccount.optional") }}</span></label
+                >
+                <input
+                  id="pa-phone"
+                  v-model="form.phone"
+                  type="tel"
+                  class="form-control"
+                  :class="{ 'is-invalid': refusal('phone') }"
+                  autocomplete="tel"
+                />
+                <div v-if="refusal('phone')" class="invalid-feedback d-block">{{ refusal("phone") }}</div>
+              </div>
+            </div>
+          </div>
+          <div class="col-lg-5">
+            <div class="bc-label mb-2">{{ t("portalAccount.onInvoices") }}</div>
+            <div class="border rounded-3 bg-body-tertiary p-3 small" data-testid="bill-to">
+              <div class="bc-label mb-1">{{ t("invoices.sheet.billTo") }}</div>
+              <b>{{ tidy(form.name) }}</b>
+              <template v-for="line in billTo" :key="line"><br />{{ line }}</template>
+            </div>
+            <p class="small text-body-secondary mt-2 mb-0">{{ said("told") }}</p>
+          </div>
+        </div>
+      </div>
+      <div class="card-footer bg-transparent">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          <span v-if="changes > 0" class="small text-primary fw-semibold me-auto" role="status">
+            {{ t("portalAccount.unsaved", changes) }}
+          </span>
+          <span v-else-if="savedAt" class="small text-body-secondary me-auto" role="status">
+            <i class="bi bi-check2 text-success me-1" aria-hidden="true"></i
+            >{{ t("portalAccount.savedAt", { time: savedAt }) }}
+          </span>
+          <span v-else class="small text-body-secondary me-auto" role="status">{{ t("portalAccount.noChanges") }}</span>
+          <div class="d-flex gap-2 ms-auto">
+            <button type="button" class="btn btn-outline-secondary" :disabled="changes === 0 || busy" @click="discard">
+              {{ t("portalAccount.discard") }}
+            </button>
+            <button type="submit" class="btn btn-primary" :disabled="changes === 0 || busy">
+              {{ t("portalAccount.save") }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </form>
+
+    <div class="card">
+      <div class="card-header">
+        <div class="min-w-0">
+          <h2>{{ t("portalAccount.invoicesAndEmails") }}</h2>
+          <p class="bc-sub">{{ t("portalAccount.invoicesSub") }}</p>
+        </div>
+      </div>
+      <div class="card-body">
+        <ul class="list-group list-group-flush border-bottom">
+          <li
+            v-for="email in account.send_to"
+            :key="email"
+            class="list-group-item d-flex align-items-center gap-3 px-0"
+          >
+            <i class="bi bi-envelope text-body-secondary flex-none" aria-hidden="true"></i>
+            <div class="flex-grow-1 min-w-0">
+              <div class="fw-semibold text-break">{{ email }}</div>
+              <div v-if="whose(email)" class="small text-body-secondary">{{ whose(email) }}</div>
+            </div>
+            <button
+              type="button"
+              class="btn btn-outline-secondary btn-sm flex-none"
+              :disabled="account.send_to.length < 2 || changing"
+              :aria-label="t('portalAccount.removeAbout', { email })"
+              @click="remove(email)"
+            >
+              {{ t("portalAccount.remove") }}
+            </button>
+          </li>
+        </ul>
+        <div v-if="listError" class="alert alert-danger mt-3 mb-0" role="alert">{{ listError }}</div>
+        <form class="mt-3" novalidate @submit.prevent="add">
+          <div class="input-group bc-add">
+            <input
+              v-model="adding"
+              type="email"
+              class="form-control"
+              :class="{ 'is-invalid': addError }"
+              :placeholder="t('portalAccount.addPlaceholder')"
+              :aria-label="t('portalAccount.addLabel')"
+              autocomplete="email"
+            />
+            <button
+              type="submit"
+              class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
+              :disabled="changing"
+            >
+              <i class="bi bi-plus-lg" aria-hidden="true"></i>{{ t("portalAccount.add") }}
+            </button>
+          </div>
+          <div v-if="addError" class="invalid-feedback d-block">{{ addError }}</div>
+        </form>
+        <hr class="my-4" />
+        <div class="row g-3">
+          <div class="col-sm-6">
+            <label class="form-label" for="pa-language">{{ t("portalAccount.language") }}</label>
+            <select id="pa-language" class="form-select" aria-describedby="pa-language-help">
+              <option>{{ words.language(account.language) }}</option>
+            </select>
+            <div id="pa-language-help" class="form-text">{{ t("portalAccount.languageHelp") }}</div>
+          </div>
+          <div class="col-sm-6">
+            <label class="form-label" for="pa-currency">{{ t("portalAccount.currency") }}</label>
+            <select
+              id="pa-currency"
+              class="form-select"
+              :class="{ 'is-invalid': currencyError }"
+              :value="account.currency"
+              :disabled="!canChoose || changing"
+              aria-describedby="pa-currency-help"
+              @change="choose"
+            >
+              <option v-for="code in currencies" :key="code" :value="code">{{ words.currency(code) }}</option>
+            </select>
+            <div id="pa-currency-help" class="form-text">{{ currencyHelp }}</div>
+            <div v-if="currencyError" class="invalid-feedback d-block">{{ currencyError }}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>

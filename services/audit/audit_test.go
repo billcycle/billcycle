@@ -206,3 +206,23 @@ func TestRecordKeepsDetailsAsTyped(t *testing.T) {
 		t.Errorf("details %s", got)
 	}
 }
+
+// A customer's contact is named in the trail by their name, or by their
+// address when the customer names no contact, so that an entry always says who.
+func TestContact(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		customer models.Customer
+		want     string
+	}{
+		{"by name", models.Customer{ID: 4, Contact: "Dana Whitlock", Email: "office@harborpine.example"}, "Dana Whitlock"},
+		{"by address", models.Customer{ID: 4, Email: "office@harborpine.example"}, "office@harborpine.example"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got := audit.Contact(tt.customer)
+			if got.Kind != models.ActorCustomer || got.ID == nil || *got.ID != 4 || got.Name != tt.want {
+				t.Errorf("Contact = %+v; want a customer, 4, %q", got, tt.want)
+			}
+		})
+	}
+}

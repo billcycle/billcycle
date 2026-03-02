@@ -48,6 +48,16 @@ var System = Actor{Kind: models.ActorSystem, Name: "BillCycle"}
 // Staff is a member of staff signed in to admin.
 func Staff(id uint64, name string) Actor { return Actor{Kind: models.ActorStaff, ID: &id, Name: name} }
 
+// Contact is customer c's contact, signed in to the portal, named as the trail
+// names them: by their name, or by their address when c names no contact.
+func Contact(c models.Customer) Actor {
+	id, name := c.ID, c.Contact
+	if name == "" {
+		name = c.Email
+	}
+	return Actor{Kind: models.ActorCustomer, ID: &id, Name: name}
+}
+
 // Event is one thing that happened.
 type Event struct {
 	Actor  Actor
