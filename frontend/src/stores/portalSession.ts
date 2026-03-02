@@ -89,6 +89,14 @@ export const usePortalSessionStore = defineStore("portalSession", () => {
     }
   }
 
+  // renamed keeps the name the customer saved in Company details, so that the frame names them by it without asking the
+  // server again.
+  function renamed(name: string): void {
+    if (me.value) {
+      me.value.customer.name = name;
+    }
+  }
+
   // forget says nobody is signed in: after signing out, or when the server ends the session.
   function forget(byServer: boolean): void {
     me.value = null;
@@ -105,7 +113,7 @@ export const usePortalSessionStore = defineStore("portalSession", () => {
     }),
   );
 
-  return { me, known, ended, whoami, signInWithLink, signInWithPassword, signOut, forget };
+  return { me, known, ended, whoami, signInWithLink, signInWithPassword, signOut, forget, renamed };
 });
 
 if (import.meta.hot) {

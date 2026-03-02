@@ -49,6 +49,7 @@ async function open(at: string, me: PortalSession | null = dana): Promise<Router
           { path: "", name: "portal-home", component: Page },
           { path: "invoices", name: "portal-invoices", component: Page },
           { path: "invoices/:number", name: "portal-invoice", component: Page },
+          { path: "account", name: "portal-account", component: Page },
         ],
       },
     ],
@@ -93,6 +94,32 @@ describe("the portal's frame", () => {
     expect(invoices!.attributes("aria-current")).toBe("page");
     await router.push("/invoices/INV-2026-0406");
     expect(invoices!.attributes("aria-current")).toBe("page");
+  });
+
+  it("has the account's own places under a rule, and in the account menu before Sign out", async () => {
+    const router = await open("/");
+    const nav = wrapper!.get('nav[aria-label="Your account"]');
+    expect(nav.findAll("a, hr").map((e) => (e.element.tagName === "HR" ? "—" : e.text()))).toEqual([
+      "Overview",
+      "Invoices22 to pay",
+      "—",
+      "Company details",
+    ]);
+    const account = nav.findAll("a")[2]!;
+    expect(account.attributes("href")).toBe("/account");
+    expect(account.find(".bi-building").exists()).toBe(true);
+    const menu = wrapper!.get(".bc-acct-menu");
+    expect(menu.findAll("li").map((li) => (li.find("hr").exists() ? "—" : li.text()))).toEqual([
+      "Dana Whitlock Harbor & Pine Dental",
+      "—",
+      "Company details",
+      "—",
+      "Sign out",
+    ]);
+    expect(menu.get("a.dropdown-item").attributes("href")).toBe("/account");
+    expect(menu.find("a.dropdown-item .bi-building").exists()).toBe(true);
+    await router.push("/account");
+    expect(account.attributes("aria-current")).toBe("page");
   });
 
   it("counts the invoices to pay beside Invoices, while there are any", async () => {

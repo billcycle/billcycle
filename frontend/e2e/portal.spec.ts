@@ -9,9 +9,10 @@ import { ADDRESS, ADMIN } from "./server";
 // works once: opened again, it says so with the address filled in, to send another in one click. The page answers alike
 // for an address nobody has, and a wrong password says only that the two do not match. Signed in, the overview says
 // what the customer owes once an invoice is sent them, and signing out leaves it; their invoices are listed, found, and
-// opened, each with its PDF, and the statement of their account is a click away. A customer who comes in at staff's
-// sign-in, or from an invoice's link, is shown the way to their own. One server serves every test in both browsers
-// (e2e/global-setup.ts), so each test's customer has an address no other test uses.
+// opened, each with its PDF, and the statement of their account is a click away. Company details changes the name and
+// address their invoices print, which staff then see, and the addresses invoices go to. A customer who comes in at
+// staff's sign-in, or from an invoice's link, is shown the way to their own. One server serves every test in both
+// browsers (e2e/global-setup.ts), so each test's customer has an address no other test uses.
 
 // mine is an address no other test uses, in either browser, on a retry included.
 function mine(who: string): string {
@@ -29,10 +30,11 @@ async function staff(): Promise<APIRequestContext> {
   return api;
 }
 
-// addCustomer adds a customer, as staff do, whose contact is Dana Whitlock at email, and returns its slug.
-async function addCustomer(name: string, email: string): Promise<string> {
+// addCustomer adds a customer, as staff do, whose contact is Dana Whitlock at email, with any more of its fields, and
+// returns its slug.
+async function addCustomer(name: string, email: string, more: Record<string, unknown> = {}): Promise<string> {
   const api = await staff();
-  const added = await api.post("/api/v1/admin/customers", { data: { name, contact: "Dana Whitlock", email } });
+  const added = await api.post("/api/v1/admin/customers", { data: { name, contact: "Dana Whitlock", email, ...more } });
   expect(added.status()).toBe(201);
   const { slug } = (await added.json()) as { slug: string };
   await api.dispose();
@@ -79,10 +81,18 @@ async function sendInvoice(customer: string, email: string, title: string, cents
   return number;
 }
 
+// network is an address of a network of its own, for each link a test asks for: the server takes only so many sign-in
+// links from one network, and every test runs on this machine, which the server trusts as its proxy (e2e/start.ts).
+let networks = 0;
+function network(): string {
+  const info = test.info();
+  return `10.${info.project.name === "firefox" ? 2 : 1}.${info.workerIndex % 250}.${(networks++ % 250) + 1}`;
+}
+
 // signIn signs the customer whose contact is at email in to the portal, with a link emailed to them, as they would.
 async function signIn(page: Page, email: string): Promise<void> {
   const seen = inbox(email).length;
-  const api = await request.newContext({ baseURL: ADDRESS });
+  const api = await request.newContext({ baseURL: ADDRESS, extraHTTPHeaders: { "X-Forwarded-For": network() } });
   expect((await api.post("/api/v1/portal/sign-in-links", { data: { email } })).status()).toBe(200);
   await api.dispose();
   await page.goto(signInLink((await newEmail(email, seen)).text));
@@ -278,4 +288,65 @@ test("a customer lists their invoices, finds one, opens it, and downloads it and
   // An invoice that is not theirs is no page of theirs at all.
   await page.goto("/invoices/INV-1999-0001");
   await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
+});
+
+test("a customer changes their company's details, which staff then see, and where their invoices go", async ({
+  page,
+}) => {
+  const email = mine("account");
+  const name = `Harbor & Pine Dental ${test.info().project.name} ${test.info().workerIndex} account`;
+  const slug = await addCustomer(name, email, { country: "US" });
+  await signIn(page, email);
+
+  // The account menu leads to Company details, as the places down the left do.
+  await page.locator(".bc-acct").click();
+  await page.locator(".bc-acct-menu").getByRole("link", { name: "Company details" }).click();
+  await expect(page).toHaveURL("/account");
+  await expect(page.getByRole("heading", { level: 1, name: "Company details" })).toBeVisible();
+  const here = page.getByRole("navigation", { name: "Your account" }).getByRole("link", { name: "Company details" });
+  await expect(here).toHaveAttribute("aria-current", "page");
+
+  // What is typed shows in the box as invoices will print it, and is counted until it is saved.
+  const box = page.getByTestId("bill-to");
+  const status = page.locator(".card-footer [role=status]");
+  await expect(status).toHaveText("No changes");
+  const renamed = `${name} Family`;
+  await page.getByLabel("Company name").fill(renamed);
+  await page.getByLabel("Address", { exact: true }).fill("48 Commercial Street");
+  await page.getByLabel("City").fill("Portland");
+  await page.getByLabel("State").fill("ME");
+  await page.getByLabel("ZIP code").fill("04101");
+  await page.getByLabel("Tax ID").fill("01-2345678");
+  await expect(box).toContainText("48 Commercial Street");
+  await expect(box).toContainText("Tax ID 01-2345678");
+  await expect(status).toHaveText("6 changes not saved yet");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText(/^Saved\. Invoices from now on show your changes, and .+ been told\.$/)).toBeVisible();
+  await expect(status).toContainText("Saved today at");
+  await expect(page.locator(".bc-pbar")).toContainText(`Billing for ${renamed}`);
+
+  // Staff see the company as it was saved, and who changed it.
+  const api = await staff();
+  const customer = (await (await api.get(`/api/v1/admin/customers/${slug}`)).json()) as Record<string, unknown>;
+  expect(customer).toMatchObject({ name: renamed, tax_id: "01-2345678", city: "Portland", region: "ME" });
+  const { items } = (await (await api.get(`/api/v1/admin/customers/${slug}/activity`)).json()) as {
+    items: { actor_kind: string; actor_name: string; action: string }[];
+  };
+  expect(items[0]).toMatchObject({ actor_kind: "customer", actor_name: "Dana Whitlock", action: "customers.changed" });
+  await api.dispose();
+  await page.reload();
+  await expect(page.getByLabel("Tax ID")).toHaveValue("01-2345678");
+
+  // Invoices go to one more address, and then not; the last one stays.
+  const books = mine("books");
+  const listed = page.locator(".list-group-item");
+  await expect(listed).toHaveCount(1);
+  await expect(listed.first().getByRole("button", { name: `Stop sending invoices to ${email}` })).toBeDisabled();
+  await page.getByLabel("Add an address").fill(books);
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(page.getByText(`Invoices go to ${books} too from now on.`)).toBeVisible();
+  await expect(listed).toHaveCount(2);
+  await page.getByRole("button", { name: `Stop sending invoices to ${books}` }).click();
+  await expect(page.getByText(`Invoices no longer go to ${books}.`)).toBeVisible();
+  await expect(listed).toHaveCount(1);
 });

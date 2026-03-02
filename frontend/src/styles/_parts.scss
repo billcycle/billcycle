@@ -63,6 +63,12 @@
   white-space: nowrap;
 }
 
+// A field with its button that adds one more to a list above it, as Company details adds an address: as wide as an
+// address needs, not the card's whole width.
+.bc-add {
+  max-width: 30rem;
+}
+
 // ---- tiles of figures, on the home page and reports (KpiTile), side by side as many as fit, at least 180px each
 .bc-kpis {
   display: grid;

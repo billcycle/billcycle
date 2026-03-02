@@ -45,6 +45,9 @@ export function environment(directory: string, port: number): NodeJS.ProcessEnv 
     DB_NAME: path.join(directory, "billcycle.db"),
     LOG_FORMAT: "json",
     LOG_LEVEL: "info",
+    // It trusts this machine as its proxy, as a server behind one does, so that a test can ask from a network of its
+    // own (X-Forwarded-For): every test runs here, and a server takes only so many sign-in links from one network.
+    TRUSTED_PROXIES: "127.0.0.1",
   };
 }
 

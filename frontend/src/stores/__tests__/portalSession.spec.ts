@@ -69,6 +69,17 @@ describe("who is signed in to the portal", () => {
     expect(session.me).toBeNull();
   });
 
+  it("names the customer by the name saved in Company details, once somebody is signed in", async () => {
+    const session = usePortalSessionStore();
+    session.renamed("Harbor & Pine Family Dental");
+    expect(session.me).toBeNull();
+    fetchMock.mockImplementation(() => Promise.resolve(json(dana, 201)));
+    await session.signInWithLink("a-token-from-the-link");
+    session.renamed("Harbor & Pine Family Dental");
+    expect(session.me?.customer.name).toBe("Harbor & Pine Family Dental");
+    expect(dana.customer.name).toBe("Harbor & Pine Dental");
+  });
+
   it("is forgotten when any of the portal's calls is answered 401, which the server did, and not for admin's", async () => {
     fetchMock.mockImplementation(() => Promise.resolve(json(dana, 201)));
     const session = usePortalSessionStore();
