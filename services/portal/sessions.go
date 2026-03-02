@@ -22,7 +22,9 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/utils"
 )
 
@@ -122,4 +124,90 @@ func (s *Service) SignOut(ctx context.Context, p *Principal) error {
 		return fmt.Errorf("end the session: %w", err)
 	}
 	return nil
+}
+
+// SigningIn is how p's contact signs in, as Signing in shows it.
+type SigningIn struct {
+	// Email is the address links go to, which a password signs in with too.
+	Email string
+	// Password is whether they have a password, and PasswordAt when they
+	// chose it, when that is known.
+	Password   bool
+	PasswordAt *time.Time
+	// Sessions are where they are signed in, the latest used first, with
+	// those that have ended left out.
+	Sessions []models.PortalSession
+}
+
+// SigningIn reads how p's contact signs in. Their customer is read again, as
+// a password may have come or gone since the session found it.
+func (s *Service) SigningIn(ctx context.Context, p *Principal) (*SigningIn, error) {
+	var c models.Customer
+	if err := s.db.WithContext(ctx).First(&c, p.Customer.ID).Error; err != nil {
+		return nil, fmt.Errorf("read the customer: %w", err)
+	}
+	var rows []models.PortalSession
+	if err := s.db.WithContext(ctx).Where("customer_id = ?", c.ID).
+		Order("last_seen_at DESC").Order("id DESC").Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("read the sessions: %w", err)
+	}
+	now := s.now()
+	live := rows[:0]
+	for _, r := range rows {
+		if now.Before(r.ExpiresAt) {
+			live = append(live, r)
+		}
+	}
+	return &SigningIn{Email: c.Email, Password: c.PortalPasswordHash != "", PasswordAt: passwordAt(&c), Sessions: live}, nil
+}
+
+// EndSession signs p's contact out of another of their sessions. The one in
+// use is ended by SignOut, which also clears its cookie.
+func (s *Service) EndSession(ctx context.Context, p *Principal, id uint64) error {
+	if id == p.Session.ID {
+		return apierr.Validation("That is the device you are using now: sign out to leave it.")
+	}
+	res := s.db.WithContext(ctx).Where("id = ? AND customer_id = ?", id, p.Customer.ID).Delete(&models.PortalSession{})
+	if res.Error != nil {
+		return fmt.Errorf("end the session: %w", res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return apierr.NotFound("That device is signed out already.")
+	}
+	return nil
+}
+
+// EndOthers signs p's contact out everywhere but here, and says how many
+// sessions that ended. Sessions that had ended unseen are deleted with them
+// and not counted, and ending none records nothing.
+func (s *Service) EndOthers(ctx context.Context, p *Principal) (int, error) {
+	now := s.now()
+	n := 0
+	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
+		var rows []models.PortalSession
+		if err := tx.WithContext(ctx).Where("customer_id = ? AND id <> ?", p.Customer.ID, p.Session.ID).
+			Find(&rows).Error; err != nil {
+			return fmt.Errorf("read the sessions: %w", err)
+		}
+		if err := tx.WithContext(ctx).Where("customer_id = ? AND id <> ?", p.Customer.ID, p.Session.ID).
+			Delete(&models.PortalSession{}).Error; err != nil {
+			return fmt.Errorf("end the sessions: %w", err)
+		}
+		for _, r := range rows {
+			if now.Before(r.ExpiresAt) {
+				n++
+			}
+		}
+		if n == 0 {
+			return nil
+		}
+		return audit.Record(ctx, tx, now, audit.Event{
+			Actor: p.Actor(), Action: ActionSignedOutOthers, Details: map[string]any{"sessions": n},
+			About: audit.Customer(p.Customer.ID),
+		})
+	})
+	if err != nil {
+		return 0, err
+	}
+	return n, nil
 }

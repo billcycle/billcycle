@@ -63,6 +63,9 @@ const (
 	RuleBlank     = "blank"
 	RuleCommon    = "common"
 	RuleTemporary = "temporary"
+	// RuleEmail is a password that is the address it signs in with, which
+	// the caller checks, as only the caller knows the address.
+	RuleEmail = "email"
 )
 
 var (

@@ -32,6 +32,7 @@ import (
 	"github.com/billcycle/billcycle/services/customers"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/portal"
 	"github.com/billcycle/billcycle/services/products"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
@@ -73,6 +74,11 @@ var actions = map[string]string{
 	staff.ActionResetSent:       AreaSignIns,
 	staff.ActionSignedOutOthers: AreaSignIns,
 	staff.ActionProfileChanged:  AreaSignIns,
+
+	// A customer's contact choosing how they get into the portal.
+	portal.ActionPasswordSet:     AreaSignIns,
+	portal.ActionPasswordRemoved: AreaSignIns,
+	portal.ActionSignedOutOthers: AreaSignIns,
 
 	// The team is changed in Settings › Team.
 	staff.ActionAdded:        AreaSettings,
