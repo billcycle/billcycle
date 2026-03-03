@@ -19,8 +19,8 @@ import { usePortalSessionStore } from "@/stores/portalSession";
 // page.
 //
 // The places are those built: Overview, and Invoices with how many there are to pay, which is the place an invoice's own
-// page is in; then under a rule the account's own, Company details, which the account menu has too, between who is
-// signed in and Sign out, as the drawing's open menu has them. Signing in and Emails join both with their pages. The
+// page is in; then under a rule the account's own, Company details and Signing in, which the account menu has too,
+// between who is signed in and Sign out, as the drawing's open menu has them. Emails joins both with its page. The
 // foot's Language waits for a second language to choose.
 const session = usePortalSessionStore();
 const account = usePortalAccountStore();
@@ -98,6 +98,12 @@ function signOut(): void {
                 ><span class="flex-grow-1">{{ t("portal.account") }}</span>
               </RouterLink>
             </li>
+            <li>
+              <RouterLink :to="{ name: 'portal-security' }" class="dropdown-item d-flex align-items-center gap-2">
+                <i class="bi bi-shield-lock" aria-hidden="true"></i
+                ><span class="flex-grow-1">{{ t("portal.security") }}</span>
+              </RouterLink>
+            </li>
             <li><hr class="dropdown-divider" /></li>
             <li>
               <button type="button" class="dropdown-item d-flex align-items-center gap-2" @click="signOut">
@@ -126,6 +132,9 @@ function signOut(): void {
           <hr />
           <RouterLink :to="{ name: 'portal-account' }">
             <i class="bi bi-building" aria-hidden="true"></i><span>{{ t("portal.account") }}</span>
+          </RouterLink>
+          <RouterLink :to="{ name: 'portal-security' }">
+            <i class="bi bi-shield-lock" aria-hidden="true"></i><span>{{ t("portal.security") }}</span>
           </RouterLink>
         </nav>
       </aside>

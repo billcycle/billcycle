@@ -75,6 +75,9 @@ func TestRouteTable(t *testing.T) {
 		"DELETE /api/v1/admin/team/:id/lock",
 		"DELETE /api/v1/portal/account/addresses/:email",
 		"DELETE /api/v1/portal/sessions/current",
+		"DELETE /api/v1/portal/signing-in/password",
+		"DELETE /api/v1/portal/signing-in/sessions",
+		"DELETE /api/v1/portal/signing-in/sessions/:id",
 		"GET /api/v1/admin/activity",
 		"GET /api/v1/admin/activity/:id",
 		"GET /api/v1/admin/activity/choices",
@@ -121,6 +124,7 @@ func TestRouteTable(t *testing.T) {
 		"GET /api/v1/portal/invoices/:number/pdf",
 		"GET /api/v1/portal/overview",
 		"GET /api/v1/portal/session",
+		"GET /api/v1/portal/signing-in",
 		"GET /api/v1/portal/statement",
 		"GET /health",
 		"PATCH /api/v1/admin/customers/:slug/notes/:id",
@@ -165,6 +169,7 @@ func TestRouteTable(t *testing.T) {
 		"POST /api/v1/portal/account/addresses",
 		"POST /api/v1/portal/sessions",
 		"POST /api/v1/portal/sign-in-links",
+		"POST /api/v1/portal/signing-in/password/checks",
 		"PUT /api/v1/admin/counters/:kind",
 		"PUT /api/v1/admin/customers/:slug",
 		"PUT /api/v1/admin/customers/:slug/archive",
@@ -179,6 +184,7 @@ func TestRouteTable(t *testing.T) {
 		"PUT /api/v1/admin/taxes/regions/:id",
 		"PUT /api/v1/portal/account/company",
 		"PUT /api/v1/portal/account/currency",
+		"PUT /api/v1/portal/signing-in/password",
 	}
 
 	var got []string

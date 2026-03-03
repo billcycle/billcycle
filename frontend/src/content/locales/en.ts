@@ -245,6 +245,7 @@ export const en = {
     overview: "Overview",
     invoices: "Invoices",
     account: "Company details",
+    security: "Signing in",
     // Beside Invoices in the places, as a screen reader hears the count: "2 to pay".
     toPay: "{n} to pay",
     // The bar over a document opened from an email, to go from it to the account.
@@ -384,6 +385,59 @@ export const en = {
     currencyFixed: "You have been billed in it since your first invoice, so it stays.",
     currencyChosen: "You are billed in {currency} from now on.",
   },
+  // The portal's Signing in: the link emailed, which always works; a password beside it, added, changed and taken away;
+  // and the devices the contact is signed in on.
+  portalSecurity: {
+    title: "Signing in",
+    sub: "How you sign in, and where you are signed in now.",
+    how: "How you sign in",
+    link: "A link we email you",
+    linkSub: "To {email}. Each link works once, within 15 minutes.",
+    on: "On",
+    password: "A password",
+    passwordNone: "Optional, for when email is slow to arrive. The link keeps working too.",
+    passwordSet: "Set {when}. Either way works.",
+    // A password brought in from before BillCycle, with no day it was chosen.
+    passwordKept: "Either way works.",
+    add: "Add a password",
+    change: "Change",
+    remove: "Remove",
+    // The form's title, adding a password or changing the one there is.
+    adding: "Add a password",
+    changing: "Change your password",
+    newPassword: "New password",
+    again: "Type it again",
+    mismatch: "The two copies do not match.",
+    save: "Save password",
+    cancel: "Cancel",
+    saved: "Password saved. Sign in with it, or with a link by email.",
+    removed: "Password removed. Sign in with a link by email.",
+    where: "Where you're signed in",
+    whereSub: "Each stays signed in for 30 days after it was last used.",
+    signOutOthers: "Sign out everywhere else",
+    thisDevice: "This device",
+    // Under each device: where it signed in from, which is its address, and when.
+    signedIn: "{place} · signed in {when}",
+    lastUsed: "{place} · last used {when}",
+    signOut: "Sign out",
+    // Sign out, as a screen reader hears it beside the device it signs out of.
+    signOutOf: "Sign out of {device}",
+    // When, as the page writes it: "today at 9:02 AM", "yesterday at 4:05 PM", or "Dec 4, 7:12 PM".
+    todayAt: "today at {time}",
+    yesterdayAt: "yesterday at {time}",
+    // A device by its browser and system: "Safari on an iPhone". aBrowser stands for a browser that does not say.
+    agent: "{browser} on {system}",
+    aBrowser: "A browser",
+    systems: {
+      mac: "a Mac",
+      iphone: "an iPhone",
+      ipad: "an iPad",
+      android: "Android",
+      windows: "Windows",
+      chromeos: "ChromeOS",
+      linux: "Linux",
+    },
+  },
   firstPassword: {
     title: "Choose your password",
     leadSetBy:
@@ -401,6 +455,7 @@ export const en = {
     ruleLengthSoFar: "At least {n} characters: {count} so far",
     ruleTemporary: "Not your temporary password",
     ruleCommon: "Not a common password",
+    ruleEmail: "Not your email address",
     mismatch: "The two copies do not match.",
     submit: "Save and go on",
     notYou: "Not you?",
@@ -1922,6 +1977,13 @@ export const en = {
         note_added: "wrote a note about {customer}",
         note_pinned: "pinned a note about {customer}",
         note_unpinned: "unpinned a note about {customer}",
+      },
+      // What a customer's contact did about how they sign in to the portal, after their name: "Dana Whitlock chose a
+      // password for Harbor & Pine Dental’s portal".
+      portal: {
+        password_set: "chose a password for {customer}’s portal",
+        password_removed: "took away the password for {customer}’s portal",
+        signed_out_elsewhere: "signed out of {customer}’s portal everywhere else",
       },
       // An invoice, named by whom it is to, as they are now, and once sent by its number. A customer opens one from its
       // email, or asks for a fresh link to it, by the name or the address it was sent to.

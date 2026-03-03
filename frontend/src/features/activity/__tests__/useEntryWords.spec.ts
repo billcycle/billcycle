@@ -251,6 +251,24 @@ describe("an entry in words", () => {
       "",
     ],
     [
+      "a customer choosing a password for the portal",
+      entry(1, "portal.password_set", { ...byJuniper, customer: juniper }),
+      "chose a password for Juniper Ridge Veterinary’s portal",
+      "",
+    ],
+    [
+      "a customer taking their password away",
+      entry(1, "portal.password_removed", { ...byJuniper, customer: juniper }),
+      "took away the password for Juniper Ridge Veterinary’s portal",
+      "",
+    ],
+    [
+      "a customer signing out of the portal everywhere else",
+      entry(1, "portal.signed_out_elsewhere", { ...byJuniper, customer: juniper, details: { sessions: 2 } }),
+      "signed out of Juniper Ridge Veterinary’s portal everywhere else",
+      "Signed out of 2 other places",
+    ],
+    [
       "a customer archived, who is no longer there",
       entry(1, "customers.archived", { details: { name: harbor.name } }),
       "archived Harbor & Pine Dental",

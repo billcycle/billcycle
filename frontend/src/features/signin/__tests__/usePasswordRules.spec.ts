@@ -10,13 +10,16 @@ import {
 } from "@/features/signin/composables/usePasswordRules";
 
 // The rules, as a page has them, for a password and what the server said of it: in place of a temporary password
-// unless the page says otherwise.
-function rulesFor(password: string, check: PasswordCheck | null, temporary = true): PasswordRules {
+// unless the page says otherwise, and signing in with an email address when it gives one.
+function rulesFor(password: string, check: PasswordCheck | null, temporary = true, email = ""): PasswordRules {
   let rules!: PasswordRules;
   mount(
     defineComponent({
       setup() {
-        rules = usePasswordRules(ref(password) as Ref<string>, ref(check) as Ref<PasswordCheck | null>, { temporary });
+        rules = usePasswordRules(ref(password) as Ref<string>, ref(check) as Ref<PasswordCheck | null>, {
+          temporary,
+          email,
+        });
         return () => null;
       },
     }),
@@ -67,5 +70,23 @@ describe("a new password's rules", () => {
       true,
     ]);
     expect(rulesFor("qwertyuiop12", { is_common: true }, false).met.value).toBe(false);
+  });
+
+  it("rules out the email address a password signs in with, however it is written", () => {
+    const email = "office@harborpine.example";
+    const states = (password: string, check: PasswordCheck | null) =>
+      rulesFor(password, check, false, email).rules.value.map((r) => r.state);
+    expect(rulesFor("", null, false, email).rules.value.map((r) => r.words)).toEqual([
+      "At least 12 characters",
+      "Not a common password",
+      "Not your email address",
+    ]);
+    expect(states("", null)).toEqual([0, 0, 0]);
+    expect(states("harbor", null)).toEqual([-1, 0, 1]);
+    expect(states(" Office@HarborPine.example ", { is_common: false })).toEqual([1, 1, -1]);
+    const same = rulesFor(email, { is_common: false }, false, email);
+    expect([same.meter.value.word, same.met.value]).toEqual(["Not allowed", false]);
+    const chosen = rulesFor("harbor-pine-front-desk", { is_common: false }, false, email);
+    expect([chosen.rules.value.map((r) => r.state), chosen.met.value]).toEqual([[1, 1, 1], true]);
   });
 });

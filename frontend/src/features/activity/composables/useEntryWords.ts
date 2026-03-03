@@ -180,6 +180,7 @@ export function useEntryWords() {
         signedOut(count(d.signed_out));
         break;
       case "staff.signed_out_elsewhere":
+      case "portal.signed_out_elsewhere":
         signedOut(count(d.sessions));
         break;
       case "staff.reset_sent":

@@ -26,11 +26,12 @@ export interface PasswordCheck {
 // usePasswordRules ticks off the rules a new password must meet as it is typed. Its length is counted here, as the
 // server counts it, in characters. Whether it is common, and whether it is the temporary password it replaces
 // (temporary, for a password chosen in place of one), only the server can say (check): until it has, those are neither
-// met nor broken.
+// met nor broken. A password that signs in with an email address (email) must not be that address, which is checked
+// here as the server checks it, ignoring case and the spaces around it.
 export function usePasswordRules(
   password: Ref<string>,
   check: Ref<PasswordCheck | null>,
-  { temporary = false }: { temporary?: boolean } = {},
+  { temporary = false, email = "" }: { temporary?: boolean; email?: string } = {},
 ): PasswordRules {
   const { t } = useI18n();
   const n = app.minPasswordLength;
@@ -50,6 +51,10 @@ export function usePasswordRules(
       list.push({ words: t("firstPassword.ruleTemporary"), state: answer ? (answer.is_temporary ? -1 : 1) : 0 });
     }
     list.push({ words: t("firstPassword.ruleCommon"), state: answer ? (answer.is_common ? -1 : 1) : 0 });
+    if (email) {
+      const same = password.value.trim().toLowerCase() === email.trim().toLowerCase();
+      list.push({ words: t("firstPassword.ruleEmail"), state: count.value === 0 ? 0 : same ? -1 : 1 });
+    }
     return list;
   });
 

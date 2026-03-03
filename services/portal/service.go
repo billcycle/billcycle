@@ -81,6 +81,18 @@ const (
 	maxEmail = 254
 )
 
+// The trail's names for what a contact does to how they sign in. Signing in
+// itself is not recorded: the customer's last visit is on their page.
+const (
+	// ActionPasswordSet is a password chosen, where there was none or in
+	// place of the one before.
+	ActionPasswordSet = "portal.password_set" //nolint:gosec // an action's name, not a credential
+	// ActionPasswordRemoved is a password taken away, leaving emailed links.
+	ActionPasswordRemoved = "portal.password_removed" //nolint:gosec // an action's name, not a credential
+	// ActionSignedOutOthers is every other session ended at once.
+	ActionSignedOutOthers = "portal.signed_out_elsewhere"
+)
+
 // Mailer queues an email in the transaction of the change it is about
 // (mail.Outbox).
 type Mailer interface {

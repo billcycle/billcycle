@@ -35,6 +35,12 @@ export const routes: RouteRecordRaw[] = [
         component: () => import("@/features/portal-account/PortalAccountView.vue"),
         meta: { title: "portalAccount.title" },
       },
+      {
+        path: "signing-in",
+        name: "portal-security",
+        component: () => import("@/features/portal-security/PortalSecurityView.vue"),
+        meta: { title: "portalSecurity.title" },
+      },
     ],
   },
   // Signing in to it, with a link emailed or a password, and the page a link opens, with its token after the "#".
