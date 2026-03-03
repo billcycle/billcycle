@@ -15,6 +15,7 @@ package migrations
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -33,19 +34,31 @@ func expectedTables() []any {
 	return tables
 }
 
-// expectedColumns is every column added to a table after it was created.
+// expectedColumns is every column of every table the running code needs, as
+// its model declares them.
 //
-// Only these, not every column of every model: a table this list does not cover
-// was made by CreateTable from the model itself, so its columns cannot disagree
-// with the model. A column added afterwards can — that is the whole failure
-// this guards against — so each one is named where the migration that adds it
-// declares it.
-//
-// Empty until a migration adds a column to an existing table. When one does,
-// it declares a function returning its columns and this returns that (merged
-// with any others).
-func expectedColumns() map[any][]string {
-	return map[any][]string{}
+// Every column, not only those a later migration adds: until the first
+// release the baseline is the whole schema and changes with it, and a
+// database it made before a column was added to a model is recorded as up to
+// date without that column. A column a model declares is one some query
+// reads, so each is checked. Asked once, at startup, a few hundred questions
+// of the database's own catalogue cost little beside a server that starts and
+// then fails a query.
+func expectedColumns(gdb *gorm.DB) map[any][]string { return columnsOf(gdb, expectedTables()) }
+
+// columnsOf is each model's columns, as it declares them. What is not a model
+// GORM can read has none here, and is left to the table check, which names it
+// by its type.
+func columnsOf(gdb *gorm.DB, models []any) map[any][]string {
+	columns := map[any][]string{}
+	for _, model := range models {
+		stmt := &gorm.Statement{DB: gdb}
+		if err := stmt.Parse(model); err != nil {
+			continue
+		}
+		columns[model] = slices.Clone(stmt.Schema.DBNames)
+	}
+	return columns
 }
 
 // MissingTables returns the names of tables the code expects and the database
@@ -64,12 +77,14 @@ func MissingTables(gdb *gorm.DB) []string {
 // does not have.
 //
 // Reported separately from tables because the two failures read differently: a
-// missing table is a migration that never ran, a missing column is usually a
-// migration that ran against a model it no longer matches.
-func MissingColumns(gdb *gorm.DB) []string { return missingColumns(gdb, expectedColumns()) }
+// missing table is a migration that never ran, a missing column is a database
+// made by an earlier baseline, or a migration that ran against a model it no
+// longer matches.
+func MissingColumns(gdb *gorm.DB) []string { return missingColumns(gdb, expectedColumns(gdb)) }
 
-// missingColumns is MissingColumns of the columns given, by model. It takes
-// them so that the check can be tested before any migration adds a column.
+// missingColumns is MissingColumns of the columns given, by model, each by
+// its field's name or its column's. It takes them so that the check can be
+// tested with tables of the test's own.
 func missingColumns(gdb *gorm.DB, expected map[any][]string) []string {
 	var missing []string
 	for model, fields := range expected {
@@ -140,9 +155,9 @@ func tableNameOf(gdb *gorm.DB, model any) string {
 
 // columnNameOf returns the column a model's field is stored in.
 //
-// The lists above name Go fields, because that is what Migrator.HasColumn
-// takes; what somebody reading the error needs is the column name, which the
-// tag may have changed.
+// A field may be named by its Go name, which Migrator.HasColumn takes as well
+// as the column's; what somebody reading the error needs is the column name,
+// which the tag may have changed.
 func columnNameOf(gdb *gorm.DB, model any, field string) string {
 	stmt := &gorm.Statement{DB: gdb}
 	if err := stmt.Parse(model); err != nil {

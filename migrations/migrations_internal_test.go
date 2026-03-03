@@ -14,6 +14,12 @@
 package migrations
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -49,9 +55,9 @@ type journal struct {
 
 func (journal) TableName() string { return "journals" }
 
-// No migration adds a column to a table yet, so the check for one is tried
-// here with columns of the test's own. A column added since its table was
-// made is reported by the names somebody would look for in the database; the
+// The check for a column added since its table was made is tried here with
+// columns of the test's own, so that what it finds does not depend on the
+// models. A column added since its table was made is reported by the names somebody would look for in the database; the
 // columns of a table that is not there are not, as the table is reported
 // already.
 func TestVerifyFindsAColumnAddedSince(t *testing.T) {
@@ -113,6 +119,60 @@ func TestNamesForTheRefusal(t *testing.T) {
 				t.Fatalf("named %q, want %q", tt.got, tt.want)
 			}
 		})
+	}
+}
+
+// Each model's columns are the ones it declares, by their names in the
+// database; what is not a model has none.
+func TestTheColumnsOfEachModel(t *testing.T) {
+	gdb := testsupport.OpenDB(t)
+	l := &ledger{}
+	got := columnsOf(gdb, []any{l, 42})
+	if len(got) != 1 || !slices.Equal(got[l], []string{"id", "memo_text"}) {
+		t.Fatalf("columns = %v, want the ledger's id and memo_text alone", got)
+	}
+}
+
+// Every model that declares a table is made by the baseline. One left out
+// would be made nowhere, and Verify, which looks for what the baseline makes,
+// would not miss it: the first query to read it would fail instead.
+func TestTheBaselineMakesEveryModel(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join("..", "models", "*.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var declared []string
+	fset := token.NewFileSet()
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(fset, name, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Recv == nil || fn.Name.Name != "TableName" {
+				continue
+			}
+			receiver := fn.Recv.List[0].Type
+			if star, ok := receiver.(*ast.StarExpr); ok {
+				receiver = star.X
+			}
+			if ident, ok := receiver.(*ast.Ident); ok {
+				declared = append(declared, ident.Name)
+			}
+		}
+	}
+	var made []string
+	for _, model := range baselineTables() {
+		made = append(made, reflect.TypeOf(model).Elem().Name())
+	}
+	slices.Sort(declared)
+	slices.Sort(made)
+	if len(declared) == 0 || !slices.Equal(declared, made) {
+		t.Fatalf("the models that declare a table are %q, and the baseline makes %q", declared, made)
 	}
 }
 

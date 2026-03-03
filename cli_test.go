@@ -116,8 +116,8 @@ func TestTheAdminsCommandWithABadConfiguration(t *testing.T) {
 
 // The command stops on what it cannot use, before it changes anything, and
 // says what that was: a .env it cannot read, a database it cannot open, a
-// schema without a table this version needs, and a staff table it cannot
-// read the Admins from.
+// schema without a table this version needs, a staff table of another
+// program's, and Admins it cannot read.
 func TestTheAdminsCommandRefusesWhatItCannotUse(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -127,8 +127,16 @@ func TestTheAdminsCommandRefusesWhatItCannotUse(t *testing.T) {
 		{"a .env it cannot read", badEnvFile, "load .env"},
 		{"a database it cannot open", func(t *testing.T) { t.Setenv("DB_NAME", t.TempDir()) }, "open SQLite database at"},
 		{"a schema without a table", func(t *testing.T) { prepared(t, migratedWithout(&models.JobRun{})) }, "1 table(s): job_runs."},
+		// The baseline leaves a table that is there already, and Verify
+		// names the columns this one lacks.
 		{"a staff table of another program's", func(t *testing.T) {
 			prepared(t, madeBy("CREATE TABLE staff (id INTEGER PRIMARY KEY, login VARCHAR(64))"))
+		}, "column(s): staff.created_at"},
+		// An Admin another program wrote, with times that are not times.
+		{"Admins it cannot read", func(t *testing.T) {
+			prepared(t, migratedThen("INSERT INTO staff (username, name, email, role, password_hash, temporary_hash, "+
+				"temporary_set_by, created_at, updated_at) VALUES ('sortiz', 'Sam Ortiz', 'sam@harborpine.example', "+
+				"'admin', '', '', '', 'not a time', 'not a time')"))
 		}, "read the Admins"},
 	}
 	for _, tt := range tests {

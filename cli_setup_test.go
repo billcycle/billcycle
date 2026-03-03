@@ -138,9 +138,7 @@ func TestTheSetupCommandRefusesWhatItCannotUse(t *testing.T) {
 		says    string
 	}{
 		{"a configuration that does not validate", func(t *testing.T) { t.Setenv("APP_ENV", "staging") }, "APP_ENV"},
-		{"settings it cannot read", func(t *testing.T) {
-			prepared(t, madeBy("CREATE TABLE settings (setting_key VARCHAR(100) PRIMARY KEY, setting_value TEXT)"))
-		}, "read the settings"},
+		{"settings it cannot read", func(t *testing.T) { prepared(t, migratedThen(unreadableSetting)) }, "read the settings"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

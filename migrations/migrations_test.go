@@ -210,3 +210,22 @@ func TestVerifyNamesTheMissingTables(t *testing.T) {
 		}
 	}
 }
+
+// A database made by an earlier baseline, which lacks a column a model has
+// gained since, is recorded as up to date all the same; it is refused,
+// naming the column, rather than started to fail the first query that reads
+// it.
+func TestVerifyNamesAColumnTheBaselineGainedSince(t *testing.T) {
+	gdb := migrated(t)
+	if err := gdb.Migrator().DropColumn(&models.Customer{}, "PortalVisitedAt"); err != nil {
+		t.Fatal(err)
+	}
+	if got := migrations.MissingColumns(gdb); !slices.Equal(got, []string{"customers.portal_visited_at"}) {
+		t.Fatalf("missing columns = %q, want customers.portal_visited_at alone", got)
+	}
+	err := migrations.Verify(gdb)
+	if err == nil || !strings.Contains(err.Error(), "1 column(s): customers.portal_visited_at") ||
+		!strings.Contains(err.Error(), "recreate the database") {
+		t.Fatalf("Verify = %v, want the column named, and the way out", err)
+	}
+}
