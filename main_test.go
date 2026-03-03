@@ -338,6 +338,22 @@ func madeBy(statement string) func(gdb *gorm.DB) error {
 	return func(gdb *gorm.DB) error { return gdb.Exec(statement).Error }
 }
 
+// migratedThen is a database migrated, and then changed by the statement
+// given: a row another program wrote there, say.
+func migratedThen(statement string) func(gdb *gorm.DB) error {
+	return func(gdb *gorm.DB) error {
+		if err := migrations.Run(gdb); err != nil {
+			return err
+		}
+		return gdb.Exec(statement).Error
+	}
+}
+
+// unreadableSetting is a setting another program saved, with a time that is
+// not one. Every column is there, so the database passes Verify, and the row
+// cannot be read.
+const unreadableSetting = "INSERT INTO settings (name, value, updated_at, updated_by) VALUES ('general', '{}', 'not a time', '')"
+
 // badEnvFile writes a .env where the test runs that cannot be read: a quote
 // opened and never closed.
 func badEnvFile(t *testing.T) {
@@ -350,7 +366,8 @@ func badEnvFile(t *testing.T) {
 // The server refuses to start on what it cannot use, before it listens, and
 // says what that was: a .env it cannot read, a database it cannot open, a
 // record of migrations it cannot read or add to, a schema without a table
-// this version needs, and settings it cannot read.
+// this version needs, a table of another program's where one it needs should
+// be, and settings it cannot read.
 func TestRunContextRefusesWhatItCannotUse(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -367,9 +384,12 @@ func TestRunContextRefusesWhatItCannotUse(t *testing.T) {
 			prepared(t, madeBy("CREATE TABLE schema_migrations (id VARCHAR(255) PRIMARY KEY, applied_by VARCHAR(64) NOT NULL)"))
 		}, "apply migrations"},
 		{"a schema without a table", func(t *testing.T) { prepared(t, migratedWithout(&models.JobRun{})) }, "1 table(s): job_runs."},
-		{"settings it cannot read", func(t *testing.T) {
+		// The baseline leaves a table that is there already, and Verify
+		// names the columns this one lacks.
+		{"a settings table of another program's", func(t *testing.T) {
 			prepared(t, madeBy("CREATE TABLE settings (setting_key VARCHAR(100) PRIMARY KEY, setting_value TEXT)"))
-		}, "read the settings"},
+		}, "column(s): settings.name"},
+		{"settings it cannot read", func(t *testing.T) { prepared(t, migratedThen(unreadableSetting)) }, "read the settings"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

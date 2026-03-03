@@ -81,8 +81,11 @@ func baselineTables() []any {
 
 // m0001Baseline creates the initial schema.
 //
-// Until the first release this migration may be edited freely. From the first
-// tag onwards it has run somewhere and is frozen: every later change is a new
+// Until the first release this migration may be edited freely: it is the
+// whole schema, and a change to the schema is a change here. A development
+// database made before such an edit is refused at startup by Verify, naming
+// what it lacks, and is made again. From the first tag onwards it has run
+// somewhere and is frozen: every later change is a new
 // NNNN_short_description.go appended to All().
 func m0001Baseline() *gormigrate.Migration {
 	return &gormigrate.Migration{

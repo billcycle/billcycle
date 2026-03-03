@@ -77,9 +77,17 @@ line there too.
 
 ## Changing the database schema
 
-Never edit a migration that has shipped. Add a new one in `migrations/` named
-`NNNN_short_description.go`, guard it so it is safe to re-run, and write the
-`Rollback`. Declare new model columns at the end of the struct.
+Until the first release nothing has shipped, and the whole schema is the
+baseline, `migrations/0001_baseline.go`. A new table is its model added to
+`baselineTables()`, and a new column is a field on its model, which the
+baseline makes from it. `Verify` checks every column of every model at
+startup, so a development database made before the change is refused, naming
+what it lacks: delete it and start again.
+
+From the first release, never edit a migration that has shipped. Add a new one
+in `migrations/` named `NNNN_short_description.go`, append it to `All()`, guard
+it so it is safe to re-run, and write the `Rollback`. Declare new model columns
+at the end of the struct.
 
 ## Releasing
 
