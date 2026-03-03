@@ -10,7 +10,8 @@ import { ADDRESS, ADMIN } from "./server";
 // for an address nobody has, and a wrong password says only that the two do not match. Signed in, the overview says
 // what the customer owes once an invoice is sent them, and signing out leaves it; their invoices are listed, found, and
 // opened, each with its PDF, and the statement of their account is a click away. Company details changes the name and
-// address their invoices print, which staff then see, and the addresses invoices go to. A customer who comes in at
+// address their invoices print, which staff then see, and the addresses invoices go to. Signing in adds a password,
+// which then signs in, signs out of another browser, and takes the password away again. A customer who comes in at
 // staff's sign-in, or from an invoice's link, is shown the way to their own. One server serves every test in both
 // browsers (e2e/global-setup.ts), so each test's customer has an address no other test uses.
 
@@ -349,4 +350,85 @@ test("a customer changes their company's details, which staff then see, and wher
   await page.getByRole("button", { name: `Stop sending invoices to ${books}` }).click();
   await expect(page.getByText(`Invoices no longer go to ${books}.`)).toBeVisible();
   await expect(listed).toHaveCount(1);
+});
+
+test("a customer adds a password and signs in with it, signs out of another browser, and takes the password away", async ({
+  page,
+  browser,
+}) => {
+  const email = mine("security");
+  const slug = await addCustomer(
+    `Harbor & Pine Dental ${test.info().project.name} ${test.info().workerIndex} security`,
+    email,
+  );
+  await signIn(page, email);
+  // Signed in in another browser too, to be signed out of from here.
+  const elsewhere = await browser.newContext();
+  const other = await elsewhere.newPage();
+  await signIn(other, email);
+
+  // The account menu leads to Signing in, as the places down the left do.
+  await page.locator(".bc-acct").click();
+  await page.locator(".bc-acct-menu").getByRole("link", { name: "Signing in" }).click();
+  await expect(page).toHaveURL("/signing-in");
+  await expect(page.getByRole("heading", { level: 1, name: "Signing in" })).toBeVisible();
+  await expect(page.getByText(`To ${email}. Each link works once, within 15 minutes.`)).toBeVisible();
+  const devices = page.locator(".list-group-item");
+  await expect(devices).toHaveCount(2);
+  await expect(devices.first()).toContainText("This device");
+
+  // A password is ticked off against its rules as it is typed: neither the address it signs in with nor a common one.
+  await page.getByRole("button", { name: "Add a password" }).click();
+  const rule = (words: string) => page.locator("li", { hasText: words });
+  await page.getByLabel("New password").fill(email);
+  await expect(rule("Not your email address")).toHaveClass(/text-danger/);
+  await page.getByLabel("New password").fill("qwertyuiop12");
+  await expect(rule("Not a common password")).toHaveClass(/text-danger/);
+  await page.getByLabel("New password").fill("harbor-pine-front-desk");
+  await expect(page.getByText("Strong")).toBeVisible();
+  await page.getByLabel("Type it again").fill("harbor-pine-front-desk");
+  await page.getByRole("button", { name: "Save password" }).click();
+  await expect(page.getByText("Password saved. Sign in with it, or with a link by email.")).toBeVisible();
+  await expect(page.getByText(/^Set today at .+\. Either way works\.$/)).toBeVisible();
+
+  // The other browser, signed out of from here, signs in again with the password.
+  await devices
+    .nth(1)
+    .getByRole("button", { name: /^Sign out of / })
+    .click();
+  await expect(devices).toHaveCount(1);
+  await other.reload();
+  await expect(other).toHaveURL(/\/sign-in/);
+  await other.getByRole("button", { name: "Sign in with a password" }).click();
+  await other.getByLabel("Email").fill(email);
+  await other.getByLabel("Password").fill("harbor-pine-front-desk");
+  await other.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(other).toHaveURL("/");
+
+  // Signing out everywhere else ends it again, and there is then nowhere else.
+  await page.reload();
+  await expect(devices).toHaveCount(2);
+  await page.getByRole("button", { name: "Sign out everywhere else" }).click();
+  await expect(devices).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Sign out everywhere else" })).toBeDisabled();
+  await other.reload();
+  await expect(other).toHaveURL(/\/sign-in/);
+  await elsewhere.close();
+
+  // Taken away, the password is gone; the link works on.
+  await page.getByRole("button", { name: "Remove" }).click();
+  await expect(page.getByText("Password removed. Sign in with a link by email.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add a password" })).toBeVisible();
+
+  // Staff see each change on the customer's activity, as the contact's.
+  const api = await staff();
+  const { items } = (await (await api.get(`/api/v1/admin/customers/${slug}/activity`)).json()) as {
+    items: { actor_name: string; action: string }[];
+  };
+  expect(items.slice(0, 3).map((e) => [e.actor_name, e.action])).toEqual([
+    ["Dana Whitlock", "portal.password_removed"],
+    ["Dana Whitlock", "portal.signed_out_elsewhere"],
+    ["Dana Whitlock", "portal.password_set"],
+  ]);
+  await api.dispose();
 });

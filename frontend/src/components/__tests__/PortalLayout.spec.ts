@@ -50,6 +50,7 @@ async function open(at: string, me: PortalSession | null = dana): Promise<Router
           { path: "invoices", name: "portal-invoices", component: Page },
           { path: "invoices/:number", name: "portal-invoice", component: Page },
           { path: "account", name: "portal-account", component: Page },
+          { path: "signing-in", name: "portal-security", component: Page },
         ],
       },
     ],
@@ -104,22 +105,30 @@ describe("the portal's frame", () => {
       "Invoices22 to pay",
       "—",
       "Company details",
+      "Signing in",
     ]);
-    const account = nav.findAll("a")[2]!;
-    expect(account.attributes("href")).toBe("/account");
-    expect(account.find(".bi-building").exists()).toBe(true);
+    const [account, security] = nav.findAll("a").slice(2);
+    expect(account!.attributes("href")).toBe("/account");
+    expect(account!.find(".bi-building").exists()).toBe(true);
+    expect(security!.attributes("href")).toBe("/signing-in");
+    expect(security!.find(".bi-shield-lock").exists()).toBe(true);
     const menu = wrapper!.get(".bc-acct-menu");
     expect(menu.findAll("li").map((li) => (li.find("hr").exists() ? "—" : li.text()))).toEqual([
       "Dana Whitlock Harbor & Pine Dental",
       "—",
       "Company details",
+      "Signing in",
       "—",
       "Sign out",
     ]);
-    expect(menu.get("a.dropdown-item").attributes("href")).toBe("/account");
-    expect(menu.find("a.dropdown-item .bi-building").exists()).toBe(true);
+    expect(menu.findAll("a.dropdown-item").map((a) => [a.attributes("href"), a.get(".bi").classes().at(-1)])).toEqual([
+      ["/account", "bi-building"],
+      ["/signing-in", "bi-shield-lock"],
+    ]);
     await router.push("/account");
-    expect(account.attributes("aria-current")).toBe("page");
+    expect(account!.attributes("aria-current")).toBe("page");
+    await router.push("/signing-in");
+    expect(security!.attributes("aria-current")).toBe("page");
   });
 
   it("counts the invoices to pay beside Invoices, while there are any", async () => {

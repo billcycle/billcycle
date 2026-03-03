@@ -69,6 +69,12 @@
   max-width: 30rem;
 }
 
+// A short form set in a row of a card, as Signing in adds a password beside its key: as wide as a password needs.
+.bc-short-form {
+  width: 28rem;
+  max-width: 100%;
+}
+
 // ---- tiles of figures, on the home page and reports (KpiTile), side by side as many as fit, at least 180px each
 .bc-kpis {
   display: grid;
