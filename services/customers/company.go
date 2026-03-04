@@ -90,8 +90,8 @@ func (s *Service) AddRecipient(ctx context.Context, by audit.Actor, slug, email 
 			return invalid("email", "Type the address to add.")
 		case slices.ContainsFunc(c.SendTo, func(o string) bool { return strings.EqualFold(o, e) }):
 			return invalid("email", "Your invoices go to %s already.", e)
-		case len(c.SendTo) >= maxSendTo:
-			return invalid("email", "Invoices can go to %d addresses at most.", maxSendTo)
+		case len(c.SendTo) >= models.MaxSendTo:
+			return invalid("email", "Invoices can go to %d addresses at most.", models.MaxSendTo)
 		}
 		c.SendTo = append(c.SendTo, e)
 		return nil
@@ -113,6 +113,37 @@ func (s *Service) RemoveRecipient(ctx context.Context, by audit.Actor, slug, ema
 			return apierr.Conflict("Invoices go to one address at least, so the last one stays.")
 		}
 		c.SendTo = slices.Delete(c.SendTo, i, i+1)
+		return nil
+	})
+}
+
+// ChooseInvoices puts the contact's own address among those the invoices of
+// the customer whose address name is slug go to, or takes it off, as their
+// contact, by, chooses on Emails. Off is refused while it is the only one, as
+// invoices go somewhere; asking for what is so already changes nothing.
+func (s *Service) ChooseInvoices(ctx context.Context, by audit.Actor, slug string, on bool) (*models.Customer, error) {
+	return s.changeOwn(ctx, by, slug, func(_ *gorm.DB, c *models.Customer) error {
+		i := slices.IndexFunc(c.SendTo, func(o string) bool { return strings.EqualFold(o, c.Email) })
+		switch {
+		case on && i < 0 && len(c.SendTo) >= models.MaxSendTo:
+			return invalid("invoices", "Invoices can go to %d addresses at most.", models.MaxSendTo)
+		case on && i < 0:
+			c.SendTo = append(c.SendTo, c.Email)
+		case !on && i >= 0 && len(c.SendTo) == 1:
+			return apierr.Conflict("Invoices go to one address at least, so yours stays while it is the only one.")
+		case !on && i >= 0:
+			c.SendTo = slices.Delete(c.SendTo, i, i+1)
+		}
+		return nil
+	})
+}
+
+// ChooseReminders puts the customer whose address name is slug in reminders,
+// or leaves them out, as their contact, by, chooses on Emails: the switch
+// staff have on the customer's form. Each invoice's own stays as it was.
+func (s *Service) ChooseReminders(ctx context.Context, by audit.Actor, slug string, on bool) (*models.Customer, error) {
+	return s.changeOwn(ctx, by, slug, func(_ *gorm.DB, c *models.Customer) error {
+		c.RemindersOff = !on
 		return nil
 	})
 }

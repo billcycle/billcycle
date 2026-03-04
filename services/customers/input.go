@@ -77,9 +77,6 @@ const (
 	maxRegion   = 64
 	maxPostcode = 32
 	maxShort    = 64
-	// maxSendTo is plenty for a customer's billing contacts, and few enough
-	// that an invoice is not a mailing list.
-	maxSendTo = 20
 	// maxTermsDays is a year, the longest terms anybody gives.
 	maxTermsDays = 365
 )
@@ -225,8 +222,8 @@ func recipients(typed []string, email string) ([]string, error) {
 			out = append(out, e)
 		}
 	}
-	if len(out) > maxSendTo {
-		return nil, invalid("send_to", "Invoices can go to %d addresses at most.", maxSendTo)
+	if len(out) > models.MaxSendTo {
+		return nil, invalid("send_to", "Invoices can go to %d addresses at most.", models.MaxSendTo)
 	}
 	if len(out) == 0 {
 		out = []string{email}

@@ -73,8 +73,6 @@ const (
 	maxDescription = 255
 	maxDetails     = 2000
 	maxNote        = 1000
-	// maxSendTo matches what a customer's invoices can go to.
-	maxSendTo = 20
 	// maxTermsDays is a year, the longest terms anybody gives.
 	maxTermsDays = 365
 	// maxLines is far more than an invoice anybody reads has.
@@ -238,8 +236,8 @@ func recipients(field string, typed []string) ([]string, error) {
 			out = append(out, e)
 		}
 	}
-	if len(out) > maxSendTo {
-		return nil, invalid(field, "An invoice can go to %d addresses at most.", maxSendTo)
+	if len(out) > models.MaxSendTo {
+		return nil, invalid(field, "An invoice can go to %d addresses at most.", models.MaxSendTo)
 	}
 	return out, nil
 }

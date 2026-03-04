@@ -217,6 +217,94 @@ func TestRecipients(t *testing.T) {
 	}
 }
 
+// The contact's Invoices switch puts their own address among those invoices
+// go to, or takes it off, as theirs on the trail; it stays while it is the
+// only one, it is not put past the most, and asking for what is so already
+// changes nothing.
+func TestChooseInvoices(t *testing.T) {
+	w := newWorld(t, oneCurrency())
+	c := w.dana(t)
+	who := audit.Contact(*c)
+	choose := func(on bool) (*models.Customer, error) {
+		t.Helper()
+		return w.svc.ChooseInvoices(t.Context(), who, c.Slug, on)
+	}
+
+	if _, err := choose(false); err == nil {
+		t.Fatal("took off the only address")
+	} else if e, _ := refusal(t, err); e.Code != apierr.CodeConflict || !strings.Contains(e.Message, "yours stays") {
+		t.Fatalf("the only address: %v", err)
+	}
+	if _, err := w.svc.AddRecipient(t.Context(), who, c.Slug, "jamie.cole@bookkeeping.example"); err != nil {
+		t.Fatal(err)
+	}
+	before := len(w.entries(t))
+	got, err := choose(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got.SendTo, []string{"jamie.cole@bookkeeping.example"}) ||
+		!reflect.DeepEqual(w.stored(t, c.ID).SendTo, got.SendTo) {
+		t.Fatalf("off: sent to %v", got.SendTo)
+	}
+	if said := w.lastSaid(t); said != `customer Dana Whitlock customers.changed {"fields":["send_to"],"name":"Harbor & Pine Dental"}` {
+		t.Errorf("the trail says %s", said)
+	}
+	if got, err := choose(false); err != nil || len(got.SendTo) != 1 {
+		t.Fatalf("off again: %v, %v", got, err)
+	}
+	if got, err := choose(true); err != nil ||
+		!reflect.DeepEqual(got.SendTo, []string{"jamie.cole@bookkeeping.example", "office@harborpine.example"}) {
+		t.Fatalf("on: %v, %v", got, err)
+	}
+	if got, err := choose(true); err != nil || len(got.SendTo) != 2 {
+		t.Fatalf("on again: %v, %v", got, err)
+	}
+	if n := len(w.entries(t)); n != before+2 {
+		t.Errorf("%d entries for two changes", n-before)
+	}
+
+	// Off, with the most there already, it is not put back.
+	if _, err := choose(false); err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i < models.MaxSendTo; i++ {
+		if _, err := w.svc.AddRecipient(t.Context(), who, c.Slug, fmt.Sprintf("person%d@harborpine.example", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := choose(true); err == nil {
+		t.Error("put the contact's address past the most")
+	} else if e, field := refusal(t, err); e.Code != apierr.CodeValidation || field != "invoices" {
+		t.Errorf("past the most: %s under %q", e.Code, field)
+	}
+}
+
+// The contact's Reminders switch is the customer's own, as staff's form has
+// it, recorded as theirs; each invoice's own stays as it was.
+func TestChooseReminders(t *testing.T) {
+	w := newWorld(t, oneCurrency())
+	c := w.dana(t)
+	who := audit.Contact(*c)
+
+	got, err := w.svc.ChooseReminders(t.Context(), who, c.Slug, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.RemindersOff || !w.stored(t, c.ID).RemindersOff {
+		t.Fatal("still in reminders")
+	}
+	if said := w.lastSaid(t); said != `customer Dana Whitlock customers.changed {"fields":["reminders"],"name":"Harbor & Pine Dental"}` {
+		t.Errorf("the trail says %s", said)
+	}
+	if got, err := w.svc.ChooseReminders(t.Context(), who, c.Slug, true); err != nil || got.RemindersOff {
+		t.Fatalf("on again: %v, %v", got, err)
+	}
+	if _, err := w.svc.ChooseReminders(t.Context(), who, "nobody", true); err == nil {
+		t.Error("chose for a customer there is none of")
+	}
+}
+
 // A customer chooses what they are billed in only when the business lets
 // customers choose, from the currencies it offers, and only before their
 // first invoice.

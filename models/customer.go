@@ -18,6 +18,12 @@ import (
 	"time"
 )
 
+// MaxSendTo is the most addresses a customer's invoices, or one invoice, go
+// to: plenty for a customer's billing contacts, and few enough that an
+// invoice is not a mailing list. So it is also the most emails one sending
+// of an invoice or a reminder is.
+const MaxSendTo = 20
+
 // Customer is somebody the business bills: a company, or a person.
 //
 // Its name, and its contact's email, are each one customer's. The form finds
