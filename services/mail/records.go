@@ -139,8 +139,14 @@ func (s *Service) Message(ctx context.Context, id uint64) (Shown, error) {
 	if err != nil {
 		return Shown{}, err
 	}
+	return s.written(l)
+}
+
+// written is the email l as See the message shows it, written again from
+// what was kept of it, as Message says.
+func (s *Service) written(l Listed) (Shown, error) {
 	if l.Kept == nil {
-		return Shown{}, apierr.NotFound("What email %d said was not kept: it was sent before BillCycle kept what emails say.", id)
+		return Shown{}, apierr.NotFound("What email %d said was not kept: it was sent before BillCycle kept what emails say.", l.ID)
 	}
 	params := maps.Clone(l.Kept)
 	for _, name := range secretParams[l.Template] {
@@ -154,7 +160,7 @@ func (s *Service) Message(ctx context.Context, id uint64) (Shown, error) {
 	}
 	written, err := s.renderer.Render(l.Language, l.Template, params)
 	if err != nil {
-		return Shown{}, fmt.Errorf("write email %d again: %w", id, err)
+		return Shown{}, fmt.Errorf("write email %d again: %w", l.ID, err)
 	}
 	if l.FromAddress == "" {
 		from := s.worker.From()
