@@ -82,39 +82,53 @@ func cannotSignIn(c *models.Customer) string {
 // it, in one transaction, so that there is never a link without its email,
 // or an email with a link that does not work.
 func (s *Service) sendLink(ctx context.Context, c *models.Customer, purpose string) error {
-	if s.mailer == nil {
-		return errors.New("send a sign-in link: the service has no mailer")
-	}
-	token := utils.NewToken()
-	now := s.now()
-	expires := now.Add(LinkFor)
 	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
-		if err := tx.WithContext(ctx).Create(&models.SignInLink{
-			CustomerID: c.ID, TokenHash: utils.HashToken(token), Email: c.Email, Purpose: purpose,
-			CreatedAt: now, ExpiresAt: expires,
-		}).Error; err != nil {
-			return fmt.Errorf("make a sign-in link: %w", err)
-		}
-		// It expires with the link: a link that ran out before the email
-		// could go is not sent at all.
-		id := c.ID
-		return s.mailer.Queue(ctx, tx, billmail.Message{
-			Template:   billmail.TemplateSignInLink,
-			Language:   c.Language,
-			To:         mail.Address{Name: c.Contact, Address: c.Email},
-			CustomerID: &id,
-			Params: map[string]any{
-				"customer": c.Name, "first": utils.FirstName(c.Contact), "link": s.linkURL + "#" + token,
-				"minutes": int(LinkFor / time.Minute),
-			},
-			Expires: &expires,
-		})
+		return s.queueLink(ctx, tx, c, purpose, "", s.now())
 	})
 	if err != nil {
 		return err
 	}
 	s.log.Info("sign-in link queued", "customer", c.Slug, "purpose", purpose)
 	return nil
+}
+
+// queueLink makes a link for c's contact in tx and queues the email that
+// carries it, for purpose (one of the models.SignIn constants), sent by the
+// member of staff named by, or by nobody for a link the contact asked for.
+//
+// A link asked for or sent from the customer's form is the sign-in email,
+// which says who sent it, and works for LinkFor; an invitation is an email
+// of its own, and works for InviteFor. Either email expires with its link: a
+// link that ran out before the email could go is not sent at all.
+func (s *Service) queueLink(ctx context.Context, tx *gorm.DB, c *models.Customer, purpose, by string, now time.Time) error {
+	if s.mailer == nil {
+		return errors.New("send a sign-in link: the service has no mailer")
+	}
+	token := utils.NewToken()
+	lasts, template := LinkFor, billmail.TemplateSignInLink
+	params := map[string]any{"customer": c.Name, "first": utils.FirstName(c.Contact), "link": s.linkURL + "#" + token, "by": by}
+	if purpose == models.SignInInvited {
+		lasts, template = InviteFor, billmail.TemplatePortalInvite
+		params["days"] = int(InviteFor / (24 * time.Hour))
+	} else {
+		params["minutes"] = int(LinkFor / time.Minute)
+	}
+	expires := now.Add(lasts)
+	if err := tx.WithContext(ctx).Create(&models.SignInLink{
+		CustomerID: c.ID, TokenHash: utils.HashToken(token), Email: c.Email, Purpose: purpose,
+		CreatedAt: now, ExpiresAt: expires,
+	}).Error; err != nil {
+		return fmt.Errorf("make a sign-in link: %w", err)
+	}
+	id := c.ID
+	return s.mailer.Queue(ctx, tx, billmail.Message{
+		Template:   template,
+		Language:   c.Language,
+		To:         mail.Address{Name: c.Contact, Address: c.Email},
+		CustomerID: &id,
+		Params:     params,
+		Expires:    &expires,
+	})
 }
 
 // errNoLink is a token that was never a link's, counted against the network
@@ -138,7 +152,7 @@ func (s *Service) SignInWithLink(ctx context.Context, token string, client Clien
 	}
 	if token == "" || len(token) > maxToken {
 		s.countFrom(client)
-		return nil, linkExpired("")
+		return nil, linkExpired("", "")
 	}
 	now := s.now()
 	var out *SignedIn
@@ -158,10 +172,10 @@ func (s *Service) SignInWithLink(ctx context.Context, token string, client Clien
 			return err
 		}
 		if cannotSignIn(c) != "" || utils.FoldEmail(l.Email) != c.EmailKey {
-			return linkExpired("")
+			return linkExpired("", "")
 		}
 		if l.UsedAt != nil || !now.Before(l.ExpiresAt) {
-			return linkExpired(l.Email)
+			return linkExpired(l.Email, l.Purpose)
 		}
 		if err := tx.WithContext(ctx).Model(&models.SignInLink{}).Where("id = ?", l.ID).Update("used_at", now).Error; err != nil {
 			return fmt.Errorf("spend the sign-in link: %w", err)
@@ -172,7 +186,7 @@ func (s *Service) SignInWithLink(ctx context.Context, token string, client Clien
 	})
 	if errors.Is(err, errNoLink) {
 		s.countFrom(client)
-		return nil, linkExpired("")
+		return nil, linkExpired("", "")
 	}
 	if err != nil {
 		return nil, err
@@ -182,12 +196,22 @@ func (s *Service) SignInWithLink(ctx context.Context, token string, client Clien
 }
 
 // linkExpired is the answer to a sign-in link that no longer works, with the
-// address it went to when that may be said, or "".
-func linkExpired(email string) error {
+// address it went to when that may be said, or "", and why it was sent: an
+// invitation says it was one, as it lasted days, not minutes.
+func linkExpired(email, purpose string) error {
 	e := apierr.SignInLinkExpired("That sign-in link has expired. A link works once, within %d minutes of being sent.",
 		int(LinkFor/time.Minute))
+	details := map[string]any{}
+	if purpose == models.SignInInvited {
+		e = apierr.SignInLinkExpired("That invitation has expired. An invitation works once, within %d days of being sent.",
+			int(InviteFor/(24*time.Hour)))
+		details["invited"] = true
+	}
 	if email != "" {
-		e = e.WithDetails(map[string]any{"email": email})
+		details["email"] = email
+	}
+	if len(details) > 0 {
+		e = e.WithDetails(details)
 	}
 	return e
 }

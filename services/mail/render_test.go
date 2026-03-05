@@ -44,6 +44,8 @@ var samples = map[string]map[string]any{
 	TemplateOverdue:  overdueSample(),
 	TemplateSignInLink: {"customer": "Harbor & Pine Dental", "first": "Dana", "minutes": 15,
 		"link": "https://billing.fjord.example/sign-in/link#bG9uZy1yYW5kb20tdG9rZW4"},
+	TemplatePortalInvite: {"customer": "Harbor & Pine Dental", "first": "Dana", "days": 7, "by": "Sam Ortiz",
+		"link": "https://billing.fjord.example/sign-in/link#bG9uZy1yYW5kb20tdG9rZW4"},
 }
 
 // reminderSample is a reminder's parameters: Harbor & Pine's invoice, three
@@ -242,6 +244,42 @@ func TestTheSignInLinkEmail(t *testing.T) {
 	}
 	if !strings.Contains(nameless.Text, "Hello,") || strings.Contains(nameless.Text, "Hi ,") {
 		t.Fatalf("with no name: %q", nameless.Text)
+	}
+}
+
+// The invitation welcomes the contact to the business's billing, says what
+// the account is for and how long the link works, and how to sign in after;
+// its foot says who invited them, or the business when nobody is named.
+func TestThePortalInvitation(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	link := "https://billing.fjord.example/sign-in/link#bG9uZy1yYW5kb20tdG9rZW4"
+	got, err := r.Render("en", TemplatePortalInvite, samples[TemplatePortalInvite])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Subject != "Welcome to Fjord Works billing" {
+		t.Fatalf("subject %q", got.Subject)
+	}
+	if !strings.Contains(got.Text, "\n"+link+"\n") || !strings.Contains(got.HTML, `href="`+link+`"`) {
+		t.Fatalf("no link in %q", got.Text)
+	}
+	for _, part := range []string{got.Text, got.HTML} {
+		for _, want := range []string{"Welcome to Fjord Works billing", "Hi Dana,",
+			"Fjord Works has set up a billing account for Harbor &", "The link works once, within 7 days.",
+			"ask for a new one on the sign-in page", "Sent because Sam Ortiz at Fjord Works invited you to its billing portal, at billing.fjord.example."} {
+			if !strings.Contains(part, want) {
+				t.Fatalf("%q is not in %q", want, part)
+			}
+		}
+	}
+	params := maps.Clone(samples[TemplatePortalInvite])
+	params["by"], params["first"] = "", ""
+	nobody, err := r.Render("en", TemplatePortalInvite, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(nobody.Text, "Hello,") || !strings.Contains(nobody.Text, "Sent because Fjord Works invited you") {
+		t.Fatalf("with nobody named: %q", nobody.Text)
 	}
 }
 

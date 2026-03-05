@@ -54,7 +54,10 @@ func (s *Service) Check(ctx context.Context, name, email string, except uint64) 
 	return clashes(ctx, s.db, utils.FoldName(name), utils.FoldEmail(strings.TrimSpace(email)), except)
 }
 
-// Add adds a customer, with nothing billed yet.
+// Add adds a customer, with nothing billed yet, and invites its contact to
+// the portal when in asks, in the same transaction: a customer said to be
+// invited always was, and one whose invitation could not be queued is not
+// added either, for the form to be saved again.
 func (s *Service) Add(ctx context.Context, by audit.Actor, in Input) (*models.Customer, error) {
 	now := s.now()
 	c := &models.Customer{AddedBy: by.Name, Since: s.today(now), CreatedAt: now, UpdatedAt: now}
@@ -78,14 +81,23 @@ func (s *Service) Add(ctx context.Context, by audit.Actor, in Input) (*models.Cu
 			}
 			return fmt.Errorf("add the customer: %w", err)
 		}
-		return audit.Record(ctx, tx, now, audit.Event{
+		if err := audit.Record(ctx, tx, now, audit.Event{
 			Actor: by, Action: ActionAdded, Details: map[string]any{"name": c.Name}, About: audit.Customer(c.ID),
-		})
+		}); err != nil {
+			return err
+		}
+		if !in.Invite {
+			return nil
+		}
+		if s.inviter == nil {
+			return errors.New("invite the contact: the service has no inviter")
+		}
+		return s.inviter.Invite(ctx, tx, by, c, now)
 	})
 	if err != nil {
 		return nil, s.raced(ctx, err, c, 0)
 	}
-	s.log.Info("customer added", "customer", c.Slug, "by", by.Name)
+	s.log.Info("customer added", "customer", c.Slug, "by", by.Name, "invited", in.Invite)
 	return c, nil
 }
 

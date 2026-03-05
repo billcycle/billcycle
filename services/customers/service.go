@@ -25,6 +25,7 @@
 package customers
 
 import (
+	"context"
 	"log/slog"
 	"slices"
 	"time"
@@ -32,6 +33,8 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/db"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/settings"
 )
 
@@ -60,8 +63,18 @@ type Settings interface {
 	Current() settings.Values
 }
 
+// Inviter invites a customer's contact to the portal (services/portal), in
+// the transaction that adds the customer.
+type Inviter interface {
+	Invite(ctx context.Context, tx *gorm.DB, by audit.Actor, c *models.Customer, now time.Time) error
+}
+
 // Options configure the service.
 type Options struct {
+	// Inviter invites a new customer's contact to the portal when the form
+	// asks; nil refuses to add a customer with an invitation, as none could
+	// be sent.
+	Inviter Inviter
 	// Now is the clock; nil means db.Now, the time in UTC.
 	Now func() time.Time
 }
@@ -70,6 +83,7 @@ type Options struct {
 type Service struct {
 	db       *gorm.DB
 	settings Settings
+	inviter  Inviter
 	now      func() time.Time
 	log      *slog.Logger
 }
@@ -80,5 +94,5 @@ func New(gdb *gorm.DB, st Settings, opts Options, log *slog.Logger) *Service {
 	if now == nil {
 		now = db.Now
 	}
-	return &Service{db: gdb, settings: st, now: now, log: log.With("component", "customers")}
+	return &Service{db: gdb, settings: st, inviter: opts.Inviter, now: now, log: log.With("component", "customers")}
 }

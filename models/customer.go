@@ -123,6 +123,11 @@ type Customer struct {
 	// PortalVisitedAt is when the contact last used the portal: signed in,
 	// or came back to a session they had.
 	PortalVisitedAt *time.Time `gorm:"column:portal_visited_at"`
+	// PortalInvitedAt is when staff last sent the contact a way in: the
+	// invitation when the customer was added, or a sign-in link from the
+	// customer's form. Until they visit, the customer is invited, not yet
+	// signed in.
+	PortalInvitedAt *time.Time `gorm:"column:portal_invited_at"`
 }
 
 // TableName is the customers table.

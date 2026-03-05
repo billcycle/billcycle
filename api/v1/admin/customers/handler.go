@@ -76,6 +76,10 @@ type customerRequest struct {
 	// out; left out of the body, a customer's stays as it is and a new one
 	// is reminded.
 	Reminders *bool `json:"reminders"`
+	// Invite emails a new customer's contact a link to sign in to the
+	// portal, as the form's switch asks; left out, nobody is emailed. A
+	// change ignores it.
+	Invite bool `json:"invite"`
 }
 
 func (r customerRequest) input() custsvc.Input {
@@ -87,7 +91,7 @@ func (r customerRequest) input() custsvc.Input {
 		},
 		TermsDays: r.TermsDays, Currency: r.Currency, Language: r.Language,
 		Exempt: r.TaxExempt, Certificate: r.ExemptionCertificate, Expires: r.ExemptionExpires,
-		Reminders: r.Reminders,
+		Reminders: r.Reminders, Invite: r.Invite,
 	}
 }
 

@@ -2023,12 +2023,13 @@ export const en = {
         note_pinned: "pinned a note about {customer}",
         note_unpinned: "unpinned a note about {customer}",
       },
-      // What a customer's contact did about how they sign in to the portal, after their name: "Dana Whitlock chose a
-      // password for Harbor & Pine Dental’s portal".
+      // How a customer's contact gets into the portal, after the name of whoever did it: the contact choosing how they
+      // sign in ("Dana Whitlock chose a password for Harbor & Pine Dental’s portal"), or staff inviting them to it.
       portal: {
         password_set: "chose a password for {customer}’s portal",
         password_removed: "took away the password for {customer}’s portal",
         signed_out_elsewhere: "signed out of {customer}’s portal everywhere else",
+        invited: "invited {customer}’s contact to the portal",
       },
       // An invoice, named by whom it is to, as they are now, and once sent by its number. A customer opens one from its
       // email, or asks for a fresh link to it, by the name or the address it was sent to.

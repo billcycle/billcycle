@@ -1,0 +1,15 @@
+{{define "subject"}}Welcome to {{or .Business.Name "BillCycle"}} billing{{end}}
+{{define "content"}}Welcome to {{or .Business.Name "BillCycle"}} billing
+
+{{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}
+
+{{or .Business.Name "BillCycle"}} has set up a billing account for {{.Params.customer}}. Sign in to see your invoices, and their PDFs, whenever you need them.
+
+Sign in:
+{{.Params.link}}
+
+The link works once, within {{.Params.days}} days. After that, ask for a new one on the sign-in page: it emails one to this address. No password is needed, though you can add one.
+
+Thank you,
+{{or .Business.Name "BillCycle"}}{{end}}
+{{define "why"}}Sent because {{if .Params.by}}{{.Params.by}} at {{or .Business.Name "BillCycle"}}{{else}}{{or .Business.Name "BillCycle"}}{{end}} invited you to its billing portal, at {{.Host}}.{{end}}
