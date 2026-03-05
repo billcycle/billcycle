@@ -11,7 +11,8 @@ import { ADDRESS, ADMIN } from "./server";
 // what the customer owes once an invoice is sent them, and signing out leaves it; their invoices are listed, found, and
 // opened, each with its PDF, and the statement of their account is a click away. Company details changes the name and
 // address their invoices print, which staff then see, and the addresses invoices go to. Signing in adds a password,
-// which then signs in, signs out of another browser, and takes the password away again. A customer who comes in at
+// which then signs in, signs out of another browser, and takes the password away again. Emails turns reminders off and
+// on, and opens an email sent the customer as it landed, leading to its invoice. A customer who comes in at
 // staff's sign-in, or from an invoice's link, is shown the way to their own. One server serves every test in both
 // browsers (e2e/global-setup.ts), so each test's customer has an address no other test uses.
 
@@ -431,4 +432,56 @@ test("a customer adds a password and signs in with it, signs out of another brow
     ["Dana Whitlock", "portal.password_set"],
   ]);
   await api.dispose();
+});
+
+test("a customer chooses what they get by email, and opens an email sent them as it landed", async ({ page }) => {
+  const email = mine("emails");
+  const name = `Harbor & Pine Dental ${test.info().project.name} ${test.info().workerIndex} emails`;
+  const slug = await addCustomer(name, email);
+  const number = await sendInvoice(slug, email, "Patient portal integration", 120000);
+  await signIn(page, email);
+
+  // The account menu leads to Emails, as the places down the left do.
+  await page.locator(".bc-acct").click();
+  await page.locator(".bc-acct-menu").getByRole("link", { name: "Emails" }).click();
+  await expect(page).toHaveURL("/emails");
+  await expect(page.getByRole("heading", { level: 1, name: "Emails" })).toBeVisible();
+  const here = page.getByRole("navigation", { name: "Your account" }).getByRole("link", { name: "Emails" });
+  await expect(here).toHaveAttribute("aria-current", "page");
+  await expect(page.getByText(`Sent to ${email}.`)).toBeVisible();
+
+  // Invoices keep coming to the only address they go to, and sign-in links always go; reminders turn off, which staff
+  // then see, and on again.
+  const invoices = page.getByRole("switch", { name: "Invoices" });
+  await expect(invoices).toBeChecked();
+  await expect(invoices).toBeDisabled();
+  await expect(page.getByText("Always sent while no other address gets them.", { exact: false })).toBeVisible();
+  await expect(page.getByRole("switch", { name: "Sign-in links" })).toBeDisabled();
+  const reminders = page.getByRole("switch", { name: "Reminders" });
+  await expect(reminders).toBeChecked();
+  await reminders.uncheck();
+  await expect(reminders).not.toBeChecked();
+  await expect(reminders).toBeEnabled();
+  const api = await staff();
+  const customer = (await (await api.get(`/api/v1/admin/customers/${slug}`)).json()) as { reminders: boolean };
+  expect(customer.reminders).toBe(false);
+  await api.dispose();
+  await page.reload();
+  await expect(reminders).not.toBeChecked();
+  await reminders.check();
+  await expect(reminders).toBeChecked();
+
+  // What was sent, the newest first: the sign-in link, then the invoice, which opens as it landed and leads to the
+  // invoice it carried.
+  const rows = page.locator("tbody tr");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText("Sign-in link");
+  await expect(rows.nth(1)).toContainText("New invoice: Patient portal integration");
+  await rows.nth(1).locator("td").first().click();
+  await expect(page).toHaveURL(/\/emails\/\d+$/);
+  await expect(page.locator(".bc-mail-head")).toContainText("New invoice: Patient portal integration");
+  await expect(page.locator(".bc-mail-head")).toContainText(`Dana Whitlock <${email}>`);
+  await expect(page.frameLocator("iframe.bc-mail-frame").getByText("Here is this month's invoice.")).toBeVisible();
+  await page.getByRole("link", { name: `Open ${number}` }).click();
+  await expect(page).toHaveURL(`/invoices/${number}`);
 });

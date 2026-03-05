@@ -51,6 +51,7 @@ async function open(at: string, me: PortalSession | null = dana): Promise<Router
           { path: "invoices/:number", name: "portal-invoice", component: Page },
           { path: "account", name: "portal-account", component: Page },
           { path: "signing-in", name: "portal-security", component: Page },
+          { path: "emails", name: "portal-emails", component: Page },
         ],
       },
     ],
@@ -106,29 +107,36 @@ describe("the portal's frame", () => {
       "—",
       "Company details",
       "Signing in",
+      "Emails",
     ]);
-    const [account, security] = nav.findAll("a").slice(2);
+    const [account, security, emails] = nav.findAll("a").slice(2);
     expect(account!.attributes("href")).toBe("/account");
     expect(account!.find(".bi-building").exists()).toBe(true);
     expect(security!.attributes("href")).toBe("/signing-in");
     expect(security!.find(".bi-shield-lock").exists()).toBe(true);
+    expect(emails!.attributes("href")).toBe("/emails");
+    expect(emails!.find(".bi-envelope").exists()).toBe(true);
     const menu = wrapper!.get(".bc-acct-menu");
     expect(menu.findAll("li").map((li) => (li.find("hr").exists() ? "—" : li.text()))).toEqual([
       "Dana Whitlock Harbor & Pine Dental",
       "—",
       "Company details",
       "Signing in",
+      "Emails",
       "—",
       "Sign out",
     ]);
     expect(menu.findAll("a.dropdown-item").map((a) => [a.attributes("href"), a.get(".bi").classes().at(-1)])).toEqual([
       ["/account", "bi-building"],
       ["/signing-in", "bi-shield-lock"],
+      ["/emails", "bi-envelope"],
     ]);
     await router.push("/account");
     expect(account!.attributes("aria-current")).toBe("page");
     await router.push("/signing-in");
     expect(security!.attributes("aria-current")).toBe("page");
+    await router.push("/emails");
+    expect(emails!.attributes("aria-current")).toBe("page");
   });
 
   it("counts the invoices to pay beside Invoices, while there are any", async () => {

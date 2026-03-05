@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: Apache-2.0
+// The portal's Emails (api/v1/portal/emails): what the signed-in customer's contact gets by email, which they turn on
+// and off themselves, and the emails sent to their company, each of which opens as it landed. Each switch answers with
+// the page as it then stands.
+
+import { call } from "@/api/http";
+
+// SendingStatus is where a sending stands: waiting to go, taken by the mail server, or not delivered to an address.
+export type SendingStatus = "queued" | "sent" | "failed";
+
+// Sending is one email sent to the company (sendingResponse): sent to every address in to at once, as an invoice goes
+// to each address its customer's invoices go to, and opening as the first of them got it (id).
+export interface Sending {
+  id: number;
+  template: string;
+  subject: string;
+  at: string;
+  to: string[];
+  status: SendingStatus;
+}
+
+// PortalEmails is the page (emailsResponse): the contact's address; whether invoices go to it, and whether it is the
+// only address they go to, which keeps them coming; whether the customer gets reminders; and the last emails sent, the
+// newest first.
+export interface PortalEmails {
+  email: string;
+  invoices: boolean;
+  only: boolean;
+  reminders: boolean;
+  sent: Sending[];
+}
+
+// PortalMessage is an email as it landed (messageResponse): who it was from and to, its subject and when, what it said
+// written again, whether a link in it was left out of what was kept (hidden), and the invoice it carried while the
+// portal shows that invoice.
+export interface PortalMessage {
+  id: number;
+  template: string;
+  subject: string;
+  from_name: string;
+  from_address: string;
+  to_name: string;
+  to_address: string;
+  sent_at: string | null;
+  created_at: string;
+  hidden: boolean;
+  html: string;
+  invoice: { number: string } | null;
+}
+
+export function getEmails(signal?: AbortSignal): Promise<PortalEmails> {
+  return call<PortalEmails>("GET", "/portal/emails", undefined, signal);
+}
+
+export function chooseInvoices(on: boolean): Promise<PortalEmails> {
+  return call<PortalEmails>("PUT", "/portal/emails/invoices", { on });
+}
+
+export function chooseReminders(on: boolean): Promise<PortalEmails> {
+  return call<PortalEmails>("PUT", "/portal/emails/reminders", { on });
+}
+
+export function getEmail(id: number, signal?: AbortSignal): Promise<PortalMessage> {
+  return call<PortalMessage>("GET", `/portal/emails/${id}`, undefined, signal);
+}

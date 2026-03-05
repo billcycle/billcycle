@@ -104,6 +104,12 @@ function signOut(): void {
                 ><span class="flex-grow-1">{{ t("portal.security") }}</span>
               </RouterLink>
             </li>
+            <li>
+              <RouterLink :to="{ name: 'portal-emails' }" class="dropdown-item d-flex align-items-center gap-2">
+                <i class="bi bi-envelope" aria-hidden="true"></i
+                ><span class="flex-grow-1">{{ t("portal.emails") }}</span>
+              </RouterLink>
+            </li>
             <li><hr class="dropdown-divider" /></li>
             <li>
               <button type="button" class="dropdown-item d-flex align-items-center gap-2" @click="signOut">
@@ -135,6 +141,9 @@ function signOut(): void {
           </RouterLink>
           <RouterLink :to="{ name: 'portal-security' }">
             <i class="bi bi-shield-lock" aria-hidden="true"></i><span>{{ t("portal.security") }}</span>
+          </RouterLink>
+          <RouterLink :to="{ name: 'portal-emails' }">
+            <i class="bi bi-envelope" aria-hidden="true"></i><span>{{ t("portal.emails") }}</span>
           </RouterLink>
         </nav>
       </aside>

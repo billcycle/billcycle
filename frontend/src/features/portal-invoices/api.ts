@@ -22,6 +22,12 @@ export function invoicePDF(number: string): string {
   return apiURL(`${invoicePath(number)}/pdf?download=1`);
 }
 
+// invoicePDFShown is the address of an invoice's PDF that the browser opens in its own viewer, as the file an email
+// carried opens from the email.
+export function invoicePDFShown(number: string): string {
+  return apiURL(`${invoicePath(number)}/pdf`);
+}
+
 // statementPDF is the address of the customer's statement, from the start of last month, as its PDF, which opens in a
 // tab of its own.
 export function statementPDF(): string {
