@@ -22,13 +22,15 @@ import (
 
 // getCustomers lists the customers. status is archived for the Archived tab,
 // or left out for the customers on the lists; q is found in the name, the
-// contact or the email; sort is name (the default) or newest. With the page
-// come each tab's count.
+// contact or the email; portal is visited, invited or never, how far their
+// contacts have come into the portal; sort is name (the default) or newest.
+// With the page come each tab's count.
 func (h *Handler) getCustomers(c *gin.Context) {
 	limit, offset := response.PageParams(c)
 	ctx := c.Request.Context()
 	list, total, err := h.customers.List(ctx, custsvc.ListOptions{
-		Status: c.Query("status"), Query: c.Query("q"), Sort: c.Query("sort"), Limit: limit, Offset: offset,
+		Status: c.Query("status"), Query: c.Query("q"), Portal: c.Query("portal"), Sort: c.Query("sort"),
+		Limit: limit, Offset: offset,
 	})
 	if err != nil {
 		response.Fail(c, err)

@@ -47,6 +47,11 @@ type customerBody struct {
 	ArchivedAt *string  `json:"archived_at"`
 	CreatedAt  string   `json:"created_at"`
 	Reminders  bool     `json:"reminders"`
+	Portal     struct {
+		Standing string  `json:"standing"`
+		At       *string `json:"at"`
+		Password bool    `json:"password"`
+	} `json:"portal"`
 }
 
 type customersBody struct {

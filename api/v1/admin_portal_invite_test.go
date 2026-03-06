@@ -37,10 +37,11 @@ func (a *api) emailsTo(address string) ([]string, []map[string]any) {
 	return templates, kept
 }
 
-// A customer added with the invitation asked for has its contact emailed
-// the invitation, which Activity says Sam sent, and is marked invited; one
-// added without it is emailed nothing, until Sam sends a link from the form,
-// which says who sent it. The contact signs in with the invitation's link.
+// A customer added with the invitation asked for is invited, and its
+// contact emailed the invitation, which Activity says Sam sent; one added
+// without it is never signed in, until Sam sends a link from the form, which
+// says who sent it. Once the contact signs in, they have visited. The list
+// finds each by how far it has come.
 func TestInvitingACustomersContact(t *testing.T) {
 	a := newAPI(t, "http://localhost:8080")
 	sam := billing(t, a)
@@ -50,8 +51,8 @@ func TestInvitingACustomersContact(t *testing.T) {
 	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/customers", cookie: sam, body: invited})
 	expect(t, rec, http.StatusCreated, "")
 	hp := decode[customerBody](t, rec)
-	if row := a.customerRow(hp.Slug); row.PortalInvitedAt == nil || row.PortalVisitedAt != nil {
-		t.Fatalf("added: %+v", row)
+	if hp.Portal.Standing != models.PortalInvited || hp.Portal.At == nil || hp.Portal.Password {
+		t.Fatalf("added: %s", rec.Body)
 	}
 	if templates, kept := a.emailsTo("billing@harborpine.example"); len(templates) != 1 || templates[0] != "portal_invite" ||
 		kept[0]["by"] != "Sam Ortiz" || kept[0]["days"] != float64(7) || kept[0]["customer"] != "Harbor & Pine Dental" {
@@ -67,16 +68,15 @@ func TestInvitingACustomersContact(t *testing.T) {
 	}
 
 	// Kestrel Law was added without one (billing's own customer).
-	if templates, _ := a.emailsTo("billing@kestrel.example"); len(templates) != 0 {
-		t.Fatalf("kestrel was emailed %v", templates)
-	}
-	if row := a.customerRow("kestrel-law"); row.PortalInvitedAt != nil {
-		t.Fatalf("kestrel: %+v", row)
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/customers/kestrel-law", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if k := decode[customerBody](t, rec); k.Portal.Standing != models.PortalNever || k.Portal.At != nil {
+		t.Fatalf("kestrel: %s", rec.Body)
 	}
 	rec = a.do(request{method: http.MethodPost, path: "/api/v1/admin/customers/kestrel-law/sign-in-links", cookie: sam})
 	expect(t, rec, http.StatusOK, "")
-	if row := a.customerRow("kestrel-law"); row.PortalInvitedAt == nil {
-		t.Fatalf("sent a link: %+v", row)
+	if k := decode[customerBody](t, rec); k.Portal.Standing != models.PortalInvited || k.Portal.At == nil {
+		t.Fatalf("sent a link: %s", rec.Body)
 	}
 	if templates, kept := a.emailsTo("billing@kestrel.example"); len(templates) != 1 || templates[0] != "signin_link" ||
 		kept[0]["by"] != "Sam Ortiz" || kept[0]["minutes"] != float64(15) {
@@ -84,23 +84,29 @@ func TestInvitingACustomersContact(t *testing.T) {
 	}
 
 	// Harbor & Pine's contact signs in with the invitation's link.
-	link, _ := a.signInLinkOf(a.customerRow(hp.Slug).ID, "portal_invite")
+	var hpRow models.Customer
+	if err := a.db.Where("slug = ?", hp.Slug).First(&hpRow).Error; err != nil {
+		t.Fatal(err)
+	}
+	link, _ := a.signInLinkOf(hpRow.ID, "portal_invite")
 	_, token, _ := strings.Cut(link, "#")
 	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/portal/sessions", body: map[string]string{"token": token}}),
 		http.StatusCreated, "")
-	if row := a.customerRow(hp.Slug); row.PortalVisitedAt == nil {
-		t.Fatalf("after signing in: %+v", row)
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/customers/" + hp.Slug, cookie: sam})
+	if got := decode[customerBody](t, rec); got.Portal.Standing != models.PortalVisited || got.Portal.At == nil {
+		t.Fatalf("after signing in: %s", rec.Body)
 	}
-}
 
-// customerRow is the customer with slug as it is kept.
-func (a *api) customerRow(slug string) models.Customer {
-	a.t.Helper()
-	var c models.Customer
-	if err := a.db.Where("slug = ?", slug).First(&c).Error; err != nil {
-		a.t.Fatal(err)
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/customers", cookie: sam,
+		body: map[string]any{"name": "Maple Street Yoga", "email": "hello@maplestreetyoga.example"}}), http.StatusCreated, "")
+	for portal, want := range map[string]string{"visited": "Harbor & Pine Dental", "invited": "Kestrel Law", "never": "Maple Street Yoga"} {
+		list := a.customers(sam, "?portal="+portal)
+		if len(list.Items) != 1 || list.Items[0].Name != want || list.Items[0].Portal.Standing != portal {
+			t.Errorf("portal=%s: %+v", portal, list.Items)
+		}
 	}
-	return c
+	expect(t, a.do(request{method: http.MethodGet, path: "/api/v1/admin/customers?portal=sometimes", cookie: sam}),
+		http.StatusUnprocessableEntity, "validation_failed")
 }
 
 // Only those who change customers send a link; none goes for a customer

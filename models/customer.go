@@ -136,6 +136,31 @@ func (Customer) TableName() string { return "customers" }
 // Archived reports whether the customer is off the lists.
 func (c *Customer) Archived() bool { return c.ArchivedAt != nil }
 
+// How far a customer's contact has come into the portal
+// (Customer.PortalStanding), as admin's lists filter them.
+const (
+	// PortalVisited is a contact who has used the portal.
+	PortalVisited = "visited"
+	// PortalInvited is a contact staff sent a way in, who has not used it.
+	PortalInvited = "invited"
+	// PortalNever is a contact who was never sent one, nor signed in.
+	PortalNever = "never"
+)
+
+// PortalStanding is how far the contact has come into the portal, and since
+// when: visited, at their last visit; invited, at the latest way in staff
+// sent them; or never, with no time. A visit outweighs an invitation, which
+// matters only until the contact signs in.
+func (c *Customer) PortalStanding() (string, *time.Time) {
+	switch {
+	case c.PortalVisitedAt != nil:
+		return PortalVisited, c.PortalVisitedAt
+	case c.PortalInvitedAt != nil:
+		return PortalInvited, c.PortalInvitedAt
+	}
+	return PortalNever, nil
+}
+
 // Place is where the customer is, in a few words, as a list of customers
 // shows it under the contact: "Portland, ME", or as much of it as is known.
 func (c *Customer) Place() string {

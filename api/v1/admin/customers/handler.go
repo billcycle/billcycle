@@ -124,6 +124,8 @@ type customerResponse struct {
 	// Reminders is whether their invoices are reminded of, as Settings ›
 	// Late fees sets the days; false when they have been left out.
 	Reminders bool `json:"reminders"`
+	// Portal is how their contact gets into the portal.
+	Portal portalResponse `json:"portal"`
 	// Tax is what they pay today, on their own page only: left out of a
 	// list, and of the answer to a change, which the page reads again.
 	Tax *taxResponse `json:"tax,omitempty"`
@@ -138,14 +140,29 @@ type customerResponse struct {
 	UpdatedAt  time.Time  `json:"updated_at"`
 }
 
+// portalResponse is how far a customer's contact has come into the portal:
+// visited, invited or never (the models.Portal standings), since At (their
+// last visit, or the latest way in staff sent them; null for never); and
+// whether they have a password beside the emailed links, which always work.
+type portalResponse struct {
+	Standing string     `json:"standing"`
+	At       *time.Time `json:"at"`
+	Password bool       `json:"password"`
+}
+
+func newPortalResponse(c *models.Customer) portalResponse {
+	standing, at := c.PortalStanding()
+	return portalResponse{Standing: standing, At: at, Password: c.PortalPasswordHash != ""}
+}
+
 func newCustomerResponse(c *models.Customer) customerResponse {
 	return customerResponse{
 		Slug: c.Slug, Name: c.Name, Contact: c.Contact, Email: c.Email, SendTo: c.SendTo, Phone: c.Phone,
 		TaxID: c.TaxID, AddressLine1: c.AddressLine1, AddressLine2: c.AddressLine2, City: c.City, Region: c.Region,
 		Postcode: c.Postcode, Country: c.Country, TermsDays: c.TermsDays, Currency: c.Currency,
 		Language: c.Language, TaxExempt: c.TaxExempt, ExemptionCertificate: c.ExemptionCertificate,
-		ExemptionExpires: c.ExemptionExpires, Reminders: !c.RemindersOff, Since: c.Since, AddedBy: c.AddedBy,
-		ArchivedAt: c.ArchivedAt, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
+		ExemptionExpires: c.ExemptionExpires, Reminders: !c.RemindersOff, Portal: newPortalResponse(c),
+		Since: c.Since, AddedBy: c.AddedBy, ArchivedAt: c.ArchivedAt, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
 	}
 }
 
