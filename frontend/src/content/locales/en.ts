@@ -770,6 +770,14 @@ export const en = {
         not_sent: "{who} could not send “{title}”, an invoice for {total}, as scheduled",
         reminded: "{who} sent a reminder for {number}, {title}",
       },
+      // How the contact gets into the portal: what they chose, and the ways in staff sent them, with where each went.
+      portal: {
+        password_set: "{who} chose a password for the portal",
+        password_removed: "{who} took away their portal password",
+        signed_out_elsewhere: "{who} signed out of the portal everywhere else",
+        invited: "{who} invited the contact to the portal, at {to}",
+        link_sent: "{who} sent the contact a sign-in link, at {to}",
+      },
       // An action these words do not know yet, by its name.
       other: "{who}: {action}",
     },

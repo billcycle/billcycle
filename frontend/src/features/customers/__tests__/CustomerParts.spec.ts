@@ -312,6 +312,34 @@ describe("what happened with a customer", () => {
     vi.useRealTimers();
   });
 
+  it("says how the contact gets into the portal, and the ways in staff sent them, in blue, with where each went", () => {
+    const dana = { actor_kind: "customer" as const, actor_name: "Dana Whitfield" };
+    const to = { to: "billing@harborpine.example" };
+    const wrapper = mount(CustomerActivity, {
+      props: {
+        entries: [
+          entry(5, "portal.signed_out_elsewhere", { ...dana, details: { sessions: 2 } }),
+          entry(4, "portal.password_removed", dana),
+          entry(3, "portal.password_set", dana),
+          entry(2, "portal.link_sent", { details: { name: "Harbor & Pine Dental", contact: "Dana Whitfield", ...to } }),
+          entry(1, "portal.invited", { details: { name: "Harbor & Pine Dental", contact: "Dana Whitfield", ...to } }),
+        ],
+      },
+    });
+    const items = wrapper.findAll("li");
+    const said = (li: (typeof items)[number]): string =>
+      li.text().replace(li.find(".when").text(), "").replace(/\s+/g, " ");
+    expect(items.map(said)).toEqual([
+      "Dana Whitfield signed out of the portal everywhere else",
+      "Dana Whitfield took away their portal password",
+      "Dana Whitfield chose a password for the portal",
+      "Sam Ortiz sent the contact a sign-in link, at billing@harborpine.example",
+      "Sam Ortiz invited the contact to the portal, at billing@harborpine.example",
+    ]);
+    expect(items.map((li) => li.classes().join(" "))).toEqual(["", "", "", "accent", "accent"]);
+    expect(items[3]!.get("b").text()).toBe("Sam Ortiz");
+  });
+
   it("says a reminder by the invoice's number and what it is for, in amber once the invoice was overdue", () => {
     const system = { actor_kind: "system" as const, actor_name: "BillCycle" };
     const wrapper = mount(CustomerActivity, {

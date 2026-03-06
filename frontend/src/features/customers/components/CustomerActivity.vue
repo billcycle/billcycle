@@ -10,10 +10,10 @@ import { startSentence } from "@/utils/words";
 // What happened with a customer, newest first, as a line each with when under it: who did it, in bold for a member of
 // staff or BillCycle itself and plainly for the customer, and what they did. The dot beside an entry is green for one
 // that adds or brings back, amber for one that takes away or calls off a send, or a reminder after the due date, blue
-// for an invoice sent or scheduled to be, and red for one voided, which cannot be undone, or a send that could not be
-// made. A draft invoice is said by
-// what it comes to, and a sent one by its number; each by what it is for when it says. A send later is said by when it
-// goes, as a day and a time where the business is.
+// for an invoice sent or scheduled to be, or a way into the portal sent to the contact, and red for one voided, which
+// cannot be undone, or a send that could not be made. A draft invoice is said by what it comes to, and a sent one by its
+// number; each by what it is for when it says. A send later is said by when it goes, as a day and a time where the
+// business is; an invitation or a sign-in link by the address it went to.
 defineProps<{ entries: Entry[] }>();
 const { t, te, locale } = useI18n();
 
@@ -28,6 +28,8 @@ const TONES: Record<string, string> = {
   "invoices.scheduled": "accent",
   "invoices.unscheduled": "warn",
   "invoices.not_sent": "danger",
+  "portal.invited": "accent",
+  "portal.link_sent": "accent",
 };
 
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
@@ -65,6 +67,8 @@ function keypath(e: Entry): string {
   } else if (area === "invoices") {
     const titled = `customers.entries.invoicesTitled.${verb}`;
     key = text(e.details.title) && te(titled) ? titled : `customers.entries.invoices.${verb}`;
+  } else if (area === "portal") {
+    key = `customers.entries.portal.${verb}`;
   }
   return verb && te(key) ? key : "customers.entries.other";
 }
@@ -84,6 +88,7 @@ function keypath(e: Entry): string {
         <template #total>{{ total(e) }}</template>
         <template #number>{{ text(e.details.number) }}</template>
         <template #when>{{ when(e) }}</template>
+        <template #to>{{ text(e.details.to) }}</template>
         <template #action>{{ e.action }}</template>
       </I18nT>
       <span class="when">{{ startSentence(dayAndTime(e.occurred_at)) }}</span>
