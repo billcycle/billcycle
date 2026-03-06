@@ -54,6 +54,7 @@ func TestConstructorStatusAndCode(t *testing.T) {
 		{"setup closed", apierr.SetupClosed("x"), http.StatusForbidden, apierr.CodeSetupClosed},
 		{"link expired", apierr.LinkExpired("x"), http.StatusGone, apierr.CodeLinkExpired},
 		{"number changed", apierr.NumberChanged("x"), http.StatusConflict, apierr.CodeNumberChanged},
+		{"viewing only", apierr.ViewingOnly("x"), http.StatusForbidden, apierr.CodeViewingOnly},
 	}
 
 	for _, tc := range tests {

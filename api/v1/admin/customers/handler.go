@@ -24,6 +24,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/models"
 	custsvc "github.com/billcycle/billcycle/services/customers"
@@ -33,17 +34,20 @@ import (
 )
 
 // Handler serves the customers, and draws each one's statement from their
-// invoices.
+// invoices. It writes the cookie of staff's view of the portal, which admin
+// and the portal share as one site.
 type Handler struct {
 	customers *custsvc.Service
 	taxes     *taxsvc.Service
 	invoices  *invsvc.Service
 	portal    *portalsvc.Service
+	cookies   middlewares.Cookies
 }
 
 // NewHandler returns the handler.
-func NewHandler(s *custsvc.Service, t *taxsvc.Service, i *invsvc.Service, p *portalsvc.Service) *Handler {
-	return &Handler{customers: s, taxes: t, invoices: i, portal: p}
+func NewHandler(s *custsvc.Service, t *taxsvc.Service, i *invsvc.Service, p *portalsvc.Service,
+	cookies middlewares.Cookies) *Handler {
+	return &Handler{customers: s, taxes: t, invoices: i, portal: p, cookies: cookies}
 }
 
 // customerRequest is the customer form, every field each time it is sent: a
@@ -243,6 +247,12 @@ type choicesResponse struct {
 	// Reminders are when reminders go, as Settings › Late fees sets them,
 	// which the form says beside the switch that leaves a customer out.
 	Reminders remindersResponse `json:"reminders"`
+}
+
+// viewResponse is staff's view of the portal, started: when it ends, as
+// use never moves it.
+type viewResponse struct {
+	EndsAt time.Time `json:"ends_at"`
 }
 
 // remindersResponse is when reminders go: before the due date or not, and

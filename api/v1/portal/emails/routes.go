@@ -15,10 +15,12 @@ package emails
 
 import "github.com/gin-gonic/gin"
 
-// RegisterRoutes adds the customer's Emails page, which needs them signed in.
-func RegisterRoutes(customer *gin.RouterGroup, h *Handler) {
+// RegisterRoutes adds the customer's Emails page, which needs them signed
+// in: customer may read it, and acting, which staff viewing the portal are
+// not, may change which emails they get.
+func RegisterRoutes(customer, acting *gin.RouterGroup, h *Handler) {
 	customer.GET("/emails", h.getEmails)
 	customer.GET("/emails/:id", h.getEmail)
-	customer.PUT("/emails/invoices", h.putEmailsInvoices)
-	customer.PUT("/emails/reminders", h.putEmailsReminders)
+	acting.PUT("/emails/invoices", h.putEmailsInvoices)
+	acting.PUT("/emails/reminders", h.putEmailsReminders)
 }

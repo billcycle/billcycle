@@ -26,6 +26,11 @@ import "time"
 // It has no foreign key to customers, as staff sessions have none to staff:
 // a customer is never deleted, and an archived one's sessions end when they
 // are next used.
+//
+// A session with a ViewerID is a member of staff viewing the portal as the
+// contact sees it (View as customer): it may change nothing, ends an hour
+// after it starts however it is used, and is none of the contact's own, so
+// it is not among the places they are signed in, nor a visit of theirs.
 type PortalSession struct {
 	ID         uint64 `gorm:"column:id;primaryKey;autoIncrement"`
 	CustomerID uint64 `gorm:"column:customer_id;not null;index:idx_portal_sessions_customer_id"`
@@ -38,6 +43,9 @@ type PortalSession struct {
 	// places the customer is signed in.
 	IPAddress string `gorm:"column:ip_address;size:45;not null"`
 	UserAgent string `gorm:"column:user_agent;size:255;not null"`
+	// ViewerID is the member of staff viewing the portal as the contact sees
+	// it, or nil for the contact's own session.
+	ViewerID *uint64 `gorm:"column:viewer_id"`
 }
 
 // TableName is the portal sessions table.

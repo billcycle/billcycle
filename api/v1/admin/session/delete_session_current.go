@@ -22,6 +22,9 @@ import (
 
 // deleteSessionCurrent signs this browser out of admin: 204 whether or not it
 // was signed in, so that signing out always leaves it signed out.
+//
+// A view of the portal started from admin goes with it: left to run out its
+// hour, it would show a customer's portal to whoever used the browser next.
 func (h *Handler) deleteSessionCurrent(c *gin.Context) {
 	if p, ok := middlewares.Staff(c); ok {
 		if err := h.staff.SignOut(c.Request.Context(), p); err != nil {
@@ -30,5 +33,6 @@ func (h *Handler) deleteSessionCurrent(c *gin.Context) {
 		}
 	}
 	h.cookies.ClearStaffSession(c)
+	h.cookies.ClearCustomerView(c)
 	response.NoContent(c)
 }

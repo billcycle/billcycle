@@ -780,6 +780,7 @@ export const en = {
         signed_out_elsewhere: "{who} signed out of the portal everywhere else",
         invited: "{who} invited the contact to the portal, at {to}",
         link_sent: "{who} sent the contact a sign-in link, at {to}",
+        viewed: "{who} viewed the portal as the customer",
       },
       // An action these words do not know yet, by its name.
       other: "{who}: {action}",
@@ -2013,6 +2014,7 @@ export const en = {
       settings: "in settings",
       invoices: "about invoices",
       customers: "about customers",
+      portal: "in the portal",
       products: "about products",
     },
     matchedWhen: {
@@ -2029,6 +2031,7 @@ export const en = {
       settings: "Settings",
       invoices: "Invoices",
       customers: "Customers",
+      portal: "Portal",
       products: "Products",
       other: "Other",
     },
@@ -2076,6 +2079,7 @@ export const en = {
         signed_out_elsewhere: "signed out of {customer}’s portal everywhere else",
         invited: "invited {customer}’s contact to the portal",
         link_sent: "sent {customer}’s contact a sign-in link",
+        viewed: "viewed the portal as {customer}",
       },
       // An invoice, named by whom it is to, as they are now, and once sent by its number. A customer opens one from its
       // email, or asks for a fresh link to it, by the name or the address it was sent to.

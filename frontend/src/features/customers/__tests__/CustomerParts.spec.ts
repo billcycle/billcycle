@@ -386,6 +386,15 @@ describe("what happened with a customer", () => {
     expect(items[3]!.get("b").text()).toBe("Sam Ortiz");
   });
 
+  it("says staff viewed the portal as the customer, in amber, as the strip they looked through is", () => {
+    const wrapper = mount(CustomerActivity, {
+      props: { entries: [entry(1, "portal.viewed", { details: { name: "Harbor & Pine Dental" } })] },
+    });
+    const li = wrapper.get("li");
+    expect(li.text().replace(li.get(".when").text(), "")).toBe("Sam Ortiz viewed the portal as the customer");
+    expect(li.classes()).toEqual(["warn"]);
+  });
+
   it("says a reminder by the invoice's number and what it is for, in amber once the invoice was overdue", () => {
     const system = { actor_kind: "system" as const, actor_name: "BillCycle" };
     const wrapper = mount(CustomerActivity, {

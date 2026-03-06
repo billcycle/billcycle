@@ -25,6 +25,9 @@
 // A session lasts thirty days from when it was last used, so a customer who
 // comes back now and then stays signed in, and a device left alone for a
 // month is signed out. An archived customer is signed in no more.
+//
+// Staff open the portal as a contact sees it with a session of its own
+// kind (View), which may change nothing and lasts an hour.
 package portal
 
 import (
@@ -169,6 +172,10 @@ type Principal struct {
 // Actor is who the trail says did what this principal does: the customer's
 // contact.
 func (p *Principal) Actor() audit.Actor { return audit.Contact(p.Customer) }
+
+// Viewing is whether this is staff viewing the portal as the contact sees
+// it, which may change nothing, rather than the contact signed in.
+func (p *Principal) Viewing() bool { return p.Session.ViewerID != nil }
 
 // SignedIn is a new session and the token for its cookie.
 type SignedIn struct {

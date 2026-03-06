@@ -16,8 +16,11 @@
 package session
 
 import (
+	"time"
+
 	"github.com/gin-gonic/gin"
 
+	"github.com/billcycle/billcycle/api/ui"
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/services/portal"
 	"github.com/billcycle/billcycle/utils"
@@ -74,18 +77,34 @@ type CustomerResponse struct {
 	Language string `json:"language"`
 }
 
+// viewingResponse is staff viewing the portal as the contact sees it, for
+// the strip that says so: Back is the customer's page in admin, where
+// Stopping viewing goes, and EndsAt when the view ends by itself.
+type viewingResponse struct {
+	Back   string    `json:"back"`
+	EndsAt time.Time `json:"ends_at"`
+}
+
 type sessionResponse struct {
 	Person   PersonResponse   `json:"person"`
 	Customer CustomerResponse `json:"customer"`
+	// Viewing is set while staff view the portal as the contact sees it,
+	// and null for the contact signed in.
+	Viewing *viewingResponse `json:"viewing"`
 }
 
-// newSessionResponse maps a signed-in contact.
+// newSessionResponse maps a signed-in contact, or staff viewing the portal
+// as them.
 func newSessionResponse(p *portal.Principal) sessionResponse {
 	c := p.Customer
-	return sessionResponse{
+	out := sessionResponse{
 		Person:   PersonResponse{Name: c.Contact, FirstName: utils.FirstName(c.Contact), Email: c.Email},
 		Customer: CustomerResponse{Name: c.Name, Since: c.Since, Currency: c.Currency, Language: c.Language},
 	}
+	if p.Viewing() {
+		out.Viewing = &viewingResponse{Back: ui.AdminPath + "/customers/" + c.Slug, EndsAt: p.Session.ExpiresAt}
+	}
+	return out
 }
 
 // client is the browser asking, as the service records it.

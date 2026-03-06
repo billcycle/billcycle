@@ -16,6 +16,7 @@ package middlewares
 import (
 	"github.com/gin-gonic/gin"
 
+	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/services/portal"
 )
@@ -25,7 +26,12 @@ const (
 	// apart from admin's, so that signing in to one never signs anybody out
 	// of the other.
 	portalCookie = "billcycle_portal"
-	customerKey  = "billcycle.customer"
+	// viewCookie holds the token of staff's view of the portal (View as
+	// customer). It is apart from portalCookie so that starting a view
+	// never replaces a session the browser has of its own, and stopping one
+	// leaves that session as it was.
+	viewCookie  = "billcycle_portal_view"
+	customerKey = "billcycle.customer"
 )
 
 // SetCustomerSession writes the portal session cookie, to last as long as the
@@ -38,18 +44,50 @@ func (k Cookies) SetCustomerSession(c *gin.Context, token string) {
 // ClearCustomerSession removes it.
 func (k Cookies) ClearCustomerSession(c *gin.Context) { k.Clear(c, portalCookie) }
 
+// SetCustomerView writes the cookie of staff's view of the portal, to last
+// as long as the view does, which use never moves.
+func (k Cookies) SetCustomerView(c *gin.Context, token string) {
+	k.Set(c, viewCookie, token, portal.ViewFor)
+}
+
+// ClearCustomerView removes it.
+func (k Cookies) ClearCustomerView(c *gin.Context) { k.Clear(c, viewCookie) }
+
+// customer finds whose portal session the request carries. Staff's view of
+// the portal comes first, when its cookie holds a live one, so that staff
+// who open the portal as a customer see that customer whatever else the
+// browser is signed in to; a view that has ended has its cookie cleared,
+// and the request goes on with the browser's own session, if it has one.
+func customer(c *gin.Context, s *portal.Service, k Cookies) (*portal.Principal, error) {
+	if token, _ := c.Cookie(k.Name(viewCookie)); token != "" {
+		p, err := s.Authenticate(c.Request.Context(), token)
+		if err == nil {
+			return p, nil
+		}
+		if e, ok := apierr.As(err); !ok || e.Code != apierr.CodeUnauthorized {
+			return nil, err
+		}
+		k.ClearCustomerView(c)
+	}
+	token, _ := c.Cookie(k.Name(portalCookie))
+	p, err := s.Authenticate(c.Request.Context(), token)
+	if err != nil {
+		return nil, err
+	}
+	if p.Renewed {
+		k.SetCustomerSession(c, token)
+	}
+	return p, nil
+}
+
 // RequireCustomer answers 401 unless the request carries a live portal
 // session, and puts whose it is on the context for Customer to read.
 func RequireCustomer(s *portal.Service, k Cookies) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		token, _ := c.Cookie(k.Name(portalCookie))
-		p, err := s.Authenticate(c.Request.Context(), token)
+		p, err := customer(c, s, k)
 		if err != nil {
 			response.Fail(c, err)
 			return
-		}
-		if p.Renewed {
-			k.SetCustomerSession(c, token)
 		}
 		c.Set(customerKey, p)
 		c.Next()
@@ -60,10 +98,21 @@ func RequireCustomer(s *portal.Service, k Cookies) gin.HandlerFunc {
 // request through either way: for signing in, and signing out.
 func OptionalCustomer(s *portal.Service, k Cookies) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if token, _ := c.Cookie(k.Name(portalCookie)); token != "" {
-			if p, err := s.Authenticate(c.Request.Context(), token); err == nil {
-				c.Set(customerKey, p)
-			}
+		if p, err := customer(c, s, k); err == nil {
+			c.Set(customerKey, p)
+		}
+		c.Next()
+	}
+}
+
+// RefuseViewing answers 403 to staff viewing the portal as a customer sees
+// it, on the routes that change something: they see what is the customer's,
+// and none of it is theirs to change. It goes beneath RequireCustomer.
+func RefuseViewing() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if p, ok := Customer(c); ok && p.Viewing() {
+			response.Fail(c, apierr.ViewingOnly("You are viewing the portal as the customer sees it, so nothing here can be changed."))
+			return
 		}
 		c.Next()
 	}

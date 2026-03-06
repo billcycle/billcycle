@@ -22,13 +22,26 @@ import (
 
 // deleteSessionCurrent signs this browser out of the portal: 204 whether or
 // not it was signed in, so that signing out always leaves it signed out.
+//
+// For staff viewing the portal it stops the view, and only the view: a
+// session the browser has of its own is left as it was, to be seen again
+// when the view's cookie is gone.
 func (h *Handler) deleteSessionCurrent(c *gin.Context) {
-	if p, ok := middlewares.Customer(c); ok {
+	p, ok := middlewares.Customer(c)
+	if ok {
 		if err := h.portal.SignOut(c.Request.Context(), p); err != nil {
 			response.Fail(c, err)
 			return
 		}
 	}
-	h.cookies.ClearCustomerSession(c)
+	switch {
+	case ok && p.Viewing():
+		h.cookies.ClearCustomerView(c)
+	case ok:
+		h.cookies.ClearCustomerSession(c)
+	default:
+		h.cookies.ClearCustomerView(c)
+		h.cookies.ClearCustomerSession(c)
+	}
 	response.NoContent(c)
 }

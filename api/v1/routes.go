@@ -110,7 +110,10 @@ type Deps struct {
 //	site      no credential at all, outside admin: the site's own pages'
 //	visitor   site, under the portal, reading a portal session if there is
 //	          one: signing in to the portal, and out of it
-//	customer  a portal session: a customer's contact, signed in
+//	customer  a portal session: a customer's contact, signed in, or staff
+//	          viewing the portal as the contact sees it
+//	acting    customer, but not staff viewing it: whatever changes
+//	          something in the portal
 //	public    no credential at all, under admin
 //	unset     no credential, and only while BillCycle has no account at all:
 //	          the setup page's, which make the first Admin
@@ -133,6 +136,7 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	site := api.Group("")
 	visitor := site.Group("/portal", middlewares.OptionalCustomer(d.Portal, cookies))
 	customer := site.Group("/portal", middlewares.RequireCustomer(d.Portal, cookies))
+	acting := customer.Group("", middlewares.RefuseViewing())
 	admin := api.Group("/admin")
 	public := admin.Group("", middlewares.OptionalStaff(d.Staff, cookies))
 	unset := admin.Group("", middlewares.RequireSetupIncomplete(d.Staff))
@@ -159,7 +163,7 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	server.RegisterRoutes(can(staff.SeeSettings), server.NewHandler(d.Status))
 	emails.RegisterRoutes(can(staff.SeeRecords), can(staff.Resend), emails.NewHandler(d.Mail, d.Invoices))
 	admincustomers.RegisterRoutes(can(staff.SeeCustomers), can(staff.EditCustomers), can(staff.SeeRecords),
-		admincustomers.NewHandler(d.Customers, d.Taxes, d.Invoices, d.Portal))
+		can(staff.ViewAsCustomer), admincustomers.NewHandler(d.Customers, d.Taxes, d.Invoices, d.Portal, cookies))
 	adminactivity.RegisterRoutes(can(staff.SeeRecords), adminactivity.NewHandler(d.Activity))
 	admintaxes.RegisterRoutes(can(staff.SeeSettings), can(staff.BillingSettings), can(staff.EditCustomers),
 		admintaxes.NewHandler(d.Taxes))
@@ -171,7 +175,7 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	portaloverview.RegisterRoutes(customer, portaloverview.NewHandler(d.Invoices))
 	portalinvoices.RegisterRoutes(customer, portalinvoices.NewHandler(d.Invoices))
 	portalstatement.RegisterRoutes(customer, portalstatement.NewHandler(d.Invoices))
-	portalaccount.RegisterRoutes(customer, portalaccount.NewHandler(d.Customers))
-	portalsignin.RegisterRoutes(customer, portalsignin.NewHandler(d.Portal))
-	portalemails.RegisterRoutes(customer, portalemails.NewHandler(d.Customers, d.Mail))
+	portalaccount.RegisterRoutes(customer, acting, portalaccount.NewHandler(d.Customers))
+	portalsignin.RegisterRoutes(customer, acting, portalsignin.NewHandler(d.Portal))
+	portalemails.RegisterRoutes(customer, acting, portalemails.NewHandler(d.Customers, d.Mail))
 }

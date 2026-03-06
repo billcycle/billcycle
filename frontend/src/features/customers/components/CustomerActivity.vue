@@ -30,6 +30,8 @@ const TONES: Record<string, string> = {
   "invoices.not_sent": "danger",
   "portal.invited": "accent",
   "portal.link_sent": "accent",
+  // Amber, as the strip staff look through is: somebody saw the customer's portal who is not the customer.
+  "portal.viewed": "warn",
 };
 
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
