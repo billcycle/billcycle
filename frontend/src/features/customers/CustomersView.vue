@@ -8,17 +8,19 @@ import BasePager from "@/components/BasePager.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
 import { useLoad } from "@/composables/useLoad";
-import { getCustomers, type Sort } from "@/features/customers/api";
+import { getCustomers, type PortalStanding, type Sort } from "@/features/customers/api";
 import CustomerTable from "@/features/customers/components/CustomerTable.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
 
 // Customers: everybody the business bills. All is those on the lists, by name or the newest first, a page at a time;
 // Archived is those taken off them, who keep everything and can be brought back. A search finds words in the name, the
-// contact or the email. The tab, the search and the order are in the address (?status=archived&q=dental&sort=newest),
-// so that coming back from a customer finds the list as it was left.
+// contact or the email, and Portal narrows them to those whose contacts have visited the portal, were invited and have
+// not, or neither. The tab, the search, the filter and the order are in the address
+// (?status=archived&q=dental&portal=invited&sort=newest), so that coming back from a customer finds the list as it was
+// left.
 //
-// The drawing's Owing and Overdue tabs, the balance and the sort by it come with the invoices; the portal's column and
-// filter with the portal; autopay and subscriptions with theirs; Export with the export.
+// The drawing's Owing and Overdue tabs, the balance and the sort by it come with the home page; autopay and
+// subscriptions with theirs; Export with the export.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -28,6 +30,8 @@ const LIMIT = 50;
 const archived = computed(() => route.query.status === "archived");
 const sort = computed<Sort>(() => (route.query.sort === "newest" ? "newest" : "name"));
 const searched = computed(() => (typeof route.query.q === "string" ? route.query.q.trim() : ""));
+const STANDINGS: PortalStanding[] = ["visited", "invited", "never"];
+const portal = computed(() => STANDINGS.find((p) => p === route.query.portal));
 
 // The words typed go into the address a moment after typing stops, rather than at every key, and the list follows the
 // address.
@@ -62,6 +66,7 @@ const list = useLoad(() =>
   getCustomers({
     status: archived.value ? "archived" : undefined,
     q: searched.value,
+    portal: portal.value,
     sort: sort.value === "newest" ? "newest" : undefined,
     limit: LIMIT,
     offset: offset.value,
@@ -70,7 +75,7 @@ const list = useLoad(() =>
 const page = computed(() => list.data.value);
 onMounted(() => void list.load());
 // A new tab, search or order starts at the first page, which is read once, whether or not the page changed.
-watch([archived, searched, sort], () => {
+watch([archived, searched, portal, sort], () => {
   if (offset.value === 0) {
     void list.load();
   } else {
@@ -97,9 +102,18 @@ const tabs = computed(() => {
   ];
 });
 
-const empty = computed(() =>
-  searched.value ? t("customers.noMatch", { q: searched.value }) : archived.value ? t("customers.noArchived") : "",
-);
+// Narrowed by the portal, an empty list says to try other filters, as the invoices' does, since the search alone did not
+// empty it.
+const empty = computed(() => {
+  if (portal.value) {
+    return t("customers.noFilterMatch");
+  }
+  return searched.value
+    ? t("customers.noMatch", { q: searched.value })
+    : archived.value
+      ? t("customers.noArchived")
+      : "";
+});
 const matched = computed(() => {
   const p = page.value;
   if (!p || !searched.value) {
@@ -167,6 +181,17 @@ const matched = computed(() => {
           />
         </div>
       </div>
+      <select
+        :value="portal ?? ''"
+        class="form-select"
+        :aria-label="t('customers.portal.column')"
+        @change="changeQuery({ portal: ($event.target as HTMLSelectElement).value || undefined })"
+      >
+        <option value="">{{ t("customers.portal.any") }}</option>
+        <option value="visited">{{ t("customers.portal.filterVisited") }}</option>
+        <option value="invited">{{ t("customers.portal.filterInvited") }}</option>
+        <option value="never">{{ t("customers.portal.filterNever") }}</option>
+      </select>
       <select
         :value="sort"
         class="form-select"

@@ -14,16 +14,24 @@ import { usePortalSessionStore } from "@/stores/portalSession";
 // left in the history to be opened again.
 //
 // A link that no longer works, used or run out, leaves for the sign-in page, which says so, with the address it went to
-// when the server says it, kept in the history entry rather than the address bar, for a new link in one click. One that
-// cannot be used for another reason, such as a network that has sent too many, says what the server said.
+// when the server says it, and whether it was the invitation, which works for longer, kept in the history entry rather
+// than the address bar, for a new link in one click. One that cannot be used for another reason, such as a network that
+// has sent too many, says what the server said.
 const route = useRoute();
 const router = useRouter();
 const session = usePortalSessionStore();
 const { t } = useI18n();
 const problem = ref("");
 
-function expired(email: string): Promise<unknown> {
-  return router.replace({ name: "portal-signin", query: { link: "expired" }, state: email ? { email } : {} });
+function expired(email: string, invited = false): Promise<unknown> {
+  const state: Record<string, string | boolean> = {};
+  if (email) {
+    state.email = email;
+  }
+  if (invited) {
+    state.invited = true;
+  }
+  return router.replace({ name: "portal-signin", query: { link: "expired" }, state });
 }
 
 onMounted(async () => {
@@ -37,7 +45,7 @@ onMounted(async () => {
     await router.replace({ name: "portal-home" });
   } catch (e) {
     if (isRefusal(e, "sign_in_link_expired")) {
-      await expired(typeof e.details.email === "string" ? e.details.email : "");
+      await expired(typeof e.details.email === "string" ? e.details.email : "", e.details.invited === true);
       return;
     }
     problem.value = errorMessage(e);

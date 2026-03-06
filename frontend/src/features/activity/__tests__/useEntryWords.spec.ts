@@ -263,6 +263,24 @@ describe("an entry in words", () => {
       "",
     ],
     [
+      "staff inviting a customer's contact to the portal",
+      entry(1, "portal.invited", {
+        customer: juniper,
+        details: { name: juniper.name, contact: "", to: "front@juniperridge.example" },
+      }),
+      "invited Juniper Ridge Veterinary’s contact to the portal",
+      "To front@juniperridge.example",
+    ],
+    [
+      "staff sending a customer's contact a sign-in link",
+      entry(1, "portal.link_sent", {
+        customer: juniper,
+        details: { name: juniper.name, contact: "Ana Ruiz", to: "front@juniperridge.example" },
+      }),
+      "sent Juniper Ridge Veterinary’s contact a sign-in link",
+      "To front@juniperridge.example",
+    ],
+    [
       "a customer signing out of the portal everywhere else",
       entry(1, "portal.signed_out_elsewhere", { ...byJuniper, customer: juniper, details: { sessions: 2 } }),
       "signed out of Juniper Ridge Veterinary’s portal everywhere else",

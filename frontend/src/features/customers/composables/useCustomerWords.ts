@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useI18n } from "vue-i18n";
 
-import type { Customer } from "@/features/customers/api";
+import type { Customer, PortalUse } from "@/features/customers/api";
+import { shortDay } from "@/utils/dates";
 
 // useCustomerWords says a customer's facts as the pages write them: where they are, their address as invoices print it,
-// their terms, and the names of their currency, language and country, in the interface's language.
+// their terms, the names of their currency, language and country, and how far their contact has come into the portal,
+// in the interface's language.
 export function useCustomerWords() {
   const { t, te, locale } = useI18n();
 
@@ -43,5 +45,10 @@ export function useCustomerWords() {
   // language is a language by its name in the interface's words, or its code when they have none.
   const language = (code: string): string => (te(`languages.${code}`) ? t(`languages.${code}`) : code);
 
-  return { place, country, addressLines, terms, currency, language };
+  // portal is how far a customer's contact has come into the portal, as their page says it: "Last visit Dec 4",
+  // "Invited Dec 1, not signed in yet" or "Never signed in".
+  const portal = (p: PortalUse): string =>
+    p.at ? t(`customers.portal.${p.standing}`, { day: shortDay(p.at) }) : t("customers.portal.never");
+
+  return { place, country, addressLines, terms, currency, language, portal };
 }

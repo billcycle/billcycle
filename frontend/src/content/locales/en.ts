@@ -225,6 +225,8 @@ export const en = {
     otherEmail: "Use a different email",
     expiredLead: "That sign-in link has expired.",
     expiredRest: "A link works once, within 15 minutes of being sent. Send yourself a new one.",
+    invitationExpiredLead: "That invitation has expired.",
+    invitationExpiredRest: "An invitation works once, within 7 days of being sent. Send yourself a sign-in link.",
     wrongLead: "That email and password do not match.",
     wrongRest: "Check both, or email yourself a sign-in link.",
     lockedLead: "The password is locked for now.",
@@ -677,6 +679,7 @@ export const en = {
     noArchived:
       "No customer is archived. Archived customers keep their history, drop out of the lists, and can be brought back.",
     noMatch: "No customer matches “{q}”.",
+    noFilterMatch: "Nothing here matches. Try other filters.",
     // Under a search: "2 customers of 39 match “dental”, by name, contact or email".
     matched:
       "{n} customers of {total} match “{q}”, by name, contact or email | {n} customer of {total} matches “{q}”, by name, contact or email | {n} customers of {total} match “{q}”, by name, contact or email",
@@ -869,8 +872,38 @@ export const en = {
     remindersRow: "Reminders",
     remindersOn: "On",
     remindersOff: "Off",
+    // How far the contact has come into the portal: on their page, as the list's column says it, and under the contact
+    // on their form ("billing@harborpine.example · signs in with an emailed link · last visit Dec 4").
+    portal: {
+      row: "Portal",
+      visited: "Last visit {day}",
+      invited: "Invited {day}, not signed in yet",
+      never: "Never signed in",
+      column: "Portal",
+      listVisited: "Visited {day}",
+      listInvited: "Invited",
+      // The list's filter.
+      any: "Any portal use",
+      filterVisited: "Visited",
+      filterInvited: "Invited",
+      filterNever: "Never signed in",
+      // The form's card: on a new customer, the invitation's switch; on one saved, their contact.
+      card: "Customer portal",
+      invite: "Invite the contact to the portal when saved",
+      inviteNamed: "Invite {name} to the portal when saved",
+      inviteHelp: "Emails a link to sign in. They see their invoices, and a password is optional.",
+      link: "signs in with an emailed link",
+      passwordOrLink: "signs in with a password or an emailed link",
+      formVisited: "last visit {day}",
+      formInvited: "invited {day}, not signed in yet",
+      formNever: "not invited yet",
+      sendLink: "Send a sign-in link",
+      sent: "A sign-in link is on its way to {email}. It works once, within 15 minutes.",
+    },
     whenYouSave: "When you save",
     whenAdded: "The customer is added, with nothing billed yet.",
+    whenInvited: "With the invite on, the contact is emailed a link to sign in.",
+    whenBilled: "Bill them with an invoice, from their page.",
     customerSince: "Customer since",
     archiveAbout: "Archiving keeps their invoices and takes them off the lists. It can be undone.",
     archive: "Archive customer",
@@ -1804,9 +1837,11 @@ export const en = {
       reminder: "Reminder",
       overdue: "Overdue reminder",
       signin_link: "Sign-in link",
+      portal_invite: "Portal invitation",
       password_reset: "Password reset",
     },
-    // The Kind filter's reminders are both kinds, before the due date and after.
+    // The Kind filter's reminders are both kinds, before the due date and after; its sign-in links are those asked for or
+    // sent by staff, and the portal's invitations.
     kindsOffered: {
       invoice: "Invoices",
       reminders: "Reminders",
@@ -1845,6 +1880,7 @@ export const en = {
       reminder: "A reminder could not be delivered.",
       overdue: "A reminder could not be delivered.",
       signin_link: "A sign-in link could not be delivered.",
+      portal_invite: "A portal invitation could not be delivered.",
       password_reset: "A password reset could not be delivered.",
     },
     failedKind: "An email could not be delivered.",
@@ -2033,7 +2069,7 @@ export const en = {
       },
       // How a customer's contact gets into the portal, after the name of whoever did it: the contact choosing how they
       // sign in ("Dana Whitlock chose a password for Harbor & Pine Dental’s portal"), or staff inviting them to it, or
-      // sending them a sign-in link.
+      // sending them a sign-in link, with where it went under it.
       portal: {
         password_set: "chose a password for {customer}’s portal",
         password_removed: "took away the password for {customer}’s portal",

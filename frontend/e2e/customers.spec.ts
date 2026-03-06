@@ -38,7 +38,7 @@ test("staff add a customer, are told before adding it twice, change it, note it,
   await expect(page.getByRole("heading", { level: 1, name: "New customer" })).toBeVisible();
   await expect(page).toHaveTitle("New customer · BillCycle");
   await page.getByRole("textbox", { name: "Company name" }).fill(name);
-  await page.getByLabel("Contact").fill("Dana Whitfield");
+  await page.getByLabel("Contact", { exact: true }).fill("Dana Whitfield");
   await page.getByRole("textbox", { name: "Email", exact: true }).fill(email);
   await page.getByLabel("Add a recipient").fill(`dana-${email}`);
   await page.getByLabel("Add a recipient").press("Enter");
@@ -67,7 +67,7 @@ test("staff add a customer, are told before adding it twice, change it, note it,
   await page.getByRole("link", { name: "Edit", exact: true }).first().click();
   await expect(page.getByRole("heading", { level: 1, name: `Edit ${name}` })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toContainText(`Customers${name}Edit`);
-  await page.getByLabel("Contact").fill("Riley Chen");
+  await page.getByLabel("Contact", { exact: true }).fill("Riley Chen");
   // A new customer starts on the business's terms, Net 30 until Settings says otherwise.
   await expect(page.getByLabel("Payment terms")).toHaveValue("30");
   await page.getByLabel("Payment terms").selectOption({ label: "Net 15" });

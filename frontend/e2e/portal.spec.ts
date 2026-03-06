@@ -13,8 +13,10 @@ import { ADDRESS, ADMIN } from "./server";
 // address their invoices print, which staff then see, and the addresses invoices go to. Signing in adds a password,
 // which then signs in, signs out of another browser, and takes the password away again. Emails turns reminders off and
 // on, and opens an email sent the customer as it landed, leading to its invoice. A customer who comes in at
-// staff's sign-in, or from an invoice's link, is shown the way to their own. One server serves every test in both
-// browsers (e2e/global-setup.ts), so each test's customer has an address no other test uses.
+// staff's sign-in, or from an invoice's link, is shown the way to their own. Staff invite a new customer's contact, who
+// signs in from the invitation, which then says it has run out, and send them a sign-in link from the customer's form;
+// the list says who has visited. One server serves every test in both browsers (e2e/global-setup.ts), so each test's
+// customer has an address no other test uses.
 
 // mine is an address no other test uses, in either browser, on a retry included.
 function mine(who: string): string {
@@ -148,6 +150,86 @@ test("a customer signs in to the portal with a link emailed to them, which works
   await expect(other).toHaveURL("/sign-in");
   await newEmail(email, 1);
   await elsewhere.close();
+});
+
+test("staff invite a new customer's contact, who signs in from the invitation, and send them a link from the form", async ({
+  page,
+  browser,
+}) => {
+  const email = mine("invited");
+  const name = `Harbor & Pine Dental ${test.info().project.name} ${test.info().workerIndex} invited`;
+
+  // Staff add the customer, with the invitation's switch on as it starts, naming the contact once typed.
+  await page.goto("/admin/customers/new");
+  await page.getByLabel("Username").fill(ADMIN.username);
+  await page.getByLabel("Password", { exact: true }).fill(ADMIN.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("textbox", { name: "Company name" }).fill(name);
+  await page.getByLabel("Contact", { exact: true }).fill("Dana Whitlock");
+  await page.getByRole("textbox", { name: "Email", exact: true }).fill(email);
+  await expect(page.getByRole("switch", { name: "Invite Dana Whitlock to the portal when saved" })).toBeChecked();
+  await page.getByRole("button", { name: "Save customer" }).click();
+  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+  const details = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Details" }) });
+  await expect(details).toContainText(/Invited \w+ \d+, not signed in yet/);
+  await expect(page.locator(".bc-tl")).toContainText(`${ADMIN.name} invited the contact to the portal, at ${email}`);
+  const customer = page.url();
+
+  // The invitation welcomes the contact, and its link works for a week.
+  const invitation = await newEmail(email);
+  expect(invitation.subject).toMatch(/^Welcome to .+ billing$/);
+  expect(invitation.text).toContain("Hi Dana,");
+  expect(invitation.text).toContain(`has set up a billing account for ${name}.`);
+  expect(invitation.text).toContain("The link works once, within 7 days.");
+  expect(invitation.text).toContain(`Sent because ${ADMIN.name} at`);
+  const link = signInLink(invitation.text);
+
+  // The contact opens it in their own browser, and is in.
+  const theirs = await browser.newContext();
+  const contact = await theirs.newPage();
+  await contact.goto(link);
+  await expect(contact).toHaveURL("/");
+  await expect(contact.getByRole("heading", { level: 1, name: "Welcome, Dana" })).toBeVisible();
+  await theirs.close();
+
+  // Opened again, it says the invitation has run out, and how long one works.
+  const later = await browser.newContext();
+  const again = await later.newPage();
+  await again.goto(link);
+  await expect(again).toHaveURL("/sign-in?link=expired");
+  await expect(again.getByRole("alert")).toHaveText(
+    "That invitation has expired. An invitation works once, within 7 days of being sent. Send yourself a sign-in link.",
+  );
+  await expect(again.getByLabel("Email")).toHaveValue(email);
+  await later.close();
+
+  // Staff see the visit, and send a sign-in link from the customer's form, which says who sent it.
+  await page.reload();
+  await expect(details).toContainText(/Last visit \w+ \d+/);
+  await page.goto(`${customer}/edit`);
+  const portal = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Customer portal" }) });
+  await expect(portal).toContainText("Dana Whitlock");
+  await expect(portal).toContainText(
+    new RegExp(`${email.replaceAll(".", "\\.")} · signs in with an emailed link · last visit`),
+  );
+  await portal.getByRole("button", { name: "Send a sign-in link" }).click();
+  await expect(page.getByRole("status")).toContainText(
+    `A sign-in link is on its way to ${email}. It works once, within 15 minutes.`,
+  );
+  const sent = await newEmail(email, 1);
+  expect(sent.subject).toBe("Sign-in link");
+  expect(sent.text).toContain(`${ADMIN.name} sent you this link, to sign in to your`);
+  expect(sent.text).not.toContain("If you did not ask for it");
+  await page.goto(customer);
+  await expect(page.locator(".bc-tl")).toContainText(`${ADMIN.name} sent the contact a sign-in link, at ${email}`);
+
+  // The list says who has visited, and finds them among those who have.
+  await page.goto(`/admin/customers?portal=visited&q=${encodeURIComponent(email)}`);
+  const row = page.getByRole("row").filter({ hasText: name });
+  await expect(row).toContainText(/Visited \w+ \d+/);
+  await page.getByRole("combobox", { name: "Portal" }).selectOption("never");
+  await expect(page).toHaveURL(/portal=never/);
+  await expect(page.getByText("Nothing here matches. Try other filters.")).toBeVisible();
 });
 
 test("the sign-in page says nothing of who is a customer", async ({ page }) => {

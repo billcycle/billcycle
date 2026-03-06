@@ -30,6 +30,7 @@ export const harbor: Customer = {
   exemption_certificate: "",
   exemption_expires: "",
   reminders: true,
+  portal: { standing: "visited", at: "2026-12-04T19:12:00Z", password: false },
   tax: { by: "location", rates: [{ kind: "state", region: "ME", town: "", name: "", rate: "5.5" }], none: "" },
 };
 
@@ -50,6 +51,7 @@ export const juniper: Customer = {
   postcode: "",
   country: "",
   terms_days: 0,
+  portal: { standing: "never", at: null, password: false },
   tax: { by: "location", rates: [], none: "no_place" },
 };
 

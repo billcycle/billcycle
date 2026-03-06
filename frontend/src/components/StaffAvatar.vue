@@ -2,8 +2,8 @@
 <script setup lang="ts">
 import { computed } from "vue";
 
-// A person, as their initials in a circle: in the account pill, on their profile, on Team and on Roles. The person
-// signed in is drawn in the accent colour. The name beside it says who it is, so the circle is not read out.
+// A person, as their initials in a circle: in the account pill, on their profile, on Team and on Roles, and a customer's
+// contact on the customer's form. The person signed in is drawn in the accent colour. The name beside it says who it is, so the circle is not read out.
 const props = withDefaults(defineProps<{ name: string; accent?: boolean; size?: "md" | "xl" }>(), {
   accent: false,
   size: "md",
