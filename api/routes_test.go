@@ -120,6 +120,8 @@ func TestRouteTable(t *testing.T) {
 		"GET /api/v1/links/:token",
 		"GET /api/v1/links/:token/pdf",
 		"GET /api/v1/portal/account",
+		"GET /api/v1/portal/emails",
+		"GET /api/v1/portal/emails/:id",
 		"GET /api/v1/portal/invoices/:number",
 		"GET /api/v1/portal/invoices/:number/pdf",
 		"GET /api/v1/portal/overview",
@@ -184,6 +186,8 @@ func TestRouteTable(t *testing.T) {
 		"PUT /api/v1/admin/taxes/regions/:id",
 		"PUT /api/v1/portal/account/company",
 		"PUT /api/v1/portal/account/currency",
+		"PUT /api/v1/portal/emails/invoices",
+		"PUT /api/v1/portal/emails/reminders",
 		"PUT /api/v1/portal/signing-in/password",
 	}
 

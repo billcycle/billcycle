@@ -41,7 +41,21 @@ export const routes: RouteRecordRaw[] = [
         component: () => import("@/features/portal-security/PortalSecurityView.vue"),
         meta: { title: "portalSecurity.title" },
       },
+      {
+        path: "emails",
+        name: "portal-emails",
+        component: () => import("@/features/portal-emails/PortalEmailsView.vue"),
+        meta: { title: "portalEmails.title" },
+      },
     ],
+  },
+  // An email sent to the customer, opened from Emails as it landed, drawn as a mail app shows it, outside the portal's
+  // frame, as the drawing has it. The page titles itself with the email's subject, once it has it.
+  {
+    path: "/emails/:id(\\d+)",
+    name: "portal-email",
+    component: () => import("@/features/portal-emails/PortalEmailView.vue"),
+    meta: { customer: true, title: "portalEmails.message.title" },
   },
   // Signing in to it, with a link emailed or a password, and the page a link opens, with its token after the "#".
   {

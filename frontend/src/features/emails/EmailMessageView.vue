@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from "vue";
+import { computed, onMounted } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink, useRoute, type RouteLocationRaw } from "vue-router";
 
@@ -14,6 +14,7 @@ import {
   type Message,
 } from "@/features/emails/api";
 import { invoicePDF } from "@/features/invoices/api";
+import MailFrame from "@/components/MailFrame.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { mailDate, wallMailDate } from "@/utils/dates";
@@ -23,15 +24,9 @@ import { mailDate, wallMailDate } from "@/utils/dates";
 // of it (api/v1/admin/emails), and shown in a frame of its own, always light, as most mail apps show mail, sized to it so
 // that the page scrolls rather than the frame.
 //
-// The frame is sandboxed so that nothing in the email runs, while the page can still measure it and reach into it. What
-// opened anything was never kept, so each such link was written as "#". In a frame written from srcdoc that is read
-// against admin's own address, and a click would load admin in the frame, which admin's headers refuse: the page takes
-// those links out once the frame has loaded, and the head says why the button leads nowhere (hidden), with the invoice
-// the email carried for whoever came for it.
-//
-// An email that carried its invoice's PDF ends with the file, as a mail app shows it under the message: its link stands
-// in too, and the page points it at the invoice's PDF, in a tab of its own, which the sandbox lets it open (and lets the
-// tab out of the sandbox, for the browser's viewer to show it).
+// The frame (MailFrame) takes out the links in it, as what opened anything was never kept, and the head says why the
+// button leads nowhere (hidden), with the invoice the email carried for whoever came for it. An email that carried its
+// invoice's PDF ends with the file, which the frame points at the invoice's PDF.
 //
 // A reminder or a scheduled invoice Coming up lists opens here too, as it will be sent, with today's figures: dated
 // when it goes where the business is, and badged Scheduled, as the drawing heads it. Its link is made only when it goes,
@@ -101,44 +96,6 @@ const leads = computed((): { to: RouteLocationRaw; label: string } | null => {
 });
 
 const address = (name: string, email: string): string => (name ? `${name} <${email}>` : email);
-
-const frame = useTemplateRef<HTMLIFrameElement>("frame");
-const height = ref(0);
-const STAND_IN = "#";
-
-function fit(): void {
-  const doc = frame.value?.contentDocument;
-  if (doc?.documentElement) {
-    height.value = Math.ceil(doc.documentElement.getBoundingClientRect().height);
-  }
-}
-
-function loaded(): void {
-  const doc = frame.value?.contentDocument;
-  const number = m.value?.invoice?.number;
-  doc?.querySelectorAll("a").forEach((a) => {
-    if (number && a.hasAttribute("data-attachment")) {
-      a.setAttribute("href", invoicePDF(number));
-      a.setAttribute("target", "_blank");
-      a.setAttribute("rel", "noopener");
-    } else if (a.getAttribute("href") === STAND_IN) {
-      a.removeAttribute("href");
-    }
-  });
-  fit();
-}
-
-// A narrower window makes the message longer, so the frame is measured again.
-let pending = 0;
-function resized(): void {
-  cancelAnimationFrame(pending);
-  pending = requestAnimationFrame(fit);
-}
-onMounted(() => window.addEventListener("resize", resized));
-onBeforeUnmount(() => {
-  window.removeEventListener("resize", resized);
-  cancelAnimationFrame(pending);
-});
 </script>
 
 <template>
@@ -170,17 +127,11 @@ onBeforeUnmount(() => {
             </dd>
           </template>
         </dl>
-        <div class="bc-mail-body" data-bs-theme="light">
-          <iframe
-            ref="frame"
-            class="bc-mail-frame"
-            :srcdoc="m.html"
-            sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
-            :title="m.subject"
-            :style="height ? { height: `${height}px` } : undefined"
-            @load="loaded"
-          ></iframe>
-        </div>
+        <MailFrame
+          :html="m.html"
+          :title="m.subject"
+          :attachment="m.invoice ? invoicePDF(m.invoice.number) : undefined"
+        />
       </template>
     </div>
   </main>

@@ -246,6 +246,7 @@ export const en = {
     invoices: "Invoices",
     account: "Company details",
     security: "Signing in",
+    emails: "Emails",
     // Beside Invoices in the places, as a screen reader hears the count: "2 to pay".
     toPay: "{n} to pay",
     // The bar over a document opened from an email, to go from it to the account.
@@ -436,6 +437,50 @@ export const en = {
       windows: "Windows",
       chromeos: "ChromeOS",
       linux: "Linux",
+    },
+  },
+  // The portal's Emails: what the contact gets by email, turned on and off here, and the emails sent to their company,
+  // each opening as it landed.
+  portalEmails: {
+    title: "Emails",
+    sub: "What you get by email, and what has been sent.",
+    mine: "What you get",
+    mineSub: "Sent to {email}.",
+    invoices: "Invoices",
+    invoicesSub: "Each new invoice, with a link to view it.",
+    // After invoicesSub while theirs is the only address invoices go to, which keeps the switch on.
+    invoicesOnly: "Always sent while no other address gets them.",
+    reminders: "Reminders",
+    remindersSub: "A few days before an invoice is due, and when it is overdue.",
+    signIn: "Sign-in links",
+    signInSub: "When you ask for one.",
+    always: "Always sent.",
+    sent: "Sent to {customer}",
+    sentSub: "The last 10. Open one to see it as it was sent.",
+    noneSent: "Nothing has been sent to {customer} yet.",
+    when: "Sent",
+    email: "Email",
+    to: "To",
+    // The column of badges, as a screen reader hears its head.
+    status: "Status",
+    // Under the first address an email went to: "and 2 others".
+    others: "and {n} others | and {n} other | and {n} others",
+    // Where an email stands: waiting to go, taken by the mail server, or refused by it.
+    statuses: {
+      queued: "Sending",
+      sent: "Sent",
+      failed: "Not delivered",
+    },
+    // An email opened as it landed.
+    message: {
+      title: "The email",
+      from: "From",
+      to: "To",
+      subject: "Subject",
+      date: "Date",
+      link: "Link",
+      notKept: "Its button works from the email itself, not here.",
+      openInvoice: "Open {number}",
     },
   },
   firstPassword: {
