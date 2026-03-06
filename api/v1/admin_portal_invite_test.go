@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/testsupport"
 )
 
 // emailsTo are the templates of the emails queued to address, the first
@@ -38,8 +39,8 @@ func (a *api) emailsTo(address string) ([]string, []map[string]any) {
 
 // A customer added with the invitation asked for has its contact emailed
 // the invitation, which Activity says Sam sent, and is marked invited; one
-// added without it is emailed nothing. The contact signs in with the
-// invitation's link.
+// added without it is emailed nothing, until Sam sends a link from the form,
+// which says who sent it. The contact signs in with the invitation's link.
 func TestInvitingACustomersContact(t *testing.T) {
 	a := newAPI(t, "http://localhost:8080")
 	sam := billing(t, a)
@@ -72,6 +73,15 @@ func TestInvitingACustomersContact(t *testing.T) {
 	if row := a.customerRow("kestrel-law"); row.PortalInvitedAt != nil {
 		t.Fatalf("kestrel: %+v", row)
 	}
+	rec = a.do(request{method: http.MethodPost, path: "/api/v1/admin/customers/kestrel-law/sign-in-links", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if row := a.customerRow("kestrel-law"); row.PortalInvitedAt == nil {
+		t.Fatalf("sent a link: %+v", row)
+	}
+	if templates, kept := a.emailsTo("billing@kestrel.example"); len(templates) != 1 || templates[0] != "signin_link" ||
+		kept[0]["by"] != "Sam Ortiz" || kept[0]["minutes"] != float64(15) {
+		t.Fatalf("emailed %v %v", templates, kept)
+	}
 
 	// Harbor & Pine's contact signs in with the invitation's link.
 	link, _ := a.signInLinkOf(a.customerRow(hp.Slug).ID, "portal_invite")
@@ -91,4 +101,50 @@ func (a *api) customerRow(slug string) models.Customer {
 		a.t.Fatal(err)
 	}
 	return c
+}
+
+// Only those who change customers send a link; none goes for a customer
+// nobody has, nor to an archived customer's contact, nor past the bound on
+// links to one address.
+func TestSendingASignInLinkRefused(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	a.member("kpark", "Kim Park", models.RoleViewer, kimPassword)
+	kim := a.signIn("kpark", kimPassword, computerUA)
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/customers", cookie: sam, body: harborPine()}),
+		http.StatusCreated, "")
+	expect(t, a.do(request{method: http.MethodPut, path: "/api/v1/admin/customers/harbor-pine-dental/archive", cookie: sam}),
+		http.StatusOK, "")
+	send := func(slug string, cookie *http.Cookie) request {
+		return request{method: http.MethodPost, path: "/api/v1/admin/customers/" + slug + "/sign-in-links", cookie: cookie}
+	}
+	tests := []struct {
+		name   string
+		req    request
+		status int
+		code   string
+	}{
+		{"a Viewer sends one", send("kestrel-law", kim), http.StatusForbidden, ""},
+		{"nobody sends one", send("kestrel-law", nil), http.StatusUnauthorized, ""},
+		{"for a customer nobody has", send("nobody", sam), http.StatusNotFound, "not_found"},
+		{"to an archived customer's contact", send("harbor-pine-dental", sam), http.StatusConflict, "conflict"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			expect(t, a.do(tt.req), tt.status, tt.code)
+		})
+	}
+	for range 3 {
+		expect(t, a.do(send("kestrel-law", sam)), http.StatusOK, "")
+	}
+	expect(t, a.do(send("kestrel-law", sam)), http.StatusTooManyRequests, "rate_limited")
+}
+
+// Sending a link, when the database fails, answers 500, and says nothing of
+// why.
+func TestSendingASignInLinkWhenTheDatabaseFails(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Create, Table: "sign_in_links"})
+	failed(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/customers/kestrel-law/sign-in-links", cookie: sam}))
 }

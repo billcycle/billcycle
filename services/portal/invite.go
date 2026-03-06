@@ -15,11 +15,14 @@ package portal
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"gorm.io/gorm"
 
+	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 )
@@ -29,9 +32,13 @@ import (
 // ask for a link on the sign-in page, as anyone does.
 const InviteFor = 7 * 24 * time.Hour
 
-// ActionInvited is the trail's name for the invitation, on the customer's
-// Activity.
-const ActionInvited = "portal.invited"
+// The trail's names for what staff send a contact, on the customer's
+// Activity: the invitation, and a sign-in link sent from the customer's
+// form.
+const (
+	ActionInvited  = "portal.invited"
+	ActionLinkSent = "portal.link_sent"
+)
 
 // Invite emails the contact of c, a customer being added, a link to sign in
 // to the portal, as staff, by, ask with the new customer form's switch. It
@@ -47,6 +54,57 @@ func (s *Service) Invite(ctx context.Context, tx *gorm.DB, by audit.Actor, c *mo
 	}
 	s.log.Info("contact invited to the portal", "customer", c.Slug)
 	return nil
+}
+
+// SendLink emails the contact of the customer whose address name is slug a
+// link to sign in to the portal, as staff, by, send it from the customer's
+// form: the sign-in email, saying who sent it, which works once within
+// LinkFor, as one the contact asks for does, since they are most often on
+// the phone, waiting for it. It answers with the customer as it then
+// stands.
+//
+// An archived customer's contact may not sign in, so none is sent them. Nor
+// is one sent past the bound on links to one address that asking for them
+// has, which keeps the button from filling the contact's inbox: the two
+// count together.
+func (s *Service) SendLink(ctx context.Context, by audit.Actor, slug string) (*models.Customer, error) {
+	now := s.now()
+	var out *models.Customer
+	// The link is counted once, however many times the transaction is
+	// tried, so that a retry does not spend the address's allowance.
+	taken := false
+	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
+		var c models.Customer
+		err := db.LockForUpdate(tx.WithContext(ctx)).Where("slug = ?", slug).First(&c).Error
+		switch {
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			return apierr.NotFound("There is no customer %q.", slug)
+		case err != nil:
+			return fmt.Errorf("read the customer: %w", err)
+		case c.Archived():
+			return apierr.Conflict("%s is archived, so their contact cannot sign in to the portal. Bring them back first.", c.Name)
+		}
+		if !taken {
+			if !s.limits.Take("portal-link:email:"+c.EmailKey, linksPerAddress, linkWindow) {
+				return apierr.RateLimited("%d sign-in links have gone to %s in the last %d minutes. Wait a few minutes before sending another.",
+					linksPerAddress, c.Email, int(linkWindow/time.Minute))
+			}
+			taken = true
+		}
+		if err := s.queueLink(ctx, tx, &c, models.SignInSent, by.Name, now); err != nil {
+			return err
+		}
+		if err := s.invited(ctx, tx, by, &c, ActionLinkSent, now); err != nil {
+			return err
+		}
+		out = &c
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	s.log.Info("sign-in link sent by staff", "customer", out.Slug)
+	return out, nil
 }
 
 // invited records on c, in tx, that staff sent its contact a way in at now,

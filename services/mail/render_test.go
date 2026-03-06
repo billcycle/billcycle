@@ -247,6 +247,32 @@ func TestTheSignInLinkEmail(t *testing.T) {
 	}
 }
 
+// A sign-in link staff sent says who sent it, and nothing of ignoring what
+// was not asked for; its foot says who sent it, not where it was asked for.
+func TestTheSignInLinkEmailStaffSent(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	params := maps.Clone(samples[TemplateSignInLink])
+	params["by"] = "Sam Ortiz"
+	got, err := r.Render("en", TemplateSignInLink, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{got.Text, got.HTML} {
+		for _, want := range []string{"Sam Ortiz sent you this link, to sign in to your Fjord Works billing account.",
+			"It works once, within 15 minutes, on any device.",
+			"Sent because Sam Ortiz at Fjord Works sent you a sign-in link."} {
+			if !strings.Contains(part, want) {
+				t.Fatalf("%q is not in %q", want, part)
+			}
+		}
+		for _, unwanted := range []string{"the link you asked for", "If you did not ask for it", "was asked for at"} {
+			if strings.Contains(part, unwanted) {
+				t.Fatalf("%q is in %q", unwanted, part)
+			}
+		}
+	}
+}
+
 // The invitation welcomes the contact to the business's billing, says what
 // the account is for and how long the link works, and how to sign in after;
 // its foot says who invited them, or the business when nobody is named.

@@ -28,6 +28,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	custsvc "github.com/billcycle/billcycle/services/customers"
 	invsvc "github.com/billcycle/billcycle/services/invoices"
+	portalsvc "github.com/billcycle/billcycle/services/portal"
 	taxsvc "github.com/billcycle/billcycle/services/taxes"
 )
 
@@ -37,11 +38,12 @@ type Handler struct {
 	customers *custsvc.Service
 	taxes     *taxsvc.Service
 	invoices  *invsvc.Service
+	portal    *portalsvc.Service
 }
 
 // NewHandler returns the handler.
-func NewHandler(s *custsvc.Service, t *taxsvc.Service, i *invsvc.Service) *Handler {
-	return &Handler{customers: s, taxes: t, invoices: i}
+func NewHandler(s *custsvc.Service, t *taxsvc.Service, i *invsvc.Service, p *portalsvc.Service) *Handler {
+	return &Handler{customers: s, taxes: t, invoices: i, portal: p}
 }
 
 // customerRequest is the customer form, every field each time it is sent: a

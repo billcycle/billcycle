@@ -33,4 +33,5 @@ func RegisterRoutes(see, edit, records *gin.RouterGroup, h *Handler) {
 	edit.DELETE("/customers/:slug/archive", h.deleteArchive)
 	edit.POST("/customers/:slug/notes", h.postNote)
 	edit.PATCH("/customers/:slug/notes/:id", h.patchNote)
+	edit.POST("/customers/:slug/sign-in-links", h.postSignInLink)
 }

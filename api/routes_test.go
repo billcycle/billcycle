@@ -140,6 +140,7 @@ func TestRouteTable(t *testing.T) {
 		"PATCH /api/v1/admin/team/:id",
 		"POST /api/v1/admin/customers",
 		"POST /api/v1/admin/customers/:slug/notes",
+		"POST /api/v1/admin/customers/:slug/sign-in-links",
 		"POST /api/v1/admin/customers/checks",
 		"POST /api/v1/admin/emails/:id/resend",
 		"POST /api/v1/admin/first-password/checks",

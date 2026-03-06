@@ -28,7 +28,7 @@ import (
 	"github.com/billcycle/billcycle/utils"
 )
 
-// sam is the member of staff who invites contacts.
+// sam is the member of staff who invites contacts, and sends them links.
 var sam = audit.Staff(1, "Sam Ortiz")
 
 // lastEntry is the newest activity entry.
@@ -145,5 +145,107 @@ func TestAnInvitationThatFails(t *testing.T) {
 	hp := harbor(t, gdb, c)
 	if err := gdb.Transaction(func(tx *gorm.DB) error { return s.Invite(t.Context(), tx, sam, hp, c.now()) }); err == nil {
 		t.Fatal("invited with no mailer")
+	}
+}
+
+// Staff send a contact a sign-in link from the customer's form: the sign-in
+// email, saying who sent it, which works once within fifteen minutes; the
+// customer is marked invited and answered as it then stands, and Activity
+// says Sam sent it.
+func TestSendingAContactALink(t *testing.T) {
+	gdb, c, box := openDB(t), newClock(), &postbox{}
+	s := newService(gdb, c, box)
+	hp := harbor(t, gdb, c)
+
+	got, err := s.SendLink(t.Context(), sam, hp.Slug)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ID != hp.ID || got.PortalInvitedAt == nil || !got.PortalInvitedAt.Equal(c.now()) {
+		t.Fatalf("answered %+v", got)
+	}
+	m, token := box.last(t)
+	if m.Template != billmail.TemplateSignInLink || m.To.Address != "office@harborpine.example" ||
+		m.Expires == nil || !m.Expires.Equal(c.now().Add(LinkFor)) || m.Params["by"] != "Sam Ortiz" ||
+		m.Params["minutes"] != 15 || m.Params["link"] != linkPage+"#"+token {
+		t.Fatalf("queued %+v", m)
+	}
+	links := linksOf(t, gdb, hp.ID)
+	if len(links) != 1 || links[0].Purpose != models.SignInSent || !links[0].ExpiresAt.Equal(c.now().Add(LinkFor)) {
+		t.Fatalf("links %+v", links)
+	}
+	if e := lastEntry(t, gdb); e.Action != ActionLinkSent || e.ActorName != "Sam Ortiz" ||
+		e.Details != `{"contact":"Dana Whitlock","name":"Harbor & Pine Dental","to":"office@harborpine.example"}` {
+		t.Fatalf("the trail: %+v", e)
+	}
+	// It signs Dana in, as a link she asked for would.
+	if _, err := s.SignInWithLink(t.Context(), token, laptop); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A link is not sent for a customer nobody has, nor to an archived one's
+// contact, nor past the bound on links to one address, which links asked
+// for on the sign-in page count towards too.
+func TestALinkStaffCannotSend(t *testing.T) {
+	gdb, c, box := openDB(t), newClock(), &postbox{}
+	s := newService(gdb, c, box)
+	hp := harbor(t, gdb, c)
+	gone := addCustomer(t, gdb, c, "Copperline Logistics", "Marcus Bell", "ap@copperline.example")
+	archive(t, gdb, c, gone)
+
+	if _, err := s.SendLink(t.Context(), sam, "nobody"); codeOf(err) != apierr.CodeNotFound {
+		t.Fatalf("for nobody: %v", err)
+	}
+	if _, err := s.SendLink(t.Context(), sam, gone.Slug); codeOf(err) != apierr.CodeConflict {
+		t.Fatalf("for an archived customer: %v", err)
+	}
+	if err := s.AskLink(t.Context(), hp.Email, laptop); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := s.SendLink(t.Context(), sam, hp.Slug); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err := s.SendLink(t.Context(), sam, hp.Slug)
+	var ae *apierr.Error
+	if codeOf(err) != apierr.CodeRateLimited || !errors.As(err, &ae) ||
+		ae.Message != "3 sign-in links have gone to office@harborpine.example in the last 15 minutes. Wait a few minutes before sending another." {
+		t.Fatalf("a fourth: %v", err)
+	}
+	if n := len(box.all()); n != 3 {
+		t.Fatalf("sent %d", n)
+	}
+	// The bound is a window: a quarter of an hour on, another goes.
+	c.advance(15*time.Minute + time.Second)
+	if _, err := s.SendLink(t.Context(), sam, hp.Slug); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A link that cannot be sent leaves the customer as it was.
+func TestALinkStaffSendThatFails(t *testing.T) {
+	for _, f := range []testsupport.Fault{
+		{Op: testsupport.Query, Table: "customers"},
+		{Op: testsupport.Create, Table: "sign_in_links"},
+		{Op: testsupport.Update, Table: "customers"},
+		{Op: testsupport.Create, Table: "activity"},
+	} {
+		t.Run(string(f.Op)+" "+f.Table, func(t *testing.T) {
+			gdb, c, box := openDB(t), newClock(), &postbox{}
+			s := newService(gdb, c, box)
+			hp := harbor(t, gdb, c)
+			err := whileFailing(t, gdb, f, func() error {
+				_, err := s.SendLink(t.Context(), sam, hp.Slug)
+				return err
+			})
+			if err == nil || codeOf(err) != "" {
+				t.Fatalf("SendLink = %v, want a failure of its own", err)
+			}
+			if got := reload(t, gdb, hp.ID); got.PortalInvitedAt != nil || len(linksOf(t, gdb, hp.ID)) != 0 {
+				t.Fatalf("left %v and %d links", got.PortalInvitedAt, len(linksOf(t, gdb, hp.ID)))
+			}
+		})
 	}
 }

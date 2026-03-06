@@ -76,11 +76,12 @@ var actions = map[string]string{
 	staff.ActionProfileChanged:  AreaSignIns,
 
 	// A customer's contact choosing how they get into the portal, and staff
-	// inviting them to it.
+	// sending them a way in: the invitation, or a sign-in link.
 	portal.ActionPasswordSet:     AreaSignIns,
 	portal.ActionPasswordRemoved: AreaSignIns,
 	portal.ActionSignedOutOthers: AreaSignIns,
 	portal.ActionInvited:         AreaSignIns,
+	portal.ActionLinkSent:        AreaSignIns,
 
 	// The team is changed in Settings › Team.
 	staff.ActionAdded:        AreaSettings,

@@ -47,6 +47,9 @@ func (PortalSession) TableName() string { return "portal_sessions" }
 const (
 	// SignInAsked is a link the contact asked for on the sign-in page.
 	SignInAsked = "asked"
+	// SignInSent is a link staff sent the contact from the customer's form,
+	// most often with the customer on the phone, waiting for it.
+	SignInSent = "sent"
 	// SignInInvited is the invitation emailed to a new customer's contact
 	// when the customer is added, which they did not ask for and may open
 	// days later.
