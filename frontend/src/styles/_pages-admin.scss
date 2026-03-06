@@ -40,6 +40,13 @@
   box-shadow: $input-focus-box-shadow;
 }
 
+// ---- who signs in to the portal, on a customer's form
+// The contact's name and the line under it take what the row leaves, down to 200px, below which the button wraps under
+// them rather than squeezing the line, as drawn.
+.bc-portal-who {
+  flex-basis: 200px;
+}
+
 // ---- a note staff keep about a customer
 // Written in a box of several lines, it keeps its lines as typed, and a long address in it wraps rather than widening
 // the card.

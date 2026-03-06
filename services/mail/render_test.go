@@ -44,6 +44,8 @@ var samples = map[string]map[string]any{
 	TemplateOverdue:  overdueSample(),
 	TemplateSignInLink: {"customer": "Harbor & Pine Dental", "first": "Dana", "minutes": 15,
 		"link": "https://billing.fjord.example/sign-in/link#bG9uZy1yYW5kb20tdG9rZW4"},
+	TemplatePortalInvite: {"customer": "Harbor & Pine Dental", "first": "Dana", "days": 7, "by": "Sam Ortiz",
+		"link": "https://billing.fjord.example/sign-in/link#bG9uZy1yYW5kb20tdG9rZW4"},
 }
 
 // reminderSample is a reminder's parameters: Harbor & Pine's invoice, three
@@ -242,6 +244,68 @@ func TestTheSignInLinkEmail(t *testing.T) {
 	}
 	if !strings.Contains(nameless.Text, "Hello,") || strings.Contains(nameless.Text, "Hi ,") {
 		t.Fatalf("with no name: %q", nameless.Text)
+	}
+}
+
+// A sign-in link staff sent says who sent it, and nothing of ignoring what
+// was not asked for; its foot says who sent it, not where it was asked for.
+func TestTheSignInLinkEmailStaffSent(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	params := maps.Clone(samples[TemplateSignInLink])
+	params["by"] = "Sam Ortiz"
+	got, err := r.Render("en", TemplateSignInLink, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{got.Text, got.HTML} {
+		for _, want := range []string{"Sam Ortiz sent you this link, to sign in to your Fjord Works billing account.",
+			"It works once, within 15 minutes, on any device.",
+			"Sent because Sam Ortiz at Fjord Works sent you a sign-in link."} {
+			if !strings.Contains(part, want) {
+				t.Fatalf("%q is not in %q", want, part)
+			}
+		}
+		for _, unwanted := range []string{"the link you asked for", "If you did not ask for it", "was asked for at"} {
+			if strings.Contains(part, unwanted) {
+				t.Fatalf("%q is in %q", unwanted, part)
+			}
+		}
+	}
+}
+
+// The invitation welcomes the contact to the business's billing, says what
+// the account is for and how long the link works, and how to sign in after;
+// its foot says who invited them, or the business when nobody is named.
+func TestThePortalInvitation(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	link := "https://billing.fjord.example/sign-in/link#bG9uZy1yYW5kb20tdG9rZW4"
+	got, err := r.Render("en", TemplatePortalInvite, samples[TemplatePortalInvite])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Subject != "Welcome to Fjord Works billing" {
+		t.Fatalf("subject %q", got.Subject)
+	}
+	if !strings.Contains(got.Text, "\n"+link+"\n") || !strings.Contains(got.HTML, `href="`+link+`"`) {
+		t.Fatalf("no link in %q", got.Text)
+	}
+	for _, part := range []string{got.Text, got.HTML} {
+		for _, want := range []string{"Welcome to Fjord Works billing", "Hi Dana,",
+			"Fjord Works has set up a billing account for Harbor &", "The link works once, within 7 days.",
+			"ask for a new one on the sign-in page", "Sent because Sam Ortiz at Fjord Works invited you to its billing portal, at billing.fjord.example."} {
+			if !strings.Contains(part, want) {
+				t.Fatalf("%q is not in %q", want, part)
+			}
+		}
+	}
+	params := maps.Clone(samples[TemplatePortalInvite])
+	params["by"], params["first"] = "", ""
+	nobody, err := r.Render("en", TemplatePortalInvite, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(nobody.Text, "Hello,") || !strings.Contains(nobody.Text, "Sent because Fjord Works invited you") {
+		t.Fatalf("with nobody named: %q", nobody.Text)
 	}
 }
 

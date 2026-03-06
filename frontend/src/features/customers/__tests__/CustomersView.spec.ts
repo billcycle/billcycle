@@ -128,14 +128,42 @@ describe("Customers", () => {
   it("sorts the newest first, and back by name", async () => {
     const router = await open();
     fetchMock.mockResolvedValueOnce(json(page()));
-    await wrapper!.find("select").setValue("newest");
+    await wrapper!.find("select[aria-label='Sort']").setValue("newest");
     await flushPromises();
     expect(router.currentRoute.value.query).toEqual({ sort: "newest" });
     expect(asked(1)).toBe("/api/v1/admin/customers?sort=newest&limit=50&offset=0");
     fetchMock.mockResolvedValueOnce(json(page()));
-    await wrapper!.find("select").setValue("name");
+    await wrapper!.find("select[aria-label='Sort']").setValue("name");
     await flushPromises();
     expect(router.currentRoute.value.query).toEqual({});
+  });
+
+  it("narrows the list to how far contacts have come into the portal, kept in the address", async () => {
+    const router = await open();
+    const filter = wrapper!.find("select[aria-label='Portal']");
+    expect(filter.findAll("option").map((o) => o.text())).toEqual([
+      "Any portal use",
+      "Visited",
+      "Invited",
+      "Never signed in",
+    ]);
+    fetchMock.mockResolvedValueOnce(json(page({ items: [], total: 0 })));
+    await filter.setValue("invited");
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({ portal: "invited" });
+    expect(asked(1)).toBe("/api/v1/admin/customers?portal=invited&limit=50&offset=0");
+    expect(wrapper!.find("tbody").text()).toBe("Nothing here matches. Try other filters.");
+    fetchMock.mockResolvedValueOnce(json(page()));
+    await filter.setValue("");
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({});
+    expect(asked(2)).toBe("/api/v1/admin/customers?limit=50&offset=0");
+  });
+
+  it("takes no portal filter it does not know from the address", async () => {
+    await open("/customers?portal=sometimes");
+    expect(asked(0)).toBe("/api/v1/admin/customers?limit=50&offset=0");
+    expect((wrapper!.find("select[aria-label='Portal']").element as HTMLSelectElement).value).toBe("");
   });
 
   it("goes a page at a time, and back to the first when the order changes", async () => {
@@ -147,7 +175,7 @@ describe("Customers", () => {
     await wrapper!.find("button[aria-label='Next page']").trigger("click");
     await flushPromises();
     expect(asked(1)).toBe("/api/v1/admin/customers?limit=50&offset=50");
-    await wrapper!.find("select").setValue("newest");
+    await wrapper!.find("select[aria-label='Sort']").setValue("newest");
     await flushPromises();
     expect(asked(2)).toBe("/api/v1/admin/customers?sort=newest&limit=50&offset=0");
     expect(fetchMock).toHaveBeenCalledTimes(3);

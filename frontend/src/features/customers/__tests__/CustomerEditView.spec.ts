@@ -160,6 +160,7 @@ describe("the form for a new customer", () => {
       exemption_certificate: "",
       exemption_expires: "",
       reminders: true,
+      invite: true,
     });
     expect(router.currentRoute.value.fullPath).toBe("/customers/harbor-pine-dental");
     expect(useToastsStore().items.map((t) => t.message)).toEqual(["Added Harbor & Pine Dental."]);
@@ -236,6 +237,30 @@ describe("the form for a new customer", () => {
   ])("says when reminders go with %s", async (_, reminders, words) => {
     await open("/customers/new", admin, { "GET /admin/customers/choices": { ...choices, reminders } });
     expect(remindersHelp().text()).toBe(words);
+  });
+
+  it("invites the contact to the portal when saved, naming them once typed, unless the switch is turned off", async () => {
+    await open("/customers/new", admin, { "POST /admin/customers": () => json(harbor, 201) });
+    const card = wrapper!.findAll(".card").find((c) => c.find(".card-header h2").text() === "Customer portal")!;
+    const invite = () => card.get("input[role=switch]");
+    expect((invite().element as HTMLInputElement).checked).toBe(true);
+    expect(card.get("label").text()).toBe("Invite the contact to the portal when saved");
+    expect(card.get(`[id="${invite().attributes("aria-describedby")}"]`).text()).toBe(
+      "Emails a link to sign in. They see their invoices, and a password is optional.",
+    );
+    await field("Contact").setValue(" Dana Whitfield ");
+    expect(card.get("label").text()).toBe("Invite Dana Whitfield to the portal when saved");
+    expect(wrapper!.findAll(".col-xl-4 li").map((li) => li.text())).toEqual([
+      "The customer is added, with nothing billed yet.",
+      "With the invite on, the contact is emailed a link to sign in.",
+      "Bill them with an invoice, from their page.",
+    ]);
+    await field("Company name").setValue("Harbor & Pine Dental");
+    await field("Email").setValue("billing@harborpine.example");
+    await invite().setValue(false);
+    await wrapper!.find("form").trigger("submit");
+    await flushPromises();
+    expect(sent(fetchMock, "POST /admin/customers")).toMatchObject({ invite: false });
   });
 
   it("names Settings › Late fees without a link for a role that cannot open it", async () => {
@@ -481,6 +506,76 @@ describe("the form for a customer being changed", () => {
     await flushPromises();
     expect(side().find("button").text()).toBe("Archive customer");
     expect(useToastsStore().items.map((t) => t.message)).toEqual(["Harbor & Pine Dental is back on the lists."]);
+  });
+
+  it("says who signs in to the portal, how, and how far they have come, and sends them a sign-in link", async () => {
+    await open("/customers/harbor-pine-dental/edit", admin, {
+      [`POST ${HARBOR}/sign-in-links`]: { ...harbor, contact: "Riley Chen" },
+    });
+    const card = () => wrapper!.findAll(".card").find((c) => c.find(".card-header h2").text() === "Customer portal")!;
+    expect(card().find("input[role=switch]").exists()).toBe(false);
+    expect(card().get(".bc-av").text()).toBe("DW");
+    expect(card().get(".fw-semibold").text()).toBe("Dana Whitfield");
+    expect(card().get(".small").text()).toBe(
+      "billing@harborpine.example · signs in with an emailed link · last visit Dec 4",
+    );
+    await field("Company name").setValue("Harbor & Pine Dental Group");
+    await card().get("button").trigger("click");
+    await flushPromises();
+    expect(asked(fetchMock)).toContain(`POST ${HARBOR}/sign-in-links`);
+    expect(asked(fetchMock)).not.toContain(`PUT ${HARBOR}`);
+    expect(useToastsStore().items.map((t) => t.message)).toEqual([
+      "A sign-in link is on its way to billing@harborpine.example. It works once, within 15 minutes.",
+    ]);
+    // The customer is as the server now has them, and what was typed is kept.
+    expect(card().get(".fw-semibold").text()).toBe("Riley Chen");
+    expect(field("Company name").element.value).toBe("Harbor & Pine Dental Group");
+  });
+
+  it.each([
+    [
+      "invited and not signed in yet, with a password",
+      { portal: { standing: "invited" as const, at: "2026-12-08T15:00:00Z", password: true } },
+      "Dana Whitfield",
+      "billing@harborpine.example · signs in with a password or an emailed link · invited Dec 8, not signed in yet",
+    ],
+    [
+      "never invited, with no contact named",
+      { contact: "", portal: { standing: "never" as const, at: null, password: false } },
+      "billing@harborpine.example",
+      "signs in with an emailed link · not invited yet",
+    ],
+  ])("says a contact %s", async (_, change, who, line) => {
+    await open("/customers/harbor-pine-dental/edit", admin, { [`GET ${HARBOR}`]: { ...harbor, ...change } });
+    const card = wrapper!.findAll(".card").find((c) => c.find(".card-header h2").text() === "Customer portal")!;
+    expect(card.get(".fw-semibold").text()).toBe(who);
+    expect(card.get(".small").text()).toBe(line);
+  });
+
+  it("says why a sign-in link could not be sent, and offers none to an archived customer", async () => {
+    await open("/customers/harbor-pine-dental/edit", admin, {
+      [`POST ${HARBOR}/sign-in-links`]: () =>
+        json(
+          {
+            error:
+              "3 sign-in links have gone to billing@harborpine.example in the last 15 minutes. Wait a few minutes before sending another.",
+            code: "rate_limited",
+          },
+          429,
+        ),
+    });
+    const card = () => wrapper!.findAll(".card").find((c) => c.find(".card-header h2").text() === "Customer portal")!;
+    await card().get("button").trigger("click");
+    await flushPromises();
+    expect(card().get(".alert-danger").text()).toBe(
+      "3 sign-in links have gone to billing@harborpine.example in the last 15 minutes. Wait a few minutes before sending another.",
+    );
+    expect(useToastsStore().items).toEqual([]);
+    wrapper!.unmount();
+    await open("/customers/harbor-pine-dental/edit", admin, {
+      [`GET ${HARBOR}`]: { ...harbor, archived_at: "2026-12-07T16:00:00Z" },
+    });
+    expect(card().find("button").exists()).toBe(false);
   });
 
   it("is the not-found page, at the address asked for, for a customer nobody has", async () => {

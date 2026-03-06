@@ -105,6 +105,42 @@ func TestList(t *testing.T) {
 	}
 }
 
+// The list filters customers by how far their contacts have come into the
+// portal: visited, whether invited or not; invited and not signed in yet; or
+// neither.
+func TestListByPortalUse(t *testing.T) {
+	w := newWorld(t, oneCurrency())
+	several(t, w, "Alder Dental Care", "Birchwood Books", "Harbor Dental", "juniper Ridge")
+	at := now.Add(-time.Hour)
+	for name, columns := range map[string]map[string]any{
+		"Alder Dental Care": {"portal_visited_at": at},
+		"Birchwood Books":   {"portal_visited_at": at, "portal_invited_at": at},
+		"Harbor Dental":     {"portal_invited_at": at},
+	} {
+		if err := w.db.Model(&models.Customer{}).Where("name = ?", name).Updates(columns).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tt := range []struct {
+		portal string
+		want   []string
+	}{
+		{"", []string{"Alder Dental Care", "Birchwood Books", "Harbor Dental", "juniper Ridge"}},
+		{models.PortalVisited, []string{"Alder Dental Care", "Birchwood Books"}},
+		{models.PortalInvited, []string{"Harbor Dental"}},
+		{models.PortalNever, []string{"juniper Ridge"}},
+	} {
+		list, total, err := w.svc.List(t.Context(), customers.ListOptions{Portal: tt.portal, Limit: 10})
+		if got := names(list); err != nil || !slices.Equal(got, tt.want) || total != int64(len(tt.want)) {
+			t.Errorf("portal %q: %q of %d, %v, want %q", tt.portal, got, total, err, tt.want)
+		}
+	}
+	_, _, err := w.svc.List(t.Context(), customers.ListOptions{Portal: "signed_in"})
+	if e, _ := refusal(t, err); e.Code != apierr.CodeValidation || !strings.Contains(e.Message, `"signed_in"`) {
+		t.Errorf("List of those signed in = %v, want it refused", err)
+	}
+}
+
 // Settings › General says how many customers on the lists are billed in each
 // currency and written to in each language, and Settings › Invoices & quotes
 // how many are on each payment terms.

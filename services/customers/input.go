@@ -57,6 +57,10 @@ type Input struct {
 	// Reminders keeps the customer's invoices in reminders, or leaves them
 	// all out. Nil leaves a customer's as it is, and puts a new one in.
 	Reminders *bool
+	// Invite emails the contact of a customer being added a link to sign in
+	// to the portal, as the new customer form's switch asks. A change
+	// ignores it: the customer's form sends a sign-in link instead.
+	Invite bool
 }
 
 // Address is where a customer is, as invoices print it.

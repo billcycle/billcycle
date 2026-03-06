@@ -124,11 +124,10 @@ func newAPIFor(t *testing.T, cfg config.Config) *api {
 
 	taxEngine := taxes.New(gdb, store, taxes.Options{}, log)
 	counts := counters.New(gdb, store, counters.Options{}, log)
-	people := customers.New(gdb, store, customers.Options{}, log)
-
 	// The portal as main builds it, with its links opening the site's
-	// sign-in page.
+	// sign-in page, and inviting the contacts of the customers added.
 	customerSignIn := portal.New(gdb, portal.Options{Mailer: outbox, LinkURL: cfg.App.PublicURL + "/sign-in/link"}, log)
+	people := customers.New(gdb, store, customers.Options{Inviter: customerSignIn}, log)
 
 	r := gin.New()
 	r.Use(middlewares.RequestID(log))

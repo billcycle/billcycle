@@ -352,6 +352,20 @@ describe("Emails", () => {
     expect(kindsAsked()).toEqual([]);
   });
 
+  it("names a portal invitation as one, and lists it with the sign-in links", async () => {
+    serve(
+      page([
+        email(9, { template: "portal_invite", subject: "Welcome to Fjord Works billing" }),
+        email(8, { template: "signin_link", subject: "Your link to sign in to Fjord Works billing" }),
+      ]),
+    );
+    const w = await open();
+    expect(rows(w).map((r) => r[2])).toEqual(["Portal invitation · Dec 2, 9:12 AM", "Sign-in link · Dec 2, 9:12 AM"]);
+    await w.get('select[aria-label="Kind"]').setValue("signin_links");
+    await flushPromises();
+    expect(kindsAsked()).toEqual(["signin_link", "portal_invite"]);
+  });
+
   it("says when nothing waits in the outbox", async () => {
     serve(page([], { counts: { all: 3, queued: 0, failed: 1 } }));
     const w = await open("/emails?status=queued");

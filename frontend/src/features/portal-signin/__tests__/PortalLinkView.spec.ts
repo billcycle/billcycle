@@ -50,6 +50,25 @@ describe("the page a sign-in link opens", () => {
     const { router } = await open("/sign-in/link#a-used-token");
     expect(router.currentRoute.value.fullPath).toBe("/sign-in?link=expired");
     expect(router.options.history.state.email).toBe("office@harborpine.example");
+    expect(router.options.history.state.invited).toBeUndefined();
+  });
+
+  it("says, for the sign-in page, that a link that ran out was the invitation", async () => {
+    answer(fetchMock, {
+      "POST /portal/sessions": () =>
+        json(
+          {
+            error: "x",
+            code: "sign_in_link_expired",
+            details: { email: "office@harborpine.example", invited: true },
+          },
+          410,
+        ),
+    });
+    const { router } = await open("/sign-in/link#an-old-invitation");
+    expect(router.currentRoute.value.fullPath).toBe("/sign-in?link=expired");
+    expect(router.options.history.state.email).toBe("office@harborpine.example");
+    expect(router.options.history.state.invited).toBe(true);
   });
 
   it("leaves a link that never was for the sign-in page, with no address", async () => {

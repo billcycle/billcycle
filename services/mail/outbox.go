@@ -79,15 +79,22 @@ const (
 	// amount and link (not kept).
 	TemplateOverdue = "overdue"
 	// TemplateSignInLink is the link a customer's contact signs in to the
-	// portal with, which they asked for: params customer (who it is for),
-	// first (the contact's first name, or empty), minutes (how long it
-	// works) and link (not kept).
+	// portal with, which they asked for, or staff sent: params customer (who
+	// it is for), first (the contact's first name, or empty), minutes (how
+	// long it works), by (the member of staff who sent it, or "" when the
+	// contact asked) and link (not kept).
 	TemplateSignInLink = "signin_link"
+	// TemplatePortalInvite welcomes a new customer's contact to the portal
+	// with a link to sign in, which they did not ask for: params customer,
+	// first, days (how long the link works), by (the member of staff who
+	// added the customer) and link (not kept).
+	TemplatePortalInvite = "portal_invite"
 )
 
 // templates are every template, for the renderer to parse at startup.
 var templates = []string{
 	TemplateTest, TemplatePasswordReset, TemplateInvoice, TemplateReminder, TemplateOverdue, TemplateSignInLink,
+	TemplatePortalInvite,
 }
 
 // secretParams are each template's params that open something, which are
@@ -99,6 +106,7 @@ var secretParams = map[string][]string{
 	TemplateReminder:      {"link"},
 	TemplateOverdue:       {"link"},
 	TemplateSignInLink:    {"link"},
+	TemplatePortalInvite:  {"link"},
 }
 
 // standIn is what a param that opened something says in an email shown

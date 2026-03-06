@@ -49,6 +49,9 @@ type ListOptions struct {
 	Status string
 	// Query is found in the name, the contact or the email.
 	Query string
+	// Portal is how far their contacts have come into the portal: one of
+	// the models.Portal standings, or "" for any.
+	Portal string
 	// Sort is SortName, the default, or SortNewest.
 	Sort          string
 	Limit, Offset int
@@ -68,6 +71,17 @@ func (s *Service) List(ctx context.Context, o ListOptions) ([]models.Customer, i
 	}
 	if text := strings.TrimSpace(o.Query); text != "" {
 		q = db.Search(q, text, "name", "contact", "email")
+	}
+	switch o.Portal {
+	case "":
+	case models.PortalVisited:
+		q = q.Where("portal_visited_at IS NOT NULL")
+	case models.PortalInvited:
+		q = q.Where("portal_visited_at IS NULL AND portal_invited_at IS NOT NULL")
+	case models.PortalNever:
+		q = q.Where("portal_visited_at IS NULL AND portal_invited_at IS NULL")
+	default:
+		return nil, 0, apierr.Validation("There is no portal use %q: it is visited, invited or never, or left out for any.", o.Portal)
 	}
 	switch o.Sort {
 	case "", SortName, SortNewest:

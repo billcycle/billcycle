@@ -41,8 +41,23 @@ export interface Customer {
   exemption_expires: string;
   // Whether their invoices are reminded of, on the days Settings › Late fees sets; false once they are left out.
   reminders: boolean;
+  // How their contact gets into the portal.
+  portal: PortalUse;
   // What they pay today, as their address and Settings › Taxes have it: on a customer read alone, not in a list.
   tax?: Tax;
+}
+
+// PortalStanding is how far a customer's contact has come into the portal: they have used it, they were sent a way in
+// and have not used it yet, or neither.
+export type PortalStanding = "visited" | "invited" | "never";
+
+// PortalUse is how a customer's contact gets into the portal (portalResponse): how far they have come, since when (their
+// last visit, or the latest way in staff sent them; null for never), and whether they have a password beside the
+// emailed links, which always work.
+export interface PortalUse {
+  standing: PortalStanding;
+  at: string | null;
+  password: boolean;
 }
 
 // CustomerForm is the customer form as it is sent: every field, each time. Left out, the terms, the currency and the
@@ -68,6 +83,8 @@ export interface CustomerForm {
   exemption_expires: string;
   // Left out, a customer's stays as it is, and a new one is reminded.
   reminders?: boolean;
+  // Emails a new customer's contact a link to sign in to the portal; a change leaves it out.
+  invite?: boolean;
 }
 
 // Counts are how many customers each tab of the list holds, whatever the search.
@@ -89,10 +106,11 @@ export interface CustomerPage {
 export type Sort = "name" | "newest";
 
 // Filter is which customers to list: the archived ones (status) or those on the lists, words found in the name, the
-// contact or the email, and the order. limit and offset are the page.
+// contact or the email, how far their contacts have come into the portal, and the order. limit and offset are the page.
 export interface Filter {
   status?: "archived";
   q?: string;
+  portal?: PortalStanding;
   sort?: Sort;
   limit?: number;
   offset?: number;
@@ -188,6 +206,12 @@ export function checkCustomer(
   signal?: AbortSignal,
 ): Promise<{ clashes: Clash[] }> {
   return call<{ clashes: Clash[] }>("POST", "/admin/customers/checks", ask, signal);
+}
+
+// sendSignInLink emails the customer's contact a link to sign in to the portal, and answers with the customer as it
+// then stands.
+export function sendSignInLink(slug: string): Promise<Customer> {
+  return call<Customer>("POST", `${path(slug)}/sign-in-links`);
 }
 
 export function archiveCustomer(slug: string): Promise<Customer> {

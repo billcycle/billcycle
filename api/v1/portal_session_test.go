@@ -62,8 +62,15 @@ func (a *api) harborCustomer() models.Customer {
 // opened as the worker would open it, and the email.
 func (a *api) signInLink(customerID uint64) (string, models.Email) {
 	a.t.Helper()
+	return a.signInLinkOf(customerID, "signin_link")
+}
+
+// signInLinkOf is the link in the email with template queued last for a
+// customer, opened as the worker would open it, and the email.
+func (a *api) signInLinkOf(customerID uint64, template string) (string, models.Email) {
+	a.t.Helper()
 	var e models.Email
-	if err := a.db.Where("customer_id = ? AND template = ?", customerID, "signin_link").Order("id DESC").First(&e).Error; err != nil {
+	if err := a.db.Where("customer_id = ? AND template = ?", customerID, template).Order("id DESC").First(&e).Error; err != nil {
 		a.t.Fatal(err)
 	}
 	raw, err := a.keys.OpenParams(e.ParamsSealed)

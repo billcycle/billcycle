@@ -370,7 +370,7 @@ func runContext(ctx context.Context) error {
 
 	// The customers, who take their currency, language and terms from the
 	// settings as they stand when each is added.
-	customerService := customers.New(gdb, store, customers.Options{}, log)
+	customerService := customers.New(gdb, store, customers.Options{Inviter: portalService}, log)
 
 	// Sales tax, as Settings › Taxes sets it: what a customer pays, by
 	// where they are or at one rate, from the settings as they stand.

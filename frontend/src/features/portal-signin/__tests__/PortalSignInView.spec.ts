@@ -25,7 +25,7 @@ const Blank = { template: "<p>page</p>" };
 const business = { name: "Fjord Works", email: "billing@fjord.example", phone: "(802) 555-0142", version: "1.0.0" };
 
 // open opens the sign-in page at path, with what the history entry carries, as the page a link opens leaves it.
-async function open(path = "/sign-in", state: Record<string, string> = {}) {
+async function open(path = "/sign-in", state: Record<string, string | boolean> = {}) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -283,6 +283,14 @@ describe("the customers' sign-in", () => {
     await flushPromises();
     expect(wrapper.find('[role="alert"]').exists()).toBe(false);
     expect(router.currentRoute.value.fullPath).toBe("/sign-in");
+  });
+
+  it("says an invitation that expired was one, and how long one works", async () => {
+    const { wrapper } = await open("/sign-in?link=expired", { email: "office@harborpine.example", invited: true });
+    expect(wrapper.get('[role="alert"]').text()).toBe(
+      "That invitation has expired. An invitation works once, within 7 days of being sent. Send yourself a sign-in link.",
+    );
+    expect((wrapper.get('input[type="email"]').element as HTMLInputElement).value).toBe("office@harborpine.example");
   });
 
   it("keeps an address the history carries only for a link that expired", async () => {

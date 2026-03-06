@@ -28,6 +28,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	custsvc "github.com/billcycle/billcycle/services/customers"
 	invsvc "github.com/billcycle/billcycle/services/invoices"
+	portalsvc "github.com/billcycle/billcycle/services/portal"
 	taxsvc "github.com/billcycle/billcycle/services/taxes"
 )
 
@@ -37,11 +38,12 @@ type Handler struct {
 	customers *custsvc.Service
 	taxes     *taxsvc.Service
 	invoices  *invsvc.Service
+	portal    *portalsvc.Service
 }
 
 // NewHandler returns the handler.
-func NewHandler(s *custsvc.Service, t *taxsvc.Service, i *invsvc.Service) *Handler {
-	return &Handler{customers: s, taxes: t, invoices: i}
+func NewHandler(s *custsvc.Service, t *taxsvc.Service, i *invsvc.Service, p *portalsvc.Service) *Handler {
+	return &Handler{customers: s, taxes: t, invoices: i, portal: p}
 }
 
 // customerRequest is the customer form, every field each time it is sent: a
@@ -76,6 +78,10 @@ type customerRequest struct {
 	// out; left out of the body, a customer's stays as it is and a new one
 	// is reminded.
 	Reminders *bool `json:"reminders"`
+	// Invite emails a new customer's contact a link to sign in to the
+	// portal, as the form's switch asks; left out, nobody is emailed. A
+	// change ignores it.
+	Invite bool `json:"invite"`
 }
 
 func (r customerRequest) input() custsvc.Input {
@@ -87,7 +93,7 @@ func (r customerRequest) input() custsvc.Input {
 		},
 		TermsDays: r.TermsDays, Currency: r.Currency, Language: r.Language,
 		Exempt: r.TaxExempt, Certificate: r.ExemptionCertificate, Expires: r.ExemptionExpires,
-		Reminders: r.Reminders,
+		Reminders: r.Reminders, Invite: r.Invite,
 	}
 }
 
@@ -118,6 +124,8 @@ type customerResponse struct {
 	// Reminders is whether their invoices are reminded of, as Settings ›
 	// Late fees sets the days; false when they have been left out.
 	Reminders bool `json:"reminders"`
+	// Portal is how their contact gets into the portal.
+	Portal portalResponse `json:"portal"`
 	// Tax is what they pay today, on their own page only: left out of a
 	// list, and of the answer to a change, which the page reads again.
 	Tax *taxResponse `json:"tax,omitempty"`
@@ -132,14 +140,29 @@ type customerResponse struct {
 	UpdatedAt  time.Time  `json:"updated_at"`
 }
 
+// portalResponse is how far a customer's contact has come into the portal:
+// visited, invited or never (the models.Portal standings), since At (their
+// last visit, or the latest way in staff sent them; null for never); and
+// whether they have a password beside the emailed links, which always work.
+type portalResponse struct {
+	Standing string     `json:"standing"`
+	At       *time.Time `json:"at"`
+	Password bool       `json:"password"`
+}
+
+func newPortalResponse(c *models.Customer) portalResponse {
+	standing, at := c.PortalStanding()
+	return portalResponse{Standing: standing, At: at, Password: c.PortalPasswordHash != ""}
+}
+
 func newCustomerResponse(c *models.Customer) customerResponse {
 	return customerResponse{
 		Slug: c.Slug, Name: c.Name, Contact: c.Contact, Email: c.Email, SendTo: c.SendTo, Phone: c.Phone,
 		TaxID: c.TaxID, AddressLine1: c.AddressLine1, AddressLine2: c.AddressLine2, City: c.City, Region: c.Region,
 		Postcode: c.Postcode, Country: c.Country, TermsDays: c.TermsDays, Currency: c.Currency,
 		Language: c.Language, TaxExempt: c.TaxExempt, ExemptionCertificate: c.ExemptionCertificate,
-		ExemptionExpires: c.ExemptionExpires, Reminders: !c.RemindersOff, Since: c.Since, AddedBy: c.AddedBy,
-		ArchivedAt: c.ArchivedAt, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
+		ExemptionExpires: c.ExemptionExpires, Reminders: !c.RemindersOff, Portal: newPortalResponse(c),
+		Since: c.Since, AddedBy: c.AddedBy, ArchivedAt: c.ArchivedAt, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
 	}
 }
 

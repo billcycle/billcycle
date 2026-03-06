@@ -6,6 +6,7 @@ import { RouterLink, useRoute, useRouter } from "vue-router";
 
 import { errorMessage, isRefusal, refusedField } from "@/api/http";
 import PageHead from "@/components/PageHead.vue";
+import StaffAvatar from "@/components/StaffAvatar.vue";
 import { useAction } from "@/composables/useAction";
 import { useLoad } from "@/composables/useLoad";
 import { usePageCrumb, usePageTrail } from "@/composables/usePageCrumb";
@@ -17,6 +18,7 @@ import {
   getCustomer,
   restoreCustomer,
   saveCustomer,
+  sendSignInLink,
   type Clash,
   type Customer,
   type CustomerForm,
@@ -41,8 +43,12 @@ import { monthAndYear, shortDay } from "@/utils/dates";
 // would leave to guesswork. Sales tax says what the address pays as it is typed, asked of the server a moment after it
 // changes, or Exempt, with the certificate's number and the last day it holds. Reminders can be turned off for the
 // customer alone, under when they go as Settings › Late fees sets them; the drawing's card is "Reminders and late
-// fees", whose late fees come with theirs. The drawing's processing fee, autopay, custom fields and portal invitation
-// join the form as each is built, and so does the balance in the side card.
+// fees", whose late fees come with theirs.
+//
+// Customer portal, last: a new customer's contact is invited to it when saved, unless the switch is turned off; a saved
+// customer's card says who signs in, how, and how far they have come, with Send a sign-in link for a contact who needs
+// one now. The drawing's line to the People tab joins with the people a customer can add. The processing fee, autopay
+// and custom fields join the form as each is built, and so does the balance in the side card.
 const { t, te, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -86,6 +92,8 @@ const ids = {
   expiresHelp: useId(),
   reminders: useId(),
   remindersHelp: useId(),
+  invite: useId(),
+  inviteHelp: useId(),
 };
 
 const slug = computed(() => String(route.params.slug ?? ""));
@@ -111,6 +119,7 @@ const blank = () => ({
   certificate: "",
   expires: "",
   reminders: true,
+  invite: true,
 });
 const form = reactive(blank());
 
@@ -428,6 +437,8 @@ function sent(): CustomerForm {
     exemption_certificate: form.certificate,
     exemption_expires: form.expires,
     reminders: form.reminders,
+    // Only a new customer's contact is invited by saving; one saved already is sent a link from the portal's card.
+    invite: editing.value ? undefined : form.invite,
   };
 }
 
@@ -461,6 +472,31 @@ const restoring = useAction(async () => {
   toasts.success(t("customers.restored", { name: restored.name }));
 });
 const sideError = computed(() => archiving.error.value || restoring.error.value);
+
+// ---- the portal
+// Who signs in is the contact, or the email alone when the customer names none; the line under them says the address,
+// whether a password works as well as a link, and how far they have come. A link sent makes them invited, if they had
+// not visited, so the customer is put back as the server has them; what is typed in the form is kept.
+const contactName = computed(() => c.value?.contact.trim() || c.value?.email || "");
+const portalLine = computed(() => {
+  const x = c.value;
+  if (!x) {
+    return "";
+  }
+  const how = t(x.portal.password ? "customers.portal.passwordOrLink" : "customers.portal.link");
+  const standing =
+    x.portal.standing === "visited" && x.portal.at
+      ? t("customers.portal.formVisited", { day: shortDay(x.portal.at) })
+      : x.portal.standing === "invited" && x.portal.at
+        ? t("customers.portal.formInvited", { day: shortDay(x.portal.at) })
+        : t("customers.portal.formNever");
+  return [x.contact.trim() ? x.email : "", how, standing].filter(Boolean).join(" · ");
+});
+const linking = useAction(async () => {
+  const updated = await sendSignInLink(slug.value);
+  customer.data.value = updated;
+  toasts.success(t("customers.portal.sent", { email: updated.email }));
+});
 </script>
 
 <template>
@@ -859,6 +895,52 @@ const sideError = computed(() => archiving.error.value || restoring.error.value)
             </div>
           </div>
         </div>
+        <div class="card">
+          <div class="card-header">
+            <div class="min-w-0">
+              <h2>{{ t("customers.portal.card") }}</h2>
+            </div>
+          </div>
+          <div class="card-body">
+            <template v-if="editing && c">
+              <div class="d-flex flex-wrap align-items-center gap-3">
+                <StaffAvatar :name="contactName" />
+                <div class="flex-grow-1 min-w-0 bc-portal-who">
+                  <div class="fw-semibold text-truncate">{{ contactName }}</div>
+                  <div class="small text-body-secondary">{{ portalLine }}</div>
+                </div>
+                <button
+                  v-if="!c.archived_at"
+                  type="button"
+                  class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-2"
+                  :disabled="linking.busy.value"
+                  @click="linking.run()"
+                >
+                  <i class="bi bi-envelope" aria-hidden="true"></i>{{ t("customers.portal.sendLink") }}
+                </button>
+              </div>
+              <div v-if="linking.error.value" class="alert alert-danger small mt-3 mb-0" role="alert">
+                {{ linking.error.value }}
+              </div>
+            </template>
+            <div v-else class="form-check form-switch">
+              <input
+                :id="ids.invite"
+                v-model="form.invite"
+                class="form-check-input"
+                type="checkbox"
+                role="switch"
+                :aria-describedby="ids.inviteHelp"
+              />
+              <label class="form-check-label" :for="ids.invite">{{
+                form.contact.trim()
+                  ? t("customers.portal.inviteNamed", { name: form.contact.trim() })
+                  : t("customers.portal.invite")
+              }}</label>
+              <div :id="ids.inviteHelp" class="form-text mt-0">{{ t("customers.portal.inviteHelp") }}</div>
+            </div>
+          </div>
+        </div>
       </form>
       <div class="col-xl-4 d-grid gap-4 align-content-start">
         <div v-if="!editing" class="card">
@@ -872,6 +954,14 @@ const sideError = computed(() => archiving.error.value || restoring.error.value)
               <li class="d-flex gap-2">
                 <i class="bi bi-person-plus flex-none mt-1 text-body-secondary" aria-hidden="true"></i>
                 <span>{{ t("customers.whenAdded") }}</span>
+              </li>
+              <li class="d-flex gap-2">
+                <i class="bi bi-envelope flex-none mt-1 text-body-secondary" aria-hidden="true"></i>
+                <span>{{ t("customers.whenInvited") }}</span>
+              </li>
+              <li class="d-flex gap-2">
+                <i class="bi bi-receipt flex-none mt-1 text-body-secondary" aria-hidden="true"></i>
+                <span>{{ t("customers.whenBilled") }}</span>
               </li>
             </ul>
           </div>

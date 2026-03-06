@@ -184,6 +184,8 @@ export function useEntryWords() {
         signedOut(count(d.sessions));
         break;
       case "staff.reset_sent":
+      case "portal.invited":
+      case "portal.link_sent":
         if (text(d.to)) {
           parts.push(t("activity.detail.to", { to: text(d.to) }));
         }

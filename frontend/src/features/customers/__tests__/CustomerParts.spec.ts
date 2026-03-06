@@ -50,6 +50,32 @@ describe("a list of customers", () => {
     expect(router.currentRoute.value.params.slug).toBe("juniper-ridge-veterinary");
   });
 
+  it("says how far each contact has come into the portal, in a column left out below the widest screens", () => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 9, 12), toFake: ["Date"] });
+    const invited: Customer = {
+      ...juniper,
+      slug: "maple-street-yoga",
+      portal: { standing: "invited", at: "2026-12-08T15:00:00Z", password: false },
+    };
+    const wrapper = mount(CustomerTable, {
+      props: { customers: [harbor, invited, juniper], empty: "" },
+      global: { plugins: [makeRouter()] },
+    });
+    vi.useRealTimers();
+    const th = wrapper.findAll("thead th");
+    expect(th.map((h) => h.text())).toEqual(["Customer", "Portal"]);
+    expect(th[1]!.classes()).toEqual(["d-none", "d-xl-table-cell"]);
+    const cells = wrapper.findAll("tbody tr").map((r) => r.findAll("td")[1]!);
+    expect(cells[0]!.text()).toBe("Visited Dec 4");
+    expect(cells[1]!.get(".bc-badge").text()).toBe("Invited");
+    expect(cells[2]!.text()).toBe("Never signed in");
+    expect(cells.every((c) => c.classes().includes("d-xl-table-cell"))).toBe(true);
+    expect(cells[0]!.find(".bc-dot.ok").attributes("aria-hidden")).toBe("true");
+    expect(cells[1]!.find(".bc-badge").attributes("data-tone")).toBe("accent");
+    expect(cells[1]!.find(".bc-cell-sub").text()).toBe("Dec 8");
+    expect(cells[2]!.find(".text-body-secondary").exists()).toBe(true);
+  });
+
   it("leaves a click on the name to the link", async () => {
     const router = makeRouter();
     const push = vi.spyOn(router, "push");
@@ -64,15 +90,18 @@ describe("a list of customers", () => {
       global: { plugins: [makeRouter()] },
     });
     expect(wrapper.find("tbody").text()).toBe("No customer matches “nobody”.");
+    expect(wrapper.find("tbody td").attributes("colspan")).toBe("2");
   });
 });
 
 describe("a customer's details", () => {
   it("say who to deal with, where they are, how they are billed, the tax they pay and who gets the invoices", () => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 9, 12), toFake: ["Date"] });
     const wrapper = mount(CustomerDetails, {
       props: { customer: harbor, canEdit: true },
       global: { plugins: [makeRouter()] },
     });
+    vi.useRealTimers();
     const facts = Object.fromEntries(
       wrapper.findAll("dt").map((dt, i) => [dt.text(), wrapper.findAll("dd")[i]!.text()]),
     );
@@ -86,6 +115,7 @@ describe("a customer's details", () => {
       Currency: "US dollar (USD)",
       Language: "English",
       Reminders: "On",
+      Portal: "Last visit Dec 4",
     });
     expect(wrapper.findAll(".small .d-block").map((s) => s.text())).toEqual([
       "billing@harborpine.example",
@@ -107,6 +137,7 @@ describe("a customer's details", () => {
       "Currency",
       "Language",
       "Reminders",
+      "Portal",
     ]);
     expect(wrapper.findAll("dd").map((dd) => dd.text())).toEqual([
       "—",
@@ -116,6 +147,7 @@ describe("a customer's details", () => {
       "US dollar (USD)",
       "English",
       "On",
+      "Never signed in",
     ]);
     expect(wrapper.find(".bc-acts").exists()).toBe(false);
   });
@@ -155,6 +187,20 @@ describe("a customer's details", () => {
       }),
     ).toBe("Sales tax 6% The business’s rate, on taxable products");
     expect(tax({ ...harbor, tax: undefined })).toBe("");
+  });
+
+  it("say when a contact was invited to the portal and has not signed in yet", () => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 9, 12), toFake: ["Date"] });
+    const wrapper = mount(CustomerDetails, {
+      props: {
+        customer: { ...juniper, portal: { standing: "invited", at: "2026-12-08T15:00:00Z", password: false } },
+        canEdit: false,
+      },
+      global: { plugins: [makeRouter()] },
+    });
+    vi.useRealTimers();
+    const at = wrapper.findAll("dt").findIndex((dt) => dt.text() === "Portal");
+    expect(wrapper.findAll("dd")[at]!.text()).toBe("Invited Dec 8, not signed in yet");
   });
 
   it("say when the customer is left out of reminders", () => {
@@ -310,6 +356,34 @@ describe("what happened with a customer", () => {
     expect(items.map((li) => li.classes().join(" "))).toEqual(["danger", "warn", "accent", "accent"]);
     expect(items[0]!.get("b").text()).toBe("BillCycle");
     vi.useRealTimers();
+  });
+
+  it("says how the contact gets into the portal, and the ways in staff sent them, in blue, with where each went", () => {
+    const dana = { actor_kind: "customer" as const, actor_name: "Dana Whitfield" };
+    const to = { to: "billing@harborpine.example" };
+    const wrapper = mount(CustomerActivity, {
+      props: {
+        entries: [
+          entry(5, "portal.signed_out_elsewhere", { ...dana, details: { sessions: 2 } }),
+          entry(4, "portal.password_removed", dana),
+          entry(3, "portal.password_set", dana),
+          entry(2, "portal.link_sent", { details: { name: "Harbor & Pine Dental", contact: "Dana Whitfield", ...to } }),
+          entry(1, "portal.invited", { details: { name: "Harbor & Pine Dental", contact: "Dana Whitfield", ...to } }),
+        ],
+      },
+    });
+    const items = wrapper.findAll("li");
+    const said = (li: (typeof items)[number]): string =>
+      li.text().replace(li.find(".when").text(), "").replace(/\s+/g, " ");
+    expect(items.map(said)).toEqual([
+      "Dana Whitfield signed out of the portal everywhere else",
+      "Dana Whitfield took away their portal password",
+      "Dana Whitfield chose a password for the portal",
+      "Sam Ortiz sent the contact a sign-in link, at billing@harborpine.example",
+      "Sam Ortiz invited the contact to the portal, at billing@harborpine.example",
+    ]);
+    expect(items.map((li) => li.classes().join(" "))).toEqual(["", "", "", "accent", "accent"]);
+    expect(items[3]!.get("b").text()).toBe("Sam Ortiz");
   });
 
   it("says a reminder by the invoice's number and what it is for, in amber once the invoice was overdue", () => {

@@ -23,7 +23,8 @@ import { safeNext } from "@/utils/links";
 //
 // A link that no longer works opens this page as /sign-in?link=expired, with the address it went to, when the server
 // said it, in the history entry rather than the address bar (PortalLinkView): the warning says so, and the address is
-// filled in, so that a new link is one click away.
+// filled in, so that a new link is one click away. An invitation that has run out is said to be one, with the week it
+// works for, since the contact did not ask for it and may not know what a sign-in link is.
 //
 // A wrong password gets one message that does not say which of the two was wrong; five in a row lock the password, and
 // the page says until when, and takes no password until then, while an emailed link still works; an archived customer is
@@ -48,6 +49,7 @@ const mode = ref<Mode>("email");
 const expired = ref(route.query.link === "expired");
 const remembered = router.options.history.state.email;
 const email = ref(expired.value && typeof remembered === "string" ? remembered : "");
+const invitation = expired.value && router.options.history.state.invited === true;
 const password = ref("");
 const busy = ref(false);
 // sent is the address a link was last asked for, and how long it works.
@@ -213,7 +215,12 @@ function otherEmail(): void {
           <div v-if="expired" class="alert alert-warning d-flex gap-2 align-items-start mb-3" role="alert">
             <i class="bi bi-exclamation-triangle-fill flex-none mt-1" aria-hidden="true"></i>
             <div class="flex-grow-1 min-w-0">
-              <b>{{ t("portalSignIn.expiredLead") }}</b> {{ t("portalSignIn.expiredRest") }}
+              <template v-if="invitation">
+                <b>{{ t("portalSignIn.invitationExpiredLead") }}</b> {{ t("portalSignIn.invitationExpiredRest") }}
+              </template>
+              <template v-else>
+                <b>{{ t("portalSignIn.expiredLead") }}</b> {{ t("portalSignIn.expiredRest") }}
+              </template>
             </div>
           </div>
           <div
