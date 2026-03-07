@@ -16,6 +16,7 @@ import CustomerDetails from "@/features/customers/components/CustomerDetails.vue
 import CustomerInvoices from "@/features/customers/components/CustomerInvoices.vue";
 import CustomerNotes from "@/features/customers/components/CustomerNotes.vue";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
+import { useViewAsCustomer } from "@/features/customers/composables/useViewAsCustomer";
 import { getInvoices } from "@/features/invoices/api";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
@@ -28,9 +29,12 @@ import { monthAndYear, shortDay } from "@/utils/dates";
 //
 // The drawing's Overview has the balance, the open invoices and the latest payments down its wide column, and the
 // details and the activity down its narrow one. Until invoices are sent, and so can be open, the activity takes the
-// wide column, and goes back under the details when they can. The other tabs and View as customer join as what each
-// names is built. Activity is for the roles that may read it: Staff see the details and the notes alone. Its card on
-// Notes leads to the whole trail about the customer on the Activity page, from the first entry.
+// wide column, and goes back under the details when they can. The other tabs join as what each names is built.
+// Activity is for the roles that may read it: Staff see the details and the notes alone. Its card on Notes leads to the
+// whole trail about the customer on the Activity page, from the first entry.
+//
+// View as customer, first in the head, opens their portal as their contact sees it, for the roles that may, while the
+// customer's portal is open to anybody: an archived customer's is closed.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -46,6 +50,8 @@ const onNotes = computed(() => tab.value === "notes");
 const canEdit = computed(() => session.can("customers.edit"));
 const canWrite = computed(() => session.can("documents.write"));
 const canSeeActivity = computed(() => session.can("records.read"));
+const canViewAs = computed(() => session.can("customers.view_as"));
+const viewing = useViewAsCustomer();
 
 // The Overview shows the latest few; the Notes tab a screenful; the Invoices tab a page of them at a time.
 const RECENT = 4;
@@ -161,7 +167,16 @@ function noted(): void {
       <template #title
         ><OrgTile :name="c.name" /><span>{{ c.name }}</span></template
       >
-      <template v-if="canEdit || (canWrite && !c.archived_at)" #actions>
+      <template v-if="canEdit || ((canWrite || canViewAs) && !c.archived_at)" #actions>
+        <button
+          v-if="canViewAs && !c.archived_at"
+          type="button"
+          class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
+          :disabled="viewing.busy.value"
+          @click="viewing.open(c.slug)"
+        >
+          <i class="bi bi-eye" aria-hidden="true"></i>{{ t("customers.viewAs") }}
+        </button>
         <RouterLink
           v-if="canEdit"
           :to="{ name: 'admin-customer-edit', params: { slug: c.slug } }"

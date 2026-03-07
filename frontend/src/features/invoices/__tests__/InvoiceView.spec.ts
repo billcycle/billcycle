@@ -10,8 +10,12 @@ import InvoiceView from "@/features/invoices/InvoiceView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useTitleStore } from "@/stores/title";
 import { useToastsStore } from "@/stores/toasts";
+import { leaveFor } from "@/utils/leave";
 
 import { sentInvoice } from "./invoices";
+
+// Opening the portal is a new page, which a test cannot make: it is watched instead.
+vi.mock("@/utils/leave", () => ({ leaveFor: vi.fn() }));
 
 const fetchMock = vi.fn<typeof fetch>();
 // The days are said as this year's, which leaves the year out, on the day the invoice's today is.
@@ -28,6 +32,7 @@ afterEach(() => {
   fetchMock.mockReset();
   vi.unstubAllGlobals();
   vi.useRealTimers();
+  vi.mocked(leaveFor).mockClear();
   if (clipboard) {
     Object.defineProperty(navigator, "clipboard", clipboard);
   } else {
@@ -200,6 +205,28 @@ describe("an invoice sent", () => {
     wrapper!.unmount();
     await open("/invoices/INV-2026-0004", {}, { ...biller, permissions: ["customers.read", "invoices.void"] });
     expect(actions()).toEqual(["PDF", "More"]);
+  });
+
+  it("is viewed in the customer's portal, at the invoice, for a role that may, unless it is void", async () => {
+    const may: Staff = { ...biller, permissions: [...biller.permissions, "customers.view_as"] };
+    await open(
+      "/invoices/INV-2026-0004",
+      {
+        "POST /admin/customers/harbor-pine-dental/views": () => json({ ends_at: "2026-12-08T18:00:00Z" }, 201),
+      },
+      may,
+    );
+    expect(actions()).toEqual(["Send", "PDF", "View as customer", "More"]);
+    const view = wrapper!.findAll(".bc-head .bc-acts > button").find((b) => b.text() === "View as customer")!;
+    expect(view.find(".bi-eye").exists()).toBe(true);
+    await view.trigger("click");
+    await flushPromises();
+    expect(asked(fetchMock)).toContain("POST /admin/customers/harbor-pine-dental/views");
+    expect(leaveFor).toHaveBeenCalledWith("/invoices/INV-2026-0004");
+    wrapper!.unmount();
+
+    await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: voided }, may);
+    expect(actions()).toEqual(["PDF"]);
   });
 
   it("copies the whole link, and says so on the button for a moment", async () => {

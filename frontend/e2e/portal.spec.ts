@@ -15,8 +15,9 @@ import { ADDRESS, ADMIN } from "./server";
 // on, and opens an email sent the customer as it landed, leading to its invoice. A customer who comes in at
 // staff's sign-in, or from an invoice's link, is shown the way to their own. Staff invite a new customer's contact, who
 // signs in from the invitation, which then says it has run out, and send them a sign-in link from the customer's form;
-// the list says who has visited. One server serves every test in both browsers (e2e/global-setup.ts), so each test's
-// customer has an address no other test uses.
+// the list says who has visited. Staff view a customer's portal as its contact sees it, from the customer's page and an
+// invoice's, under a strip that says so, where nothing can be changed, and stop viewing to go back. One server serves
+// every test in both browsers (e2e/global-setup.ts), so each test's customer has an address no other test uses.
 
 // mine is an address no other test uses, in either browser, on a retry included.
 function mine(who: string): string {
@@ -566,4 +567,58 @@ test("a customer chooses what they get by email, and opens an email sent them as
   await expect(page.frameLocator("iframe.bc-mail-frame").getByText("Here is this month's invoice.")).toBeVisible();
   await page.getByRole("link", { name: `Open ${number}` }).click();
   await expect(page).toHaveURL(`/invoices/${number}`);
+});
+
+test("staff view a customer's portal as its contact sees it, change nothing, and stop viewing", async ({ page }) => {
+  const email = mine("viewed");
+  const name = `Harbor & Pine Dental ${test.info().project.name} ${test.info().workerIndex} viewed`;
+  const slug = await addCustomer(name, email);
+  const number = await sendInvoice(slug, email, "Cleanings, December", 42_000);
+
+  // From the customer's page, View as customer opens their portal, under the strip.
+  await page.goto(`/admin/customers/${slug}`);
+  await page.getByLabel("Username").fill(ADMIN.username);
+  await page.getByLabel("Password", { exact: true }).fill(ADMIN.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+  await page.getByRole("button", { name: "View as customer" }).click();
+  await expect(page).toHaveURL("/");
+  const strip = page.locator(".bc-imp");
+  await expect(strip).toContainText(`Viewing as ${name}. You see what Dana Whitlock sees.`);
+  await expect(page.getByRole("heading", { level: 1, name: "Hello, Dana" })).toBeVisible();
+  await expect(page.getByRole("row", { name: new RegExp(number) })).toContainText("$420.00");
+
+  // Every page is there to read, and nothing can be changed, by the page or by asking the server.
+  const places = page.getByRole("navigation", { name: "Your account" });
+  await places.getByRole("link", { name: "Company details" }).click();
+  await expect(page.getByRole("textbox", { name: "Company name" })).toHaveValue(name);
+  await expect(page.getByRole("textbox", { name: "Company name" })).toBeDisabled();
+  await places.getByRole("link", { name: "Signing in" }).click();
+  await expect(page.getByRole("button", { name: "Add a password" })).toBeDisabled();
+  await places.getByRole("link", { name: "Emails" }).click();
+  await expect(page.getByRole("switch", { name: "Reminders" })).toBeDisabled();
+  const refused = await page.request.put("/api/v1/portal/emails/reminders", { data: { on: false } });
+  expect(refused.status()).toBe(403);
+  expect(((await refused.json()) as { code: string }).code).toBe("viewing_only");
+
+  // Stop viewing goes back to the customer, whose Activity says who looked, and whose contact has still not visited.
+  await strip.getByRole("button", { name: "Stop viewing" }).click();
+  await expect(page).toHaveURL(`/admin/customers/${slug}`);
+  await expect(page.locator(".bc-tl")).toContainText(`${ADMIN.name} viewed the portal as the customer`);
+  const details = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Details" }) });
+  await expect(details).not.toContainText("Last visit");
+
+  // From an invoice's page, View as customer opens that invoice; signing out of the portal stops viewing too.
+  await page.goto(`/admin/invoices/${number}`);
+  await page.getByRole("button", { name: "View as customer" }).click();
+  await expect(page).toHaveURL(`/invoices/${number}`);
+  await expect(page.getByRole("heading", { level: 1, name: new RegExp(number) })).toBeVisible();
+  await expect(strip).toBeVisible();
+  await page.getByRole("button", { name: "Dana Whitlock" }).click();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(`/admin/customers/${slug}`);
+
+  // The view over, the portal asks who is there.
+  await page.goto("/");
+  await expect(page).toHaveURL("/sign-in");
 });

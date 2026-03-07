@@ -214,6 +214,13 @@ export function sendSignInLink(slug: string): Promise<Customer> {
   return call<Customer>("POST", `${path(slug)}/sign-in-links`);
 }
 
+// viewAsCustomer starts staff's view of the customer's portal, as their contact sees it, for an hour (api/v1/admin/
+// customers, viewResponse). The server sets the view's cookie, which the portal reads, as admin and the portal are one
+// site: all the page has to do then is go there.
+export function viewAsCustomer(slug: string): Promise<{ ends_at: string }> {
+  return call<{ ends_at: string }>("POST", `${path(slug)}/views`);
+}
+
 export function archiveCustomer(slug: string): Promise<Customer> {
   return call<Customer>("PUT", `${path(slug)}/archive`);
 }

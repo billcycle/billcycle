@@ -10,8 +10,12 @@ import { invoicePage, listedDraft } from "@/features/invoices/__tests__/invoices
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useTitleStore } from "@/stores/title";
 import { useToastsStore } from "@/stores/toasts";
+import { leaveFor } from "@/utils/leave";
 
 import { entry, harbor, notes } from "./customers";
+
+// Opening the portal is a new page, which a test cannot make: it is watched instead.
+vi.mock("@/utils/leave", () => ({ leaveFor: vi.fn() }));
 
 const fetchMock = vi.fn<typeof fetch>();
 // Days are said as this year's, which leaves the year out, so the clock is held at a day in the year they are of.
@@ -26,6 +30,7 @@ afterEach(() => {
   fetchMock.mockReset();
   vi.unstubAllGlobals();
   vi.useRealTimers();
+  vi.mocked(leaveFor).mockClear();
 });
 
 // The roles, by what they may do with customers.
@@ -280,6 +285,55 @@ describe("a customer's page", () => {
     });
     expect(wrapper!.findAll(".bc-head .bc-acts a").map((a) => a.text())).toEqual(["Edit"]);
     expect(wrapper!.findAll(".card .bc-acts a").map((a) => a.text())).toEqual(["Statement"]);
+  });
+
+  it("views their portal as their contact sees it, from the head, for the roles that may", async () => {
+    await open(
+      "/customers/harbor-pine-dental",
+      { ...admin, permissions: [...admin.permissions, "customers.view_as"] },
+      {
+        [`POST ${HARBOR}/views`]: () => json({ ends_at: "2026-12-08T18:00:00Z" }, 201),
+      },
+    );
+    const view = wrapper!.get(".bc-head .bc-acts button");
+    expect(view.text()).toBe("View as customer");
+    expect(view.find(".bi-eye").exists()).toBe(true);
+    expect(view.element.nextElementSibling!.textContent).toContain("Edit");
+    await view.trigger("click");
+    await flushPromises();
+    expect(asked(fetchMock)).toContain(`POST ${HARBOR}/views`);
+    expect(leaveFor).toHaveBeenCalledWith("/");
+  });
+
+  it("says when their portal could not be opened, and stays", async () => {
+    await open(
+      "/customers/harbor-pine-dental",
+      { ...viewer, permissions: [...viewer.permissions, "customers.view_as"] },
+      {
+        [`POST ${HARBOR}/views`]: () =>
+          json({ error: "Harbor & Pine Dental is archived, so their portal is closed.", code: "conflict" }, 409),
+      },
+    );
+    // A viewer who may view the portal has it alone in the head.
+    expect(wrapper!.findAll(".bc-head .bc-acts > *").map((e) => e.text())).toEqual(["View as customer"]);
+    await wrapper!.get(".bc-head .bc-acts button").trigger("click");
+    await flushPromises();
+    expect(useToastsStore().items.at(-1)).toMatchObject({
+      kind: "danger",
+      message: "Harbor & Pine Dental is archived, so their portal is closed.",
+    });
+    expect(leaveFor).not.toHaveBeenCalled();
+  });
+
+  it("views no archived customer's portal, nor offers it to a role that may not", async () => {
+    const may: Staff = { ...admin, permissions: [...admin.permissions, "customers.view_as"] };
+    await open("/customers/harbor-pine-dental", may, {
+      [`GET ${HARBOR}`]: { ...harbor, archived_at: "2026-12-07T16:00:00Z" },
+    });
+    expect(wrapper!.find(".bc-head .bc-acts button").exists()).toBe(false);
+    wrapper!.unmount();
+    await open("/customers/harbor-pine-dental", admin);
+    expect(wrapper!.find(".bc-head .bc-acts button").exists()).toBe(false);
   });
 
   it("opens their statement as its PDF, in a tab of its own, for everybody who sees them", async () => {

@@ -21,9 +21,9 @@ import { useTitleStore } from "@/stores/title";
 //
 // The bar's New menu has what the person's role may make, each with the key that makes it while the menu is open, and is
 // not there for a role that may make nothing; the drawing's Quote, Payment and the rest join it as each is built. The
-// search joins when there is something to search. The account menu has Your profile and Sign out; Open the portal joins
-// it with the portal. The colour mode is in it too, which the drawing leaves out:
-// every page keeps the mode within reach, and this is where admin has room for the three choices.
+// search joins when there is something to search. The account menu has Your profile, Open the portal (in a tab of its
+// own, as the rail's foot has it) and Sign out. The colour mode is in it too, which the drawing leaves out: every page
+// keeps the mode within reach, and this is where admin has room for the three choices.
 const session = useAdminSessionStore();
 const titles = useTitleStore();
 const route = useRoute();
@@ -182,6 +182,13 @@ function signOut(): void {
               <RouterLink class="dropdown-item d-flex align-items-center gap-2" :to="{ name: 'admin-profile' }">
                 <i class="bi bi-person" aria-hidden="true"></i><span class="flex-grow-1">{{ t("admin.profile") }}</span>
               </RouterLink>
+            </li>
+            <li>
+              <a class="dropdown-item d-flex align-items-center gap-2" href="/" target="_blank" rel="noopener">
+                <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i
+                ><span class="flex-grow-1">{{ t("admin.openPortal") }}</span
+                ><span class="visually-hidden">{{ t("admin.newTab") }}</span>
+              </a>
             </li>
             <li class="d-flex align-items-center gap-3 px-3 py-1">
               <span class="flex-grow-1 small text-body-secondary">{{ t("theme.label") }}</span><ThemeChoice />

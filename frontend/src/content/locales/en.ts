@@ -106,6 +106,9 @@ export const en = {
     newCustomer: "Customer",
     breadcrumb: "Breadcrumb",
     settings: "Settings",
+    // The portal's front page, as customers see it, in a tab of its own; a screen reader hears that it opens one.
+    openPortal: "Open the portal",
+    newTab: "(opens in a new tab)",
     profile: "Your profile",
     signOut: "Sign out",
   },
@@ -703,6 +706,8 @@ export const en = {
     noInvoicesMore: "Invoices written to {name} are listed here, drafts and sent alike.",
     // In the line under the name: "customer since Dec 2026".
     since: "customer since {date}",
+    // Their portal as their contact sees it, read-only, under a strip that says so.
+    viewAs: "View as customer",
     edit: "Edit",
     archivedOn: "Archived on {date}.",
     archivedMore: "{name} is off the lists, with everything kept.",
@@ -1274,6 +1279,8 @@ export const en = {
       subUntitled: "{customer}",
       send: "Send",
       pdf: "PDF",
+      // The invoice in the customer's portal, as their contact sees it.
+      viewAs: "View as customer",
       more: "More",
       void: "Void invoice",
       // Over a void invoice: "Void. Billed twice. The number INV-2026-0142 stays used, …"
