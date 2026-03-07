@@ -9,6 +9,13 @@ import type { PortalSession } from "@/stores/portalSession";
 export const dana: PortalSession = {
   person: { name: "Dana Whitlock", first_name: "Dana", email: "office@harborpine.example" },
   customer: { name: "Harbor & Pine Dental", since: "2023-04-11", currency: "USD", language: "en" },
+  viewing: null,
+};
+
+// viewed is Harbor & Pine Dental's portal as staff see it, viewing it as Dana does from the customer's page in admin.
+export const viewed: PortalSession = {
+  ...dana,
+  viewing: { back: "/admin/customers/harbor-pine-dental", ends_at: "2026-12-06T15:02:00Z" },
 };
 
 // owing is Harbor & Pine Dental owing two invoices, neither late, as the drawing has it: the balance rose in November

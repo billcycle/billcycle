@@ -16,12 +16,14 @@ package signingin
 import "github.com/gin-gonic/gin"
 
 // RegisterRoutes adds Signing in, which needs the customer's contact signed
-// in.
-func RegisterRoutes(customer *gin.RouterGroup, h *Handler) {
+// in: customer may read it and check a password against the rules, which
+// changes nothing, and acting, which staff viewing the portal are not, may
+// change how the contact signs in and where.
+func RegisterRoutes(customer, acting *gin.RouterGroup, h *Handler) {
 	customer.GET("/signing-in", h.getSigningIn)
-	customer.PUT("/signing-in/password", h.putPassword)
-	customer.DELETE("/signing-in/password", h.deletePassword)
+	acting.PUT("/signing-in/password", h.putPassword)
+	acting.DELETE("/signing-in/password", h.deletePassword)
 	customer.POST("/signing-in/password/checks", h.postPasswordCheck)
-	customer.DELETE("/signing-in/sessions", h.deleteSessions)
-	customer.DELETE("/signing-in/sessions/:id", h.deleteSession)
+	acting.DELETE("/signing-in/sessions", h.deleteSessions)
+	acting.DELETE("/signing-in/sessions/:id", h.deleteSession)
 }

@@ -106,6 +106,9 @@ export const en = {
     newCustomer: "Customer",
     breadcrumb: "Breadcrumb",
     settings: "Settings",
+    // The portal's front page, as customers see it, in a tab of its own; a screen reader hears that it opens one.
+    openPortal: "Open the portal",
+    newTab: "(opens in a new tab)",
     profile: "Your profile",
     signOut: "Sign out",
   },
@@ -254,6 +257,13 @@ export const en = {
     // The bar over a document opened from an email, to go from it to the account.
     signIn: "Sign in",
     signOut: "Sign out",
+    // The amber strip over the bar while staff view the portal as the customer's contact sees it, the first sentence in
+    // bold: "Viewing as Harbor & Pine Dental. You see what Dana Whitlock sees. …"
+    viewing: {
+      title: "Viewing as {customer}.",
+      rest: "You see what {who} sees. Paying, approving and changing details are off while you look, and the visit is logged.",
+      stop: "Stop viewing",
+    },
     accountSince: "Account since {month}",
     balanceDue: "Balance due",
     // What is owed in currencies other than the customer's own, after the figure: "plus €800.00 and CA$650.00".
@@ -696,6 +706,8 @@ export const en = {
     noInvoicesMore: "Invoices written to {name} are listed here, drafts and sent alike.",
     // In the line under the name: "customer since Dec 2026".
     since: "customer since {date}",
+    // Their portal as their contact sees it, read-only, under a strip that says so.
+    viewAs: "View as customer",
     edit: "Edit",
     archivedOn: "Archived on {date}.",
     archivedMore: "{name} is off the lists, with everything kept.",
@@ -780,6 +792,7 @@ export const en = {
         signed_out_elsewhere: "{who} signed out of the portal everywhere else",
         invited: "{who} invited the contact to the portal, at {to}",
         link_sent: "{who} sent the contact a sign-in link, at {to}",
+        viewed: "{who} viewed the portal as the customer",
       },
       // An action these words do not know yet, by its name.
       other: "{who}: {action}",
@@ -1266,6 +1279,8 @@ export const en = {
       subUntitled: "{customer}",
       send: "Send",
       pdf: "PDF",
+      // The invoice in the customer's portal, as their contact sees it.
+      viewAs: "View as customer",
       more: "More",
       void: "Void invoice",
       // Over a void invoice: "Void. Billed twice. The number INV-2026-0142 stays used, …"
@@ -2013,6 +2028,7 @@ export const en = {
       settings: "in settings",
       invoices: "about invoices",
       customers: "about customers",
+      portal: "in the portal",
       products: "about products",
     },
     matchedWhen: {
@@ -2029,6 +2045,7 @@ export const en = {
       settings: "Settings",
       invoices: "Invoices",
       customers: "Customers",
+      portal: "Portal",
       products: "Products",
       other: "Other",
     },
@@ -2076,6 +2093,7 @@ export const en = {
         signed_out_elsewhere: "signed out of {customer}’s portal everywhere else",
         invited: "invited {customer}’s contact to the portal",
         link_sent: "sent {customer}’s contact a sign-in link",
+        viewed: "viewed the portal as {customer}",
       },
       // An invoice, named by whom it is to, as they are now, and once sent by its number. A customer opens one from its
       // email, or asks for a fresh link to it, by the name or the address it was sent to.

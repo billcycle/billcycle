@@ -4,13 +4,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked } from "@/__tests__/answer";
-import { dana, owing } from "@/__tests__/portal";
+import { dana, owing, viewed } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import PortalAccountCard from "@/components/PortalAccountCard.vue";
 import PortalLayout from "@/components/PortalLayout.vue";
 import { useBusinessStore } from "@/stores/business";
 import { usePortalAccountStore } from "@/stores/portalAccount";
 import { usePortalSessionStore, type PortalSession } from "@/stores/portalSession";
+import { leaveFor } from "@/utils/leave";
+
+// Leaving the portal for admin is a new page, which a test cannot make: it is watched instead.
+vi.mock("@/utils/leave", () => ({ leaveFor: vi.fn() }));
 
 const fetchMock = vi.fn<typeof fetch>();
 const business = { name: "Fjord Works", email: "billing@fjord.example", phone: "(802) 555-0142", version: "1.0.0" };
@@ -30,6 +34,7 @@ afterEach(() => {
   fetchMock.mockReset();
   vi.unstubAllGlobals();
   vi.useRealTimers();
+  vi.mocked(leaveFor).mockClear();
 });
 
 const Page = { template: "<p>page</p>" };
@@ -191,5 +196,69 @@ describe("the portal's frame", () => {
     usePortalSessionStore().forget(true);
     await flushPromises();
     expect(home.currentRoute.value.fullPath).toBe("/sign-in");
+  });
+});
+
+// Staff viewing the portal as the contact sees it, from admin's View as customer.
+describe("the portal viewed by staff", () => {
+  it("says so in the amber strip over the bar, and the contact's own frame goes on below it", async () => {
+    await open("/", viewed);
+    const strip = wrapper!.get(".bc-imp");
+    expect(strip.attributes("role")).toBe("status");
+    expect(strip.element.nextElementSibling!.classList).toContain("bc-pbar");
+    expect(strip.find(".bi-eye").exists()).toBe(true);
+    expect(strip.get("b").text()).toBe("Viewing as Harbor & Pine Dental.");
+    expect(strip.text()).toContain(
+      "You see what Dana Whitlock sees. Paying, approving and changing details are off while you look, and the visit is logged.",
+    );
+    expect(strip.get("button").text()).toBe("Stop viewing");
+    expect(wrapper!.get(".bc-acct b").text()).toBe("Dana Whitlock");
+  });
+
+  it("is not there for the contact signed in", async () => {
+    await open("/");
+    expect(wrapper!.find(".bc-imp").exists()).toBe(false);
+  });
+
+  it("stops viewing and goes back to the customer in admin, whether or not the server could be told", async () => {
+    await open("/invoices", viewed);
+    const stop = wrapper!.get(".bc-imp button");
+    await stop.trigger("click");
+    expect(stop.attributes("disabled")).toBeDefined();
+    await flushPromises();
+    expect(asked(fetchMock)).toContain("DELETE /portal/sessions/current");
+    expect(leaveFor).toHaveBeenCalledWith("/admin/customers/harbor-pine-dental");
+    // The page is on its way to admin: it does not go to the portal's sign-in on the way.
+    expect(usePortalSessionStore().me).toEqual(viewed);
+
+    wrapper!.unmount();
+    vi.mocked(leaveFor).mockClear();
+    answer(fetchMock, {
+      "GET /portal/overview": owing,
+      "GET /business": business,
+      "DELETE /portal/sessions/current": () => json({ error: "Something went wrong.", code: "internal_error" }, 500),
+    });
+    await open("/", viewed);
+    await wrapper!.get(".bc-imp button").trigger("click");
+    await flushPromises();
+    expect(leaveFor).toHaveBeenCalledWith("/admin/customers/harbor-pine-dental");
+  });
+
+  it("stops viewing from Sign out too", async () => {
+    const router = await open("/account", viewed);
+    await wrapper!.get(".bc-acct-menu button.dropdown-item").trigger("click");
+    await flushPromises();
+    expect(asked(fetchMock)).toContain("DELETE /portal/sessions/current");
+    expect(leaveFor).toHaveBeenCalledWith("/admin/customers/harbor-pine-dental");
+    expect(router.currentRoute.value.name).toBe("portal-account");
+  });
+
+  it("goes back to admin when the server ends the view, rather than to the portal's sign-in", async () => {
+    const router = await open("/invoices", viewed);
+    usePortalSessionStore().forget(true);
+    await flushPromises();
+    expect(leaveFor).toHaveBeenCalledWith("/admin/customers/harbor-pine-dental");
+    expect(router.currentRoute.value.fullPath).toBe("/invoices");
+    expect(usePortalAccountStore().overview).toBeNull();
   });
 });

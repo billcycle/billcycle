@@ -10,7 +10,8 @@ import { useAdminSessionStore } from "@/stores/adminSession";
 import { useBusinessStore } from "@/stores/business";
 import { useOverdueStore } from "@/stores/overdue";
 
-// Admin's ink rail: the logo, the places, and at its foot Settings. It is ink in either mode, so what is drawn on it
+// Admin's ink rail: the logo, the places, and at its foot Settings and Open the portal, which opens the portal's front
+// page as customers see it, in a tab of its own, for everybody. It is ink in either mode, so what is drawn on it
 // takes the dark scheme's colours (data-bs-theme on its inner part). The same rail is the panel the menu button opens on
 // a phone (AdminLayout).
 //
@@ -121,6 +122,10 @@ const product = computed(() => {
             <i class="bi bi-gear" aria-hidden="true"></i><span>{{ t("admin.settings") }}</span>
           </a>
         </RouterLink>
+        <a href="/" class="bc-rail-link" target="_blank" rel="noopener">
+          <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i><span>{{ t("admin.openPortal") }}</span
+          ><span class="visually-hidden">{{ t("admin.newTab") }}</span>
+        </a>
         <p v-if="product" class="mt-3 mb-0 px-1">{{ product }}</p>
       </div>
     </div>

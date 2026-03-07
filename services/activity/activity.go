@@ -52,6 +52,9 @@ const (
 	AreaInvoices = "invoices"
 	// AreaCustomers is the customers, and the notes staff keep about them.
 	AreaCustomers = "customers"
+	// AreaPortal is staff looking at the portal as a customer's contact sees
+	// it.
+	AreaPortal = "portal"
 	// AreaProducts is the price list.
 	AreaProducts = "products"
 	// AreaOther is an action no area names, which a test keeps from
@@ -60,7 +63,7 @@ const (
 )
 
 // areas are the areas in the order the page offers them.
-var areas = []string{AreaSignIns, AreaSettings, AreaInvoices, AreaCustomers, AreaProducts}
+var areas = []string{AreaSignIns, AreaSettings, AreaInvoices, AreaCustomers, AreaPortal, AreaProducts}
 
 // actions are every action the trail records, by the area it is in. An
 // action added anywhere in services/ without a line here fails
@@ -128,6 +131,8 @@ var actions = map[string]string{
 	customers.ActionNoteAdded:    AreaCustomers,
 	customers.ActionNotePinned:   AreaCustomers,
 	customers.ActionNoteUnpinned: AreaCustomers,
+
+	portal.ActionViewed: AreaPortal,
 
 	products.ActionAdded:    AreaProducts,
 	products.ActionChanged:  AreaProducts,

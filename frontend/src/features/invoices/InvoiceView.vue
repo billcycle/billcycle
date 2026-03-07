@@ -24,6 +24,7 @@ import InvoiceHistory from "@/features/invoices/components/InvoiceHistory.vue";
 import InvoiceSheet from "@/features/invoices/components/InvoiceSheet.vue";
 import SendModal from "@/features/invoices/components/SendModal.vue";
 import VoidModal from "@/features/invoices/components/VoidModal.vue";
+import { useViewAsCustomer } from "@/features/customers/composables/useViewAsCustomer";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useOverdueStore } from "@/stores/overdue";
@@ -41,7 +42,8 @@ import { calendarDay, daysApart, fromToday, localDay } from "@/utils/dates";
 // goes even to an invoice or customer left out of reminders, and History says who sent it.
 // The link is the one staff copy, which opens it as the customer's does; once every link has run out (they last 90
 // days), a role that may send invoices makes a new one. An invoice nobody has is the not-found page, at the address
-// asked for. The drawing's View as customer, payments and autopay join as each is built.
+// asked for. View as customer opens the invoice in the customer's portal as their contact sees it, for a role that may,
+// unless it is void, which the portal keeps out of sight. The drawing's payments and autopay join as each is built.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -53,6 +55,8 @@ const words = useInvoiceWords();
 const number = computed(() => String(route.params.number ?? ""));
 const canSend = computed(() => session.can("invoices.send"));
 const canVoid = computed(() => session.can("invoices.void"));
+const canViewAs = computed(() => session.can("customers.view_as"));
+const viewing = useViewAsCustomer();
 
 const invoice = useLoad(async () => {
   try {
@@ -205,6 +209,15 @@ function wasVoided(s: Sent): void {
         >
           <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i>{{ t("invoices.view.pdf") }}
         </a>
+        <button
+          v-if="canViewAs && !voided"
+          type="button"
+          class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
+          :disabled="viewing.busy.value"
+          @click="viewing.open(inv.customer.slug, `/invoices/${encodeURIComponent(inv.number)}`)"
+        >
+          <i class="bi bi-eye" aria-hidden="true"></i>{{ t("invoices.view.viewAs") }}
+        </button>
         <div v-if="canVoid && !voided" class="dropdown">
           <button
             type="button"

@@ -180,7 +180,10 @@ type request struct {
 	method, path string
 	body         any
 	cookie       *http.Cookie
-	header       map[string]string
+	// more are the other cookies the browser holds, such as a view of the
+	// portal beside a session of its own.
+	more   []*http.Cookie
+	header map[string]string
 }
 
 func (a *api) do(req request) *httptest.ResponseRecorder {
@@ -199,6 +202,9 @@ func (a *api) do(req request) *httptest.ResponseRecorder {
 	}
 	if req.cookie != nil {
 		r.AddCookie(req.cookie)
+	}
+	for _, c := range req.more {
+		r.AddCookie(c)
 	}
 	rec := httptest.NewRecorder()
 	a.r.ServeHTTP(rec, r)

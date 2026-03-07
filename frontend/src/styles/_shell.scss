@@ -402,6 +402,36 @@ main:focus {
 
 // ---- portal, layout B: a bar across the top, the account card and the places down the left, the page beside them,
 // and a foot. Below 992px it is one column, and the places are a row that scrolls under the card.
+//
+// Over the bar while staff view the portal as the customer sees it: an amber strip, the same in either mode, so that
+// nobody looking takes it for the customer's own page.
+.bc-imp {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 9px 24px;
+  background: #f0b44c;
+  color: #0e1017;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+.bc-imp .btn {
+  margin-left: auto;
+  --bs-btn-color: #0e1017;
+  --bs-btn-border-color: rgba(14, 16, 23, 0.4);
+  --bs-btn-hover-bg: rgba(14, 16, 23, 0.08);
+  --bs-btn-hover-color: #0e1017;
+  --bs-btn-hover-border-color: #0e1017;
+  --bs-btn-disabled-color: #0e1017;
+  --bs-btn-disabled-border-color: rgba(14, 16, 23, 0.4);
+}
+// The eye is a box 1em square, as the drawing's is. As a font's glyph its <i> stands as tall as a line of text, and on a
+// phone, where the eye has a row of its own above the words, the strip would stand 7px taller than drawn. As a flex box
+// its glyph becomes a block exactly one line of the icon font tall.
+.bc-imp > .bi {
+  display: flex;
+}
 .bc-pbar {
   border-bottom: 1px solid var(--bs-border-color);
   background: var(--bc-surface);

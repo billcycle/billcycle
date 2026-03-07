@@ -5,7 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json } from "@/__tests__/staff";
 import type { PortalDevice, SigningIn } from "@/features/portal-security/api";
+import { viewed } from "@/__tests__/portal";
 import PortalSecurityView from "@/features/portal-security/PortalSecurityView.vue";
+import { usePortalSessionStore } from "@/stores/portalSession";
 import { useToastsStore } from "@/stores/toasts";
 
 // The server is asked of a password once typing pauses, and the page says when as a person does, both on a clock the
@@ -354,5 +356,15 @@ describe("Signing in", () => {
         .slice(1)
         .map((i) => i.classes().find((c) => c.startsWith("bi-"))),
     ).toEqual(["bi-laptop", "bi-pc-display", "bi-tablet", "bi-phone", "bi-phone", "bi-tablet", "bi-laptop"]);
+  });
+
+  it("keeps every control off for staff viewing the portal as the contact sees it", async () => {
+    usePortalSessionStore().me = viewed;
+    const w = await open({ ...linkOnly, password: true, password_at: "2026-11-02T15:00:00Z" });
+    const all = w.get("fieldset");
+    expect(all.attributes("disabled")).toBeDefined();
+    expect(all.findAll("button").map((b) => b.text())).toEqual(
+      expect.arrayContaining(["Change", "Remove", "Sign out everywhere else"]),
+    );
   });
 });

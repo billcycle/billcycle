@@ -3,7 +3,7 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
-import { dana } from "@/__tests__/portal";
+import { dana, viewed } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import type { Account } from "@/features/portal-account/api";
 import PortalAccountView from "@/features/portal-account/PortalAccountView.vue";
@@ -447,5 +447,16 @@ describe("language and currency", () => {
     expect(currency.attributes("disabled")).toBeDefined();
     expect(currency.findAll("option").map((o) => o.text())).toEqual(["US dollar (USD)"]);
     expect(w.get("#pa-currency-help").text()).toBe("You have been billed in it since your first invoice, so it stays.");
+  });
+
+  it("keeps every control off for staff viewing the portal as the contact sees it", async () => {
+    const w = await open();
+    expect(w.get("fieldset").attributes("disabled")).toBeUndefined();
+    usePortalSessionStore().me = structuredClone(viewed);
+    await flushPromises();
+    const all = w.get("fieldset");
+    expect(all.attributes("disabled")).toBeDefined();
+    expect(all.findAll("input, select, button").length).toBeGreaterThan(10);
+    expect(field(w, "pa-name").element.value).toBe("Harbor & Pine Dental");
   });
 });

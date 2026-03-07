@@ -162,6 +162,16 @@ describe("admin's bar", () => {
     expect(wrapper!.find(".bc-new-menu").exists()).toBe(false);
     expect(wrapper!.find(".bc-acct").element.parentElement!.classList).toContain("ms-auto");
   });
+
+  it("opens the portal from the account menu, after Your profile, in a tab of its own", async () => {
+    await open("/", { ...sam, permissions: [] });
+    const items = wrapper!.findAll(".bc-acct-menu .dropdown-item");
+    expect(items.map((i) => i.find(".flex-grow-1").text())).toEqual(["Your profile", "Open the portal", "Sign out"]);
+    const portal = items[1]!;
+    expect(portal.attributes()).toMatchObject({ href: "/", target: "_blank", rel: "noopener" });
+    expect(portal.find(".bi-box-arrow-up-right").exists()).toBe(true);
+    expect(portal.find(".visually-hidden").text()).toBe("(opens in a new tab)");
+  });
 });
 
 // The rail beside the page; the same rail is the panel the menu button opens on a phone.
@@ -213,7 +223,7 @@ describe("admin's rail", () => {
 
   it("has Emails and Activity under Records for the roles that may see records, each marked on its page", async () => {
     const router = await open("/activity", viewer);
-    const records = wrapper!.findAll(".bc-admin-rail .bc-rail-link").map((a) => a.text());
+    const records = wrapper!.findAll(".bc-admin-rail nav .bc-rail-link").map((a) => a.text());
     expect(records.slice(-2)).toEqual(["Emails", "Activity"]);
     expect(link("Activity")!.attributes("href")).toBe("/activity");
     expect(link("Activity")!.attributes("aria-current")).toBe("page");
@@ -274,5 +284,18 @@ describe("admin's rail", () => {
     expect(wrapper!.findAll(".bc-admin-rail .bc-rail-group")).toHaveLength(0);
     expect(link("Customers")).toBeUndefined();
     expect(link("Invoices")).toBeUndefined();
+  });
+
+  it("opens the portal from its foot, under Settings, for everybody, in a tab of its own", async () => {
+    await open("/", editor);
+    const foot = wrapper!.findAll(".bc-admin-rail .bc-rail-foot .bc-rail-link");
+    expect(foot.map((a) => a.find("span").text())).toEqual(["Settings", "Open the portal"]);
+    expect(foot[1]!.attributes()).toMatchObject({ href: "/", target: "_blank", rel: "noopener" });
+    expect(foot[1]!.find(".visually-hidden").text()).toBe("(opens in a new tab)");
+    wrapper!.unmount();
+    await open("/", { ...sam, permissions: [] });
+    expect(wrapper!.findAll(".bc-admin-rail .bc-rail-foot .bc-rail-link").map((a) => a.find("span").text())).toEqual([
+      "Open the portal",
+    ]);
   });
 });

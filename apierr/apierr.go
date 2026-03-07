@@ -63,6 +63,9 @@ const (
 
 	// Sending a document, which numbers it.
 	CodeNumberChanged Code = "number_changed"
+
+	// Staff viewing the portal as a customer sees it.
+	CodeViewingOnly Code = "viewing_only"
 )
 
 // Error is an API-level failure: something a client can be told about.
@@ -255,4 +258,11 @@ func LinkExpired(format string, args ...any) *Error {
 // before it goes.
 func NumberChanged(format string, args ...any) *Error {
 	return &Error{Code: CodeNumberChanged, Status: http.StatusConflict, Message: fmt.Sprintf(format, args...)}
+}
+
+// ViewingOnly is a change asked for by staff viewing the portal as a
+// customer sees it, which may change nothing: the portal's pages turn their
+// controls off while staff look, and this is the answer to one that did not.
+func ViewingOnly(format string, args ...any) *Error {
+	return &Error{Code: CodeViewingOnly, Status: http.StatusForbidden, Message: fmt.Sprintf(format, args...)}
 }

@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { call } from "@/api/http";
-import { dana } from "@/__tests__/portal";
+import { dana, viewed } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import { usePortalSessionStore } from "@/stores/portalSession";
 
@@ -67,6 +67,17 @@ describe("who is signed in to the portal", () => {
     fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
     await expect(session.signOut()).rejects.toThrow();
     expect(session.me).toBeNull();
+  });
+
+  it("stops staff's view without forgetting it, the page going back to admin rather than to the sign-in", async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(json(viewed)));
+    const session = usePortalSessionStore();
+    expect((await session.whoami())?.viewing?.back).toBe("/admin/customers/harbor-pine-dental");
+    fetchMock.mockImplementation(() => Promise.resolve(new Response(null, { status: 204 })));
+    await session.stopViewing();
+    expect(fetchMock.mock.calls.at(-1)![0]).toBe("/api/v1/portal/sessions/current");
+    expect(fetchMock.mock.calls.at(-1)![1]!.method).toBe("DELETE");
+    expect(session.me).toEqual(viewed);
   });
 
   it("names the customer by the name saved in Company details, once somebody is signed in", async () => {

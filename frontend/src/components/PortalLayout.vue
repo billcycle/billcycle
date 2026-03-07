@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
 import "bootstrap/js/dist/dropdown";
-import { computed, onMounted, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink, RouterView, useRoute, useRouter } from "vue-router";
 
@@ -12,6 +12,7 @@ import ThemeChoice from "@/components/ThemeChoice.vue";
 import { useBusinessStore } from "@/stores/business";
 import { usePortalAccountStore } from "@/stores/portalAccount";
 import { usePortalSessionStore } from "@/stores/portalSession";
+import { leaveFor } from "@/utils/leave";
 
 // The portal's frame (the drawings' layout B): a bar with the logo, whose billing this is and who is signed in; down
 // the left the account card and the places in the account; the page beside them; and a foot with how to reach the
@@ -22,6 +23,11 @@ import { usePortalSessionStore } from "@/stores/portalSession";
 // page is in; then under a rule the account's own, Company details and Signing in, which the account menu has too,
 // between who is signed in and Sign out, as the drawing's open menu has them. Emails joins both with its page. The
 // foot's Language waits for a second language to choose.
+//
+// Staff viewing the portal as the contact sees it (View as customer, in admin) see the drawing's amber strip over the
+// bar, saying so, with Stop viewing, which ends the view and goes back to the customer in admin; Sign out does the same
+// while they look, and so does the view running out its hour. Each page that changes something keeps its controls off
+// while they look, as the server refuses the change.
 const session = usePortalSessionStore();
 const account = usePortalAccountStore();
 const business = useBusinessStore();
@@ -50,26 +56,54 @@ const foot = computed(() => {
 
 // Nobody signed in any more, because they signed out or because the server ended the session, leaves for the sign-in
 // page, and what was said of the account is forgotten. A session the server ended comes back to this page after
-// signing in again; one signed out of starts afresh.
+// signing in again; one signed out of starts afresh. A view the server ended goes back to admin, where staff came from.
 watch(
   () => session.me,
-  (me) => {
+  (me, before) => {
     if (!me) {
       account.forget();
+      if (before?.viewing) {
+        leaveFor(before.viewing.back);
+        return;
+      }
       const back = session.ended && route.fullPath !== "/";
       void router.replace({ name: "portal-signin", query: back ? { next: route.fullPath } : {} });
     }
   },
 );
 
-// Signing out forgets the session even when the server cannot be told, and the watch above leaves the page.
+// Stopping a view goes back to admin even when the server cannot be told: the view's cookie lasts its hour at most.
+const stopping = ref(false);
+async function stopViewing(back: string): Promise<void> {
+  stopping.value = true;
+  await session.stopViewing().catch(() => undefined);
+  leaveFor(back);
+}
+
+// Signing out forgets the session even when the server cannot be told, and the watch above leaves the page. Staff
+// viewing the portal stop viewing.
 function signOut(): void {
+  const viewing = session.me?.viewing;
+  if (viewing) {
+    void stopViewing(viewing.back);
+    return;
+  }
   void session.signOut().catch(() => undefined);
 }
 </script>
 
 <template>
   <div v-if="session.me" class="bc-portal bc-b">
+    <div v-if="session.me.viewing" class="bc-imp" role="status">
+      <i class="bi bi-eye" aria-hidden="true"></i>
+      <span
+        ><b>{{ t("portal.viewing.title", { customer: session.me.customer.name }) }}</b>
+        {{ t("portal.viewing.rest", { who }) }}</span
+      >
+      <button type="button" class="btn btn-sm" :disabled="stopping" @click="stopViewing(session.me.viewing.back)">
+        {{ t("portal.viewing.stop") }}
+      </button>
+    </div>
     <header class="bc-pbar">
       <div class="bc-wrap">
         <RouterLink :to="{ name: 'portal-home' }" class="bc-logo" :aria-label="t('portal.home')">

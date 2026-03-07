@@ -15,11 +15,13 @@ package account
 
 import "github.com/gin-gonic/gin"
 
-// RegisterRoutes adds the customer's company, which needs them signed in.
-func RegisterRoutes(customer *gin.RouterGroup, h *Handler) {
+// RegisterRoutes adds the customer's company, which needs them signed in:
+// customer may read it, and acting, which staff viewing the portal are not,
+// may change it.
+func RegisterRoutes(customer, acting *gin.RouterGroup, h *Handler) {
 	customer.GET("/account", h.getAccount)
-	customer.PUT("/account/company", h.putAccountCompany)
-	customer.POST("/account/addresses", h.postAccountAddress)
-	customer.DELETE("/account/addresses/:email", h.deleteAccountAddress)
-	customer.PUT("/account/currency", h.putAccountCurrency)
+	acting.PUT("/account/company", h.putAccountCompany)
+	acting.POST("/account/addresses", h.postAccountAddress)
+	acting.DELETE("/account/addresses/:email", h.deleteAccountAddress)
+	acting.PUT("/account/currency", h.putAccountCurrency)
 }

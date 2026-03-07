@@ -307,3 +307,18 @@ func TestThePortalsSignInWhenTheDatabaseFails(t *testing.T) {
 		})
 	}
 }
+
+// A body that is not the sign-in's is refused, before anything is asked of
+// the service.
+func TestThePortalsSignInRefusesABodyItCannotRead(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	for _, path := range []string{"sign-in-links", "sessions"} {
+		t.Run(path, func(t *testing.T) {
+			expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/portal/" + path,
+				body: []string{"billing@harborpine.example"}}), http.StatusUnprocessableEntity, "validation_failed")
+		})
+	}
+	if n := a.rows(&models.SignInLink{}); n != 0 {
+		t.Fatalf("%d links", n)
+	}
+}

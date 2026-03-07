@@ -30,11 +30,13 @@ import { timeOfDay } from "@/utils/dates";
 // are more. The currency is chosen here only when the business lets customers choose, and only before their first
 // invoice; with one for everyone it says so. Who each address belongs to, and People, which sets what else each person
 // gets, wait for People. The box prints the address as invoices do: its second line under the street, and the country.
+// Staff viewing the portal as the contact sees it find every control off, as the server would refuse the change.
 const { t, te } = useI18n();
 const words = useCustomerWords();
 const business = useBusinessStore();
 const session = usePortalSessionStore();
 const toasts = useToastsStore();
+const viewing = computed(() => session.me?.viewing != null);
 
 // The Company card's fields, in the order the form has them, and the card as it was last saved.
 const FIELDS = ["name", "address_line1", "address_line2", "city", "region", "postcode", "tax_id", "phone"] as const;
@@ -254,7 +256,7 @@ const currencyHelp = computed(() => {
       {{ t("portal.tryAgain") }}
     </button>
   </div>
-  <div v-if="account" class="vstack gap-4">
+  <fieldset v-if="account" class="vstack gap-4" :disabled="viewing">
     <form class="card" novalidate @submit.prevent="save">
       <div class="card-header">
         <div class="min-w-0">
@@ -489,5 +491,5 @@ const currencyHelp = computed(() => {
         </div>
       </div>
     </div>
-  </div>
+  </fieldset>
 </template>
