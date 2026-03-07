@@ -18,6 +18,7 @@ import {
 import PortalDevices from "@/features/portal-security/components/PortalDevices.vue";
 import PortalPasswordForm from "@/features/portal-security/components/PortalPasswordForm.vue";
 import { useSecurityWords } from "@/features/portal-security/composables/useSecurityWords";
+import { usePortalSessionStore } from "@/stores/portalSession";
 import { useToastsStore } from "@/stores/toasts";
 
 // How the customer's contact signs in, as the drawing's portal-security has it. How you sign in: the link emailed, which
@@ -30,9 +31,14 @@ import { useToastsStore } from "@/stores/toasts";
 //
 // The drawing says each device stays signed in "on a device you marked as your own", which no page asks; every session
 // lasts 30 days after it was last used, and the line says so.
+//
+// Staff viewing the portal as the contact sees it find every control off, as the server would refuse the change; the
+// devices are the contact's own, without staff's view among them.
 const { t } = useI18n();
 const { moment } = useSecurityWords();
 const toasts = useToastsStore();
+const session = usePortalSessionStore();
+const viewing = computed(() => session.me?.viewing != null);
 
 const load = useLoad(() => getSigningIn());
 onMounted(load.load);
@@ -86,7 +92,7 @@ const endOthers = () => change(endOtherSessions);
       {{ t("portal.tryAgain") }}
     </button>
   </div>
-  <div v-if="page" class="vstack gap-4">
+  <fieldset v-if="page" class="vstack gap-4" :disabled="viewing">
     <div class="card">
       <div class="card-header">
         <div class="min-w-0">
@@ -143,5 +149,5 @@ const endOthers = () => change(endOtherSessions);
       </div>
     </div>
     <PortalDevices :sessions="page.sessions" :busy="busy" @end="end" @end-others="endOthers" />
-  </div>
+  </fieldset>
 </template>

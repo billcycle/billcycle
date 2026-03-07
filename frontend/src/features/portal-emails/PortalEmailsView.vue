@@ -22,10 +22,12 @@ import { useToastsStore } from "@/stores/toasts";
 // Everyone else card with the People page; the card it stands beside keeps its width, as drawn.
 //
 // Each switch answers with the page as it then stands. One that fails is said in a notice, the switch is put back,
-// and the page is read again, as what it showed may be out of date.
+// and the page is read again, as what it showed may be out of date. Staff viewing the portal as the contact sees it
+// find the switches off, as the server would refuse the change, and every sent email still to open.
 const { t } = useI18n();
 const session = usePortalSessionStore();
 const toasts = useToastsStore();
+const viewing = computed(() => session.me?.viewing != null);
 
 const load = useLoad(() => getEmails());
 onMounted(load.load);
@@ -107,7 +109,7 @@ const customer = computed(() => session.me?.customer.name ?? "");
               <p class="bc-sub">{{ t("portalEmails.mineSub", { email: page.email }) }}</p>
             </div>
           </div>
-          <div class="card-body">
+          <fieldset class="card-body" :disabled="viewing">
             <ul class="list-group list-group-flush">
               <li
                 v-for="kind in kinds"
@@ -132,7 +134,7 @@ const customer = computed(() => session.me?.customer.name ?? "");
                 </div>
               </li>
             </ul>
-          </div>
+          </fieldset>
         </div>
       </div>
     </div>

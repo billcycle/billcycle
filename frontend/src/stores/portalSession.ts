@@ -26,10 +26,19 @@ export interface PortalCustomer {
   language: string;
 }
 
-// PortalSession is who is signed in, and for which customer (sessionResponse).
+// PortalViewing is staff viewing the portal as the contact sees it (viewingResponse): back is the customer's page in
+// admin, where stopping goes, and ends_at when the view ends by itself, an hour after it started.
+export interface PortalViewing {
+  back: string;
+  ends_at: string;
+}
+
+// PortalSession is who is signed in, and for which customer (sessionResponse); viewing is set while staff view the
+// portal as them, and null for the contact signed in.
 export interface PortalSession {
   person: PortalPerson;
   customer: PortalCustomer;
+  viewing: PortalViewing | null;
 }
 
 export const usePortalSessionStore = defineStore("portalSession", () => {
@@ -89,6 +98,12 @@ export const usePortalSessionStore = defineStore("portalSession", () => {
     }
   }
 
+  // stopViewing ends staff's view of the portal, and only the view. What the store keeps is left as it was: the page
+  // goes back to admin, where it came from, rather than to the portal's sign-in.
+  async function stopViewing(): Promise<void> {
+    await call<void>("DELETE", "/portal/sessions/current");
+  }
+
   // renamed keeps the name the customer saved in Company details, so that the frame names them by it without asking the
   // server again.
   function renamed(name: string): void {
@@ -113,7 +128,7 @@ export const usePortalSessionStore = defineStore("portalSession", () => {
     }),
   );
 
-  return { me, known, ended, whoami, signInWithLink, signInWithPassword, signOut, forget, renamed };
+  return { me, known, ended, whoami, signInWithLink, signInWithPassword, signOut, stopViewing, forget, renamed };
 });
 
 if (import.meta.hot) {

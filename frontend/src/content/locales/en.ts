@@ -254,6 +254,13 @@ export const en = {
     // The bar over a document opened from an email, to go from it to the account.
     signIn: "Sign in",
     signOut: "Sign out",
+    // The amber strip over the bar while staff view the portal as the customer's contact sees it, the first sentence in
+    // bold: "Viewing as Harbor & Pine Dental. You see what Dana Whitlock sees. …"
+    viewing: {
+      title: "Viewing as {customer}.",
+      rest: "You see what {who} sees. Paying, approving and changing details are off while you look, and the visit is logged.",
+      stop: "Stop viewing",
+    },
     accountSince: "Account since {month}",
     balanceDue: "Balance due",
     // What is owed in currencies other than the customer's own, after the figure: "plus €800.00 and CA$650.00".

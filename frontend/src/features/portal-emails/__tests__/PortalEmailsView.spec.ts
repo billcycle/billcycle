@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
-import { dana } from "@/__tests__/portal";
+import { dana, viewed } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import type { PortalEmails, Sending } from "@/features/portal-emails/api";
 import PortalEmailsView from "@/features/portal-emails/PortalEmailsView.vue";
@@ -244,5 +244,16 @@ describe("Emails", () => {
     await flushPromises();
     expect(w.find(".alert-danger").exists()).toBe(false);
     expect(kinds(w)).toHaveLength(3);
+  });
+
+  it("keeps the switches off for staff viewing the portal as the contact sees it, and the emails to open", async () => {
+    const { w } = await open();
+    expect(w.get("fieldset").attributes("disabled")).toBeUndefined();
+    usePortalSessionStore().me = viewed;
+    await flushPromises();
+    expect(w.get("fieldset").attributes("disabled")).toBeDefined();
+    expect(w.get("fieldset").findAll("input[role=switch]")).toHaveLength(kinds(w).length);
+    expect(w.find("fieldset table").exists()).toBe(false);
+    expect(w.findAll("tbody tr").length).toBeGreaterThan(0);
   });
 });
