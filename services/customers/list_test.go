@@ -53,10 +53,15 @@ func names(list []models.Customer) []string {
 
 // The list holds the customers on it, by name whatever the case or newest
 // first, a page at a time with how many there are in all; the Archived tab
-// holds the others. A search looks in the name, the contact and the email.
+// holds the others. A search looks in the name, the contact, the email and
+// the phone.
 func TestList(t *testing.T) {
 	w := newWorld(t, oneCurrency())
 	several(t, w, "Birchwood Books", "juniper Ridge", "Old Mill Bakery", "Alder Dental Care", "Harbor Dental")
+	if err := w.db.Model(&models.Customer{}).Where("name = ?", "Harbor Dental").Update("phone", "(207) 555-0186").
+		Error; err != nil {
+		t.Fatal(err)
+	}
 	byName := []string{"Alder Dental Care", "Birchwood Books", "Harbor Dental", "juniper Ridge"}
 	tests := []struct {
 		name  string
@@ -72,6 +77,7 @@ func TestList(t *testing.T) {
 		{"by name, searched", customers.ListOptions{Query: " dental ", Limit: 10}, []string{"Alder Dental Care", "Harbor Dental"}, 2},
 		{"by contact", customers.ListOptions{Query: "contact birch", Limit: 10}, []string{"Birchwood Books"}, 1},
 		{"by email", customers.ListOptions{Query: "juniper.ridge@", Limit: 10}, []string{"juniper Ridge"}, 1},
+		{"by phone", customers.ListOptions{Query: "555-0186", Limit: 10}, []string{"Harbor Dental"}, 1},
 		{"a search with a wildcard in it, taken as typed", customers.ListOptions{Query: "%", Limit: 10}, nil, 0},
 	}
 	for _, tt := range tests {

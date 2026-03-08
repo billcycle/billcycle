@@ -690,9 +690,9 @@ export const en = {
       "No customer is archived. Archived customers keep their history, drop out of the lists, and can be brought back.",
     noMatch: "No customer matches “{q}”.",
     noFilterMatch: "Nothing here matches. Try other filters.",
-    // Under a search: "2 customers of 39 match “dental”, by name, contact or email".
+    // Under a search: "2 customers of 39 match “dental”, by name, contact, email or phone".
     matched:
-      "{n} customers of {total} match “{q}”, by name, contact or email | {n} customer of {total} matches “{q}”, by name, contact or email | {n} customers of {total} match “{q}”, by name, contact or email",
+      "{n} customers of {total} match “{q}”, by name, contact, email or phone | {n} customer of {total} matches “{q}”, by name, contact, email or phone | {n} customers of {total} match “{q}”, by name, contact, email or phone",
     // One customer's page.
     sections: "Sections",
     overview: "Overview",

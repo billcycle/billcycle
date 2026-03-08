@@ -22,7 +22,6 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/apierr"
-	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/utils"
@@ -47,7 +46,7 @@ type ListOptions struct {
 	// Status is StatusArchived for the archived customers, or "" for those
 	// on the lists.
 	Status string
-	// Query is found in the name, the contact or the email.
+	// Query is found in the name, the contact, the email or the phone.
 	Query string
 	// Portal is how far their contacts have come into the portal: one of
 	// the models.Portal standings, or "" for any.
@@ -69,9 +68,7 @@ func (s *Service) List(ctx context.Context, o ListOptions) ([]models.Customer, i
 	default:
 		return nil, 0, apierr.Validation("There is no status %q: it is archived, or left out for the customers on the lists.", o.Status)
 	}
-	if text := strings.TrimSpace(o.Query); text != "" {
-		q = db.Search(q, text, "name", "contact", "email")
-	}
+	q = searching(q, strings.TrimSpace(o.Query))
 	switch o.Portal {
 	case "":
 	case models.PortalVisited:

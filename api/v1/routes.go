@@ -33,6 +33,7 @@ import (
 	admininvoices "github.com/billcycle/billcycle/api/v1/admin/invoices"
 	adminproducts "github.com/billcycle/billcycle/api/v1/admin/products"
 	"github.com/billcycle/billcycle/api/v1/admin/profile"
+	adminsearch "github.com/billcycle/billcycle/api/v1/admin/search"
 	"github.com/billcycle/billcycle/api/v1/admin/server"
 	"github.com/billcycle/billcycle/api/v1/admin/session"
 	adminsettings "github.com/billcycle/billcycle/api/v1/admin/settings"
@@ -58,6 +59,7 @@ import (
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/portal"
 	"github.com/billcycle/billcycle/services/products"
+	"github.com/billcycle/billcycle/services/search"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
 	"github.com/billcycle/billcycle/services/status"
@@ -100,6 +102,9 @@ type Deps struct {
 	Invoices *invoices.Service
 	// Portal signs customers in to the portal.
 	Portal *portal.Service
+	// Search is what admin's search box finds among the customers and the
+	// invoices.
+	Search *search.Service
 }
 
 // RegisterRoutes mounts every v1 resource on g.
@@ -170,6 +175,7 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	adminproducts.RegisterRoutes(can(staff.SeeCustomers), can(staff.EditProducts), adminproducts.NewHandler(d.Products))
 	admininvoices.RegisterRoutes(can(staff.SeeCustomers), can(staff.WriteDocuments), can(staff.SendInvoices),
 		can(staff.VoidInvoices), admininvoices.NewHandler(d.Invoices, d.Counters))
+	adminsearch.RegisterRoutes(can(staff.SeeCustomers), adminsearch.NewHandler(d.Search))
 	links.RegisterRoutes(site, links.NewHandler(d.Invoices))
 	portalsession.RegisterRoutes(visitor, customer, portalsession.NewHandler(d.Portal, cookies))
 	portaloverview.RegisterRoutes(customer, portaloverview.NewHandler(d.Invoices))

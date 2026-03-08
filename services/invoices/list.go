@@ -143,11 +143,7 @@ func (s *Service) withSchedules(ctx context.Context, listed []Listed) error {
 // whatever its status, as a session: each statement made from it starts from
 // these conditions rather than from what another left.
 func (s *Service) filtered(ctx context.Context, o ListOptions) (*gorm.DB, error) {
-	// Joined to the customers for their names and slugs to be searched and
-	// filtered by. Each invoice meets one customer, by its key, so the join
-	// adds no rows.
-	q := s.db.WithContext(ctx).Model(&models.Invoice{}).
-		Joins("JOIN customers ON customers.id = invoices.customer_id")
+	q := s.joined(ctx)
 	from, to, err := s.period(o.When)
 	if err != nil {
 		return nil, err
@@ -165,6 +161,13 @@ func (s *Service) filtered(ctx context.Context, o ListOptions) (*gorm.DB, error)
 		q = q.Where(s.matching(text))
 	}
 	return q.Session(&gorm.Session{}), nil
+}
+
+// joined is every invoice, joined to its customer for the customer's name and
+// slug to be searched and filtered by. Each invoice meets one customer, by its
+// key, so the join adds no rows.
+func (s *Service) joined(ctx context.Context) *gorm.DB {
+	return s.db.WithContext(ctx).Model(&models.Invoice{}).Joins("JOIN customers ON customers.id = invoices.customer_id")
 }
 
 // matching is the search for text: in the number, what the invoice is for

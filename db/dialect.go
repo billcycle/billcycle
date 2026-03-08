@@ -130,6 +130,21 @@ func Search(gdb *gorm.DB, text string, columns ...string) *gorm.DB {
 	return gdb.Where(group)
 }
 
+// Prefix narrows the query to rows whose column starts with text, matched as
+// Search matches it: literally, whatever its case. A search ranks these before
+// the rest of what it finds: somebody typing "harb" is after Harbor & Pine
+// before Pine Harbor.
+func Prefix(gdb *gorm.DB, column, text string) *gorm.DB {
+	if text == "" {
+		return gdb
+	}
+	op := " LIKE ? ESCAPE '!'"
+	if IsPostgres(gdb) {
+		op = " ILIKE ? ESCAPE '!'"
+	}
+	return gdb.Where(column+op, likeEscaper.Replace(text)+"%")
+}
+
 // likeEscaper escapes LIKE's wildcards, and its own escape character, so that
 // text matches as typed.
 var likeEscaper = strings.NewReplacer("!", "!!", "%", "!%", "_", "!_")
