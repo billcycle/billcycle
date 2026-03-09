@@ -9,6 +9,7 @@ import OrgTile from "@/components/OrgTile.vue";
 import PageHead from "@/components/PageHead.vue";
 import { useAction } from "@/composables/useAction";
 import { useLoad } from "@/composables/useLoad";
+import { useOpened } from "@/composables/useOpened";
 import { usePageTitle } from "@/composables/usePageTitle";
 import { getActivity, getCustomer, restoreCustomer } from "@/features/customers/api";
 import CustomerActivity from "@/features/customers/components/CustomerActivity.vue";
@@ -59,9 +60,13 @@ const SCREENFUL = 20;
 const INVOICES = 20;
 
 // A customer nobody has is the not-found page, put in this one's place at the same address; the read then has nothing.
+// One read is among what the search box lists as opened lately.
+const recent = useOpened();
 const customer = useLoad(async () => {
   try {
-    return await getCustomer(slug.value);
+    const read = await getCustomer(slug.value);
+    recent.note(`customer:${read.slug}`);
+    return read;
   } catch (e) {
     if (!isRefusal(e, "not_found")) {
       throw e;

@@ -5,6 +5,7 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
+import { app } from "@/content/app";
 import { harbor, juniper } from "@/features/customers/__tests__/customers";
 import type { Customer } from "@/features/customers/api";
 import type { Email, Tax } from "@/features/invoices/api";
@@ -16,7 +17,12 @@ import { useToastsStore } from "@/stores/toasts";
 import { choices, draft, product, schedule, sentInvoice, worked } from "./invoices";
 
 const fetchMock = vi.fn<typeof fetch>();
-beforeEach(() => vi.stubGlobal("fetch", fetchMock));
+beforeEach(() => {
+  vi.stubGlobal("fetch", fetchMock);
+  localStorage.clear();
+});
+// noted is what the search box lists as opened lately.
+const noted = (): unknown => JSON.parse(localStorage.getItem(`${app.openedKey}-${sam.id}`) ?? "[]");
 let wrapper: VueWrapper | null = null;
 // jsdom's own offsetParent, which a test that lays the page out for itself puts back.
 const offsetParent = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetParent")!;
@@ -550,6 +556,7 @@ describe("a new invoice", () => {
     expect(toasts()).toEqual(["Draft saved."]);
     expect(router.currentRoute.value.fullPath).toBe("/invoices/drafts/4");
     expect(asked(fetchMock)).not.toContain(`GET ${DRAFT}`);
+    expect(noted()).toEqual(["invoice:4"]);
     expect(wrapper!.get("h1 span").text()).toBe("Draft invoice");
     expect(wrapper!.get("h1 .bc-badge").text()).toBe("Draft");
     expect(wrapper!.get(".bc-head .bc-sub").text()).toBe(
@@ -635,6 +642,7 @@ describe("a draft", () => {
     const work = pending();
     await open("/invoices/drafts/4", { [WORK]: work.answer });
     expect(asked(fetchMock)).toContain(`GET ${DRAFT}`);
+    expect(noted()).toEqual(["invoice:4"]);
     expect(useTitleStore().own).toBe("Draft invoice");
     expect(value("Customer")).toBe("harbor-pine-dental");
     expect(chips()).toEqual(["billing@harborpine.example", "dana@harborpine.example"]);

@@ -9,6 +9,7 @@ import PageHead from "@/components/PageHead.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import { useAction } from "@/composables/useAction";
 import { useLoad } from "@/composables/useLoad";
+import { useOpened } from "@/composables/useOpened";
 import { usePageTitle } from "@/composables/usePageTitle";
 import {
   getInvoice,
@@ -58,9 +59,13 @@ const canVoid = computed(() => session.can("invoices.void"));
 const canViewAs = computed(() => session.can("customers.view_as"));
 const viewing = useViewAsCustomer();
 
+// One read is among what the search box lists as opened lately, by its ID, as the drafts the editor opens are.
+const recent = useOpened();
 const invoice = useLoad(async () => {
   try {
-    return await getInvoice(number.value);
+    const read = await getInvoice(number.value);
+    recent.note(`invoice:${read.id}`);
+    return read;
   } catch (e) {
     if (!isRefusal(e, "not_found")) {
       throw e;

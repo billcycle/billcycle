@@ -10,6 +10,7 @@ import PageHead from "@/components/PageHead.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import { useAction } from "@/composables/useAction";
 import { useLoad } from "@/composables/useLoad";
+import { useOpened } from "@/composables/useOpened";
 import { usePageCrumb } from "@/composables/usePageCrumb";
 import { usePageTitle } from "@/composables/usePageTitle";
 import { getCustomer, type Customer } from "@/features/customers/api";
@@ -89,6 +90,8 @@ const toasts = useToastsStore();
 const session = useAdminSessionStore();
 const words = useInvoiceWords();
 const customerWords = useCustomerWords();
+// A draft read or first kept is among what the search box lists as opened lately.
+const recent = useOpened();
 const ids = {
   customer: useId(),
   sendTo: useId(),
@@ -519,6 +522,7 @@ async function save(quiet = false): Promise<boolean> {
     }
     if (!editing.value) {
       justMade = kept.id;
+      recent.note(`invoice:${kept.id}`);
       await router.replace({
         name: "admin-invoice-draft",
         params: { id: String(kept.id) },
@@ -747,6 +751,7 @@ watch(
       const d = await getDraft(now);
       if (id.value === now) {
         fill(d);
+        recent.note(`invoice:${d.id}`);
       }
     } catch (e) {
       if (!isRefusal(e, "not_found")) {

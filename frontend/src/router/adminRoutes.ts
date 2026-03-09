@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { defineAsyncComponent } from "vue";
 import type { RouteRecordRaw } from "vue-router";
 
 // Every page of admin, at its address within admin: the router puts admin's base in front (router/admin.ts), so a page
@@ -58,10 +59,12 @@ export const adminRoutes: RouteRecordRaw[] = [
     component: () => import("@/features/emails/EmailMessageView.vue"),
     meta: { title: "emails.message.title", signedIn: true, permission: "records.read" },
   },
-  // Everything else, in admin's frame, for somebody signed in.
+  // Everything else, in admin's frame, for somebody signed in. The frame is handed the search box, which is a feature's,
+  // as the frame sits below the features; its code is fetched once the frame is drawn, so it opens at once.
   {
     path: "/",
     component: () => import("@/components/AdminLayout.vue"),
+    props: { search: defineAsyncComponent(() => import("@/features/search/SearchDialog.vue")) },
     meta: { signedIn: true },
     children: [
       // Where signing in lands, for every role.

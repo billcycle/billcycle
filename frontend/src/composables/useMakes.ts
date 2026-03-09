@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: Apache-2.0
+import { computed, type ComputedRef } from "vue";
+import type { RouteLocationRaw } from "vue-router";
+
+import { useAdminSessionStore } from "@/stores/adminSession";
+
+// Make is one thing admin makes from anywhere: what it is, its icon, the page that makes it, and the key that makes it
+// while the bar's New menu is open, which the search box shows beside it too.
+export interface Make {
+  id: "invoice" | "customer";
+  icon: string;
+  to: RouteLocationRaw;
+  key: string;
+}
+
+// useMakes is what the person's role may make, in the order the bar's New menu and the search box's Create list it,
+// each in its own words: the menu, under its Create heading, says Invoice, and the box says New invoice. The drawing's
+// quote and payment join it as each is built.
+export function useMakes(): ComputedRef<Make[]> {
+  const session = useAdminSessionStore();
+  return computed(() => {
+    const makes: Make[] = [];
+    if (session.can("documents.write")) {
+      makes.push({ id: "invoice", icon: "receipt", to: { name: "admin-invoice-new" }, key: "I" });
+    }
+    if (session.can("customers.edit")) {
+      makes.push({ id: "customer", icon: "person-plus", to: { name: "admin-customer-new" }, key: "C" });
+    }
+    return makes;
+  });
+}

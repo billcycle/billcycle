@@ -2,6 +2,27 @@
 // Styles for admin's billing pages (customers and invoices): only what Bootstrap and the shared parts (_parts.scss)
 // have no class for.
 
+// ---- the search box's list (features/search): it scrolls inside the box, so a long answer never pushes the box past
+// the frame, nor past the bottom of a short window. A result that opens something is shaded under the pointer, and the
+// one chosen keeps its wash.
+.bc-admin-cmdk-list {
+  max-height: min(640px, calc(100dvh - 200px));
+  overflow-y: auto;
+  padding-bottom: 6px;
+}
+.bc-admin-cmdk a.item:hover,
+.bc-admin-cmdk .item.bc-acts:hover {
+  background: var(--bs-tertiary-bg);
+  cursor: pointer;
+}
+.bc-admin-cmdk a.item.on:hover,
+.bc-admin-cmdk .item.bc-acts.on:hover {
+  background: var(--bc-accent-wash);
+}
+.bc-admin-cmdk .item .bc-org {
+  flex: none;
+}
+
 // ---- who a customer's invoices go to
 // A field that holds each address as a chip, with room after them to type another. It grows a row at a time as the
 // chips wrap, and a long address is cut short inside its chip rather than widening the field.
