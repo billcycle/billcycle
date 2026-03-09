@@ -210,6 +210,11 @@ type countsResponse struct {
 	Failed int64 `json:"failed"`
 }
 
+// failedResponse is how many emails failed that nobody has dealt with yet.
+type failedResponse struct {
+	Count int64 `json:"count"`
+}
+
 // emailDetailResponse is one email, its message ID at the mail server, and
 // each try at sending it, the first first, with what it carried, who it was
 // from, and how a failure was dealt with.

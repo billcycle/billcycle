@@ -139,7 +139,7 @@ func newAPIFor(t *testing.T, cfg config.Config) *api {
 	r.Use(middlewares.RequestID(log))
 	v1.RegisterRoutes(r.Group("/api/v1"), v1.Deps{
 		Config: cfg, Log: log, DB: gdb, Staff: svc, Settings: store, Mail: mailer, Status: report,
-		Home: home.New(store, mailer, svc), Customers: people,
+		Home: home.New(store, mailer, svc, bills), Customers: people,
 		Activity: activity.New(gdb), Taxes: taxEngine,
 		Products: products.New(gdb, store, products.Options{}, log),
 		Counters: counts,

@@ -13,16 +13,31 @@
 
 // Package home says what admin's home page shows. Until anything has been
 // billed, that is the first day's page: the business it is for, and how far
-// setting BillCycle up has come. The figures, what needs somebody and what
-// runs next join it with the records they are counted from.
+// setting BillCycle up has come. Once an invoice has gone out, it is a day's
+// figures, added up from the invoices, and what among them needs somebody.
+// Payments, subscriptions and what else needs somebody join it with the
+// records they are counted from.
 package home
 
 import (
+	"cmp"
 	"context"
+	"fmt"
+	"slices"
+	"time"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/settings"
 )
+
+// FarOverdueDays is how many days past its due date an invoice goes before
+// home says it needs somebody: the end of the first span the aging counts.
+const FarOverdueDays = 30
+
+// Listed is how many invoices far overdue home lists, the longest overdue
+// first; how many more there are is said under them.
+const Listed = 5
 
 // Settings are the settings as the server goes by them (settings.Service).
 type Settings interface {
@@ -42,16 +57,27 @@ type Team interface {
 	Team(ctx context.Context) ([]models.Staff, error)
 }
 
+// Invoices are what the figures are added up from (invoices.Service).
+type Invoices interface {
+	Today() string
+	AnySent(ctx context.Context) (bool, error)
+	Owing(ctx context.Context) ([]invoices.Owing, error)
+	Billed(ctx context.Context, from, to string) ([]invoices.Billed, error)
+	RemindersSent(ctx context.Context, ids []uint64) (map[uint64]int, error)
+	NotSent(ctx context.Context) ([]invoices.NotSent, error)
+}
+
 // Service reads what the home page shows.
 type Service struct {
 	settings Settings
 	mail     Mailer
 	team     Team
+	invoices Invoices
 }
 
 // New returns the service.
-func New(s Settings, m Mailer, t Team) *Service {
-	return &Service{settings: s, mail: m, team: t}
+func New(s Settings, m Mailer, t Team, i Invoices) *Service {
+	return &Service{settings: s, mail: m, team: t, invoices: i}
 }
 
 // Home is what the home page shows.
@@ -63,6 +89,13 @@ type Home struct {
 	Currency     string
 	TimeZone     string
 	Setup        Setup
+	// Today is the date it is where the business is, which the page is of.
+	Today string
+	// Billed is whether an invoice has gone out. Until one has, the page is
+	// the first day's, and Figures and Attention are empty.
+	Billed    bool
+	Figures   Figures
+	Attention Attention
 }
 
 // Setup is how far setting BillCycle up has come, a step at a time, for the
@@ -84,6 +117,60 @@ type Setup struct {
 	Team int
 }
 
+// Sum is what some invoices come to, and how many there are.
+type Sum struct {
+	Total int64
+	Count int
+}
+
+// Figures are what the page adds up, in the business's currency: what is
+// owed and overdue, what was billed in each month of this year, and what is
+// owed by how long past its due date. An invoice in another currency is added
+// up apart, in Others, and never converted.
+type Figures struct {
+	Outstanding Sum
+	Overdue     Sum
+	// OldestDays is how many days the longest overdue of them is past its
+	// due date.
+	OldestDays int
+	// ByMonth is what was billed in each month of this year, January first,
+	// by the day each invoice is dated.
+	ByMonth [12]int64
+	// Aging is what is owed by how long past its due date: not yet due, then
+	// 1 to 30 days, 31 to 60, 61 to 90, and over 90.
+	Aging [5]Sum
+	// Others are the other currencies anything is owed in, or was billed in
+	// this year, by their codes.
+	Others []Other
+}
+
+// Other is what is owed and overdue, and what was billed this year, in a
+// currency other than the business's.
+type Other struct {
+	Currency    string
+	Outstanding int64
+	Overdue     int64
+	Billed      int64
+}
+
+// Attention is what needs somebody, as far as the invoices say: the invoices
+// more than FarOverdueDays days past their due dates, the longest overdue
+// first, Listed of them and how many more; and the scheduled sends that could
+// not be made.
+type Attention struct {
+	Overdue     []FarOverdue
+	MoreOverdue int
+	NotSent     []invoices.NotSent
+}
+
+// FarOverdue is an invoice far overdue: how many days past its due date it
+// is, and how many reminders it has had.
+type FarOverdue struct {
+	invoices.Owing
+	Days      int
+	Reminders int
+}
+
 // Home reads what the home page shows.
 func (s *Service) Home(ctx context.Context) (Home, error) {
 	v := s.settings.Current()
@@ -101,12 +188,132 @@ func (s *Service) Home(ctx context.Context) (Home, error) {
 			signsIn++
 		}
 	}
-	return Home{
+	h := Home{
 		BusinessName: v.General.BusinessName, Currency: v.General.Currency, TimeZone: v.General.TimeZone,
 		Setup: Setup{
 			Business: v.General.BusinessName != "",
 			Mail:     !s.mail.Held(), From: v.From().Address, Tested: tested,
 			Team: signsIn,
 		},
-	}, nil
+		Today:     s.invoices.Today(),
+		Figures:   Figures{Others: []Other{}},
+		Attention: Attention{Overdue: []FarOverdue{}, NotSent: []invoices.NotSent{}},
+	}
+	billed, err := s.invoices.AnySent(ctx)
+	if err != nil {
+		return Home{}, err
+	}
+	if !billed {
+		return h, nil
+	}
+	h.Billed = true
+	return s.billed(ctx, h)
+}
+
+// billed adds what the invoices say to h, once something has been billed.
+func (s *Service) billed(ctx context.Context, h Home) (Home, error) {
+	today, err := time.Parse(time.DateOnly, h.Today)
+	if err != nil {
+		return Home{}, fmt.Errorf("read today's date: %w", err)
+	}
+	owing, err := s.invoices.Owing(ctx)
+	if err != nil {
+		return Home{}, err
+	}
+	year := today.Format("2006")
+	went, err := s.invoices.Billed(ctx, year+"-01-01", year+"-12-31")
+	if err != nil {
+		return Home{}, err
+	}
+	if h.Attention.NotSent, err = s.invoices.NotSent(ctx); err != nil {
+		return Home{}, err
+	}
+
+	others := map[string]*Other{}
+	other := func(currency string) *Other {
+		if others[currency] == nil {
+			others[currency] = &Other{Currency: currency}
+		}
+		return others[currency]
+	}
+	var far []FarOverdue
+	for _, o := range owing {
+		due, err := time.Parse(time.DateOnly, o.DueOn)
+		if err != nil {
+			return Home{}, fmt.Errorf("read %s's due date: %w", o.Number, err)
+		}
+		days := int(today.Sub(due).Hours() / 24)
+		if days > FarOverdueDays {
+			far = append(far, FarOverdue{Owing: o, Days: days})
+		}
+		if o.Currency != h.Currency {
+			other(o.Currency).Outstanding += o.Total
+			if days > 0 {
+				other(o.Currency).Overdue += o.Total
+			}
+			continue
+		}
+		add(&h.Figures.Outstanding, o.Total)
+		add(&h.Figures.Aging[span(days)], o.Total)
+		if days > 0 {
+			add(&h.Figures.Overdue, o.Total)
+			h.Figures.OldestDays = max(h.Figures.OldestDays, days)
+		}
+	}
+	for _, b := range went {
+		day, err := time.Parse(time.DateOnly, b.IssuedOn)
+		if err != nil {
+			return Home{}, fmt.Errorf("read the date of an invoice billed: %w", err)
+		}
+		if b.Currency != h.Currency {
+			other(b.Currency).Billed += b.Total
+			continue
+		}
+		h.Figures.ByMonth[day.Month()-1] += b.Total
+	}
+	for _, o := range others {
+		h.Figures.Others = append(h.Figures.Others, *o)
+	}
+	slices.SortFunc(h.Figures.Others, func(a, b Other) int { return cmp.Compare(a.Currency, b.Currency) })
+
+	if len(far) > Listed {
+		h.Attention.MoreOverdue = len(far) - Listed
+		far = far[:Listed]
+	}
+	ids := make([]uint64, 0, len(far))
+	for _, f := range far {
+		ids = append(ids, f.ID)
+	}
+	reminded, err := s.invoices.RemindersSent(ctx, ids)
+	if err != nil {
+		return Home{}, err
+	}
+	for _, f := range far {
+		f.Reminders = reminded[f.ID]
+		h.Attention.Overdue = append(h.Attention.Overdue, f)
+	}
+	return h, nil
+}
+
+// add counts one more invoice of total into sum.
+func add(sum *Sum, total int64) {
+	sum.Total += total
+	sum.Count++
+}
+
+// span is which of the aging's spans an invoice days past its due date is
+// in; one not yet due is in the first.
+func span(days int) int {
+	switch {
+	case days <= 0:
+		return 0
+	case days <= 30:
+		return 1
+	case days <= 60:
+		return 2
+	case days <= 90:
+		return 3
+	default:
+		return 4
+	}
 }

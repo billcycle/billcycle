@@ -16,9 +16,15 @@ package home
 import (
 	"context"
 	"errors"
+	"fmt"
+	"reflect"
+	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/settings"
 )
 
@@ -45,6 +51,63 @@ func (t team) Team(context.Context) ([]models.Staff, error) { return t, nil }
 type unreadable struct{ err error }
 
 func (u unreadable) Team(context.Context) ([]models.Staff, error) { return nil, u.err }
+
+// books are the invoices as home reads them, on the day today, with the read
+// named by fail failing. asked are the invoices whose reminders were counted.
+type books struct {
+	today    string
+	sent     bool
+	owing    []invoices.Owing
+	billed   []invoices.Billed
+	reminded map[uint64]int
+	notSent  []invoices.NotSent
+	fail     string
+	asked    []uint64
+	// from and to are the period billing was read for.
+	from, to string
+}
+
+// errBroken is what a read that fails meets.
+var errBroken = errors.New("the database went away")
+
+func (b *books) Today() string { return b.today }
+
+func (b *books) AnySent(context.Context) (bool, error) {
+	if b.fail == "sent" {
+		return false, errBroken
+	}
+	return b.sent, nil
+}
+
+func (b *books) Owing(context.Context) ([]invoices.Owing, error) {
+	if b.fail == "owing" {
+		return nil, errBroken
+	}
+	return b.owing, nil
+}
+
+func (b *books) Billed(_ context.Context, from, to string) ([]invoices.Billed, error) {
+	b.from, b.to = from, to
+	if b.fail == "billed" {
+		return nil, errBroken
+	}
+	return b.billed, nil
+}
+
+func (b *books) RemindersSent(_ context.Context, ids []uint64) (map[uint64]int, error) {
+	b.asked = ids
+	if b.fail == "reminded" {
+		return nil, errBroken
+	}
+	return b.reminded, nil
+}
+
+func (b *books) NotSent(context.Context) ([]invoices.NotSent, error) {
+	if b.fail == "not sent" {
+		return nil, errBroken
+	}
+	return b.notSent, nil
+}
 
 // business is Fjord Works's General settings, Sending mail left to them.
 func business() settings.Values {
@@ -83,34 +146,151 @@ func TestHome(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			v := tt.settings()
-			got, err := New(current(v), tt.mail, tt.team).Home(t.Context())
+			got, err := New(current(v), tt.mail, tt.team, &books{today: "2026-12-09"}).Home(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}
 			if got.BusinessName != v.General.BusinessName || got.Currency != v.General.Currency ||
-				got.TimeZone != v.General.TimeZone || got.Setup != tt.want {
+				got.TimeZone != v.General.TimeZone || got.Setup != tt.want || got.Today != "2026-12-09" {
 				t.Fatalf("got %+v, want the setup %+v", got, tt.want)
+			}
+			// Nothing billed yet, it is the first day's page, with nothing added up and nothing needing anybody.
+			if got.Billed || !reflect.DeepEqual(got.Figures, Figures{Others: []Other{}}) ||
+				!reflect.DeepEqual(got.Attention, Attention{Overdue: []FarOverdue{}, NotSent: []invoices.NotSent{}}) {
+				t.Fatalf("the first day's figures are %+v and %+v", got.Figures, got.Attention)
 			}
 		})
 	}
 }
 
-// A question the page cannot answer is an error, not a step left undone.
+// owed is an invoice owed, numbered n, in currency, of total, due on due.
+func owed(n uint64, currency string, total int64, due string) invoices.Owing {
+	return invoices.Owing{
+		ID: n, Number: fmt.Sprintf("INV-2026-%04d", n), Currency: currency, Total: total, DueOn: due,
+		Customer: "Harbor & Pine Dental", Slug: "harbor-pine-dental",
+	}
+}
+
+// Once something has been billed, the page adds up what is owed in the
+// business's currency, what of it is overdue and how long the oldest is, by
+// how long past its due date each is, and what each month of the year billed;
+// other currencies are added up apart. The invoices more than a month past
+// their due dates need somebody, the longest overdue first, each with the
+// reminders it has had, and so does a send that could not be made.
+func TestHomeOnANormalDay(t *testing.T) {
+	failedAt := time.Date(2026, 12, 8, 13, 0, 0, 0, time.UTC)
+	b := &books{
+		today: "2026-12-09", sent: true,
+		owing: []invoices.Owing{
+			owed(1, "USD", 100000, "2026-08-01"), // 130 days late
+			owed(2, "USD", 40000, "2026-09-20"),  // 80 days
+			owed(3, "USD", 50000, "2026-10-15"),  // 55 days
+			owed(4, "CAD", 70000, "2026-10-20"),  // 50 days, in Canadian dollars
+			owed(5, "USD", 20000, "2026-11-25"),  // 14 days
+			owed(6, "USD", 30000, "2026-12-09"),  // due today, so not late
+			owed(7, "CAD", 10000, "2026-12-20"),  // not yet due
+			owed(8, "EUR", 5000, "2026-12-30"),   // in euros, not yet due
+		},
+		billed: []invoices.Billed{
+			{IssuedOn: "2026-01-10", Currency: "USD", Total: 1000},
+			{IssuedOn: "2026-03-03", Currency: "USD", Total: 2000},
+			{IssuedOn: "2026-03-30", Currency: "USD", Total: 3000},
+			{IssuedOn: "2026-06-01", Currency: "CAD", Total: 5000},
+			{IssuedOn: "2026-12-09", Currency: "USD", Total: 4000},
+		},
+		reminded: map[uint64]int{1: 3, 3: 1},
+		notSent: []invoices.NotSent{{
+			InvoiceID: 9, Customer: "Kestrel Law", Slug: "kestrel-law", Problem: "Kestrel Law is archived.", FailedAt: failedAt,
+		}},
+	}
+	got, err := New(current(business()), mailer{tested: true}, team{}, b).Home(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Billed || b.from != "2026-01-01" || b.to != "2026-12-31" {
+		t.Fatalf("billed %v, read from %s to %s", got.Billed, b.from, b.to)
+	}
+	want := Figures{
+		Outstanding: Sum{240000, 5},
+		Overdue:     Sum{210000, 4},
+		OldestDays:  130,
+		ByMonth:     [12]int64{0: 1000, 2: 5000, 11: 4000},
+		Aging:       [5]Sum{{30000, 1}, {20000, 1}, {50000, 1}, {40000, 1}, {100000, 1}},
+		Others: []Other{
+			{Currency: "CAD", Outstanding: 80000, Overdue: 70000, Billed: 5000},
+			{Currency: "EUR", Outstanding: 5000},
+		},
+	}
+	if !reflect.DeepEqual(got.Figures, want) {
+		t.Fatalf("figures\n%+v\nwant\n%+v", got.Figures, want)
+	}
+	late := []FarOverdue{
+		{Owing: b.owing[0], Days: 130, Reminders: 3},
+		{Owing: b.owing[1], Days: 80},
+		{Owing: b.owing[2], Days: 55, Reminders: 1},
+		{Owing: b.owing[3], Days: 50},
+	}
+	if !reflect.DeepEqual(got.Attention, Attention{Overdue: late, NotSent: b.notSent}) {
+		t.Fatalf("needs attention\n%+v", got.Attention)
+	}
+	if !slices.Equal(b.asked, []uint64{1, 2, 3, 4}) {
+		t.Fatalf("reminders counted for %v", b.asked)
+	}
+}
+
+// Five invoices far overdue are listed, the longest overdue first, and the
+// rest are counted; only those listed have their reminders counted.
+func TestHomeListsFiveFarOverdue(t *testing.T) {
+	b := &books{today: "2026-12-09", sent: true}
+	for n := range uint64(7) {
+		b.owing = append(b.owing, owed(n+1, "USD", 10000, fmt.Sprintf("2026-10-%02d", n+1)))
+	}
+	got, err := New(current(business()), mailer{}, team{}, b).Home(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(got.Attention.Overdue); n != Listed || got.Attention.MoreOverdue != 2 ||
+		got.Attention.Overdue[0].Number != "INV-2026-0001" || !slices.Equal(b.asked, []uint64{1, 2, 3, 4, 5}) {
+		t.Fatalf("listed %d and %d more, counted %v", n, got.Attention.MoreOverdue, b.asked)
+	}
+}
+
+// A question the page cannot answer is an error, not a step left undone or a
+// figure of nothing.
 func TestHomeWhenAQuestionCannotBeAnswered(t *testing.T) {
-	broken := errors.New("the database went away")
+	billed := func(fail string) *books {
+		return &books{today: "2026-12-09", sent: true, fail: fail, owing: []invoices.Owing{owed(1, "USD", 1000, "2026-10-01")}}
+	}
 	tests := []struct {
-		name string
-		mail Mailer
-		team Team
+		name  string
+		mail  Mailer
+		team  Team
+		books *books
+		want  string
 	}{
-		{"how the last test of mail went", mailer{err: broken}, team{}},
-		{"who is on the team", mailer{tested: true}, unreadable{err: broken}},
+		{"how the last test of mail went", mailer{err: errBroken}, team{}, &books{}, ""},
+		{"who is on the team", mailer{tested: true}, unreadable{err: errBroken}, &books{}, ""},
+		{"whether anything was billed", mailer{}, team{}, billed("sent"), ""},
+		{"what is owed", mailer{}, team{}, billed("owing"), ""},
+		{"what was billed", mailer{}, team{}, billed("billed"), ""},
+		{"the sends not made", mailer{}, team{}, billed("not sent"), ""},
+		{"the reminders", mailer{}, team{}, billed("reminded"), ""},
+		{"today, which is no day", mailer{}, team{}, &books{today: "soon", sent: true}, "read today's date"},
+		{"a due date that is no day", mailer{}, team{}, &books{
+			today: "2026-12-09", sent: true, owing: []invoices.Owing{owed(1, "USD", 1000, "soon")},
+		}, "read INV-2026-0001's due date"},
+		{"a date billed that is no day", mailer{}, team{}, &books{
+			today: "2026-12-09", sent: true, billed: []invoices.Billed{{IssuedOn: "soon", Currency: "USD"}},
+		}, "read the date of an invoice billed"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := New(current(business()), tt.mail, tt.team).Home(t.Context())
-			if !errors.Is(err, broken) || got != (Home{}) {
-				t.Fatalf("Home() = %+v, %v; want %v", got, err, broken)
+			got, err := New(current(business()), tt.mail, tt.team, tt.books).Home(t.Context())
+			if err == nil || !reflect.DeepEqual(got, Home{}) {
+				t.Fatalf("Home() = %+v, %v; want an error", got, err)
+			}
+			if tt.want == "" && !errors.Is(err, errBroken) || tt.want != "" && !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("error = %v, want %q", err, tt.want)
 			}
 		})
 	}

@@ -365,10 +365,6 @@ func runContext(ctx context.Context) error {
 			"closes_at", staffService.SetupOpenUntil().Format(time.RFC3339))
 	}
 
-	// What admin's home page shows: the business, and how far setting it up
-	// has come.
-	homeService := home.New(store, mailService, staffService)
-
 	// The customers, who take their currency, language and terms from the
 	// settings as they stand when each is added.
 	customerService := customers.New(gdb, store, customers.Options{Inviter: portalService}, log)
@@ -416,6 +412,10 @@ func runContext(ctx context.Context) error {
 
 	// What admin's search box finds, among the customers and the invoices.
 	searchService := search.New(customerService, invoiceService)
+
+	// What admin's home page shows: the business, how far setting it up has
+	// come, and the day's figures, added up from the invoices.
+	homeService := home.New(store, mailService, staffService, invoiceService)
 
 	deps := api.Deps{
 		Config:    cfg,
