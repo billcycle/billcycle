@@ -102,7 +102,7 @@ describe("Customers", () => {
     expect(router.currentRoute.value.query).toEqual({ q: "dental" });
     expect(asked(1)).toBe("/api/v1/admin/customers?q=dental&limit=50&offset=0");
     expect(wrapper!.find(".card .border-top").text()).toBe(
-      "1 customer of 2 matches “dental”, by name, contact or email",
+      "1 customer of 2 matches “dental”, by name, contact, email or phone",
     );
     fetchMock.mockResolvedValueOnce(json(page({ items: [], total: 0 })));
     await wrapper!.find("input[type=search]").setValue("zebra");

@@ -66,6 +66,14 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		_, err := w.svc.Counts(t.Context(), invoices.ListOptions{})
 		return err
 	}
+	find := func(t *testing.T, w *world, _ *invoices.Draft) error {
+		_, err := w.svc.Find(t.Context(), "kestrel", 3)
+		return err
+	}
+	byIDs := func(t *testing.T, w *world, d *invoices.Draft) error {
+		_, err := w.svc.ByIDs(t.Context(), []uint64{d.Invoice.ID})
+		return err
+	}
 	tests := []struct {
 		name  string
 		fault testsupport.Fault
@@ -118,6 +126,20 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		{"counts: the overdue", q("invoices", 3), counts, "count the overdue invoices"},
 		{"counts: the void", q("invoices", 4), counts, "count the void invoices"},
 		{"counts: this year's", q("invoices", 5), counts, "count this year's invoices"},
+		{"find: counting", q("invoices", 0), find, "count the invoices found"},
+		{"find: by number", q("invoices", 1), find, "find the invoices whose numbers hold what was typed"},
+		{"find: the rest", q("invoices", 2), find, "find the invoices found"},
+		{"find: the customers", q("customers", 0), find, "find the invoices' customers"},
+		{"find: the scheduled sends", q("scheduled_sends", 0), find, "find the drafts' scheduled sends"},
+		{"find: whose they are", q("invoices", 3), find, "find whose the invoices found are"},
+		{"find: all of theirs", q("invoices", 4), find, "count the customer's invoices"},
+		{"owed", q("invoices", 0), func(t *testing.T, w *world, d *invoices.Draft) error {
+			_, err := w.svc.Owed(t.Context(), []uint64{d.Customer.ID})
+			return err
+		}, "find what the customers owe"},
+		{"by IDs: the invoices", q("invoices", 0), byIDs, "find the invoices"},
+		{"by IDs: the customers", q("customers", 0), byIDs, "find the invoices' customers"},
+		{"by IDs: the scheduled sends", q("scheduled_sends", 0), byIDs, "find the drafts' scheduled sends"},
 		{"customers with invoices", q("customers", 0), func(t *testing.T, w *world, _ *invoices.Draft) error {
 			_, err := w.svc.Customers(t.Context())
 			return err

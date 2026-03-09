@@ -158,6 +158,26 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 			_, err := w.svc.InUse(t.Context())
 			return err
 		}, "count the customers by terms"},
+		{"find: counting", testsupport.Fault{Op: testsupport.Query, Table: "customers"}, func(w *world, _, _ *models.Customer, _ *models.CustomerNote) error {
+			_, _, err := w.svc.Find(t.Context(), "harbor", 3)
+			return err
+		}, "count the customers found"},
+		{"find: the names starting with it", testsupport.Fault{Op: testsupport.Query, Table: "customers", After: 1}, func(w *world, _, _ *models.Customer, _ *models.CustomerNote) error {
+			_, _, err := w.svc.Find(t.Context(), "harbor", 3)
+			return err
+		}, "find the customers whose names start with what was typed"},
+		{"find: the rest", testsupport.Fault{Op: testsupport.Query, Table: "customers", After: 2}, func(w *world, _, _ *models.Customer, _ *models.CustomerNote) error {
+			_, _, err := w.svc.Find(t.Context(), "harbor", 3)
+			return err
+		}, "find the customers found"},
+		{"nearest", testsupport.Fault{Op: testsupport.Query, Table: "customers"}, func(w *world, _, _ *models.Customer, _ *models.CustomerNote) error {
+			_, err := w.svc.Nearest(t.Context(), "harbr")
+			return err
+		}, "read the customers' names"},
+		{"by address names", testsupport.Fault{Op: testsupport.Query, Table: "customers"}, func(w *world, c, _ *models.Customer, _ *models.CustomerNote) error {
+			_, err := w.svc.BySlugs(t.Context(), []string{c.Slug})
+			return err
+		}, "find the customers"},
 		{"notes", testsupport.Fault{Op: testsupport.Query, Table: "customer_notes"}, func(w *world, c, _ *models.Customer, _ *models.CustomerNote) error {
 			_, err := w.svc.Notes(t.Context(), c.ID)
 			return err

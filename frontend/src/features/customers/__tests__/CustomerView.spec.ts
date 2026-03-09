@@ -5,6 +5,7 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
+import { app } from "@/content/app";
 import CustomerView from "@/features/customers/CustomerView.vue";
 import { invoicePage, listedDraft } from "@/features/invoices/__tests__/invoices";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
@@ -22,6 +23,7 @@ const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
   vi.setSystemTime(new Date(2026, 11, 8, 12, 0));
+  localStorage.clear();
 });
 let wrapper: VueWrapper | null = null;
 afterEach(() => {
@@ -101,6 +103,8 @@ describe("a customer's page", () => {
     expect(wrapper!.find(".col-xl-8 .bc-acts a").attributes("href")).toBe("/customers/harbor-pine-dental/notes");
     expect(wrapper!.find(".col-xl-4 h2").text()).toBe("Details");
     expect(wrapper!.find(".alert").exists()).toBe(false);
+    // The search box lists it among what was opened lately.
+    expect(localStorage.getItem(`${app.openedKey}-${sam.id}`)).toBe('["customer:harbor-pine-dental"]');
   });
 
   it("shows Staff the details alone, wide, without asking what happened", async () => {

@@ -102,8 +102,10 @@ export const en = {
     // The bar's New button, and its menu of what can be made, each with the key that makes it while the menu is open.
     new: "New",
     create: "Create",
-    newInvoice: "Invoice",
-    newCustomer: "Customer",
+    makes: {
+      invoice: "Invoice",
+      customer: "Customer",
+    },
     breadcrumb: "Breadcrumb",
     settings: "Settings",
     // The portal's front page, as customers see it, in a tab of its own; a screen reader hears that it opens one.
@@ -111,6 +113,51 @@ export const en = {
     newTab: "(opens in a new tab)",
     profile: "Your profile",
     signOut: "Sign out",
+  },
+  // Admin's search box, which the field in the bar, ⌘K (Ctrl K off Apple's devices) and / open on every page of admin.
+  // The drawing's words name what it will search once quotes and payments are built; these name what it searches now.
+  search: {
+    // What a screen reader hears the box, its field and the bar's button called.
+    label: "Search",
+    field: "Search customers and invoices…",
+    // The keys that open it, as the bar's field shows them on Apple's devices and on the others.
+    keysApple: "⌘K",
+    keysOther: "Ctrl K",
+    results: "Results",
+    // The box's foot, and the key that closes it.
+    esc: "esc",
+    move: "to move",
+    open: "to open",
+    covers: "Names, emails, numbers and amounts",
+    // With nothing typed: what was opened lately, what can be made, and where somebody is needed.
+    opened: "Opened lately",
+    create: "Create",
+    new: {
+      invoice: "New invoice",
+      customer: "New customer",
+    },
+    goTo: "Go to",
+    overdue: "Overdue invoices",
+    overdueSub: "{invoices} · {amounts}",
+    invoiceCount: "{n} invoice | {n} invoices",
+    // With something typed: each group, with how many there are in all after its name when it shows fewer, and a line
+    // to the rest; then what can be done for the first customer found.
+    customers: "Customers",
+    invoices: "Invoices",
+    more: "{group} · {n}",
+    allCustomers: "All {n} customers matching “{q}”",
+    allInvoices: "All {n} invoices matching “{q}”",
+    allInvoicesFor: "All {n} invoices for {name}",
+    doSomething: "Do something",
+    newInvoiceFor: "New invoice for {name}",
+    viewAs: "View the portal as {name}",
+    owed: "{amount} owed",
+    due: "due {day}",
+    archived: "Archived",
+    // When nothing is found, and the customer whose name is nearest what was typed.
+    nothing: "Nothing matches “{q}”",
+    hint: "Try part of a name or an email, a number such as 0434, or an amount such as 1,250.",
+    didYouMean: "Did you mean",
   },
   // The four roles, by the names the API gives them (services/staff/roles.go).
   roles: {
@@ -690,9 +737,9 @@ export const en = {
       "No customer is archived. Archived customers keep their history, drop out of the lists, and can be brought back.",
     noMatch: "No customer matches “{q}”.",
     noFilterMatch: "Nothing here matches. Try other filters.",
-    // Under a search: "2 customers of 39 match “dental”, by name, contact or email".
+    // Under a search: "2 customers of 39 match “dental”, by name, contact, email or phone".
     matched:
-      "{n} customers of {total} match “{q}”, by name, contact or email | {n} customer of {total} matches “{q}”, by name, contact or email | {n} customers of {total} match “{q}”, by name, contact or email",
+      "{n} customers of {total} match “{q}”, by name, contact, email or phone | {n} customer of {total} matches “{q}”, by name, contact, email or phone | {n} customers of {total} match “{q}”, by name, contact, email or phone",
     // One customer's page.
     sections: "Sections",
     overview: "Overview",

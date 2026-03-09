@@ -176,6 +176,15 @@ func TestSearch(t *testing.T) {
 			[]string{"a!b"}},
 		{"nothing typed", func(q *gorm.DB) *gorm.DB { return db.Search(q.Where("slot IS NOT NULL"), "", "name") },
 			[]string{"Debian-13-x86_64"}},
+		{"a start, whatever its case", func(q *gorm.DB) *gorm.DB { return db.Prefix(q, "name", "ROCKY 50") },
+			[]string{"Rocky 50% off", "Rocky 500 off"}},
+		{"a start with a percent sign", func(q *gorm.DB) *gorm.DB { return db.Prefix(q, "name", "Rocky 50%") },
+			[]string{"Rocky 50% off"}},
+		{"a start with an underscore", func(q *gorm.DB) *gorm.DB { return db.Prefix(q, "name", "net_") },
+			[]string{"net_30"}},
+		{"not a start", func(q *gorm.DB) *gorm.DB { return db.Prefix(q, "name", "13") }, nil},
+		{"no start typed", func(q *gorm.DB) *gorm.DB { return db.Prefix(q.Where("slot IS NOT NULL"), "name", "") },
+			[]string{"Debian-13-x86_64"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

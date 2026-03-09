@@ -58,6 +58,7 @@ import (
 	"github.com/billcycle/billcycle/services/portal"
 	"github.com/billcycle/billcycle/services/products"
 	"github.com/billcycle/billcycle/services/ratelimit"
+	"github.com/billcycle/billcycle/services/search"
 	"github.com/billcycle/billcycle/services/secrets"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
@@ -413,6 +414,9 @@ func runContext(ctx context.Context) error {
 	// Activity reads.
 	activityService := activity.New(gdb)
 
+	// What admin's search box finds, among the customers and the invoices.
+	searchService := search.New(customerService, invoiceService)
+
 	deps := api.Deps{
 		Config:    cfg,
 		Log:       log,
@@ -430,6 +434,7 @@ func runContext(ctx context.Context) error {
 		Counters:  counterService,
 		Invoices:  invoiceService,
 		Portal:    portalService,
+		Search:    searchService,
 	}
 
 	r := newEngine(cfg, log, reg)

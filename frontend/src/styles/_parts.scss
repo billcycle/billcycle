@@ -728,3 +728,66 @@
 .bc-chart .pulse {
   stroke: var(--bc-icon-pulse);
 }
+
+// ---- the search box: the drawing's box over the page, in Bootstrap's modal, 640px wide at most and 72px from the top,
+// with its field across the top, what was found under it, and the keys at its foot
+.bc-cmdk-modal .modal-dialog {
+  max-width: min(640px, calc(100% - 28px));
+  margin: 72px auto 14px;
+}
+.bc-cmdk {
+  overflow: hidden;
+  border: 1px solid var(--bs-border-color);
+  border-radius: $border-radius-xl;
+  background: var(--bc-surface);
+  box-shadow: var(--bc-float);
+}
+.bc-cmdk-in {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--bs-border-color);
+  font-size: 1.0625rem;
+}
+.bc-cmdk-in .bi {
+  color: var(--bs-secondary-color);
+}
+// The field is in the box's size, which the drawing writes on the field itself.
+.bc-cmdk-in .form-control {
+  font-size: inherit;
+}
+.bc-cmdk h6 {
+  margin: 12px 16px 4px;
+  color: var(--bs-secondary-color);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.bc-cmdk .item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  font-size: 0.875rem;
+}
+.bc-cmdk .item.on {
+  background: var(--bc-accent-wash);
+}
+.bc-cmdk .item .grow {
+  flex: 1;
+  min-width: 0;
+}
+.bc-cmdk .item mark {
+  padding: 0;
+  background: none;
+  color: var(--bc-accent);
+  font-weight: 700;
+}
+.bc-cmdk-foot {
+  display: flex;
+  gap: 16px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--bs-border-color);
+  color: var(--bs-secondary-color);
+  font-size: 0.75rem;
+}

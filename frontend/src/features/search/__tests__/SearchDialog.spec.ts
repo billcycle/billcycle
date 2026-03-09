@@ -1,0 +1,582 @@
+// SPDX-License-Identifier: Apache-2.0
+import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter, type Router } from "vue-router";
+
+import { answer, asked, type Answers } from "@/__tests__/answer";
+import { json, sam } from "@/__tests__/staff";
+import { app } from "@/content/app";
+import type { CustomerHit, Found, InvoiceHit, Opened } from "@/features/search/api";
+import SearchDialog from "@/features/search/SearchDialog.vue";
+import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
+import { leaveFor } from "@/utils/leave";
+
+vi.mock("@/utils/leave", () => ({ leaveFor: vi.fn() }));
+
+// The box is drawn over the page, as it is in the browser, where Bootstrap opens and closes it; it has no fade, so it
+// opens and closes at once. Time is the test's, so that a search goes when the test says typing has stopped.
+const fetchMock = vi.fn<typeof fetch>();
+beforeEach(() => {
+  vi.useFakeTimers({ now: new Date(2026, 11, 9, 12) });
+  vi.stubGlobal("fetch", fetchMock);
+  localStorage.clear();
+  vi.mocked(leaveFor).mockClear();
+});
+let wrapper: VueWrapper | null = null;
+afterEach(() => {
+  wrapper?.unmount();
+  wrapper = null;
+  fetchMock.mockReset();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+  document.body.innerHTML = "";
+});
+
+// Who searches: a member of Billing, who writes invoices, adds customers and views the portal; and a Viewer.
+const biller: Staff = {
+  ...sam,
+  role: "billing",
+  permissions: ["customers.read", "customers.edit", "customers.view_as", "documents.write"],
+};
+const viewer: Staff = { ...sam, role: "viewer", permissions: ["customers.read", "records.read"] };
+
+const harbor: CustomerHit = {
+  slug: "harbor-pine-dental",
+  name: "Harbor & Pine Dental",
+  contact: "Dana Whitfield",
+  email: "billing@harborpine.example",
+  archived: false,
+  owed: [{ currency: "USD", total: 284500 }],
+};
+const harborview: CustomerHit = {
+  slug: "harborview-vets",
+  name: "Harborview Vets",
+  contact: "",
+  email: "desk@harborview.example",
+  archived: false,
+  owed: [],
+};
+const kestrel: CustomerHit = {
+  slug: "kestrel-law",
+  name: "Kestrel Law",
+  contact: "Ines Duarte",
+  email: "accounts@kestrel.example",
+  archived: true,
+  owed: [
+    { currency: "CAD", total: 90000 },
+    { currency: "USD", total: 45000 },
+  ],
+};
+const ref = { slug: harbor.slug, name: harbor.name };
+const invoice = (more: Partial<InvoiceHit>): InvoiceHit => ({
+  id: 34,
+  number: "INV-2026-0434",
+  status: "due",
+  scheduled: false,
+  title: "Website retainer",
+  customer: ref,
+  currency: "USD",
+  total: 125000,
+  due_on: "2026-12-23",
+  ...more,
+});
+const due = invoice({});
+const overdue = invoice({ id: 31, number: "INV-2026-0431", status: "overdue", title: "", due_on: "2026-11-30" });
+const draft = invoice({ id: 40, number: "", status: "draft", title: "Hosting", total: 6050 });
+const scheduled = invoice({ id: 41, number: "", status: "draft", scheduled: true, title: "" });
+const voided = invoice({ id: 29, number: "INV-2026-0429", status: "void", title: "Logo" });
+
+const found = (more: Partial<Found> = {}): Found => ({
+  customers: { total: 0, items: [] },
+  invoices: { total: 0, items: [], of: null },
+  suggestion: null,
+  ...more,
+});
+const noneOverdue = { count: 0, totals: [], remind_after: [] };
+
+const Page = { template: "<p>page</p>" };
+const routes = [
+  "/",
+  "/customers",
+  "/customers/new",
+  "/customers/:slug",
+  "/customers/:slug/invoices",
+  "/invoices",
+  "/invoices/new",
+  "/invoices/drafts/:id",
+  "/invoices/:number",
+].map((path) => ({ path, component: Page }));
+const names: Record<string, string> = {
+  "/": "admin-home",
+  "/customers": "admin-customers",
+  "/customers/new": "admin-customer-new",
+  "/customers/:slug": "admin-customer",
+  "/customers/:slug/invoices": "admin-customer-invoices",
+  "/invoices": "admin-invoices",
+  "/invoices/new": "admin-invoice-new",
+  "/invoices/drafts/:id": "admin-invoice-draft",
+  "/invoices/:number": "admin-invoice",
+};
+
+let router: Router;
+async function open(me: Staff, answers: Answers = {}): Promise<void> {
+  useAdminSessionStore().me = me;
+  answer(fetchMock, { "GET /admin/invoices/overdue": noneOverdue, ...answers });
+  router = createRouter({
+    history: createMemoryHistory(),
+    routes: routes.map((r) => ({ ...r, name: names[r.path] })),
+  });
+  await router.push("/");
+  wrapper = mount(SearchDialog, {
+    props: { open: false, "onUpdate:open": (v: boolean) => wrapper!.setProps({ open: v }) },
+    global: { plugins: [router] },
+    attachTo: document.body,
+  });
+  await wrapper.setProps({ open: true });
+  await flushPromises();
+}
+
+// type types into the field and waits until typing has stopped long enough for the search to go, and its answer.
+async function type(words: string): Promise<void> {
+  await field().setValue(words);
+  await vi.advanceTimersByTimeAsync(120);
+  await flushPromises();
+}
+
+const box = () => new DOMWrapper(document.body.querySelector<HTMLElement>(".bc-cmdk-modal")!);
+const field = () => box().get<HTMLInputElement>("input");
+const isOpen = () => box().classes("show");
+const headings = () =>
+  box()
+    .findAll("h6")
+    .map((h) => h.text());
+const rows = () => box().findAll("[role=option]");
+const row = (i: number) => rows()[i]!;
+const main = (i: number) => row(i).find(".grow > span").text();
+const sub = (i: number) => row(i).find(".grow > span + span").text();
+const side = (i: number) => row(i).find(".grow + .flex-none");
+const marked = (i: number) =>
+  row(i)
+    .findAll("mark")
+    .map((m) => m.text());
+const chosen = () => rows().findIndex((r) => r.attributes("aria-selected") === "true");
+const key = (k: string) => field().trigger("keydown", { key: k });
+const keep = (refs: string[], id = sam.id) => localStorage.setItem(`${app.openedKey}-${id}`, JSON.stringify(refs));
+
+describe("the search box, with nothing typed", () => {
+  it("lists the last four opened, as each is now, what can be made, and the overdue invoices", async () => {
+    keep(["invoice:34", "customer:harbor-pine-dental", "invoice:40", "customer:gone", "customer:kestrel-law"]);
+    const lately: Opened[] = [
+      { kind: "invoice", customer: null, invoice: due },
+      { kind: "customer", customer: harbor, invoice: null },
+      { kind: "invoice", customer: null, invoice: draft },
+      { kind: "customer", customer: kestrel, invoice: null },
+      { kind: "customer", customer: harborview, invoice: null },
+    ];
+    await open(biller, {
+      "GET /admin/search/opened": { items: lately },
+      "GET /admin/invoices/overdue": {
+        count: 6,
+        totals: [
+          { currency: "USD", total: 611250 },
+          { currency: "CAD", total: 9000 },
+        ],
+        remind_after: [],
+      },
+    });
+    expect(isOpen()).toBe(true);
+    expect(box().attributes("aria-label")).toBe("Search");
+    expect(document.activeElement).toBe(field().element);
+    expect(field().attributes()).toMatchObject({
+      role: "combobox",
+      "aria-label": "Search",
+      placeholder: "Search customers and invoices…",
+      maxlength: "100",
+    });
+    expect(asked(fetchMock)).toEqual([
+      "GET /admin/search/opened?r=invoice%3A34&r=customer%3Aharbor-pine-dental&r=invoice%3A40&r=customer%3Agone&r=customer%3Akestrel-law",
+      "GET /admin/invoices/overdue",
+    ]);
+
+    expect(headings()).toEqual(["Opened lately", "Create", "Go to"]);
+    expect(rows()).toHaveLength(7);
+    expect([main(0), sub(0), side(0).text()]).toEqual([
+      "INV-2026-0434 · Website retainer",
+      "Harbor & Pine Dental · $1,250.00 · due Dec 23",
+      "Due",
+    ]);
+    expect(row(0).attributes("href")).toBe("/invoices/INV-2026-0434");
+    expect(marked(0)).toEqual([]);
+    expect([main(1), sub(1), side(1).exists()]).toEqual([
+      "Harbor & Pine Dental",
+      "Dana Whitfield · $2,845.00 owed",
+      false,
+    ]);
+    expect(row(1).find(".bc-org").text()).toBe("HP");
+    expect(row(1).attributes("href")).toBe("/customers/harbor-pine-dental");
+    expect([main(2), sub(2), side(2).text()]).toEqual(["Hosting", "Harbor & Pine Dental · $60.50", "Draft"]);
+    expect(row(2).attributes("href")).toBe("/invoices/drafts/40");
+    expect([main(3), sub(3), side(3).text()]).toEqual([
+      "Kestrel Law",
+      "Ines Duarte · CA$900.00 and $450.00 owed",
+      "Archived",
+    ]);
+
+    expect([main(4), row(4).find(".bi-receipt").exists(), side(4).text()]).toEqual(["New invoice", true, "I"]);
+    expect(row(4).attributes("href")).toBe("/invoices/new");
+    expect(side(4).find(".bc-kbd").attributes("aria-hidden")).toBe("true");
+    expect([main(5), row(5).find(".bi-person-plus").exists(), side(5).text()]).toEqual(["New customer", true, "C"]);
+    expect(row(5).attributes("href")).toBe("/customers/new");
+    expect([main(6), sub(6), row(6).find(".bi-exclamation-octagon").exists()]).toEqual([
+      "Overdue invoices",
+      "6 invoices · $6,112.50 and CA$90.00",
+      true,
+    ]);
+    expect(row(6).attributes("href")).toBe("/invoices?status=overdue&when=any-time");
+
+    expect(chosen()).toBe(0);
+    expect(field().attributes("aria-activedescendant")).toBe(row(0).attributes("id"));
+    expect(box().get("[role=listbox]").attributes("id")).toBe(field().attributes("aria-controls"));
+    expect(box().get(".bc-cmdk-foot").text()).toBe("↑ ↓ to move↵ to openNames, emails, numbers and amounts");
+  });
+
+  it("gives a Viewer nothing to make, no Go to while nothing is overdue, and passes over a draft they cannot open", async () => {
+    keep(["invoice:40", "customer:harbor-pine-dental"]);
+    await open(viewer, {
+      "GET /admin/search/opened": {
+        items: [
+          { kind: "invoice", customer: null, invoice: draft },
+          { kind: "customer", customer: harbor, invoice: null },
+        ],
+      },
+    });
+    expect(headings()).toEqual(["Opened lately"]);
+    expect(row(0).element.tagName).toBe("DIV");
+    expect(row(0).attributes("aria-disabled")).toBe("true");
+    expect(row(1).attributes("aria-disabled")).toBeUndefined();
+    expect(chosen()).toBe(1);
+    await key("ArrowDown");
+    expect(chosen()).toBe(1);
+    await row(0).trigger("click");
+    expect(isOpen()).toBe(true);
+  });
+
+  it("asks for nothing opened lately when nothing was kept, and does without what it cannot read", async () => {
+    await open(sam);
+    expect(asked(fetchMock)).toEqual(["GET /admin/invoices/overdue"]);
+    expect(headings()).toEqual([]);
+    await key("ArrowDown");
+    await key("Enter");
+    expect(isOpen()).toBe(true);
+    wrapper!.unmount();
+    wrapper = null;
+    document.body.innerHTML = "";
+
+    keep(["customer:harbor-pine-dental"]);
+    await open(biller, { "GET /admin/search/opened": () => json({ error: "No.", code: "internal" }, 500) });
+    expect(headings()).toEqual(["Create"]);
+  });
+});
+
+describe("searching", () => {
+  const harborFound = found({
+    customers: { total: 5, items: [harbor, harborview, { ...harborview, slug: "harbor-hall", name: "Harbor Hall" }] },
+    invoices: { total: 7, items: [due, overdue, voided], of: ref },
+  });
+
+  it("goes a moment after typing stops, customers first and then invoices, with lines to the rest", async () => {
+    await open(biller, { "GET /admin/search": harborFound });
+    await field().setValue(" Harbor ");
+    await vi.advanceTimersByTimeAsync(119);
+    expect(asked(fetchMock)).not.toContain("GET /admin/search?q=Harbor");
+    await vi.advanceTimersByTimeAsync(1);
+    await flushPromises();
+    expect(asked(fetchMock)).toContain("GET /admin/search?q=Harbor");
+
+    expect(headings()).toEqual(["Customers · 5", "Invoices · 7", "Do something"]);
+    expect([main(0), sub(0), side(0).text()]).toEqual([
+      "Harbor & Pine Dental",
+      "Dana Whitfield · billing@harborpine.example",
+      "$2,845.00 owed",
+    ]);
+    expect(marked(0)).toEqual(["Harbor"]);
+    expect([main(1), sub(1), side(1).exists()]).toEqual(["Harborview Vets", "desk@harborview.example", false]);
+    expect([main(3), row(3).find(".bi-three-dots").exists()]).toEqual(["All 5 customers matching “Harbor”", true]);
+    expect(row(3).attributes("href")).toBe("/customers?q=Harbor");
+
+    expect([main(4), sub(4), side(4).text()]).toEqual([
+      "INV-2026-0434 · Website retainer",
+      "Harbor & Pine Dental · $1,250.00 · due Dec 23",
+      "Due",
+    ]);
+    expect(marked(4)).toEqual(["Harbor"]);
+    expect(side(4).get(".bc-badge").attributes("data-status")).toBe("due");
+    expect([main(5), sub(5), side(5).text()]).toEqual([
+      "INV-2026-0431",
+      "Harbor & Pine Dental · $1,250.00 · due Nov 30",
+      "Overdue",
+    ]);
+    expect([main(6), sub(6), side(6).text()]).toEqual([
+      "INV-2026-0429 · Logo",
+      "Harbor & Pine Dental · $1,250.00",
+      "Void",
+    ]);
+    expect(side(6).get(".bc-badge").attributes("data-status")).toBeUndefined();
+    expect(main(7)).toBe("All 7 invoices for Harbor & Pine Dental");
+    expect(marked(7)).toEqual(["Harbor"]);
+    expect(row(7).attributes("href")).toBe("/customers/harbor-pine-dental/invoices");
+
+    expect([main(8), row(8).find(".bi-plus-lg").exists()]).toEqual(["New invoice for Harbor & Pine Dental", true]);
+    expect(row(8).attributes("href")).toBe("/invoices/new?customer=harbor-pine-dental");
+    expect([main(9), row(9).find(".bi-eye").exists(), row(9).element.tagName]).toEqual([
+      "View the portal as Harbor & Pine Dental",
+      true,
+      "DIV",
+    ]);
+    expect(chosen()).toBe(0);
+  });
+
+  it("leads invoices of several customers to the list searched, over any time, and badges a draft as it stands", async () => {
+    await open(biller, {
+      "GET /admin/search": found({ invoices: { total: 9, items: [draft, scheduled, due], of: null } }),
+    });
+    await type("2026");
+    expect(headings()).toEqual(["Invoices · 9"]);
+    expect([main(0), sub(0), side(0).text()]).toEqual(["Hosting", "Harbor & Pine Dental · $60.50", "Draft"]);
+    expect([main(1), side(1).text()]).toEqual(["No number yet", "Scheduled"]);
+    expect(side(1).get(".bc-badge").attributes("data-tone")).toBe("accent");
+    expect(marked(2)).toEqual(["2026"]);
+    expect(main(3)).toBe("All 9 invoices matching “2026”");
+    expect(row(3).attributes("href")).toBe("/invoices?q=2026&when=any-time");
+  });
+
+  it("puts a number first, chosen, so that ↵ opens it", async () => {
+    await open(biller, { "GET /admin/search": found({ invoices: { total: 1, items: [due], of: ref } }) });
+    await type("0434");
+    expect(headings()).toEqual(["Invoices"]);
+    expect(marked(0)).toEqual(["0434"]);
+    expect(chosen()).toBe(0);
+    await key("Enter");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/invoices/INV-2026-0434");
+    expect(isOpen()).toBe(false);
+  });
+
+  it("chooses with ↑ and ↓, going round at either end, and ↵ opens the one chosen", async () => {
+    await open(biller, { "GET /admin/search": harborFound });
+    await type("harbor");
+    expect(rows()).toHaveLength(10);
+    await key("ArrowUp");
+    expect(chosen()).toBe(9);
+    expect(field().attributes("aria-activedescendant")).toBe(row(9).attributes("id"));
+    await key("ArrowDown");
+    expect(chosen()).toBe(0);
+    await key("ArrowDown");
+    await key("ArrowDown");
+    expect(chosen()).toBe(2);
+    await field().trigger("keydown", { key: "Enter", isComposing: true });
+    expect(isOpen()).toBe(true);
+    await key("Enter");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/customers/harbor-hall");
+    expect(isOpen()).toBe(false);
+  });
+
+  it("views the portal as the first customer found, and leaves for it", async () => {
+    await open(biller, {
+      "GET /admin/search": harborFound,
+      "POST /admin/customers/harbor-pine-dental/views": () => json({ ends_at: "2026-12-09T18:00:00Z" }, 201),
+    });
+    await type("harbor");
+    await row(9).trigger("click");
+    await flushPromises();
+    expect(isOpen()).toBe(false);
+    expect(asked(fetchMock)).toContain("POST /admin/customers/harbor-pine-dental/views");
+    expect(leaveFor).toHaveBeenCalledWith("/");
+  });
+
+  it("does what is chosen with ↵ when it does rather than leads", async () => {
+    await open(biller, {
+      "GET /admin/search": harborFound,
+      "POST /admin/customers/harbor-pine-dental/views": () => json({ ends_at: "2026-12-09T18:00:00Z" }, 201),
+    });
+    await type("harbor");
+    await key("ArrowUp");
+    await key("Enter");
+    await flushPromises();
+    expect(leaveFor).toHaveBeenCalledWith("/");
+  });
+
+  it("gives a Viewer nothing to do, and passes over the drafts they cannot open", async () => {
+    await open(viewer, {
+      "GET /admin/search": found({
+        customers: { total: 1, items: [harbor] },
+        invoices: { total: 2, items: [draft, due], of: ref },
+      }),
+    });
+    await type("harbor");
+    expect(headings()).toEqual(["Customers", "Invoices"]);
+    expect(row(1).attributes("aria-disabled")).toBe("true");
+    await key("ArrowDown");
+    expect(chosen()).toBe(2);
+    await key("ArrowDown");
+    expect(chosen()).toBe(0);
+  });
+
+  it("says when nothing matches, with the hint, and offers the nearest name, chosen", async () => {
+    await open(biller, {
+      "GET /admin/search": found({ suggestion: { ...harbor, owed: [] } }),
+    });
+    await type("harbr");
+    const nothing = box().get("[role=status]");
+    expect(nothing.text()).toBe(
+      "Nothing matches “harbr”Try part of a name or an email, a number such as 0434, or an amount such as 1,250.",
+    );
+    expect(headings()).toEqual(["Did you mean"]);
+    expect([main(0), sub(0), side(0).exists()]).toEqual([
+      "Harbor & Pine Dental",
+      "Dana Whitfield · billing@harborpine.example",
+      false,
+    ]);
+    expect(chosen()).toBe(0);
+    await key("Enter");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/customers/harbor-pine-dental");
+  });
+
+  it("says nothing matches without a suggestion when no name is near", async () => {
+    await open(biller, { "GET /admin/search": found() });
+    await type("zzzz");
+    expect(box().get("[role=status]").text()).toContain("Nothing matches “zzzz”");
+    expect(headings()).toEqual([]);
+  });
+
+  it("keeps what was found until the next is found, and shows no answer that a later one has overtaken", async () => {
+    let late: (r: Response) => void = () => undefined;
+    let signal: AbortSignal | undefined;
+    useAdminSessionStore().me = biller;
+    await open(biller, {});
+    fetchMock.mockImplementation((input, init) => {
+      const url = String(input);
+      if (url.endsWith("/admin/search?q=harb")) {
+        signal = init?.signal ?? undefined;
+        return new Promise<Response>((resolve) => (late = resolve));
+      }
+      if (url.endsWith("/admin/search?q=harbor")) {
+        return Promise.resolve(json(found({ customers: { total: 1, items: [harbor] } })));
+      }
+      return Promise.resolve(json(found({ customers: { total: 1, items: [kestrel] } })));
+    });
+    await type("kestrel");
+    expect(main(0)).toBe("Kestrel Law");
+    await type("harb");
+    expect(main(0)).toBe("Kestrel Law");
+    await type("harbor");
+    expect(signal?.aborted).toBe(true);
+    expect(main(0)).toBe("Harbor & Pine Dental");
+    late(json(found({ customers: { total: 1, items: [harborview] } })));
+    await flushPromises();
+    expect(main(0)).toBe("Harbor & Pine Dental");
+    expect(marked(0)).toEqual(["Harbor"]);
+  });
+
+  it("says why a search could not be made, until the next one is", async () => {
+    await open(biller, {
+      "GET /admin/search?q=harbor": () => json({ error: "The database is not answering.", code: "unavailable" }, 503),
+    });
+    await type("harbor");
+    expect(box().get("[role=alert]").text()).toBe("The database is not answering.");
+    expect(headings()).toEqual([]);
+    answer(fetchMock, { "GET /admin/search": found({ customers: { total: 1, items: [harbor] } }) });
+    await type("harbor pine");
+    expect(box().find("[role=alert]").exists()).toBe(false);
+    expect(headings()).toEqual(["Customers", "Do something"]);
+  });
+
+  it("goes back to what it lists with nothing typed as soon as the field is emptied", async () => {
+    await open(biller, { "GET /admin/search": harborFound });
+    await type("harbor");
+    expect(headings()[0]).toBe("Customers · 5");
+    await field().setValue("  ");
+    expect(headings()).toEqual(["Create"]);
+  });
+});
+
+describe("opening and closing", () => {
+  it("follows a result clicked and closes, but stays open for one opened in a tab of its own", async () => {
+    await open(biller, { "GET /admin/search": found({ customers: { total: 1, items: [harbor] } }) });
+    await type("harbor");
+    await row(0).trigger("click", { ctrlKey: true });
+    await flushPromises();
+    expect(isOpen()).toBe(true);
+    expect(router.currentRoute.value.fullPath).toBe("/");
+    await row(0).trigger("click", { button: 0 });
+    await flushPromises();
+    expect(isOpen()).toBe(false);
+    expect(router.currentRoute.value.fullPath).toBe("/customers/harbor-pine-dental");
+  });
+
+  it("keeps the focus in the field when a result is pressed", async () => {
+    await open(biller, { "GET /admin/search": found({ customers: { total: 1, items: [harbor] } }) });
+    await type("harbor");
+    const pressed = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+    row(0).element.dispatchEvent(pressed);
+    expect(pressed.defaultPrevented).toBe(true);
+  });
+
+  it("closes when the page changes under it, and opens empty again", async () => {
+    await open(biller, { "GET /admin/search": found({ customers: { total: 1, items: [harbor] } }) });
+    await type("harbor");
+    await router.push("/invoices");
+    await flushPromises();
+    expect(isOpen()).toBe(false);
+    expect(wrapper!.emitted("update:open")!.at(-1)).toEqual([false]);
+    await wrapper!.setProps({ open: true });
+    await flushPromises();
+    expect(isOpen()).toBe(true);
+    expect(field().element.value).toBe("");
+    expect(headings()).toEqual(["Create"]);
+  });
+
+  it("closes on Escape and gives the focus back to what had it", async () => {
+    const before = document.createElement("button");
+    document.body.append(before);
+    before.focus();
+    await open(biller);
+    expect(document.activeElement).toBe(field().element);
+    await field().trigger("keydown", { key: "Escape" });
+    await flushPromises();
+    expect(isOpen()).toBe(false);
+    expect(document.activeElement).toBe(before);
+  });
+
+  it("closes from its close button, which a phone shows", async () => {
+    await open(biller);
+    const close = box().get(".btn-close");
+    expect(close.attributes("aria-label")).toBe("Close");
+    await close.trigger("click");
+    await flushPromises();
+    expect(isOpen()).toBe(false);
+  });
+
+  it("opens at once when it is drawn open, and tidies the page when it is taken away open", async () => {
+    useAdminSessionStore().me = biller;
+    answer(fetchMock, { "GET /admin/invoices/overdue": noneOverdue });
+    router = createRouter({
+      history: createMemoryHistory(),
+      routes: routes.map((r) => ({ ...r, name: names[r.path] })),
+    });
+    await router.push("/");
+    wrapper = mount(SearchDialog, { props: { open: true }, global: { plugins: [router] }, attachTo: document.body });
+    await flushPromises();
+    expect(isOpen()).toBe(true);
+    expect(document.querySelector(".modal-backdrop")).not.toBeNull();
+    expect(document.body.classList).toContain("modal-open");
+    await type("harbor");
+    wrapper.unmount();
+    wrapper = null;
+    expect(document.querySelector(".modal-backdrop")).toBeNull();
+    expect(document.body.classList).not.toContain("modal-open");
+    await vi.advanceTimersByTimeAsync(500);
+  });
+});

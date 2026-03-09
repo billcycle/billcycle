@@ -1,0 +1,240 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Package search is what admin's search box finds: the customers and the
+// invoices what is typed is found in, a customer to offer when it is found in
+// nothing, and what each record somebody opened lately is now. Quotes,
+// payments and subscriptions join it as BillCycle comes to keep them.
+package search
+
+import (
+	"context"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/invoices"
+)
+
+const (
+	// PerGroup is how many of each kind a search shows, as the drawing's
+	// groups do, best first; a line under them leads to the rest.
+	PerGroup = 3
+	// MaxQuery is the longest search, in characters. Nobody types more into
+	// a search box, and a search for more is work for nothing.
+	MaxQuery = 100
+	// MaxOpened is how many records opened lately are asked about at once:
+	// the box shows four, and keeps a few more in case some have gone.
+	MaxOpened = 10
+)
+
+// The kinds of record a reference to one opened lately names.
+const (
+	// KindCustomer is a customer, by their address name: customer:harbor-pine-dental.
+	KindCustomer = "customer"
+	// KindInvoice is an invoice, by its ID, which it keeps when a draft is
+	// sent and numbered: invoice:12.
+	KindInvoice = "invoice"
+)
+
+// Customers are the business's customers (customers.Service).
+type Customers interface {
+	Find(ctx context.Context, text string, limit int) ([]models.Customer, int64, error)
+	Nearest(ctx context.Context, text string) (*models.Customer, error)
+	BySlugs(ctx context.Context, slugs []string) ([]models.Customer, error)
+}
+
+// Invoices are the invoices (invoices.Service).
+type Invoices interface {
+	Find(ctx context.Context, text string, limit int) (invoices.Found, error)
+	Owed(ctx context.Context, customers []uint64) (map[uint64][]invoices.Owed, error)
+	ByIDs(ctx context.Context, ids []uint64) ([]invoices.Listed, error)
+	Today() string
+}
+
+// Service finds what the search box shows.
+type Service struct {
+	customers Customers
+	invoices  Invoices
+}
+
+// New returns the service.
+func New(c Customers, i Invoices) *Service {
+	return &Service{customers: c, invoices: i}
+}
+
+// Customer is a customer the box shows, with what they owe in each currency,
+// empty when nothing.
+type Customer struct {
+	Customer models.Customer
+	Owed     []invoices.Owed
+}
+
+// Results is what a search finds: up to PerGroup customers and invoices, each
+// the best first, and how many of each there are in all; InvoicesOf, the
+// customer whose invoices those found all are, when they are all of theirs;
+// and, when nothing is found, Suggestion, the customer whose name is nearest
+// what was typed, or nil. Today is the business's day, which each invoice's
+// standing is worked out on.
+type Results struct {
+	Customers      []Customer
+	CustomersTotal int64
+	Invoices       []invoices.Listed
+	InvoicesTotal  int64
+	InvoicesOf     *models.Customer
+	Suggestion     *models.Customer
+	Today          string
+}
+
+// Search finds text among the customers and the invoices. Nothing typed finds
+// nothing.
+func (s *Service) Search(ctx context.Context, text string) (Results, error) {
+	text = strings.TrimSpace(text)
+	if utf8.RuneCountInString(text) > MaxQuery {
+		return Results{}, apierr.Validation("A search is at most %d characters.", MaxQuery).
+			WithDetails(map[string]any{"field": "q"})
+	}
+	out := Results{Customers: []Customer{}, Invoices: []invoices.Listed{}, Today: s.invoices.Today()}
+	if text == "" {
+		return out, nil
+	}
+	found, total, err := s.customers.Find(ctx, text, PerGroup)
+	if err != nil {
+		return Results{}, err
+	}
+	if out.Customers, err = s.owing(ctx, found); err != nil {
+		return Results{}, err
+	}
+	out.CustomersTotal = total
+	inv, err := s.invoices.Find(ctx, text, PerGroup)
+	if err != nil {
+		return Results{}, err
+	}
+	out.Invoices, out.InvoicesTotal, out.InvoicesOf = inv.Invoices, inv.Total, inv.Of
+	if out.CustomersTotal == 0 && out.InvoicesTotal == 0 {
+		if out.Suggestion, err = s.customers.Nearest(ctx, text); err != nil {
+			return Results{}, err
+		}
+	}
+	return out, nil
+}
+
+// owing is the customers with what each owes.
+func (s *Service) owing(ctx context.Context, found []models.Customer) ([]Customer, error) {
+	ids := make([]uint64, 0, len(found))
+	for _, c := range found {
+		ids = append(ids, c.ID)
+	}
+	owed, err := s.invoices.Owed(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Customer, 0, len(found))
+	for _, c := range found {
+		out = append(out, Customer{Customer: c, Owed: append([]invoices.Owed{}, owed[c.ID]...)})
+	}
+	return out, nil
+}
+
+// Opened is a record somebody opened lately, as it is now: a customer or an
+// invoice, whichever the reference named.
+type Opened struct {
+	Kind     string
+	Customer *Customer
+	Invoice  *invoices.Listed
+}
+
+// Lately is what the records opened lately are now, in the order they were
+// asked about, with the business's day for the invoices' standings.
+type Lately struct {
+	Items []Opened
+	Today string
+}
+
+// ref is a reference to a record opened lately, read.
+type ref struct {
+	kind, slug string
+	id         uint64
+}
+
+// Opened says what each record named by refs is now, in their order, each
+// reference being "customer:<slug>" or "invoice:<id>". The browser keeps the
+// references, and asks: what each was when it was opened would be out of date
+// (a balance paid since, a draft since sent). A record gone since, or never
+// there, is left out, as is a second reference to one.
+func (s *Service) Opened(ctx context.Context, refs []string) (Lately, error) {
+	if len(refs) > MaxOpened {
+		return Lately{}, apierr.Validation("At most %d records opened lately are asked about at once, not %d.",
+			MaxOpened, len(refs)).WithDetails(map[string]any{"field": "r"})
+	}
+	read := make([]ref, 0, len(refs))
+	var slugs []string
+	var ids []uint64
+	for _, raw := range refs {
+		kind, key, _ := strings.Cut(raw, ":")
+		switch kind {
+		case KindCustomer:
+			if key != "" {
+				read = append(read, ref{kind: kind, slug: key})
+				slugs = append(slugs, key)
+				continue
+			}
+		case KindInvoice:
+			if id, err := strconv.ParseUint(key, 10, 64); err == nil && id > 0 {
+				read = append(read, ref{kind: kind, id: id})
+				ids = append(ids, id)
+				continue
+			}
+		}
+		return Lately{}, apierr.Validation("%q names no record: it is customer:<slug> or invoice:<id>.", raw).
+			WithDetails(map[string]any{"field": "r"})
+	}
+	customers, err := s.customers.BySlugs(ctx, slugs)
+	if err != nil {
+		return Lately{}, err
+	}
+	people, err := s.owing(ctx, customers)
+	if err != nil {
+		return Lately{}, err
+	}
+	bySlug := make(map[string]*Customer, len(people))
+	for i := range people {
+		bySlug[people[i].Customer.Slug] = &people[i]
+	}
+	listed, err := s.invoices.ByIDs(ctx, ids)
+	if err != nil {
+		return Lately{}, err
+	}
+	byID := make(map[uint64]*invoices.Listed, len(listed))
+	for i := range listed {
+		byID[listed[i].Invoice.ID] = &listed[i]
+	}
+	out := Lately{Items: []Opened{}, Today: s.invoices.Today()}
+	var seen []ref
+	for _, r := range read {
+		if slices.Contains(seen, r) {
+			continue
+		}
+		seen = append(seen, r)
+		switch {
+		case r.kind == KindCustomer && bySlug[r.slug] != nil:
+			out.Items = append(out.Items, Opened{Kind: r.kind, Customer: bySlug[r.slug]})
+		case r.kind == KindInvoice && byID[r.id] != nil:
+			out.Items = append(out.Items, Opened{Kind: r.kind, Invoice: byID[r.id]})
+		}
+	}
+	return out, nil
+}

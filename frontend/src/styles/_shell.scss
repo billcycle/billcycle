@@ -62,6 +62,7 @@ main:focus {
   min-width: 240px;
   box-shadow: var(--bc-float);
 }
+.bc-search kbd,
 .bc-kbd {
   padding: 1px 6px;
   border: 1px solid var(--bs-border-color);
@@ -225,6 +226,32 @@ main:focus {
 .bc-top .bc-top-logo {
   display: none;
 }
+// The search field in the bar. It is a button, since the box it opens has the field that is typed in, set as the
+// drawing's field: it takes what room the breadcrumb leaves, up to 320px, and puts New and the account pill at the right.
+// Below 768px the icon button takes its place.
+.bc-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 1 320px;
+  margin-left: auto;
+  padding: 6px 10px;
+  border: 1px solid var(--bs-border-color);
+  border-radius: $border-radius;
+  background: var(--bs-body-bg);
+  color: var(--bs-secondary-color);
+  font-size: 0.875rem;
+  text-align: start;
+  white-space: nowrap;
+}
+.bc-search span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bc-search-ic {
+  display: none;
+}
 .bc-content {
   padding: 24px 28px 56px;
 }
@@ -255,6 +282,13 @@ main:focus {
   .bc-top {
     padding: 8px 14px;
     gap: 8px;
+  }
+  .bc-search {
+    display: none;
+  }
+  .bc-search-ic {
+    display: inline-flex;
+    margin-left: auto;
   }
   .bc-acct b,
   .bc-top .bc-new-label {

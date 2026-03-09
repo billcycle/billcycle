@@ -28,7 +28,7 @@ release notes from pull request labels, not here.
 * [FEATURE] Home is where signing in lands. On the first day an Admin sees what is left to set up, each step with the button that takes it there.
 * [FEATURE] Setup: on a new install, the setup page makes the first Admin, names the business and sets up mail, for 30 minutes after BillCycle starts. Once they are up, it says how to open it again.
 * [FEATURE] `billcycle setup` asks the setup page's questions on the server, and makes the first Admin with a temporary password.
-* [FEATURE] Customers: everybody the business bills, found by name, contact or email, in name order or the newest first. Each customer's page shows their details, what has happened to them and the notes staff keep about them, which can be pinned to the top.
+* [FEATURE] Customers: everybody the business bills, found by name, contact, email or phone, in name order or the newest first. Each customer's page shows their details, what has happened to them and the notes staff keep about them, which can be pinned to the top.
 * [FEATURE] A customer needs only a name and an email. Invoices can go to other addresses as well, the address is written in its parts, and a name or email another customer already has is caught as it is typed, with a link to that customer.
 * [FEATURE] Archiving a customer takes them off the lists and keeps everything about them. They can be brought back from the Archived tab.
 * [FEATURE] The bar's New menu makes a customer, and C does it while the menu is open.
@@ -78,6 +78,7 @@ release notes from pull request labels, not here.
 * [ENHANCEMENT] An invoice opened from its email leads to the customers' sign-in from its bar and from under what is owed, the page an expired link opens offers Sign in to see all your invoices, and staff's sign-in points a customer who has come to it the right way.
 * [CHANGE] A scheduled invoice on Emails › Coming up opens the email it will be sent with, as the send would write it now: the subject and message it was scheduled with, naming the number it would take now, over today's totals, with Open the draft for those who may change it. Until now it opened the draft, and only for them.
 * [ENHANCEMENT] Emails' Sent tab says when an email could not be delivered, with Open to deal with it, and how many more wait on Failed.
+* [FEATURE] Search, in admin's bar and on ⌘K, Ctrl K or / from any page, finds customers by name, contact, email or phone and invoices by number, title, customer or total, three of each with a line to the rest. The best match comes first and is chosen, so Enter opens it, and the arrow keys choose another. It offers a new invoice for the customer found, and their portal as they see it; a name typed wrong offers the customer meant. With nothing typed it lists what was opened lately in this browser, what can be made, and the overdue invoices.
 * [ENHANCEMENT] Emails finds an email by its customer as well as by its subject and address, and names the customer under each address.
 * [ENHANCEMENT] `MAIL_SENDER=log` refuses an address at `.invalid`, as a mail server would, so that a failed email can be tried in development.
 * [ENHANCEMENT] A customer's Notes lead to everything Activity holds about them.

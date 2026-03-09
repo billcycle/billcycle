@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { defineComponent, type Component } from "vue";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { json, sam } from "@/__tests__/staff";
@@ -19,6 +20,7 @@ afterEach(() => {
   wrapper = null;
   fetchMock.mockReset();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 const editor: Staff = { ...sam, permissions: ["customers.read", "customers.edit", "records.read", "settings.read"] };
@@ -27,7 +29,15 @@ const viewer: Staff = { ...sam, role: "viewer", permissions: ["customers.read", 
 const staff: Staff = { ...sam, role: "staff", permissions: ["customers.read", "customers.edit"] };
 
 const Page = { template: "<p>page</p>" };
-async function open(at: string, me: Staff): Promise<Router> {
+
+// A search box that says whether it is open, and closes when its button is pressed, as the real one does on Escape.
+const Search = defineComponent({
+  props: { open: { type: Boolean, required: true } },
+  emits: ["update:open"],
+  template: `<button v-if="open" type="button" class="stub-search" @click="$emit('update:open', false)">close</button>`,
+});
+
+async function open(at: string, me: Staff, search?: Component): Promise<Router> {
   useAdminSessionStore().me = me;
   const router = createRouter({
     history: createMemoryHistory(),
@@ -36,6 +46,7 @@ async function open(at: string, me: Staff): Promise<Router> {
       {
         path: "/",
         component: AdminLayout,
+        props: search ? { search } : {},
         children: [
           { path: "", name: "admin-home", component: Page, meta: { title: "home.title" } },
           { path: "profile", name: "admin-profile", component: Page, meta: { title: "profile.title" } },
@@ -161,6 +172,114 @@ describe("admin's bar", () => {
     await open("/", viewer);
     expect(wrapper!.find(".bc-new-menu").exists()).toBe(false);
     expect(wrapper!.find(".bc-acct").element.parentElement!.classList).toContain("ms-auto");
+  });
+
+  it("has the search field for every role that may see customers, which opens the box, and New moves over", async () => {
+    await open("/", editor, Search);
+    const field = wrapper!.get(".bc-top .bc-search");
+    expect(field.element.tagName).toBe("BUTTON");
+    expect(field.text()).toBe("Search customers and invoices…Ctrl K");
+    expect(field.attributes("aria-keyshortcuts")).toBe("Control+K");
+    expect(field.get("kbd").attributes("aria-hidden")).toBe("true");
+    const icon = wrapper!.get(".bc-top .bc-search-ic");
+    expect(icon.attributes()).toMatchObject({ "aria-label": "Search", "aria-keyshortcuts": "Control+K" });
+    expect(wrapper!.get(".bc-top .btn-primary").element.parentElement!.classList).not.toContain("ms-auto");
+    expect(wrapper!.get(".bc-acct").element.parentElement!.classList).not.toContain("ms-auto");
+
+    expect(document.querySelector(".stub-search")).toBeNull();
+    await field.trigger("click");
+    expect(document.querySelector(".stub-search")).not.toBeNull();
+    await wrapper!.get(".stub-search").trigger("click");
+    expect(document.querySelector(".stub-search")).toBeNull();
+    await icon.trigger("click");
+    expect(document.querySelector(".stub-search")).not.toBeNull();
+  });
+
+  it("keeps the account pill where it is beside the field for a role that may make nothing", async () => {
+    await open("/", viewer, Search);
+    expect(wrapper!.find(".bc-search").exists()).toBe(true);
+    expect(wrapper!.get(".bc-acct").element.parentElement!.classList).not.toContain("ms-auto");
+  });
+
+  it("shows the keys as Apple's keyboards have them", async () => {
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 15_2)");
+    await open("/", viewer, Search);
+    expect(wrapper!.get(".bc-search kbd").text()).toBe("⌘K");
+    expect(wrapper!.get(".bc-search").attributes("aria-keyshortcuts")).toBe("Meta+K");
+  });
+
+  it("opens the box on ⌘K or Ctrl K from anywhere, and on / from anywhere but a field", async () => {
+    await open("/", viewer, Search);
+    const shown = () => document.querySelector(".stub-search") !== null;
+    const close = async () => {
+      await wrapper!.get(".stub-search").trigger("click");
+      expect(shown()).toBe(false);
+    };
+    const press = async (init: KeyboardEventInit, target: EventTarget = document.body) => {
+      const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+      target.dispatchEvent(event);
+      await flushPromises();
+      return event;
+    };
+    const typing = document.createElement("input");
+    document.body.append(typing);
+
+    expect((await press({ key: "k", ctrlKey: true })).defaultPrevented).toBe(true);
+    expect(shown()).toBe(true);
+    await close();
+    await press({ key: "K", metaKey: true }, typing);
+    expect(shown()).toBe(true);
+    await close();
+    await press({ key: "/" });
+    expect(shown()).toBe(true);
+    await close();
+
+    for (const [init, target] of [
+      [{ key: "/" }, typing],
+      [{ key: "k" }, document.body],
+      [{ key: "k", ctrlKey: true, shiftKey: true }, document.body],
+      [{ key: "k", ctrlKey: true, altKey: true }, document.body],
+      [{ key: "/", ctrlKey: true }, document.body],
+      [{ key: "k", ctrlKey: true, isComposing: true }, document.body],
+    ] as [KeyboardEventInit, EventTarget][]) {
+      expect((await press(init, target)).defaultPrevented, JSON.stringify(init)).toBe(false);
+      expect(shown(), JSON.stringify(init)).toBe(false);
+    }
+
+    const editable = document.createElement("div");
+    editable.contentEditable = "true";
+    Object.defineProperty(editable, "isContentEditable", { value: true });
+    document.body.append(editable);
+    await press({ key: "/" }, editable);
+    expect(shown()).toBe(false);
+
+    const taken = new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true, cancelable: true });
+    taken.preventDefault();
+    document.body.dispatchEvent(taken);
+    await flushPromises();
+    expect(shown()).toBe(false);
+
+    const other = document.createElement("div");
+    other.className = "modal show";
+    document.body.append(other);
+    await press({ key: "k", ctrlKey: true });
+    expect(shown()).toBe(false);
+    other.remove();
+    typing.remove();
+    editable.remove();
+  });
+
+  it("has no field, and no keys, for a role that may see no customers, or with no box to open", async () => {
+    await open("/", { ...sam, permissions: [] }, Search);
+    expect(wrapper!.find(".bc-search").exists()).toBe(false);
+    expect(wrapper!.find(".bc-search-ic").exists()).toBe(false);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true }));
+    await flushPromises();
+    expect(document.querySelector(".stub-search")).toBeNull();
+    wrapper!.unmount();
+    wrapper = null;
+    await open("/", viewer);
+    expect(wrapper!.find(".bc-search").exists()).toBe(false);
   });
 
   it("opens the portal from the account menu, after Your profile, in a tab of its own", async () => {

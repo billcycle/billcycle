@@ -5,6 +5,7 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
+import { app } from "@/content/app";
 import type { Email, Sent } from "@/features/invoices/api";
 import InvoiceView from "@/features/invoices/InvoiceView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
@@ -22,6 +23,7 @@ const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
   vi.setSystemTime(new Date(2026, 11, 8, 12, 0));
+  localStorage.clear();
 });
 let wrapper: VueWrapper | null = null;
 // jsdom's own clipboard, which is none, put back after a test that gives the page one.
@@ -154,6 +156,8 @@ describe("an invoice sent", () => {
       "Created by Sam Ortiz | Yesterday, 11:00 AM",
     ]);
     expect(wrapper!.findAll(".bc-tl li").map((li) => li.classes().join(" "))).toEqual(["", "accent", ""]);
+    // The search box lists it among what was opened lately, by its ID.
+    expect(localStorage.getItem(`${app.openedKey}-${sam.id}`)).toBe('["invoice:4"]');
   });
 
   it("says in red how late an overdue invoice is", async () => {
