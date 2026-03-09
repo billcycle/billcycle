@@ -20,8 +20,11 @@ export default async function startServer(): Promise<() => Promise<void>> {
     await server.stop();
     throw new Error(`the server did not start: ${String(error)}\n${said}`, { cause: error });
   }
-  // Set here, it is in the environment of every test: the workers that run them start after this.
+  // Set here, they are in the environment of every test: the workers that run them start after this. E2E_DAY is the day
+  // the run began, as UTC has it, for tests whose records must fall on days apart in both browsers: the business's own
+  // today can move a day while the run goes on, as a test may change its time zone.
   process.env.E2E_SERVER_LOG = server.log;
+  process.env.E2E_DAY = new Date().toISOString().slice(0, 10);
   return server.stop;
 }
 

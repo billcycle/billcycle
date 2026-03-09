@@ -156,13 +156,19 @@ test("a customer left out of reminders leaves out their invoices, and an invoice
 
 // owing adds a customer of its own and sends them an invoice through the API, of one line that is not taxed, dated ago
 // days back and due 15 days after that; it returns the invoice's number and the address it went to, once its email has.
-async function owing(api: APIRequestContext, who: string, ago: number): Promise<{ number: string; email: string }> {
+// The days are counted back from the business's today, or from the day given.
+async function owing(
+  api: APIRequestContext,
+  who: string,
+  ago: number,
+  from?: string,
+): Promise<{ number: string; email: string }> {
   const name = mine(who);
   const email = `${name.replaceAll(" ", "-").toLowerCase()}@reminded.example`;
   const added = await api.post("/api/v1/admin/customers", { data: { name, email } });
   expect(added.status()).toBe(201);
   const { slug } = (await added.json()) as { slug: string };
-  const { today } = (await (await api.get("/api/v1/admin/invoices/choices")).json()) as { today: string };
+  const today = from ?? ((await (await api.get("/api/v1/admin/invoices/choices")).json()) as { today: string }).today;
   const issued = new Date(`${today}T12:00:00Z`);
   issued.setUTCDate(issued.getUTCDate() - ago);
   const made = await api.post("/api/v1/admin/invoices", {
@@ -249,11 +255,14 @@ const AHEAD = { chromium: 9, firefox: 10 } as const;
 test("a reminder going out in the next days is on Emails › Coming up, and opens as the email it will be", async ({
   page,
 }) => {
-  // Due in 9 to 14 days, on a day no other try's invoice falls due, so that its reminder is a row of its own: the
-  // reminder before the due date goes within 14 days, whether 3 days before it or 7, as either browser may have it.
+  // Due 9 to 14 days after the day the run began, on a day no other try's invoice falls due, so that its reminder is a
+  // row of its own. The days are counted from that day, not the business's today: another test changes the time zone,
+  // which in the evening moves today back a day while the run goes on, and the browsers' invoices would then fall due on
+  // the same day. Today is a day either side of it at most, and the reminder before the due date still goes within 14
+  // days, whether 3 days before it or 7, as either browser may have it.
   const ahead = AHEAD[test.info().project.name as keyof typeof AHEAD] + 2 * test.info().retry;
   const api = await asAdmin();
-  const owed = await owing(api, "Wren Bakery", 15 - ahead);
+  const owed = await owing(api, "Wren Bakery", 15 - ahead, process.env.E2E_DAY);
   await api.dispose();
   const name = mine("Wren Bakery");
 
