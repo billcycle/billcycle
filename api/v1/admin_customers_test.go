@@ -344,6 +344,8 @@ func TestWhoReachesTheCustomers(t *testing.T) {
 		{"a Viewer opens one", kim, request{method: http.MethodGet, path: path}, http.StatusOK},
 		{"a Viewer reads the notes", kim, request{method: http.MethodGet, path: path + "/notes"}, http.StatusOK},
 		{"a Viewer reads the activity", kim, request{method: http.MethodGet, path: path + "/activity"}, http.StatusOK},
+		{"a Viewer reads where one stands", kim, request{method: http.MethodGet, path: path + "/account"}, http.StatusOK},
+		{"Staff read where one stands", lee, request{method: http.MethodGet, path: path + "/account"}, http.StatusOK},
 		{"a Viewer asks for the form's choices", kim, request{method: http.MethodGet, path: "/api/v1/admin/customers/choices"},
 			http.StatusForbidden},
 		{"a Viewer adds one", kim, request{method: http.MethodPost, path: "/api/v1/admin/customers",
@@ -416,7 +418,7 @@ func TestTheCustomersRefuseWhatTheyCannotRead(t *testing.T) {
 			http.StatusUnprocessableEntity, "validation_failed"},
 		{"a pin for a note nobody wrote", request{method: http.MethodPatch, path: path + "/notes/99",
 			body: map[string]bool{"pinned": true}}, http.StatusNotFound, "not_found"},
-		{"a status there is none of", request{method: http.MethodGet, path: "/api/v1/admin/customers?status=owing"},
+		{"a status there is none of", request{method: http.MethodGet, path: "/api/v1/admin/customers?status=late"},
 			http.StatusUnprocessableEntity, "validation_failed"},
 		{"reading nobody", request{method: http.MethodGet, path: nobody}, http.StatusNotFound, "not_found"},
 		{"changing nobody", request{method: http.MethodPut, path: nobody, body: harborPine()}, http.StatusNotFound, "not_found"},
@@ -453,8 +455,11 @@ func TestCustomersWhenTheDatabaseFails(t *testing.T) {
 	note := decode[noteBody](t, rec)
 	entries := a.rows(&models.Activity{})
 	customers := testsupport.Fault{Op: testsupport.Query, Table: "customers"}
-	// The list counts its customers, reads its page, then counts each tab.
+	// The list counts its customers, reads its page, then counts each tab;
+	// then it reads what those on the page owe, and adds up what everybody
+	// owes and what those it holds owe.
 	counting := testsupport.Fault{Op: testsupport.Query, Table: "customers", After: 2}
+	owes := testsupport.Fault{Op: testsupport.Row, Table: "invoices"}
 
 	tests := []struct {
 		name  string
@@ -463,6 +468,14 @@ func TestCustomersWhenTheDatabaseFails(t *testing.T) {
 	}{
 		{"listing them", request{method: http.MethodGet, path: "/api/v1/admin/customers"}, customers},
 		{"counting the tabs", request{method: http.MethodGet, path: "/api/v1/admin/customers"}, counting},
+		{"reading what they owe", request{method: http.MethodGet, path: "/api/v1/admin/customers"}, owes},
+		{"adding up what everybody owes", request{method: http.MethodGet, path: "/api/v1/admin/customers"},
+			testsupport.Fault{Op: testsupport.Row, Table: "invoices", After: 1}},
+		{"adding up what those listed owe", request{method: http.MethodGet, path: "/api/v1/admin/customers"},
+			testsupport.Fault{Op: testsupport.Row, Table: "invoices", After: 2}},
+		{"reading where one stands: the customer", request{method: http.MethodGet, path: path + "/account"}, customers},
+		{"reading where one stands: the invoices", request{method: http.MethodGet, path: path + "/account"},
+			testsupport.Fault{Op: testsupport.Query, Table: "invoices"}},
 		{"reading one", request{method: http.MethodGet, path: path}, customers},
 		{"asking who has a name", request{method: http.MethodPost, path: "/api/v1/admin/customers/checks",
 			body: map[string]string{"name": "Harbor & Pine Dental"}}, customers},

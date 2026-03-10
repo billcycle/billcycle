@@ -113,6 +113,9 @@ func TestACustomerNewToThePortal(t *testing.T) {
 	if len(a.Owed) != 0 || a.Owed == nil || len(a.Open) != 0 || a.Open == nil {
 		t.Errorf("owed %#v and open %#v, want both empty, not missing", a.Owed, a.Open)
 	}
+	if len(a.Late) != 0 || a.Late == nil || len(a.Billed) != 0 || a.Billed == nil {
+		t.Errorf("late %#v and billed %#v, want both empty, not missing", a.Late, a.Billed)
+	}
 	if a.Invoiced || a.Overdue != 0 || a.NextDue != "" || a.OverdueSince != "" {
 		t.Errorf("got invoiced %t, overdue %d since %q, next %q; want none", a.Invoiced, a.Overdue, a.OverdueSince, a.NextDue)
 	}
@@ -231,6 +234,61 @@ func TestTheBalanceOverTheLastYear(t *testing.T) {
 	// The history ends at what is owed.
 	if a.Owed[0].Total != want.Steps[len(want.Steps)-1].Balance {
 		t.Errorf("owed %d, but the history ends at %d", a.Owed[0].Total, want.Steps[len(want.Steps)-1].Balance)
+	}
+}
+
+// Admin's page of a customer says what of the balance is late, and what was
+// billed to them this year, in the business's calendar: a void invoice is
+// billed again by the one made in its place, so is left out. Each is in the
+// customer's own currency first.
+func TestWhatIsLateAndWhatWasBilledThisYear(t *testing.T) {
+	w := newWorld(t)
+	birch := w.customer(t, "Birchwood Books", "Portland", "ME")
+	w.kept(t, birch, 1, "2025-12-31", "2026-01-30", 40000)
+	w.kept(t, birch, 2, "2026-01-01", "2026-01-31", 25000)
+	w.kept(t, birch, 3, "2026-06-01", "2026-07-01", 99900, voidedAt(now.Add(-24*time.Hour)))
+	w.kept(t, birch, 4, "2026-11-20", "2026-12-20", 12000)
+	w.kept(t, birch, 5, "2026-03-01", "2026-03-31", 7000, billedIn("CAD"))
+
+	a, err := w.svc.Account(t.Context(), *birch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []invoices.Owed{{Currency: "USD", Total: 65000}, {Currency: "CAD", Total: 7000}}; !reflect.DeepEqual(a.Late, want) {
+		t.Errorf("late: got %+v, want %+v", a.Late, want)
+	}
+	if want := []invoices.Owed{{Currency: "USD", Total: 37000}, {Currency: "CAD", Total: 7000}}; !reflect.DeepEqual(a.Billed, want) {
+		t.Errorf("billed: got %+v, want %+v", a.Billed, want)
+	}
+}
+
+// What is outstanding is every open invoice, whoever it is to, in each
+// currency, the business's first; drafts and void invoices are owed by
+// nobody.
+func TestWhatIsOutstanding(t *testing.T) {
+	w := newWorld(t)
+	got, err := w.svc.Outstanding(t.Context())
+	if err != nil || got == nil || len(got) != 0 {
+		t.Fatalf("Outstanding with nothing sent = %#v, %v, want nothing, not missing", got, err)
+	}
+	harbor := w.customer(t, "Harbor & Pine Dental", "Portland", "ME")
+	kestrel := w.kestrel(t)
+	w.kept(t, harbor, 1, "2026-10-21", "2026-11-20", 120000)
+	w.kept(t, kestrel, 2, "2026-11-01", "2026-12-01", 50000)
+	w.kept(t, kestrel, 3, "2026-11-01", "2026-12-01", 8000, billedIn("CAD"))
+	w.kept(t, harbor, 4, "2026-11-01", "2026-12-01", 99900, voidedAt(now.Add(-24*time.Hour)))
+	w.kept(t, harbor, 5, "2026-12-01", "2026-12-31", 30000, func(inv *models.Invoice) {
+		inv.Status, inv.Number, inv.SentAt = models.InvoiceDraft, nil, nil
+	})
+	got, err = w.svc.Outstanding(t.Context())
+	if want := []invoices.Owed{{Currency: "USD", Total: 170000}, {Currency: "CAD", Total: 8000}}; err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("Outstanding = %+v, %v, want %+v", got, err, want)
+	}
+
+	testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: "invoices"})
+	if _, err := w.svc.Outstanding(t.Context()); !errors.Is(err, testsupport.ErrInjected) ||
+		!strings.Contains(err.Error(), "find the invoices owed") {
+		t.Fatalf("got %v, want the injected failure, saying what was being done", err)
 	}
 }
 

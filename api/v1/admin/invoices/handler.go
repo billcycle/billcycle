@@ -242,14 +242,16 @@ func newListedResponse(l *invsvc.Listed, today string, local func(time.Time) str
 // invoicesResponse is a page of invoices, with what the page needs beside
 // them: how many each tab holds with the same period, customer and search;
 // how many are dated this year, whatever the filters; the customers the
-// Customer filter offers, those with invoices; and Today, the business's
-// day, which each invoice's status was worked out on and an overdue one is
-// late by.
+// Customer filter offers, those with invoices; Today, the business's day,
+// which each invoice's status was worked out on and an overdue one is late
+// by; and Outstanding, what every open invoice comes to in each currency, the
+// business's first, whatever the filters.
 type invoicesResponse struct {
 	response.Page[listedResponse]
-	Counts    countsResponse     `json:"counts"`
-	Customers []customerResponse `json:"customers"`
-	Today     string             `json:"today"`
+	Counts      countsResponse     `json:"counts"`
+	Customers   []customerResponse `json:"customers"`
+	Today       string             `json:"today"`
+	Outstanding []owedResponse     `json:"outstanding"`
 }
 
 type countsResponse struct {
@@ -448,8 +450,14 @@ func newOverdueResponse(o invsvc.OverdueSum, after []int) overdueResponse {
 	if out.RemindAfter == nil {
 		out.RemindAfter = []int{}
 	}
-	for _, t := range o.Totals {
-		out.Totals = append(out.Totals, owedResponse{Currency: t.Currency, Total: t.Total})
+	out.Totals = append(out.Totals, owedOf(o.Totals)...)
+	return out
+}
+
+func owedOf(sums []invsvc.Owed) []owedResponse {
+	out := make([]owedResponse, 0, len(sums))
+	for _, o := range sums {
+		out = append(out, owedResponse{Currency: o.Currency, Total: o.Total})
 	}
 	return out
 }

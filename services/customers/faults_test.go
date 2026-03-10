@@ -142,10 +142,26 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 			_, err := w.svc.Counts(t.Context())
 			return err
 		}, "count the customers"},
-		{"counts: archived", testsupport.Fault{Op: testsupport.Query, Table: "customers", After: 1}, func(w *world, _, _ *models.Customer, _ *models.CustomerNote) error {
+		{"counts: owing", testsupport.Fault{Op: testsupport.Query, Table: "customers", After: 1}, func(w *world, _, _ *models.Customer, _ *models.CustomerNote) error {
+			_, err := w.svc.Counts(t.Context())
+			return err
+		}, "count the customers who owe"},
+		{"counts: overdue", testsupport.Fault{Op: testsupport.Query, Table: "customers", After: 2}, func(w *world, _, _ *models.Customer, _ *models.CustomerNote) error {
+			_, err := w.svc.Counts(t.Context())
+			return err
+		}, "count the customers overdue"},
+		{"counts: archived", testsupport.Fault{Op: testsupport.Query, Table: "customers", After: 3}, func(w *world, _, _ *models.Customer, _ *models.CustomerNote) error {
 			_, err := w.svc.Counts(t.Context())
 			return err
 		}, "count the archived customers"},
+		{"balances", testsupport.Fault{Op: testsupport.Row, Table: "invoices"}, func(w *world, c, _ *models.Customer, _ *models.CustomerNote) error {
+			_, err := w.svc.Balances(t.Context(), []models.Customer{*c})
+			return err
+		}, "find what the customers owe"},
+		{"owed", testsupport.Fault{Op: testsupport.Row, Table: "invoices"}, func(w *world, _, _ *models.Customer, _ *models.CustomerNote) error {
+			_, err := w.svc.Owed(t.Context(), customers.ListOptions{})
+			return err
+		}, "find what the customers owe"},
 		{"in use: by currency", testsupport.Fault{Op: testsupport.Row, Table: "customers"}, func(w *world, _, _ *models.Customer, _ *models.CustomerNote) error {
 			_, err := w.svc.InUse(t.Context())
 			return err

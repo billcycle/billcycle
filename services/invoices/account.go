@@ -46,6 +46,10 @@ type Account struct {
 	// owed. A customer is billed in one currency, but one who chooses may
 	// have changed it since an invoice was sent, and nothing is converted.
 	Owed []Owed
+	// Late is what the overdue ones come to, and Billed what the invoices
+	// dated this year that are not void come to, in the same order, for
+	// admin's page of the customer.
+	Late, Billed []Owed
 	// Open are the open invoices, the soonest due first.
 	Open []models.Invoice
 	// NextDue is the soonest due day of the open invoices that is today or
@@ -100,8 +104,9 @@ func (s *Service) Account(ctx context.Context, c models.Customer) (*Account, err
 	zone := s.zone()
 	local := s.now().In(zone)
 	today := local.Format(time.DateOnly)
-	a := &Account{Today: today, Currency: c.Currency, Owed: []Owed{}, Open: []models.Invoice{}}
-	owed := map[string]int64{}
+	from, to, _ := s.period(WhenThisYear)
+	a := &Account{Today: today, Currency: c.Currency, Open: []models.Invoice{}}
+	owed, late, billed := map[string]int64{}, map[string]int64{}, map[string]int64{}
 	for _, inv := range invs {
 		if inv.Status == models.InvoiceVoid {
 			continue
@@ -110,6 +115,10 @@ func (s *Service) Account(ctx context.Context, c models.Customer) (*Account, err
 		owed[inv.Currency] += inv.Total
 		if inv.DueOn < today {
 			a.Overdue++
+			late[inv.Currency] += inv.Total
+		}
+		if inv.IssuedOn >= from && inv.IssuedOn <= to {
+			billed[inv.Currency] += inv.Total
 		}
 	}
 	a.Invoiced = len(a.Open) > 0
@@ -121,15 +130,24 @@ func (s *Service) Account(ctx context.Context, c models.Customer) (*Account, err
 	if a.Overdue < len(a.Open) {
 		a.NextDue = a.Open[a.Overdue].DueOn
 	}
-	if total, ok := owed[c.Currency]; ok {
-		a.Owed = append(a.Owed, Owed{Currency: c.Currency, Total: total})
-		delete(owed, c.Currency)
-	}
-	for _, cur := range slices.Sorted(maps.Keys(owed)) {
-		a.Owed = append(a.Owed, Owed{Currency: cur, Total: owed[cur]})
-	}
+	a.Owed, a.Late, a.Billed = inOrder(owed, c.Currency), inOrder(late, c.Currency), inOrder(billed, c.Currency)
 	a.History = history(invs, c.Currency, local.AddDate(-1, 0, 0).Format(time.DateOnly), today, zone)
 	return a, nil
+}
+
+// inOrder is sums, first's currency first and the rest by their codes; empty,
+// not nil, when there are none.
+func inOrder(sums map[string]int64, first string) []Owed {
+	out := make([]Owed, 0, len(sums))
+	if total, ok := sums[first]; ok {
+		out = append(out, Owed{Currency: first, Total: total})
+	}
+	for _, cur := range slices.Sorted(maps.Keys(sums)) {
+		if cur != first {
+			out = append(out, Owed{Currency: cur, Total: sums[cur]})
+		}
+	}
+	return out
 }
 
 // move is a change to a balance on a day.

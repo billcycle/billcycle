@@ -20,18 +20,22 @@ import (
 	custsvc "github.com/billcycle/billcycle/services/customers"
 )
 
-// getCustomers lists the customers. status is archived for the Archived tab,
-// or left out for the customers on the lists; q is found in the name, the
-// contact or the email; portal is visited, invited or never, how far their
-// contacts have come into the portal; sort is name (the default) or newest.
-// With the page come each tab's count.
+// getCustomers lists the customers, each with what they owe. status is
+// owing, overdue or archived for those tabs, or left out for the customers
+// on the lists; q is found in the name, the contact or the email; portal is
+// visited, invited or never, how far their contacts have come into the
+// portal; sort is name, balance or newest, left out for the tab's own (by
+// balance on Owing and Overdue, by name on the others). With the page come
+// each tab's count, what the customers on the lists owe, and what those the
+// list holds owe.
 func (h *Handler) getCustomers(c *gin.Context) {
 	limit, offset := response.PageParams(c)
 	ctx := c.Request.Context()
-	list, total, err := h.customers.List(ctx, custsvc.ListOptions{
+	o := custsvc.ListOptions{
 		Status: c.Query("status"), Query: c.Query("q"), Portal: c.Query("portal"), Sort: c.Query("sort"),
 		Limit: limit, Offset: offset,
-	})
+	}
+	list, total, err := h.customers.List(ctx, o)
 	if err != nil {
 		response.Fail(c, err)
 		return
@@ -41,12 +45,30 @@ func (h *Handler) getCustomers(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	items := make([]customerResponse, 0, len(list))
+	balances, err := h.customers.Balances(ctx, list)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	all, err := h.customers.Owed(ctx, custsvc.ListOptions{})
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	listed, err := h.customers.Owed(ctx, o)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	items := make([]listedResponse, 0, len(list))
 	for i := range list {
-		items = append(items, newCustomerResponse(&list[i]))
+		items = append(items, newListedResponse(&list[i], balances[list[i].ID]))
 	}
 	response.OK(c, customersResponse{
-		Page:   response.Page[customerResponse]{Items: items, Total: total, Limit: limit, Offset: offset},
-		Counts: countsResponse{All: counts.All, Archived: counts.Archived},
+		Page: response.Page[listedResponse]{Items: items, Total: total, Limit: limit, Offset: offset},
+		Counts: countsResponse{
+			All: counts.All, Owing: counts.Owing, Overdue: counts.Overdue, Archived: counts.Archived,
+		},
+		Owed: owedTotalsResponse{All: owedOf(all), Listed: owedOf(listed)},
 	})
 }
