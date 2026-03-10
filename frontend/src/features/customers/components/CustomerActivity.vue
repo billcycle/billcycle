@@ -2,43 +2,21 @@
 <script setup lang="ts">
 import { I18nT, useI18n } from "vue-i18n";
 
+import { entryTone } from "@/features/activity/composables/useEntryWords";
 import type { Entry } from "@/features/customers/api";
 import { dayAndTime, wallTime } from "@/utils/dates";
 import { money } from "@/utils/money";
 import { startSentence } from "@/utils/words";
 
 // What happened with a customer, newest first, as a line each with when under it: who did it, in bold for a member of
-// staff or BillCycle itself and plainly for the customer, and what they did. The dot beside an entry is green for one
-// that adds or brings back, amber for one that takes away or calls off a send, or a reminder after the due date, blue
-// for an invoice sent or scheduled to be, or a way into the portal sent to the contact, and red for one voided, which
-// cannot be undone, or a send that could not be made. A draft invoice is said by what it comes to, and a sent one by its
-// number; each by what it is for when it says. A send later is said by when it goes, as a day and a time where the
-// business is; an invitation or a sign-in link by the address it went to.
+// staff or BillCycle itself and plainly for the customer, and what they did, with a dot coloured as every timeline of
+// entries colours it (entryTone). A draft invoice is said by what it comes to, and a sent one by its number; each by
+// what it is for when it says. A send later is said by when it goes, as a day and a time where the business is; an
+// invitation or a sign-in link by the address it went to.
 defineProps<{ entries: Entry[] }>();
 const { t, te, locale } = useI18n();
 
-const TONES: Record<string, string> = {
-  "customers.added": "ok",
-  "customers.restored": "ok",
-  "customers.archived": "warn",
-  "invoices.draft_deleted": "warn",
-  "invoices.sent": "accent",
-  "invoices.sent_again": "accent",
-  "invoices.voided": "danger",
-  "invoices.scheduled": "accent",
-  "invoices.unscheduled": "warn",
-  "invoices.not_sent": "danger",
-  "portal.invited": "accent",
-  "portal.link_sent": "accent",
-  // Amber, as the strip staff look through is: somebody saw the customer's portal who is not the customer.
-  "portal.viewed": "warn",
-};
-
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
-
-// tone is an entry's dot, by its action; a reminder's is amber once the invoice was overdue, as on its History card.
-const tone = (e: Entry): string =>
-  e.action === "invoices.reminded" ? (e.details.step === "after" ? "warn" : "") : (TONES[e.action] ?? "");
 
 // fields are the fields a change names, in the words' order of them: "name, address and terms".
 function fields(e: Entry): string {
@@ -78,7 +56,7 @@ function keypath(e: Entry): string {
 
 <template>
   <ul class="bc-tl">
-    <li v-for="e in entries" :key="e.id" :class="tone(e)">
+    <li v-for="e in entries" :key="e.id" :class="entryTone(e)">
       <I18nT :keypath="keypath(e)" scope="global">
         <template #who>
           <template v-if="e.actor_kind === 'customer'">{{ e.actor_name }}</template>

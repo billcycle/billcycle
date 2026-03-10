@@ -212,3 +212,54 @@ func TestReadingEmailsWhenTheDatabaseFails(t *testing.T) {
 	}
 	expect(t, a.do(request{method: http.MethodGet, path: one, cookie: sam}), http.StatusOK, "")
 }
+
+// The rail counts the failures nobody has dealt with, for whoever may read
+// the emails, and is asked of every page: a count, and nothing else.
+func TestCountingFailedEmails(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+	a.member("kim", "Kim Novak", models.RoleViewer, kimPassword)
+	a.member("pat", "Pat Lee", models.RoleStaff, patPassword)
+	sam := a.signIn("sortiz", samPassword, computerUA)
+	count := func(cookie *http.Cookie) int64 {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/emails/failed", cookie: cookie})
+		expect(t, rec, http.StatusOK, "")
+		return decode[struct {
+			Count int64 `json:"count"`
+		}](t, rec).Count
+	}
+	if n := count(sam); n != 0 {
+		t.Fatalf("with no email: %d failed", n)
+	}
+
+	// Two failures, one of them dealt with, and an email that went.
+	now := time.Now().UTC().Truncate(time.Second)
+	rows := []models.Email{
+		{ToAddress: "lee@ironbridge.example", Status: models.EmailFailed, LastError: "550 5.1.1 No such user"},
+		{ToAddress: "ana@harborpine.example", Status: models.EmailFailed, LastError: "550 5.1.1 No such user",
+			HandledAt: &now, HandledBy: "Sam Ortiz"},
+		{ToAddress: "sam@fjord.example", Status: models.EmailSent, SentAt: &now},
+	}
+	for i := range rows {
+		rows[i].Template, rows[i].Language, rows[i].Subject = "password_reset", "en", "Reset your password"
+		rows[i].Attempts, rows[i].CreatedAt, rows[i].UpdatedAt = 1, now, now
+		if err := a.db.Create(&rows[i]).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := count(sam); n != 1 {
+		t.Fatalf("with one failure not dealt with: %d failed", n)
+	}
+
+	// A Viewer reads the records, and so the count; Staff do not.
+	if n := count(a.signIn("kim", kimPassword, computerUA)); n != 1 {
+		t.Fatalf("for a Viewer: %d failed", n)
+	}
+	expect(t, a.do(request{method: http.MethodGet, path: "/api/v1/admin/emails/failed",
+		cookie: a.signIn("pat", patPassword, computerUA)}), http.StatusForbidden, "forbidden")
+
+	// A database that fails answers 500, not a count of none.
+	testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Row, Table: "emails"})
+	failed(t, a.do(request{method: http.MethodGet, path: "/api/v1/admin/emails/failed", cookie: sam}))
+}

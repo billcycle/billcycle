@@ -2,7 +2,7 @@
 import { expect, request, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
 
 import { newEmail, resetLink } from "./mail";
-import { ADDRESS, ADMIN } from "./server";
+import { ADDRESS, ADMIN, home } from "./server";
 
 // Staff signing in to admin, the lock that five wrong passwords set, a person added to the team choosing their first
 // password, a temporary password that works once, and a forgotten password chosen again with a link sent by email,
@@ -120,7 +120,7 @@ test("a wrong password says so, and the fifth in a row locks the account until a
   // Their own password signs them in again.
   await page.reload();
   await signIn(page, person.username, theirs);
-  await expect(page.getByRole("heading", { level: 1, name: "Welcome to BillCycle" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: home("Sky") })).toBeVisible();
 });
 
 test("an Admin adds a person, who signs in with the temporary password and chooses their own", async ({
@@ -165,7 +165,7 @@ test("an Admin adds a person, who signs in with the temporary password and choos
   await expect(them.getByText("Strong")).toBeVisible();
   await them.getByLabel("Type it again").fill(chosen);
   await them.getByRole("button", { name: "Save and go on" }).click();
-  await expect(them.getByRole("heading", { level: 1, name: "Welcome to BillCycle" })).toBeVisible();
+  await expect(them.getByRole("heading", { level: 1, name: home("Jules") })).toBeVisible();
   await them.context().close();
 
   // The team says they have signed in.
@@ -243,7 +243,7 @@ test("Forgot your password? emails a link, which chooses a new password once and
   await expect(page.getByLabel("Username")).toHaveValue(person.username);
   await page.getByLabel("Password", { exact: true }).fill(chosen);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Welcome to BillCycle" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: home("Quinn") })).toBeVisible();
 
   // The link works once, and the session that was signed in with the old password is over.
   await page.goto(link);

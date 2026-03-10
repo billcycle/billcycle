@@ -17,13 +17,79 @@ export interface Setup {
   team: number;
 }
 
+// Sum is what some invoices come to, in the currency's minor units, and how many there are (sumResponse).
+export interface Sum {
+  total: number;
+  count: number;
+}
+
+// Other is what is owed and overdue, and was billed this year, in a currency other than the business's, which the
+// figures leave out rather than convert (otherResponse).
+export interface Other {
+  currency: string;
+  outstanding: number;
+  overdue: number;
+  billed: number;
+}
+
+// Figures are what the page adds up in the business's currency (figuresResponse): what the open invoices come to, and
+// those overdue, with how many days the oldest is late; what each month of this year billed, January first; what is
+// owed by how long past its due date, not yet due first and over 90 days last; and the other currencies, apart.
+export interface Figures {
+  outstanding: Sum;
+  overdue: Sum;
+  oldest_days: number;
+  by_month: number[];
+  aging: Sum[];
+  others: Other[];
+}
+
+// Customer is whose an invoice is, by the slug their page is at.
+export interface Customer {
+  slug: string;
+  name: string;
+}
+
+// FarOverdue is an invoice more than 30 days overdue: how many days, and how many reminders it has had
+// (farOverdueResponse).
+export interface FarOverdue {
+  number: string;
+  customer: Customer;
+  currency: string;
+  total: number;
+  due_on: string;
+  days: number;
+  reminders: number;
+}
+
+// NotSent is a draft whose scheduled send could not be made, when it was to go, and why (notSentResponse).
+export interface NotSent {
+  invoice_id: number;
+  customer: Customer;
+  problem: string;
+  failed_at: string;
+}
+
+// Attention is what needs somebody among the invoices (attentionResponse): those far overdue, the longest overdue
+// first, five at most, with how many more there are; and the scheduled sends that could not be made.
+export interface Attention {
+  overdue: FarOverdue[];
+  more_overdue: number;
+  not_sent: NotSent[];
+}
+
 // Home is what the home page shows (homeResponse): the business's name, the currency its figures are in, its time
-// zone, and how far setup has come.
+// zone, how far setup has come, and today where the business is. Until an invoice has gone out (billed) it is the first
+// day, with nothing added up and nothing needing anybody.
 export interface Home {
   business_name: string;
   currency: string;
   time_zone: string;
   setup: Setup;
+  today: string;
+  billed: boolean;
+  figures: Figures;
+  attention: Attention;
 }
 
 export function getHome(): Promise<Home> {

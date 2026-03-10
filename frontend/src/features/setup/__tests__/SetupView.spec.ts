@@ -3,6 +3,7 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
+import { firstDay } from "@/__tests__/home";
 import { json, sam } from "@/__tests__/staff";
 import type { Home } from "@/features/home/api";
 import type { MailTest, Setting, Settings } from "@/features/settings/api";
@@ -118,6 +119,7 @@ const home = (setup: Partial<Home["setup"]> = {}): Home => ({
   currency: "USD",
   time_zone: "America/New_York",
   setup: { business: true, mail: true, from: "billing@harborpine.example", tested: true, team: 1, ...setup },
+  ...firstDay(),
 });
 
 const Blank = { template: "<p>page</p>" };

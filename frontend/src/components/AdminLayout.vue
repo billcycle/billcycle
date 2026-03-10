@@ -13,6 +13,7 @@ import StaffAvatar from "@/components/StaffAvatar.vue";
 import ThemeChoice from "@/components/ThemeChoice.vue";
 import { useMakes } from "@/composables/useMakes";
 import { useAdminSessionStore } from "@/stores/adminSession";
+import { useFailedEmailsStore } from "@/stores/failedEmails";
 import { useOverdueStore } from "@/stores/overdue";
 import { useTitleStore } from "@/stores/title";
 
@@ -113,6 +114,19 @@ watch(
   (may) => {
     if (may) {
       void overdue.load();
+    }
+  },
+  { immediate: true },
+);
+
+// How many emails failed that nobody has dealt with, which the rail counts beside Emails: asked for in the same way, as
+// soon as the session says the role may read the emails.
+const failedEmails = useFailedEmailsStore();
+watch(
+  () => session.can("records.read"),
+  (may) => {
+    if (may) {
+      void failedEmails.load();
     }
   },
   { immediate: true },

@@ -26,6 +26,7 @@ import EmailStatus from "@/features/emails/components/EmailStatus.vue";
 import EmailTable from "@/features/emails/components/EmailTable.vue";
 import ResendModal from "@/features/emails/components/ResendModal.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
+import { useFailedEmailsStore } from "@/stores/failedEmails";
 import { useToastsStore } from "@/stores/toasts";
 import { shortDay } from "@/utils/dates";
 
@@ -107,6 +108,14 @@ function filter(): Filter {
 }
 const list = useLoad(() => getEmails(filter()));
 const page = computed(() => list.data.value);
+// Each page read counts the failures nobody has dealt with, as the rail does, so what it counted is the rail's too: a
+// failure sent again or marked handled leaves the rail as it leaves Failed.
+const failedEmails = useFailedEmailsStore();
+watch(page, (p) => {
+  if (p) {
+    failedEmails.heard(p.counts.failed);
+  }
+});
 onMounted(() => void list.load());
 // A new tab or filter starts at the first page, which is read once, whether or not the page changed.
 watch([status, searched, kind, when], () => {

@@ -14,8 +14,11 @@
 package v1_test
 
 import (
+	"fmt"
 	"net/http"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/models"
@@ -33,6 +36,45 @@ type homeBody struct {
 		Tested   bool   `json:"tested"`
 		Team     int    `json:"team"`
 	} `json:"setup"`
+	Today   string `json:"today"`
+	Billed  bool   `json:"billed"`
+	Figures struct {
+		Outstanding countedBody   `json:"outstanding"`
+		Overdue     countedBody   `json:"overdue"`
+		OldestDays  int           `json:"oldest_days"`
+		ByMonth     []int64       `json:"by_month"`
+		Aging       []countedBody `json:"aging"`
+		Others      []struct {
+			Currency    string `json:"currency"`
+			Outstanding int64  `json:"outstanding"`
+			Overdue     int64  `json:"overdue"`
+			Billed      int64  `json:"billed"`
+		} `json:"others"`
+	} `json:"figures"`
+	Attention struct {
+		Overdue []struct {
+			Number    string    `json:"number"`
+			Customer  namedBody `json:"customer"`
+			Currency  string    `json:"currency"`
+			Total     int64     `json:"total"`
+			DueOn     string    `json:"due_on"`
+			Days      int       `json:"days"`
+			Reminders int       `json:"reminders"`
+		} `json:"overdue"`
+		MoreOverdue int `json:"more_overdue"`
+		NotSent     []struct {
+			InvoiceID uint64    `json:"invoice_id"`
+			Customer  namedBody `json:"customer"`
+			Problem   string    `json:"problem"`
+			FailedAt  time.Time `json:"failed_at"`
+		} `json:"not_sent"`
+	} `json:"attention"`
+}
+
+// countedBody is a sum of invoices and how many there are.
+type countedBody struct {
+	Total int64 `json:"total"`
+	Count int   `json:"count"`
 }
 
 // Home says how far setting BillCycle up has come, each step done as it is
@@ -86,12 +128,93 @@ func TestHome(t *testing.T) {
 	}
 }
 
+// Once an invoice has gone, home adds up what is owed and what was billed
+// this year in the business's currency, any other counted apart, and lists
+// what needs somebody: an invoice far overdue, with the reminders it was
+// sent, and a scheduled send that could not be made.
+func TestHomeOnANormalDay(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	home := func() homeBody {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/home", cookie: sam})
+		expect(t, rec, http.StatusOK, "")
+		return decode[homeBody](t, rec)
+	}
+	today := time.Now().UTC()
+
+	// Before anything is sent it is the first day: nothing is added up, and
+	// the lists are empty rather than missing.
+	h := home()
+	if f := h.Figures; h.Billed || h.Today != today.Format(time.DateOnly) || f.Outstanding != (countedBody{}) ||
+		len(f.ByMonth) != 12 || len(f.Aging) != 5 || f.Others == nil ||
+		h.Attention.Overdue == nil || h.Attention.NotSent == nil {
+		t.Fatalf("before anything is sent: %+v", h)
+	}
+
+	// An invoice due in its fifteen days; one long overdue and reminded
+	// once; and one in another currency, which a customer who chose it
+	// would have. That is written in here, as how it came to be is not
+	// what is tested.
+	due, late, cad := sentDraft(t, a, sam), sentDraft(t, a, sam), sentDraft(t, a, sam)
+	lateOn := today.AddDate(0, 0, -45).Format(time.DateOnly)
+	if err := a.db.Model(&models.Invoice{}).Where("id = ?", late.ID).Update("due_on", lateOn).Error; err != nil {
+		t.Fatal(err)
+	}
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/invoices/" + late.Number + "/reminders",
+		cookie: sam}), http.StatusOK, "")
+	if err := a.db.Model(&models.Invoice{}).Where("id = ?", cad.ID).Update("currency", "CAD").Error; err != nil {
+		t.Fatal(err)
+	}
+
+	// A draft scheduled to go, whose send could not be made when it fell
+	// due, as the worker would have found it.
+	draft := decode[draftBody](t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/invoices", cookie: sam,
+		body: redesignBody("kestrel-law")}))
+	expect(t, a.do(request{method: http.MethodPost, path: fmt.Sprintf("/api/v1/admin/invoices/drafts/%d/schedule", draft.ID),
+		cookie: sam, body: scheduleBody(today.AddDate(0, 0, 1).Format(time.DateOnly)+"T08:00",
+			fmt.Sprintf("INV-%s-0004", today.Format("2006")), "billing@kestrel.example")}), http.StatusOK, "")
+	failedAt := time.Now().UTC().Truncate(time.Second)
+	problem := "Kestrel Law is archived, so nothing is sent to them."
+	if err := a.db.Model(&models.ScheduledSend{}).Where("invoice_id = ?", draft.ID).
+		Updates(map[string]any{"failed_at": failedAt, "problem": problem}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	h = home()
+	f := h.Figures
+	byMonth := make([]int64, 12)
+	byMonth[today.Month()-1] = due.Total + late.Total
+	if !h.Billed || f.Outstanding != (countedBody{due.Total + late.Total, 2}) || f.Overdue != (countedBody{late.Total, 1}) ||
+		f.OldestDays != 45 || !slices.Equal(f.ByMonth, byMonth) ||
+		!slices.Equal(f.Aging, []countedBody{{due.Total, 1}, {}, {late.Total, 1}, {}, {}}) ||
+		len(f.Others) != 1 || f.Others[0].Currency != "CAD" || f.Others[0].Outstanding != cad.Total ||
+		f.Others[0].Overdue != 0 || f.Others[0].Billed != cad.Total {
+		t.Fatalf("figures: %+v", f)
+	}
+	kestrel := namedBody{Slug: "kestrel-law", Name: "Kestrel Law"}
+	if o := h.Attention.Overdue; len(o) != 1 || o[0].Number != late.Number || o[0].Customer != kestrel ||
+		o[0].Currency != "USD" || o[0].Total != late.Total || o[0].DueOn != lateOn || o[0].Days != 45 ||
+		o[0].Reminders != 1 || h.Attention.MoreOverdue != 0 {
+		t.Fatalf("far overdue: %+v", h.Attention)
+	}
+	if n := h.Attention.NotSent; len(n) != 1 || n[0].InvoiceID != draft.ID || n[0].Customer != kestrel ||
+		n[0].Problem != problem || !n[0].FailedAt.Equal(failedAt) {
+		t.Fatalf("not sent: %+v", h.Attention)
+	}
+}
+
 // Home is read whole or not at all: a database that fails answers 500 rather
-// than a page that says less has been done than has.
+// than a page that says less has been done, or is owed, than has or is.
 func TestHomeWhenTheDatabaseFails(t *testing.T) {
 	a := newAPI(t, "http://localhost:8080")
-	a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
-	sam := a.signIn("sortiz", samPassword, computerUA)
+	sam := billing(t, a)
+	// An invoice far overdue, so that every question home asks is asked.
+	late := sentDraft(t, a, sam)
+	if err := a.db.Model(&models.Invoice{}).Where("id = ?", late.ID).
+		Update("due_on", time.Now().UTC().AddDate(0, 0, -45).Format(time.DateOnly)).Error; err != nil {
+		t.Fatal(err)
+	}
 	tests := []struct {
 		name  string
 		fault testsupport.Fault
@@ -100,6 +223,14 @@ func TestHomeWhenTheDatabaseFails(t *testing.T) {
 		// The session check's own read of staff comes first, and is let
 		// through.
 		{"the team", testsupport.Fault{Op: testsupport.Query, Table: "staff", After: 1}},
+		// Whether anything was sent is a statement of the query kind; what
+		// is owed and what was billed are read with the customer joined, of
+		// the row kind, as are the sends not made and the reminders counted.
+		{"whether an invoice was sent", testsupport.Fault{Op: testsupport.Query, Table: "invoices"}},
+		{"the invoices owed", testsupport.Fault{Op: testsupport.Row, Table: "invoices"}},
+		{"the invoices billed", testsupport.Fault{Op: testsupport.Row, Table: "invoices", After: 1}},
+		{"the sends not made", testsupport.Fault{Op: testsupport.Row, Table: "scheduled_sends"}},
+		{"the reminders sent", testsupport.Fault{Op: testsupport.Row, Table: "activity"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

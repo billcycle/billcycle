@@ -233,7 +233,7 @@ describe("what happened with a customer", () => {
           entry(5, "customers.restored"),
           entry(4, "customers.archived"),
           entry(3, "customers.portal_signed_in", { actor_kind: "customer", actor_name: "Dana Whitfield" }),
-          entry(2, "staff.added", { actor_kind: "system", actor_name: "BillCycle" }),
+          entry(2, "customers.merged", { actor_kind: "system", actor_name: "BillCycle" }),
           entry(1, "customers.added"),
         ],
       },
@@ -247,7 +247,7 @@ describe("what happened with a customer", () => {
       "Sam Ortiz brought the customer back",
       "Sam Ortiz archived the customer",
       "Dana Whitfield: customers.portal_signed_in",
-      "BillCycle: staff.added",
+      "BillCycle: customers.merged",
       "Sam Ortiz added the customer",
     ]);
     expect(items[0]!.find("b").text()).toBe("Sam Ortiz");

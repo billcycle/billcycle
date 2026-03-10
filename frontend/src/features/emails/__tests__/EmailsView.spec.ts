@@ -9,6 +9,7 @@ import type { ComingUp, Email, EmailPage, EmailRecord } from "@/features/emails/
 import ResendModal from "@/features/emails/components/ResendModal.vue";
 import EmailsView from "@/features/emails/EmailsView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
+import { useFailedEmailsStore } from "@/stores/failedEmails";
 import { useToastsStore } from "@/stores/toasts";
 
 // The tests run at 5 PM on Dec 7 wherever they run, so that the times read the same in every time zone: today and
@@ -1035,10 +1036,13 @@ describe("Failures", () => {
       },
     );
     const w = await open("/emails?status=failed&email=8", resender);
+    // The rail counts what the page counted.
+    expect(useFailedEmailsStore().count).toBe(2);
     const listed = lists().length;
     action("Mark as handled").click();
     await flushPromises();
     expect(toasts()).toEqual([["success", "Marked as handled."]]);
+    expect(useFailedEmailsStore().count).toBe(1);
     expect(panel().querySelector(".offcanvas-body > .d-flex.mb-4")).toBeNull();
     expect(record()).toContainEqual(["Handled", "Marked as handled by Sam Ortiz, today, 5:00 PM"]);
     expect(lists()).toHaveLength(listed + 1);

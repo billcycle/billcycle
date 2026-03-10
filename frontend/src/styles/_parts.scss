@@ -106,6 +106,13 @@
   color: var(--bs-secondary-color);
   font-size: 0.8125rem;
 }
+.bc-kpi.danger .val {
+  color: var(--bc-danger);
+}
+// A tile that opens the list it counts shades as a row that opens something does.
+.card.bc-kpi-link:hover {
+  --bs-card-bg: var(--bs-tertiary-bg);
+}
 
 // ---- small things
 // Two helpers Bootstrap leaves out: a flex child that may shrink below its content, and one that keeps its size.
@@ -727,6 +734,42 @@
 }
 .bc-chart .pulse {
   stroke: var(--bc-icon-pulse);
+}
+// Bars (BarsChart), in the drawing's colour for what was billed.
+.bc-chart .s2 {
+  fill: var(--bc-accent-track);
+}
+// What a chart's colours stand for, over it.
+.bc-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  color: var(--bs-secondary-color);
+  font-size: 0.8125rem;
+}
+.bc-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.bc-legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--c);
+}
+// Parts of a whole side by side in one bar, each as wide as its share, as the home page shows what is owed by age.
+.bc-stackbar {
+  display: flex;
+  gap: 2px;
+  height: 14px;
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--bc-subtle);
+}
+.bc-stackbar > span {
+  background: var(--c);
 }
 
 // ---- the search box: the drawing's box over the page, in Bootstrap's modal, 640px wide at most and 72px from the top,

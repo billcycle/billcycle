@@ -8,6 +8,7 @@ import BaseLogo from "@/components/BaseLogo.vue";
 import { app } from "@/content/app";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useBusinessStore } from "@/stores/business";
+import { useFailedEmailsStore } from "@/stores/failedEmails";
 import { useOverdueStore } from "@/stores/overdue";
 
 // Admin's ink rail: the logo, the places, and at its foot Settings and Open the portal, which opens the portal's front
@@ -17,9 +18,9 @@ import { useOverdueStore } from "@/stores/overdue";
 //
 // A place is here once its page is built, and only for a role that may open it: Home, above every group, for every
 // role; Customers and Invoices, the first of Billing; Products, the last of Work; Emails and Activity, the first and
-// last of Records. The rest of the drawing's places join as their pages do, and Emails' count of failures with Home's
-// Needs attention. Beside Invoices is how many are overdue, in red, while any are, as the frame last asked
-// (AdminLayout). The place one is on is marked for a screen reader (aria-current) and drawn with the mark's pulse
+// last of Records. The rest of the drawing's places join as their pages do. Beside Invoices is how many are overdue,
+// and beside Emails how many failed that nobody has dealt with, each in red while any are, as the frame last asked
+// (AdminLayout) or a page last counted. The place one is on is marked for a screen reader (aria-current) and drawn with the mark's pulse
 // beside it.
 //
 // Under Settings, in small grey type, which BillCycle this is and whose, as the drawing has it: what somebody asking for
@@ -40,6 +41,7 @@ const business = useBusinessStore();
 onMounted(() => void business.load());
 
 const overdue = useOverdueStore();
+const failedEmails = useFailedEmailsStore();
 const product = computed(() => {
   const facts = business.facts;
   if (!facts) {
@@ -97,6 +99,13 @@ const product = computed(() => {
               @click="navigate"
             >
               <i class="bi bi-envelope" aria-hidden="true"></i><span>{{ t("admin.emails") }}</span>
+              <span
+                v-if="failedEmails.count > 0"
+                class="bc-count danger"
+                :title="t('admin.notDelivered', { n: failedEmails.count })"
+                ><span aria-hidden="true">{{ failedEmails.count }}</span
+                ><span class="visually-hidden">{{ t("admin.notDelivered", { n: failedEmails.count }) }}</span></span
+              >
             </a>
           </RouterLink>
           <RouterLink v-slot="{ href, navigate }" :to="{ name: 'admin-activity' }" custom>
