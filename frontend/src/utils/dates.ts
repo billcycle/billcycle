@@ -97,6 +97,13 @@ export function monthAndYear(day: string): string {
   return new Intl.DateTimeFormat(locale(), { month: "short", year: "numeric" }).format(new Date(year!, month! - 1, 1));
 }
 
+// monthName is the month a day the server sends as a date alone falls in, written out ("December"), or short, as a
+// chart's axis writes it ("Dec"). Like monthAndYear, it is read as it is written.
+export function monthName(day: string, width: "long" | "short" = "long"): string {
+  const [year, month] = day.split("-").map(Number);
+  return new Intl.DateTimeFormat(locale(), { month: width }).format(new Date(year!, month! - 1, 1));
+}
+
 // calendarDay is a day the server sends as a date alone ("2027-01-01"), as the pages write a day: "Jan 1", with the
 // year when it is not this year's: "Jan 1, 2027". Like monthAndYear, it is read as it is written.
 export function calendarDay(day: string, now = new Date()): string {
@@ -130,6 +137,15 @@ export function addDays(day: string, n: number): string {
 export function longDay(day: string): string {
   const [year, month, date] = day.split("-").map(Number);
   return new Intl.DateTimeFormat(locale(), { month: "long", day: "numeric", year: "numeric" }).format(
+    new Date(year!, month! - 1, date!),
+  );
+}
+
+// dayInFull is a day the server sends as a date alone, written out in full, as the home page dates itself: "Wednesday,
+// December 9, 2026". Like longDay, it is read as it is written.
+export function dayInFull(day: string): string {
+  const [year, month, date] = day.split("-").map(Number);
+  return new Intl.DateTimeFormat(locale(), { weekday: "long", month: "long", day: "numeric", year: "numeric" }).format(
     new Date(year!, month! - 1, date!),
   );
 }

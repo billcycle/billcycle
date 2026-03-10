@@ -7,6 +7,7 @@ import {
   dayAndTime,
   dayAndYear,
   dayHeading,
+  dayInFull,
   daysApart,
   fromToday,
   fullDay,
@@ -15,6 +16,7 @@ import {
   localTime,
   mailDate,
   monthAndYear,
+  monthName,
   shortDay,
   timeOfDay,
   wallMailDate,
@@ -48,6 +50,17 @@ describe("times as the pages write them", () => {
     expect(calendarDay("2026-12-20", now)).toBe("Dec 20");
     expect(calendarDay("2027-01-01", now)).toBe("Jan 1, 2027");
     expect(calendarDay("2025-12-31", now)).toBe("Dec 31, 2025");
+  });
+
+  it("name the month a day the server sends as a date alone falls in, in full or short", () => {
+    expect(monthName("2026-12-09")).toBe("December");
+    expect(monthName("2026-01-01", "short")).toBe("Jan");
+    expect(monthName("2026-05-31", "short")).toBe("May");
+  });
+
+  it("write a day the server sends as a date alone in full, as the home page dates itself", () => {
+    expect(dayInFull("2026-12-09")).toBe("Wednesday, December 9, 2026");
+    expect(dayInFull("2027-01-01")).toBe("Friday, January 1, 2027");
   });
 
   it("say a day the server sends as a date alone with its year, this year's too", () => {

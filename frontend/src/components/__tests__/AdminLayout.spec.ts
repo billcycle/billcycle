@@ -398,6 +398,37 @@ describe("admin's rail", () => {
     expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith("/admin/invoices/overdue"))).toBe(false);
   });
 
+  it("counts beside Emails the failures nobody has dealt with, asked for once for a role that reads the records", async () => {
+    const failedAsked = () => fetchMock.mock.calls.filter(([u]) => String(u).endsWith("/admin/emails/failed"));
+    fetchMock.mockImplementation((input) => {
+      const url = String(input);
+      return Promise.resolve(
+        url.endsWith("/admin/emails/failed")
+          ? json({ count: 3 })
+          : url.endsWith("/admin/invoices/overdue")
+            ? json({ count: 0 })
+            : json({ name: "", email: "", phone: "", version: "" }),
+      );
+    });
+    await open("/", viewer);
+    expect(failedAsked()).toHaveLength(1);
+    // Both rails say it, and the count beside Invoices stays away while nothing is overdue.
+    const counts = wrapper!.findAll('a.bc-rail-link[href="/emails"]').map((a) => a.get(".bc-count"));
+    expect(counts).toHaveLength(2);
+    const count = counts[0]!;
+    expect(count.classes()).toContain("danger");
+    expect(count.attributes("title")).toBe("3 not delivered");
+    expect(count.get('[aria-hidden="true"]').text()).toBe("3");
+    expect(count.get(".visually-hidden").text()).toBe("3 not delivered");
+    expect(wrapper!.find('a.bc-rail-link[href="/invoices"] .bc-count').exists()).toBe(false);
+
+    // Staff read no records, so the count is not asked for, and Emails is not in their rail.
+    wrapper!.unmount();
+    fetchMock.mockClear();
+    await open("/", staff);
+    expect(failedAsked()).toHaveLength(0);
+  });
+
   it("has neither for somebody who may see no customers and no records", async () => {
     await open("/", { ...sam, permissions: [] });
     expect(wrapper!.findAll(".bc-admin-rail .bc-rail-group")).toHaveLength(0);

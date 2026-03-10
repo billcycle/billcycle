@@ -40,6 +40,43 @@ const TEAM = new Set([
   "staff.reset_sent",
 ]);
 
+// The colour of an entry's dot where entries are a timeline (a customer's Activity card, the home page's): green for
+// one that adds, brings back or turns on; amber for one that takes away, turns off or calls off a send, somebody seeing
+// a customer's portal who is not the customer, or a reminder after the due date; blue for a sign-in, an invoice sent or
+// scheduled to be, or a way into the portal sent to the contact; and red for an invoice voided, which cannot be undone,
+// or a send that could not be made. Anything else has no colour.
+const TONES: Record<string, string> = {
+  "customers.added": "ok",
+  "customers.restored": "ok",
+  "customers.archived": "warn",
+  "products.added": "ok",
+  "products.restored": "ok",
+  "products.archived": "warn",
+  "staff.added": "ok",
+  "staff.turned_on": "ok",
+  "staff.turned_off": "warn",
+  "staff.signed_in": "accent",
+  "invoices.draft_deleted": "warn",
+  "invoices.sent": "accent",
+  "invoices.sent_again": "accent",
+  "invoices.voided": "danger",
+  "invoices.scheduled": "accent",
+  "invoices.unscheduled": "warn",
+  "invoices.not_sent": "danger",
+  "portal.invited": "accent",
+  "portal.link_sent": "accent",
+  "portal.viewed": "warn",
+};
+
+// entryTone is the colour of an entry's dot, by its action; a reminder's is amber once the invoice was overdue, as on
+// the invoice's History card.
+export function entryTone(e: { action: string; details: Record<string, unknown> }): string {
+  if (e.action === "invoices.reminded") {
+    return e.details.step === "after" ? "warn" : "";
+  }
+  return TONES[e.action] ?? "";
+}
+
 // What an entry's details hold is whatever its action recorded, so each is read for the type it should be, and taken
 // as missing when it is not.
 const text = (v: unknown): string => (typeof v === "string" ? v : "");

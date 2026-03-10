@@ -97,8 +97,9 @@ export const en = {
     records: "Records",
     emails: "Emails",
     activity: "Activity",
-    // The count beside Invoices, as a screen reader hears it: "3 overdue".
+    // The count beside Invoices, as a screen reader hears it: "3 overdue"; and beside Emails: "2 not delivered".
     overdue: "{n} overdue",
+    notDelivered: "{n} not delivered",
     // The bar's New button, and its menu of what can be made, each with the key that makes it while the menu is open.
     new: "New",
     create: "Create",
@@ -576,6 +577,10 @@ export const en = {
   steps: {
     done: ", done",
   },
+  // Charts: what a bar says when it is pointed at, "Dec: Billed $4,000.00".
+  charts: {
+    bar: "{at}: {name} {amount}",
+  },
   // Setting BillCycle up on its first start: the first Admin, the business and sending mail, then what was set.
   setup: {
     title: "Set up BillCycle",
@@ -672,9 +677,11 @@ export const en = {
 
   // ---- admin's home, on the first day: what is left to set up, the figures at nothing, and how each card fills
   home: {
-    // The tab's title and the bar's; the page's own heading is the welcome.
+    // The tab's title and the bar's; the page's own heading is the welcome on the first day, and once anything has been
+    // billed, a hello to whoever is signed in, by their first name.
     title: "Home",
     welcome: "Welcome to BillCycle",
+    hello: "Hello, {name}",
     // Under the heading while setup is left to do, with the business's name once it has one.
     subSetup: "{name} · set up in a few minutes",
     subSetupNoName: "Set up in a few minutes",
@@ -715,6 +722,52 @@ export const en = {
     attention: "Needs attention",
     attentionNone: "Nothing needs you",
     attentionEmpty: "Failed charges, overdue invoices and bounced emails land here.",
+    // Under the figures once anything has been billed: "12 open invoices", "4 invoices, oldest 64 days"; and a line for
+    // each other currency a figure leaves out, as it is never converted: "+ CA$1,200.00".
+    openInvoices: "No open invoices | {n} open invoice | {n} open invoices",
+    overdueSub: "{invoices}, oldest {days}",
+    invoices: "{n} invoices | {n} invoice | {n} invoices",
+    days: "{n} days | {n} day | {n} days",
+    plus: "+ {amount}",
+    // What each month of this year billed: "2026, by month · December so far", with "In US dollars" while anything is
+    // owed or was billed in another currency, which the figures leave out.
+    billedCard: "Billed",
+    byMonth: "{year}, by month · {month} so far",
+    inCurrency: "In {currency}",
+    billedLabel: "Billed by month, {year}",
+    // What is owed by how long past its due date: "$61,212.50 in 15 invoices".
+    aging: "Outstanding by age",
+    agingSub: "{amount} in {invoices}",
+    ages: {
+      notDue: "Not yet due",
+      days30: "1–30 days",
+      days60: "31–60 days",
+      days90: "61–90 days",
+      over90: "Over 90 days",
+    },
+    // A part of the bar, pointed at: "31–60 days: $4,400.00".
+    ageTitle: "{age}: {amount}",
+    // Needs attention once anything has been billed: an invoice more than 30 days overdue, a scheduled send that could
+    // not be made, an email that failed, each with the one button that deals with it, five of each kind and a line for
+    // the rest; and when there is nothing, what was looked at.
+    attentionClear: "Nothing needs you today",
+    attentionClearAll: "Nothing far overdue, and every email delivered.",
+    attentionClearInvoices: "Nothing is far overdue.",
+    farOverdue: "{customer} is {days} days overdue",
+    farOverdueDetail: "{number} · {amount} · {reminders}",
+    reminders: "no reminders sent | {n} reminder sent | {n} reminders sent",
+    moreOverdue: "{n} more invoices far overdue | {n} more invoice far overdue | {n} more invoices far overdue",
+    notSent: "{customer}'s invoice was not sent as scheduled",
+    moreNotSent: "{n} more not sent as scheduled",
+    emailFailed: "{kind} could not be delivered",
+    moreEmails: "{n} more emails not delivered | {n} more email not delivered | {n} more emails not delivered",
+    open: "Open",
+    fix: "Fix",
+    seeAll: "See all",
+    // The latest entries on Activity, for whoever may read it.
+    activity: "Activity",
+    allActivity: "All activity",
+    activityNone: "Nothing has happened yet.",
   },
 
   // ---- customers: the list, one customer's page, and the form that adds or changes one

@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: Apache-2.0
+// The home page's answers, as tests give them: the first day, with nothing billed, and a normal day at Harbor & Pine
+// Dental, Wednesday, December 9, 2026.
+import type { Attention, Figures, Home } from "@/features/home/api";
+
+const none = () => ({ total: 0, count: 0 });
+
+// firstDay is what the home page's answer adds to the business and its setup before an invoice has gone out.
+export function firstDay(): Pick<Home, "today" | "billed" | "figures" | "attention"> {
+  return {
+    today: "2026-12-09",
+    billed: false,
+    figures: {
+      outstanding: none(),
+      overdue: none(),
+      oldest_days: 0,
+      by_month: Array<number>(12).fill(0),
+      aging: Array.from({ length: 5 }, none),
+      others: [],
+    },
+    attention: { overdue: [], more_overdue: 0, not_sent: [] },
+  };
+}
+
+// figures are a normal day's: three invoices open, two of them overdue, the oldest 45 days, billed in January, March and
+// December, all in US dollars.
+export function figures(more: Partial<Figures> = {}): Figures {
+  return {
+    outstanding: { total: 1286250, count: 3 },
+    overdue: { total: 611250, count: 2 },
+    oldest_days: 45,
+    by_month: [100000, 0, 500000, 0, 0, 0, 0, 0, 0, 0, 0, 1286250],
+    aging: [{ total: 675000, count: 1 }, { total: 171250, count: 1 }, { total: 440000, count: 1 }, none(), none()],
+    others: [],
+    ...more,
+  };
+}
+
+// farOverdue is Kestrel Law's invoice, 45 days overdue and reminded three times.
+export const farOverdue: Attention["overdue"][number] = {
+  number: "INV-2026-0042",
+  customer: { slug: "kestrel-law", name: "Kestrel Law" },
+  currency: "USD",
+  total: 440000,
+  due_on: "2026-10-25",
+  days: 45,
+  reminders: 3,
+};
+
+// notSent is a draft for Wren Bakery, scheduled for this morning and not sent, as the customer was archived since.
+export const notSent: Attention["not_sent"][number] = {
+  invoice_id: 7,
+  customer: { slug: "wren-bakery", name: "Wren Bakery" },
+  problem: "Wren Bakery is archived, so nothing is sent to them.",
+  failed_at: "2026-12-09T13:00:00Z",
+};
+
+// normalDay is the home page's answer on a normal day, with what is given set over it.
+export function normalDay(more: Partial<Home> = {}): Home {
+  return {
+    business_name: "Harbor & Pine Dental",
+    currency: "USD",
+    time_zone: "America/New_York",
+    setup: { business: true, mail: true, from: "billing@harborpine.example", tested: true, team: 3 },
+    today: "2026-12-09",
+    billed: true,
+    figures: figures(),
+    attention: { overdue: [farOverdue], more_overdue: 0, not_sent: [notSent] },
+    ...more,
+  };
+}

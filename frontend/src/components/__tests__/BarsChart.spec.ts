@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: Apache-2.0
+import { mount, type VueWrapper } from "@vue/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { nextTick } from "vue";
+
+import BarsChart from "@/components/BarsChart.vue";
+
+// A ResizeObserver that a test tells the box's width, as a browser tells it when the box is laid out or resized.
+let resize: (width: number) => void = () => undefined;
+const disconnected = vi.fn();
+beforeEach(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(callback: ResizeObserverCallback) {
+        resize = (width) => callback([{ contentRect: { width } } as ResizeObserverEntry], this as never);
+      }
+      observe(): void {}
+      disconnect(): void {
+        disconnected();
+      }
+    },
+  );
+});
+let wrapper: VueWrapper | null = null;
+afterEach(() => {
+  wrapper?.unmount();
+  wrapper = null;
+  disconnected.mockReset();
+  vi.unstubAllGlobals();
+});
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+// A year billed in January, March and December.
+const YEAR = [100000, 0, 500000, 0, 0, 0, 0, 0, 0, 0, 0, 400000];
+
+async function draw(values: number[], width: number): Promise<VueWrapper> {
+  wrapper = mount(BarsChart, {
+    props: { values, labels: MONTHS, name: "Billed", currency: "USD", label: "Billed by month, 2026" },
+  });
+  resize(width);
+  await nextTick();
+  return wrapper;
+}
+
+const texts = (w: VueWrapper, selector: string): string[] => w.findAll(selector).map((e) => e.text());
+
+describe("amounts as bars", () => {
+  it("draws nothing until it knows how wide it is, and is one picture to a screen reader", () => {
+    wrapper = mount(BarsChart, {
+      props: { values: YEAR, labels: MONTHS, name: "Billed", currency: "USD", label: "Billed" },
+    });
+    expect(wrapper.find("svg").exists()).toBe(false);
+    expect(wrapper.get(".bc-chart").attributes()).toMatchObject({ role: "img", "aria-label": "Billed" });
+    expect(wrapper.get(".bc-chart").attributes("style")).toContain("height: 230px");
+  });
+
+  it("labels every bar and draws a round axis to above the highest", async () => {
+    const w = await draw(YEAR, 640);
+    expect(texts(w, "text.tick[text-anchor=middle]")).toEqual(MONTHS);
+    // $5,000.00 at most: steps of $2k to $6k.
+    expect(texts(w, "text.tick[text-anchor=end]")).toEqual(["$0", "$2k", "$4k", "$6k"]);
+    expect(w.findAll("line.grid")).toHaveLength(4);
+  });
+
+  it("draws a bar for each amount but nothing, at the drawing's width, each naming what it is", async () => {
+    const w = await draw(YEAR, 640);
+    const bars = w.findAll("path.s2");
+    expect(bars.map((b) => b.get("title").text())).toEqual([
+      "Jan: Billed $1,000.00",
+      "Mar: Billed $5,000.00",
+      "Dec: Billed $4,000.00",
+    ]);
+    // January's band is 48.7px wide from x=48, so its 18px bar stands centred on 72.3, from the baseline at 206.
+    expect(bars[0]!.attributes("d")).toMatch(/^M63\.3 206\.0V/);
+    expect(bars[0]!.attributes("d")).toContain("H77.3Q81.3");
+  });
+
+  it("labels every other bar by its first letter on a phone", async () => {
+    const w = await draw(YEAR, 360);
+    expect(texts(w, "text.tick[text-anchor=middle]")).toEqual(["J", "M", "M", "J", "S", "N"]);
+    expect(w.findAll("path.s2")).toHaveLength(3);
+  });
+
+  it("draws nothing against an axis to a thousand, and draws again when its width changes", async () => {
+    const w = await draw(Array(12).fill(0), 640);
+    expect(texts(w, "text.tick[text-anchor=end]")).toEqual(["$0", "$500", "$1k"]);
+    expect(w.findAll("path.s2")).toHaveLength(0);
+    resize(360);
+    await nextTick();
+    expect(texts(w, "text.tick[text-anchor=middle]")).toHaveLength(6);
+    w.unmount();
+    wrapper = null;
+    expect(disconnected).toHaveBeenCalledOnce();
+  });
+});

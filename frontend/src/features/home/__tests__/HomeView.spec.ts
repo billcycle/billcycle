@@ -3,15 +3,27 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
+import { farOverdue, figures, firstDay, normalDay, notSent } from "@/__tests__/home";
 import { json, sam } from "@/__tests__/staff";
+import { bySystem, entry } from "@/features/activity/__tests__/entries";
+import type { Email, EmailPage } from "@/features/emails/api";
 import type { Home, Setup } from "@/features/home/api";
 import HomeView from "@/features/home/HomeView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
+import { useFailedEmailsStore } from "@/stores/failedEmails";
 
 const fetchMock = vi.fn<typeof fetch>();
 let wrapper: VueWrapper | null = null;
 beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
+  // The chart measures itself as it is drawn; here it is never laid out, and draws nothing.
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe(): void {}
+      disconnect(): void {}
+    },
+  );
 });
 afterEach(() => {
   wrapper?.unmount();
@@ -28,6 +40,7 @@ function home(setup: Partial<Setup> = {}, business: Partial<Home> = {}): Home {
     time_zone: "UTC",
     ...business,
     setup: { business: false, mail: false, from: "", tested: false, team: 1, ...setup },
+    ...firstDay(),
   };
 }
 // Harbor & Pine Dental's business, as Settings › General names it.
@@ -43,9 +56,21 @@ const billing: Staff = {
 };
 const Blank = { template: "<p>page</p>" };
 
-async function open(answer: Home | Response, me: Staff = admin) {
+// open opens the home page as me, the server giving it answer, and giving the cards that ask for themselves what others
+// gives for the address they ask (the failed emails, the latest activity).
+async function open(answer: Home | Response, me: Staff = admin, others: Record<string, () => Response> = {}) {
   useAdminSessionStore().me = me;
-  fetchMock.mockResolvedValueOnce(answer instanceof Response ? answer : json(answer));
+  fetchMock.mockImplementation(async (input) => {
+    const url = String(input);
+    if (url === "/api/v1/admin/home") {
+      return answer instanceof Response ? answer : json(answer);
+    }
+    const give = Object.entries(others).find(([path]) => url.startsWith(path))?.[1];
+    if (!give) {
+      throw new Error(`nothing answers ${url}`);
+    }
+    return give();
+  });
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -54,6 +79,11 @@ async function open(answer: Home | Response, me: Staff = admin) {
       { path: "/settings/mail", name: "admin-settings-mail", component: Blank },
       { path: "/settings/team", name: "admin-settings-team", component: Blank },
       { path: "/invoices/new", name: "admin-invoice-new", component: Blank },
+      { path: "/invoices", name: "admin-invoices", component: Blank },
+      { path: "/invoices/drafts/:id", name: "admin-invoice-draft", component: Blank },
+      { path: "/invoices/:number", name: "admin-invoice", component: Blank },
+      { path: "/emails", name: "admin-emails", component: Blank },
+      { path: "/activity", name: "admin-activity", component: Blank },
     ],
   });
   await router.push("/");
@@ -184,5 +214,284 @@ describe("admin's home, on the first day", () => {
     const w = await open(json({ error: "The database did not answer.", code: "internal" }, 500));
     expect(w.get(".alert-danger").text()).toBe("The database did not answer.");
     expect(w.find(".bc-kpis").exists()).toBe(false);
+  });
+});
+
+// failure is an email to Kestrel Law that failed, which nobody has dealt with.
+function failure(id: number, more: Partial<Email> = {}): Email {
+  return {
+    id,
+    template: "invoice",
+    language: "en",
+    to_name: "Maya Brooks",
+    to_address: "ap@kestrel.invalid",
+    staff_id: null,
+    subject: "Invoice INV-2026-0042 from Harbor & Pine Dental",
+    status: "failed",
+    attempts: 1,
+    next_attempt_at: null,
+    expires_at: null,
+    last_error: "550 5.1.1 No such user",
+    sent_at: null,
+    created_at: "2026-12-09T14:00:00Z",
+    customer: { slug: "kestrel-law", name: "Kestrel Law" },
+    handled: false,
+    resendable: true,
+    ...more,
+  };
+}
+const failures = (items: Email[], failed = items.length): (() => Response) => {
+  const page: EmailPage = {
+    items,
+    total: failed,
+    limit: 5,
+    offset: 0,
+    counts: { all: 9, queued: 0, failed },
+    held: false,
+  };
+  return () => json(page);
+};
+const latest = (): Response =>
+  json({
+    items: [
+      entry(3, "staff.signed_in"),
+      entry(2, "invoices.voided", { details: { number: "INV-2026-0040", reason: "Billed twice." } }),
+      entry(1, "invoices.reminded", { ...bySystem, details: { number: "INV-2026-0042", step: "after", days: 45 } }),
+    ],
+    total: 3,
+    limit: 6,
+    offset: 0,
+  });
+
+// Whoever reads the records, Sam here, sees the emails and Activity; Billing writes invoices and reads no records.
+const reader: Staff = { ...admin, permissions: [...admin.permissions, "records.read", "documents.write"] };
+const writer: Staff = { ...billing, permissions: [...billing.permissions, "documents.write"] };
+const asked = { "/api/v1/admin/emails": failures([failure(12)]), "/api/v1/admin/activity": latest };
+
+// tiles are the figures as they read: what each counts, the figure, the lines under it, and where it leads.
+const tiles = (w: VueWrapper) =>
+  w.findAll(".bc-kpis > *").map((tile) => ({
+    label: tile.get(".lbl").text(),
+    value: tile.get(".val").text(),
+    lines: tile.findAll(".sub").map((line) => line.text()),
+    to: tile.attributes("href") ?? null,
+    danger: tile.get(".bc-kpi").classes("danger"),
+    icon: tile.find(".lbl i").attributes("class") ?? "",
+  }));
+// attention is Needs attention's rows as they read: what, the line on it, and the button with where it leads.
+const attention = (w: VueWrapper) =>
+  w
+    .get(".col-xl-7, .col-12")
+    .findAll(".list-group-item")
+    .map((row) => [
+      row.get(".fw-semibold").text(),
+      row.find(".small").exists() ? row.get(".small").text() : "",
+      `${row.get(".btn").text()} ${row.get(".btn").attributes("href")}`,
+    ]);
+// card is the card headed title.
+const card = (w: VueWrapper, title: string) =>
+  w.findAll(".card").find((c) => c.find("h2").exists() && c.get("h2").text().startsWith(title))!;
+
+describe("admin's home, on a normal day", () => {
+  it("greets whoever is signed in by their first name, dated where the business is, with New invoice for a writer", async () => {
+    const w = await open(normalDay(), writer);
+    expect(w.get("h1").text()).toBe("Hello, Lee");
+    expect(sub(w).text()).toBe("Wednesday, December 9, 2026");
+    const make = w.get(".bc-head .bc-acts .btn");
+    expect([make.text(), make.attributes("href")]).toEqual(["New invoice", "/invoices/new"]);
+
+    wrapper?.unmount();
+    const nameless = await open(normalDay(), { ...admin, name: "" });
+    expect(nameless.get("h1").text()).toBe("Hello, sortiz");
+    expect(nameless.find(".bc-head .bc-acts").exists()).toBe(false);
+  });
+
+  it("adds up what is outstanding and overdue, each opening its list, and the rest at nothing", async () => {
+    const w = await open(normalDay(), writer);
+    expect(tiles(w)).toEqual([
+      {
+        label: "Outstanding",
+        value: "$12,862.50",
+        lines: ["3 open invoices"],
+        to: "/invoices",
+        danger: false,
+        icon: "bi bi-receipt",
+      },
+      {
+        label: "Overdue",
+        value: "$6,112.50",
+        lines: ["2 invoices, oldest 45 days"],
+        to: "/invoices?status=overdue",
+        danger: true,
+        icon: "bi bi-exclamation-octagon",
+      },
+      {
+        label: "Collected, last 30 days",
+        value: "$0.00",
+        lines: ["No payments yet"],
+        to: null,
+        danger: false,
+        icon: "bi bi-cash-coin",
+      },
+      {
+        label: "Monthly recurring",
+        value: "$0.00",
+        lines: ["No subscriptions yet"],
+        to: null,
+        danger: false,
+        icon: "bi bi-arrow-repeat",
+      },
+    ]);
+  });
+
+  it("counts other currencies apart, and says nothing is overdue only when nothing is", async () => {
+    const others = [
+      { currency: "CAD", outstanding: 120000, overdue: 50000, billed: 120000 },
+      { currency: "EUR", outstanding: 30000, overdue: 0, billed: 30000 },
+    ];
+    const w = await open(
+      normalDay({ figures: figures({ overdue: { total: 0, count: 0 }, oldest_days: 0, others }) }),
+      writer,
+    );
+    const [outstanding, overdue] = tiles(w);
+    expect(outstanding!.lines).toEqual(["3 open invoices", "+ CA$1,200.00", "+ €300.00"]);
+    expect([overdue!.value, overdue!.lines, overdue!.danger]).toEqual(["$0.00", ["+ CA$500.00"], false]);
+    expect(card(w, "Billed").get(".bc-sub").text()).toBe("2026, by month · December so far · In US dollars");
+    expect(card(w, "Outstanding by age").get(".bc-sub").text()).toBe("$12,862.50 in 3 invoices · In US dollars");
+
+    wrapper?.unmount();
+    const clear = await open(normalDay({ figures: figures({ overdue: { total: 0, count: 0 }, oldest_days: 0 }) }));
+    expect(tiles(clear)[1]!.lines).toEqual(["Nothing overdue"]);
+  });
+
+  it("charts what each month of the year billed, and what is owed by age", async () => {
+    const w = await open(normalDay(), writer);
+    const billed = card(w, "Billed");
+    expect(billed.get(".bc-sub").text()).toBe("2026, by month · December so far");
+    expect(billed.get(".bc-legend").text()).toBe("Billed");
+    expect(billed.get(".bc-chart").attributes("aria-label")).toBe("Billed by month, 2026");
+
+    const aging = card(w, "Outstanding by age");
+    expect(aging.get(".bc-sub").text()).toBe("$12,862.50 in 3 invoices");
+    expect(
+      aging.findAll(".bc-row-line").map((line) => line.findAll(":scope > span").map((part) => part.text())),
+    ).toEqual([
+      ["Not yet due", "$6,750.00 · 1"],
+      ["1–30 days", "$1,712.50 · 1"],
+      ["31–60 days", "$4,400.00 · 1"],
+      ["61–90 days", "$0.00 · 0"],
+      ["Over 90 days", "$0.00 · 0"],
+    ]);
+    // Only the parts with something in them are in the bar, each as wide as its share.
+    expect(aging.findAll(".bc-stackbar > span").map((part) => part.attributes("title"))).toEqual([
+      "Not yet due: $6,750.00",
+      "1–30 days: $1,712.50",
+      "31–60 days: $4,400.00",
+    ]);
+    expect(aging.get(".bc-stackbar > span").attributes("style")).toContain("flex: 675000 1 0");
+  });
+
+  it("lists what needs somebody, each with its one button, and the latest activity, for a reader", async () => {
+    const w = await open(normalDay(), reader, asked);
+    expect(card(w, "Needs attention").get(".badge").text()).toBe("3");
+    expect(attention(w)).toEqual([
+      [
+        "Kestrel Law is 45 days overdue",
+        "INV-2026-0042 · $4,400.00 · 3 reminders sent",
+        "Open /invoices/INV-2026-0042",
+      ],
+      [
+        "Wren Bakery's invoice was not sent as scheduled",
+        "Wren Bakery is archived, so nothing is sent to them.",
+        "Open /invoices/drafts/7",
+      ],
+      [
+        "Invoice could not be delivered",
+        "Kestrel Law · ap@kestrel.invalid · 550 5.1.1 No such user",
+        "Fix /emails?status=failed&email=12",
+      ],
+    ]);
+    expect(fetchMock.mock.calls.map((c) => String(c[0]))).toContain("/api/v1/admin/emails?status=failed&limit=5");
+    // What the emails counted is the rail's count too.
+    expect(useFailedEmailsStore().count).toBe(1);
+
+    const activity = card(w, "Activity");
+    expect(activity.element.parentElement!.className).toBe("col-xl-5");
+    expect(activity.get(".bc-acts .btn").attributes("href")).toBe("/activity");
+    expect(activity.findAll(".bc-tl > li").map((li) => li.classes())).toEqual([["accent"], ["danger"], ["warn"]]);
+    expect(activity.get(".bc-tl > li b").text()).toBe("Sam Ortiz");
+  });
+
+  it("lists five of each kind and a row for the rest, counting them all", async () => {
+    const drafts = Array.from({ length: 6 }, (_, i) => ({ ...notSent, invoice_id: 20 + i }));
+    const w = await open(
+      normalDay({ attention: { overdue: [farOverdue], more_overdue: 2, not_sent: drafts } }),
+      reader,
+      {
+        ...asked,
+        "/api/v1/admin/emails": failures(
+          [1, 2, 3, 4, 5].map((id) => failure(id)),
+          7,
+        ),
+      },
+    );
+    expect(card(w, "Needs attention").get(".badge").text()).toBe(String(1 + 2 + 6 + 7));
+    const rests = attention(w).filter(([, , button]) => button!.startsWith("See all"));
+    expect(rests).toEqual([
+      ["2 more invoices far overdue", "", "See all /invoices?status=overdue"],
+      ["1 more not sent as scheduled", "", "See all /invoices?status=draft"],
+      ["2 more emails not delivered", "", "See all /emails?status=failed"],
+    ]);
+    expect(attention(w)).toHaveLength(1 + 1 + 5 + 1 + 5 + 1);
+  });
+
+  it("says what was looked at when nothing needs anybody", async () => {
+    const quiet = normalDay({ attention: { overdue: [], more_overdue: 0, not_sent: [] } });
+    const w = await open(quiet, reader, { ...asked, "/api/v1/admin/emails": failures([]) });
+    const empty = card(w, "Needs attention");
+    expect(empty.find(".badge").exists()).toBe(false);
+    expect([empty.get(".bc-empty-title").text(), empty.get(".bc-empty p").text()]).toEqual([
+      "Nothing needs you today",
+      "Nothing far overdue, and every email delivered.",
+    ]);
+
+    // Somebody who does not read the emails is not told they all went, and Needs attention takes the row, as there is
+    // no Activity for them.
+    wrapper?.unmount();
+    fetchMock.mockClear();
+    const writes = await open(quiet, writer);
+    expect(card(writes, "Needs attention").get(".bc-empty p").text()).toBe("Nothing is far overdue.");
+    expect(card(writes, "Needs attention").element.parentElement!.className).toBe("col-12");
+    expect(writes.findAll(".card h2").map((h) => h.text())).not.toContain("Activity");
+    expect(fetchMock.mock.calls.map((c) => String(c[0]))).toEqual(["/api/v1/admin/home"]);
+
+    // Nor is anybody whose emails could not be read.
+    wrapper?.unmount();
+    const unread = await open(quiet, reader, {
+      ...asked,
+      "/api/v1/admin/emails": () => json({ error: "The database did not answer.", code: "internal" }, 500),
+    });
+    expect(card(unread, "Needs attention").get(".bc-empty p").text()).toBe("Nothing is far overdue.");
+  });
+
+  it("says when the activity cannot be read, or there is none", async () => {
+    const w = await open(normalDay(), reader, {
+      ...asked,
+      "/api/v1/admin/activity": () => json({ error: "The database did not answer.", code: "internal" }, 500),
+    });
+    expect(card(w, "Activity").get(".text-danger").text()).toBe("The database did not answer.");
+
+    wrapper?.unmount();
+    const none = await open(normalDay(), reader, {
+      ...asked,
+      "/api/v1/admin/activity": () => json({ items: [], total: 0, limit: 6, offset: 0 }),
+    });
+    expect(card(none, "Activity").text()).toContain("Nothing has happened yet.");
+  });
+
+  it("keeps the setup list while a step is left", async () => {
+    const w = await open(normalDay({ setup: { business: true, mail: false, from: "", tested: false, team: 1 } }));
+    expect(w.get(".card h2").text()).toBe("Set up BillCycle");
+    expect(sub(w).text()).toBe("Wednesday, December 9, 2026");
   });
 });
