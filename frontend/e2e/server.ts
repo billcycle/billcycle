@@ -19,3 +19,10 @@ export const ADMIN = {
   email: "robin@example.com",
   password: "orchard-signal-velvet-31",
 } as const;
+
+// Home's heading for somebody signed in, by their first name. Home is the first day's page, welcoming, until the shared
+// server has sent an invoice, and greets them after; other tests send invoices, so a test that does not send one itself
+// takes either.
+export function home(first: string): RegExp {
+  return new RegExp(`^(Welcome to BillCycle|Hello, ${first})$`);
+}
