@@ -8,7 +8,7 @@ import type { CustomerPage } from "@/features/customers/api";
 import CustomersView from "@/features/customers/CustomersView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 
-import { harbor, juniper } from "./customers";
+import { harborListed, juniperListed } from "./customers";
 
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => vi.stubGlobal("fetch", fetchMock));
@@ -24,11 +24,12 @@ afterEach(() => {
 const editor: Staff = { ...sam, permissions: ["customers.read", "customers.edit"] };
 const viewer: Staff = { ...sam, role: "viewer", permissions: ["customers.read"] };
 const page = (more: Partial<CustomerPage> = {}): CustomerPage => ({
-  items: [harbor, juniper],
+  items: [harborListed, juniperListed],
   total: 2,
   limit: 50,
   offset: 0,
-  counts: { all: 2, archived: 1 },
+  counts: { all: 2, owing: 0, overdue: 0, archived: 1 },
+  owed: { all: [], listed: [] },
   ...more,
 });
 
@@ -62,15 +63,23 @@ describe("Customers", () => {
     expect(wrapper!.find("h1").text()).toBe("Customers");
     expect(wrapper!.find(".bc-sub").text()).toBe("2 customers");
     const tabs = wrapper!.findAll(".bc-tabs a");
-    expect(tabs.map((a) => a.text().replace(/\s+/g, " "))).toEqual(["All 2", "Archived 1"]);
+    expect(tabs.map((a) => a.text().replace(/\s+/g, " "))).toEqual(["All 2", "Owing 0", "Overdue 0", "Archived 1"]);
     expect(tabs[0]!.attributes("aria-current")).toBe("page");
-    expect(tabs[1]!.attributes("href")).toBe("/customers?status=archived");
+    expect(tabs.slice(1).map((a) => a.attributes("href"))).toEqual([
+      "/customers?status=owing",
+      "/customers?status=overdue",
+      "/customers?status=archived",
+    ]);
     expect(wrapper!.findAll("tbody tr")).toHaveLength(2);
     expect(wrapper!.find(".bc-head a").attributes("href")).toBe("/customers/new");
   });
 
   it("has no New customer for a role that may not add one, and says one customer in the singular", async () => {
-    await open("/customers", viewer, page({ items: [harbor], total: 1, counts: { all: 1, archived: 0 } }));
+    await open(
+      "/customers",
+      viewer,
+      page({ items: [harborListed], total: 1, counts: { all: 1, owing: 0, overdue: 0, archived: 0 } }),
+    );
     expect(wrapper!.find(".bc-head a").exists()).toBe(false);
     expect(wrapper!.find(".bc-sub").text()).toBe("1 customer");
   });
@@ -79,7 +88,7 @@ describe("Customers", () => {
     const router = await open(
       "/customers?status=archived",
       editor,
-      page({ items: [], total: 0, counts: { all: 2, archived: 0 } }),
+      page({ items: [], total: 0, counts: { all: 2, owing: 0, overdue: 0, archived: 0 } }),
     );
     expect(asked(0)).toBe("/api/v1/admin/customers?status=archived&limit=50&offset=0");
     expect(wrapper!.find("tbody").text()).toContain("No customer is archived.");
@@ -93,7 +102,7 @@ describe("Customers", () => {
   it("puts the words typed in the address a moment after typing stops, and says how many matched", async () => {
     const router = await open();
     vi.useFakeTimers();
-    fetchMock.mockResolvedValueOnce(json(page({ items: [harbor], total: 1 })));
+    fetchMock.mockResolvedValueOnce(json(page({ items: [harborListed], total: 1 })));
     await wrapper!.find("input[type=search]").setValue(" dental ");
     await vi.advanceTimersByTimeAsync(249);
     expect(router.currentRoute.value.query.q).toBeUndefined();
@@ -167,10 +176,10 @@ describe("Customers", () => {
   });
 
   it("goes a page at a time, and back to the first when the order changes", async () => {
-    await open("/customers", editor, page({ total: 120, counts: { all: 120, archived: 0 } }));
+    await open("/customers", editor, page({ total: 120, counts: { all: 120, owing: 0, overdue: 0, archived: 0 } }));
     expect(wrapper!.find(".bc-sub").text()).toBe("120 customers");
     fetchMock.mockImplementation(() =>
-      Promise.resolve(json(page({ total: 120, offset: 50, counts: { all: 120, archived: 0 } }))),
+      Promise.resolve(json(page({ total: 120, offset: 50, counts: { all: 120, owing: 0, overdue: 0, archived: 0 } }))),
     );
     await wrapper!.find("button[aria-label='Next page']").trigger("click");
     await flushPromises();
@@ -181,8 +190,118 @@ describe("Customers", () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
+  it("says how many owe and what, in each currency, and each customer's balance with what of it is overdue", async () => {
+    const cad = { ...juniperListed, owed: [{ currency: "CAD", total: 2000 }] };
+    await open(
+      "/customers",
+      editor,
+      page({
+        items: [harborListed, cad, { ...juniperListed, slug: "maple" }],
+        total: 3,
+        counts: { all: 3, owing: 2, overdue: 1, archived: 0 },
+        owed: {
+          all: [
+            { currency: "USD", total: 360750 },
+            { currency: "CAD", total: 2000 },
+          ],
+          listed: [],
+        },
+      }),
+    );
+    expect(wrapper!.find(".bc-sub").text()).toBe("3 customers · 2 owe $3,607.50 + CA$20.00");
+    expect(wrapper!.findAll("thead th").map((th) => th.text())).toEqual(["Customer", "Portal", "Balance"]);
+    const balance = (row: number) => wrapper!.findAll("tbody tr")[row]!.findAll("td")[2]!;
+    expect(balance(0).find(".d-block").text()).toBe("$3,607.50");
+    expect(balance(0).find(".bc-cell-sub.text-danger").text()).toBe("$1,200.00 overdue");
+    expect(balance(1).find(".d-block").text()).toBe("CA$20.00");
+    expect(balance(1).find(".text-danger").exists()).toBe(false);
+    expect(balance(2).find(".text-body-secondary").text()).toBe("$0.00");
+    // The list's foot is the Owing tab's.
+    expect(wrapper!.find("tfoot").exists()).toBe(false);
+  });
+
+  it("says one who owes in the singular", async () => {
+    await open(
+      "/customers",
+      editor,
+      page({
+        counts: { all: 2, owing: 1, overdue: 1, archived: 0 },
+        owed: { all: [{ currency: "USD", total: 360750 }], listed: [] },
+      }),
+    );
+    expect(wrapper!.find(".bc-sub").text()).toBe("2 customers · 1 owes $3,607.50");
+  });
+
+  it("lists who owes on Owing, the most first, adding up at its foot what they owe on every page", async () => {
+    const router = await open(
+      "/customers?status=owing",
+      editor,
+      page({
+        items: [harborListed],
+        total: 1,
+        counts: { all: 2, owing: 1, overdue: 1, archived: 0 },
+        owed: { all: [{ currency: "USD", total: 360750 }], listed: [{ currency: "USD", total: 360750 }] },
+      }),
+    );
+    expect(asked(0)).toBe("/api/v1/admin/customers?status=owing&limit=50&offset=0");
+    expect(wrapper!.find(".bc-tabs a[aria-current='page']").text()).toMatch(/^Owing\s+1$/);
+    const sort = wrapper!.find("select[aria-label='Sort']");
+    expect((sort.element as HTMLSelectElement).value).toBe("balance");
+    expect(sort.findAll("option").map((o) => o.text())).toEqual(["Sort by name", "Sort by balance", "Newest first"]);
+    const foot = wrapper!.findAll("tfoot td");
+    expect(foot.map((td) => td.text())).toEqual(["1 customer owes", "", "$3,607.50"]);
+    expect(foot[1]!.classes()).toContain("d-none");
+
+    // By name, which this tab is not in by itself, goes into the address; by balance comes out of it again.
+    fetchMock.mockResolvedValueOnce(json(page({ items: [harborListed], total: 1 })));
+    await sort.setValue("name");
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({ status: "owing", sort: "name" });
+    expect(asked(1)).toBe("/api/v1/admin/customers?status=owing&sort=name&limit=50&offset=0");
+    fetchMock.mockResolvedValueOnce(json(page({ items: [harborListed], total: 1 })));
+    await sort.setValue("balance");
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({ status: "owing" });
+  });
+
+  it("counts a search on Owing against those who owe", async () => {
+    await open(
+      "/customers?status=owing&q=harbor",
+      editor,
+      page({ items: [harborListed], total: 1, counts: { all: 2, owing: 3, overdue: 1, archived: 0 } }),
+    );
+    expect(wrapper!.find(".card .border-top").text()).toBe(
+      "1 customer of 3 matches “harbor”, by name, contact, email or phone",
+    );
+  });
+
+  it("says when nobody owes, and nobody is overdue, with no foot", async () => {
+    await open("/customers?status=owing", editor, page({ items: [], total: 0 }));
+    expect(wrapper!.find("tbody").text()).toBe("Nobody owes anything.");
+    expect(wrapper!.find("tfoot").exists()).toBe(false);
+    wrapper!.unmount();
+    await open("/customers?status=overdue", editor, page({ items: [], total: 0 }));
+    expect(asked(1)).toBe("/api/v1/admin/customers?status=overdue&limit=50&offset=0");
+    expect(wrapper!.find("tbody").text()).toBe("Nobody is overdue.");
+    expect((wrapper!.find("select[aria-label='Sort']").element as HTMLSelectElement).value).toBe("balance");
+  });
+
+  it("sorts everybody by balance, kept in the address, and takes no order it does not know from it", async () => {
+    const router = await open("/customers?sort=sometimes");
+    expect(asked(0)).toBe("/api/v1/admin/customers?limit=50&offset=0");
+    fetchMock.mockResolvedValueOnce(json(page()));
+    await wrapper!.find("select[aria-label='Sort']").setValue("balance");
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({ sort: "balance" });
+    expect(asked(1)).toBe("/api/v1/admin/customers?sort=balance&limit=50&offset=0");
+  });
+
   it("says how to begin when there are no customers at all", async () => {
-    await open("/customers", editor, page({ items: [], total: 0, counts: { all: 0, archived: 0 } }));
+    await open(
+      "/customers",
+      editor,
+      page({ items: [], total: 0, counts: { all: 0, owing: 0, overdue: 0, archived: 0 } }),
+    );
     expect(wrapper!.text()).toContain("No customers yet");
     expect(wrapper!.text()).toContain("Add the first, with a name and an email; the rest can come later.");
     expect(wrapper!.find(".bc-sub").exists()).toBe(false);
@@ -191,7 +310,11 @@ describe("Customers", () => {
   });
 
   it("has nothing to add for a viewer when there are no customers", async () => {
-    await open("/customers", viewer, page({ items: [], total: 0, counts: { all: 0, archived: 0 } }));
+    await open(
+      "/customers",
+      viewer,
+      page({ items: [], total: 0, counts: { all: 0, owing: 0, overdue: 0, archived: 0 } }),
+    );
     expect(wrapper!.find("a[href='/customers/new']").exists()).toBe(false);
   });
 

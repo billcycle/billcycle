@@ -773,19 +773,30 @@ export const en = {
   // ---- customers: the list, one customer's page, and the form that adds or changes one
   customers: {
     title: "Customers",
-    // "39 customers", under the title.
+    // "39 customers", under the title, then "· 9 owe $6,112.50" while anybody owes.
     count: "{n} customers | {n} customer | {n} customers",
+    owe: "nobody owes anything | {n} owes {amount} | {n} owe {amount}",
     new: "New customer",
     tabs: "Customers",
     all: "All",
+    owing: "Owing",
+    overdue: "Overdue",
     archived: "Archived",
     find: "Find a customer, contact or email",
     sort: "Sort",
     byName: "Sort by name",
+    byBalance: "Sort by balance",
     newest: "Newest first",
     customer: "Customer",
+    balance: "Balance",
+    // Under a customer's balance: "$250.00 overdue".
+    overdueLine: "{amount} overdue",
+    // The Owing tab's foot: "9 customers owe", over the total.
+    footOwe: "{n} customers owe | {n} customer owes | {n} customers owe",
     none: "No customers yet",
     noneMore: "Add the first, with a name and an email; the rest can come later.",
+    noOwing: "Nobody owes anything.",
+    noOverdue: "Nobody is overdue.",
     noArchived:
       "No customer is archived. Archived customers keep their history, drop out of the lists, and can be brought back.",
     noMatch: "No customer matches “{q}”.",

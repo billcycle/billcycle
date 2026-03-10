@@ -4,13 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
 import { json } from "@/__tests__/staff";
-import type { Customer } from "@/features/customers/api";
+import type { Customer, Listed } from "@/features/customers/api";
 import CustomerActivity from "@/features/customers/components/CustomerActivity.vue";
 import CustomerDetails from "@/features/customers/components/CustomerDetails.vue";
 import CustomerNotes from "@/features/customers/components/CustomerNotes.vue";
 import CustomerTable from "@/features/customers/components/CustomerTable.vue";
 
-import { entry, harbor, juniper, notes } from "./customers";
+import { entry, harbor, harborListed, juniper, juniperListed, notes } from "./customers";
 
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => vi.stubGlobal("fetch", fetchMock));
@@ -35,7 +35,7 @@ describe("a list of customers", () => {
   it("shows each one's tile, name, contact and town, and opens them from anywhere on the row", async () => {
     const router = makeRouter();
     const wrapper = mount(CustomerTable, {
-      props: { customers: [harbor, juniper], empty: "" },
+      props: { customers: [harborListed, juniperListed], empty: "" },
       global: { plugins: [router] },
     });
     const rows = wrapper.findAll("tbody tr");
@@ -44,7 +44,7 @@ describe("a list of customers", () => {
     expect(rows[0]!.find("a").text()).toBe("Harbor & Pine Dental");
     expect(rows[0]!.find("a").attributes("href")).toBe("/customers/harbor-pine-dental");
     expect(rows[0]!.find(".bc-cell-sub").text()).toBe("Dana Whitfield · Portland, ME");
-    expect(rows[1]!.find(".bc-cell-sub").exists()).toBe(false);
+    expect(rows[1]!.find("td .bc-cell-sub").exists()).toBe(false);
     await rows[1]!.find("td").trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.params.slug).toBe("juniper-ridge-veterinary");
@@ -52,18 +52,18 @@ describe("a list of customers", () => {
 
   it("says how far each contact has come into the portal, in a column left out below the widest screens", () => {
     vi.useFakeTimers({ now: new Date(2026, 11, 9, 12), toFake: ["Date"] });
-    const invited: Customer = {
-      ...juniper,
+    const invited: Listed = {
+      ...juniperListed,
       slug: "maple-street-yoga",
       portal: { standing: "invited", at: "2026-12-08T15:00:00Z", password: false },
     };
     const wrapper = mount(CustomerTable, {
-      props: { customers: [harbor, invited, juniper], empty: "" },
+      props: { customers: [harborListed, invited, juniperListed], empty: "" },
       global: { plugins: [makeRouter()] },
     });
     vi.useRealTimers();
     const th = wrapper.findAll("thead th");
-    expect(th.map((h) => h.text())).toEqual(["Customer", "Portal"]);
+    expect(th.map((h) => h.text())).toEqual(["Customer", "Portal", "Balance"]);
     expect(th[1]!.classes()).toEqual(["d-none", "d-xl-table-cell"]);
     const cells = wrapper.findAll("tbody tr").map((r) => r.findAll("td")[1]!);
     expect(cells[0]!.text()).toBe("Visited Dec 4");
@@ -79,7 +79,10 @@ describe("a list of customers", () => {
   it("leaves a click on the name to the link", async () => {
     const router = makeRouter();
     const push = vi.spyOn(router, "push");
-    const wrapper = mount(CustomerTable, { props: { customers: [harbor], empty: "" }, global: { plugins: [router] } });
+    const wrapper = mount(CustomerTable, {
+      props: { customers: [harborListed], empty: "" },
+      global: { plugins: [router] },
+    });
     await wrapper.find("a").trigger("click");
     expect(push).toHaveBeenCalledTimes(1);
   });
@@ -90,7 +93,57 @@ describe("a list of customers", () => {
       global: { plugins: [makeRouter()] },
     });
     expect(wrapper.find("tbody").text()).toBe("No customer matches “nobody”.");
-    expect(wrapper.find("tbody td").attributes("colspan")).toBe("2");
+    expect(wrapper.find("tbody td").attributes("colspan")).toBe("3");
+    expect(wrapper.find("tfoot").exists()).toBe(false);
+  });
+
+  it("gives each one's balance, kept on a phone, with what of it is overdue, or nothing owed, muted, in their currency", () => {
+    const both: Listed = {
+      ...juniperListed,
+      slug: "lakeshore",
+      currency: "CAD",
+      owed: [
+        { currency: "CAD", total: 70000 },
+        { currency: "USD", total: 10000 },
+      ],
+      overdue: [{ currency: "USD", total: 10000 }],
+    };
+    const nothing: Listed = { ...juniperListed, slug: "maple", currency: "CAD" };
+    const wrapper = mount(CustomerTable, {
+      props: { customers: [harborListed, both, nothing], empty: "" },
+      global: { plugins: [makeRouter()] },
+    });
+    expect(wrapper.findAll("thead th")[2]!.classes()).toEqual(["bc-money"]);
+    const cells = wrapper.findAll("tbody tr").map((r) => r.findAll("td")[2]!);
+    expect(cells[0]!.classes()).toEqual(["bc-money"]);
+    expect(cells[0]!.findAll("span").map((x) => x.text())).toEqual(["$3,607.50", "$1,200.00 overdue"]);
+    expect(cells[0]!.find(".bc-cell-sub").classes()).toContain("text-danger");
+    expect(cells[1]!.findAll(".d-block").map((x) => x.text())).toEqual(["CA$700.00", "$100.00"]);
+    expect(cells[1]!.find(".text-danger").text()).toBe("$100.00 overdue");
+    expect(cells[2]!.text()).toBe("CA$0.00");
+    expect(cells[2]!.find(".text-body-secondary").exists()).toBe(true);
+  });
+
+  it("adds up at its foot how many it holds and what they owe, under the balances, when it is given one", () => {
+    const wrapper = mount(CustomerTable, {
+      props: {
+        customers: [harborListed],
+        empty: "",
+        foot: {
+          count: 9,
+          owed: [
+            { currency: "USD", total: 611250 },
+            { currency: "CAD", total: 2000 },
+          ],
+        },
+      },
+      global: { plugins: [makeRouter()] },
+    });
+    expect(wrapper.find("tfoot").classes()).toEqual(["bc-admin-foot"]);
+    const cells = wrapper.findAll("tfoot td");
+    expect(cells[0]!.text()).toBe("9 customers owe");
+    expect(cells[1]!.classes()).toEqual(["d-none", "d-xl-table-cell"]);
+    expect(cells[2]!.findAll(".fw-bold").map((x) => x.text())).toEqual(["$6,112.50", "CA$20.00"]);
   });
 });
 

@@ -5,25 +5,34 @@ import { RouterLink, useRouter, type RouteLocationRaw } from "vue-router";
 
 import OrgTile from "@/components/OrgTile.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
-import type { Customer } from "@/features/customers/api";
+import type { Listed, Owed } from "@/features/customers/api";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
 import { shortDay } from "@/utils/dates";
+import { money } from "@/utils/money";
 
-// A list of customers: each one's tile and name, with who to deal with there and where they are under it, and how far
+// A list of customers: each one's tile and name, with who to deal with there and where they are under it; how far
 // their contact has come into the portal, as the drawing marks it: a green dot and when they last visited, Invited with
-// the day under it, or Never signed in, muted; that column is left out below the widest screens, as drawn. Each row
-// opens the customer's page; its name is the link to it, for the keyboard. The balance and the subscription join as
-// the home page and the subscriptions do. A list with none in it says why (empty).
-defineProps<{ customers: Customer[]; empty: string }>();
-const { t } = useI18n();
+// the day under it, or Never signed in, muted; and their balance, with what of it is overdue in red under it, or
+// nothing owed, muted, in their currency. The portal column is left out below the widest screens, as drawn, and the
+// balance stays beside the name on a phone. Each row opens the customer's page; its name is the link to it, for the
+// keyboard. The subscription and autopay join as the subscriptions do. A list with none in it says why (empty).
+//
+// foot, on the Owing tab, is the drawing's total row: how many customers the list holds, every page of it, and what
+// they owe, in each currency.
+withDefaults(defineProps<{ customers: Listed[]; empty: string; foot?: { count: number; owed: Owed[] } | null }>(), {
+  foot: null,
+});
+const { t, locale } = useI18n();
 const { place } = useCustomerWords();
 const router = useRouter();
 
-const opening = (c: Customer): RouteLocationRaw => ({ name: "admin-customer", params: { slug: c.slug } });
-const under = (c: Customer): string => [c.contact, place(c)].filter(Boolean).join(" · ");
+const opening = (c: Listed): RouteLocationRaw => ({ name: "admin-customer", params: { slug: c.slug } });
+const under = (c: Listed): string => [c.contact, place(c)].filter(Boolean).join(" · ");
+const amount = (o: Owed): string => money(o.total, o.currency, locale.value);
+const count = (n: number): string => new Intl.NumberFormat(locale.value).format(n);
 
 // A click anywhere on a row opens it, but a click on the link in it is the link's own.
-function open(c: Customer, event: MouseEvent): void {
+function open(c: Listed, event: MouseEvent): void {
   if (!(event.target as Element).closest("a, button")) {
     void router.push(opening(c));
   }
@@ -37,6 +46,7 @@ function open(c: Customer, event: MouseEvent): void {
         <tr>
           <th scope="col">{{ t("customers.customer") }}</th>
           <th scope="col" class="d-none d-xl-table-cell">{{ t("customers.portal.column") }}</th>
+          <th scope="col" class="bc-money">{{ t("customers.balance") }}</th>
         </tr>
       </thead>
       <tbody>
@@ -66,11 +76,31 @@ function open(c: Customer, event: MouseEvent): void {
             </template>
             <span v-else class="text-body-secondary">{{ t("customers.portal.never") }}</span>
           </td>
+          <td class="bc-money">
+            <template v-if="c.owed.length > 0">
+              <span v-for="o in c.owed" :key="o.currency" class="d-block">{{ amount(o) }}</span>
+            </template>
+            <span v-else class="text-body-secondary">{{ amount({ currency: c.currency, total: 0 }) }}</span>
+            <span v-for="o in c.overdue" :key="`overdue-${o.currency}`" class="bc-cell-sub text-danger">{{
+              t("customers.overdueLine", { amount: amount(o) })
+            }}</span>
+          </td>
         </tr>
         <tr v-if="customers.length === 0">
-          <td colspan="2" class="text-center text-body-secondary py-4">{{ empty }}</td>
+          <td colspan="3" class="text-center text-body-secondary py-4">{{ empty }}</td>
         </tr>
       </tbody>
+      <tfoot v-if="foot && customers.length > 0" class="bc-admin-foot">
+        <tr>
+          <td>
+            <span class="fw-semibold">{{ t("customers.footOwe", { n: count(foot.count) }, foot.count) }}</span>
+          </td>
+          <td class="d-none d-xl-table-cell"></td>
+          <td class="bc-money">
+            <span v-for="o in foot.owed" :key="o.currency" class="d-block fw-bold">{{ amount(o) }}</span>
+          </td>
+        </tr>
+      </tfoot>
     </table>
   </div>
 </template>

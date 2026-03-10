@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Customers for the tests of the customer pages, as the API sends them.
 
-import type { Choices, Customer, Entry, Note } from "@/features/customers/api";
+import type { Choices, Customer, Entry, Listed, Note } from "@/features/customers/api";
 
 // harbor is a customer in Maine, with a second address for their invoices, who pays Maine's sales tax.
 export const harbor: Customer = {
@@ -54,6 +54,15 @@ export const juniper: Customer = {
   portal: { standing: "never", at: null, password: false },
   tax: { by: "location", rates: [], none: "no_place" },
 };
+
+// harborListed and juniperListed are those customers as the list shows them: Harbor owes, some of it late, and Juniper
+// owes nothing.
+export const harborListed: Listed = {
+  ...harbor,
+  owed: [{ currency: "USD", total: 360750 }],
+  overdue: [{ currency: "USD", total: 120000 }],
+};
+export const juniperListed: Listed = { ...juniper, owed: [], overdue: [] };
 
 // choices are what the form offers a business that bills everyone in US dollars.
 export const choices: Choices = {
