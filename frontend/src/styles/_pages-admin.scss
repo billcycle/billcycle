@@ -23,6 +23,13 @@
   flex: none;
 }
 
+// ---- a table's total row
+// The foot of a list (the total owed) is set off by a rule above it, not below.
+.bc-admin-foot > tr > td {
+  border-top: 1px solid var(--bs-border-color);
+  border-bottom: 0;
+}
+
 // ---- who a customer's invoices go to
 // A field that holds each address as a chip, with room after them to type another. It grows a row at a time as the
 // chips wrap, and a long address is cut short inside its chip rather than widening the field.

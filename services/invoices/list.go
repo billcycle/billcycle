@@ -351,6 +351,23 @@ func (s *Service) Overdue(ctx context.Context) (OverdueSum, error) {
 	return out, nil
 }
 
+// Outstanding is what every open invoice comes to, whoever it is to and
+// whenever it is dated, in each currency it is owed in, the business's
+// first, which the list of invoices says under its title. Each is read and
+// added up here, as Overdue's are.
+func (s *Service) Outstanding(ctx context.Context) ([]Owed, error) {
+	var rows []Owed
+	if err := s.db.WithContext(ctx).Model(&models.Invoice{}).Where("status = ?", models.InvoiceDue).
+		Select("currency", "total").Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("find the invoices owed: %w", err)
+	}
+	sums := map[string]int64{}
+	for _, r := range rows {
+		sums[r.Currency] += r.Total
+	}
+	return inOrder(sums, s.settings.Current().General.Currency), nil
+}
+
 // RemindsAfter are the days after the due date that reminders go out on their
 // own, as Settings › Late fees sets them, the soonest first, which the
 // Overdue tab's notice says.

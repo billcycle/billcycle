@@ -178,6 +178,18 @@ describe("a list of invoices", () => {
     expect(cells(1)[0]).toBe("INV-2026-0001");
   });
 
+  it("says on a customer's own list how soon an invoice still to fall due is due, as the list of every one does not", async () => {
+    await open([listedSent, listedOverdue, listedVoid], biller, false, "2026-12-08");
+    expect(cells(0)[2]).toBe("Dec 30in 3 weeks");
+    expect(wrapper!.findAll("tbody tr")[0]!.get(".bc-cell-sub").classes()).not.toContain("text-danger");
+    expect(cells(1)[2]).toBe("Nov 1919 days late");
+    expect(cells(2)[2]).toBe("Dec 31");
+    // Without the business's today, it says nothing.
+    wrapper!.unmount();
+    await open([listedSent], biller, false);
+    expect(cells(0)[2]).toBe("Dec 30");
+  });
+
   it("says when there is nothing to list, across every column", async () => {
     await open([]);
     expect(wrapper!.get("tbody td").text()).toBe("Nothing here matches.");

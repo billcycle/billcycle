@@ -93,15 +93,15 @@ func TestList(t *testing.T) {
 	}
 
 	t.Run("an order there is none of", func(t *testing.T) {
-		_, _, err := w.svc.List(t.Context(), customers.ListOptions{Sort: "balance"})
-		if e, _ := refusal(t, err); e.Code != apierr.CodeValidation {
-			t.Errorf("List by balance = %v, want it refused", err)
+		_, _, err := w.svc.List(t.Context(), customers.ListOptions{Sort: "oldest"})
+		if e, _ := refusal(t, err); e.Code != apierr.CodeValidation || !strings.Contains(e.Message, `"oldest"`) {
+			t.Errorf("List by oldest = %v, want it refused", err)
 		}
 	})
 	t.Run("a status there is none of", func(t *testing.T) {
-		_, _, err := w.svc.List(t.Context(), customers.ListOptions{Status: "owing"})
-		if e, _ := refusal(t, err); e.Code != apierr.CodeValidation || !strings.Contains(e.Message, `"owing"`) {
-			t.Errorf("List of those owing = %v, want it refused", err)
+		_, _, err := w.svc.List(t.Context(), customers.ListOptions{Status: "late"})
+		if e, _ := refusal(t, err); e.Code != apierr.CodeValidation || !strings.Contains(e.Message, `"late"`) {
+			t.Errorf("List of those late = %v, want it refused", err)
 		}
 	})
 

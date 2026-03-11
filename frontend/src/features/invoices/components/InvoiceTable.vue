@@ -9,7 +9,7 @@ import StatusBadge from "@/components/StatusBadge.vue";
 import type { Listed } from "@/features/invoices/api";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { calendarDay, daysApart, wallTime } from "@/utils/dates";
+import { calendarDay, daysApart, fromToday, wallTime } from "@/utils/dates";
 
 // A list of invoices, as the drawing's: each one's number, or that a draft has none yet, with what it is for under it;
 // who it is to; the days it was dated and is due; its total; what is left to pay; and where it stands. On a phone the
@@ -17,8 +17,9 @@ import { calendarDay, daysApart, wallTime } from "@/utils/dates";
 // customer's own list (withCustomer false) has no customer column, and its second line is always what it is for.
 //
 // A draft is due nothing until it is sent, so its due day is a dash; its balance is its total, as the drawing has it,
-// and so is an invoice sent's until payments are taken. An overdue invoice says under its due day how late it is; a
-// void one owes nothing, so its balance is a dash. Each is badged with where it stands: a draft scheduled to be sent
+// and so is an invoice sent's until payments are taken. An overdue invoice says under its due day how late it is, and
+// on a customer's own list one still to fall due says how soon, as the drawing's customer page has it; a void one owes
+// nothing, so its balance is a dash. Each is badged with where it stands: a draft scheduled to be sent
 // as scheduled, with when it goes under the badge, and one that could not be sent as scheduled says so. A row opens
 // the invoice: a sent one on its own page, and a draft in the editor, for a role that may write one. The number is the
 // link to it, for the keyboard.
@@ -50,6 +51,9 @@ function opening(inv: Listed): RouteLocationRaw | null {
 // How many days late an overdue invoice is, counted from its due day to the business's today, which the list is sent.
 const late = (inv: Listed): number =>
   inv.status === "overdue" && props.today ? Math.max(1, daysApart(inv.due_on, props.today)) : 0;
+// How soon an invoice still to fall due is due, on a customer's own list: "in 12 days".
+const soon = (inv: Listed): string =>
+  inv.status === "due" && !props.withCustomer && props.today ? fromToday(inv.due_on, props.today) : "";
 
 // A click anywhere on a row opens it, but a click on the link or the box in it is theirs.
 function open(inv: Listed, event: MouseEvent): void {
@@ -135,6 +139,7 @@ function chooseAll(): void {
             <span v-if="late(inv)" class="bc-cell-sub text-danger">{{
               t("invoices.daysLate", { n: late(inv) }, late(inv))
             }}</span>
+            <span v-else-if="soon(inv)" class="bc-cell-sub">{{ soon(inv) }}</span>
           </td>
           <td class="bc-money d-none d-lg-table-cell">{{ words.amount(inv.total, inv.currency) }}</td>
           <td class="bc-money">

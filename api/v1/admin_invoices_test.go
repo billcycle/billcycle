@@ -421,6 +421,7 @@ func TestInvoicesWhenTheDatabaseFails(t *testing.T) {
 		{"listing", q("invoices", 0), request{method: http.MethodGet, path: "/api/v1/admin/invoices"}},
 		{"counting for the tabs", q("invoices", 2), request{method: http.MethodGet, path: "/api/v1/admin/invoices"}},
 		{"the customers with invoices", q("customers", 1), request{method: http.MethodGet, path: "/api/v1/admin/invoices"}},
+		{"what is outstanding", q("invoices", 8), request{method: http.MethodGet, path: "/api/v1/admin/invoices"}},
 		{"the next number", q("counters", 0), request{method: http.MethodGet, path: "/api/v1/admin/invoices/choices"}},
 		{"the customers on the lists", q("customers", 0), request{method: http.MethodGet, path: "/api/v1/admin/invoices/choices"}},
 		{"working out", q("customers", 0), request{method: http.MethodPost, path: "/api/v1/admin/invoices/work-out",

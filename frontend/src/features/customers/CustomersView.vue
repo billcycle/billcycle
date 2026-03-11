@@ -8,27 +8,34 @@ import BasePager from "@/components/BasePager.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
 import { useLoad } from "@/composables/useLoad";
-import { getCustomers, type PortalStanding, type Sort } from "@/features/customers/api";
+import { getCustomers, type Owed, type PortalStanding, type Sort, type Tab } from "@/features/customers/api";
 import CustomerTable from "@/features/customers/components/CustomerTable.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
+import { money } from "@/utils/money";
 
-// Customers: everybody the business bills. All is those on the lists, by name or the newest first, a page at a time;
-// Archived is those taken off them, who keep everything and can be brought back. A search finds words in the name, the
-// contact or the email, and Portal narrows them to those whose contacts have visited the portal, were invited and have
-// not, or neither. The tab, the search, the filter and the order are in the address
-// (?status=archived&q=dental&portal=invited&sort=newest), so that coming back from a customer finds the list as it was
-// left.
+// Customers: everybody the business bills, each with what they owe. All is those on the lists, by name, by what they
+// owe or the newest first, a page at a time. Owing is those of them who owe and Overdue those who are late, the most
+// owed first, as they are for chasing it; Owing's foot adds up what its customers owe, every page of it. Archived is
+// those taken off the lists, who keep everything and can be brought back. A search finds words in the name, the contact
+// or the email, and Portal narrows them to those whose contacts have visited the portal, were invited and have not, or
+// neither. The tab, the search, the filter and the order are in the address
+// (?status=owing&q=dental&portal=invited&sort=newest), the tab's own order left out, so that coming back from a
+// customer finds the list as it was left. Under the title, how many there are and, while anybody owes, how many owe and
+// what, in each currency, the business's first.
 //
-// The drawing's Owing and Overdue tabs, the balance and the sort by it come with the home page; autopay and
-// subscriptions with theirs; Export with the export.
+// The drawing's autopay tab, filter and figure come with subscriptions; Export with the export.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const session = useAdminSessionStore();
 
 const LIMIT = 50;
-const archived = computed(() => route.query.status === "archived");
-const sort = computed<Sort>(() => (route.query.sort === "newest" ? "newest" : "name"));
+const TABS: Tab[] = ["owing", "overdue", "archived"];
+const status = computed(() => TABS.find((x) => x === route.query.status));
+const SORTS: Sort[] = ["name", "balance", "newest"];
+// The tab's own order, which the address leaves out.
+const usual = computed<Sort>(() => (status.value === "owing" || status.value === "overdue" ? "balance" : "name"));
+const sort = computed<Sort>(() => SORTS.find((x) => x === route.query.sort) ?? usual.value);
 const searched = computed(() => (typeof route.query.q === "string" ? route.query.q.trim() : ""));
 const STANDINGS: PortalStanding[] = ["visited", "invited", "never"];
 const portal = computed(() => STANDINGS.find((p) => p === route.query.portal));
@@ -61,13 +68,18 @@ function changeQuery(change: Record<string, string | undefined>): void {
   void router.replace({ query });
 }
 
+// An order chosen goes into the address, unless it is the tab's own.
+function sortBy(chosen: string): void {
+  changeQuery({ sort: chosen === usual.value ? undefined : chosen });
+}
+
 const offset = ref(0);
 const list = useLoad(() =>
   getCustomers({
-    status: archived.value ? "archived" : undefined,
+    status: status.value,
     q: searched.value,
     portal: portal.value,
-    sort: sort.value === "newest" ? "newest" : undefined,
+    sort: sort.value === usual.value ? undefined : sort.value,
     limit: LIMIT,
     offset: offset.value,
   }),
@@ -75,7 +87,7 @@ const list = useLoad(() =>
 const page = computed(() => list.data.value);
 onMounted(() => void list.load());
 // A new tab, search or order starts at the first page, which is read once, whether or not the page changed.
-watch([archived, searched, portal, sort], () => {
+watch([status, searched, portal, sort], () => {
   if (offset.value === 0) {
     void list.load();
   } else {
@@ -85,9 +97,18 @@ watch([archived, searched, portal, sort], () => {
 watch(offset, () => void list.load());
 
 const count = (n: number): string => new Intl.NumberFormat(locale.value).format(n);
+const amounts = (owed: Owed[]): string => owed.map((o) => money(o.total, o.currency, locale.value)).join(" + ");
 const sub = computed(() => {
-  const all = page.value?.counts.all;
-  return all ? t("customers.count", { n: count(all) }, all) : "";
+  const counts = page.value?.counts;
+  if (!counts?.all) {
+    return "";
+  }
+  const all = t("customers.count", { n: count(counts.all) }, counts.all);
+  if (counts.owing === 0) {
+    return all;
+  }
+  const owe = t("customers.owe", { n: count(counts.owing), amount: amounts(page.value!.owed.all) }, counts.owing);
+  return `${all} · ${owe}`;
 });
 // With nobody added yet, and no search, the page says how to begin rather than show an empty list.
 const nobody = computed(() => page.value !== null && page.value.counts.all + page.value.counts.archived === 0);
@@ -97,8 +118,10 @@ const tabs = computed(() => {
   const keep = { ...route.query };
   delete keep.status;
   return [
-    { id: false, label: t("customers.all"), count: counts?.all, query: keep },
-    { id: true, label: t("customers.archived"), count: counts?.archived, query: { ...keep, status: "archived" } },
+    { id: undefined, label: t("customers.all"), count: counts?.all, query: keep },
+    { id: "owing", label: t("customers.owing"), count: counts?.owing, query: { ...keep, status: "owing" } },
+    { id: "overdue", label: t("customers.overdue"), count: counts?.overdue, query: { ...keep, status: "overdue" } },
+    { id: "archived", label: t("customers.archived"), count: counts?.archived, query: { ...keep, status: "archived" } },
   ];
 });
 
@@ -108,19 +131,24 @@ const empty = computed(() => {
   if (portal.value) {
     return t("customers.noFilterMatch");
   }
-  return searched.value
-    ? t("customers.noMatch", { q: searched.value })
-    : archived.value
-      ? t("customers.noArchived")
-      : "";
+  if (searched.value) {
+    return t("customers.noMatch", { q: searched.value });
+  }
+  const none = { owing: "customers.noOwing", overdue: "customers.noOverdue", archived: "customers.noArchived" };
+  return status.value ? t(none[status.value]) : "";
 });
 const matched = computed(() => {
   const p = page.value;
   if (!p || !searched.value) {
     return "";
   }
-  const all = archived.value ? p.counts.archived : p.counts.all;
+  const all = status.value ? p.counts[status.value] : p.counts.all;
   return t("customers.matched", { n: count(p.total), total: count(all), q: searched.value }, p.total);
+});
+// The drawing's total row is the Owing tab's.
+const foot = computed(() => {
+  const p = page.value;
+  return p && status.value === "owing" ? { count: p.total, owed: p.owed.listed } : null;
 });
 </script>
 
@@ -158,8 +186,8 @@ const matched = computed(() => {
           :key="tab.label"
           :to="{ query: tab.query }"
           class="nav-link"
-          :class="{ active: tab.id === archived }"
-          :aria-current="tab.id === archived ? 'page' : undefined"
+          :class="{ active: tab.id === status }"
+          :aria-current="tab.id === status ? 'page' : undefined"
         >
           {{ tab.label }}
           <span v-if="tab.count !== undefined" class="badge rounded-pill text-bg-secondary bg-opacity-25 text-body">{{
@@ -196,14 +224,15 @@ const matched = computed(() => {
         :value="sort"
         class="form-select"
         :aria-label="t('customers.sort')"
-        @change="changeQuery({ sort: ($event.target as HTMLSelectElement).value === 'newest' ? 'newest' : undefined })"
+        @change="sortBy(($event.target as HTMLSelectElement).value)"
       >
         <option value="name">{{ t("customers.byName") }}</option>
+        <option value="balance">{{ t("customers.byBalance") }}</option>
         <option value="newest">{{ t("customers.newest") }}</option>
       </select>
     </div>
     <div v-if="page" class="card">
-      <CustomerTable :customers="page.items" :empty="empty" />
+      <CustomerTable :customers="page.items" :empty="empty" :foot="foot" />
       <BasePager v-if="page.total > LIMIT" v-model:offset="offset" :total="page.total" :limit="LIMIT" />
       <div v-else-if="matched" class="px-3 py-2 border-top small text-body-secondary">{{ matched }}</div>
     </div>

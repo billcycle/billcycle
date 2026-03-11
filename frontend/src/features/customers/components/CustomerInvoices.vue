@@ -6,19 +6,26 @@ import { RouterLink } from "vue-router";
 
 import BasePager from "@/components/BasePager.vue";
 import EmptyState from "@/components/EmptyState.vue";
-import { customerStatement, type Customer } from "@/features/customers/api";
+import { customerStatement, type Account, type Customer, type Owed } from "@/features/customers/api";
 import type { InvoicePage } from "@/features/invoices/api";
 import InvoiceTable from "@/features/invoices/components/InvoiceTable.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
+import { money } from "@/utils/money";
 
 // The Invoices tab of a customer's page: every invoice written to them, the latest dated first, a page at a time, under
-// how many are dated this year (year, null until it has been counted), as the drawing's card has it. Statement opens
-// their statement, from the start of last month, as its PDF in a tab of its own, for everybody who sees them; New
-// invoice starts one to them, for the roles that write invoices, unless they are archived, since an archived customer is
-// invoiced no more. The drawing's line under the title, of what was billed and what is open, joins as invoices are sent
-// and paid.
+// how many are dated this year (year, null until it has been counted), as the drawing's card has it, and under that
+// what they were billed this year and what is open now (from account, null until it has been read), each in their own
+// currency and then any other. Statement opens their statement, from the start of last month, as its PDF in a tab of
+// its own, for everybody who sees them; New invoice starts one to them, for the roles that write invoices, unless they
+// are archived, since an archived customer is invoiced no more.
 const offset = defineModel<number>("offset", { required: true });
-const props = defineProps<{ customer: Customer; page: InvoicePage; year: number | null; limit: number }>();
+const props = defineProps<{
+  customer: Customer;
+  page: InvoicePage;
+  year: number | null;
+  account: Account | null;
+  limit: number;
+}>();
 const { t, locale } = useI18n();
 const session = useAdminSessionStore();
 
@@ -28,6 +35,15 @@ const title = computed(() =>
     ? t("customers.invoices")
     : t("customers.invoicesYear", { n: new Intl.NumberFormat(locale.value).format(props.year) }, props.year),
 );
+// Nothing is written in another currency than the customer's own, as nothing is converted.
+const amounts = (owed: Owed[]): string =>
+  owed.length > 0
+    ? owed.map((o) => money(o.total, o.currency, locale.value)).join(" + ")
+    : money(0, props.customer.currency, locale.value);
+const sub = computed(() => {
+  const a = props.account;
+  return a ? t("customers.billedAndOpen", { billed: amounts(a.billed), open: amounts(a.owed) }) : "";
+});
 </script>
 
 <template>
@@ -35,6 +51,7 @@ const title = computed(() =>
     <div class="card-header">
       <div class="min-w-0">
         <h2>{{ title }}</h2>
+        <p v-if="sub" class="bc-sub">{{ sub }}</p>
       </div>
       <div class="bc-acts">
         <a

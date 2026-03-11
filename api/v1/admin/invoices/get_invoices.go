@@ -26,7 +26,8 @@ import (
 // in the number, what the invoice is for or the customer's name, or is its
 // total; when is this-year (the default), last-30-days, last-quarter,
 // last-year or any-time. With the page come the tabs' counts, which follow
-// every filter but the status, and the customers the Customer filter offers.
+// every filter but the status, the customers the Customer filter offers, and
+// what every open invoice comes to, whatever the filters.
 func (h *Handler) getInvoices(c *gin.Context) {
 	limit, offset := response.PageParams(c)
 	ctx := c.Request.Context()
@@ -49,6 +50,11 @@ func (h *Handler) getInvoices(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
+	outstanding, err := h.invoices.Outstanding(ctx)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
 	today := h.invoices.Today()
 	items := make([]listedResponse, 0, len(list))
 	for i := range list {
@@ -60,7 +66,8 @@ func (h *Handler) getInvoices(c *gin.Context) {
 			All: counts.All, Draft: counts.Draft, Due: counts.Due, Overdue: counts.Overdue, Void: counts.Void,
 			ThisYear: counts.ThisYear,
 		},
-		Customers: customersOf(with),
-		Today:     today,
+		Customers:   customersOf(with),
+		Today:       today,
+		Outstanding: owedOf(outstanding),
 	})
 }

@@ -30,13 +30,14 @@ import { money } from "@/utils/money";
 // search finds words in the number, what it is for or the customer's name, or an invoice by its total typed as an
 // amount; Customer narrows the list to one customer's, and When to the invoices dated in a period, this year until
 // another is chosen. Each tab's count is how many it would list with the same search, customer and period; the line
-// under the title counts the year's, whatever the filters. The tab and the filters are in the address
+// under the title counts the year's, whatever the filters, and says what every open invoice comes to, in each currency
+// it is owed in, the business's first. The tab and the filters are in the address
 // (?status=overdue&customer=kestrel-law&when=last-year&q=redesign), so that coming back from an invoice finds the list
 // as it was left.
 //
 // With no invoice yet, the page says how to begin rather than show an empty list: no customer has an invoice, which
-// the Customer filter's choices say whatever the filters. The drawing's Paid tab joins as invoices are paid, with the
-// outstanding total beside the year's count; Export and More filters with what they name.
+// the Customer filter's choices say whatever the filters. The drawing's Paid tab joins as invoices are paid; Export and
+// More filters with what they name.
 //
 // Over the Overdue tab, while anything is, the drawing's notice says what is overdue across every invoice, whatever the
 // filters, in each currency it is owed in, and when reminders go out on their own, as Settings › Late fees sets them,
@@ -181,8 +182,13 @@ watch(offset, () => void list.load());
 const count = (n: number): string => new Intl.NumberFormat(locale.value).format(n);
 const nobody = computed(() => page.value !== null && page.value.customers.length === 0);
 const sub = computed(() => {
-  const year = page.value?.counts.this_year;
-  return page.value && !nobody.value ? t("invoices.count", { n: count(year ?? 0) }, year ?? 0) : "";
+  const p = page.value;
+  if (!p || nobody.value) {
+    return "";
+  }
+  const year = t("invoices.count", { n: count(p.counts.this_year) }, p.counts.this_year);
+  const owed = p.outstanding.map((o) => money(o.total, o.currency, locale.value)).join(" + ");
+  return `${year} · ${owed ? t("invoices.outstanding", { amount: owed }) : t("invoices.nothingOutstanding")}`;
 });
 
 const tabs = computed(() => {

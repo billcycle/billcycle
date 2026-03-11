@@ -3,6 +3,7 @@
 
 import { apiURL, call } from "@/api/http";
 import type { Tax } from "@/features/taxes/api";
+import type { BalanceHistory } from "@/stores/portalAccount";
 
 // Customer is a customer as admin shows them (customerResponse). A customer is addressed by its slug, which never
 // changes once given.
@@ -87,28 +88,51 @@ export interface CustomerForm {
   invite?: boolean;
 }
 
-// Counts are how many customers each tab of the list holds, whatever the search.
+// Owed is what invoices come to in one currency, in its minor units (owedResponse).
+export interface Owed {
+  currency: string;
+  total: number;
+}
+
+// Listed is a customer as the list shows them (listedResponse): with what they owe in each currency they owe it in,
+// their own first, and how much of that is overdue, each empty when there is none.
+export interface Listed extends Customer {
+  owed: Owed[];
+  overdue: Owed[];
+}
+
+// Counts are how many customers each tab of the list holds, whatever the search: those on the lists, those of them who
+// owe and who are late, and those archived.
 export interface Counts {
   all: number;
+  owing: number;
+  overdue: number;
   archived: number;
 }
 
-// CustomerPage is a page of customers (customersResponse), with each tab's count.
+// CustomerPage is a page of customers (customersResponse), with each tab's count, and what customers owe in each
+// currency, the business's first: all, those on the lists, which the title's line says; listed, those the list holds,
+// every page of it, which its foot says.
 export interface CustomerPage {
-  items: Customer[];
+  items: Listed[];
   total: number;
   limit: number;
   offset: number;
   counts: Counts;
+  owed: { all: Owed[]; listed: Owed[] };
 }
 
-// Sort is the order of the list: by name, or the customers added last first.
-export type Sort = "name" | "newest";
+// Tab is a tab of the list besides All: those who owe, those overdue, and those archived.
+export type Tab = "owing" | "overdue" | "archived";
 
-// Filter is which customers to list: the archived ones (status) or those on the lists, words found in the name, the
-// contact or the email, how far their contacts have come into the portal, and the order. limit and offset are the page.
+// Sort is the order of the list: by name, by what they owe (the most first), or the customers added last first.
+export type Sort = "name" | "balance" | "newest";
+
+// Filter is which customers to list: a tab's (status) or those on the lists, words found in the name, the contact or
+// the email, how far their contacts have come into the portal, and the order, which is the tab's own when left out (by
+// balance on Owing and Overdue, by name on the others). limit and offset are the page.
 export interface Filter {
-  status?: "archived";
+  status?: Tab;
   q?: string;
   portal?: PortalStanding;
   sort?: Sort;
@@ -176,6 +200,38 @@ export function getCustomers(filter: Filter = {}, signal?: AbortSignal): Promise
   }
   const qs = query.toString();
   return call<CustomerPage>("GET", `/admin/customers${qs ? `?${qs}` : ""}`, undefined, signal);
+}
+
+// OpenInvoice is an invoice open, as a customer's page lists it (openResponse): due, or overdue once its due day has
+// gone by.
+export interface OpenInvoice {
+  number: string;
+  title: string;
+  status: "due" | "overdue";
+  issued_on: string;
+  due_on: string;
+  currency: string;
+  total: number;
+}
+
+// Account is where a customer stands (accountResponse). today is the business's day, which says what is late. currency
+// is theirs, which the balance is written in when nothing is owed. owed, late and billed (this year) are each in their
+// own currency first, and empty when there is none. open is the soonest due first; next_due is "" when none is to come.
+// history is the balance over the last year, which the chart draws.
+export interface Account {
+  today: string;
+  currency: string;
+  owed: Owed[];
+  late: Owed[];
+  billed: Owed[];
+  open: OpenInvoice[];
+  next_due: string;
+  overdue: number;
+  history: BalanceHistory;
+}
+
+export function getAccount(slug: string, signal?: AbortSignal): Promise<Account> {
+  return call<Account>("GET", `/admin/customers/${encodeURIComponent(slug)}/account`, undefined, signal);
 }
 
 // customerStatement is the address of the customer's statement, from the start of last month, as its PDF, which the

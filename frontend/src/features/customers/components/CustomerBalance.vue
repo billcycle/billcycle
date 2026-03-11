@@ -1,0 +1,71 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<script setup lang="ts">
+import { computed } from "vue";
+import { useI18n } from "vue-i18n";
+
+import StepsChart from "@/components/StepsChart.vue";
+import { customerStatement, type Account, type Owed } from "@/features/customers/api";
+import { calendarDay } from "@/utils/dates";
+import { money } from "@/utils/money";
+
+// The Overview's first card, as the drawing's: what the customer owes, the page's one large figure, in their own
+// currency, with a line for each other currency they owe in, as nothing is converted; how many invoices are open, when
+// the next falls due and what is overdue; and Statement, which opens their statement from the start of last month as
+// its PDF, as the Invoices tab's does. Beside it, their balance over the last twelve months, drawn as the portal draws
+// it, with the drawing's words under it. Record a payment joins with payments.
+const props = defineProps<{ slug: string; account: Account }>();
+const { t, locale } = useI18n();
+
+const amount = (o: Owed): string => money(o.total, o.currency, locale.value);
+const figure = computed(() => amount(props.account.owed[0] ?? { currency: props.account.currency, total: 0 }));
+const others = computed(() => props.account.owed.slice(1).map(amount));
+const line = computed(() => {
+  const a = props.account;
+  const parts = [t("customers.openInvoices", { n: a.open.length }, a.open.length)];
+  if (a.next_due) {
+    parts.push(t("customers.nextDue", { day: calendarDay(a.next_due) }));
+  }
+  parts.push(
+    a.late.length > 0
+      ? t("customers.overdueLine", { amount: a.late.map(amount).join(" + ") })
+      : t("customers.nothingLate"),
+  );
+  return parts.join(" · ");
+});
+</script>
+
+<template>
+  <div class="card">
+    <div class="card-body">
+      <div class="row g-4 align-items-center">
+        <div class="col-md-7">
+          <div class="bc-label">{{ t("customers.balanceDue") }}</div>
+          <div class="bc-figure">{{ figure }}</div>
+          <div v-for="other in others" :key="other" class="small text-body-secondary">
+            {{ t("customers.plus", { amount: other }) }}
+          </div>
+          <p class="small text-body-secondary mt-1 mb-3">{{ line }}</p>
+          <div class="d-flex flex-wrap gap-2">
+            <a
+              :href="customerStatement(slug)"
+              target="_blank"
+              rel="noopener"
+              class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-2"
+            >
+              <i class="bi bi-file-earmark-text" aria-hidden="true"></i>{{ t("customers.statement") }}
+            </a>
+          </div>
+        </div>
+        <div class="col-md-5">
+          <StepsChart
+            :history="account.history"
+            :currency="account.currency"
+            :label="t('customers.balanceChart')"
+            :height="120"
+          />
+          <p class="small text-body-secondary mb-0 mt-1">{{ t("customers.balanceCaption") }}</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>

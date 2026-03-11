@@ -16,6 +16,7 @@ package customers
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -31,42 +32,56 @@ import (
 const (
 	// StatusArchived is the archived customers, and only them.
 	StatusArchived = "archived"
+	// StatusOwing is the customers on the lists who owe: who have an
+	// invoice sent and not void, until payments come.
+	StatusOwing = "owing"
+	// StatusOverdue is the customers on the lists with an invoice overdue
+	// where the business is today.
+	StatusOverdue = "overdue"
 )
 
 // The orders a list of customers comes in.
 const (
 	// SortName is by name, A to Z, whatever the case.
 	SortName = "name"
+	// SortBalance is what they owe, the most first, and of those who owe
+	// the same, by name. Amounts are compared as numbers whatever their
+	// currency, as nothing is converted.
+	SortBalance = "balance"
 	// SortNewest is the customers added last first.
 	SortNewest = "newest"
 )
 
+// owed is what a customer owes, for the database to order by: the totals of
+// their open invoices, nothing when they have none. It is only ordered by,
+// never read, as its type is a different one on each engine.
+const owed = "(SELECT COALESCE(SUM(invoices.total), 0) FROM invoices WHERE invoices.customer_id = customers.id " +
+	"AND invoices.status = '" + models.InvoiceDue + "')"
+
 // ListOptions say which customers a list is of, and in what order.
 type ListOptions struct {
-	// Status is StatusArchived for the archived customers, or "" for those
-	// on the lists.
+	// Status is StatusArchived for the archived customers, StatusOwing or
+	// StatusOverdue for those on the lists who owe or are late, or "" for
+	// every customer on the lists.
 	Status string
 	// Query is found in the name, the contact, the email or the phone.
 	Query string
 	// Portal is how far their contacts have come into the portal: one of
 	// the models.Portal standings, or "" for any.
 	Portal string
-	// Sort is SortName, the default, or SortNewest.
+	// Sort is SortName, SortBalance or SortNewest; "" is by balance on the
+	// Owing and Overdue tabs, which are for chasing what is owed, and by
+	// name on the others.
 	Sort          string
 	Limit, Offset int
 }
 
-// List is a page of customers, and how many there are in all with the same
-// options.
-func (s *Service) List(ctx context.Context, o ListOptions) ([]models.Customer, int64, error) {
-	q := s.db.WithContext(ctx).Model(&models.Customer{})
-	switch o.Status {
-	case "":
-		q = q.Where("archived_at IS NULL")
-	case StatusArchived:
-		q = q.Where("archived_at IS NOT NULL")
-	default:
-		return nil, 0, apierr.Validation("There is no status %q: it is archived, or left out for the customers on the lists.", o.Status)
+// listed is the customers a list with options o holds, whatever its page,
+// and the order they come in.
+func (s *Service) listed(ctx context.Context, o ListOptions) (*gorm.DB, string, error) {
+	q, err := s.ofStatus(s.db.WithContext(ctx).Model(&models.Customer{}), o.Status)
+	if err != nil {
+		return nil, "", err
 	}
 	q = searching(q, strings.TrimSpace(o.Query))
 	switch o.Portal {
@@ -78,23 +93,58 @@ func (s *Service) List(ctx context.Context, o ListOptions) ([]models.Customer, i
 	case models.PortalNever:
 		q = q.Where("portal_visited_at IS NULL AND portal_invited_at IS NULL")
 	default:
-		return nil, 0, apierr.Validation("There is no portal use %q: it is visited, invited or never, or left out for any.", o.Portal)
+		return nil, "", apierr.Validation("There is no portal use %q: it is visited, invited or never, or left out for any.", o.Portal)
 	}
-	switch o.Sort {
-	case "", SortName, SortNewest:
+	sort := o.Sort
+	switch sort {
+	case "":
+		sort = SortName
+		if o.Status == StatusOwing || o.Status == StatusOverdue {
+			sort = SortBalance
+		}
+	case SortName, SortBalance, SortNewest:
 	default:
-		return nil, 0, apierr.Validation("Customers are sorted by name or newest first, not %q.", o.Sort)
+		return nil, "", apierr.Validation("Customers are sorted by name, by balance or newest first, not %q.", o.Sort)
 	}
-	// A session from here, so the count and the page each start from the
-	// conditions rather than one from what the other left.
-	q = q.Session(&gorm.Session{})
+	// A session from here, so that each read starts from the conditions
+	// rather than from what another left.
+	return q.Session(&gorm.Session{}), sort, nil
+}
+
+// ofStatus narrows q to the customers of a tab of the list.
+func (s *Service) ofStatus(q *gorm.DB, status string) (*gorm.DB, error) {
+	const open = "EXISTS (SELECT 1 FROM invoices WHERE invoices.customer_id = customers.id AND invoices.status = ?"
+	switch status {
+	case "":
+		return q.Where("archived_at IS NULL"), nil
+	case StatusArchived:
+		return q.Where("archived_at IS NOT NULL"), nil
+	case StatusOwing:
+		return q.Where("archived_at IS NULL").Where(open+")", models.InvoiceDue), nil
+	case StatusOverdue:
+		return q.Where("archived_at IS NULL").Where(open+" AND invoices.due_on < ?)", models.InvoiceDue, s.today(s.now())), nil
+	}
+	return nil, apierr.Validation("There is no status %q: it is owing, overdue or archived, or left out for the "+
+		"customers on the lists.", status)
+}
+
+// List is a page of customers, and how many there are in all with the same
+// options.
+func (s *Service) List(ctx context.Context, o ListOptions) ([]models.Customer, int64, error) {
+	q, sort, err := s.listed(ctx, o)
+	if err != nil {
+		return nil, 0, err
+	}
 	var total int64
 	if err := q.Count(&total).Error; err != nil {
 		return nil, 0, fmt.Errorf("count the customers: %w", err)
 	}
-	if o.Sort == SortNewest {
+	switch sort {
+	case SortNewest:
 		q = q.Order("created_at DESC").Order("id DESC")
-	} else {
+	case SortBalance:
+		q = q.Order(owed + " DESC").Order("name_key").Order("id")
+	default:
 		q = q.Order("name_key").Order("id")
 	}
 	var out []models.Customer
@@ -106,21 +156,122 @@ func (s *Service) List(ctx context.Context, o ListOptions) ([]models.Customer, i
 
 // Counts are how many customers each tab of the list holds.
 type Counts struct {
-	// All are the customers on the lists, and Archived those off them.
-	All, Archived int64
+	// All are the customers on the lists; Owing and Overdue those of them
+	// who owe and who are late; Archived those off the lists.
+	All, Owing, Overdue, Archived int64
 }
 
 // Counts counts the customers for the tabs of the list.
 func (s *Service) Counts(ctx context.Context) (Counts, error) {
 	var c Counts
-	if err := s.db.WithContext(ctx).Model(&models.Customer{}).Where("archived_at IS NULL").Count(&c.All).Error; err != nil {
-		return Counts{}, fmt.Errorf("count the customers: %w", err)
-	}
-	if err := s.db.WithContext(ctx).Model(&models.Customer{}).Where("archived_at IS NOT NULL").
-		Count(&c.Archived).Error; err != nil {
-		return Counts{}, fmt.Errorf("count the archived customers: %w", err)
+	for _, tab := range []struct {
+		status, who string
+		n           *int64
+	}{
+		{"", "customers", &c.All}, {StatusOwing, "customers who owe", &c.Owing},
+		{StatusOverdue, "customers overdue", &c.Overdue}, {StatusArchived, "archived customers", &c.Archived},
+	} {
+		q, _ := s.ofStatus(s.db.WithContext(ctx).Model(&models.Customer{}), tab.status)
+		if err := q.Count(tab.n).Error; err != nil {
+			return Counts{}, fmt.Errorf("count the %s: %w", tab.who, err)
+		}
 	}
 	return c, nil
+}
+
+// Owed is what invoices come to in one currency, in its minor units.
+type Owed struct {
+	Currency string
+	Total    int64
+}
+
+// Balance is what a customer owes, in each currency they owe it in, their
+// own first, and how much of that is overdue. A customer is billed in one
+// currency, but one who chooses may have changed theirs since an invoice was
+// sent, and nothing is converted.
+type Balance struct {
+	Owed, Overdue []Owed
+}
+
+// Balances reads what each customer of cs owes. One who owes nothing is not
+// in the answer. Each open invoice is read and added up here, rather than by
+// the database, whose sums are a different type on each engine; a page of
+// customers never owes on so many that it matters.
+func (s *Service) Balances(ctx context.Context, cs []models.Customer) (map[uint64]Balance, error) {
+	out := map[uint64]Balance{}
+	if len(cs) == 0 {
+		return out, nil
+	}
+	own := make(map[uint64]string, len(cs))
+	for _, c := range cs {
+		own[c.ID] = c.Currency
+	}
+	var rows []struct {
+		CustomerID uint64
+		Currency   string
+		Total      int64
+		DueOn      string
+	}
+	if err := s.db.WithContext(ctx).Model(&models.Invoice{}).Select("customer_id", "currency", "total", "due_on").
+		Where("status = ? AND customer_id IN ?", models.InvoiceDue, slices.Collect(maps.Keys(own))).
+		Scan(&rows).Error; err != nil {
+		return nil, fmt.Errorf("find what the customers owe: %w", err)
+	}
+	today := s.today(s.now())
+	owing, late := map[uint64]map[string]int64{}, map[uint64]map[string]int64{}
+	for _, r := range rows {
+		add(owing, r.CustomerID, r.Currency, r.Total)
+		if r.DueOn < today {
+			add(late, r.CustomerID, r.Currency, r.Total)
+		}
+	}
+	for id, sums := range owing {
+		out[id] = Balance{Owed: inOrder(sums, own[id]), Overdue: inOrder(late[id], own[id])}
+	}
+	return out, nil
+}
+
+// add adds total in currency to what id owes in sums.
+func add(sums map[uint64]map[string]int64, id uint64, currency string, total int64) {
+	if sums[id] == nil {
+		sums[id] = map[string]int64{}
+	}
+	sums[id][currency] += total
+}
+
+// inOrder is sums, first's currency first and the rest by their codes; empty,
+// not nil, when there are none.
+func inOrder(sums map[string]int64, first string) []Owed {
+	out := make([]Owed, 0, len(sums))
+	if total, ok := sums[first]; ok {
+		out = append(out, Owed{Currency: first, Total: total})
+	}
+	for _, cur := range slices.Sorted(maps.Keys(sums)) {
+		if cur != first {
+			out = append(out, Owed{Currency: cur, Total: sums[cur]})
+		}
+	}
+	return out
+}
+
+// Owed is what the customers a list with options o holds owe, every page of
+// it, in each currency, the business's first: with no options, what the
+// customers on the lists owe.
+func (s *Service) Owed(ctx context.Context, o ListOptions) ([]Owed, error) {
+	q, _, err := s.listed(ctx, o)
+	if err != nil {
+		return nil, err
+	}
+	var rows []Owed
+	if err := s.db.WithContext(ctx).Model(&models.Invoice{}).Select("currency", "total").
+		Where("status = ? AND customer_id IN (?)", models.InvoiceDue, q.Select("id")).Scan(&rows).Error; err != nil {
+		return nil, fmt.Errorf("find what the customers owe: %w", err)
+	}
+	sums := map[string]int64{}
+	for _, r := range rows {
+		sums[r.Currency] += r.Total
+	}
+	return inOrder(sums, s.settings.Current().General.Currency), nil
 }
 
 // InUse is how many customers on the lists are billed in each currency and

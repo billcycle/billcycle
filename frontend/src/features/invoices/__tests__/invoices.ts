@@ -79,8 +79,13 @@ export const listedVoid: Listed = {
   schedule: null,
 };
 
-// invoicePage is a page of invoices as the list sends it, counted as the server counts them with no filters.
+// invoicePage is a page of invoices as the list sends it, counted as the server counts them with no filters, with what
+// those of them open come to, in each currency, US dollars first.
 export function invoicePage(items: Listed[], more: Partial<InvoicePage> = {}): InvoicePage {
+  const owed = new Map<string, number>([["USD", 0]]);
+  for (const i of items.filter((i) => i.status === "due" || i.status === "overdue")) {
+    owed.set(i.currency, (owed.get(i.currency) ?? 0) + i.total);
+  }
   return {
     items,
     total: items.length,
@@ -96,6 +101,7 @@ export function invoicePage(items: Listed[], more: Partial<InvoicePage> = {}): I
     },
     customers: [...new Map(items.map((i) => [i.customer.slug, i.customer])).values()],
     today: "2026-12-08",
+    outstanding: [...owed].filter(([, total]) => total > 0).map(([currency, total]) => ({ currency, total })),
     ...more,
   };
 }

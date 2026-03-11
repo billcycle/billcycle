@@ -206,18 +206,139 @@ func (h *Handler) taxOf(ctx context.Context, c *models.Customer) (*taxResponse, 
 	return out, nil
 }
 
-// customersResponse is a page of customers, and how many each tab holds,
-// whatever the search.
+// customersResponse is a page of customers, how many each tab holds,
+// whatever the search, and what they owe (owedTotalsResponse).
 type customersResponse struct {
-	response.Page[customerResponse]
-	Counts countsResponse `json:"counts"`
+	response.Page[listedResponse]
+	Counts countsResponse     `json:"counts"`
+	Owed   owedTotalsResponse `json:"owed"`
 }
 
-// countsResponse is how many customers are on the lists, the All tab's, and
-// how many are archived.
+// listedResponse is a customer as the list shows them, with what they owe
+// in each currency they owe it in, their own first, and how much of that is
+// overdue; each is empty when there is none.
+type listedResponse struct {
+	customerResponse
+	Owed    []owedResponse `json:"owed"`
+	Overdue []owedResponse `json:"overdue"`
+}
+
+func newListedResponse(c *models.Customer, b custsvc.Balance) listedResponse {
+	return listedResponse{customerResponse: newCustomerResponse(c), Owed: owedOf(b.Owed), Overdue: owedOf(b.Overdue)}
+}
+
+// countsResponse is how many customers are on the lists, the All tab's; how
+// many of them owe and are late, the Owing and Overdue tabs'; and how many
+// are archived.
 type countsResponse struct {
 	All      int64 `json:"all"`
+	Owing    int64 `json:"owing"`
+	Overdue  int64 `json:"overdue"`
 	Archived int64 `json:"archived"`
+}
+
+// owedTotalsResponse is what customers owe, in each currency, the
+// business's first: All, those on the lists, which the page says under its
+// title; Listed, those the list holds, every page of it, which its foot says.
+type owedTotalsResponse struct {
+	All    []owedResponse `json:"all"`
+	Listed []owedResponse `json:"listed"`
+}
+
+// owedResponse is what invoices come to in one currency, in its minor units.
+type owedResponse struct {
+	Currency string `json:"currency"`
+	Total    int64  `json:"total"`
+}
+
+func owedOf(sums []custsvc.Owed) []owedResponse {
+	out := make([]owedResponse, 0, len(sums))
+	for _, o := range sums {
+		out = append(out, owedResponse{Currency: o.Currency, Total: o.Total})
+	}
+	return out
+}
+
+func invoicesOwed(sums []invsvc.Owed) []owedResponse {
+	out := make([]owedResponse, 0, len(sums))
+	for _, o := range sums {
+		out = append(out, owedResponse{Currency: o.Currency, Total: o.Total})
+	}
+	return out
+}
+
+// accountResponse is where a customer stands, for their page: today where
+// the business is, which says what is late; their own currency, which the
+// balance is written in when nothing is owed; what they owe, what of it is
+// late and what they were billed this year (each empty when there is
+// none); the invoices open, the soonest due first; the next due day ("" when
+// none is to come) and how many are late; and the balance over the last
+// year.
+type accountResponse struct {
+	Today    string          `json:"today"`
+	Currency string          `json:"currency"`
+	Owed     []owedResponse  `json:"owed"`
+	Late     []owedResponse  `json:"late"`
+	Billed   []owedResponse  `json:"billed"`
+	Open     []openResponse  `json:"open"`
+	NextDue  string          `json:"next_due"`
+	Overdue  int             `json:"overdue"`
+	History  historyResponse `json:"history"`
+}
+
+// openResponse is an open invoice as the customer's page lists it: due, or
+// overdue once its due day has gone by.
+type openResponse struct {
+	Number   string `json:"number"`
+	Title    string `json:"title"`
+	Status   string `json:"status"`
+	IssuedOn string `json:"issued_on"`
+	DueOn    string `json:"due_on"`
+	Currency string `json:"currency"`
+	Total    int64  `json:"total"`
+}
+
+// historyResponse is the balance over the last year, in the customer's own
+// currency: what it was as the year began, and each day it moved since.
+type historyResponse struct {
+	From    string         `json:"from"`
+	To      string         `json:"to"`
+	Opening int64          `json:"opening"`
+	Steps   []stepResponse `json:"steps"`
+}
+
+// stepResponse is the balance at the end of a day it moved.
+type stepResponse struct {
+	On      string `json:"on"`
+	Balance int64  `json:"balance"`
+}
+
+// newAccountResponse maps where a customer stands. Every open invoice was
+// sent, so has its number.
+func newAccountResponse(a *invsvc.Account) accountResponse {
+	out := accountResponse{
+		Today: a.Today, Currency: a.Currency, Owed: invoicesOwed(a.Owed), Late: invoicesOwed(a.Late),
+		Billed: invoicesOwed(a.Billed),
+		Open:   make([]openResponse, 0, len(a.Open)), NextDue: a.NextDue, Overdue: a.Overdue,
+		History: historyResponse{
+			From: a.History.From, To: a.History.To, Opening: a.History.Opening,
+			Steps: make([]stepResponse, 0, len(a.History.Steps)),
+		},
+	}
+	for _, inv := range a.Open {
+		status := invsvc.StatusDue
+		if inv.DueOn < a.Today {
+			status = invsvc.StatusOverdue
+		}
+		out.Open = append(out.Open, openResponse{
+			Number: *inv.Number, Title: inv.Title, Status: status, IssuedOn: inv.IssuedOn, DueOn: inv.DueOn,
+			Currency: inv.Currency, Total: inv.Total,
+		})
+	}
+	for _, st := range a.History.Steps {
+		out.History.Steps = append(out.History.Steps, stepResponse{On: st.On, Balance: st.Balance})
+	}
+	return out
 }
 
 // choicesResponse is what the customer form offers: what each field may be,

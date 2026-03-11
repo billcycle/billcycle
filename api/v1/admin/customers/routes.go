@@ -15,8 +15,8 @@ package customers
 
 import "github.com/gin-gonic/gin"
 
-// RegisterRoutes adds the customers. see may read them, their notes and
-// their statements; edit may add and change them, archive them and bring
+// RegisterRoutes adds the customers. see may read them, their notes, their
+// statements and where they stand; edit may add and change them, archive them and bring
 // them back, write and pin notes, and send their contact a way into the
 // portal; records may read what happened with them; and viewAs may open the
 // portal as their contact sees it.
@@ -25,6 +25,7 @@ func RegisterRoutes(see, edit, records, viewAs *gin.RouterGroup, h *Handler) {
 	see.GET("/customers/:slug", h.getCustomer)
 	see.GET("/customers/:slug/notes", h.getNotes)
 	see.GET("/customers/:slug/statement", h.getCustomerStatement)
+	see.GET("/customers/:slug/account", h.getAccount)
 	records.GET("/customers/:slug/activity", h.getActivity)
 	edit.GET("/customers/choices", h.getChoices)
 	edit.POST("/customers", h.postCustomer)

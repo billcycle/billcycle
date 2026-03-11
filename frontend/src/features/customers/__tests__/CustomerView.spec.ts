@@ -13,7 +13,7 @@ import { useTitleStore } from "@/stores/title";
 import { useToastsStore } from "@/stores/toasts";
 import { leaveFor } from "@/utils/leave";
 
-import { entry, harbor, notes } from "./customers";
+import { entry, harbor, harborAccount, notes } from "./customers";
 
 // Opening the portal is a new page, which a test cannot make: it is watched instead.
 vi.mock("@/utils/leave", () => ({ leaveFor: vi.fn() }));
@@ -52,6 +52,7 @@ const answers = (more: Answers = {}): Answers => ({
   [`GET ${HARBOR}`]: harbor,
   [`GET ${HARBOR}/activity?limit=20`]: { items: six },
   [`GET ${HARBOR}/notes`]: { items: notes },
+  [`GET ${HARBOR}/account`]: harborAccount,
   "GET /admin/invoices": invoicePage([]),
   [`GET ${INVOICES}`]: invoicePage([listedDraft], { limit: 20 }),
   [`GET ${YEAR}`]: invoicePage([listedDraft], { limit: 1 }),
@@ -73,6 +74,7 @@ async function open(at: string, me: Staff = admin, more: Answers = {}): Promise<
       { path: "/invoices/drafts/:id", name: "admin-invoice-draft", component: Blank },
       { path: "/customers/:slug/edit", name: "admin-customer-edit", component: Blank },
       { path: "/activity", name: "admin-activity", component: Blank },
+      { path: "/invoices/:number", name: "admin-invoice", component: Blank },
       { path: "/:pathMatch(.*)*", name: "admin-not-found", component: { template: "<p>Page not found</p>" } },
     ],
   });
@@ -83,7 +85,7 @@ async function open(at: string, me: Staff = admin, more: Answers = {}): Promise<
 }
 
 describe("a customer's page", () => {
-  it("says who they are, with the latest of what happened beside their details", async () => {
+  it("says who they are and where they stand, with the latest of what happened under their details", async () => {
     await open("/customers/harbor-pine-dental");
     expect(wrapper!.find("h1").text()).toBe("HPHarbor & Pine Dental");
     expect(wrapper!.find("h1 .bc-org").exists()).toBe(true);
@@ -99,19 +101,47 @@ describe("a customer's page", () => {
     expect(tabs[2]!.attributes("href")).toBe("/customers/harbor-pine-dental/notes");
     // The year's invoices are counted for the Invoices tab alone.
     expect(asked(fetchMock)).not.toContain(`GET ${YEAR}`);
+    // Where they stand down the wide column: the balance, then the invoices open.
+    expect(asked(fetchMock)).toContain(`GET ${HARBOR}/account`);
+    const wide = wrapper!.get(".col-xl-8");
+    expect(wide.get(".bc-label").text()).toBe("Balance due");
+    expect(wide.get(".bc-figure").text()).toBe("$3,607.50");
+    expect(wide.findAll("h2").map((h) => h.text())).toEqual(["Open invoices"]);
+    expect(wide.findAll("tbody tr")).toHaveLength(2);
+    // The details, and under them the latest of what happened, down the narrow one.
+    const narrow = wrapper!.get(".col-xl-4");
+    expect(narrow.findAll("h2").map((h) => h.text())).toEqual(["Details", "Activity"]);
     expect(wrapper!.findAll(".bc-tl li")).toHaveLength(4);
-    expect(wrapper!.find(".col-xl-8 .bc-acts a").attributes("href")).toBe("/customers/harbor-pine-dental/notes");
-    expect(wrapper!.find(".col-xl-4 h2").text()).toBe("Details");
+    expect(narrow.findAll(".card")[1]!.get(".bc-acts a").attributes("href")).toBe(
+      "/customers/harbor-pine-dental/notes",
+    );
     expect(wrapper!.find(".alert").exists()).toBe(false);
     // The search box lists it among what was opened lately.
     expect(localStorage.getItem(`${app.openedKey}-${sam.id}`)).toBe('["customer:harbor-pine-dental"]');
   });
 
-  it("shows Staff the details alone, wide, without asking what happened", async () => {
+  it("shows Staff where the customer stands and their details, without asking what happened", async () => {
     await open("/customers/harbor-pine-dental", staff);
-    expect(asked(fetchMock)).toEqual([`GET ${HARBOR}`, `GET ${INVOICES}`]);
+    expect(asked(fetchMock)).toEqual([`GET ${HARBOR}`, `GET ${HARBOR}/account`, `GET ${INVOICES}`]);
     expect(wrapper!.find(".bc-tl").exists()).toBe(false);
-    expect(wrapper!.find(".col-xl-8 h2").text()).toBe("Details");
+    expect(wrapper!.get(".col-xl-8 .bc-label").text()).toBe("Balance due");
+    expect(wrapper!.findAll(".col-xl-4 h2").map((h) => h.text())).toEqual(["Details"]);
+  });
+
+  it("leaves the open invoices out while none is, and says when where they stand could not be read", async () => {
+    await open("/customers/harbor-pine-dental", admin, {
+      [`GET ${HARBOR}/account`]: { ...harborAccount, owed: [], late: [], open: [], next_due: "", overdue: 0 },
+    });
+    const wide = wrapper!.get(".col-xl-8");
+    expect(wide.get(".bc-figure").text()).toBe("$0.00");
+    expect(wide.get("p.small").text()).toBe("No open invoices · nothing overdue");
+    expect(wide.find("h2").exists()).toBe(false);
+    wrapper!.unmount();
+    await open("/customers/harbor-pine-dental", admin, {
+      [`GET ${HARBOR}/account`]: () => json({ error: "The database is not answering.", code: "internal_error" }, 500),
+    });
+    expect(wrapper!.get(".col-xl-8 .alert-danger").text()).toBe("The database is not answering.");
+    expect(wrapper!.find(".bc-figure").exists()).toBe(false);
   });
 
   it("has the notes beside everything that happened on its Notes tab, and says a new note there", async () => {
@@ -205,7 +235,7 @@ describe("a customer's page", () => {
       [`GET ${HARBOR}/activity?limit=20`]: () =>
         json({ error: "The database is not answering.", code: "internal_error" }, 500),
     });
-    expect(wrapper!.find(".col-xl-8 .alert-danger").text()).toBe("The database is not answering.");
+    expect(wrapper!.find(".col-xl-4 .alert-danger").text()).toBe("The database is not answering.");
     wrapper!.unmount();
     await open("/customers/harbor-pine-dental", admin, {
       [`GET ${HARBOR}`]: () => json({ error: "The database is not answering.", code: "internal_error" }, 500),
@@ -218,7 +248,7 @@ describe("a customer's page", () => {
     const router = await open("/customers/harbor-pine-dental", admin, {
       [`GET ${HARBOR}/activity?limit=20`]: { items: [] },
     });
-    expect(wrapper!.find(".col-xl-8").text()).toContain("Nothing has happened yet.");
+    expect(wrapper!.find(".col-xl-4").text()).toContain("Nothing has happened yet.");
     await router.push("/customers/harbor-pine-dental/notes");
     await flushPromises();
     expect(wrapper!.find(".col-xl-6 + .col-xl-6").text()).toContain("Nothing has happened yet.");
@@ -254,6 +284,8 @@ describe("a customer's page", () => {
     expect(wrapper!.findAll(".bc-tabs a")[1]!.attributes("aria-current")).toBe("page");
     const card = wrapper!.get(".card");
     expect(card.get("h2").text()).toBe("1 invoice this year");
+    // And under that, what they were billed this year and what is open now.
+    expect(card.get(".card-header .bc-sub").text()).toBe("$9,450.00 billed · $3,607.50 open");
     const row = card.get("tbody tr");
     expect(row.text()).toContain("No number yet");
     expect(row.text()).toContain("Website care, December");
@@ -355,10 +387,13 @@ describe("a customer's page", () => {
     await open("/customers/harbor-pine-dental/invoices", admin, {
       [`GET ${INVOICES}`]: invoicePage([], { limit: 20 }),
       [`GET ${YEAR}`]: invoicePage([], { limit: 1 }),
+      [`GET ${HARBOR}/account`]: { ...harborAccount, owed: [], late: [], billed: [], open: [] },
     });
     expect(wrapper!.findAll(".bc-tabs a")[1]!.text()).toBe("Invoices 0");
     const card = wrapper!.get(".card");
     expect(card.get("h2").text()).toBe("0 invoices this year");
+    // Nothing billed nor open is nothing in their currency.
+    expect(card.get(".card-header .bc-sub").text()).toBe("$0.00 billed · $0.00 open");
     expect(card.get(".bc-empty-title").text()).toBe("No invoices yet");
     expect(card.text()).toContain("Invoices written to Harbor & Pine Dental are listed here, drafts and sent alike.");
     expect(card.find("table").exists()).toBe(false);
