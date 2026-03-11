@@ -61,11 +61,12 @@ export interface InUse {
 }
 
 // Saved is what a save changed, by the settings' own names, the secrets removed because the server they were typed for
-// changed, and every setting as it now stands (savedResponse).
+// changed, and every setting as it now stands (savedResponse). How the sections stand and who each setting reaches are
+// null when they could not be read after the save, which stands all the same: the page keeps those it had.
 export interface Saved {
   changed: string[];
   cleared: string[];
-  settings: Settings;
+  settings: Omit<Settings, "health" | "in_use"> & { health: Settings["health"] | null; in_use: InUse | null };
 }
 
 // The sections a page saves, by the names the API gives them.

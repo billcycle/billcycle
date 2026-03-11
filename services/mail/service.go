@@ -136,9 +136,12 @@ func (s *Service) Test(ctx context.Context, v settings.Values, to string, by aud
 		details["sent"], details["problem"] = false, sendErr.Error()
 	}
 	// Recorded even when the request has gone: the test went, or did not.
+	// One that cannot be recorded is answered all the same, and the failure
+	// logged: the test has happened, and an error would say it had not,
+	// sending whoever tried it to try again and send another.
 	if err := audit.Record(context.WithoutCancel(ctx), s.db, s.now().UTC(),
 		audit.Event{Actor: by, Action: ActionTested, Details: details}); err != nil {
-		return TestResult{}, fmt.Errorf("record the test: %w", err)
+		s.log.Error("a test of Sending mail could not be written on the Activity page", "sent", result.Sent, "error", err)
 	}
 	s.log.Info("mail tested", "server", server, "sent", result.Sent, "by", by.Name)
 	return result, nil

@@ -446,15 +446,16 @@ func TestATestThatCannotBeWritten(t *testing.T) {
 	}
 }
 
-// A test that went but cannot be recorded is an error: the Activity page is
-// not to miss one. The server has the email all the same.
+// A test that went but cannot be recorded is answered with what came of it:
+// it has happened, and an error would say it had not, sending whoever tried
+// it to send another. The failure is the log's to tell.
 func TestATestThatCannotBeRecorded(t *testing.T) {
 	h := newHarness(t)
 	f := startSMTP(t, &fakeSMTP{})
 	testsupport.Fail(t, h.db, testsupport.Fault{Op: testsupport.Create, Table: "activity"})
 	got, err := h.service(config.MailSMTP).Test(t.Context(), through(f), "ana@harborpine.example", sam)
-	if !errors.Is(err, testsupport.ErrInjected) || !strings.HasPrefix(err.Error(), "record the test: ") || got != (TestResult{}) {
-		t.Fatalf("Test = %+v, %v; want the record's failure", got, err)
+	if err != nil || !got.Sent || got.Problem != "" {
+		t.Fatalf("Test = %+v, %v; want the test answered as sent", got, err)
 	}
 	if r := f.received(); len(r) != 1 {
 		t.Fatalf("the server has %d emails, want the test", len(r))
