@@ -62,7 +62,7 @@ describe("Invoices", () => {
     await open();
     expect(asked(fetchMock)).toEqual([`GET ${LIST}`]);
     expect(wrapper!.get("h1").text()).toBe("Invoices");
-    expect(wrapper!.get(".bc-sub").text()).toBe("14 invoices this year");
+    expect(wrapper!.get(".bc-sub").text()).toBe("14 invoices this year · $620.00 outstanding");
     expect(tabs().map((a) => a.text())).toEqual(["All 2", "Drafts 1", "Due 1", "Overdue 0", "Void 0"]);
     expect(tabs()[0]!.attributes("aria-current")).toBe("page");
     expect(tabs().map((a) => a.attributes("href"))).toEqual([
@@ -99,7 +99,22 @@ describe("Invoices", () => {
       }),
     });
     expect(wrapper!.find(".bc-head .bc-acts").exists()).toBe(false);
-    expect(wrapper!.get(".bc-sub").text()).toBe("1 invoice this year");
+    expect(wrapper!.get(".bc-sub").text()).toBe("1 invoice this year · $620.00 outstanding");
+  });
+
+  it("says what every open invoice comes to in each currency, the business's first, or that nothing is", async () => {
+    await open("/invoices", viewer, {
+      "GET /admin/invoices": invoicePage([listedSent], {
+        outstanding: [
+          { currency: "USD", total: 611250 },
+          { currency: "CAD", total: 2000 },
+        ],
+      }),
+    });
+    expect(wrapper!.get(".bc-sub").text()).toBe("1 invoice this year · $6,112.50 + CA$20.00 outstanding");
+    wrapper!.unmount();
+    await open("/invoices", viewer, { "GET /admin/invoices": invoicePage([listedDraft]) });
+    expect(wrapper!.get(".bc-sub").text()).toBe("1 invoice this year · nothing outstanding");
   });
 
   it("says how to begin before any customer has an invoice, rather than an empty list", async () => {

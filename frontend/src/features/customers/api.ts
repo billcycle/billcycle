@@ -3,6 +3,7 @@
 
 import { apiURL, call } from "@/api/http";
 import type { Tax } from "@/features/taxes/api";
+import type { BalanceHistory } from "@/stores/portalAccount";
 
 // Customer is a customer as admin shows them (customerResponse). A customer is addressed by its slug, which never
 // changes once given.
@@ -199,6 +200,38 @@ export function getCustomers(filter: Filter = {}, signal?: AbortSignal): Promise
   }
   const qs = query.toString();
   return call<CustomerPage>("GET", `/admin/customers${qs ? `?${qs}` : ""}`, undefined, signal);
+}
+
+// OpenInvoice is an invoice open, as a customer's page lists it (openResponse): due, or overdue once its due day has
+// gone by.
+export interface OpenInvoice {
+  number: string;
+  title: string;
+  status: "due" | "overdue";
+  issued_on: string;
+  due_on: string;
+  currency: string;
+  total: number;
+}
+
+// Account is where a customer stands (accountResponse). today is the business's day, which says what is late. currency
+// is theirs, which the balance is written in when nothing is owed. owed, late and billed (this year) are each in their
+// own currency first, and empty when there is none. open is the soonest due first; next_due is "" when none is to come.
+// history is the balance over the last year, which the chart draws.
+export interface Account {
+  today: string;
+  currency: string;
+  owed: Owed[];
+  late: Owed[];
+  billed: Owed[];
+  open: OpenInvoice[];
+  next_due: string;
+  overdue: number;
+  history: BalanceHistory;
+}
+
+export function getAccount(slug: string, signal?: AbortSignal): Promise<Account> {
+  return call<Account>("GET", `/admin/customers/${encodeURIComponent(slug)}/account`, undefined, signal);
 }
 
 // customerStatement is the address of the customer's statement, from the start of last month, as its PDF, which the

@@ -6,11 +6,13 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import { json } from "@/__tests__/staff";
 import type { Customer, Listed } from "@/features/customers/api";
 import CustomerActivity from "@/features/customers/components/CustomerActivity.vue";
+import CustomerBalance from "@/features/customers/components/CustomerBalance.vue";
 import CustomerDetails from "@/features/customers/components/CustomerDetails.vue";
 import CustomerNotes from "@/features/customers/components/CustomerNotes.vue";
+import CustomerOpenInvoices from "@/features/customers/components/CustomerOpenInvoices.vue";
 import CustomerTable from "@/features/customers/components/CustomerTable.vue";
 
-import { entry, harbor, harborListed, juniper, juniperListed, notes } from "./customers";
+import { entry, harbor, harborAccount, harborListed, juniper, juniperListed, notes } from "./customers";
 
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => vi.stubGlobal("fetch", fetchMock));
@@ -27,6 +29,8 @@ function makeRouter() {
       { path: "/customers", name: "admin-customers", component: Blank },
       { path: "/customers/:slug", name: "admin-customer", component: Blank },
       { path: "/customers/:slug/edit", name: "admin-customer-edit", component: Blank },
+      { path: "/customers/:slug/invoices", name: "admin-customer-invoices", component: Blank },
+      { path: "/invoices/:number", name: "admin-invoice", component: Blank },
     ],
   });
 }
@@ -144,6 +148,93 @@ describe("a list of customers", () => {
     expect(cells[0]!.text()).toBe("9 customers owe");
     expect(cells[1]!.classes()).toEqual(["d-none", "d-xl-table-cell"]);
     expect(cells[2]!.findAll(".fw-bold").map((x) => x.text())).toEqual(["$6,112.50", "CA$20.00"]);
+  });
+});
+
+describe("a customer's balance", () => {
+  it("says what they owe, how many invoices are open, when the next is due and what is overdue, beside the year", () => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 8, 12), toFake: ["Date"] });
+    const wrapper = mount(CustomerBalance, { props: { slug: harbor.slug, account: harborAccount } });
+    vi.useRealTimers();
+    expect(wrapper.get(".bc-label").text()).toBe("Balance due");
+    expect(wrapper.get(".bc-figure").text()).toBe("$3,607.50");
+    expect(wrapper.get("p.small").text()).toBe("2 open invoices · next due Jan 7, 2027 · $1,200.00 overdue");
+    // Their statement, as its PDF in a tab of its own.
+    const statement = wrapper.get("a.btn");
+    expect(statement.text()).toBe("Statement");
+    expect(statement.attributes("href")).toBe("/api/v1/admin/customers/harbor-pine-dental/statement");
+    expect(statement.attributes("target")).toBe("_blank");
+    expect(wrapper.get("[role=img]").attributes("aria-label")).toBe("The balance over the last twelve months");
+    expect(wrapper.findAll("p.small")[1]!.text()).toBe(
+      "The last twelve months: up when an invoice goes out, down when it is paid.",
+    );
+  });
+
+  it("says what they owe in each other currency on a line of its own, never converted", () => {
+    const account = {
+      ...harborAccount,
+      owed: [
+        { currency: "USD", total: 360750 },
+        { currency: "CAD", total: 2000 },
+      ],
+      late: [
+        { currency: "USD", total: 120000 },
+        { currency: "CAD", total: 2000 },
+      ],
+      open: harborAccount.open.slice(0, 1),
+      next_due: "",
+    };
+    const wrapper = mount(CustomerBalance, { props: { slug: harbor.slug, account } });
+    expect(wrapper.get(".bc-figure").text()).toBe("$3,607.50");
+    expect(wrapper.get(".bc-figure + div").text()).toBe("+ CA$20.00");
+    expect(wrapper.get("p.small").text()).toBe("1 open invoice · $1,200.00 + CA$20.00 overdue");
+  });
+});
+
+describe("a customer's open invoices", () => {
+  it("lists each, the oldest due first, with how far its due day is, and opens it from anywhere on the row", async () => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 8, 12), toFake: ["Date"] });
+    const router = makeRouter();
+    const wrapper = mount(CustomerOpenInvoices, {
+      props: { slug: harbor.slug, account: harborAccount },
+      global: { plugins: [router] },
+    });
+    vi.useRealTimers();
+    expect(wrapper.get("h2").text()).toBe("Open invoices");
+    expect(wrapper.get(".bc-acts a").text()).toBe("All invoices");
+    expect(wrapper.get(".bc-acts a").attributes("href")).toBe("/customers/harbor-pine-dental/invoices");
+    const th = wrapper.findAll("thead th");
+    expect(th.map((h) => h.text())).toEqual(["Invoice", "Issued", "Due", "Balance", "Status"]);
+    expect(th.map((h) => h.classes().includes("d-none"))).toEqual([false, true, true, false, false]);
+    const [late, due] = wrapper.findAll("tbody tr");
+    const cells = late!.findAll("td");
+    expect(cells[0]!.get("a").text()).toBe("INV-2026-0001");
+    expect(cells[0]!.get("a").attributes("href")).toBe("/invoices/INV-2026-0001");
+    // What it is for, and on a phone, when it was due instead.
+    expect(cells[0]!.get(".d-md-inline").text()).toBe("Website care, October");
+    expect(cells[0]!.get(".d-md-none").text()).toBe("Due Nov 20, 3 weeks ago");
+    expect(cells[1]!.text()).toBe("Oct 21");
+    expect(cells[2]!.get(".bc-num").text()).toBe("Nov 20");
+    expect(cells[2]!.get(".bc-cell-sub").text()).toBe("3 weeks ago");
+    expect(cells[3]!.text()).toBe("$1,200.00");
+    expect(cells[4]!.get(".bc-badge").text()).toBe("Overdue");
+    expect(due!.findAll("td")[2]!.get(".bc-num").text()).toBe("Jan 7, 2027");
+    expect(due!.findAll("td")[2]!.get(".bc-cell-sub").text()).toBe("in 4 weeks");
+    expect(due!.findAll("td")[4]!.text()).toBe("Due");
+    await due!.findAll("td")[3]!.trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.params.number).toBe("INV-2026-0003");
+  });
+
+  it("leaves a click on the number to the link", async () => {
+    const router = makeRouter();
+    const push = vi.spyOn(router, "push");
+    const wrapper = mount(CustomerOpenInvoices, {
+      props: { slug: harbor.slug, account: harborAccount },
+      global: { plugins: [router] },
+    });
+    await wrapper.get("tbody a").trigger("click");
+    expect(push).toHaveBeenCalledTimes(1);
   });
 });
 

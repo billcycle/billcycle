@@ -56,7 +56,8 @@ export interface Counts {
 }
 
 // InvoicePage is a page of invoices (invoicesResponse), with the tabs' counts, the customers the Customer filter
-// offers (those with invoices), and today, the business's day, which each invoice's status was worked out on.
+// offers (those with invoices), today, the business's day, which each invoice's status was worked out on, and what
+// every open invoice comes to, whatever the filters, in each currency, the business's first (empty when nothing is).
 export interface InvoicePage {
   items: Listed[];
   total: number;
@@ -65,6 +66,7 @@ export interface InvoicePage {
   counts: Counts;
   customers: CustomerRef[];
   today: string;
+  outstanding: { currency: string; total: number }[];
 }
 
 // The periods a list covers, by the day each invoice is dated, in the order the When filter offers them; this-year is

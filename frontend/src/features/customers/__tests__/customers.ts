@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Customers for the tests of the customer pages, as the API sends them.
 
-import type { Choices, Customer, Entry, Listed, Note } from "@/features/customers/api";
+import type { Account, Choices, Customer, Entry, Listed, Note } from "@/features/customers/api";
 
 // harbor is a customer in Maine, with a second address for their invoices, who pays Maine's sales tax.
 export const harbor: Customer = {
@@ -63,6 +63,46 @@ export const harborListed: Listed = {
   overdue: [{ currency: "USD", total: 120000 }],
 };
 export const juniperListed: Listed = { ...juniper, owed: [], overdue: [] };
+
+// harborAccount is where harbor stands on December 8: two invoices open, the older late, and the year's balance.
+export const harborAccount: Account = {
+  today: "2026-12-08",
+  currency: "USD",
+  owed: [{ currency: "USD", total: 360750 }],
+  late: [{ currency: "USD", total: 120000 }],
+  billed: [{ currency: "USD", total: 945000 }],
+  open: [
+    {
+      number: "INV-2026-0001",
+      title: "Website care, October",
+      status: "overdue",
+      issued_on: "2026-10-21",
+      due_on: "2026-11-20",
+      currency: "USD",
+      total: 120000,
+    },
+    {
+      number: "INV-2026-0003",
+      title: "Patient portal integration",
+      status: "due",
+      issued_on: "2026-12-08",
+      due_on: "2027-01-07",
+      currency: "USD",
+      total: 240750,
+    },
+  ],
+  next_due: "2027-01-07",
+  overdue: 1,
+  history: {
+    from: "2025-12-08",
+    to: "2026-12-08",
+    opening: 0,
+    steps: [
+      { on: "2026-10-21", balance: 120000 },
+      { on: "2026-12-08", balance: 360750 },
+    ],
+  },
+};
 
 // choices are what the form offers a business that bills everyone in US dollars.
 export const choices: Choices = {

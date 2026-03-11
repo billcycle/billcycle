@@ -11,11 +11,13 @@ import { useAction } from "@/composables/useAction";
 import { useLoad } from "@/composables/useLoad";
 import { useOpened } from "@/composables/useOpened";
 import { usePageTitle } from "@/composables/usePageTitle";
-import { getActivity, getCustomer, restoreCustomer } from "@/features/customers/api";
+import { getAccount, getActivity, getCustomer, restoreCustomer } from "@/features/customers/api";
 import CustomerActivity from "@/features/customers/components/CustomerActivity.vue";
+import CustomerBalance from "@/features/customers/components/CustomerBalance.vue";
 import CustomerDetails from "@/features/customers/components/CustomerDetails.vue";
 import CustomerInvoices from "@/features/customers/components/CustomerInvoices.vue";
 import CustomerNotes from "@/features/customers/components/CustomerNotes.vue";
+import CustomerOpenInvoices from "@/features/customers/components/CustomerOpenInvoices.vue";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
 import { useViewAsCustomer } from "@/features/customers/composables/useViewAsCustomer";
 import { getInvoices } from "@/features/invoices/api";
@@ -23,16 +25,17 @@ import { useAdminSessionStore } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
 import { monthAndYear, shortDay } from "@/utils/dates";
 
-// One customer, at /customers/{slug}: who they are, with a tab for each kind of thing they have. Overview has their
-// details and what happened lately; Invoices (/customers/{slug}/invoices), with how many they have, every invoice
-// written to them; Notes (/customers/{slug}/notes), what staff wrote about them beside everything that happened. New
-// invoice, in the head, starts one to them. A customer nobody has is the not-found page, at the address asked for.
+// One customer, at /customers/{slug}: who they are, with a tab for each kind of thing they have. Overview has where
+// they stand, their details and what happened lately; Invoices (/customers/{slug}/invoices), with how many they have,
+// every invoice written to them, under what they were billed this year and what is open; Notes
+// (/customers/{slug}/notes), what staff wrote about them beside everything that happened. New invoice, in the head,
+// starts one to them. A customer nobody has is the not-found page, at the address asked for.
 //
-// The drawing's Overview has the balance, the open invoices and the latest payments down its wide column, and the
-// details and the activity down its narrow one. Until invoices are sent, and so can be open, the activity takes the
-// wide column, and goes back under the details when they can. The other tabs join as what each names is built.
-// Activity is for the roles that may read it: Staff see the details and the notes alone. Its card on Notes leads to the
-// whole trail about the customer on the Activity page, from the first entry.
+// The Overview is the drawing's: their balance and the invoices open down its wide column, and the details and the
+// activity down its narrow one. The open invoices are left out while there are none; the latest payments, and the
+// other tabs, join as what each names is built. Activity is for the roles that may read it: Staff see the details and
+// the notes alone. Its card on Notes leads to the whole trail about the customer on the Activity page, from the first
+// entry.
 //
 // View as customer, first in the head, opens their portal as their contact sees it, for the roles that may, while the
 // customer's portal is open to anybody: an archived customer's is closed.
@@ -94,6 +97,9 @@ const invoices = useLoad(() =>
   getInvoices({ customer: slug.value, when: "any-time", limit: INVOICES, offset: invoicesFrom.value }),
 );
 const year = useLoad(() => getInvoices({ customer: slug.value, limit: 1 }));
+// Where they stand, for the Overview's balance and open invoices and the Invoices tab's line of what was billed and
+// what is open.
+const account = useLoad(() => getAccount(slug.value));
 watch(invoicesFrom, () => void invoices.load());
 watch(
   [slug, tab],
@@ -112,6 +118,7 @@ watch(
   (now, before) => {
     if (now) {
       void customer.load();
+      void account.load();
       if (canSeeActivity.value) {
         void activity.load();
       }
@@ -248,6 +255,7 @@ function noted(): void {
         :customer="c"
         :page="invoices.data.value"
         :year="year.data.value?.total ?? null"
+        :account="account.data.value"
         :limit="INVOICES"
       />
     </template>
@@ -286,8 +294,20 @@ function noted(): void {
     </div>
 
     <div v-else class="row g-4">
-      <div v-if="canSeeActivity" class="col-xl-8 d-grid gap-4 align-content-start">
-        <div class="card">
+      <div class="col-xl-8 d-grid gap-4 align-content-start">
+        <div v-if="account.error.value" class="alert alert-danger mb-0" role="alert">{{ account.error.value }}</div>
+        <template v-else-if="account.data.value">
+          <CustomerBalance :slug="c.slug" :account="account.data.value" />
+          <CustomerOpenInvoices
+            v-if="account.data.value.open.length > 0"
+            :slug="c.slug"
+            :account="account.data.value"
+          />
+        </template>
+      </div>
+      <div class="col-xl-4 d-grid gap-4 align-content-start">
+        <CustomerDetails :customer="c" :can-edit="canEdit" />
+        <div v-if="canSeeActivity" class="card">
           <div class="card-header">
             <div class="min-w-0">
               <h2>{{ t("customers.activity") }}</h2>
@@ -311,9 +331,6 @@ function noted(): void {
             </p>
           </div>
         </div>
-      </div>
-      <div class="d-grid gap-4 align-content-start" :class="canSeeActivity ? 'col-xl-4' : 'col-xl-8'">
-        <CustomerDetails :customer="c" :can-edit="canEdit" />
       </div>
     </div>
   </template>

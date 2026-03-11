@@ -811,6 +811,21 @@ export const en = {
     notes: "Notes",
     newInvoice: "New invoice",
     statement: "Statement",
+    // The Overview's balance: "Balance due", the figure, then "3 open invoices · next due Jan 7 · $1,200.00 overdue".
+    balanceDue: "Balance due",
+    openInvoices: "No open invoices | {n} open invoice | {n} open invoices",
+    nextDue: "next due {day}",
+    nothingLate: "nothing overdue",
+    // Under the figure, what is owed in each other currency: "+ CA$20.00".
+    plus: "+ {amount}",
+    balanceChart: "The balance over the last twelve months",
+    balanceCaption: "The last twelve months: up when an invoice goes out, down when it is paid.",
+    // The Overview's open invoices, the soonest due first; on a phone, under each number: "Due Jan 7, in 29 days".
+    openTitle: "Open invoices",
+    allInvoices: "All invoices",
+    dueWhen: "Due {day}, {when}",
+    // Under the Invoices tab's title: "$9,450.00 billed · $3,607.50 open".
+    billedAndOpen: "{billed} billed · {open} open",
     // The Invoices tab: "3 invoices this year" over every invoice they have, the latest dated first.
     invoicesYear: "{n} invoices this year | {n} invoice this year | {n} invoices this year",
     noInvoices: "No invoices yet",
@@ -1125,6 +1140,9 @@ export const en = {
     new: "New invoice",
     // Under the title: "14 invoices this year".
     count: "{n} invoices this year | {n} invoice this year | {n} invoices this year",
+    // After the year's count: "· $6,112.50 outstanding", what every open invoice comes to.
+    outstanding: "{amount} outstanding",
+    nothingOutstanding: "nothing outstanding",
     tabs: "Invoices by status",
     all: "All",
     drafts: "Drafts",
