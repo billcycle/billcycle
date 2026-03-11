@@ -201,9 +201,12 @@ func (s *Service) checkOwn(ctx context.Context, p *Principal, plain string, clie
 	if l := lockoutOf(&a); l.Locked(s.now()) {
 		return "", accountLocked(l.LockedUntil)
 	}
+	if l := s.unknown.Get(a.Username); l.Locked(s.now()) {
+		return "", accountLocked(l.LockedUntil)
+	}
 	switch err := s.check(ctx, plain, a.PasswordHash); {
 	case errors.Is(err, password.ErrMismatch):
-		if answer := s.failed(ctx, a.ID, client); !isWrongPassword(answer) {
+		if answer := s.failed(ctx, a.ID, a.Username, client); !isWrongPassword(answer) {
 			return "", answer
 		}
 		return "", wrong

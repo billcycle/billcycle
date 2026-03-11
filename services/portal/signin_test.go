@@ -401,18 +401,20 @@ func TestAWrongPasswordForACustomerDeletedMeanwhile(t *testing.T) {
 	}
 }
 
-// A wrong password that cannot be counted, at whichever step, is a fault,
-// never the answer to a wrong password: the page must not read a database's
-// trouble as a typo. Nothing is counted.
+// A wrong password the database cannot count, at whichever step, is
+// answered as one for an address nobody has is: a fault here, where such an
+// address is refused as a wrong password, would tell anybody guessing while
+// writes fail who is a customer. Nothing is written; the wrong password is
+// counted in memory instead.
 func TestAWrongPasswordThatCannotBeCounted(t *testing.T) {
 	steps := []struct {
-		name, said string
-		fault      testsupport.Fault
+		name  string
+		fault testsupport.Fault
 	}{
 		// The customer is read to check the password, and again, locked, to
 		// count it.
-		{"reading the customer to count it", "read the customer", testsupport.Fault{Op: testsupport.Query, Table: "customers", After: 1}},
-		{"counting it", "count a wrong password", testsupport.Fault{Op: testsupport.Update, Table: "customers"}},
+		{"reading the customer to count it", testsupport.Fault{Op: testsupport.Query, Table: "customers", After: 1}},
+		{"counting it", testsupport.Fault{Op: testsupport.Update, Table: "customers"}},
 	}
 	for _, tt := range steps {
 		t.Run(tt.name, func(t *testing.T) {
@@ -425,11 +427,43 @@ func TestAWrongPasswordThatCannotBeCounted(t *testing.T) {
 				_, err := s.SignInWithPassword(t.Context(), "office@harborpine.example", wrong, laptop)
 				return err
 			})
-			if !errors.Is(err, testsupport.ErrInjected) || codeOf(err) != "" || !strings.Contains(err.Error(), tt.said) {
-				t.Fatalf("SignInWithPassword = %v, want the failure to %s", err, tt.said)
+			if codeOf(err) != apierr.CodeInvalidCredentials {
+				t.Fatalf("SignInWithPassword = %v, want the answer to a wrong password", err)
 			}
 			unchanged(t, gdb, hp.ID, before)
 		})
+	}
+}
+
+// Counted in memory, five wrong passwords in a row lock the password as five
+// counted in the database do, with an address nobody has answered alike at
+// each; the lock holds against the right password until it ends.
+func TestWrongPasswordsCountedInMemoryLock(t *testing.T) {
+	gdb, c := openDB(t), newClock()
+	s := newService(gdb, c, nil)
+	hp := harbor(t, gdb, c)
+	choosePassword(t, gdb, c, hp, danaPassword)
+	ctx := t.Context()
+	t.Run("writes failing", func(t *testing.T) {
+		testsupport.Fail(t, gdb, testsupport.Fault{Op: testsupport.Update, Table: "customers"})
+		for i := 1; i <= password.FailuresToLock; i++ {
+			want := apierr.CodeInvalidCredentials
+			if i == password.FailuresToLock {
+				want = apierr.CodeAccountLocked
+			}
+			_, known := s.SignInWithPassword(ctx, "office@harborpine.example", wrong, laptop)
+			_, unknown := s.SignInWithPassword(ctx, "nobody@harborpine.example", wrong, phone)
+			if codeOf(known) != want || codeOf(unknown) != want {
+				t.Fatalf("wrong password %d: %v and %v, want %s for both", i, known, unknown, want)
+			}
+		}
+	})
+	if _, err := s.SignInWithPassword(ctx, "office@harborpine.example", danaPassword, laptop); codeOf(err) != apierr.CodeAccountLocked {
+		t.Fatalf("the right password while locked = %v", err)
+	}
+	c.advance(time.Hour)
+	if _, err := s.SignInWithPassword(ctx, "office@harborpine.example", danaPassword, laptop); err != nil {
+		t.Fatalf("once the lock has ended = %v", err)
 	}
 }
 
