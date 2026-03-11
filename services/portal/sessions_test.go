@@ -121,11 +121,17 @@ func TestSigningOut(t *testing.T) {
 	hp := harbor(t, gdb, c)
 	in := askAndSignIn(t, s, box, "office@harborpine.example", laptop)
 	other := askAndSignIn(t, s, box, "office@harborpine.example", phone)
-	if err := s.SignOut(t.Context(), &in.Principal); err != nil {
-		t.Fatal(err)
+	if viewing, err := s.SignOut(t.Context(), in.Token); err != nil || viewing {
+		t.Fatalf("SignOut = %v, %v", viewing, err)
 	}
 	if _, err := s.Authenticate(t.Context(), in.Token); codeOf(err) != apierr.CodeUnauthorized {
 		t.Fatalf("after signing out = %v", err)
+	}
+	// Signed out again, or with no cookie at all, there is nothing to end.
+	for _, token := range []string{in.Token, "", strings.Repeat("x", maxToken+1)} {
+		if viewing, err := s.SignOut(t.Context(), token); err != nil || viewing {
+			t.Fatalf("SignOut(%.8q) = %v, %v", token, viewing, err)
+		}
 	}
 	if _, err := s.Authenticate(t.Context(), other.Token); err != nil {
 		t.Fatalf("the other session: %v", err)
@@ -245,7 +251,11 @@ func TestEndingSessionsWhenTheDatabaseFails(t *testing.T) {
 		sessionsGo bool
 	}{
 		{"signing out", testsupport.Fault{Op: testsupport.Delete, Table: "portal_sessions"},
-			func(s *Service, in *SignedIn) error { return s.SignOut(t.Context(), &in.Principal) }, "end the session", false},
+			func(s *Service, in *SignedIn) error { _, err := s.SignOut(t.Context(), in.Token); return err }, "end the session", false},
+		// The second delete, of a session that is no view: the first, of a
+		// live view, found none.
+		{"signing out of no view", testsupport.Fault{Op: testsupport.Delete, Table: "portal_sessions", After: 1},
+			func(s *Service, in *SignedIn) error { _, err := s.SignOut(t.Context(), in.Token); return err }, "end the session", false},
 		{"sweeping sessions", testsupport.Fault{Op: testsupport.Delete, Table: "portal_sessions"},
 			func(s *Service, _ *SignedIn) error { return s.Sweep(t.Context()) }, "delete the portal's ended sessions", false},
 		{"sweeping links", testsupport.Fault{Op: testsupport.Delete, Table: "sign_in_links"},

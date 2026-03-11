@@ -44,6 +44,9 @@ func (k Cookies) SetCustomerSession(c *gin.Context, token string) {
 // ClearCustomerSession removes it.
 func (k Cookies) ClearCustomerSession(c *gin.Context) { k.Clear(c, portalCookie) }
 
+// CustomerSession reads its token, or "" for none.
+func (k Cookies) CustomerSession(c *gin.Context) string { return k.Get(c, portalCookie) }
+
 // SetCustomerView writes the cookie of staff's view of the portal, to last
 // as long as the view does, which use never moves.
 func (k Cookies) SetCustomerView(c *gin.Context, token string) {
@@ -52,6 +55,9 @@ func (k Cookies) SetCustomerView(c *gin.Context, token string) {
 
 // ClearCustomerView removes it.
 func (k Cookies) ClearCustomerView(c *gin.Context) { k.Clear(c, viewCookie) }
+
+// CustomerView reads its token, or "" for none.
+func (k Cookies) CustomerView(c *gin.Context) string { return k.Get(c, viewCookie) }
 
 // customer finds whose portal session the request carries. Staff's view of
 // the portal comes first, when its cookie holds a live one, so that staff

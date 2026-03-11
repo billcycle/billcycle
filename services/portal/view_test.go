@@ -269,3 +269,38 @@ func TestViewingWhenTheDatabaseFails(t *testing.T) {
 		}
 	})
 }
+
+// Signing out of a view says it was one while it ran, so that the browser
+// stops the view and keeps a session of its own; once the view has ended it
+// is no view to stop, and says so.
+func TestSigningOutOfAView(t *testing.T) {
+	gdb, c, box := openDB(t), newClock(), &postbox{}
+	s := newService(gdb, c, box)
+	hp := harbor(t, gdb, c)
+	_, by := addViewer(t, gdb, c)
+	own := askAndSignIn(t, s, box, "office@harborpine.example", laptop)
+
+	live, err := s.View(t.Context(), by, hp.Slug, staffBrowser)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if viewing, err := s.SignOut(t.Context(), live.Token); err != nil || !viewing {
+		t.Fatalf("stopping a view = %v, %v", viewing, err)
+	}
+	ended, err := s.View(t.Context(), by, hp.Slug, staffBrowser)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.advance(ViewFor)
+	if viewing, err := s.SignOut(t.Context(), ended.Token); err != nil || viewing {
+		t.Fatalf("an ended view = %v, %v", viewing, err)
+	}
+	for _, token := range []string{live.Token, ended.Token} {
+		if _, err := s.Authenticate(t.Context(), token); codeOf(err) != apierr.CodeUnauthorized {
+			t.Fatalf("a view signed out of = %v", err)
+		}
+	}
+	if _, err := s.Authenticate(t.Context(), own.Token); err != nil {
+		t.Fatalf("the contact's own session: %v", err)
+	}
+}
