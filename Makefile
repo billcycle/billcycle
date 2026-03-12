@@ -23,12 +23,12 @@ DOCKER_IMAGE  ?= billcycle/billcycle
 # The coverage floor. Start where the suite actually is and raise it; a floor
 # nobody can reach gets lowered, and a floor that is lowered once stops meaning
 # anything.
-COVERAGE_FLOOR ?= 99.0
+COVERAGE_FLOOR ?= 99.4
 
 # The floor for coverage across every engine (make cover-all), which also counts
 # the code only PostgreSQL or MySQL runs. It needs the databases from make up, so
 # it is checked by hand at the end of a milestone, as make test-all is, not by CI.
-COVERAGE_FLOOR_ALL ?= 99.2
+COVERAGE_FLOOR_ALL ?= 99.5
 
 # The Go release named in go.mod, as a toolchain name. golangci-lint is built
 # against one Go release and cannot type-check the standard library of a newer
