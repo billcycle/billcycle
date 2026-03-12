@@ -1,0 +1,271 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package payments_test
+
+import (
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/payments"
+	"github.com/billcycle/billcycle/testsupport"
+)
+
+// ledger is a world with payments to list: from Copperline by check on Dec 6
+// and by transfer on Nov 20, from Kestrel Law in cash on Oct 2, and from last
+// year, all in dollars; and one from Harbor Euro in euros on Dec 1.
+func ledger(t *testing.T) *world {
+	t.Helper()
+	w := newWorld(t)
+	copper := w.customer(t, "Copperline Logistics", "USD")
+	kestrel := w.customer(t, "Kestrel Law", "USD")
+	euro := w.customer(t, "Harbor Euro", "EUR")
+	pay := func(c models.Customer, number string, amount int64, method, reference, day string) {
+		inv := w.invoice(t, c, number, amount, "2026-12-31")
+		in := check(c, inv, amount)
+		in.Method, in.Reference, in.ReceivedOn = method, reference, day
+		w.record(t, in)
+	}
+	pay(copper, "INV-2025-0090", 5000, models.MethodCheck, "1001", "2025-12-30")
+	pay(kestrel, "INV-2026-0100", 25000, models.MethodCash, "", "2026-10-02")
+	pay(copper, "INV-2026-0200", 145000, models.MethodTransfer, "From Newport Bank", "2026-11-20")
+	pay(euro, "INV-2026-0300", 33300, models.MethodOther, "Wise", "2026-12-01")
+	pay(copper, "INV-2026-0400", 147500, models.MethodCheck, "10482", "2026-12-06")
+	return w
+}
+
+// numbers are the payments' numbers, in order.
+func numbers(list []payments.Listed) []string {
+	out := make([]string, 0, len(list))
+	for _, l := range list {
+		out = append(out, l.Payment.Number)
+	}
+	return out
+}
+
+// The list is the latest received first, this year's by default, each with
+// its customer, and narrows by period, method and search.
+func TestListingPayments(t *testing.T) {
+	w := ledger(t)
+	tests := []struct {
+		name string
+		o    payments.ListOptions
+		want []string
+	}{
+		{"this year", payments.ListOptions{}, []string{"PAY-2026-0005", "PAY-2026-0004", "PAY-2026-0003", "PAY-2026-0002"}},
+		{"any time", payments.ListOptions{When: payments.WhenAnyTime},
+			[]string{"PAY-2026-0005", "PAY-2026-0004", "PAY-2026-0003", "PAY-2026-0002", "PAY-2026-0001"}},
+		{"the last 30 days", payments.ListOptions{When: payments.WhenLast30Days},
+			[]string{"PAY-2026-0005", "PAY-2026-0004", "PAY-2026-0003"}},
+		{"last quarter", payments.ListOptions{When: payments.WhenLastQuarter}, []string{}},
+		{"checks", payments.ListOptions{Method: models.MethodCheck, When: payments.WhenAnyTime},
+			[]string{"PAY-2026-0005", "PAY-2026-0001"}},
+		{"a customer", payments.ListOptions{Query: "copper"}, []string{"PAY-2026-0005", "PAY-2026-0003"}},
+		{"a reference", payments.ListOptions{Query: "newport"}, []string{"PAY-2026-0003"}},
+		{"a number", payments.ListOptions{Query: "pay-2026-0004"}, []string{"PAY-2026-0004"}},
+		{"an amount", payments.ListOptions{Query: "$1,450.00"}, []string{"PAY-2026-0003"}},
+		{"an amount in whole units", payments.ListOptions{Query: "250"}, []string{"PAY-2026-0002"}},
+		{"an amount in euros", payments.ListOptions{Query: "333"}, []string{"PAY-2026-0004"}},
+		{"nothing like it", payments.ListOptions{Query: "zebra"}, []string{}},
+		{"an amount past any payment", payments.ListOptions{Query: "99999999999"}, []string{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.o.Limit = 50
+			list, total, err := w.svc.List(t.Context(), tt.o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := numbers(list); !slices.Equal(got, tt.want) || total != int64(len(tt.want)) {
+				t.Errorf("listed %v of %d, want %v", got, total, tt.want)
+			}
+			for _, l := range list {
+				if l.Customer.ID != l.Payment.CustomerID {
+					t.Errorf("%s is listed with %+v", l.Payment.Number, l.Customer)
+				}
+			}
+		})
+	}
+
+	// A page of them, and the count of them all.
+	list, total, err := w.svc.List(t.Context(), payments.ListOptions{When: payments.WhenAnyTime, Limit: 2, Offset: 2})
+	if err != nil || !slices.Equal(numbers(list), []string{"PAY-2026-0003", "PAY-2026-0002"}) || total != 5 {
+		t.Errorf("the second page = %v of %d, %v", numbers(list), total, err)
+	}
+
+	// Last quarter, seen from the new year, is this one's last three months.
+	w.clock = time.Date(2027, 1, 15, 15, 0, 0, 0, time.UTC)
+	list, _, err = w.svc.List(t.Context(), payments.ListOptions{When: payments.WhenLastQuarter, Limit: 50})
+	if err != nil || !slices.Equal(numbers(list), []string{"PAY-2026-0005", "PAY-2026-0004", "PAY-2026-0003", "PAY-2026-0002"}) {
+		t.Errorf("last quarter, from January = %v, %v", numbers(list), err)
+	}
+}
+
+// A method or a period there is not is refused, naming the filter.
+func TestListRefuses(t *testing.T) {
+	w := newWorld(t)
+	for _, tt := range []struct {
+		o     payments.ListOptions
+		field string
+		says  string
+	}{
+		{payments.ListOptions{Method: "card"}, "method", `There is no method "card": it is check, transfer, cash, other.`},
+		{payments.ListOptions{When: "fortnight"}, "when",
+			`There is no period "fortnight": it is this-year, last-30-days, last-quarter, any-time.`},
+	} {
+		_, _, err := w.svc.List(t.Context(), tt.o)
+		e, field := refusal(t, err)
+		if e.Code != apierr.CodeValidation || field != tt.field || e.Message != tt.says {
+			t.Errorf("refused %s %q (%s)", e.Code, e.Message, field)
+		}
+	}
+}
+
+// The figures count this year's payments, and add up what came in over the
+// last 30 days in each currency, the business's first, leaving a failed try
+// out of both.
+func TestFigures(t *testing.T) {
+	w := ledger(t)
+	failed := models.Payment{
+		Number: "PAY-2026-0099", CustomerID: 1, Status: models.PaymentFailed, Method: "card", Amount: 99900,
+		Currency: "USD", ReceivedOn: "2026-12-07", CreatedAt: now, UpdatedAt: now,
+	}
+	if err := w.db.Create(&failed).Error; err != nil {
+		t.Fatal(err)
+	}
+	f, err := w.svc.Figures(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.ThisYear != 4 || f.CollectedCount != 3 ||
+		!slices.Equal(f.Collected, []payments.Sum{{Currency: "USD", Amount: 292500}, {Currency: "EUR", Amount: 33300}}) {
+		t.Errorf("figures = %+v", f)
+	}
+
+	// With nothing paid, nothing is collected, in the business's currency.
+	empty, err := newWorld(t).svc.Figures(t.Context())
+	if err != nil || empty.ThisYear != 0 || empty.CollectedCount != 0 ||
+		!slices.Equal(empty.Collected, []payments.Sum{{Currency: "USD"}}) {
+		t.Errorf("figures with no payments = %+v, %v", empty, err)
+	}
+}
+
+// A payment's page has its customer, what it paid, and its trail; a number no
+// payment has is not found.
+func TestGettingAPayment(t *testing.T) {
+	w := ledger(t)
+	f, err := w.svc.Get(t.Context(), " PAY-2026-0003 ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Payment.Number != "PAY-2026-0003" || f.Customer.Name != "Copperline Logistics" || len(f.Paid) != 1 ||
+		*f.Paid[0].Invoice.Number != "INV-2026-0200" || f.Paid[0].Amount != 145000 || len(f.Trail) != 1 {
+		t.Errorf("payment = %+v", f)
+	}
+	_, err = w.svc.Get(t.Context(), "PAY-2026-0999")
+	if e, _ := refusal(t, err); e.Code != apierr.CodeNotFound || e.Message != "There is no payment PAY-2026-0999." {
+		t.Errorf("a number nobody has = %v", err)
+	}
+}
+
+// A customer's open invoices are those due, the soonest due first, with the
+// number the payment would take; their paid and void invoices, and another
+// customer's, are not among them.
+func TestACustomersOpenInvoices(t *testing.T) {
+	w := newWorld(t)
+	c := w.customer(t, "Osprey Charter Services", "USD")
+	other := w.customer(t, "Kestrel Law", "USD")
+	later := w.invoice(t, c, "INV-2026-0429", 7900, "2026-12-16")
+	first := w.invoice(t, c, "INV-2026-0281", 242000, "2026-09-04")
+	same := w.invoice(t, c, "INV-2026-0282", 1000, "2026-09-04")
+	paid := w.invoice(t, c, "INV-2026-0200", 5000, "2026-08-01")
+	w.record(t, check(c, paid, 5000))
+	void := w.invoice(t, c, "INV-2026-0201", 5000, "2026-08-01")
+	if err := w.db.Model(&void).Update("status", models.InvoiceVoid).Error; err != nil {
+		t.Fatal(err)
+	}
+	w.invoice(t, other, "INV-2026-0300", 5000, "2026-08-01")
+
+	o, err := w.svc.Open(t.Context(), " osprey-charter-services ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []uint64
+	for _, inv := range o.Invoices {
+		got = append(got, inv.ID)
+	}
+	if o.Customer.ID != c.ID || !slices.Equal(got, []uint64{first.ID, same.ID, later.ID}) || o.Next != "PAY-2026-0002" {
+		t.Errorf("open = %+v, %v", o, got)
+	}
+
+	none, err := w.svc.Open(t.Context(), "kestrel-law")
+	if err != nil || len(none.Invoices) != 1 {
+		t.Errorf("Kestrel's open invoices = %+v, %v", none, err)
+	}
+	_, err = w.svc.Open(t.Context(), "nobody")
+	if e, _ := refusal(t, err); e.Code != apierr.CodeNotFound || e.Message != `There is no customer "nobody".` {
+		t.Errorf("a customer there is not = %v", err)
+	}
+}
+
+// The customers a payment can come from are those on the lists, by name.
+func TestPayers(t *testing.T) {
+	w := newWorld(t)
+	w.customer(t, "Osprey Charter Services", "USD")
+	gone := w.customer(t, "Atlas Fabrication", "USD")
+	w.customer(t, "Blue Heron Inn", "USD")
+	if err := w.db.Model(&gone).Update("archived_at", now).Error; err != nil {
+		t.Fatal(err)
+	}
+	got, err := w.svc.Payers(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, c := range got {
+		names = append(names, c.Name)
+	}
+	if !slices.Equal(names, []string{"Blue Heron Inn", "Osprey Charter Services"}) {
+		t.Errorf("payers = %v", names)
+	}
+}
+
+// With no clock given, the service's is the server's.
+func TestTheClockIsTheServersWhenNoneIsGiven(t *testing.T) {
+	w := newWorld(t)
+	svc := payments.New(w.db, w.rules, nil, payments.Options{}, testsupport.Logger())
+	zone, _ := time.LoadLocation("America/New_York")
+	// Read on each side, for a test run as the day turns.
+	before := time.Now().In(zone).Format(time.DateOnly)
+	got := svc.Today()
+	after := time.Now().In(zone).Format(time.DateOnly)
+	if got != before && got != after {
+		t.Errorf("Today = %s, want %s", got, before)
+	}
+}
+
+// Today is the business's day, and a zone this server does not know is UTC.
+func TestToday(t *testing.T) {
+	w := newWorld(t)
+	w.clock = time.Date(2026, 12, 9, 2, 0, 0, 0, time.UTC)
+	if got := w.svc.Today(); got != "2026-12-08" {
+		t.Errorf("Today in New York = %s", got)
+	}
+	w.rules.v.General.TimeZone = "Nowhere/Atlantis"
+	if got := w.svc.Today(); got != "2026-12-09" {
+		t.Errorf("Today in a zone not known = %s", got)
+	}
+}

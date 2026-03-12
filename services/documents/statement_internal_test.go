@@ -217,7 +217,10 @@ func TestStatementDays(t *testing.T) {
 func TestStatementThatCannotBeDrawn(t *testing.T) {
 	due, _ := stampFiles.ReadFile("stamps/due.png")
 	overdue, _ := stampFiles.ReadFile("stamps/overdue.png")
-	s, err := newService(fontFiles, wordFiles, fstest.MapFS{"stamps/due.png": {Data: due}, "stamps/overdue.png": {Data: overdue[:64]}})
+	paid, _ := stampFiles.ReadFile("stamps/paid.png")
+	s, err := newService(fontFiles, wordFiles, fstest.MapFS{
+		"stamps/due.png": {Data: due}, "stamps/overdue.png": {Data: overdue[:64]}, "stamps/paid.png": {Data: paid},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

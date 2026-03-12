@@ -26,6 +26,7 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // maxVoidReason is the longest why an invoice was voided may be, in bytes.
@@ -35,15 +36,27 @@ const maxVoidReason = 1000
 // when it was sent, its lines and taxes; the customer it is to as they are
 // now, for the page to lead to; the address staff copy to open it without
 // signing in, from their newest link, which is "" when there is none that
-// still opens it; and what has happened to it, the latest first.
+// still opens it; the payments that paid it, the first first; and what has
+// happened to it, the latest first, the payments recorded among it.
 type Sent struct {
 	Invoice   models.Invoice
 	Lines     []models.InvoiceLine
 	Taxes     []models.InvoiceTax
 	Customer  models.Customer
 	StaffLink string
+	Payments  []PaidBy
 	History   []models.Activity
 }
+
+// PaidBy is a payment towards an invoice, and how much of it went there.
+type PaidBy struct {
+	Payment models.Payment
+	Amount  int64
+}
+
+// paymentActions are what an invoice's page lists of the entries about the
+// payments that paid it.
+var paymentActions = []string{"payments.recorded"}
 
 // historyActions are what an invoice's page lists of the entries about it:
 // what changed where it stands, rather than each save of the draft.
@@ -81,10 +94,47 @@ func (s *Service) sent(ctx context.Context, tx *gorm.DB, inv *models.Invoice) (*
 			break
 		}
 	}
+	if out.Payments, err = paidBy(ctx, tx, inv.ID); err != nil {
+		return nil, err
+	}
+	ids := make([]uint64, len(out.Payments))
+	for i, p := range out.Payments {
+		ids[i] = p.Payment.ID
+	}
 	if err := tx.WithContext(ctx).
-		Where("subject_kind = ? AND subject_id = ? AND action IN ?", models.SubjectInvoice, inv.ID, historyActions).
+		Where("(subject_kind = ? AND subject_id = ? AND action IN ?) OR (subject_kind = ? AND subject_id IN ? AND action IN ?)",
+			models.SubjectInvoice, inv.ID, historyActions, models.SubjectPayment, ids, paymentActions).
 		Order("id DESC").Find(&out.History).Error; err != nil {
 		return nil, fmt.Errorf("read what happened to the invoice: %w", err)
+	}
+	return out, nil
+}
+
+// paidBy is the payments towards the invoice whose key is id, the first
+// recorded first, each with how much of it went there.
+func paidBy(ctx context.Context, tx *gorm.DB, id uint64) ([]PaidBy, error) {
+	var shares []models.PaymentAllocation
+	if err := tx.WithContext(ctx).Where("invoice_id = ?", id).Order("id").Find(&shares).Error; err != nil {
+		return nil, fmt.Errorf("read the invoice's payments: %w", err)
+	}
+	out := make([]PaidBy, 0, len(shares))
+	if len(shares) == 0 {
+		return out, nil
+	}
+	ids := make([]uint64, len(shares))
+	for i, a := range shares {
+		ids[i] = a.PaymentID
+	}
+	var ps []models.Payment
+	if err := tx.WithContext(ctx).Where("id IN ?", ids).Find(&ps).Error; err != nil {
+		return nil, fmt.Errorf("find the invoice's payments: %w", err)
+	}
+	byID := make(map[uint64]models.Payment, len(ps))
+	for _, p := range ps {
+		byID[p.ID] = p
+	}
+	for _, a := range shares {
+		out = append(out, PaidBy{Payment: byID[a.PaymentID], Amount: a.Amount})
 	}
 	return out, nil
 }
@@ -133,7 +183,8 @@ func (s *Service) MakeLink(ctx context.Context, by audit.Actor, number string) (
 // Void voids the invoice numbered number, for the reason given, once typed
 // is its number, as the page asks to be sure. A void invoice is owed nothing
 // and keeps its number, so the year's numbers have no gap; its links show it
-// as void. It cannot be undone: to bill again, a new invoice is made.
+// as void. It cannot be undone: to bill again, a new invoice is made. One
+// that payments have paid any of is not voided.
 func (s *Service) Void(ctx context.Context, by audit.Actor, number, reason, typed string) (*Sent, error) {
 	why, err := paragraphsOf("reason", reason, maxVoidReason)
 	if err != nil {
@@ -153,6 +204,12 @@ func (s *Service) Void(ctx context.Context, by audit.Actor, number, reason, type
 		}
 		if inv.Status == models.InvoiceVoid {
 			return apierr.Conflict("%s was voided already.", number)
+		}
+		// A payment's money went to it, and voiding would leave that money
+		// paying nothing: it is refunded first.
+		if inv.AmountPaid > 0 {
+			return apierr.Conflict("%s has been paid %s, so it cannot be voided: refund the payment first.",
+				number, utils.Money(inv.AmountPaid, inv.Currency))
 		}
 		now := s.now()
 		inv.Status, inv.VoidedAt, inv.VoidedBy, inv.VoidReason, inv.UpdatedAt = models.InvoiceVoid, &now, by.Name, why, now

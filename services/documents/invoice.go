@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // An invoice is laid out in the parts every document is (doc): its own are
@@ -33,6 +34,9 @@ type sheet struct {
 }
 
 func (s *sheet) voided() bool { return s.inv.Standing == models.InvoiceVoid }
+
+// paid reports whether the invoice is paid in full, and owed nothing.
+func (s *sheet) paid() bool { return s.inv.Standing == models.InvoicePaid }
 
 // paginate lays the invoice onto pages of the paper, each ending with its
 // foot, which names it.
@@ -172,8 +176,9 @@ func (s *sheet) taxCell(l models.InvoiceLine) string {
 }
 
 // totals are the invoice's sums: the subtotal; a line for each tax, on what
-// it was charged on; the total, over a hairline and 8 pixels; and the balance
-// due, or on a void invoice the balance, which is nothing.
+// it was charged on; the total, over a hairline and 8 pixels; what payments
+// have paid of it, when they have; and the balance due, or on a void or paid
+// invoice the balance, which is nothing.
 func (s *sheet) totals() block {
 	rows := []totalRow{s.mutedRow(s.w.t("sheet.subtotal"), s.amount(s.inv.Invoice.Subtotal))}
 	for _, x := range s.inv.Taxes {
@@ -186,21 +191,30 @@ func (s *sheet) totals() block {
 		label: s.w.t("sheet.total"), value: s.amount(s.inv.Invoice.Total),
 		words: s.text(700, sizeText, inkText), figs: s.figures(700, sizeText, inkText), rule: 1, ruleInk: inkBorder, pad: 8,
 	})
-	due := s.dueRow(s.w.t("sheet.balanceDue"), s.amount(s.inv.Invoice.Total))
-	if s.voided() {
+	if paid := s.inv.Invoice.AmountPaid; paid > 0 {
+		rows = append(rows, s.mutedRow(s.w.t("sheet.paid"), s.amount(-paid)))
+	}
+	due := s.dueRow(s.w.t("sheet.balanceDue"), s.amount(s.inv.Invoice.Total-s.inv.Invoice.AmountPaid))
+	if s.voided() || s.paid() {
 		due = s.dueRow(s.w.t("sheet.balance"), s.amount(0))
 	}
 	return s.sums(append(rows, due))
 }
 
 // notes are the invoice's notes: how to pay by check, or on a void invoice
-// that nothing is owed; whom to ask; and the invoice's terms.
+// that nothing is owed, and on a paid one when it was paid; whom to ask; and
+// the invoice's terms.
 func (s *sheet) notes() block {
 	var notes []note
-	if s.voided() {
+	switch {
+	case s.voided():
 		notes = append(notes, note{s.w.t("sheet.void"), s.w.t("sheet.voidNote")})
-	} else if n, ok := s.paying(); ok {
-		notes = append(notes, n)
+	case s.paid():
+		notes = append(notes, note{s.w.t("sheet.paid"), s.w.t("sheet.paidInFull", "date", utils.FullDay(s.inv.PaidOn))})
+	default:
+		if n, ok := s.paying(); ok {
+			notes = append(notes, n)
+		}
 	}
 	if n, ok := s.questions(); ok {
 		notes = append(notes, n)

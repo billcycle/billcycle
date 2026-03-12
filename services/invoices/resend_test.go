@@ -245,6 +245,18 @@ func TestResendRefuses(t *testing.T) {
 			_, err := w.svc.Void(t.Context(), sam, number, "Billed twice.", number)
 			return err
 		}, nil, "ap@kestrel.example", false, apierr.CodeConflict, "", "INV-2026-0001 is void, so it is not sent again."},
+		{"one whose invoice is paid", func(t *testing.T, w *world, _ models.Email, number string) error {
+			var inv models.Invoice
+			if err := w.db.Where("number = ?", number).Take(&inv).Error; err != nil {
+				return err
+			}
+			var c models.Customer
+			if err := w.db.Take(&c, inv.CustomerID).Error; err != nil {
+				return err
+			}
+			w.pay(t, &c, today, share(number, inv.Total))
+			return nil
+		}, nil, "ap@kestrel.example", false, apierr.CodeConflict, "", "INV-2026-0001 is paid, so it is not sent again."},
 		{"made the billing email in place of one the invoices do not go to", func(_ *testing.T, w *world, _ models.Email, _ string) error {
 			return w.db.Model(&models.Customer{}).Where("slug = ?", "kestrel-law").
 				Update("send_to", `["ap@kestrel.example"]`).Error

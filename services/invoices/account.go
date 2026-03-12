@@ -30,9 +30,9 @@ import (
 // the next falls due and since when any is late, and their balance over the
 // last year.
 //
-// Until payments come, every sent invoice that is not void is open. Void
-// invoices are left out, as the portal leaves them out, but for the balance's
-// history, which they raised until they were voided.
+// A sent invoice is open until it is paid or voided. Void invoices are left
+// out, as the portal leaves them out, but for the balance's history, which
+// they raised until they were voided.
 type Account struct {
 	// Today is the day it is where the business is, which says what is late
 	// and how long until the next is due, so that the page and the server
@@ -41,14 +41,15 @@ type Account struct {
 	// Currency is the customer's own: the one the balance is written in when
 	// nothing is owed, and the history is drawn in.
 	Currency string
-	// Owed is what the open invoices come to in each currency they are in,
-	// the customer's own first and the rest by code; empty when nothing is
-	// owed. A customer is billed in one currency, but one who chooses may
-	// have changed it since an invoice was sent, and nothing is converted.
+	// Owed is what is left to pay of the open invoices in each currency they
+	// are in, the customer's own first and the rest by code; empty when
+	// nothing is owed. A customer is billed in one currency, but one who
+	// chooses may have changed it since an invoice was sent, and nothing is
+	// converted.
 	Owed []Owed
-	// Late is what the overdue ones come to, and Billed what the invoices
-	// dated this year that are not void come to, in the same order, for
-	// admin's page of the customer.
+	// Late is what is left to pay of the overdue ones, and Billed what the
+	// invoices dated this year that are not void come to, paid or not, in
+	// the same order, for admin's page of the customer.
 	Late, Billed []Owed
 	// Open are the open invoices, the soonest due first.
 	Open []models.Invoice
@@ -59,16 +60,15 @@ type Account struct {
 	// Overdue is how many open invoices are late.
 	Overdue int
 	// Invoiced is whether they have been sent an invoice that was not voided,
-	// which a customer new to the portal has not. Until payments come it is
-	// whether any invoice is open.
+	// which a customer new to the portal has not.
 	Invoiced bool
 	// History is the balance over the last year.
 	History History
 }
 
 // History is a customer's balance over a year, drawn as the mark draws it: up
-// on the day an invoice is dated, down on the day one is voided, and, when
-// payments come, on the day one is paid. It is in the customer's own
+// on the day an invoice is dated, and down on the day one is voided and on
+// the day a payment towards one came in. It is in the customer's own
 // currency, and invoices in any other are left out of it, as nothing is
 // converted.
 type History struct {
@@ -96,10 +96,17 @@ type Step struct {
 func (s *Service) Account(ctx context.Context, c models.Customer) (*Account, error) {
 	var invs []models.Invoice
 	if err := s.db.WithContext(ctx).
-		Select("id", "number", "title", "status", "issued_on", "due_on", "currency", "total", "voided_at").
+		Select("id", "number", "title", "status", "issued_on", "due_on", "currency", "total", "amount_paid", "voided_at").
 		Where("customer_id = ? AND status <> ?", c.ID, models.InvoiceDraft).
 		Order("due_on").Order("id").Find(&invs).Error; err != nil {
 		return nil, fmt.Errorf("find the customer's invoices: %w", err)
+	}
+	var paid []share
+	if err := s.db.WithContext(ctx).Model(&models.PaymentAllocation{}).
+		Select("payment_allocations.invoice_id, payment_allocations.amount, payments.received_on").
+		Joins("JOIN payments ON payments.id = payment_allocations.payment_id").
+		Where("payments.customer_id = ?", c.ID).Scan(&paid).Error; err != nil {
+		return nil, fmt.Errorf("find what the customer paid: %w", err)
 	}
 	zone := s.zone()
 	local := s.now().In(zone)
@@ -111,17 +118,20 @@ func (s *Service) Account(ctx context.Context, c models.Customer) (*Account, err
 		if inv.Status == models.InvoiceVoid {
 			continue
 		}
-		a.Open = append(a.Open, inv)
-		owed[inv.Currency] += inv.Total
-		if inv.DueOn < today {
-			a.Overdue++
-			late[inv.Currency] += inv.Total
-		}
+		a.Invoiced = true
 		if inv.IssuedOn >= from && inv.IssuedOn <= to {
 			billed[inv.Currency] += inv.Total
 		}
+		if inv.Status != models.InvoiceDue {
+			continue
+		}
+		a.Open = append(a.Open, inv)
+		owed[inv.Currency] += inv.Balance()
+		if inv.DueOn < today {
+			a.Overdue++
+			late[inv.Currency] += inv.Balance()
+		}
 	}
-	a.Invoiced = len(a.Open) > 0
 	// The open invoices are the soonest due first, so the late ones lead and
 	// the first after them is the next due.
 	if a.Overdue > 0 {
@@ -131,8 +141,15 @@ func (s *Service) Account(ctx context.Context, c models.Customer) (*Account, err
 		a.NextDue = a.Open[a.Overdue].DueOn
 	}
 	a.Owed, a.Late, a.Billed = inOrder(owed, c.Currency), inOrder(late, c.Currency), inOrder(billed, c.Currency)
-	a.History = history(invs, c.Currency, local.AddDate(-1, 0, 0).Format(time.DateOnly), today, zone)
+	a.History = history(invs, paid, c.Currency, local.AddDate(-1, 0, 0).Format(time.DateOnly), today, zone)
 	return a, nil
+}
+
+// share is how much a payment paid of one invoice, and the day it came in.
+type share struct {
+	InvoiceID  uint64
+	Amount     int64
+	ReceivedOn string
 }
 
 // inOrder is sums, first's currency first and the rest by their codes; empty,
@@ -156,21 +173,26 @@ type move struct {
 	by int64
 }
 
-// history is the balance in currency from from to today that invs make,
-// where the business is in zone.
+// history is the balance in currency from from to today that invs make, and
+// what paid tells of the payments towards them, where the business is in
+// zone.
 //
 // An invoice dated ahead is owed from when it was sent, which was today or
 // before, so it rises today at the latest, and the history ends at what is
 // owed. One voided on the day it rose, or with no time of voiding kept, as
 // an old record might be, never stood on the balance at a day's end, so is
-// left out, as the portal leaves void invoices out.
-func history(invs []models.Invoice, currency, from, today string, zone *time.Location) History {
+// left out, as the portal leaves void invoices out. A payment comes off on
+// the day it came in, or the day its invoice rose when it is said to have
+// come in before, so that the balance never dips below what was owed.
+func history(invs []models.Invoice, paid []share, currency, from, today string, zone *time.Location) History {
 	var moves []move
+	rose := make(map[uint64]string, len(invs))
 	for _, inv := range invs {
 		if inv.Currency != currency {
 			continue
 		}
 		rise := min(inv.IssuedOn, today)
+		rose[inv.ID] = rise
 		if inv.Status != models.InvoiceVoid {
 			moves = append(moves, move{on: rise, by: inv.Total})
 			continue
@@ -181,6 +203,11 @@ func history(invs []models.Invoice, currency, from, today string, zone *time.Loc
 		}
 		if voided > rise {
 			moves = append(moves, move{on: rise, by: inv.Total}, move{on: voided, by: -inv.Total})
+		}
+	}
+	for _, p := range paid {
+		if rise, ok := rose[p.InvoiceID]; ok {
+			moves = append(moves, move{on: max(min(p.ReceivedOn, today), rise), by: -p.Amount})
 		}
 	}
 	slices.SortStableFunc(moves, func(x, y move) int { return cmp.Or(cmp.Compare(x.on, y.on), cmp.Compare(y.by, x.by)) })

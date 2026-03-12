@@ -49,12 +49,18 @@ type Statement struct {
 }
 
 // StatementLine is an invoice that raised what the customer owes: the day it
-// was issued, its number, what it was for, and what it came to.
+// was issued, its number, what it was for, and what it came to; or, when
+// Payment, a payment that lowered it: the day it came in, its number, how it
+// came (Method, one of the models' methods, and Reference, what staff wrote
+// with it), and what it paid, below zero.
 type StatementLine struct {
-	Day    string
-	Number string
-	Title  string
-	Amount int64
+	Day       string
+	Number    string
+	Title     string
+	Amount    int64
+	Payment   bool
+	Method    string
+	Reference string
 }
 
 // OpenInvoice is an invoice not paid yet: its number, the day it is due, and
@@ -235,8 +241,12 @@ func (s *statementSheet) lines() lineTable {
 	for _, l := range s.st.Lines {
 		balance += l.Amount
 		what := column{line(s.w.t("statement.invoice", "number", l.Number), body)}
-		if l.Title != "" {
-			what = append(what, line(l.Title, sub))
+		title := l.Title
+		if l.Payment {
+			what, title = column{line(s.w.t("statement.payment"), body)}, s.w.method(l.Method, l.Reference)
+		}
+		if title != "" {
+			what = append(what, line(title, sub))
 		}
 		charge, payment := money(l.Amount), blank
 		if l.Amount < 0 {

@@ -28,5 +28,5 @@ func (h *Handler) getInvoice(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, newInvoiceResponse(inv, h.invoices.Today()))
+	response.OK(c, newInvoiceResponse(inv, h.invoices.Today(), h.invoices.Zone()))
 }

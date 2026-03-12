@@ -293,11 +293,21 @@ func TestWhatIsOutstanding(t *testing.T) {
 }
 
 func TestWhereACustomerStandsWhenTheDatabaseFails(t *testing.T) {
-	w := newWorld(t)
-	harbor := w.customer(t, "Harbor & Pine Dental", "Portland", "ME")
-	testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: "invoices"})
-	if _, err := w.svc.Account(t.Context(), *harbor); !errors.Is(err, testsupport.ErrInjected) ||
-		!strings.Contains(err.Error(), "find the customer's invoices") {
-		t.Fatalf("got %v, want the injected failure, saying what was being done", err)
+	for _, c := range []struct {
+		fault testsupport.Fault
+		says  string
+	}{
+		{testsupport.Fault{Op: testsupport.Query, Table: "invoices"}, "find the customer's invoices"},
+		{testsupport.Fault{Op: testsupport.Row, Table: "payment_allocations"}, "find what the customer paid"},
+	} {
+		t.Run(c.says, func(t *testing.T) {
+			w := newWorld(t)
+			harbor := w.customer(t, "Harbor & Pine Dental", "Portland", "ME")
+			testsupport.Fail(t, w.db, c.fault)
+			if _, err := w.svc.Account(t.Context(), *harbor); !errors.Is(err, testsupport.ErrInjected) ||
+				!strings.Contains(err.Error(), c.says) {
+				t.Fatalf("got %v, want the injected failure, saying %q", err, c.says)
+			}
+		})
 	}
 }

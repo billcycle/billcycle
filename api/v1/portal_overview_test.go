@@ -37,6 +37,7 @@ type overviewBody struct {
 		DueOn    string `json:"due_on"`
 		Currency string `json:"currency"`
 		Total    int64  `json:"total"`
+		Balance  int64  `json:"balance"`
 	} `json:"open"`
 	NextDue      string `json:"next_due"`
 	OverdueSince string `json:"overdue_since"`
@@ -89,7 +90,8 @@ func TestThePortalsOverview(t *testing.T) {
 	expect(t, rec, http.StatusOK, "")
 	got := decode[overviewBody](t, rec)
 	if len(got.Open) != 1 || got.Open[0].Number != sent.Number || got.Open[0].Title != "Website redesign" ||
-		got.Open[0].Currency != "USD" || got.Open[0].Total != sent.Total || got.Open[0].DueOn != sent.DueOn {
+		got.Open[0].Currency != "USD" || got.Open[0].Total != sent.Total || got.Open[0].Balance != sent.Total ||
+		got.Open[0].DueOn != sent.DueOn {
 		t.Fatalf("open %+v, sent %+v", got.Open, sent)
 	}
 	if len(got.Owed) != 1 || got.Owed[0].Currency != "USD" || got.Owed[0].Total != sent.Total || !got.Invoiced ||

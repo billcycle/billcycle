@@ -31,5 +31,5 @@ func (h *Handler) postLink(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, newSentResponse(s, h.invoices.Today()))
+	response.OK(c, newSentResponse(s, h.invoices.Today(), h.invoices.Zone()))
 }

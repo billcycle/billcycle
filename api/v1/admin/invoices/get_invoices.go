@@ -63,7 +63,7 @@ func (h *Handler) getInvoices(c *gin.Context) {
 	response.OK(c, invoicesResponse{
 		Page: response.Page[listedResponse]{Items: items, Total: total, Limit: limit, Offset: offset},
 		Counts: countsResponse{
-			All: counts.All, Draft: counts.Draft, Due: counts.Due, Overdue: counts.Overdue, Void: counts.Void,
+			All: counts.All, Draft: counts.Draft, Due: counts.Due, Overdue: counts.Overdue, Paid: counts.Paid, Void: counts.Void,
 			ThisYear: counts.ThisYear,
 		},
 		Customers:   customersOf(with),

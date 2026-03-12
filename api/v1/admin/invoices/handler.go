@@ -207,18 +207,21 @@ func newDraftResponse(d *invsvc.Draft, local func(time.Time) string) draftRespon
 
 // listedResponse is an invoice as the list shows it. Number is empty on a
 // draft, which has none until it is sent. Status is where it stands, as the
-// tabs name it: draft, due, overdue or void. Schedule is a draft's scheduled
+// tabs name it: draft, due, overdue, paid or void. Schedule is a draft's scheduled
 // send, null when it has none.
 type listedResponse struct {
-	ID        uint64            `json:"id"`
-	Number    string            `json:"number"`
-	Status    string            `json:"status"`
-	Title     string            `json:"title"`
-	Customer  customerResponse  `json:"customer"`
-	IssuedOn  string            `json:"issued_on"`
-	DueOn     string            `json:"due_on"`
-	Currency  string            `json:"currency"`
-	Total     int64             `json:"total"`
+	ID       uint64           `json:"id"`
+	Number   string           `json:"number"`
+	Status   string           `json:"status"`
+	Title    string           `json:"title"`
+	Customer customerResponse `json:"customer"`
+	IssuedOn string           `json:"issued_on"`
+	DueOn    string           `json:"due_on"`
+	Currency string           `json:"currency"`
+	Total    int64            `json:"total"`
+	// Balance is what is left to pay, nothing on a draft, a paid or a void
+	// invoice; one due that payments have paid some of is part paid.
+	Balance   int64             `json:"balance"`
 	UpdatedAt time.Time         `json:"updated_at"`
 	Schedule  *scheduleResponse `json:"schedule"`
 }
@@ -234,7 +237,7 @@ func newListedResponse(l *invsvc.Listed, today string, local func(time.Time) str
 	return listedResponse{
 		ID: inv.ID, Number: number, Status: inv.Standing(today), Title: inv.Title,
 		Customer: customerResponse{Slug: l.Customer.Slug, Name: l.Customer.Name}, IssuedOn: inv.IssuedOn,
-		DueOn: inv.DueOn, Currency: inv.Currency, Total: inv.Total, UpdatedAt: inv.UpdatedAt,
+		DueOn: inv.DueOn, Currency: inv.Currency, Total: inv.Total, Balance: inv.Balance(), UpdatedAt: inv.UpdatedAt,
 		Schedule: newScheduleResponse(l.Schedule, local),
 	}
 }
@@ -259,6 +262,7 @@ type countsResponse struct {
 	Draft    int64 `json:"draft"`
 	Due      int64 `json:"due"`
 	Overdue  int64 `json:"overdue"`
+	Paid     int64 `json:"paid"`
 	Void     int64 `json:"void"`
 	ThisYear int64 `json:"this_year"`
 }
@@ -361,32 +365,55 @@ type voidRequest struct {
 // signing in, empty when none still opens it; History is what has happened
 // to it, the latest first.
 type sentResponse struct {
-	ID         uint64            `json:"id"`
-	Number     string            `json:"number"`
-	Status     string            `json:"status"`
-	Today      string            `json:"today"`
-	Customer   customerResponse  `json:"customer"`
-	SendTo     []string          `json:"send_to"`
-	Title      string            `json:"title"`
-	IssuedOn   string            `json:"issued_on"`
-	TermsDays  int               `json:"terms_days"`
-	DueOn      string            `json:"due_on"`
-	Currency   string            `json:"currency"`
-	Note       string            `json:"note"`
-	TermsText  string            `json:"terms_text"`
-	Lines      []sheet.Line      `json:"lines"`
-	Taxes      []sheet.Tax       `json:"taxes"`
-	Subtotal   int64             `json:"subtotal"`
-	TaxTotal   int64             `json:"tax_total"`
-	Total      int64             `json:"total"`
-	SentAt     *time.Time        `json:"sent_at"`
-	SentBy     string            `json:"sent_by"`
-	VoidedAt   *time.Time        `json:"voided_at"`
-	VoidedBy   string            `json:"voided_by"`
-	VoidReason string            `json:"void_reason"`
-	SentAs     sheet.SentAs      `json:"sent_as"`
-	StaffLink  string            `json:"staff_link"`
-	History    []historyResponse `json:"history"`
+	ID         uint64           `json:"id"`
+	Number     string           `json:"number"`
+	Status     string           `json:"status"`
+	Today      string           `json:"today"`
+	Customer   customerResponse `json:"customer"`
+	SendTo     []string         `json:"send_to"`
+	Title      string           `json:"title"`
+	IssuedOn   string           `json:"issued_on"`
+	TermsDays  int              `json:"terms_days"`
+	DueOn      string           `json:"due_on"`
+	Currency   string           `json:"currency"`
+	Note       string           `json:"note"`
+	TermsText  string           `json:"terms_text"`
+	Lines      []sheet.Line     `json:"lines"`
+	Taxes      []sheet.Tax      `json:"taxes"`
+	Subtotal   int64            `json:"subtotal"`
+	TaxTotal   int64            `json:"tax_total"`
+	Total      int64            `json:"total"`
+	SentAt     *time.Time       `json:"sent_at"`
+	SentBy     string           `json:"sent_by"`
+	VoidedAt   *time.Time       `json:"voided_at"`
+	VoidedBy   string           `json:"voided_by"`
+	VoidReason string           `json:"void_reason"`
+	SentAs     sheet.SentAs     `json:"sent_as"`
+	StaffLink  string           `json:"staff_link"`
+	// AmountPaid is what payments have paid of Total, and Balance what is
+	// left to pay, nothing on a paid or void invoice; PaidOn is the day it
+	// was paid in full, where the business is, "" until it is.
+	AmountPaid int64  `json:"amount_paid"`
+	Balance    int64  `json:"balance"`
+	PaidOn     string `json:"paid_on"`
+	// Payments are the payments towards it, the first first, each with how
+	// much of it went here.
+	Payments []paidByResponse  `json:"payments"`
+	History  []historyResponse `json:"history"`
+}
+
+// paidByResponse is a payment towards an invoice as the invoice's Payments
+// card lists it: its number and status, how it came, the day it came in and
+// who recorded it, and Amount, how much of it went to this invoice, in minor
+// units of the invoice's currency.
+type paidByResponse struct {
+	Number     string `json:"number"`
+	Status     string `json:"status"`
+	Method     string `json:"method"`
+	Reference  string `json:"reference"`
+	ReceivedOn string `json:"received_on"`
+	RecordedBy string `json:"recorded_by"`
+	Amount     int64  `json:"amount"`
 }
 
 // historyResponse is one thing that happened to an invoice, as its History
@@ -400,10 +427,10 @@ type historyResponse struct {
 	Details    json.RawMessage `json:"details"`
 }
 
-// newSentResponse is s as its page shows it on today. Its lines name no
-// product: a sent invoice is printed as it was sent, whatever the price list
-// says now.
-func newSentResponse(s *invsvc.Sent, today string) sentResponse {
+// newSentResponse is s as its page shows it on today, in zone, the
+// business's time. Its lines name no product: a sent invoice is printed as it
+// was sent, whatever the price list says now.
+func newSentResponse(s *invsvc.Sent, today string, zone *time.Location) sentResponse {
 	inv := s.Invoice
 	out := sentResponse{
 		ID: inv.ID, Number: *inv.Number, Status: inv.Standing(today), Today: today,
@@ -412,7 +439,14 @@ func newSentResponse(s *invsvc.Sent, today string) sentResponse {
 		TermsText: inv.TermsText, Lines: sheet.Lines(s.Lines, nil), Taxes: sheet.Taxes(s.Taxes),
 		Subtotal: inv.Subtotal, TaxTotal: inv.TaxTotal, Total: inv.Total, SentAt: inv.SentAt, SentBy: inv.SentBy,
 		VoidedAt: inv.VoidedAt, VoidedBy: inv.VoidedBy, VoidReason: inv.VoidReason, SentAs: sheet.NewSentAs(inv.SentAs),
-		StaffLink: s.StaffLink, History: make([]historyResponse, 0, len(s.History)),
+		StaffLink: s.StaffLink, AmountPaid: inv.AmountPaid, Balance: inv.Balance(), PaidOn: sheet.PaidOn(inv, zone),
+		Payments: make([]paidByResponse, 0, len(s.Payments)), History: make([]historyResponse, 0, len(s.History)),
+	}
+	for _, p := range s.Payments {
+		out.Payments = append(out.Payments, paidByResponse{
+			Number: p.Payment.Number, Status: p.Payment.Status, Method: p.Payment.Method, Reference: p.Payment.Reference,
+			ReceivedOn: p.Payment.ReceivedOn, RecordedBy: p.Payment.RecordedBy, Amount: p.Amount,
+		})
 	}
 	for _, a := range s.History {
 		// The details are written as a JSON object (services/audit), and

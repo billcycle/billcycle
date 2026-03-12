@@ -19,6 +19,8 @@
 package sheet
 
 import (
+	"time"
+
 	"github.com/billcycle/billcycle/models"
 	invsvc "github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/taxes"
@@ -164,36 +166,52 @@ func NewSentAs(a *models.SentAs) SentAs {
 
 // Invoice is a sent invoice as the pages that show it to its customer are
 // sent it, the page its link opens and the portal's: what the sheet prints,
-// and where it stands on Today, the business's day: due, overdue or void.
-// The amounts are in minor units of Currency. Its lines name no product,
-// which is the business's own word for what it sells.
+// and where it stands on Today, the business's day: due, overdue, paid or
+// void. The amounts are in minor units of Currency: AmountPaid is what
+// payments have paid of Total, and Balance what is left to pay, nothing on a
+// paid or void invoice; PaidOn is the day it was paid in full, where the
+// business is, "" until it is. Its lines name no product, which is the
+// business's own word for what it sells.
 type Invoice struct {
-	Number    string `json:"number"`
-	Status    string `json:"status"`
-	Today     string `json:"today"`
-	Title     string `json:"title"`
-	IssuedOn  string `json:"issued_on"`
-	TermsDays int    `json:"terms_days"`
-	DueOn     string `json:"due_on"`
-	Currency  string `json:"currency"`
-	Note      string `json:"note"`
-	TermsText string `json:"terms_text"`
-	Lines     []Line `json:"lines"`
-	Taxes     []Tax  `json:"taxes"`
-	Subtotal  int64  `json:"subtotal"`
-	TaxTotal  int64  `json:"tax_total"`
-	Total     int64  `json:"total"`
-	SentAs    SentAs `json:"sent_as"`
+	Number     string `json:"number"`
+	Status     string `json:"status"`
+	Today      string `json:"today"`
+	Title      string `json:"title"`
+	IssuedOn   string `json:"issued_on"`
+	TermsDays  int    `json:"terms_days"`
+	DueOn      string `json:"due_on"`
+	Currency   string `json:"currency"`
+	Note       string `json:"note"`
+	TermsText  string `json:"terms_text"`
+	Lines      []Line `json:"lines"`
+	Taxes      []Tax  `json:"taxes"`
+	Subtotal   int64  `json:"subtotal"`
+	TaxTotal   int64  `json:"tax_total"`
+	Total      int64  `json:"total"`
+	AmountPaid int64  `json:"amount_paid"`
+	Balance    int64  `json:"balance"`
+	PaidOn     string `json:"paid_on"`
+	SentAs     SentAs `json:"sent_as"`
 }
 
-// NewInvoice is o, a sent invoice, as its customer is shown it on today.
-// Every sent invoice has its number.
-func NewInvoice(o *invsvc.Opened, today string) Invoice {
+// NewInvoice is o, a sent invoice, as its customer is shown it on today, in
+// zone, the business's time. Every sent invoice has its number.
+func NewInvoice(o *invsvc.Opened, today string, zone *time.Location) Invoice {
 	inv := o.Invoice
 	return Invoice{
 		Number: *inv.Number, Status: inv.Standing(today), Today: today, Title: inv.Title, IssuedOn: inv.IssuedOn,
 		TermsDays: inv.TermsDays, DueOn: inv.DueOn, Currency: inv.Currency, Note: inv.Note, TermsText: inv.TermsText,
 		Lines: Lines(o.Lines, nil), Taxes: Taxes(o.Taxes), Subtotal: inv.Subtotal, TaxTotal: inv.TaxTotal,
-		Total: inv.Total, SentAs: NewSentAs(inv.SentAs),
+		Total: inv.Total, AmountPaid: inv.AmountPaid, Balance: inv.Balance(), PaidOn: PaidOn(inv, zone),
+		SentAs: NewSentAs(inv.SentAs),
 	}
+}
+
+// PaidOn is the day inv was paid in full, in zone, the business's time, as
+// 2006-01-02; "" while anything is owed on it.
+func PaidOn(inv models.Invoice, zone *time.Location) string {
+	if inv.Status != models.InvoicePaid || inv.PaidAt == nil {
+		return ""
+	}
+	return inv.PaidAt.In(zone).Format(time.DateOnly)
 }

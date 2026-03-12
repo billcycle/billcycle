@@ -37,16 +37,21 @@ type offeredBody struct {
 // sheetBody is what a sent invoice prints, as both its page and its link
 // are sent it.
 type sheetBody struct {
-	Number    string `json:"number"`
-	Status    string `json:"status"`
-	Today     string `json:"today"`
-	Title     string `json:"title"`
-	IssuedOn  string `json:"issued_on"`
-	DueOn     string `json:"due_on"`
-	Currency  string `json:"currency"`
-	Total     int64  `json:"total"`
-	TermsDays int    `json:"terms_days"`
-	Lines     []struct {
+	Number   string `json:"number"`
+	Status   string `json:"status"`
+	Today    string `json:"today"`
+	Title    string `json:"title"`
+	IssuedOn string `json:"issued_on"`
+	DueOn    string `json:"due_on"`
+	Currency string `json:"currency"`
+	Total    int64  `json:"total"`
+	// AmountPaid is what payments have paid of Total, Balance what is left
+	// to pay, and PaidOn the day it was paid in full.
+	AmountPaid int64  `json:"amount_paid"`
+	Balance    int64  `json:"balance"`
+	PaidOn     string `json:"paid_on"`
+	TermsDays  int    `json:"terms_days"`
+	Lines      []struct {
 		Product     string `json:"product"`
 		Description string `json:"description"`
 		Amount      int64  `json:"amount"`
@@ -76,21 +81,34 @@ type sheetBody struct {
 // sentBody is a sent invoice as its page is sent it.
 type sentBody struct {
 	sheetBody
-	ID         uint64    `json:"id"`
-	Customer   namedBody `json:"customer"`
-	SendTo     []string  `json:"send_to"`
-	SentBy     string    `json:"sent_by"`
-	SentAt     *string   `json:"sent_at"`
-	VoidedBy   string    `json:"voided_by"`
-	VoidedAt   *string   `json:"voided_at"`
-	VoidReason string    `json:"void_reason"`
-	StaffLink  string    `json:"staff_link"`
+	ID         uint64       `json:"id"`
+	Customer   namedBody    `json:"customer"`
+	SendTo     []string     `json:"send_to"`
+	SentBy     string       `json:"sent_by"`
+	SentAt     *string      `json:"sent_at"`
+	VoidedBy   string       `json:"voided_by"`
+	VoidedAt   *string      `json:"voided_at"`
+	VoidReason string       `json:"void_reason"`
+	StaffLink  string       `json:"staff_link"`
+	Payments   []paidByBody `json:"payments"`
 	History    []struct {
 		ActorKind string         `json:"actor_kind"`
 		ActorName string         `json:"actor_name"`
 		Action    string         `json:"action"`
 		Details   map[string]any `json:"details"`
 	} `json:"history"`
+}
+
+// paidByBody is a payment as an invoice's page lists it, with how much of
+// it went to the invoice.
+type paidByBody struct {
+	Number     string `json:"number"`
+	Status     string `json:"status"`
+	Method     string `json:"method"`
+	Reference  string `json:"reference"`
+	ReceivedOn string `json:"received_on"`
+	RecordedBy string `json:"recorded_by"`
+	Amount     int64  `json:"amount"`
 }
 
 // historyOf is what each entry in a page's History records, in its order.

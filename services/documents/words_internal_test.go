@@ -62,6 +62,15 @@ func TestWords(t *testing.T) {
 		{w.tax(models.InvoiceTax{Kind: "state", Region: "VT", Rate: 6000}), "Vermont sales tax 6%"},
 		{w.tax(models.InvoiceTax{Kind: "local", Region: "VT", Town: "Burlington", Rate: 1000}), "Burlington local tax 1%"},
 		{w.tax(models.InvoiceTax{Kind: "named", Name: "Hospitality levy", Rate: 2500}), "Hospitality levy 2.5%"},
+		// A check by its number, once; the other ways by their names, or
+		// what staff wrote for some other way.
+		{w.method(models.MethodCheck, "3134"), "Check 3134"},
+		{w.method(models.MethodCheck, "check 3134"), "check 3134"},
+		{w.method(models.MethodCheck, ""), "Check"},
+		{w.method(models.MethodTransfer, "Wire 20991"), "Bank transfer"},
+		{w.method(models.MethodCash, ""), "Cash"},
+		{w.method(models.MethodOther, "Money order 55"), "Money order 55"},
+		{w.method(models.MethodOther, ""), "Other"},
 	} {
 		if c.got != c.want {
 			t.Errorf("got %q, want %q", c.got, c.want)

@@ -43,6 +43,7 @@ import (
 	"github.com/billcycle/billcycle/services/home"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/portal"
 	"github.com/billcycle/billcycle/services/products"
 	"github.com/billcycle/billcycle/services/search"
@@ -69,6 +70,7 @@ type Deps struct {
 	Products  *products.Service
 	Counters  *counters.Service
 	Invoices  *invoices.Service
+	Payments  *payments.Service
 	Portal    *portal.Service
 	Search    *search.Service
 }
@@ -96,6 +98,7 @@ func RegisterAPI(r *gin.Engine, d Deps) {
 		Products:  d.Products,
 		Counters:  d.Counters,
 		Invoices:  d.Invoices,
+		Payments:  d.Payments,
 		Portal:    d.Portal,
 		Search:    d.Search,
 	})

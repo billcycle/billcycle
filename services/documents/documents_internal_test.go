@@ -97,8 +97,11 @@ func TestInvoice(t *testing.T) {
 func TestInvoiceThatCannotBeDrawn(t *testing.T) {
 	due, _ := stampFiles.ReadFile("stamps/due.png")
 	overdue, _ := stampFiles.ReadFile("stamps/overdue.png")
+	paid, _ := stampFiles.ReadFile("stamps/paid.png")
 	// The head of a picture reads well; the rest of it is not there.
-	s, err := newService(fontFiles, wordFiles, fstest.MapFS{"stamps/due.png": {Data: due[:64]}, "stamps/overdue.png": {Data: overdue}})
+	s, err := newService(fontFiles, wordFiles, fstest.MapFS{
+		"stamps/due.png": {Data: due[:64]}, "stamps/overdue.png": {Data: overdue}, "stamps/paid.png": {Data: paid},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

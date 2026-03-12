@@ -118,7 +118,7 @@ func (s *Service) Owed(ctx context.Context, customers []uint64) (map[uint64][]Ow
 		Currency   string
 		Total      int64
 	}
-	if err := s.db.WithContext(ctx).Model(&models.Invoice{}).Select("customer_id", "currency", "total").
+	if err := s.db.WithContext(ctx).Model(&models.Invoice{}).Select("customer_id", "currency", leftToPay).
 		Where("status = ? AND customer_id IN ?", models.InvoiceDue, customers).
 		Order("customer_id").Order("currency").Find(&rows).Error; err != nil {
 		return nil, fmt.Errorf("find what the customers owe: %w", err)

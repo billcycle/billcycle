@@ -179,6 +179,10 @@ func New(gdb *gorm.DB, st Settings, tx Taxes, send Sending, opts Options, log *s
 // a new invoice is dated unless another is chosen.
 func (s *Service) Today() string { return s.now().In(s.zone()).Format(time.DateOnly) }
 
+// Zone is where the business is, as Settings › General says: the time a
+// page writes the moments of an invoice's life in.
+func (s *Service) Zone() *time.Location { return s.zone() }
+
 // zone is where the business is, as Settings › General says, whose time
 // says what day it is and when a send goes; UTC when it names no zone this
 // server knows.

@@ -67,8 +67,11 @@ func (s *Service) Resend(ctx context.Context, by audit.Actor, emailID uint64, to
 			return err
 		}
 		number = *inv.Number
-		if inv.Status == models.InvoiceVoid {
+		switch inv.Status {
+		case models.InvoiceVoid:
 			return apierr.Conflict("%s is void, so it is not sent again.", number)
+		case models.InvoicePaid:
+			return apierr.Conflict("%s is paid, so it is not sent again.", number)
 		}
 		var c models.Customer
 		if err := tx.WithContext(ctx).Take(&c, inv.CustomerID).Error; err != nil {

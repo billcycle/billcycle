@@ -2247,6 +2247,10 @@ export const en = {
         not_sent: "could not send an invoice for {customer} as scheduled",
         reminded: "reminded {customer} to pay invoice {number}",
       },
+      // A payment, by its number and whom it came from, as they are now.
+      payments: {
+        recorded: "recorded payment {number} from {customer}",
+      },
       // A product is named as it is now, and called a product where its name alone could read as something else:
       // "added the product IT support".
       products: {
