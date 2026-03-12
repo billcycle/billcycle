@@ -20,10 +20,13 @@ import "time"
 // it was sent. A sent invoice is due until it is paid or voided; it is
 // overdue while it is due after its due day, which is worked out from the
 // day rather than kept, so that nothing has to change it when the day comes.
-// A void invoice is owed nothing, and keeps its number.
+// One paid in part is still due, for what is left. A paid invoice is owed
+// nothing, and is due again for whatever a refund gives back. A void invoice
+// is owed nothing, and keeps its number.
 const (
 	InvoiceDraft = "draft"
 	InvoiceDue   = "due"
+	InvoicePaid  = "paid"
 	InvoiceVoid  = "void"
 )
 
@@ -79,6 +82,11 @@ type Invoice struct {
 	Subtotal int64 `gorm:"column:subtotal;not null"`
 	TaxTotal int64 `gorm:"column:tax_total;not null"`
 	Total    int64 `gorm:"column:total;not null"`
+	// AmountPaid is what payments have paid towards Total, less what refunds
+	// gave back, and PaidAt when the last of it was paid; nil while anything
+	// is owed. What the invoice is owed is Total less AmountPaid (Balance).
+	AmountPaid int64      `gorm:"column:amount_paid;not null;default:0"`
+	PaidAt     *time.Time `gorm:"column:paid_at"`
 	// CreatedBy is who made it, by name.
 	CreatedBy string    `gorm:"column:created_by;size:255;not null"`
 	CreatedAt time.Time `gorm:"column:created_at;not null"`
@@ -111,6 +119,19 @@ func (Invoice) TableName() string { return "invoices" }
 
 // IsDraft reports whether the invoice can still be changed.
 func (i *Invoice) IsDraft() bool { return i.Status == InvoiceDraft }
+
+// Balance is what the invoice is still owed: nothing on a draft, a void or a
+// paid invoice, and its total less what payments have paid on one due.
+func (i *Invoice) Balance() int64 {
+	if i.Status != InvoiceDue {
+		return 0
+	}
+	return i.Total - i.AmountPaid
+}
+
+// PartPaid reports whether the invoice is due and payments have paid some of
+// it, which the pages say beside its standing ("Part paid").
+func (i *Invoice) PartPaid() bool { return i.Status == InvoiceDue && i.AmountPaid > 0 }
 
 // IsOverdue reports whether the invoice is due and today, a day as
 // YYYY-MM-DD in the business's time, is after its due day.

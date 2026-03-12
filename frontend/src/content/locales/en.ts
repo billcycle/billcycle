@@ -1691,6 +1691,12 @@ export const en = {
     formSaid: "{form}, {digits}",
     formNote: "Invoices already sent keep their numbers. The new form starts with the next one, {number}.",
     formNoteNoNumber: "Invoices already sent keep their numbers. The new form starts with the next one.",
+    // The payment number's row, as the invoice number's: its form and digits, and the next under them.
+    paymentNumbers: "Payment numbers",
+    paymentNumbersHelp: "A payment takes the next one when it is recorded.",
+    paymentFormLabel: "Payment numbers, form",
+    paymentFormNote: "Payments already recorded keep their numbers. The new form starts with the next one, {number}.",
+    paymentFormNoteNoNumber: "Payments already recorded keep their numbers. The new form starts with the next one.",
     why: "numbers already sent stay as they are",
     restart: "Start again each year",
     // When a year starts, by the business's time zone: its name, or its own when it has none.
@@ -2345,6 +2351,8 @@ export const en = {
       language: "language for new customers",
       invoice_format: "invoice number’s form",
       invoice_digits: "invoice number’s digits",
+      payment_format: "payment number’s form",
+      payment_digits: "payment number’s digits",
       restart_each_year: "yearly restart of invoice numbers",
       payment_terms: "payment terms for new customers",
       invoice_note: "note on invoices",

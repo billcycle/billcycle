@@ -76,6 +76,10 @@ func baselineTables() []any {
 		// to sign them in (services/portal).
 		&models.PortalSession{},
 		&models.SignInLink{},
+		// Money that came in from customers, and how much of each payment
+		// went to each invoice (services/payments).
+		&models.Payment{},
+		&models.PaymentAllocation{},
 	}
 }
 

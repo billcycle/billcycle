@@ -52,6 +52,8 @@ function settings(change: Record<string, Partial<Setting>> = {}, inUse: Partial<
   const invoicing = [
     setting("invoice_format", "INV-{year}-{number}"),
     setting("invoice_digits", 4, { choices: ["3", "4", "5", "6"] }),
+    setting("payment_format", "PAY-{year}-{number}"),
+    setting("payment_digits", 4, { choices: ["3", "4", "5", "6"] }),
     setting("restart_each_year", true),
     setting("payment_terms", 15, { default: 30, choices: ["0", "7", "15", "30", "45", "60"], changed: alex }),
     setting("invoice_note", ""),
@@ -76,7 +78,8 @@ function settings(change: Record<string, Partial<Setting>> = {}, inUse: Partial<
   };
 }
 
-// count is the invoices' count as the server sends it: 435 numbered this year, the next the 436th.
+// count is the invoices' count as the server sends it: 435 numbered this year, the next the 436th. The payments' has
+// 52 recorded this year, the next the 53rd.
 const count = (more: Partial<Count> = {}): Count => ({
   kind: "invoice",
   year: 2026,
@@ -88,10 +91,12 @@ const count = (more: Partial<Count> = {}): Count => ({
   ...more,
 });
 
+const paymentCount = count({ kind: "payment", next: 53, issued: 52 });
+
 const SAVE = "PATCH /admin/settings/invoicing";
 const answers = (more: Answers = {}): Answers => ({
   "GET /admin/settings": settings(),
-  "GET /admin/counters": { items: [count()] },
+  "GET /admin/counters": { items: [count(), paymentCount] },
   ...more,
 });
 // saved answers a save with the settings as they then stand.
@@ -197,6 +202,14 @@ describe("Settings › Invoices & quotes", () => {
     expect(number.get(".small.mt-2").text()).toBe("Next: INV-2026-0436");
     expect(number.get(".small.mt-2 b").classes()).toContain("font-monospace");
     expect(source(w, "Invoice numbers")).toBe("Default: INV-{year}-{number}, 4 digits");
+    // The payment number's row is under the invoice number's, as its form and digits with the next under them.
+    const payment = row(w, "Payment numbers");
+    expect(payment.get<HTMLInputElement>("input").element.value).toBe("PAY-{year}-{number}");
+    expect(payment.get("input").attributes("aria-label")).toBe("Payment numbers, form");
+    expect(payment.get<HTMLSelectElement>("select").element.value).toBe("4");
+    expect(payment.get(".small.mt-2").text()).toBe("Next: PAY-2026-0053");
+    expect(help(w, "Payment numbers")).toBe("A payment takes the next one when it is recorded.");
+    expect(source(w, "Payment numbers")).toBe("Default: PAY-{year}-{number}, 4 digits");
 
     expect(help(w, "Start again each year")).toBe("On January 1, Eastern time, numbers start again at 1.");
     expect(row(w, "Start again each year").get<HTMLInputElement>("input").element.checked).toBe(true);
@@ -289,6 +302,69 @@ describe("Settings › Invoices & quotes", () => {
     expect(row(w, "Invoice numbers").get<HTMLInputElement>("input").element.value).toBe("INV-{year}-{number}");
     expect(row(w, "Invoice numbers").get<HTMLSelectElement>("select").element.value).toBe("4");
     expect(bar(w)).toBe("1 unsaved change · numbers already sent stay as they are");
+  });
+
+  it("writes the next payment number as its form is typed, and saves its form and digits as one change of their own", async () => {
+    const w = await open({
+      [SAVE]: () => saved({ payment_format: "P{year}-{number}", payment_digits: 5 }),
+    });
+    const payment = row(w, "Payment numbers");
+    await payment.get("input").setValue("P{year}-{number}");
+    await payment.get("select").setValue("5");
+    expect(payment.get(".small.mt-2").text()).toBe("Next: P2026-00053");
+    expect(note(w).text()).toBe(
+      "Payments already recorded keep their numbers. The new form starts with the next one, P2026-00053.",
+    );
+    expect(source(w, "Payment numbers")).toBe("Not saved yet · was PAY-{year}-{number}, 4 digits");
+    expect(bar(w)).toBe("1 unsaved change · numbers already sent stay as they are");
+    // The invoice number is a row of its own, so changing it too is a second change, and putting it back undoes it.
+    await row(w, "Invoice numbers").get("input").setValue("{year}-{number}");
+    expect(bar(w)).toBe("2 unsaved changes · numbers already sent stay as they are");
+    await row(w, "Invoice numbers").get("input").setValue("INV-{year}-{number}");
+    expect(bar(w)).toBe("1 unsaved change · numbers already sent stay as they are");
+
+    await save(w);
+    expect(sent(fetchMock, SAVE)).toEqual({ payment_format: "P{year}-{number}", payment_digits: 5 });
+    expect(source(w, "Payment numbers")).toBe(
+      "Changed by Sam Ortiz, Dec 8 · default PAY-{year}-{number}, 4 digits Reset",
+    );
+    expect(note(w).exists()).toBe(false);
+
+    // Reset puts both of the payment number's defaults back, and leaves the invoice number alone.
+    await row(w, "Payment numbers").get(".src button").trigger("click");
+    expect(row(w, "Payment numbers").get<HTMLInputElement>("input").element.value).toBe("PAY-{year}-{number}");
+    expect(row(w, "Payment numbers").get<HTMLSelectElement>("select").element.value).toBe("4");
+    expect(row(w, "Invoice numbers").get<HTMLInputElement>("input").element.value).toBe("INV-{year}-{number}");
+    expect(bar(w)).toBe("1 unsaved change · numbers already sent stay as they are");
+  });
+
+  it("says a new payment form starts with the next one without naming it while the payments' count is unknown", async () => {
+    const w = await open({ "GET /admin/counters": { items: [count()] } });
+    const payment = row(w, "Payment numbers");
+    expect(payment.find(".small.mt-2").exists()).toBe(false);
+    await payment.get("input").setValue("P-{year}-{number}");
+    expect(note(w).text()).toBe("Payments already recorded keep their numbers. The new form starts with the next one.");
+  });
+
+  it("marks the payment number's row when a refusal names its form or its digits", async () => {
+    const w = await open({
+      [SAVE]: () =>
+        json(
+          {
+            error: "The payment number must have {number} in it, once.",
+            code: "validation_failed",
+            details: { setting: "payment_digits" },
+          },
+          422,
+        ),
+    });
+    await row(w, "Payment numbers").get("input").setValue("PAY-{year}");
+    await save(w);
+    expect(row(w, "Payment numbers").get(".invalid-feedback").text()).toBe(
+      "The payment number must have {number} in it, once.",
+    );
+    expect(row(w, "Payment numbers").get("select").classes()).toContain("is-invalid");
+    expect(row(w, "Invoice numbers").find(".invalid-feedback").exists()).toBe(false);
   });
 
   it("says when a year starts by the business's time zone, and a number's place in the count when years run on", async () => {

@@ -142,6 +142,11 @@ type Invoicing struct {
 	// RestartEachYear starts each count again at 1 on January 1, in the
 	// business's time, which a form needs {year} in to keep numbers apart.
 	RestartEachYear bool `setting:"restart_each_year"`
+	// PaymentFormat and PaymentDigits are a payment's number, as
+	// InvoiceFormat and InvoiceDigits are an invoice's: given when a payment
+	// is recorded, from a count of its own, and shared by its receipt.
+	PaymentFormat string `setting:"payment_format"`
+	PaymentDigits int    `setting:"payment_digits"`
 
 	// PaymentTerms is how many days a new customer is given to pay, one of
 	// PaymentTermsDays: where their own terms start, which then win.
@@ -364,6 +369,7 @@ var choices = map[string][]string{
 	"general.currency":             utils.Currencies(),
 	"general.language":             Languages,
 	"invoicing.invoice_digits":     numbers(NumberDigits),
+	"invoicing.payment_digits":     numbers(NumberDigits),
 	"invoicing.payment_terms":      numbers(PaymentTermsDays),
 	"invoicing.paper_size":         PaperSizes,
 	"taxes.tax_by":                 TaxBys,
@@ -422,6 +428,8 @@ func FromConfig(cfg config.Config) Values {
 			InvoiceFormat:   "INV-{year}-{number}",
 			InvoiceDigits:   4,
 			RestartEachYear: true,
+			PaymentFormat:   "PAY-{year}-{number}",
+			PaymentDigits:   4,
 			PaymentTerms:    30,
 			PaperSize:       "letter",
 			AttachPDF:       true,
@@ -475,7 +483,7 @@ func tidy(v Values) Values {
 	g.CurrenciesOffered = tidyOffered(g.CurrenciesOffered, g.Currency, g.CustomersChoose)
 
 	in := &v.Invoicing
-	in.InvoiceFormat = strings.TrimSpace(in.InvoiceFormat)
+	in.InvoiceFormat, in.PaymentFormat = strings.TrimSpace(in.InvoiceFormat), strings.TrimSpace(in.PaymentFormat)
 	in.InvoiceNote = tidyText(in.InvoiceNote)
 	in.PaperSize = strings.ToLower(strings.TrimSpace(in.PaperSize))
 	in.PDFName = strings.TrimSpace(in.PDFName)
@@ -717,15 +725,26 @@ func checkMail(m Mail) error {
 }
 
 func checkInvoicing(in Invoicing) error {
-	if err := checkPattern("invoice_format", in.InvoiceFormat, maxFormat, "{year}", "{number}"); err != nil {
-		return err
-	}
-	if in.RestartEachYear && strings.Count(in.InvoiceFormat, "{year}") == 0 {
-		return invalid(SectionInvoicing, "invoice_format",
-			"%s must have {year} in it while each year starts again at 1, or the numbers would repeat.")
-	}
-	if err := oneOf(SectionInvoicing, "invoice_digits", strconv.Itoa(in.InvoiceDigits)); err != nil {
-		return err
+	// Each kind of document numbered has a form and digits, held to the same
+	// rules: an invoice's, and a payment's.
+	for _, n := range []struct {
+		form, digits string
+		value        string
+		count        int
+	}{
+		{"invoice_format", "invoice_digits", in.InvoiceFormat, in.InvoiceDigits},
+		{"payment_format", "payment_digits", in.PaymentFormat, in.PaymentDigits},
+	} {
+		if err := checkPattern(n.form, n.value, maxFormat, "{year}", "{number}"); err != nil {
+			return err
+		}
+		if in.RestartEachYear && strings.Count(n.value, "{year}") == 0 {
+			return invalid(SectionInvoicing, n.form,
+				"%s must have {year} in it while each year starts again at 1, or the numbers would repeat.")
+		}
+		if err := oneOf(SectionInvoicing, n.digits, strconv.Itoa(n.count)); err != nil {
+			return err
+		}
 	}
 	if err := oneOf(SectionInvoicing, "payment_terms", strconv.Itoa(in.PaymentTerms)); err != nil {
 		return err
@@ -853,6 +872,8 @@ var labels = map[string]string{
 	"general.language":                  "The language",
 	"invoicing.invoice_format":          "The invoice number",
 	"invoicing.invoice_digits":          "The invoice number's digits",
+	"invoicing.payment_format":          "The payment number",
+	"invoicing.payment_digits":          "The payment number's digits",
 	"invoicing.restart_each_year":       "Whether numbers start again each year",
 	"invoicing.payment_terms":           "The payment terms",
 	"invoicing.invoice_note":            "The note on invoices",

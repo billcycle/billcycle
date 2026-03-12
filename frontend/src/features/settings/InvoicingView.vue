@@ -23,18 +23,21 @@ import { namedZone } from "@/utils/zones";
 // see it.
 //
 // The invoice number's form and its digits are one row, as the drawing has them, with the next number under them
-// written as the form stands, saved or not. The count the numbers come from is read beside the settings (getCounters):
-// the next number, how many were numbered this year, and the raise, which is made in a window of its own and saved as
-// it is made. The settings are saved together, at the foot of the page.
+// written as the form stands, saved or not; the payment number's are the row under it, with the next payment's. The
+// counts the numbers come from are read beside the settings (getCounters): the next number, how many were numbered this
+// year, and the raise, which is made in a window of its own and saved as it is made. The settings are saved together,
+// at the foot of the page.
 //
-// The drawing's quote, credit note and payment numbers join with the documents they number; how long a quote is good
-// for, a new quote's deposit and the terms on quotes join with quotes, and how to pay with Payments. The file name's
-// example is written from the latest invoice sent, once invoices are; until then its help says what the names in it
-// stand for.
+// The drawing's quote and credit note numbers join with the documents they number, and the payment row's sentence on
+// receipts with receipts; how long a quote is good for, a new quote's deposit and the terms on quotes join with quotes,
+// and how to pay with Payments' settings. The file name's example is written from the latest invoice sent, once
+// invoices are; until then its help says what the names in it stand for.
 const NUMBER = ["invoice_format", "invoice_digits"];
+const PAYMENT = ["payment_format", "payment_digits"];
 // The settings with a row here; a refusal that names another is said above the bar.
 const ROWS = [
   ...NUMBER,
+  ...PAYMENT,
   "restart_each_year",
   "payment_terms",
   "invoice_note",
@@ -44,7 +47,7 @@ const ROWS = [
   "stamps",
 ];
 // The settings whose change moves the numbers still to come, which the bar says leaves those sent as they are.
-const NUMBERING = [...NUMBER, "restart_each_year"];
+const NUMBERING = [...NUMBER, ...PAYMENT, "restart_each_year"];
 
 const { t, locale } = useI18n();
 const session = useAdminSessionStore();
@@ -61,6 +64,7 @@ onMounted(() => {
 
 const canChange = computed(() => session.can("settings.billing"));
 const invoices = computed<Count | null>(() => counts.data.value?.items.find((c) => c.kind === "invoice") ?? null);
+const payments = computed<Count | null>(() => counts.data.value?.items.find((c) => c.kind === "payment") ?? null);
 
 // The form's values as the controls take them: text as text, a whole number as a number, a switch as on or off.
 const text = (name: string) =>
@@ -71,6 +75,8 @@ const flag = (name: string) =>
   computed({ get: () => values[name] === true, set: (on: boolean) => (values[name] = on) });
 const format = text("invoice_format");
 const digits = whole("invoice_digits");
+const paymentFormat = text("payment_format");
+const paymentDigits = whole("payment_digits");
 const terms = whole("payment_terms");
 const note = text("invoice_note");
 const paper = text("paper_size");
@@ -80,14 +86,14 @@ const stamps = flag("stamps");
 const choicesOf = (name: string): string[] => settings.value[name]?.choices ?? [];
 const numbersOf = (name: string): number[] => choicesOf(name).map(Number);
 
-// written is the number the count gives next, in a form and digits: those typed, under the form's row, and those saved,
+// written is the number a count gives next, in a form and digits: those typed, under the form's row, and those saved,
 // on the next number's row and in the raise's window, as the next invoice would take it now. "" until the count is
 // read.
-function written(form: string, digits: number): string {
-  const c = invoices.value;
+function written(form: string, digits: number, c: Count | null = invoices.value): string {
   return c ? formatNumber(form, digits, c.year, c.next) : "";
 }
 const typedNext = computed(() => written(format.value, digits.value));
+const typedNextPayment = computed(() => written(paymentFormat.value, paymentDigits.value, payments.value));
 const savedForm = computed(() => String(settings.value.invoice_format?.value ?? ""));
 const savedDigits = computed(() => Number(settings.value.invoice_digits?.value ?? 4));
 const savedNext = computed(() => written(savedForm.value, savedDigits.value));
@@ -141,16 +147,15 @@ function row(name: string) {
   };
 }
 
-// The invoice number's row stands for its form and its digits: changed when either is, set by whoever last changed
-// one of them.
+// A number's row stands for its form and its digits: changed when either is, set by whoever last changed one of them.
 const formSaid = (form?: Value | null, digits?: Value | null): string =>
   t("invoicing.formSaid", {
     form: String(form ?? ""),
     digits: t("invoicing.digits", { n: Number(digits) }, Number(digits)),
   });
-const numberRow = computed(() => {
-  const all = NUMBER.map((n) => settings.value[n]).filter((s): s is Setting => !!s);
-  const [formSetting, digitsSetting] = NUMBER.map((n) => settings.value[n]);
+function numberRowOf(names: string[]) {
+  const all = names.map((n) => settings.value[n]).filter((s): s is Setting => !!s);
+  const [formSetting, digitsSetting] = names.map((n) => settings.value[n]);
   const changed =
     all
       .map((s) => s.changed)
@@ -158,14 +163,17 @@ const numberRow = computed(() => {
       .sort((a, b) => b.at.localeCompare(a.at))[0] ?? null;
   return {
     setting: formSetting ? { ...formSetting, changed, pinned: all.find((s) => s.pinned)?.pinned ?? "" } : null,
-    dirty: NUMBER.some((n) => form.isDirty(n)),
+    dirty: names.some((n) => form.isDirty(n)),
     was: formSaid(formSetting?.value, digitsSetting?.value),
     byDefault: formSaid(formSetting?.default, digitsSetting?.default),
-    error: NUMBER.includes(refused.setting) ? refused.message : "",
+    error: names.includes(refused.setting) ? refused.message : "",
   };
-});
+}
+const numberRow = computed(() => numberRowOf(NUMBER));
+const paymentRow = computed(() => numberRowOf(PAYMENT));
 // Reset puts back both defaults, as the row stands for both.
 const resetNumber = (): void => NUMBER.forEach((n) => form.reset(n));
+const resetPayment = (): void => PAYMENT.forEach((n) => form.reset(n));
 
 // How many customers are on each terms, said with the terms a new customer starts on: "25 are on Net 15 and 15 on Net
 // 30", in the order the terms are offered. It says nothing while there are no customers.
@@ -206,8 +214,11 @@ const numberedLine = computed(() => {
   return parts.join(" · ");
 });
 
-// What the bar counts is rows, as the person changed them: the form and its digits are one change.
-const changes = computed(() => new Set(form.dirty.value.map((n) => (NUMBER.includes(n) ? "number" : n))).size);
+// What the bar counts is rows, as the person changed them: a form and its digits are one change.
+const changes = computed(
+  () =>
+    new Set(form.dirty.value.map((n) => (NUMBER.includes(n) ? "number" : PAYMENT.includes(n) ? "payment" : n))).size,
+);
 const why = computed(() => (NUMBERING.some((n) => form.isDirty(n)) ? t("invoicing.why") : ""));
 const unplaced = computed(() => (refused.message && !ROWS.includes(refused.setting) ? refused.message : ""));
 
@@ -282,6 +293,60 @@ function raised(c: Count): void {
               <i class="bi bi-info-circle-fill flex-none mt-1" aria-hidden="true"></i>
               <div class="flex-grow-1 min-w-0">
                 {{ typedNext ? t("invoicing.formNote", { number: typedNext }) : t("invoicing.formNoteNoNumber") }}
+              </div>
+            </div>
+          </div>
+          <SettingRow
+            v-slot="c"
+            v-bind="paymentRow"
+            :title="t('invoicing.paymentNumbers')"
+            :help="t('invoicing.paymentNumbersHelp')"
+            @reset="resetPayment"
+          >
+            <div class="row g-2">
+              <div class="col-sm-7">
+                <input
+                  v-model="paymentFormat"
+                  class="form-control font-monospace"
+                  :class="{ 'is-invalid': c.invalid }"
+                  :aria-label="t('invoicing.paymentFormLabel')"
+                  :aria-describedby="c.describedby"
+                  autocomplete="off"
+                  autocapitalize="none"
+                  spellcheck="false"
+                />
+              </div>
+              <div class="col-sm-5">
+                <select
+                  v-model="paymentDigits"
+                  class="form-select"
+                  :class="{ 'is-invalid': c.invalid }"
+                  :aria-label="t('invoicing.digitsLabel')"
+                  :aria-describedby="c.describedby"
+                >
+                  <option v-for="d in numbersOf('payment_digits')" :key="d" :value="d">
+                    {{ t("invoicing.digits", { n: d }, d) }}
+                  </option>
+                </select>
+              </div>
+            </div>
+            <div v-if="typedNextPayment" class="small mt-2">
+              <I18nT keypath="invoicing.next" scope="global">
+                <template #number>
+                  <b class="font-monospace">{{ typedNextPayment }}</b>
+                </template>
+              </I18nT>
+            </div>
+          </SettingRow>
+          <div v-if="paymentRow.dirty" class="bc-set-pad pb-3">
+            <div class="alert alert-info d-flex gap-2 align-items-start mb-0" role="note">
+              <i class="bi bi-info-circle-fill flex-none mt-1" aria-hidden="true"></i>
+              <div class="flex-grow-1 min-w-0">
+                {{
+                  typedNextPayment
+                    ? t("invoicing.paymentFormNote", { number: typedNextPayment })
+                    : t("invoicing.paymentFormNoteNoNumber")
+                }}
               </div>
             </div>
           </div>

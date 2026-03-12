@@ -69,6 +69,7 @@ type kind struct {
 // & quotes lists them.
 var kinds = []kind{
 	{models.CounterInvoice, "invoice", func(x settings.Invoicing) (string, int) { return x.InvoiceFormat, x.InvoiceDigits }},
+	{models.CounterPayment, "payment", func(x settings.Invoicing) (string, int) { return x.PaymentFormat, x.PaymentDigits }},
 }
 
 // Kinds are the names of the kinds of document numbered, in order.
