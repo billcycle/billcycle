@@ -251,14 +251,14 @@ func (s *SMTPSender) Send(ctx context.Context, e Envelope) (Receipt, error) {
 
 	host := s.cfg.Host
 	if err := c.Mail(e.From.Address); err != nil {
-		return Receipt{}, serverError{at(stepFrom, fmt.Errorf("%s refused the from address %s: %w", host, e.From.Address, said(err)))}
+		return Receipt{}, serverError{refused(host, stepFrom, "the from address "+e.From.Address, err)}
 	}
 	if err := c.Rcpt(e.To.Address); err != nil {
-		return Receipt{}, byReply(at(stepTo, fmt.Errorf("%s refused the address %s: %w", host, e.To.Address, said(err))))
+		return Receipt{}, byReply(refused(host, stepTo, "the address "+e.To.Address, err))
 	}
 	reply, err := data(c, body)
 	if err != nil {
-		return Receipt{}, byReply(at(stepData, fmt.Errorf("%s refused the email: %w", host, said(err))))
+		return Receipt{}, byReply(refused(host, stepData, "the email", err))
 	}
 	// Taken: a server that does not say goodbye has the email all the same.
 	_ = c.Quit()
@@ -329,6 +329,9 @@ func (s *SMTPSender) open(ctx context.Context) (*smtp.Client, func(), error) {
 	}
 	if s.cfg.Username != "" {
 		if err := c.Auth(smtp.PlainAuth("", s.cfg.Username, s.cfg.Password, host)); err != nil {
+			if lost(err) {
+				return fail(stepSignIn, hungUp(host, "during the sign-in", err))
+			}
 			return fail(stepSignIn, fmt.Errorf("%s refused the sign-in: %s", host, why(err)))
 		}
 	}
@@ -361,6 +364,35 @@ func data(c *smtp.Client, body []byte) (string, error) {
 		return "", err
 	}
 	return replyText(code, msg), nil
+}
+
+// refused is a failure at step, worded by what the server did: it refused
+// what, with a reply quoted after it, or it answered nothing, having hung up
+// or the connection having broken. That is no refusal: it says nothing of
+// the address or the email, so it points to no setting, and the email is
+// worth trying again.
+func refused(host, step, what string, err error) error {
+	if lost(err) {
+		return hungUp(host, "before saying it had taken the email", err)
+	}
+	return at(step, fmt.Errorf("%s refused %s: %w", host, what, said(err)))
+}
+
+// hungUp words a failure of the connection's, at when: the server hung up,
+// or the connection broke or timed out.
+func hungUp(host, when string, err error) error {
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return fmt.Errorf("%s hung up %s", host, when)
+	}
+	return fmt.Errorf("the connection to %s broke %s: %s", host, when, why(err))
+}
+
+// lost reports whether err is the connection's rather than an answer: the
+// server hung up, or the connection broke or timed out.
+func lost(err error) bool {
+	var netErr net.Error
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed) ||
+		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE) || errors.As(err, &netErr)
 }
 
 // said is err with a server's reply in it written as the server wrote it,
