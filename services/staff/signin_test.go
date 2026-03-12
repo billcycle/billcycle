@@ -520,22 +520,24 @@ func TestASignInLosesToAChangeMadeMeanwhile(t *testing.T) {
 	}
 }
 
-// A wrong password that cannot be counted, at whichever step, is a fault,
-// never the answer to a wrong password: the page must not read a database's
-// trouble as a typo. Nothing is counted, and no lock is made without its
-// entry on the trail.
+// A wrong password the database cannot count, at whichever step, is
+// answered as one for a username nobody has is: a fault here, where such a
+// username is refused as a wrong password, would tell anybody guessing while
+// writes fail which usernames are real. Nothing is written, and no lock is
+// made without its entry on the trail; the wrong password is counted in
+// memory instead.
 func TestAWrongPasswordThatCannotBeCounted(t *testing.T) {
 	steps := []struct {
-		name, said string
+		name string
 		// wrong is how many wrong passwords in a row come first.
 		wrong int
 		fault testsupport.Fault
 	}{
 		// The account is read to check the password, and again, locked, to
 		// count it.
-		{"reading the account to count it", "read the account", 0, testsupport.Fault{Op: testsupport.Query, Table: "staff", After: 1}},
-		{"counting it", "count a wrong password", 0, testsupport.Fault{Op: testsupport.Update, Table: "staff"}},
-		{"recording the lock it makes", "record " + ActionLocked, failuresToLock - 1, testsupport.Fault{Op: testsupport.Create, Table: "activity"}},
+		{"reading the account to count it", 0, testsupport.Fault{Op: testsupport.Query, Table: "staff", After: 1}},
+		{"counting it", 0, testsupport.Fault{Op: testsupport.Update, Table: "staff"}},
+		{"recording the lock it makes", failuresToLock - 1, testsupport.Fault{Op: testsupport.Create, Table: "activity"}},
 	}
 	for _, tt := range steps {
 		t.Run(tt.name, func(t *testing.T) {
@@ -554,10 +556,46 @@ func TestAWrongPasswordThatCannotBeCounted(t *testing.T) {
 				_, err := s.SignIn(t.Context(), "lchen", "wrong-but-long-enough", laptop)
 				return err
 			})
-			if !errors.Is(err, testsupport.ErrInjected) || codeOf(err) != "" || !strings.Contains(err.Error(), tt.said) {
-				t.Fatalf("SignIn = %v, want the failure to %s", err, tt.said)
+			if codeOf(err) != apierr.CodeInvalidCredentials {
+				t.Fatalf("SignIn = %v, want the answer to a wrong password", err)
 			}
 			unchanged(t, gdb, lee.ID, before)
 		})
+	}
+}
+
+// Counted in memory, five wrong passwords in a row lock the account as five
+// counted in the database do, with a username nobody has answered alike at
+// each; the lock holds against the right password, at sign-in and when it
+// is typed again to confirm a change, until it ends.
+func TestWrongPasswordsCountedInMemoryLock(t *testing.T) {
+	gdb, c := openDB(t), newClock()
+	s := newService(gdb, c)
+	addStaff(t, gdb, c, "lchen", "Lee Chen", models.RoleBilling, leePassword)
+	in := signIn(t, s, "lchen", leePassword, laptop)
+	ctx := t.Context()
+	t.Run("writes failing", func(t *testing.T) {
+		testsupport.Fail(t, gdb, testsupport.Fault{Op: testsupport.Update, Table: "staff"})
+		for i := 1; i <= failuresToLock; i++ {
+			want := apierr.CodeInvalidCredentials
+			if i == failuresToLock {
+				want = apierr.CodeAccountLocked
+			}
+			_, known := s.SignIn(ctx, "lchen", "wrong-but-long-enough", laptop)
+			_, unknown := s.SignIn(ctx, "nobody", "wrong-but-long-enough", phone)
+			if codeOf(known) != want || codeOf(unknown) != want {
+				t.Fatalf("wrong password %d: %v and %v, want %s for both", i, known, unknown, want)
+			}
+		}
+	})
+	if _, err := s.SignIn(ctx, "lchen", leePassword, laptop); codeOf(err) != apierr.CodeAccountLocked {
+		t.Fatalf("the right password while locked = %v", err)
+	}
+	if _, err := s.ConfirmPassword(ctx, &in.Principal, leePassword, laptop); codeOf(err) != apierr.CodeAccountLocked {
+		t.Fatalf("confirming while locked = %v", err)
+	}
+	c.advance(time.Hour)
+	if _, err := s.SignIn(ctx, "lchen", leePassword, laptop); err != nil {
+		t.Fatalf("once the lock has ended = %v", err)
 	}
 }

@@ -14,6 +14,7 @@
 package v1_test
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -498,11 +499,6 @@ func TestSettingsWhenTheDatabaseFails(t *testing.T) {
 			body: map[string]any{"from_address": "billing@fjord.example"}}, trail},
 		{"saving Server", request{method: http.MethodPatch, path: "/api/v1/admin/settings/server",
 			body: map[string]any{"log_level": "debug"}}, trail},
-		// The test goes to the log, and is then written on the Activity page,
-		// which holds every test; one that cannot be written there is not
-		// answered as one that went.
-		{"trying Sending mail", request{method: http.MethodPost, path: "/api/v1/admin/settings/mail/tests",
-			body: map[string]any{"to": "sam@fjord.example", "settings": map[string]any{"from_address": "billing@fjord.example"}}}, trail},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -524,28 +520,74 @@ func TestSettingsWhenTheDatabaseFails(t *testing.T) {
 	}
 }
 
-// A save is answered with every setting as it now stands, read back after it
-// is made. When that read fails the answer is 500, though the save stands:
-// it is in the table and the server goes by it. Sent again, it changes
-// nothing more, so a page that tries again does no harm.
+// A test of Sending mail that went but cannot be written on the Activity
+// page is answered with what came of it: it has happened, and a 500 would
+// send whoever tried it to send another.
+func TestATestSendThatCannotBeRecorded(t *testing.T) {
+	// Mail goes to the log, as in development, so that a test goes without
+	// a mail server.
+	a := newAPIFor(t, config.Config{App: config.AppConfig{PublicURL: "http://localhost:8080", MailSender: config.MailLog}})
+	a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+	sam := a.signIn("sortiz", samPassword, computerUA)
+	entries := a.rows(&models.Activity{})
+	testsupport.Fail(t, a.db, trail)
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/settings/mail/tests", cookie: sam,
+		body: map[string]any{"to": "sam@fjord.example", "settings": map[string]any{"from_address": "billing@fjord.example"}}})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[struct {
+		Sent bool `json:"sent"`
+		Log  bool `json:"log"`
+	}](t, rec); !got.Sent || !got.Log {
+		t.Fatalf("answered %s, want the test written to the log", rec.Body)
+	}
+	if n := a.rows(&models.Activity{}); n != entries {
+		t.Fatalf("%d entries on the trail, want the %d there were", n, entries)
+	}
+}
+
+// A save is answered with every setting as it now stands. The side nav's
+// dots and who each setting reaches are read back from the database after
+// it, and when they cannot be, the save is answered all the same, without
+// them, for the page to keep those it had: a 500 would say the save had
+// failed when it stands, in the table and as the server goes by it.
 func TestASaveThatCannotBeReadBack(t *testing.T) {
 	a := newAPI(t, "http://localhost:8080")
 	a.member("sortiz", "Sam Ortiz", models.RoleBilling, samPassword)
-	save := request{method: http.MethodPatch, path: "/api/v1/admin/settings/general",
-		cookie: a.signIn("sortiz", samPassword, computerUA), body: map[string]any{"business_name": "Fjord Works"}}
-
-	t.Run("the side nav's dots cannot be read", func(t *testing.T) {
-		testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Query, Table: "job_runs"})
-		failed(t, a.do(save))
-	})
-	if got := a.settings.Current().General.BusinessName; got != "Fjord Works" {
-		t.Fatalf("the server goes by a business of %q, want the save to stand", got)
+	cookie := a.signIn("sortiz", samPassword, computerUA)
+	type saved struct {
+		Changed  []string `json:"changed"`
+		Settings struct {
+			Sections []json.RawMessage `json:"sections"`
+			Health   map[string]string `json:"health"`
+			InUse    *json.RawMessage  `json:"in_use"`
+		} `json:"settings"`
 	}
-	rec := a.do(save)
-	expect(t, rec, http.StatusOK, "")
-	if got := decode[struct {
-		Changed []string `json:"changed"`
-	}](t, rec).Changed; len(got) != 0 {
-		t.Fatalf("sent again, it changed %v", got)
+	tests := []struct {
+		name, business string
+		fault          testsupport.Fault
+		// health and inUse are whether the answer has them.
+		health, inUse bool
+	}{
+		{"the side nav's dots", "Fjord Works", testsupport.Fault{Op: testsupport.Query, Table: "job_runs"}, false, true},
+		{"who each setting reaches", "Fjord Works LLC", testsupport.Fault{Op: testsupport.Row, Table: "customers"}, true, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var rec *httptest.ResponseRecorder
+			t.Run("failing", func(t *testing.T) {
+				testsupport.Fail(t, a.db, tt.fault)
+				rec = a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/general", cookie: cookie,
+					body: map[string]any{"business_name": tt.business}})
+			})
+			expect(t, rec, http.StatusOK, "")
+			got := decode[saved](t, rec)
+			if strings.Join(got.Changed, ",") != "business_name" || len(got.Settings.Sections) == 0 ||
+				(got.Settings.Health != nil) != tt.health || (got.Settings.InUse != nil) != tt.inUse {
+				t.Fatalf("answered %s", rec.Body)
+			}
+			if now := a.settings.Current().General.BusinessName; now != tt.business {
+				t.Fatalf("the server goes by a business of %q, want the save to stand", now)
+			}
+		})
 	}
 }

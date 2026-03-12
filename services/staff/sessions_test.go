@@ -194,11 +194,17 @@ func TestWhereSomebodyIsSignedIn(t *testing.T) {
 		t.Fatalf("Sam has %d sessions", n)
 	}
 
-	if err := s.SignOut(t.Context(), p); err != nil {
+	if err := s.SignOut(t.Context(), here.Token); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Authenticate(t.Context(), here.Token); codeOf(err) != apierr.CodeUnauthorized {
 		t.Fatalf("after signing out = %v", err)
+	}
+	// Signed out again, or with no cookie at all, there is nothing to end.
+	for _, token := range []string{here.Token, ""} {
+		if err := s.SignOut(t.Context(), token); err != nil {
+			t.Fatalf("SignOut(%q) = %v", token, err)
+		}
 	}
 	if n := len(sessionsOf(t, gdb, lee.ID)); n != 0 {
 		t.Fatalf("Lee has %d sessions", n)
@@ -402,7 +408,7 @@ func TestWithoutTheDatabase(t *testing.T) {
 	calls := map[string]func() error{
 		"SignIn":       func() error { _, err := s.SignIn(ctx, "lchen", leePassword, laptop); return err },
 		"Authenticate": func() error { _, err := s.Authenticate(ctx, in.Token); return err },
-		"SignOut":      func() error { return s.SignOut(ctx, p) },
+		"SignOut":      func() error { return s.SignOut(ctx, in.Token) },
 		"Sessions":     func() error { _, err := s.Sessions(ctx, p); return err },
 		"EndSession":   func() error { return s.EndSession(ctx, p, p.Session.ID+1) },
 		"EndOthers":    func() error { _, err := s.EndOtherSessions(ctx, p); return err },

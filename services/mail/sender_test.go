@@ -25,6 +25,7 @@ import (
 	"net"
 	"net/mail"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -330,16 +331,19 @@ func TestSMTPFailures(t *testing.T) {
 		{"TLS to a port that does not speak it", &fakeSMTP{}, "tls", nil, nil, "could not reach", false, true, stepPrivate, ""},
 		{"the from address refused", refuse("MAIL", "553 5.7.1 Sender not allowed"), "none", nil, nil,
 			"refused the from address billing@fjord.example: 553", false, true, stepFrom, "EHLO MAIL"},
-		// A server that hangs up says nothing to quote: what went wrong is
-		// passed on as it came.
+		// A server that hangs up refuses nothing: it says nothing of the
+		// address or the email, so the failure points to no setting, and is
+		// worth trying again.
 		{"hung up on at the from address", &fakeSMTP{hangUpAt: "MAIL"}, "none", nil, nil,
-			"refused the from address billing@fjord.example: EOF", false, true, stepFrom, "EHLO MAIL"},
+			"hung up before saying it had taken the email", false, true, "", "EHLO MAIL"},
+		{"hung up on at the sign-in", &fakeSMTP{user: "billing@fjord.example", pass: "correct horse", hangUpAt: "AUTH"}, "none", nil, nil,
+			"hung up during the sign-in", false, true, stepSignIn, "EHLO AUTH"},
 		{"no such address", refuse("RCPT", "550 5.1.1 No such user"), "none", nil, nil,
 			"refused the address ana@harborpine.example: 550 5.1.1 No such user", true, false, stepTo, "EHLO MAIL RCPT"},
 		{"a mailbox full for now", refuse("RCPT", "452 4.2.2 Mailbox full"), "none", nil, nil,
 			"452 4.2.2 Mailbox full", false, false, stepTo, "EHLO MAIL RCPT"},
 		{"hung up on at the address", &fakeSMTP{hangUpAt: "RCPT"}, "none", nil, nil,
-			"refused the address ana@harborpine.example: EOF", false, false, stepTo, "EHLO MAIL RCPT"},
+			"hung up before saying it had taken the email", false, false, "", "EHLO MAIL RCPT"},
 		{"the email refused", refuse("DATA", "552 5.3.4 Message too big"), "none", nil, nil,
 			"refused the email: 552 5.3.4 Message too big", true, false, stepData, "EHLO MAIL RCPT DATA"},
 		{"the email refused once it was in", &fakeSMTP{queued: "554 5.7.1 Rejected as spam"}, "none", nil, nil,
@@ -349,11 +353,11 @@ func TestSMTPFailures(t *testing.T) {
 		// A connection lost while the email is handed over is worth trying
 		// again, wherever it was lost.
 		{"the connection lost at DATA", &fakeSMTP{}, "none", breakAt("DATA\r\n"), nil,
-			"refused the email: the connection broke", false, false, stepData, "EHLO MAIL RCPT"},
+			"broke before saying it had taken the email: write tcp: broken pipe", false, false, "", "EHLO MAIL RCPT"},
 		{"the connection lost in the email", &fakeSMTP{}, "none", breakAt("Subject: "), long,
-			"refused the email: the connection broke", false, false, stepData, "EHLO MAIL RCPT DATA"},
+			"broke before saying it had taken the email: write tcp: broken pipe", false, false, "", "EHLO MAIL RCPT DATA"},
 		{"the connection lost at the email's end", &fakeSMTP{}, "none", breakAt("Subject: "), nil,
-			"refused the email: the connection broke", false, false, stepData, "EHLO MAIL RCPT DATA"},
+			"broke before saying it had taken the email: write tcp: broken pipe", false, false, "", "EHLO MAIL RCPT DATA"},
 		// An email that cannot be written goes nowhere: no server could take
 		// it, so none is asked.
 		{"an address that is not one", &fakeSMTP{}, "none", nil, func(e *Envelope) { e.To.Address = "ana" },
@@ -427,7 +431,7 @@ func TestSMTPStopsWhenTheServerDoes(t *testing.T) {
 }
 
 // errBroken is what a connection that breaks says.
-var errBroken = errors.New("the connection broke")
+var errBroken = &net.OpError{Op: "write", Net: "tcp", Err: syscall.EPIPE}
 
 // breaks is a connection that breaks at the first write holding at, and
 // stays broken: one lost in the middle of an email, at a moment no real
@@ -470,5 +474,16 @@ func TestDeliveryFor(t *testing.T) {
 	if !ok || s.cfg.Host != "mail.fjord.example" || s.cfg.Port != 587 || s.cfg.HelloName != "billing.fjord.example" ||
 		d.From.Address != "billing@fjord.example" || d.ReplyTo != "replies@fjord.example" || d.KeepTrying != 24*time.Hour {
 		t.Fatalf("through the server: %+v", d)
+	}
+}
+
+// What a server refused is quoted from its reply; any other answer it gave
+// that is no reply, such as the mail client refusing to send a line, is
+// passed on as it came, still a refusal at its step.
+func TestRefusedWithoutAReply(t *testing.T) {
+	err := refused("mail.harborpine.example", stepTo, "the address ana@harborpine.example", errors.New("smtp: a line must not hold a line break"))
+	if got := err.Error(); got != "mail.harborpine.example refused the address ana@harborpine.example: smtp: a line must not hold a line break" ||
+		stepOf(err) != stepTo {
+		t.Fatalf("refused = %q at %q", got, stepOf(err))
 	}
 }

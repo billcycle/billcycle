@@ -39,6 +39,9 @@ func (k Cookies) SetStaffSession(c *gin.Context, token string) {
 // ClearStaffSession removes it.
 func (k Cookies) ClearStaffSession(c *gin.Context) { k.Clear(c, staffCookie) }
 
+// StaffSession reads its token, or "" for none.
+func (k Cookies) StaffSession(c *gin.Context) string { return k.Get(c, staffCookie) }
+
 // RequireStaff answers 401 unless the request carries a live admin session,
 // and puts who it is on the context for Staff to read.
 func RequireStaff(s *staff.Service, k Cookies) gin.HandlerFunc {

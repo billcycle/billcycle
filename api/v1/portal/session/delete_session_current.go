@@ -16,7 +16,6 @@ package session
 import (
 	"github.com/gin-gonic/gin"
 
-	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/middlewares/response"
 )
 
@@ -25,23 +24,33 @@ import (
 //
 // For staff viewing the portal it stops the view, and only the view: a
 // session the browser has of its own is left as it was, to be seen again
-// when the view's cookie is gone.
+// when the view's cookie is gone. A view that had already ended is no view
+// to stop, and the browser's own session is signed out, as it is the one
+// the page was showing.
+//
+// Each is ended by its cookie's token, not by whose the request was found
+// to be, which a database failing as the request came in leaves unknown.
+// One that cannot be ended answers 500 with its cookie kept, so that
+// signing out can be tried again rather than leave a session working that
+// the browser no longer knows of.
 func (h *Handler) deleteSessionCurrent(c *gin.Context) {
-	p, ok := middlewares.Customer(c)
-	if ok {
-		if err := h.portal.SignOut(c.Request.Context(), p); err != nil {
+	ctx := c.Request.Context()
+	if token := h.cookies.CustomerView(c); token != "" {
+		viewing, err := h.portal.SignOut(ctx, token)
+		if err != nil {
 			response.Fail(c, err)
 			return
 		}
-	}
-	switch {
-	case ok && p.Viewing():
 		h.cookies.ClearCustomerView(c)
-	case ok:
-		h.cookies.ClearCustomerSession(c)
-	default:
-		h.cookies.ClearCustomerView(c)
-		h.cookies.ClearCustomerSession(c)
+		if viewing {
+			response.NoContent(c)
+			return
+		}
 	}
+	if _, err := h.portal.SignOut(ctx, h.cookies.CustomerSession(c)); err != nil {
+		response.Fail(c, err)
+		return
+	}
+	h.cookies.ClearCustomerSession(c)
 	response.NoContent(c)
 }

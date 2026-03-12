@@ -135,12 +135,29 @@ func (s *Service) touch(ctx context.Context, sess *models.PortalSession, c *mode
 	return nil
 }
 
-// SignOut ends the session p is signed in with.
-func (s *Service) SignOut(ctx context.Context, p *Principal) error {
-	if err := s.db.WithContext(ctx).Delete(&models.PortalSession{}, p.Session.ID).Error; err != nil {
-		return fmt.Errorf("end the session: %w", err)
+// SignOut ends the session, or staff's view of the portal, whose cookie
+// holds token, whatever state it is in, and says whether it was a view that
+// had not yet ended. It goes by the token alone, deleting without reading
+// first: a session that could not be read when the request came in, the
+// database failing then, must still end, or signing out would leave it
+// working for whoever holds its token. No token is nothing to end.
+func (s *Service) SignOut(ctx context.Context, token string) (bool, error) {
+	if token == "" || len(token) > maxToken {
+		return false, nil
 	}
-	return nil
+	hash := utils.HashToken(token)
+	res := s.db.WithContext(ctx).Where("token_hash = ? AND viewer_id IS NOT NULL AND expires_at > ?", hash, s.now()).
+		Delete(&models.PortalSession{})
+	if res.Error != nil {
+		return false, fmt.Errorf("end the session: %w", res.Error)
+	}
+	if res.RowsAffected > 0 {
+		return true, nil
+	}
+	if err := s.db.WithContext(ctx).Where("token_hash = ?", hash).Delete(&models.PortalSession{}).Error; err != nil {
+		return false, fmt.Errorf("end the session: %w", err)
+	}
+	return false, nil
 }
 
 // SigningIn is how p's contact signs in, as Signing in shows it.

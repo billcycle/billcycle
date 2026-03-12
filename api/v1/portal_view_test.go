@@ -269,6 +269,23 @@ func TestViewingWhenTheDatabaseFails(t *testing.T) {
 		testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Query, Table: "portal_sessions"})
 		failed(t, a.do(request{method: http.MethodGet, path: "/api/v1/portal/session", cookie: view}))
 	})
+	// Stopping it, the view is ended by its cookie, and one that cannot be
+	// ended keeps its cookie, for stopping it to be tried again.
+	t.Run("stopping it", func(t *testing.T) {
+		a := newAPI(t, "http://localhost:8080")
+		hp := a.harborCustomer()
+		sam := a.signIn("sortiz", samPassword, computerUA)
+		view := a.view(sam, hp.Slug)
+		t.Run("failing", func(t *testing.T) {
+			testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Delete, Table: "portal_sessions"})
+			rec := a.do(request{method: http.MethodDelete, path: "/api/v1/portal/sessions/current", cookie: view})
+			failed(t, rec)
+			if viewCookie(rec) != nil {
+				t.Fatal("a view that could not be stopped had its cookie cleared")
+			}
+		})
+		expect(t, a.do(request{method: http.MethodGet, path: "/api/v1/portal/session", cookie: view}), http.StatusOK, "")
+	})
 }
 
 // sameMoment is whether a time read back from the database is the time

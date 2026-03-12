@@ -66,6 +66,9 @@ type settingsResponse struct {
 	// of a server or an address to send from, and fails while the mail server
 	// does; the server warns or fails with mail, or with any worker that is
 	// late or failing (services/status).
+	//
+	// After a save it is null when it could not be read: the save stands,
+	// and the page keeps the dots it had.
 	Health map[string]string `json:"health"`
 	// DebugEndsAt is when debug logging goes back to the default level on
 	// its own, which Settings › Server says beside the level; null when the
@@ -74,8 +77,9 @@ type settingsResponse struct {
 	// InUse is how many customers on the lists are billed in each currency,
 	// and written to in each language, by its code, and how many are on
 	// each payment terms: General and Invoices & quotes say so under each,
-	// so that whoever changes them knows who they reach.
-	InUse inUseResponse `json:"in_use"`
+	// so that whoever changes them knows who they reach. After a save it is
+	// null when it could not be read, as Health is.
+	InUse *inUseResponse `json:"in_use"`
 }
 
 type inUseResponse struct {
@@ -184,11 +188,38 @@ func (h *Handler) view(ctx context.Context) (settingsResponse, error) {
 	if err != nil {
 		return settingsResponse{}, err
 	}
-	v := h.settings.View()
-	out := settingsResponse{
-		Sections: make([]sectionResponse, 0, len(v.Sections)), Health: dots,
-		InUse: inUseResponse{Currencies: inUse.Currencies, Languages: inUse.Languages, Terms: byDays(inUse.Terms)},
+	out := h.values()
+	out.Health = dots
+	out.InUse = &inUseResponse{Currencies: inUse.Currencies, Languages: inUse.Languages, Terms: byDays(inUse.Terms)}
+	return out, nil
+}
+
+// afterSave is every setting as a save has left it, with the dots and the
+// counts beside them when they can be read. They are read from the
+// database, as the settings are not, and failing to read them is no reason
+// to answer a save that stands with an error, which a page would take for
+// one that did not: the page keeps those it had (settingsResponse).
+func (h *Handler) afterSave(c *gin.Context) settingsResponse {
+	ctx := c.Request.Context()
+	out := h.values()
+	if dots, err := h.status.Dots(ctx); err == nil {
+		out.Health = dots
+	} else {
+		middlewares.Logger(c).Warn("settings saved, but how the sections stand could not be read", "error", err)
 	}
+	if inUse, err := h.customers.InUse(ctx); err == nil {
+		out.InUse = &inUseResponse{Currencies: inUse.Currencies, Languages: inUse.Languages, Terms: byDays(inUse.Terms)}
+	} else {
+		middlewares.Logger(c).Warn("settings saved, but who each one reaches could not be read", "error", err)
+	}
+	return out
+}
+
+// values is every setting as the server goes by it, which is kept in memory
+// and cannot fail to be read.
+func (h *Handler) values() settingsResponse {
+	v := h.settings.View()
+	out := settingsResponse{Sections: make([]sectionResponse, 0, len(v.Sections))}
 	if ends, ok := h.settings.DebugEnds(); ok {
 		out.DebugEndsAt = &ends
 	}
@@ -207,7 +238,7 @@ func (h *Handler) view(ctx context.Context) (settingsResponse, error) {
 		}
 		out.Sections = append(out.Sections, sr)
 	}
-	return out, nil
+	return out
 }
 
 // save saves the changes to section the request sends, the settings by their
@@ -225,12 +256,7 @@ func (h *Handler) save(c *gin.Context, section string) {
 		response.Fail(c, err)
 		return
 	}
-	view, err := h.view(c.Request.Context())
-	if err != nil {
-		response.Fail(c, err)
-		return
-	}
-	response.OK(c, savedResponse{Changed: orEmpty(saved.Changed), Cleared: orEmpty(saved.Cleared), Settings: view})
+	response.OK(c, savedResponse{Changed: orEmpty(saved.Changed), Cleared: orEmpty(saved.Cleared), Settings: h.afterSave(c)})
 }
 
 // orEmpty is list, or an empty one for none, which JSON writes as [] rather

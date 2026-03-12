@@ -119,7 +119,12 @@ export function useSettingsForm(section: SectionName): SettingsForm {
     Object.assign(refused, { setting: "", message: "" });
     try {
       const saved = await withRecent(() => saveSection(section, sent));
-      view.value = saved.settings;
+      const { health, in_use: inUse, ...rest } = saved.settings;
+      view.value = {
+        ...rest,
+        health: health ?? view.value?.health ?? {},
+        in_use: inUse ?? view.value?.in_use ?? { currencies: {}, languages: {}, terms: {} },
+      };
       cleared.value = saved.cleared;
       fill();
       // The business's name and how to reach it are General's, and the feet of pages show them.

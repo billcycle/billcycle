@@ -102,9 +102,17 @@ func ended(sess models.StaffSession, now time.Time) bool {
 	return !now.Before(ends) || !now.Before(sess.LastSeenAt.Add(IdleTimeout))
 }
 
-// SignOut ends the session p is signed in with.
-func (s *Service) SignOut(ctx context.Context, p *Principal) error {
-	if err := s.db.WithContext(ctx).Delete(&models.StaffSession{}, p.Session.ID).Error; err != nil {
+// SignOut ends the session whose cookie holds token, whatever state it is
+// in. It goes by the token alone, never by a session read first: a session
+// that could not be read when the request came in, the database failing
+// then, must still end, or signing out would leave it working for whoever
+// holds its token. No token is nothing to end.
+func (s *Service) SignOut(ctx context.Context, token string) error {
+	if token == "" {
+		return nil
+	}
+	if err := s.db.WithContext(ctx).Where("token_hash = ?", utils.HashToken(token)).
+		Delete(&models.StaffSession{}).Error; err != nil {
 		return fmt.Errorf("end the session: %w", err)
 	}
 	return nil

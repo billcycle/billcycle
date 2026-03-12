@@ -310,6 +310,17 @@ describe("Settings › General", () => {
     expect(row(w, "Language").text()).toContain("In use: English · 43 customers");
   });
 
+  it("keeps what is in use and how the sections stand when a save that stands could not read them back", async () => {
+    const w = await open(undefined, { ...view(), in_use: { currencies: { USD: 40 }, languages: {}, terms: {} } });
+    await row(w, "Phone").get("input").setValue("(207) 555-0142");
+    const answer = { ...view({ phone: { value: "(207) 555-0142" } }), health: null, in_use: null };
+    fetchMock.mockResolvedValueOnce(json({ changed: ["phone"], cleared: [], settings: answer }));
+    await w.get("form").trigger("submit");
+    await flushPromises();
+    expect(row(w, "Phone").classes()).not.toContain("dirty");
+    expect(row(w, "Currency").text()).toContain("In use: US dollar · 40 customers");
+  });
+
   it("says nothing of what is in use while there are no customers, and names a language it has no words for by its code", async () => {
     const w = await open(undefined, { ...view(), in_use: { currencies: {}, languages: { tlh: 1 }, terms: {} } });
     expect(row(w, "Currency").text()).not.toContain("In use");

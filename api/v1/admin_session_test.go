@@ -387,6 +387,27 @@ func TestSessionsWhenTheDatabaseFails(t *testing.T) {
 	expect(t, a.do(request{method: http.MethodDelete, path: "/api/v1/admin/sessions/current", cookie: sam}), http.StatusNoContent, "")
 }
 
+// Signing out ends the session by its cookie, so a database that cannot
+// read the session as the request comes in, failing for a moment, still
+// sees it ended rather than left working for whoever holds the token.
+func TestSigningOutOfASessionThatCannotBeRead(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	a.member("sortiz", "Sam Ortiz", models.RoleAdmin, samPassword)
+	sam := a.signIn("sortiz", samPassword, computerUA)
+	t.Run("read failing", func(t *testing.T) {
+		testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Query, Table: "staff_sessions"})
+		rec := a.do(request{method: http.MethodDelete, path: "/api/v1/admin/sessions/current", cookie: sam})
+		expect(t, rec, http.StatusNoContent, "")
+		if cleared := sessionCookie(t, rec); cleared.MaxAge >= 0 {
+			t.Fatalf("cookie after signing out %+v", cleared)
+		}
+	})
+	if n := a.rows(&models.StaffSession{}); n != 0 {
+		t.Fatalf("%d sessions, want the one signed out of gone", n)
+	}
+	expect(t, a.do(request{method: http.MethodGet, path: "/api/v1/admin/session", cookie: sam}), http.StatusUnauthorized, "unauthorized")
+}
+
 // A body that is not an object of the fields asked for is refused before
 // anything is looked up or sent, on every route of signing in that takes one.
 func TestSessionRoutesRefuseWhatTheyCannotRead(t *testing.T) {

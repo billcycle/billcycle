@@ -59,6 +59,12 @@ func (k Cookies) Set(c *gin.Context, base, value string, maxAge time.Duration) {
 	})
 }
 
+// Get reads a cookie, or "" for none.
+func (k Cookies) Get(c *gin.Context, base string) string {
+	v, _ := c.Cookie(k.Name(base))
+	return v
+}
+
 // Clear removes a cookie.
 func (k Cookies) Clear(c *gin.Context, base string) {
 	http.SetCookie(c.Writer, &http.Cookie{ //nolint:gosec // Secure follows PUBLIC_URL, as in Set

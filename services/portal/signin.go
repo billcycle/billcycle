@@ -58,10 +58,15 @@ func (s *Service) SignInWithPassword(ctx context.Context, email, plain string, c
 	if l := lockoutOf(c); l.Locked(now) {
 		return nil, passwordLocked(l.LockedUntil)
 	}
+	// Wrong passwords the database could not count were counted in memory,
+	// as those for an address nobody has are (failed), and lock alike.
+	if l := s.unknown.Get(key); l.Locked(now) {
+		return nil, passwordLocked(l.LockedUntil)
+	}
 	err = s.hasher.Check(ctx, plain, c.PortalPasswordHash)
 	switch {
 	case errors.Is(err, password.ErrMismatch):
-		return nil, s.failed(ctx, c.ID, client)
+		return nil, s.failed(ctx, c.ID, key, client)
 	case errors.Is(err, password.ErrInvalidHash):
 		s.log.Error("a customer's stored password hash cannot be read; they can still sign in with a link",
 			"customer", c.Slug)
@@ -141,7 +146,13 @@ func (s *Service) refuseUnknown(ctx context.Context, key, plain string, client C
 
 // failed counts a wrong password against a customer and the network it came
 // from, locking the password at the fifth in a row, and returns the answer.
-func (s *Service) failed(ctx context.Context, id uint64, client Client) error {
+//
+// A count the database will not take is no reason to answer otherwise: a
+// 500 here, where an address nobody has is refused as a wrong password,
+// would tell anybody guessing, while writes fail, who is a customer. The
+// wrong password is counted in memory instead, as one for an address nobody
+// has is, and SignInWithPassword heeds that lock as well as the customer's.
+func (s *Service) failed(ctx context.Context, id uint64, key string, client Client) error {
 	s.countFrom(client)
 	now := s.now()
 	var answer error
@@ -169,7 +180,11 @@ func (s *Service) failed(ctx context.Context, id uint64, client Client) error {
 		return nil
 	})
 	if err != nil {
-		return err
+		s.log.Error("could not count a wrong password, so it is counted in memory", "email", key, "error", err)
+		if l, lockedNow := s.unknown.Fail(key, now); lockedNow {
+			return passwordLocked(l.LockedUntil)
+		}
+		return wrongPassword()
 	}
 	return answer
 }

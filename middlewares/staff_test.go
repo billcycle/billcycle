@@ -79,3 +79,21 @@ func TestCookieNames(t *testing.T) {
 		}
 	}
 }
+
+// Read where no portal session was found, by a route group that lets the
+// request through without one, there is nobody: RefuseViewing, mounted so
+// by mistake, lets the request on to the guard that asks for a session.
+func TestNoCustomerOnTheRequest(t *testing.T) {
+	r := gin.New()
+	r.GET("/", middlewares.RefuseViewing(), func(c *gin.Context) {
+		if p, ok := middlewares.Customer(c); ok || p != nil {
+			t.Errorf("Customer = %v, %v on a request without one", p, ok)
+		}
+		c.Status(http.StatusTeapot)
+	})
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil))
+	if w.Code != http.StatusTeapot {
+		t.Fatalf("status = %d, want the handler's", w.Code)
+	}
+}

@@ -61,6 +61,11 @@ func (s *Service) SignIn(ctx context.Context, username, plain string, client Cli
 	if l := lockoutOf(a); l.Locked(now) {
 		return nil, accountLocked(l.LockedUntil)
 	}
+	// Wrong passwords the database could not count were counted in memory,
+	// as those for a username nobody has are (failed), and lock alike.
+	if l := s.unknown.Get(username); l.Locked(now) {
+		return nil, accountLocked(l.LockedUntil)
+	}
 
 	// An account has one password that works at a time: setting a temporary
 	// one cleared its own.
@@ -72,7 +77,7 @@ func (s *Service) SignIn(ctx context.Context, username, plain string, client Cli
 	err = s.check(ctx, plain, hash)
 	switch {
 	case errors.Is(err, password.ErrMismatch):
-		return nil, s.failed(ctx, a.ID, client)
+		return nil, s.failed(ctx, a.ID, username, client)
 	case errors.Is(err, password.ErrInvalidHash):
 		s.log.Error("a stored password hash cannot be read; set a temporary password for the account", "username", a.Username)
 		return nil, wrongPassword()
@@ -176,7 +181,13 @@ func (s *Service) refuseUnknown(ctx context.Context, username, plain string, cli
 
 // failed counts a wrong password against an account and the address it came
 // from, locking the account at the fifth in a row, and returns the answer.
-func (s *Service) failed(ctx context.Context, id uint64, client Client) error {
+//
+// A count the database will not take is no reason to answer otherwise: a
+// 500 here, where a username nobody has is refused as a wrong password,
+// would tell anybody guessing, while writes fail, which usernames are real.
+// The wrong password is counted in memory instead, as one for a username
+// nobody has is, and SignIn heeds that lock as well as the account's.
+func (s *Service) failed(ctx context.Context, id uint64, username string, client Client) error {
 	s.countFrom(client)
 	now := s.now()
 	var answer error
@@ -202,7 +213,11 @@ func (s *Service) failed(ctx context.Context, id uint64, client Client) error {
 		})
 	})
 	if err != nil {
-		return err
+		s.log.Error("could not count a wrong password, so it is counted in memory", "username", username, "error", err)
+		if l, lockedNow := s.unknown.Fail(username, now); lockedNow {
+			return accountLocked(l.LockedUntil)
+		}
+		return wrongPassword()
 	}
 	return answer
 }

@@ -308,6 +308,28 @@ func TestThePortalsSignInWhenTheDatabaseFails(t *testing.T) {
 	}
 }
 
+// Signing out of the portal ends the session by its cookie, so a database
+// that cannot read the session as the request comes in still sees it ended.
+func TestSigningOutOfAPortalSessionThatCannotBeRead(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	hp := a.harborCustomer()
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/portal/sessions",
+		body: map[string]string{"token": a.askForLink(hp.ID, "billing@harborpine.example")}})
+	expect(t, rec, http.StatusCreated, "")
+	cookie := portalCookie(rec)
+	t.Run("read failing", func(t *testing.T) {
+		testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Query, Table: "portal_sessions"})
+		rec := a.do(request{method: http.MethodDelete, path: "/api/v1/portal/sessions/current", cookie: cookie})
+		expect(t, rec, http.StatusNoContent, "")
+		if c := portalCookie(rec); c == nil || c.MaxAge >= 0 {
+			t.Fatalf("cookie not cleared: %+v", c)
+		}
+	})
+	if n := a.rows(&models.PortalSession{}); n != 0 {
+		t.Fatalf("%d sessions, want the one signed out of gone", n)
+	}
+}
+
 // A body that is not the sign-in's is refused, before anything is asked of
 // the service.
 func TestThePortalsSignInRefusesABodyItCannotRead(t *testing.T) {
