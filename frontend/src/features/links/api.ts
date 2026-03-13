@@ -5,7 +5,9 @@ import { apiURL, call } from "@/api/http";
 import type { Line, SentAs, Standing, Tax } from "@/features/invoices/api";
 
 // Opened is an invoice as its link shows it (openedResponse): what the sheet prints, as it was sent, and where it
-// stands on today, the business's day. Its lines name no product.
+// stands on today, the business's day. Its lines name no product. amount_paid is what payments have paid of the total
+// and balance what is left to pay, nothing on a paid or void invoice; paid_on is the day it was paid in full, where the
+// business is, "" until it is.
 export interface Opened {
   number: string;
   status: Exclude<Standing, "draft">;
@@ -22,6 +24,9 @@ export interface Opened {
   subtotal: number;
   tax_total: number;
   total: number;
+  amount_paid: number;
+  balance: number;
+  paid_on: string;
   sent_as: SentAs;
 }
 

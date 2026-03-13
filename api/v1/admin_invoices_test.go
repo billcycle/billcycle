@@ -93,6 +93,7 @@ type invoicesBody struct {
 		DueOn    string    `json:"due_on"`
 		Currency string    `json:"currency"`
 		Total    int64     `json:"total"`
+		Balance  int64     `json:"balance"`
 	} `json:"items"`
 	Total  int64 `json:"total"`
 	Counts struct {
@@ -100,6 +101,7 @@ type invoicesBody struct {
 		Draft    int64 `json:"draft"`
 		Due      int64 `json:"due"`
 		Overdue  int64 `json:"overdue"`
+		Paid     int64 `json:"paid"`
 		Void     int64 `json:"void"`
 		ThisYear int64 `json:"this_year"`
 	} `json:"counts"`
@@ -366,7 +368,7 @@ func TestTheInvoicesRefuseWhatTheyCannotRead(t *testing.T) {
 			http.StatusUnprocessableEntity, "validation_failed", ""},
 		{"a work-out without a date", request{method: http.MethodPost, path: "/api/v1/admin/invoices/work-out",
 			body: map[string]any{"customer": "kestrel-law"}}, http.StatusUnprocessableEntity, "validation_failed", "issued_on"},
-		{"a list of a status there is not", request{method: http.MethodGet, path: "/api/v1/admin/invoices?status=paid"},
+		{"a list of a status there is not", request{method: http.MethodGet, path: "/api/v1/admin/invoices?status=sent"},
 			http.StatusUnprocessableEntity, "validation_failed", "status"},
 		{"a draft by an ID that is not one", request{method: http.MethodGet, path: "/api/v1/admin/invoices/drafts/first"},
 			http.StatusBadRequest, "bad_request", ""},
@@ -421,7 +423,7 @@ func TestInvoicesWhenTheDatabaseFails(t *testing.T) {
 		{"listing", q("invoices", 0), request{method: http.MethodGet, path: "/api/v1/admin/invoices"}},
 		{"counting for the tabs", q("invoices", 2), request{method: http.MethodGet, path: "/api/v1/admin/invoices"}},
 		{"the customers with invoices", q("customers", 1), request{method: http.MethodGet, path: "/api/v1/admin/invoices"}},
-		{"what is outstanding", q("invoices", 8), request{method: http.MethodGet, path: "/api/v1/admin/invoices"}},
+		{"what is outstanding", q("invoices", 9), request{method: http.MethodGet, path: "/api/v1/admin/invoices"}},
 		{"the next number", q("counters", 0), request{method: http.MethodGet, path: "/api/v1/admin/invoices/choices"}},
 		{"the customers on the lists", q("customers", 0), request{method: http.MethodGet, path: "/api/v1/admin/invoices/choices"}},
 		{"working out", q("customers", 0), request{method: http.MethodPost, path: "/api/v1/admin/invoices/work-out",

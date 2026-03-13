@@ -24,8 +24,8 @@ import { useTitleStore } from "@/stores/title";
 // The bar's field opens the search box (search, which the router hands the frame, since the box is a feature's and the
 // frame sits below the features), and so do ⌘K (Ctrl K off Apple's devices) and /; below 768px an icon button takes the
 // field's place. The New menu has what the person's role may make, each with the key that makes it while the menu is
-// open, and is not there for a role that may make nothing; the drawing's Quote, Payment and the rest join it as each is
-// built. The account menu has Your profile, Open the portal (in a tab of its own, as the rail's foot has it) and Sign
+// open, and is not there for a role that may make nothing; Payment is under a rule, as drawn, and the drawing's Quote
+// and the rest join it as each is built. The account menu has Your profile, Open the portal (in a tab of its own, as the rail's foot has it) and Sign
 // out. The colour mode is in it too, which the drawing leaves out: every page keeps the mode within reach, and this is
 // where admin has room for the three choices.
 const props = defineProps<{ search?: Component }>();
@@ -208,13 +208,16 @@ function signOut(): void {
             <li>
               <h6 class="dropdown-header">{{ t("admin.create") }}</h6>
             </li>
-            <li v-for="made in makes" :key="made.key">
-              <RouterLink class="dropdown-item d-flex align-items-center gap-2" :to="made.to">
-                <i class="bi" :class="`bi-${made.icon}`" aria-hidden="true"></i
-                ><span class="flex-grow-1">{{ t(`admin.makes.${made.id}`) }}</span
-                ><span class="bc-kbd" aria-hidden="true">{{ made.key }}</span>
-              </RouterLink>
-            </li>
+            <template v-for="(made, i) in makes" :key="made.key">
+              <li v-if="made.apart && i > 0"><hr class="dropdown-divider" /></li>
+              <li>
+                <RouterLink class="dropdown-item d-flex align-items-center gap-2" :to="made.to">
+                  <i class="bi" :class="`bi-${made.icon}`" aria-hidden="true"></i
+                  ><span class="flex-grow-1">{{ t(`admin.makes.${made.id}`) }}</span
+                  ><span class="bc-kbd" aria-hidden="true">{{ made.key }}</span>
+                </RouterLink>
+              </li>
+            </template>
           </ul>
         </div>
         <div class="dropdown" :class="{ 'ms-auto': !searchable && makes.length === 0 }">

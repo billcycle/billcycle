@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: Apache-2.0
+// Payments for the tests of the payment pages, as the API sends them.
+
+import type {
+  Choices,
+  CustomerRef,
+  Listed,
+  Open,
+  OpenInvoice,
+  Payment,
+  PaymentPage,
+  TrailEntry,
+} from "@/features/payments/api";
+
+export const harborRef: CustomerRef = { slug: "harbor-pine-dental", name: "Harbor & Pine Dental" };
+export const kestrelRef: CustomerRef = { slug: "kestrel-law", name: "Kestrel Law" };
+export const ospreyRef: CustomerRef = { slug: "osprey-charter", name: "Osprey Charter Services" };
+
+// at is a moment in December 2026 as the server sends one, made from the time it was where the browser is: a page says
+// a moment in the browser's zone, so at(9, 12) is said as 9:12 AM on the tests' today, December 8, wherever they run.
+export const at = (hour: number, minute: number, day = 8): string =>
+  new Date(2026, 11, day, hour, minute).toISOString();
+
+// listedCheck is check 3134 from Kestrel Law, received on December 6 and recorded by Sam Ortiz, as the list shows it.
+export const listedCheck: Listed = {
+  number: "PAY-2026-0414",
+  status: "succeeded",
+  customer: kestrelRef,
+  received_on: "2026-12-06",
+  method: "check",
+  reference: "3134",
+  recorded_by: "Sam Ortiz",
+  currency: "USD",
+  amount: 115625,
+  fee: 0,
+};
+
+// listedTransfer is a bank transfer from Harbor & Pine Dental, in Canadian dollars and received last year, with the
+// wire's reference, which the way it came does not name.
+export const listedTransfer: Listed = {
+  number: "PAY-2025-0098",
+  status: "succeeded",
+  customer: harborRef,
+  received_on: "2025-12-30",
+  method: "transfer",
+  reference: "Wire 88213",
+  recorded_by: "Lee Chen",
+  currency: "CAD",
+  amount: 30000,
+  fee: 0,
+};
+
+// paymentPage is a page of payments as the list sends it, counted as the server counts them, with what the page says
+// above them: 14 payments this year, and $21,145.90 in the last 30 days in 9 of them, unless more says otherwise.
+export function paymentPage(items: Listed[], more: Partial<PaymentPage> = {}): PaymentPage {
+  return {
+    items,
+    total: items.length,
+    limit: 50,
+    offset: 0,
+    this_year: 14,
+    collected: [{ currency: "USD", amount: 2114590 }],
+    collected_count: 9,
+    ...more,
+  };
+}
+
+// recordedEntry is the trail's entry for the check above: Sam Ortiz recorded it this morning, and the server wrote down
+// with it what it was and the invoices it went to, as services/payments does. more and invoices change what it says.
+export function recordedEntry(more: Partial<TrailEntry> = {}, invoices: unknown = paidInvoices()): TrailEntry {
+  return {
+    occurred_at: at(9, 12),
+    actor_kind: "staff",
+    actor_name: "Sam Ortiz",
+    action: "payments.recorded",
+    details: {
+      number: "PAY-2026-0414",
+      customer: "Kestrel Law",
+      amount: 115625,
+      currency: "USD",
+      method: "check",
+      reference: "3134",
+      received_on: "2026-12-06",
+      invoices,
+    },
+    ...more,
+  };
+}
+
+// paidInvoices are the invoices the check went to, as its trail's entry writes them down: the first paid in full.
+function paidInvoices(): unknown[] {
+  return [
+    { number: "INV-2026-0401", amount: 62000, paid: true },
+    { number: "INV-2026-0402", amount: 53625, paid: false },
+  ];
+}
+
+// payment is the check above as its page shows it: shared between two of Kestrel Law's invoices, with its trail.
+export function payment(more: Partial<Payment> = {}): Payment {
+  return {
+    ...listedCheck,
+    created_at: at(9, 12),
+    paid: [
+      { number: "INV-2026-0401", title: "Contract review, October", amount: 62000 },
+      { number: "INV-2026-0402", title: "Contract review, November", amount: 53625 },
+    ],
+    trail: [recordedEntry()],
+    ...more,
+  };
+}
+
+// choices are what recording a payment offers on the tests' today: three customers, by name, and the four ways.
+export const choices: Choices = {
+  customers: [harborRef, kestrelRef, ospreyRef],
+  methods: ["check", "transfer", "cash", "other"],
+  today: "2026-12-08",
+};
+
+// lateInvoice and soonInvoice are the open invoices of Osprey Charter Services, the soonest due first: one due on
+// September 6, 93 days before the tests' today, and one due in ten days that has been paid in part. $2,499.00 is owed
+// on the two.
+export const lateInvoice: OpenInvoice = {
+  number: "INV-2026-0281",
+  title: "Charter software, September",
+  due_on: "2026-09-06",
+  currency: "USD",
+  total: 100000,
+  balance: 100000,
+};
+export const soonInvoice: OpenInvoice = {
+  number: "INV-2026-0402",
+  title: "Charter software, November",
+  due_on: "2026-12-18",
+  currency: "USD",
+  total: 200000,
+  balance: 149900,
+};
+
+// openFor is the open invoices of Osprey Charter Services as recording a payment lists them, with the number the
+// payment would take, unless more says otherwise.
+export function openFor(more: Partial<Open> = {}): Open {
+  return {
+    customer: ospreyRef,
+    currency: "USD",
+    invoices: [lateInvoice, soonInvoice],
+    next: "PAY-2026-0415",
+    today: "2026-12-08",
+    ...more,
+  };
+}

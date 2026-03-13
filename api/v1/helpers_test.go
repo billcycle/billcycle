@@ -40,6 +40,7 @@ import (
 	"github.com/billcycle/billcycle/services/links"
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/password"
+	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/portal"
 	"github.com/billcycle/billcycle/services/products"
 	"github.com/billcycle/billcycle/services/search"
@@ -144,6 +145,7 @@ func newAPIFor(t *testing.T, cfg config.Config) *api {
 		Products: products.New(gdb, store, products.Options{}, log),
 		Counters: counts,
 		Invoices: bills,
+		Payments: payments.New(gdb, store, counts, payments.Options{}, log),
 		Portal:   customerSignIn,
 		Search:   search.New(people, bills),
 	})

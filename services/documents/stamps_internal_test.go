@@ -27,13 +27,14 @@ func TestLoadStamps(t *testing.T) {
 	if due := stamps["due"]; math.Abs(due.w-70.8) > 0.5 || math.Abs(due.h-49.2) > 0.5 || len(due.png) == 0 {
 		t.Errorf("the due stamp is %v by %v", due.w, due.h)
 	}
-	if len(stamps) != 2 || stamps["overdue"].w <= stamps["due"].w {
+	if len(stamps) != 3 || stamps["overdue"].w <= stamps["due"].w || len(stamps["paid"].png) == 0 {
 		t.Errorf("the stamps are %v", stamps)
 	}
 	due, _ := stampFiles.ReadFile("stamps/due.png")
 	for name, files := range map[string]fstest.MapFS{
 		"overdue stamp": {"stamps/due.png": {Data: due}},
 		"due stamp":     {"stamps/due.png": {Data: []byte("not a picture")}, "stamps/overdue.png": {Data: due}},
+		"paid stamp":    {"stamps/due.png": {Data: due}, "stamps/overdue.png": {Data: due}},
 	} {
 		if _, err := loadStamps(files); err == nil || !strings.Contains(err.Error(), name) {
 			t.Errorf("loadStamps = %v, want it to name the %s", err, name)

@@ -154,7 +154,7 @@ func TestListRefuses(t *testing.T) {
 		field string
 		says  string
 	}{
-		{"a status there is not", invoices.ListOptions{Status: "sent"}, "status", `There is no status "sent": it is draft, due, overdue or void, or left out for every invoice.`},
+		{"a status there is not", invoices.ListOptions{Status: "sent"}, "status", `There is no status "sent": it is draft, due, overdue, paid or void, or left out for every invoice.`},
 		{"a period there is not", invoices.ListOptions{When: "fortnight"}, "when",
 			`There is no period "fortnight": it is this-year, last-30-days, last-quarter, last-year, any-time.`},
 	}

@@ -57,6 +57,14 @@ async function open(at: string, me: Staff, search?: Component): Promise<Router> 
           { path: "products", name: "admin-products", component: Page, meta: { title: "products.title" } },
           { path: "products/:slug", name: "admin-product", component: Page, meta: { title: "products.title" } },
           { path: "invoices", name: "admin-invoices", component: Page, meta: { title: "invoices.title" } },
+          { path: "payments", name: "admin-payments", component: Page, meta: { title: "payments.title" } },
+          {
+            path: "payments/new",
+            name: "admin-payment-new",
+            component: Page,
+            meta: { title: "payments.new.title" },
+          },
+          { path: "payments/:number", name: "admin-payment", component: Page, meta: { title: "payments.title" } },
           { path: "invoices/new", name: "admin-invoice-new", component: Page, meta: { title: "invoices.newTitle" } },
           {
             path: "invoices/drafts/:id",
@@ -161,6 +169,36 @@ describe("admin's bar", () => {
     await button.trigger("keydown", { key: "i" });
     await flushPromises();
     expect(router.currentRoute.value.name).toBe("admin-invoice-new");
+  });
+
+  it("has Payment under a rule in the New menu for the roles that record payments, which P makes", async () => {
+    const router = await open("/", { ...biller, permissions: [...biller.permissions, "payments.record"] });
+    const button = wrapper!.find(".bc-top .btn-primary");
+    const menu = wrapper!.get(".bc-new-menu");
+    const items = menu.findAll("a.dropdown-item");
+    expect(items.map((a) => a.text())).toEqual(["InvoiceI", "CustomerC", "PaymentP"]);
+    expect(items[2]!.attributes("href")).toBe("/payments/new");
+    expect(items[2]!.find(".bi-cash-coin").exists()).toBe(true);
+    // The rule sits between what is written and what is recorded, and only there.
+    const lis = menu.findAll(":scope > li");
+    expect(lis.map((li) => (li.find(".dropdown-divider").exists() ? "-" : li.text()))).toEqual([
+      "Create",
+      "InvoiceI",
+      "CustomerC",
+      "-",
+      "PaymentP",
+    ]);
+    await button.trigger("click");
+    await button.trigger("keydown", { key: "p" });
+    await flushPromises();
+    expect(router.currentRoute.value.name).toBe("admin-payment-new");
+  });
+
+  it("has no rule over Payment when it is all the New menu has", async () => {
+    await open("/", { ...viewer, role: "billing", permissions: ["customers.read", "payments.record"] });
+    const menu = wrapper!.get(".bc-new-menu");
+    expect(menu.findAll("a.dropdown-item").map((a) => a.text())).toEqual(["PaymentP"]);
+    expect(menu.find(".dropdown-divider").exists()).toBe(false);
   });
 
   it("has only Invoice in the New menu for a role that writes invoices but adds no customers", async () => {
@@ -317,7 +355,7 @@ describe("admin's rail", () => {
   it("has Invoices after Customers for every role that may see customers, marked with a draft open", async () => {
     const router = await open("/invoices/drafts/4", viewer);
     const billing = wrapper!.findAll(".bc-admin-rail .bc-rail-link").map((a) => a.text());
-    expect(billing.slice(1, 3)).toEqual(["Customers", "Invoices"]);
+    expect(billing.slice(1, 4)).toEqual(["Customers", "Invoices", "Payments"]);
     expect(link("Invoices")!.attributes("href")).toBe("/invoices");
     expect(link("Invoices")!.find(".bi-receipt").exists()).toBe(true);
     expect(link("Invoices")!.attributes("aria-current")).toBe("page");
@@ -327,6 +365,20 @@ describe("admin's rail", () => {
     await router.push("/customers");
     await flushPromises();
     expect(link("Invoices")!.attributes("aria-current")).toBeUndefined();
+  });
+
+  it("has Payments after Invoices for every role that may see customers, marked with a payment open", async () => {
+    const router = await open("/payments/PAY-2026-0001", viewer);
+    expect(link("Payments")!.attributes("href")).toBe("/payments");
+    expect(link("Payments")!.find(".bi-credit-card").exists()).toBe(true);
+    expect(link("Payments")!.attributes("aria-current")).toBe("page");
+    expect(link("Invoices")!.attributes("aria-current")).toBeUndefined();
+    await router.push("/payments/new");
+    await flushPromises();
+    expect(link("Payments")!.attributes("aria-current")).toBe("page");
+    await router.push("/invoices");
+    await flushPromises();
+    expect(link("Payments")!.attributes("aria-current")).toBeUndefined();
   });
 
   it("has Products under Work for every role that may see customers, marked with a product open", async () => {

@@ -95,6 +95,12 @@ func Invoice(id, customerID uint64) Subject {
 	return Subject{Kind: models.SubjectInvoice, ID: id, CustomerID: customerID}
 }
 
+// Payment is a payment as the subject of an entry, which concerns the
+// customer it came from.
+func Payment(id, customerID uint64) Subject {
+	return Subject{Kind: models.SubjectPayment, ID: id, CustomerID: customerID}
+}
+
 type requestKey struct{}
 
 // request is where a request came from, as the entries recorded during it are

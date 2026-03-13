@@ -5,7 +5,7 @@ import { call } from "@/api/http";
 
 // Area is the part of the business an entry is in, which the What filter chooses and the chip beside it names; other
 // is an action no area names, which is never offered.
-export type Area = "sign_ins" | "settings" | "invoices" | "customers" | "portal" | "products" | "other";
+export type Area = "sign_ins" | "settings" | "invoices" | "payments" | "customers" | "portal" | "products" | "other";
 
 // Entry is one thing that happened (entryResponse): who did it, what, and what the words for it need.
 export interface Entry {

@@ -8,6 +8,7 @@ import OrgTile from "@/components/OrgTile.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import type { Listed } from "@/features/invoices/api";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
+import { partPaid, stamped } from "@/features/invoices/paid";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { calendarDay, daysApart, fromToday, wallTime } from "@/utils/dates";
 
@@ -16,11 +17,12 @@ import { calendarDay, daysApart, fromToday, wallTime } from "@/utils/dates";
 // list keeps the invoice, the balance and the status, and the line under the number names the customer instead. A
 // customer's own list (withCustomer false) has no customer column, and its second line is always what it is for.
 //
-// A draft is due nothing until it is sent, so its due day is a dash; its balance is its total, as the drawing has it,
-// and so is an invoice sent's until payments are taken. An overdue invoice says under its due day how late it is, and
-// on a customer's own list one still to fall due says how soon, as the drawing's customer page has it; a void one owes
-// nothing, so its balance is a dash. Each is badged with where it stands: a draft scheduled to be sent
-// as scheduled, with when it goes under the badge, and one that could not be sent as scheduled says so. A row opens
+// A draft is due nothing until it is sent, so its due day is a dash; its balance is its total, as the drawing has it.
+// An invoice sent owes what payments have left of it, and a balance of nothing is muted, as the drawing's paid rows
+// are. An overdue invoice says under its due day how late it is, and on a customer's own list one still to fall due
+// says how soon, as the drawing's customer page has it; a void one owes nothing, so its balance is a dash. Each is
+// badged with where it stands, one due that payments have paid some of as Part paid: a draft scheduled to be sent as
+// scheduled, with when it goes under the badge, and one that could not be sent as scheduled says so. A row opens
 // the invoice: a sent one on its own page, and a draft in the editor, for a role that may write one. The number is the
 // link to it, for the keyboard.
 //
@@ -49,6 +51,8 @@ function opening(inv: Listed): RouteLocationRaw | null {
 }
 
 // How many days late an overdue invoice is, counted from its due day to the business's today, which the list is sent.
+// owed is what the balance column shows: a draft's total, since nothing has been paid on it, and otherwise what is left.
+const owed = (inv: Listed): number => (inv.status === "draft" ? inv.total : inv.balance);
 const late = (inv: Listed): number =>
   inv.status === "overdue" && props.today ? Math.max(1, daysApart(inv.due_on, props.today)) : 0;
 // How soon an invoice still to fall due is due, on a customer's own list: "in 12 days".
@@ -144,7 +148,9 @@ function chooseAll(): void {
           <td class="bc-money d-none d-lg-table-cell">{{ words.amount(inv.total, inv.currency) }}</td>
           <td class="bc-money">
             <span v-if="inv.status === 'void'" class="text-body-secondary">{{ t("invoices.nothing") }}</span>
-            <template v-else>{{ words.amount(inv.total, inv.currency) }}</template>
+            <span v-else :class="{ 'text-body-secondary': owed(inv) === 0 }">{{
+              words.amount(owed(inv), inv.currency)
+            }}</span>
           </td>
           <td>
             <template v-if="inv.schedule && !inv.schedule.failed_at">
@@ -154,8 +160,8 @@ function chooseAll(): void {
               }}</span>
             </template>
             <template v-else>
-              <StatusBadge :status="inv.status === 'due' || inv.status === 'overdue' ? inv.status : undefined">{{
-                words.status(inv.status)
+              <StatusBadge :status="stamped(inv.status)">{{
+                partPaid(inv) ? words.status("partial") : words.status(inv.status)
               }}</StatusBadge>
               <span v-if="inv.schedule" class="bc-cell-sub text-danger">{{ t("invoices.notSent") }}</span>
             </template>

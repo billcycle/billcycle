@@ -55,6 +55,7 @@ import (
 	"github.com/billcycle/billcycle/services/links"
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/password"
+	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/portal"
 	"github.com/billcycle/billcycle/services/products"
 	"github.com/billcycle/billcycle/services/ratelimit"
@@ -406,6 +407,10 @@ func runContext(ctx context.Context) error {
 	// before the invoices, asks them to draw when the email goes.
 	mailer.DrawWith(invoiceService)
 
+	// The money that comes in, recorded by staff for now, numbered from a
+	// count of its own and shared between the invoices it pays.
+	paymentService := payments.New(gdb, store, counterService, payments.Options{}, log)
+
 	// The trail of who did what, which every service above writes to and
 	// Activity reads.
 	activityService := activity.New(gdb)
@@ -433,6 +438,7 @@ func runContext(ctx context.Context) error {
 		Products:  productService,
 		Counters:  counterService,
 		Invoices:  invoiceService,
+		Payments:  paymentService,
 		Portal:    portalService,
 		Search:    searchService,
 	}

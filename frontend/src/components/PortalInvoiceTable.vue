@@ -9,7 +9,7 @@ import { money } from "@/utils/money";
 
 // The invoices a customer has to pay, as the overview and the invoices page list them, the drawing's one table: each
 // invoice's number, what it is for (left out on a phone), when it is due and how long that is from today (in red once it
-// has passed), and what it comes to. Each row opens the invoice; its number is the link to it, for the keyboard. Pay on
+// has passed), and what is left to pay of it. Each row opens the invoice; its number is the link to it, for the keyboard. Pay on
 // each row joins with payments. A list that a search has left empty says so (empty).
 defineProps<{ invoices: OpenInvoice[]; today: string; empty?: string }>();
 const { t, locale } = useI18n();
@@ -50,7 +50,7 @@ function open(inv: OpenInvoice, event: MouseEvent): void {
               {{ fromToday(inv.due_on, today) }}
             </span>
           </td>
-          <td class="bc-money">{{ money(inv.total, inv.currency, locale) }}</td>
+          <td class="bc-money">{{ money(inv.balance, inv.currency, locale) }}</td>
         </tr>
         <tr v-if="invoices.length === 0 && empty">
           <td colspan="4" class="text-center text-body-secondary py-4">{{ empty }}</td>

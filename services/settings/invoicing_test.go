@@ -45,6 +45,14 @@ func TestHowInvoicesAreNumberedAndPrinted(t *testing.T) {
 		{"too long", func(x *Invoicing) { x.InvoiceFormat = strings.Repeat("I", 30) + "-{year}-{number}" }, "invoice_format"},
 		{"two digits", func(x *Invoicing) { x.InvoiceDigits = 2 }, "invoice_digits"},
 		{"seven digits", func(x *Invoicing) { x.InvoiceDigits = 7 }, "invoice_digits"},
+		{"a payment number of its own", func(x *Invoicing) { x.PaymentFormat, x.PaymentDigits = " P{year}{number} ", 6 }, ""},
+		{"a payment number with no year, starting again each year", func(x *Invoicing) { x.PaymentFormat = "PAY-{number}" },
+			"payment_format"},
+		{"a payment number with no year, counted on", func(x *Invoicing) {
+			x.InvoiceFormat, x.PaymentFormat, x.RestartEachYear = "INV-{number}", "PAY-{number}", false
+		}, ""},
+		{"a payment number with no number", func(x *Invoicing) { x.PaymentFormat = "PAY-{year}" }, "payment_format"},
+		{"a payment number of two digits", func(x *Invoicing) { x.PaymentDigits = 2 }, "payment_digits"},
 		{"Net 15", func(x *Invoicing) { x.PaymentTerms = 15 }, ""},
 		{"due on receipt", func(x *Invoicing) { x.PaymentTerms = 0 }, ""},
 		{"Net 20", func(x *Invoicing) { x.PaymentTerms = 20 }, "payment_terms"},

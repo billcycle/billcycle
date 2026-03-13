@@ -179,6 +179,35 @@ export const adminRoutes: RouteRecordRaw[] = [
           crumbs: [{ title: "invoices.title", name: "admin-invoices" }],
         },
       },
+      // Payments: the money that came in, recording a check, a transfer or cash at payments/new, and one payment at its
+      // number, which never holds a slash and is never "new": every number has the counter's digits in it. Reading is
+      // for everybody who sees the customers; recording, for the roles that record payments.
+      {
+        path: "payments",
+        name: "admin-payments",
+        component: () => import("@/features/payments/PaymentsView.vue"),
+        meta: { title: "payments.title", permission: "customers.read" },
+      },
+      {
+        path: "payments/new",
+        name: "admin-payment-new",
+        component: () => import("@/features/payments/PaymentNewView.vue"),
+        meta: {
+          title: "payments.new.title",
+          permission: "payments.record",
+          crumbs: [{ title: "payments.title", name: "admin-payments" }],
+        },
+      },
+      {
+        path: "payments/:number",
+        name: "admin-payment",
+        component: () => import("@/features/payments/PaymentView.vue"),
+        meta: {
+          title: "payments.title",
+          permission: "customers.read",
+          crumbs: [{ title: "payments.title", name: "admin-payments" }],
+        },
+      },
       // Products: the price list, with each product in a window over it at an address of its own, and a new one at
       // products/new, which is why no product's slug is ever "new". Reading the list is for everybody who sees the
       // customers; adding one, for the roles that change products.

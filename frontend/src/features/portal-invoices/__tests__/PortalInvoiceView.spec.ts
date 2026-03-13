@@ -45,6 +45,7 @@ const open2 = {
   due_on: "2026-12-22",
   currency: "USD",
   total: 103869,
+  balance: 103869,
 };
 
 async function open(
@@ -116,6 +117,68 @@ describe("an invoice in the portal", () => {
   it("says a day late in the singular", async () => {
     await open({ [`GET ${INVOICE}`]: website({ status: "overdue", due_on: "2026-12-07" }) });
     expect(box().get("p").text()).toBe("Was due December 7, 2026, 1 day ago");
+  });
+
+  it("says what is left of a part-paid invoice, with a bar of what is paid, badged Part paid beside where it stands", async () => {
+    await open({ [`GET ${INVOICE}`]: website({ amount_paid: 50000, balance: 53869 }) });
+    expect(wrapper!.findAll("h1 .bc-badge").map((b) => [b.text(), b.attributes("data-status")])).toEqual([
+      ["Due", "due"],
+      ["Part paid", "due"],
+    ]);
+    expect(box().get(".bc-label").text()).toBe("Balance due");
+    expect(box().get(".bc-figure-plain").text()).toBe("$538.69");
+    const bar = box().get(".progress");
+    expect(bar.attributes()).toMatchObject({
+      role: "progressbar",
+      "aria-label": "Paid so far",
+      "aria-valuenow": "50000",
+      "aria-valuemin": "0",
+      "aria-valuemax": "103869",
+    });
+    expect(parseFloat(bar.get<HTMLElement>(".progress-bar").element.style.width)).toBeCloseTo(48.14, 2);
+    expect(box().get("p").text()).toBe("$500.00 of $1,038.69 paid · due December 22, 2026");
+    expect(box().get("p").classes()).toEqual(expect.arrayContaining(["mt-2", "text-body-secondary"]));
+  });
+
+  it("calls what is left of a late part-paid invoice its balance due, and says how late under it without alarm", async () => {
+    await open({
+      [`GET ${INVOICE}`]: website({ status: "overdue", due_on: "2026-11-19", amount_paid: 50000, balance: 53869 }),
+    });
+    expect(wrapper!.findAll("h1 .bc-badge").map((b) => [b.text(), b.attributes("data-status")])).toEqual([
+      ["Overdue", "overdue"],
+      ["Part paid", "due"],
+    ]);
+    expect(box().get(".bc-label").text()).toBe("Balance due");
+    expect(box().get(".bc-label").classes()).not.toContain("text-danger");
+    expect(box().get(".bc-figure-plain").text()).toBe("$538.69");
+    expect(box().find(".progress").exists()).toBe(true);
+    expect(box().get("p").text()).toBe("$500.00 of $1,038.69 paid · was due November 19, 2026");
+    expect(box().get("p").classes()).not.toContain("text-danger");
+    expect(box().get("p").classes()).toContain("text-body-secondary");
+  });
+
+  it("says what a paid invoice came to and the day it was paid", async () => {
+    await open({
+      [`GET ${INVOICE}`]: website({ status: "paid", amount_paid: 103869, balance: 0, paid_on: "2026-12-06" }),
+    });
+    expect(wrapper!.findAll("h1 .bc-badge").map((b) => [b.text(), b.attributes("data-status")])).toEqual([
+      ["Paid", "paid"],
+    ]);
+    expect(box().get(".bc-label").text()).toBe("Paid");
+    expect(box().get(".bc-label").classes()).not.toContain("text-danger");
+    expect(box().get(".bc-figure-plain").text()).toBe("$1,038.69");
+    expect(box().find(".progress").exists()).toBe(false);
+    expect(box().get("p").text()).toBe("December 6, 2026");
+    expect(box().get("p").classes()).toEqual(expect.arrayContaining(["mt-1", "text-body-secondary"]));
+    // Without the day it was paid, the line under it says nothing.
+    wrapper!.unmount();
+    await open({ [`GET ${INVOICE}`]: website({ status: "paid", amount_paid: 103869, balance: 0, paid_on: "" }) });
+    expect(box().get("p").text()).toBe("");
+  });
+
+  it("says what is left to pay of each other invoice open", async () => {
+    await open({ [`GET ${INVOICE}`]: website() }, undefined, [open2, { ...owing.open[1]!, balance: 95750 }]);
+    expect(wrapper!.get("li > span").text()).toBe("$957.50");
   });
 
   it("says when an invoice with no title was sent, and has no Also open when it is the only one open", async () => {

@@ -101,8 +101,8 @@ func (w *world) count(t *testing.T) counters.Count {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cs) != 1 || cs[0].Kind != models.CounterInvoice {
-		t.Fatalf("counts = %+v, want the invoices' alone", cs)
+	if len(cs) != 2 || cs[0].Kind != models.CounterInvoice || cs[1].Kind != models.CounterPayment {
+		t.Fatalf("counts = %+v, want the invoices' and the payments'", cs)
 	}
 	return cs[0]
 }

@@ -120,6 +120,29 @@ func (w words) country(code string) string {
 	return code
 }
 
+// method is how a payment came, as a list names it: a check by its number,
+// "Check 3134" (its reference alone when that says Check already); a bank
+// transfer or cash by the method's name; and some other way by what staff
+// wrote with it, or "Other" when they wrote nothing.
+func (w words) method(method, reference string) string {
+	name := w.t("methods." + method)
+	switch method {
+	case models.MethodCheck:
+		if reference == "" {
+			return name
+		}
+		if strings.HasPrefix(strings.ToLower(reference), strings.ToLower(name)) {
+			return reference
+		}
+		return name + " " + reference
+	case models.MethodOther:
+		if reference != "" {
+			return reference
+		}
+	}
+	return name
+}
+
 // tax is a tax by its name and rate, as the sheet prints it under the
 // subtotal: "Vermont sales tax 6%", "Burlington local tax 1%", or the name
 // the business gave a rate of its own.

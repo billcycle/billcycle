@@ -28,8 +28,8 @@ import (
 // different type on each engine; a business has never so many that it
 // matters.
 
-// Owing is an invoice somebody owes: sent, and not void. Until payments come,
-// what one owes is its total.
+// Owing is an invoice somebody owes: sent, and neither paid nor void. Total
+// is what is left to pay of it: its total, less what payments have paid.
 type Owing struct {
 	ID       uint64
 	Number   string
@@ -47,7 +47,8 @@ type Owing struct {
 func (s *Service) Owing(ctx context.Context) ([]Owing, error) {
 	out := []Owing{}
 	if err := s.joined(ctx).Where("invoices.status = ?", models.InvoiceDue).
-		Select("invoices.id, invoices.number, invoices.currency, invoices.total, invoices.due_on, " +
+		Select("invoices.id, invoices.number, invoices.currency, invoices.total - invoices.amount_paid AS total, " +
+			"invoices.due_on, " +
 			"customers.name AS customer, customers.slug").
 		Order("invoices.due_on").Order("invoices.id").Scan(&out).Error; err != nil {
 		return nil, fmt.Errorf("find the invoices owed: %w", err)

@@ -15,7 +15,8 @@ export interface Owed {
   total: number;
 }
 
-// OpenInvoice is an invoice still to pay, as the overview lists it under To pay (openResponse).
+// OpenInvoice is an invoice still to pay, as the overview lists it under To pay (openResponse): what it came to, and
+// what is left to pay of it once payments have paid some.
 export interface OpenInvoice {
   number: string;
   title: string;
@@ -23,6 +24,7 @@ export interface OpenInvoice {
   due_on: string;
   currency: string;
   total: number;
+  balance: number;
 }
 
 // BalanceStep is the balance after a move on a day (stepResponse).

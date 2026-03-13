@@ -22,15 +22,20 @@ import {
   type Sent,
 } from "@/features/invoices/api";
 import InvoiceHistory from "@/features/invoices/components/InvoiceHistory.vue";
+import InvoicePayments from "@/features/invoices/components/InvoicePayments.vue";
 import InvoiceSheet from "@/features/invoices/components/InvoiceSheet.vue";
 import SendModal from "@/features/invoices/components/SendModal.vue";
 import VoidModal from "@/features/invoices/components/VoidModal.vue";
 import { useViewAsCustomer } from "@/features/customers/composables/useViewAsCustomer";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
+import { partPaid, stamped } from "@/features/invoices/paid";
+import type { Payment } from "@/features/payments/api";
+import RecordPaymentModal from "@/features/payments/components/RecordPaymentModal.vue";
+import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useOverdueStore } from "@/stores/overdue";
 import { useToastsStore } from "@/stores/toasts";
-import { calendarDay, daysApart, fromToday, localDay } from "@/utils/dates";
+import { calendarDay, daysApart, fromToday, localDay, longDay } from "@/utils/dates";
 
 // An invoice sent, at /invoices/{number}, as the drawing's: on the left the sheet the customer sees, stamped with where
 // it stands and printed as it was sent; on the right staff's side of it: what is owed and when, the link that opens it
@@ -44,7 +49,14 @@ import { calendarDay, daysApart, fromToday, localDay } from "@/utils/dates";
 // The link is the one staff copy, which opens it as the customer's does; once every link has run out (they last 90
 // days), a role that may send invoices makes a new one. An invoice nobody has is the not-found page, at the address
 // asked for. View as customer opens the invoice in the customer's portal as their contact sees it, for a role that may,
-// unless it is void, which the portal keeps out of sight. The drawing's payments and autopay join as each is built.
+// unless it is void, which the portal keeps out of sight.
+//
+// Record a payment, the first of what is owed's buttons, records a check, a transfer or cash towards it in a window over
+// it, for a role that may record payments; the invoice is then read again, owing what is left. The Payments card lists
+// what has paid it. Paid in full, it says so over everything else, with when, how and who recorded it, and its box says
+// what it came to and when it was paid. A paid invoice is not sent again (there is nothing to ask for), and one any
+// payment has paid is not voided: the server refuses both until refunds are built, so neither is offered. The drawing's
+// receipt, refunds, charging a saved card and autopay join as each is built.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -52,11 +64,13 @@ const session = useAdminSessionStore();
 const toasts = useToastsStore();
 const overdue = useOverdueStore();
 const words = useInvoiceWords();
+const payWords = usePaymentWords();
 
 const number = computed(() => String(route.params.number ?? ""));
 const canSend = computed(() => session.can("invoices.send"));
 const canVoid = computed(() => session.can("invoices.void"));
 const canViewAs = computed(() => session.can("customers.view_as"));
+const canRecord = computed(() => session.can("payments.record"));
 const viewing = useViewAsCustomer();
 
 // One read is among what the search box lists as opened lately, by its ID, as the drafts the editor opens are.
@@ -94,11 +108,13 @@ watch(
 usePageTitle(() => inv.value?.number ?? "");
 
 const voided = computed(() => inv.value?.status === "void");
+const paid = computed(() => inv.value?.status === "paid");
 // Open is owed: due, or overdue.
 const open = computed(() => inv.value?.status === "due" || inv.value?.status === "overdue");
 const amount = (minor: number): string => words.amount(minor, inv.value?.currency ?? "USD");
 
-// Under the figure: when it is due and how far off that is, how late it is, or when it was voided and by whom.
+// Under the figure: when it is due and how far off that is, how late it is, when it was paid and how, or when it was
+// voided and by whom.
 const late = computed(() =>
   inv.value?.status === "overdue" ? Math.max(1, daysApart(inv.value.due_on, inv.value.today)) : 0,
 );
@@ -112,6 +128,13 @@ const dueLine = computed(() => {
       date: x.voided_at ? calendarDay(localDay(x.voided_at)) : "",
       who: x.voided_by,
     });
+  }
+  if (x.status === "paid") {
+    const date = x.paid_on ? calendarDay(x.paid_on) : "";
+    const only = x.payments.length === 1 ? x.payments[0]! : null;
+    return only
+      ? t("invoices.view.paidLine", { date, how: payWords.method(only.method, only.reference) })
+      : t("invoices.view.paidLineSeveral", { date, n: x.payments.length }, x.payments.length);
   }
   const date = calendarDay(x.due_on);
   return late.value
@@ -167,6 +190,48 @@ const reminding = useAction(async () => {
   toasts.success(t("invoices.view.reminded", { number: s.number, to: and(s.send_to) }));
 });
 
+// ---- recording a payment
+const recording = ref(false);
+async function recorded(p: Payment): Promise<void> {
+  toasts.success(
+    t("payments.dialog.recorded", {
+      number: p.number,
+      amount: payWords.amount(p.amount, p.currency),
+      invoice: number.value,
+    }),
+  );
+  void overdue.load();
+  await invoice.load();
+}
+
+// The alert over an invoice paid in full: by the one payment that paid it, how, when, how much and who recorded it, or
+// that several did.
+const paidAlert = computed(() => {
+  const x = inv.value;
+  if (!x || x.status !== "paid") {
+    return null;
+  }
+  const date = x.paid_on ? longDay(x.paid_on) : "";
+  const only = x.payments.length === 1 ? x.payments[0]! : null;
+  return only
+    ? {
+        keypath: "invoices.view.paidAlert",
+        paid: t("invoices.view.paidBy", { how: payWords.method(only.method, only.reference) }),
+        date,
+        amount: amount(only.amount),
+        who: only.recorded_by,
+        n: 1,
+      }
+    : {
+        keypath: "invoices.view.paidAlertSeveral",
+        paid: t("invoices.view.paidWord"),
+        date,
+        amount: amount(x.total),
+        who: "",
+        n: x.payments.length,
+      };
+});
+
 const voiding = ref(false);
 function wasVoided(s: Sent): void {
   invoice.data.value = s;
@@ -181,8 +246,8 @@ function wasVoided(s: Sent): void {
     <PageHead :title="inv.number">
       <template #title>
         <span>{{ inv.number }}</span>
-        <StatusBadge :status="inv.status === 'void' ? undefined : inv.status">{{
-          words.status(inv.status)
+        <StatusBadge :status="stamped(inv.status)">{{
+          partPaid(inv) ? words.status("partial") : words.status(inv.status)
         }}</StatusBadge>
       </template>
       <template #sub>
@@ -199,7 +264,7 @@ function wasVoided(s: Sent): void {
       </template>
       <template #actions>
         <button
-          v-if="canSend && !voided"
+          v-if="canSend && !voided && !paid"
           type="button"
           class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
           @click="sending = true"
@@ -223,7 +288,7 @@ function wasVoided(s: Sent): void {
         >
           <i class="bi bi-eye" aria-hidden="true"></i>{{ t("invoices.view.viewAs") }}
         </button>
-        <div v-if="canVoid && !voided" class="dropdown">
+        <div v-if="canVoid && !voided && inv.amount_paid === 0" class="dropdown">
           <button
             type="button"
             class="btn btn-outline-secondary"
@@ -259,6 +324,18 @@ function wasVoided(s: Sent): void {
         <template #number>{{ inv.number }}</template>
       </I18nT>
     </div>
+    <div v-if="paidAlert" class="alert alert-success d-flex gap-2 align-items-start" role="status">
+      <i class="bi bi-check-circle flex-none mt-1" aria-hidden="true"></i>
+      <I18nT :keypath="paidAlert.keypath" tag="div" class="flex-grow-1 min-w-0" scope="global" :plural="paidAlert.n">
+        <template #paid
+          ><b>{{ paidAlert.paid }}</b></template
+        >
+        <template #date>{{ paidAlert.date }}</template>
+        <template #amount>{{ paidAlert.amount }}</template>
+        <template #who>{{ paidAlert.who }}</template>
+        <template #n>{{ paidAlert.n }}</template>
+      </I18nT>
+    </div>
 
     <div class="row g-4">
       <div class="col-xl-8 order-2 order-xl-1">
@@ -273,13 +350,30 @@ function wasVoided(s: Sent): void {
       <div class="col-xl-4 order-1 order-xl-2 d-grid gap-4 align-content-start">
         <div class="card">
           <div class="card-body">
-            <div class="bc-label">{{ voided ? t("invoices.view.nothingOwed") : t("invoices.view.balanceDue") }}</div>
-            <div class="bc-figure">{{ amount(voided ? 0 : inv.total) }}</div>
+            <div class="bc-label">
+              {{
+                voided
+                  ? t("invoices.view.nothingOwed")
+                  : paid
+                    ? t("invoices.view.paidInFull")
+                    : t("invoices.view.balanceDue")
+              }}
+            </div>
+            <div class="bc-figure">{{ amount(paid ? inv.total : inv.balance) }}</div>
             <p class="small mt-1 mb-3" :class="late ? 'text-danger fw-semibold' : 'text-body-secondary'">
               {{ dueLine }}
             </p>
-            <div v-if="canSend && open" class="d-grid gap-2">
+            <div v-if="open && (canRecord || canSend)" class="d-grid gap-2">
               <button
+                v-if="canRecord"
+                type="button"
+                class="btn btn-primary d-inline-flex align-items-center gap-2"
+                @click="recording = true"
+              >
+                <i class="bi bi-cash-coin" aria-hidden="true"></i>{{ t("invoices.view.record") }}
+              </button>
+              <button
+                v-if="canSend"
                 type="button"
                 class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
                 :disabled="reminding.busy.value"
@@ -287,7 +381,7 @@ function wasVoided(s: Sent): void {
               >
                 <i class="bi bi-envelope" aria-hidden="true"></i>{{ t("invoices.view.remind") }}
               </button>
-              <div v-if="reminding.error.value" class="text-danger small" role="alert">
+              <div v-if="canSend && reminding.error.value" class="text-danger small" role="alert">
                 {{ reminding.error.value }}
               </div>
             </div>
@@ -332,11 +426,24 @@ function wasVoided(s: Sent): void {
         <div class="card">
           <div class="card-header">
             <div class="min-w-0">
+              <h2>{{ t("invoices.view.payments") }}</h2>
+            </div>
+          </div>
+          <InvoicePayments
+            :payments="inv.payments"
+            :currency="inv.currency"
+            :recording="canRecord && open"
+            @record="recording = true"
+          />
+        </div>
+        <div class="card">
+          <div class="card-header">
+            <div class="min-w-0">
               <h2>{{ t("invoices.view.history") }}</h2>
             </div>
           </div>
           <div class="card-body">
-            <InvoiceHistory :entries="inv.history" />
+            <InvoiceHistory :entries="inv.history" :number="inv.number" :currency="inv.currency" />
           </div>
         </div>
       </div>
@@ -352,5 +459,15 @@ function wasVoided(s: Sent): void {
       @sent="sentAgain"
     />
     <VoidModal v-if="canVoid" v-model:open="voiding" :number="inv.number" @voided="wasVoided" />
+    <RecordPaymentModal
+      v-if="canRecord && open"
+      v-model:open="recording"
+      :number="inv.number"
+      :customer="inv.customer"
+      :balance="inv.balance"
+      :currency="inv.currency"
+      :today="inv.today"
+      @recorded="recorded"
+    />
   </template>
 </template>

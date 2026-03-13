@@ -115,6 +115,36 @@ describe("a list of invoices", () => {
     ]);
   });
 
+  it("says what payments have left of each invoice sent, muted once nothing is, and badges one part paid until it is late", async () => {
+    await open([
+      listedDraft,
+      { ...listedSent, balance: 12000 },
+      { ...listedOverdue, balance: 20000 },
+      { ...listedSent, id: 5, number: "INV-2026-0005", status: "paid", balance: 0 },
+      listedVoid,
+    ]);
+    const balance = (row: number) => wrapper!.findAll("tbody tr")[row]!.findAll("td")[5]!;
+    // A draft has had nothing paid on it, so it owes its total, which the server sends as no balance at all.
+    expect(balance(0).text()).toBe("$1,038.69");
+    expect(balance(0).get("span").classes()).toEqual([]);
+    // One sent owes what payments have left of it, and its total stays beside it.
+    expect(cells(1).slice(4, 6)).toEqual(["$620.00", "$120.00"]);
+    expect(balance(1).get("span").classes()).toEqual([]);
+    expect(cells(2).slice(4, 6)).toEqual(["$500.00", "$200.00"]);
+    // A balance of nothing is muted, as the drawing's paid rows are, and a void invoice's is a dash.
+    expect(balance(3).text()).toBe("$0.00");
+    expect(balance(3).get("span").classes()).toEqual(["text-body-secondary"]);
+    expect(balance(4).text()).toBe("—");
+    // A part-paid invoice is badged so in due's colours, but one late stays Overdue; a paid one has the kit's own.
+    expect(wrapper!.findAll("tbody .bc-badge").map((b) => [b.text(), b.attributes("data-status") ?? ""])).toEqual([
+      ["Draft", ""],
+      ["Part paid", "due"],
+      ["Overdue", "overdue"],
+      ["Paid", "paid"],
+      ["Void", ""],
+    ]);
+  });
+
   it("badges a draft scheduled to be sent so, with when it goes, and says of one that could not be sent", async () => {
     const problem = "Harbor & Pine Dental is archived: bring them back to send them an invoice.";
     await open([

@@ -212,6 +212,16 @@ const results = computed<Group[]>(() => {
       name: first.name,
     });
   }
+  if (first && session.can("payments.record")) {
+    doing.push({
+      kind: "named",
+      id: `${listId}-d-payment`,
+      to: { name: "admin-payment-new", query: { customer: first.slug } },
+      icon: "cash-coin",
+      keypath: "search.paymentFrom",
+      name: first.name,
+    });
+  }
   if (first && session.can("customers.view_as")) {
     doing.push({
       kind: "named",

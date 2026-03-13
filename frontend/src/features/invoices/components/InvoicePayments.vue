@@ -1,0 +1,59 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<script setup lang="ts">
+import { I18nT, useI18n } from "vue-i18n";
+import { RouterLink } from "vue-router";
+
+import StatusBadge from "@/components/StatusBadge.vue";
+import type { PaidBy } from "@/features/invoices/api";
+import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
+import { dayAndYear } from "@/utils/dates";
+
+// The payments towards an invoice, the first first, as the drawing's Payments card lists them: each with its way's
+// mark, how much of it went to this invoice, the day it came in, how it came and who recorded it, and where it stands.
+// How much is the link to the payment's own page; a screen reader hears its number too. With none yet it says so, and
+// on an invoice still owed, for a role that may record one (recording), offers to record one, as the drawing does: or
+// to send a reminder, which is the button above it.
+defineProps<{ payments: PaidBy[]; currency: string; recording: boolean }>();
+const emit = defineEmits<{ record: [] }>();
+const { t } = useI18n();
+const words = usePaymentWords();
+</script>
+
+<template>
+  <ul v-if="payments.length > 0" class="list-group list-group-flush">
+    <li v-for="p in payments" :key="p.number" class="list-group-item d-flex align-items-center gap-3">
+      <span class="bc-brand" aria-hidden="true"><i class="bi" :class="`bi-${words.icon(p.method)}`"></i></span>
+      <div class="flex-grow-1 min-w-0">
+        <RouterLink
+          :to="{ name: 'admin-payment', params: { number: p.number } }"
+          class="fw-semibold link-body-emphasis text-decoration-none"
+          >{{ words.amount(p.amount, currency) }}<span class="visually-hidden"> · {{ p.number }}</span></RouterLink
+        >
+        <div class="small text-body-secondary">
+          {{
+            t("invoices.view.paymentLine", {
+              date: dayAndYear(p.received_on),
+              how: words.method(p.method, p.reference),
+              who: p.recorded_by,
+            })
+          }}
+        </div>
+      </div>
+      <StatusBadge v-bind="words.badge(p.status)">{{ words.status(p.status) }}</StatusBadge>
+    </li>
+  </ul>
+  <I18nT
+    v-else-if="recording"
+    keypath="invoices.view.noPaymentsRecord"
+    tag="p"
+    class="text-body-secondary small m-0 p-3"
+    scope="global"
+  >
+    <template #record
+      ><button type="button" class="btn btn-link btn-sm p-0 border-0 align-baseline" @click="emit('record')">
+        {{ t("invoices.view.recordOne") }}
+      </button></template
+    >
+  </I18nT>
+  <p v-else class="text-body-secondary small m-0 p-3">{{ t("invoices.view.noPayments") }}</p>
+</template>

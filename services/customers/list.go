@@ -52,11 +52,15 @@ const (
 	SortNewest = "newest"
 )
 
-// owed is what a customer owes, for the database to order by: the totals of
-// their open invoices, nothing when they have none. It is only ordered by,
-// never read, as its type is a different one on each engine.
-const owed = "(SELECT COALESCE(SUM(invoices.total), 0) FROM invoices WHERE invoices.customer_id = customers.id " +
-	"AND invoices.status = '" + models.InvoiceDue + "')"
+// owed is what a customer owes, for the database to order by: what is left
+// to pay of their open invoices, nothing when they have none. It is only
+// ordered by, never read, as its type is a different one on each engine.
+const owed = "(SELECT COALESCE(SUM(invoices.total - invoices.amount_paid), 0) FROM invoices " +
+	"WHERE invoices.customer_id = customers.id AND invoices.status = '" + models.InvoiceDue + "')"
+
+// leftToPay is what an open invoice is owed, as the column it is read into:
+// its total, less what payments have paid of it.
+const leftToPay = "total - amount_paid AS total"
 
 // ListOptions say which customers a list is of, and in what order.
 type ListOptions struct {
@@ -212,7 +216,7 @@ func (s *Service) Balances(ctx context.Context, cs []models.Customer) (map[uint6
 		Total      int64
 		DueOn      string
 	}
-	if err := s.db.WithContext(ctx).Model(&models.Invoice{}).Select("customer_id", "currency", "total", "due_on").
+	if err := s.db.WithContext(ctx).Model(&models.Invoice{}).Select("customer_id", "currency", leftToPay, "due_on").
 		Where("status = ? AND customer_id IN ?", models.InvoiceDue, slices.Collect(maps.Keys(own))).
 		Scan(&rows).Error; err != nil {
 		return nil, fmt.Errorf("find what the customers owe: %w", err)
@@ -263,7 +267,7 @@ func (s *Service) Owed(ctx context.Context, o ListOptions) ([]Owed, error) {
 		return nil, err
 	}
 	var rows []Owed
-	if err := s.db.WithContext(ctx).Model(&models.Invoice{}).Select("currency", "total").
+	if err := s.db.WithContext(ctx).Model(&models.Invoice{}).Select("currency", leftToPay).
 		Where("status = ? AND customer_id IN (?)", models.InvoiceDue, q.Select("id")).Scan(&rows).Error; err != nil {
 		return nil, fmt.Errorf("find what the customers owe: %w", err)
 	}

@@ -1,0 +1,173 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package payments_test
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/migrations"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/counters"
+	"github.com/billcycle/billcycle/services/payments"
+	"github.com/billcycle/billcycle/services/settings"
+	"github.com/billcycle/billcycle/testsupport"
+)
+
+// now is the tests' clock: the afternoon of December 8, 2026 in New York,
+// where the business is.
+var now = time.Date(2026, 12, 8, 20, 0, 0, 0, time.UTC)
+
+// rules are the business's settings as the service reads them.
+type rules struct{ v settings.Values }
+
+func (r *rules) Current() settings.Values { return r.v }
+
+// business bills in US dollars from New York, and numbers payments as the
+// settings start.
+func business() *rules {
+	return &rules{v: settings.Values{
+		General: settings.General{BusinessName: "Fjord Works", Currency: "USD", Language: "en", TimeZone: "America/New_York"},
+		Invoicing: settings.Invoicing{
+			InvoiceFormat: "INV-{year}-{number}", InvoiceDigits: 4, RestartEachYear: true,
+			PaymentFormat: "PAY-{year}-{number}", PaymentDigits: 4,
+		},
+	}}
+}
+
+// world is a service over a database of its own.
+type world struct {
+	db    *gorm.DB
+	svc   *payments.Service
+	rules *rules
+	// clock is what the service's clock says; a test moves it on.
+	clock time.Time
+}
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	gdb := testsupport.OpenDB(t)
+	if err := migrations.Run(gdb); err != nil {
+		t.Fatal(err)
+	}
+	w := &world{db: gdb, rules: business(), clock: now}
+	clock := func() time.Time { return w.clock }
+	counts := counters.New(gdb, w.rules, counters.Options{Now: clock}, testsupport.Logger())
+	w.svc = payments.New(gdb, w.rules, counts, payments.Options{Now: clock}, testsupport.Logger())
+	return w
+}
+
+// sam is the member of staff the tests act as.
+var sam = audit.Staff(7, "Sam Ortiz")
+
+// customer adds a customer called name, billed in currency, at the slug
+// made of name, and returns them.
+func (w *world) customer(t *testing.T, name, currency string) models.Customer {
+	t.Helper()
+	slug := strings.ToLower(strings.ReplaceAll(name, " ", "-"))
+	c := models.Customer{
+		Slug: slug, Name: name, NameKey: strings.ToLower(name), Email: slug + "@example.com",
+		EmailKey: slug + "@example.com", SendTo: []string{slug + "@example.com"}, Country: "US", TermsDays: 30,
+		Currency: currency, Language: "en", Since: "2026-01-01", AddedBy: "Sam Ortiz", CreatedAt: now, UpdatedAt: now,
+	}
+	if err := w.db.Create(&c).Error; err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// invoice adds a sent invoice to c, numbered number, for total, due on due,
+// and returns it.
+func (w *world) invoice(t *testing.T, c models.Customer, number string, total int64, due string) models.Invoice {
+	t.Helper()
+	inv := models.Invoice{
+		CustomerID: c.ID, Status: models.InvoiceDue, Number: &number, Title: "Work for " + number,
+		IssuedOn: "2026-11-01", TermsDays: 30, DueOn: due, Currency: c.Currency, SendTo: c.SendTo,
+		Subtotal: total, Total: total, CreatedBy: "Sam Ortiz", CreatedAt: now, UpdatedAt: now,
+	}
+	if err := w.db.Create(&inv).Error; err != nil {
+		t.Fatal(err)
+	}
+	return inv
+}
+
+// reread is inv as it stands now.
+func (w *world) reread(t *testing.T, inv models.Invoice) models.Invoice {
+	t.Helper()
+	var out models.Invoice
+	if err := w.db.Take(&out, inv.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// record records in, failing the test if it cannot.
+func (w *world) record(t *testing.T, in payments.Input) *payments.Found {
+	t.Helper()
+	f, err := w.svc.Record(t.Context(), sam, in)
+	if err != nil {
+		t.Fatalf("record: %v", err)
+	}
+	return f
+}
+
+// check is a payment by check from c for amount, all of it to inv.
+func check(c models.Customer, inv models.Invoice, amount int64) payments.Input {
+	return payments.Input{
+		Customer: c.Slug, Amount: amount, ReceivedOn: "2026-12-03", Method: models.MethodCheck, Reference: "3134",
+		Invoices: []payments.Apply{{Number: *inv.Number, Amount: amount}},
+	}
+}
+
+// snapshot is everything recording a payment can change: the payments, what
+// they paid, the invoices, the counts and the trail.
+type snapshot struct {
+	payments, shares, invoices, counts, activity string
+}
+
+func (w *world) snapshot(t *testing.T) snapshot {
+	t.Helper()
+	dump := func(dest any, order string) string {
+		if err := w.db.Order(order).Find(dest).Error; err != nil {
+			t.Fatal(err)
+		}
+		b, err := json.Marshal(dest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	return snapshot{
+		payments: dump(&[]models.Payment{}, "id"), shares: dump(&[]models.PaymentAllocation{}, "id"),
+		invoices: dump(&[]models.Invoice{}, "id"), counts: dump(&[]models.Counter{}, "kind"),
+		activity: dump(&[]models.Activity{}, "id"),
+	}
+}
+
+// refusal is err as the client's fault, and the field it names.
+func refusal(t *testing.T, err error) (*apierr.Error, string) {
+	t.Helper()
+	e, ok := apierr.As(err)
+	if !ok {
+		t.Fatalf("got %v, want a refusal", err)
+	}
+	field, _ := e.Details["field"].(string)
+	return e, field
+}

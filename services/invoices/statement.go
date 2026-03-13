@@ -14,9 +14,11 @@
 package invoices
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"gorm.io/gorm"
@@ -29,12 +31,13 @@ import (
 // Statement is the account of the customer whose address name is slug, from
 // the day from to today, where the business is, drawn as its PDF: what they
 // owed when it began, each invoice sent to them since, by the day it was
-// issued, and what is still open. A void invoice owes nothing and is left
-// out, and one issued after today is not on the account yet. Without a day
-// to start, it starts at the beginning of last month, as the drawing's
-// statement does; it can start no later than today.
+// issued, and each payment from them, by the day it came in, and what is
+// still open. A void invoice owes nothing and is left out, and one issued
+// after today is not on the account yet. Without a day to start, it starts at
+// the beginning of last month, as the drawing's statement does; it can start
+// no later than today.
 //
-// Until payments come, every sent invoice is open, owing its total. The
+// An invoice is open until it is paid, owing what is left to pay of it. The
 // statement is drawn from the business and the customer as they are now, on
 // the paper and with the stamps Settings › Invoices & quotes gives documents.
 func (s *Service) Statement(ctx context.Context, slug, from string) (*documents.File, error) {
@@ -67,7 +70,9 @@ func (s *Service) Statement(ctx context.Context, slug, from string) (*documents.
 		Business: as.Business, Customer: as.Customer, Language: c.Language, Currency: c.Currency, Today: today, From: from,
 	}
 	for _, inv := range sent {
-		st.Open = append(st.Open, documents.OpenInvoice{Number: *inv.Number, DueOn: inv.DueOn, Owed: inv.Total})
+		if inv.Status == models.InvoiceDue {
+			st.Open = append(st.Open, documents.OpenInvoice{Number: *inv.Number, DueOn: inv.DueOn, Owed: inv.Balance()})
+		}
 		if inv.IssuedOn < from {
 			st.Opening += inv.Total
 			continue
@@ -78,7 +83,39 @@ func (s *Service) Statement(ctx context.Context, slug, from string) (*documents.
 		}
 		st.Lines = append(st.Lines, documents.StatementLine{Day: inv.IssuedOn, Number: *inv.Number, Title: title, Amount: inv.Total})
 	}
+	var paid []models.Payment
+	if err := s.db.WithContext(ctx).Where("customer_id = ? AND status IN ?", c.ID, paidIn).
+		Order("received_on, id").Find(&paid).Error; err != nil {
+		return nil, fmt.Errorf("read the customer's payments: %w", err)
+	}
+	for _, p := range paid {
+		if p.ReceivedOn < from {
+			st.Opening -= p.Amount
+			continue
+		}
+		st.Lines = append(st.Lines, documents.StatementLine{
+			Day: p.ReceivedOn, Number: p.Number, Amount: -p.Amount, Payment: true, Method: p.Method, Reference: p.Reference,
+		})
+	}
+	// By day, and on one day each invoice before the payments, as the
+	// balance rises before it falls.
+	slices.SortStableFunc(st.Lines, func(a, b documents.StatementLine) int {
+		return cmp.Or(cmp.Compare(a.Day, b.Day), cmp.Compare(boolInt(a.Payment), boolInt(b.Payment)))
+	})
 	return s.sending.Documents.Statement(st, documents.Options{Paper: v.Invoicing.PaperSize, Stamps: v.Invoicing.Stamps})
+}
+
+// paidIn are the states of a payment whose money came in, which lowers what
+// the customer owes: one that succeeded, and one some or all of which went
+// back since, which a refund's own line raises again.
+var paidIn = []string{models.PaymentSucceeded, models.PaymentPartRefunded, models.PaymentRefunded}
+
+// boolInt is 1 for true and 0 for false, for sorting by.
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 // titleOf is what a statement says an invoice was for: its title, or, for

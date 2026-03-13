@@ -17,8 +17,8 @@ import { useOverdueStore } from "@/stores/overdue";
 // a phone (AdminLayout).
 //
 // A place is here once its page is built, and only for a role that may open it: Home, above every group, for every
-// role; Customers and Invoices, the first of Billing; Products, the last of Work; Emails and Activity, the first and
-// last of Records. The rest of the drawing's places join as their pages do. Beside Invoices is how many are overdue,
+// role; Customers, Invoices and Payments, the first of Billing; Products, the last of Work; Emails and Activity, the
+// first and last of Records. The rest of the drawing's places join as their pages do. Beside Invoices is how many are overdue,
 // and beside Emails how many failed that nobody has dealt with, each in red while any are, as the frame last asked
 // (AdminLayout) or a page last counted. The place one is on is marked for a screen reader (aria-current) and drawn with the mark's pulse
 // beside it.
@@ -35,6 +35,7 @@ const under = (place: string): boolean => route.path === place || route.path.sta
 const inSettings = computed(() => under("/settings"));
 const inCustomers = computed(() => under("/customers"));
 const inInvoices = computed(() => under("/invoices"));
+const inPayments = computed(() => under("/payments"));
 const inProducts = computed(() => under("/products"));
 
 const business = useBusinessStore();
@@ -80,6 +81,11 @@ const product = computed(() => {
                 ><span aria-hidden="true">{{ overdue.count }}</span
                 ><span class="visually-hidden">{{ t("admin.overdue", { n: overdue.count }) }}</span></span
               >
+            </a>
+          </RouterLink>
+          <RouterLink v-slot="{ href, navigate }" :to="{ name: 'admin-payments' }" custom>
+            <a :href="href" class="bc-rail-link" :aria-current="inPayments ? 'page' : undefined" @click="navigate">
+              <i class="bi bi-credit-card" aria-hidden="true"></i><span>{{ t("admin.payments") }}</span>
             </a>
           </RouterLink>
           <div class="bc-rail-group">{{ t("admin.work") }}</div>

@@ -31,7 +31,7 @@ const viewer: Staff = { ...sam, role: "viewer", permissions: ["customers.read"] 
 
 const LIST = "/admin/invoices?limit=50&offset=0";
 const both = invoicePage([listedDraft, listedSent], {
-  counts: { all: 2, draft: 1, due: 1, overdue: 0, void: 0, this_year: 14 },
+  counts: { all: 2, draft: 1, due: 1, overdue: 0, paid: 0, void: 0, this_year: 14 },
 });
 
 const Blank = { template: "<p>page</p>" };
@@ -63,13 +63,14 @@ describe("Invoices", () => {
     expect(asked(fetchMock)).toEqual([`GET ${LIST}`]);
     expect(wrapper!.get("h1").text()).toBe("Invoices");
     expect(wrapper!.get(".bc-sub").text()).toBe("14 invoices this year · $620.00 outstanding");
-    expect(tabs().map((a) => a.text())).toEqual(["All 2", "Drafts 1", "Due 1", "Overdue 0", "Void 0"]);
+    expect(tabs().map((a) => a.text())).toEqual(["All 2", "Drafts 1", "Due 1", "Overdue 0", "Paid 0", "Void 0"]);
     expect(tabs()[0]!.attributes("aria-current")).toBe("page");
     expect(tabs().map((a) => a.attributes("href"))).toEqual([
       "/invoices",
       "/invoices?status=draft",
       "/invoices?status=due",
       "/invoices?status=overdue",
+      "/invoices?status=paid",
       "/invoices?status=void",
     ]);
     expect(wrapper!.findAll("tbody tr")).toHaveLength(2);
@@ -95,7 +96,7 @@ describe("Invoices", () => {
   it("has no New invoice for a role that writes none, and says one invoice in the singular", async () => {
     await open("/invoices", viewer, {
       "GET /admin/invoices": invoicePage([listedSent], {
-        counts: { all: 1, draft: 0, due: 1, overdue: 0, void: 0, this_year: 1 },
+        counts: { all: 1, draft: 0, due: 1, overdue: 0, paid: 0, void: 0, this_year: 1 },
       }),
     });
     expect(wrapper!.find(".bc-head .bc-acts").exists()).toBe(false);
@@ -156,7 +157,7 @@ describe("Invoices", () => {
   });
 
   it("treats a status it does not offer as all of them", async () => {
-    await open("/invoices?status=paid");
+    await open("/invoices?status=quoted");
     expect(asked(fetchMock)).toEqual([`GET ${LIST}`]);
     expect(tabs()[0]!.attributes("aria-current")).toBe("page");
   });

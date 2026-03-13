@@ -78,6 +78,10 @@ func TestEverySendingStatementThatFailsChangesNothing(t *testing.T) {
 		_, err := s.w.svc.Open(t.Context(), s.w.links.Token(s.link))
 		return err
 	}
+	// paid records a check towards the invoice sent, before the fault.
+	paid := func(t *testing.T, s *stage) {
+		s.w.pay(t, s.w.customerOf(t, s.next), "", share(s.number, 100))
+	}
 	renew := func(t *testing.T, s *stage) error {
 		s.w.clock = s.link.ExpiresAt.UTC()
 		_, err := s.w.svc.Renew(t.Context(), s.w.links.Token(s.link))
@@ -155,6 +159,8 @@ func TestEverySendingStatementThatFailsChangesNothing(t *testing.T) {
 		{"sent: its customer", nil, q("customers", 0), sent, "find the invoice's customer"},
 		{"sent: its products", nil, q("products", 0), sent, "find the invoice's products"},
 		{"sent: its links", nil, q("document_links", 0), sent, "list the links to invoice"},
+		{"sent: what paid it", nil, q("payment_allocations", 0), sent, "read the invoice's payments"},
+		{"sent: the payments", paid, q("payments", 0), sent, "find the invoice's payments"},
 		{"sent: its history", nil, q("activity", 0), sent, "read what happened to the invoice"},
 
 		{"outgoing: the draft", nil, q("invoices", 0), outgoing, "find the draft"},

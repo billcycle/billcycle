@@ -1,0 +1,133 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package payments
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/models"
+)
+
+// Found is a payment as its page shows it: the payment, the customer it came
+// from as they are now, what it paid, and what happened to it, the latest
+// first.
+type Found struct {
+	Payment  models.Payment
+	Customer models.Customer
+	Paid     []Paid
+	Trail    []models.Activity
+}
+
+// Paid is how much of a payment went to one invoice.
+type Paid struct {
+	Invoice models.Invoice
+	Amount  int64
+}
+
+// Get is the payment numbered number.
+func (s *Service) Get(ctx context.Context, number string) (*Found, error) {
+	var p models.Payment
+	err := s.db.WithContext(ctx).Where("number = ?", strings.TrimSpace(number)).Take(&p).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, apierr.NotFound("There is no payment %s.", number)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("find the payment: %w", err)
+	}
+	return s.with(ctx, s.db, p)
+}
+
+// with is p with its customer, what it paid, in the order it was shared, and
+// its trail, read through tx.
+func (s *Service) with(ctx context.Context, tx *gorm.DB, p models.Payment) (*Found, error) {
+	out := &Found{Payment: p, Paid: []Paid{}}
+	if err := tx.WithContext(ctx).Take(&out.Customer, p.CustomerID).Error; err != nil {
+		return nil, fmt.Errorf("find the payment's customer: %w", err)
+	}
+	var shares []models.PaymentAllocation
+	if err := tx.WithContext(ctx).Where("payment_id = ?", p.ID).Order("id").Find(&shares).Error; err != nil {
+		return nil, fmt.Errorf("read what the payment paid: %w", err)
+	}
+	ids := make([]uint64, len(shares))
+	for i, a := range shares {
+		ids[i] = a.InvoiceID
+	}
+	var invs []models.Invoice
+	if len(ids) > 0 {
+		if err := tx.WithContext(ctx).Where("id IN ?", ids).Find(&invs).Error; err != nil {
+			return nil, fmt.Errorf("find the invoices the payment paid: %w", err)
+		}
+	}
+	byID := make(map[uint64]models.Invoice, len(invs))
+	for _, inv := range invs {
+		byID[inv.ID] = inv
+	}
+	for _, a := range shares {
+		out.Paid = append(out.Paid, Paid{Invoice: byID[a.InvoiceID], Amount: a.Amount})
+	}
+	if err := tx.WithContext(ctx).Where("subject_kind = ? AND subject_id = ?", models.SubjectPayment, p.ID).
+		Order("id DESC").Find(&out.Trail).Error; err != nil {
+		return nil, fmt.Errorf("read what happened to the payment: %w", err)
+	}
+	return out, nil
+}
+
+// Open is a customer's open invoices, for a payment from them to be shared
+// between, and the number the payment would take.
+type Open struct {
+	Customer models.Customer
+	// Invoices are those due, the soonest due first, which is the order a
+	// payment fills them in; the first sent first of those due on one day.
+	Invoices []models.Invoice
+	// Next is the number the next payment recorded takes, unless another is
+	// recorded first.
+	Next string
+}
+
+// Open is the open invoices of the customer whose slug is slug.
+func (s *Service) Open(ctx context.Context, slug string) (*Open, error) {
+	out := &Open{Invoices: []models.Invoice{}}
+	err := s.db.WithContext(ctx).Where("slug = ?", strings.TrimSpace(slug)).Take(&out.Customer).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, apierr.NotFound("There is no customer %q.", slug)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("find the customer: %w", err)
+	}
+	if err := s.db.WithContext(ctx).Where("customer_id = ? AND status = ?", out.Customer.ID, models.InvoiceDue).
+		Order("due_on").Order("id").Find(&out.Invoices).Error; err != nil {
+		return nil, fmt.Errorf("find the customer's open invoices: %w", err)
+	}
+	if out.Next, err = s.counters.NextNumber(ctx, models.CounterPayment); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Payers are the customers a payment can be recorded from: those on the
+// lists, by name.
+func (s *Service) Payers(ctx context.Context) ([]models.Customer, error) {
+	var out []models.Customer
+	if err := s.db.WithContext(ctx).Where("archived_at IS NULL").Order("name_key").Order("id").
+		Find(&out).Error; err != nil {
+		return nil, fmt.Errorf("list the customers on the lists: %w", err)
+	}
+	return out, nil
+}

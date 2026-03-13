@@ -19,7 +19,7 @@ const entry = (action: string, details: Record<string, unknown> = {}, day = 8, m
 });
 
 const said = (entries: HistoryEntry[]) =>
-  mount(InvoiceHistory, { props: { entries } })
+  mount(InvoiceHistory, { props: { entries, number: "INV-2026-0004", currency: "USD" } })
     .findAll("li")
     .map((li) => [li.text().replace(li.get(".when").text(), ""), li.get(".when").text(), li.classes().join(" ")]);
 
@@ -100,12 +100,68 @@ describe("what happened to an invoice", () => {
     ]);
   });
 
+  it("says what a payment paid of this invoice, of all it paid, and how it came, in green", () => {
+    // A payment recorded towards two invoices, this one the second.
+    const recorded = (more: Record<string, unknown> = {}, day = 8) =>
+      entry(
+        "payments.recorded",
+        {
+          number: "PAY-2026-0001",
+          currency: "USD",
+          amount: 150000,
+          method: "check",
+          reference: "3134",
+          invoices: [
+            { number: "INV-2026-0003", amount: 100000 },
+            { number: "INV-2026-0004", amount: 50000 },
+          ],
+          ...more,
+        },
+        day,
+      );
+    expect(
+      said([
+        recorded(),
+        recorded({ method: "transfer", reference: "" }, 7),
+        recorded({ method: "other", reference: "Paid at the front desk" }, 6),
+        recorded({ currency: "CAD" }, 5),
+      ]),
+    ).toEqual([
+      ["Paid $500.00 by Check 3134", "Today, 9:30 AM", "ok"],
+      ["Paid $500.00 by Bank transfer", "Yesterday, 9:30 AM", "ok"],
+      ["Paid $500.00 by Paid at the front desk", "Dec 6, 9:30 AM", "ok"],
+      // The share is in the payment's currency, which is the invoice's.
+      ["Paid CA$500.00 by Check 3134", "Dec 5, 9:30 AM", "ok"],
+    ]);
+    // A payment that says no currency is in the invoice's.
+    const euros = mount(InvoiceHistory, {
+      props: { entries: [recorded({ currency: undefined })], number: "INV-2026-0004", currency: "EUR" },
+    });
+    expect(euros.get("li").text()).toContain("Paid €500.00 by Check 3134");
+  });
+
+  it("says nothing of a payment that lists no share of this invoice it can read", () => {
+    const recorded = (invoices: unknown) =>
+      entry("payments.recorded", { currency: "USD", method: "cash", reference: "", invoices });
+    expect(
+      said([
+        recorded([{ number: "INV-2026-0003", amount: 100000 }]),
+        recorded([{ number: "INV-2026-0004", amount: "50000" }]),
+        recorded([null, "INV-2026-0004", { amount: 50000 }]),
+        recorded({ number: "INV-2026-0004", amount: 50000 }),
+        recorded(undefined),
+        recorded([{ number: "INV-2026-0004", amount: 50000 }]),
+      ]).map(([words]) => words),
+    ).toEqual(["Paid $500.00 by Cash"]);
+  });
+
   it("leaves out changes to the draft, what is not about the invoice, and what it has no words for", () => {
     expect(
       said([
         entry("invoices.draft_changed"),
         entry("customers.changed"),
         entry("invoices.toMore"),
+        entry("invoices.payment"),
         entry("invoices.paid"),
         entry("invoices"),
         entry("invoices.draft_made"),

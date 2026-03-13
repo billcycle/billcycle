@@ -64,7 +64,7 @@ func byLocation() *rules {
 		Taxes: settings.Taxes{By: "location", Prices: "before_tax", Rounding: "total", ShowRates: true},
 		Invoicing: settings.Invoicing{
 			InvoiceFormat: "INV-{year}-{number}", InvoiceDigits: 4, RestartEachYear: true, PaymentTerms: 30,
-			InvoiceNote: "Thank you for your business.",
+			InvoiceNote: "Thank you for your business.", PaymentFormat: "PAY-{year}-{number}", PaymentDigits: 4,
 		},
 	}}
 }

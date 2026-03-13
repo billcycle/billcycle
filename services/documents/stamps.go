@@ -44,7 +44,7 @@ type art struct {
 // test), by the state each stamps.
 func loadStamps(files fs.FS) (map[string]art, error) {
 	out := map[string]art{}
-	for _, state := range []string{"due", "overdue"} {
+	for _, state := range []string{"due", "overdue", "paid"} {
 		b, err := fs.ReadFile(files, "stamps/"+state+".png")
 		if err != nil {
 			return nil, fmt.Errorf("read the %s stamp: %w", state, err)

@@ -36,6 +36,7 @@ const (
 	StatusDraft   = models.InvoiceDraft
 	StatusDue     = models.InvoiceDue
 	StatusOverdue = models.InvoiceOverdue
+	StatusPaid    = models.InvoicePaid
 	StatusVoid    = models.InvoiceVoid
 )
 
@@ -78,10 +79,10 @@ type Listed struct {
 // options.
 func (s *Service) List(ctx context.Context, o ListOptions) ([]Listed, int64, error) {
 	switch o.Status {
-	case "", StatusDraft, StatusDue, StatusOverdue, StatusVoid:
+	case "", StatusDraft, StatusDue, StatusOverdue, StatusPaid, StatusVoid:
 	default:
-		return nil, 0, apierr.Validation("There is no status %q: it is draft, due, overdue or void, or left out for every invoice.",
-			o.Status).WithDetails(map[string]any{"field": "status"})
+		return nil, 0, apierr.Validation("There is no status %q: it is draft, due, overdue, paid or void, or left out for "+
+			"every invoice.", o.Status).WithDetails(map[string]any{"field": "status"})
 	}
 	q, err := s.filtered(ctx, o)
 	if err != nil {
@@ -286,7 +287,7 @@ func (s *Service) ofStatus(q *gorm.DB, status string) *gorm.DB {
 // are dated this year whatever the filters, which the page says under its
 // title.
 type Counts struct {
-	All, Draft, Due, Overdue, Void, ThisYear int64
+	All, Draft, Due, Overdue, Paid, Void, ThisYear int64
 }
 
 // Counts counts the invoices for the tabs of a list with options o, whose
@@ -303,7 +304,7 @@ func (s *Service) Counts(ctx context.Context, o ListOptions) (Counts, error) {
 	for _, tab := range []struct {
 		status string
 		n      *int64
-	}{{StatusDraft, &c.Draft}, {StatusDue, &c.Due}, {StatusOverdue, &c.Overdue}, {StatusVoid, &c.Void}} {
+	}{{StatusDraft, &c.Draft}, {StatusDue, &c.Due}, {StatusOverdue, &c.Overdue}, {StatusPaid, &c.Paid}, {StatusVoid, &c.Void}} {
 		if err := s.ofStatus(q, tab.status).Count(tab.n).Error; err != nil {
 			return Counts{}, fmt.Errorf("count the %s invoices: %w", tab.status, err)
 		}
@@ -322,6 +323,10 @@ type Owed struct {
 	Total    int64
 }
 
+// leftToPay is what an open invoice is owed, as the column it is read into:
+// its total, less what payments have paid of it.
+const leftToPay = "total - amount_paid AS total"
+
 // OverdueSum is what is overdue, however long ago it was dated: how many
 // invoices, which the rail counts beside Invoices, and what they come to in
 // each currency they are owed in, by its code, which the Overdue tab's notice
@@ -337,7 +342,7 @@ type OverdueSum struct {
 func (s *Service) Overdue(ctx context.Context) (OverdueSum, error) {
 	var rows []Owed
 	if err := s.ofStatus(s.db.WithContext(ctx).Model(&models.Invoice{}), StatusOverdue).
-		Select("currency", "total").Order("currency").Find(&rows).Error; err != nil {
+		Select("currency", leftToPay).Order("currency").Find(&rows).Error; err != nil {
 		return OverdueSum{}, fmt.Errorf("find the overdue invoices: %w", err)
 	}
 	out := OverdueSum{Count: int64(len(rows)), Totals: []Owed{}}
@@ -358,7 +363,7 @@ func (s *Service) Overdue(ctx context.Context) (OverdueSum, error) {
 func (s *Service) Outstanding(ctx context.Context) ([]Owed, error) {
 	var rows []Owed
 	if err := s.db.WithContext(ctx).Model(&models.Invoice{}).Where("status = ?", models.InvoiceDue).
-		Select("currency", "total").Find(&rows).Error; err != nil {
+		Select("currency", leftToPay).Find(&rows).Error; err != nil {
 		return nil, fmt.Errorf("find the invoices owed: %w", err)
 	}
 	sums := map[string]int64{}

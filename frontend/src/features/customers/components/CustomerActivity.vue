@@ -4,6 +4,7 @@ import { I18nT, useI18n } from "vue-i18n";
 
 import { entryTone } from "@/features/activity/composables/useEntryWords";
 import type { Entry } from "@/features/customers/api";
+import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import { dayAndTime, wallTime } from "@/utils/dates";
 import { money } from "@/utils/money";
 import { startSentence } from "@/utils/words";
@@ -12,9 +13,11 @@ import { startSentence } from "@/utils/words";
 // staff or BillCycle itself and plainly for the customer, and what they did, with a dot coloured as every timeline of
 // entries colours it (entryTone). A draft invoice is said by what it comes to, and a sent one by its number; each by
 // what it is for when it says. A send later is said by when it goes, as a day and a time where the business is; an
-// invitation or a sign-in link by the address it went to.
+// invitation or a sign-in link by the address it went to; a payment by its number, what it came to and how it came, as
+// Activity says it.
 defineProps<{ entries: Entry[] }>();
 const { t, te, locale } = useI18n();
+const payment = usePaymentWords();
 
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
 
@@ -30,6 +33,15 @@ function total(e: Entry): string {
   const [amount, currency] = [e.details.total, text(e.details.currency)];
   return typeof amount === "number" && /^[A-Z]{3}$/.test(currency) ? money(amount, currency, locale.value) : "";
 }
+
+// amount is what a payment came to, in its currency, as the entry recorded it.
+function amount(e: Entry): string {
+  const [minor, currency] = [e.details.amount, text(e.details.currency)];
+  return typeof minor === "number" && /^[A-Z]{3}$/.test(currency) ? money(minor, currency, locale.value) : "";
+}
+
+// how is how a payment came, as a list names it: "Check 3134".
+const how = (e: Entry): string => payment.method(text(e.details.method), text(e.details.reference));
 
 // when is when a send later goes, as the entry recorded it: "Wed, Dec 9, 8:00 AM".
 function when(e: Entry): string {
@@ -49,6 +61,8 @@ function keypath(e: Entry): string {
     key = text(e.details.title) && te(titled) ? titled : `customers.entries.invoices.${verb}`;
   } else if (area === "portal") {
     key = `customers.entries.portal.${verb}`;
+  } else if (area === "payments") {
+    key = `customers.entries.payments.${verb}`;
   }
   return verb && te(key) ? key : "customers.entries.other";
 }
@@ -69,6 +83,8 @@ function keypath(e: Entry): string {
         <template #number>{{ text(e.details.number) }}</template>
         <template #when>{{ when(e) }}</template>
         <template #to>{{ text(e.details.to) }}</template>
+        <template #amount>{{ amount(e) }}</template>
+        <template #how>{{ how(e) }}</template>
         <template #action>{{ e.action }}</template>
       </I18nT>
       <span class="when">{{ startSentence(dayAndTime(e.occurred_at)) }}</span>

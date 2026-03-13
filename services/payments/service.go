@@ -1,0 +1,99 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Package payments keeps the money that comes in from customers, and what it
+// paid.
+//
+// A payment is shared between a customer's open invoices: each share is a
+// row of its own (models.PaymentAllocation), and each invoice it goes to has
+// its paid amount raised by the share in the same transaction, so that what
+// an invoice is owed, its total less what it was paid, never disagrees with
+// the payments that paid it. An invoice paid in full is paid, and owed
+// nothing.
+//
+// Staff record the payments that come some other way than through a payment
+// provider: a check, a bank transfer, cash. Each takes the next number from a
+// count of its own, in the transaction that records it, and its receipt
+// shares the number.
+//
+// Who may do what is the route groups' to say (api/v1/routes.go); the
+// service takes who did it, for the trail.
+package payments
+
+import (
+	"context"
+	"log/slog"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/db"
+	"github.com/billcycle/billcycle/services/counters"
+	"github.com/billcycle/billcycle/services/settings"
+)
+
+// ActionRecorded is a payment recorded by staff, about the payment and
+// concerning its customer, whose page lists it, and the invoices it paid,
+// whose pages list it among what happened to them.
+const ActionRecorded = "payments.recorded"
+
+// Settings is where the service reads where the business is, whose time
+// zone says what day it is.
+type Settings interface {
+	Current() settings.Values
+}
+
+// Counters give a payment its number, and say which the next would be given
+// (services/counters).
+type Counters interface {
+	Issue(ctx context.Context, tx *gorm.DB, name string) (counters.Number, error)
+	NextNumber(ctx context.Context, name string) (string, error)
+}
+
+// Options configure the service.
+type Options struct {
+	// Now is the clock; nil means db.Now, the time in UTC.
+	Now func() time.Time
+}
+
+// Service keeps the payments.
+type Service struct {
+	db       *gorm.DB
+	settings Settings
+	counters Counters
+	now      func() time.Time
+	log      *slog.Logger
+}
+
+// New returns the service.
+func New(gdb *gorm.DB, st Settings, cs Counters, opts Options, log *slog.Logger) *Service {
+	now := opts.Now
+	if now == nil {
+		now = db.Now
+	}
+	return &Service{db: gdb, settings: st, counters: cs, now: now, log: log.With("component", "payments")}
+}
+
+// Today is the date it is now where the business is, as 2006-01-02: the day
+// a payment is received on unless another is chosen.
+func (s *Service) Today() string { return s.now().In(s.zone()).Format(time.DateOnly) }
+
+// zone is where the business is, as Settings › General says; UTC when it
+// names no zone this server knows.
+func (s *Service) zone() *time.Location {
+	loc, err := time.LoadLocation(s.settings.Current().General.TimeZone)
+	if err != nil {
+		return time.UTC
+	}
+	return loc
+}

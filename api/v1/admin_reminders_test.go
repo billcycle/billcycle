@@ -182,6 +182,16 @@ func TestRemindingEveryOverdueThroughTheAPI(t *testing.T) {
 	if q := a.remindersQueued(); !slices.Equal(q, []string{"overdue"}) {
 		t.Fatalf("queued %q", q)
 	}
+
+	// With no reminders after the due date, it says so with an empty list,
+	// never a null the page would have to look out for.
+	expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/late-fees", cookie: sam,
+		body: map[string]any{"remind_after": ""}}), http.StatusOK, "")
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/invoices/overdue", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := rec.Body.String(); got != `{"count":1,"totals":[{"currency":"USD","total":227412}],"remind_after":[]}` {
+		t.Fatalf("overdue with no reminders after: %s", got)
+	}
 }
 
 // Billing sends reminders, as they send invoices; a Viewer and Staff do not,

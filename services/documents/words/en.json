@@ -19,6 +19,8 @@
     "total": "Total",
     "balanceDue": "Balance due",
     "balance": "Balance",
+    "paid": "Paid",
+    "paidInFull": "Paid in full on {date}. Thank you.",
     "paying": "Paying",
     "void": "Void",
     "voidNote": "Nothing is owed on this invoice.",
@@ -46,6 +48,7 @@
     "balance": "Balance",
     "opening": "Opening balance",
     "invoice": "Invoice {number}",
+    "payment": "Payment, thank you",
     "openingOn": "Opening balance, {date}",
     "invoicesAndFees": "Invoices and fees",
     "paymentsTotal": "Payments",
@@ -60,7 +63,14 @@
   "statuses": {
     "due": "Due",
     "overdue": "Overdue",
+    "paid": "Paid",
     "void": "Void"
+  },
+  "methods": {
+    "check": "Check",
+    "transfer": "Bank transfer",
+    "cash": "Cash",
+    "other": "Other"
   },
   "terms": {
     "now": "Due on receipt",

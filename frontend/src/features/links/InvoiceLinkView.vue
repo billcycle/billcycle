@@ -17,7 +17,11 @@ import { daysApart, localDay, longDay } from "@/utils/dates";
 // What View invoice in an email opens, at /i/{token}, without signing in, as the drawing's: under the bar, the invoice
 // as it was sent, stamped with where it stands, and beside it what is owed and by when, and that the link opens this
 // invoice alone, so it is safe to forward, with the way to sign in to the account. Download PDF saves it as its PDF
-// prints, void or not. A void invoice is owed nothing, and says so. On a phone the box comes first.
+// prints, void or not. A void invoice is owed nothing, and says so. One payments have paid some of is owed what is
+// left. One paid in full has the drawing's paid box in place of what is owed: stamped Paid, with thanks, what it came to
+// and the day it was paid, and Download invoice (the drawing's receipt joins with receipts). Nothing is left to pay, so
+// the box no longer says the link is safe to forward to whoever pays; the bar's Sign in still leads to the account. On a
+// phone the box comes first.
 //
 // A link that has run out (links last 90 days) is the drawing's expired page instead: which invoice it opened and when
 // it stopped, and Email me a new link, which sends a fresh one to the address this one was sent to, masked; a link staff
@@ -123,23 +127,45 @@ const renewing = useAction(async () => {
           <div class="d-grid gap-3">
             <div class="card">
               <div class="card-body">
-                <div class="bc-label">{{ label }}</div>
-                <div class="bc-figure">{{ amount(opened.status === "void" ? 0 : opened.total) }}</div>
-                <p class="small mt-1" :class="late ? 'text-danger fw-semibold' : 'text-body-secondary'">{{ line }}</p>
-                <div class="d-grid gap-2">
-                  <a :href="linkPDF(token)" class="btn btn-outline-secondary d-inline-flex align-items-center gap-2">
-                    <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i>{{ t("links.pdf") }}
-                  </a>
+                <div v-if="opened.status === 'paid'" class="text-center py-2">
+                  <span class="bc-stamp" data-status="paid" style="font-size: 1.5rem">{{ t("links.paidStamp") }}</span>
+                  <h2 class="h5 mt-3">{{ t("links.paidThanks") }}</h2>
+                  <p class="text-body-secondary small">
+                    {{
+                      t("links.paidLine", {
+                        amount: amount(opened.total),
+                        date: opened.paid_on ? longDay(opened.paid_on) : "",
+                      })
+                    }}
+                  </p>
+                  <div class="d-grid gap-2">
+                    <a
+                      :href="linkPDF(token)"
+                      class="btn btn-outline-secondary d-inline-flex align-items-center justify-content-center gap-2"
+                    >
+                      <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i>{{ t("links.paidPdf") }}
+                    </a>
+                  </div>
                 </div>
-                <hr />
-                <p class="small text-body-secondary mb-0">
-                  <i class="bi bi-shield-check" aria-hidden="true"></i> {{ t("links.safe") }}
-                  <I18nT keypath="links.account" scope="global">
-                    <template #signIn>
-                      <RouterLink :to="{ name: 'portal-signin' }">{{ t("links.accountSignIn") }}</RouterLink>
-                    </template>
-                  </I18nT>
-                </p>
+                <template v-else>
+                  <div class="bc-label">{{ label }}</div>
+                  <div class="bc-figure">{{ amount(opened.balance) }}</div>
+                  <p class="small mt-1" :class="late ? 'text-danger fw-semibold' : 'text-body-secondary'">{{ line }}</p>
+                  <div class="d-grid gap-2">
+                    <a :href="linkPDF(token)" class="btn btn-outline-secondary d-inline-flex align-items-center gap-2">
+                      <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i>{{ t("links.pdf") }}
+                    </a>
+                  </div>
+                  <hr />
+                  <p class="small text-body-secondary mb-0">
+                    <i class="bi bi-shield-check" aria-hidden="true"></i> {{ t("links.safe") }}
+                    <I18nT keypath="links.account" scope="global">
+                      <template #signIn>
+                        <RouterLink :to="{ name: 'portal-signin' }">{{ t("links.accountSignIn") }}</RouterLink>
+                      </template>
+                    </I18nT>
+                  </p>
+                </template>
               </div>
             </div>
           </div>

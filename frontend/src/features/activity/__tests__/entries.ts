@@ -15,6 +15,7 @@ const AREAS: Record<string, Area> = {
   customers: "customers",
   products: "products",
   invoices: "invoices",
+  payments: "payments",
 };
 
 // entry is an entry by Sam Ortiz, an Admin, at 2:05 PM on Dec 7 from 198.51.100.17, with what more says.

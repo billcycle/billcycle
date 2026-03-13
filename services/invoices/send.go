@@ -267,8 +267,11 @@ func (s *Service) SendAgain(ctx context.Context, by audit.Actor, number string, 
 		if err != nil {
 			return err
 		}
-		if inv.Status == models.InvoiceVoid {
+		switch inv.Status {
+		case models.InvoiceVoid:
 			return apierr.Conflict("%s is void, so it is not sent again.", number)
+		case models.InvoicePaid:
+			return apierr.Conflict("%s is paid, so it is not sent again.", number)
 		}
 		var c models.Customer
 		if err := tx.WithContext(ctx).Take(&c, inv.CustomerID).Error; err != nil {
@@ -411,7 +414,8 @@ func invoiceMessage(inv models.Invoice, c models.Customer, who mail.Address, par
 }
 
 // emailParams are what the invoice email says of inv, sent to c, which link
-// opens.
+// opens. The amount is what is left to pay of it: its total, until a payment
+// has paid some.
 func emailParams(inv models.Invoice, c models.Customer, format, link string) map[string]any {
 	number := ""
 	if inv.Number != nil {
@@ -420,7 +424,7 @@ func emailParams(inv models.Invoice, c models.Customer, format, link string) map
 	return map[string]any{
 		"customer": c.Name, "first": utils.FirstName(c.Contact), "number": number, "title": inv.Title,
 		"issued": utils.WriteDay(format, inv.IssuedOn), "due": utils.WriteDay(format, inv.DueOn),
-		"due_long": utils.LongDay(inv.DueOn), "amount": utils.Money(inv.Total, inv.Currency), "link": link,
+		"due_long": utils.LongDay(inv.DueOn), "amount": utils.Money(inv.Total-inv.AmountPaid, inv.Currency), "link": link,
 	}
 }
 

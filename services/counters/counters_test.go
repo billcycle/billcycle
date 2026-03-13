@@ -31,11 +31,11 @@ import (
 	"github.com/billcycle/billcycle/testsupport"
 )
 
-// Invoices are the one kind of document numbered, and the list is the
-// caller's to keep.
+// Invoices and payments are the kinds of document numbered, in that order,
+// and the list is the caller's to keep.
 func TestKinds(t *testing.T) {
 	got := counters.Kinds()
-	if !slices.Equal(got, []string{models.CounterInvoice}) {
+	if !slices.Equal(got, []string{models.CounterInvoice, models.CounterPayment}) {
 		t.Fatalf("Kinds = %v", got)
 	}
 	got[0] = "quote"
@@ -83,7 +83,7 @@ func TestTheClockIsTheServersWhenNoneIsGiven(t *testing.T) {
 	before := time.Now().In(zone).Year()
 	cs, err := svc.Counts(t.Context())
 	after := time.Now().In(zone).Year()
-	if err != nil || len(cs) != 1 || (cs[0].Year != before && cs[0].Year != after) {
+	if err != nil || len(cs) != 2 || (cs[0].Year != before && cs[0].Year != after) {
 		t.Errorf("counts = %+v, %v, want this year's", cs, err)
 	}
 }

@@ -21,6 +21,8 @@
 package invoices
 
 import (
+	"time"
+
 	"github.com/billcycle/billcycle/api/v1/sheet"
 	invsvc "github.com/billcycle/billcycle/services/invoices"
 )
@@ -42,6 +44,6 @@ type invoiceResponse struct {
 	SentOn string `json:"sent_on"`
 }
 
-func newInvoiceResponse(p *invsvc.PortalInvoice, today string) invoiceResponse {
-	return invoiceResponse{Invoice: sheet.NewInvoice(&p.Opened, today), SentOn: p.SentOn}
+func newInvoiceResponse(p *invsvc.PortalInvoice, today string, zone *time.Location) invoiceResponse {
+	return invoiceResponse{Invoice: sheet.NewInvoice(&p.Opened, today, zone), SentOn: p.SentOn}
 }
