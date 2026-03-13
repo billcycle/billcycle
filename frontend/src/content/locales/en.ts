@@ -735,6 +735,7 @@ export const en = {
     noSubscriptions: "No subscriptions yet",
     billed: "Billed and collected",
     billedEmpty: "Invoices you send, and the ones subscriptions send for you, show here with what they bring in.",
+    recordPayment: "Record payment",
     newInvoice: "New invoice",
     attention: "Needs attention",
     attentionNone: "Nothing needs you",
@@ -745,13 +746,16 @@ export const en = {
     overdueSub: "{invoices}, oldest {days}",
     invoices: "{n} invoices | {n} invoice | {n} invoices",
     days: "{n} days | {n} day | {n} days",
+    // Under what was collected over the last 30 days: "34 payments".
+    payments: "No payments | {n} payment | {n} payments",
     plus: "+ {amount}",
-    // What each month of this year billed: "2026, by month · December so far", with "In US dollars" while anything is
-    // owed or was billed in another currency, which the figures leave out.
-    billedCard: "Billed",
+    // What each month of this year billed and collected: "2026, by month · December so far", with "In US dollars" while
+    // anything is owed, was billed or came in in another currency, which the figures leave out.
+    billedBars: "Billed",
+    collectedBars: "Collected",
     byMonth: "{year}, by month · {month} so far",
     inCurrency: "In {currency}",
-    billedLabel: "Billed by month, {year}",
+    billedLabel: "Billed and collected by month, {year}",
     // What is owed by how long past its due date: "$61,212.50 in 15 invoices".
     aging: "Outstanding by age",
     agingSub: "{amount} in {invoices}",

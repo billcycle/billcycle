@@ -39,16 +39,19 @@ type homeBody struct {
 	Today   string `json:"today"`
 	Billed  bool   `json:"billed"`
 	Figures struct {
-		Outstanding countedBody   `json:"outstanding"`
-		Overdue     countedBody   `json:"overdue"`
-		OldestDays  int           `json:"oldest_days"`
-		ByMonth     []int64       `json:"by_month"`
-		Aging       []countedBody `json:"aging"`
-		Others      []struct {
+		Outstanding      countedBody   `json:"outstanding"`
+		Overdue          countedBody   `json:"overdue"`
+		OldestDays       int           `json:"oldest_days"`
+		Collected        countedBody   `json:"collected"`
+		ByMonth          []int64       `json:"by_month"`
+		CollectedByMonth []int64       `json:"collected_by_month"`
+		Aging            []countedBody `json:"aging"`
+		Others           []struct {
 			Currency    string `json:"currency"`
 			Outstanding int64  `json:"outstanding"`
 			Overdue     int64  `json:"overdue"`
 			Billed      int64  `json:"billed"`
+			Collected   int64  `json:"collected"`
 		} `json:"others"`
 	} `json:"figures"`
 	Attention struct {
@@ -71,7 +74,7 @@ type homeBody struct {
 	} `json:"attention"`
 }
 
-// countedBody is a sum of invoices and how many there are.
+// countedBody is a sum of invoices or payments and how many there are.
 type countedBody struct {
 	Total int64 `json:"total"`
 	Count int   `json:"count"`
@@ -128,10 +131,10 @@ func TestHome(t *testing.T) {
 	}
 }
 
-// Once an invoice has gone, home adds up what is owed and what was billed
-// this year in the business's currency, any other counted apart, and lists
-// what needs somebody: an invoice far overdue, with the reminders it was
-// sent, and a scheduled send that could not be made.
+// Once an invoice has gone, home adds up what is owed, what was billed this
+// year and what was collected in the business's currency, any other counted
+// apart, and lists what needs somebody: an invoice far overdue, with the
+// reminders it was sent, and a scheduled send that could not be made.
 func TestHomeOnANormalDay(t *testing.T) {
 	a := newAPI(t, "http://localhost:8080")
 	sam := billing(t, a)
@@ -147,7 +150,7 @@ func TestHomeOnANormalDay(t *testing.T) {
 	// the lists are empty rather than missing.
 	h := home()
 	if f := h.Figures; h.Billed || h.Today != today.Format(time.DateOnly) || f.Outstanding != (countedBody{}) ||
-		len(f.ByMonth) != 12 || len(f.Aging) != 5 || f.Others == nil ||
+		len(f.ByMonth) != 12 || len(f.CollectedByMonth) != 12 || len(f.Aging) != 5 || f.Others == nil ||
 		h.Attention.Overdue == nil || h.Attention.NotSent == nil {
 		t.Fatalf("before anything is sent: %+v", h)
 	}
@@ -181,15 +184,22 @@ func TestHomeOnANormalDay(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// A check towards the invoice not yet due, which is what was collected,
+	// and leaves the rest of that invoice owed.
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/payments", cookie: sam,
+		body: checkBody(5000, due.Number, 5000)}), http.StatusCreated, "")
+
 	h = home()
 	f := h.Figures
-	byMonth := make([]int64, 12)
-	byMonth[today.Month()-1] = due.Total + late.Total
-	if !h.Billed || f.Outstanding != (countedBody{due.Total + late.Total, 2}) || f.Overdue != (countedBody{late.Total, 1}) ||
-		f.OldestDays != 45 || !slices.Equal(f.ByMonth, byMonth) ||
-		!slices.Equal(f.Aging, []countedBody{{due.Total, 1}, {}, {late.Total, 1}, {}, {}}) ||
+	byMonth, collectedByMonth := make([]int64, 12), make([]int64, 12)
+	byMonth[today.Month()-1], collectedByMonth[today.Month()-1] = due.Total+late.Total, 5000
+	owed := due.Total - 5000
+	if !h.Billed || f.Outstanding != (countedBody{owed + late.Total, 2}) || f.Overdue != (countedBody{late.Total, 1}) ||
+		f.OldestDays != 45 || f.Collected != (countedBody{5000, 1}) || !slices.Equal(f.ByMonth, byMonth) ||
+		!slices.Equal(f.CollectedByMonth, collectedByMonth) ||
+		!slices.Equal(f.Aging, []countedBody{{owed, 1}, {}, {late.Total, 1}, {}, {}}) ||
 		len(f.Others) != 1 || f.Others[0].Currency != "CAD" || f.Others[0].Outstanding != cad.Total ||
-		f.Others[0].Overdue != 0 || f.Others[0].Billed != cad.Total {
+		f.Others[0].Overdue != 0 || f.Others[0].Billed != cad.Total || f.Others[0].Collected != 0 {
 		t.Fatalf("figures: %+v", f)
 	}
 	kestrel := namedBody{Slug: "kestrel-law", Name: "Kestrel Law"}
@@ -229,6 +239,7 @@ func TestHomeWhenTheDatabaseFails(t *testing.T) {
 		{"whether an invoice was sent", testsupport.Fault{Op: testsupport.Query, Table: "invoices"}},
 		{"the invoices owed", testsupport.Fault{Op: testsupport.Row, Table: "invoices"}},
 		{"the invoices billed", testsupport.Fault{Op: testsupport.Row, Table: "invoices", After: 1}},
+		{"the money that came in", testsupport.Fault{Op: testsupport.Row, Table: "payments"}},
 		{"the sends not made", testsupport.Fault{Op: testsupport.Row, Table: "scheduled_sends"}},
 		{"the reminders sent", testsupport.Fault{Op: testsupport.Row, Table: "activity"}},
 	}

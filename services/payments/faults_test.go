@@ -42,6 +42,10 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		_, err := w.svc.Figures(t.Context())
 		return err
 	}
+	received := func(w *world) error {
+		_, err := w.svc.Received(t.Context(), "2026-01-01", "2026-12-31")
+		return err
+	}
 	get := func(w *world) error {
 		_, err := w.svc.Get(t.Context(), "PAY-2026-0001")
 		return err
@@ -82,6 +86,7 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		{"list: the customers", q("customers", 0), list, "find the payments' customers"},
 		{"figures: this year", q("payments", 0), figures, "count this year's payments"},
 		{"figures: the last 30 days", q("payments", 1), figures, "find the last 30 days' payments"},
+		{"received", testsupport.Fault{Op: testsupport.Row, Table: "payments"}, received, "find the money received"},
 		{"get: the payment", q("payments", 0), get, "find the payment"},
 		{"open: the customer", q("customers", 0), open, "find the customer"},
 		{"open: the invoices", q("invoices", 0), open, "find the customer's open invoices"},

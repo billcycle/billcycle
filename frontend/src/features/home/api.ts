@@ -17,29 +17,33 @@ export interface Setup {
   team: number;
 }
 
-// Sum is what some invoices come to, in the currency's minor units, and how many there are (sumResponse).
+// Sum is what some invoices or payments come to, in the currency's minor units, and how many there are (sumResponse).
 export interface Sum {
   total: number;
   count: number;
 }
 
-// Other is what is owed and overdue, and was billed this year, in a currency other than the business's, which the
-// figures leave out rather than convert (otherResponse).
+// Other is what is owed and overdue, was billed this year, and was collected over the last 30 days, in a currency other
+// than the business's, which the figures leave out rather than convert (otherResponse).
 export interface Other {
   currency: string;
   outstanding: number;
   overdue: number;
   billed: number;
+  collected: number;
 }
 
 // Figures are what the page adds up in the business's currency (figuresResponse): what the open invoices come to, and
-// those overdue, with how many days the oldest is late; what each month of this year billed, January first; what is
-// owed by how long past its due date, not yet due first and over 90 days last; and the other currencies, apart.
+// those overdue, with how many days the oldest is late; what payments brought in over the last 30 days; what each month
+// of this year billed and collected, January first; what is owed by how long past its due date, not yet due first and
+// over 90 days last; and the other currencies, apart.
 export interface Figures {
   outstanding: Sum;
   overdue: Sum;
   oldest_days: number;
+  collected: Sum;
   by_month: number[];
+  collected_by_month: number[];
   aging: Sum[];
   others: Other[];
 }

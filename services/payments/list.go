@@ -254,6 +254,27 @@ func (s *Service) Figures(ctx context.Context) (Figures, error) {
 	return out, nil
 }
 
+// Received is a payment's money as figures add it up by the day: the day it
+// came in, and what went to invoices, in its currency.
+type Received struct {
+	ReceivedOn string
+	Currency   string
+	Amount     int64
+}
+
+// Received is the money that came in from from to to, both days as
+// 2006-01-02 and both included, a payment at a time, the earliest first: what
+// admin's home adds up by month and over the last 30 days.
+func (s *Service) Received(ctx context.Context, from, to string) ([]Received, error) {
+	out := []Received{}
+	if err := s.db.WithContext(ctx).Model(&models.Payment{}).Select("received_on", "currency", "amount").
+		Where("status IN ? AND received_on >= ? AND received_on <= ?", collected, from, to).
+		Order("received_on").Order("id").Scan(&out).Error; err != nil {
+		return nil, fmt.Errorf("find the money received: %w", err)
+	}
+	return out, nil
+}
+
 // inOrder is sums in each currency, first's first and the rest by code.
 // first is there even at nothing, so that the figure always has an amount
 // to show, in the business's own currency.

@@ -26,12 +26,13 @@ import { money } from "@/utils/money";
 // invoices; the drawing's import beside it joins with importing.
 //
 // Once an invoice has gone out it is a normal day, as the drawing's is: a hello to whoever is signed in, with the date
-// where the business is under it, and New invoice for the roles that write invoices (Record payment joins with
-// payments). Then the four figures, each opening the list it counts: what the open invoices come to, and those overdue,
-// in red while any are; and what was collected and what recurs, at nothing until payments and subscriptions, which
-// open nothing until then. Under them, what each month of the year billed beside what is owed by age, and what needs
-// somebody beside the latest on Activity, for a role that may read it; without it Needs attention takes the row. Next
-// runs join with subscriptions. The setup list stays on a normal day while a step is left, as on the first.
+// where the business is under it, Record payment for the roles that record payments and New invoice for those that
+// write invoices. Then the four figures, each opening the list it counts: what the open invoices come to, and those
+// overdue, in red while any are; what payments brought in over the last 30 days, opening Payments; and what recurs, at
+// nothing until subscriptions, opening nothing until then. Under them, what each month of the year billed and collected
+// beside what is owed by age, and what needs somebody beside the latest on Activity, for a role that may read it;
+// without it Needs attention takes the row. Next runs join with subscriptions. The setup list stays on a normal day
+// while a step is left, as on the first.
 const { t, locale } = useI18n();
 const session = useAdminSessionStore();
 const home = useLoad(getHome);
@@ -125,7 +126,14 @@ const tiles = computed<Tile[]>(() => {
       to: { name: "admin-invoices", query: { status: "overdue" } },
       extra: others((o) => o.overdue),
     },
-    { label: t("home.collected"), value: nothing, sub: t("home.noPayments"), icon: "cash-coin" },
+    {
+      label: t("home.collected"),
+      value: say(f.collected.total),
+      sub: t("home.payments", f.collected.count),
+      icon: "cash-coin",
+      to: { name: "admin-payments" },
+      extra: others((o) => o.collected),
+    },
     { label: t("home.recurring"), value: nothing, sub: t("home.noSubscriptions"), icon: "arrow-repeat" },
   ];
 });
@@ -133,8 +141,19 @@ const tiles = computed<Tile[]>(() => {
 
 <template>
   <PageHead v-if="home.data.value || home.error.value" :title="heading" :sub="sub">
-    <template v-if="billed && session.can('documents.write')" #actions>
-      <RouterLink :to="{ name: 'admin-invoice-new' }" class="btn btn-primary d-inline-flex align-items-center gap-2">
+    <template v-if="billed && (session.can('payments.record') || session.can('documents.write'))" #actions>
+      <RouterLink
+        v-if="session.can('payments.record')"
+        :to="{ name: 'admin-payment-new' }"
+        class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
+      >
+        <i class="bi bi-cash-coin" aria-hidden="true"></i>{{ t("home.recordPayment") }}
+      </RouterLink>
+      <RouterLink
+        v-if="session.can('documents.write')"
+        :to="{ name: 'admin-invoice-new' }"
+        class="btn btn-primary d-inline-flex align-items-center gap-2"
+      >
         <i class="bi bi-plus-lg" aria-hidden="true"></i>{{ t("home.newInvoice") }}
       </RouterLink>
     </template>

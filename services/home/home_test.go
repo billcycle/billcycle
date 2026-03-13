@@ -25,6 +25,7 @@ import (
 
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/invoices"
+	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/settings"
 )
 
@@ -109,6 +110,22 @@ func (b *books) NotSent(context.Context) ([]invoices.NotSent, error) {
 	return b.notSent, nil
 }
 
+// till is the money that came in as home reads it, the read failing while
+// fail is set. from and to are the period it was read for.
+type till struct {
+	came     []payments.Received
+	fail     bool
+	from, to string
+}
+
+func (c *till) Received(_ context.Context, from, to string) ([]payments.Received, error) {
+	c.from, c.to = from, to
+	if c.fail {
+		return nil, errBroken
+	}
+	return c.came, nil
+}
+
 // business is Fjord Works's General settings, Sending mail left to them.
 func business() settings.Values {
 	var v settings.Values
@@ -146,7 +163,7 @@ func TestHome(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			v := tt.settings()
-			got, err := New(current(v), tt.mail, tt.team, &books{today: "2026-12-09"}).Home(t.Context())
+			got, err := New(current(v), tt.mail, tt.team, &books{today: "2026-12-09"}, &till{}).Home(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -203,22 +220,37 @@ func TestHomeOnANormalDay(t *testing.T) {
 			InvoiceID: 9, Customer: "Kestrel Law", Slug: "kestrel-law", Problem: "Kestrel Law is archived.", FailedAt: failedAt,
 		}},
 	}
-	got, err := New(current(business()), mailer{tested: true}, team{}, b).Home(t.Context())
+	c := &till{came: []payments.Received{
+		{ReceivedOn: "2026-02-14", Currency: "USD", Amount: 700},  // this year, long ago
+		{ReceivedOn: "2026-03-01", Currency: "CAD", Amount: 300},  // in Canadian dollars, long ago
+		{ReceivedOn: "2026-04-05", Currency: "GBP", Amount: 200},  // in pounds, which nothing else is in, long ago
+		{ReceivedOn: "2026-11-09", Currency: "USD", Amount: 800},  // the day before the last 30
+		{ReceivedOn: "2026-11-10", Currency: "USD", Amount: 900},  // the first of them
+		{ReceivedOn: "2026-12-01", Currency: "CAD", Amount: 600},  // in Canadian dollars
+		{ReceivedOn: "2026-12-09", Currency: "USD", Amount: 1100}, // today
+	}}
+	got, err := New(current(business()), mailer{tested: true}, team{}, b, c).Home(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !got.Billed || b.from != "2026-01-01" || b.to != "2026-12-31" {
 		t.Fatalf("billed %v, read from %s to %s", got.Billed, b.from, b.to)
 	}
+	if c.from != "2026-01-01" || c.to != "2026-12-09" {
+		t.Fatalf("payments read from %s to %s", c.from, c.to)
+	}
 	want := Figures{
-		Outstanding: Sum{240000, 5},
-		Overdue:     Sum{210000, 4},
-		OldestDays:  130,
-		ByMonth:     [12]int64{0: 1000, 2: 5000, 11: 4000},
-		Aging:       [5]Sum{{30000, 1}, {20000, 1}, {50000, 1}, {40000, 1}, {100000, 1}},
+		Outstanding:      Sum{240000, 5},
+		Overdue:          Sum{210000, 4},
+		OldestDays:       130,
+		Collected:        Sum{2000, 2},
+		ByMonth:          [12]int64{0: 1000, 2: 5000, 11: 4000},
+		CollectedByMonth: [12]int64{1: 700, 10: 1700, 11: 1100},
+		Aging:            [5]Sum{{30000, 1}, {20000, 1}, {50000, 1}, {40000, 1}, {100000, 1}},
 		Others: []Other{
-			{Currency: "CAD", Outstanding: 80000, Overdue: 70000, Billed: 5000},
+			{Currency: "CAD", Outstanding: 80000, Overdue: 70000, Billed: 5000, Collected: 600},
 			{Currency: "EUR", Outstanding: 5000},
+			{Currency: "GBP"},
 		},
 	}
 	if !reflect.DeepEqual(got.Figures, want) {
@@ -238,6 +270,25 @@ func TestHomeOnANormalDay(t *testing.T) {
 	}
 }
 
+// In January the last 30 days began last year: what came in then is
+// collected lately, but in no month of this year's.
+func TestHomeInJanuary(t *testing.T) {
+	c := &till{came: []payments.Received{
+		{ReceivedOn: "2025-12-20", Currency: "USD", Amount: 500},
+		{ReceivedOn: "2026-01-02", Currency: "USD", Amount: 300},
+	}}
+	got, err := New(current(business()), mailer{}, team{}, &books{today: "2026-01-15", sent: true}, c).Home(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.from != "2025-12-17" || c.to != "2026-01-15" {
+		t.Fatalf("payments read from %s to %s", c.from, c.to)
+	}
+	if f := got.Figures; f.Collected != (Sum{800, 2}) || f.CollectedByMonth != ([12]int64{0: 300}) {
+		t.Fatalf("collected %+v, by month %v", f.Collected, f.CollectedByMonth)
+	}
+}
+
 // Five invoices far overdue are listed, the longest overdue first, and the
 // rest are counted; only those listed have their reminders counted.
 func TestHomeListsFiveFarOverdue(t *testing.T) {
@@ -245,7 +296,7 @@ func TestHomeListsFiveFarOverdue(t *testing.T) {
 	for n := range uint64(7) {
 		b.owing = append(b.owing, owed(n+1, "USD", 10000, fmt.Sprintf("2026-10-%02d", n+1)))
 	}
-	got, err := New(current(business()), mailer{}, team{}, b).Home(t.Context())
+	got, err := New(current(business()), mailer{}, team{}, b, &till{}).Home(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -266,26 +317,35 @@ func TestHomeWhenAQuestionCannotBeAnswered(t *testing.T) {
 		mail  Mailer
 		team  Team
 		books *books
+		till  *till
 		want  string
 	}{
-		{"how the last test of mail went", mailer{err: errBroken}, team{}, &books{}, ""},
-		{"who is on the team", mailer{tested: true}, unreadable{err: errBroken}, &books{}, ""},
-		{"whether anything was billed", mailer{}, team{}, billed("sent"), ""},
-		{"what is owed", mailer{}, team{}, billed("owing"), ""},
-		{"what was billed", mailer{}, team{}, billed("billed"), ""},
-		{"the sends not made", mailer{}, team{}, billed("not sent"), ""},
-		{"the reminders", mailer{}, team{}, billed("reminded"), ""},
-		{"today, which is no day", mailer{}, team{}, &books{today: "soon", sent: true}, "read today's date"},
+		{"how the last test of mail went", mailer{err: errBroken}, team{}, &books{}, nil, ""},
+		{"who is on the team", mailer{tested: true}, unreadable{err: errBroken}, &books{}, nil, ""},
+		{"whether anything was billed", mailer{}, team{}, billed("sent"), nil, ""},
+		{"what is owed", mailer{}, team{}, billed("owing"), nil, ""},
+		{"what was billed", mailer{}, team{}, billed("billed"), nil, ""},
+		{"the sends not made", mailer{}, team{}, billed("not sent"), nil, ""},
+		{"the reminders", mailer{}, team{}, billed("reminded"), nil, ""},
+		{"today, which is no day", mailer{}, team{}, &books{today: "soon", sent: true}, nil, "read today's date"},
 		{"a due date that is no day", mailer{}, team{}, &books{
 			today: "2026-12-09", sent: true, owing: []invoices.Owing{owed(1, "USD", 1000, "soon")},
-		}, "read INV-2026-0001's due date"},
+		}, nil, "read INV-2026-0001's due date"},
+		{"the money that came in", mailer{}, team{}, billed(""), &till{fail: true}, ""},
+		{"a day a payment came in that is no day", mailer{}, team{}, billed(""), &till{
+			came: []payments.Received{{ReceivedOn: "soon", Currency: "USD"}},
+		}, "read the day a payment came in"},
 		{"a date billed that is no day", mailer{}, team{}, &books{
 			today: "2026-12-09", sent: true, billed: []invoices.Billed{{IssuedOn: "soon", Currency: "USD"}},
-		}, "read the date of an invoice billed"},
+		}, nil, "read the date of an invoice billed"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := New(current(business()), tt.mail, tt.team, tt.books).Home(t.Context())
+			c := tt.till
+			if c == nil {
+				c = &till{}
+			}
+			got, err := New(current(business()), tt.mail, tt.team, tt.books, c).Home(t.Context())
 			if err == nil || !reflect.DeepEqual(got, Home{}) {
 				t.Fatalf("Home() = %+v, %v; want an error", got, err)
 			}

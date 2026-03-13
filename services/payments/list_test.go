@@ -163,6 +163,33 @@ func TestFigures(t *testing.T) {
 	}
 }
 
+// The money received is every payment that came in between two days, both
+// included, the earliest first, in its own currency, leaving out a failed try
+// and anything outside the days.
+func TestReceived(t *testing.T) {
+	w := ledger(t)
+	failed := models.Payment{
+		Number: "PAY-2026-0099", CustomerID: 1, Status: models.PaymentFailed, Method: "card", Amount: 99900,
+		Currency: "USD", ReceivedOn: "2026-12-02", CreatedAt: now, UpdatedAt: now,
+	}
+	if err := w.db.Create(&failed).Error; err != nil {
+		t.Fatal(err)
+	}
+	got, err := w.svc.Received(t.Context(), "2026-11-20", "2026-12-06")
+	want := []payments.Received{
+		{ReceivedOn: "2026-11-20", Currency: "USD", Amount: 145000},
+		{ReceivedOn: "2026-12-01", Currency: "EUR", Amount: 33300},
+		{ReceivedOn: "2026-12-06", Currency: "USD", Amount: 147500},
+	}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("received = %+v, %v; want %+v", got, err, want)
+	}
+	none, err := w.svc.Received(t.Context(), "2027-01-01", "2027-01-31")
+	if err != nil || none == nil || len(none) != 0 {
+		t.Errorf("received in a month with nothing = %#v, %v; want an empty list", none, err)
+	}
+}
+
 // A payment's page has its customer, what it paid, and its trail; a number no
 // payment has is not found.
 func TestGettingAPayment(t *testing.T) {
