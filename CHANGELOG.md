@@ -101,6 +101,11 @@ release notes from pull request labels, not here.
 * [ENHANCEMENT] Settings › Server lists the reminders' worker, with how many reminders its last run sent.
 * [ENHANCEMENT] Emails says which emails are reminders, and its Kind filter finds them.
 * [ENHANCEMENT] Resending a failed invoice email to another address puts that address in place of the one that failed among those the invoice goes to, so that its reminders go there too.
+* [FEATURE] Record a payment records a check, a bank transfer, cash or another payment that came in outside a payment provider: from one customer, shared between their open invoices the soonest due first, with the day it came in and a reference. It is on Payments, in the bar's New menu, where P does it while the menu is open, and in search for a customer found. Each payment takes a number of its own, PAY-2026-0001 by default, whose form Settings › Invoices & quotes sets beside the invoice number's.
+* [FEATURE] Record a payment, on an open invoice's page, records one towards that invoice in a window over it, starting from its balance.
+* [FEATURE] Payments lists every payment, newest first, with what came in over the last 30 days, found by number, reference, customer or amount and narrowed by method and period. Each payment opens on a page of its own: what came in, the invoices it paid and what went to each, its details and its trail.
+* [FEATURE] An invoice payments have paid some of is Part paid and owes what is left, which its page, the invoices lists, the customer's page, the portal, its link and the statement say. Its sheet and PDF show what was paid. One paid in full is stamped Paid, says when and how it was paid, lists its payments and is on Invoices' Paid tab. An invoice anything has been paid on can no longer be voided, and one paid in full is not sent again.
+* [ENHANCEMENT] Activity, a customer's timeline and an invoice's history say when a payment was recorded, by whom, how and towards which invoices, and Activity leads to the payment.
 
 ## 0.1.0 / 2026-12-07
 

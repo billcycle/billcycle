@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: Apache-2.0
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { afterEach, describe, expect, it } from "vitest";
+import { createMemoryHistory, createRouter } from "vue-router";
+
+import type { PaidBy } from "@/features/invoices/api";
+import InvoicePayments from "@/features/invoices/components/InvoicePayments.vue";
+
+import { paidBy } from "./invoices";
+
+let wrapper: VueWrapper | null = null;
+afterEach(() => {
+  wrapper?.unmount();
+  wrapper = null;
+});
+
+const Page = { template: "<p>page</p>" };
+
+// open draws the card's list as the invoice's page does, where each payment has a page of its own.
+async function open(payments: PaidBy[], recording = false, currency = "USD"): Promise<void> {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/", component: Page },
+      { path: "/payments/:number", name: "admin-payment", component: Page },
+    ],
+  });
+  await router.push("/");
+  wrapper = mount(InvoicePayments, { props: { payments, currency, recording }, global: { plugins: [router] } });
+  await flushPromises();
+}
+
+const items = () => wrapper!.findAll("li");
+
+describe("the payments towards an invoice", () => {
+  it("lists each, the first first, by what went to the invoice, with when, how and who, and where it stands", async () => {
+    await open([
+      paidBy({ amount: 50000 }),
+      paidBy({
+        number: "PAY-2026-0002",
+        method: "transfer",
+        reference: "",
+        received_on: "2026-12-09",
+        recorded_by: "Lee Chen",
+        amount: 53869,
+      }),
+    ]);
+    expect(items()).toHaveLength(2);
+    const [check, transfer] = items();
+    // How much is the link to the payment's own page, and a screen reader hears its number too.
+    const link = check!.get("a");
+    expect(link.text()).toBe("$500.00 · PAY-2026-0001");
+    expect(link.attributes("href")).toBe("/payments/PAY-2026-0001");
+    expect(link.get(".visually-hidden").text()).toBe("· PAY-2026-0001");
+    expect(check!.get(".small").text()).toBe("Dec 8, 2026 · Check 3134 · recorded by Sam Ortiz");
+    expect(check!.get(".bc-brand .bi").classes()).toContain("bi-envelope-paper");
+    expect(check!.get(".bc-badge").text()).toBe("Succeeded");
+    expect(check!.get(".bc-badge").attributes("data-tone")).toBe("ok");
+    // Each way a payment comes has its own mark, and a transfer is named by its way alone.
+    expect(transfer!.get("a").text()).toBe("$538.69 · PAY-2026-0002");
+    expect(transfer!.get("a").attributes("href")).toBe("/payments/PAY-2026-0002");
+    expect(transfer!.get(".small").text()).toBe("Dec 9, 2026 · Bank transfer · recorded by Lee Chen");
+    expect(transfer!.get(".bc-brand .bi").classes()).toContain("bi-arrow-left-right");
+    // With payments to list, there is nothing to say of none, nor anything to record from here.
+    expect(wrapper!.find("p").exists()).toBe(false);
+    expect(wrapper!.find("button").exists()).toBe(false);
+  });
+
+  it("writes what went to the invoice in the invoice's currency, and badges a payment by where it stands", async () => {
+    await open([paidBy({ amount: 30000, status: "pending" })], true, "EUR");
+    expect(items()[0]!.get("a").text()).toBe("€300.00 · PAY-2026-0001");
+    expect(items()[0]!.get(".bc-badge").text()).toBe("Pending");
+    expect(items()[0]!.get(".bc-badge").attributes("data-status")).toBe("pending");
+  });
+
+  it("says there are none yet, and offers to record one, on an invoice still owed for a role that may", async () => {
+    await open([], true);
+    expect(wrapper!.find("ul").exists()).toBe(false);
+    const said = wrapper!.get("p");
+    expect(said.text()).toBe("No payments yet. Record one, or send a reminder.");
+    const record = said.get("button");
+    expect(record.text()).toBe("Record one");
+    expect(record.attributes("type")).toBe("button");
+    await record.trigger("click");
+    expect(wrapper!.emitted("record")).toEqual([[]]);
+  });
+
+  it("says only that there are none yet when there is nothing to record from here", async () => {
+    await open([]);
+    expect(wrapper!.get("p").text()).toBe("No payments yet.");
+    expect(wrapper!.find("button").exists()).toBe(false);
+    expect(wrapper!.find("ul").exists()).toBe(false);
+  });
+});

@@ -6,14 +6,15 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import { app } from "@/content/app";
-import type { Email, Sent } from "@/features/invoices/api";
+import type { Email, HistoryEntry, Sent } from "@/features/invoices/api";
 import InvoiceView from "@/features/invoices/InvoiceView.vue";
+import type { Payment } from "@/features/payments/api";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useTitleStore } from "@/stores/title";
 import { useToastsStore } from "@/stores/toasts";
 import { leaveFor } from "@/utils/leave";
 
-import { sentInvoice } from "./invoices";
+import { harborRef, paidBy, sentInvoice } from "./invoices";
 
 // Opening the portal is a new page, which a test cannot make: it is watched instead.
 vi.mock("@/utils/leave", () => ({ leaveFor: vi.fn() }));
@@ -49,6 +50,8 @@ const biller: Staff = {
   permissions: ["customers.read", "documents.write", "invoices.send", "invoices.void"],
 };
 const viewer: Staff = { ...sam, role: "viewer", permissions: ["customers.read"] };
+// A member of Billing who records payments too.
+const recorder: Staff = { ...biller, permissions: [...biller.permissions, "payments.record"] };
 
 const INVOICE = "/admin/invoices/INV-2026-0004";
 const due = sentInvoice();
@@ -61,6 +64,7 @@ const email: Email = {
 };
 const voided: Sent = sentInvoice({
   status: "void",
+  balance: 0,
   voided_at: "2026-12-08T17:00:00Z",
   voided_by: "Sam Ortiz",
   void_reason: "Billed to the wrong customer.",
@@ -76,6 +80,59 @@ const voided: Sent = sentInvoice({
   ],
 });
 
+// recordedEntry is Check 3134 in History, recorded by Sam Ortiz at noon today, with what it paid of each invoice it
+// went to, by number, and in the payment's currency unless more says otherwise.
+const recordedEntry = (
+  invoices: { number: string; amount: number }[],
+  more: Record<string, unknown> = {},
+): HistoryEntry => ({
+  occurred_at: new Date(2026, 11, 8, 12, 0).toISOString(),
+  actor_kind: "staff",
+  actor_name: "Sam Ortiz",
+  action: "payments.recorded",
+  details: {
+    number: "PAY-2026-0001",
+    currency: "USD",
+    amount: invoices.reduce((sum, i) => sum + i.amount, 0),
+    method: "check",
+    reference: "3134",
+    invoices,
+    ...more,
+  },
+});
+// partPaid is the invoice once Check 3134 has paid $500.00 of it, owing the rest.
+const partPaid: Sent = sentInvoice({
+  amount_paid: 50000,
+  balance: 53869,
+  payments: [paidBy({ amount: 50000 })],
+  history: [recordedEntry([{ number: "INV-2026-0004", amount: 50000 }]), ...due.history],
+});
+// paidInFull is the invoice once Check 3134 has paid all of it, today.
+const paidInFull: Sent = sentInvoice({
+  status: "paid",
+  amount_paid: 103869,
+  balance: 0,
+  paid_on: "2026-12-08",
+  payments: [paidBy()],
+  history: [recordedEntry([{ number: "INV-2026-0004", amount: 103869 }]), ...due.history],
+});
+// payment is the $500.00 that the window records towards the invoice, as the server answers it.
+const payment: Payment = {
+  number: "PAY-2026-0001",
+  status: "succeeded",
+  customer: harborRef,
+  received_on: "2026-12-08",
+  method: "check",
+  reference: "3134",
+  recorded_by: "Sam Ortiz",
+  currency: "USD",
+  amount: 50000,
+  fee: 0,
+  created_at: "2026-12-08T17:00:00Z",
+  paid: [{ number: "INV-2026-0004", title: "Website care, December", amount: 50000 }],
+  trail: [],
+};
+
 const Blank = { template: "<p>page</p>" };
 async function open(at = "/invoices/INV-2026-0004", more: Answers = {}, me: Staff = biller): Promise<Router> {
   useAdminSessionStore().me = me;
@@ -85,6 +142,7 @@ async function open(at = "/invoices/INV-2026-0004", more: Answers = {}, me: Staf
     routes: [
       { path: "/invoices/:number", name: "admin-invoice", component: InvoiceView },
       { path: "/customers/:slug", name: "admin-customer", component: Blank },
+      { path: "/payments/:number", name: "admin-payment", component: Blank },
       { path: "/:pathMatch(.*)*", name: "admin-not-found", component: { template: "<p>Page not found</p>" } },
     ],
   });
@@ -115,6 +173,20 @@ const history = () =>
     .findAll(".bc-tl li")
     .map((li) => li.text().replace(li.get(".when").text(), "") + " | " + li.get(".when").text());
 const toasts = () => useToastsStore().items.map((t) => t.message);
+// What is owed's buttons, by their words, and the Payments card, under the summary.
+const owedButtons = () => summary().findAll(".d-grid > button");
+const paymentsCard = () =>
+  wrapper!.findAll(".card").find((c) => c.find(".card-header h2").exists() && c.get("h2").text() === "Payments")!;
+// The window that records a payment, by where it is among the windows, for once; -1 when there is none.
+const recordAt = () => windows().findIndex((w) => w.get(".modal-title").text() === "Record a payment");
+// labelled is the field of a window that a label names, by the words the label starts with.
+const labelled = (w: DOMWrapper<Element>, label: string) =>
+  w.get<HTMLInputElement>(
+    `[id="${w
+      .findAll("label")
+      .find((l) => l.text().startsWith(label))!
+      .attributes("for")}"]`,
+  );
 
 describe("an invoice sent", () => {
   it("is the sheet the customer sees, with what is owed, the link and what has happened, as the drawing has it", async () => {
@@ -435,5 +507,261 @@ describe("an invoice sent", () => {
     await flushPromises();
     expect(asked(fetchMock).at(-1)).toBe("GET /admin/invoices/INV%202026%2F5");
     expect(wrapper!.get("h1").text()).toBe("INV 2026/5Due");
+  });
+});
+
+describe("payments towards an invoice", () => {
+  it("records a payment from under what is owed, towards this invoice alone, and reads it again owing the rest", async () => {
+    await open("/invoices/INV-2026-0004", {}, recorder);
+    // As the drawing has it: the first of what is owed's buttons, before the reminder.
+    expect(owedButtons().map((b) => b.text())).toEqual(["Record a payment", "Send a reminder"]);
+    const record = owedButtons()[0]!;
+    expect(record.classes()).toEqual(expect.arrayContaining(["btn-primary", "d-inline-flex"]));
+    expect(record.find(".bi-cash-coin").exists()).toBe(true);
+    // What the server answers once it is recorded: the payment, and the invoice owing what is left.
+    answer(fetchMock, {
+      [`GET ${INVOICE}`]: partPaid,
+      "GET /admin/invoices/overdue": { count: 0 },
+      "POST /admin/payments": () => json(payment, 201),
+    });
+    const at = recordAt();
+    const shown = once("shown.bs.modal", at);
+    await record.trigger("click");
+    await shown;
+    const dialog = windows()[at]!;
+    // It starts at what is owed, paid today, the business's day, which is the latest it can have been paid on.
+    expect(labelled(dialog, "Amount").element.value).toBe("1038.69");
+    expect(labelled(dialog, "Paid on").element.value).toBe("2026-12-08");
+    expect(labelled(dialog, "Paid on").attributes("max")).toBe("2026-12-08");
+    await labelled(dialog, "Amount").setValue("500");
+    await labelled(dialog, "Reference").setValue("3134");
+    const hidden = once("hidden.bs.modal", at);
+    await dialog.get("form").trigger("submit");
+    await flushPromises();
+    // The payment is the customer's, and all of it goes to this invoice.
+    expect(sent(fetchMock, "POST /admin/payments")).toEqual({
+      customer: "harbor-pine-dental",
+      amount: 50000,
+      received_on: "2026-12-08",
+      method: "check",
+      reference: "3134",
+      invoices: [{ number: "INV-2026-0004", amount: 50000 }],
+    });
+    await hidden;
+    await flushPromises();
+    expect(toasts()).toEqual(["PAY-2026-0001 recorded: $500.00 towards INV-2026-0004."]);
+    // The rail's count is asked for again, since a payment can settle an overdue invoice, and the invoice is read again.
+    expect(asked(fetchMock)).toEqual([
+      `GET ${INVOICE}`,
+      "POST /admin/payments",
+      "GET /admin/invoices/overdue",
+      `GET ${INVOICE}`,
+    ]);
+    expect(wrapper!.get("h1").text()).toBe("INV-2026-0004Part paid");
+    expect(summary().get(".bc-figure").text()).toBe("$538.69");
+    expect(
+      paymentsCard()
+        .findAll("li a")
+        .map((a) => a.text()),
+    ).toEqual(["$500.00 · PAY-2026-0001"]);
+    expect(history()[0]).toBe("Paid $500.00 by Check 3134 | Today, 12:00 PM");
+    expect(wrapper!.findAll(".bc-tl li")[0]!.classes()).toContain("ok");
+  });
+
+  it("records all that is owed as it starts, after which it says it is paid and nothing more is recorded towards it", async () => {
+    await open("/invoices/INV-2026-0004", {}, recorder);
+    answer(fetchMock, {
+      [`GET ${INVOICE}`]: paidInFull,
+      "GET /admin/invoices/overdue": { count: 0 },
+      "POST /admin/payments": () =>
+        json({ ...payment, amount: 103869, paid: [{ ...payment.paid[0]!, amount: 103869 }] }, 201),
+    });
+    const at = recordAt();
+    const shown = once("shown.bs.modal", at);
+    await owedButtons()[0]!.trigger("click");
+    await shown;
+    const dialog = windows()[at]!;
+    expect(dialog.get("button[type=submit]").text()).toBe("Record $1,038.69");
+    const hidden = once("hidden.bs.modal", at);
+    await dialog.get("form").trigger("submit");
+    await flushPromises();
+    expect(sent(fetchMock, "POST /admin/payments")).toMatchObject({
+      amount: 103869,
+      reference: "",
+      invoices: [{ number: "INV-2026-0004", amount: 103869 }],
+    });
+    await hidden;
+    await flushPromises();
+    expect(toasts()).toEqual(["PAY-2026-0001 recorded: $1,038.69 towards INV-2026-0004."]);
+    expect(wrapper!.get("h1").text()).toBe("INV-2026-0004Paid");
+    expect(wrapper!.find(".alert-success").exists()).toBe(true);
+    expect(summary().find(".d-grid").exists()).toBe(false);
+    // The window has gone with what it put over the page.
+    expect(recordAt()).toBe(-1);
+    expect(document.body.querySelector(".modal-backdrop")).toBeNull();
+    expect(document.body.classList).not.toContain("modal-open");
+  });
+
+  it("starts the window at what is left of an invoice payments have paid some of", async () => {
+    await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: partPaid }, recorder);
+    const at = recordAt();
+    const shown = once("shown.bs.modal", at);
+    await owedButtons()[0]!.trigger("click");
+    await shown;
+    expect(labelled(windows()[at]!, "Amount").element.value).toBe("538.69");
+    expect(windows()[at]!.get(".form-text").text()).toBe("Balance $538.69");
+  });
+
+  it("offers in the Payments card to record one while none has been, in the same window", async () => {
+    await open("/invoices/INV-2026-0004", {}, recorder);
+    const card = paymentsCard();
+    expect(card.find("ul").exists()).toBe(false);
+    expect(card.get("p").text()).toBe("No payments yet. Record one, or send a reminder.");
+    const at = recordAt();
+    const shown = once("shown.bs.modal", at);
+    await card.get("p button").trigger("click");
+    await shown;
+    expect(windows()[at]!.classes()).toContain("show");
+  });
+
+  it("offers Record a payment only to a role that may record payments, and only while the invoice is owed", async () => {
+    await open("/invoices/INV-2026-0004", {}, biller);
+    expect(owedButtons().map((b) => b.text())).toEqual(["Send a reminder"]);
+    expect(recordAt()).toBe(-1);
+    expect(paymentsCard().get("p").text()).toBe("No payments yet.");
+    wrapper!.unmount();
+    // A role that records payments but sends no invoices has it alone.
+    await open("/invoices/INV-2026-0004", {}, { ...biller, permissions: ["customers.read", "payments.record"] });
+    expect(owedButtons().map((b) => b.text())).toEqual(["Record a payment"]);
+    expect(summary().find(".d-grid [role=alert]").exists()).toBe(false);
+    wrapper!.unmount();
+    // An overdue invoice is owed too.
+    await open(
+      "/invoices/INV-2026-0004",
+      { [`GET ${INVOICE}`]: sentInvoice({ status: "overdue", issued_on: "2026-10-20", due_on: "2026-11-19" }) },
+      recorder,
+    );
+    expect(owedButtons().map((b) => b.text())).toEqual(["Record a payment", "Send a reminder"]);
+    expect(recordAt()).not.toBe(-1);
+    wrapper!.unmount();
+    // A void invoice and a paid one are owed nothing, so nothing is recorded towards either.
+    await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: voided }, recorder);
+    expect(summary().find(".d-grid").exists()).toBe(false);
+    expect(recordAt()).toBe(-1);
+    expect(paymentsCard().get("p").text()).toBe("No payments yet.");
+    wrapper!.unmount();
+    await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: paidInFull }, recorder);
+    expect(summary().find(".d-grid").exists()).toBe(false);
+    expect(recordAt()).toBe(-1);
+    expect(paymentsCard().find("p button").exists()).toBe(false);
+  });
+
+  it("says over everything that one payment paid it in full, how, when, how much and who recorded it", async () => {
+    await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: paidInFull }, recorder);
+    expect(wrapper!.get("h1").text()).toBe("INV-2026-0004Paid");
+    expect(wrapper!.get("h1 .bc-badge").attributes("data-status")).toBe("paid");
+    const alert = wrapper!.get(".alert-success");
+    expect(alert.attributes("role")).toBe("status");
+    expect(alert.text()).toBe("Paid by Check 3134 on December 8, 2026: $1,038.69, recorded by Sam Ortiz.");
+    expect(alert.get("b").text()).toBe("Paid by Check 3134");
+    expect(alert.find(".bi-check-circle").exists()).toBe(true);
+    // Its box says what it came to, not the nothing left, with when and how it was paid; nothing is asked for.
+    expect(summary().get(".bc-label").text()).toBe("Paid in full");
+    expect(summary().get(".bc-figure").text()).toBe("$1,038.69");
+    expect(summary().get("p").text()).toBe("Paid Dec 8 by Check 3134");
+    expect(summary().get("p").classes()).toContain("text-body-secondary");
+    expect(summary().find(".d-grid").exists()).toBe(false);
+    // There is nothing to send it again for, and the server voids no invoice a payment has paid.
+    expect(actions()).toEqual(["PDF"]);
+    expect(wrapper!.get(".bc-sheet-stamp .bc-stamp").text()).toBe("Paid");
+    expect(wrapper!.get(".bc-sheet-stamp .bc-stamp").attributes("data-status")).toBe("paid");
+    // The Payments card lists the payment, and History says what it paid of this invoice.
+    expect(
+      paymentsCard()
+        .findAll("li a")
+        .map((a) => a.text()),
+    ).toEqual(["$1,038.69 · PAY-2026-0001"]);
+    expect(history()[0]).toBe("Paid $1,038.69 by Check 3134 | Today, 12:00 PM");
+  });
+
+  it("says that several payments paid it in full, and on the day the last of them did", async () => {
+    await open(
+      "/invoices/INV-2026-0004",
+      {
+        [`GET ${INVOICE}`]: sentInvoice({
+          status: "paid",
+          amount_paid: 103869,
+          balance: 0,
+          paid_on: "2026-12-08",
+          payments: [
+            paidBy({ amount: 50000, received_on: "2026-12-01" }),
+            paidBy({ number: "PAY-2026-0002", method: "cash", reference: "", recorded_by: "Lee Chen", amount: 53869 }),
+          ],
+        }),
+      },
+      recorder,
+    );
+    expect(wrapper!.get(".alert-success").text()).toBe("Paid in full on December 8, 2026, by 2 payments.");
+    expect(wrapper!.get(".alert-success b").text()).toBe("Paid in full");
+    expect(summary().get(".bc-figure").text()).toBe("$1,038.69");
+    expect(summary().get("p").text()).toBe("Paid Dec 8, by 2 payments");
+    expect(
+      paymentsCard()
+        .findAll("li a")
+        .map((a) => a.text()),
+    ).toEqual(["$500.00 · PAY-2026-0001", "$538.69 · PAY-2026-0002"]);
+    expect(
+      paymentsCard()
+        .findAll("li .small")
+        .map((s) => s.text()),
+    ).toEqual(["Dec 1, 2026 · Check 3134 · recorded by Sam Ortiz", "Dec 8, 2026 · Cash · recorded by Lee Chen"]);
+  });
+
+  it("says an invoice paid in full without the day it was paid as plainly as it can", async () => {
+    await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: { ...paidInFull, paid_on: "" } }, recorder);
+    expect(summary().get("p").text()).toBe("Paid  by Check 3134");
+    expect(wrapper!.get(".alert-success").text()).toBe("Paid by Check 3134 on : $1,038.69, recorded by Sam Ortiz.");
+  });
+
+  it("owes what payments have left of it, badged Part paid until it is late, and is voided no more", async () => {
+    await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: partPaid });
+    expect(wrapper!.get("h1").text()).toBe("INV-2026-0004Part paid");
+    expect(wrapper!.get("h1 .bc-badge").attributes("data-status")).toBe("due");
+    expect(wrapper!.find(".alert").exists()).toBe(false);
+    expect(summary().get(".bc-label").text()).toBe("Balance due");
+    expect(summary().get(".bc-figure").text()).toBe("$538.69");
+    expect(summary().get("p").text()).toBe("Due Dec 22 · in 2 weeks");
+    expect(wrapper!.get(".bc-sheet-stamp").text()).toBe("Part paid");
+    // It can still be sent and reminded, but the server voids no invoice a payment has paid any of.
+    expect(actions()).toEqual(["Send", "PDF"]);
+    expect(remindButton().text()).toBe("Send a reminder");
+    wrapper!.unmount();
+    // Once it is late, that is what matters most about it.
+    await open("/invoices/INV-2026-0004", {
+      [`GET ${INVOICE}`]: { ...partPaid, status: "overdue", issued_on: "2026-10-20", due_on: "2026-11-19" },
+    });
+    expect(wrapper!.get("h1").text()).toBe("INV-2026-0004Overdue");
+    expect(wrapper!.get("h1 .bc-badge").attributes("data-status")).toBe("overdue");
+    expect(summary().get(".bc-figure").text()).toBe("$538.69");
+    expect(summary().get("p").text()).toBe("Due Nov 19 · 19 days late");
+  });
+
+  it("says in History what a payment paid of this invoice alone, in the invoice's currency when it says no other", async () => {
+    await open("/invoices/INV-2026-0004", {
+      [`GET ${INVOICE}`]: sentInvoice({
+        currency: "EUR",
+        history: [
+          recordedEntry(
+            [
+              { number: "INV-2026-0003", amount: 20000 },
+              { number: "INV-2026-0004", amount: 30000 },
+            ],
+            { currency: undefined },
+          ),
+          ...due.history,
+        ],
+      }),
+    });
+    expect(history()[0]).toBe("Paid €300.00 by Check 3134 | Today, 12:00 PM");
   });
 });

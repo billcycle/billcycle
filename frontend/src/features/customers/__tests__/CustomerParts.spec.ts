@@ -563,6 +563,31 @@ describe("what happened with a customer", () => {
     expect(items[0]!.get("b").text()).toBe("BillCycle");
   });
 
+  it("says a payment recorded by its number, what it came to and how it came, in green", () => {
+    const wrapper = mount(CustomerActivity, {
+      props: {
+        entries: [
+          entry(2, "payments.recorded", {
+            details: { number: "PAY-2026-0414", amount: 115625, currency: "USD", method: "check", reference: "3134" },
+          }),
+          entry(1, "payments.recorded", {
+            actor_name: "Lee Chen",
+            details: { number: "PAY-2026-0398", amount: 30000, currency: "CAD", method: "transfer", reference: "" },
+          }),
+        ],
+      },
+    });
+    const items = wrapper.findAll("li");
+    const said = (li: (typeof items)[number]): string =>
+      li.text().replace(li.find(".when").text(), "").replace(/\s+/g, " ").trim();
+    expect(items.map(said)).toEqual([
+      "Sam Ortiz recorded payment PAY-2026-0414, $1,156.25 by Check 3134",
+      "Lee Chen recorded payment PAY-2026-0398, CA$300.00 by Bank transfer",
+    ]);
+    expect(items.map((li) => li.classes().join(" "))).toEqual(["ok", "ok"]);
+    expect(items[1]!.get("b").text()).toBe("Lee Chen");
+  });
+
   it("says a change that names no fields, and a note entry without its note, with what it has", () => {
     const wrapper = mount(CustomerActivity, {
       props: { entries: [entry(2, "customers.note_added", { details: { note: 12 } }), entry(1, "customers.changed")] },

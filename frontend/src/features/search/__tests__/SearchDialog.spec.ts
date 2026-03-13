@@ -39,6 +39,8 @@ const biller: Staff = {
   permissions: ["customers.read", "customers.edit", "customers.view_as", "documents.write"],
 };
 const viewer: Staff = { ...sam, role: "viewer", permissions: ["customers.read", "records.read"] };
+// A member of Billing who records payments too.
+const recorder: Staff = { ...biller, permissions: [...biller.permissions, "payments.record"] };
 
 const harbor: CustomerHit = {
   slug: "harbor-pine-dental",
@@ -105,6 +107,7 @@ const routes = [
   "/invoices/new",
   "/invoices/drafts/:id",
   "/invoices/:number",
+  "/payments/new",
 ].map((path) => ({ path, component: Page }));
 const names: Record<string, string> = {
   "/": "admin-home",
@@ -116,6 +119,7 @@ const names: Record<string, string> = {
   "/invoices/new": "admin-invoice-new",
   "/invoices/drafts/:id": "admin-invoice-draft",
   "/invoices/:number": "admin-invoice",
+  "/payments/new": "admin-payment-new",
 };
 
 let router: Router;
@@ -240,6 +244,14 @@ describe("the search box, with nothing typed", () => {
     expect(box().get(".bc-cmdk-foot").text()).toBe("↑ ↓ to move↵ to openNames, emails, numbers and amounts");
   });
 
+  it("lists recording a payment last of what can be made, with the New menu's key, for a role that records them", async () => {
+    await open(recorder);
+    expect(headings()).toEqual(["Create"]);
+    expect(rows().map((_, i) => main(i))).toEqual(["New invoice", "New customer", "Record a payment"]);
+    expect([row(2).find(".bi-cash-coin").exists(), side(2).text()]).toEqual([true, "P"]);
+    expect(row(2).attributes("href")).toBe("/payments/new");
+  });
+
   it("gives a Viewer nothing to make, no Go to while nothing is overdue, and passes over a draft they cannot open", async () => {
     keep(["invoice:40", "customer:harbor-pine-dental"]);
     await open(viewer, {
@@ -334,6 +346,26 @@ describe("searching", () => {
       "DIV",
     ]);
     expect(chosen()).toBe(0);
+  });
+
+  it("offers to record a payment from the first customer found, after a new invoice, for a role that records them", async () => {
+    await open(recorder, { "GET /admin/search": harborFound });
+    await type("harbor");
+    expect(headings()).toEqual(["Customers · 5", "Invoices · 7", "Do something"]);
+    expect(rows()).toHaveLength(11);
+    expect([8, 9, 10].map(main)).toEqual([
+      "New invoice for Harbor & Pine Dental",
+      "Record a payment from Harbor & Pine Dental",
+      "View the portal as Harbor & Pine Dental",
+    ]);
+    expect(row(9).find(".bi-cash-coin").exists()).toBe(true);
+    expect(marked(9)).toEqual(["Harbor"]);
+    // It records one from them, on the page that records a payment, with them chosen.
+    expect(row(9).attributes("href")).toBe("/payments/new?customer=harbor-pine-dental");
+    await row(9).trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/payments/new?customer=harbor-pine-dental");
+    expect(isOpen()).toBe(false);
   });
 
   it("leads invoices of several customers to the list searched, over any time, and badges a draft as it stands", async () => {

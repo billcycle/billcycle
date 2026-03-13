@@ -105,6 +105,24 @@ describe("the customer's invoices", () => {
     expect(w.get("tbody td").text()).toBe("No invoice to pay matches “bogus”.");
   });
 
+  it("finds an invoice payments have paid some of by what is left to pay, as the list shows it", async () => {
+    const w = open({
+      ...owing,
+      owed: [{ currency: "USD", total: 329480 }],
+      open: [{ ...owing.open[0]!, balance: 133730 }, owing.open[1]!],
+    });
+    expect(w.findAll("tbody tr").map((tr) => tr.findAll("td").at(-1)!.text())).toEqual(["$1,337.30", "$1,957.50"]);
+    const find = w.get('input[type="search"]');
+    const found = async (typed: string): Promise<string[]> => {
+      await find.setValue(typed);
+      return numbers(w);
+    };
+    expect(await found("$1,337")).toEqual(["INV-2026-0406"]);
+    expect(await found("1337.30")).toEqual(["INV-2026-0406"]);
+    // What it came to is no longer what is to pay, so it finds nothing.
+    expect(await found("2337")).toEqual([]);
+  });
+
   it("tells a customer not sent an invoice yet that their invoices will show here", () => {
     const w = open(fresh);
     expect(w.get("h1").text()).toBe("Invoices");

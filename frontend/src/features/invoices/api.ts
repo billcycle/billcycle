@@ -12,7 +12,7 @@ export interface CustomerRef {
 
 // Standing is where an invoice stands on the business's day: a draft, which has no number yet; due; overdue, which is
 // a due invoice past its due day, worked out from the day rather than kept; or void.
-export type Standing = "draft" | "due" | "overdue" | "void";
+export type Standing = "draft" | "due" | "overdue" | "paid" | "void";
 
 // Schedule is a draft's send set for later (scheduleResponse): when it goes, as a moment and as a day and time where
 // the business is (2026-12-09T08:00), which is how the pages write it, whatever the browser's zone; who scheduled it,
@@ -28,8 +28,9 @@ export interface Schedule {
 }
 
 // Listed is an invoice as the list shows it (listedResponse). number is "" on a draft, which has none until it is
-// sent. The days are the business's, as 2026-12-31; the total is in minor units of the currency. A draft scheduled to
-// be sent has its schedule; null on any other.
+// sent. The days are the business's, as 2026-12-31; the total and the balance, what is left to pay (nothing on a draft,
+// a paid or a void invoice), are in minor units of the currency. A draft scheduled to be sent has its schedule; null on
+// any other.
 export interface Listed {
   id: number;
   number: string;
@@ -40,6 +41,7 @@ export interface Listed {
   due_on: string;
   currency: string;
   total: number;
+  balance: number;
   updated_at: string;
   schedule: Schedule | null;
 }
@@ -51,6 +53,7 @@ export interface Counts {
   draft: number;
   due: number;
   overdue: number;
+  paid: number;
   void: number;
   this_year: number;
 }
@@ -307,7 +310,24 @@ export interface Sent {
   void_reason: string;
   sent_as: SentAs;
   staff_link: string;
+  amount_paid: number;
+  balance: number;
+  paid_on: string;
+  payments: PaidBy[];
   history: HistoryEntry[];
+}
+
+// PaidBy is a payment towards an invoice as its Payments card lists it (paidByResponse), the first first: its number
+// and status, how it came, the day it came in where the business is and who recorded it, and amount, how much of it
+// went to this invoice, in minor units of the invoice's currency.
+export interface PaidBy {
+  number: string;
+  status: string;
+  method: string;
+  reference: string;
+  received_on: string;
+  recorded_by: string;
+  amount: number;
 }
 
 // Voiding is the void window as it is sent (voidRequest): why, kept with the invoice, and its number typed to be sure.

@@ -54,6 +54,11 @@ describe("the invoices to pay", () => {
     expect(wrapper!.find(".text-danger").exists()).toBe(false);
   });
 
+  it("says what is left to pay of an invoice payments have paid some of, not what it came to", async () => {
+    await open({ invoices: [{ ...owing.open[0]!, balance: 133730 }, owing.open[1]!], today: owing.today });
+    expect(rows().map((r) => r[3])).toEqual(["$1,337.30", "$1,957.50"]);
+  });
+
   it("marks in red how long ago a late invoice was due", async () => {
     await open({ invoices: late.open, today: late.today });
     expect(rows().map((r) => r[2])).toEqual(["Nov 14 / 3 weeks ago", "Nov 20 / 2 weeks ago"]);

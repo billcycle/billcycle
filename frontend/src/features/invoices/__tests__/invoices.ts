@@ -8,6 +8,7 @@ import type {
   Draft,
   InvoicePage,
   Listed,
+  PaidBy,
   Schedule,
   Sent,
   Worked,
@@ -29,6 +30,7 @@ export const listedDraft: Listed = {
   due_on: "2026-12-22",
   currency: "USD",
   total: 103869,
+  balance: 0,
   updated_at: "2026-12-07T16:00:00Z",
   schedule: null,
 };
@@ -44,6 +46,7 @@ export const listedSent: Listed = {
   due_on: "2026-12-30",
   currency: "USD",
   total: 62000,
+  balance: 62000,
   updated_at: "2026-11-30T15:00:00Z",
   schedule: null,
 };
@@ -60,6 +63,7 @@ export const listedOverdue: Listed = {
   due_on: "2026-11-19",
   currency: "USD",
   total: 50000,
+  balance: 50000,
   updated_at: "2026-10-20T15:00:00Z",
   schedule: null,
 };
@@ -75,6 +79,7 @@ export const listedVoid: Listed = {
   due_on: "2026-12-31",
   currency: "USD",
   total: 45000,
+  balance: 0,
   updated_at: "2026-12-02T15:00:00Z",
   schedule: null,
 };
@@ -96,6 +101,7 @@ export function invoicePage(items: Listed[], more: Partial<InvoicePage> = {}): I
       draft: items.filter((i) => i.status === "draft").length,
       due: items.filter((i) => i.status === "due").length,
       overdue: items.filter((i) => i.status === "overdue").length,
+      paid: items.filter((i) => i.status === "paid").length,
       void: items.filter((i) => i.status === "void").length,
       this_year: items.length,
     },
@@ -291,6 +297,10 @@ export function sentInvoice(more: Partial<Sent> = {}): Sent {
       language: "en",
     },
     staff_link: "https://billing.fjordworks.example/i/4-Hq2Lk7",
+    amount_paid: 0,
+    balance: draft.total,
+    paid_on: "",
+    payments: [],
     history: [
       {
         occurred_at: "2026-12-08T15:24:00Z",
@@ -325,6 +335,21 @@ export function sentInvoice(more: Partial<Sent> = {}): Sent {
   };
 }
 
+// paidBy is a payment towards the invoice above as its Payments card lists it: Check 3134, which came in today and Sam
+// Ortiz recorded, for all of it unless more says how much went to it.
+export function paidBy(more: Partial<PaidBy> = {}): PaidBy {
+  return {
+    number: "PAY-2026-0001",
+    status: "succeeded",
+    method: "check",
+    reference: "3134",
+    received_on: "2026-12-08",
+    recorded_by: "Sam Ortiz",
+    amount: draft.total,
+    ...more,
+  };
+}
+
 // openedInvoice is the same invoice as its link opens it.
 export function openedInvoice(more: Partial<Opened> = {}): Opened {
   const s = sentInvoice();
@@ -344,6 +369,9 @@ export function openedInvoice(more: Partial<Opened> = {}): Opened {
     subtotal: s.subtotal,
     tax_total: s.tax_total,
     total: s.total,
+    amount_paid: s.amount_paid,
+    balance: s.balance,
+    paid_on: s.paid_on,
     sent_as: s.sent_as,
     ...more,
   };

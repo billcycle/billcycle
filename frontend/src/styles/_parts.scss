@@ -294,6 +294,21 @@
 .bc-row-line:first-child {
   border-top: 0;
 }
+// The mark of a way a payment came, in a small frame beside its name: a card's brand, or the way's icon.
+.bc-brand {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 26px;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 5px;
+  background: var(--bc-surface);
+  font-size: 0.5625rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: var(--bs-body-color);
+}
 
 // The tile of a customer or a business: the mark's tile, with initials in it.
 .bc-org {

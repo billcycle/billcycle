@@ -23,6 +23,9 @@ const invoice: SheetInvoice = {
   taxes: draft.taxes,
   subtotal: draft.subtotal,
   total: draft.total,
+  amount_paid: 0,
+  balance: draft.total,
+  paid_on: "",
 };
 
 function sheet(more: Partial<InstanceType<typeof InvoiceSheet>["$props"]> = {}) {
@@ -167,7 +170,7 @@ describe("an invoice as the customer reads it", () => {
   });
 
   it("says a void invoice owes nothing, and says so where it would say how to pay", () => {
-    const w = sheet({ invoice: { ...invoice, status: "void" } });
+    const w = sheet({ invoice: { ...invoice, status: "void", balance: 0 } });
     expect(texts(w, ".bc-totals dt")).toEqual(["Subtotal", "Maine sales tax 5.5% on $558.00", "Total", "Balance"]);
     expect(texts(w, ".bc-totals dd")).toEqual(["$1,008.00", "$30.69", "$1,038.69", "$0.00"]);
     expect(texts(w, ".bc-sheet-notes > div")).toEqual([
@@ -175,6 +178,57 @@ describe("an invoice as the customer reads it", () => {
       "Questionsbilling@fjordworks.example · (802) 555-0140",
       "TermsPayment is due within 15 days.",
     ]);
+  });
+
+  it("puts what payments have paid under the total, then what is left as the balance due, stamped Part paid", () => {
+    const w = sheet({ invoice: { ...invoice, status: "due", amount_paid: 50000, balance: 53869 } });
+    expect(texts(w, ".bc-totals dt")).toEqual([
+      "Subtotal",
+      "Maine sales tax 5.5% on $558.00",
+      "Total",
+      "Paid",
+      "Balance due",
+    ]);
+    expect(texts(w, ".bc-totals dd")).toEqual(["$1,008.00", "$30.69", "$1,038.69", "-$500.00", "$538.69"]);
+    // What is paid is a line of its own, not the total's or the balance's.
+    expect(w.findAll(".bc-totals dt")[3]!.classes()).toEqual([]);
+    expect(w.findAll(".bc-totals dt")[4]!.classes()).toEqual(["due"]);
+    // Part paid is in due's colours, and it is still to be paid as the sheet says.
+    expect(w.get(".bc-sheet-stamp .bc-stamp").text()).toBe("Part paid");
+    expect(w.get(".bc-sheet-stamp .bc-stamp").attributes("data-status")).toBe("due");
+    expect(texts(w, ".bc-sheet-notes > div")[0]).toBe("PayingChecks to Fjord Works LLC, at the address above.");
+  });
+
+  it("stamps one late Overdue however much of it is paid, since that it is late matters most", () => {
+    const w = sheet({ invoice: { ...invoice, status: "overdue", amount_paid: 50000, balance: 53869 } });
+    expect(w.get(".bc-sheet-stamp .bc-stamp").text()).toBe("Overdue");
+    expect(w.get(".bc-sheet-stamp .bc-stamp").attributes("data-status")).toBe("overdue");
+    expect(texts(w, ".bc-totals dt").slice(-2)).toEqual(["Paid", "Balance due"]);
+  });
+
+  it("says a paid invoice was paid in full, and when, where it would say how to pay, and that nothing is left", () => {
+    const paid = { ...invoice, status: "paid" as const, amount_paid: 103869, balance: 0, paid_on: "2026-12-08" };
+    const w = sheet({ invoice: paid });
+    expect(w.get(".bc-sheet-stamp .bc-stamp").text()).toBe("Paid");
+    expect(w.get(".bc-sheet-stamp .bc-stamp").attributes("data-status")).toBe("paid");
+    expect(texts(w, ".bc-totals dt")).toEqual([
+      "Subtotal",
+      "Maine sales tax 5.5% on $558.00",
+      "Total",
+      "Paid",
+      "Balance",
+    ]);
+    expect(texts(w, ".bc-totals dd")).toEqual(["$1,008.00", "$30.69", "$1,038.69", "-$1,038.69", "$0.00"]);
+    expect(texts(w, ".bc-sheet-notes > div")).toEqual([
+      "PaidPaid in full on December 8, 2026. Thank you.",
+      "Questionsbilling@fjordworks.example · (802) 555-0140",
+      "TermsPayment is due within 15 days.",
+    ]);
+    expect(w.get(".bc-sheet-notes > div b").text()).toBe("Paid");
+    // Without the day it was paid, it says so without one.
+    expect(texts(sheet({ invoice: { ...paid, paid_on: "" } }), ".bc-sheet-notes > div")[0]).toBe(
+      "PaidPaid in full. Thank you.",
+    );
   });
 
   it("prints who an invoice sent was to as it was sent to them", () => {

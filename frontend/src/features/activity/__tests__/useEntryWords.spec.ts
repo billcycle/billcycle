@@ -5,14 +5,14 @@ import { createMemoryHistory, createRouter } from "vue-router";
 
 import { sam } from "@/__tests__/staff";
 import type { Entry } from "@/features/activity/api";
-import { useEntryWords } from "@/features/activity/composables/useEntryWords";
+import { entryTone, useEntryWords } from "@/features/activity/composables/useEntryWords";
 import { i18n } from "@/i18n";
 import { useAdminSessionStore, type Permission } from "@/stores/adminSession";
 
 import { at, byJuniper, bySystem, care, entry, harbor, juniper } from "./entries";
 
 // The words, as a page that uses them has them, for somebody with the permissions given; the settings pages, a
-// customer's and a draft's are the pages there are, or without drafts, the pages before the editor.
+// customer's, a draft's and a payment's are the pages there are, or without drafts, the pages before the editor.
 function words(permissions: Permission[] = ["records.read", "customers.read", "settings.read"], drafts = true) {
   useAdminSessionStore().me = { ...sam, permissions };
   const Blank = { template: "<p>page</p>" };
@@ -30,6 +30,7 @@ function words(permissions: Permission[] = ["records.read", "customers.read", "s
         ? [
             { path: "/invoices/drafts/:id", name: "admin-invoice-draft", component: Blank },
             { path: "/invoices/:number", name: "admin-invoice", component: Blank },
+            { path: "/payments/:number", name: "admin-payment", component: Blank },
           ]
         : []),
     ],
@@ -626,6 +627,44 @@ describe("an entry in words", () => {
       "asked for a fresh link to invoice ",
       "",
     ],
+    [
+      "a payment recorded, by what it came to, how it came and the invoices it paid",
+      entry(1, "payments.recorded", {
+        customer: harbor,
+        details: {
+          number: "PAY-2026-0001",
+          customer: "Harbor & Pine Dental",
+          amount: 150_000,
+          currency: "USD",
+          method: "check",
+          reference: "3134",
+          received_on: "2026-12-07",
+          invoices: [
+            { number: "INV-2026-0003", amount: 100_000, paid: true },
+            { number: "INV-2026-0004", amount: 50_000, paid: false },
+          ],
+        },
+      }),
+      "recorded payment PAY-2026-0001 from Harbor & Pine Dental",
+      "$1,500.00 by Check 3134 · To INV-2026-0003 and INV-2026-0004",
+    ],
+    [
+      "a payment whose entry leads to no customer, by the name of the customer it recorded",
+      entry(1, "payments.recorded", {
+        details: {
+          number: "PAY-2026-0002",
+          customer: "Kestrel Law",
+          amount: 45_000,
+          currency: "USD",
+          method: "transfer",
+          reference: "",
+          invoices: [{ number: "INV-2026-0001", amount: 45_000, paid: true }],
+        },
+      }),
+      "recorded payment PAY-2026-0002 from Kestrel Law",
+      "$450.00 by Bank transfer · To INV-2026-0001",
+    ],
+    ["a payment that records nothing more", entry(1, "payments.recorded"), "recorded payment  from ", ""],
     ["an action with no words yet", entry(1, "invoices.paid"), "did invoices.paid", ""],
     ["an action that is not a name", entry(1, "staff"), "did staff", ""],
   ])("says %s", (_, e, what, detail) => {
@@ -723,19 +762,29 @@ describe("an entry in words", () => {
     ]) {
       expect(said(entry(1, "products.changed", { details: { ...details, fields: ["price"] } }))[1]).toBe("");
     }
+    // A payment's amount is a whole number of minor units, never less than nothing, in a currency's code; the
+    // invoices it paid are each said by a number, and one without is passed over.
+    for (const details of [
+      { amount: 500.5, currency: "USD" },
+      { amount: -1, currency: "USD" },
+      { amount: "50000", currency: "USD" },
+      { amount: 50_000, currency: "dollars" },
+      { amount: 50_000 },
+      { invoices: "INV-2026-0001" },
+      { invoices: ["INV-2026-0001", null, [], { number: 4 }, { amount: 50_000 }] },
+    ]) {
+      expect(said(entry(1, "payments.recorded", { details: { method: "cash", ...details } }))[1]).toBe("");
+    }
+    expect(
+      said(entry(1, "payments.recorded", { details: { invoices: [{ number: 4 }, { number: "INV-2026-0002" }] } }))[1],
+    ).toBe("To INV-2026-0002");
   });
 
   it("names each area, and one with no words by its name", () => {
     const w = words();
-    expect(["sign_ins", "settings", "invoices", "customers", "products", "other", "billing"].map(w.area)).toEqual([
-      "Sign-ins",
-      "Settings",
-      "Invoices",
-      "Customers",
-      "Products",
-      "Other",
-      "billing",
-    ]);
+    expect(
+      ["sign_ins", "settings", "invoices", "payments", "customers", "products", "other", "billing"].map(w.area),
+    ).toEqual(["Sign-ins", "Settings", "Invoices", "Payments", "Customers", "Products", "Other", "billing"]);
   });
 });
 
@@ -766,6 +815,16 @@ describe("where an entry leads", () => {
     expect(words(writer, false).target(sent)).toEqual(customer);
     expect(words(writer).target({ ...about, invoice: null })).toEqual(customer);
     expect(words(["records.read", "documents.write"]).target(about)).toBeNull();
+  });
+
+  it("leads a payment recorded to its own page, for somebody who may see customers, and otherwise to its customer", () => {
+    const about = entry(1, "payments.recorded", { customer: harbor, details: { number: "PAY-2026-0001" } });
+    expect(words().target(about)).toEqual({ name: "admin-payment", params: { number: "PAY-2026-0001" } });
+    expect(words(["records.read"]).target(about)).toBeNull();
+    // An entry that records no number, or where there is no payment page, leads to the customer it came from.
+    const customer = { name: "admin-customer", params: { slug: "harbor-pine-dental" } };
+    expect(words().target({ ...about, details: { number: 1 } })).toEqual(customer);
+    expect(words(["customers.read"], false).target(about)).toEqual(customer);
   });
 
   it("leads an entry about a product to its window over the price list, for somebody who may see it", () => {
@@ -829,6 +888,13 @@ describe("where an entry leads", () => {
       "On the server",
     );
     expect(w.from(entry(1, "staff.locked", { ...bySystem, ip_address: "" }))).toBe("");
+  });
+});
+
+describe("the colour of an entry's dot", () => {
+  it("colours a payment recorded green, as it does whatever adds, whatever it paid", () => {
+    expect(entryTone(entry(1, "payments.recorded"))).toBe("ok");
+    expect(entryTone(entry(1, "payments.recorded", { details: { amount: 0, invoices: [] } }))).toBe("ok");
   });
 });
 

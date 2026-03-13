@@ -6,8 +6,10 @@ import { useI18n } from "vue-i18n";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
 import type { Billed, Business } from "@/features/invoices/api";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
+import { partPaid } from "@/features/invoices/paid";
 import type { SheetInvoice, SheetLine } from "@/features/invoices/sheet";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
+import { longDay } from "@/utils/dates";
 
 // An invoice drawn as the customer reads it, as the drawing's sheet: who it is from, with the invoice's number and its
 // days; who it is to and what it is for; its lines; the totals, with a line for each tax on what it is charged on;
@@ -19,10 +21,12 @@ import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 // to send a check to the address above, while the business has one. The rate column shows when Settings › Taxes puts
 // each line's rate on documents (showRates). With no logo to print yet, the business's name heads the sheet.
 //
-// A sent invoice is stamped beside the parties with where it stands: due and overdue in the brand kit's stamps, void in
-// its plain frame. A void invoice leaves nothing to pay, so its balance is nothing and the note on paying says so
-// instead. A draft is not stamped: it is not the customer's yet. The customer is who it is to, as a customer kept, or
-// as a sent invoice kept them when it was sent.
+// A sent invoice is stamped beside the parties with where it stands: due, overdue and paid in the brand kit's stamps,
+// one due that payments have paid some of as Part paid in due's, and void in the plain frame. Under the total is what
+// payments have paid of it, once they have, and then what is left: the balance due, or the balance once nothing is
+// left. A paid invoice says when it was paid in place of how to pay, and a void one that nothing is owed. A draft is
+// not stamped: it is not the customer's yet. The customer is who it is to, as a customer kept, or as a sent invoice
+// kept them when it was sent.
 const props = defineProps<{
   invoice: SheetInvoice;
   business: Business;
@@ -76,13 +80,18 @@ const rateCell = (l: SheetLine): string =>
 const taxes = computed(() => inv.value.taxes.filter((x) => x.base !== 0));
 
 const voided = computed(() => inv.value.status === "void");
-// The stamp: the kit's own for due and overdue, which say their word in their colour; void in the plain frame.
+const paid = computed(() => inv.value.status === "paid");
+// The stamp: the kit's own for due, overdue and paid, which say their word in their colour, with part paid in due's;
+// void in the plain frame.
 const stamp = computed(() => {
   const s = inv.value.status;
   if (s === "draft") {
     return null;
   }
-  return { status: s === "void" ? undefined : s, word: s === "void" ? t("invoices.sheet.void") : words.status(s) };
+  if (s === "void") {
+    return { status: undefined, word: t("invoices.sheet.void") };
+  }
+  return { status: s, word: partPaid(inv.value) ? words.status("partial") : words.status(s) };
 });
 
 const seller = computed(() => props.business.name);
@@ -158,19 +167,24 @@ const checksTo = computed(() => props.business.legal_name || props.business.name
       </template>
       <dt class="total">{{ t("invoices.sheet.total") }}</dt>
       <dd class="total">{{ amount(inv.total) }}</dd>
-      <template v-if="voided">
-        <dt class="due">{{ t("invoices.sheet.balance") }}</dt>
-        <dd class="due">{{ amount(0) }}</dd>
+      <template v-if="inv.amount_paid > 0">
+        <dt>{{ t("invoices.sheet.paid") }}</dt>
+        <dd>{{ amount(-inv.amount_paid) }}</dd>
       </template>
-      <template v-else>
-        <dt class="due">{{ t("invoices.sheet.balanceDue") }}</dt>
-        <dd class="due">{{ amount(inv.total) }}</dd>
-      </template>
+      <dt class="due">{{ inv.balance > 0 ? t("invoices.sheet.balanceDue") : t("invoices.sheet.balance") }}</dt>
+      <dd class="due">{{ amount(inv.balance) }}</dd>
     </dl>
     <p v-if="inv.note" class="bc-sheet-message">{{ inv.note }}</p>
     <div class="bc-sheet-notes">
       <div v-if="voided">
         <b>{{ t("invoices.sheet.void") }}</b>{{ t("invoices.sheet.voidNote") }}
+      </div>
+      <div v-else-if="paid">
+        <b>{{ t("invoices.sheet.paid") }}</b>{{
+          inv.paid_on
+            ? t("invoices.sheet.paidInFull", { date: longDay(inv.paid_on) })
+            : t("invoices.sheet.paidInFullUndated")
+        }}
       </div>
       <div v-else-if="business.address">
         <b>{{ t("invoices.sheet.paying") }}</b>{{ t("invoices.sheet.byCheck", { name: checksTo }) }}

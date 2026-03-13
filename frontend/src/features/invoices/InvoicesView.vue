@@ -26,7 +26,8 @@ import { useToastsStore } from "@/stores/toasts";
 import { money } from "@/utils/money";
 
 // Invoices: every invoice, the latest dated first, a page at a time. All is every one; Drafts, those not sent yet; Due,
-// those sent and not yet due; Overdue, those past their due day, the longest overdue first; Void, those voided. A
+// those sent and not yet due, part paid or not; Overdue, those past their due day, the longest overdue first; Paid,
+// those paid in full; Void, those voided. A
 // search finds words in the number, what it is for or the customer's name, or an invoice by its total typed as an
 // amount; Customer narrows the list to one customer's, and When to the invoices dated in a period, this year until
 // another is chosen. Each tab's count is how many it would list with the same search, customer and period; the line
@@ -56,7 +57,7 @@ const router = useRouter();
 const session = useAdminSessionStore();
 
 const LIMIT = 50;
-const TABS: Standing[] = ["draft", "due", "overdue", "void"];
+const TABS: Standing[] = ["draft", "due", "overdue", "paid", "void"];
 // The tab the address names, or "" for All.
 const status = computed<Standing | "">(() =>
   TABS.includes(route.query.status as Standing) ? (route.query.status as Standing) : "",
@@ -200,6 +201,7 @@ const tabs = computed(() => {
     { id: "draft", label: t("invoices.drafts"), count: counts?.draft, query: { ...keep, status: "draft" } },
     { id: "due", label: t("invoices.dueTab"), count: counts?.due, query: { ...keep, status: "due" } },
     { id: "overdue", label: t("invoices.overdueTab"), count: counts?.overdue, query: { ...keep, status: "overdue" } },
+    { id: "paid", label: t("invoices.paidTab"), count: counts?.paid, query: { ...keep, status: "paid" } },
     { id: "void", label: t("invoices.voidTab"), count: counts?.void, query: { ...keep, status: "void" } },
   ];
 });

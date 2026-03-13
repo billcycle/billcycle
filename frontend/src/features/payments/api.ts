@@ -1,0 +1,177 @@
+// SPDX-License-Identifier: Apache-2.0
+// The calls Payments makes, with what they answer (api/v1/admin/payments).
+
+import { call } from "@/api/http";
+
+// CustomerRef is who a payment came from, by the slug their page is at (customerResponse).
+export interface CustomerRef {
+  slug: string;
+  name: string;
+}
+
+// The ways a payment recorded by hand comes, in the order recording offers them (models.MethodsByHand): a check, a bank
+// transfer, cash, or some other way, which the reference then says.
+export const methods = ["check", "transfer", "cash", "other"] as const;
+export type Method = (typeof methods)[number];
+
+// PaymentStatus is where a payment stands (models.Payment*): one recorded by hand has succeeded; the rest come with
+// payments through a provider and refunds.
+export type PaymentStatus = "pending" | "succeeded" | "failed" | "refunded" | "part_refunded";
+
+// Listed is a payment as the list shows it (listedResponse): its number and status, who it came from, the day it came
+// in (the business's, as 2026-12-31), how it came and what staff wrote with it, who recorded it, and what it paid
+// towards invoices and the processing fee on top, in minor units of its currency.
+export interface Listed {
+  number: string;
+  status: PaymentStatus;
+  customer: CustomerRef;
+  received_on: string;
+  method: Method;
+  reference: string;
+  recorded_by: string;
+  currency: string;
+  amount: number;
+  fee: number;
+}
+
+// Sum is what payments come to in one currency, in its minor units.
+export interface Sum {
+  currency: string;
+  amount: number;
+}
+
+// PaymentPage is a page of payments (paymentsResponse), with what the page says above them whatever its filters: how
+// many came in this year, and what came in over the last 30 days in each currency, the business's first, and in how
+// many payments.
+export interface PaymentPage {
+  items: Listed[];
+  total: number;
+  limit: number;
+  offset: number;
+  this_year: number;
+  collected: Sum[];
+  collected_count: number;
+}
+
+// The periods the list covers, by the day each payment came in, in the order the When filter offers them; this-year is
+// the server's when none is given.
+export const periods = ["this-year", "last-30-days", "last-quarter", "any-time"] as const;
+export type When = (typeof periods)[number];
+
+// Filter is which payments to list: words found in the number, the reference or the customer's name (or an amount,
+// typed as one), one way they came, and the period. limit and offset are the page.
+export interface Filter {
+  q?: string;
+  method?: Method;
+  when?: When;
+  limit?: number;
+  offset?: number;
+}
+
+// Paid is how much of a payment went to one invoice, and what the invoice was for (paidResponse).
+export interface Paid {
+  number: string;
+  title: string;
+  amount: number;
+}
+
+// TrailEntry is one thing that happened to a payment (trailResponse): who did what, and when, with what the words for
+// it need, by the names the action gave them.
+export interface TrailEntry {
+  occurred_at: string;
+  actor_kind: "staff" | "customer" | "system";
+  actor_name: string;
+  action: string;
+  details: Record<string, unknown>;
+}
+
+// Payment is a payment as its page shows it (paymentResponse): as the list has it, with when it was recorded, what it
+// paid, and its trail, the latest first.
+export interface Payment extends Listed {
+  created_at: string;
+  paid: Paid[];
+  trail: TrailEntry[];
+}
+
+// Choices are what recording a payment offers (choicesResponse): the customers it can come from, by name; the ways it
+// can have come; and today, the business's day, which it is received on unless another is chosen, and the latest it
+// can be received on.
+export interface Choices {
+  customers: CustomerRef[];
+  methods: Method[];
+  today: string;
+}
+
+// OpenInvoice is an open invoice as recording a payment lists it to be paid (openInvoice): its number and what it was
+// for, the day it is due, its total and what is left to pay of it, in minor units of its currency.
+export interface OpenInvoice {
+  number: string;
+  title: string;
+  due_on: string;
+  currency: string;
+  total: number;
+  balance: number;
+}
+
+// Open is a customer's open invoices, the soonest due first, the order a payment fills them in (openResponse); the
+// customer's currency, which a payment from them is in; next, the number the payment would take; and today, the
+// business's day, which says what is late.
+export interface Open {
+  customer: CustomerRef;
+  currency: string;
+  invoices: OpenInvoice[];
+  next: string;
+  today: string;
+}
+
+// Apply is how much of a payment goes to one invoice, by its number (applyRequest).
+export interface Apply {
+  number: string;
+  amount: number;
+}
+
+// Recording is a payment as it is recorded (paymentRequest): the slug of the customer it came from, how much in minor
+// units of their currency, the day it came in ("" is today), how it came, what staff write with it, and what it pays.
+// The shares come to the amount: what would be left over has nowhere to go.
+export interface Recording {
+  customer: string;
+  amount: number;
+  received_on: string;
+  method: Method;
+  reference: string;
+  invoices: Apply[];
+}
+
+// A payment's address is its number, which never holds a slash, written so that whatever else it holds is sent as it
+// is.
+const paymentPath = (number: string): string => `/admin/payments/${encodeURIComponent(number)}`;
+
+export function getPayments(filter: Filter = {}, signal?: AbortSignal): Promise<PaymentPage> {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(filter)) {
+    if (value !== undefined && value !== "") {
+      query.set(key, String(value));
+    }
+  }
+  const qs = query.toString();
+  return call<PaymentPage>("GET", `/admin/payments${qs ? `?${qs}` : ""}`, undefined, signal);
+}
+
+export function getPayment(number: string, signal?: AbortSignal): Promise<Payment> {
+  return call<Payment>("GET", paymentPath(number), undefined, signal);
+}
+
+export function getChoices(signal?: AbortSignal): Promise<Choices> {
+  return call<Choices>("GET", "/admin/payments/choices", undefined, signal);
+}
+
+// getOpen is the open invoices of the customer whose slug is given, for a payment from them to be shared between.
+export function getOpen(customer: string, signal?: AbortSignal): Promise<Open> {
+  return call<Open>("GET", `/admin/payments/open/${encodeURIComponent(customer)}`, undefined, signal);
+}
+
+// recordPayment records a payment that came some other way than through a payment provider, and answers it as its page
+// shows it.
+export function recordPayment(recording: Recording): Promise<Payment> {
+  return call<Payment>("POST", "/admin/payments", recording);
+}

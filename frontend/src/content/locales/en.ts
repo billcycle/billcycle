@@ -65,6 +65,12 @@ export const en = {
     due: "Due {date}",
     wasDue: "Was due {date}, {n} days ago. | Was due {date}, {n} day ago. | Was due {date}, {n} days ago.",
     voided: "This invoice was voided, so nothing is owed on it.",
+    // Paid in full: stamped, thanked, with what it came to and the day it was paid: "$2,337.30, paid in full on
+    // December 6, 2026."
+    paidStamp: "Paid",
+    paidThanks: "Paid. Thank you.",
+    paidLine: "{amount}, paid in full on {date}.",
+    paidPdf: "Download invoice",
     safe: "This link opens this invoice only, so it is safe to forward to whoever pays.",
     // After it: "To see your account, sign in.", the last words leading to the customers' sign-in.
     account: "To see your account, {signIn}.",
@@ -92,6 +98,7 @@ export const en = {
     billing: "Billing",
     customers: "Customers",
     invoices: "Invoices",
+    payments: "Payments",
     work: "Work",
     products: "Products",
     records: "Records",
@@ -106,6 +113,7 @@ export const en = {
     makes: {
       invoice: "Invoice",
       customer: "Customer",
+      payment: "Payment",
     },
     breadcrumb: "Breadcrumb",
     settings: "Settings",
@@ -136,6 +144,7 @@ export const en = {
     new: {
       invoice: "New invoice",
       customer: "New customer",
+      payment: "Record a payment",
     },
     goTo: "Go to",
     overdue: "Overdue invoices",
@@ -151,6 +160,7 @@ export const en = {
     allInvoicesFor: "All {n} invoices for {name}",
     doSomething: "Do something",
     newInvoiceFor: "New invoice for {name}",
+    paymentFrom: "Record a payment from {name}",
     viewAs: "View the portal as {name}",
     owed: "{amount} owed",
     due: "due {day}",
@@ -373,6 +383,13 @@ export const en = {
     subUntitled: "Sent {day}",
     amountDue: "Amount due",
     overdue: "Overdue",
+    // Once payments have paid some of it, what is left; and once paid in full, what it came to, over the day it was paid.
+    balanceDue: "Balance due",
+    paid: "Paid",
+    // Under what is left: "$147.50 of $295.00 paid · was due November 16, 2026", with a bar of what is paid.
+    partDue: "{paid} of {total} paid · due {day}",
+    partLate: "{paid} of {total} paid · was due {day}",
+    paidPart: "Paid so far",
     // "Due December 18, 2026, in 12 days"; late, the days are counted: "Was due November 14, 2026, 22 days ago".
     due: "Due {day}, {when}",
     wasDue: "Was due {day}, {n} days ago | Was due {day}, {n} day ago | Was due {day}, {n} days ago",
@@ -920,6 +937,11 @@ export const en = {
         link_sent: "{who} sent the contact a sign-in link, at {to}",
         viewed: "{who} viewed the portal as the customer",
       },
+      // A payment, by its number, what it came to and how it came: "Sam Ortiz recorded payment PAY-2026-0414,
+      // $1,156.25 by Check 3134".
+      payments: {
+        recorded: "{who} recorded payment {number}, {amount} by {how}",
+      },
       // An action these words do not know yet, by its name.
       other: "{who}: {action}",
     },
@@ -1149,6 +1171,7 @@ export const en = {
     // The tabs of invoices sent, by where they stand.
     dueTab: "Due",
     overdueTab: "Overdue",
+    paidTab: "Paid",
     voidTab: "Void",
     find: "Find an invoice or a customer",
     customer: "Customer",
@@ -1176,9 +1199,12 @@ export const en = {
       draft: "Draft",
       due: "Due",
       overdue: "Overdue",
+      paid: "Paid",
       void: "Void",
       // A draft waiting to be sent at a time chosen.
       scheduled: "Scheduled",
+      // An open invoice that payments have paid some of.
+      partial: "Part paid",
     },
     // Under a scheduled draft's badge, when it goes: "Sends Wed, Dec 9, 8:00 AM"; and under a draft that could not be
     // sent as scheduled, that it was not.
@@ -1434,6 +1460,25 @@ export const en = {
       // INV-2026-0142 to billing@kestrel.example."
       remind: "Send a reminder",
       reminded: "Sent a reminder for {number} to {to}.",
+      // Paid in full: the box's figure is what it came to, and under it when and how: "Paid Dec 6 by Check 3134", or
+      // by how many payments.
+      paidInFull: "Paid in full",
+      paidLine: "Paid {date} by {how}",
+      paidLineSeveral: "Paid {date}, by {n} payments",
+      // Over an invoice paid in full: "Paid by Check 3134 on December 6, 2026: $2,337.30, recorded by Sam Ortiz."
+      paidAlert: "{paid} on {date}: {amount}, recorded by {who}.",
+      paidBy: "Paid by {how}",
+      paidAlertSeveral: "{paid} on {date}, by {n} payments.",
+      paidWord: "Paid in full",
+      // Under a part-paid invoice's figure, what payments have paid of it: "$500.00 of $2,337.30 paid".
+      partLine: "{paid} of {total} paid",
+      record: "Record a payment",
+      // The payments towards it, each with what went to it, the day it came in, how and who recorded it.
+      payments: "Payments",
+      noPayments: "No payments yet.",
+      noPaymentsRecord: "No payments yet. {record}, or send a reminder.",
+      recordOne: "Record one",
+      paymentLine: "{date} · {how} · recorded by {who}",
     },
     // What happened to an invoice, as its History card says it, the latest first.
     history: {
@@ -1454,6 +1499,8 @@ export const en = {
         "Reminder sent by {who}: {n} days overdue | Reminder sent by {who}: 1 day overdue | Reminder sent by {who}: {n} days overdue",
       // Whom it went to, by the first address: "billing@kestrel.example and 1 other".
       toMore: "{first} and {n} others | {first} and {n} other | {first} and {n} others",
+      // A payment towards it, by what went to it and how it came: "Paid $950.00 by Check 3134".
+      payment: "Paid {amount} by {how}",
     },
     // Sent by BillCycle at the time somebody scheduled it for: "Sent to billing@kestrel.example, as Sam Ortiz scheduled it".
     sentAsScheduled: "Sent to {to}, as {name} scheduled it",
@@ -1488,8 +1535,12 @@ export const en = {
       taxOn: "{tax} on {base}",
       total: "Total",
       balanceDue: "Balance due",
-      // What is left of a void invoice: nothing.
+      // What is left of a void or a paid invoice: nothing.
       balance: "Balance",
+      // What payments paid of it, under the total, and the note that takes the place of how to pay once it is paid.
+      paid: "Paid",
+      paidInFull: "Paid in full on {date}. Thank you.",
+      paidInFullUndated: "Paid in full. Thank you.",
       paying: "Paying",
       void: "Void",
       voidNote: "Nothing is owed on this invoice.",
@@ -1498,6 +1549,168 @@ export const en = {
       // The foot of each page: "Fjord Works · Invoice INV-2026-0142 · Page 1 of 1".
       foot: "{seller} · Invoice {number} · Page {page} of {pages}",
       footNoNumber: "{seller} · Invoice · Page {page} of {pages}",
+    },
+  },
+
+  // ---- payments
+  payments: {
+    title: "Payments",
+    // Under the title: "14 payments this year · $21,145.90 in the last 30 days".
+    count: "{n} payments this year | {n} payment this year | {n} payments this year",
+    collectedSub: "{amount} in the last 30 days",
+    nothingCollected: "nothing in the last 30 days",
+    record: "Record a payment",
+    tabs: "Payments by status",
+    all: "All",
+    // The figure over the list: what came in over the last 30 days, and in how many payments.
+    collected: "Collected, last 30 days",
+    collectedCount: "{n} payments | {n} payment | {n} payments",
+    find: "Find a customer or reference",
+    method: "Method",
+    anyMethod: "Any method",
+    when: "When",
+    periods: {
+      "this-year": "This year",
+      "last-30-days": "Last 30 days",
+      "last-quarter": "Last quarter",
+      "any-time": "Any time",
+    },
+    // The list's columns, and under a payment's number how it came: "Recorded by Sam Ortiz".
+    payment: "Payment",
+    customer: "Customer",
+    date: "Date",
+    amount: "Amount",
+    fee: "Fee",
+    status: "Status",
+    recordedBy: "Recorded by {who}",
+    nothing: "—",
+    noneThisYear: "No payments this year. Checks, transfers and cash are recorded here as they come in.",
+    noMatch: "Nothing here matches. Try other filters.",
+    // Under a search: "2 payments match “3134”, by number, reference, customer or amount".
+    matched:
+      "{n} payments match “{q}”, by number, reference, customer or amount | {n} payment matches “{q}”, by number, reference, customer or amount | {n} payments match “{q}”, by number, reference, customer or amount",
+    // Where a payment stands, by the status the API gives.
+    statuses: {
+      pending: "Pending",
+      succeeded: "Succeeded",
+      failed: "Failed",
+      refunded: "Refunded",
+      part_refunded: "Part refunded",
+    },
+    // How a payment came, by the method the API gives, as recording offers it.
+    methods: {
+      check: "Check",
+      transfer: "Bank transfer",
+      cash: "Cash",
+      other: "Other",
+    },
+    // A check by its number, as a list names it: "Check 3134".
+    checkNumbered: "Check {reference}",
+    // One payment, on its own page.
+    view: {
+      // Under the number: "Kestrel Law · December 6, 2026 · Recorded by Sam Ortiz".
+      sub: "{customer} · {date} · {how}",
+      more: "More",
+      money: "The money",
+      towardInvoices: "Toward invoices",
+      fees: "Fees",
+      noFees: "None",
+      // What the business keeps of it, by its name: "Fjord Works keeps".
+      keeps: "{business} keeps",
+      keepsUnnamed: "Kept",
+      whatItPaid: "What it paid",
+      invoice: "Invoice",
+      for: "For",
+      applied: "Applied",
+      refunds: "Refunds",
+      byHandRefunds: "A check, a transfer or cash is given back outside BillCycle.",
+      details: "Details",
+      customer: "Customer",
+      method: "Method",
+      when: "When",
+      how: "How",
+      reference: "Reference",
+      trail: "Its trail",
+      // What happened to it, the latest first: "Sam Ortiz recorded Check 3134 for INV-2026-0401 and INV-2026-0402".
+      recorded: "{who} recorded {how} for {invoices}",
+    },
+    // Recording a payment, on its page.
+    new: {
+      title: "Record a payment",
+      // Under the title: "From Osprey Charter Services", or before a customer is chosen.
+      from: "From {customer}",
+      outside: "Money that came in outside a payment provider",
+      cancel: "Cancel",
+      payment: "The payment",
+      paymentAbout: "For a check, a transfer or cash. Payments made online record themselves.",
+      customer: "Customer",
+      chooseCustomer: "Choose a customer",
+      amount: "Amount received",
+      receivedOn: "Received on",
+      how: "How",
+      // Under How: online payments arrive from their provider and record themselves.
+      howHelp: "Card and bank account payments are not recorded here.",
+      reference: "Reference",
+      optional: "(optional)",
+      referencePlaceholder: "Check number or note",
+      openInvoices: "Open invoices",
+      // Over the invoices: "Osprey Charter Services: 2 invoices, $2,499.00 owed".
+      openSub:
+        "{customer}: {n} invoices, {owed} owed | {customer}: {n} invoice, {owed} owed | {customer}: {n} invoices, {owed} owed",
+      nothingOpen: "Nothing to pay",
+      nothingOpenMore: "{customer} has no open invoices. A payment is recorded against what is owed.",
+      chooseFirst: "Choose a customer",
+      chooseFirstMore: "Their open invoices show here, oldest first, ready to share the payment between them.",
+      include: "Include",
+      // A box's name for a screen reader: "Include INV-2026-0281", and the amount field beside it.
+      includeOne: "Include {number}",
+      apply: "Apply",
+      applyTo: "Apply to {number}",
+      invoice: "Invoice",
+      due: "Due",
+      owed: "Owed",
+      // Under an invoice's number on a phone, where the Owed column is hidden: "Owes $2,420.00".
+      owes: "Owes {amount}",
+      // Under an invoice: "93 days late", "in 10 days", "due today".
+      daysLate: "{n} days late | {n} day late | {n} days late",
+      filled: "Filled oldest first. Change any amount, or untick an invoice.",
+      clearAll: "Clear all",
+      stillOwed: "What is still owed",
+      // A payment smaller than what is owed: "$1,499.00 is still owed after this. …"
+      stillOwedBody: "{amount} is still owed after this. Reminders carry on for what is left.",
+      stillOwedLate:
+        "{amount} is still owed after this. Reminders carry on for what is left, and an overdue invoice stays overdue until it is paid in full.",
+      // What the amount and the shares do not agree on, said before the payment can be recorded.
+      overApplied: "That applies {applied}, more than the {amount} received.",
+      underApplied: "{left} of the {amount} received goes to no invoice. Apply all of it.",
+      overOwed: "{number} is owed {owed}, so no more than that can go to it.",
+      summary: "Summary",
+      received: "Received",
+      // A line of the summary for each invoice: "To INV-2026-0281".
+      to: "To {number}",
+      owedAfter: "Owed after this",
+      // The button, with the amount: "Record $1,000.00".
+      recordAmount: "Record {amount}",
+      recordPayment: "Record payment",
+      startNote: "Choose the customer and type the amount.",
+      // Under the button: "It takes the number PAY-2026-0415."
+      takesNumber: "It takes the number {number}.",
+      recorded: "{number} recorded: {amount} from {customer}.",
+    },
+    // Recording a payment towards one invoice, in a window over it.
+    dialog: {
+      title: "Record a payment",
+      amount: "Amount",
+      // Under the amount: "Balance $2,337.30".
+      balance: "Balance {amount}",
+      paidOn: "Paid on",
+      how: "How",
+      reference: "Reference",
+      optional: "(optional)",
+      cancel: "Cancel",
+      recordAmount: "Record {amount}",
+      record: "Record payment",
+      recorded: "{number} recorded: {amount} towards {invoice}.",
     },
   },
 
@@ -2162,6 +2375,7 @@ export const en = {
       sign_ins: "in sign-ins",
       settings: "in settings",
       invoices: "about invoices",
+      payments: "about payments",
       customers: "about customers",
       portal: "in the portal",
       products: "about products",
@@ -2179,6 +2393,7 @@ export const en = {
       sign_ins: "Sign-ins",
       settings: "Settings",
       invoices: "Invoices",
+      payments: "Payments",
       customers: "Customers",
       portal: "Portal",
       products: "Products",
@@ -2312,10 +2527,15 @@ export const en = {
       // only one sent by hand does.
       daysBefore: "On the due date | {n} day before the due date | {n} days before the due date",
       daysAfter: "{n} days after the due date | {n} day after the due date | {n} days after the due date",
+      // What a payment came to and how it came, and the invoices it paid: "$2,500.00 by Check 3134 · To INV-2026-0001
+      // and INV-2026-0002".
+      paidBy: "{amount} by {how}",
+      towards: "To {invoices}",
     },
     // The kinds of document numbered, as a raise names them.
     numberKinds: {
       invoice: "invoice",
+      payment: "payment",
     },
     // What a change to a state listed for sales tax changed: "changed Vermont’s local rates".
     taxFields: {

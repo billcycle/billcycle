@@ -4,6 +4,7 @@ import { useRouter, type RouteLocationRaw } from "vue-router";
 
 import type { Entry } from "@/features/activity/api";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
+import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { writeDate } from "@/utils/dateFormats";
@@ -41,10 +42,10 @@ const TEAM = new Set([
 ]);
 
 // The colour of an entry's dot where entries are a timeline (a customer's Activity card, the home page's): green for
-// one that adds, brings back or turns on; amber for one that takes away, turns off or calls off a send, somebody seeing
-// a customer's portal who is not the customer, or a reminder after the due date; blue for a sign-in, an invoice sent or
-// scheduled to be, or a way into the portal sent to the contact; and red for an invoice voided, which cannot be undone,
-// or a send that could not be made. Anything else has no colour.
+// one that adds, brings back or turns on, or a payment recorded; amber for one that takes away, turns off or calls off
+// a send, somebody seeing a customer's portal who is not the customer, or a reminder after the due date; blue for a
+// sign-in, an invoice sent or scheduled to be, or a way into the portal sent to the contact; and red for an invoice
+// voided, which cannot be undone, or a send that could not be made. Anything else has no colour.
 const TONES: Record<string, string> = {
   "customers.added": "ok",
   "customers.restored": "ok",
@@ -63,6 +64,7 @@ const TONES: Record<string, string> = {
   "invoices.scheduled": "accent",
   "invoices.unscheduled": "warn",
   "invoices.not_sent": "danger",
+  "payments.recorded": "ok",
   "portal.invited": "accent",
   "portal.link_sent": "accent",
   "portal.viewed": "warn",
@@ -101,6 +103,7 @@ export function useEntryWords() {
   const session = useAdminSessionStore();
   const tax = useTaxWords();
   const customer = useCustomerWords();
+  const payment = usePaymentWords();
 
   const known = (key: string, otherwise: string): string => (te(key) ? t(key) : otherwise);
   const and = (words: string[]): string => new Intl.ListFormat(locale.value, { type: "conjunction" }).format(words);
@@ -171,7 +174,7 @@ export function useEntryWords() {
     const taxes = e.action.startsWith("taxes.");
     return t(keypath(e), {
       name: text(e.details.name),
-      customer: e.customer?.name || text(e.details.name),
+      customer: e.customer?.name || text(e.details.name) || text(e.details.customer),
       product: e.product?.name || text(e.details.name),
       fields: fields(e),
       settings: settings(e),
@@ -350,6 +353,24 @@ export function useEntryWords() {
           parts.push(t("activity.detail.sent", { to: text(d.email) }));
         }
         break;
+      // What a payment came to and how it came, and the invoices it paid.
+      case "payments.recorded": {
+        if (whole(d.amount) && /^[A-Z]{3}$/.test(text(d.currency))) {
+          parts.push(
+            t("activity.detail.paidBy", {
+              amount: money(d.amount, text(d.currency), locale.value),
+              how: payment.method(text(d.method), text(d.reference)),
+            }),
+          );
+        }
+        const paid = objects(d.invoices)
+          .map((i) => text(i.number))
+          .filter(Boolean);
+        if (paid.length > 0) {
+          parts.push(t("activity.detail.towards", { invoices: and(paid) }));
+        }
+        break;
+      }
       case "counters.raised": {
         const [first, last] = [text(d.first_skipped), text(d.last_skipped)];
         if (first && last) {
@@ -372,12 +393,16 @@ export function useEntryWords() {
   // area is an area's name, as its chip and the What filter say it.
   const area = (name: string): string => known(`activity.areas.${name}`, name);
 
-  // target is the page an entry leads to, when what it is about has one: an invoice sent, its page; a draft's editor,
-  // for the roles that write invoices; a customer's page; or a product's, which opens in its window over the price list.
-  // An entry about a draft deleted leads to the customer's page. Any other entry opens beside the list.
+  // target is the page an entry leads to, when what it is about has one: a payment recorded, its page; an invoice
+  // sent, its page; a draft's editor, for the roles that write invoices; a customer's page; or a product's, which opens
+  // in its window over the price list. An entry about a draft deleted leads to the customer's page. Any other entry
+  // opens beside the list.
   function target(e: Entry): RouteLocationRaw | null {
     if (!session.can("customers.read")) {
       return null;
+    }
+    if (e.action === "payments.recorded" && text(e.details.number) && router.hasRoute("admin-payment")) {
+      return { name: "admin-payment", params: { number: text(e.details.number) } };
     }
     if (e.invoice?.number && router.hasRoute("admin-invoice")) {
       return { name: "admin-invoice", params: { number: e.invoice.number } };

@@ -1,0 +1,83 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<script setup lang="ts">
+import { useI18n } from "vue-i18n";
+import { RouterLink, useRouter } from "vue-router";
+
+import OrgTile from "@/components/OrgTile.vue";
+import StatusBadge from "@/components/StatusBadge.vue";
+import type { Listed } from "@/features/payments/api";
+import MethodLine from "@/features/payments/components/MethodLine.vue";
+import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
+import { calendarDay } from "@/utils/dates";
+
+// A list of payments, as the drawing's: each one's number, with how it came under it ("Recorded by Sam Ortiz"); who it
+// came from; the day it came in; how it came; what it paid towards invoices; the processing fee on top, a dash when
+// there is none; and where it stands. On a phone the list keeps the payment, the amount and the status, and the line
+// under the number names the customer instead; the fee folds away first, as the drawing has it. A row opens the
+// payment's page; the number is the link to it, for the keyboard.
+defineProps<{ payments: Listed[]; empty: string }>();
+const { t } = useI18n();
+const words = usePaymentWords();
+const router = useRouter();
+
+// A click anywhere on a row opens it, but a click on the link in it is the link's.
+function open(p: Listed, event: MouseEvent): void {
+  if (!(event.target as Element).closest("a, button, input")) {
+    void router.push({ name: "admin-payment", params: { number: p.number } });
+  }
+}
+</script>
+
+<template>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0 bc-rows-open">
+      <thead>
+        <tr>
+          <th scope="col">{{ t("payments.payment") }}</th>
+          <th scope="col" class="d-none d-md-table-cell">{{ t("payments.customer") }}</th>
+          <th scope="col" class="d-none d-md-table-cell">{{ t("payments.date") }}</th>
+          <th scope="col" class="d-none d-lg-table-cell">{{ t("payments.method") }}</th>
+          <th scope="col" class="bc-money">{{ t("payments.amount") }}</th>
+          <th scope="col" class="bc-money d-none d-xl-table-cell">{{ t("payments.fee") }}</th>
+          <th scope="col">{{ t("payments.status") }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr v-for="p in payments" :key="p.number" @click="open(p, $event)">
+          <td>
+            <RouterLink
+              :to="{ name: 'admin-payment', params: { number: p.number } }"
+              class="fw-semibold text-reset text-decoration-none text-nowrap"
+              >{{ p.number }}</RouterLink
+            >
+            <span class="bc-cell-sub"
+              ><span class="d-none d-md-inline">{{ t("payments.recordedBy", { who: p.recorded_by }) }}</span
+              ><span class="d-md-none">{{ p.customer.name }}</span></span
+            >
+          </td>
+          <td class="d-none d-md-table-cell">
+            <span class="d-inline-flex align-items-center gap-2">
+              <OrgTile :name="p.customer.name" />
+              <span class="min-w-0">{{ p.customer.name }}</span>
+            </span>
+          </td>
+          <td class="d-none d-md-table-cell">
+            <span class="bc-num">{{ calendarDay(p.received_on) }}</span>
+          </td>
+          <td class="d-none d-lg-table-cell"><MethodLine :method="p.method" :reference="p.reference" /></td>
+          <td class="bc-money">{{ words.amount(p.amount, p.currency) }}</td>
+          <td class="bc-money d-none d-xl-table-cell">
+            <span v-if="p.fee === 0" class="text-body-secondary">{{ t("payments.nothing") }}</span>
+            <template v-else>{{ words.amount(p.fee, p.currency) }}</template>
+          </td>
+          <td>
+            <StatusBadge v-bind="words.badge(p.status)">{{ words.status(p.status) }}</StatusBadge>
+          </td>
+        </tr>
+        <tr v-if="payments.length === 0">
+          <td colspan="7" class="text-center text-body-secondary py-4">{{ empty }}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</template>

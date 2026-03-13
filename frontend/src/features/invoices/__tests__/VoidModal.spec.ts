@@ -21,6 +21,7 @@ afterEach(() => {
 const VOID = "PUT /admin/invoices/INV-2026-0004/void";
 const voided = sentInvoice({
   status: "void",
+  balance: 0,
   voided_at: "2026-12-08T17:00:00Z",
   voided_by: "Sam Ortiz",
   void_reason: "Billed to the wrong customer.",

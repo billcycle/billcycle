@@ -32,6 +32,7 @@ export const owing: PortalOverview = {
       due_on: "2026-12-18",
       currency: "USD",
       total: 233730,
+      balance: 233730,
     },
     {
       number: "INV-2026-0435",
@@ -40,6 +41,7 @@ export const owing: PortalOverview = {
       due_on: "2027-01-02",
       currency: "USD",
       total: 195750,
+      balance: 195750,
     },
   ],
   next_due: "2026-12-18",
@@ -71,6 +73,7 @@ export const late: PortalOverview = {
       due_on: "2026-11-14",
       currency: "USD",
       total: 17000,
+      balance: 17000,
     },
     {
       number: "INV-2026-0371",
@@ -79,6 +82,7 @@ export const late: PortalOverview = {
       due_on: "2026-11-20",
       currency: "USD",
       total: 17000,
+      balance: 17000,
     },
   ],
   next_due: "",

@@ -52,8 +52,8 @@ const decimal = computed(
   () => new Intl.NumberFormat(locale.value).formatToParts(1.5).find((p) => p.type === "decimal")?.value ?? ".",
 );
 
-// What the search finds: an invoice whose number or title has what was typed in it, or whose amount begins with the
-// figure typed, with or without its sign and its thousands marked ("2,337", "$2337.30").
+// What the search finds: an invoice whose number or title has what was typed in it, or whose amount left to pay, as the
+// list shows it, begins with the figure typed, with or without its sign and its thousands marked ("2,337", "$2337.30").
 function finds(inv: OpenInvoice, typed: string): boolean {
   const words = typed.trim().toLowerCase();
   if (inv.number.toLowerCase().includes(words) || inv.title.toLowerCase().includes(words)) {
@@ -62,7 +62,7 @@ function finds(inv: OpenInvoice, typed: string): boolean {
   const figure = [...words.replace(currencySymbol(inv.currency, locale.value).toLowerCase(), "")]
     .filter((ch) => /\d/.test(ch) || ch === decimal.value)
     .join("");
-  return /\d/.test(figure) && moneyTyped(inv.total, inv.currency, locale.value).startsWith(figure);
+  return /\d/.test(figure) && moneyTyped(inv.balance, inv.currency, locale.value).startsWith(figure);
 }
 
 const found = computed(() => (overview.value?.open ?? []).filter((inv) => finds(inv, query.value)));

@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: Apache-2.0
+import { describe, expect, it } from "vitest";
+import { createApp, defineComponent, h } from "vue";
+
+import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
+import { i18n } from "@/i18n";
+
+// The words, as a page that uses them has them.
+function words(): ReturnType<typeof usePaymentWords> {
+  let got: ReturnType<typeof usePaymentWords> | null = null;
+  const app = createApp(
+    defineComponent({
+      setup() {
+        got = usePaymentWords();
+        return () => h("div");
+      },
+    }),
+  );
+  app.use(i18n);
+  app.mount(document.createElement("div"));
+  return got!;
+}
+
+describe("a payment's facts in words", () => {
+  it("say where it stands, and a status they have no word for yet by its name", () => {
+    const w = words();
+    expect(w.status("succeeded")).toBe("Succeeded");
+    expect(w.status("pending")).toBe("Pending");
+    expect(w.status("failed")).toBe("Failed");
+    expect(w.status("refunded")).toBe("Refunded");
+    expect(w.status("part_refunded")).toBe("Part refunded");
+    expect(w.status("disputed")).toBe("disputed");
+  });
+
+  it("badge one that succeeded in green, one pending in the kit's own stamp, one that failed in red, and the rest muted", () => {
+    const w = words();
+    expect(w.badge("succeeded")).toEqual({ tone: "ok" });
+    expect(w.badge("pending")).toEqual({ status: "pending" });
+    expect(w.badge("failed")).toEqual({ tone: "danger" });
+    expect(w.badge("refunded")).toEqual({});
+    expect(w.badge("part_refunded")).toEqual({});
+    expect(w.badge("disputed")).toEqual({});
+  });
+
+  it("name each way a payment comes, and one they do not know by its name", () => {
+    const w = words();
+    expect(w.methodName("check")).toBe("Check");
+    expect(w.methodName("transfer")).toBe("Bank transfer");
+    expect(w.methodName("cash")).toBe("Cash");
+    expect(w.methodName("other")).toBe("Other");
+    expect(w.methodName("card")).toBe("card");
+  });
+
+  it("say how it came as a list names it: a check by its number, and some other way by what staff wrote with it", () => {
+    const w = words();
+    expect(w.method("check", "3134")).toBe("Check 3134");
+    // A reference that says it was a check already is said as it is, rather than as "Check Check 3134".
+    expect(w.method("check", "Check 3134")).toBe("Check 3134");
+    expect(w.method("check", "check no. 3134")).toBe("check no. 3134");
+    expect(w.method("check", "")).toBe("Check");
+    // A transfer and cash are said by the way's name: what staff wrote has a row of its own where there is room.
+    expect(w.method("transfer", "Wire 88213")).toBe("Bank transfer");
+    expect(w.method("cash", "Front desk")).toBe("Cash");
+    expect(w.method("other", "Venmo @kestrel")).toBe("Venmo @kestrel");
+    expect(w.method("other", "")).toBe("Other");
+    expect(w.method("card", "4242")).toBe("card");
+  });
+
+  it("give each way its mark, and a way they do not know the mark of money", () => {
+    const w = words();
+    expect(w.icon("check")).toBe("envelope-paper");
+    expect(w.icon("transfer")).toBe("arrow-left-right");
+    expect(w.icon("cash")).toBe("cash");
+    expect(w.icon("other")).toBe("three-dots");
+    expect(w.icon("card")).toBe("cash-coin");
+  });
+
+  it("say amounts in the payment's currency, to the places it has", () => {
+    const w = words();
+    expect(w.amount(115_625, "USD")).toBe("$1,156.25");
+    expect(w.amount(30_000, "CAD")).toBe("CA$300.00");
+    expect(w.amount(5000, "JPY")).toBe("¥5,000");
+    expect(w.amount(0, "USD")).toBe("$0.00");
+  });
+});

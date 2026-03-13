@@ -11,6 +11,7 @@ import { useLoad } from "@/composables/useLoad";
 import { usePageTitle } from "@/composables/usePageTitle";
 import InvoiceSheet from "@/features/invoices/components/InvoiceSheet.vue";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
+import { stamped } from "@/features/invoices/paid";
 import { getInvoice, invoicePDF } from "@/features/portal-invoices/api";
 import { usePortalAccountStore } from "@/stores/portalAccount";
 import { calendarDay, dayAndYear, daysApart, fromToday, longDay } from "@/utils/dates";
@@ -20,8 +21,12 @@ import { calendarDay, dayAndYear, daysApart, fromToday, longDay } from "@/utils/
 // owed and by when, or how many days late it is, and Download PDF; the invoice as it was sent, as its PDF prints; and the
 // other invoices open, each opening its own page.
 //
-// What waits on later work is left out: Pay, what paying by each way would come to, autopay's line, Pay both, and the
-// late fee's lines and the next one's warning. An invoice the customer does not have (a void one is no longer theirs to
+// Once payments have paid some of it, it is badged Part paid beside where it stands, and the box says what is left,
+// how much of what it came to is paid, with a bar of it, and when it is due. Paid in full, the box says what it came to
+// and the day it was paid.
+//
+// What waits on later work is left out: Pay, what paying by each way would come to, each payment so far and the
+// smallest part payment, the receipt, autopay's line, Pay both, and the late fee's lines and the next one's warning. An invoice the customer does not have (a void one is no longer theirs to
 // see) is the not-found page, at the address asked for.
 const { t } = useI18n();
 const route = useRoute();
@@ -65,6 +70,21 @@ usePageTitle(() => (inv.value ? t("portalInvoice.title", { number: inv.value.num
 const late = computed(() =>
   inv.value?.status === "overdue" ? Math.max(1, daysApart(inv.value.due_on, inv.value.today)) : 0,
 );
+const paid = computed(() => inv.value?.status === "paid");
+// Part paid is any invoice still owed that payments have paid some of, overdue or not, as the portal's drawing badges it.
+const part = computed(() => !!inv.value && inv.value.amount_paid > 0 && inv.value.balance > 0);
+// The box's label: what is left of one part paid is its balance due, late or not, as the drawing has it, under which
+// the line says how late.
+const label = computed(() =>
+  paid.value
+    ? t("portalInvoice.paid")
+    : part.value
+      ? t("portalInvoice.balanceDue")
+      : late.value
+        ? t("portalInvoice.overdue")
+        : t("portalInvoice.amountDue"),
+);
+const alarmed = computed(() => late.value > 0 && !part.value);
 
 const sub = computed(() => {
   const i = inv.value!;
@@ -74,7 +94,14 @@ const sub = computed(() => {
 
 const line = computed(() => {
   const i = inv.value!;
+  if (paid.value) {
+    return i.paid_on ? longDay(i.paid_on) : "";
+  }
   const day = longDay(i.due_on);
+  if (part.value) {
+    const sums = { paid: amount(i.amount_paid, i.currency), total: amount(i.total, i.currency), day };
+    return late.value ? t("portalInvoice.partLate", sums) : t("portalInvoice.partDue", sums);
+  }
   return late.value
     ? t("portalInvoice.wasDue", { day, n: late.value }, late.value)
     : t("portalInvoice.due", { day, when: fromToday(i.due_on, i.today) });
@@ -100,9 +127,8 @@ const amount = (minor: number, currency: string): string => words.amount(minor, 
     <PageHead :title="inv.number" :sub="sub">
       <template #title>
         <span class="text-nowrap">{{ inv.number }}</span>
-        <StatusBadge :status="inv.status === 'void' ? undefined : inv.status">{{
-          words.status(inv.status)
-        }}</StatusBadge>
+        <StatusBadge :status="stamped(inv.status)">{{ words.status(inv.status) }}</StatusBadge>
+        <StatusBadge v-if="part" status="due">{{ words.status("partial") }}</StatusBadge>
       </template>
     </PageHead>
     <div class="vstack gap-4">
@@ -110,11 +136,27 @@ const amount = (minor: number, currency: string): string => words.amount(minor, 
         <div class="card-body">
           <div class="row g-4 align-items-center">
             <div class="col-md-4">
-              <div class="bc-label" :class="{ 'text-danger': late }">
-                {{ late ? t("portalInvoice.overdue") : t("portalInvoice.amountDue") }}
+              <div class="bc-label" :class="{ 'text-danger': alarmed }">{{ label }}</div>
+              <div class="bc-figure-plain">{{ amount(paid ? inv.total : inv.balance, inv.currency) }}</div>
+              <div
+                v-if="part"
+                class="progress mt-2"
+                role="progressbar"
+                style="height: 6px"
+                :aria-label="t('portalInvoice.paidPart')"
+                :aria-valuenow="inv.amount_paid"
+                aria-valuemin="0"
+                :aria-valuemax="inv.total"
+              >
+                <div
+                  class="progress-bar bg-success"
+                  :style="{ width: `${(inv.amount_paid * 100) / inv.total}%` }"
+                ></div>
               </div>
-              <div class="bc-figure-plain">{{ amount(inv.total, inv.currency) }}</div>
-              <p class="small mt-1 mb-0" :class="late ? 'text-danger fw-semibold' : 'text-body-secondary'">
+              <p
+                class="small mb-0"
+                :class="[part ? 'mt-2' : 'mt-1', alarmed ? 'text-danger fw-semibold' : 'text-body-secondary']"
+              >
                 {{ line }}
               </p>
             </div>
@@ -163,7 +205,7 @@ const amount = (minor: number, currency: string): string => words.amount(minor, 
                   }}
                 </div>
               </div>
-              <span class="fw-semibold bc-num">{{ amount(o.total, o.currency) }}</span>
+              <span class="fw-semibold bc-num">{{ amount(o.balance, o.currency) }}</span>
             </li>
           </ul>
         </div>

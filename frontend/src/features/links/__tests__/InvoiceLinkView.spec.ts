@@ -90,12 +90,51 @@ describe("an invoice opened from its email", () => {
   });
 
   it("says a void invoice owes nothing", async () => {
-    await open({ [`GET ${LINK}`]: openedInvoice({ status: "void" }) });
+    await open({ [`GET ${LINK}`]: openedInvoice({ status: "void", balance: 0 }) });
     expect(box().get(".bc-label").text()).toBe("Nothing owed");
     expect(box().get(".bc-figure").text()).toBe("$0.00");
     expect(box().get("p").text()).toBe("This invoice was voided, so nothing is owed on it.");
     expect(wrapper!.get(".bc-sheet-stamp").text()).toBe("Void");
     expect(box().get(".d-grid a.btn").text()).toBe("Download PDF");
+  });
+
+  it("says a part-paid invoice owes what payments have left of it, as its sheet does", async () => {
+    await open({ [`GET ${LINK}`]: openedInvoice({ amount_paid: 50000, balance: 53869 }) });
+    expect(box().get(".bc-label").text()).toBe("Amount due");
+    expect(box().get(".bc-figure").text()).toBe("$538.69");
+    expect(box().get("p").text()).toBe("Due December 22, 2026");
+    expect(wrapper!.get(".bc-sheet-stamp").text()).toBe("Part paid");
+    expect(wrapper!.findAll(".bc-totals dd").at(-1)!.text()).toBe("$538.69");
+    // Something is still owed, so the link is still safe to forward to whoever pays.
+    expect(box().get("p.mb-0").text()).toContain("safe to forward to whoever pays");
+  });
+
+  it("has the paid box in place of what is owed once it is paid in full: stamped, with thanks, and the invoice to keep", async () => {
+    await open({
+      [`GET ${LINK}`]: openedInvoice({ status: "paid", amount_paid: 103869, balance: 0, paid_on: "2026-12-08" }),
+    });
+    const stamp = box().get(".bc-stamp");
+    expect(stamp.text()).toBe("Paid");
+    expect(stamp.attributes("data-status")).toBe("paid");
+    expect(box().get("h2").text()).toBe("Paid. Thank you.");
+    expect(box().get("p").text()).toBe("$1,038.69, paid in full on December 8, 2026.");
+    // Download invoice saves it as its PDF prints, under its name.
+    const pdf = box().get(".d-grid a.btn");
+    expect(pdf.text()).toBe("Download invoice");
+    expect(pdf.attributes("href")).toBe("/api/v1/links/4-Hq2Lk7/pdf?download=1");
+    expect(pdf.find(".bi-file-earmark-pdf").exists()).toBe(true);
+    // Nothing is left to pay, so the box says nothing of forwarding it to whoever pays; the bar still signs in.
+    expect(box().find(".bc-label").exists()).toBe(false);
+    expect(box().find(".bc-figure").exists()).toBe(false);
+    expect(box().find("hr").exists()).toBe(false);
+    expect(box().text()).not.toContain("safe to forward");
+    expect(wrapper!.get("header.bc-ptop a.btn").attributes("href")).toBe("/sign-in");
+    expect(wrapper!.get(".bc-sheet-stamp").text()).toBe("Paid");
+  });
+
+  it("says what a paid invoice came to as plainly as it can without the day it was paid", async () => {
+    await open({ [`GET ${LINK}`]: openedInvoice({ status: "paid", amount_paid: 103869, balance: 0 }) });
+    expect(box().get("p").text()).toBe("$1,038.69, paid in full on .");
   });
 
   it("says when a link has run out and emails a fresh one to the address it was sent to, once asked", async () => {

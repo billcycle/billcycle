@@ -5,17 +5,19 @@ import type { RouteLocationRaw } from "vue-router";
 import { useAdminSessionStore } from "@/stores/adminSession";
 
 // Make is one thing admin makes from anywhere: what it is, its icon, the page that makes it, and the key that makes it
-// while the bar's New menu is open, which the search box shows beside it too.
+// while the bar's New menu is open, which the search box shows beside it too. Apart is set on the first of the things
+// the drawing's New menu lists under a rule, after what is made from nothing: a payment is recorded, not written.
 export interface Make {
-  id: "invoice" | "customer";
+  id: "invoice" | "customer" | "payment";
   icon: string;
   to: RouteLocationRaw;
   key: string;
+  apart?: boolean;
 }
 
 // useMakes is what the person's role may make, in the order the bar's New menu and the search box's Create list it,
-// each in its own words: the menu, under its Create heading, says Invoice, and the box says New invoice. The drawing's
-// quote and payment join it as each is built.
+// each in its own words: the menu, under its Create heading, says Invoice and Payment, and the box says New invoice and
+// Record a payment. The drawing's quote and the rest join it as each is built.
 export function useMakes(): ComputedRef<Make[]> {
   const session = useAdminSessionStore();
   return computed(() => {
@@ -25,6 +27,9 @@ export function useMakes(): ComputedRef<Make[]> {
     }
     if (session.can("customers.edit")) {
       makes.push({ id: "customer", icon: "person-plus", to: { name: "admin-customer-new" }, key: "C" });
+    }
+    if (session.can("payments.record")) {
+      makes.push({ id: "payment", icon: "cash-coin", to: { name: "admin-payment-new" }, key: "P", apart: true });
     }
     return makes;
   });
