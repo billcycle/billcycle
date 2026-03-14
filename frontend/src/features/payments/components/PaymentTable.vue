@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
+import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink, useRouter } from "vue-router";
 
@@ -15,10 +16,20 @@ import { calendarDay } from "@/utils/dates";
 // there is none; and where it stands. On a phone the list keeps the payment, the amount and the status, and the line
 // under the number names the customer instead; the fee folds away first, as the drawing has it. A row opens the
 // payment's page; the number is the link to it, for the keyboard.
-defineProps<{ payments: Listed[]; empty: string }>();
+//
+// A customer's own list (withCustomer false), on their page's Payments tab, has no customer column, and folds the
+// method away only on a phone and the fee below a laptop's width, as the drawing's tab has them; on a phone the line
+// under the number starts with the day it came in.
+const props = withDefaults(defineProps<{ payments: Listed[]; empty: string; withCustomer?: boolean }>(), {
+  withCustomer: true,
+});
 const { t } = useI18n();
 const words = usePaymentWords();
 const router = useRouter();
+
+// The widths the method and the fee fold away below.
+const methodCell = computed(() => (props.withCustomer ? "d-none d-lg-table-cell" : "d-none d-md-table-cell"));
+const feeCell = computed(() => (props.withCustomer ? "d-none d-xl-table-cell" : "d-none d-lg-table-cell"));
 
 // A click anywhere on a row opens it, but a click on the link in it is the link's.
 function open(p: Listed, event: MouseEvent): void {
@@ -34,11 +45,11 @@ function open(p: Listed, event: MouseEvent): void {
       <thead>
         <tr>
           <th scope="col">{{ t("payments.payment") }}</th>
-          <th scope="col" class="d-none d-md-table-cell">{{ t("payments.customer") }}</th>
+          <th v-if="withCustomer" scope="col" class="d-none d-md-table-cell">{{ t("payments.customer") }}</th>
           <th scope="col" class="d-none d-md-table-cell">{{ t("payments.date") }}</th>
-          <th scope="col" class="d-none d-lg-table-cell">{{ t("payments.method") }}</th>
+          <th scope="col" :class="methodCell">{{ t("payments.method") }}</th>
           <th scope="col" class="bc-money">{{ t("payments.amount") }}</th>
-          <th scope="col" class="bc-money d-none d-xl-table-cell">{{ t("payments.fee") }}</th>
+          <th scope="col" class="bc-money" :class="feeCell">{{ t("payments.fee") }}</th>
           <th scope="col">{{ t("payments.status") }}</th>
         </tr>
       </thead>
@@ -50,12 +61,16 @@ function open(p: Listed, event: MouseEvent): void {
               class="fw-semibold text-reset text-decoration-none text-nowrap"
               >{{ p.number }}</RouterLink
             >
-            <span class="bc-cell-sub"
+            <span v-if="withCustomer" class="bc-cell-sub"
               ><span class="d-none d-md-inline">{{ t("payments.recordedBy", { who: p.recorded_by }) }}</span
               ><span class="d-md-none">{{ p.customer.name }}</span></span
             >
+            <span v-else class="bc-cell-sub"
+              ><span class="d-md-none">{{ calendarDay(p.received_on) }} · </span
+              >{{ t("payments.recordedBy", { who: p.recorded_by }) }}</span
+            >
           </td>
-          <td class="d-none d-md-table-cell">
+          <td v-if="withCustomer" class="d-none d-md-table-cell">
             <span class="d-inline-flex align-items-center gap-2">
               <OrgTile :name="p.customer.name" />
               <span class="min-w-0">{{ p.customer.name }}</span>
@@ -64,9 +79,9 @@ function open(p: Listed, event: MouseEvent): void {
           <td class="d-none d-md-table-cell">
             <span class="bc-num">{{ calendarDay(p.received_on) }}</span>
           </td>
-          <td class="d-none d-lg-table-cell"><MethodLine :method="p.method" :reference="p.reference" /></td>
+          <td :class="methodCell"><MethodLine :method="p.method" :reference="p.reference" /></td>
           <td class="bc-money">{{ words.amount(p.amount, p.currency) }}</td>
-          <td class="bc-money d-none d-xl-table-cell">
+          <td class="bc-money" :class="feeCell">
             <span v-if="p.fee === 0" class="text-body-secondary">{{ t("payments.nothing") }}</span>
             <template v-else>{{ words.amount(p.fee, p.currency) }}</template>
           </td>
@@ -75,7 +90,7 @@ function open(p: Listed, event: MouseEvent): void {
           </td>
         </tr>
         <tr v-if="payments.length === 0">
-          <td colspan="7" class="text-center text-body-secondary py-4">{{ empty }}</td>
+          <td :colspan="withCustomer ? 7 : 6" class="text-center text-body-secondary py-4">{{ empty }}</td>
         </tr>
       </tbody>
     </table>

@@ -54,7 +54,10 @@ type ListOptions struct {
 	// Method is one of the methods, or "" for every payment.
 	Method string
 	// When is one of the periods; "" is WhenThisYear.
-	When          string
+	When string
+	// Customer is the address name of the customer whose payments these are,
+	// as their page lists them, or "" for everybody's.
+	Customer      string
 	Limit, Offset int
 }
 
@@ -108,6 +111,9 @@ func (s *Service) filtered(ctx context.Context, o ListOptions) (*gorm.DB, error)
 				strings.Join(models.MethodsByHand, ", ")).WithDetails(map[string]any{"field": "method"})
 		}
 		q = q.Where("payments.method = ?", o.Method)
+	}
+	if o.Customer != "" {
+		q = q.Where("customers.slug = ?", o.Customer)
 	}
 	if text := strings.TrimSpace(o.Query); text != "" {
 		q = q.Where(s.matching(text))
@@ -216,33 +222,72 @@ type Sum struct {
 	Amount   int64
 }
 
-// Figures are what the list of payments says above it, whatever its
-// filters: how many payments came in this year, and what came in over the
-// last 30 days, today among them, and in how many payments. Amounts are what
-// went to invoices: a processing fee is the customer's on top, and never
-// counted as collected.
+// Figures are what a list of payments says above it, whatever its filters
+// but whose payments they are: how many payments came in this year and what
+// they brought in, and what came in over the last 30 days, today among them,
+// and in how many payments. Amounts are what went to invoices: a processing
+// fee is the customer's on top, and never counted as collected.
 type Figures struct {
-	ThisYear  int64
+	ThisYear int64
+	// Paid is what this year's payments brought in, in each currency.
+	Paid      []Sum
 	Collected []Sum
 	// CollectedCount is how many payments the 30 days' sums are of.
 	CollectedCount int64
 }
 
-// Figures works out the figures. Each payment's currency and amount are
-// read and added up here, rather than by the database, whose sums are a
-// different type on each engine.
-func (s *Service) Figures(ctx context.Context) (Figures, error) {
+// counted is a payment as the figures add it up.
+type counted struct {
+	Currency string
+	Amount   int64
+	Status   string
+}
+
+// Figures works out the figures, of the customer whose address name is
+// customer, as their page shows them, or of everybody's for "". Each sum is
+// in that customer's own currency first, or the business's, there even at
+// nothing. Each payment's currency and amount are read and added up here,
+// rather than by the database, whose sums are a different type on each
+// engine.
+func (s *Service) Figures(ctx context.Context, customer string) (Figures, error) {
 	var out Figures
-	year, _ := s.since(WhenThisYear)
-	if err := s.db.WithContext(ctx).Model(&models.Payment{}).
-		Where("status <> ? AND received_on >= ? AND received_on <= ?", models.PaymentFailed, year[0], year[1]).
-		Count(&out.ThisYear).Error; err != nil {
-		return Figures{}, fmt.Errorf("count this year's payments: %w", err)
+	first := s.settings.Current().General.Currency
+	whose := func() *gorm.DB {
+		q := s.db.WithContext(ctx).Model(&models.Payment{})
+		if customer != "" {
+			q = q.Joins("JOIN customers ON customers.id = payments.customer_id").Where("customers.slug = ?", customer)
+		}
+		return q
 	}
+	if customer != "" {
+		var theirs []string
+		if err := s.db.WithContext(ctx).Model(&models.Customer{}).Where("slug = ?", customer).
+			Limit(1).Pluck("currency", &theirs).Error; err != nil {
+			return Figures{}, fmt.Errorf("find the customer's currency: %w", err)
+		}
+		if len(theirs) > 0 {
+			first = theirs[0]
+		}
+	}
+	year, _ := s.since(WhenThisYear)
+	var rows []counted
+	if err := whose().Select("payments.currency", "payments.amount", "payments.status").
+		Where("payments.status <> ? AND payments.received_on >= ? AND payments.received_on <= ?",
+			models.PaymentFailed, year[0], year[1]).Find(&rows).Error; err != nil {
+		return Figures{}, fmt.Errorf("find this year's payments: %w", err)
+	}
+	paid := map[string]int64{}
+	for _, r := range rows {
+		if slices.Contains(collected, r.Status) {
+			paid[r.Currency] += r.Amount
+		}
+	}
+	out.ThisYear = int64(len(rows))
+	out.Paid = inOrder(paid, first)
 	month, _ := s.since(WhenLast30Days)
-	var rows []Sum
-	if err := s.db.WithContext(ctx).Model(&models.Payment{}).Select("currency", "amount").
-		Where("status IN ? AND received_on >= ?", collected, month[0]).Find(&rows).Error; err != nil {
+	rows = nil
+	if err := whose().Select("payments.currency", "payments.amount", "payments.status").
+		Where("payments.status IN ? AND payments.received_on >= ?", collected, month[0]).Find(&rows).Error; err != nil {
 		return Figures{}, fmt.Errorf("find the last 30 days' payments: %w", err)
 	}
 	sums := map[string]int64{}
@@ -250,7 +295,7 @@ func (s *Service) Figures(ctx context.Context) (Figures, error) {
 		sums[r.Currency] += r.Amount
 	}
 	out.CollectedCount = int64(len(rows))
-	out.Collected = inOrder(sums, s.settings.Current().General.Currency)
+	out.Collected = inOrder(sums, first)
 	return out, nil
 }
 

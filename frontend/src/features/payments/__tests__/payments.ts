@@ -51,7 +51,8 @@ export const listedTransfer: Listed = {
 };
 
 // paymentPage is a page of payments as the list sends it, counted as the server counts them, with what the page says
-// above them: 14 payments this year, and $21,145.90 in the last 30 days in 9 of them, unless more says otherwise.
+// above them: 14 payments this year, bringing in $48,210.75, and $21,145.90 in the last 30 days in 9 of them, unless
+// more says otherwise.
 export function paymentPage(items: Listed[], more: Partial<PaymentPage> = {}): PaymentPage {
   return {
     items,
@@ -59,6 +60,7 @@ export function paymentPage(items: Listed[], more: Partial<PaymentPage> = {}): P
     limit: 50,
     offset: 0,
     this_year: 14,
+    paid: [{ currency: "USD", amount: 4821075 }],
     collected: [{ currency: "USD", amount: 2114590 }],
     collected_count: 9,
     ...more,

@@ -79,6 +79,11 @@ func TestListingPayments(t *testing.T) {
 		{"an amount", payments.ListOptions{Query: "$1,450.00"}, []string{"PAY-2026-0003"}},
 		{"an amount in whole units", payments.ListOptions{Query: "250"}, []string{"PAY-2026-0002"}},
 		{"an amount in euros", payments.ListOptions{Query: "333"}, []string{"PAY-2026-0004"}},
+		{"a customer's own, as their page lists them", payments.ListOptions{Customer: "copperline-logistics", When: payments.WhenAnyTime},
+			[]string{"PAY-2026-0005", "PAY-2026-0003", "PAY-2026-0001"}},
+		{"a customer's own, searched", payments.ListOptions{Customer: "copperline-logistics", Query: "newport"},
+			[]string{"PAY-2026-0003"}},
+		{"a customer there is not", payments.ListOptions{Customer: "nobody-at-all", When: payments.WhenAnyTime}, []string{}},
 		{"nothing like it", payments.ListOptions{Query: "zebra"}, []string{}},
 		{"an amount past any payment", payments.ListOptions{Query: "99999999999"}, []string{}},
 	}
@@ -146,18 +151,48 @@ func TestFigures(t *testing.T) {
 	if err := w.db.Create(&failed).Error; err != nil {
 		t.Fatal(err)
 	}
-	f, err := w.svc.Figures(t.Context())
+	f, err := w.svc.Figures(t.Context(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if f.ThisYear != 4 || f.CollectedCount != 3 ||
+		!slices.Equal(f.Paid, []payments.Sum{{Currency: "USD", Amount: 317500}, {Currency: "EUR", Amount: 33300}}) ||
 		!slices.Equal(f.Collected, []payments.Sum{{Currency: "USD", Amount: 292500}, {Currency: "EUR", Amount: 33300}}) {
 		t.Errorf("figures = %+v", f)
 	}
 
+	// A customer's are theirs alone, in their own currency first: last
+	// year's check from Copperline is not this year's.
+	tests := []struct {
+		customer string
+		want     payments.Figures
+	}{
+		{"copperline-logistics", payments.Figures{
+			ThisYear: 2, Paid: []payments.Sum{{Currency: "USD", Amount: 292500}},
+			Collected: []payments.Sum{{Currency: "USD", Amount: 292500}}, CollectedCount: 2,
+		}},
+		{"harbor-euro", payments.Figures{
+			ThisYear: 1, Paid: []payments.Sum{{Currency: "EUR", Amount: 33300}},
+			Collected: []payments.Sum{{Currency: "EUR", Amount: 33300}}, CollectedCount: 1,
+		}},
+		{"nobody-at-all", payments.Figures{
+			Paid: []payments.Sum{{Currency: "USD"}}, Collected: []payments.Sum{{Currency: "USD"}},
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.customer, func(t *testing.T) {
+			got, err := w.svc.Figures(t.Context(), tt.customer)
+			if err != nil || got.ThisYear != tt.want.ThisYear || got.CollectedCount != tt.want.CollectedCount ||
+				!slices.Equal(got.Paid, tt.want.Paid) || !slices.Equal(got.Collected, tt.want.Collected) {
+				t.Errorf("figures = %+v, %v; want %+v", got, err, tt.want)
+			}
+		})
+	}
+
 	// With nothing paid, nothing is collected, in the business's currency.
-	empty, err := newWorld(t).svc.Figures(t.Context())
+	empty, err := newWorld(t).svc.Figures(t.Context(), "")
 	if err != nil || empty.ThisYear != 0 || empty.CollectedCount != 0 ||
+		!slices.Equal(empty.Paid, []payments.Sum{{Currency: "USD"}}) ||
 		!slices.Equal(empty.Collected, []payments.Sum{{Currency: "USD"}}) {
 		t.Errorf("figures with no payments = %+v, %v", empty, err)
 	}

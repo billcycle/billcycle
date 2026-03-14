@@ -39,7 +39,11 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		return err
 	}
 	figures := func(w *world) error {
-		_, err := w.svc.Figures(t.Context())
+		_, err := w.svc.Figures(t.Context(), "")
+		return err
+	}
+	theirs := func(w *world) error {
+		_, err := w.svc.Figures(t.Context(), "copperline-logistics")
 		return err
 	}
 	received := func(w *world) error {
@@ -84,7 +88,8 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		{"list: counting", q("payments", 0), list, "count the payments"},
 		{"list: the page", q("payments", 1), list, "list the payments"},
 		{"list: the customers", q("customers", 0), list, "find the payments' customers"},
-		{"figures: this year", q("payments", 0), figures, "count this year's payments"},
+		{"figures: this year", q("payments", 0), figures, "find this year's payments"},
+		{"figures: the customer's currency", q("customers", 0), theirs, "find the customer's currency"},
 		{"figures: the last 30 days", q("payments", 1), figures, "find the last 30 days' payments"},
 		{"received", testsupport.Fault{Op: testsupport.Row, Table: "payments"}, received, "find the money received"},
 		{"get: the payment", q("payments", 0), get, "find the payment"},

@@ -829,8 +829,10 @@ export const en = {
     sections: "Sections",
     overview: "Overview",
     invoices: "Invoices",
+    payments: "Payments",
     notes: "Notes",
     newInvoice: "New invoice",
+    recordPayment: "Record a payment",
     statement: "Statement",
     // The Overview's balance: "Balance due", the figure, then "3 open invoices · next due Jan 7 · $1,200.00 overdue".
     balanceDue: "Balance due",
@@ -851,6 +853,16 @@ export const en = {
     invoicesYear: "{n} invoices this year | {n} invoice this year | {n} invoices this year",
     noInvoices: "No invoices yet",
     noInvoicesMore: "Invoices written to {name} are listed here, drafts and sent alike.",
+    // The Overview's latest payments: "Dec 1, 2026 · PAY-2026-0398 · recorded by Sam Ortiz".
+    recentPayments: "Recent payments",
+    allPayments: "All payments",
+    paymentLine: "{day} · {number} · {how}",
+    recordedBy: "recorded by {who}",
+    // The Payments tab: "$11,400.00 paid this year" and "12 payments" over every payment from them, the latest first.
+    paidThisYear: "{amount} paid this year",
+    paymentsYear: "No payments this year | {n} payment this year | {n} payments this year",
+    noPayments: "No payments yet",
+    noPaymentsMore: "Payments from {name} are listed here, with what each paid.",
     // In the line under the name: "customer since Dec 2026".
     since: "customer since {date}",
     // Their portal as their contact sees it, read-only, under a strip that says so.

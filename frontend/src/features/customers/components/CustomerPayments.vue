@@ -1,0 +1,66 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<script setup lang="ts">
+import { computed } from "vue";
+import { useI18n } from "vue-i18n";
+import { RouterLink } from "vue-router";
+
+import BasePager from "@/components/BasePager.vue";
+import EmptyState from "@/components/EmptyState.vue";
+import type { Customer } from "@/features/customers/api";
+import type { PaymentPage } from "@/features/payments/api";
+import PaymentTable from "@/features/payments/components/PaymentTable.vue";
+import { useAdminSessionStore } from "@/stores/adminSession";
+import { money } from "@/utils/money";
+
+// The Payments tab of a customer's page: every payment from them, the latest received first, a page at a time, under
+// what this year's brought in, in their own currency and then any other, and how many there were, as the drawing's card
+// has it. How they came (online or recorded) and the processing fees join the line under the title with paying online,
+// as every payment is recorded by hand until then. Record a payment starts one from them, for the roles that record
+// payments, unless they are archived.
+const offset = defineModel<number>("offset", { required: true });
+const props = defineProps<{ customer: Customer; page: PaymentPage; limit: number }>();
+const { t, locale } = useI18n();
+const session = useAdminSessionStore();
+
+const canRecord = computed(() => session.can("payments.record") && !props.customer.archived_at);
+const title = computed(() =>
+  t("customers.paidThisYear", {
+    amount: props.page.paid.map((s) => money(s.amount, s.currency, locale.value)).join(" + "),
+  }),
+);
+const sub = computed(() =>
+  t(
+    "customers.paymentsYear",
+    { n: new Intl.NumberFormat(locale.value).format(props.page.this_year) },
+    props.page.this_year,
+  ),
+);
+</script>
+
+<template>
+  <div class="card">
+    <div class="card-header">
+      <div class="min-w-0">
+        <h2>{{ title }}</h2>
+        <p class="bc-sub">{{ sub }}</p>
+      </div>
+      <div v-if="canRecord" class="bc-acts">
+        <RouterLink
+          :to="{ name: 'admin-payment-new', query: { customer: customer.slug } }"
+          class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-2"
+        >
+          <i class="bi bi-cash-coin" aria-hidden="true"></i>{{ t("customers.recordPayment") }}
+        </RouterLink>
+      </div>
+    </div>
+    <template v-if="page.total > 0">
+      <PaymentTable :payments="page.items" :empty="t('customers.noPayments')" :with-customer="false" />
+      <BasePager v-if="page.total > limit" v-model:offset="offset" :total="page.total" :limit="limit" />
+    </template>
+    <div v-else class="card-body">
+      <EmptyState :title="t('customers.noPayments')" :level="3">
+        {{ t("customers.noPaymentsMore", { name: customer.name }) }}
+      </EmptyState>
+    </div>
+  </div>
+</template>

@@ -154,7 +154,7 @@ describe("a list of customers", () => {
 describe("a customer's balance", () => {
   it("says what they owe, how many invoices are open, when the next is due and what is overdue, beside the year", () => {
     vi.useFakeTimers({ now: new Date(2026, 11, 8, 12), toFake: ["Date"] });
-    const wrapper = mount(CustomerBalance, { props: { slug: harbor.slug, account: harborAccount } });
+    const wrapper = mount(CustomerBalance, { props: { slug: harbor.slug, account: harborAccount, record: false } });
     vi.useRealTimers();
     expect(wrapper.get(".bc-label").text()).toBe("Balance due");
     expect(wrapper.get(".bc-figure").text()).toBe("$3,607.50");
@@ -184,7 +184,7 @@ describe("a customer's balance", () => {
       open: harborAccount.open.slice(0, 1),
       next_due: "",
     };
-    const wrapper = mount(CustomerBalance, { props: { slug: harbor.slug, account } });
+    const wrapper = mount(CustomerBalance, { props: { slug: harbor.slug, account, record: false } });
     expect(wrapper.get(".bc-figure").text()).toBe("$3,607.50");
     expect(wrapper.get(".bc-figure + div").text()).toBe("+ CA$20.00");
     expect(wrapper.get("p.small").text()).toBe("1 open invoice · $1,200.00 + CA$20.00 overdue");

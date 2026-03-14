@@ -107,6 +107,7 @@ release notes from pull request labels, not here.
 * [FEATURE] An invoice payments have paid some of is Part paid and owes what is left, which its page, the invoices lists, the customer's page, the portal, its link and the statement say. Its sheet and PDF show what was paid. One paid in full is stamped Paid, says when and how it was paid, lists its payments and is on Invoices' Paid tab. An invoice anything has been paid on can no longer be voided, and one paid in full is not sent again.
 * [ENHANCEMENT] Activity, a customer's timeline and an invoice's history say when a payment was recorded, by whom, how and towards which invoices, and Activity leads to the payment.
 * [ENHANCEMENT] Home adds up what payments collected over the last 30 days, which opens Payments, charts what each month collected beside what it billed, and offers Record payment beside New invoice.
+* [ENHANCEMENT] A customer's page offers Record a payment with their balance, lists their latest payments on its Overview, and has a Payments tab with every payment from them, under what this year's brought in.
 
 ## 0.1.0 / 2026-12-07
 
