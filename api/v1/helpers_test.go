@@ -136,18 +136,20 @@ func newAPIFor(t *testing.T, cfg config.Config) *api {
 		Outbox: outbox, Words: renderer, Customers: people,
 	}, invoices.Options{}, log)
 
+	pays := payments.New(gdb, store, counts, payments.Options{}, log)
+
 	r := gin.New()
 	r.Use(middlewares.RequestID(log))
 	v1.RegisterRoutes(r.Group("/api/v1"), v1.Deps{
 		Config: cfg, Log: log, DB: gdb, Staff: svc, Settings: store, Mail: mailer, Status: report,
-		Home: home.New(store, mailer, svc, bills), Customers: people,
+		Home: home.New(store, mailer, svc, bills, pays), Customers: people,
 		Activity: activity.New(gdb), Taxes: taxEngine,
 		Products: products.New(gdb, store, products.Options{}, log),
 		Counters: counts,
 		Invoices: bills,
-		Payments: payments.New(gdb, store, counts, payments.Options{}, log),
+		Payments: pays,
 		Portal:   customerSignIn,
-		Search:   search.New(people, bills),
+		Search:   search.New(people, bills, pays),
 	})
 	return &api{t: t, r: r, db: gdb, settings: store, keys: keys, runs: runs, staff: svc}
 }

@@ -4,9 +4,10 @@ import { expect, request, test, type APIRequestContext, type Page } from "@playw
 import { ADDRESS, ADMIN } from "./server";
 
 // Admin's search box through the real server. Opened from the bar's field, with Ctrl K and with /, it finds a customer
-// by their name and an invoice by its number, each chosen as it is found so that Enter opens it; with nothing typed it
-// lists what was opened lately, the latest first, which a click opens; Escape closes it; and a name typed wrong finds
-// nothing but the customer meant. On a phone the bar's icon opens it and its own button closes it. One server serves
+// by their name, an invoice by its number and a payment by its check's number or the invoice it paid, each chosen as it
+// is found so that Enter opens it; with nothing typed it lists what was opened lately, the latest first, which a click
+// opens; Escape closes it; and a name typed wrong finds nothing but the customer meant. On a phone the bar's icon opens
+// it and its own button closes it. One server serves
 // every test in both browsers (e2e/global-setup.ts), so each test's customer has a name no other test uses, and the test
 // types it whole.
 
@@ -90,7 +91,7 @@ test("staff find a customer and an invoice from anywhere, and find them again am
   const option = (text: string) => box.getByRole("option").filter({ hasText: text }).first();
 
   // From the bar's field: the customer, by their name, chosen as soon as they are found, and opened with Enter.
-  await page.getByRole("button", { name: "Search customers and invoices…" }).click();
+  await page.getByRole("button", { name: "Search customers, invoices and payments…" }).click();
   await expect(box).toBeVisible();
   await expect(field).toBeFocused();
   await field.fill(name);
@@ -146,11 +147,57 @@ test("staff find a customer and an invoice from anywhere, and find them again am
   await expect(page).toHaveURL(`/admin/customers/${slug}`);
 });
 
+test("staff find a payment by its check's number or the invoice it paid, and find it again among what they opened", async ({
+  page,
+}) => {
+  const name = mine("Larkspur Joinery");
+  const email = `${name.toLowerCase().replaceAll(" ", ".")}@larkspur.example`;
+  const { slug, number } = await customerWithInvoice(name, email);
+  // A check for all of the invoice, whose number is the test's own.
+  const reference = mine("Larkspur").replaceAll(" ", "-");
+  const api = await staff();
+  const recorded = await api.post("/api/v1/admin/payments", {
+    data: { customer: slug, amount: 240_000, method: "check", reference, invoices: [{ number, amount: 240_000 }] },
+  });
+  expect(recorded.status()).toBe(201);
+  const { number: paid } = (await recorded.json()) as { number: string };
+  await api.dispose();
+
+  await page.goto("/admin/");
+  await signIn(page);
+  await expect(page.getByRole("button", { name: "Search customers, invoices and payments…" })).toBeVisible();
+  const box = page.getByRole("dialog", { name: "Search" });
+  const field = box.getByRole("combobox", { name: "Search" });
+  const payments = box.getByRole("group", { name: "Payments" }).getByRole("option");
+
+  // The check's number finds the payment, chosen, which Enter opens.
+  await page.keyboard.press("Control+k");
+  await field.fill(reference);
+  await expect(payments.first()).toContainText(`${paid} · $2,400.00 for ${number}`);
+  await expect(payments.first()).toContainText(`${name} · Check ${reference}`);
+  await expect(payments.first()).toContainText("Succeeded");
+  await expect(payments.first()).toHaveAttribute("aria-selected", "true");
+  await field.press("Enter");
+  await expect(page).toHaveURL(`/admin/payments/${paid}`);
+  await expect(box).toBeHidden();
+
+  // It is first among what was opened lately; the invoice's number finds the invoice, paid today, and the payment
+  // towards it.
+  await page.keyboard.press("Control+k");
+  await expect(box.getByRole("group", { name: "Opened lately" }).getByRole("option").first()).toContainText(paid);
+  await field.fill(number);
+  const invoice = box.getByRole("group", { name: "Invoices" }).getByRole("option").first();
+  await expect(invoice).toContainText(`${number} · Brand refresh`);
+  await expect(invoice).toContainText("Paid");
+  await expect(invoice).toContainText("$2,400.00 · paid ");
+  await expect(payments.first()).toContainText(paid);
+});
+
 test("on a phone the bar's icon opens the search box, and its own button closes it", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/admin/");
   await signIn(page);
-  await expect(page.getByRole("button", { name: "Search customers and invoices…" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Search customers, invoices and payments…" })).toBeHidden();
   await page.getByRole("button", { name: "Search", exact: true }).click();
   const box = page.getByRole("dialog", { name: "Search" });
   await expect(box).toBeVisible();

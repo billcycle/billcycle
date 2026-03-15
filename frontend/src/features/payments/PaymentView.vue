@@ -8,6 +8,7 @@ import { isRefusal } from "@/api/http";
 import PageHead from "@/components/PageHead.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import { useLoad } from "@/composables/useLoad";
+import { useOpened } from "@/composables/useOpened";
 import { usePageTitle } from "@/composables/usePageTitle";
 import { getPayment, type TrailEntry } from "@/features/payments/api";
 import MethodLine from "@/features/payments/components/MethodLine.vue";
@@ -24,7 +25,7 @@ import { startSentence } from "@/utils/words";
 // A payment recorded by hand has no fees, and is given back outside BillCycle, which the Refunds card says. The
 // drawing's Receipt and Refund buttons, the receipt in the details and the provider's own fee and reference join with
 // receipts, refunds and payments through a provider. A number nobody has is the not-found page, at the address asked
-// for.
+// for. A payment read is one opened lately, for the search box to list.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -32,9 +33,12 @@ const words = usePaymentWords();
 const business = useBusinessStore();
 
 const number = computed(() => String(route.params.number ?? ""));
+const recent = useOpened();
 const payment = useLoad(async () => {
   try {
-    return await getPayment(number.value);
+    const read = await getPayment(number.value);
+    recent.note(`payment:${read.number}`);
+    return read;
   } catch (e) {
     if (!isRefusal(e, "not_found")) {
       throw e;

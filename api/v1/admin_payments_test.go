@@ -50,6 +50,7 @@ type paymentsBody struct {
 	Items          []listedPaymentBody `json:"items"`
 	Total          int64               `json:"total"`
 	ThisYear       int64               `json:"this_year"`
+	Paid           []sumBody           `json:"paid"`
 	Collected      []sumBody           `json:"collected"`
 	CollectedCount int64               `json:"collected_count"`
 }
@@ -170,21 +171,27 @@ func TestPaymentsThroughTheAPI(t *testing.T) {
 	}
 
 	// The list finds it by its reference, its customer and its amount, and
-	// the figures above it count it whatever the filters.
+	// the figures above it count it whatever the filters, but for whose
+	// payments they are: a customer's page lists theirs alone, with their
+	// figures.
 	tests := []struct {
 		query string
 		want  int64
+		// counted is how many payments the figures count.
+		counted int64
 	}{
-		{"", 1}, {"?q=3134", 1}, {"?q=kestrel", 1}, {"?q=2,374.12", 1}, {"?q=nobody", 0}, {"?method=check", 1},
-		{"?method=cash", 0}, {"?when=last-30-days", 1}, {"?when=any-time", 1},
+		{"", 1, 1}, {"?q=3134", 1, 1}, {"?q=kestrel", 1, 1}, {"?q=2,374.12", 1, 1}, {"?q=nobody", 0, 1},
+		{"?method=check", 1, 1}, {"?method=cash", 0, 1}, {"?when=last-30-days", 1, 1}, {"?when=any-time", 1, 1},
+		{"?customer=kestrel-law&when=any-time", 1, 1}, {"?customer=nobody-here&when=any-time", 0, 0},
 	}
 	for _, tt := range tests {
 		t.Run("listed"+tt.query, func(t *testing.T) {
 			rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/payments" + tt.query, cookie: sam})
 			expect(t, rec, http.StatusOK, "")
 			got := decode[paymentsBody](t, rec)
-			if got.Total != tt.want || int64(len(got.Items)) != tt.want || got.ThisYear != 1 || got.CollectedCount != 1 ||
-				!slices.Equal(got.Collected, []sumBody{{Currency: "USD", Amount: first.Total + 10000}}) {
+			sum := []sumBody{{Currency: "USD", Amount: (first.Total + 10000) * tt.counted}}
+			if got.Total != tt.want || int64(len(got.Items)) != tt.want || got.ThisYear != tt.counted ||
+				got.CollectedCount != tt.counted || !slices.Equal(got.Paid, sum) || !slices.Equal(got.Collected, sum) {
 				t.Fatalf("listed: %s", rec.Body)
 			}
 			if tt.want > 0 && got.Items[0] != listed {

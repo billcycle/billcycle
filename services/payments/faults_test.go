@@ -39,7 +39,15 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		return err
 	}
 	figures := func(w *world) error {
-		_, err := w.svc.Figures(t.Context())
+		_, err := w.svc.Figures(t.Context(), "")
+		return err
+	}
+	theirs := func(w *world) error {
+		_, err := w.svc.Figures(t.Context(), "copperline-logistics")
+		return err
+	}
+	received := func(w *world) error {
+		_, err := w.svc.Received(t.Context(), "2026-01-01", "2026-12-31")
 		return err
 	}
 	get := func(w *world) error {
@@ -48,6 +56,14 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 	}
 	open := func(w *world) error {
 		_, err := w.svc.Open(t.Context(), "copperline-logistics")
+		return err
+	}
+	search := func(w *world) error {
+		_, err := w.svc.Search(t.Context(), "PAY-2026", 3)
+		return err
+	}
+	byNumbers := func(w *world) error {
+		_, err := w.svc.ByNumbers(t.Context(), []string{"PAY-2026-0001"})
 		return err
 	}
 	payers := func(w *world) error {
@@ -80,13 +96,22 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		{"list: counting", q("payments", 0), list, "count the payments"},
 		{"list: the page", q("payments", 1), list, "list the payments"},
 		{"list: the customers", q("customers", 0), list, "find the payments' customers"},
-		{"figures: this year", q("payments", 0), figures, "count this year's payments"},
+		{"figures: this year", q("payments", 0), figures, "find this year's payments"},
+		{"figures: the customer's currency", q("customers", 0), theirs, "find the customer's currency"},
 		{"figures: the last 30 days", q("payments", 1), figures, "find the last 30 days' payments"},
+		{"received", testsupport.Fault{Op: testsupport.Row, Table: "payments"}, received, "find the money received"},
 		{"get: the payment", q("payments", 0), get, "find the payment"},
 		{"open: the customer", q("customers", 0), open, "find the customer"},
 		{"open: the invoices", q("invoices", 0), open, "find the customer's open invoices"},
 		{"open: the next number", q("counters", 0), open, "read the counts"},
 		{"payers", q("customers", 0), payers, "list the customers on the lists"},
+		{"search: counting", q("payments", 0), search, "count the payments found"},
+		{"search: the payments", q("payments", 1), search, "find the payments"},
+		{"search: the customers", q("customers", 0), search, "find the payments' customers"},
+		{"search: what they paid", testsupport.Fault{Op: testsupport.Row, Table: "payment_allocations"}, search,
+			"find what the payments paid"},
+		{"opened: the payments", q("payments", 0), byNumbers, "find the payments opened"},
+		{"opened: the customers", q("customers", 0), byNumbers, "find the payments' customers"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -128,7 +128,7 @@ export const en = {
   search: {
     // What a screen reader hears the box, its field and the bar's button called.
     label: "Search",
-    field: "Search customers and invoices…",
+    field: "Search customers, invoices and payments…",
     // The keys that open it, as the bar's field shows them on Apple's devices and on the others.
     keysApple: "⌘K",
     keysOther: "Ctrl K",
@@ -137,7 +137,7 @@ export const en = {
     esc: "esc",
     move: "to move",
     open: "to open",
-    covers: "Names, emails, numbers and amounts",
+    covers: "Names, emails, numbers, amounts and payment references",
     // With nothing typed: what was opened lately, what can be made, and where somebody is needed.
     opened: "Opened lately",
     create: "Create",
@@ -154,9 +154,15 @@ export const en = {
     // to the rest; then what can be done for the first customer found.
     customers: "Customers",
     invoices: "Invoices",
+    payments: "Payments",
     more: "{group} · {n}",
     allCustomers: "All {n} customers matching “{q}”",
     allInvoices: "All {n} invoices matching “{q}”",
+    allPayments: "All {n} payments matching “{q}”",
+    // A payment found, by its number and what it came to, and the invoices it paid when it paid any:
+    // "PAY-2026-0414 · $1,156.25 for INV-2026-0401 and INV-2026-0402".
+    payment: "{number} · {amount}",
+    paymentFor: "{number} · {amount} for {invoices}",
     allInvoicesFor: "All {n} invoices for {name}",
     doSomething: "Do something",
     newInvoiceFor: "New invoice for {name}",
@@ -164,6 +170,7 @@ export const en = {
     viewAs: "View the portal as {name}",
     owed: "{amount} owed",
     due: "due {day}",
+    paid: "paid {day}",
     archived: "Archived",
     // When nothing is found, and the customer whose name is nearest what was typed.
     nothing: "Nothing matches “{q}”",
@@ -735,6 +742,7 @@ export const en = {
     noSubscriptions: "No subscriptions yet",
     billed: "Billed and collected",
     billedEmpty: "Invoices you send, and the ones subscriptions send for you, show here with what they bring in.",
+    recordPayment: "Record payment",
     newInvoice: "New invoice",
     attention: "Needs attention",
     attentionNone: "Nothing needs you",
@@ -745,13 +753,16 @@ export const en = {
     overdueSub: "{invoices}, oldest {days}",
     invoices: "{n} invoices | {n} invoice | {n} invoices",
     days: "{n} days | {n} day | {n} days",
+    // Under what was collected over the last 30 days: "34 payments".
+    payments: "No payments | {n} payment | {n} payments",
     plus: "+ {amount}",
-    // What each month of this year billed: "2026, by month · December so far", with "In US dollars" while anything is
-    // owed or was billed in another currency, which the figures leave out.
-    billedCard: "Billed",
+    // What each month of this year billed and collected: "2026, by month · December so far", with "In US dollars" while
+    // anything is owed, was billed or came in in another currency, which the figures leave out.
+    billedBars: "Billed",
+    collectedBars: "Collected",
     byMonth: "{year}, by month · {month} so far",
     inCurrency: "In {currency}",
-    billedLabel: "Billed by month, {year}",
+    billedLabel: "Billed and collected by month, {year}",
     // What is owed by how long past its due date: "$61,212.50 in 15 invoices".
     aging: "Outstanding by age",
     agingSub: "{amount} in {invoices}",
@@ -825,8 +836,10 @@ export const en = {
     sections: "Sections",
     overview: "Overview",
     invoices: "Invoices",
+    payments: "Payments",
     notes: "Notes",
     newInvoice: "New invoice",
+    recordPayment: "Record a payment",
     statement: "Statement",
     // The Overview's balance: "Balance due", the figure, then "3 open invoices · next due Jan 7 · $1,200.00 overdue".
     balanceDue: "Balance due",
@@ -847,6 +860,16 @@ export const en = {
     invoicesYear: "{n} invoices this year | {n} invoice this year | {n} invoices this year",
     noInvoices: "No invoices yet",
     noInvoicesMore: "Invoices written to {name} are listed here, drafts and sent alike.",
+    // The Overview's latest payments: "Dec 1, 2026 · PAY-2026-0398 · recorded by Sam Ortiz".
+    recentPayments: "Recent payments",
+    allPayments: "All payments",
+    paymentLine: "{day} · {number} · {how}",
+    recordedBy: "recorded by {who}",
+    // The Payments tab: "$11,400.00 paid this year" and "12 payments" over every payment from them, the latest first.
+    paidThisYear: "{amount} paid this year",
+    paymentsYear: "No payments this year | {n} payment this year | {n} payments this year",
+    noPayments: "No payments yet",
+    noPaymentsMore: "Payments from {name} are listed here, with what each paid.",
     // In the line under the name: "customer since Dec 2026".
     since: "customer since {date}",
     // Their portal as their contact sees it, read-only, under a strip that says so.
@@ -1586,9 +1609,9 @@ export const en = {
     nothing: "—",
     noneThisYear: "No payments this year. Checks, transfers and cash are recorded here as they come in.",
     noMatch: "Nothing here matches. Try other filters.",
-    // Under a search: "2 payments match “3134”, by number, reference, customer or amount".
+    // Under a search: "2 payments match “3134”, by number, reference, customer, invoice or amount".
     matched:
-      "{n} payments match “{q}”, by number, reference, customer or amount | {n} payment matches “{q}”, by number, reference, customer or amount | {n} payments match “{q}”, by number, reference, customer or amount",
+      "{n} payments match “{q}”, by number, reference, customer, invoice or amount | {n} payment matches “{q}”, by number, reference, customer, invoice or amount | {n} payments match “{q}”, by number, reference, customer, invoice or amount",
     // Where a payment stands, by the status the API gives.
     statuses: {
       pending: "Pending",

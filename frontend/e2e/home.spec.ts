@@ -168,8 +168,14 @@ test("on a normal day, Home adds up the invoices and lists what needs somebody, 
   await expect(tile("Overdue")).toHaveAttribute("href", "/admin/invoices?status=overdue");
   await expect(tile("Overdue").locator(".bc-kpi")).toHaveClass(/danger/);
   await expect(tile("Overdue").locator(".sub")).toHaveText(/^\d+ invoices?, oldest \d+ days?$/);
-  await expect(tile("Collected, last 30 days")).toContainText("No payments yet");
-  await expect(page.getByRole("img", { name: /^Billed by month, \d{4}$/ })).toBeVisible();
+  // Collected counts what the other tests' payments brought in, if any, on the server they share.
+  await expect(tile("Collected, last 30 days")).toHaveAttribute("href", "/admin/payments");
+  await expect(tile("Collected, last 30 days").locator(".sub")).toHaveText(/^(No payments|\d+ payments?)$/);
+  await expect(page.getByRole("img", { name: /^Billed and collected by month, \d{4}$/ })).toBeVisible();
+  // Recording a payment comes before writing an invoice, as drawn.
+  const head = page.locator(".bc-head");
+  await expect(head.getByRole("link", { name: "Record payment" })).toHaveAttribute("href", "/admin/payments/new");
+  await expect(head.getByRole("link").last()).toHaveText("New invoice");
   await expect(page.getByRole("heading", { level: 2, name: "Outstanding by age" })).toBeVisible();
 
   // The rail counts the failure beside Emails.

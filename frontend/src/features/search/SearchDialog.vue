@@ -12,7 +12,17 @@ import { useMakes } from "@/composables/useMakes";
 import { useOpened } from "@/composables/useOpened";
 import { useViewAsCustomer } from "@/features/customers/composables/useViewAsCustomer";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
-import { opened, search, type CustomerHit, type Found, type InvoiceHit, type Opened } from "@/features/search/api";
+import { partPaid, stamped } from "@/features/invoices/paid";
+import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
+import {
+  opened,
+  search,
+  type CustomerHit,
+  type Found,
+  type InvoiceHit,
+  type Opened,
+  type PaymentHit,
+} from "@/features/search/api";
 import MarkedText from "@/features/search/components/MarkedText.vue";
 import SearchHit from "@/features/search/components/SearchHit.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
@@ -30,9 +40,12 @@ import { money } from "@/utils/money";
 // drawing's bank payments and failing autopay join with payments and subscriptions.
 //
 // What is typed is searched a moment after typing stops, and what was found stays until what is found next arrives, so
-// the list does not flicker between keys. Customers come first, then invoices, three of each with a line to the rest
-// when there are more, as the drawing groups them; then what can be done for the first customer found, for a role that
-// may do it. Nothing found says so, with the drawing's hint, and the customer whose name is nearest what was typed.
+// the list does not flicker between keys. Customers come first, then invoices, then payments, three of each with a line
+// to the rest when there are more, as the drawing groups them; then what can be done for the first customer found, for
+// a role that may do it. Nothing found says so, with the drawing's hint, and the customer whose name is nearest what was
+// typed. An invoice says what is left to pay and when it is due, or, paid, what it came to and the day it was paid, as
+// the drawing's do; a payment, what it came to and the invoices it paid, which say why an invoice's number found it, and
+// who it came from, how and when.
 //
 // The field keeps the keyboard throughout, as a combobox: ↑ and ↓ choose among the results, going round at either end,
 // and ↵ opens the one chosen, which is the first until another is. A result the role may not open (a draft, for a role
@@ -47,6 +60,7 @@ const makes = useMakes();
 const recent = useOpened();
 const viewing = useViewAsCustomer();
 const words = useInvoiceWords();
+const payWords = usePaymentWords();
 const listId = useId();
 
 // WAIT is how long after the last key a search goes; LATELY, how many records opened lately are shown.
@@ -72,6 +86,7 @@ type Row = Base &
   (
     | { kind: "customer"; customer: CustomerHit; opened: boolean }
     | { kind: "invoice"; invoice: InvoiceHit }
+    | { kind: "payment"; payment: PaymentHit }
     | { kind: "line"; icon: string; words: string; sub?: string; key?: string }
     | { kind: "named"; icon: string; keypath: string; name: string; n?: number }
   );
@@ -107,15 +122,26 @@ const invoiceRow = (inv: InvoiceHit, id: string): Row => ({
   invoice: inv,
 });
 
+const paymentRow = (p: PaymentHit, id: string): Row => ({
+  kind: "payment",
+  id,
+  to: { name: "admin-payment", params: { number: p.number } },
+  payment: p,
+});
+
+// openedRow is a record opened lately, whichever of the three it is.
+function openedRow(o: Opened, id: string): Row {
+  if (o.customer) {
+    return customerRow(o.customer, id, true);
+  }
+  return o.invoice ? invoiceRow(o.invoice, id) : paymentRow(o.payment!, id);
+}
+
 // What the box lists with nothing typed. The overdue invoices are all of them, whatever their date, as the rail counts
 // them, so they open the Overdue tab over any time.
 const idle = computed<Group[]>(() => {
   const groups: Group[] = [];
-  const opens = lately.value
-    .slice(0, LATELY)
-    .map((o, i) =>
-      o.customer ? customerRow(o.customer, `${listId}-o${i}`, true) : invoiceRow(o.invoice!, `${listId}-o${i}`),
-    );
+  const opens = lately.value.slice(0, LATELY).map((o, i) => openedRow(o, `${listId}-o${i}`));
   if (opens.length > 0) {
     groups.push({ id: "opened", heading: t("search.opened"), rows: opens });
   }
@@ -160,7 +186,7 @@ const heading = (name: string, group: { total: number; items: unknown[] }): stri
 // What the box lists for what was found.
 const results = computed<Group[]>(() => {
   const f = found.value!;
-  const { customers, invoices, suggestion } = f.data;
+  const { customers, invoices, payments, suggestion } = f.data;
   const groups: Group[] = [];
   if (customers.items.length > 0) {
     const rows = customers.items.map((c, i) => customerRow(c, `${listId}-k${i}`));
@@ -199,6 +225,19 @@ const results = computed<Group[]>(() => {
       );
     }
     groups.push({ id: "invoices", heading: heading(t("search.invoices"), invoices), rows });
+  }
+  if (payments.items.length > 0) {
+    const rows = payments.items.map((p, i) => paymentRow(p, `${listId}-p${i}`));
+    if (payments.total > payments.items.length) {
+      rows.push({
+        kind: "line",
+        id: `${listId}-p-all`,
+        to: { name: "admin-payments", query: { q: f.q, when: "any-time" } },
+        icon: "three-dots",
+        words: t("search.allPayments", { n: count(payments.total), q: f.q }),
+      });
+    }
+    groups.push({ id: "payments", heading: heading(t("search.payments"), payments), rows });
   }
   const first = customers.items[0];
   const doing: Row[] = [];
@@ -241,7 +280,12 @@ const results = computed<Group[]>(() => {
   return groups;
 });
 
-const nothing = computed(() => found.value?.data.customers.total === 0 && found.value.data.invoices.total === 0);
+const nothing = computed(
+  () =>
+    found.value?.data.customers.total === 0 &&
+    found.value.data.invoices.total === 0 &&
+    found.value.data.payments.total === 0,
+);
 const groups = computed<Group[]>(() => (failure.value ? [] : found.value ? results.value : idle.value));
 const options = computed(() => groups.value.flatMap((g) => g.rows).filter((r) => r.to || r.act));
 const chosen = ref(0);
@@ -253,6 +297,28 @@ watch(options, () => (chosen.value = 0));
 function customerSub(c: CustomerHit, wasOpened: boolean): string {
   const owes = c.owed.length > 0 ? t("search.owed", { amount: owed(c.owed) }) : "";
   return (wasOpened ? [c.contact || c.email, owes] : [c.contact, c.email]).filter((w) => w !== "").join(" · ");
+}
+
+// An invoice owing says what is left to pay of it and when it is due; one paid, what it came to and the day it was
+// paid; a draft or a void invoice, what it comes to.
+function invoiceSub(inv: InvoiceHit): string {
+  if (inv.status === "due" || inv.status === "overdue") {
+    return `${words.amount(inv.balance, inv.currency)} · ${t("search.due", { day: calendarDay(inv.due_on) })}`;
+  }
+  const total = words.amount(inv.total, inv.currency);
+  return inv.status === "paid" && inv.paid_on
+    ? `${total} · ${t("search.paid", { day: calendarDay(inv.paid_on) })}`
+    : total;
+}
+
+// The invoices a payment paid, as a sentence lists them, each number apart for its marks.
+const listed = (numbers: string[]) => new Intl.ListFormat(locale.value, { type: "conjunction" }).formatToParts(numbers);
+
+// How a payment came, as its list says it, and its reference beside that when the words do not name it already (a bank
+// transfer's), since what was typed may be found in it.
+function paymentHow(p: PaymentHit): string[] {
+  const how = payWords.method(p.method, p.reference);
+  return p.reference && !how.includes(p.reference) ? [how, p.reference] : [how];
 }
 
 // Searching. Each search is numbered, so that one answered late, after a later one, is not shown over it, and calls off
@@ -453,6 +519,9 @@ onBeforeUnmount(() => {
                     <span v-else-if="row.kind === 'invoice'" class="bc-org" aria-hidden="true"
                       ><i class="bi bi-receipt"></i
                     ></span>
+                    <span v-else-if="row.kind === 'payment'" class="bc-org" aria-hidden="true"
+                      ><i class="bi" :class="`bi-${payWords.icon(row.payment.method)}`"></i
+                    ></span>
                     <span v-else class="bc-org" aria-hidden="true"><i class="bi" :class="`bi-${row.icon}`"></i></span>
                   </template>
 
@@ -465,6 +534,23 @@ onBeforeUnmount(() => {
                     >
                     <template v-else>{{ row.invoice.title || t("invoices.noNumber") }}</template>
                   </template>
+                  <I18nT
+                    v-else-if="row.kind === 'payment'"
+                    :keypath="row.payment.invoices.length > 0 ? 'search.paymentFor' : 'search.payment'"
+                    scope="global"
+                  >
+                    <template #number><MarkedText :text="row.payment.number" :typed="q" /></template>
+                    <template #amount
+                      ><MarkedText :text="payWords.amount(row.payment.amount, row.payment.currency)" :typed="q"
+                    /></template>
+                    <template #invoices
+                      ><template v-for="(part, n) in listed(row.payment.invoices)" :key="n"
+                        ><MarkedText v-if="part.type === 'element'" :text="part.value" :typed="q" /><template v-else>{{
+                          part.value
+                        }}</template></template
+                      ></template
+                    >
+                  </I18nT>
                   <template v-else-if="row.kind === 'line'">{{ row.words }}</template>
                   <I18nT v-else :keypath="row.keypath" scope="global">
                     <template #name><MarkedText :text="row.name" :typed="q" /></template>
@@ -476,10 +562,14 @@ onBeforeUnmount(() => {
                   }}</template>
                   <template v-else-if="row.kind === 'invoice'" #sub
                     ><MarkedText :text="row.invoice.customer.name" :typed="q" /> ·
-                    {{ words.amount(row.invoice.total, row.invoice.currency)
-                    }}<template v-if="row.invoice.status === 'due' || row.invoice.status === 'overdue'">
-                      · {{ t("search.due", { day: calendarDay(row.invoice.due_on) }) }}</template
-                    ></template
+                    {{ invoiceSub(row.invoice) }}</template
+                  >
+                  <template v-else-if="row.kind === 'payment'" #sub
+                    >{{ row.payment.customer.name
+                    }}<template v-for="(how, n) in paymentHow(row.payment)" :key="n">
+                      · <MarkedText :text="how" :typed="q"
+                    /></template>
+                    · {{ calendarDay(row.payment.received_on) }}</template
                   >
                   <template v-else-if="row.kind === 'line' && row.sub" #sub>{{ row.sub }}</template>
 
@@ -495,15 +585,14 @@ onBeforeUnmount(() => {
                     <StatusBadge v-if="row.invoice.scheduled" tone="accent">{{
                       words.status("scheduled")
                     }}</StatusBadge>
-                    <StatusBadge
-                      v-else
-                      :status="
-                        row.invoice.status === 'due' || row.invoice.status === 'overdue'
-                          ? row.invoice.status
-                          : undefined
-                      "
-                      >{{ words.status(row.invoice.status) }}</StatusBadge
-                    >
+                    <StatusBadge v-else :status="stamped(row.invoice.status)">{{
+                      partPaid(row.invoice) ? words.status("partial") : words.status(row.invoice.status)
+                    }}</StatusBadge>
+                  </template>
+                  <template v-else-if="row.kind === 'payment'" #side>
+                    <StatusBadge v-bind="payWords.badge(row.payment.status)">{{
+                      payWords.status(row.payment.status)
+                    }}</StatusBadge>
                   </template>
                   <template v-else-if="row.kind === 'line' && row.key" #side>
                     <span class="bc-kbd d-none d-md-inline-block" aria-hidden="true">{{ row.key }}</span>

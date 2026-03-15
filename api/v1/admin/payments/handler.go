@@ -101,14 +101,25 @@ func newListedResponse(p *models.Payment, c *models.Customer) listedResponse {
 }
 
 // paymentsResponse is a page of payments, with what the page says above
-// them whatever its filters: how many came in this year, and what came in
-// over the last 30 days in each currency, the business's first, and in how
-// many payments.
+// them whatever its filters but whose payments they are: how many came in
+// this year and what they brought in, and what came in over the last 30 days
+// and in how many payments, each sum in every currency, the customer's or the
+// business's first.
 type paymentsResponse struct {
 	response.Page[listedResponse]
 	ThisYear       int64         `json:"this_year"`
+	Paid           []sumResponse `json:"paid"`
 	Collected      []sumResponse `json:"collected"`
 	CollectedCount int64         `json:"collected_count"`
+}
+
+// sums are some sums as the API says them.
+func sums(in []paysvc.Sum) []sumResponse {
+	out := make([]sumResponse, 0, len(in))
+	for _, s := range in {
+		out = append(out, sumResponse{Currency: s.Currency, Amount: s.Amount})
+	}
+	return out
 }
 
 // sumResponse is what payments come to in one currency, in its minor units.

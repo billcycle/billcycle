@@ -82,6 +82,8 @@ async function open(answer: Home | Response, me: Staff = admin, others: Record<s
       { path: "/invoices", name: "admin-invoices", component: Blank },
       { path: "/invoices/drafts/:id", name: "admin-invoice-draft", component: Blank },
       { path: "/invoices/:number", name: "admin-invoice", component: Blank },
+      { path: "/payments", name: "admin-payments", component: Blank },
+      { path: "/payments/new", name: "admin-payment-new", component: Blank },
       { path: "/emails", name: "admin-emails", component: Blank },
       { path: "/activity", name: "admin-activity", component: Blank },
     ],
@@ -306,7 +308,22 @@ describe("admin's home, on a normal day", () => {
     expect(nameless.find(".bc-head .bc-acts").exists()).toBe(false);
   });
 
-  it("adds up what is outstanding and overdue, each opening its list, and the rest at nothing", async () => {
+  it("offers Record payment before New invoice, each to a role that may", async () => {
+    const buttons = (w: VueWrapper) =>
+      w.findAll(".bc-head .bc-acts .btn").map((b) => [b.text(), b.attributes("href"), b.classes("btn-primary")]);
+    const both = await open(normalDay(), { ...writer, permissions: [...writer.permissions, "payments.record"] });
+    expect(buttons(both)).toEqual([
+      ["Record payment", "/payments/new", false],
+      ["New invoice", "/invoices/new", true],
+    ]);
+    expect(both.find(".bc-head .bc-acts .btn .bi-cash-coin").exists()).toBe(true);
+
+    wrapper?.unmount();
+    const recorder = await open(normalDay(), { ...billing, permissions: [...billing.permissions, "payments.record"] });
+    expect(buttons(recorder)).toEqual([["Record payment", "/payments/new", false]]);
+  });
+
+  it("adds up what is outstanding, overdue and collected, each opening its list, and what recurs at nothing", async () => {
     const w = await open(normalDay(), writer);
     expect(tiles(w)).toEqual([
       {
@@ -327,9 +344,9 @@ describe("admin's home, on a normal day", () => {
       },
       {
         label: "Collected, last 30 days",
-        value: "$0.00",
-        lines: ["No payments yet"],
-        to: null,
+        value: "$4,500.00",
+        lines: ["2 payments"],
+        to: "/payments",
         danger: false,
         icon: "bi bi-cash-coin",
       },
@@ -346,30 +363,41 @@ describe("admin's home, on a normal day", () => {
 
   it("counts other currencies apart, and says nothing is overdue only when nothing is", async () => {
     const others = [
-      { currency: "CAD", outstanding: 120000, overdue: 50000, billed: 120000 },
-      { currency: "EUR", outstanding: 30000, overdue: 0, billed: 30000 },
+      { currency: "CAD", outstanding: 120000, overdue: 50000, billed: 120000, collected: 20000 },
+      { currency: "EUR", outstanding: 30000, overdue: 0, billed: 30000, collected: 0 },
     ];
     const w = await open(
       normalDay({ figures: figures({ overdue: { total: 0, count: 0 }, oldest_days: 0, others }) }),
       writer,
     );
-    const [outstanding, overdue] = tiles(w);
+    const [outstanding, overdue, collected] = tiles(w);
     expect(outstanding!.lines).toEqual(["3 open invoices", "+ CA$1,200.00", "+ €300.00"]);
     expect([overdue!.value, overdue!.lines, overdue!.danger]).toEqual(["$0.00", ["+ CA$500.00"], false]);
-    expect(card(w, "Billed").get(".bc-sub").text()).toBe("2026, by month · December so far · In US dollars");
+    expect(collected!.lines).toEqual(["2 payments", "+ CA$200.00"]);
+    expect(card(w, "Billed and collected").get(".bc-sub").text()).toBe(
+      "2026, by month · December so far · In US dollars",
+    );
     expect(card(w, "Outstanding by age").get(".bc-sub").text()).toBe("$12,862.50 in 3 invoices · In US dollars");
 
     wrapper?.unmount();
-    const clear = await open(normalDay({ figures: figures({ overdue: { total: 0, count: 0 }, oldest_days: 0 }) }));
+    const clear = await open(
+      normalDay({
+        figures: figures({ overdue: { total: 0, count: 0 }, oldest_days: 0, collected: { total: 0, count: 0 } }),
+      }),
+    );
     expect(tiles(clear)[1]!.lines).toEqual(["Nothing overdue"]);
+    expect([tiles(clear)[2]!.value, tiles(clear)[2]!.lines]).toEqual(["$0.00", ["No payments"]]);
   });
 
-  it("charts what each month of the year billed, and what is owed by age", async () => {
+  it("charts what each month of the year billed and collected, and what is owed by age", async () => {
     const w = await open(normalDay(), writer);
-    const billed = card(w, "Billed");
+    const billed = card(w, "Billed and collected");
     expect(billed.get(".bc-sub").text()).toBe("2026, by month · December so far");
-    expect(billed.get(".bc-legend").text()).toBe("Billed");
-    expect(billed.get(".bc-chart").attributes("aria-label")).toBe("Billed by month, 2026");
+    expect(billed.findAll(".bc-legend span").map((s) => [s.text(), s.get("i").attributes("style")])).toEqual([
+      ["Billed", "--c: var(--bc-accent-track);"],
+      ["Collected", "--c: var(--bc-accent);"],
+    ]);
+    expect(billed.get(".bc-chart").attributes("aria-label")).toBe("Billed and collected by month, 2026");
 
     const aging = card(w, "Outstanding by age");
     expect(aging.get(".bc-sub").text()).toBe("$12,862.50 in 3 invoices");

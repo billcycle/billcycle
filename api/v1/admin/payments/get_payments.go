@@ -23,19 +23,23 @@ import (
 // getPayments lists the payments, the latest received first. q is found in
 // the number, the reference or the customer's name, or is the amount; method
 // is one way they came; when is this-year (the default), last-30-days,
-// last-quarter or any-time. With the page come this year's count and the
-// last 30 days' figures, whatever the filters.
+// last-quarter or any-time; customer is the address name of the customer
+// whose payments they are, as their page lists them. With the page come this
+// year's figures and the last 30 days', whatever the filters but whose
+// payments they are.
 func (h *Handler) getPayments(c *gin.Context) {
 	limit, offset := response.PageParams(c)
 	ctx := c.Request.Context()
+	customer := c.Query("customer")
 	list, total, err := h.payments.List(ctx, paysvc.ListOptions{
-		Query: c.Query("q"), Method: c.Query("method"), When: c.Query("when"), Limit: limit, Offset: offset,
+		Query: c.Query("q"), Method: c.Query("method"), When: c.Query("when"), Customer: customer,
+		Limit: limit, Offset: offset,
 	})
 	if err != nil {
 		response.Fail(c, err)
 		return
 	}
-	figures, err := h.payments.Figures(ctx)
+	figures, err := h.payments.Figures(ctx, customer)
 	if err != nil {
 		response.Fail(c, err)
 		return
@@ -44,12 +48,9 @@ func (h *Handler) getPayments(c *gin.Context) {
 	for i := range list {
 		items = append(items, newListedResponse(&list[i].Payment, &list[i].Customer))
 	}
-	collected := make([]sumResponse, 0, len(figures.Collected))
-	for _, s := range figures.Collected {
-		collected = append(collected, sumResponse{Currency: s.Currency, Amount: s.Amount})
-	}
 	response.OK(c, paymentsResponse{
 		Page:     response.Page[listedResponse]{Items: items, Total: total, Limit: limit, Offset: offset},
-		ThisYear: figures.ThisYear, Collected: collected, CollectedCount: figures.CollectedCount,
+		ThisYear: figures.ThisYear, Paid: sums(figures.Paid), Collected: sums(figures.Collected),
+		CollectedCount: figures.CollectedCount,
 	})
 }

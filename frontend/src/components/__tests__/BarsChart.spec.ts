@@ -34,9 +34,16 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 // A year billed in January, March and December.
 const YEAR = [100000, 0, 500000, 0, 0, 0, 0, 0, 0, 0, 0, 400000];
 
-async function draw(values: number[], width: number): Promise<VueWrapper> {
+// What came in: some of January's, more than March billed, and nothing yet of December's.
+const CAME = [50000, 0, 700000, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
+async function draw(values: number[], width: number, collected?: number[]): Promise<VueWrapper> {
+  const series = [{ name: "Billed", values }];
+  if (collected) {
+    series.push({ name: "Collected", values: collected });
+  }
   wrapper = mount(BarsChart, {
-    props: { values, labels: MONTHS, name: "Billed", currency: "USD", label: "Billed by month, 2026" },
+    props: { series, labels: MONTHS, currency: "USD", label: "Billed and collected by month, 2026" },
   });
   resize(width);
   await nextTick();
@@ -48,7 +55,7 @@ const texts = (w: VueWrapper, selector: string): string[] => w.findAll(selector)
 describe("amounts as bars", () => {
   it("draws nothing until it knows how wide it is, and is one picture to a screen reader", () => {
     wrapper = mount(BarsChart, {
-      props: { values: YEAR, labels: MONTHS, name: "Billed", currency: "USD", label: "Billed" },
+      props: { series: [{ name: "Billed", values: YEAR }], labels: MONTHS, currency: "USD", label: "Billed" },
     });
     expect(wrapper.find("svg").exists()).toBe(false);
     expect(wrapper.get(".bc-chart").attributes()).toMatchObject({ role: "img", "aria-label": "Billed" });
@@ -74,6 +81,25 @@ describe("amounts as bars", () => {
     // January's band is 48.7px wide from x=48, so its 18px bar stands centred on 72.3, from the baseline at 206.
     expect(bars[0]!.attributes("d")).toMatch(/^M63\.3 206\.0V/);
     expect(bars[0]!.attributes("d")).toContain("H77.3Q81.3");
+  });
+
+  it("draws a second measure beside the first, in its own colour, against one axis to above the highest of both", async () => {
+    const w = await draw(YEAR, 640, CAME);
+    // $7,000.00 collected in March: steps of $2k to $8k.
+    expect(texts(w, "text.tick[text-anchor=end]")).toEqual(["$0", "$2k", "$4k", "$6k", "$8k"]);
+    expect(w.findAll("path").map((b) => [b.classes(), b.get("title").text()])).toEqual([
+      [["s2"], "Jan: Billed $1,000.00"],
+      [["s1"], "Jan: Collected $500.00"],
+      [["s2"], "Mar: Billed $5,000.00"],
+      [["s1"], "Mar: Collected $7,000.00"],
+      [["s2"], "Dec: Billed $4,000.00"],
+    ]);
+    // January's two 18px bars stand 2px apart either side of its centre, 72.3: from 53.3 and from 73.3.
+    const [billed, collected] = w.findAll("path");
+    expect(billed!.attributes("d")).toMatch(/^M53\.3 206\.0V/);
+    expect(collected!.attributes("d")).toMatch(/^M73\.3 206\.0V/);
+    // A label is said once, under both.
+    expect(texts(w, "text.tick[text-anchor=middle]")).toEqual(MONTHS);
   });
 
   it("labels every other bar by its first letter on a phone", async () => {

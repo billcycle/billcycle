@@ -64,8 +64,8 @@ type setupResponse struct {
 	Team int `json:"team"`
 }
 
-// sumResponse is what some invoices come to, in minor units, and how many
-// there are.
+// sumResponse is what some invoices or payments come to, in minor units, and
+// how many there are.
 type sumResponse struct {
 	Total int64 `json:"total"`
 	Count int   `json:"count"`
@@ -73,25 +73,30 @@ type sumResponse struct {
 
 // figuresResponse is what the page adds up, in the business's currency (see
 // home.Figures): the tiles' outstanding and overdue, with how many days the
-// oldest overdue is late; what each month of this year billed, January
-// first; what is owed by how long past its due date, not yet due first and
-// over 90 days last; and the other currencies, added up apart.
+// oldest overdue is late, and what was collected over the last 30 days; what
+// each month of this year billed and collected, January first; what is owed
+// by how long past its due date, not yet due first and over 90 days last; and
+// the other currencies, added up apart.
 type figuresResponse struct {
-	Outstanding sumResponse     `json:"outstanding"`
-	Overdue     sumResponse     `json:"overdue"`
-	OldestDays  int             `json:"oldest_days"`
-	ByMonth     []int64         `json:"by_month"`
-	Aging       []sumResponse   `json:"aging"`
-	Others      []otherResponse `json:"others"`
+	Outstanding      sumResponse     `json:"outstanding"`
+	Overdue          sumResponse     `json:"overdue"`
+	OldestDays       int             `json:"oldest_days"`
+	Collected        sumResponse     `json:"collected"`
+	ByMonth          []int64         `json:"by_month"`
+	CollectedByMonth []int64         `json:"collected_by_month"`
+	Aging            []sumResponse   `json:"aging"`
+	Others           []otherResponse `json:"others"`
 }
 
-// otherResponse is what is owed and overdue, and was billed this year, in a
-// currency other than the business's, never converted.
+// otherResponse is what is owed and overdue, was billed this year, and was
+// collected over the last 30 days, in a currency other than the business's,
+// never converted.
 type otherResponse struct {
 	Currency    string `json:"currency"`
 	Outstanding int64  `json:"outstanding"`
 	Overdue     int64  `json:"overdue"`
 	Billed      int64  `json:"billed"`
+	Collected   int64  `json:"collected"`
 }
 
 // customerResponse is whose an invoice is, by the slug their page is at.
@@ -138,7 +143,8 @@ func toResponse(h home.Home) homeResponse {
 		Today: h.Today, Billed: h.Billed,
 		Figures: figuresResponse{
 			Outstanding: sumResponse(f.Outstanding), Overdue: sumResponse(f.Overdue), OldestDays: f.OldestDays,
-			ByMonth: f.ByMonth[:], Aging: make([]sumResponse, 0, len(f.Aging)), Others: make([]otherResponse, 0, len(f.Others)),
+			Collected: sumResponse(f.Collected), ByMonth: f.ByMonth[:], CollectedByMonth: f.CollectedByMonth[:],
+			Aging: make([]sumResponse, 0, len(f.Aging)), Others: make([]otherResponse, 0, len(f.Others)),
 		},
 		Attention: attentionResponse{
 			Overdue:     make([]farOverdueResponse, 0, len(h.Attention.Overdue)),

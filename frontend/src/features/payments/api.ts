@@ -40,15 +40,16 @@ export interface Sum {
   amount: number;
 }
 
-// PaymentPage is a page of payments (paymentsResponse), with what the page says above them whatever its filters: how
-// many came in this year, and what came in over the last 30 days in each currency, the business's first, and in how
-// many payments.
+// PaymentPage is a page of payments (paymentsResponse), with what the page says above them whatever its filters but
+// whose payments they are: how many came in this year and what they brought in (paid), and what came in over the last
+// 30 days and in how many payments, each sum in every currency, the customer's or the business's first.
 export interface PaymentPage {
   items: Listed[];
   total: number;
   limit: number;
   offset: number;
   this_year: number;
+  paid: Sum[];
   collected: Sum[];
   collected_count: number;
 }
@@ -59,11 +60,13 @@ export const periods = ["this-year", "last-30-days", "last-quarter", "any-time"]
 export type When = (typeof periods)[number];
 
 // Filter is which payments to list: words found in the number, the reference or the customer's name (or an amount,
-// typed as one), one way they came, and the period. limit and offset are the page.
+// typed as one), one way they came, the period, and the slug of the customer whose they are, as their page lists them.
+// limit and offset are the page.
 export interface Filter {
   q?: string;
   method?: Method;
   when?: When;
+  customer?: string;
   limit?: number;
   offset?: number;
 }

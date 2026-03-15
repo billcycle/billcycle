@@ -12,12 +12,17 @@
 // limitations under the License.
 
 // Package search is admin's search box: what is typed, found among the
-// customers and the invoices, and what each record opened lately is now.
+// customers, the invoices and the payments, and what each record opened
+// lately is now.
 package search
 
 import (
+	"time"
+
+	"github.com/billcycle/billcycle/api/v1/sheet"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/invoices"
+	"github.com/billcycle/billcycle/services/payments"
 	searchsvc "github.com/billcycle/billcycle/services/search"
 )
 
@@ -70,8 +75,9 @@ type customerRef struct {
 
 // invoiceHit is an invoice as the box shows one: its number (empty on a
 // draft, which has none yet), where it stands on the business's day (draft,
-// due, overdue or void), whether a draft is scheduled to be sent, what it is
-// for and who it is to, its total, and the day it is due.
+// due, overdue, paid or void), whether a draft is scheduled to be sent, what
+// it is for and who it is to, its total and what is left to pay of it, the
+// day it is due, and the day the last of it was paid, empty until then.
 type invoiceHit struct {
 	ID        uint64      `json:"id"`
 	Number    string      `json:"number"`
@@ -81,12 +87,15 @@ type invoiceHit struct {
 	Customer  customerRef `json:"customer"`
 	Currency  string      `json:"currency"`
 	Total     int64       `json:"total"`
+	Balance   int64       `json:"balance"`
 	DueOn     string      `json:"due_on"`
+	PaidOn    string      `json:"paid_on"`
 }
 
-// newInvoiceHit is l as the box shows it on today. A draft whose scheduled
-// send could not be made is a draft again, as the list badges it.
-func newInvoiceHit(l *invoices.Listed, today string) *invoiceHit {
+// newInvoiceHit is l as the box shows it on today, where the business is. A
+// draft whose scheduled send could not be made is a draft again, as the list
+// badges it.
+func newInvoiceHit(l *invoices.Listed, today string, zone *time.Location) *invoiceHit {
 	inv := l.Invoice
 	number := ""
 	if inv.Number != nil {
@@ -96,7 +105,33 @@ func newInvoiceHit(l *invoices.Listed, today string) *invoiceHit {
 		ID: inv.ID, Number: number, Status: inv.Standing(today),
 		Scheduled: l.Schedule != nil && l.Schedule.FailedAt == nil, Title: inv.Title,
 		Customer: customerRef{Slug: l.Customer.Slug, Name: l.Customer.Name},
-		Currency: inv.Currency, Total: inv.Total, DueOn: inv.DueOn,
+		Currency: inv.Currency, Total: inv.Total, Balance: inv.Balance(), DueOn: inv.DueOn,
+		PaidOn: sheet.PaidOn(inv, zone),
+	}
+}
+
+// paymentHit is a payment as the box shows one: its number and status, who
+// it came from, what it came to in minor units of Currency, how it came (the
+// method, and the check's number or the bank's reference), the day it came in,
+// and the numbers of the invoices it paid, empty when it paid none.
+type paymentHit struct {
+	Number     string      `json:"number"`
+	Status     string      `json:"status"`
+	Customer   customerRef `json:"customer"`
+	Currency   string      `json:"currency"`
+	Amount     int64       `json:"amount"`
+	Method     string      `json:"method"`
+	Reference  string      `json:"reference"`
+	ReceivedOn string      `json:"received_on"`
+	Invoices   []string    `json:"invoices"`
+}
+
+func newPaymentHit(h *payments.Hit) *paymentHit {
+	p := h.Payment
+	return &paymentHit{
+		Number: p.Number, Status: p.Status, Customer: customerRef{Slug: h.Customer.Slug, Name: h.Customer.Name},
+		Currency: p.Currency, Amount: p.Amount, Method: p.Method, Reference: p.Reference, ReceivedOn: p.ReceivedOn,
+		Invoices: append([]string{}, h.Invoices...),
 	}
 }
 
@@ -116,11 +151,19 @@ type invoicesGroup struct {
 	Of    *customerRef `json:"of"`
 }
 
+// paymentsGroup is the payments a search found: the latest few, and how many
+// there are in all.
+type paymentsGroup struct {
+	Total int64        `json:"total"`
+	Items []paymentHit `json:"items"`
+}
+
 // searchResponse is what a search found, and, when it found nothing, the
 // customer whose name is nearest what was typed, or null.
 type searchResponse struct {
 	Customers  customersGroup `json:"customers"`
 	Invoices   invoicesGroup  `json:"invoices"`
+	Payments   paymentsGroup  `json:"payments"`
 	Suggestion *customerHit   `json:"suggestion"`
 }
 
@@ -128,12 +171,16 @@ func newSearchResponse(r *searchsvc.Results) searchResponse {
 	out := searchResponse{
 		Customers: customersGroup{Total: r.CustomersTotal, Items: make([]customerHit, 0, len(r.Customers))},
 		Invoices:  invoicesGroup{Total: r.InvoicesTotal, Items: make([]invoiceHit, 0, len(r.Invoices))},
+		Payments:  paymentsGroup{Total: r.PaymentsTotal, Items: make([]paymentHit, 0, len(r.Payments))},
 	}
 	for i := range r.Customers {
 		out.Customers.Items = append(out.Customers.Items, *newCustomerHit(&r.Customers[i].Customer, r.Customers[i].Owed))
 	}
 	for i := range r.Invoices {
-		out.Invoices.Items = append(out.Invoices.Items, *newInvoiceHit(&r.Invoices[i], r.Today))
+		out.Invoices.Items = append(out.Invoices.Items, *newInvoiceHit(&r.Invoices[i], r.Today, r.Zone))
+	}
+	for i := range r.Payments {
+		out.Payments.Items = append(out.Payments.Items, *newPaymentHit(&r.Payments[i]))
 	}
 	if r.InvoicesOf != nil {
 		out.Invoices.Of = &customerRef{Slug: r.InvoicesOf.Slug, Name: r.InvoicesOf.Name}
@@ -144,12 +191,13 @@ func newSearchResponse(r *searchsvc.Results) searchResponse {
 	return out
 }
 
-// openedItem is a record opened lately, as it is now: Kind is customer or
-// invoice, and the one it names is set, the other null.
+// openedItem is a record opened lately, as it is now: Kind is customer,
+// invoice or payment, and the one it names is set, the others null.
 type openedItem struct {
 	Kind     string       `json:"kind"`
 	Customer *customerHit `json:"customer"`
 	Invoice  *invoiceHit  `json:"invoice"`
+	Payment  *paymentHit  `json:"payment"`
 }
 
 // openedResponse is the records opened lately, as they are now, in the order
@@ -166,7 +214,10 @@ func newOpenedResponse(l *searchsvc.Lately) openedResponse {
 			item.Customer = newCustomerHit(&o.Customer.Customer, o.Customer.Owed)
 		}
 		if o.Invoice != nil {
-			item.Invoice = newInvoiceHit(o.Invoice, l.Today)
+			item.Invoice = newInvoiceHit(o.Invoice, l.Today, l.Zone)
+		}
+		if o.Payment != nil {
+			item.Payment = newPaymentHit(o.Payment)
 		}
 		out.Items = append(out.Items, item)
 	}

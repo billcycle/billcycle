@@ -1,0 +1,57 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<script setup lang="ts">
+import { useI18n } from "vue-i18n";
+import { RouterLink } from "vue-router";
+
+import StatusBadge from "@/components/StatusBadge.vue";
+import type { Listed } from "@/features/payments/api";
+import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
+import { dayAndYear } from "@/utils/dates";
+
+// The Overview's latest payments from a customer, as the drawing's card has them: the latest three, each with the mark
+// of the way it came, what it brought in, the day it came in with its year, its number and who recorded it, and where
+// it stands, each opening its page; All payments leads to the Payments tab. The page leaves the card out while they
+// have none. A processing fee beside the amount joins with paying online, as a payment recorded by hand has none.
+defineProps<{ slug: string; payments: Listed[] }>();
+const { t } = useI18n();
+const words = usePaymentWords();
+</script>
+
+<template>
+  <div class="card">
+    <div class="card-header">
+      <div class="min-w-0">
+        <h2>{{ t("customers.recentPayments") }}</h2>
+      </div>
+      <div class="bc-acts">
+        <RouterLink
+          :to="{ name: 'admin-customer-payments', params: { slug } }"
+          class="btn btn-sm btn-outline-secondary"
+        >
+          {{ t("customers.allPayments") }}
+        </RouterLink>
+      </div>
+    </div>
+    <div class="list-group list-group-flush">
+      <RouterLink
+        v-for="p in payments"
+        :key="p.number"
+        :to="{ name: 'admin-payment', params: { number: p.number } }"
+        class="list-group-item list-group-item-action d-flex align-items-center gap-3"
+      >
+        <span class="bc-brand" aria-hidden="true"><i class="bi" :class="`bi-${words.icon(p.method)}`"></i></span>
+        <span class="flex-grow-1 min-w-0">
+          <span class="d-block fw-semibold bc-money">{{ words.amount(p.amount, p.currency) }}</span>
+          <span class="d-block small text-body-secondary">{{
+            t("customers.paymentLine", {
+              day: dayAndYear(p.received_on),
+              number: p.number,
+              how: t("customers.recordedBy", { who: p.recorded_by }),
+            })
+          }}</span>
+        </span>
+        <StatusBadge v-bind="words.badge(p.status)">{{ words.status(p.status) }}</StatusBadge>
+      </RouterLink>
+    </div>
+  </div>
+</template>

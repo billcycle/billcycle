@@ -14,8 +14,8 @@
 // Package home says what admin's home page shows. Until anything has been
 // billed, that is the first day's page: the business it is for, and how far
 // setting BillCycle up has come. Once an invoice has gone out, it is a day's
-// figures, added up from the invoices, and what among them needs somebody.
-// Payments, subscriptions and what else needs somebody join it with the
+// figures, added up from the invoices and the payments, and what among them
+// needs somebody. Subscriptions and what else needs somebody join it with the
 // records they are counted from.
 package home
 
@@ -28,8 +28,13 @@ import (
 
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/invoices"
+	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/settings"
 )
+
+// CollectedDays is how many days, today among them, what was collected is
+// added up over: the last 30, as the Payments list's figure is.
+const CollectedDays = 30
 
 // FarOverdueDays is how many days past its due date an invoice goes before
 // home says it needs somebody: the end of the first span the aging counts.
@@ -67,17 +72,23 @@ type Invoices interface {
 	NotSent(ctx context.Context) ([]invoices.NotSent, error)
 }
 
+// Payments are the money that came in (payments.Service).
+type Payments interface {
+	Received(ctx context.Context, from, to string) ([]payments.Received, error)
+}
+
 // Service reads what the home page shows.
 type Service struct {
 	settings Settings
 	mail     Mailer
 	team     Team
 	invoices Invoices
+	payments Payments
 }
 
 // New returns the service.
-func New(s Settings, m Mailer, t Team, i Invoices) *Service {
-	return &Service{settings: s, mail: m, team: t, invoices: i}
+func New(s Settings, m Mailer, t Team, i Invoices, p Payments) *Service {
+	return &Service{settings: s, mail: m, team: t, invoices: i, payments: p}
 }
 
 // Home is what the home page shows.
@@ -117,40 +128,50 @@ type Setup struct {
 	Team int
 }
 
-// Sum is what some invoices come to, and how many there are.
+// Sum is what some invoices or payments come to, and how many there are.
 type Sum struct {
 	Total int64
 	Count int
 }
 
 // Figures are what the page adds up, in the business's currency: what is
-// owed and overdue, what was billed in each month of this year, and what is
-// owed by how long past its due date. An invoice in another currency is added
-// up apart, in Others, and never converted.
+// owed and overdue, what was collected over the last CollectedDays days, what
+// was billed and collected in each month of this year, and what is owed by
+// how long past its due date. An invoice or a payment in another currency is
+// added up apart, in Others, and never converted.
 type Figures struct {
 	Outstanding Sum
 	Overdue     Sum
 	// OldestDays is how many days the longest overdue of them is past its
 	// due date.
 	OldestDays int
+	// Collected is what payments brought in over the last CollectedDays
+	// days: what went to invoices, a processing fee being the customer's on
+	// top.
+	Collected Sum
 	// ByMonth is what was billed in each month of this year, January first,
-	// by the day each invoice is dated.
-	ByMonth [12]int64
+	// by the day each invoice is dated, and CollectedByMonth what came in, by
+	// the day each payment did.
+	ByMonth          [12]int64
+	CollectedByMonth [12]int64
 	// Aging is what is owed by how long past its due date: not yet due, then
 	// 1 to 30 days, 31 to 60, 61 to 90, and over 90.
 	Aging [5]Sum
-	// Others are the other currencies anything is owed in, or was billed in
-	// this year, by their codes.
+	// Others are the other currencies anything is owed in, was billed in this
+	// year, or came in this year or over the last CollectedDays days, by their
+	// codes.
 	Others []Other
 }
 
-// Other is what is owed and overdue, and what was billed this year, in a
-// currency other than the business's.
+// Other is what is owed and overdue, what was billed this year, and what came
+// in over the last CollectedDays days, in a currency other than the
+// business's.
 type Other struct {
 	Currency    string
 	Outstanding int64
 	Overdue     int64
 	Billed      int64
+	Collected   int64
 }
 
 // Attention is what needs somebody, as far as the invoices say: the invoices
@@ -225,6 +246,13 @@ func (s *Service) billed(ctx context.Context, h Home) (Home, error) {
 	if err != nil {
 		return Home{}, err
 	}
+	// The money that came in this year, and over the last CollectedDays days,
+	// which in January began last year.
+	month := today.AddDate(0, 0, 1-CollectedDays).Format(time.DateOnly)
+	came, err := s.payments.Received(ctx, min(month, year+"-01-01"), h.Today)
+	if err != nil {
+		return Home{}, err
+	}
 	if h.Attention.NotSent, err = s.invoices.NotSent(ctx); err != nil {
 		return Home{}, err
 	}
@@ -271,6 +299,27 @@ func (s *Service) billed(ctx context.Context, h Home) (Home, error) {
 		}
 		h.Figures.ByMonth[day.Month()-1] += b.Total
 	}
+	for _, p := range came {
+		day, err := time.Parse(time.DateOnly, p.ReceivedOn)
+		if err != nil {
+			return Home{}, fmt.Errorf("read the day a payment came in: %w", err)
+		}
+		lately := p.ReceivedOn >= month
+		if p.Currency != h.Currency {
+			// Named among the others whenever it came in, as the chart
+			// leaves it out, though only the last 30 days are added up.
+			if o := other(p.Currency); lately {
+				o.Collected += p.Amount
+			}
+			continue
+		}
+		if lately {
+			add(&h.Figures.Collected, p.Amount)
+		}
+		if day.Format("2006") == year {
+			h.Figures.CollectedByMonth[day.Month()-1] += p.Amount
+		}
+	}
 	for _, o := range others {
 		h.Figures.Others = append(h.Figures.Others, *o)
 	}
@@ -295,7 +344,7 @@ func (s *Service) billed(ctx context.Context, h Home) (Home, error) {
 	return h, nil
 }
 
-// add counts one more invoice of total into sum.
+// add counts one more invoice or payment of total into sum.
 func add(sum *Sum, total int64) {
 	sum.Total += total
 	sum.Count++

@@ -7,11 +7,11 @@ import BarsChart from "@/components/BarsChart.vue";
 import type { Figures } from "@/features/home/api";
 import { monthName } from "@/utils/dates";
 
-// What each month of this year billed, January to December, the months to come empty: the invoices sent and not void,
-// by the month they are dated, in the business's currency. The drawing's card is billed against collected; until
-// payments are taken it is billed alone, its bars in the drawing's colour for billed, and its Reports button waits for
-// the reports. While anything is owed or was billed in another currency, which the bars leave out, the line under the
-// title says which currency they are in.
+// What each month of this year billed and collected, January to December, the months to come empty, in the business's
+// currency: the invoices sent and not void, by the month they are dated, beside what payments brought in, by the day it
+// came in, each in the drawing's colour for it. Its Reports button waits for the reports. While anything is owed, was
+// billed or came in in another currency, which the bars leave out, the line under the title says which currency they
+// are in.
 const props = defineProps<{ figures: Figures; currency: string; today: string }>();
 const { t } = useI18n();
 
@@ -31,19 +31,22 @@ const sub = computed(() => {
   <div class="card">
     <div class="card-header">
       <div class="min-w-0">
-        <h2>{{ t("home.billedCard") }}</h2>
+        <h2>{{ t("home.billed") }}</h2>
         <p class="bc-sub">{{ sub }}</p>
       </div>
     </div>
     <div class="card-body">
       <div class="bc-legend">
-        <span><i style="--c: var(--bc-accent-track)"></i>{{ t("home.billedCard") }}</span>
+        <span><i style="--c: var(--bc-accent-track)"></i>{{ t("home.billedBars") }}</span>
+        <span><i style="--c: var(--bc-accent)"></i>{{ t("home.collectedBars") }}</span>
       </div>
       <div class="mt-2">
         <BarsChart
-          :values="figures.by_month"
+          :series="[
+            { name: t('home.billedBars'), values: figures.by_month },
+            { name: t('home.collectedBars'), values: figures.collected_by_month },
+          ]"
           :labels="labels"
-          :name="t('home.billedCard')"
           :currency="currency"
           :label="t('home.billedLabel', { year })"
         />

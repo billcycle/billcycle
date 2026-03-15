@@ -18,24 +18,28 @@ import CustomerDetails from "@/features/customers/components/CustomerDetails.vue
 import CustomerInvoices from "@/features/customers/components/CustomerInvoices.vue";
 import CustomerNotes from "@/features/customers/components/CustomerNotes.vue";
 import CustomerOpenInvoices from "@/features/customers/components/CustomerOpenInvoices.vue";
+import CustomerPayments from "@/features/customers/components/CustomerPayments.vue";
+import CustomerRecentPayments from "@/features/customers/components/CustomerRecentPayments.vue";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
 import { useViewAsCustomer } from "@/features/customers/composables/useViewAsCustomer";
 import { getInvoices } from "@/features/invoices/api";
+import { getPayments } from "@/features/payments/api";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
 import { monthAndYear, shortDay } from "@/utils/dates";
 
 // One customer, at /customers/{slug}: who they are, with a tab for each kind of thing they have. Overview has where
 // they stand, their details and what happened lately; Invoices (/customers/{slug}/invoices), with how many they have,
-// every invoice written to them, under what they were billed this year and what is open; Notes
-// (/customers/{slug}/notes), what staff wrote about them beside everything that happened. New invoice, in the head,
-// starts one to them. A customer nobody has is the not-found page, at the address asked for.
+// every invoice written to them, under what they were billed this year and what is open; Payments
+// (/customers/{slug}/payments), with how many they have made, every payment from them, under what this year's brought
+// in; Notes (/customers/{slug}/notes), what staff wrote about them beside everything that happened. New invoice, in the
+// head, starts one to them. A customer nobody has is the not-found page, at the address asked for.
 //
-// The Overview is the drawing's: their balance and the invoices open down its wide column, and the details and the
-// activity down its narrow one. The open invoices are left out while there are none; the latest payments, and the
-// other tabs, join as what each names is built. Activity is for the roles that may read it: Staff see the details and
-// the notes alone. Its card on Notes leads to the whole trail about the customer on the Activity page, from the first
-// entry.
+// The Overview is the drawing's: their balance, the invoices open and their latest payments down its wide column, and
+// the details and the activity down its narrow one. The open invoices and the payments are left out while there are
+// none; the other tabs join as what each names is built. Activity is for the roles that may read it: Staff see the
+// details and the notes alone. Its card on Notes leads to the whole trail about the customer on the Activity page, from
+// the first entry.
 //
 // View as customer, first in the head, opens their portal as their contact sees it, for the roles that may, while the
 // customer's portal is open to anybody: an archived customer's is closed.
@@ -47,20 +51,27 @@ const toasts = useToastsStore();
 const words = useCustomerWords();
 
 const slug = computed(() => String(route.params.slug ?? ""));
-const tab = computed(() =>
-  route.name === "admin-customer-notes" ? "notes" : route.name === "admin-customer-invoices" ? "invoices" : "overview",
-);
+const TABS: Record<string, string> = {
+  "admin-customer-invoices": "invoices",
+  "admin-customer-payments": "payments",
+  "admin-customer-notes": "notes",
+};
+const tab = computed(() => TABS[String(route.name)] ?? "overview");
 const onNotes = computed(() => tab.value === "notes");
 const canEdit = computed(() => session.can("customers.edit"));
 const canWrite = computed(() => session.can("documents.write"));
+const canRecord = computed(() => session.can("payments.record"));
 const canSeeActivity = computed(() => session.can("records.read"));
 const canViewAs = computed(() => session.can("customers.view_as"));
 const viewing = useViewAsCustomer();
 
-// The Overview shows the latest few; the Notes tab a screenful; the Invoices tab a page of them at a time.
+// The Overview shows the latest few entries and payments; the Notes tab a screenful; the Invoices and Payments tabs a
+// page of them at a time.
 const RECENT = 4;
+const RECENT_PAYMENTS = 3;
 const SCREENFUL = 20;
 const INVOICES = 20;
+const PAYMENTS = 20;
 
 // A customer nobody has is the not-found page, put in this one's place at the same address; the read then has nothing.
 // One read is among what the search box lists as opened lately.
@@ -101,6 +112,15 @@ const year = useLoad(() => getInvoices({ customer: slug.value, limit: 1 }));
 // what is open.
 const account = useLoad(() => getAccount(slug.value));
 watch(invoicesFrom, () => void invoices.load());
+
+// Their payments, whenever they came in, for the tab and its count, with this year's figures; and the latest few, for
+// the Overview, read apart, so that paging through the tab leaves them be.
+const paymentsFrom = ref(0);
+const payments = useLoad(() =>
+  getPayments({ customer: slug.value, when: "any-time", limit: PAYMENTS, offset: paymentsFrom.value }),
+);
+const latest = useLoad(() => getPayments({ customer: slug.value, when: "any-time", limit: RECENT_PAYMENTS }));
+watch(paymentsFrom, () => void payments.load());
 watch(
   [slug, tab],
   ([now, on], before) => {
@@ -119,6 +139,7 @@ watch(
     if (now) {
       void customer.load();
       void account.load();
+      void latest.load();
       if (canSeeActivity.value) {
         void activity.load();
       }
@@ -126,6 +147,11 @@ watch(
         invoicesFrom.value = 0;
       } else {
         void invoices.load();
+      }
+      if (before && paymentsFrom.value !== 0) {
+        paymentsFrom.value = 0;
+      } else {
+        void payments.load();
       }
     }
   },
@@ -152,6 +178,12 @@ const tabs = computed(() => [
     label: t("customers.invoices"),
     to: { name: "admin-customer-invoices", params: { slug: slug.value } },
     count: invoices.data.value?.total,
+  },
+  {
+    id: "payments",
+    label: t("customers.payments"),
+    to: { name: "admin-customer-payments", params: { slug: slug.value } },
+    count: payments.data.value?.total,
   },
   { id: "notes", label: t("customers.notes"), to: { name: "admin-customer-notes", params: { slug: slug.value } } },
 ]);
@@ -260,6 +292,17 @@ function noted(): void {
       />
     </template>
 
+    <template v-else-if="tab === 'payments'">
+      <div v-if="payments.error.value" class="alert alert-danger" role="alert">{{ payments.error.value }}</div>
+      <CustomerPayments
+        v-if="payments.data.value"
+        v-model:offset="paymentsFrom"
+        :customer="c"
+        :page="payments.data.value"
+        :limit="PAYMENTS"
+      />
+    </template>
+
     <div v-else-if="onNotes" class="row g-4">
       <div :class="canSeeActivity ? 'col-xl-6' : 'col-xl-8'">
         <CustomerNotes :slug="c.slug" :can-edit="canEdit" @changed="noted" />
@@ -297,13 +340,19 @@ function noted(): void {
       <div class="col-xl-8 d-grid gap-4 align-content-start">
         <div v-if="account.error.value" class="alert alert-danger mb-0" role="alert">{{ account.error.value }}</div>
         <template v-else-if="account.data.value">
-          <CustomerBalance :slug="c.slug" :account="account.data.value" />
+          <CustomerBalance :slug="c.slug" :account="account.data.value" :record="canRecord && !c.archived_at" />
           <CustomerOpenInvoices
             v-if="account.data.value.open.length > 0"
             :slug="c.slug"
             :account="account.data.value"
           />
         </template>
+        <div v-if="latest.error.value" class="alert alert-danger mb-0" role="alert">{{ latest.error.value }}</div>
+        <CustomerRecentPayments
+          v-else-if="latest.data.value && latest.data.value.items.length > 0"
+          :slug="c.slug"
+          :payments="latest.data.value.items"
+        />
       </div>
       <div class="col-xl-4 d-grid gap-4 align-content-start">
         <CustomerDetails :customer="c" :can-edit="canEdit" />

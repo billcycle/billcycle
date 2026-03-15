@@ -4,8 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked, type Answers } from "@/__tests__/answer";
-import { json } from "@/__tests__/staff";
+import { json, sam } from "@/__tests__/staff";
+import { app } from "@/content/app";
 import PaymentView from "@/features/payments/PaymentView.vue";
+import { useAdminSessionStore } from "@/stores/adminSession";
 import { useBusinessStore } from "@/stores/business";
 import { useTitleStore } from "@/stores/title";
 
@@ -108,6 +110,22 @@ describe("a payment", () => {
     expect(wrapper!.get(".bc-tl li").classes()).toEqual(["ok"]);
     expect(wrapper!.get(".bc-tl li b").text()).toBe("Sam Ortiz");
     expect(wrapper!.findAll(".bc-tl li .text-nowrap").map((s) => s.text())).toEqual(["INV-2026-0401", "INV-2026-0402"]);
+  });
+
+  it("is listed among what was opened lately, by its number, once it is read", async () => {
+    localStorage.clear();
+    useAdminSessionStore().me = sam;
+    await open();
+    expect(localStorage.getItem(`${app.openedKey}-${sam.id}`)).toBe('["payment:PAY-2026-0414"]');
+    wrapper!.unmount();
+    wrapper = null;
+    fetchMock.mockReset();
+
+    await open("/payments/PAY-2026-0999", {
+      "GET /admin/payments/PAY-2026-0999": () =>
+        json({ error: "There is no payment PAY-2026-0999.", code: "not_found" }, 404),
+    });
+    expect(localStorage.getItem(`${app.openedKey}-${sam.id}`)).toBe('["payment:PAY-2026-0414"]');
   });
 
   it("says what is kept without the business's name while its name is not known", async () => {

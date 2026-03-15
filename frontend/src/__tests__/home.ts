@@ -14,7 +14,9 @@ export function firstDay(): Pick<Home, "today" | "billed" | "figures" | "attenti
       outstanding: none(),
       overdue: none(),
       oldest_days: 0,
+      collected: none(),
       by_month: Array<number>(12).fill(0),
+      collected_by_month: Array<number>(12).fill(0),
       aging: Array.from({ length: 5 }, none),
       others: [],
     },
@@ -23,13 +25,15 @@ export function firstDay(): Pick<Home, "today" | "billed" | "figures" | "attenti
 }
 
 // figures are a normal day's: three invoices open, two of them overdue, the oldest 45 days, billed in January, March and
-// December, all in US dollars.
+// December, and collected in January, April and December, two payments in the last 30 days, all in US dollars.
 export function figures(more: Partial<Figures> = {}): Figures {
   return {
     outstanding: { total: 1286250, count: 3 },
     overdue: { total: 611250, count: 2 },
     oldest_days: 45,
+    collected: { total: 450000, count: 2 },
     by_month: [100000, 0, 500000, 0, 0, 0, 0, 0, 0, 0, 0, 1286250],
+    collected_by_month: [100000, 0, 0, 500000, 0, 0, 0, 0, 0, 0, 0, 450000],
     aging: [{ total: 675000, count: 1 }, { total: 171250, count: 1 }, { total: 440000, count: 1 }, none(), none()],
     others: [],
     ...more,

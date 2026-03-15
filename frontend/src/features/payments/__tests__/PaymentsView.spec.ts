@@ -195,7 +195,7 @@ describe("Payments", () => {
     expect(asked(fetchMock).at(-1)).toBe("GET /admin/payments?q=3134&limit=50&offset=0");
     // The box keeps what was typed, spaces and all, rather than the words the address took from it.
     expect(find().element.value).toBe(" 3134 ");
-    expect(foot().text()).toBe("2 payments match “3134”, by number, reference, customer or amount");
+    expect(foot().text()).toBe("2 payments match “3134”, by number, reference, customer, invoice or amount");
     await find().setValue("");
     await vi.advanceTimersByTimeAsync(250);
     await flushPromises();
@@ -223,13 +223,13 @@ describe("Payments", () => {
     });
     expect(asked(fetchMock)).toEqual(["GET /admin/payments?q=3134&limit=50&offset=0"]);
     expect(find().element.value).toBe("3134");
-    expect(foot().text()).toBe("1 payment matches “3134”, by number, reference, customer or amount");
+    expect(foot().text()).toBe("1 payment matches “3134”, by number, reference, customer, invoice or amount");
     answer(fetchMock, { "GET /admin/payments": paymentPage([]) });
     await router.push("/payments?q=zebra");
     await flushPromises();
     expect(find().element.value).toBe("zebra");
     expect(wrapper!.get("tbody").text()).toBe("Nothing here matches. Try other filters.");
-    expect(foot().text()).toBe("0 payments match “zebra”, by number, reference, customer or amount");
+    expect(foot().text()).toBe("0 payments match “zebra”, by number, reference, customer, invoice or amount");
   });
 
   it("says what the list is for while no payment has come in this year, and that nothing matches once filtered", async () => {

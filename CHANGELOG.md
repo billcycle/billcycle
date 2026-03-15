@@ -106,6 +106,9 @@ release notes from pull request labels, not here.
 * [FEATURE] Payments lists every payment, newest first, with what came in over the last 30 days, found by number, reference, customer or amount and narrowed by method and period. Each payment opens on a page of its own: what came in, the invoices it paid and what went to each, its details and its trail.
 * [FEATURE] An invoice payments have paid some of is Part paid and owes what is left, which its page, the invoices lists, the customer's page, the portal, its link and the statement say. Its sheet and PDF show what was paid. One paid in full is stamped Paid, says when and how it was paid, lists its payments and is on Invoices' Paid tab. An invoice anything has been paid on can no longer be voided, and one paid in full is not sent again.
 * [ENHANCEMENT] Activity, a customer's timeline and an invoice's history say when a payment was recorded, by whom, how and towards which invoices, and Activity leads to the payment.
+* [ENHANCEMENT] Home adds up what payments collected over the last 30 days, which opens Payments, charts what each month collected beside what it billed, and offers Record payment beside New invoice.
+* [ENHANCEMENT] A customer's page offers Record a payment with their balance, lists their latest payments on its Overview, and has a Payments tab with every payment from them, under what this year's brought in.
+* [ENHANCEMENT] Search finds payments too, by number, amount, check number or bank reference, or by the invoice they paid: the three latest, with a line to the rest on Payments, and the payments opened lately with nothing typed. An invoice it finds says what is left to pay of it, or the day it was paid. Payments' own search finds a payment by the invoice it paid as well.
 
 ## 0.1.0 / 2026-12-07
 

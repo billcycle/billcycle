@@ -47,7 +47,22 @@ type invoiceHitBody struct {
 	Customer  namedBody `json:"customer"`
 	Currency  string    `json:"currency"`
 	Total     int64     `json:"total"`
+	Balance   int64     `json:"balance"`
 	DueOn     string    `json:"due_on"`
+	PaidOn    string    `json:"paid_on"`
+}
+
+// paymentHitBody is a payment as the search box shows one.
+type paymentHitBody struct {
+	Number     string    `json:"number"`
+	Status     string    `json:"status"`
+	Customer   namedBody `json:"customer"`
+	Currency   string    `json:"currency"`
+	Amount     int64     `json:"amount"`
+	Method     string    `json:"method"`
+	Reference  string    `json:"reference"`
+	ReceivedOn string    `json:"received_on"`
+	Invoices   []string  `json:"invoices"`
 }
 
 // searchBody is what a search found.
@@ -61,6 +76,10 @@ type searchBody struct {
 		Items []invoiceHitBody `json:"items"`
 		Of    *namedBody       `json:"of"`
 	} `json:"invoices"`
+	Payments struct {
+		Total int64            `json:"total"`
+		Items []paymentHitBody `json:"items"`
+	} `json:"payments"`
 	Suggestion *customerHitBody `json:"suggestion"`
 }
 
@@ -70,6 +89,7 @@ type openedBody struct {
 		Kind     string           `json:"kind"`
 		Customer *customerHitBody `json:"customer"`
 		Invoice  *invoiceHitBody  `json:"invoice"`
+		Payment  *paymentHitBody  `json:"payment"`
 	} `json:"items"`
 }
 
@@ -82,8 +102,9 @@ func (a *api) searched(cookie *http.Cookie, q string) searchBody {
 }
 
 // What is typed into the search box is found among the customers, with what
-// each owes, and the invoices, sent and drafts, a number first, and the box
-// is told when the invoices found are every one of a customer's; nothing
+// each owes, the invoices, sent and drafts, a number first, and the payments,
+// by a check's number or the invoice they paid but not by whose they are; the
+// box is told when the invoices found are every one of a customer's; nothing
 // found offers the nearest name. The records opened lately come back as they
 // are now, in the order asked.
 func TestSearchingThroughTheAPI(t *testing.T) {
@@ -92,6 +113,10 @@ func TestSearchingThroughTheAPI(t *testing.T) {
 	sent := sentDraft(t, a, sam)
 	draft := decode[draftBody](t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/invoices", cookie: sam,
 		body: redesignBody("kestrel-law")}))
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/payments", cookie: sam,
+		body: checkBody(5000, sent.Number, 5000)})
+	expect(t, rec, http.StatusCreated, "")
+	check := decode[paymentBody](t, rec)
 
 	t.Run("a name", func(t *testing.T) {
 		got := a.searched(sam, "kestrel")
@@ -101,15 +126,36 @@ func TestSearchingThroughTheAPI(t *testing.T) {
 		c := got.Customers.Items[0]
 		if c.Slug != "kestrel-law" || c.Name != "Kestrel Law" || c.Contact != "Maya Brooks" ||
 			c.Email != "billing@kestrel.example" || c.Archived || len(c.Owed) != 1 || c.Owed[0].Currency != "USD" ||
-			c.Owed[0].Total != sent.Total {
-			t.Errorf("customer = %+v, want Kestrel Law owing the invoice sent, %d", c, sent.Total)
+			c.Owed[0].Total != sent.Total-5000 {
+			t.Errorf("customer = %+v, want Kestrel Law owing what the check left of the invoice sent, %d", c,
+				sent.Total-5000)
 		}
 		if got.Invoices.Total != 2 || len(got.Invoices.Items) != 2 || got.Invoices.Of == nil ||
 			got.Invoices.Of.Slug != "kestrel-law" || got.Invoices.Of.Name != "Kestrel Law" {
 			t.Errorf("invoices = %+v, want both of Kestrel Law's, said to be all of theirs", got.Invoices)
 		}
+		if got.Payments.Total != 0 || got.Payments.Items == nil || len(got.Payments.Items) != 0 {
+			t.Errorf("payments = %+v, want none: a name finds the customer, whose page lists them", got.Payments)
+		}
 		if got.Suggestion != nil {
 			t.Errorf("suggestion = %+v, want none when something was found", got.Suggestion)
+		}
+	})
+
+	t.Run("a check's number", func(t *testing.T) {
+		got := a.searched(sam, "3134")
+		if got.Payments.Total != 1 || len(got.Payments.Items) != 1 {
+			t.Fatalf("payments = %+v, want the check", got.Payments)
+		}
+		p := got.Payments.Items[0]
+		if p.Number != check.Number || p.Status != models.PaymentSucceeded || p.Customer.Slug != "kestrel-law" ||
+			p.Customer.Name != "Kestrel Law" || p.Currency != "USD" || p.Amount != 5000 || p.Method != "check" ||
+			p.Reference != "3134" || p.ReceivedOn != check.ReceivedOn || len(p.Invoices) != 1 ||
+			p.Invoices[0] != sent.Number {
+			t.Errorf("payment = %+v, want %s as recorded", p, check.Number)
+		}
+		if got.Suggestion != nil {
+			t.Errorf("suggestion = %+v, want none when a payment was found", got.Suggestion)
 		}
 	})
 
@@ -121,8 +167,11 @@ func TestSearchingThroughTheAPI(t *testing.T) {
 		inv := got.Invoices.Items[0]
 		if inv.ID != sent.ID || inv.Number != sent.Number || inv.Status != models.InvoiceDue || inv.Scheduled ||
 			inv.Title != "Website redesign" || inv.Customer.Slug != "kestrel-law" || inv.Currency != "USD" ||
-			inv.Total != sent.Total || inv.DueOn != sent.DueOn {
-			t.Errorf("first = %+v, want %s, due, as sent", inv, sent.Number)
+			inv.Total != sent.Total || inv.Balance != sent.Total-5000 || inv.DueOn != sent.DueOn || inv.PaidOn != "" {
+			t.Errorf("first = %+v, want %s, due, as sent, less the check", inv, sent.Number)
+		}
+		if len(got.Payments.Items) != 1 || got.Payments.Items[0].Number != check.Number {
+			t.Errorf("payments = %+v, want the check towards it beside it", got.Payments)
 		}
 	})
 
@@ -141,7 +190,8 @@ func TestSearchingThroughTheAPI(t *testing.T) {
 
 	t.Run("nothing, and the nearest name", func(t *testing.T) {
 		got := a.searched(sam, "kestral")
-		if got.Customers.Total != 0 || got.Invoices.Total != 0 || got.Customers.Items == nil || got.Invoices.Items == nil {
+		if got.Customers.Total != 0 || got.Invoices.Total != 0 || got.Payments.Total != 0 ||
+			got.Customers.Items == nil || got.Invoices.Items == nil || got.Payments.Items == nil {
 			t.Errorf("found %+v, want nothing, as empty lists", got)
 		}
 		if got.Suggestion == nil || got.Suggestion.Slug != "kestrel-law" || got.Suggestion.Contact != "Maya Brooks" ||
@@ -152,7 +202,8 @@ func TestSearchingThroughTheAPI(t *testing.T) {
 
 	t.Run("opened lately", func(t *testing.T) {
 		q := url.Values{"r": {
-			fmt.Sprintf("invoice:%d", draft.ID), "customer:kestrel-law", "customer:nobody", fmt.Sprintf("invoice:%d", sent.ID),
+			fmt.Sprintf("invoice:%d", draft.ID), "customer:kestrel-law", "customer:nobody", "payment:" + check.Number,
+			"payment:PAY-1999-0001", fmt.Sprintf("invoice:%d", sent.ID),
 		}}
 		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/search/opened?" + q.Encode(), cookie: sam})
 		expect(t, rec, http.StatusOK, "")
@@ -160,15 +211,19 @@ func TestSearchingThroughTheAPI(t *testing.T) {
 		var said []string
 		for _, o := range got.Items {
 			switch {
-			case o.Kind == "invoice" && o.Invoice != nil && o.Customer == nil:
+			case o.Kind == "invoice" && o.Invoice != nil && o.Customer == nil && o.Payment == nil:
 				said = append(said, fmt.Sprintf("invoice %d %s", o.Invoice.ID, o.Invoice.Status))
-			case o.Kind == "customer" && o.Customer != nil && o.Invoice == nil:
+			case o.Kind == "customer" && o.Customer != nil && o.Invoice == nil && o.Payment == nil:
 				said = append(said, "customer "+o.Customer.Slug)
+			case o.Kind == "payment" && o.Payment != nil && o.Customer == nil && o.Invoice == nil:
+				said = append(said, fmt.Sprintf("payment %s %s %s", o.Payment.Number, o.Payment.Status,
+					o.Payment.Customer.Slug))
 			default:
 				t.Errorf("an item %+v", o)
 			}
 		}
-		want := fmt.Sprintf("invoice %d draft|customer kestrel-law|invoice %d due", draft.ID, sent.ID)
+		want := fmt.Sprintf("invoice %d draft|customer kestrel-law|payment %s succeeded kestrel-law|invoice %d due",
+			draft.ID, check.Number, sent.ID)
 		if strings.Join(said, "|") != want {
 			t.Errorf("opened = %q, want %q", said, want)
 		}
@@ -181,6 +236,19 @@ func TestSearchingThroughTheAPI(t *testing.T) {
 			t.Errorf("opened = %+v, want an empty list", got)
 		}
 	})
+
+	t.Run("an invoice paid", func(t *testing.T) {
+		expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/payments", cookie: sam,
+			body: checkBody(sent.Total-5000, sent.Number, sent.Total-5000)}), http.StatusCreated, "")
+		got := a.searched(sam, sent.Number)
+		if len(got.Invoices.Items) != 1 || got.Invoices.Items[0].Status != models.InvoicePaid ||
+			got.Invoices.Items[0].Balance != 0 || got.Invoices.Items[0].PaidOn != check.ReceivedOn {
+			t.Errorf("invoices = %+v, want %s paid today, owing nothing", got.Invoices.Items, sent.Number)
+		}
+		if got.Payments.Total != 2 {
+			t.Errorf("payments = %+v, want both checks towards it", got.Payments)
+		}
+	})
 }
 
 // A search longer than anybody types, and a record named in no way the box
@@ -191,6 +259,7 @@ func TestTheSearchRefusesWhatItCannotRead(t *testing.T) {
 	for name, path := range map[string]string{
 		"a search too long":   "/api/v1/admin/search?q=" + strings.Repeat("a", 101),
 		"a record of no kind": "/api/v1/admin/search/opened?r=quote:4",
+		"a payment unnamed":   "/api/v1/admin/search/opened?r=payment:",
 		"too many records":    "/api/v1/admin/search/opened?" + strings.Repeat("r=invoice:1&", 11),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -230,8 +299,10 @@ func TestSearchingWhenTheDatabaseFails(t *testing.T) {
 		fault testsupport.Fault
 		path  string
 	}{
-		"finding":       {q("customers", 0), "/api/v1/admin/search?q=kestrel"},
-		"opened lately": {q("customers", 0), "/api/v1/admin/search/opened?r=customer:kestrel-law"},
+		"finding":                {q("customers", 0), "/api/v1/admin/search?q=kestrel"},
+		"finding payments":       {q("payments", 0), "/api/v1/admin/search?q=3134"},
+		"opened lately":          {q("customers", 0), "/api/v1/admin/search/opened?r=customer:kestrel-law"},
+		"payments opened lately": {q("payments", 0), "/api/v1/admin/search/opened?r=payment:PAY-2026-0001"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			testsupport.Fail(t, a.db, tt.fault)

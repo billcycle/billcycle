@@ -750,7 +750,10 @@
 .bc-chart .pulse {
   stroke: var(--bc-icon-pulse);
 }
-// Bars (BarsChart), in the drawing's colour for what was billed.
+// Bars (BarsChart): what was collected in the accent, and what was billed in its track, as the drawing colours them.
+.bc-chart .s1 {
+  fill: var(--bc-accent);
+}
 .bc-chart .s2 {
   fill: var(--bc-accent-track);
 }

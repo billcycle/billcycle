@@ -2,6 +2,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
+import { RouterLink } from "vue-router";
 
 import StepsChart from "@/components/StepsChart.vue";
 import { customerStatement, type Account, type Owed } from "@/features/customers/api";
@@ -10,10 +11,11 @@ import { money } from "@/utils/money";
 
 // The Overview's first card, as the drawing's: what the customer owes, the page's one large figure, in their own
 // currency, with a line for each other currency they owe in, as nothing is converted; how many invoices are open, when
-// the next falls due and what is overdue; and Statement, which opens their statement from the start of last month as
-// its PDF, as the Invoices tab's does. Beside it, their balance over the last twelve months, drawn as the portal draws
-// it, with the drawing's words under it. Record a payment joins with payments.
-const props = defineProps<{ slug: string; account: Account }>();
+// the next falls due and what is overdue; Record a payment, which starts one from them, for the roles that record
+// payments while they are not archived (record); and Statement, which opens their statement from the start of last
+// month as its PDF, as the Invoices tab's does. Beside it, their balance over the last twelve months, drawn as the
+// portal draws it, with the drawing's words under it.
+const props = defineProps<{ slug: string; account: Account; record: boolean }>();
 const { t, locale } = useI18n();
 
 const amount = (o: Owed): string => money(o.total, o.currency, locale.value);
@@ -46,6 +48,13 @@ const line = computed(() => {
           </div>
           <p class="small text-body-secondary mt-1 mb-3">{{ line }}</p>
           <div class="d-flex flex-wrap gap-2">
+            <RouterLink
+              v-if="record"
+              :to="{ name: 'admin-payment-new', query: { customer: slug } }"
+              class="btn btn-sm btn-primary d-inline-flex align-items-center gap-2"
+            >
+              <i class="bi bi-cash-coin" aria-hidden="true"></i>{{ t("customers.recordPayment") }}
+            </RouterLink>
             <a
               :href="customerStatement(slug)"
               target="_blank"
