@@ -6,7 +6,7 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import { answer, asked, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import { app } from "@/content/app";
-import type { CustomerHit, Found, InvoiceHit, Opened } from "@/features/search/api";
+import type { CustomerHit, Found, InvoiceHit, Opened, PaymentHit } from "@/features/search/api";
 import SearchDialog from "@/features/search/SearchDialog.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { leaveFor } from "@/utils/leave";
@@ -70,27 +70,64 @@ const kestrel: CustomerHit = {
   ],
 };
 const ref = { slug: harbor.slug, name: harbor.name };
-const invoice = (more: Partial<InvoiceHit>): InvoiceHit => ({
-  id: 34,
-  number: "INV-2026-0434",
-  status: "due",
-  scheduled: false,
-  title: "Website retainer",
-  customer: ref,
-  currency: "USD",
-  total: 125000,
-  due_on: "2026-12-23",
-  ...more,
-});
+// An invoice owes all of itself unless a test says otherwise, and any but one owing owes nothing.
+const invoice = (more: Partial<InvoiceHit>): InvoiceHit => {
+  const inv: InvoiceHit = {
+    id: 34,
+    number: "INV-2026-0434",
+    status: "due",
+    scheduled: false,
+    title: "Website retainer",
+    customer: ref,
+    currency: "USD",
+    total: 125000,
+    balance: 0,
+    due_on: "2026-12-23",
+    paid_on: "",
+    ...more,
+  };
+  return { ...inv, balance: more.balance ?? (inv.status === "due" || inv.status === "overdue" ? inv.total : 0) };
+};
 const due = invoice({});
 const overdue = invoice({ id: 31, number: "INV-2026-0431", status: "overdue", title: "", due_on: "2026-11-30" });
 const draft = invoice({ id: 40, number: "", status: "draft", title: "Hosting", total: 6050 });
 const scheduled = invoice({ id: 41, number: "", status: "draft", scheduled: true, title: "" });
 const voided = invoice({ id: 29, number: "INV-2026-0429", status: "void", title: "Logo" });
+const check: PaymentHit = {
+  number: "PAY-2026-0414",
+  status: "succeeded",
+  customer: ref,
+  currency: "USD",
+  amount: 115625,
+  method: "check",
+  reference: "3134",
+  received_on: "2026-12-06",
+  invoices: ["INV-2026-0406"],
+};
+const transfer: PaymentHit = {
+  ...check,
+  number: "PAY-2026-0398",
+  customer: { slug: kestrel.slug, name: kestrel.name },
+  currency: "CAD",
+  amount: 30000,
+  method: "transfer",
+  reference: "From Newport Bank",
+  received_on: "2026-11-20",
+  invoices: ["INV-2026-0371", "INV-2026-0380"],
+};
+const wise: PaymentHit = {
+  ...check,
+  number: "PAY-2026-0377",
+  method: "other",
+  reference: "Wise",
+  amount: 4500,
+  invoices: [],
+};
 
 const found = (more: Partial<Found> = {}): Found => ({
   customers: { total: 0, items: [] },
   invoices: { total: 0, items: [], of: null },
+  payments: { total: 0, items: [] },
   suggestion: null,
   ...more,
 });
@@ -107,7 +144,9 @@ const routes = [
   "/invoices/new",
   "/invoices/drafts/:id",
   "/invoices/:number",
+  "/payments",
   "/payments/new",
+  "/payments/:number",
 ].map((path) => ({ path, component: Page }));
 const names: Record<string, string> = {
   "/": "admin-home",
@@ -119,7 +158,9 @@ const names: Record<string, string> = {
   "/invoices/new": "admin-invoice-new",
   "/invoices/drafts/:id": "admin-invoice-draft",
   "/invoices/:number": "admin-invoice",
+  "/payments": "admin-payments",
   "/payments/new": "admin-payment-new",
+  "/payments/:number": "admin-payment",
 };
 
 let router: Router;
@@ -171,11 +212,11 @@ describe("the search box, with nothing typed", () => {
   it("lists the last four opened, as each is now, what can be made, and the overdue invoices", async () => {
     keep(["invoice:34", "customer:harbor-pine-dental", "invoice:40", "customer:gone", "customer:kestrel-law"]);
     const lately: Opened[] = [
-      { kind: "invoice", customer: null, invoice: due },
-      { kind: "customer", customer: harbor, invoice: null },
-      { kind: "invoice", customer: null, invoice: draft },
-      { kind: "customer", customer: kestrel, invoice: null },
-      { kind: "customer", customer: harborview, invoice: null },
+      { kind: "invoice", customer: null, invoice: due, payment: null },
+      { kind: "customer", customer: harbor, invoice: null, payment: null },
+      { kind: "invoice", customer: null, invoice: draft, payment: null },
+      { kind: "customer", customer: kestrel, invoice: null, payment: null },
+      { kind: "customer", customer: harborview, invoice: null, payment: null },
     ];
     await open(biller, {
       "GET /admin/search/opened": { items: lately },
@@ -194,7 +235,7 @@ describe("the search box, with nothing typed", () => {
     expect(field().attributes()).toMatchObject({
       role: "combobox",
       "aria-label": "Search",
-      placeholder: "Search customers and invoices…",
+      placeholder: "Search customers, invoices and payments…",
       maxlength: "100",
     });
     expect(asked(fetchMock)).toEqual([
@@ -241,7 +282,36 @@ describe("the search box, with nothing typed", () => {
     expect(chosen()).toBe(0);
     expect(field().attributes("aria-activedescendant")).toBe(row(0).attributes("id"));
     expect(box().get("[role=listbox]").attributes("id")).toBe(field().attributes("aria-controls"));
-    expect(box().get(".bc-cmdk-foot").text()).toBe("↑ ↓ to move↵ to openNames, emails, numbers and amounts");
+    expect(box().get(".bc-cmdk-foot").text()).toBe(
+      "↑ ↓ to move↵ to openNames, emails, numbers, amounts and payment references",
+    );
+  });
+
+  it("lists a payment opened lately by its number and what it came to, who from, how and when, badged", async () => {
+    keep(["payment:PAY-2026-0414", "payment:PAY-2026-0398"]);
+    await open(biller, {
+      "GET /admin/search/opened": {
+        items: [
+          { kind: "payment", customer: null, invoice: null, payment: check },
+          { kind: "payment", customer: null, invoice: null, payment: transfer },
+        ],
+      },
+    });
+    expect(asked(fetchMock)).toContain("GET /admin/search/opened?r=payment%3APAY-2026-0414&r=payment%3APAY-2026-0398");
+    expect(headings()).toEqual(["Opened lately", "Create"]);
+    expect([main(0), sub(0), side(0).text()]).toEqual([
+      "PAY-2026-0414 · $1,156.25 for INV-2026-0406",
+      "Harbor & Pine Dental · Check 3134 · Dec 6",
+      "Succeeded",
+    ]);
+    expect(row(0).find(".bi-envelope-paper").exists()).toBe(true);
+    expect(side(0).get(".bc-badge").attributes("data-tone")).toBe("ok");
+    expect(row(0).attributes("href")).toBe("/payments/PAY-2026-0414");
+    expect([main(1), sub(1)]).toEqual([
+      "PAY-2026-0398 · CA$300.00 for INV-2026-0371 and INV-2026-0380",
+      "Kestrel Law · Bank transfer · From Newport Bank · Nov 20",
+    ]);
+    expect(row(1).find(".bi-arrow-left-right").exists()).toBe(true);
   });
 
   it("lists recording a payment last of what can be made, with the New menu's key, for a role that records them", async () => {
@@ -257,8 +327,8 @@ describe("the search box, with nothing typed", () => {
     await open(viewer, {
       "GET /admin/search/opened": {
         items: [
-          { kind: "invoice", customer: null, invoice: draft },
-          { kind: "customer", customer: harbor, invoice: null },
+          { kind: "invoice", customer: null, invoice: draft, payment: null },
+          { kind: "customer", customer: harbor, invoice: null, payment: null },
         ],
       },
     });
@@ -380,6 +450,58 @@ describe("searching", () => {
     expect(marked(2)).toEqual(["2026"]);
     expect(main(3)).toBe("All 9 invoices matching “2026”");
     expect(row(3).attributes("href")).toBe("/invoices?q=2026&when=any-time");
+  });
+
+  it("lists the payments found after the invoices, the latest first, with a line to the rest over any time", async () => {
+    await open(biller, {
+      "GET /admin/search": found({
+        invoices: { total: 1, items: [due], of: ref },
+        payments: { total: 4, items: [check, transfer, wise] },
+      }),
+    });
+    await type("3134");
+    expect(headings()).toEqual(["Invoices", "Payments · 4"]);
+    expect([main(1), sub(1), side(1).text()]).toEqual([
+      "PAY-2026-0414 · $1,156.25 for INV-2026-0406",
+      "Harbor & Pine Dental · Check 3134 · Dec 6",
+      "Succeeded",
+    ]);
+    expect(marked(1)).toEqual(["3134"]);
+    expect(row(1).attributes("href")).toBe("/payments/PAY-2026-0414");
+    expect(sub(2)).toBe("Kestrel Law · Bank transfer · From Newport Bank · Nov 20");
+    expect([main(3), sub(3), row(3).find(".bi-three-dots").exists()]).toEqual([
+      "PAY-2026-0377 · $45.00",
+      "Harbor & Pine Dental · Wise · Dec 6",
+      true,
+    ]);
+    expect([main(4), row(4).find(".bi-three-dots").exists()]).toEqual(["All 4 payments matching “3134”", true]);
+    expect(row(4).attributes("href")).toBe("/payments?q=3134&when=any-time");
+    expect(box().find("[role=status]").exists()).toBe(false);
+  });
+
+  it("marks what was typed in a payment's number, its amount, its bank's reference and the invoices it paid", async () => {
+    await open(biller, { "GET /admin/search": found({ payments: { total: 2, items: [transfer, check] } }) });
+    await type("newport");
+    expect(headings()).toEqual(["Payments"]);
+    expect(marked(0)).toEqual(["Newport"]);
+    await type("1,156.25");
+    expect(marked(1)).toEqual(["1,156.25"]);
+    await type("0398");
+    expect(marked(0)).toEqual(["0398"]);
+    await type("0380");
+    expect(marked(0)).toEqual(["0380"]);
+    expect(main(0)).toBe("PAY-2026-0398 · CA$300.00 for INV-2026-0371 and INV-2026-0380");
+  });
+
+  it("says what is left to pay of an invoice part paid, and the day one paid was paid", async () => {
+    const partly = invoice({ balance: 25000 });
+    const paid = invoice({ id: 35, number: "INV-2026-0435", status: "paid", paid_on: "2026-12-06" });
+    await open(biller, { "GET /admin/search": found({ invoices: { total: 2, items: [partly, paid], of: ref } }) });
+    await type("website");
+    expect([sub(0), side(0).text()]).toEqual(["Harbor & Pine Dental · $250.00 · due Dec 23", "Part paid"]);
+    expect(side(0).get(".bc-badge").attributes("data-status")).toBe("due");
+    expect([sub(1), side(1).text()]).toEqual(["Harbor & Pine Dental · $1,250.00 · paid Dec 6", "Paid"]);
+    expect(side(1).get(".bc-badge").attributes("data-status")).toBe("paid");
   });
 
   it("puts a number first, chosen, so that ↵ opens it", async () => {

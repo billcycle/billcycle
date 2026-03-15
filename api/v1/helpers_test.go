@@ -149,7 +149,7 @@ func newAPIFor(t *testing.T, cfg config.Config) *api {
 		Invoices: bills,
 		Payments: pays,
 		Portal:   customerSignIn,
-		Search:   search.New(people, bills),
+		Search:   search.New(people, bills, pays),
 	})
 	return &api{t: t, r: r, db: gdb, settings: store, keys: keys, runs: runs, staff: svc}
 }

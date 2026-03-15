@@ -79,6 +79,7 @@ func TestListingPayments(t *testing.T) {
 		{"an amount", payments.ListOptions{Query: "$1,450.00"}, []string{"PAY-2026-0003"}},
 		{"an amount in whole units", payments.ListOptions{Query: "250"}, []string{"PAY-2026-0002"}},
 		{"an amount in euros", payments.ListOptions{Query: "333"}, []string{"PAY-2026-0004"}},
+		{"an invoice it paid", payments.ListOptions{Query: "inv-2026-0200"}, []string{"PAY-2026-0003"}},
 		{"a customer's own, as their page lists them", payments.ListOptions{Customer: "copperline-logistics", When: payments.WhenAnyTime},
 			[]string{"PAY-2026-0005", "PAY-2026-0003", "PAY-2026-0001"}},
 		{"a customer's own, searched", payments.ListOptions{Customer: "copperline-logistics", Query: "newport"},

@@ -415,8 +415,9 @@ func runContext(ctx context.Context) error {
 	// Activity reads.
 	activityService := activity.New(gdb)
 
-	// What admin's search box finds, among the customers and the invoices.
-	searchService := search.New(customerService, invoiceService)
+	// What admin's search box finds, among the customers, the invoices and the
+	// payments.
+	searchService := search.New(customerService, invoiceService, paymentService)
 
 	// What admin's home page shows: the business, how far setting it up has
 	// come, and the day's figures, added up from the invoices and the

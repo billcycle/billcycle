@@ -128,7 +128,7 @@ export const en = {
   search: {
     // What a screen reader hears the box, its field and the bar's button called.
     label: "Search",
-    field: "Search customers and invoices…",
+    field: "Search customers, invoices and payments…",
     // The keys that open it, as the bar's field shows them on Apple's devices and on the others.
     keysApple: "⌘K",
     keysOther: "Ctrl K",
@@ -137,7 +137,7 @@ export const en = {
     esc: "esc",
     move: "to move",
     open: "to open",
-    covers: "Names, emails, numbers and amounts",
+    covers: "Names, emails, numbers, amounts and payment references",
     // With nothing typed: what was opened lately, what can be made, and where somebody is needed.
     opened: "Opened lately",
     create: "Create",
@@ -154,9 +154,15 @@ export const en = {
     // to the rest; then what can be done for the first customer found.
     customers: "Customers",
     invoices: "Invoices",
+    payments: "Payments",
     more: "{group} · {n}",
     allCustomers: "All {n} customers matching “{q}”",
     allInvoices: "All {n} invoices matching “{q}”",
+    allPayments: "All {n} payments matching “{q}”",
+    // A payment found, by its number and what it came to, and the invoices it paid when it paid any:
+    // "PAY-2026-0414 · $1,156.25 for INV-2026-0401 and INV-2026-0402".
+    payment: "{number} · {amount}",
+    paymentFor: "{number} · {amount} for {invoices}",
     allInvoicesFor: "All {n} invoices for {name}",
     doSomething: "Do something",
     newInvoiceFor: "New invoice for {name}",
@@ -164,6 +170,7 @@ export const en = {
     viewAs: "View the portal as {name}",
     owed: "{amount} owed",
     due: "due {day}",
+    paid: "paid {day}",
     archived: "Archived",
     // When nothing is found, and the customer whose name is nearest what was typed.
     nothing: "Nothing matches “{q}”",
@@ -1602,9 +1609,9 @@ export const en = {
     nothing: "—",
     noneThisYear: "No payments this year. Checks, transfers and cash are recorded here as they come in.",
     noMatch: "Nothing here matches. Try other filters.",
-    // Under a search: "2 payments match “3134”, by number, reference, customer or amount".
+    // Under a search: "2 payments match “3134”, by number, reference, customer, invoice or amount".
     matched:
-      "{n} payments match “{q}”, by number, reference, customer or amount | {n} payment matches “{q}”, by number, reference, customer or amount | {n} payments match “{q}”, by number, reference, customer or amount",
+      "{n} payments match “{q}”, by number, reference, customer, invoice or amount | {n} payment matches “{q}”, by number, reference, customer, invoice or amount | {n} payments match “{q}”, by number, reference, customer, invoice or amount",
     // Where a payment stands, by the status the API gives.
     statuses: {
       pending: "Pending",

@@ -11,10 +11,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package search is what admin's search box finds: the customers and the
-// invoices what is typed is found in, a customer to offer when it is found in
-// nothing, and what each record somebody opened lately is now. Quotes,
-// payments and subscriptions join it as BillCycle comes to keep them.
+// Package search is what admin's search box finds: the customers, the
+// invoices and the payments what is typed is found in, a customer to offer
+// when it is found in nothing, and what each record somebody opened lately is
+// now. Quotes and subscriptions join it as BillCycle comes to keep them.
 package search
 
 import (
@@ -22,11 +22,13 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/invoices"
+	"github.com/billcycle/billcycle/services/payments"
 )
 
 const (
@@ -48,6 +50,9 @@ const (
 	// KindInvoice is an invoice, by its ID, which it keeps when a draft is
 	// sent and numbered: invoice:12.
 	KindInvoice = "invoice"
+	// KindPayment is a payment, by its number, which it has from the moment
+	// it is recorded: payment:PAY-2026-0414.
+	KindPayment = "payment"
 )
 
 // Customers are the business's customers (customers.Service).
@@ -63,17 +68,25 @@ type Invoices interface {
 	Owed(ctx context.Context, customers []uint64) (map[uint64][]invoices.Owed, error)
 	ByIDs(ctx context.Context, ids []uint64) ([]invoices.Listed, error)
 	Today() string
+	Zone() *time.Location
+}
+
+// Payments are the payments (payments.Service).
+type Payments interface {
+	Search(ctx context.Context, text string, limit int) (payments.Hits, error)
+	ByNumbers(ctx context.Context, numbers []string) ([]payments.Hit, error)
 }
 
 // Service finds what the search box shows.
 type Service struct {
 	customers Customers
 	invoices  Invoices
+	payments  Payments
 }
 
 // New returns the service.
-func New(c Customers, i Invoices) *Service {
-	return &Service{customers: c, invoices: i}
+func New(c Customers, i Invoices, p Payments) *Service {
+	return &Service{customers: c, invoices: i, payments: p}
 }
 
 // Customer is a customer the box shows, with what they owe in each currency,
@@ -83,31 +96,39 @@ type Customer struct {
 	Owed     []invoices.Owed
 }
 
-// Results is what a search finds: up to PerGroup customers and invoices, each
-// the best first, and how many of each there are in all; InvoicesOf, the
-// customer whose invoices those found all are, when they are all of theirs;
-// and, when nothing is found, Suggestion, the customer whose name is nearest
-// what was typed, or nil. Today is the business's day, which each invoice's
-// standing is worked out on.
+// Results is what a search finds: up to PerGroup customers, invoices and
+// payments, the customers and the invoices the best first and the payments
+// the latest, and how many of each there are in all; InvoicesOf, the customer
+// whose invoices those found all are, when they are all of theirs; and, when
+// nothing is found, Suggestion, the customer whose name is nearest what was
+// typed, or nil. Today is the business's day, which each invoice's standing
+// is worked out on, and Zone where the business is, which the day each was
+// paid is told in.
 type Results struct {
 	Customers      []Customer
 	CustomersTotal int64
 	Invoices       []invoices.Listed
 	InvoicesTotal  int64
 	InvoicesOf     *models.Customer
+	Payments       []payments.Hit
+	PaymentsTotal  int64
 	Suggestion     *models.Customer
 	Today          string
+	Zone           *time.Location
 }
 
-// Search finds text among the customers and the invoices. Nothing typed finds
-// nothing.
+// Search finds text among the customers, the invoices and the payments.
+// Nothing typed finds nothing.
 func (s *Service) Search(ctx context.Context, text string) (Results, error) {
 	text = strings.TrimSpace(text)
 	if utf8.RuneCountInString(text) > MaxQuery {
 		return Results{}, apierr.Validation("A search is at most %d characters.", MaxQuery).
 			WithDetails(map[string]any{"field": "q"})
 	}
-	out := Results{Customers: []Customer{}, Invoices: []invoices.Listed{}, Today: s.invoices.Today()}
+	out := Results{
+		Customers: []Customer{}, Invoices: []invoices.Listed{}, Payments: []payments.Hit{}, Today: s.invoices.Today(),
+		Zone: s.invoices.Zone(),
+	}
 	if text == "" {
 		return out, nil
 	}
@@ -124,7 +145,14 @@ func (s *Service) Search(ctx context.Context, text string) (Results, error) {
 		return Results{}, err
 	}
 	out.Invoices, out.InvoicesTotal, out.InvoicesOf = inv.Invoices, inv.Total, inv.Of
-	if out.CustomersTotal == 0 && out.InvoicesTotal == 0 {
+	paid, err := s.payments.Search(ctx, text, PerGroup)
+	if err != nil {
+		return Results{}, err
+	}
+	out.Payments, out.PaymentsTotal = paid.Payments, paid.Total
+	// A name is offered only when nothing at all is found: a check's number
+	// that finds its payment has found what was looked for.
+	if out.CustomersTotal == 0 && out.InvoicesTotal == 0 && out.PaymentsTotal == 0 {
 		if out.Suggestion, err = s.customers.Nearest(ctx, text); err != nil {
 			return Results{}, err
 		}
@@ -149,47 +177,58 @@ func (s *Service) owing(ctx context.Context, found []models.Customer) ([]Custome
 	return out, nil
 }
 
-// Opened is a record somebody opened lately, as it is now: a customer or an
-// invoice, whichever the reference named.
+// Opened is a record somebody opened lately, as it is now: a customer, an
+// invoice or a payment, whichever the reference named.
 type Opened struct {
 	Kind     string
 	Customer *Customer
 	Invoice  *invoices.Listed
+	Payment  *payments.Hit
 }
 
 // Lately is what the records opened lately are now, in the order they were
-// asked about, with the business's day for the invoices' standings.
+// asked about, with the business's day for the invoices' standings and where
+// it is for the days they were paid.
 type Lately struct {
 	Items []Opened
 	Today string
+	Zone  *time.Location
 }
 
-// ref is a reference to a record opened lately, read.
+// ref is a reference to a record opened lately, read: key is a customer's
+// slug or a payment's number, id an invoice's.
 type ref struct {
-	kind, slug string
-	id         uint64
+	kind, key string
+	id        uint64
 }
 
 // Opened says what each record named by refs is now, in their order, each
-// reference being "customer:<slug>" or "invoice:<id>". The browser keeps the
-// references, and asks: what each was when it was opened would be out of date
-// (a balance paid since, a draft since sent). A record gone since, or never
-// there, is left out, as is a second reference to one.
+// reference being "customer:<slug>", "invoice:<id>" or "payment:<number>".
+// The browser keeps the references, and asks: what each was when it was
+// opened would be out of date (a balance paid since, a draft since sent). A
+// record gone since, or never there, is left out, as is a second reference
+// to one.
 func (s *Service) Opened(ctx context.Context, refs []string) (Lately, error) {
 	if len(refs) > MaxOpened {
 		return Lately{}, apierr.Validation("At most %d records opened lately are asked about at once, not %d.",
 			MaxOpened, len(refs)).WithDetails(map[string]any{"field": "r"})
 	}
 	read := make([]ref, 0, len(refs))
-	var slugs []string
+	var slugs, numbers []string
 	var ids []uint64
 	for _, raw := range refs {
 		kind, key, _ := strings.Cut(raw, ":")
 		switch kind {
 		case KindCustomer:
 			if key != "" {
-				read = append(read, ref{kind: kind, slug: key})
+				read = append(read, ref{kind: kind, key: key})
 				slugs = append(slugs, key)
+				continue
+			}
+		case KindPayment:
+			if key != "" {
+				read = append(read, ref{kind: kind, key: key})
+				numbers = append(numbers, key)
 				continue
 			}
 		case KindInvoice:
@@ -199,7 +238,8 @@ func (s *Service) Opened(ctx context.Context, refs []string) (Lately, error) {
 				continue
 			}
 		}
-		return Lately{}, apierr.Validation("%q names no record: it is customer:<slug> or invoice:<id>.", raw).
+		return Lately{}, apierr.Validation("%q names no record: it is customer:<slug>, invoice:<id> or "+
+			"payment:<number>.", raw).
 			WithDetails(map[string]any{"field": "r"})
 	}
 	customers, err := s.customers.BySlugs(ctx, slugs)
@@ -222,7 +262,15 @@ func (s *Service) Opened(ctx context.Context, refs []string) (Lately, error) {
 	for i := range listed {
 		byID[listed[i].Invoice.ID] = &listed[i]
 	}
-	out := Lately{Items: []Opened{}, Today: s.invoices.Today()}
+	paid, err := s.payments.ByNumbers(ctx, numbers)
+	if err != nil {
+		return Lately{}, err
+	}
+	byNumber := make(map[string]*payments.Hit, len(paid))
+	for i := range paid {
+		byNumber[paid[i].Payment.Number] = &paid[i]
+	}
+	out := Lately{Items: []Opened{}, Today: s.invoices.Today(), Zone: s.invoices.Zone()}
 	var seen []ref
 	for _, r := range read {
 		if slices.Contains(seen, r) {
@@ -230,10 +278,12 @@ func (s *Service) Opened(ctx context.Context, refs []string) (Lately, error) {
 		}
 		seen = append(seen, r)
 		switch {
-		case r.kind == KindCustomer && bySlug[r.slug] != nil:
-			out.Items = append(out.Items, Opened{Kind: r.kind, Customer: bySlug[r.slug]})
+		case r.kind == KindCustomer && bySlug[r.key] != nil:
+			out.Items = append(out.Items, Opened{Kind: r.kind, Customer: bySlug[r.key]})
 		case r.kind == KindInvoice && byID[r.id] != nil:
 			out.Items = append(out.Items, Opened{Kind: r.kind, Invoice: byID[r.id]})
+		case r.kind == KindPayment && byNumber[r.key] != nil:
+			out.Items = append(out.Items, Opened{Kind: r.kind, Payment: byNumber[r.key]})
 		}
 	}
 	return out, nil

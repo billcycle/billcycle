@@ -116,19 +116,28 @@ func (s *Service) filtered(ctx context.Context, o ListOptions) (*gorm.DB, error)
 		q = q.Where("customers.slug = ?", o.Customer)
 	}
 	if text := strings.TrimSpace(o.Query); text != "" {
-		q = q.Where(s.matching(text))
+		q = q.Where(s.matching(text, "payments.number", "payments.reference", "customers.name").
+			Or("payments.id IN (?)", s.towards(text)))
 	}
 	return q.Session(&gorm.Session{}), nil
 }
 
-// matching is the search for text: in the number, the reference and the
-// customer's name, and, when text reads as an amount, an amount that much in
-// the currency's minor units.
-func (s *Service) matching(text string) *gorm.DB {
+// towards is the payments towards an invoice whose number holds text, as the
+// IDs a statement asks about, so that the number of the invoice a payment paid
+// finds the payment: it is often all the person looking has to go on.
+func (s *Service) towards(text string) *gorm.DB {
+	return db.Search(s.db.Session(&gorm.Session{NewDB: true}).Model(&models.PaymentAllocation{}).
+		Select("payment_allocations.payment_id").
+		Joins("JOIN invoices ON invoices.id = payment_allocations.invoice_id"), text, "invoices.number")
+}
+
+// matching is the search for text: in the columns given (the list's are the
+// number, the reference and the customer's name), and, when text reads as an
+// amount, an amount that much in the currency's minor units.
+func (s *Service) matching(text string, columns ...string) *gorm.DB {
 	// A statement of its own, so the group holds only the search, which
 	// narrows the list rather than widening it.
-	match := db.Search(s.db.Session(&gorm.Session{NewDB: true}), text,
-		"payments.number", "payments.reference", "customers.name")
+	match := db.Search(s.db.Session(&gorm.Session{NewDB: true}), text, columns...)
 	whole, cents, ok := amountOf(text)
 	if !ok {
 		return match

@@ -24,6 +24,7 @@ import (
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/invoices"
+	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/search"
 )
 
@@ -97,12 +98,47 @@ func (b *bills) ByIDs(_ context.Context, ids []uint64) ([]invoices.Listed, error
 
 func (b *bills) Today() string { return "2026-12-08" }
 
+func (b *bills) Zone() *time.Location { return time.UTC }
+
+// paid stands in for the payment service.
+type paid struct {
+	hits    payments.Hits
+	findErr error
+	all     []payments.Hit
+	numsErr error
+	asked   []string
+}
+
+func (p *paid) Search(_ context.Context, text string, limit int) (payments.Hits, error) {
+	p.asked = append(p.asked, "find "+text)
+	if limit != search.PerGroup {
+		return payments.Hits{}, errors.New("asked for a group of the wrong size")
+	}
+	return p.hits, p.findErr
+}
+
+func (p *paid) ByNumbers(_ context.Context, numbers []string) ([]payments.Hit, error) {
+	var out []payments.Hit
+	for _, l := range p.all {
+		if slices.Contains(numbers, l.Payment.Number) {
+			out = append(out, l)
+		}
+	}
+	return out, p.numsErr
+}
+
 var (
 	harbor = models.Customer{ID: 1, Slug: "harbor-pine-dental", Name: "Harbor & Pine Dental"}
 	pine   = models.Customer{ID: 2, Slug: "pine-harbor-supply", Name: "Pine Harbor Supply"}
 	number = "INV-2026-0406"
 	sent   = invoices.Listed{Invoice: models.Invoice{ID: 12, Number: &number, Title: "Workstations"}, Customer: harbor}
 	draft  = invoices.Listed{Invoice: models.Invoice{ID: 13, Title: "Portal integration"}, Customer: harbor}
+	check  = payments.Hit{
+		Listed: payments.Listed{
+			Payment: models.Payment{ID: 7, Number: "PAY-2026-0414", Amount: 115625}, Customer: harbor,
+		},
+		Invoices: []string{"INV-2026-0406"},
+	}
 )
 
 func refused(t *testing.T, err error, field string) {
@@ -123,7 +159,8 @@ func TestSearch(t *testing.T) {
 			found: invoices.Found{Invoices: []invoices.Listed{sent, draft}, Total: 14, Of: &harbor},
 			owed:  map[uint64][]invoices.Owed{harbor.ID: {{Currency: "USD", Total: 429480}}},
 		}
-		r, err := search.New(c, b).Search(t.Context(), "  harbor ")
+		p := &paid{hits: payments.Hits{Payments: []payments.Hit{check}, Total: 4}}
+		r, err := search.New(c, b, p).Search(t.Context(), "  harbor ")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -138,17 +175,22 @@ func TestSearch(t *testing.T) {
 			t.Errorf("invoices = %d of %d, all of %v, want 2 of 14, all Harbor's", len(r.Invoices), r.InvoicesTotal,
 				r.InvoicesOf)
 		}
-		if r.Suggestion != nil || r.Today != "2026-12-08" {
-			t.Errorf("suggestion %v on %s, want none, on the business's day", r.Suggestion, r.Today)
+		if len(r.Payments) != 1 || r.PaymentsTotal != 4 || r.Payments[0].Payment.Number != "PAY-2026-0414" {
+			t.Errorf("payments = %+v of %d, want the check of 4", r.Payments, r.PaymentsTotal)
 		}
-		if want := []string{"find harbor"}; !slices.Equal(c.asked, want) || !slices.Equal(b.asked, want) {
-			t.Errorf("asked %q and %q, want the search trimmed and nothing offered", c.asked, b.asked)
+		if r.Suggestion != nil || r.Today != "2026-12-08" || r.Zone != time.UTC {
+			t.Errorf("suggestion %v on %s in %v, want none, on the business's day where it is", r.Suggestion, r.Today,
+				r.Zone)
+		}
+		if want := []string{"find harbor"}; !slices.Equal(c.asked, want) || !slices.Equal(b.asked, want) ||
+			!slices.Equal(p.asked, want) {
+			t.Errorf("asked %q, %q and %q, want the search trimmed and nothing offered", c.asked, b.asked, p.asked)
 		}
 	})
 
 	t.Run("nothing found offers the nearest name", func(t *testing.T) {
 		c := &customers{nearest: &harbor}
-		r, err := search.New(c, &bills{}).Search(t.Context(), "harbro")
+		r, err := search.New(c, &bills{}, &paid{}).Search(t.Context(), "harbro")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -162,39 +204,52 @@ func TestSearch(t *testing.T) {
 
 	t.Run("an invoice found offers nothing", func(t *testing.T) {
 		c := &customers{nearest: &harbor}
-		r, err := search.New(c, &bills{found: invoices.Found{Invoices: []invoices.Listed{sent}, Total: 1}}).
+		r, err := search.New(c, &bills{found: invoices.Found{Invoices: []invoices.Listed{sent}, Total: 1}}, &paid{}).
 			Search(t.Context(), "0406")
 		if err != nil || r.Suggestion != nil || slices.Contains(c.asked, "nearest 0406") {
 			t.Errorf("Search(0406) = %+v, %v, asked %q, want no name offered", r, err, c.asked)
 		}
 	})
 
+	t.Run("a payment found offers nothing", func(t *testing.T) {
+		c := &customers{nearest: &harbor}
+		r, err := search.New(c, &bills{}, &paid{hits: payments.Hits{Payments: []payments.Hit{check}, Total: 1}}).
+			Search(t.Context(), "3134")
+		if err != nil || r.Suggestion != nil || slices.Contains(c.asked, "nearest 3134") {
+			t.Errorf("Search(3134) = %+v, %v, asked %q, want no name offered", r, err, c.asked)
+		}
+	})
+
 	t.Run("nothing typed", func(t *testing.T) {
-		c, b := &customers{}, &bills{}
-		r, err := search.New(c, b).Search(t.Context(), "   ")
-		if err != nil || r.Customers == nil || r.Invoices == nil || len(c.asked)+len(b.asked) != 0 {
-			t.Errorf("Search(nothing) = %+v, %v, asked %q %q, want nothing found and nothing asked", r, err, c.asked,
-				b.asked)
+		c, b, p := &customers{}, &bills{}, &paid{}
+		r, err := search.New(c, b, p).Search(t.Context(), "   ")
+		if err != nil || r.Customers == nil || r.Invoices == nil || r.Payments == nil ||
+			len(c.asked)+len(b.asked)+len(p.asked) != 0 {
+			t.Errorf("Search(nothing) = %+v, %v, asked %q %q %q, want nothing found and nothing asked", r, err,
+				c.asked, b.asked, p.asked)
 		}
 	})
 
 	t.Run("as long as a search may be", func(t *testing.T) {
-		_, err := search.New(&customers{}, &bills{}).Search(t.Context(), strings.Repeat("é", search.MaxQuery))
+		_, err := search.New(&customers{}, &bills{}, &paid{}).Search(t.Context(), strings.Repeat("é", search.MaxQuery))
 		if err != nil {
 			t.Errorf("a search of %d characters: %v", search.MaxQuery, err)
 		}
 	})
 	t.Run("longer", func(t *testing.T) {
-		_, err := search.New(&customers{}, &bills{}).Search(t.Context(), strings.Repeat("é", search.MaxQuery+1))
+		_, err := search.New(&customers{}, &bills{}, &paid{}).Search(t.Context(),
+			strings.Repeat("é", search.MaxQuery+1))
 		refused(t, err, "q")
 	})
 
 	broken := errors.New("the database went away")
 	for name, svc := range map[string]*search.Service{
-		"finding customers": search.New(&customers{findErr: broken}, &bills{}),
-		"what they owe":     search.New(&customers{found: []models.Customer{harbor}, total: 1}, &bills{owedErr: broken}),
-		"finding invoices":  search.New(&customers{}, &bills{findErr: broken}),
-		"the nearest name":  search.New(&customers{nearestErr: broken}, &bills{}),
+		"finding customers": search.New(&customers{findErr: broken}, &bills{}, &paid{}),
+		"what they owe": search.New(&customers{found: []models.Customer{harbor}, total: 1}, &bills{owedErr: broken},
+			&paid{}),
+		"finding invoices": search.New(&customers{}, &bills{findErr: broken}, &paid{}),
+		"finding payments": search.New(&customers{}, &bills{}, &paid{findErr: broken}),
+		"the nearest name": search.New(&customers{nearestErr: broken}, &bills{}, &paid{}),
 	} {
 		t.Run("a failure "+name, func(t *testing.T) {
 			if _, err := svc.Search(t.Context(), "harbor"); !errors.Is(err, broken) {
@@ -213,12 +268,13 @@ func TestOpened(t *testing.T) {
 	archived.ArchivedAt = &gone
 	c := &customers{all: []models.Customer{harbor, archived}}
 	b := &bills{all: []invoices.Listed{sent, draft}, owed: map[uint64][]invoices.Owed{harbor.ID: {{Currency: "USD", Total: 1}}}}
-	svc := search.New(c, b)
+	svc := search.New(c, b, &paid{all: []payments.Hit{check}})
 
 	t.Run("in order, once each, without what is gone", func(t *testing.T) {
 		l, err := svc.Opened(t.Context(), []string{
 			"invoice:13", "customer:harbor-pine-dental", "invoice:99", "customer:gone", "invoice:13",
-			"customer:pine-harbor-supply", "invoice:12",
+			"payment:PAY-2026-0414", "customer:pine-harbor-supply", "payment:PAY-2026-0999", "invoice:12",
+			"payment:PAY-2026-0414",
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -226,17 +282,19 @@ func TestOpened(t *testing.T) {
 		var got []string
 		for _, o := range l.Items {
 			switch {
-			case o.Kind == search.KindCustomer && o.Customer != nil && o.Invoice == nil:
+			case o.Kind == search.KindCustomer && o.Customer != nil && o.Invoice == nil && o.Payment == nil:
 				got = append(got, o.Customer.Customer.Slug)
-			case o.Kind == search.KindInvoice && o.Invoice != nil && o.Customer == nil:
+			case o.Kind == search.KindInvoice && o.Invoice != nil && o.Customer == nil && o.Payment == nil:
 				got = append(got, o.Invoice.Invoice.Title)
+			case o.Kind == search.KindPayment && o.Payment != nil && o.Customer == nil && o.Invoice == nil:
+				got = append(got, o.Payment.Payment.Number)
 			default:
 				t.Errorf("an item of kind %q with %v and %v", o.Kind, o.Customer, o.Invoice)
 			}
 		}
-		want := []string{"Portal integration", "harbor-pine-dental", "pine-harbor-supply", "Workstations"}
-		if !slices.Equal(got, want) || l.Today != "2026-12-08" {
-			t.Errorf("Opened = %q on %s, want %q", got, l.Today, want)
+		want := []string{"Portal integration", "harbor-pine-dental", "PAY-2026-0414", "pine-harbor-supply", "Workstations"}
+		if !slices.Equal(got, want) || l.Today != "2026-12-08" || l.Zone != time.UTC {
+			t.Errorf("Opened = %q on %s in %v, want %q", got, l.Today, l.Zone, want)
 		}
 		if owed := l.Items[1].Customer.Owed; len(owed) != 1 || owed[0].Total != 1 {
 			t.Errorf("Harbor owes %v, want what the invoices say", owed)
@@ -250,7 +308,9 @@ func TestOpened(t *testing.T) {
 		}
 	})
 
-	for _, raw := range []string{"customer:", "invoice:", "invoice:twelve", "invoice:0", "invoice:-3", "quote:4", "harbor"} {
+	for _, raw := range []string{
+		"customer:", "invoice:", "invoice:twelve", "invoice:0", "invoice:-3", "payment:", "quote:4", "harbor",
+	} {
 		t.Run("refused: "+raw, func(t *testing.T) {
 			_, err := svc.Opened(t.Context(), []string{"customer:harbor-pine-dental", raw})
 			refused(t, err, "r")
@@ -268,9 +328,10 @@ func TestOpened(t *testing.T) {
 
 	broken := errors.New("the database went away")
 	for name, svc := range map[string]*search.Service{
-		"finding customers": search.New(&customers{slugsErr: broken}, &bills{}),
-		"what they owe":     search.New(&customers{all: []models.Customer{harbor}}, &bills{owedErr: broken}),
-		"finding invoices":  search.New(&customers{}, &bills{idsErr: broken}),
+		"finding customers": search.New(&customers{slugsErr: broken}, &bills{}, &paid{}),
+		"what they owe":     search.New(&customers{all: []models.Customer{harbor}}, &bills{owedErr: broken}, &paid{}),
+		"finding invoices":  search.New(&customers{}, &bills{idsErr: broken}, &paid{}),
+		"finding payments":  search.New(&customers{}, &bills{}, &paid{numsErr: broken}),
 	} {
 		t.Run("a failure "+name, func(t *testing.T) {
 			_, err := svc.Opened(t.Context(), []string{"customer:harbor-pine-dental", "invoice:12"})

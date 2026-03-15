@@ -108,6 +108,7 @@ release notes from pull request labels, not here.
 * [ENHANCEMENT] Activity, a customer's timeline and an invoice's history say when a payment was recorded, by whom, how and towards which invoices, and Activity leads to the payment.
 * [ENHANCEMENT] Home adds up what payments collected over the last 30 days, which opens Payments, charts what each month collected beside what it billed, and offers Record payment beside New invoice.
 * [ENHANCEMENT] A customer's page offers Record a payment with their balance, lists their latest payments on its Overview, and has a Payments tab with every payment from them, under what this year's brought in.
+* [ENHANCEMENT] Search finds payments too, by number, amount, check number or bank reference, or by the invoice they paid: the three latest, with a line to the rest on Payments, and the payments opened lately with nothing typed. An invoice it finds says what is left to pay of it, or the day it was paid. Payments' own search finds a payment by the invoice it paid as well.
 
 ## 0.1.0 / 2026-12-07
 

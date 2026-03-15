@@ -58,6 +58,14 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		_, err := w.svc.Open(t.Context(), "copperline-logistics")
 		return err
 	}
+	search := func(w *world) error {
+		_, err := w.svc.Search(t.Context(), "PAY-2026", 3)
+		return err
+	}
+	byNumbers := func(w *world) error {
+		_, err := w.svc.ByNumbers(t.Context(), []string{"PAY-2026-0001"})
+		return err
+	}
 	payers := func(w *world) error {
 		_, err := w.svc.Payers(t.Context())
 		return err
@@ -97,6 +105,13 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		{"open: the invoices", q("invoices", 0), open, "find the customer's open invoices"},
 		{"open: the next number", q("counters", 0), open, "read the counts"},
 		{"payers", q("customers", 0), payers, "list the customers on the lists"},
+		{"search: counting", q("payments", 0), search, "count the payments found"},
+		{"search: the payments", q("payments", 1), search, "find the payments"},
+		{"search: the customers", q("customers", 0), search, "find the payments' customers"},
+		{"search: what they paid", testsupport.Fault{Op: testsupport.Row, Table: "payment_allocations"}, search,
+			"find what the payments paid"},
+		{"opened: the payments", q("payments", 0), byNumbers, "find the payments opened"},
+		{"opened: the customers", q("customers", 0), byNumbers, "find the payments' customers"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
