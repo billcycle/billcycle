@@ -24,6 +24,7 @@ export const at = (hour: number, minute: number, day = 8): string =>
 // listedCheck is check 3134 from Kestrel Law, received on December 6 and recorded by Sam Ortiz, as the list shows it.
 export const listedCheck: Listed = {
   number: "PAY-2026-0414",
+  receipt: "RCT-2026-0414",
   status: "succeeded",
   customer: kestrelRef,
   received_on: "2026-12-06",
@@ -39,6 +40,7 @@ export const listedCheck: Listed = {
 // wire's reference, which the way it came does not name.
 export const listedTransfer: Listed = {
   number: "PAY-2025-0098",
+  receipt: "RCT-2025-0098",
   status: "succeeded",
   customer: harborRef,
   received_on: "2025-12-30",

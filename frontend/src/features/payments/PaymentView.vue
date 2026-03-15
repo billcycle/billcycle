@@ -10,9 +10,10 @@ import StatusBadge from "@/components/StatusBadge.vue";
 import { useLoad } from "@/composables/useLoad";
 import { useOpened } from "@/composables/useOpened";
 import { usePageTitle } from "@/composables/usePageTitle";
-import { getPayment, type TrailEntry } from "@/features/payments/api";
+import { getPayment, receiptPDF, type TrailEntry } from "@/features/payments/api";
 import MethodLine from "@/features/payments/components/MethodLine.vue";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
+import { receipted } from "@/features/payments/receipt";
 import { useBusinessStore } from "@/stores/business";
 import { dayAndTime, dayAndYear, longDay } from "@/utils/dates";
 import { startSentence } from "@/utils/words";
@@ -22,10 +23,11 @@ import { startSentence } from "@/utils/words";
 // keeps), what it paid (each invoice and how much went to it, each a link to the invoice), and refunds; on the right
 // its details and its trail, the latest first. On a phone the cards stack, the money first.
 //
-// A payment recorded by hand has no fees, and is given back outside BillCycle, which the Refunds card says. The
-// drawing's Receipt and Refund buttons, the receipt in the details and the provider's own fee and reference join with
-// receipts, refunds and payments through a provider. A number nobody has is the not-found page, at the address asked
-// for. A payment read is one opened lately, for the search box to list.
+// A payment recorded by hand has no fees, and is given back outside BillCycle, which the Refunds card says. Its receipt,
+// which shares its number, opens as a PDF from the head's Receipt and from its number in the details, once its money
+// has come in. The drawing's Refund button and the provider's own fee and reference join with refunds and payments
+// through a provider. A number nobody has is the not-found page, at the address asked for. A payment read is one opened
+// lately, for the search box to list.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -111,6 +113,16 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
           <template #date>{{ longDay(p.received_on) }}</template>
           <template #how>{{ how }}</template>
         </I18nT>
+      </template>
+      <template v-if="receipted(p.status)" #actions>
+        <a
+          :href="receiptPDF(p.number)"
+          target="_blank"
+          rel="noopener"
+          class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
+        >
+          <i class="bi bi-receipt" aria-hidden="true"></i>{{ t("payments.view.receipt") }}
+        </a>
       </template>
     </PageHead>
 
@@ -211,6 +223,12 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
               <dd>{{ dayAndYear(p.received_on) }}</dd>
               <dt>{{ t("payments.view.how") }}</dt>
               <dd>{{ how }}</dd>
+              <template v-if="receipted(p.status)">
+                <dt>{{ t("payments.view.receipt") }}</dt>
+                <dd>
+                  <a :href="receiptPDF(p.number)" target="_blank" rel="noopener" class="text-nowrap">{{ p.receipt }}</a>
+                </dd>
+              </template>
             </dl>
           </div>
         </div>

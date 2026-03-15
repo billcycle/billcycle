@@ -70,6 +70,18 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		_, err := w.svc.Payers(t.Context())
 		return err
 	}
+	receipt := func(w *world) error {
+		_, err := w.svc.Receipt(t.Context(), "PAY-2026-0001")
+		return err
+	}
+	// An invoice with no title is what its first line was for, which the
+	// receipt looks for.
+	untitled := func(w *world) error {
+		if err := w.db.Model(&models.Invoice{}).Where("number = ?", "INV-2026-0358").Update("title", "").Error; err != nil {
+			t.Fatal(err)
+		}
+		return receipt(w)
+	}
 	q := func(table string, after int) testsupport.Fault {
 		return testsupport.Fault{Op: testsupport.Query, Table: table, After: after}
 	}
@@ -112,6 +124,13 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 			"find what the payments paid"},
 		{"opened: the payments", q("payments", 0), byNumbers, "find the payments opened"},
 		{"opened: the customers", q("customers", 0), byNumbers, "find the payments' customers"},
+		{"receipt: the payment", q("payments", 0), receipt, "find the payment"},
+		{"receipt: the customer", q("customers", 0), receipt, "find the payment's customer"},
+		{"receipt: what it paid", q("payment_allocations", 0), receipt, "read what the payment paid"},
+		{"receipt: the invoices", q("invoices", 0), receipt, "find the invoices the payment paid"},
+		{"receipt: what they had been paid", testsupport.Fault{Op: testsupport.Row, Table: "payment_allocations"}, receipt,
+			"find what the invoices had been paid"},
+		{"receipt: what they were for", q("invoice_lines", 0), untitled, "find what the invoices were for"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

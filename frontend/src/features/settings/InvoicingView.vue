@@ -6,6 +6,7 @@ import { I18nT, useI18n } from "vue-i18n";
 import SettingsSection from "@/components/SettingsSection.vue";
 import { useLoad } from "@/composables/useLoad";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
+import { receiptNumber } from "@/features/payments/receipt";
 import { getCounters, type Count, type Setting, type Value } from "@/features/settings/api";
 import RaiseNumberModal from "@/features/settings/components/RaiseNumberModal.vue";
 import SaveBar from "@/features/settings/components/SaveBar.vue";
@@ -300,7 +301,11 @@ function raised(c: Count): void {
             v-slot="c"
             v-bind="paymentRow"
             :title="t('invoicing.paymentNumbers')"
-            :help="t('invoicing.paymentNumbersHelp')"
+            :help="
+              typedNextPayment
+                ? t('invoicing.paymentNumbersHelp', { number: receiptNumber(typedNextPayment) })
+                : t('invoicing.paymentNumbersHelpNoNumber')
+            "
             @reset="resetPayment"
           >
             <div class="row g-2">

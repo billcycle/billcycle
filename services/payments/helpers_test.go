@@ -26,6 +26,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/counters"
+	"github.com/billcycle/billcycle/services/documents"
 	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/testsupport"
@@ -57,8 +58,21 @@ type world struct {
 	db    *gorm.DB
 	svc   *payments.Service
 	rules *rules
+	paper *paper
 	// clock is what the service's clock says; a test moves it on.
 	clock time.Time
+}
+
+// paper stands in for the documents: it keeps what each receipt it is given
+// says, and how it is to be drawn, and gives back a file named for it.
+type paper struct {
+	drawn []documents.Receipt
+	opts  []documents.Options
+}
+
+func (p *paper) Receipt(r documents.Receipt, opt documents.Options) (*documents.File, error) {
+	p.drawn, p.opts = append(p.drawn, r), append(p.opts, opt)
+	return &documents.File{Name: r.Payment.Receipt() + ".pdf", Data: []byte("%PDF-"), Pages: 1}, nil
 }
 
 func newWorld(t *testing.T) *world {
@@ -67,10 +81,11 @@ func newWorld(t *testing.T) *world {
 	if err := migrations.Run(gdb); err != nil {
 		t.Fatal(err)
 	}
-	w := &world{db: gdb, rules: business(), clock: now}
+	w := &world{db: gdb, rules: business(), paper: &paper{}, clock: now}
 	clock := func() time.Time { return w.clock }
 	counts := counters.New(gdb, w.rules, counters.Options{Now: clock}, testsupport.Logger())
-	w.svc = payments.New(gdb, w.rules, counts, payments.Options{Now: clock}, testsupport.Logger())
+	w.svc = payments.New(gdb, w.rules, counts, payments.Receipts{Documents: w.paper}, payments.Options{Now: clock},
+		testsupport.Logger())
 	return w
 }
 

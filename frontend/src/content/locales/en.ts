@@ -1495,6 +1495,8 @@ export const en = {
       paidWord: "Paid in full",
       // Under a part-paid invoice's figure, what payments have paid of it: "$500.00 of $2,337.30 paid".
       partLine: "{paid} of {total} paid",
+      // Paid in full, the receipt of the payment that paid the last of it.
+      downloadReceipt: "Download receipt",
       record: "Record a payment",
       // The payments towards it, each with what went to it, the day it came in, how and who recorded it.
       payments: "Payments",
@@ -1607,6 +1609,8 @@ export const en = {
     status: "Status",
     recordedBy: "Recorded by {who}",
     nothing: "—",
+    // A payment's receipt, as a customer's list links it, its number heard after the word.
+    receipt: "Receipt",
     noneThisYear: "No payments this year. Checks, transfers and cash are recorded here as they come in.",
     noMatch: "Nothing here matches. Try other filters.",
     // Under a search: "2 payments match “3134”, by number, reference, customer, invoice or amount".
@@ -1634,6 +1638,7 @@ export const en = {
       // Under the number: "Kestrel Law · December 6, 2026 · Recorded by Sam Ortiz".
       sub: "{customer} · {date} · {how}",
       more: "More",
+      receipt: "Receipt",
       money: "The money",
       towardInvoices: "Toward invoices",
       fees: "Fees",
@@ -1929,7 +1934,9 @@ export const en = {
     formNoteNoNumber: "Invoices already sent keep their numbers. The new form starts with the next one.",
     // The payment number's row, as the invoice number's: its form and digits, and the next under them.
     paymentNumbers: "Payment numbers",
-    paymentNumbersHelp: "A payment takes the next one when it is recorded.",
+    // The receipt shares the payment's number, as the next payment's would: "… as RCT-2026-0415."
+    paymentNumbersHelp: "Each receipt has the same number, as {number}.",
+    paymentNumbersHelpNoNumber: "Each receipt has the same number.",
     paymentFormLabel: "Payment numbers, form",
     paymentFormNote: "Payments already recorded keep their numbers. The new form starts with the next one, {number}.",
     paymentFormNoteNoNumber: "Payments already recorded keep their numbers. The new form starts with the next one.",

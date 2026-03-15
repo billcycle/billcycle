@@ -43,24 +43,47 @@ type Paid struct {
 
 // Get is the payment numbered number.
 func (s *Service) Get(ctx context.Context, number string) (*Found, error) {
+	p, err := s.numbered(ctx, number)
+	if err != nil {
+		return nil, err
+	}
+	return s.with(ctx, s.db, p)
+}
+
+// numbered is the payment numbered number, or not found when there is none.
+func (s *Service) numbered(ctx context.Context, number string) (models.Payment, error) {
 	var p models.Payment
 	err := s.db.WithContext(ctx).Where("number = ?", strings.TrimSpace(number)).Take(&p).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, apierr.NotFound("There is no payment %s.", number)
+		return p, apierr.NotFound("There is no payment %s.", number)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("find the payment: %w", err)
+		return p, fmt.Errorf("find the payment: %w", err)
 	}
-	return s.with(ctx, s.db, p)
+	return p, nil
 }
 
 // with is p with its customer, what it paid, in the order it was shared, and
 // its trail, read through tx.
 func (s *Service) with(ctx context.Context, tx *gorm.DB, p models.Payment) (*Found, error) {
-	out := &Found{Payment: p, Paid: []Paid{}}
+	out := &Found{Payment: p}
 	if err := tx.WithContext(ctx).Take(&out.Customer, p.CustomerID).Error; err != nil {
 		return nil, fmt.Errorf("find the payment's customer: %w", err)
 	}
+	var err error
+	if out.Paid, err = paidBy(ctx, tx, p); err != nil {
+		return nil, err
+	}
+	if err := tx.WithContext(ctx).Where("subject_kind = ? AND subject_id = ?", models.SubjectPayment, p.ID).
+		Order("id DESC").Find(&out.Trail).Error; err != nil {
+		return nil, fmt.Errorf("read what happened to the payment: %w", err)
+	}
+	return out, nil
+}
+
+// paidBy is what p paid, read through tx: each invoice it went to, in the
+// order it was shared between them, and how much went to it.
+func paidBy(ctx context.Context, tx *gorm.DB, p models.Payment) ([]Paid, error) {
 	var shares []models.PaymentAllocation
 	if err := tx.WithContext(ctx).Where("payment_id = ?", p.ID).Order("id").Find(&shares).Error; err != nil {
 		return nil, fmt.Errorf("read what the payment paid: %w", err)
@@ -79,12 +102,9 @@ func (s *Service) with(ctx context.Context, tx *gorm.DB, p models.Payment) (*Fou
 	for _, inv := range invs {
 		byID[inv.ID] = inv
 	}
+	out := make([]Paid, 0, len(shares))
 	for _, a := range shares {
-		out.Paid = append(out.Paid, Paid{Invoice: byID[a.InvoiceID], Amount: a.Amount})
-	}
-	if err := tx.WithContext(ctx).Where("subject_kind = ? AND subject_id = ?", models.SubjectPayment, p.ID).
-		Order("id DESC").Find(&out.Trail).Error; err != nil {
-		return nil, fmt.Errorf("read what happened to the payment: %w", err)
+		out = append(out, Paid{Invoice: byID[a.InvoiceID], Amount: a.Amount})
 	}
 	return out, nil
 }

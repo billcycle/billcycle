@@ -60,6 +60,31 @@
     "overdue": "Overdue",
     "wasDue": "{number} was due {date}"
   },
+  "receipt": {
+    "word": "Receipt",
+    "number": "Receipt",
+    "date": "Date",
+    "payment": "Payment",
+    "from": "Received from",
+    "with": "Paid with",
+    "received": "Received {date}",
+    "invoice": "Invoice",
+    "total": "Invoice total",
+    "paidNow": "Paid now",
+    "left": "Left to pay",
+    "paidTo": "Paid to invoices",
+    "fee": "Fee",
+    "noFee": "None",
+    "totalPaid": "Total paid",
+    "paymentNote": "Payment",
+    "paidBy": {
+      "check": "Paid by check on {date}.",
+      "transfer": "Paid by bank transfer on {date}.",
+      "cash": "Paid in cash on {date}.",
+      "other": "Paid on {date}."
+    },
+    "reference": "Reference"
+  },
   "statuses": {
     "due": "Due",
     "overdue": "Overdue",

@@ -102,8 +102,16 @@ describe("a payment", () => {
       ["Method", "Check 3134"],
       ["When", "Dec 6, 2026"],
       ["How", "Recorded by Sam Ortiz"],
+      ["Receipt", "RCT-2026-0414"],
     ]);
     expect(card("Details").get("dd a").attributes("href")).toBe("/customers/kestrel-law");
+    // Its receipt, which shares its number, opens as a PDF from the head and from the details.
+    const receipt = "/api/v1/admin/payments/PAY-2026-0414/receipt";
+    const head = wrapper!.get(".bc-acts a.btn");
+    expect(head.text()).toBe("Receipt");
+    expect(head.attributes()).toMatchObject({ href: receipt, target: "_blank", rel: "noopener" });
+    expect(head.find(".bi-receipt").exists()).toBe(true);
+    expect(card("Details").findAll("dd a").at(-1)!.attributes()).toMatchObject({ href: receipt, target: "_blank" });
     expect(card("Details").find("dd .bi-envelope-paper").exists()).toBe(true);
     // Its trail: who recorded it, in bold, how it came and the invoices it went to, each number kept whole.
     expect(trail()).toEqual(["Sam Ortiz recorded Check 3134 for INV-2026-0401 and INV-2026-0402 | Today, 9:12 AM"]);
@@ -144,6 +152,7 @@ describe("a payment", () => {
       ["Reference", "Wire 88213"],
       ["When", "Dec 6, 2026"],
       ["How", "Recorded by Sam Ortiz"],
+      ["Receipt", "RCT-2026-0414"],
     ]);
     expect(trail()[0]).toBe("Sam Ortiz recorded Bank transfer for INV-2026-0401 and INV-2026-0402 | Today, 9:12 AM");
   });
@@ -156,8 +165,17 @@ describe("a payment", () => {
       [`GET ${PAYMENT}`]: payment({ method: method as "other" | "cash", reference }),
     });
     expect(money().get(".bc-label").text()).toBe(label);
-    expect(details().map(([name]) => name)).toEqual(["Customer", "Method", "When", "How"]);
+    expect(details().map(([name]) => name)).toEqual(["Customer", "Method", "When", "How", "Receipt"]);
   });
+
+  it.each(["pending", "failed"] as const)(
+    "offers no receipt for a payment %s, whose money has not come in",
+    async (status) => {
+      await open("/payments/PAY-2026-0414", { [`GET ${PAYMENT}`]: payment({ status }) });
+      expect(wrapper!.find(".bc-acts").exists()).toBe(false);
+      expect(details().map(([name]) => name)).toEqual(["Customer", "Method", "When", "How"]);
+    },
+  );
 
   it("leaves out of its trail an entry it has no words for yet, and lists three invoices as a sentence does", async () => {
     await open("/payments/PAY-2026-0414", {

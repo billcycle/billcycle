@@ -75,12 +75,13 @@ type customerResponse struct {
 	Name string `json:"name"`
 }
 
-// listedResponse is a payment as the list shows it: its number and status,
-// who it came from, the day it came in, how it came and who recorded it, and
-// what it paid towards invoices and the processing fee on top, in minor
-// units of Currency.
+// listedResponse is a payment as the list shows it: its number, its
+// receipt's, which shares it, and its status, who it came from, the day it
+// came in, how it came and who recorded it, and what it paid towards
+// invoices and the processing fee on top, in minor units of Currency.
 type listedResponse struct {
 	Number     string           `json:"number"`
+	Receipt    string           `json:"receipt"`
 	Status     string           `json:"status"`
 	Customer   customerResponse `json:"customer"`
 	ReceivedOn string           `json:"received_on"`
@@ -94,7 +95,7 @@ type listedResponse struct {
 
 func newListedResponse(p *models.Payment, c *models.Customer) listedResponse {
 	return listedResponse{
-		Number: p.Number, Status: p.Status, Customer: customerResponse{Slug: c.Slug, Name: c.Name},
+		Number: p.Number, Receipt: p.Receipt(), Status: p.Status, Customer: customerResponse{Slug: c.Slug, Name: c.Name},
 		ReceivedOn: p.ReceivedOn, Method: p.Method, Reference: p.Reference, RecordedBy: p.RecordedBy,
 		Currency: p.Currency, Amount: p.Amount, Fee: p.Fee,
 	}

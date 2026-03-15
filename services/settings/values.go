@@ -28,6 +28,7 @@ import (
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/config"
+	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/utils"
 )
 
@@ -125,6 +126,16 @@ type General struct {
 
 // Offered is CurrenciesOffered as a list.
 func (g General) Offered() []string { return splitList(g.CurrenciesOffered) }
+
+// Sent is the business as a document from it prints it, today: what an
+// invoice keeps of it when it is sent (models.SentAs), and what a statement
+// or a receipt, drawn from the business as it is, prints.
+func (g General) Sent() models.SentBusiness {
+	return models.SentBusiness{
+		Name: g.BusinessName, LegalName: g.LegalName, Address: g.Address, TaxNumber: g.TaxNumber,
+		Email: g.BillingEmail, Phone: g.Phone, Website: g.Website, DateFormat: g.DateFormat,
+	}
+}
 
 // Invoicing is how invoices are numbered, the terms a new customer starts
 // with, what every invoice says, and the PDF. The counts themselves are

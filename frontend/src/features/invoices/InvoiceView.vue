@@ -29,7 +29,7 @@ import VoidModal from "@/features/invoices/components/VoidModal.vue";
 import { useViewAsCustomer } from "@/features/customers/composables/useViewAsCustomer";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
 import { partPaid, stamped } from "@/features/invoices/paid";
-import type { Payment } from "@/features/payments/api";
+import { type Payment, receiptPDF } from "@/features/payments/api";
 import RecordPaymentModal from "@/features/payments/components/RecordPaymentModal.vue";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
@@ -55,8 +55,9 @@ import { calendarDay, daysApart, fromToday, localDay, longDay } from "@/utils/da
 // it, for a role that may record payments; the invoice is then read again, owing what is left. The Payments card lists
 // what has paid it. Paid in full, it says so over everything else, with when, how and who recorded it, and its box says
 // what it came to and when it was paid. A paid invoice is not sent again (there is nothing to ask for), and one any
-// payment has paid is not voided: the server refuses both until refunds are built, so neither is offered. The drawing's
-// receipt, refunds, charging a saved card and autopay join as each is built.
+// payment has paid is not voided: the server refuses both until refunds are built, so neither is offered. Its box offers
+// the receipt of the payment that paid the last of it, to download. The drawing's refunds, charging a saved card and
+// autopay join as each is built.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -109,6 +110,8 @@ usePageTitle(() => inv.value?.number ?? "");
 
 const voided = computed(() => inv.value?.status === "void");
 const paid = computed(() => inv.value?.status === "paid");
+// The payment that paid the last of it, the latest of those that paid it.
+const lastPayment = computed(() => inv.value?.payments.at(-1) ?? null);
 // Open is owed: due, or overdue.
 const open = computed(() => inv.value?.status === "due" || inv.value?.status === "overdue");
 const amount = (minor: number): string => words.amount(minor, inv.value?.currency ?? "USD");
@@ -384,6 +387,14 @@ function wasVoided(s: Sent): void {
               <div v-if="canSend && reminding.error.value" class="text-danger small" role="alert">
                 {{ reminding.error.value }}
               </div>
+            </div>
+            <div v-if="paid && lastPayment" class="d-grid gap-2">
+              <a
+                :href="receiptPDF(lastPayment.number, true)"
+                class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
+              >
+                <i class="bi bi-download" aria-hidden="true"></i>{{ t("invoices.view.downloadReceipt") }}
+              </a>
             </div>
             <hr />
             <div class="small text-body-secondary mb-1">{{ t("invoices.view.theLink") }}</div>

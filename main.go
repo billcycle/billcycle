@@ -408,8 +408,10 @@ func runContext(ctx context.Context) error {
 	mailer.DrawWith(invoiceService)
 
 	// The money that comes in, recorded by staff for now, numbered from a
-	// count of its own and shared between the invoices it pays.
-	paymentService := payments.New(gdb, store, counterService, payments.Options{}, log)
+	// count of its own and shared between the invoices it pays. Its receipt
+	// is drawn as a PDF by the documents above.
+	paymentService := payments.New(gdb, store, counterService, payments.Receipts{Documents: documentService},
+		payments.Options{}, log)
 
 	// The trail of who did what, which every service above writes to and
 	// Activity reads.

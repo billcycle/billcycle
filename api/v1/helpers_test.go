@@ -136,7 +136,7 @@ func newAPIFor(t *testing.T, cfg config.Config) *api {
 		Outbox: outbox, Words: renderer, Customers: people,
 	}, invoices.Options{}, log)
 
-	pays := payments.New(gdb, store, counts, payments.Options{}, log)
+	pays := payments.New(gdb, store, counts, payments.Receipts{Documents: drawer(t)}, payments.Options{}, log)
 
 	r := gin.New()
 	r.Use(middlewares.RequestID(log))

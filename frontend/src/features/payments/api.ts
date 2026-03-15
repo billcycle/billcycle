@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // The calls Payments makes, with what they answer (api/v1/admin/payments).
 
-import { call } from "@/api/http";
+import { apiURL, call } from "@/api/http";
 
 // CustomerRef is who a payment came from, by the slug their page is at (customerResponse).
 export interface CustomerRef {
@@ -18,11 +18,12 @@ export type Method = (typeof methods)[number];
 // payments through a provider and refunds.
 export type PaymentStatus = "pending" | "succeeded" | "failed" | "refunded" | "part_refunded";
 
-// Listed is a payment as the list shows it (listedResponse): its number and status, who it came from, the day it came
-// in (the business's, as 2026-12-31), how it came and what staff wrote with it, who recorded it, and what it paid
-// towards invoices and the processing fee on top, in minor units of its currency.
+// Listed is a payment as the list shows it (listedResponse): its number, its receipt's, which shares it, and its status,
+// who it came from, the day it came in (the business's, as 2026-12-31), how it came and what staff wrote with it, who
+// recorded it, and what it paid towards invoices and the processing fee on top, in minor units of its currency.
 export interface Listed {
   number: string;
+  receipt: string;
   status: PaymentStatus;
   customer: CustomerRef;
   received_on: string;
@@ -162,6 +163,12 @@ export function getPayments(filter: Filter = {}, signal?: AbortSignal): Promise<
 
 export function getPayment(number: string, signal?: AbortSignal): Promise<Payment> {
   return call<Payment>("GET", paymentPath(number), undefined, signal);
+}
+
+// receiptPDF is the address of a payment's receipt as its PDF, which the browser opens in its own viewer, or saves when
+// download says to.
+export function receiptPDF(number: string, download = false): string {
+  return apiURL(`${paymentPath(number)}/receipt${download ? "?download=1" : ""}`);
 }
 
 export function getChoices(signal?: AbortSignal): Promise<Choices> {

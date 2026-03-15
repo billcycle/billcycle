@@ -431,17 +431,8 @@ func emailParams(inv models.Invoice, c models.Customer, format, link string) map
 // sentAs is what an invoice to c says beside its lines when it is sent, as the
 // settings v stand.
 func sentAs(v settings.Values, c models.Customer) *models.SentAs {
-	g := v.General
 	return &models.SentAs{
-		Business: models.SentBusiness{
-			Name: g.BusinessName, LegalName: g.LegalName, Address: g.Address, TaxNumber: g.TaxNumber,
-			Email: g.BillingEmail, Phone: g.Phone, Website: g.Website, DateFormat: g.DateFormat,
-		},
-		Customer: models.SentCustomer{
-			Name: c.Name, Contact: c.Contact, Email: c.Email, TaxID: c.TaxID,
-			AddressLine1: c.AddressLine1, AddressLine2: c.AddressLine2, City: c.City, Region: c.Region,
-			Postcode: c.Postcode, Country: c.Country,
-		},
+		Business: v.General.Sent(), Customer: c.Sent(),
 		ShowRates: v.Taxes.ShowRates, FootNote: v.Invoicing.InvoiceNote, Language: c.Language,
 	}
 }

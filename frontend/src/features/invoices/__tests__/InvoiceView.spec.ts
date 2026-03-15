@@ -119,6 +119,7 @@ const paidInFull: Sent = sentInvoice({
 // payment is the $500.00 that the window records towards the invoice, as the server answers it.
 const payment: Payment = {
   number: "PAY-2026-0001",
+  receipt: "RCT-2026-0001",
   status: "succeeded",
   customer: harborRef,
   received_on: "2026-12-08",
@@ -595,7 +596,11 @@ describe("payments towards an invoice", () => {
     expect(toasts()).toEqual(["PAY-2026-0001 recorded: $1,038.69 towards INV-2026-0004."]);
     expect(wrapper!.get("h1").text()).toBe("INV-2026-0004Paid");
     expect(wrapper!.find(".alert-success").exists()).toBe(true);
-    expect(summary().find(".d-grid").exists()).toBe(false);
+    expect(
+      summary()
+        .findAll(".d-grid .btn")
+        .map((b) => b.text()),
+    ).toEqual(["Download receipt"]);
     // The window has gone with what it put over the page.
     expect(recordAt()).toBe(-1);
     expect(document.body.querySelector(".modal-backdrop")).toBeNull();
@@ -651,7 +656,11 @@ describe("payments towards an invoice", () => {
     expect(paymentsCard().get("p").text()).toBe("No payments yet.");
     wrapper!.unmount();
     await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: paidInFull }, recorder);
-    expect(summary().find(".d-grid").exists()).toBe(false);
+    expect(
+      summary()
+        .findAll(".d-grid .btn")
+        .map((b) => b.text()),
+    ).toEqual(["Download receipt"]);
     expect(recordAt()).toBe(-1);
     expect(paymentsCard().find("p button").exists()).toBe(false);
   });
@@ -670,7 +679,11 @@ describe("payments towards an invoice", () => {
     expect(summary().get(".bc-figure").text()).toBe("$1,038.69");
     expect(summary().get("p").text()).toBe("Paid Dec 8 by Check 3134");
     expect(summary().get("p").classes()).toContain("text-body-secondary");
-    expect(summary().find(".d-grid").exists()).toBe(false);
+    // Its box offers the receipt of the payment that paid it, to download.
+    const receipt = summary().get(".d-grid a.btn");
+    expect(receipt.text()).toBe("Download receipt");
+    expect(receipt.attributes("href")).toBe("/api/v1/admin/payments/PAY-2026-0001/receipt?download=1");
+    expect(receipt.find(".bi-download").exists()).toBe(true);
     // There is nothing to send it again for, and the server voids no invoice a payment has paid.
     expect(actions()).toEqual(["PDF"]);
     expect(wrapper!.get(".bc-sheet-stamp .bc-stamp").text()).toBe("Paid");
@@ -705,6 +718,10 @@ describe("payments towards an invoice", () => {
     expect(wrapper!.get(".alert-success b").text()).toBe("Paid in full");
     expect(summary().get(".bc-figure").text()).toBe("$1,038.69");
     expect(summary().get("p").text()).toBe("Paid Dec 8, by 2 payments");
+    // The receipt is the one of the payment that paid the last of it.
+    expect(summary().get(".d-grid a.btn").attributes("href")).toBe(
+      "/api/v1/admin/payments/PAY-2026-0002/receipt?download=1",
+    );
     expect(
       paymentsCard()
         .findAll("li a")

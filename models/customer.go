@@ -173,6 +173,17 @@ func (c *Customer) Place() string {
 	return strings.Join(parts, ", ")
 }
 
+// Sent is the customer as a document to them prints them, today: what an
+// invoice keeps of them when it is sent (SentAs), and what a statement or a
+// receipt, drawn from the customer as they are, prints.
+func (c *Customer) Sent() SentCustomer {
+	return SentCustomer{
+		Name: c.Name, Contact: c.Contact, Email: c.Email, TaxID: c.TaxID,
+		AddressLine1: c.AddressLine1, AddressLine2: c.AddressLine2, City: c.City, Region: c.Region,
+		Postcode: c.Postcode, Country: c.Country,
+	}
+}
+
 // CustomerNote is something one member of staff wrote down about a
 // customer, for the others. Customers never see notes.
 //
