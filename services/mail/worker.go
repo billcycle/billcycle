@@ -122,14 +122,29 @@ type Worker struct {
 }
 
 // Documents draws the document an email is about as the file it carries:
-// the invoices service, for an invoice's PDF.
+// the invoices service, for an invoice's PDF, and the payments service, for
+// a receipt's.
 type Documents interface {
 	Attachment(ctx context.Context, kind string, id uint64) (*Attachment, error)
 }
 
+// Drawers are what draws each kind of document, by the kind an email names
+// (models.LinkInvoice, models.LinkReceipt): the Documents the worker draws
+// with when several services draw documents.
+type Drawers map[string]Documents
+
+// Attachment is the document of kind with id, drawn by what draws that kind.
+func (d Drawers) Attachment(ctx context.Context, kind string, id uint64) (*Attachment, error) {
+	draw, ok := d[kind]
+	if !ok {
+		return nil, fmt.Errorf("draw a %q: nothing draws one", kind)
+	}
+	return draw.Attachment(ctx, kind, id)
+}
+
 // DrawWith gives the worker what draws the PDFs emails carry. main builds
-// that after the worker, as the invoices are built after the email that
-// sends them, and gives it before the worker runs.
+// that after the worker, as the invoices and the payments are built after
+// the email that sends them, and gives it before the worker runs.
 func (w *Worker) DrawWith(d Documents) { w.documents = d }
 
 // NewWorker returns a worker that holds the outbox until Configure gives it

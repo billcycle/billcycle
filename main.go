@@ -45,6 +45,7 @@ import (
 	"github.com/billcycle/billcycle/initializers"
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/migrations"
+	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/activity"
 	"github.com/billcycle/billcycle/services/counters"
 	"github.com/billcycle/billcycle/services/customers"
@@ -403,13 +404,18 @@ func runContext(ctx context.Context) error {
 		Counters: counterService, Links: linkService, Documents: documentService, Outbox: outbox, Words: renderer,
 		Customers: customerService,
 	}, invoices.Options{Runs: runs}, log)
-	// An invoice's email carries its PDF, which the mail worker, built
-	// before the invoices, asks them to draw when the email goes.
-	mailer.DrawWith(invoiceService)
 
 	// The money that comes in, recorded by staff for now, numbered from a
-	// count of its own and shared between the invoices it pays.
-	paymentService := payments.New(gdb, store, counterService, payments.Options{}, log)
+	// count of its own and shared between the invoices it pays. Its receipt
+	// is drawn as a PDF by the documents above, and emailed with its links
+	// through the outbox when staff record it so.
+	paymentService := payments.New(gdb, store, counterService, payments.Receipts{
+		Documents: documentService, Links: linkService, Outbox: outbox,
+	}, payments.Options{}, log)
+	// An invoice's email and a receipt's carry their PDFs, which the mail
+	// worker, built before the invoices and the payments, asks them to draw
+	// when the email goes.
+	mailer.DrawWith(mail.Drawers{models.LinkInvoice: invoiceService, models.LinkReceipt: paymentService})
 
 	// The trail of who did what, which every service above writes to and
 	// Activity reads.

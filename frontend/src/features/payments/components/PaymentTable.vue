@@ -6,9 +6,10 @@ import { RouterLink, useRouter } from "vue-router";
 
 import OrgTile from "@/components/OrgTile.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
-import type { Listed } from "@/features/payments/api";
+import { type Listed, receiptPDF } from "@/features/payments/api";
 import MethodLine from "@/features/payments/components/MethodLine.vue";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
+import { receipted } from "@/features/payments/receipt";
 import { calendarDay } from "@/utils/dates";
 
 // A list of payments, as the drawing's: each one's number, with how it came under it ("Recorded by Sam Ortiz"); who it
@@ -19,7 +20,8 @@ import { calendarDay } from "@/utils/dates";
 //
 // A customer's own list (withCustomer false), on their page's Payments tab, has no customer column, and folds the
 // method away only on a phone and the fee below a laptop's width, as the drawing's tab has them; on a phone the line
-// under the number starts with the day it came in.
+// under the number starts with the day it came in. Its last column links each payment's receipt, as a PDF, once its
+// money has come in; it folds away on a phone with the method.
 const props = withDefaults(defineProps<{ payments: Listed[]; empty: string; withCustomer?: boolean }>(), {
   withCustomer: true,
 });
@@ -51,6 +53,9 @@ function open(p: Listed, event: MouseEvent): void {
           <th scope="col" class="bc-money">{{ t("payments.amount") }}</th>
           <th scope="col" class="bc-money" :class="feeCell">{{ t("payments.fee") }}</th>
           <th scope="col">{{ t("payments.status") }}</th>
+          <th v-if="!withCustomer" scope="col" class="d-none d-md-table-cell">
+            <span class="visually-hidden">{{ t("payments.receipt") }}</span>
+          </th>
         </tr>
       </thead>
       <tbody>
@@ -88,9 +93,14 @@ function open(p: Listed, event: MouseEvent): void {
           <td>
             <StatusBadge v-bind="words.badge(p.status)">{{ words.status(p.status) }}</StatusBadge>
           </td>
+          <td v-if="!withCustomer" class="d-none d-md-table-cell">
+            <a v-if="receipted(p.status)" :href="receiptPDF(p.number)" target="_blank" rel="noopener" class="small"
+              >{{ t("payments.receipt") }}<span class="visually-hidden">{{ " " + p.receipt }}</span></a
+            >
+          </td>
         </tr>
         <tr v-if="payments.length === 0">
-          <td :colspan="withCustomer ? 7 : 6" class="text-center text-body-secondary py-4">{{ empty }}</td>
+          <td colspan="7" class="text-center text-body-secondary py-4">{{ empty }}</td>
         </tr>
       </tbody>
     </table>

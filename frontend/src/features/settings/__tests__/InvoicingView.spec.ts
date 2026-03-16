@@ -208,7 +208,7 @@ describe("Settings › Invoices & quotes", () => {
     expect(payment.get("input").attributes("aria-label")).toBe("Payment numbers, form");
     expect(payment.get<HTMLSelectElement>("select").element.value).toBe("4");
     expect(payment.get(".small.mt-2").text()).toBe("Next: PAY-2026-0053");
-    expect(help(w, "Payment numbers")).toBe("A payment takes the next one when it is recorded.");
+    expect(help(w, "Payment numbers")).toBe("Each receipt has the same number, as RCT-2026-0053.");
     expect(source(w, "Payment numbers")).toBe("Default: PAY-{year}-{number}, 4 digits");
 
     expect(help(w, "Start again each year")).toBe("On January 1, Eastern time, numbers start again at 1.");
@@ -312,6 +312,8 @@ describe("Settings › Invoices & quotes", () => {
     await payment.get("input").setValue("P{year}-{number}");
     await payment.get("select").setValue("5");
     expect(payment.get(".small.mt-2").text()).toBe("Next: P2026-00053");
+    // The receipt shares the number of a payment of any form.
+    expect(help(w, "Payment numbers")).toBe("Each receipt has the same number, as RCT-P2026-00053.");
     expect(note(w).text()).toBe(
       "Payments already recorded keep their numbers. The new form starts with the next one, P2026-00053.",
     );
@@ -342,6 +344,7 @@ describe("Settings › Invoices & quotes", () => {
     const w = await open({ "GET /admin/counters": { items: [count()] } });
     const payment = row(w, "Payment numbers");
     expect(payment.find(".small.mt-2").exists()).toBe(false);
+    expect(help(w, "Payment numbers")).toBe("Each receipt has the same number.");
     await payment.get("input").setValue("P-{year}-{number}");
     expect(note(w).text()).toBe("Payments already recorded keep their numbers. The new form starts with the next one.");
   });

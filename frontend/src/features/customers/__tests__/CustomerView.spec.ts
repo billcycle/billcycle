@@ -495,6 +495,7 @@ describe("a customer's payments", () => {
   const transfer: Listed = {
     ...check,
     number: "PAY-2026-0398",
+    receipt: "RCT-2026-0398",
     received_on: "2026-11-02",
     method: "transfer",
     reference: "",
@@ -596,10 +597,23 @@ describe("a customer's payments", () => {
       "/payments/new?customer=harbor-pine-dental",
     ]);
     // Their own list names nobody else, and on a phone says the day each came in under its number.
-    expect(card.findAll("th").map((th) => th.text())).toEqual(["Payment", "Date", "Method", "Amount", "Fee", "Status"]);
+    expect(card.findAll("th").map((th) => th.text())).toEqual([
+      "Payment",
+      "Date",
+      "Method",
+      "Amount",
+      "Fee",
+      "Status",
+      "Receipt",
+    ]);
     expect(card.findAll("tbody tr").map((tr) => tr.get(".bc-cell-sub").text())).toEqual([
       "Dec 6 · Recorded by Sam Ortiz",
       "Nov 2 · Recorded by Lee Chen",
+    ]);
+    // Each payment's receipt opens as a PDF, its number heard after the word.
+    expect(card.findAll("tbody td:last-child a").map((a) => [a.text(), a.attributes("href")])).toEqual([
+      ["Receipt RCT-2026-0414", "/api/v1/admin/payments/PAY-2026-0414/receipt"],
+      ["Receipt RCT-2026-0398", "/api/v1/admin/payments/PAY-2026-0398/receipt"],
     ]);
     expect(card.find(".pagination").exists()).toBe(false);
     wrapper!.unmount();

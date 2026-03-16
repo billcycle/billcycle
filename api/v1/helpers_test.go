@@ -131,12 +131,13 @@ func newAPIFor(t *testing.T, cfg config.Config) *api {
 	customerSignIn := portal.New(gdb, portal.Options{Mailer: outbox, LinkURL: cfg.App.PublicURL + "/sign-in/link"}, log)
 	people := customers.New(gdb, store, customers.Options{Inviter: customerSignIn}, log)
 
+	linked := links.New(gdb, keys, cfg.App.PublicURL, nil)
 	bills := invoices.New(gdb, store, taxEngine, invoices.Sending{
-		Counters: counts, Links: links.New(gdb, keys, cfg.App.PublicURL, nil), Documents: drawer(t),
-		Outbox: outbox, Words: renderer, Customers: people,
+		Counters: counts, Links: linked, Documents: drawer(t), Outbox: outbox, Words: renderer, Customers: people,
 	}, invoices.Options{}, log)
 
-	pays := payments.New(gdb, store, counts, payments.Options{}, log)
+	pays := payments.New(gdb, store, counts, payments.Receipts{Documents: drawer(t), Links: linked, Outbox: outbox},
+		payments.Options{}, log)
 
 	r := gin.New()
 	r.Use(middlewares.RequestID(log))

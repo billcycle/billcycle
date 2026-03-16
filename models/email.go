@@ -93,7 +93,8 @@ type Email struct {
 	UpdatedAt time.Time `gorm:"column:updated_at;not null"`
 
 	// CustomerID is the customer the email is about, and DocumentKind and
-	// DocumentID the document, when it is about one (LinkInvoice, so far):
+	// DocumentID the document, when it is about one (LinkInvoice, or
+	// LinkReceipt, whose DocumentID is the payment's):
 	// what Emails names it by, and what Resend sends again. An email to
 	// staff has neither, and so has one sent before they were kept.
 	CustomerID   *uint64 `gorm:"column:customer_id;index:idx_emails_customer_id"`

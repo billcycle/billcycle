@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // The calls Payments makes, with what they answer (api/v1/admin/payments).
 
-import { call } from "@/api/http";
+import { apiURL, call } from "@/api/http";
 
 // CustomerRef is who a payment came from, by the slug their page is at (customerResponse).
 export interface CustomerRef {
@@ -18,11 +18,12 @@ export type Method = (typeof methods)[number];
 // payments through a provider and refunds.
 export type PaymentStatus = "pending" | "succeeded" | "failed" | "refunded" | "part_refunded";
 
-// Listed is a payment as the list shows it (listedResponse): its number and status, who it came from, the day it came
-// in (the business's, as 2026-12-31), how it came and what staff wrote with it, who recorded it, and what it paid
-// towards invoices and the processing fee on top, in minor units of its currency.
+// Listed is a payment as the list shows it (listedResponse): its number, its receipt's, which shares it, and its status,
+// who it came from, the day it came in (the business's, as 2026-12-31), how it came and what staff wrote with it, who
+// recorded it, and what it paid towards invoices and the processing fee on top, in minor units of its currency.
 export interface Listed {
   number: string;
+  receipt: string;
   status: PaymentStatus;
   customer: CustomerRef;
   received_on: string;
@@ -88,12 +89,24 @@ export interface TrailEntry {
   details: Record<string, unknown>;
 }
 
+// ReceiptEmail is one email that carried a payment's receipt (receiptEmailResponse): the address, whether it has gone
+// and when, and why it failed, for a failure nobody has dealt with ("" otherwise). id is the email's, which Emails
+// opens it by.
+export interface ReceiptEmail {
+  id: number;
+  to: string;
+  status: "queued" | "sent" | "failed";
+  sent_at: string | null;
+  error: string;
+}
+
 // Payment is a payment as its page shows it (paymentResponse): as the list has it, with when it was recorded, what it
-// paid, and its trail, the latest first.
+// paid, its trail, the latest first, and the emails that carried its receipt, the first first.
 export interface Payment extends Listed {
   created_at: string;
   paid: Paid[];
   trail: TrailEntry[];
+  receipt_emails: ReceiptEmail[];
 }
 
 // Choices are what recording a payment offers (choicesResponse): the customers it can come from, by name; the ways it
@@ -117,14 +130,16 @@ export interface OpenInvoice {
 }
 
 // Open is a customer's open invoices, the soonest due first, the order a payment fills them in (openResponse); the
-// customer's currency, which a payment from them is in; next, the number the payment would take; and today, the
-// business's day, which says what is late.
+// customer's currency, which a payment from them is in; next, the number the payment would take; today, the
+// business's day, which says what is late; and send_to, every address their invoices go to, where the receipt is
+// emailed.
 export interface Open {
   customer: CustomerRef;
   currency: string;
   invoices: OpenInvoice[];
   next: string;
   today: string;
+  send_to: string[];
 }
 
 // Apply is how much of a payment goes to one invoice, by its number (applyRequest).
@@ -134,8 +149,9 @@ export interface Apply {
 }
 
 // Recording is a payment as it is recorded (paymentRequest): the slug of the customer it came from, how much in minor
-// units of their currency, the day it came in ("" is today), how it came, what staff write with it, and what it pays.
-// The shares come to the amount: what would be left over has nowhere to go.
+// units of their currency, the day it came in ("" is today), how it came, what staff write with it, and what it pays;
+// and whether its receipt is emailed to every address the customer's invoices go to. The shares come to the amount:
+// what would be left over has nowhere to go.
 export interface Recording {
   customer: string;
   amount: number;
@@ -143,6 +159,7 @@ export interface Recording {
   method: Method;
   reference: string;
   invoices: Apply[];
+  email_receipt: boolean;
 }
 
 // A payment's address is its number, which never holds a slash, written so that whatever else it holds is sent as it
@@ -162,6 +179,12 @@ export function getPayments(filter: Filter = {}, signal?: AbortSignal): Promise<
 
 export function getPayment(number: string, signal?: AbortSignal): Promise<Payment> {
   return call<Payment>("GET", paymentPath(number), undefined, signal);
+}
+
+// receiptPDF is the address of a payment's receipt as its PDF, which the browser opens in its own viewer, or saves when
+// download says to.
+export function receiptPDF(number: string, download = false): string {
+  return apiURL(`${paymentPath(number)}/receipt${download ? "?download=1" : ""}`);
 }
 
 export function getChoices(signal?: AbortSignal): Promise<Choices> {

@@ -109,6 +109,8 @@ release notes from pull request labels, not here.
 * [ENHANCEMENT] Home adds up what payments collected over the last 30 days, which opens Payments, charts what each month collected beside what it billed, and offers Record payment beside New invoice.
 * [ENHANCEMENT] A customer's page offers Record a payment with their balance, lists their latest payments on its Overview, and has a Payments tab with every payment from them, under what this year's brought in.
 * [ENHANCEMENT] Search finds payments too, by number, amount, check number or bank reference, or by the invoice they paid: the three latest, with a line to the rest on Payments, and the payments opened lately with nothing typed. An invoice it finds says what is left to pay of it, or the day it was paid. Payments' own search finds a payment by the invoice it paid as well.
+* [FEATURE] Each payment has a receipt, numbered as the payment with RCT for PAY (RCT-2026-0415), drawn as a PDF: who paid and how, each invoice it went to with what it paid and what was left, and what was paid in all. It opens from the payment's page and the customer's Payments tab, and a paid invoice offers to download it.
+* [FEATURE] Recording a payment emails its receipt, unless turned off, to every address the customer's invoices go to, with its PDF when Settings › Invoices & quotes attaches PDFs. Its link opens the receipt without signing in for 90 days, and the payment's page says where it went, or why it did not, with Fix it.
 
 ## 0.1.0 / 2026-12-07
 

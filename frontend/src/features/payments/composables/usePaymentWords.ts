@@ -68,5 +68,9 @@ export function usePaymentWords() {
   // amount is an amount in minor units of the payment's currency: "$1,156.25".
   const amount = (minor: number, currency: string): string => money(minor, currency, locale.value);
 
-  return { status, badge, methodName, method, icon, amount };
+  // toWhom is where a receipt goes, by the first address and how many more: "office@harborpine.example and 2 others".
+  const toWhom = (addresses: string[]): string =>
+    t("payments.toWhom", { first: addresses[0] ?? "", n: addresses.length - 1 }, Math.max(addresses.length - 1, 0));
+
+  return { status, badge, methodName, method, icon, amount, toWhom };
 }

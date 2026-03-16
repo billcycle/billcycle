@@ -15,9 +15,11 @@ package models
 
 import "time"
 
-// The kinds of document a link opens. Quotes join invoices when they come.
+// The kinds of document a link opens: an invoice, and a payment's receipt.
+// Quotes join them when they come.
 const (
 	LinkInvoice = "invoice"
+	LinkReceipt = "receipt"
 )
 
 // DocumentLink is a link that opens one document without signing in: one

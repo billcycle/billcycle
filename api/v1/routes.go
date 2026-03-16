@@ -181,7 +181,7 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 		can(staff.VoidInvoices), admininvoices.NewHandler(d.Invoices, d.Counters))
 	adminpayments.RegisterRoutes(can(staff.SeeCustomers), can(staff.RecordPayments), adminpayments.NewHandler(d.Payments))
 	adminsearch.RegisterRoutes(can(staff.SeeCustomers), adminsearch.NewHandler(d.Search))
-	links.RegisterRoutes(site, links.NewHandler(d.Invoices))
+	links.RegisterRoutes(site, links.NewHandler(d.Invoices, d.Payments))
 	portalsession.RegisterRoutes(visitor, customer, portalsession.NewHandler(d.Portal, cookies))
 	portaloverview.RegisterRoutes(customer, portaloverview.NewHandler(d.Invoices))
 	portalinvoices.RegisterRoutes(customer, portalinvoices.NewHandler(d.Invoices))

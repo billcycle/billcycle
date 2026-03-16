@@ -52,6 +52,16 @@ export async function newEmail(address: string, seen = 0): Promise<Email> {
   return inbox(address).at(-1)!;
 }
 
+// emailTitled waits for an email to address with subject, and returns the newest such: for a test whose other email to
+// the same address, sent moments before, may still be on its way, so that counting what had come would miss it.
+export async function emailTitled(address: string, subject: string): Promise<Email> {
+  const titled = () => inbox(address).filter((m) => m.subject === subject);
+  await expect
+    .poll(() => titled().length, { message: `an email to ${address}: ${subject}`, timeout: 15_000 })
+    .toBeGreaterThan(0);
+  return titled().at(-1)!;
+}
+
 // resetLink is the link to choose a new password in a reset email, which leads back to the server under test.
 export function resetLink(email: Email): string {
   const link = new RegExp(`${ADDRESS.replaceAll(".", "\\.")}/admin/reset#[A-Za-z0-9_-]+`).exec(email.text)?.[0];

@@ -50,6 +50,9 @@ type paymentRequest struct {
 	// Invoices are what it pays: each open invoice by its number, and how
 	// much goes to it.
 	Invoices []applyRequest `json:"invoices"`
+	// EmailReceipt emails its receipt to every address the customer's
+	// invoices go to, as it is recorded.
+	EmailReceipt bool `json:"email_receipt"`
 }
 
 // applyRequest is how much of a payment goes to one invoice.
@@ -61,7 +64,7 @@ type applyRequest struct {
 func (r paymentRequest) input() paysvc.Input {
 	in := paysvc.Input{
 		Customer: r.Customer, Amount: r.Amount, ReceivedOn: r.ReceivedOn, Method: r.Method, Reference: r.Reference,
-		Invoices: make([]paysvc.Apply, 0, len(r.Invoices)),
+		Invoices: make([]paysvc.Apply, 0, len(r.Invoices)), EmailReceipt: r.EmailReceipt,
 	}
 	for _, a := range r.Invoices {
 		in.Invoices = append(in.Invoices, paysvc.Apply{Number: a.Number, Amount: a.Amount})
@@ -75,12 +78,13 @@ type customerResponse struct {
 	Name string `json:"name"`
 }
 
-// listedResponse is a payment as the list shows it: its number and status,
-// who it came from, the day it came in, how it came and who recorded it, and
-// what it paid towards invoices and the processing fee on top, in minor
-// units of Currency.
+// listedResponse is a payment as the list shows it: its number, its
+// receipt's, which shares it, and its status, who it came from, the day it
+// came in, how it came and who recorded it, and what it paid towards
+// invoices and the processing fee on top, in minor units of Currency.
 type listedResponse struct {
 	Number     string           `json:"number"`
+	Receipt    string           `json:"receipt"`
 	Status     string           `json:"status"`
 	Customer   customerResponse `json:"customer"`
 	ReceivedOn string           `json:"received_on"`
@@ -94,7 +98,7 @@ type listedResponse struct {
 
 func newListedResponse(p *models.Payment, c *models.Customer) listedResponse {
 	return listedResponse{
-		Number: p.Number, Status: p.Status, Customer: customerResponse{Slug: c.Slug, Name: c.Name},
+		Number: p.Number, Receipt: p.Receipt(), Status: p.Status, Customer: customerResponse{Slug: c.Slug, Name: c.Name},
 		ReceivedOn: p.ReceivedOn, Method: p.Method, Reference: p.Reference, RecordedBy: p.RecordedBy,
 		Currency: p.Currency, Amount: p.Amount, Fee: p.Fee,
 	}
@@ -129,12 +133,26 @@ type sumResponse struct {
 }
 
 // paymentResponse is a payment as its page shows it: as the list has it,
-// with when it was recorded, what it paid, and its trail, the latest first.
+// with when it was recorded, what it paid, its trail, the latest first, and
+// the emails that carried its receipt, the first first.
 type paymentResponse struct {
 	listedResponse
-	CreatedAt time.Time       `json:"created_at"`
-	Paid      []paidResponse  `json:"paid"`
-	Trail     []trailResponse `json:"trail"`
+	CreatedAt     time.Time              `json:"created_at"`
+	Paid          []paidResponse         `json:"paid"`
+	Trail         []trailResponse        `json:"trail"`
+	ReceiptEmails []receiptEmailResponse `json:"receipt_emails"`
+}
+
+// receiptEmailResponse is one email that carried a payment's receipt, as the
+// page says where the receipt went: the address, whether it has gone and
+// when, and why it failed, for a failure nobody has dealt with, which the
+// page leads to on Emails. ID is the email's, which Emails opens it by.
+type receiptEmailResponse struct {
+	ID     uint64     `json:"id"`
+	To     string     `json:"to"`
+	Status string     `json:"status"`
+	SentAt *time.Time `json:"sent_at"`
+	Error  string     `json:"error"`
 }
 
 // paidResponse is how much of a payment went to one invoice, and what the
@@ -163,6 +181,20 @@ func newPaymentResponse(f *paysvc.Found) paymentResponse {
 	out := paymentResponse{
 		listedResponse: newListedResponse(&f.Payment, &f.Customer), CreatedAt: f.Payment.CreatedAt.UTC(),
 		Paid: make([]paidResponse, 0, len(f.Paid)), Trail: make([]trailResponse, 0, len(f.Trail)),
+		ReceiptEmails: make([]receiptEmailResponse, 0, len(f.Emails)),
+	}
+	for _, e := range f.Emails {
+		r := receiptEmailResponse{ID: e.ID, To: e.ToAddress, Status: e.Status}
+		if e.SentAt != nil {
+			at := e.SentAt.UTC()
+			r.SentAt = &at
+		}
+		// A failure somebody has dealt with, by sending it again or marking
+		// it handled, is no longer the page's to report.
+		if e.Status == models.EmailFailed && e.HandledAt == nil {
+			r.Error = e.LastError
+		}
+		out.ReceiptEmails = append(out.ReceiptEmails, r)
 	}
 	for _, p := range f.Paid {
 		number := ""
@@ -199,14 +231,16 @@ type choicesResponse struct {
 
 // openResponse is a customer's open invoices, the soonest due first, the
 // order a payment fills them in; the customer's currency, which a payment
-// from them is in; Next, the number the payment would take; and Today, the
-// business's day, which says what is late.
+// from them is in; Next, the number the payment would take; Today, the
+// business's day, which says what is late; and SendTo, every address the
+// customer's invoices go to, where the payment's receipt is emailed.
 type openResponse struct {
 	Customer customerResponse `json:"customer"`
 	Currency string           `json:"currency"`
 	Invoices []openInvoice    `json:"invoices"`
 	Next     string           `json:"next"`
 	Today    string           `json:"today"`
+	SendTo   []string         `json:"send_to"`
 }
 
 // openInvoice is an open invoice as the page lists it to be paid: its number

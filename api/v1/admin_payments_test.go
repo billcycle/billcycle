@@ -14,6 +14,7 @@
 package v1_test
 
 import (
+	"bytes"
 	"fmt"
 	"net/http"
 	"slices"
@@ -28,6 +29,7 @@ import (
 // listedPaymentBody is a payment as the list is sent it.
 type listedPaymentBody struct {
 	Number     string    `json:"number"`
+	Receipt    string    `json:"receipt"`
 	Status     string    `json:"status"`
 	Customer   namedBody `json:"customer"`
 	ReceivedOn string    `json:"received_on"`
@@ -151,7 +153,8 @@ func TestPaymentsThroughTheAPI(t *testing.T) {
 	created := rec.Body.String()
 	made := decode[paymentBody](t, rec)
 	listed := listedPaymentBody{
-		Number: number, Status: "succeeded", Customer: namedBody{Slug: "kestrel-law", Name: "Kestrel Law"},
+		Number: number, Receipt: "RCT" + number[3:], Status: "succeeded",
+		Customer:   namedBody{Slug: "kestrel-law", Name: "Kestrel Law"},
 		ReceivedOn: today, Method: "check", Reference: "3134", RecordedBy: "Sam Ortiz", Currency: "USD",
 		Amount: first.Total + 10000,
 	}
@@ -168,6 +171,20 @@ func TestPaymentsThroughTheAPI(t *testing.T) {
 	expect(t, rec, http.StatusOK, "")
 	if got := rec.Body.String(); got != created {
 		t.Fatalf("its page:\n%s\nrecorded:\n%s", got, created)
+	}
+
+	// Its receipt shares its number, shown in the browser or saved, under
+	// the name Settings gives documents.
+	receipt := "RCT" + number[3:]
+	for _, c := range []struct{ query, kind string }{{"", "inline"}, {"?download=1", "attachment"}} {
+		rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/payments/" + number + "/receipt" + c.query, cookie: sam})
+		expect(t, rec, http.StatusOK, "")
+		h := rec.Header()
+		if h.Get("Content-Type") != "application/pdf" || h.Get("Cache-Control") != "no-store" ||
+			h.Get("Content-Disposition") != c.kind+`; filename="`+receipt+` Kestrel Law.pdf"; filename*=UTF-8''`+receipt+`%20Kestrel%20Law.pdf` ||
+			!bytes.HasPrefix(rec.Body.Bytes(), []byte("%PDF-")) {
+			t.Errorf("the receipt%s is %v", c.query, h)
+		}
 	}
 
 	// The list finds it by its reference, its customer and its amount, and
@@ -299,6 +316,7 @@ func TestWhoRecordsAPayment(t *testing.T) {
 	}{
 		{"a Viewer lists them", kim, request{method: http.MethodGet, path: "/api/v1/admin/payments"}, http.StatusOK},
 		{"a Viewer opens one", kim, request{method: http.MethodGet, path: one}, http.StatusOK},
+		{"a Viewer opens its receipt", kim, request{method: http.MethodGet, path: one + "/receipt"}, http.StatusOK},
 		{"a Viewer reads what recording offers", kim, request{method: http.MethodGet, path: choices}, http.StatusForbidden},
 		{"a Viewer reads what is open", kim, request{method: http.MethodGet, path: open}, http.StatusForbidden},
 		{"a Viewer records one", kim, request{method: http.MethodPost, path: "/api/v1/admin/payments", body: record()},
@@ -312,6 +330,7 @@ func TestWhoRecordsAPayment(t *testing.T) {
 		{"Billing record one", pat, request{method: http.MethodPost, path: "/api/v1/admin/payments", body: record()},
 			http.StatusCreated},
 		{"nobody lists them", nil, request{method: http.MethodGet, path: "/api/v1/admin/payments"}, http.StatusUnauthorized},
+		{"nobody opens a receipt", nil, request{method: http.MethodGet, path: one + "/receipt"}, http.StatusUnauthorized},
 		{"nobody records one", nil, request{method: http.MethodPost, path: "/api/v1/admin/payments", body: record()},
 			http.StatusUnauthorized},
 	}
@@ -368,6 +387,8 @@ func TestPaymentsRefuseWhatTheyCannotDo(t *testing.T) {
 			body: checkBody(100)}, http.StatusUnprocessableEntity, "validation_failed", "invoices"},
 		{"a payment nobody has", request{method: http.MethodGet, path: "/api/v1/admin/payments/PAY-1999-0042"},
 			http.StatusNotFound, "not_found", ""},
+		{"the receipt of a payment nobody has", request{method: http.MethodGet,
+			path: "/api/v1/admin/payments/PAY-1999-0042/receipt"}, http.StatusNotFound, "not_found", ""},
 		{"the open invoices of nobody", request{method: http.MethodGet, path: "/api/v1/admin/payments/open/nobody"},
 			http.StatusNotFound, "not_found", ""},
 		{"a period the list does not know", request{method: http.MethodGet, path: "/api/v1/admin/payments?when=last-week"},
@@ -427,6 +448,7 @@ func TestPaymentsWhenTheDatabaseFails(t *testing.T) {
 		{"listing", q("payments", 0), request{method: http.MethodGet, path: "/api/v1/admin/payments"}},
 		{"the figures", q("payments", 2), request{method: http.MethodGet, path: "/api/v1/admin/payments"}},
 		{"opening one", q("payments", 0), request{method: http.MethodGet, path: one}},
+		{"its receipt", q("payment_allocations", 0), request{method: http.MethodGet, path: one + "/receipt"}},
 		{"what recording offers", q("customers", 0), request{method: http.MethodGet, path: "/api/v1/admin/payments/choices"}},
 		{"what is open", q("customers", 0), request{method: http.MethodGet, path: "/api/v1/admin/payments/open/kestrel-law"}},
 		{"recording one", trail, request{method: http.MethodPost, path: "/api/v1/admin/payments",

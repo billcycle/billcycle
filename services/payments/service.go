@@ -24,7 +24,8 @@
 // Staff record the payments that come some other way than through a payment
 // provider: a check, a bank transfer, cash. Each takes the next number from a
 // count of its own, in the transaction that records it, and its receipt
-// shares the number.
+// shares the number: the receipt is the payment drawn as a PDF, from the
+// payment and what it paid.
 //
 // Who may do what is the route groups' to say (api/v1/routes.go); the
 // service takes who did it, for the trail.
@@ -71,17 +72,18 @@ type Service struct {
 	db       *gorm.DB
 	settings Settings
 	counters Counters
+	receipts Receipts
 	now      func() time.Time
 	log      *slog.Logger
 }
 
 // New returns the service.
-func New(gdb *gorm.DB, st Settings, cs Counters, opts Options, log *slog.Logger) *Service {
+func New(gdb *gorm.DB, st Settings, cs Counters, rc Receipts, opts Options, log *slog.Logger) *Service {
 	now := opts.Now
 	if now == nil {
 		now = db.Now
 	}
-	return &Service{db: gdb, settings: st, counters: cs, now: now, log: log.With("component", "payments")}
+	return &Service{db: gdb, settings: st, counters: cs, receipts: rc, now: now, log: log.With("component", "payments")}
 }
 
 // Today is the date it is now where the business is, as 2006-01-02: the day

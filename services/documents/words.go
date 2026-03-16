@@ -143,6 +143,17 @@ func (w words) method(method, reference string) string {
 	return name
 }
 
+// Method is how a payment came, in lang (English when there is no catalog
+// for it), as a receipt names it (words.method): what the email that carries
+// the receipt says of it too.
+func (s *Service) Method(lang, method, reference string) string {
+	w, ok := s.words[lang]
+	if !ok {
+		w = s.words[fallback]
+	}
+	return w.method(method, reference)
+}
+
 // tax is a tax by its name and rate, as the sheet prints it under the
 // subtotal: "Vermont sales tax 6%", "Burlington local tax 1%", or the name
 // the business gave a rate of its own.

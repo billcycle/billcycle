@@ -14,6 +14,7 @@
 package payments_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -26,10 +27,17 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/counters"
+	"github.com/billcycle/billcycle/services/documents"
+	"github.com/billcycle/billcycle/services/links"
+	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/payments"
+	"github.com/billcycle/billcycle/services/secrets"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/testsupport"
 )
+
+// site is where the tests' links open.
+const site = "https://billing.fjordworks.example"
 
 // now is the tests' clock: the afternoon of December 8, 2026 in New York,
 // where the business is.
@@ -52,13 +60,35 @@ func business() *rules {
 	}}
 }
 
-// world is a service over a database of its own.
+// world is a service over a database of its own, with the links and the
+// outbox its receipts go out by.
 type world struct {
 	db    *gorm.DB
 	svc   *payments.Service
 	rules *rules
+	paper *paper
+	keys  *secrets.Secrets
+	links *links.Service
 	// clock is what the service's clock says; a test moves it on.
 	clock time.Time
+}
+
+// paper stands in for the documents: it keeps what each receipt it is given
+// says, and how it is to be drawn, and gives back a file named for it. How a
+// payment came is said in the documents' own words.
+type paper struct {
+	words *documents.Service
+	drawn []documents.Receipt
+	opts  []documents.Options
+}
+
+func (p *paper) Receipt(r documents.Receipt, opt documents.Options) (*documents.File, error) {
+	p.drawn, p.opts = append(p.drawn, r), append(p.opts, opt)
+	return &documents.File{Name: r.Payment.Receipt() + ".pdf", Data: []byte("%PDF-"), Pages: 1}, nil
+}
+
+func (p *paper) Method(lang, method, reference string) string {
+	return p.words.Method(lang, method, reference)
 }
 
 func newWorld(t *testing.T) *world {
@@ -67,11 +97,66 @@ func newWorld(t *testing.T) *world {
 	if err := migrations.Run(gdb); err != nil {
 		t.Fatal(err)
 	}
-	w := &world{db: gdb, rules: business(), clock: now}
+	docs, err := documents.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys, err := secrets.New(bytes.Repeat([]byte("k"), secrets.MinKeySize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &world{db: gdb, rules: business(), paper: &paper{words: docs}, keys: keys, clock: now}
 	clock := func() time.Time { return w.clock }
+	renderer, err := mail.NewRenderer(site, w.rules.Current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.links = links.New(gdb, keys, site, clock)
 	counts := counters.New(gdb, w.rules, counters.Options{Now: clock}, testsupport.Logger())
-	w.svc = payments.New(gdb, w.rules, counts, payments.Options{Now: clock}, testsupport.Logger())
+	w.svc = payments.New(gdb, w.rules, counts,
+		payments.Receipts{Documents: w.paper, Links: w.links, Outbox: mail.NewOutbox(keys, renderer, clock)},
+		payments.Options{Now: clock}, testsupport.Logger())
 	return w
+}
+
+// mailed is an email in the outbox as a test reads it, with what its template
+// is given opened.
+type mailed struct {
+	models.Email
+	Params map[string]any
+}
+
+// outbox is every email queued, the first first.
+func (w *world) outbox(t *testing.T) []mailed {
+	t.Helper()
+	var rows []models.Email
+	if err := w.db.Order("id").Find(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	out := make([]mailed, 0, len(rows))
+	for _, r := range rows {
+		raw, err := w.keys.OpenParams(r.ParamsSealed)
+		if err != nil {
+			t.Fatalf("open email %d's parameters: %v", r.ID, err)
+		}
+		m := mailed{Email: r}
+		if err := json.Unmarshal(raw, &m.Params); err != nil {
+			t.Fatalf("email %d's parameters: %v", r.ID, err)
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
+// linksOf are the links to the receipt of the payment with id, the oldest
+// first.
+func (w *world) linksOf(t *testing.T, id uint64) []models.DocumentLink {
+	t.Helper()
+	var out []models.DocumentLink
+	if err := w.db.Where("kind = ? AND document_id = ?", models.LinkReceipt, id).Order("id").Find(&out).Error; err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
 
 // sam is the member of staff the tests act as.
@@ -137,9 +222,10 @@ func check(c models.Customer, inv models.Invoice, amount int64) payments.Input {
 }
 
 // snapshot is everything recording a payment can change: the payments, what
-// they paid, the invoices, the counts and the trail.
+// they paid, the invoices, the counts and the trail, and the emails and links
+// its receipt goes out with.
 type snapshot struct {
-	payments, shares, invoices, counts, activity string
+	payments, shares, invoices, counts, activity, emails, links string
 }
 
 func (w *world) snapshot(t *testing.T) snapshot {
@@ -157,7 +243,8 @@ func (w *world) snapshot(t *testing.T) snapshot {
 	return snapshot{
 		payments: dump(&[]models.Payment{}, "id"), shares: dump(&[]models.PaymentAllocation{}, "id"),
 		invoices: dump(&[]models.Invoice{}, "id"), counts: dump(&[]models.Counter{}, "kind"),
-		activity: dump(&[]models.Activity{}, "id"),
+		activity: dump(&[]models.Activity{}, "id"), emails: dump(&[]models.Email{}, "id"),
+		links: dump(&[]models.DocumentLink{}, "id"),
 	}
 }
 

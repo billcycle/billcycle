@@ -17,7 +17,6 @@ import (
 	"context"
 	"fmt"
 	"net/mail"
-	"strings"
 
 	"gorm.io/gorm"
 
@@ -393,10 +392,7 @@ func (s *Service) mailEach(ctx context.Context, tx *gorm.DB, inv *models.Invoice
 // addressed is address as an email to c goes to it: by the contact's name
 // when it is the customer's own address, and by the address alone otherwise.
 func addressed(address string, c models.Customer) mail.Address {
-	if strings.EqualFold(address, c.Email) {
-		return mail.Address{Name: c.Contact, Address: address}
-	}
-	return mail.Address{Address: address}
+	return mail.Address{Name: c.NameAt(address), Address: address}
 }
 
 // invoiceMessage is the email that carries inv, sent to c, to who with the
@@ -431,17 +427,8 @@ func emailParams(inv models.Invoice, c models.Customer, format, link string) map
 // sentAs is what an invoice to c says beside its lines when it is sent, as the
 // settings v stand.
 func sentAs(v settings.Values, c models.Customer) *models.SentAs {
-	g := v.General
 	return &models.SentAs{
-		Business: models.SentBusiness{
-			Name: g.BusinessName, LegalName: g.LegalName, Address: g.Address, TaxNumber: g.TaxNumber,
-			Email: g.BillingEmail, Phone: g.Phone, Website: g.Website, DateFormat: g.DateFormat,
-		},
-		Customer: models.SentCustomer{
-			Name: c.Name, Contact: c.Contact, Email: c.Email, TaxID: c.TaxID,
-			AddressLine1: c.AddressLine1, AddressLine2: c.AddressLine2, City: c.City, Region: c.Region,
-			Postcode: c.Postcode, Country: c.Country,
-		},
+		Business: v.General.Sent(), Customer: c.Sent(),
 		ShowRates: v.Taxes.ShowRates, FootNote: v.Invoicing.InvoiceNote, Language: c.Language,
 	}
 }

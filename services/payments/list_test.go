@@ -309,7 +309,7 @@ func TestPayers(t *testing.T) {
 // With no clock given, the service's is the server's.
 func TestTheClockIsTheServersWhenNoneIsGiven(t *testing.T) {
 	w := newWorld(t)
-	svc := payments.New(w.db, w.rules, nil, payments.Options{}, testsupport.Logger())
+	svc := payments.New(w.db, w.rules, nil, payments.Receipts{}, payments.Options{}, testsupport.Logger())
 	zone, _ := time.LoadLocation("America/New_York")
 	// Read on each side, for a test run as the day turns.
 	before := time.Now().In(zone).Format(time.DateOnly)

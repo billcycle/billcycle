@@ -13,7 +13,10 @@
 
 package models
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // The states of a payment. A payment recorded by staff has succeeded when it
 // is recorded. Refunded and part refunded are a payment some or all of which
@@ -80,6 +83,18 @@ func (Payment) TableName() string { return "payments" }
 // Gross is what the customer paid in all: what went to invoices, and the
 // processing fee on top.
 func (p *Payment) Gross() int64 { return p.Amount + p.Fee }
+
+// Receipt is the number of the payment's receipt, which shares the
+// payment's: RCT in place of the PAY it starts with, as Settings › Invoices
+// & quotes says ("Each receipt has the same number, as RCT-2026-0415"), and
+// RCT- before a number the business gave another form. Both stay the
+// payment's own, so no receipt number is ever given twice.
+func (p *Payment) Receipt() string {
+	if rest, ok := strings.CutPrefix(p.Number, "PAY"); ok {
+		return "RCT" + rest
+	}
+	return "RCT-" + p.Number
+}
 
 // PaymentAllocation is how much of a payment went to one invoice. A payment
 // shared between a customer's invoices has a row for each.

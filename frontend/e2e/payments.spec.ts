@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 
+import { emailTitled } from "./mail";
 import { ADDRESS, ADMIN } from "./server";
 
 // Payments recorded by hand, as staff record them: a check shared between a customer's open invoices on Record a
-// payment, paying the oldest in full and part of the next, and a transfer recorded on an invoice's own page, which
-// pays it. One server serves every test in both browsers (e2e/global-setup.ts), so each test's customer is its own.
+// payment, paying the oldest in full and part of the next, with its receipt emailed to the customer and opened from
+// the email, and a transfer recorded on an invoice's own page, which pays it. One server serves every test in both
+// browsers (e2e/global-setup.ts), so each test's customer is its own.
 
 async function signIn(page: Page): Promise<void> {
   await page.getByLabel("Username").fill(ADMIN.username);
@@ -23,6 +25,9 @@ async function asAdmin(): Promise<APIRequestContext> {
   ).toBe(201);
   return api;
 }
+
+// literally is text as a regular expression that matches it and nothing else.
+const literally = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // daysFrom is the day so many days after (or, less than none, before) a day, both written YYYY-MM-DD.
 function daysFrom(day: string, days: number): string {
@@ -117,6 +122,8 @@ test("a check recorded on Record a payment pays a customer's oldest invoice in f
   await expect(page.locator(".card").filter({ hasText: "What is still owed" })).toContainText(
     "$2,107.50 is still owed after this.",
   );
+  // The receipt is emailed to where their invoices go, unless turned off.
+  await expect(page.getByLabel(`Email a receipt to ${osprey.email}`)).toBeChecked();
   await page.getByRole("button", { name: "Record $1,500.00" }).click();
 
   // The payment's page: its number, from whom, when and how, and what it paid.
@@ -131,6 +138,36 @@ test("a check recorded on Record a payment pays a customer's oldest invoice in f
   const paid = page.locator(".card").filter({ has: page.getByRole("heading", { name: "What it paid" }) });
   await expect(paid.getByRole("row").filter({ hasText: late })).toContainText("$1,200.00");
   await expect(paid.getByRole("row").filter({ hasText: due })).toContainText("$300.00");
+
+  // Its receipt, numbered as the payment, reaches the customer with its PDF; once it has gone, the payment's details
+  // say where, and its trail says so. The invoices' own emails may still be on their way, so the receipt's is found by
+  // its subject. The file is named as Settings › Invoices & quotes names PDFs, which the invoicing test in Firefox
+  // saves with " invoice" before ".pdf" while the tests run.
+  const receipt = number.replace(/^PAY/, "RCT");
+  const mail = await emailTitled(osprey.email, "Receipt for your payment");
+  expect(mail.attachments).toHaveLength(1);
+  expect(mail.attachments[0]).toMatch(new RegExp(`^${literally(`${receipt} ${osprey.name}`)}( invoice)?\\.pdf$`));
+  const details = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Details" }) });
+  await expect(async () => {
+    await page.reload();
+    await expect(details).toContainText(`${receipt}, emailed to ${osprey.email}`, { timeout: 1_000 });
+  }).toPass();
+  await expect(page.locator(".bc-tl")).toContainText(`Receipt ${receipt} emailed to ${osprey.email}`);
+
+  // The email's link opens the receipt's PDF in the browser's place, without signing in. A headless browser saves a
+  // PDF rather than showing it, so the test stands a page in for it, and asks for the PDF itself.
+  const link = new RegExp(`${ADDRESS.replaceAll(".", "\\.")}/r/[A-Za-z0-9_-]+`).exec(mail.text)?.[0];
+  expect(link, mail.text).toBeTruthy();
+  await page.route("**/api/v1/receipt-links/*/pdf", (route) =>
+    route.fulfill({ contentType: "text/html", body: "<h1>The receipt</h1>" }),
+  );
+  await page.goto(link!);
+  await expect(page.getByRole("heading", { name: "The receipt" })).toBeVisible();
+  expect(page.url()).toMatch(/\/api\/v1\/receipt-links\/[A-Za-z0-9_-]+\/pdf$/);
+  await page.unrouteAll();
+  const pdf = await page.request.get(page.url());
+  expect(pdf.headers()["content-type"]).toBe("application/pdf");
+  expect((await pdf.body()).subarray(0, 5).toString()).toBe("%PDF-");
 
   // The late invoice is paid in full, by the check, which its Payments card lists.
   await page.goto(`/admin/invoices/${late}`);

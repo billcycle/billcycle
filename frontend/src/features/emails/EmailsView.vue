@@ -58,6 +58,7 @@ const LIMIT = 50;
 const KINDS: Record<string, string[]> = {
   invoice: ["invoice"],
   reminders: ["reminder", "overdue"],
+  receipts: ["receipt"],
   signin_links: ["signin_link", "portal_invite"],
   password_reset: ["password_reset"],
 };

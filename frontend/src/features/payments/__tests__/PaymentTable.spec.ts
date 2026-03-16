@@ -18,7 +18,11 @@ afterEach(() => {
 });
 
 const Blank = { template: "<p>page</p>" };
-async function open(payments: Listed[], empty = "Nothing here matches. Try other filters."): Promise<Router> {
+async function open(
+  payments: Listed[],
+  empty = "Nothing here matches. Try other filters.",
+  withCustomer = true,
+): Promise<Router> {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -27,7 +31,7 @@ async function open(payments: Listed[], empty = "Nothing here matches. Try other
     ],
   });
   await router.push("/payments");
-  wrapper = mount(PaymentTable, { props: { payments, empty }, global: { plugins: [router] } });
+  wrapper = mount(PaymentTable, { props: { payments, empty, withCustomer }, global: { plugins: [router] } });
   await flushPromises();
   return router;
 }
@@ -121,10 +125,45 @@ describe("a list of payments", () => {
     expect(push).toHaveBeenCalledTimes(1);
   });
 
+  it("links a customer's own payments' receipts, once each one's money has come in, and leaves a click on one to the link", async () => {
+    const router = await open(
+      [
+        listedCheck,
+        { ...listedCheck, number: "PAY-2026-0420", receipt: "RCT-2026-0420", status: "pending" },
+        { ...listedCheck, number: "PAY-2026-0421", receipt: "RCT-2026-0421", status: "failed" },
+        { ...listedCheck, number: "PAY-2026-0423", receipt: "RCT-2026-0423", status: "part_refunded" },
+      ],
+      "No payments yet",
+      false,
+    );
+    const last = wrapper!.findAll("th").at(-1)!;
+    expect([last.text(), last.classes()]).toEqual(["Receipt", ["d-none", "d-md-table-cell"]]);
+    expect(last.get("span").classes()).toEqual(["visually-hidden"]);
+    const receipts = wrapper!.findAll("tbody tr").map((tr) => tr.findAll("td").at(-1)!.find("a"));
+    expect(receipts.map((a) => (a.exists() ? a.text() : null))).toEqual([
+      "Receipt RCT-2026-0414",
+      null,
+      null,
+      "Receipt RCT-2026-0423",
+    ]);
+    expect(receipts[0]!.attributes()).toMatchObject({
+      href: "/api/v1/admin/payments/PAY-2026-0414/receipt",
+      target: "_blank",
+      rel: "noopener",
+    });
+    const push = vi.spyOn(router, "push");
+    await receipts[0]!.trigger("click");
+    expect(push).not.toHaveBeenCalled();
+  });
+
   it("says what it is empty of across the whole row when it has no payments", async () => {
     await open([], "No payments this year.");
     expect(wrapper!.findAll("tbody tr")).toHaveLength(1);
     expect(wrapper!.get("tbody td").text()).toBe("No payments this year.");
+    expect(wrapper!.get("tbody td").attributes("colspan")).toBe("7");
+    // A customer's own list has their receipts in place of their name.
+    wrapper!.unmount();
+    await open([], "No payments yet", false);
     expect(wrapper!.get("tbody td").attributes("colspan")).toBe("7");
   });
 });

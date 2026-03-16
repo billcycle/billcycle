@@ -30,8 +30,8 @@ import (
 // the invoices numbered as given, each its share in turn.
 func (w *world) pay(t *testing.T, c *models.Customer, day string, shares ...payments.Apply) *payments.Found {
 	t.Helper()
-	svc := payments.New(w.db, w.rules, w.counters, payments.Options{Now: func() time.Time { return w.clock }},
-		testsupport.Logger())
+	svc := payments.New(w.db, w.rules, w.counters, payments.Receipts{},
+		payments.Options{Now: func() time.Time { return w.clock }}, testsupport.Logger())
 	var amount int64
 	for _, a := range shares {
 		amount += a.Amount
