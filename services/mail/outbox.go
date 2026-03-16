@@ -89,12 +89,21 @@ const (
 	// first, days (how long the link works), by (the member of staff who
 	// added the customer) and link (not kept).
 	TemplatePortalInvite = "portal_invite"
+	// TemplateReceipt is a payment's receipt, sent to the customer when it
+	// is recorded: params customer, first, receipt (its number), amount
+	// (what was paid in all), paid (the day it came in, as the business
+	// writes a day), method (how it came, as the receipt names it), numbers
+	// (the invoices it paid, by number), several (whether there are more
+	// than one), invoice (the one it paid, with what it was for, or the
+	// numbers of those it paid), left (what was left to pay of them once it
+	// had) and link (not kept).
+	TemplateReceipt = "receipt"
 )
 
 // templates are every template, for the renderer to parse at startup.
 var templates = []string{
 	TemplateTest, TemplatePasswordReset, TemplateInvoice, TemplateReminder, TemplateOverdue, TemplateSignInLink,
-	TemplatePortalInvite,
+	TemplatePortalInvite, TemplateReceipt,
 }
 
 // secretParams are each template's params that open something, which are
@@ -107,6 +116,7 @@ var secretParams = map[string][]string{
 	TemplateOverdue:       {"link"},
 	TemplateSignInLink:    {"link"},
 	TemplatePortalInvite:  {"link"},
+	TemplateReceipt:       {"link"},
 }
 
 // standIn is what a param that opened something says in an email shown
@@ -114,8 +124,9 @@ var secretParams = map[string][]string{
 const standIn = "#"
 
 // Document is what an email is about of its customer's: a kind of document
-// (models.LinkInvoice, so far) and its row; and whether the email carries
-// the document's PDF, which the worker draws when it sends it (Documents).
+// (models.LinkInvoice, or models.LinkReceipt, whose row is the payment's)
+// and its row; and whether the email carries the document's PDF, which the
+// worker draws when it sends it (Documents).
 type Document struct {
 	Kind      string
 	ID        uint64

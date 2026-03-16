@@ -17,7 +17,6 @@ import (
 	"context"
 	"fmt"
 	"net/mail"
-	"strings"
 
 	"gorm.io/gorm"
 
@@ -393,10 +392,7 @@ func (s *Service) mailEach(ctx context.Context, tx *gorm.DB, inv *models.Invoice
 // addressed is address as an email to c goes to it: by the contact's name
 // when it is the customer's own address, and by the address alone otherwise.
 func addressed(address string, c models.Customer) mail.Address {
-	if strings.EqualFold(address, c.Email) {
-		return mail.Address{Name: c.Contact, Address: address}
-	}
-	return mail.Address{Address: address}
+	return mail.Address{Name: c.NameAt(address), Address: address}
 }
 
 // invoiceMessage is the email that carries inv, sent to c, to who with the

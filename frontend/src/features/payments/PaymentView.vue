@@ -10,7 +10,7 @@ import StatusBadge from "@/components/StatusBadge.vue";
 import { useLoad } from "@/composables/useLoad";
 import { useOpened } from "@/composables/useOpened";
 import { usePageTitle } from "@/composables/usePageTitle";
-import { getPayment, receiptPDF, type TrailEntry } from "@/features/payments/api";
+import { getPayment, receiptPDF, type ReceiptEmail, type TrailEntry } from "@/features/payments/api";
 import MethodLine from "@/features/payments/components/MethodLine.vue";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import { receipted } from "@/features/payments/receipt";
@@ -25,9 +25,12 @@ import { startSentence } from "@/utils/words";
 //
 // A payment recorded by hand has no fees, and is given back outside BillCycle, which the Refunds card says. Its receipt,
 // which shares its number, opens as a PDF from the head's Receipt and from its number in the details, once its money
-// has come in. The drawing's Refund button and the provider's own fee and reference join with refunds and payments
-// through a provider. A number nobody has is the not-found page, at the address asked for. A payment read is one opened
-// lately, for the search box to list.
+// has come in. The details say where the receipt was emailed, as the drawing says it ("emailed to … and 2 others"), or
+// that it is on its way while an email waits to go; an email that failed, which nobody has dealt with, is said in its
+// place, with Fix it, which opens it on Emails. Once emailed, the trail says so, at the time it went. The drawing's
+// Refund button and the provider's own fee and reference join with refunds and payments through a provider. A number
+// nobody has is the not-found page, at the address asked for. A payment read is one opened lately, for the search box
+// to list.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -79,9 +82,38 @@ const keeps = computed(() =>
   business.facts?.name ? t("payments.view.keeps", { business: business.facts.name }) : t("payments.view.keepsUnnamed"),
 );
 
+// Where the receipt went: an email that failed, which nobody has dealt with, first; else the addresses it is on its way
+// to while any waits to go, or those it went to once each has gone; nothing for a receipt never emailed, or one whose
+// every email failed and was dealt with.
+type ReceiptSaid = { kind: "failed"; email: ReceiptEmail } | { kind: "queued" | "sent"; to: string } | { kind: "none" };
+const emails = computed(() => p.value?.receipt_emails ?? []);
+const gone = computed(() => emails.value.filter((e) => e.status === "sent"));
+const receiptSaid = computed<ReceiptSaid>(() => {
+  const failed = emails.value.find((e) => e.error !== "");
+  if (failed) {
+    return { kind: "failed", email: failed };
+  }
+  const going = emails.value.filter((e) => e.status !== "failed");
+  if (going.some((e) => e.status === "queued")) {
+    return { kind: "queued", to: words.toWhom(going.map((e) => e.to)) };
+  }
+  return gone.value.length ? { kind: "sent", to: words.toWhom(gone.value.map((e) => e.to)) } : { kind: "none" };
+});
+
 // The trail says who recorded the payment, in bold, how it came and the invoices it went to, as the entry recorded
-// them, each number kept whole where the line breaks; an entry it has no words for yet is left out.
+// them, each number kept whole where the line breaks; an entry it has no words for yet is left out. The receipt's
+// emails join it once they have gone, at the time the last of them went, among the entries by time, the latest first.
 const shown = (e: TrailEntry): boolean => e.action === "payments.recorded";
+type TrailItem = { at: string; entry: TrailEntry } | { at: string; to: string };
+const items = computed<TrailItem[]>(() => {
+  const list: TrailItem[] = (p.value?.trail ?? []).filter(shown).map((e) => ({ at: e.occurred_at, entry: e }));
+  const times = gone.value.map((e) => e.sent_at).filter((at): at is string => at !== null);
+  if (times.length) {
+    const last = times.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
+    list.push({ at: last, to: words.toWhom(gone.value.map((e) => e.to)) });
+  }
+  return list.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+});
 function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
   const list = Array.isArray(e.details.invoices) ? e.details.invoices : [];
   const numbers = list
@@ -226,7 +258,41 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
               <template v-if="receipted(p.status)">
                 <dt>{{ t("payments.view.receipt") }}</dt>
                 <dd>
-                  <a :href="receiptPDF(p.number)" target="_blank" rel="noopener" class="text-nowrap">{{ p.receipt }}</a>
+                  <I18nT v-if="receiptSaid.kind === 'failed'" keypath="payments.view.receiptFailed" scope="global">
+                    <template #failure
+                      ><span class="text-warning-emphasis text-break">{{
+                        t("payments.view.receiptNotSent", { to: receiptSaid.email.to, why: receiptSaid.email.error })
+                      }}</span></template
+                    >
+                    <template #fix
+                      ><RouterLink
+                        :to="{
+                          name: 'admin-emails',
+                          query: { status: 'failed', email: String(receiptSaid.email.id) },
+                        }"
+                        >{{ t("payments.view.fixIt") }}</RouterLink
+                      ></template
+                    >
+                  </I18nT>
+                  <I18nT
+                    v-else-if="receiptSaid.kind !== 'none'"
+                    :keypath="
+                      receiptSaid.kind === 'queued' ? 'payments.view.receiptOnItsWay' : 'payments.view.receiptEmailed'
+                    "
+                    scope="global"
+                  >
+                    <template #receipt
+                      ><a :href="receiptPDF(p.number)" target="_blank" rel="noopener" class="text-nowrap">{{
+                        p.receipt
+                      }}</a></template
+                    >
+                    <template #to
+                      ><span class="text-break">{{ receiptSaid.to }}</span></template
+                    >
+                  </I18nT>
+                  <a v-else :href="receiptPDF(p.number)" target="_blank" rel="noopener" class="text-nowrap">{{
+                    p.receipt
+                  }}</a>
                 </dd>
               </template>
             </dl>
@@ -240,20 +306,24 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
           </div>
           <div class="card-body">
             <ul class="bc-tl">
-              <template v-for="(e, i) in p.trail" :key="i">
-                <li v-if="shown(e)" class="ok">
+              <template v-for="(item, i) in items" :key="i">
+                <li v-if="'to' in item" class="ok">
+                  {{ t("payments.view.receiptSent", { receipt: p.receipt, to: item.to })
+                  }}<span class="when">{{ startSentence(dayAndTime(item.at)) }}</span>
+                </li>
+                <li v-else class="ok">
                   <I18nT keypath="payments.view.recorded" scope="global">
                     <template #who
-                      ><b>{{ e.actor_name }}</b></template
+                      ><b>{{ item.entry.actor_name }}</b></template
                     >
                     <template #how>{{ label }}</template>
                     <template #invoices
-                      ><template v-for="(part, j) in invoicesOf(e)" :key="j"
+                      ><template v-for="(part, j) in invoicesOf(item.entry)" :key="j"
                         ><span v-if="part.number" class="text-nowrap">{{ part.value }}</span
                         ><template v-else>{{ part.value }}</template></template
                       ></template
                     > </I18nT
-                  ><span class="when">{{ startSentence(dayAndTime(e.occurred_at)) }}</span>
+                  ><span class="when">{{ startSentence(dayAndTime(item.at)) }}</span>
                 </li>
               </template>
             </ul>

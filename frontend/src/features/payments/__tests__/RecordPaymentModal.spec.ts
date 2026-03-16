@@ -59,7 +59,14 @@ async function submit(closes = true): Promise<void> {
 }
 
 // The window over INV-2026-0281, of which Osprey Charter Services has $2,337.30 left to pay.
-const over = { number: "INV-2026-0281", customer: ospreyRef, balance: 233730, currency: "USD", today: "2026-12-08" };
+const over = {
+  number: "INV-2026-0281",
+  customer: ospreyRef,
+  balance: 233730,
+  currency: "USD",
+  today: "2026-12-08",
+  receiptTo: ["will@ospreycharter.example"],
+};
 async function open(answers: Answers = { [RECORD]: recorded }, more: Partial<typeof over> = {}) {
   answer(fetchMock, answers);
   wrapper = mount(RecordPaymentModal, { props: { open: false, ...over, ...more }, attachTo: document.body });
@@ -77,7 +84,7 @@ describe("the record a payment window", () => {
       win()
         .findAll("label")
         .map((l) => l.text()),
-    ).toEqual(["Amount", "Paid on", "How", "Reference (optional)"]);
+    ).toEqual(["Amount", "Paid on", "How", "Reference (optional)", "Email a receipt to will@ospreycharter.example"]);
     expect(amount().element.value).toBe("2337.30");
     expect(win().get(".input-group-text").text()).toBe("$");
     // The balance is said under the amount, and read with it.
@@ -117,6 +124,41 @@ describe("the record a payment window", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("emails the receipt to every address the customer's invoices go to, unless turned off", async () => {
+    await open(undefined, {
+      receiptTo: ["office@harborpine.example", "dana@harborpine.example", "frontdesk@harborpine.example"],
+    });
+    const receipt = field<HTMLInputElement>("Email a receipt to office@harborpine.example and 2 others");
+    expect(receipt.attributes("role")).toBe("switch");
+    expect(receipt.element.checked).toBe(true);
+    await receipt.setValue(false);
+    await submit();
+    expect(sent(fetchMock, RECORD)).toMatchObject({ email_receipt: false });
+  });
+
+  it("has no receipt to email for a customer whose invoices go nowhere", async () => {
+    await open(undefined, { receiptTo: [] });
+    expect(
+      win()
+        .findAll("label")
+        .some((l) => l.text().startsWith("Email a receipt")),
+    ).toBe(false);
+    await submit();
+    expect(sent(fetchMock, RECORD)).toMatchObject({ email_receipt: false });
+  });
+
+  it("starts with the receipt emailed again each time it opens", async () => {
+    const w = await open();
+    await field<HTMLInputElement>("Email a receipt").setValue(false);
+    const hidden = once(win().element, "hidden.bs.modal");
+    await w.setProps({ open: false });
+    await hidden;
+    const shown = once(win().element, "shown.bs.modal");
+    await w.setProps({ open: true });
+    await shown;
+    expect(field<HTMLInputElement>("Email a receipt").element.checked).toBe(true);
+  });
+
   it("records the amount towards the invoice, and says so once the window has closed", async () => {
     const w = await open();
     await amount().setValue("1,000");
@@ -134,6 +176,7 @@ describe("the record a payment window", () => {
       method: "cash",
       reference: "Front desk",
       invoices: [{ number: "INV-2026-0281", amount: 100000 }],
+      email_receipt: true,
     });
     expect(w.emitted("recorded")).toBeUndefined();
     await hidden;

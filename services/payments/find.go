@@ -26,13 +26,14 @@ import (
 )
 
 // Found is a payment as its page shows it: the payment, the customer it came
-// from as they are now, what it paid, and what happened to it, the latest
-// first.
+// from as they are now, what it paid, what happened to it, the latest first,
+// and the emails that carried its receipt, the first first.
 type Found struct {
 	Payment  models.Payment
 	Customer models.Customer
 	Paid     []Paid
 	Trail    []models.Activity
+	Emails   []models.Email
 }
 
 // Paid is how much of a payment went to one invoice.
@@ -77,6 +78,10 @@ func (s *Service) with(ctx context.Context, tx *gorm.DB, p models.Payment) (*Fou
 	if err := tx.WithContext(ctx).Where("subject_kind = ? AND subject_id = ?", models.SubjectPayment, p.ID).
 		Order("id DESC").Find(&out.Trail).Error; err != nil {
 		return nil, fmt.Errorf("read what happened to the payment: %w", err)
+	}
+	if err := tx.WithContext(ctx).Where("document_kind = ? AND document_id = ?", models.LinkReceipt, p.ID).
+		Order("id").Find(&out.Emails).Error; err != nil {
+		return nil, fmt.Errorf("read the emails of the payment's receipt: %w", err)
 	}
 	return out, nil
 }

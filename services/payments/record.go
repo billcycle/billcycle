@@ -57,6 +57,9 @@ type Input struct {
 	// Invoices are the open invoices it pays, and how much goes to each,
 	// which come to the amount between them.
 	Invoices []Apply
+	// EmailReceipt sends its receipt to every address the customer's
+	// invoices go to, as it is recorded.
+	EmailReceipt bool
 }
 
 // Apply is how much of a payment goes to one invoice, by its number.
@@ -72,7 +75,10 @@ type Apply struct {
 // is used, when anything about it is refused.
 //
 // The whole of it must go to invoices, and no invoice may be paid more than
-// it is owed: what would be left over has nowhere to go.
+// it is owed: what would be left over has nowhere to go. Its receipt is
+// emailed in the same transaction when in says, so that a payment recorded
+// is never without the receipt it was recorded with, nor a receipt sent for
+// one that was not.
 func (s *Service) Record(ctx context.Context, by audit.Actor, in Input) (*Found, error) {
 	p, err := s.payment(in)
 	if err != nil {
@@ -121,6 +127,11 @@ func (s *Service) Record(ctx context.Context, by audit.Actor, in Input) (*Found,
 			},
 		}); err != nil {
 			return err
+		}
+		if in.EmailReceipt {
+			if err := s.mailReceipt(ctx, tx, p, c, invs, shares); err != nil {
+				return err
+			}
 		}
 		// Read back through the transaction, as the payment's page reads it:
 		// what recording answers is then what the page says, to the

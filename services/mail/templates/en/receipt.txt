@@ -1,0 +1,21 @@
+{{define "subject"}}Receipt for your payment{{end}}
+{{define "content"}}Payment received. Thank you.
+
+{{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}
+
+Your payment for {{if .Params.several}}invoices{{else}}invoice{{end}} {{range $i, $n := .Params.numbers}}{{if $i}}, {{end}}{{$n}}{{end}} has been received.
+
+{{.Params.amount}}
+
+Receipt: {{.Params.receipt}}
+Paid: {{.Params.paid}}
+Method: {{.Params.method}}
+{{if .Params.several}}Invoices{{else}}Invoice{{end}}: {{.Params.invoice}}
+Left to pay: {{.Params.left}}
+
+View receipt:
+{{.Params.link}}
+
+Thank you,
+{{or .Business.Name "BillCycle"}}{{end}}
+{{define "why"}}You get this because you are a billing contact for {{.Params.customer}}.{{end}}

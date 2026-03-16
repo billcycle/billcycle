@@ -72,6 +72,8 @@ export const routes: RouteRecordRaw[] = [
   },
   // An invoice opened from the link in its email, by the token in the link, without signing in.
   { path: "/i/:token", name: "invoice-link", component: () => import("@/features/links/InvoiceLinkView.vue") },
+  // A payment's receipt opened from the link in its email, by the token in the link, without signing in.
+  { path: "/r/:token", name: "receipt-link", component: () => import("@/features/links/ReceiptLinkView.vue") },
   {
     path: "/:pathMatch(.*)*",
     name: "not-found",

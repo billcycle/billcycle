@@ -89,12 +89,24 @@ export interface TrailEntry {
   details: Record<string, unknown>;
 }
 
+// ReceiptEmail is one email that carried a payment's receipt (receiptEmailResponse): the address, whether it has gone
+// and when, and why it failed, for a failure nobody has dealt with ("" otherwise). id is the email's, which Emails
+// opens it by.
+export interface ReceiptEmail {
+  id: number;
+  to: string;
+  status: "queued" | "sent" | "failed";
+  sent_at: string | null;
+  error: string;
+}
+
 // Payment is a payment as its page shows it (paymentResponse): as the list has it, with when it was recorded, what it
-// paid, and its trail, the latest first.
+// paid, its trail, the latest first, and the emails that carried its receipt, the first first.
 export interface Payment extends Listed {
   created_at: string;
   paid: Paid[];
   trail: TrailEntry[];
+  receipt_emails: ReceiptEmail[];
 }
 
 // Choices are what recording a payment offers (choicesResponse): the customers it can come from, by name; the ways it
@@ -118,14 +130,16 @@ export interface OpenInvoice {
 }
 
 // Open is a customer's open invoices, the soonest due first, the order a payment fills them in (openResponse); the
-// customer's currency, which a payment from them is in; next, the number the payment would take; and today, the
-// business's day, which says what is late.
+// customer's currency, which a payment from them is in; next, the number the payment would take; today, the
+// business's day, which says what is late; and send_to, every address their invoices go to, where the receipt is
+// emailed.
 export interface Open {
   customer: CustomerRef;
   currency: string;
   invoices: OpenInvoice[];
   next: string;
   today: string;
+  send_to: string[];
 }
 
 // Apply is how much of a payment goes to one invoice, by its number (applyRequest).
@@ -135,8 +149,9 @@ export interface Apply {
 }
 
 // Recording is a payment as it is recorded (paymentRequest): the slug of the customer it came from, how much in minor
-// units of their currency, the day it came in ("" is today), how it came, what staff write with it, and what it pays.
-// The shares come to the amount: what would be left over has nowhere to go.
+// units of their currency, the day it came in ("" is today), how it came, what staff write with it, and what it pays;
+// and whether its receipt is emailed to every address the customer's invoices go to. The shares come to the amount:
+// what would be left over has nowhere to go.
 export interface Recording {
   customer: string;
   amount: number;
@@ -144,6 +159,7 @@ export interface Recording {
   method: Method;
   reference: string;
   invoices: Apply[];
+  email_receipt: boolean;
 }
 
 // A payment's address is its number, which never holds a slash, written so that whatever else it holds is sent as it

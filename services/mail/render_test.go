@@ -46,6 +46,18 @@ var samples = map[string]map[string]any{
 		"link": "https://billing.fjord.example/sign-in/link#bG9uZy1yYW5kb20tdG9rZW4"},
 	TemplatePortalInvite: {"customer": "Harbor & Pine Dental", "first": "Dana", "days": 7, "by": "Sam Ortiz",
 		"link": "https://billing.fjord.example/sign-in/link#bG9uZy1yYW5kb20tdG9rZW4"},
+	TemplateReceipt: receiptSample(),
+}
+
+// receiptSample is a receipt email's parameters: Harbor & Pine's check for
+// one invoice, which it paid in full.
+func receiptSample() map[string]any {
+	return map[string]any{
+		"customer": "Harbor & Pine Dental", "first": "Dana", "receipt": "RCT-2026-0415", "amount": "$1,038.69",
+		"paid": "Dec 6, 2026", "method": "Check 10482", "numbers": []string{"INV-2026-0042"}, "several": false,
+		"invoice": "INV-2026-0042 · Front desk refresh", "left": "$0.00",
+		"link": "https://billing.fjord.example/r/2f-eFwvFDqmxCAEIC3tpGYF4g",
+	}
 }
 
 // reminderSample is a reminder's parameters: Harbor & Pine's invoice, three
@@ -270,6 +282,51 @@ func TestTheSignInLinkEmailStaffSent(t *testing.T) {
 				t.Fatalf("%q is in %q", unwanted, part)
 			}
 		}
+	}
+}
+
+// The receipt thanks the customer for the payment, names the invoices it
+// paid, what it came to and the facts of it, and opens the receipt; a
+// payment shared between invoices names each.
+func TestTheReceipt(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	link := "https://billing.fjord.example/r/2f-eFwvFDqmxCAEIC3tpGYF4g"
+	got, err := r.Render("en", TemplateReceipt, samples[TemplateReceipt])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Subject != "Receipt for your payment" {
+		t.Fatalf("subject %q", got.Subject)
+	}
+	if !strings.Contains(got.Text, "View receipt:\n"+link+"\n") || !strings.Contains(got.HTML, `href="`+link+`"`) {
+		t.Fatalf("no link in %q", got.Text)
+	}
+	for _, want := range []string{"Payment received. Thank you.", "Hi Dana,",
+		"Your payment for invoice INV-2026-0042 has been received.", "$1,038.69", "Receipt: RCT-2026-0415",
+		"Paid: Dec 6, 2026", "Method: Check 10482", "Invoice: INV-2026-0042 · Front desk refresh", "Left to pay: $0.00",
+		"You get this because you are a billing contact for Harbor & Pine Dental."} {
+		if !strings.Contains(got.Text, want) {
+			t.Fatalf("%q is not in %q", want, got.Text)
+		}
+	}
+	if !strings.Contains(got.HTML, ">Invoice</td>") || !strings.Contains(got.HTML, ">View receipt</a>") {
+		t.Fatalf("the HTML is %q", got.HTML)
+	}
+	params := maps.Clone(samples[TemplateReceipt])
+	params["first"], params["several"] = "", true
+	params["numbers"], params["invoice"] = []any{"INV-2026-0042", "INV-2026-0043"}, "INV-2026-0042, INV-2026-0043"
+	several, err := r.Render("en", TemplateReceipt, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Hello,", "Your payment for invoices INV-2026-0042, INV-2026-0043 has been received.",
+		"Invoices: INV-2026-0042, INV-2026-0043"} {
+		if !strings.Contains(several.Text, want) {
+			t.Fatalf("%q is not in %q", want, several.Text)
+		}
+	}
+	if !strings.Contains(several.HTML, ">Invoices</td>") {
+		t.Fatalf("the HTML of several is %q", several.HTML)
 	}
 }
 

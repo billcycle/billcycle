@@ -15,23 +15,42 @@ package payments
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/mail"
+	"strings"
 
 	"gorm.io/gorm"
 
+	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/documents"
+	"github.com/billcycle/billcycle/services/links"
+	mailer "github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/utils"
 )
 
-// Documents draws a payment's receipt as its PDF (services/documents).
+// Documents draws a payment's receipt as its PDF, and says how a payment
+// came as the receipt names it, which the email that carries the receipt
+// says too (services/documents).
 type Documents interface {
 	Receipt(r documents.Receipt, opt documents.Options) (*documents.File, error)
+	Method(lang, method, reference string) string
+}
+
+// Outbox queues email through the transaction of the change it is about
+// (services/mail).
+type Outbox interface {
+	Queue(ctx context.Context, tx *gorm.DB, m mailer.Message) error
 }
 
 // Receipts is what a payment's receipt needs beside the payments: the PDF it
-// is drawn as.
+// is drawn as, the links that open it without signing in, and the outbox
+// that emails it.
 type Receipts struct {
 	Documents Documents
+	Links     *links.Service
+	Outbox    Outbox
 }
 
 // Receipt is the receipt of the payment numbered number, drawn as its PDF, as
@@ -42,6 +61,132 @@ func (s *Service) Receipt(ctx context.Context, number string) (*documents.File, 
 		return nil, err
 	}
 	return s.drawReceipt(ctx, s.db, p)
+}
+
+// Attachment is the receipt of the payment with id, as the email carrying it
+// attaches it when it goes (mail.Documents): drawn as Receipt draws it, as
+// Settings stand then. Only a receipt is drawn here.
+func (s *Service) Attachment(ctx context.Context, kind string, id uint64) (*mailer.Attachment, error) {
+	if kind != models.LinkReceipt {
+		return nil, fmt.Errorf("draw a %q: only a receipt is drawn", kind)
+	}
+	var p models.Payment
+	if err := s.db.WithContext(ctx).Take(&p, id).Error; err != nil {
+		return nil, fmt.Errorf("find payment %d to draw: %w", id, err)
+	}
+	f, err := s.drawReceipt(ctx, s.db, p)
+	if err != nil {
+		return nil, err
+	}
+	return &mailer.Attachment{Name: f.Name, Type: "application/pdf", Data: f.Data, Pages: f.Pages}, nil
+}
+
+// Linked is the number of the receipt the link token opens, without signing
+// in: the page the link opens sends the browser on to its PDF. A token that
+// opens nothing is not found; a link that has run out is refused, saying
+// which receipt it opened, when it stopped, and the address it was sent to,
+// masked.
+func (s *Service) Linked(ctx context.Context, token string) (string, error) {
+	p, err := s.linked(ctx, token)
+	if err != nil {
+		return "", err
+	}
+	return p.Receipt(), nil
+}
+
+// LinkPDF is the receipt the link token opens, drawn as its PDF, refused as
+// Linked refuses it.
+func (s *Service) LinkPDF(ctx context.Context, token string) (*documents.File, error) {
+	p, err := s.linked(ctx, token)
+	if err != nil {
+		return nil, err
+	}
+	return s.drawReceipt(ctx, s.db, p)
+}
+
+// linked is the payment whose receipt the link token opens, while it opens
+// it.
+func (s *Service) linked(ctx context.Context, token string) (models.Payment, error) {
+	var p models.Payment
+	l, err := s.receipts.Links.Find(ctx, s.db, models.LinkReceipt, token)
+	if errors.Is(err, links.ErrNoLink) {
+		return p, noLink()
+	}
+	if err != nil {
+		return p, err
+	}
+	err = s.db.WithContext(ctx).Take(&p, l.DocumentID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return p, noLink()
+	}
+	if err != nil {
+		return p, fmt.Errorf("find the linked payment: %w", err)
+	}
+	if !s.receipts.Links.Opens(l) {
+		stopped := l.ExpiresAt
+		if l.RevokedAt != nil && l.RevokedAt.Before(stopped) {
+			stopped = *l.RevokedAt
+		}
+		return p, apierr.LinkExpired("This link to receipt %s has run out.", p.Receipt()).WithDetails(map[string]any{
+			"number": p.Receipt(), "stopped_at": stopped, "sent_to": links.Mask(l.Email),
+		})
+	}
+	return p, nil
+}
+
+// noLink is the refusal of a token that opens nothing.
+func noLink() error {
+	return apierr.NotFound("This link opens nothing. Check that it was copied whole from the email.")
+}
+
+// mailReceipt queues p's receipt, through tx, to each address customer c's
+// invoices go to, each with a link of its own that opens it, and carrying
+// its PDF when Settings › Invoices & quotes says documents' emails do; each
+// is queued once for its link. invs are the invoices p paid, as they stood
+// before it, and shares how much went to each.
+func (s *Service) mailReceipt(ctx context.Context, tx *gorm.DB, p models.Payment, c models.Customer,
+	invs []models.Invoice, shares []Apply,
+) error {
+	paid := make([]Paid, len(invs))
+	numbers := make([]string, len(invs))
+	var left int64
+	for i, inv := range invs {
+		paid[i], numbers[i] = Paid{Invoice: inv, Amount: shares[i].Amount}, numberOf(inv)
+		left += inv.Balance() - shares[i].Amount
+	}
+	titles, err := titlesOf(ctx, tx, paid)
+	if err != nil {
+		return err
+	}
+	// One invoice is named with what it was for, as the drawing's email
+	// names it; several by their numbers.
+	invoice := strings.Join(numbers, ", ")
+	if title := titles[invs[0].ID]; len(invs) == 1 && title != "" {
+		invoice += " · " + title
+	}
+	v := s.settings.Current()
+	for _, address := range c.SendTo {
+		who := mail.Address{Name: c.NameAt(address), Address: address}
+		l, err := s.receipts.Links.Make(ctx, tx, models.LinkReceipt, p.ID, address, who.Name)
+		if err != nil {
+			return err
+		}
+		if err := s.receipts.Outbox.Queue(ctx, tx, mailer.Message{
+			Template: mailer.TemplateReceipt, Language: c.Language, To: who, CustomerID: &c.ID,
+			Params: map[string]any{
+				"customer": c.Name, "first": utils.FirstName(c.Contact), "receipt": p.Receipt(),
+				"amount": utils.Money(p.Gross(), p.Currency), "paid": utils.WriteDay(v.General.DateFormat, p.ReceivedOn),
+				"method": s.receipts.Documents.Method(c.Language, p.Method, p.Reference), "numbers": numbers,
+				"several": len(numbers) > 1, "invoice": invoice, "left": utils.Money(left, p.Currency),
+				"link": s.receipts.Links.URL(l),
+			},
+			Document:  &mailer.Document{Kind: models.LinkReceipt, ID: p.ID, AttachPDF: v.Invoicing.AttachPDF},
+			DedupeKey: fmt.Sprintf("receipt:%d:link:%d", p.ID, l.ID),
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // drawReceipt is p's receipt drawn as its PDF, read through tx: from the

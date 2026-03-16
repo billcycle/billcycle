@@ -314,6 +314,8 @@ export interface Sent {
   balance: number;
   paid_on: string;
   payments: PaidBy[];
+  // Every address the customer's invoices go to now, where a payment's receipt is emailed.
+  receipt_to: string[];
   history: HistoryEntry[];
 }
 

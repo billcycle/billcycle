@@ -78,6 +78,17 @@ func TestWords(t *testing.T) {
 	}
 }
 
+// How a payment came is said in the customer's language, as the receipt the
+// email carries says it, and in English for a language with no catalog.
+func TestMethod(t *testing.T) {
+	s := service(t)
+	for _, lang := range []string{"en", "xx"} {
+		if got := s.Method(lang, models.MethodCheck, "3134"); got != "Check 3134" {
+			t.Errorf("%s: got %q, want Check 3134", lang, got)
+		}
+	}
+}
+
 func TestNumbersWritten(t *testing.T) {
 	for n, want := range map[int64]string{
 		0: "0", 5: "0.005", 1000: "1", 2500: "2.5", 1250000: "1,250", 1234567890: "1,234,567.89",

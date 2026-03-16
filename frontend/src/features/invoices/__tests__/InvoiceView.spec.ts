@@ -132,6 +132,7 @@ const payment: Payment = {
   created_at: "2026-12-08T17:00:00Z",
   paid: [{ number: "INV-2026-0004", title: "Website care, December", amount: 50000 }],
   trail: [],
+  receipt_emails: [],
 };
 
 const Blank = { template: "<p>page</p>" };
@@ -534,6 +535,9 @@ describe("payments towards an invoice", () => {
     expect(labelled(dialog, "Amount").element.value).toBe("1038.69");
     expect(labelled(dialog, "Paid on").element.value).toBe("2026-12-08");
     expect(labelled(dialog, "Paid on").attributes("max")).toBe("2026-12-08");
+    // Its receipt is emailed to every address the customer's invoices go to, as the drawing names them, unless turned
+    // off.
+    expect(labelled(dialog, "Email a receipt to office@harborpine.example and 2 others").element.checked).toBe(true);
     await labelled(dialog, "Amount").setValue("500");
     await labelled(dialog, "Reference").setValue("3134");
     const hidden = once("hidden.bs.modal", at);
@@ -547,6 +551,7 @@ describe("payments towards an invoice", () => {
       method: "check",
       reference: "3134",
       invoices: [{ number: "INV-2026-0004", amount: 50000 }],
+      email_receipt: true,
     });
     await hidden;
     await flushPromises();

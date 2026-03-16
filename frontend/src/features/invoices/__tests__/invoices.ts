@@ -301,6 +301,7 @@ export function sentInvoice(more: Partial<Sent> = {}): Sent {
     balance: draft.total,
     paid_on: "",
     payments: [],
+    receipt_to: ["office@harborpine.example", "dana@harborpine.example", "frontdesk@harborpine.example"],
     history: [
       {
         occurred_at: "2026-12-08T15:24:00Z",

@@ -184,6 +184,16 @@ func (c *Customer) Sent() SentCustomer {
 	}
 }
 
+// NameAt is who an email to address reaches at the customer, by name: the
+// contact, at the customer's own address, and nobody named at any other,
+// where who reads it is not known.
+func (c *Customer) NameAt(address string) string {
+	if strings.EqualFold(address, c.Email) {
+		return c.Contact
+	}
+	return ""
+}
+
 // CustomerNote is something one member of staff wrote down about a
 // customer, for the others. Customers never see notes.
 //

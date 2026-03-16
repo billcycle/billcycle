@@ -115,3 +115,19 @@ func TestAnEmailWhosePDFCannotBeDrawn(t *testing.T) {
 		t.Errorf("given up on, the email = %+v", e)
 	}
 }
+
+// Drawers hand each kind of document to what draws that kind, and say that
+// nothing draws a kind none of them does.
+func TestDrawers(t *testing.T) {
+	invoices, receipts := &pdfs{}, &pdfs{}
+	d := Drawers{models.LinkInvoice: invoices, models.LinkReceipt: receipts}
+	if _, err := d.Attachment(t.Context(), models.LinkReceipt, 7); err != nil {
+		t.Fatal(err)
+	}
+	if len(receipts.asked) != 1 || receipts.asked[0] != "receipt 7" || len(invoices.asked) != 0 {
+		t.Errorf("the receipt was drawn by %v and %v", receipts.asked, invoices.asked)
+	}
+	if _, err := d.Attachment(t.Context(), "quote", 7); err == nil || !strings.Contains(err.Error(), `draw a "quote": nothing draws one`) {
+		t.Errorf("Attachment = %v", err)
+	}
+}

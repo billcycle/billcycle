@@ -14,9 +14,9 @@ import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
 // a day to come), how it came and what staff write with it. The button says what it records, and waits for an amount
 // it can read. What the server refuses is said under the field it names until that field is changed: a share the
 // invoice is not owed is said under the amount, which is the share here. Once recorded, the window closes, and only
-// then says so (recorded), with the payment as its page shows it.
-//
-// The drawing's receipt switch joins with receipts.
+// then says so (recorded), with the payment as its page shows it. Under the fields, a switch, on unless turned off,
+// emails the receipt to every address the customer's invoices go to (receiptTo); with none, there is no switch, and
+// no receipt is emailed.
 const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{
   number: string;
@@ -26,13 +26,15 @@ const props = defineProps<{
   currency: string;
   // The business's day, which it was paid on unless another is chosen, and the latest it can have been paid on.
   today: string;
+  // Every address the customer's invoices go to, where the receipt is emailed.
+  receiptTo: string[];
 }>();
 const emit = defineEmits<{ recorded: [payment: Payment] }>();
 const { t, locale } = useI18n();
 const words = usePaymentWords();
-const ids = { amount: useId(), balance: useId(), paidOn: useId(), how: useId(), reference: useId() };
+const ids = { amount: useId(), balance: useId(), paidOn: useId(), how: useId(), reference: useId(), receipt: useId() };
 
-const form = reactive({ amount: "", paidOn: "", method: "check" as Method, reference: "" });
+const form = reactive({ amount: "", paidOn: "", method: "check" as Method, reference: "", emailReceipt: true });
 const busy = ref(false);
 const refusal = ref<{ field: string; message: string; seen: string } | null>(null);
 let done: Payment | null = null;
@@ -62,7 +64,7 @@ const FIELDS = new Set(["amount", "received_on", "method", "reference"]);
 const fieldError = (field: string): string => (standing.value?.field === field ? standing.value.message : "");
 const formError = computed(() => (standing.value && !FIELDS.has(standing.value.field) ? standing.value.message : ""));
 
-// Each time it opens, the window starts afresh: the balance, paid today, by check.
+// Each time it opens, the window starts afresh: the balance, paid today, by check, with the receipt emailed.
 watch(open, (now) => {
   if (now) {
     Object.assign(form, {
@@ -70,6 +72,7 @@ watch(open, (now) => {
       paidOn: props.today,
       method: "check",
       reference: "",
+      emailReceipt: true,
     });
     refusal.value = null;
     done = null;
@@ -91,6 +94,7 @@ async function submit(): Promise<void> {
       method: form.method,
       reference: form.reference,
       invoices: [{ number: props.number, amount: share }],
+      email_receipt: form.emailReceipt && props.receiptTo.length > 0,
     });
     if (open.value) {
       open.value = false;
@@ -169,6 +173,14 @@ function closed(): void {
           autocomplete="off"
         />
         <div v-if="fieldError('reference')" class="invalid-feedback">{{ fieldError("reference") }}</div>
+      </div>
+      <div v-if="receiptTo.length" class="col-12">
+        <div class="form-check form-switch">
+          <input :id="ids.receipt" v-model="form.emailReceipt" class="form-check-input" type="checkbox" role="switch" />
+          <label class="form-check-label" :for="ids.receipt">{{
+            t("payments.dialog.emailReceipt", { to: words.toWhom(receiptTo) })
+          }}</label>
+        </div>
       </div>
     </div>
     <div v-if="formError" class="alert alert-danger mt-3 mb-0" role="alert">{{ formError }}</div>

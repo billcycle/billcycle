@@ -478,6 +478,7 @@ function wasVoided(s: Sent): void {
       :balance="inv.balance"
       :currency="inv.currency"
       :today="inv.today"
+      :receipt-to="inv.receipt_to"
       @recorded="recorded"
     />
   </template>

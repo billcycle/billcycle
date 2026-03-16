@@ -168,7 +168,9 @@ describe("recording a payment", () => {
     expect(card("Open invoices").get(".bc-empty p").text()).toBe(
       "Their open invoices show here, oldest first, ready to share the payment between them.",
     );
-    expect(card("Summary").get("p").text()).toBe("Choose the customer and type the amount.");
+    expect(card("Summary").get("p").text()).toBe(
+      "Choose the customer and type the amount. The receipt is emailed when it is recorded.",
+    );
     expect(recordButton().text()).toBe("Record payment");
     expect(recordButton().element.disabled).toBe(true);
   });
@@ -198,7 +200,9 @@ describe("recording a payment", () => {
     expect(shares()).toEqual(["0.00", "0.00"]);
     expect(invoices.text()).toContain("Filled oldest first. Change any amount, or untick an invoice.");
     expect(invoices.get(".btn-link").text()).toBe("Clear all");
-    expect(card("Summary").get("p").text()).toBe("Choose the customer and type the amount.");
+    expect(card("Summary").get("p").text()).toBe(
+      "Choose the customer and type the amount. The receipt is emailed when it is recorded.",
+    );
     expect(headings()).toEqual(["The payment", "Open invoices", "Summary"]);
   });
 
@@ -257,7 +261,9 @@ describe("recording a payment", () => {
       await amount().setValue(typed);
       expect(shares(), typed).toEqual(["0.00", "0.00"]);
       expect(ticks(), typed).toEqual([false, false]);
-      expect(card("Summary").get("p").text(), typed).toBe("Choose the customer and type the amount.");
+      expect(card("Summary").get("p").text(), typed).toBe(
+        "Choose the customer and type the amount. The receipt is emailed when it is recorded.",
+      );
       expect(recordButton().element.disabled, typed).toBe(true);
       expect(problem().exists(), typed).toBe(false);
     }
@@ -401,11 +407,42 @@ describe("recording a payment", () => {
       method: "transfer",
       reference: "Wire 88213",
       invoices: [{ number: "INV-2026-0281", amount: 100000 }],
+      email_receipt: true,
     });
     expect(toasts()).toEqual(["PAY-2026-0415 recorded: $1,000.00 from Osprey Charter Services."]);
     expect(asked(fetchMock)).toContain(OVERDUE);
     expect(router.currentRoute.value.fullPath).toBe("/payments/PAY-2026-0415");
     expect(wrapper!.text()).toBe("payment");
+  });
+
+  it("emails the receipt to every address the customer's invoices go to, unless turned off", async () => {
+    await open("/payments/new", {
+      [OPEN]: openFor({ send_to: ["ap@copperline.example", "ines@copperline.example"] }),
+      [RECORD]: () => json(recorded, 201),
+    });
+    await choose("osprey-charter");
+    await amount().setValue("1000");
+    // The switch is over the button, as the drawing has it.
+    const receipt = field<HTMLInputElement>("Email a receipt to ap@copperline.example and 1 other");
+    expect(
+      card("Summary")
+        .find(`[id="${receipt.attributes("id")}"]`)
+        .exists(),
+    ).toBe(true);
+    expect(receipt.attributes("role")).toBe("switch");
+    expect(receipt.element.checked).toBe(true);
+    await receipt.setValue(false);
+    await submit();
+    expect(sent(fetchMock, RECORD)).toMatchObject({ email_receipt: false });
+  });
+
+  it("has no receipt to email for a customer whose invoices go nowhere", async () => {
+    await open("/payments/new", { [OPEN]: openFor({ send_to: [] }), [RECORD]: () => json(recorded, 201) });
+    await choose("osprey-charter");
+    await amount().setValue("1000");
+    expect(wrapper!.findAll("label").some((l) => l.text().startsWith("Email a receipt"))).toBe(false);
+    await submit();
+    expect(sent(fetchMock, RECORD)).toMatchObject({ email_receipt: false });
   });
 
   it("records once however often it is asked while recording", async () => {
@@ -520,7 +557,9 @@ describe("recording a payment", () => {
     expect(asked(fetchMock)).toEqual([CHOICES, OPEN]);
     expect(card("Open invoices").get(".bc-empty-title").text()).toBe("Choose a customer");
     expect(sub().text()).toBe("Money that came in outside a payment provider");
-    expect(card("Summary").get("p").text()).toBe("Choose the customer and type the amount.");
+    expect(card("Summary").get("p").text()).toBe(
+      "Choose the customer and type the amount. The receipt is emailed when it is recorded.",
+    );
   });
 
   it("says when a customer's open invoices could not be read, and reads them again when they are chosen again", async () => {

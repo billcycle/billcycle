@@ -44,6 +44,7 @@ const signed = 16
 // paths are where on the site each kind of link opens its document.
 var paths = map[string]string{
 	models.LinkInvoice: "/i/",
+	models.LinkReceipt: "/r/",
 }
 
 // ErrNoLink is a token that names no link: one mistyped, changed, signed

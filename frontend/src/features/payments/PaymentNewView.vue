@@ -27,12 +27,13 @@ import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
 // to each invoice and what is owed after it, with the button that records it and the number it takes.
 //
 // The whole amount must go to the invoices: what would be left over has nowhere to go until account credit is built,
-// so the summary says what does not add up, and the button waits until it does. A customer given in the address
+// so the summary says what does not add up, and the button waits until it does. Over the button, a switch, on unless
+// turned off, emails the receipt to every address the customer's invoices go to, named as the drawing names them; a
+// customer whose invoices go nowhere has no switch, and no receipt emailed. A customer given in the address
 // (?customer=kestrel-law), as the customer page and the search box open it, is chosen to begin with. Once recorded, the
 // payment's page takes this one's place.
 //
-// The drawing's Deposit slip waits for custom fields, the left-over choice for account credit, and the receipt's switch
-// for receipts.
+// The drawing's Deposit slip waits for custom fields, and the left-over choice for account credit.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -46,10 +47,18 @@ const ids = {
   how: useId(),
   howHelp: useId(),
   reference: useId(),
+  receipt: useId(),
 };
 
 const choices = useLoad(() => getChoices());
-const form = reactive({ customer: "", amount: "", receivedOn: "", method: "check" as Method, reference: "" });
+const form = reactive({
+  customer: "",
+  amount: "",
+  receivedOn: "",
+  method: "check" as Method,
+  reference: "",
+  emailReceipt: true,
+});
 // Row is one open invoice as the page lists it: whether the person left it out (dropped), and its share as typed.
 interface Row {
   number: string;
@@ -224,6 +233,7 @@ async function submit(): Promise<void> {
       method: form.method,
       reference: form.reference,
       invoices: shared.value.map((r) => ({ number: r.number, amount: shareOf(r) ?? 0 })),
+      email_receipt: form.emailReceipt && open.value.send_to.length > 0,
     });
     toasts.success(
       t("payments.new.recorded", {
@@ -495,6 +505,18 @@ async function submit(): Promise<void> {
               <b class="text-body">{{ t("payments.new.owedAfter") }}</b><b class="text-end bc-money">{{
                 amount(owedAfter)
               }}</b>
+            </div>
+            <div v-if="open.send_to.length" class="form-check form-switch mt-3">
+              <input
+                :id="ids.receipt"
+                v-model="form.emailReceipt"
+                class="form-check-input"
+                type="checkbox"
+                role="switch"
+              />
+              <label class="form-check-label" :for="ids.receipt">{{
+                t("payments.new.emailReceipt", { to: words.toWhom(open.send_to) })
+              }}</label>
             </div>
             <div v-if="problem" class="text-danger small mt-3" role="status">{{ problem }}</div>
             <div v-if="formError" class="text-danger small mt-3" role="alert">{{ formError }}</div>

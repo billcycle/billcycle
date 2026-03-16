@@ -16,9 +16,11 @@ package links
 import "github.com/gin-gonic/gin"
 
 // RegisterRoutes adds the links to the site, where nobody signs in: the link
-// itself is what opens its invoice, and its PDF.
+// itself is what opens its invoice, and its PDF, or its receipt.
 func RegisterRoutes(site *gin.RouterGroup, h *Handler) {
 	site.GET("/links/:token", h.getLink)
 	site.GET("/links/:token/pdf", h.getLinkPDF)
 	site.POST("/links/:token/renewals", h.postRenewal)
+	site.GET("/receipt-links/:token", h.getReceiptLink)
+	site.GET("/receipt-links/:token/pdf", h.getReceiptLinkPDF)
 }

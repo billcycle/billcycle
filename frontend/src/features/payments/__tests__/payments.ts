@@ -109,6 +109,7 @@ export function payment(more: Partial<Payment> = {}): Payment {
       { number: "INV-2026-0402", title: "Contract review, November", amount: 53625 },
     ],
     trail: [recordedEntry()],
+    receipt_emails: [],
     ...more,
   };
 }
@@ -149,6 +150,7 @@ export function openFor(more: Partial<Open> = {}): Open {
     invoices: [lateInvoice, soonInvoice],
     next: "PAY-2026-0415",
     today: "2026-12-08",
+    send_to: ["will@ospreycharter.example"],
     ...more,
   };
 }

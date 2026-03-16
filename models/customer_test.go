@@ -44,3 +44,25 @@ func TestPortalStanding(t *testing.T) {
 		})
 	}
 }
+
+// An email to the customer's own address reaches their contact, by name,
+// however the address is written; one to any other address reaches nobody
+// known by name.
+func TestNameAt(t *testing.T) {
+	c := Customer{Email: "ines@copperline.example", Contact: "Ines Duarte"}
+	tests := []struct {
+		address, want string
+	}{
+		{"ines@copperline.example", "Ines Duarte"},
+		{"Ines@Copperline.Example", "Ines Duarte"},
+		{"accounts@copperline.example", ""},
+		{"", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.address, func(t *testing.T) {
+			if got := c.NameAt(tt.address); got != tt.want {
+				t.Errorf("NameAt(%q) = %q, want %q", tt.address, got, tt.want)
+			}
+		})
+	}
+}

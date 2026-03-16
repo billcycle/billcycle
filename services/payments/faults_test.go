@@ -28,10 +28,43 @@ import (
 // what was being done, never the client's fault, and leaves everything as it
 // was: a payment is recorded whole or not at all.
 func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
+	// paid is the payment each world starts with, and token its receipt's
+	// link, which some statements are tried on.
+	var (
+		paid  uint64
+		token string
+	)
 	record := func(w *world) error {
 		c := w.customer(t, "Fault Finders", "USD")
 		inv := w.invoice(t, c, "INV-2026-0900", 10000, "2026-12-15")
 		_, err := w.svc.Record(t.Context(), sam, check(c, inv, 10000))
+		return err
+	}
+	// mailing records a payment with its receipt emailed; untitled, it pays
+	// an invoice with no title, which the email names by its first line.
+	mailing := func(untitled bool) func(w *world) error {
+		return func(w *world) error {
+			c := w.customer(t, "Fault Finders", "USD")
+			inv := w.invoice(t, c, "INV-2026-0900", 10000, "2026-12-15")
+			if untitled {
+				if err := w.db.Model(&inv).Update("title", "").Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			_, err := w.svc.Record(t.Context(), sam, emailed(check(c, inv, 10000)))
+			return err
+		}
+	}
+	linked := func(w *world) error {
+		_, err := w.svc.Linked(t.Context(), token)
+		return err
+	}
+	linkPDF := func(w *world) error {
+		_, err := w.svc.LinkPDF(t.Context(), token)
+		return err
+	}
+	attach := func(w *world) error {
+		_, err := w.svc.Attachment(t.Context(), models.LinkReceipt, paid)
 		return err
 	}
 	list := func(w *world) error {
@@ -104,6 +137,12 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		{"record: reading back what it paid", q("payment_allocations", 0), record, "read what the payment paid"},
 		{"record: reading back the invoices", q("invoices", 1), record, "find the invoices the payment paid"},
 		{"record: reading back the trail", q("activity", 0), record, "read what happened to the payment"},
+		{"record: reading back the receipt's emails", q("emails", 0), record, "read the emails of the payment's receipt"},
+		{"record: what the receipt's invoices were for", q("invoice_lines", 0), mailing(true), "find what the invoices were for"},
+		{"record: the receipt's link", testsupport.Fault{Op: testsupport.Create, Table: "document_links"}, mailing(false),
+			"make a link to receipt"},
+		{"record: the receipt's email", testsupport.Fault{Op: testsupport.Create, Table: "emails"}, mailing(false),
+			"queue the receipt email"},
 
 		{"list: counting", q("payments", 0), list, "count the payments"},
 		{"list: the page", q("payments", 1), list, "list the payments"},
@@ -113,6 +152,7 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		{"figures: the last 30 days", q("payments", 1), figures, "find the last 30 days' payments"},
 		{"received", testsupport.Fault{Op: testsupport.Row, Table: "payments"}, received, "find the money received"},
 		{"get: the payment", q("payments", 0), get, "find the payment"},
+		{"get: the receipt's emails", q("emails", 0), get, "read the emails of the payment's receipt"},
 		{"open: the customer", q("customers", 0), open, "find the customer"},
 		{"open: the invoices", q("invoices", 0), open, "find the customer's open invoices"},
 		{"open: the next number", q("counters", 0), open, "read the counts"},
@@ -131,13 +171,19 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		{"receipt: what they had been paid", testsupport.Fault{Op: testsupport.Row, Table: "payment_allocations"}, receipt,
 			"find what the invoices had been paid"},
 		{"receipt: what they were for", q("invoice_lines", 0), untitled, "find what the invoices were for"},
+		{"receipt's link: the link", q("document_links", 0), linked, "find a link"},
+		{"receipt's link: the payment", q("payments", 0), linked, "find the linked payment"},
+		{"receipt's link: drawing it", q("customers", 0), linkPDF, "find the payment's customer"},
+		{"attaching a receipt: the payment", q("payments", 0), attach, "to draw"},
+		{"attaching a receipt: drawing it", q("customers", 0), attach, "find the payment's customer"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w := newWorld(t)
 			c := w.customer(t, "Copperline Logistics", "USD")
 			inv := w.invoice(t, c, "INV-2026-0358", 147500, "2026-11-14")
-			w.record(t, check(c, inv, 1000))
+			f := w.record(t, emailed(check(c, inv, 1000)))
+			paid, token = f.Payment.ID, w.links.Token(w.linksOf(t, f.Payment.ID)[0])
 			before := w.snapshot(t)
 
 			// The fault holds for the subtest alone, so that what is there
@@ -157,7 +203,7 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 			// and invoice record makes) is not the service's doing.
 			after.invoices, before.invoices = "", ""
 			if after.payments != before.payments || after.shares != before.shares || after.counts != before.counts ||
-				after.activity != before.activity {
+				after.activity != before.activity || after.emails != before.emails || after.links != before.links {
 				t.Error("a failed statement left something changed")
 			}
 			var paid int64

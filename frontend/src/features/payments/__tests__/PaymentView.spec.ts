@@ -6,6 +6,7 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import { answer, asked, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import { app } from "@/content/app";
+import type { ReceiptEmail } from "@/features/payments/api";
 import PaymentView from "@/features/payments/PaymentView.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useBusinessStore } from "@/stores/business";
@@ -30,6 +31,15 @@ afterEach(() => {
 
 const PAYMENT = "/admin/payments/PAY-2026-0414";
 
+// mailed is an email that carried the receipt, to an address, where it stands, when it went, and why it failed.
+const mailed = (
+  id: number,
+  to: string,
+  status: ReceiptEmail["status"],
+  sentAt: string | null = null,
+  error = "",
+): ReceiptEmail => ({ id, to, status, sent_at: sentAt, error });
+
 const Blank = { template: "<p>page</p>" };
 async function open(at = "/payments/PAY-2026-0414", more: Answers = {}): Promise<Router> {
   answer(fetchMock, { [`GET ${PAYMENT}`]: payment(), ...more });
@@ -39,6 +49,7 @@ async function open(at = "/payments/PAY-2026-0414", more: Answers = {}): Promise
       { path: "/payments/:number", name: "admin-payment", component: PaymentView },
       { path: "/customers/:slug", name: "admin-customer", component: Blank },
       { path: "/invoices/:number", name: "admin-invoice", component: Blank },
+      { path: "/emails", name: "admin-emails", component: Blank },
       { path: "/:pathMatch(.*)*", name: "admin-not-found", component: { template: "<p>Page not found</p>" } },
     ],
   });
@@ -118,6 +129,66 @@ describe("a payment", () => {
     expect(wrapper!.get(".bc-tl li").classes()).toEqual(["ok"]);
     expect(wrapper!.get(".bc-tl li b").text()).toBe("Sam Ortiz");
     expect(wrapper!.findAll(".bc-tl li .text-nowrap").map((s) => s.text())).toEqual(["INV-2026-0401", "INV-2026-0402"]);
+  });
+
+  it("says where its receipt was emailed once each email has gone, and says so in its trail when the last went", async () => {
+    await open(undefined, {
+      [`GET ${PAYMENT}`]: payment({
+        receipt_emails: [
+          mailed(31, "office@harborpine.example", "sent", at(9, 13)),
+          mailed(32, "dana@harborpine.example", "sent", at(9, 14)),
+          mailed(33, "frontdesk@harborpine.example", "sent", at(9, 13)),
+        ],
+      }),
+    });
+    expect(details().at(-1)).toEqual(["Receipt", "RCT-2026-0414, emailed to office@harborpine.example and 2 others"]);
+    expect(card("Details").findAll("dd a").at(-1)!.text()).toBe("RCT-2026-0414");
+    expect(trail()).toEqual([
+      "Receipt RCT-2026-0414 emailed to office@harborpine.example and 2 others | Today, 9:14 AM",
+      "Sam Ortiz recorded Check 3134 for INV-2026-0401 and INV-2026-0402 | Today, 9:12 AM",
+    ]);
+    expect(wrapper!.get(".bc-tl li").classes()).toEqual(["ok"]);
+  });
+
+  it("says its receipt is on its way while an email waits to go, naming in its trail only those gone", async () => {
+    await open(undefined, {
+      [`GET ${PAYMENT}`]: payment({
+        receipt_emails: [
+          mailed(31, "office@harborpine.example", "sent", at(9, 13)),
+          mailed(32, "dana@harborpine.example", "queued"),
+        ],
+      }),
+    });
+    expect(details().at(-1)).toEqual(["Receipt", "RCT-2026-0414, on its way to office@harborpine.example and 1 other"]);
+    expect(trail()[0]).toBe("Receipt RCT-2026-0414 emailed to office@harborpine.example | Today, 9:13 AM");
+  });
+
+  it("says why its receipt was not sent, with Fix it, until somebody deals with the email that failed", async () => {
+    await open(undefined, {
+      [`GET ${PAYMENT}`]: payment({
+        receipt_emails: [
+          mailed(31, "office@harborpine.example", "queued"),
+          mailed(32, "dana@harborpine.example", "failed", null, "550 mailbox full"),
+        ],
+      }),
+    });
+    expect(details().at(-1)).toEqual([
+      "Receipt",
+      "Not sent: the email to dana@harborpine.example failed (550 mailbox full) · Fix it",
+    ]);
+    expect(card("Details").get("dd .text-warning-emphasis").text()).toBe(
+      "Not sent: the email to dana@harborpine.example failed (550 mailbox full)",
+    );
+    expect(card("Details").findAll("dd a").at(-1)!.attributes("href")).toBe("/emails?status=failed&email=32");
+    expect(trail()).toHaveLength(1);
+  });
+
+  it("says no more than its receipt's number once every email that failed has been dealt with", async () => {
+    await open(undefined, {
+      [`GET ${PAYMENT}`]: payment({ receipt_emails: [mailed(32, "dana@harborpine.example", "failed")] }),
+    });
+    expect(details().at(-1)).toEqual(["Receipt", "RCT-2026-0414"]);
+    expect(trail()).toHaveLength(1);
   });
 
   it("is listed among what was opened lately, by its number, once it is read", async () => {

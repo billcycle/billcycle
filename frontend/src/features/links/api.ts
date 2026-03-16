@@ -55,3 +55,20 @@ export function linkPDF(token: string): string {
 export function renewLink(token: string): Promise<{ sent_to: string }> {
   return call<{ sent_to: string }>("POST", `${linkPath(token)}/renewals`);
 }
+
+// ReceiptLinked is the receipt a receipt's link opens, by its number (receiptLinkResponse). A link to a receipt that
+// has run out is refused as an invoice's is, its Stopped naming the receipt.
+export interface ReceiptLinked {
+  number: string;
+}
+
+const receiptPath = (token: string): string => `/receipt-links/${encodeURIComponent(token)}`;
+
+export function getReceiptLink(token: string, signal?: AbortSignal): Promise<ReceiptLinked> {
+  return call<ReceiptLinked>("GET", receiptPath(token), undefined, signal);
+}
+
+// receiptLinkPDF is the address that shows the PDF of the receipt a link opens, in the browser.
+export function receiptLinkPDF(token: string): string {
+  return apiURL(`${receiptPath(token)}/pdf`);
+}

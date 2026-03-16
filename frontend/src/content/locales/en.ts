@@ -86,6 +86,16 @@ export const en = {
     signInAll: "Sign in to see all your invoices",
     renewed: "Check your email",
     renewedBody: "A fresh link to invoice {number} is on its way to {address}. It works for 90 days.",
+    // A receipt's link, which opens the receipt's PDF in the browser.
+    receipt: {
+      // The tab's title: "Receipt RCT-2026-0415".
+      title: "Receipt {number}",
+      opening: "Opening receipt {number}…",
+      open: "Open the receipt",
+      stopped: "The link to receipt {number} stopped working on {date}. Links in emails work for 90 days.",
+      still: "The receipt is still there. Sign in to see your account, or ask whoever sent it for it again.",
+      signIn: "Sign in",
+    },
   },
 
   // ---- admin's frame: the rail, the bar and the account menu
@@ -1633,6 +1643,8 @@ export const en = {
     },
     // A check by its number, as a list names it: "Check 3134".
     checkNumbered: "Check {reference}",
+    // Where a receipt goes, by the first address and how many more: "office@harborpine.example and 2 others".
+    toWhom: "{first} | {first} and {n} other | {first} and {n} others",
     // One payment, on its own page.
     view: {
       // Under the number: "Kestrel Law · December 6, 2026 · Recorded by Sam Ortiz".
@@ -1661,6 +1673,16 @@ export const en = {
       trail: "Its trail",
       // What happened to it, the latest first: "Sam Ortiz recorded Check 3134 for INV-2026-0401 and INV-2026-0402".
       recorded: "{who} recorded {how} for {invoices}",
+      // Where its receipt went, beside the receipt's number: "RCT-2026-0398, emailed to office@harborpine.example and
+      // 2 others", while it waits to go, or why it did not.
+      receiptEmailed: "{receipt}, emailed to {to}",
+      receiptOnItsWay: "{receipt}, on its way to {to}",
+      receiptNotSent: "Not sent: the email to {to} failed ({why})",
+      // The failure, then where it is dealt with: "Not sent: … · Fix it".
+      receiptFailed: "{failure} · {fix}",
+      fixIt: "Fix it",
+      // In its trail: "Receipt RCT-2026-0398 emailed to office@harborpine.example and 2 others".
+      receiptSent: "Receipt {receipt} emailed to {to}",
     },
     // Recording a payment, on its page.
     new: {
@@ -1720,7 +1742,9 @@ export const en = {
       // The button, with the amount: "Record $1,000.00".
       recordAmount: "Record {amount}",
       recordPayment: "Record payment",
-      startNote: "Choose the customer and type the amount.",
+      // The switch over the button: "Email a receipt to office@harborpine.example and 2 others".
+      emailReceipt: "Email a receipt to {to}",
+      startNote: "Choose the customer and type the amount. The receipt is emailed when it is recorded.",
       // Under the button: "It takes the number PAY-2026-0415."
       takesNumber: "It takes the number {number}.",
       recorded: "{number} recorded: {amount} from {customer}.",
@@ -1736,6 +1760,7 @@ export const en = {
       reference: "Reference",
       optional: "(optional)",
       cancel: "Cancel",
+      emailReceipt: "Email a receipt to {to}",
       recordAmount: "Record {amount}",
       record: "Record payment",
       recorded: "{number} recorded: {amount} towards {invoice}.",
@@ -2232,12 +2257,14 @@ export const en = {
       signin_link: "Sign-in link",
       portal_invite: "Portal invitation",
       password_reset: "Password reset",
+      receipt: "Receipt",
     },
     // The Kind filter's reminders are both kinds, before the due date and after; its sign-in links are those asked for or
     // sent by staff, and the portal's invitations.
     kindsOffered: {
       invoice: "Invoices",
       reminders: "Reminders",
+      receipts: "Receipts",
       signin_links: "Sign-in links",
       password_reset: "Password resets",
     },
@@ -2275,6 +2302,7 @@ export const en = {
       signin_link: "A sign-in link could not be delivered.",
       portal_invite: "A portal invitation could not be delivered.",
       password_reset: "A password reset could not be delivered.",
+      receipt: "A receipt could not be delivered.",
     },
     failedKind: "An email could not be delivered.",
     failedMore: "The email to {address} on {day} failed, and BillCycle stopped trying.",
