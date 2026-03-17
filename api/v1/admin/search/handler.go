@@ -17,9 +17,6 @@
 package search
 
 import (
-	"time"
-
-	"github.com/billcycle/billcycle/api/v1/sheet"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/payments"
@@ -92,10 +89,10 @@ type invoiceHit struct {
 	PaidOn    string      `json:"paid_on"`
 }
 
-// newInvoiceHit is l as the box shows it on today, where the business is. A
+// newInvoiceHit is l as the box shows it on today, the business's day. A
 // draft whose scheduled send could not be made is a draft again, as the list
 // badges it.
-func newInvoiceHit(l *invoices.Listed, today string, zone *time.Location) *invoiceHit {
+func newInvoiceHit(l *invoices.Listed, today string) *invoiceHit {
 	inv := l.Invoice
 	number := ""
 	if inv.Number != nil {
@@ -106,7 +103,7 @@ func newInvoiceHit(l *invoices.Listed, today string, zone *time.Location) *invoi
 		Scheduled: l.Schedule != nil && l.Schedule.FailedAt == nil, Title: inv.Title,
 		Customer: customerRef{Slug: l.Customer.Slug, Name: l.Customer.Name},
 		Currency: inv.Currency, Total: inv.Total, Balance: inv.Balance(), DueOn: inv.DueOn,
-		PaidOn: sheet.PaidOn(inv, zone),
+		PaidOn: inv.PaidOn,
 	}
 }
 
@@ -177,7 +174,7 @@ func newSearchResponse(r *searchsvc.Results) searchResponse {
 		out.Customers.Items = append(out.Customers.Items, *newCustomerHit(&r.Customers[i].Customer, r.Customers[i].Owed))
 	}
 	for i := range r.Invoices {
-		out.Invoices.Items = append(out.Invoices.Items, *newInvoiceHit(&r.Invoices[i], r.Today, r.Zone))
+		out.Invoices.Items = append(out.Invoices.Items, *newInvoiceHit(&r.Invoices[i], r.Today))
 	}
 	for i := range r.Payments {
 		out.Payments.Items = append(out.Payments.Items, *newPaymentHit(&r.Payments[i]))
@@ -214,7 +211,7 @@ func newOpenedResponse(l *searchsvc.Lately) openedResponse {
 			item.Customer = newCustomerHit(&o.Customer.Customer, o.Customer.Owed)
 		}
 		if o.Invoice != nil {
-			item.Invoice = newInvoiceHit(o.Invoice, l.Today, l.Zone)
+			item.Invoice = newInvoiceHit(o.Invoice, l.Today)
 		}
 		if o.Payment != nil {
 			item.Payment = newPaymentHit(o.Payment)

@@ -19,8 +19,6 @@
 package sheet
 
 import (
-	"time"
-
 	"github.com/billcycle/billcycle/models"
 	invsvc "github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/taxes"
@@ -194,24 +192,15 @@ type Invoice struct {
 	SentAs     SentAs `json:"sent_as"`
 }
 
-// NewInvoice is o, a sent invoice, as its customer is shown it on today, in
-// zone, the business's time. Every sent invoice has its number.
-func NewInvoice(o *invsvc.Opened, today string, zone *time.Location) Invoice {
+// NewInvoice is o, a sent invoice, as its customer is shown it on today, the
+// business's day. Every sent invoice has its number.
+func NewInvoice(o *invsvc.Opened, today string) Invoice {
 	inv := o.Invoice
 	return Invoice{
 		Number: *inv.Number, Status: inv.Standing(today), Today: today, Title: inv.Title, IssuedOn: inv.IssuedOn,
 		TermsDays: inv.TermsDays, DueOn: inv.DueOn, Currency: inv.Currency, Note: inv.Note, TermsText: inv.TermsText,
 		Lines: Lines(o.Lines, nil), Taxes: Taxes(o.Taxes), Subtotal: inv.Subtotal, TaxTotal: inv.TaxTotal,
-		Total: inv.Total, AmountPaid: inv.AmountPaid, Balance: inv.Balance(), PaidOn: PaidOn(inv, zone),
+		Total: inv.Total, AmountPaid: inv.AmountPaid, Balance: inv.Balance(), PaidOn: inv.PaidOn,
 		SentAs: NewSentAs(inv.SentAs),
 	}
-}
-
-// PaidOn is the day inv was paid in full, in zone, the business's time, as
-// 2006-01-02; "" while anything is owed on it.
-func PaidOn(inv models.Invoice, zone *time.Location) string {
-	if inv.Status != models.InvoicePaid || inv.PaidAt == nil {
-		return ""
-	}
-	return inv.PaidAt.In(zone).Format(time.DateOnly)
 }

@@ -41,5 +41,5 @@ func (h *Handler) postDraftSend(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, newSentResponse(s, h.invoices.Today(), h.invoices.Zone()))
+	response.OK(c, newSentResponse(s, h.invoices.Today()))
 }

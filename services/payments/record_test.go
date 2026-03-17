@@ -53,12 +53,12 @@ func TestRecordingAPaymentSharedBetweenInvoices(t *testing.T) {
 	}
 
 	paid := w.reread(t, late)
-	if paid.Status != models.InvoicePaid || paid.AmountPaid != 147500 || paid.PaidAt == nil || !paid.PaidAt.Equal(now) ||
+	if paid.Status != models.InvoicePaid || paid.AmountPaid != 147500 || paid.PaidOn != "2026-12-06" ||
 		paid.Balance() != 0 || paid.PartPaid() || !paid.UpdatedAt.Equal(now) {
 		t.Errorf("the invoice paid in full = %+v", paid)
 	}
 	part := w.reread(t, soon)
-	if part.Status != models.InvoiceDue || part.AmountPaid != 52500 || part.PaidAt != nil || part.Balance() != 92500 ||
+	if part.Status != models.InvoiceDue || part.AmountPaid != 52500 || part.PaidOn != "" || part.Balance() != 92500 ||
 		!part.PartPaid() {
 		t.Errorf("the invoice part paid = %+v", part)
 	}
@@ -90,8 +90,44 @@ func TestRecordingAPaymentSharedBetweenInvoices(t *testing.T) {
 		t.Errorf("the next payment = %+v", next.Payment)
 	}
 	if done := w.reread(t, soon); done.Status != models.InvoicePaid || done.AmountPaid != 145000 ||
-		!done.PaidAt.Equal(w.clock) {
+		done.PaidOn != "2026-12-08" {
 		t.Errorf("the invoice paid in two = %+v", done)
+	}
+}
+
+// An invoice is paid in full on the day the last of its money came in, not
+// the day staff got round to entering it: here each check pays an equal part
+// of it, and every one came in before the tests' clock, the 8th.
+func TestTheDayAnInvoiceWasPaidInFull(t *testing.T) {
+	tests := []struct {
+		name string
+		// came is the day each check came in, in the order they are entered.
+		came []string
+		want string
+	}{
+		{"a check entered a week after it came", []string{"2026-12-01"}, "2026-12-01"},
+		{"the later check entered last", []string{"2026-12-01", "2026-12-04"}, "2026-12-04"},
+		// The second check came first, but until the other came on the 4th,
+		// half the invoice was still owed.
+		{"the earlier check entered last", []string{"2026-12-04", "2026-12-01"}, "2026-12-04"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWorld(t)
+			c := w.customer(t, "Copperline Logistics", "USD")
+			inv := w.invoice(t, c, "INV-2026-0358", 147500, "2026-11-14")
+			for i, day := range tc.came {
+				in := check(c, inv, inv.Total/int64(len(tc.came)))
+				in.ReceivedOn = day
+				w.record(t, in)
+				if got := w.reread(t, inv); i < len(tc.came)-1 && (got.Status != models.InvoiceDue || got.PaidOn != "") {
+					t.Errorf("part paid on %s, the invoice is %s, paid on %q", day, got.Status, got.PaidOn)
+				}
+			}
+			if got := w.reread(t, inv); got.Status != models.InvoicePaid || got.PaidOn != tc.want {
+				t.Errorf("the invoice is %s, paid on %q, want paid on %s", got.Status, got.PaidOn, tc.want)
+			}
+		})
 	}
 }
 

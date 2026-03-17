@@ -202,8 +202,8 @@ func TestASentInvoiceOncePaid(t *testing.T) {
 	}
 }
 
-// A paid invoice's PDF says the day it was paid in full, where the business
-// is; one still owed says none.
+// A paid invoice's PDF says the day it was paid in full: the day the money
+// came in, not the day it was entered. One still owed says none.
 func TestThePDFOfAPaidInvoice(t *testing.T) {
 	w := newWorld(t)
 	d, number := w.sentToKestrel(t)
@@ -212,13 +212,13 @@ func TestThePDFOfAPaidInvoice(t *testing.T) {
 	if _, err := w.svc.PDF(t.Context(), number); err != nil {
 		t.Fatal(err)
 	}
-	// Paid at nine at night in New York, which is the next day in UTC.
-	w.clock = time.Date(2026, 12, 9, 2, 0, 0, 0, time.UTC)
-	w.pay(t, kestrel, "2026-12-08", share(number, d.Invoice.Total))
+	// A check that came on the 3rd, entered on the 9th.
+	w.clock = time.Date(2026, 12, 9, 15, 0, 0, 0, time.UTC)
+	w.pay(t, kestrel, "2026-12-03", share(number, d.Invoice.Total))
 	if _, err := w.svc.PDF(t.Context(), number); err != nil {
 		t.Fatal(err)
 	}
-	if owed, paid := drawn.asked[0], drawn.asked[1]; owed.PaidOn != "" || paid.PaidOn != "2026-12-08" ||
+	if owed, paid := drawn.asked[0], drawn.asked[1]; owed.PaidOn != "" || paid.PaidOn != "2026-12-03" ||
 		paid.Standing != models.InvoicePaid || paid.Invoice.AmountPaid != d.Invoice.Total {
 		t.Errorf("drew %q then %q (%s)", owed.PaidOn, paid.PaidOn, paid.Standing)
 	}
