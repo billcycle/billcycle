@@ -27,7 +27,15 @@ import (
 // portalInvoiceBody is an invoice as the portal's page reads it.
 type portalInvoiceBody struct {
 	sheetBody
-	SentOn string `json:"sent_on"`
+	SentOn   string `json:"sent_on"`
+	Payments []struct {
+		Number     string `json:"number"`
+		Receipt    string `json:"receipt"`
+		ReceivedOn string `json:"received_on"`
+		Method     string `json:"method"`
+		Reference  string `json:"reference"`
+		Amount     int64  `json:"amount"`
+	} `json:"payments"`
 }
 
 // harborPineSignedIn is Harbor & Pine Dental, added by sam, with its contact

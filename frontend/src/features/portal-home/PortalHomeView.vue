@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, onMounted } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 
@@ -8,25 +8,37 @@ import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
 import PortalInvoiceTable from "@/components/PortalInvoiceTable.vue";
 import StepsChart from "@/components/StepsChart.vue";
+import { useLoad } from "@/composables/useLoad";
+import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
+import { getPayments, receiptPDF } from "@/features/portal-payments/api";
 import { useBusinessStore } from "@/stores/business";
 import { usePortalAccountStore } from "@/stores/portalAccount";
 import { usePortalSessionStore } from "@/stores/portalSession";
-import { longDay } from "@/utils/dates";
+import { dayAndYear, longDay } from "@/utils/dates";
 
 // The customer's front page in the portal (the drawings' portal-home, layout B, where what they owe is in the account
 // card beside it): their balance over the last twelve months, as the mark draws it, and the invoices to pay, the
-// soonest due first, each opening the invoice, with All invoices. A customer who has not been sent an invoice yet is
+// soonest due first, each opening the invoice, with All invoices; and their last three payments, each with what they
+// paid in all, the day and how, and its receipt, with All payments. A customer who has not been sent an invoice yet is
 // welcomed instead, with whose billing this is, and told that their invoices will show here.
 //
 // The frame asks where the customer stands, for the card; this page shows the rest of the same answer, and, if the
-// server could not give it, says so with a way to ask again.
+// server could not give it, says so with a way to ask again. The payments are the Payments page's list, read for the
+// card; one that cannot be read leaves the card out, as the overview is about what is owed, and Payments says why.
 //
-// What waits on later work is left out: Waiting for you (quotes), Subscription, Recent payments, Pay beside each
-// invoice, and the getting-started card of a new customer (its four steps are about payments, subscriptions and people).
+// What waits on later work is left out: Waiting for you (quotes), Subscription, which sits beside Recent payments in the
+// drawing, Pay beside each invoice, and the getting-started card of a new customer (its four steps are about payments,
+// subscriptions and people).
 const session = usePortalSessionStore();
 const account = usePortalAccountStore();
 const business = useBusinessStore();
 const { t } = useI18n();
+
+const words = usePaymentWords();
+
+const payments = useLoad(() => getPayments());
+onMounted(payments.load);
+const recent = computed(() => (payments.data.value?.payments ?? []).slice(0, 3));
 
 const first = computed(() => session.me?.person.first_name ?? "");
 const customer = computed(() => session.me?.customer.name ?? "");
@@ -94,6 +106,45 @@ const outlook = computed(() => {
       </div>
       <PortalInvoiceTable v-if="overview.open.length > 0" :invoices="overview.open" :today="overview.today" />
       <p v-else class="text-body-secondary m-0 p-3">{{ t("portalHome.noneToPay") }}</p>
+    </div>
+    <div v-if="recent.length > 0" class="mt-4">
+      <div class="row g-4">
+        <div class="col-md-6">
+          <div class="card">
+            <div class="card-header">
+              <div class="min-w-0">
+                <h2>{{ t("portalHome.recentPayments") }}</h2>
+              </div>
+              <div class="bc-acts">
+                <RouterLink :to="{ name: 'portal-payments' }" class="btn btn-sm btn-outline-secondary">{{
+                  t("portalHome.allPayments")
+                }}</RouterLink>
+              </div>
+            </div>
+            <ul class="list-group list-group-flush">
+              <li v-for="p in recent" :key="p.number" class="list-group-item d-flex align-items-center gap-3">
+                <span class="bc-brand" aria-hidden="true"
+                  ><i class="bi" :class="`bi-${words.icon(p.method)}`"></i
+                ></span>
+                <div class="flex-grow-1 min-w-0">
+                  <div class="fw-semibold bc-money">{{ words.amount(p.amount + p.fee, p.currency) }}</div>
+                  <div class="small text-body-secondary">
+                    {{
+                      t("portalHome.paidHow", {
+                        day: dayAndYear(p.received_on),
+                        how: words.method(p.method, p.reference),
+                      })
+                    }}
+                  </div>
+                </div>
+                <a :href="receiptPDF(p.number)" class="small text-nowrap"
+                  >{{ t("portalHome.receipt") }}<span class="visually-hidden">{{ " " + p.receipt }}</span></a
+                >
+              </li>
+            </ul>
+          </div>
+        </div>
+      </div>
     </div>
   </template>
   <div v-else-if="overview" class="card">

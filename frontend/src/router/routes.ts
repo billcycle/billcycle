@@ -30,6 +30,12 @@ export const routes: RouteRecordRaw[] = [
         component: () => import("@/features/portal-invoices/PortalInvoiceView.vue"),
       },
       {
+        path: "payments",
+        name: "portal-payments",
+        component: () => import("@/features/portal-payments/PortalPaymentsView.vue"),
+        meta: { title: "portalPayments.title" },
+      },
+      {
         path: "account",
         name: "portal-account",
         component: () => import("@/features/portal-account/PortalAccountView.vue"),

@@ -38,12 +38,38 @@ func NewHandler(s *invsvc.Service) *Handler {
 }
 
 // invoiceResponse is an invoice as the portal's page shows it: as its link
-// opens it, and the day it was sent, where the business is.
+// opens it, the day it was sent, where the business is, and the payments
+// whose money came in towards it, the first first.
 type invoiceResponse struct {
 	sheet.Invoice
-	SentOn string `json:"sent_on"`
+	SentOn   string         `json:"sent_on"`
+	Payments []paidResponse `json:"payments"`
+}
+
+// paidResponse is a payment towards the invoice as the customer it came from
+// sees it: its number, which opens its receipt, and the receipt's; the day
+// it came in; how it came, with what staff wrote with it, which its receipt
+// prints too; and how much of it went to this invoice. Who recorded it is
+// staff's business.
+type paidResponse struct {
+	Number     string `json:"number"`
+	Receipt    string `json:"receipt"`
+	ReceivedOn string `json:"received_on"`
+	Method     string `json:"method"`
+	Reference  string `json:"reference"`
+	Amount     int64  `json:"amount"`
 }
 
 func newInvoiceResponse(p *invsvc.PortalInvoice, today string, zone *time.Location) invoiceResponse {
-	return invoiceResponse{Invoice: sheet.NewInvoice(&p.Opened, today, zone), SentOn: p.SentOn}
+	out := invoiceResponse{
+		Invoice: sheet.NewInvoice(&p.Opened, today, zone), SentOn: p.SentOn,
+		Payments: make([]paidResponse, 0, len(p.Payments)),
+	}
+	for _, x := range p.Payments {
+		out.Payments = append(out.Payments, paidResponse{
+			Number: x.Payment.Number, Receipt: x.Payment.Receipt(), ReceivedOn: x.Payment.ReceivedOn,
+			Method: x.Payment.Method, Reference: x.Payment.Reference, Amount: x.Amount,
+		})
+	}
+	return out
 }

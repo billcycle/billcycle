@@ -16,6 +16,7 @@ package invoices_test
 import (
 	"bytes"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -75,6 +76,43 @@ func TestPortalInvoice(t *testing.T) {
 	}
 }
 
+// The portal's invoice lists the payments towards it whose money came in,
+// the first recorded first, each with how much of it went there: one still
+// clearing is left out, as it pays nothing the customer can count on yet.
+func TestPortalInvoicesPayments(t *testing.T) {
+	w := newWorld(t)
+	harbor := w.customer(t, "Harbor & Pine Dental", "Portland", "ME")
+	w.kept(t, harbor, 1, "2026-10-01", "2026-10-31", 100000)
+	w.kept(t, harbor, 2, "2026-11-20", "2026-12-20", 50000)
+	w.pay(t, harbor, "2026-11-15", share("INV-2026-0001", 40000), share("INV-2026-0002", 10000))
+	second := w.pay(t, harbor, "2026-11-20", share("INV-2026-0001", 25000))
+	clearing := w.pay(t, harbor, "2026-11-25", share("INV-2026-0001", 5000))
+	if err := w.db.Model(&clearing.Payment).Update("status", models.PaymentPending).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := w.svc.PortalInvoice(t.Context(), *harbor, "INV-2026-0001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type paid struct {
+		number string
+		amount int64
+	}
+	var list []paid
+	for _, p := range got.Payments {
+		list = append(list, paid{p.Payment.Number, p.Amount})
+	}
+	want := []paid{{"PAY-2026-0001", 40000}, {second.Payment.Number, 25000}}
+	if !slices.Equal(list, want) {
+		t.Errorf("payments %+v, want %+v", list, want)
+	}
+	if unpaid, err := w.svc.PortalInvoice(t.Context(), *harbor, "INV-2026-0002"); err != nil || len(unpaid.Payments) != 1 ||
+		unpaid.Payments[0].Amount != 10000 {
+		t.Errorf("the other invoice's payments: %+v, %v", unpaid, err)
+	}
+}
+
 // A customer's invoice is drawn as staff's is, recording nothing, and only
 // what they may open is drawn.
 func TestPortalPDF(t *testing.T) {
@@ -124,6 +162,7 @@ func TestThePortalsInvoiceWhenTheDatabaseFails(t *testing.T) {
 		{"the invoice", q("invoices"), false, "find the invoice"},
 		{"its lines", q("invoice_lines"), false, "read the invoice's lines"},
 		{"its taxes", q("invoice_taxes"), false, "read the invoice's taxes"},
+		{"its payments", q("payment_allocations"), false, "read the invoice's payments"},
 		{"the PDF's invoice", q("invoices"), true, "find the invoice"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

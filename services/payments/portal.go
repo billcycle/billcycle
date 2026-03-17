@@ -1,0 +1,131 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package payments
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/documents"
+)
+
+// Theirs is a payment as the portal lists it to the customer it came from:
+// the payment, and the numbers of the invoices it paid, in the order it was
+// shared between them.
+type Theirs struct {
+	Payment  models.Payment
+	Invoices []string
+}
+
+// Paying is what the portal's Payments page shows a customer of their own:
+// what they paid this year, in each currency, their own first, and in how
+// many payments, and every payment whose money came in, the latest first.
+//
+// What they paid is what they paid in all, a processing fee included, as the
+// customer sees it go: admin's figures leave the fee out, as the business's
+// money, but the customer paid it.
+type Paying struct {
+	PaidThisYear []Sum
+	ThisYear     int64
+	Payments     []Theirs
+}
+
+// Portal is customer c's payments, as the portal's Payments page shows them
+// (Paying). Only a payment whose money came in is theirs to see: one still
+// clearing has no receipt yet, and a try that failed paid nothing. Every one
+// is listed, however long ago, as the drawing's list has no pages: a
+// customer's payments are a few a month at most.
+func (s *Service) Portal(ctx context.Context, c models.Customer) (*Paying, error) {
+	var ps []models.Payment
+	if err := s.db.WithContext(ctx).Where("customer_id = ? AND status IN ?", c.ID, collected).
+		Order("received_on DESC").Order("id DESC").Find(&ps).Error; err != nil {
+		return nil, fmt.Errorf("list the customer's payments: %w", err)
+	}
+	paid, err := invoicesPaid(ctx, s.db, ps)
+	if err != nil {
+		return nil, err
+	}
+	year, _ := s.since(WhenThisYear)
+	sums := map[string]int64{}
+	out := &Paying{Payments: make([]Theirs, 0, len(ps))}
+	for _, p := range ps {
+		if p.ReceivedOn >= year[0] && p.ReceivedOn <= year[1] {
+			sums[p.Currency] += p.Gross()
+			out.ThisYear++
+		}
+		// Never nil, so that a payment that went to no invoice (all of it to
+		// account credit, say) lists none rather than nothing.
+		out.Payments = append(out.Payments, Theirs{Payment: p, Invoices: append([]string{}, paid[p.ID]...)})
+	}
+	// A customer is billed in one currency, fixed at their first invoice;
+	// one not billed yet has none, and is shown the business's.
+	first := c.Currency
+	if first == "" {
+		first = s.settings.Current().General.Currency
+	}
+	out.PaidThisYear = inOrder(sums, first)
+	return out, nil
+}
+
+// PortalReceipt is the receipt of the payment numbered number, drawn as its
+// PDF, as the portal offers it to customer c: only one of theirs whose money
+// came in, as Portal lists them. Any other number is not found, whoever's it
+// is, so that a customer learns nothing of anybody else's payments.
+func (s *Service) PortalReceipt(ctx context.Context, c models.Customer, number string) (*documents.File, error) {
+	var p models.Payment
+	err := s.db.WithContext(ctx).Where("number = ? AND customer_id = ? AND status IN ?",
+		strings.TrimSpace(number), c.ID, collected).Take(&p).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, apierr.NotFound("There is no payment %s.", number)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("find the payment: %w", err)
+	}
+	return s.drawReceipt(ctx, s.db, p)
+}
+
+// invoicesPaid is the numbers of the invoices each of ps paid, by payment, in
+// the order each was shared between them, read through tx in one statement
+// for the lot. A payment pays only invoices that were sent, and so numbered.
+func invoicesPaid(ctx context.Context, tx *gorm.DB, ps []models.Payment) (map[uint64][]string, error) {
+	out := make(map[uint64][]string, len(ps))
+	if len(ps) == 0 {
+		return out, nil
+	}
+	ids := make([]uint64, len(ps))
+	for i, p := range ps {
+		ids[i] = p.ID
+	}
+	var rows []struct {
+		PaymentID uint64
+		Number    string
+	}
+	if err := tx.WithContext(ctx).Model(&models.PaymentAllocation{}).
+		Select("payment_allocations.payment_id, invoices.number").
+		Joins("JOIN invoices ON invoices.id = payment_allocations.invoice_id").
+		Where("payment_allocations.payment_id IN ? AND invoices.number IS NOT NULL", ids).
+		Order("payment_allocations.id").Scan(&rows).Error; err != nil {
+		return nil, fmt.Errorf("find the invoices the payments paid: %w", err)
+	}
+	for _, r := range rows {
+		out[r.PaymentID] = append(out[r.PaymentID], r.Number)
+	}
+	return out, nil
+}

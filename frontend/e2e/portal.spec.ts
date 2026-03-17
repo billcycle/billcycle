@@ -9,15 +9,17 @@ import { ADDRESS, ADMIN } from "./server";
 // works once: opened again, it says so with the address filled in, to send another in one click. The page answers alike
 // for an address nobody has, and a wrong password says only that the two do not match. Signed in, the overview says
 // what the customer owes once an invoice is sent them, and signing out leaves it; their invoices are listed, found, and
-// opened, each with its PDF, and the statement of their account is a click away. Company details changes the name and
-// address their invoices print, which staff then see, and the addresses invoices go to. Signing in adds a password,
-// which then signs in, signs out of another browser, and takes the password away again. Emails turns reminders off and
-// on, and opens an email sent the customer as it landed, leading to its invoice. A customer who comes in at
-// staff's sign-in, or from an invoice's link, is shown the way to their own. Staff invite a new customer's contact, who
-// signs in from the invitation, which then says it has run out, and send them a sign-in link from the customer's form;
-// the list says who has visited. Staff view a customer's portal as its contact sees it, from the customer's page and an
-// invoice's, under a strip that says so, where nothing can be changed, and stop viewing to go back. One server serves
-// every test in both browsers (e2e/global-setup.ts), so each test's customer has an address no other test uses.
+// opened, each with its PDF, and the statement of their account is a click away. Payments lists what they paid, each
+// payment with the invoices it paid and its receipt, which the overview's Recent payments and the box of an invoice
+// paid in full offer too. Company details changes the name and address their invoices print, which staff then see, and
+// the addresses invoices go to. Signing in adds a password, which then signs in, signs out of another browser, and
+// takes the password away again. Emails turns reminders off and on, and opens an email sent the customer as it landed,
+// leading to its invoice. A customer who comes in at staff's sign-in, or from an invoice's link, is shown the way to
+// their own. Staff invite a new customer's contact, who signs in from the invitation, which then says it has run out,
+// and send them a sign-in link from the customer's form; the list says who has visited. Staff view a customer's portal
+// as its contact sees it, from the customer's page and an invoice's, under a strip that says so, where nothing can be
+// changed, and stop viewing to go back. One server serves every test in both browsers (e2e/global-setup.ts), so each
+// test's customer has an address no other test uses.
 
 // mine is an address no other test uses, in either browser, on a retry included.
 function mine(who: string): string {
@@ -94,13 +96,19 @@ function network(): string {
   return `10.${info.project.name === "firefox" ? 2 : 1}.${info.workerIndex % 250}.${(networks++ % 250) + 1}`;
 }
 
-// signIn signs the customer whose contact is at email in to the portal, with a link emailed to them, as they would.
+// signIn signs the customer whose contact is at email in to the portal, with a link emailed to them, as they would. It
+// waits for the sign-in email itself, the newest of them: an invoice sent just before can still be on its way, and
+// arrive after it.
 async function signIn(page: Page, email: string): Promise<void> {
-  const seen = inbox(email).length;
+  const links = () => inbox(email).filter((m) => m.subject === "Sign-in link");
+  const seen = links().length;
   const api = await request.newContext({ baseURL: ADDRESS, extraHTTPHeaders: { "X-Forwarded-For": network() } });
   expect((await api.post("/api/v1/portal/sign-in-links", { data: { email } })).status()).toBe(200);
   await api.dispose();
-  await page.goto(signInLink((await newEmail(email, seen)).text));
+  await expect
+    .poll(() => links().length, { message: `a sign-in link to ${email}`, timeout: 15_000 })
+    .toBeGreaterThan(seen);
+  await page.goto(signInLink(links().at(-1)!.text));
   await expect(page).toHaveURL("/");
 }
 
@@ -373,6 +381,85 @@ test("a customer lists their invoices, finds one, opens it, and downloads it and
   // An invoice that is not theirs is no page of theirs at all.
   await page.goto("/invoices/INV-1999-0001");
   await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
+});
+
+test("a customer sees what they paid, with each receipt, on Payments, the overview and the invoices it paid", async ({
+  page,
+}) => {
+  const email = mine("payments");
+  const slug = await addCustomer(
+    `Harbor & Pine Dental ${test.info().project.name} ${test.info().workerIndex} payments`,
+    email,
+  );
+  const first = await sendInvoice(slug, email, "Workstation replacements", 233_730);
+  const second = await sendInvoice(slug, email, "Patient portal integration", 195_750);
+  // Staff record a check that pays the first in full and some of the second.
+  const api = await staff();
+  const recorded = await api.post("/api/v1/admin/payments", {
+    data: {
+      customer: slug,
+      amount: 283_730,
+      method: "check",
+      reference: "2901",
+      invoices: [
+        { number: first, amount: 233_730 },
+        { number: second, amount: 50_000 },
+      ],
+      email_receipt: false,
+    },
+  });
+  expect(recorded.status()).toBe(201);
+  const { number } = (await recorded.json()) as { number: string };
+  await api.dispose();
+  const receipt = number.replace(/^PAY/, "RCT");
+  await signIn(page, email);
+
+  // The overview's Recent payments has it, with its receipt; All payments leads to the rest.
+  const recent = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Recent payments" }) });
+  await expect(recent).toContainText("$2,837.30");
+  await expect(recent).toContainText("Check 2901");
+  await expect(recent.getByRole("link", { name: `Receipt ${receipt}` })).toBeVisible();
+  await recent.getByRole("link", { name: "All payments" }).click();
+
+  // Payments: what they paid this year, and the check with the invoices it paid, how it came and its receipt.
+  await expect(page).toHaveURL("/payments");
+  await expect(page.getByRole("heading", { level: 1, name: "Payments" })).toBeVisible();
+  await expect(
+    page.getByRole("navigation", { name: "Your account" }).getByRole("link", { name: "Payments" }),
+  ).toHaveAttribute("aria-current", "page");
+  const figure = page.locator(".bc-kpi");
+  await expect(figure).toContainText("Paid this year");
+  await expect(figure).toContainText("$2,837.30");
+  await expect(figure).toContainText("1 payment");
+  const row = page.getByRole("row").filter({ hasText: receipt });
+  await expect(row).toContainText(`for ${first}, ${second}`);
+  await expect(row).toContainText("Check 2901");
+  const saved = await page.request.get(
+    (await row.getByRole("link", { name: `Receipt ${receipt}` }).getAttribute("href"))!,
+  );
+  expect(saved.status()).toBe(200);
+  expect(saved.headers()["content-type"]).toBe("application/pdf");
+  expect(saved.headers()["content-disposition"]).toMatch(/^attachment; filename="/);
+  expect((await saved.body()).subarray(0, 5).toString()).toBe("%PDF-");
+
+  // The invoice the check paid in full says how, with its receipt to download first.
+  await page.goto(`/invoices/${first}`);
+  const box = page.locator(".vstack > .card").first();
+  await expect(box).toContainText(", by check");
+  await expect(box).toContainText("Paid withCheck 2901");
+  await expect(box).toContainText(`Receipt${receipt}`);
+  const download = await page.request.get(
+    (await box.getByRole("link", { name: "Download receipt" }).getAttribute("href"))!,
+  );
+  expect(download.status()).toBe(200);
+  expect(download.headers()["content-type"]).toBe("application/pdf");
+
+  // The second, part paid, lists the part of the check that went to it.
+  await page.goto(`/invoices/${second}`);
+  await expect(page.locator(".vstack > .card").first()).toContainText(/Paid \w{3} \d{1,2}, Check 2901\$500\.00/);
+
+  // A receipt that is not theirs is not found.
+  expect((await page.request.get("/api/v1/portal/payments/PAY-1999-0001/receipt")).status()).toBe(404);
 });
 
 test("a customer changes their company's details, which staff then see, and where their invoices go", async ({

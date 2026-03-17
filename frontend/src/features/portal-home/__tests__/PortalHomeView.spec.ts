@@ -6,6 +6,7 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import { answer, asked } from "@/__tests__/answer";
 import { dana, fresh, late, owing, paid } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
+import type { Paying, TheirPayment } from "@/features/portal-payments/api";
 import EmptyState from "@/components/EmptyState.vue";
 import PortalInvoiceTable from "@/components/PortalInvoiceTable.vue";
 import StepsChart from "@/components/StepsChart.vue";
@@ -40,6 +41,7 @@ function open(overview: PortalOverview | null, me: PortalSession = dana) {
       { path: "/", name: "portal-home", component: PortalHomeView },
       { path: "/invoices", name: "portal-invoices", component: Blank },
       { path: "/invoices/:number", name: "portal-invoice", component: Blank },
+      { path: "/payments", name: "portal-payments", component: Blank },
     ],
   });
   return mount(PortalHomeView, { global: { plugins: [router] } });
@@ -142,7 +144,8 @@ describe("the customer's overview", () => {
     answer(fetchMock, { "GET /portal/overview": owing });
     await w.get('[role="alert"] button').trigger("click");
     await flushPromises();
-    expect(asked(fetchMock)).toEqual(["GET /portal/overview"]);
+    // The payments were asked for as the page opened, and are not asked for again.
+    expect(asked(fetchMock)).toEqual(["GET /portal/payments", "GET /portal/overview"]);
     expect(w.find('[role="alert"]').exists()).toBe(false);
     expect(w.get("tbody tr td").text()).toBe("INV-2026-0406");
   });
@@ -156,5 +159,100 @@ describe("the customer's overview", () => {
     await flushPromises();
     expect(w.find('[role="alert"]').exists()).toBe(false);
     expect(rows(w)).toHaveLength(2);
+  });
+});
+
+// What Harbor & Pine Dental paid, the newest first: four payments, so that the card shows the last three.
+const paidBy = (number: string, received_on: string, method: string, reference: string, fee = 0): TheirPayment => ({
+  number,
+  receipt: number.replace(/^PAY/, "RCT"),
+  received_on,
+  method,
+  reference,
+  amount: 95000,
+  fee,
+  currency: "USD",
+  by_hand: fee === 0,
+  invoices: ["INV-2026-0407"],
+});
+const paying: Paying = {
+  paid_this_year: [{ currency: "USD", amount: 382850 }],
+  this_year: 4,
+  payments: [
+    paidBy("PAY-2026-0412", "2026-12-03", "check", "2901"),
+    paidBy("PAY-2026-0398", "2026-11-14", "transfer", ""),
+    paidBy("PAY-2026-0357", "2026-11-01", "other", "Visa ••4242", 2850),
+    paidBy("PAY-2026-0316", "2026-10-01", "cash", ""),
+  ],
+};
+
+describe("the overview's Recent payments", () => {
+  it("lists the last three payments, each with what was paid in all, the day and how, and its receipt", async () => {
+    answer(fetchMock, { "GET /portal/payments": paying });
+    const w = open(owing);
+    await flushPromises();
+    expect(w.findAll(".card-header h2").map((h) => h.text())).toEqual([
+      "Your balance over the last twelve months",
+      "To pay",
+      "Recent payments",
+    ]);
+    const card = w.findAll(".card").at(-1)!;
+    expect(card.element.parentElement!.className).toBe("col-md-6");
+    const all = card.get(".card-header .bc-acts a");
+    expect(all.text()).toBe("All payments");
+    expect(all.attributes("href")).toBe("/payments");
+    expect(
+      card
+        .findAll(".list-group-item")
+        .map((li) => [
+          li.get(".bc-brand .bi").classes().at(-1),
+          li.get(".fw-semibold").text(),
+          li.get(".small.text-body-secondary").text(),
+          li.get("a").text(),
+          li.get("a").attributes("href"),
+        ]),
+    ).toEqual([
+      [
+        "bi-envelope-paper",
+        "$950.00",
+        "Dec 3, 2026 · Check 2901",
+        "Receipt RCT-2026-0412",
+        "/api/v1/portal/payments/PAY-2026-0412/receipt?download=1",
+      ],
+      [
+        "bi-arrow-left-right",
+        "$950.00",
+        "Nov 14, 2026 · Bank transfer",
+        "Receipt RCT-2026-0398",
+        "/api/v1/portal/payments/PAY-2026-0398/receipt?download=1",
+      ],
+      [
+        "bi-three-dots",
+        "$978.50",
+        "Nov 1, 2026 · Visa ••4242",
+        "Receipt RCT-2026-0357",
+        "/api/v1/portal/payments/PAY-2026-0357/receipt?download=1",
+      ],
+    ]);
+  });
+
+  it("is left out while nothing has been paid", async () => {
+    answer(fetchMock, { "GET /portal/payments": { ...paying, payments: [] } });
+    const w = open(owing);
+    await flushPromises();
+    expect(w.findAll(".card-header h2").map((h) => h.text())).not.toContain("Recent payments");
+  });
+
+  it("is left out when the payments cannot be read, the overview still saying what is owed", async () => {
+    answer(fetchMock, {
+      "GET /portal/payments": () => json({ error: "Something went wrong.", code: "internal_error" }, 500),
+    });
+    const w = open(owing);
+    await flushPromises();
+    expect(w.findAll(".card-header h2").map((h) => h.text())).toEqual([
+      "Your balance over the last twelve months",
+      "To pay",
+    ]);
+    expect(w.find('[role="alert"]').exists()).toBe(false);
   });
 });
