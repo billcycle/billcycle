@@ -83,10 +83,13 @@ type Invoice struct {
 	TaxTotal int64 `gorm:"column:tax_total;not null"`
 	Total    int64 `gorm:"column:total;not null"`
 	// AmountPaid is what payments have paid towards Total, less what refunds
-	// gave back, and PaidAt when the last of it was paid; nil while anything
-	// is owed. What the invoice is owed is Total less AmountPaid (Balance).
-	AmountPaid int64      `gorm:"column:amount_paid;not null;default:0"`
-	PaidAt     *time.Time `gorm:"column:paid_at"`
+	// gave back, and PaidOn the day the last of it came in, where the
+	// business is, as 2006-01-02; "" while anything is owed. It is the day
+	// the money was received, not the day it was recorded: a check is often
+	// entered days after it came. What the invoice is owed is Total less
+	// AmountPaid (Balance).
+	AmountPaid int64  `gorm:"column:amount_paid;not null;default:0"`
+	PaidOn     string `gorm:"column:paid_on;size:10;not null;default:''"`
 	// CreatedBy is who made it, by name.
 	CreatedBy string    `gorm:"column:created_by;size:255;not null"`
 	CreatedAt time.Time `gorm:"column:created_at;not null"`

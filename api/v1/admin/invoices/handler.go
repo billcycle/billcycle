@@ -429,10 +429,10 @@ type historyResponse struct {
 	Details    json.RawMessage `json:"details"`
 }
 
-// newSentResponse is s as its page shows it on today, in zone, the
-// business's time. Its lines name no product: a sent invoice is printed as it
-// was sent, whatever the price list says now.
-func newSentResponse(s *invsvc.Sent, today string, zone *time.Location) sentResponse {
+// newSentResponse is s as its page shows it on today, the business's day.
+// Its lines name no product: a sent invoice is printed as it was sent,
+// whatever the price list says now.
+func newSentResponse(s *invsvc.Sent, today string) sentResponse {
 	inv := s.Invoice
 	out := sentResponse{
 		ID: inv.ID, Number: *inv.Number, Status: inv.Standing(today), Today: today,
@@ -441,7 +441,7 @@ func newSentResponse(s *invsvc.Sent, today string, zone *time.Location) sentResp
 		TermsText: inv.TermsText, Lines: sheet.Lines(s.Lines, nil), Taxes: sheet.Taxes(s.Taxes),
 		Subtotal: inv.Subtotal, TaxTotal: inv.TaxTotal, Total: inv.Total, SentAt: inv.SentAt, SentBy: inv.SentBy,
 		VoidedAt: inv.VoidedAt, VoidedBy: inv.VoidedBy, VoidReason: inv.VoidReason, SentAs: sheet.NewSentAs(inv.SentAs),
-		StaffLink: s.StaffLink, AmountPaid: inv.AmountPaid, Balance: inv.Balance(), PaidOn: sheet.PaidOn(inv, zone),
+		StaffLink: s.StaffLink, AmountPaid: inv.AmountPaid, Balance: inv.Balance(), PaidOn: inv.PaidOn,
 		Payments: make([]paidByResponse, 0, len(s.Payments)), ReceiptTo: s.Customer.SendTo,
 		History: make([]historyResponse, 0, len(s.History)),
 	}

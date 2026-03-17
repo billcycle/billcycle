@@ -22,7 +22,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/billcycle/billcycle/apierr"
@@ -68,7 +67,6 @@ type Invoices interface {
 	Owed(ctx context.Context, customers []uint64) (map[uint64][]invoices.Owed, error)
 	ByIDs(ctx context.Context, ids []uint64) ([]invoices.Listed, error)
 	Today() string
-	Zone() *time.Location
 }
 
 // Payments are the payments (payments.Service).
@@ -102,8 +100,7 @@ type Customer struct {
 // whose invoices those found all are, when they are all of theirs; and, when
 // nothing is found, Suggestion, the customer whose name is nearest what was
 // typed, or nil. Today is the business's day, which each invoice's standing
-// is worked out on, and Zone where the business is, which the day each was
-// paid is told in.
+// is worked out on.
 type Results struct {
 	Customers      []Customer
 	CustomersTotal int64
@@ -114,7 +111,6 @@ type Results struct {
 	PaymentsTotal  int64
 	Suggestion     *models.Customer
 	Today          string
-	Zone           *time.Location
 }
 
 // Search finds text among the customers, the invoices and the payments.
@@ -127,7 +123,6 @@ func (s *Service) Search(ctx context.Context, text string) (Results, error) {
 	}
 	out := Results{
 		Customers: []Customer{}, Invoices: []invoices.Listed{}, Payments: []payments.Hit{}, Today: s.invoices.Today(),
-		Zone: s.invoices.Zone(),
 	}
 	if text == "" {
 		return out, nil
@@ -187,12 +182,10 @@ type Opened struct {
 }
 
 // Lately is what the records opened lately are now, in the order they were
-// asked about, with the business's day for the invoices' standings and where
-// it is for the days they were paid.
+// asked about, with the business's day for the invoices' standings.
 type Lately struct {
 	Items []Opened
 	Today string
-	Zone  *time.Location
 }
 
 // ref is a reference to a record opened lately, read: key is a customer's
@@ -270,7 +263,7 @@ func (s *Service) Opened(ctx context.Context, refs []string) (Lately, error) {
 	for i := range paid {
 		byNumber[paid[i].Payment.Number] = &paid[i]
 	}
-	out := Lately{Items: []Opened{}, Today: s.invoices.Today(), Zone: s.invoices.Zone()}
+	out := Lately{Items: []Opened{}, Today: s.invoices.Today()}
 	var seen []ref
 	for _, r := range read {
 		if slices.Contains(seen, r) {

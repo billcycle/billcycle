@@ -140,6 +140,8 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		{"record: the payment", testsupport.Fault{Op: testsupport.Create, Table: "payments"}, record, "record the payment"},
 		{"record: what it paid", testsupport.Fault{Op: testsupport.Create, Table: "payment_allocations"}, record,
 			"record what the payment paid"},
+		{"record: the day it was paid", testsupport.Fault{Op: testsupport.Row, Table: "payment_allocations"}, record,
+			"find the day INV-2026-0900 was paid"},
 		{"record: the invoice", testsupport.Fault{Op: testsupport.Update, Table: "invoices"}, record, "mark INV-2026-0900 paid"},
 		{"record: the trail", testsupport.Fault{Op: testsupport.Create, Table: "activity"}, record, "record payments.recorded"},
 		{"record: reading back the payment", q("payments", 0), record, "read back the payment"},

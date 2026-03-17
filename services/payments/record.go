@@ -273,7 +273,11 @@ func pay(ctx context.Context, tx *gorm.DB, p models.Payment, invs []models.Invoi
 		changes := map[string]any{"amount_paid": inv.AmountPaid + share.Amount, "updated_at": now}
 		full := inv.AmountPaid+share.Amount == inv.Total
 		if full {
-			changes["status"], changes["paid_at"] = models.InvoicePaid, now
+			day, err := paidInFullOn(ctx, tx, inv)
+			if err != nil {
+				return nil, err
+			}
+			changes["status"], changes["paid_on"] = models.InvoicePaid, day
 		}
 		if err := tx.WithContext(ctx).Model(&models.Invoice{}).Where("id = ?", inv.ID).Updates(changes).Error; err != nil {
 			return nil, fmt.Errorf("mark %s paid: %w", *inv.Number, err)
@@ -281,6 +285,23 @@ func pay(ctx context.Context, tx *gorm.DB, p models.Payment, invs []models.Invoi
 		out = append(out, map[string]any{"number": *inv.Number, "amount": share.Amount, "paid": full})
 	}
 	return out, nil
+}
+
+// paidInFullOn is the day the last of inv's money came in, through tx: the
+// latest day any payment towards it was received, the one just recorded
+// among them. That is not always the one just recorded: a check that came
+// before another already recorded, but was entered after it, left the
+// invoice owing nothing only once the other had come in too.
+func paidInFullOn(ctx context.Context, tx *gorm.DB, inv models.Invoice) (string, error) {
+	var day string
+	err := tx.WithContext(ctx).Model(&models.PaymentAllocation{}).
+		Joins("JOIN payments ON payments.id = payment_allocations.payment_id").
+		Where("payment_allocations.invoice_id = ? AND payments.status IN ?", inv.ID, collected).
+		Select("MAX(payments.received_on)").Scan(&day).Error
+	if err != nil {
+		return "", fmt.Errorf("find the day %s was paid: %w", *inv.Number, err)
+	}
+	return day, nil
 }
 
 // invalid is a refusal of the field named, which the page shows under it.

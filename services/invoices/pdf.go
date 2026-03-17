@@ -17,7 +17,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"gorm.io/gorm"
 
@@ -96,16 +95,7 @@ func (s *Service) drawn(ctx context.Context, tx *gorm.DB, inv models.Invoice) (*
 func (s *Service) draw(inv models.Invoice, lines []models.InvoiceLine, taxes []models.InvoiceTax) (*documents.File, error) {
 	st := s.settings.Current().Invoicing
 	return s.sending.Documents.Invoice(
-		documents.Invoice{Invoice: inv, Lines: lines, Taxes: taxes, Standing: inv.Standing(s.Today()), PaidOn: s.paidOn(inv)},
+		documents.Invoice{Invoice: inv, Lines: lines, Taxes: taxes, Standing: inv.Standing(s.Today()), PaidOn: inv.PaidOn},
 		documents.Options{Paper: st.PaperSize, Stamps: st.Stamps, Name: st.PDFName},
 	)
-}
-
-// paidOn is the day inv was paid in full, where the business is, as
-// 2006-01-02; "" while anything is owed on it.
-func (s *Service) paidOn(inv models.Invoice) string {
-	if inv.Status != models.InvoicePaid || inv.PaidAt == nil {
-		return ""
-	}
-	return inv.PaidAt.In(s.zone()).Format(time.DateOnly)
 }

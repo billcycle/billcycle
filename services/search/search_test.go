@@ -98,8 +98,6 @@ func (b *bills) ByIDs(_ context.Context, ids []uint64) ([]invoices.Listed, error
 
 func (b *bills) Today() string { return "2026-12-08" }
 
-func (b *bills) Zone() *time.Location { return time.UTC }
-
 // paid stands in for the payment service.
 type paid struct {
 	hits    payments.Hits
@@ -178,9 +176,8 @@ func TestSearch(t *testing.T) {
 		if len(r.Payments) != 1 || r.PaymentsTotal != 4 || r.Payments[0].Payment.Number != "PAY-2026-0414" {
 			t.Errorf("payments = %+v of %d, want the check of 4", r.Payments, r.PaymentsTotal)
 		}
-		if r.Suggestion != nil || r.Today != "2026-12-08" || r.Zone != time.UTC {
-			t.Errorf("suggestion %v on %s in %v, want none, on the business's day where it is", r.Suggestion, r.Today,
-				r.Zone)
+		if r.Suggestion != nil || r.Today != "2026-12-08" {
+			t.Errorf("suggestion %v on %s, want none, on the business's day", r.Suggestion, r.Today)
 		}
 		if want := []string{"find harbor"}; !slices.Equal(c.asked, want) || !slices.Equal(b.asked, want) ||
 			!slices.Equal(p.asked, want) {
@@ -293,8 +290,8 @@ func TestOpened(t *testing.T) {
 			}
 		}
 		want := []string{"Portal integration", "harbor-pine-dental", "PAY-2026-0414", "pine-harbor-supply", "Workstations"}
-		if !slices.Equal(got, want) || l.Today != "2026-12-08" || l.Zone != time.UTC {
-			t.Errorf("Opened = %q on %s in %v, want %q", got, l.Today, l.Zone, want)
+		if !slices.Equal(got, want) || l.Today != "2026-12-08" {
+			t.Errorf("Opened = %q on %s, want %q", got, l.Today, want)
 		}
 		if owed := l.Items[1].Customer.Owed; len(owed) != 1 || owed[0].Total != 1 {
 			t.Errorf("Harbor owes %v, want what the invoices say", owed)

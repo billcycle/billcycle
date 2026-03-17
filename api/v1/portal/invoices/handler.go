@@ -21,8 +21,6 @@
 package invoices
 
 import (
-	"time"
-
 	"github.com/billcycle/billcycle/api/v1/sheet"
 	invsvc "github.com/billcycle/billcycle/services/invoices"
 )
@@ -60,9 +58,11 @@ type paidResponse struct {
 	Amount     int64  `json:"amount"`
 }
 
-func newInvoiceResponse(p *invsvc.PortalInvoice, today string, zone *time.Location) invoiceResponse {
+// newInvoiceResponse is p as its customer is shown it on today, the
+// business's day, with the payments towards it whose money came in.
+func newInvoiceResponse(p *invsvc.PortalInvoice, today string) invoiceResponse {
 	out := invoiceResponse{
-		Invoice: sheet.NewInvoice(&p.Opened, today, zone), SentOn: p.SentOn,
+		Invoice: sheet.NewInvoice(&p.Opened, today), SentOn: p.SentOn,
 		Payments: make([]paidResponse, 0, len(p.Payments)),
 	}
 	for _, x := range p.Payments {
