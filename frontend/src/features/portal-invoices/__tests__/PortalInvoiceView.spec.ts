@@ -8,7 +8,7 @@ import { owing } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import { openedInvoice } from "@/features/invoices/__tests__/invoices";
 import InvoiceSheet from "@/features/invoices/components/InvoiceSheet.vue";
-import type { PortalInvoice } from "@/features/portal-invoices/api";
+import type { PaidToward, PortalInvoice } from "@/features/portal-invoices/api";
 import PortalInvoiceView from "@/features/portal-invoices/PortalInvoiceView.vue";
 import { usePortalAccountStore } from "@/stores/portalAccount";
 import { useTitleStore } from "@/stores/title";
@@ -34,8 +34,33 @@ const Page = { template: "<p>page</p>" };
 const website = (more: Partial<PortalInvoice> = {}): PortalInvoice => ({
   ...openedInvoice(),
   sent_on: "2026-12-07",
+  payments: [],
   ...more,
 });
+
+// paidBy is a payment towards the invoice, numbered n, received on day, by method, of which amount went to it.
+const paidBy = (n: number, day: string, method: string, reference: string, amount: number): PaidToward => ({
+  number: `PAY-2026-0${n}`,
+  receipt: `RCT-2026-0${n}`,
+  received_on: day,
+  method,
+  reference,
+  amount,
+});
+
+// paidInFull is the invoice paid in full on Dec 6 by the payments given.
+const paidInFull = (...payments: PaidToward[]) =>
+  website({ status: "paid", amount_paid: 103869, balance: 0, paid_on: "2026-12-06", payments });
+
+// facts are the lines the box lists beside its figure, each a label and a value.
+const facts = () =>
+  box()
+    .findAll(".bc-row-line")
+    .map((l) => l.findAll("span").map((s) => s.text()));
+const buttons = () =>
+  box()
+    .findAll(".d-grid a")
+    .map((a) => [a.text(), a.attributes("href"), a.classes().includes("btn-primary")]);
 
 // The customer owes it and the overview's second invoice, as the frame was told.
 const open2 = {
@@ -174,6 +199,67 @@ describe("an invoice in the portal", () => {
     wrapper!.unmount();
     await open({ [`GET ${INVOICE}`]: website({ status: "paid", amount_paid: 103869, balance: 0, paid_on: "" }) });
     expect(box().get("p").text()).toBe("");
+  });
+
+  it("lists nothing beside the figure while nothing has paid it, and offers its PDF alone", async () => {
+    await open({ [`GET ${INVOICE}`]: website() });
+    expect(box().find(".col-md-5").exists()).toBe(false);
+    expect(buttons()).toEqual([["Download PDF", "/api/v1/portal/invoices/INV-2026-0004/pdf?download=1", false]]);
+  });
+
+  it("says how one payment paid it in full, with its receipt, which Download receipt saves first", async () => {
+    await open({ [`GET ${INVOICE}`]: paidInFull(paidBy(412, "2026-12-06", "check", "2901", 103869)) });
+    expect(box().get("p").text()).toBe("December 6, 2026, by check");
+    expect(facts()).toEqual([
+      ["Paid with", "Check 2901"],
+      ["Receipt", "RCT-2026-0412"],
+    ]);
+    expect(box().get(".col-md-5").classes()).toEqual(expect.arrayContaining(["order-2", "order-md-1"]));
+    expect(buttons()).toEqual([
+      ["Download receipt", "/api/v1/portal/payments/PAY-2026-0412/receipt?download=1", true],
+      ["Download PDF", "/api/v1/portal/invoices/INV-2026-0004/pdf?download=1", false],
+    ]);
+  });
+
+  it("says each way one payment can have paid it, and the day alone for a way it does not name", async () => {
+    for (const [method, reference, line, how] of [
+      ["transfer", "", "December 6, 2026, by bank transfer", "Bank transfer"],
+      ["cash", "", "December 6, 2026, in cash", "Cash"],
+      ["other", "Venmo", "December 6, 2026", "Venmo"],
+    ] as const) {
+      await open({ [`GET ${INVOICE}`]: paidInFull(paidBy(412, "2026-12-06", method, reference, 103869)) });
+      expect(box().get("p").text()).toBe(line);
+      expect(facts()[0]).toEqual(["Paid with", how]);
+      wrapper!.unmount();
+    }
+    wrapper = null;
+  });
+
+  it("lists each payment that paid it, when several did, with how much of each went here", async () => {
+    await open({
+      [`GET ${INVOICE}`]: paidInFull(
+        paidBy(398, "2026-12-03", "check", "2901", 50000),
+        paidBy(412, "2026-12-06", "transfer", "", 53869),
+      ),
+    });
+    expect(box().get("p").text()).toBe("December 6, 2026");
+    expect(facts()).toEqual([
+      ["Paid Dec 3, Check 2901", "$500.00"],
+      ["Paid Dec 6, Bank transfer", "$538.69"],
+    ]);
+    expect(buttons().map(([text]) => text)).toEqual(["Download PDF"]);
+  });
+
+  it("lists each payment so far of one part paid", async () => {
+    await open({
+      [`GET ${INVOICE}`]: website({
+        amount_paid: 50000,
+        balance: 53869,
+        payments: [paidBy(398, "2026-12-03", "check", "2901", 50000)],
+      }),
+    });
+    expect(facts()).toEqual([["Paid Dec 3, Check 2901", "$500.00"]]);
+    expect(buttons().map(([text]) => text)).toEqual(["Download PDF"]);
   });
 
   it("says what is left to pay of each other invoice open", async () => {

@@ -54,6 +54,7 @@ async function open(at: string, me: PortalSession | null = dana): Promise<Router
           { path: "", name: "portal-home", component: Page },
           { path: "invoices", name: "portal-invoices", component: Page },
           { path: "invoices/:number", name: "portal-invoice", component: Page },
+          { path: "payments", name: "portal-payments", component: Page },
           { path: "account", name: "portal-account", component: Page },
           { path: "signing-in", name: "portal-security", component: Page },
           { path: "emails", name: "portal-emails", component: Page },
@@ -103,18 +104,30 @@ describe("the portal's frame", () => {
     expect(invoices!.attributes("aria-current")).toBe("page");
   });
 
+  it("has Payments after Invoices, which marks itself while open", async () => {
+    const router = await open("/");
+    const payments = wrapper!.findAll('nav[aria-label="Your account"] a')[2]!;
+    expect(payments.text()).toBe("Payments");
+    expect(payments.attributes("href")).toBe("/payments");
+    expect(payments.find(".bi-clock-history").exists()).toBe(true);
+    expect(payments.attributes("aria-current")).toBeUndefined();
+    await router.push("/payments");
+    expect(payments.attributes("aria-current")).toBe("page");
+  });
+
   it("has the account's own places under a rule, and in the account menu before Sign out", async () => {
     const router = await open("/");
     const nav = wrapper!.get('nav[aria-label="Your account"]');
     expect(nav.findAll("a, hr").map((e) => (e.element.tagName === "HR" ? "—" : e.text()))).toEqual([
       "Overview",
       "Invoices22 to pay",
+      "Payments",
       "—",
       "Company details",
       "Signing in",
       "Emails",
     ]);
-    const [account, security, emails] = nav.findAll("a").slice(2);
+    const [account, security, emails] = nav.findAll("a").slice(3);
     expect(account!.attributes("href")).toBe("/account");
     expect(account!.find(".bi-building").exists()).toBe(true);
     expect(security!.attributes("href")).toBe("/signing-in");

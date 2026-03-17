@@ -324,6 +324,7 @@ export const en = {
     nav: "Your account",
     overview: "Overview",
     invoices: "Invoices",
+    payments: "Payments",
     account: "Company details",
     security: "Signing in",
     emails: "Emails",
@@ -376,6 +377,12 @@ export const en = {
     toPay: "To pay",
     allInvoices: "All invoices",
     noneToPay: "No invoices to pay.",
+    // The last three payments, each with the day and how it came: "Dec 1, 2026 · Check 2901", and its receipt, heard
+    // with its number.
+    recentPayments: "Recent payments",
+    allPayments: "All payments",
+    paidHow: "{day} · {how}",
+    receipt: "Receipt",
   },
   // Every invoice the customer has had: the ones to pay, the soonest due first, and a statement of the account.
   portalInvoices: {
@@ -389,6 +396,30 @@ export const en = {
     // "2 invoices · $4,294.80"
     count: "{n} invoices · {amount} | {n} invoice · {amount} | {n} invoices · {amount}",
     noMatch: "No invoice to pay matches “{query}”.",
+  },
+  // Every payment the customer has made, with its receipt, and what they paid this year.
+  portalPayments: {
+    title: "Payments",
+    sub: "What you have paid, and the receipt for each.",
+    // The figure: what they paid this year, card fees in, and in how many payments: "12 payments".
+    paidThisYear: "Paid this year",
+    count: "{n} payments | {n} payment | {n} payments",
+    list: "Payments",
+    listSub: "Newest first, each with its receipt.",
+    statement: "Statement",
+    // The list's columns, the last a link that saves the receipt, heard with its number: "Receipt RCT-2026-0398".
+    date: "Date",
+    receipt: "Receipt",
+    paidWith: "Paid with",
+    amount: "Amount",
+    download: "Download",
+    // Under the receipt's number, the invoices it paid: "for INV-2026-0407".
+    forInvoices: "for {numbers}",
+    // Under how a check, a transfer or cash came, which staff recorded: "Recorded by Fjord Works".
+    recordedBy: "Recorded by {business}",
+    // Under what was paid in all, the card fee in it: "with $28.50 card fee".
+    withFee: "with {fee} card fee",
+    none: "No payments yet. Each one you make shows here, with its receipt.",
   },
   // One invoice as the customer sees it: what is owed and by when, the invoice as it was sent, and the others open.
   portalInvoice: {
@@ -411,6 +442,18 @@ export const en = {
     due: "Due {day}, {when}",
     wasDue: "Was due {day}, {n} days ago | Was due {day}, {n} day ago | Was due {day}, {n} days ago",
     pdf: "Download PDF",
+    // Paid in full by one payment, under the day it was paid, how: "December 1, 2026, by check"; a way not named here
+    // leaves the day alone. Beside it, how it was paid and the receipt, which the button saves.
+    paidBy: {
+      check: "{day}, by check",
+      transfer: "{day}, by bank transfer",
+      cash: "{day}, in cash",
+    },
+    paidWith: "Paid with",
+    receipt: "Receipt",
+    downloadReceipt: "Download receipt",
+    // Each payment so far, when more than one paid it or some is left: "Paid Nov 20, Check 2901".
+    paidOn: "Paid {day}, {how}",
     alsoOpen: "Also open",
     // "Patient portal integration, November · due Jan 2, 2027"
     alsoDue: "{title} · due {day}",

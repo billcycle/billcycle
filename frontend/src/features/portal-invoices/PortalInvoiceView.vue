@@ -12,7 +12,9 @@ import { usePageTitle } from "@/composables/usePageTitle";
 import InvoiceSheet from "@/features/invoices/components/InvoiceSheet.vue";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
 import { stamped } from "@/features/invoices/paid";
+import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import { getInvoice, invoicePDF } from "@/features/portal-invoices/api";
+import { receiptPDF } from "@/features/portal-payments/api";
 import { usePortalAccountStore } from "@/stores/portalAccount";
 import { calendarDay, dayAndYear, daysApart, fromToday, longDay } from "@/utils/dates";
 
@@ -22,13 +24,17 @@ import { calendarDay, dayAndYear, daysApart, fromToday, longDay } from "@/utils/
 // other invoices open, each opening its own page.
 //
 // Once payments have paid some of it, it is badged Part paid beside where it stands, and the box says what is left,
-// how much of what it came to is paid, with a bar of it, and when it is due. Paid in full, the box says what it came to
-// and the day it was paid.
+// how much of what it came to is paid, with a bar of it, and when it is due, and lists each payment so far: the day,
+// how, and how much of it went here. Paid in full, the box says what it came to and the day it was paid; by one
+// payment, as the drawing has it, how it was paid and its receipt too, with Download receipt first, and by several,
+// each payment as part paid lists them, their receipts being on Payments.
 //
-// What waits on later work is left out: Pay, what paying by each way would come to, each payment so far and the
-// smallest part payment, the receipt, autopay's line, Pay both, and the late fee's lines and the next one's warning. An invoice the customer does not have (a void one is no longer theirs to
-// see) is the not-found page, at the address asked for.
-const { t } = useI18n();
+// What waits on later work is left out: Pay, what paying by each way would come to, the smallest part payment, a card
+// payment's fee and what was charged in all, autopay's line, Pay both, and the late fee's lines and the next one's
+// warning. An invoice the customer does not have (a void one is no longer theirs to see) is the not-found page, at the
+// address asked for.
+const { t, te } = useI18n();
+const payWords = usePaymentWords();
 const route = useRoute();
 const router = useRouter();
 const account = usePortalAccountStore();
@@ -92,10 +98,36 @@ const sub = computed(() => {
   return i.title ? t("portalInvoice.sub", { title: i.title, day }) : t("portalInvoice.subUntitled", { day });
 });
 
+// The one payment that paid it in full, which the box tells as the drawing does; none while it is owed, or was paid by
+// several.
+const single = computed(() => (paid.value && inv.value?.payments.length === 1 ? inv.value.payments[0]! : null));
+
+// What the box lists beside the figure: how the one payment that paid it came, and its receipt; or each payment so far,
+// by its day and how, with how much of it went here.
+const facts = computed((): [string, string][] => {
+  const i = inv.value!;
+  const one = single.value;
+  if (one) {
+    return [
+      [t("portalInvoice.paidWith"), payWords.method(one.method, one.reference)],
+      [t("portalInvoice.receipt"), one.receipt],
+    ];
+  }
+  return i.payments.map((p) => [
+    t("portalInvoice.paidOn", { day: calendarDay(p.received_on), how: payWords.method(p.method, p.reference) }),
+    amount(p.amount, i.currency),
+  ]);
+});
+
 const line = computed(() => {
   const i = inv.value!;
   if (paid.value) {
-    return i.paid_on ? longDay(i.paid_on) : "";
+    if (!i.paid_on) {
+      return "";
+    }
+    const day = longDay(i.paid_on);
+    const how = single.value ? `portalInvoice.paidBy.${single.value.method}` : "";
+    return how && te(how) ? t(how, { day }) : day;
   }
   const day = longDay(i.due_on);
   if (part.value) {
@@ -160,8 +192,20 @@ const amount = (minor: number, currency: string): string => words.amount(minor, 
                 {{ line }}
               </p>
             </div>
-            <div class="col-md-3 ms-auto">
+            <div v-if="facts.length > 0" class="col-md-5 order-2 order-md-1">
+              <div v-for="[what, value] in facts" :key="what" class="bc-row-line">
+                <span class="text-body-secondary">{{ what }}</span><span class="text-end">{{ value }}</span>
+              </div>
+            </div>
+            <div class="col-md-3 ms-auto order-1 order-md-2">
               <div class="d-grid gap-2">
+                <a
+                  v-if="single"
+                  :href="receiptPDF(single.number)"
+                  class="btn btn-primary d-inline-flex align-items-center justify-content-center gap-2"
+                >
+                  <i class="bi bi-download" aria-hidden="true"></i>{{ t("portalInvoice.downloadReceipt") }}
+                </a>
                 <a
                   :href="invoicePDF(inv.number)"
                   class="btn btn-outline-secondary d-inline-flex align-items-center justify-content-center gap-2"

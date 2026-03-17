@@ -5,10 +5,24 @@
 import { apiURL, call } from "@/api/http";
 import type { Opened } from "@/features/links/api";
 
+// PaidToward is a payment towards an invoice as the customer it came from sees it (paidResponse): its number, which
+// opens its receipt, and the receipt's; the day it came in, as YYYY-MM-DD; how it came, with what staff wrote with it;
+// and how much of it went to the invoice, in minor units of the invoice's currency.
+export interface PaidToward {
+  number: string;
+  receipt: string;
+  received_on: string;
+  method: string;
+  reference: string;
+  amount: number;
+}
+
 // PortalInvoice is one of the customer's invoices as the portal shows it (invoiceResponse): what its link shows, what
-// the sheet prints as it was sent and where it stands on today, the business's day, and the day it was sent.
+// the sheet prints as it was sent and where it stands on today, the business's day, the day it was sent, and the
+// payments whose money came in towards it, the first first.
 export interface PortalInvoice extends Opened {
   sent_on: string;
+  payments: PaidToward[];
 }
 
 const invoicePath = (number: string): string => `/portal/invoices/${encodeURIComponent(number)}`;

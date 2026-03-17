@@ -169,6 +169,9 @@ function signOut(): void {
               ><span class="visually-hidden">{{ t("portal.toPay", { n: toPay }) }}</span></span
             >
           </RouterLink>
+          <RouterLink :to="{ name: 'portal-payments' }">
+            <i class="bi bi-clock-history" aria-hidden="true"></i><span>{{ t("portal.payments") }}</span>
+          </RouterLink>
           <hr />
           <RouterLink :to="{ name: 'portal-account' }">
             <i class="bi bi-building" aria-hidden="true"></i><span>{{ t("portal.account") }}</span>

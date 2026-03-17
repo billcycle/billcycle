@@ -111,6 +111,7 @@ release notes from pull request labels, not here.
 * [ENHANCEMENT] Search finds payments too, by number, amount, check number or bank reference, or by the invoice they paid: the three latest, with a line to the rest on Payments, and the payments opened lately with nothing typed. An invoice it finds says what is left to pay of it, or the day it was paid. Payments' own search finds a payment by the invoice it paid as well.
 * [FEATURE] Each payment has a receipt, numbered as the payment with RCT for PAY (RCT-2026-0415), drawn as a PDF: who paid and how, each invoice it went to with what it paid and what was left, and what was paid in all. It opens from the payment's page and the customer's Payments tab, and a paid invoice offers to download it.
 * [FEATURE] Recording a payment emails its receipt, unless turned off, to every address the customer's invoices go to, with its PDF when Settings › Invoices & quotes attaches PDFs. Its link opens the receipt without signing in for 90 days, and the payment's page says where it went, or why it did not, with Fix it.
+* [FEATURE] The portal's Payments lists every payment a customer made, the newest first, with the invoices each paid, how it came and its receipt to open or save, under what they paid this year. The overview shows their last three payments, and an invoice paid in full says how it was paid, with Download receipt; one part paid lists each payment so far.
 
 ## 0.1.0 / 2026-12-07
 
