@@ -122,6 +122,7 @@ func TestAStatementTheDatabaseFails(t *testing.T) {
 		{testsupport.Fault{Op: testsupport.Query, Table: "invoices"}, "read the customer's invoices"},
 		{testsupport.Fault{Op: testsupport.Query, Table: "invoice_lines"}, "read the invoice's lines"},
 		{testsupport.Fault{Op: testsupport.Query, Table: "payments"}, "read the customer's payments"},
+		{testsupport.Fault{Op: testsupport.Row, Table: "refunds"}, "read the customer's refunds"},
 	} {
 		t.Run(c.says, func(t *testing.T) {
 			w := newWorld(t)

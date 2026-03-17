@@ -72,6 +72,21 @@ func (r paymentRequest) input() paysvc.Input {
 	return in
 }
 
+// refundRequest is money to give back from a payment, as its window asks:
+// how much, in minor units of the payment's currency; why, one of the
+// reasons the window offers, with what staff write; and the invoice it was
+// asked for from, when it was, which it comes off first.
+type refundRequest struct {
+	Amount  int64  `json:"amount"`
+	Reason  string `json:"reason"`
+	Note    string `json:"note"`
+	Invoice string `json:"invoice"`
+}
+
+func (r refundRequest) input() paysvc.RefundInput {
+	return paysvc.RefundInput{Amount: r.Amount, Reason: r.Reason, Note: r.Note, Invoice: r.Invoice}
+}
+
 // customerResponse is who a payment came from, by the slug their page is at.
 type customerResponse struct {
 	Slug string `json:"slug"`
@@ -133,14 +148,32 @@ type sumResponse struct {
 }
 
 // paymentResponse is a payment as its page shows it: as the list has it,
-// with when it was recorded, what it paid, its trail, the latest first, and
-// the emails that carried its receipt, the first first.
+// with when it was recorded, what it paid, what went back of it, the first
+// first, and how much more can, its trail, the latest first, and the emails
+// that carried its receipt, the first first. Refundable is nothing for a
+// payment none of whose money can go back: one still clearing, one that
+// failed, and one all of which went back already.
 type paymentResponse struct {
 	listedResponse
 	CreatedAt     time.Time              `json:"created_at"`
 	Paid          []paidResponse         `json:"paid"`
+	Refunds       []refundResponse       `json:"refunds"`
+	Refundable    int64                  `json:"refundable"`
 	Trail         []trailResponse        `json:"trail"`
 	ReceiptEmails []receiptEmailResponse `json:"receipt_emails"`
+}
+
+// refundResponse is money given back from a payment: how much, in minor
+// units of the payment's currency, why, with what staff wrote, the day it
+// went back and who gave it, by name, and how much came off each invoice,
+// in the order it came off them.
+type refundResponse struct {
+	Amount     int64          `json:"amount"`
+	Reason     string         `json:"reason"`
+	Note       string         `json:"note"`
+	RefundedOn string         `json:"refunded_on"`
+	RefundedBy string         `json:"refunded_by"`
+	Invoices   []paidResponse `json:"invoices"`
 }
 
 // receiptEmailResponse is one email that carried a payment's receipt, as the
@@ -180,7 +213,7 @@ type trailResponse struct {
 func newPaymentResponse(f *paysvc.Found) paymentResponse {
 	out := paymentResponse{
 		listedResponse: newListedResponse(&f.Payment, &f.Customer), CreatedAt: f.Payment.CreatedAt.UTC(),
-		Paid: make([]paidResponse, 0, len(f.Paid)), Trail: make([]trailResponse, 0, len(f.Trail)),
+		Refunds: make([]refundResponse, 0, len(f.Refunds)), Trail: make([]trailResponse, 0, len(f.Trail)),
 		ReceiptEmails: make([]receiptEmailResponse, 0, len(f.Emails)),
 	}
 	for _, e := range f.Emails {
@@ -196,12 +229,15 @@ func newPaymentResponse(f *paysvc.Found) paymentResponse {
 		}
 		out.ReceiptEmails = append(out.ReceiptEmails, r)
 	}
-	for _, p := range f.Paid {
-		number := ""
-		if p.Invoice.Number != nil {
-			number = *p.Invoice.Number
-		}
-		out.Paid = append(out.Paid, paidResponse{Number: number, Title: p.Invoice.Title, Amount: p.Amount})
+	out.Paid = newPaidResponses(f.Paid)
+	for _, g := range f.Refunds {
+		out.Refunds = append(out.Refunds, refundResponse{
+			Amount: g.Refund.Amount, Reason: g.Refund.Reason, Note: g.Refund.Note, RefundedOn: g.Refund.RefundedOn,
+			RefundedBy: g.Refund.RefundedBy, Invoices: newPaidResponses(g.Off),
+		})
+	}
+	if s := f.Payment.Status; s == models.PaymentSucceeded || s == models.PaymentPartRefunded {
+		out.Refundable = f.Payment.Amount - f.Refunded()
 	}
 	for _, a := range f.Trail {
 		// The details are written as a JSON object (services/audit), and
@@ -215,6 +251,20 @@ func newPaymentResponse(f *paysvc.Found) paymentResponse {
 			OccurredAt: a.OccurredAt.UTC(), ActorKind: a.ActorKind, ActorName: a.ActorName, Action: a.Action,
 			Details: details,
 		})
+	}
+	return out
+}
+
+// newPaidResponses is how much went to each invoice, or came off it, in
+// order; every invoice a payment paid has its number, as it was sent.
+func newPaidResponses(in []paysvc.Paid) []paidResponse {
+	out := make([]paidResponse, 0, len(in))
+	for _, p := range in {
+		number := ""
+		if p.Invoice.Number != nil {
+			number = *p.Invoice.Number
+		}
+		out = append(out, paidResponse{Number: number, Title: p.Invoice.Title, Amount: p.Amount})
 	}
 	return out
 }

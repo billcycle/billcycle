@@ -2566,6 +2566,7 @@ export const en = {
       // A payment, by its number and whom it came from, as they are now.
       payments: {
         recorded: "recorded payment {number} from {customer}",
+        refunded: "refunded payment {number} to {customer}",
       },
       // A product is named as it is now, and called a product where its name alone could read as something else:
       // "added the product IT support".

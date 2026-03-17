@@ -169,6 +169,28 @@ func TestStatementLines(t *testing.T) {
 	}
 }
 
+// Money given back from a payment is the payment taken back: under Payments,
+// below zero, raising the balance again, and the period's payments are what
+// came in less what went back.
+func TestStatementRefunds(t *testing.T) {
+	st := statement()
+	st.Lines = append(st.Lines,
+		StatementLine{Day: "2026-12-04", Number: "PAY-2026-0412", Amount: -95000, Payment: true,
+			Method: models.MethodCheck, Reference: "3134"},
+		StatementLine{Day: "2026-12-05", Number: "PAY-2026-0412", Amount: 20000, Refund: true},
+	)
+	got := saidOn(statementPages(t, st, stamped))
+	for _, want := range [][]string{
+		{"Dec 4", "Payment, thank you", "Check 3134", "$950.00", "$5,244.80"},
+		{"Dec 5", "Refund of PAY-2026-0412", "-$200.00", "$5,444.80"},
+		{"Invoices and fees", "$6,194.80", "Payments", "-$750.00", "Balance due", "$5,444.80"},
+	} {
+		if !follows(got, want...) {
+			t.Errorf("the statement does not say %q in\n%q", want, got)
+		}
+	}
+}
+
 func TestStatementNumber(t *testing.T) {
 	for name, want := range map[string]string{
 		"Harbor & Pine Dental":     "HP-2026-12",

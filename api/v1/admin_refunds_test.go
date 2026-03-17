@@ -1,0 +1,152 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package v1_test
+
+import (
+	"net/http"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/billcycle/billcycle/models"
+)
+
+// refundedBody is a payment as its page is sent it, with what went back of
+// it and what still can.
+type refundedBody struct {
+	listedPaymentBody
+	Refunds []struct {
+		Amount     int64  `json:"amount"`
+		Reason     string `json:"reason"`
+		Note       string `json:"note"`
+		RefundedOn string `json:"refunded_on"`
+		RefundedBy string `json:"refunded_by"`
+		Invoices   []struct {
+			Number string `json:"number"`
+			Title  string `json:"title"`
+			Amount int64  `json:"amount"`
+		} `json:"invoices"`
+	} `json:"refunds"`
+	Refundable int64 `json:"refundable"`
+}
+
+// Part of Kestrel Law's check is given back from the invoice it paid, which
+// is then due again for that much: the payment's page lists the refund and
+// says what can still go back, and the invoice's history says it went back.
+// The rest going back leaves nothing that can.
+func TestRefundsThroughTheAPI(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	sent := sentDraft(t, a, sam)
+	today := time.Now().UTC().Format(time.DateOnly)
+	number := "PAY-" + today[:4] + "-0001"
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/payments", cookie: sam,
+		body: checkBody(sent.Total, sent.Number, sent.Total)}), http.StatusCreated, "")
+
+	rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/payments/" + number, cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[refundedBody](t, rec); got.Refundable != sent.Total || got.Refunds == nil || len(got.Refunds) != 0 {
+		t.Fatalf("before any refund: %s", rec.Body)
+	}
+
+	rec = a.do(request{method: http.MethodPost, path: "/api/v1/admin/payments/" + number + "/refunds", cookie: sam,
+		body: map[string]any{"amount": 5000, "reason": "customer_asked", "note": "Two hours not worked",
+			"invoice": sent.Number}})
+	expect(t, rec, http.StatusCreated, "")
+	got := decode[refundedBody](t, rec)
+	if got.Status != "part_refunded" || got.Refundable != sent.Total-5000 || len(got.Refunds) != 1 {
+		t.Fatalf("refunded: %s", rec.Body)
+	}
+	r := got.Refunds[0]
+	if r.Amount != 5000 || r.Reason != "customer_asked" || r.Note != "Two hours not worked" || r.RefundedOn != today ||
+		r.RefundedBy != "Sam Ortiz" || len(r.Invoices) != 1 || r.Invoices[0].Number != sent.Number ||
+		r.Invoices[0].Title != "Website redesign" || r.Invoices[0].Amount != 5000 {
+		t.Errorf("the refund: %+v", r)
+	}
+
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/invoices/" + sent.Number, cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	inv := decode[sentBody](t, rec)
+	if inv.Status != "due" || inv.AmountPaid != sent.Total-5000 || inv.Balance != 5000 || inv.PaidOn != "" ||
+		!slices.Equal(historyOf(inv), []string{"payments.refunded", "payments.recorded", "invoices.sent",
+			"invoices.draft_made"}) {
+		t.Fatalf("the invoice due again: %s", rec.Body)
+	}
+
+	rec = a.do(request{method: http.MethodPost, path: "/api/v1/admin/payments/" + number + "/refunds", cookie: sam,
+		body: map[string]any{"amount": sent.Total - 5000, "reason": "billed_by_mistake"}})
+	expect(t, rec, http.StatusCreated, "")
+	if got := decode[refundedBody](t, rec); got.Status != "refunded" || got.Refundable != 0 || len(got.Refunds) != 2 {
+		t.Fatalf("refunded in full: %s", rec.Body)
+	}
+}
+
+// Billing and Admins give money back; a Viewer and Staff may not, and
+// nobody signed in may not; and what the service refuses is refused before
+// anything is written, naming the field.
+func TestWhoRefundsAPayment(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	a.member("kpark", "Kim Park", models.RoleViewer, kimPassword)
+	a.member("lchen", "Lee Chen", models.RoleStaff, leePassword)
+	a.member("pjones", "Pat Jones", models.RoleBilling, patPassword)
+	kim := a.signIn("kpark", kimPassword, computerUA)
+	lee := a.signIn("lchen", leePassword, computerUA)
+	pat := a.signIn("pjones", patPassword, computerUA)
+	sent := sentDraft(t, a, sam)
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/payments", cookie: sam,
+		body: checkBody(1000, sent.Number, 1000)}), http.StatusCreated, "")
+	path := "/api/v1/admin/payments/PAY-" + time.Now().UTC().Format("2006") + "-0001/refunds"
+	give := func(amount int64) map[string]any { return map[string]any{"amount": amount, "reason": "customer_asked"} }
+
+	tests := []struct {
+		name   string
+		cookie any
+		body   any
+		status int
+		code   string
+		field  string
+	}{
+		{"a Viewer", kim, give(100), http.StatusForbidden, "forbidden", ""},
+		{"Staff", lee, give(100), http.StatusForbidden, "forbidden", ""},
+		{"nobody", nil, give(100), http.StatusUnauthorized, "unauthorized", ""},
+		{"a body that is not a refund", pat, "all of it", http.StatusUnprocessableEntity, "validation_failed", ""},
+		{"more than it paid", pat, give(1001), http.StatusUnprocessableEntity, "validation_failed", "amount"},
+		{"no reason", pat, map[string]any{"amount": 100}, http.StatusUnprocessableEntity, "validation_failed", "reason"},
+		{"Billing", pat, give(100), http.StatusCreated, "", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := request{method: http.MethodPost, path: path, body: tt.body}
+			if c, ok := tt.cookie.(*http.Cookie); ok {
+				req.cookie = c
+			}
+			rec := a.do(req)
+			expect(t, rec, tt.status, tt.code)
+			if tt.field != "" {
+				if got := decode[errorBody](t, rec).Details["field"]; got != tt.field {
+					t.Errorf("field %v, want %s", got, tt.field)
+				}
+			}
+		})
+	}
+	if n := a.rows(&models.Refund{}); n != 1 {
+		t.Fatalf("%d refunds, want Pat's alone", n)
+	}
+
+	// A payment nobody has is not found.
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/payments/PAY-1999-0042/refunds", cookie: sam,
+		body: give(100)})
+	expect(t, rec, http.StatusNotFound, "not_found")
+}

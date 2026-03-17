@@ -55,6 +55,19 @@ func (w *world) customerOf(t *testing.T, d *invoices.Draft) *models.Customer {
 	return &c
 }
 
+// refund gives back amount of the payment numbered number, on the clock's
+// day, from the invoices it paid, the last first.
+func (w *world) refund(t *testing.T, number string, amount int64) *payments.Found {
+	t.Helper()
+	svc := payments.New(w.db, w.rules, w.counters, payments.Receipts{},
+		payments.Options{Now: func() time.Time { return w.clock }}, testsupport.Logger())
+	f, err := svc.Refund(t.Context(), sam, number, payments.RefundInput{Amount: amount, Reason: models.RefundCustomerAsked})
+	if err != nil {
+		t.Fatalf("refund: %v", err)
+	}
+	return f
+}
+
 // share is amount of a payment to the invoice numbered n this year.
 func share(n string, amount int64) payments.Apply { return payments.Apply{Number: n, Amount: amount} }
 
@@ -252,6 +265,120 @@ func TestAStatementWithPayments(t *testing.T) {
 		t.Errorf("lines %+v", st.Lines)
 	}
 	if len(st.Open) != 2 || st.Open[0].Owed != november.Total-5000 || st.Open[1].Owed != todays.Total {
+		t.Errorf("open %+v", st.Open)
+	}
+}
+
+// Money given back is owed again: the invoice it came off is open for that
+// much, late if its day has passed, and the balance's history rises again on
+// the day it went back.
+func TestWhereACustomerStandsOnceRefunded(t *testing.T) {
+	w := newWorld(t)
+	harbor := w.customer(t, "Harbor & Pine Dental", "Portland", "ME")
+	w.kept(t, harbor, 1, "2026-10-01", "2026-10-31", 100000)
+	w.pay(t, harbor, "2026-10-15", share("INV-2026-0001", 100000))
+	w.clock = time.Date(2026, 11, 2, 15, 0, 0, 0, time.UTC)
+	w.refund(t, "PAY-2026-0001", 30000)
+	w.clock = now
+
+	a, err := w.svc.Account(t.Context(), *harbor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []invoices.Owed{{Currency: "USD", Total: 30000}}; !reflect.DeepEqual(a.Owed, want) ||
+		!reflect.DeepEqual(a.Late, want) {
+		t.Errorf("owed %+v and late %+v, want %+v", a.Owed, a.Late, want)
+	}
+	if got := openOnes(a.Open); got != "INV-2026-0001 2026-10-31" || a.Overdue != 1 {
+		t.Errorf("open %s, overdue %d", got, a.Overdue)
+	}
+	want := []invoices.Step{
+		{On: "2026-10-01", Balance: 100000},
+		{On: "2026-10-15", Balance: 0},
+		{On: "2026-11-02", Balance: 30000},
+	}
+	if !reflect.DeepEqual(a.History.Steps, want) {
+		t.Errorf("history:\n got %+v\nwant %+v", a.History.Steps, want)
+	}
+}
+
+// An invoice's payments are each what still pays it: what went back of a
+// payment from this invoice comes off its share there, and what went back
+// from another invoice the payment paid comes off nothing here.
+func TestAnInvoicesPaymentsOnceRefunded(t *testing.T) {
+	w := newWorld(t)
+	harbor := w.customer(t, "Harbor & Pine Dental", "Portland", "ME")
+	w.kept(t, harbor, 1, "2026-10-01", "2026-10-31", 100000)
+	w.kept(t, harbor, 2, "2026-11-01", "2026-11-30", 50000)
+	w.pay(t, harbor, "2026-11-15", share("INV-2026-0001", 100000), share("INV-2026-0002", 50000))
+	// The last paid first: all of the second invoice's share, then some of the first's.
+	w.refund(t, "PAY-2026-0001", 60000)
+
+	for _, c := range []struct {
+		number string
+		want   []int64
+	}{
+		{"INV-2026-0001", []int64{90000}},
+		{"INV-2026-0002", []int64{0}},
+	} {
+		got, err := w.svc.Sent(t.Context(), c.number)
+		if err != nil {
+			t.Fatal(err)
+		}
+		shares := make([]int64, len(got.Payments))
+		for i, p := range got.Payments {
+			shares[i] = p.Amount
+			if p.Payment.Status != models.PaymentPartRefunded {
+				t.Errorf("%s: payment %s is %s", c.number, p.Payment.Number, p.Payment.Status)
+			}
+		}
+		if !reflect.DeepEqual(shares, c.want) {
+			t.Errorf("%s: shares %v, want %v", c.number, shares, c.want)
+		}
+		var paid int64
+		for _, s := range shares {
+			paid += s
+		}
+		if paid != got.Invoice.AmountPaid {
+			t.Errorf("%s: the shares come to %d, but it says %d was paid", c.number, paid, got.Invoice.AmountPaid)
+		}
+	}
+}
+
+// A statement lists each refund by the day it went back, after the payments
+// of that day, raising what is owed again; one before it began goes back on
+// the opening balance; and an invoice a refund made due again is open,
+// owing what went back.
+func TestAStatementWithRefunds(t *testing.T) {
+	w := newWorld(t)
+	c := w.account(t)
+	drawn := w.drawing()
+	var sent []models.Invoice
+	if err := w.db.Where("customer_id = ? AND status = ?", c.ID, models.InvoiceDue).Order("id").Find(&sent).Error; err != nil {
+		t.Fatal(err)
+	}
+	october, november, todays := sent[0], sent[1], sent[2]
+	w.pay(t, c, "2026-10-25", share(*october.Number, october.Total))
+	w.clock = time.Date(2026, 10, 28, 15, 0, 0, 0, time.UTC)
+	w.refund(t, "PAY-2026-0001", 1000)
+	w.clock = now
+	w.pay(t, c, today, share(*november.Number, november.Total))
+	w.refund(t, "PAY-2026-0002", 2500)
+
+	if _, err := w.svc.Statement(t.Context(), c.Slug, ""); err != nil {
+		t.Fatal(err)
+	}
+	st := drawn.statements[0]
+	if st.Opening != 1000 {
+		t.Errorf("opening %d, want what went back of October's payment", st.Opening)
+	}
+	if len(st.Lines) != 4 || st.Lines[0].Number != *november.Number || st.Lines[1].Number != *todays.Number ||
+		st.Lines[2].Number != "PAY-2026-0002" || !st.Lines[2].Payment || st.Lines[2].Amount != -november.Total ||
+		st.Lines[3].Number != "PAY-2026-0002" || !st.Lines[3].Refund || st.Lines[3].Payment ||
+		st.Lines[3].Amount != 2500 || st.Lines[3].Day != today {
+		t.Errorf("lines %+v", st.Lines)
+	}
+	if len(st.Open) != 3 || st.Open[0].Owed != 1000 || st.Open[1].Owed != 2500 || st.Open[2].Owed != todays.Total {
 		t.Errorf("open %+v", st.Open)
 	}
 }

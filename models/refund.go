@@ -1,0 +1,68 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package models
+
+import "time"
+
+// Why a refund was given, as the refund window offers them, in that order:
+// the invoice was a mistake, the work was not done, the customer asked, or
+// something else, which the note then says.
+const (
+	RefundBilledByMistake = "billed_by_mistake"
+	RefundNotDelivered    = "not_delivered"
+	RefundCustomerAsked   = "customer_asked"
+	RefundOther           = "other"
+)
+
+// RefundReasons are the reasons a refund is given, in the order they are
+// offered.
+var RefundReasons = []string{RefundBilledByMistake, RefundNotDelivered, RefundCustomerAsked, RefundOther}
+
+// Refund is money given back from a payment: all of what it paid towards
+// invoices, or part. A payment recorded by hand is given back outside
+// BillCycle, by check or by transfer, and the refund is the record that it
+// was, so that what its invoices are owed is right again.
+//
+// What a refund gives back comes off the invoices the payment paid
+// (RefundAllocation), each of which is owed that much again.
+type Refund struct {
+	ID        uint64 `gorm:"column:id;primaryKey;autoIncrement"`
+	PaymentID uint64 `gorm:"column:payment_id;not null;index:idx_refunds_payment_id"`
+	// Amount is in minor units of the payment's currency.
+	Amount int64 `gorm:"column:amount;not null"`
+	// Reason is one of the reasons above, and Note what staff wrote with it.
+	Reason string `gorm:"column:reason;size:32;not null"`
+	Note   string `gorm:"column:note;size:1000;not null"`
+	// RefundedOn is the day it was given back, as YYYY-MM-DD in the
+	// business's time, and RefundedBy who gave it, by name.
+	RefundedOn string    `gorm:"column:refunded_on;size:10;not null;index:idx_refunds_refunded_on"`
+	RefundedBy string    `gorm:"column:refunded_by;size:255;not null"`
+	CreatedAt  time.Time `gorm:"column:created_at;not null"`
+}
+
+// TableName is the refunds table.
+func (Refund) TableName() string { return "refunds" }
+
+// RefundAllocation is how much of a refund came off one invoice. A refund of
+// a payment that paid several invoices has a row for each it came off.
+type RefundAllocation struct {
+	ID        uint64 `gorm:"column:id;primaryKey;autoIncrement"`
+	RefundID  uint64 `gorm:"column:refund_id;not null;index:idx_refund_allocations_refund_id"`
+	InvoiceID uint64 `gorm:"column:invoice_id;not null;index:idx_refund_allocations_invoice_id"`
+	// Amount is in minor units of the payment's currency.
+	Amount int64 `gorm:"column:amount;not null"`
+}
+
+// TableName is the refund_allocations table.
+func (RefundAllocation) TableName() string { return "refund_allocations" }

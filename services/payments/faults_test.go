@@ -117,6 +117,13 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		_, err := w.svc.PortalReceipt(t.Context(), w.named(t, "copperline-logistics"), "PAY-2026-0001")
 		return err
 	}
+	// refund gives back part of the payment each world starts with.
+	refund := func(w *world) error {
+		_, err := w.svc.Refund(t.Context(), sam, "PAY-2026-0001", payments.RefundInput{
+			Amount: 500, Reason: models.RefundCustomerAsked,
+		})
+		return err
+	}
 	// An invoice with no title is what its first line was for, which the
 	// receipt looks for.
 	untitled := func(w *world) error {
@@ -192,6 +199,23 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		{"the portal: the invoices they paid", testsupport.Fault{Op: testsupport.Row, Table: "payment_allocations"}, portal,
 			"find the invoices the payments paid"},
 		{"the portal's receipt: the payment", q("payments", 0), portalReceipt, "find the payment"},
+		{"reading a payment: its refunds", q("refunds", 0), get, "read the payment's refunds"},
+		{"refund: the payment", q("payments", 0), refund, "find the payment"},
+		{"refund: what it paid", q("payment_allocations", 0), refund, "read what the payment paid"},
+		{"refund: what went back", q("refund_allocations", 0), refund, "read what went back of the payment"},
+		{"refund: the invoices", q("invoices", 0), refund, "find the invoices the payment paid"},
+		{"refund: the refund", testsupport.Fault{Op: testsupport.Create, Table: "refunds"}, refund, "record the refund"},
+		{"refund: what it came off", testsupport.Fault{Op: testsupport.Create, Table: "refund_allocations"}, refund,
+			"record what the refund came off"},
+		{"refund: the invoice", testsupport.Fault{Op: testsupport.Update, Table: "invoices"}, refund,
+			"mark INV-2026-0358 owed again"},
+		{"refund: the payment's state", testsupport.Fault{Op: testsupport.Update, Table: "payments"}, refund,
+			"mark PAY-2026-0001 refunded"},
+		{"refund: the customer", q("customers", 0), refund, "find the payment's customer"},
+		{"refund: the trail", testsupport.Fault{Op: testsupport.Create, Table: "activity"}, refund,
+			"record payments.refunded"},
+		{"refund: reading back the payment", q("payments", 1), refund, "read back the payment"},
+		{"refund: reading back its refunds", q("refund_allocations", 1), refund, "read what the refunds came off"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -219,7 +243,8 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 			// and invoice record makes) is not the service's doing.
 			after.invoices, before.invoices = "", ""
 			if after.payments != before.payments || after.shares != before.shares || after.counts != before.counts ||
-				after.activity != before.activity || after.emails != before.emails || after.links != before.links {
+				after.activity != before.activity || after.emails != before.emails || after.links != before.links ||
+				after.refunds != before.refunds {
 				t.Error("a failed statement left something changed")
 			}
 			var paid int64

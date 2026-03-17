@@ -299,6 +299,7 @@ func TestWhereACustomerStandsWhenTheDatabaseFails(t *testing.T) {
 	}{
 		{testsupport.Fault{Op: testsupport.Query, Table: "invoices"}, "find the customer's invoices"},
 		{testsupport.Fault{Op: testsupport.Row, Table: "payment_allocations"}, "find what the customer paid"},
+		{testsupport.Fault{Op: testsupport.Row, Table: "refund_allocations"}, "find what went back to the customer"},
 	} {
 		t.Run(c.says, func(t *testing.T) {
 			w := newWorld(t)

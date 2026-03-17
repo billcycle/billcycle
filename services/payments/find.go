@@ -26,12 +26,14 @@ import (
 )
 
 // Found is a payment as its page shows it: the payment, the customer it came
-// from as they are now, what it paid, what happened to it, the latest first,
-// and the emails that carried its receipt, the first first.
+// from as they are now, what it paid, what went back of it, the first first,
+// what happened to it, the latest first, and the emails that carried its
+// receipt, the first first.
 type Found struct {
 	Payment  models.Payment
 	Customer models.Customer
 	Paid     []Paid
+	Refunds  []Given
 	Trail    []models.Activity
 	Emails   []models.Email
 }
@@ -64,8 +66,8 @@ func (s *Service) numbered(ctx context.Context, number string) (models.Payment, 
 	return p, nil
 }
 
-// with is p with its customer, what it paid, in the order it was shared, and
-// its trail, read through tx.
+// with is p with its customer, what it paid, in the order it was shared, what
+// went back of it, and its trail, read through tx.
 func (s *Service) with(ctx context.Context, tx *gorm.DB, p models.Payment) (*Found, error) {
 	out := &Found{Payment: p}
 	if err := tx.WithContext(ctx).Take(&out.Customer, p.CustomerID).Error; err != nil {
@@ -73,6 +75,9 @@ func (s *Service) with(ctx context.Context, tx *gorm.DB, p models.Payment) (*Fou
 	}
 	var err error
 	if out.Paid, err = paidBy(ctx, tx, p); err != nil {
+		return nil, err
+	}
+	if out.Refunds, err = refundsOf(ctx, tx, p, out.Paid); err != nil {
 		return nil, err
 	}
 	if err := tx.WithContext(ctx).Where("subject_kind = ? AND subject_id = ?", models.SubjectPayment, p.ID).

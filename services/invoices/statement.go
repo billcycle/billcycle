@@ -31,11 +31,11 @@ import (
 // Statement is the account of the customer whose address name is slug, from
 // the day from to today, where the business is, drawn as its PDF: what they
 // owed when it began, each invoice sent to them since, by the day it was
-// issued, and each payment from them, by the day it came in, and what is
-// still open. A void invoice owes nothing and is left out, and one issued
-// after today is not on the account yet. Without a day to start, it starts at
-// the beginning of last month, as the drawing's statement does; it can start
-// no later than today.
+// issued, each payment from them, by the day it came in, and each refund, by
+// the day it went back, and what is still open. A void invoice owes nothing
+// and is left out, and one issued after today is not on the account yet.
+// Without a day to start, it starts at the beginning of last month, as the
+// drawing's statement does; it can start no later than today.
 //
 // An invoice is open until it is paid, owing what is left to pay of it. The
 // statement is drawn from the business and the customer as they are now, on
@@ -97,12 +97,37 @@ func (s *Service) Statement(ctx context.Context, slug, from string) (*documents.
 			Day: p.ReceivedOn, Number: p.Number, Amount: -p.Amount, Payment: true, Method: p.Method, Reference: p.Reference,
 		})
 	}
+	var back []givenBack
+	if err := s.db.WithContext(ctx).Model(&models.Refund{}).
+		Select("refunds.refunded_on, refunds.amount, payments.number").
+		Joins("JOIN payments ON payments.id = refunds.payment_id").
+		Where("payments.customer_id = ?", c.ID).Order("refunds.refunded_on, refunds.id").Scan(&back).Error; err != nil {
+		return nil, fmt.Errorf("read the customer's refunds: %w", err)
+	}
+	for _, r := range back {
+		if r.RefundedOn < from {
+			st.Opening += r.Amount
+			continue
+		}
+		st.Lines = append(st.Lines, documents.StatementLine{
+			Day: r.RefundedOn, Number: r.Number, Amount: r.Amount, Refund: true,
+		})
+	}
 	// By day, and on one day each invoice before the payments, as the
-	// balance rises before it falls.
+	// balance rises before it falls, and money given back after them, as it
+	// went back after it came in.
 	slices.SortStableFunc(st.Lines, func(a, b documents.StatementLine) int {
-		return cmp.Or(cmp.Compare(a.Day, b.Day), cmp.Compare(boolInt(a.Payment), boolInt(b.Payment)))
+		return cmp.Or(cmp.Compare(a.Day, b.Day), cmp.Compare(rank(a), rank(b)))
 	})
 	return s.sending.Documents.Statement(st, documents.Options{Paper: v.Invoicing.PaperSize, Stamps: v.Invoicing.Stamps})
+}
+
+// givenBack is money given back from a payment, as a statement lists it: the
+// day it went back, how much, and the number of the payment it came from.
+type givenBack struct {
+	RefundedOn string
+	Amount     int64
+	Number     string
 }
 
 // paidIn are the states of a payment whose money came in, which lowers what
@@ -110,10 +135,14 @@ func (s *Service) Statement(ctx context.Context, slug, from string) (*documents.
 // back since, which a refund's own line raises again.
 var paidIn = []string{models.PaymentSucceeded, models.PaymentPartRefunded, models.PaymentRefunded}
 
-// boolInt is 1 for true and 0 for false, for sorting by.
-func boolInt(b bool) int {
-	if b {
+// rank is where a line goes among a day's: the invoices, then the payments,
+// then the refunds.
+func rank(l documents.StatementLine) int {
+	switch {
+	case l.Payment:
 		return 1
+	case l.Refund:
+		return 2
 	}
 	return 0
 }

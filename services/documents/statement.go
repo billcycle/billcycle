@@ -52,7 +52,10 @@ type Statement struct {
 // was issued, its number, what it was for, and what it came to; or, when
 // Payment, a payment that lowered it: the day it came in, its number, how it
 // came (Method, one of the models' methods, and Reference, what staff wrote
-// with it), and what it paid, below zero.
+// with it), and what it paid, below zero; or, when Refund, money given back
+// from a payment, which raised it again: the day it went back, the number
+// of the payment it came from, and how much. A refund is a payment taken
+// back, so it is in the Payments column, below zero there.
 type StatementLine struct {
 	Day       string
 	Number    string
@@ -61,6 +64,7 @@ type StatementLine struct {
 	Payment   bool
 	Method    string
 	Reference string
+	Refund    bool
 }
 
 // OpenInvoice is an invoice not paid yet: its number, the day it is due, and
@@ -242,14 +246,17 @@ func (s *statementSheet) lines() lineTable {
 		balance += l.Amount
 		what := column{line(s.w.t("statement.invoice", "number", l.Number), body)}
 		title := l.Title
-		if l.Payment {
+		switch {
+		case l.Payment:
 			what, title = column{line(s.w.t("statement.payment"), body)}, s.w.method(l.Method, l.Reference)
+		case l.Refund:
+			what = column{line(s.w.t("statement.refund", "number", l.Number), body)}
 		}
 		if title != "" {
 			what = append(what, line(title, sub))
 		}
 		charge, payment := money(l.Amount), blank
-		if l.Amount < 0 {
+		if l.Amount < 0 || l.Refund {
 			charge, payment = blank, money(-l.Amount)
 		}
 		rows = append(rows, []column{{line(s.short(l.Day), body)}, what, charge, payment, money(balance)})
@@ -262,7 +269,7 @@ func (s *statementSheet) lines() lineTable {
 func (s *statementSheet) totals() block {
 	var charges, paid int64
 	for _, l := range s.st.Lines {
-		if l.Amount < 0 {
+		if l.Amount < 0 || l.Refund {
 			paid -= l.Amount
 		} else {
 			charges += l.Amount

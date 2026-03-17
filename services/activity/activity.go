@@ -113,6 +113,7 @@ var actions = map[string]string{
 	counters.ActionRaised: AreaSettings,
 
 	payments.ActionRecorded: AreaPayments,
+	payments.ActionRefunded: AreaPayments,
 
 	invoices.ActionDraftMade:    AreaInvoices,
 	invoices.ActionDraftChanged: AreaInvoices,
