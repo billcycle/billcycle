@@ -665,6 +665,48 @@ describe("an entry in words", () => {
       "$450.00 by Bank transfer · To INV-2026-0001",
     ],
     ["a payment that records nothing more", entry(1, "payments.recorded"), "recorded payment  from ", ""],
+    [
+      "money given back from a payment, by how much, the invoices it came off and why",
+      entry(1, "payments.refunded", {
+        customer: harbor,
+        details: {
+          number: "PAY-2026-0001",
+          customer: "Harbor & Pine Dental",
+          amount: 50_000,
+          currency: "USD",
+          reason: "customer_asked",
+          note: "",
+          invoices: [
+            { number: "INV-2026-0004", amount: 20_000, due: true },
+            { number: "INV-2026-0003", amount: 30_000, due: true },
+          ],
+        },
+      }),
+      "refunded payment PAY-2026-0001 to Harbor & Pine Dental",
+      "$500.00 · From INV-2026-0004 and INV-2026-0003 · Why: Customer asked",
+    ],
+    [
+      "money given back for a reason staff wrote, which is said in its place",
+      entry(1, "payments.refunded", {
+        details: {
+          number: "PAY-2026-0002",
+          customer: "Kestrel Law",
+          amount: 4_000,
+          currency: "USD",
+          reason: "other",
+          note: "Booking widget dropped from the project",
+          invoices: [{ number: "INV-2026-0001", amount: 4_000, due: true }],
+        },
+      }),
+      "refunded payment PAY-2026-0002 to Kestrel Law",
+      "$40.00 · From INV-2026-0001 · Why: Booking widget dropped from the project",
+    ],
+    [
+      "a refund that records nothing more",
+      entry(1, "payments.refunded", { details: { reason: "lost" } }),
+      "refunded payment  to ",
+      "",
+    ],
     ["an action with no words yet", entry(1, "invoices.paid"), "did invoices.paid", ""],
     ["an action that is not a name", entry(1, "staff"), "did staff", ""],
   ])("says %s", (_, e, what, detail) => {
@@ -817,9 +859,13 @@ describe("where an entry leads", () => {
     expect(words(["records.read", "documents.write"]).target(about)).toBeNull();
   });
 
-  it("leads a payment recorded to its own page, for somebody who may see customers, and otherwise to its customer", () => {
+  it("leads a payment recorded or refunded to its own page, for somebody who may see customers, and otherwise to its customer", () => {
     const about = entry(1, "payments.recorded", { customer: harbor, details: { number: "PAY-2026-0001" } });
     expect(words().target(about)).toEqual({ name: "admin-payment", params: { number: "PAY-2026-0001" } });
+    expect(words().target({ ...about, action: "payments.refunded" })).toEqual({
+      name: "admin-payment",
+      params: { number: "PAY-2026-0001" },
+    });
     expect(words(["records.read"]).target(about)).toBeNull();
     // An entry that records no number, or where there is no payment page, leads to the customer it came from.
     const customer = { name: "admin-customer", params: { slug: "harbor-pine-dental" } };
@@ -894,6 +940,7 @@ describe("where an entry leads", () => {
 describe("the colour of an entry's dot", () => {
   it("colours a payment recorded green, as it does whatever adds, whatever it paid", () => {
     expect(entryTone(entry(1, "payments.recorded"))).toBe("ok");
+    expect(entryTone(entry(1, "payments.refunded"))).toBe("warn");
     expect(entryTone(entry(1, "payments.recorded", { details: { amount: 0, invoices: [] } }))).toBe("ok");
   });
 });

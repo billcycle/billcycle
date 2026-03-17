@@ -31,6 +31,7 @@ import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords
 import { partPaid, stamped } from "@/features/invoices/paid";
 import { type Payment, receiptPDF } from "@/features/payments/api";
 import RecordPaymentModal from "@/features/payments/components/RecordPaymentModal.vue";
+import RefundModal from "@/features/payments/components/RefundModal.vue";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useOverdueStore } from "@/stores/overdue";
@@ -55,9 +56,9 @@ import { calendarDay, daysApart, fromToday, localDay, longDay } from "@/utils/da
 // it, for a role that may record payments; the invoice is then read again, owing what is left. The Payments card lists
 // what has paid it. Paid in full, it says so over everything else, with when, how and who recorded it, and its box says
 // what it came to and when it was paid. A paid invoice is not sent again (there is nothing to ask for), and one any
-// payment has paid is not voided: the server refuses both until refunds are built, so neither is offered. Its box offers
-// the receipt of the payment that paid the last of it, to download. The drawing's refunds, charging a saved card and
-// autopay join as each is built.
+// payment's money is still on is not voided: the server refuses it until that money has been refunded, so More is not
+// offered. Its box offers the receipt of the payment that paid the last of it, to download, and Refund, for a role that
+// may give money back, when one payment paid it. Charging a saved card and autopay join as each is built.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -72,6 +73,7 @@ const canSend = computed(() => session.can("invoices.send"));
 const canVoid = computed(() => session.can("invoices.void"));
 const canViewAs = computed(() => session.can("customers.view_as"));
 const canRecord = computed(() => session.can("payments.record"));
+const mayRefund = computed(() => session.can("payments.refund"));
 const viewing = useViewAsCustomer();
 
 // One read is among what the search box lists as opened lately, by its ID, as the drafts the editor opens are.
@@ -202,6 +204,25 @@ async function recorded(p: Payment): Promise<void> {
       amount: payWords.amount(p.amount, p.currency),
       invoice: number.value,
     }),
+  );
+  void overdue.load();
+  await invoice.load();
+}
+
+// ---- giving money back
+// An invoice paid in full by one payment offers Refund beside its receipt, as the drawing's paid box does: it comes off
+// this invoice first, and no more than was paid of it goes back from here. One paid by several is refunded from each
+// payment's page, which says what comes off which.
+const refunding = ref(false);
+const refundable = computed(() => {
+  const x = inv.value;
+  const only = x?.status === "paid" && x.payments.length === 1 ? x.payments[0]! : null;
+  return only && (only.status === "succeeded" || only.status === "part_refunded") ? only : null;
+});
+async function refunded(p: Payment): Promise<void> {
+  const back = p.refunds.at(-1);
+  toasts.success(
+    t("payments.refund.done", { amount: payWords.amount(back?.amount ?? 0, p.currency), number: p.number }),
   );
   void overdue.load();
   await invoice.load();
@@ -395,6 +416,14 @@ function wasVoided(s: Sent): void {
               >
                 <i class="bi bi-download" aria-hidden="true"></i>{{ t("invoices.view.downloadReceipt") }}
               </a>
+              <button
+                v-if="mayRefund && refundable"
+                type="button"
+                class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
+                @click="refunding = true"
+              >
+                <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>{{ t("invoices.view.refund") }}
+              </button>
             </div>
             <hr />
             <div class="small text-body-secondary mb-1">{{ t("invoices.view.theLink") }}</div>
@@ -480,6 +509,20 @@ function wasVoided(s: Sent): void {
       :today="inv.today"
       :receipt-to="inv.receipt_to"
       @recorded="recorded"
+    />
+    <RefundModal
+      v-if="mayRefund && refundable"
+      v-model:open="refunding"
+      :number="refundable.number"
+      :paid="refundable.amount"
+      :refundable="inv.amount_paid"
+      :currency="inv.currency"
+      :received-on="refundable.received_on"
+      :method="refundable.method"
+      :reference="refundable.reference"
+      :invoices="1"
+      :invoice="inv.number"
+      @refunded="refunded"
     />
   </template>
 </template>

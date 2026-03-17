@@ -588,6 +588,23 @@ describe("what happened with a customer", () => {
     expect(items[1]!.get("b").text()).toBe("Lee Chen");
   });
 
+  it("says money given back from a payment by how much and the payment's number, in amber", () => {
+    const wrapper = mount(CustomerActivity, {
+      props: {
+        entries: [
+          entry(1, "payments.refunded", {
+            details: { number: "PAY-2026-0414", amount: 5000, currency: "USD", reason: "customer_asked" },
+          }),
+        ],
+      },
+    });
+    const li = wrapper.get("li");
+    expect(li.text().replace(li.get(".when").text(), "").replace(/\s+/g, " ").trim()).toBe(
+      "Sam Ortiz refunded $50.00 of payment PAY-2026-0414",
+    );
+    expect(li.classes()).toEqual(["warn"]);
+  });
+
   it("says a change that names no fields, and a note entry without its note, with what it has", () => {
     const wrapper = mount(CustomerActivity, {
       props: { entries: [entry(2, "customers.note_added", { details: { note: 12 } }), entry(1, "customers.changed")] },

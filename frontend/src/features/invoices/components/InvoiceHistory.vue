@@ -9,10 +9,10 @@ import { startSentence } from "@/utils/words";
 
 // What happened to an invoice, the latest first, as the drawing's History card says it: made, sent (in blue), viewed by
 // whoever opened their link, sent again, a fresh link asked for, reminded (in amber once it is overdue), paid (in
-// green: how much of a payment went to it, and how the payment came), and voided (in red), each with when under it. One BillCycle sent later says who scheduled it, and a reminder somebody sent says who did. A change to it
-// while it was a draft,
-// and its sending scheduled or called off, are left out: the invoice as sent is what the page is about, and Activity
-// keeps every change.
+// green: how much of a payment went to it, and how the payment came), refunded (in amber: how much came off it, of
+// which payment), and voided (in red), each with when under it. One BillCycle sent later says who scheduled it, and a
+// reminder somebody sent says who did. A change to it while it was a draft, and its sending scheduled or called off,
+// are left out: the invoice as sent is what the page is about, and Activity keeps every change.
 const props = defineProps<{ entries: HistoryEntry[]; number: string; currency: string }>();
 const { t, te } = useI18n();
 const payWords = usePaymentWords();
@@ -23,10 +23,11 @@ const TONES: Record<string, string> = {
   "invoices.link_renewed": "accent",
   "invoices.voided": "danger",
   "payments.recorded": "ok",
+  "payments.refunded": "warn",
 };
 
 // The words under invoices.history that name no action of an invoice's own.
-const NOT_ACTIONS = new Set(["toMore", "payment"]);
+const NOT_ACTIONS = new Set(["toMore", "payment", "refund"]);
 
 // What an entry's details hold is whatever its action recorded, so each is read for the type it should be.
 const text = (v: unknown): string => (typeof v === "string" ? v : "");
@@ -45,27 +46,37 @@ function to(v: unknown): string {
     : (all[0] ?? "");
 }
 
-// paid is what a payment says of the invoice: how much of it went here, which the payment lists by number among the
-// invoices it paid, in the payment's currency, and how it came. One that lists no share of this invoice says nothing.
-function paid(e: HistoryEntry): string {
-  const share = (Array.isArray(e.details.invoices) ? e.details.invoices : []).find(
+// share is how much of a payment went to this invoice, or of a refund came off it, which the entry lists by number
+// among the invoices, in the payment's currency; null for an entry that lists none of this invoice's.
+function share(e: HistoryEntry): string | null {
+  const found = (Array.isArray(e.details.invoices) ? e.details.invoices : []).find(
     (x): x is { number: string; amount: number } =>
       typeof x === "object" && x !== null && x.number === props.number && typeof x.amount === "number",
   );
-  if (!share) {
-    return "";
-  }
-  const currency = text(e.details.currency) || props.currency;
-  return t("invoices.history.payment", {
-    amount: payWords.amount(share.amount, currency),
-    how: payWords.method(text(e.details.method), text(e.details.reference)),
-  });
+  return found ? payWords.amount(found.amount, text(e.details.currency) || props.currency) : null;
+}
+
+// paid is what a payment says of the invoice: how much of it went here, and how it came; refunded, how much of a refund
+// came off it, and of which payment. One that lists no share of this invoice says nothing: a refund of a payment that
+// paid several can come off the others alone.
+function paid(e: HistoryEntry): string {
+  const amount = share(e);
+  return amount
+    ? t("invoices.history.payment", { amount, how: payWords.method(text(e.details.method), text(e.details.reference)) })
+    : "";
+}
+function refunded(e: HistoryEntry): string {
+  const amount = share(e);
+  return amount ? t("invoices.history.refund", { amount, payment: text(e.details.number) }) : "";
 }
 
 // said is what the card says of an entry, or "" for one it leaves out.
 function said(e: HistoryEntry): string {
   if (e.action === "payments.recorded") {
     return paid(e);
+  }
+  if (e.action === "payments.refunded") {
+    return refunded(e);
   }
   const verb = e.action.startsWith("invoices.") ? e.action.slice("invoices.".length) : "";
   const key = `invoices.history.${verb}`;

@@ -3,14 +3,15 @@ import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-uti
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
-import { answer, asked, type Answers } from "@/__tests__/answer";
+import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import { app } from "@/content/app";
-import type { ReceiptEmail } from "@/features/payments/api";
+import type { ReceiptEmail, Refund, TrailEntry } from "@/features/payments/api";
 import PaymentView from "@/features/payments/PaymentView.vue";
-import { useAdminSessionStore } from "@/stores/adminSession";
+import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useBusinessStore } from "@/stores/business";
 import { useTitleStore } from "@/stores/title";
+import { useToastsStore } from "@/stores/toasts";
 
 import { at, payment, recordedEntry } from "./payments";
 
@@ -54,7 +55,7 @@ async function open(at = "/payments/PAY-2026-0414", more: Answers = {}): Promise
     ],
   });
   await router.push(at);
-  wrapper = mount({ template: "<RouterView />" }, { global: { plugins: [router] } });
+  wrapper = mount({ template: "<RouterView />" }, { global: { plugins: [router] }, attachTo: document.body });
   await flushPromises();
   return router;
 }
@@ -106,7 +107,10 @@ describe("a payment", () => {
       "/invoices/INV-2026-0401",
       "/invoices/INV-2026-0402",
     ]);
-    expect(card("Refunds").text()).toBe("RefundsA check, a transfer or cash is given back outside BillCycle.");
+    expect(card("Refunds").text()).toBe(
+      "RefundsA check, a transfer or cash is given back outside BillCycle: record it here as a refund to keep the " +
+        "balance right.",
+    );
     // The check's number is named by how it came, so it has no row of its own.
     expect(details()).toEqual([
       ["Customer", "Kestrel Law"],
@@ -256,7 +260,7 @@ describe("a payment", () => {
             occurred_at: at(10, 0),
             actor_kind: "staff",
             actor_name: "Lee Chen",
-            action: "payments.refunded",
+            action: "payments.disputed",
             details: { amount: 5000 },
           },
           recordedEntry({ occurred_at: at(16, 5, 7) }, [
@@ -318,5 +322,170 @@ describe("a payment", () => {
     expect(wrapper!.get("h1").text()).toBe("PAY 2026/5Pending");
     expect(wrapper!.get("h1 .bc-badge").attributes("data-status")).toBe("pending");
     expect(useTitleStore().own).toBe("PAY 2026/5");
+  });
+});
+
+// A member of Billing who may give money back.
+const refunder: Staff = { ...sam, role: "billing", permissions: ["customers.read", "payments.refund"] };
+// gaveBack is money given back from check 3134 on a day this month, by Lee Chen because the customer asked, unless more
+// says otherwise, all of it off the second invoice it paid.
+const gaveBack = (amount: number, day: number, more: Partial<Refund> = {}): Refund => ({
+  amount,
+  reason: "customer_asked",
+  note: "",
+  refunded_on: `2026-12-${String(day).padStart(2, "0")}`,
+  refunded_by: "Lee Chen",
+  invoices: [{ number: "INV-2026-0402", title: "Contract review, November", amount }],
+  ...more,
+});
+// refundedEntry is a refund in the trail, as services/payments writes it down.
+const refundedEntry = (who: string, amount: number, when: string, reason: string, note = ""): TrailEntry => ({
+  occurred_at: when,
+  actor_kind: "staff",
+  actor_name: who,
+  action: "payments.refunded",
+  details: { number: "PAY-2026-0414", amount, currency: "USD", reason, note },
+});
+// twiceRefunded is the check once $50.00 went back yesterday because the customer asked, and $40.00 today, written
+// why: $1,066.25 of it can still go back.
+const twiceRefunded = payment({
+  status: "part_refunded",
+  refundable: 106625,
+  refunds: [
+    gaveBack(5000, 7),
+    gaveBack(4000, 8, {
+      reason: "other",
+      note: "Booking widget dropped from the project",
+      refunded_by: "Sam Ortiz",
+    }),
+  ],
+  trail: [
+    refundedEntry("Sam Ortiz", 4000, at(10, 0), "other", "Booking widget dropped from the project"),
+    refundedEntry("Lee Chen", 5000, at(15, 0, 7), "customer_asked"),
+    recordedEntry({ occurred_at: at(9, 12, 6) }),
+  ],
+});
+const buttons = () => wrapper!.findAll(".bc-acts > a, .bc-acts > button").map((b) => b.text());
+const toasts = () => useToastsStore().items.map((t) => t.message);
+const refundWindow = () => new DOMWrapper(document.body.querySelector<HTMLElement>(".modal")!);
+async function once(event: "shown.bs.modal" | "hidden.bs.modal"): Promise<void> {
+  const el = refundWindow().element;
+  await new Promise<void>((resolve) => el.addEventListener(event, () => resolve(), { once: true }));
+  await flushPromises();
+}
+
+describe("money given back from a payment", () => {
+  afterEach(() => {
+    useAdminSessionStore().me = null;
+    useToastsStore().items = [];
+  });
+
+  it("is offered from the head, to a role that may give money back, while some of it can still go back", async () => {
+    useAdminSessionStore().me = refunder;
+    await open();
+    expect(buttons()).toEqual(["Receipt", "Refund"]);
+    expect(wrapper!.get(".bc-acts button").find(".bi-arrow-counterclockwise").exists()).toBe(true);
+    expect(document.body.querySelector(".modal")).not.toBeNull();
+    wrapper!.unmount();
+    wrapper = null;
+
+    useAdminSessionStore().me = sam;
+    await open();
+    expect(buttons()).toEqual(["Receipt"]);
+    expect(document.body.querySelector(".modal")).toBeNull();
+    wrapper!.unmount();
+    wrapper = null;
+
+    // Nothing can go back of a payment refunded in full, nor of one whose money has not come in.
+    useAdminSessionStore().me = refunder;
+    await open(undefined, { [`GET ${PAYMENT}`]: payment({ status: "refunded", refundable: 0 }) });
+    expect(buttons()).toEqual(["Receipt"]);
+    wrapper!.unmount();
+    wrapper = null;
+    await open(undefined, { [`GET ${PAYMENT}`]: payment({ status: "pending", refundable: 0 }) });
+    expect(wrapper!.find(".bc-acts").exists()).toBe(false);
+  });
+
+  it("says what went back over the page, in its money, in Refunds and in its trail", async () => {
+    useBusinessStore().facts = { name: "Fjord Works", email: "", phone: "", version: "" };
+    useAdminSessionStore().me = refunder;
+    await open(undefined, { [`GET ${PAYMENT}`]: twiceRefunded });
+    expect(wrapper!.get("h1").text()).toBe("PAY-2026-0414Part refunded");
+    // Over the page, the last refund and why, its amount in bold.
+    const alert = wrapper!.get(".alert-secondary");
+    expect(alert.attributes("role")).toBe("status");
+    expect(alert.text()).toBe("$40.00 refunded on December 8, 2026: Booking widget dropped from the project.");
+    expect(alert.get("b").text()).toBe("$40.00 refunded");
+    // The money says each refund, the day it went back, and what the business keeps once they have.
+    expect(lines()).toEqual([
+      "Toward invoices$1,156.25",
+      "FeesNone",
+      "Refunded, Dec 7-$50.00",
+      "Refunded, Dec 8-$40.00",
+      "Fjord Works keeps$1,066.25",
+    ]);
+    // Refunds lists each, how much, the day, who and why, the reason's words when nobody wrote why, and what is left.
+    const listed = card("Refunds").findAll("li");
+    expect(listed.map((li) => li.get(".bc-refund-line").text())).toEqual([
+      "$50.00Dec 7, 2026 · by Lee Chen · Customer asked",
+      "$40.00Dec 8, 2026 · by Sam Ortiz · Booking widget dropped from the project",
+    ]);
+    expect(listed.map((li) => li.get(".bc-badge").text())).toEqual(["Refunded", "Refunded"]);
+    expect(card("Refunds").get("p").text()).toBe("$1,066.25 can still be refunded.");
+    // The trail says who gave back how much, and why, the latest first, in amber.
+    expect(trail()).toEqual([
+      "Sam Ortiz refunded $40.00: Booking widget dropped from the project | Today, 10:00 AM",
+      "Lee Chen refunded $50.00: Customer asked | Yesterday, 3:00 PM",
+      "Sam Ortiz recorded Check 3134 for INV-2026-0401 and INV-2026-0402 | Dec 6, 9:12 AM",
+    ]);
+    expect(wrapper!.findAll(".bc-tl li").map((li) => li.classes())).toEqual([["warn"], ["warn"], ["ok"]]);
+    expect(wrapper!.findAll(".bc-tl li b").map((b) => b.text())).toEqual(["Sam Ortiz", "Lee Chen", "Sam Ortiz"]);
+    expect(buttons()).toEqual(["Receipt", "Refund"]);
+  });
+
+  it("says no more can go back once all of it has, and offers no Refund", async () => {
+    useAdminSessionStore().me = refunder;
+    await open(undefined, {
+      [`GET ${PAYMENT}`]: payment({ status: "refunded", refundable: 0, refunds: [gaveBack(115625, 8)] }),
+    });
+    expect(wrapper!.get("h1").text()).toBe("PAY-2026-0414Refunded");
+    expect(lines().at(-1)).toBe("Kept$0.00");
+    expect(card("Refunds").find("p").exists()).toBe(false);
+    expect(buttons()).toEqual(["Receipt"]);
+  });
+
+  it("says in its trail what a refund written down without its figures can", async () => {
+    await open(undefined, {
+      [`GET ${PAYMENT}`]: payment({
+        trail: [{ ...refundedEntry("Lee Chen", 0, at(10, 0), ""), details: {} }, recordedEntry()],
+      }),
+    });
+    expect(trail()[0]).toBe("Lee Chen refunded $0.00: | Today, 10:00 AM");
+  });
+
+  it("gives money back from the refund window, says so, and is the payment as it then stands", async () => {
+    useAdminSessionStore().me = refunder;
+    await open(undefined, {
+      "POST /admin/payments/PAY-2026-0414/refunds": () => json(twiceRefunded, 201),
+    });
+    const shown = once("shown.bs.modal");
+    await wrapper!.get(".bc-acts button").trigger("click");
+    await shown;
+    expect(refundWindow().get(".modal-body p").text()).toBe("$1,156.25, paid Dec 6 by Check 3134.");
+    expect(refundWindow().get('.modal-footer button[type="submit"]').text()).toBe("Refund $1,156.25");
+    const hidden = once("hidden.bs.modal");
+    await refundWindow().get("form").trigger("submit");
+    await flushPromises();
+    await hidden;
+    expect(sent(fetchMock, "POST /admin/payments/PAY-2026-0414/refunds")).toEqual({
+      amount: 115625,
+      reason: "customer_asked",
+      note: "",
+      invoice: "",
+    });
+    expect(toasts()).toEqual(["$40.00 of PAY-2026-0414 refunded."]);
+    expect(wrapper!.get(".alert-secondary").text()).toContain("$40.00 refunded");
+    // The page is the payment the server answered: it is not read again.
+    expect(asked(fetchMock)).toEqual([`GET ${PAYMENT}`, "POST /admin/payments/PAY-2026-0414/refunds"]);
   });
 });

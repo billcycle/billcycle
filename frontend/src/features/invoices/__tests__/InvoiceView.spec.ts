@@ -131,6 +131,8 @@ const payment: Payment = {
   fee: 0,
   created_at: "2026-12-08T17:00:00Z",
   paid: [{ number: "INV-2026-0004", title: "Website care, December", amount: 50000 }],
+  refunds: [],
+  refundable: 50000,
   trail: [],
   receipt_emails: [],
 };
@@ -785,5 +787,145 @@ describe("payments towards an invoice", () => {
       }),
     });
     expect(history()[0]).toBe("Paid €300.00 by Check 3134 | Today, 12:00 PM");
+  });
+});
+
+describe("money given back from an invoice", () => {
+  // A member of Billing who records payments and gives money back.
+  const refunder: Staff = { ...recorder, permissions: [...recorder.permissions, "payments.refund"] };
+  // The window that gives money back, by where it is among the windows, for once; -1 when there is none.
+  const refundAt = () => windows().findIndex((w) => w.get(".modal-title").text() === "Refund a payment");
+  const paidButtons = () =>
+    summary()
+      .findAll(".d-grid .btn")
+      .map((b) => b.text());
+
+  it("offers Refund beside the receipt of an invoice one payment paid in full, to a role that may give money back", async () => {
+    await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: paidInFull }, refunder);
+    expect(paidButtons()).toEqual(["Download receipt", "Refund"]);
+    expect(summary().get(".d-grid button").find(".bi-arrow-counterclockwise").exists()).toBe(true);
+    expect(refundAt()).not.toBe(-1);
+    wrapper!.unmount();
+    // A payment some of which went back from another invoice it paid can still give back what this one has.
+    await open(
+      "/invoices/INV-2026-0004",
+      { [`GET ${INVOICE}`]: { ...paidInFull, payments: [paidBy({ status: "part_refunded" })] } },
+      refunder,
+    );
+    expect(paidButtons()).toEqual(["Download receipt", "Refund"]);
+    wrapper!.unmount();
+    // Not to a role that may not give money back.
+    await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: paidInFull }, recorder);
+    expect(paidButtons()).toEqual(["Download receipt"]);
+    expect(refundAt()).toBe(-1);
+    wrapper!.unmount();
+    // Nor for an invoice several payments paid: each is refunded from its own page, which says what comes off which.
+    await open(
+      "/invoices/INV-2026-0004",
+      {
+        [`GET ${INVOICE}`]: {
+          ...paidInFull,
+          payments: [paidBy({ amount: 50000 }), paidBy({ number: "PAY-2026-0002", amount: 53869 })],
+        },
+      },
+      refunder,
+    );
+    expect(paidButtons()).toEqual(["Download receipt"]);
+    expect(refundAt()).toBe(-1);
+    wrapper!.unmount();
+    // Nor for one whose payment says none of its money can go back, nor one that is owed.
+    await open(
+      "/invoices/INV-2026-0004",
+      { [`GET ${INVOICE}`]: { ...paidInFull, payments: [paidBy({ status: "refunded" })] } },
+      refunder,
+    );
+    expect(paidButtons()).toEqual(["Download receipt"]);
+    wrapper!.unmount();
+    await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: partPaid }, refunder);
+    expect(owedButtons().map((b) => b.text())).toEqual(["Record a payment", "Send a reminder"]);
+    expect(refundAt()).toBe(-1);
+  });
+
+  it("gives back what paid it, off this invoice first, says so, and reads it again owed once more", async () => {
+    await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: paidInFull }, refunder);
+    // What the server answers once $200.00 has gone back: the payment, and the invoice owing that again.
+    const back: Payment = {
+      ...payment,
+      amount: 103869,
+      status: "part_refunded",
+      refundable: 83869,
+      refunds: [
+        {
+          amount: 20000,
+          reason: "billed_by_mistake",
+          note: "",
+          refunded_on: "2026-12-08",
+          refunded_by: "Sam Ortiz",
+          invoices: [{ number: "INV-2026-0004", title: "Website care, December", amount: 20000 }],
+        },
+      ],
+    };
+    const owedAgain = sentInvoice({
+      amount_paid: 83869,
+      balance: 20000,
+      payments: [paidBy({ status: "part_refunded" })],
+      history: [
+        {
+          occurred_at: new Date(2026, 11, 8, 12, 5).toISOString(),
+          actor_kind: "staff",
+          actor_name: "Sam Ortiz",
+          action: "payments.refunded",
+          details: {
+            number: "PAY-2026-0001",
+            currency: "USD",
+            amount: 20000,
+            reason: "billed_by_mistake",
+            invoices: [{ number: "INV-2026-0004", amount: 20000 }],
+          },
+        },
+        ...paidInFull.history,
+      ],
+    });
+    answer(fetchMock, {
+      [`GET ${INVOICE}`]: owedAgain,
+      "GET /admin/invoices/overdue": { count: 0 },
+      "POST /admin/payments/PAY-2026-0001/refunds": () => json(back, 201),
+    });
+    const at = refundAt();
+    const shown = once("shown.bs.modal", at);
+    await summary().get(".d-grid button").trigger("click");
+    await shown;
+    const dialog = windows()[at]!;
+    // It says what paid the invoice, and that the invoice is owed again once its money goes back.
+    expect(dialog.get(".modal-body p").text()).toBe("$1,038.69, paid Dec 8 by Check 3134.");
+    expect(dialog.get(".modal-body p.small").text()).toContain(
+      "The invoice becomes due again unless you also void it.",
+    );
+    await labelled(dialog, "Part of it").setValue(true);
+    await labelled(dialog, "Amount").setValue("200");
+    await dialog.get("select").setValue("billed_by_mistake");
+    const hidden = once("hidden.bs.modal", at);
+    await dialog.get("form").trigger("submit");
+    await flushPromises();
+    expect(sent(fetchMock, "POST /admin/payments/PAY-2026-0001/refunds")).toEqual({
+      amount: 20000,
+      reason: "billed_by_mistake",
+      note: "",
+      invoice: "INV-2026-0004",
+    });
+    await hidden;
+    await flushPromises();
+    expect(toasts()).toEqual(["$200.00 of PAY-2026-0001 refunded."]);
+    // The rail's count is asked for again, since the invoice can be overdue once more, and the invoice is read again.
+    expect(asked(fetchMock)).toEqual([
+      `GET ${INVOICE}`,
+      "POST /admin/payments/PAY-2026-0001/refunds",
+      "GET /admin/invoices/overdue",
+      `GET ${INVOICE}`,
+    ]);
+    expect(wrapper!.get("h1").text()).toBe("INV-2026-0004Part paid");
+    expect(summary().get(".bc-figure").text()).toBe("$200.00");
+    expect(history()[0]).toBe("Refunded $200.00 of PAY-2026-0001 | Today, 12:05 PM");
+    expect(refundAt()).toBe(-1);
   });
 });

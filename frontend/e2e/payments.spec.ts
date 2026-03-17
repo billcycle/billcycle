@@ -6,8 +6,9 @@ import { ADDRESS, ADMIN } from "./server";
 
 // Payments recorded by hand, as staff record them: a check shared between a customer's open invoices on Record a
 // payment, paying the oldest in full and part of the next, with its receipt emailed to the customer and opened from
-// the email, and a transfer recorded on an invoice's own page, which pays it. One server serves every test in both
-// browsers (e2e/global-setup.ts), so each test's customer is its own.
+// the email; a transfer recorded on an invoice's own page, which pays it; and a check given back, part from its
+// invoice's page and the rest from its own. One server serves every test in both browsers (e2e/global-setup.ts), so
+// each test's customer is its own.
 
 async function signIn(page: Page): Promise<void> {
   await page.getByLabel("Username").fill(ADMIN.username);
@@ -241,4 +242,85 @@ test("a transfer recorded on an invoice's page pays it, and its link then says s
   await page.goto(`http://${link}`);
   await expect(page.getByRole("heading", { name: "Paid. Thank you." })).toBeVisible();
   await expect(page.getByText("$950.00, paid in full on")).toBeVisible();
+});
+
+test("a check given back from its invoice's page and its own owes the invoice again, until it can be voided", async ({
+  page,
+}) => {
+  const api = await asAdmin();
+  const kestrel = await customer(api, "Kestrel Law");
+  const { today } = (await (await api.get("/api/v1/admin/invoices/choices")).json()) as { today: string };
+  const invoice = await sent(api, kestrel, "Contract review", today, 30, 60_000);
+  const recorded = await api.post("/api/v1/admin/payments", {
+    data: {
+      customer: kestrel.slug,
+      amount: 60_000,
+      received_on: today,
+      method: "check",
+      reference: "5521",
+      invoices: [{ number: invoice, amount: 60_000 }],
+      email_receipt: false,
+    },
+  });
+  expect(recorded.status()).toBe(201);
+  const { number } = (await recorded.json()) as { number: string };
+  await api.dispose();
+
+  // Paid in full by the one check, the invoice offers Refund beside its receipt: part of it goes back from there.
+  await page.goto(`/admin/invoices/${invoice}`);
+  await signIn(page);
+  await expect(page.locator(".bc-head")).toContainText("Paid");
+  const box = page
+    .locator(".card")
+    .filter({ has: page.locator(".bc-figure") })
+    .first();
+  await box.getByRole("button", { name: "Refund" }).click();
+  const dialog = page.getByRole("dialog", { name: "Refund a payment" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("$600.00, paid");
+  await expect(dialog).toContainText("by Check 5521.");
+  await expect(dialog).toContainText("The invoice becomes due again unless you also void it.");
+  await expect(dialog.getByLabel("All of it, $600.00")).toBeChecked();
+  await dialog.getByLabel("Part of it").check();
+  await dialog.getByLabel("Amount").fill("200");
+  await dialog.getByLabel("Why").selectOption({ label: "Billed by mistake" });
+  await dialog.getByRole("button", { name: "Refund $200.00" }).click();
+  await expect(dialog).toBeHidden();
+
+  // The invoice owes what went back, says so in its history, and its Payments card says what still pays it.
+  await expect(page.locator(".bc-head")).toContainText("Part paid");
+  await expect(box).toContainText("Balance due");
+  await expect(box.locator(".bc-figure")).toHaveText("$200.00");
+  await expect(page.locator(".card").filter({ has: page.getByRole("heading", { name: "History" }) })).toContainText(
+    `Refunded $200.00 of ${number}`,
+  );
+  const payments = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Payments" }) });
+  await expect(payments).toContainText(`$400.00 · ${number}`);
+  await expect(payments).toContainText("Part refunded");
+
+  // The payment's page says what went back and why, and gives back the rest, for another reason, written.
+  await page.goto(`/admin/payments/${number}`);
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Part refunded");
+  await expect(page.locator(".alert-secondary")).toContainText("$200.00 refunded on");
+  await expect(page.locator(".alert-secondary")).toContainText("Billed by mistake.");
+  const refunds = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Refunds" }) });
+  await expect(refunds).toContainText("$400.00 can still be refunded.");
+  await page.locator(".bc-head").getByRole("button", { name: "Refund" }).click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("$400.00 of it can still go back.");
+  await expect(dialog.getByLabel("All of it, $400.00")).toBeChecked();
+  await dialog.getByLabel("Why").selectOption({ label: "Other" });
+  await dialog.getByLabel("Note").fill("Closed the account");
+  await dialog.getByRole("button", { name: "Refund $400.00" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Refunded");
+  await expect(page.locator(".bc-head").getByRole("button", { name: "Refund" })).toHaveCount(0);
+  await expect(refunds).not.toContainText("can still be refunded");
+  await expect(page.locator(".bc-tl")).toContainText(`${ADMIN.name} refunded $400.00: Closed the account`);
+
+  // With all of its money gone back, the invoice owes all of it again, and can be voided.
+  await page.goto(`/admin/invoices/${invoice}`);
+  await expect(page.locator(".bc-head")).toContainText("Due");
+  await expect(box.locator(".bc-figure")).toHaveText("$600.00");
+  await expect(page.getByRole("button", { name: "More" })).toBeVisible();
 });
