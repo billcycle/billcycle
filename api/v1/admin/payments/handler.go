@@ -124,12 +124,40 @@ func newListedResponse(p *models.Payment, c *models.Customer) listedResponse {
 // this year and what they brought in, and what came in over the last 30 days
 // and in how many payments, each sum in every currency, the customer's or the
 // business's first.
+//
+// Refunds is how many refunds there have been of the payments, ever, which
+// the Refunds tab counts beside All.
 type paymentsResponse struct {
 	response.Page[listedResponse]
 	ThisYear       int64         `json:"this_year"`
 	Paid           []sumResponse `json:"paid"`
 	Collected      []sumResponse `json:"collected"`
 	CollectedCount int64         `json:"collected_count"`
+	Refunds        int64         `json:"refunds"`
+}
+
+// refundsResponse is a page of refunds, with what this year's came to in
+// each currency, the business's first.
+type refundsResponse struct {
+	response.Page[listedRefundResponse]
+	ThisYear []sumResponse `json:"this_year"`
+}
+
+// listedRefundResponse is a refund as the Refunds tab lists it: the number of
+// the payment it was of, whose it was, how that payment came (the way the
+// money went back, for one recorded by hand), how much went back in the
+// payment's currency, why, the day and who gave it back.
+type listedRefundResponse struct {
+	Payment    string           `json:"payment"`
+	Customer   customerResponse `json:"customer"`
+	Method     string           `json:"method"`
+	Reference  string           `json:"reference"`
+	Currency   string           `json:"currency"`
+	Amount     int64            `json:"amount"`
+	Reason     string           `json:"reason"`
+	Note       string           `json:"note"`
+	RefundedOn string           `json:"refunded_on"`
+	RefundedBy string           `json:"refunded_by"`
 }
 
 // sums are some sums as the API says them.

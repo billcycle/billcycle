@@ -1644,6 +1644,20 @@ export const en = {
     record: "Record a payment",
     tabs: "Payments by status",
     all: "All",
+    refunds: "Refunds",
+    // The Refunds tab: what this year's came to over every refund, the latest first: "$615.00 refunded this year".
+    refundList: {
+      thisYear: "{amount} refunded this year",
+      line: "A payment recorded by hand is given back outside BillCycle, and its refund is recorded here to keep the balances right.",
+      refundOf: "Refund of",
+      to: "To",
+      why: "Why",
+      // Under the payment's number: who gave the money back.
+      by: "By {who}",
+      // Where the money went for a payment recorded by hand.
+      byHand: "By hand",
+      none: "Nothing refunded yet. Money given back from a payment is listed here.",
+    },
     // The figure over the list: what came in over the last 30 days, and in how many payments.
     collected: "Collected, last 30 days",
     collectedCount: "{n} payments | {n} payment | {n} payments",

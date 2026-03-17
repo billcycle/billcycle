@@ -243,6 +243,9 @@ type Figures struct {
 	Collected []Sum
 	// CollectedCount is how many payments the 30 days' sums are of.
 	CollectedCount int64
+	// Refunds is how many refunds there have been of the payments, ever, as
+	// the Refunds tab counts them.
+	Refunds int64
 }
 
 // counted is a payment as the figures add it up.
@@ -305,6 +308,14 @@ func (s *Service) Figures(ctx context.Context, customer string) (Figures, error)
 	}
 	out.CollectedCount = int64(len(rows))
 	out.Collected = inOrder(sums, first)
+	refunds := s.db.WithContext(ctx).Model(&models.Refund{}).Joins("JOIN payments ON payments.id = refunds.payment_id")
+	if customer != "" {
+		refunds = refunds.Joins("JOIN customers ON customers.id = payments.customer_id").
+			Where("customers.slug = ?", customer)
+	}
+	if err := refunds.Count(&out.Refunds).Error; err != nil {
+		return Figures{}, fmt.Errorf("count the payments' refunds: %w", err)
+	}
 	return out, nil
 }
 

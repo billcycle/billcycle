@@ -112,6 +112,7 @@ func TestRouteTable(t *testing.T) {
 		"GET /api/v1/admin/payments/:number/receipt",
 		"GET /api/v1/admin/payments/choices",
 		"GET /api/v1/admin/payments/open/:customer",
+		"GET /api/v1/admin/payments/refunds",
 		"GET /api/v1/admin/products",
 		"GET /api/v1/admin/products/:slug",
 		"GET /api/v1/admin/profile/sessions",

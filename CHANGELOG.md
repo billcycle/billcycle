@@ -113,6 +113,7 @@ release notes from pull request labels, not here.
 * [FEATURE] Recording a payment emails its receipt, unless turned off, to every address the customer's invoices go to, with its PDF when Settings › Invoices & quotes attaches PDFs. Its link opens the receipt without signing in for 90 days, and the payment's page says where it went, or why it did not, with Fix it.
 * [FEATURE] The portal's Payments lists every payment a customer made, the newest first, with the invoices each paid, how it came and its receipt to open or save, under what they paid this year. The overview shows their last three payments, and an invoice paid in full says how it was paid, with Download receipt; one part paid lists each payment so far.
 * [FEATURE] Refund, on a payment's page and on an invoice one payment paid in full, records money given back by check, transfer or cash: all that can still go back or part of it, and why. It comes off the invoice it was asked from first, then the others the payment paid, the last paid first, and they are owed again. The payment's page says what went back, when, by whom and why, and what can still go back; Activity, the customer's timeline, an invoice's history, the customer's balance and statements count it.
+* [ENHANCEMENT] Payments has a Refunds tab: every refund, the latest first, under what this year's came to, each leading to its payment.
 
 ## 0.1.0 / 2026-12-07
 

@@ -53,6 +53,34 @@ export interface PaymentPage {
   paid: Sum[];
   collected: Sum[];
   collected_count: number;
+  // How many refunds there have been of the payments, ever, which the Refunds tab counts.
+  refunds: number;
+}
+
+// ListedRefund is a refund as Payments' Refunds tab lists it (listedRefundResponse): the number of the payment it was
+// of, whose it was, how that payment came, how much went back in the payment's currency, why, with what staff wrote,
+// the day it went back (the business's, as 2026-12-31) and who gave it back.
+export interface ListedRefund {
+  payment: string;
+  customer: CustomerRef;
+  method: string;
+  reference: string;
+  currency: string;
+  amount: number;
+  reason: RefundReason;
+  note: string;
+  refunded_on: string;
+  refunded_by: string;
+}
+
+// RefundPage is a page of refunds, the latest given back first (refundsResponse), with what this year's came to in
+// each currency, the business's first, which is there even at nothing.
+export interface RefundPage {
+  items: ListedRefund[];
+  total: number;
+  limit: number;
+  offset: number;
+  this_year: Sum[];
 }
 
 // The periods the list covers, by the day each payment came in, in the order the When filter offers them; this-year is
@@ -195,6 +223,16 @@ export function getPayments(filter: Filter = {}, signal?: AbortSignal): Promise<
   }
   const qs = query.toString();
   return call<PaymentPage>("GET", `/admin/payments${qs ? `?${qs}` : ""}`, undefined, signal);
+}
+
+// getRefunds is a page of every refund, the latest given back first, for Payments' Refunds tab.
+export function getRefunds(page: { limit: number; offset: number }, signal?: AbortSignal): Promise<RefundPage> {
+  return call<RefundPage>(
+    "GET",
+    `/admin/payments/refunds?limit=${page.limit}&offset=${page.offset}`,
+    undefined,
+    signal,
+  );
 }
 
 export function getPayment(number: string, signal?: AbortSignal): Promise<Payment> {

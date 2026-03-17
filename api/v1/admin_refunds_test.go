@@ -90,6 +90,50 @@ func TestRefundsThroughTheAPI(t *testing.T) {
 	if got := decode[refundedBody](t, rec); got.Status != "refunded" || got.Refundable != 0 || len(got.Refunds) != 2 {
 		t.Fatalf("refunded in full: %s", rec.Body)
 	}
+
+	// Payments' Refunds tab lists both, the last given back first, with what
+	// this year's came to; the list of payments counts them beside All.
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/payments/refunds?limit=1", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	refunds := decode[struct {
+		Items []struct {
+			Payment  string `json:"payment"`
+			Customer struct {
+				Slug string `json:"slug"`
+				Name string `json:"name"`
+			} `json:"customer"`
+			Method     string `json:"method"`
+			Reference  string `json:"reference"`
+			Currency   string `json:"currency"`
+			Amount     int64  `json:"amount"`
+			Reason     string `json:"reason"`
+			Note       string `json:"note"`
+			RefundedOn string `json:"refunded_on"`
+			RefundedBy string `json:"refunded_by"`
+		} `json:"items"`
+		Total    int64 `json:"total"`
+		Limit    int   `json:"limit"`
+		ThisYear []struct {
+			Currency string `json:"currency"`
+			Amount   int64  `json:"amount"`
+		} `json:"this_year"`
+	}](t, rec)
+	if refunds.Total != 2 || refunds.Limit != 1 || len(refunds.Items) != 1 || len(refunds.ThisYear) != 1 ||
+		refunds.ThisYear[0].Currency != "USD" || refunds.ThisYear[0].Amount != sent.Total {
+		t.Fatalf("refunds: %s", rec.Body)
+	}
+	if r := refunds.Items[0]; r.Payment != number || r.Customer.Slug != "kestrel-law" || r.Method != "check" ||
+		r.Reference != "3134" || r.Currency != "USD" || r.Amount != sent.Total-5000 || r.Reason != "billed_by_mistake" ||
+		r.Note != "" || r.RefundedOn != today || r.RefundedBy != "Sam Ortiz" {
+		t.Errorf("the latest refund: %+v", r)
+	}
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/payments", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[struct {
+		Refunds int64 `json:"refunds"`
+	}](t, rec); got.Refunds != 2 {
+		t.Errorf("payments: %s", rec.Body)
+	}
 }
 
 // Billing and Admins give money back; a Viewer and Staff may not, and

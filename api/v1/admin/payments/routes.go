@@ -15,14 +15,16 @@ package payments
 
 import "github.com/gin-gonic/gin"
 
-// RegisterRoutes adds the payments. see may read the list, each payment and
-// its receipt; record may read what recording a payment offers, a customer's
-// open invoices, and record one; and refund may give money back from one.
+// RegisterRoutes adds the payments. see may read the list, the refunds, each
+// payment and its receipt; record may read what recording a payment offers, a
+// customer's open invoices, and record one; and refund may give money back
+// from one.
 //
 // A payment is under its number, which always has a digit in it, so it is
 // never one of the words beside it here.
 func RegisterRoutes(see, record, refund *gin.RouterGroup, h *Handler) {
 	see.GET("/payments", h.getPayments)
+	see.GET("/payments/refunds", h.getRefunds)
 	see.GET("/payments/:number", h.getPayment)
 	see.GET("/payments/:number/receipt", h.getPaymentReceipt)
 	record.GET("/payments/choices", h.getChoices)
