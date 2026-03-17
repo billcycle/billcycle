@@ -114,8 +114,10 @@ async function bounced(customer: string, email: string, title: string): Promise<
 test("staff resend a failed invoice email to another address, made the billing email, and see the message", async ({
   page,
 }) => {
-  const customer = mine("Harbor & Pine Dental");
-  const nowhere = address("dana", "harborpine.invalid");
+  // Not the name the customers' test gives its customer: in the same browser, worker and try, the second would be
+  // refused as a customer who has it already.
+  const customer = mine("Copperline Logistics");
+  const nowhere = address("dana", "copperline.invalid");
   const title = mine("Website care, December");
   const bounce = await bounced(customer, nowhere, title);
 
@@ -143,7 +145,7 @@ test("staff resend a failed invoice email to another address, made the billing e
   await expect(panel.locator("dl")).toContainText("does not exist: MAIL_SENDER=log refuses .invalid");
 
   // Resent to another address, which takes the failed one's place among those the customer's invoices go to.
-  const elsewhere = address("accounts", "harborpine.example");
+  const elsewhere = address("accounts", "copperline.example");
   await panel.getByRole("button", { name: "Resend" }).click();
   const dialog = page.getByRole("dialog", { name: "Resend the invoice" });
   const sendTo = dialog.getByLabel("Send to");
