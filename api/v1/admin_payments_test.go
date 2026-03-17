@@ -276,8 +276,14 @@ func TestPaymentsThroughTheAPI(t *testing.T) {
 	cookie := a.kestrelSignedIn()
 	rec = a.do(request{method: http.MethodGet, path: "/api/v1/portal/invoices/" + first.Number, cookie: cookie})
 	expect(t, rec, http.StatusOK, "")
-	if got := decode[portalInvoiceBody](t, rec); got.Status != "paid" || got.Balance != 0 || got.PaidOn != today {
+	if got := decode[portalInvoiceBody](t, rec); got.Status != "paid" || got.Balance != 0 || got.PaidOn != today ||
+		len(got.Payments) != 1 || got.Payments[0].Number != number || got.Payments[0].Receipt != "RCT"+number[3:] ||
+		got.Payments[0].ReceivedOn != today || got.Payments[0].Method != "check" || got.Payments[0].Reference != "3134" ||
+		got.Payments[0].Amount != first.Total {
 		t.Fatalf("in the portal: %s", rec.Body)
+	}
+	if strings.Contains(rec.Body.String(), "recorded_by") {
+		t.Errorf("the portal says who recorded the payment: %s", rec.Body)
 	}
 	// The portal's overview has the other alone to pay, by what is left of it.
 	rec = a.do(request{method: http.MethodGet, path: "/api/v1/portal/overview", cookie: cookie})

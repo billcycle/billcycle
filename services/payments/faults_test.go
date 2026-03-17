@@ -107,6 +107,16 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		_, err := w.svc.Receipt(t.Context(), "PAY-2026-0001")
 		return err
 	}
+	// portal is the customer's payments as the portal lists them, and
+	// portalReceipt the receipt of theirs it offers.
+	portal := func(w *world) error {
+		_, err := w.svc.Portal(t.Context(), w.named(t, "copperline-logistics"))
+		return err
+	}
+	portalReceipt := func(w *world) error {
+		_, err := w.svc.PortalReceipt(t.Context(), w.named(t, "copperline-logistics"), "PAY-2026-0001")
+		return err
+	}
 	// An invoice with no title is what its first line was for, which the
 	// receipt looks for.
 	untitled := func(w *world) error {
@@ -176,6 +186,10 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		{"receipt's link: drawing it", q("customers", 0), linkPDF, "find the payment's customer"},
 		{"attaching a receipt: the payment", q("payments", 0), attach, "to draw"},
 		{"attaching a receipt: drawing it", q("customers", 0), attach, "find the payment's customer"},
+		{"the portal: the payments", q("payments", 0), portal, "list the customer's payments"},
+		{"the portal: the invoices they paid", testsupport.Fault{Op: testsupport.Row, Table: "payment_allocations"}, portal,
+			"find the invoices the payments paid"},
+		{"the portal's receipt: the payment", q("payments", 0), portalReceipt, "find the payment"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
