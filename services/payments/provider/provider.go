@@ -1,0 +1,326 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Package provider is what BillCycle asks of a payment provider: Stripe in
+// production, the development stand-in locally. The adapters implement
+// Provider, and nothing outside them names one.
+//
+// It is a package of its own, with nothing but the standard library under it,
+// so that the adapters and the payments service depend on it and not on each
+// other.
+package provider
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"time"
+)
+
+// Provider keeps customers' cards and moves money, and that is all. What is
+// owed is BillCycle's: invoices, what each payment paid, autopay and when to
+// try a failed charge again are worked out and stored by BillCycle, and the
+// provider is asked for amounts.
+//
+// A card number never reaches BillCycle. The browser hands it to the
+// provider's own card field, which answers with a confirmation token that
+// stands for it, and the server pays or saves the card with that token.
+type Provider interface {
+	// Name is the provider as it is stored and routed: "stripe" or "dev".
+	Name() string
+	// PublishableKey is what the browser opens the provider's card field
+	// with, or "" for a provider whose card field is BillCycle's own (the
+	// development one).
+	PublishableKey() string
+
+	// SaveCustomer makes the provider's customer for one of BillCycle's, or
+	// brings the one it has (Customer.ID) up to date, and returns its ID.
+	// Cards are saved to it.
+	SaveCustomer(ctx context.Context, c Customer) (string, error)
+
+	// Pay asks for a payment and confirms it at once: with a card the
+	// browser just gave, or with a saved one. A card that is declined is a
+	// result (Failed), not an error; an error is the provider failing, or
+	// refusing the request itself.
+	Pay(ctx context.Context, req Request) (Result, error)
+	// Payment reads a payment back: when an event names it, and when the
+	// browser comes back from the bank's approval.
+	Payment(ctx context.Context, id string) (Result, error)
+	// CancelPayment gives up a payment that has not gone through, so that it
+	// never can: one waiting for an approval nobody will give now.
+	CancelPayment(ctx context.Context, id string) error
+
+	// SaveCard saves a card the browser gave, for later payments.
+	SaveCard(ctx context.Context, req SetupRequest) (Setup, error)
+	// Setup reads a card being saved back, after the bank's approval.
+	Setup(ctx context.Context, id string) (Setup, error)
+	// Card reads a saved card, for what of it is shown.
+	Card(ctx context.Context, paymentMethodID string) (Card, error)
+	// RemoveCard takes a saved card off its customer: one the customer
+	// removed, or replaced with another.
+	RemoveCard(ctx context.Context, paymentMethodID string) error
+
+	// Refund gives back an amount of a payment, or all that is left of it
+	// when the amount is 0.
+	Refund(ctx context.Context, req RefundRequest) (Refund, error)
+	// Charge reads a charge, as a refund or a dispute at the provider names
+	// it: the payment it was for, its refunds, and whether it is disputed.
+	Charge(ctx context.Context, id string) (Charge, error)
+
+	// VerifyWebhook checks that body was sent by the provider. It runs on the
+	// raw body before anything else reads it.
+	VerifyWebhook(header http.Header, body []byte) error
+	// ParseEvent reads a verified event. It reads only what names the
+	// objects to read back: the event is a nudge, and the provider's API is
+	// the truth.
+	ParseEvent(body []byte) (Event, error)
+	// Events lists the provider's events of the kinds BillCycle acts on, from
+	// since until until, each as a body ParseEvent reads, for the catch-up to
+	// store any that never arrived.
+	Events(ctx context.Context, since, until time.Time) ([][]byte, error)
+
+	// DashboardURL is the provider's own page for one of its objects, kind
+	// LinkPayment, LinkCustomer or LinkEvent, for staff; "" when it has none.
+	DashboardURL(kind, id string) string
+}
+
+// The kinds of object DashboardURL links to.
+const (
+	LinkPayment  = "payment"
+	LinkCustomer = "customer"
+	// LinkEvent is one of the provider's payment events, by its ID there.
+	LinkEvent = "event"
+)
+
+// What the adapters' errors can mean. They wrap one of these so that
+// BillCycle can tell the customer something true without knowing which
+// provider said it.
+var (
+	// ErrNotFound means the provider has no such object.
+	ErrNotFound = errors.New("the payment provider has no such object")
+	// ErrUnavailable means the provider could not be reached, or failed: the
+	// same request may work later.
+	ErrUnavailable = errors.New("the payment provider is unavailable")
+	// ErrCardDetails means the card the browser gave can't be used as it was
+	// given: the confirmation token is unknown, used already or too old. The
+	// card is typed in again.
+	ErrCardDetails = errors.New("the card details can't be used")
+	// ErrNothingToRefund means the payment has nothing left to give back.
+	ErrNothingToRefund = errors.New("there is nothing to refund")
+)
+
+// Customer is one of BillCycle's customers as the provider keeps them.
+type Customer struct {
+	// ID is the provider's ID for them, "" to make one.
+	ID    string
+	Email string
+	Name  string
+	// Reference is what BillCycle knows them by, their slug. It is kept in
+	// the provider's metadata, for whoever looks there, and makes a request
+	// to make one, sent again, the same request.
+	Reference string
+}
+
+// Request is a payment to make.
+type Request struct {
+	// Reference is BillCycle's own for the payment, written before the
+	// provider is asked. It is the request's idempotency key, so that a
+	// request sent again is the same payment, and it is in the payment's
+	// metadata, which is how an event about it finds it.
+	Reference string
+	// Customer is the provider's customer it is for.
+	Customer string
+	Amount   int64
+	Currency string
+	// Description says what it was for, at the provider and on the card
+	// holder's statement where the bank shows it.
+	Description string
+
+	// ConfirmationToken is a card the browser just gave, for a payment the
+	// customer is making now; PaymentMethod is a saved card. One of the two.
+	ConfirmationToken string
+	PaymentMethod     string
+	// OffSession is a payment made with nobody there: autopay. One whose bank
+	// wants it approved fails at once, with FailureCode
+	// CodeAuthenticationRequired, rather than waiting for somebody who is not
+	// coming.
+	OffSession bool
+	// SaveCard keeps the card the browser gave for later payments, with the
+	// customer.
+	SaveCard bool
+	// ReturnURL is where a bank's own page sends the customer back to, for
+	// the few cards whose approval is a page of the bank's rather than a
+	// window over this one.
+	ReturnURL string
+}
+
+// Status is a payment's or a card setup's state at the provider, in
+// BillCycle's words.
+type Status string
+
+// The states.
+const (
+	Succeeded Status = "succeeded"
+	// RequiresAction waits for the customer to approve it with their bank,
+	// on the page that asked for it, with the ClientSecret.
+	RequiresAction Status = "requires_action"
+	// Processing has been sent and not answered for good: rare for a card.
+	Processing Status = "processing"
+	Failed     Status = "failed"
+	Canceled   Status = "canceled"
+)
+
+// CodeAuthenticationRequired is the failure of a payment made with nobody
+// there whose bank wanted it approved: the customer approves it by paying in
+// the portal.
+const CodeAuthenticationRequired = "authentication_required"
+
+// Result is a payment as the provider has it.
+type Result struct {
+	ID       string
+	Status   Status
+	Amount   int64
+	Currency string
+	// Customer is the provider's customer it was for.
+	Customer string
+	// Reference is BillCycle's own for the payment, from the metadata.
+	Reference string
+	// ClientSecret is what the browser approves a payment with, while it
+	// waits for that (RequiresAction). It goes to the customer's own browser
+	// and nowhere else, and is never logged or stored.
+	ClientSecret string
+	// PaymentMethod is the card it was paid with, or is being: saved with the
+	// customer when the request asked for that.
+	PaymentMethod string
+	// Card is what of that card is shown, when the provider said.
+	Card *Card
+	// ChargeID is the charge that moved the money, once one has.
+	ChargeID string
+	// FailureCode and FailureMessage say why a payment failed: the provider's
+	// word ("card_declined", CodeAuthenticationRequired…), and the bank's
+	// answer in words a customer can be shown.
+	FailureCode    string
+	FailureMessage string
+}
+
+// SetupRequest is a card to save.
+type SetupRequest struct {
+	// Reference makes a request sent again the same one.
+	Reference string
+	// Customer is the provider's customer the card is saved to.
+	Customer          string
+	ConfirmationToken string
+	ReturnURL         string
+	// CustomerReference is BillCycle's customer, by their slug, kept in the
+	// metadata.
+	CustomerReference string
+}
+
+// Setup is a card being saved, as the provider has it.
+type Setup struct {
+	ID     string
+	Status Status
+	// Customer is the provider's customer it is saved to.
+	Customer string
+	// CustomerReference is BillCycle's customer, from the metadata.
+	CustomerReference string
+	// ClientSecret is as Result's: for the customer's own browser only.
+	ClientSecret   string
+	PaymentMethod  string
+	Card           *Card
+	FailureCode    string
+	FailureMessage string
+}
+
+// Card is a payment card, as much of it as is ever shown. Brand is the
+// provider's word ("visa", "mastercard", "amex"…), which the pages put into
+// words, and Name the card holder's, or "".
+type Card struct {
+	Brand    string
+	Last4    string
+	ExpMonth int
+	ExpYear  int
+	Name     string
+	// Country and PostalCode are the card holder's, when the card field asked
+	// for them.
+	Country    string
+	PostalCode string
+}
+
+// RefundRequest is money to give back.
+type RefundRequest struct {
+	// Reference makes a request sent again the same refund.
+	Reference string
+	// PaymentID is the provider's payment.
+	PaymentID string
+	// Amount is what to give back, or 0 for all that is left.
+	Amount int64
+}
+
+// Refund is a refund made.
+type Refund struct {
+	ID       string
+	Amount   int64
+	Currency string
+}
+
+// Charge is a charge at the provider, as a refund or a dispute names it.
+type Charge struct {
+	ID string
+	// PaymentID is the provider's payment it belongs to.
+	PaymentID      string
+	Amount         int64
+	AmountRefunded int64
+	Currency       string
+	// Refunds are the refunds made of it, oldest first.
+	Refunds  []Refund
+	Disputed bool
+}
+
+// EventKind is what an event is about, in BillCycle's words.
+type EventKind string
+
+// The kinds. Anything else the provider sends is stored and ignored.
+const (
+	// EventPayment is a payment that changed: it went through, failed, was
+	// given up, or waits for the customer.
+	EventPayment EventKind = "payment"
+	// EventCardChanged is a saved card its network updated: a new expiry
+	// date, or a new number for a card that was replaced.
+	EventCardChanged EventKind = "card_changed"
+	// EventRefunded is money given back from a charge, by BillCycle or in the
+	// provider's dashboard.
+	EventRefunded EventKind = "refunded"
+	// EventDisputed is a chargeback: the card holder's bank taking the money
+	// back.
+	EventDisputed EventKind = "disputed"
+)
+
+// Event is a provider's event, reduced to what it names.
+type Event struct {
+	ID string
+	// Type is the provider's own name for it, kept for the record.
+	Type       string
+	Kind       EventKind
+	OccurredAt time.Time
+
+	// Which of these are set depends on the kind: a payment's ID for
+	// EventPayment, a card's for EventCardChanged, and a charge's for a
+	// refund or a dispute (with its payment's, when the event says).
+	PaymentID       string
+	PaymentMethodID string
+	ChargeID        string
+	// CustomerID is the provider's customer the event is about, when it
+	// says: staff list a customer's events by it.
+	CustomerID string
+}

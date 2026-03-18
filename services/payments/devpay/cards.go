@@ -1,0 +1,382 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package devpay
+
+import (
+	"context"
+	"crypto/subtle"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/billcycle/billcycle/services/payments/provider"
+)
+
+// behaviour is what a card does when it is charged or saved, chosen by its
+// last four digits as Stripe's test cards are, so the same numbers work with
+// either provider.
+type behaviour int
+
+const (
+	// succeeds is every card not named below: 4242 4242 4242 4242 is the
+	// usual one.
+	succeeds behaviour = iota
+	// declined is 4000 0000 0000 0002: every payment and every save is
+	// declined.
+	declined
+	// insufficientFunds is 4000 0000 0000 9995: it saves, and every payment
+	// is declined for want of money.
+	insufficientFunds
+	// chargesDeclined is 4000 0000 0000 0341: it saves, and every payment is
+	// declined. It is the card for an autopay charge that fails.
+	chargesDeclined
+	// approvesOnce is 4000 0025 0000 3155: the bank wants to approve the
+	// first use, paying with it or saving it, and the saved card is charged
+	// after that with nobody there.
+	approvesOnce
+	// approvesAlways is 4000 0027 6000 3184: the bank wants to approve every
+	// payment, so one made with nobody there fails.
+	approvesAlways
+)
+
+// behaviourOf is what a card ending in last4 does.
+func behaviourOf(last4 string) behaviour {
+	switch last4 {
+	case "0002":
+		return declined
+	case "9995":
+		return insufficientFunds
+	case "0341":
+		return chargesDeclined
+	case "3155":
+		return approvesOnce
+	case "3184":
+		return approvesAlways
+	}
+	return succeeds
+}
+
+// The bank's answers, in the words Stripe gives customers, which are what
+// the paying pages show.
+const (
+	codeDeclined           = "card_declined"
+	codeInsufficientFunds  = "insufficient_funds"
+	codeExpired            = "expired_card"
+	codeAuthenticationFail = "payment_intent_authentication_failure"
+
+	messageDeclined           = "Your card was declined."
+	messageInsufficientFunds  = "Your card has insufficient funds."
+	messageExpired            = "Your card has expired."
+	messageAuthenticationNeed = "Your card was declined. This transaction requires authentication."
+	messageAuthenticationFail = "We are unable to authenticate your payment method. Please choose a different payment method and try again."
+)
+
+// card is a card as the provider knows it: what is shown, and what it does.
+type card struct {
+	brand    string
+	last4    string
+	expMonth int
+	expYear  int
+}
+
+func (c card) behaviour() behaviour { return behaviourOf(c.last4) }
+
+// expired reports whether the card has run out by now: a card works to the
+// end of the month it expires in.
+func (c card) expired(now time.Time) bool {
+	ends := time.Date(c.expYear, time.Month(c.expMonth)+1, 1, 0, 0, 0, 0, time.UTC)
+	return !now.Before(ends)
+}
+
+// shown is the card as payment shows it.
+func (c card) shown() *provider.Card {
+	return &provider.Card{Brand: c.brand, Last4: c.last4, ExpMonth: c.expMonth, ExpYear: c.expYear}
+}
+
+// readToken reads a confirmation token BillCycle's card form made:
+//
+//	ctok_dev_<card number>_<MM>_<YYYY>
+//
+// The form makes it in the browser from what was typed, where Stripe's card
+// field would hand the number to Stripe and answer a token standing for it;
+// nothing about a development card is secret. A number that is not a card
+// number, or a card that has expired, is refused as Stripe's field would
+// refuse it, and the customer types it again.
+func readToken(token string, now time.Time) (card, error) {
+	bad := func(why string) (card, error) {
+		return card{}, fmt.Errorf("%w: %s", provider.ErrCardDetails, why)
+	}
+	rest, ok := strings.CutPrefix(token, prefixToken)
+	if !ok {
+		return bad("not a development confirmation token")
+	}
+	parts := strings.Split(rest, "_")
+	if len(parts) != 3 {
+		return bad("a development confirmation token is the number, the month and the year")
+	}
+	number, month, year := parts[0], parts[1], parts[2]
+	if len(number) < 12 || len(number) > 19 || !digits(number) || !luhn(number) {
+		return bad("the card number is not one")
+	}
+	m, err := strconv.Atoi(month)
+	if err != nil || len(month) != 2 || !digits(month) || m < 1 || m > 12 {
+		return bad("the expiry month is not one")
+	}
+	y, err := strconv.Atoi(year)
+	if err != nil || len(year) != 4 || !digits(year) {
+		return bad("the expiry year is not one")
+	}
+	c := card{brand: brandOf(number), last4: number[len(number)-4:], expMonth: m, expYear: y}
+	if c.expired(now) {
+		return bad("the card has expired")
+	}
+	return c, nil
+}
+
+// Token is the confirmation token BillCycle's card form makes for a card,
+// for whatever pays the way the form does with no browser: the tests.
+func Token(number string, expMonth, expYear int) string {
+	return fmt.Sprintf("%s%s_%02d_%04d", prefixToken, number, expMonth, expYear)
+}
+
+func digits(s string) bool {
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return s != ""
+}
+
+// luhn reports whether a card number's check digit is right, which is what a
+// card field checks before anything is sent.
+func luhn(number string) bool {
+	sum := 0
+	double := false
+	for i := len(number) - 1; i >= 0; i-- {
+		d := int(number[i] - '0')
+		if double {
+			d *= 2
+			if d > 9 {
+				d -= 9
+			}
+		}
+		sum += d
+		double = !double
+	}
+	return sum%10 == 0
+}
+
+// brandOf names a card's network from the start of its number, as far as
+// the pages have words for: Visa, Mastercard and American Express.
+func brandOf(number string) string {
+	switch {
+	case strings.HasPrefix(number, "4"):
+		return "visa"
+	case strings.HasPrefix(number, "34"), strings.HasPrefix(number, "37"):
+		return "amex"
+	}
+	if two, err := strconv.Atoi(number[:2]); err == nil && ((two >= 51 && two <= 55) || (two >= 22 && two <= 27)) {
+		return "mastercard"
+	}
+	return "unknown"
+}
+
+// cardID makes a saved card's ID:
+//
+//	pm_dev_<brand>_<last4>_<MM>_<YYYY>_<random>
+//
+// What is shown of the card, and with the last four digits what it does, is
+// in the ID itself, so a card saved before the server restarted can still be
+// shown and charged: BillCycle keeps the ID, and the provider's memory does not
+// last.
+func cardID(c card) string {
+	return fmt.Sprintf("%s%s_%s_%02d_%04d_%s", prefixCard, c.brand, c.last4, c.expMonth, c.expYear, randomHex(8))
+}
+
+// readCardID reads a saved card's ID back.
+func readCardID(id string) (card, error) {
+	unknown := fmt.Errorf("card %q: %w", id, provider.ErrNotFound)
+	rest, ok := strings.CutPrefix(id, prefixCard)
+	if !ok {
+		return card{}, unknown
+	}
+	parts := strings.Split(rest, "_")
+	if len(parts) != 5 || parts[0] == "" || len(parts[1]) != 4 || !digits(parts[1]) || parts[4] == "" {
+		return card{}, unknown
+	}
+	m, err := strconv.Atoi(parts[2])
+	if err != nil || len(parts[2]) != 2 || !digits(parts[2]) || m < 1 || m > 12 {
+		return card{}, unknown
+	}
+	y, err := strconv.Atoi(parts[3])
+	if err != nil || len(parts[3]) != 4 || !digits(parts[3]) {
+		return card{}, unknown
+	}
+	return card{brand: parts[0], last4: parts[1], expMonth: m, expYear: y}, nil
+}
+
+// setup is a card being saved.
+type setup struct {
+	id, secret        string
+	status            provider.Status
+	customer          string
+	customerReference string
+	card              card
+	// cardID is the saved card, once the card is saved.
+	cardID         string
+	failureCode    string
+	failureMessage string
+}
+
+func (s *setup) view() provider.Setup {
+	out := provider.Setup{
+		ID:                s.id,
+		Status:            s.status,
+		Customer:          s.customer,
+		CustomerReference: s.customerReference,
+		PaymentMethod:     s.cardID,
+		Card:              s.card.shown(),
+		FailureCode:       s.failureCode,
+		FailureMessage:    s.failureMessage,
+	}
+	if s.status == provider.RequiresAction {
+		out.ClientSecret = s.secret
+	}
+	return out
+}
+
+// SaveCard saves a card BillCycle's card form gave to a customer. A card
+// whose bank wants to approve it waits for Authenticate; one that is declined
+// is a result, not an error.
+func (p *Provider) SaveCard(ctx context.Context, req provider.SetupRequest) (provider.Setup, error) {
+	if req.Customer == "" {
+		return provider.Setup{}, fmt.Errorf("%w: a card is saved to a customer", errInvalid)
+	}
+	if err := knownCustomer(req.Customer); err != nil {
+		return provider.Setup{}, err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if id, ok := p.setupsByRef[req.Reference]; ok && req.Reference != "" {
+		return p.setups[id].view(), nil
+	}
+	now := p.now()
+	c, err := readToken(req.ConfirmationToken, now)
+	if err != nil {
+		return provider.Setup{}, err
+	}
+	s := &setup{
+		id:                newID(prefixSetup),
+		customer:          req.Customer,
+		customerReference: req.CustomerReference,
+		card:              c,
+	}
+	s.secret = s.id + "_secret_" + randomHex(12)
+	switch c.behaviour() {
+	case declined:
+		s.status, s.failureCode, s.failureMessage = provider.Failed, codeDeclined, messageDeclined
+	case approvesOnce, approvesAlways:
+		s.status = provider.RequiresAction
+	default:
+		p.saveSetup(s)
+	}
+	p.setups[s.id] = s
+	if req.Reference != "" {
+		p.setupsByRef[req.Reference] = s.id
+	}
+	p.queueEvent(ctx, setupEventType(s.status), now, event{Setup: s.id, Customer: s.customer, PaymentMethod: s.cardID})
+	return s.view(), nil
+}
+
+// saveSetup saves a setup's card to its customer, with p.mu held.
+func (p *Provider) saveSetup(s *setup) {
+	s.status = provider.Succeeded
+	s.cardID = cardID(s.card)
+	p.owners[s.cardID] = s.customer
+}
+
+// Setup reads a card being saved back.
+func (p *Provider) Setup(_ context.Context, id string) (provider.Setup, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	s, ok := p.setups[id]
+	if !ok {
+		return provider.Setup{}, fmt.Errorf("setup %q: %w", id, provider.ErrNotFound)
+	}
+	return s.view(), nil
+}
+
+// Card reads a saved card, from its ID: one saved before the server started
+// reads as well as one saved since. A card taken off its customer is still
+// read, as Stripe still answers for one.
+func (p *Provider) Card(_ context.Context, paymentMethodID string) (provider.Card, error) {
+	c, err := readCardID(paymentMethodID)
+	if err != nil {
+		return provider.Card{}, err
+	}
+	return *c.shown(), nil
+}
+
+// RemoveCard takes a saved card off its customer, so it is never charged
+// again. Taking one off twice does nothing the second time: BillCycle removes
+// a card replaced by another as best it can, and has nothing to do about a
+// card already gone.
+func (p *Provider) RemoveCard(_ context.Context, paymentMethodID string) error {
+	if _, err := readCardID(paymentMethodID); err != nil {
+		return err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	delete(p.owners, paymentMethodID)
+	p.removed[paymentMethodID] = true
+	return nil
+}
+
+// savedCard reads a saved card for a payment by customer, with p.mu held. A
+// card removed since the server started is refused as unknown, and one saved
+// to somebody else as a mistake; one saved before the server started is
+// taken at its word.
+func (p *Provider) savedCard(id, customer string) (card, error) {
+	c, err := readCardID(id)
+	if err != nil {
+		return card{}, err
+	}
+	if p.removed[id] {
+		return card{}, fmt.Errorf("card %s was removed from its customer: %w", id, provider.ErrNotFound)
+	}
+	if owner, ok := p.owners[id]; ok && owner != customer {
+		return card{}, fmt.Errorf("%w: card %s is saved to another customer", errInvalid, id)
+	}
+	return c, nil
+}
+
+// matchSecret finds the payment or setup a client secret is for, with p.mu
+// held. The secret is all the approval window has, as Stripe's is,
+// so it is checked whole: the ID at its start only says where to look.
+func (p *Provider) matchSecret(secret string) (*intent, *setup, bool) {
+	id, _, ok := strings.Cut(secret, "_secret_")
+	if !ok {
+		return nil, nil, false
+	}
+	same := func(want string) bool { return subtle.ConstantTimeCompare([]byte(want), []byte(secret)) == 1 }
+	if in, ok := p.payments[id]; ok && same(in.secret) {
+		return in, nil, true
+	}
+	if s, ok := p.setups[id]; ok && same(s.secret) {
+		return nil, s, true
+	}
+	return nil, nil, false
+}
