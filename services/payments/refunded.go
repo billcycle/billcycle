@@ -1,0 +1,94 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package payments
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/billcycle/billcycle/models"
+)
+
+// RefundListed is money given back from a payment as Payments' Refunds tab
+// lists it: the refund, the payment it came from, and whose payment it was.
+type RefundListed struct {
+	Refund   models.Refund
+	Payment  models.Payment
+	Customer models.Customer
+}
+
+// RefundPage is a page of refunds, how many there are in all, and what this
+// year's came to in each currency, the business's first and there even at
+// nothing, as the tab's card says it over them.
+type RefundPage struct {
+	Items    []RefundListed
+	Total    int64
+	ThisYear []Sum
+}
+
+// Refunds is a page of every refund, the latest given back first, and the
+// last recorded first of those given back on the same day.
+func (s *Service) Refunds(ctx context.Context, limit, offset int) (*RefundPage, error) {
+	out := &RefundPage{Items: []RefundListed{}}
+	if err := s.db.WithContext(ctx).Model(&models.Refund{}).Count(&out.Total).Error; err != nil {
+		return nil, fmt.Errorf("count the refunds: %w", err)
+	}
+	var found []models.Refund
+	if err := s.db.WithContext(ctx).Order("refunded_on DESC").Order("id DESC").Limit(limit).Offset(offset).
+		Find(&found).Error; err != nil {
+		return nil, fmt.Errorf("list the refunds: %w", err)
+	}
+	if len(found) > 0 {
+		ids := make([]uint64, 0, len(found))
+		for _, r := range found {
+			ids = append(ids, r.PaymentID)
+		}
+		var ps []models.Payment
+		if err := s.db.WithContext(ctx).Where("id IN ?", ids).Find(&ps).Error; err != nil {
+			return nil, fmt.Errorf("find the refunds' payments: %w", err)
+		}
+		listed, err := s.withCustomers(ctx, ps)
+		if err != nil {
+			return nil, err
+		}
+		byID := make(map[uint64]Listed, len(listed))
+		for _, l := range listed {
+			byID[l.Payment.ID] = l
+		}
+		for _, r := range found {
+			l := byID[r.PaymentID]
+			out.Items = append(out.Items, RefundListed{Refund: r, Payment: l.Payment, Customer: l.Customer})
+		}
+	}
+	// This year's are added up here, a refund at a time in its payment's
+	// currency, as Figures adds up payments: the database's sums are a
+	// different type on each engine.
+	year, _ := s.since(WhenThisYear)
+	var rows []struct {
+		Currency string
+		Amount   int64
+	}
+	if err := s.db.WithContext(ctx).Model(&models.Refund{}).Select("payments.currency, refunds.amount").
+		Joins("JOIN payments ON payments.id = refunds.payment_id").
+		Where("refunds.refunded_on >= ? AND refunds.refunded_on <= ?", year[0], year[1]).
+		Scan(&rows).Error; err != nil {
+		return nil, fmt.Errorf("find this year's refunds: %w", err)
+	}
+	sums := map[string]int64{}
+	for _, r := range rows {
+		sums[r.Currency] += r.Amount
+	}
+	out.ThisYear = inOrder(sums, s.settings.Current().General.Currency)
+	return out, nil
+}

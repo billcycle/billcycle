@@ -65,6 +65,7 @@ export function paymentPage(items: Listed[], more: Partial<PaymentPage> = {}): P
     paid: [{ currency: "USD", amount: 4821075 }],
     collected: [{ currency: "USD", amount: 2114590 }],
     collected_count: 9,
+    refunds: 0,
     ...more,
   };
 }
@@ -108,6 +109,8 @@ export function payment(more: Partial<Payment> = {}): Payment {
       { number: "INV-2026-0401", title: "Contract review, October", amount: 62000 },
       { number: "INV-2026-0402", title: "Contract review, November", amount: 53625 },
     ],
+    refunds: [],
+    refundable: 115625,
     trail: [recordedEntry()],
     receipt_emails: [],
     ...more,

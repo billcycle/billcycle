@@ -25,8 +25,8 @@ import (
 // is one way they came; when is this-year (the default), last-30-days,
 // last-quarter or any-time; customer is the address name of the customer
 // whose payments they are, as their page lists them. With the page come this
-// year's figures and the last 30 days', whatever the filters but whose
-// payments they are.
+// year's figures and the last 30 days', and how many refunds there have been,
+// whatever the filters but whose payments they are.
 func (h *Handler) getPayments(c *gin.Context) {
 	limit, offset := response.PageParams(c)
 	ctx := c.Request.Context()
@@ -51,6 +51,6 @@ func (h *Handler) getPayments(c *gin.Context) {
 	response.OK(c, paymentsResponse{
 		Page:     response.Page[listedResponse]{Items: items, Total: total, Limit: limit, Offset: offset},
 		ThisYear: figures.ThisYear, Paid: sums(figures.Paid), Collected: sums(figures.Collected),
-		CollectedCount: figures.CollectedCount,
+		CollectedCount: figures.CollectedCount, Refunds: figures.Refunds,
 	})
 }

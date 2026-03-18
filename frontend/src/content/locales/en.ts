@@ -1014,9 +1014,10 @@ export const en = {
         viewed: "{who} viewed the portal as the customer",
       },
       // A payment, by its number, what it came to and how it came: "Sam Ortiz recorded payment PAY-2026-0414,
-      // $1,156.25 by Check 3134".
+      // $1,156.25 by Check 3134"; and money given back from one: "Sam Ortiz refunded $50.00 of payment PAY-2026-0414".
       payments: {
         recorded: "{who} recorded payment {number}, {amount} by {how}",
+        refunded: "{who} refunded {amount} of payment {number}",
       },
       // An action these words do not know yet, by its name.
       other: "{who}: {action}",
@@ -1550,6 +1551,7 @@ export const en = {
       partLine: "{paid} of {total} paid",
       // Paid in full, the receipt of the payment that paid the last of it.
       downloadReceipt: "Download receipt",
+      refund: "Refund",
       record: "Record a payment",
       // The payments towards it, each with what went to it, the day it came in, how and who recorded it.
       payments: "Payments",
@@ -1579,6 +1581,8 @@ export const en = {
       toMore: "{first} and {n} others | {first} and {n} other | {first} and {n} others",
       // A payment towards it, by what went to it and how it came: "Paid $950.00 by Check 3134".
       payment: "Paid {amount} by {how}",
+      // Money given back from a payment, by what came off it: "Refunded $50.00 of PAY-2026-0414".
+      refund: "Refunded {amount} of {payment}",
     },
     // Sent by BillCycle at the time somebody scheduled it for: "Sent to billing@kestrel.example, as Sam Ortiz scheduled it".
     sentAsScheduled: "Sent to {to}, as {name} scheduled it",
@@ -1640,6 +1644,20 @@ export const en = {
     record: "Record a payment",
     tabs: "Payments by status",
     all: "All",
+    refunds: "Refunds",
+    // The Refunds tab: what this year's came to over every refund, the latest first: "$615.00 refunded this year".
+    refundList: {
+      thisYear: "{amount} refunded this year",
+      line: "A payment recorded by hand is given back outside BillCycle, and its refund is recorded here to keep the balances right.",
+      refundOf: "Refund of",
+      to: "To",
+      why: "Why",
+      // Under the payment's number: who gave the money back.
+      by: "By {who}",
+      // Where the money went for a payment recorded by hand.
+      byHand: "By hand",
+      none: "Nothing refunded yet. Money given back from a payment is listed here.",
+    },
     // The figure over the list: what came in over the last 30 days, and in how many payments.
     collected: "Collected, last 30 days",
     collectedCount: "{n} payments | {n} payment | {n} payments",
@@ -1706,7 +1724,18 @@ export const en = {
       for: "For",
       applied: "Applied",
       refunds: "Refunds",
-      byHandRefunds: "A check, a transfer or cash is given back outside BillCycle.",
+      byHandRefunds:
+        "A check, a transfer or cash is given back outside BillCycle: record it here as a refund to keep the balance right.",
+      refund: "Refund",
+      // In the money: "Refunded, Jul 18".
+      refunded: "Refunded, {day}",
+      // Over the page, for the last refund: "$405.00 refunded on July 18, 2026: Booking widget dropped from the project.",
+      // the first part in bold.
+      refundedOn: "{refunded} on {date}: {why}.",
+      refundedAmount: "{amount} refunded",
+      // Under a refund: "Jul 18, 2026 · by Sam Ortiz · Booking widget dropped from the project".
+      refundLine: "{date} · by {who} · {why}",
+      stillRefundable: "{amount} can still be refunded.",
       details: "Details",
       customer: "Customer",
       method: "Method",
@@ -1716,6 +1745,8 @@ export const en = {
       trail: "Its trail",
       // What happened to it, the latest first: "Sam Ortiz recorded Check 3134 for INV-2026-0401 and INV-2026-0402".
       recorded: "{who} recorded {how} for {invoices}",
+      // A refund in its trail: "Sam Ortiz refunded $405.00: Booking widget dropped from the project".
+      refundedEntry: "{who} refunded {amount}: {why}",
       // Where its receipt went, beside the receipt's number: "RCT-2026-0398, emailed to office@harborpine.example and
       // 2 others", while it waits to go, or why it did not.
       receiptEmailed: "{receipt}, emailed to {to}",
@@ -1807,6 +1838,36 @@ export const en = {
       recordAmount: "Record {amount}",
       record: "Record payment",
       recorded: "{number} recorded: {amount} towards {invoice}.",
+    },
+    // Giving back money from a payment, in a window over its page or its invoice's.
+    refund: {
+      title: "Refund a payment",
+      // What it was: "$150.00, paid Dec 3 by Check 3134."
+      paid: "{amount}, paid {day} by {how}.",
+      // Once some has gone back: "$1,541.70 of it can still go back."
+      left: "{amount} of it can still go back.",
+      all: "All of it, {amount}",
+      part: "Part of it",
+      amount: "Amount",
+      why: "Why",
+      // Why money goes back, by the reason the API gives.
+      reasons: {
+        billed_by_mistake: "Billed by mistake",
+        not_delivered: "Service not delivered",
+        customer_asked: "Customer asked",
+        other: "Other",
+      },
+      note: "Note",
+      optional: "(optional)",
+      byHand:
+        "BillCycle sends nothing back itself: return the money by check or transfer, and this records that it went.",
+      dueAgain: "The invoice becomes due again unless you also void it.",
+      dueAgainMany: "It comes off the invoices it paid, the last first, which become due again for it.",
+      cancel: "Cancel",
+      refundAmount: "Refund {amount}",
+      refund: "Refund",
+      // Once given back: "$50.00 of PAY-2026-0414 refunded."
+      done: "{amount} of {number} refunded.",
     },
   },
 
@@ -2566,6 +2627,7 @@ export const en = {
       // A payment, by its number and whom it came from, as they are now.
       payments: {
         recorded: "recorded payment {number} from {customer}",
+        refunded: "refunded payment {number} to {customer}",
       },
       // A product is named as it is now, and called a product where its name alone could read as something else:
       // "added the product IT support".
@@ -2632,6 +2694,9 @@ export const en = {
       // and INV-2026-0002".
       paidBy: "{amount} by {how}",
       towards: "To {invoices}",
+      // What went back of a payment, the invoices it came off and why: "$50.00 · From INV-2026-0402 · Why: Customer
+      // asked".
+      from: "From {invoices}",
     },
     // The kinds of document numbered, as a raise names them.
     numberKinds: {

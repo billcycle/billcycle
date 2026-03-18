@@ -8,8 +8,9 @@ import BasePager from "@/components/BasePager.vue";
 import KpiTile from "@/components/KpiTile.vue";
 import PageHead from "@/components/PageHead.vue";
 import { useLoad } from "@/composables/useLoad";
-import { getPayments, methods, periods, type Method, type When } from "@/features/payments/api";
+import { getPayments, getRefunds, methods, periods, type Method, type When } from "@/features/payments/api";
 import PaymentTable from "@/features/payments/components/PaymentTable.vue";
+import RefundTable from "@/features/payments/components/RefundTable.vue";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { money } from "@/utils/money";
@@ -22,9 +23,11 @@ import { money } from "@/utils/money";
 // The filters are in the address (?method=check&when=any-time&q=3134), so that coming back from a payment finds the list
 // as it was left. Record a payment is for a role that may record them.
 //
-// The drawing's Failed, Clearing and Refunds tabs, its processing fee, provider and clearing figures, the Provider
-// filter and Export join with what they show: payments through a provider, refunds and exports. Until then All is the
-// one tab, and the figures leave the drawing's other three places empty.
+// Refunds (?show=refunds) lists every refund, the latest given back first, under what this year's came to, as the
+// drawing's tab has it; the tab counts them all beside All, and the filters, which are about payments, stay in the
+// address for coming back to All. The drawing's Failed and Clearing tabs, its processing fee, provider and clearing
+// figures, the Provider filter and Export join with what they show: payments through a provider and exports. Until
+// then the figures leave the drawing's other three places empty.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -32,6 +35,7 @@ const session = useAdminSessionStore();
 const words = usePaymentWords();
 
 const LIMIT = 50;
+const showing = computed<"all" | "refunds">(() => (route.query.show === "refunds" ? "refunds" : "all"));
 const method = computed<Method | "">(() =>
   methods.includes(route.query.method as Method) ? (route.query.method as Method) : "",
 );
@@ -91,6 +95,37 @@ watch([method, when, searched], () => {
 });
 watch(offset, () => void list.load());
 
+// The refunds are read when their tab is shown, from its first page each time it is.
+const refundOffset = ref(0);
+const refundList = useLoad(() => getRefunds({ limit: LIMIT, offset: refundOffset.value }));
+const refunds = computed(() => refundList.data.value);
+watch(
+  showing,
+  (now) => {
+    if (now !== "refunds") {
+      return;
+    }
+    if (refundOffset.value === 0) {
+      void refundList.load();
+    } else {
+      refundOffset.value = 0;
+    }
+  },
+  { immediate: true },
+);
+watch(refundOffset, () => void refundList.load());
+// The tabs keep the filters in the address, so that All comes back to the list as it was left.
+const tabQuery = (show: "refunds" | undefined): LocationQuery => {
+  const query: LocationQuery = { ...route.query };
+  delete query.show;
+  return show ? { ...query, show } : query;
+};
+const refundedThisYear = computed(() =>
+  t("payments.refundList.thisYear", {
+    amount: (refunds.value?.this_year ?? []).map((s) => money(s.amount, s.currency, locale.value)).join(" + "),
+  }),
+);
+
 const count = (n: number): string => new Intl.NumberFormat(locale.value).format(n);
 // What came in over the last 30 days, in each currency, the business's first, which is there even at nothing:
 // "$2,500.00 + CA$300.00".
@@ -140,60 +175,91 @@ const matched = computed(() => {
 
   <div class="border-bottom mb-4">
     <nav class="nav nav-underline bc-tabs" :aria-label="t('payments.tabs')">
-      <RouterLink :to="{ query: route.query }" class="nav-link active" aria-current="page">
+      <RouterLink
+        :to="{ query: tabQuery(undefined) }"
+        class="nav-link"
+        :class="{ active: showing === 'all' }"
+        :aria-current="showing === 'all' ? 'page' : undefined"
+      >
         {{ t("payments.all") }}
         <span v-if="page" class="badge rounded-pill text-bg-secondary bg-opacity-25 text-body">{{
           count(page.total)
         }}</span>
       </RouterLink>
+      <RouterLink
+        :to="{ query: tabQuery('refunds') }"
+        class="nav-link"
+        :class="{ active: showing === 'refunds' }"
+        :aria-current="showing === 'refunds' ? 'page' : undefined"
+      >
+        {{ t("payments.refunds") }}
+        <span v-if="page" class="badge rounded-pill text-bg-secondary bg-opacity-25 text-body">{{
+          count(page.refunds)
+        }}</span>
+      </RouterLink>
     </nav>
   </div>
-  <div class="row g-3 mb-4">
-    <div class="col-sm-6 col-lg-3">
-      <KpiTile v-bind="tile" />
+  <template v-if="showing === 'refunds'">
+    <div v-if="refundList.error.value" class="alert alert-danger" role="alert">{{ refundList.error.value }}</div>
+    <div v-if="refunds" class="card">
+      <div class="card-header">
+        <div class="min-w-0">
+          <h2>{{ refundedThisYear }}</h2>
+          <p class="bc-sub">{{ t("payments.refundList.line") }}</p>
+        </div>
+      </div>
+      <RefundTable :refunds="refunds.items" :empty="t('payments.refundList.none')" />
+      <BasePager v-if="refunds.total > LIMIT" v-model:offset="refundOffset" :total="refunds.total" :limit="LIMIT" />
     </div>
-  </div>
-  <div class="bc-filters mb-3">
-    <div class="bc-find">
-      <div class="input-group">
-        <span class="input-group-text"><i class="bi bi-search" aria-hidden="true"></i></span>
-        <input
-          v-model="typed"
-          type="search"
-          class="form-control"
-          :placeholder="t('payments.find')"
-          :aria-label="t('payments.find')"
-        />
+  </template>
+  <template v-else>
+    <div class="row g-3 mb-4">
+      <div class="col-sm-6 col-lg-3">
+        <KpiTile v-bind="tile" />
       </div>
     </div>
-    <select
-      :value="method"
-      class="form-select"
-      :aria-label="t('payments.method')"
-      @change="changeQuery({ method: ($event.target as HTMLSelectElement).value || undefined })"
-    >
-      <option value="">{{ t("payments.anyMethod") }}</option>
-      <option v-for="m in methods" :key="m" :value="m">{{ words.methodName(m) }}</option>
-    </select>
-    <select
-      :value="when"
-      class="form-select"
-      :aria-label="t('payments.when')"
-      @change="
-        changeQuery({
-          when:
-            ($event.target as HTMLSelectElement).value === 'this-year'
-              ? undefined
-              : ($event.target as HTMLSelectElement).value,
-        })
-      "
-    >
-      <option v-for="p in periods" :key="p" :value="p">{{ t(`payments.periods.${p}`) }}</option>
-    </select>
-  </div>
-  <div v-if="page" class="card">
-    <PaymentTable :payments="page.items" :empty="filtered ? t('payments.noMatch') : t('payments.noneThisYear')" />
-    <BasePager v-if="page.total > LIMIT" v-model:offset="offset" :total="page.total" :limit="LIMIT" />
-    <div v-else-if="matched" class="px-3 py-2 border-top small text-body-secondary">{{ matched }}</div>
-  </div>
+    <div class="bc-filters mb-3">
+      <div class="bc-find">
+        <div class="input-group">
+          <span class="input-group-text"><i class="bi bi-search" aria-hidden="true"></i></span>
+          <input
+            v-model="typed"
+            type="search"
+            class="form-control"
+            :placeholder="t('payments.find')"
+            :aria-label="t('payments.find')"
+          />
+        </div>
+      </div>
+      <select
+        :value="method"
+        class="form-select"
+        :aria-label="t('payments.method')"
+        @change="changeQuery({ method: ($event.target as HTMLSelectElement).value || undefined })"
+      >
+        <option value="">{{ t("payments.anyMethod") }}</option>
+        <option v-for="m in methods" :key="m" :value="m">{{ words.methodName(m) }}</option>
+      </select>
+      <select
+        :value="when"
+        class="form-select"
+        :aria-label="t('payments.when')"
+        @change="
+          changeQuery({
+            when:
+              ($event.target as HTMLSelectElement).value === 'this-year'
+                ? undefined
+                : ($event.target as HTMLSelectElement).value,
+          })
+        "
+      >
+        <option v-for="p in periods" :key="p" :value="p">{{ t(`payments.periods.${p}`) }}</option>
+      </select>
+    </div>
+    <div v-if="page" class="card">
+      <PaymentTable :payments="page.items" :empty="filtered ? t('payments.noMatch') : t('payments.noneThisYear')" />
+      <BasePager v-if="page.total > LIMIT" v-model:offset="offset" :total="page.total" :limit="LIMIT" />
+      <div v-else-if="matched" class="px-3 py-2 border-top small text-body-secondary">{{ matched }}</div>
+    </div>
+  </template>
 </template>

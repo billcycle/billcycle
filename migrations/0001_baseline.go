@@ -80,6 +80,10 @@ func baselineTables() []any {
 		// went to each invoice (services/payments).
 		&models.Payment{},
 		&models.PaymentAllocation{},
+		// Money given back from payments, and how much of each refund came
+		// off each invoice (services/payments).
+		&models.Refund{},
+		&models.RefundAllocation{},
 	}
 }
 

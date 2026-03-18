@@ -155,6 +155,28 @@ describe("what happened to an invoice", () => {
     ).toEqual(["Paid $500.00 by Cash"]);
   });
 
+  it("says in amber what a refund took off this invoice, of which payment, and nothing of one that came off others alone", () => {
+    // Money given back from a payment that paid two invoices: $200.00 off this one, the rest off the other.
+    const refunded = (invoices: unknown, day = 8) =>
+      entry(
+        "payments.refunded",
+        { number: "PAY-2026-0001", currency: "USD", amount: 50000, reason: "customer_asked", note: "", invoices },
+        day,
+      );
+    expect(
+      said([
+        refunded([
+          { number: "INV-2026-0004", amount: 20000 },
+          { number: "INV-2026-0003", amount: 30000 },
+        ]),
+        refunded([{ number: "INV-2026-0003", amount: 50000 }], 7),
+        refunded(undefined, 6),
+      ]),
+    ).toEqual([["Refunded $200.00 of PAY-2026-0001", "Today, 9:30 AM", "warn"]]);
+    // Its words are no action of an invoice's own.
+    expect(said([entry("invoices.refund")])).toEqual([]);
+  });
+
   it("leaves out changes to the draft, what is not about the invoice, and what it has no words for", () => {
     expect(
       said([

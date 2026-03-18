@@ -1,0 +1,79 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<script setup lang="ts">
+import { useI18n } from "vue-i18n";
+import { RouterLink, useRouter } from "vue-router";
+
+import OrgTile from "@/components/OrgTile.vue";
+import { refundReasons, type ListedRefund } from "@/features/payments/api";
+import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
+import { calendarDay } from "@/utils/dates";
+
+// A list of refunds, as the drawing's Refunds tab has it: the payment each was of, with who gave it back under it ("By
+// Sam Ortiz"); whose payment it was; the day it went back; where the money went; how much; and why, the note staff
+// wrote or else the reason it was given for. Every payment so far was recorded by hand, and its refund given back by
+// hand, outside BillCycle, which the To column says until refunds go back through a provider, to a card or an account.
+// On a phone the list keeps the payment and the amount, and the line under the number names the customer instead. A row
+// opens the payment's page; the number is the link to it, for the keyboard.
+defineProps<{ refunds: ListedRefund[]; empty: string }>();
+const { t } = useI18n();
+const words = usePaymentWords();
+const router = useRouter();
+
+const reasons: readonly string[] = refundReasons;
+const why = (r: ListedRefund): string =>
+  r.note || (reasons.includes(r.reason) ? t(`payments.refund.reasons.${r.reason}`) : "");
+
+// A click anywhere on a row opens it, but a click on the link in it is the link's.
+function open(r: ListedRefund, event: MouseEvent): void {
+  if (!(event.target as Element).closest("a, button, input")) {
+    void router.push({ name: "admin-payment", params: { number: r.payment } });
+  }
+}
+</script>
+
+<template>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0 bc-rows-open">
+      <thead>
+        <tr>
+          <th scope="col">{{ t("payments.refundList.refundOf") }}</th>
+          <th scope="col" class="d-none d-md-table-cell">{{ t("payments.customer") }}</th>
+          <th scope="col" class="d-none d-md-table-cell">{{ t("payments.date") }}</th>
+          <th scope="col" class="d-none d-lg-table-cell">{{ t("payments.refundList.to") }}</th>
+          <th scope="col" class="bc-money">{{ t("payments.amount") }}</th>
+          <th scope="col" class="d-none d-lg-table-cell">{{ t("payments.refundList.why") }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr v-for="(r, i) in refunds" :key="i" @click="open(r, $event)">
+          <td>
+            <RouterLink
+              :to="{ name: 'admin-payment', params: { number: r.payment } }"
+              class="fw-semibold text-reset text-decoration-none text-nowrap"
+              >{{ r.payment }}</RouterLink
+            >
+            <span class="bc-cell-sub"
+              ><span class="d-none d-md-inline">{{ t("payments.refundList.by", { who: r.refunded_by }) }}</span
+              ><span class="d-md-none">{{ r.customer.name }}</span></span
+            >
+          </td>
+          <td class="d-none d-md-table-cell">
+            <span class="d-inline-flex align-items-center gap-2">
+              <OrgTile :name="r.customer.name" />
+              <span class="min-w-0">{{ r.customer.name }}</span>
+            </span>
+          </td>
+          <td class="d-none d-md-table-cell">
+            <span class="bc-num">{{ calendarDay(r.refunded_on) }}</span>
+          </td>
+          <td class="d-none d-lg-table-cell text-body-secondary">{{ t("payments.refundList.byHand") }}</td>
+          <td class="bc-money">{{ words.amount(r.amount, r.currency) }}</td>
+          <td class="d-none d-lg-table-cell">{{ why(r) }}</td>
+        </tr>
+        <tr v-if="refunds.length === 0">
+          <td colspan="6" class="text-center text-body-secondary py-4">{{ empty }}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</template>

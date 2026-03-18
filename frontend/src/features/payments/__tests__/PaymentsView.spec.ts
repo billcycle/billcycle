@@ -8,7 +8,9 @@ import { json, sam } from "@/__tests__/staff";
 import PaymentsView from "@/features/payments/PaymentsView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 
-import { listedCheck, listedTransfer, paymentPage } from "./payments";
+import type { ListedRefund, RefundPage } from "@/features/payments/api";
+
+import { kestrelRef, listedCheck, listedTransfer, paymentPage } from "./payments";
 
 const fetchMock = vi.fn<typeof fetch>();
 // The days are said as this year's, which leaves the year out, on the tests' today.
@@ -72,10 +74,12 @@ describe("Payments", () => {
     expect(action.text()).toBe("Record a payment");
     expect(action.attributes("href")).toBe("/payments/new");
     expect(action.find(".bi-cash-coin").exists()).toBe(true);
-    // All is the one tab until payments through a provider and refunds bring the drawing's others.
-    expect(tabs().map((a) => a.text())).toEqual(["All 2"]);
+    // All and Refunds, each counted, until payments through a provider bring the drawing's others.
+    expect(tabs().map((a) => a.text())).toEqual(["All 2", "Refunds 0"]);
     expect(tabs()[0]!.attributes("aria-current")).toBe("page");
     expect(tabs()[0]!.attributes("href")).toBe("/payments");
+    expect(tabs()[1]!.attributes("aria-current")).toBeUndefined();
+    expect(tabs()[1]!.attributes("href")).toBe("/payments?show=refunds");
     expect(kpi().get(".lbl").text()).toBe("Collected, last 30 days");
     expect(kpi().find(".lbl .bi-cash-coin").exists()).toBe(true);
     expect(kpi().get(".val").text()).toBe("$21,145.90");
@@ -103,7 +107,7 @@ describe("Payments", () => {
     });
     expect(wrapper!.find(".bc-head .bc-acts").exists()).toBe(false);
     expect(wrapper!.get(".bc-sub").text()).toBe("1 payment this year · $21,145.90 in the last 30 days");
-    expect(tabs().map((a) => a.text())).toEqual(["All 1"]);
+    expect(tabs().map((a) => a.text())).toEqual(["All 1", "Refunds 0"]);
     expect(
       kpi()
         .findAll(".sub")
@@ -155,6 +159,7 @@ describe("Payments", () => {
     expect(asked(fetchMock).at(-1)).toBe("GET /admin/payments?method=check&limit=50&offset=0");
     expect(chosen(0)).toBe("check");
     expect(tabs()[0]!.attributes("href")).toBe("/payments?method=check");
+    expect(tabs()[1]!.attributes("href")).toBe("/payments?method=check&show=refunds");
     await selects()[0]!.setValue("");
     await flushPromises();
     expect(router.currentRoute.value.query).toEqual({});
@@ -236,7 +241,7 @@ describe("Payments", () => {
     const none = paymentPage([], { this_year: 0, collected: [{ currency: "USD", amount: 0 }], collected_count: 0 });
     const router = await open("/payments", biller, { "GET /admin/payments": none });
     expect(wrapper!.get(".bc-sub").text()).toBe("0 payments this year · nothing in the last 30 days");
-    expect(tabs().map((a) => a.text())).toEqual(["All 0"]);
+    expect(tabs().map((a) => a.text())).toEqual(["All 0", "Refunds 0"]);
     expect(wrapper!.get("tbody").text()).toBe(
       "No payments this year. Checks, transfers and cash are recorded here as they come in.",
     );
@@ -278,7 +283,7 @@ describe("Payments", () => {
     });
     expect(wrapper!.get(".alert-danger").text()).toBe("The database is not answering.");
     expect(wrapper!.find(".bc-sub").exists()).toBe(false);
-    expect(tabs().map((a) => a.text())).toEqual(["All"]);
+    expect(tabs().map((a) => a.text())).toEqual(["All", "Refunds"]);
     expect(kpi().get(".val").text()).toBe("");
     expect(
       kpi()
@@ -298,5 +303,158 @@ describe("Payments", () => {
     await flushPromises();
     expect(router.currentRoute.value.query).toEqual({});
     expect(asked(fetchMock)).toEqual([`GET ${LIST}`]);
+  });
+});
+
+// refundOf is $405.00 given back by Sam Ortiz on July 18 from Pinecrest Montessori's check, for a reason he wrote,
+// unless more says otherwise.
+const refundOf = (more: Partial<ListedRefund> = {}): ListedRefund => ({
+  payment: "PAY-2026-0222",
+  customer: { slug: "pinecrest-montessori", name: "Pinecrest Montessori" },
+  method: "check",
+  reference: "2210",
+  currency: "USD",
+  amount: 40500,
+  reason: "other",
+  note: "Booking widget dropped from the project",
+  refunded_on: "2026-07-18",
+  refunded_by: "Sam Ortiz",
+  ...more,
+});
+// twoRefunds are the drawing's two, the latest first: $210.00 of Kestrel Law's check on November 27, because they
+// asked, and the one above; $615.00 this year, unless more says otherwise.
+const twoRefunds = (more: Partial<RefundPage> = {}): RefundPage => ({
+  items: [
+    refundOf({
+      payment: "PAY-2026-0414",
+      customer: kestrelRef,
+      amount: 21000,
+      reason: "customer_asked",
+      note: "",
+      refunded_on: "2026-11-27",
+      refunded_by: "Lee Chen",
+    }),
+    refundOf(),
+  ],
+  total: 2,
+  limit: 50,
+  offset: 0,
+  this_year: [{ currency: "USD", amount: 61500 }],
+  ...more,
+});
+const REFUNDS = "/admin/payments/refunds?limit=50&offset=0";
+
+describe("Payments' Refunds tab", () => {
+  it("lists every refund under what this year's came to, the latest first, as the drawing has it", async () => {
+    const router = await open("/payments?show=refunds", viewer, {
+      "GET /admin/payments": paymentPage([listedCheck], { refunds: 2 }),
+      "GET /admin/payments/refunds": twoRefunds(),
+    });
+    expect(asked(fetchMock)).toEqual([`GET ${REFUNDS}`, `GET ${LIST}`]);
+    // The head and the tabs are the page's, whichever tab is shown.
+    expect(wrapper!.get(".bc-head .bc-sub").text()).toBe("14 payments this year · $21,145.90 in the last 30 days");
+    expect(tabs().map((a) => a.text())).toEqual(["All 1", "Refunds 2"]);
+    expect(tabs()[0]!.attributes("aria-current")).toBeUndefined();
+    expect(tabs()[0]!.attributes("href")).toBe("/payments");
+    expect(tabs()[1]!.attributes("aria-current")).toBe("page");
+    expect(tabs()[1]!.classes()).toContain("active");
+    // The figures and the filters are about payments, so the tab has neither.
+    expect(wrapper!.find(".bc-kpi").exists()).toBe(false);
+    expect(wrapper!.find(".bc-filters").exists()).toBe(false);
+    const card = wrapper!.get(".card");
+    expect(card.get(".card-header h2").text()).toBe("$615.00 refunded this year");
+    expect(card.get(".card-header .bc-sub").text()).toBe(
+      "A payment recorded by hand is given back outside BillCycle, and its refund is recorded here to keep the " +
+        "balances right.",
+    );
+    expect(card.findAll("th").map((th) => th.text())).toEqual(["Refund of", "Customer", "Date", "To", "Amount", "Why"]);
+    const rows = card.findAll("tbody tr");
+    // Each row: the payment, who gave it back, and on a phone whose it was; whose, the day, where the money went, how
+    // much and why: what was written, or else the reason.
+    expect(rows.map((tr) => tr.findAll("td").map((td) => td.text()))).toEqual([
+      ["PAY-2026-0414By Lee ChenKestrel Law", "KLKestrel Law", "Nov 27", "By hand", "$210.00", "Customer asked"],
+      [
+        "PAY-2026-0222By Sam OrtizPinecrest Montessori",
+        "PMPinecrest Montessori",
+        "Jul 18",
+        "By hand",
+        "$405.00",
+        "Booking widget dropped from the project",
+      ],
+    ]);
+    expect(rows[0]!.get("a").attributes("href")).toBe("/payments/PAY-2026-0414");
+    // A row opens the payment it was of.
+    await rows[1]!.get("td:nth-child(4)").trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/payments/PAY-2026-0222");
+  });
+
+  it("says what went back this year in each currency, and nothing for a reason it has no words for", async () => {
+    await open("/payments?show=refunds", biller, {
+      "GET /admin/payments/refunds": twoRefunds({
+        items: [refundOf({ reason: "lost" as ListedRefund["reason"], note: "" })],
+        total: 1,
+        this_year: [
+          { currency: "USD", amount: 61500 },
+          { currency: "CAD", amount: 4000 },
+        ],
+      }),
+    });
+    expect(wrapper!.get(".card-header h2").text()).toBe("$615.00 + CA$40.00 refunded this year");
+    expect(wrapper!.get("tbody td:last-child").text()).toBe("");
+  });
+
+  it("says that nothing has been refunded yet, and nothing this year", async () => {
+    await open("/payments?show=refunds", biller, {
+      "GET /admin/payments/refunds": twoRefunds({ items: [], total: 0, this_year: [{ currency: "USD", amount: 0 }] }),
+    });
+    expect(wrapper!.get(".card-header h2").text()).toBe("$0.00 refunded this year");
+    expect(wrapper!.get("tbody").text()).toBe("Nothing refunded yet. Money given back from a payment is listed here.");
+    expect(wrapper!.find(".pagination").exists()).toBe(false);
+  });
+
+  it("goes to the refunds and back to All, keeping the filters, and reads the refunds each time their tab is shown", async () => {
+    const router = await open("/payments?method=check", biller, { "GET /admin/payments/refunds": twoRefunds() });
+    expect(asked(fetchMock)).toEqual(["GET /admin/payments?method=check&limit=50&offset=0"]);
+    await tabs()[1]!.trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({ method: "check", show: "refunds" });
+    expect(asked(fetchMock).at(-1)).toBe(`GET ${REFUNDS}`);
+    expect(wrapper!.findAll("tbody tr")).toHaveLength(2);
+    expect(tabs()[0]!.attributes("href")).toBe("/payments?method=check");
+    await tabs()[0]!.trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({ method: "check" });
+    expect(wrapper!.find(".bc-filters").exists()).toBe(true);
+    expect(chosen(0)).toBe("check");
+    const before = asked(fetchMock).length;
+    await tabs()[1]!.trigger("click");
+    await flushPromises();
+    expect(asked(fetchMock).slice(before)).toEqual([`GET ${REFUNDS}`]);
+  });
+
+  it("pages through many refunds, and starts at the first page each time the tab is shown again", async () => {
+    const router = await open("/payments?show=refunds", biller, {
+      "GET /admin/payments/refunds": twoRefunds({ total: 120 }),
+    });
+    expect(foot().text()).toBe("1–50 of 120");
+    await wrapper!.get('button[aria-label="Next page"]').trigger("click");
+    await flushPromises();
+    expect(asked(fetchMock).at(-1)).toBe("GET /admin/payments/refunds?limit=50&offset=50");
+    await router.push("/payments");
+    await flushPromises();
+    const before = asked(fetchMock).length;
+    await router.push("/payments?show=refunds");
+    await flushPromises();
+    expect(asked(fetchMock).slice(before)).toEqual([`GET ${REFUNDS}`]);
+  });
+
+  it("says when the refunds could not be read", async () => {
+    await open("/payments?show=refunds", biller, {
+      "GET /admin/payments/refunds": () =>
+        json({ error: "The database is not answering.", code: "internal_error" }, 500),
+    });
+    expect(wrapper!.get(".alert-danger").text()).toBe("The database is not answering.");
+    expect(wrapper!.find(".card").exists()).toBe(false);
   });
 });

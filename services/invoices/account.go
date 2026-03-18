@@ -108,6 +108,20 @@ func (s *Service) Account(ctx context.Context, c models.Customer) (*Account, err
 		Where("payments.customer_id = ?", c.ID).Scan(&paid).Error; err != nil {
 		return nil, fmt.Errorf("find what the customer paid: %w", err)
 	}
+	// What went back is paid taken back: it comes off each invoice's share
+	// below zero, on the day it was given.
+	var back []share
+	if err := s.db.WithContext(ctx).Model(&models.RefundAllocation{}).
+		Select("refund_allocations.invoice_id, refund_allocations.amount, refunds.refunded_on AS received_on").
+		Joins("JOIN refunds ON refunds.id = refund_allocations.refund_id").
+		Joins("JOIN payments ON payments.id = refunds.payment_id").
+		Where("payments.customer_id = ?", c.ID).Scan(&back).Error; err != nil {
+		return nil, fmt.Errorf("find what went back to the customer: %w", err)
+	}
+	for _, b := range back {
+		b.Amount = -b.Amount
+		paid = append(paid, b)
+	}
 	zone := s.zone()
 	local := s.now().In(zone)
 	today := local.Format(time.DateOnly)
@@ -145,7 +159,8 @@ func (s *Service) Account(ctx context.Context, c models.Customer) (*Account, err
 	return a, nil
 }
 
-// share is how much a payment paid of one invoice, and the day it came in.
+// share is how much a payment paid of one invoice, and the day it came in;
+// or, below zero, how much of that went back, and the day it was given.
 type share struct {
 	InvoiceID  uint64
 	Amount     int64
@@ -183,7 +198,8 @@ type move struct {
 // an old record might be, never stood on the balance at a day's end, so is
 // left out, as the portal leaves void invoices out. A payment comes off on
 // the day it came in, or the day its invoice rose when it is said to have
-// come in before, so that the balance never dips below what was owed.
+// come in before, so that the balance never dips below what was owed; and
+// what went back of one goes back on, on the day it was given.
 func history(invs []models.Invoice, paid []share, currency, from, today string, zone *time.Location) History {
 	var moves []move
 	rose := make(map[uint64]string, len(invs))

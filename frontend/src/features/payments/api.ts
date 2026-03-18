@@ -53,6 +53,34 @@ export interface PaymentPage {
   paid: Sum[];
   collected: Sum[];
   collected_count: number;
+  // How many refunds there have been of the payments, ever, which the Refunds tab counts.
+  refunds: number;
+}
+
+// ListedRefund is a refund as Payments' Refunds tab lists it (listedRefundResponse): the number of the payment it was
+// of, whose it was, how that payment came, how much went back in the payment's currency, why, with what staff wrote,
+// the day it went back (the business's, as 2026-12-31) and who gave it back.
+export interface ListedRefund {
+  payment: string;
+  customer: CustomerRef;
+  method: string;
+  reference: string;
+  currency: string;
+  amount: number;
+  reason: RefundReason;
+  note: string;
+  refunded_on: string;
+  refunded_by: string;
+}
+
+// RefundPage is a page of refunds, the latest given back first (refundsResponse), with what this year's came to in
+// each currency, the business's first, which is there even at nothing.
+export interface RefundPage {
+  items: ListedRefund[];
+  total: number;
+  limit: number;
+  offset: number;
+  this_year: Sum[];
 }
 
 // The periods the list covers, by the day each payment came in, in the order the When filter offers them; this-year is
@@ -100,11 +128,31 @@ export interface ReceiptEmail {
   error: string;
 }
 
+// Why money goes back, in the order the refund window offers them (models.RefundReasons): the invoice was a mistake,
+// the work was not done, the customer asked, or something else, which the note then says.
+export const refundReasons = ["billed_by_mistake", "not_delivered", "customer_asked", "other"] as const;
+export type RefundReason = (typeof refundReasons)[number];
+
+// Refund is money given back from a payment (refundResponse): how much, in minor units of the payment's currency, why,
+// with what staff wrote, the day it went back (the business's, as 2026-12-31) and who gave it, and how much came off
+// each invoice, in the order it came off them.
+export interface Refund {
+  amount: number;
+  reason: RefundReason;
+  note: string;
+  refunded_on: string;
+  refunded_by: string;
+  invoices: Paid[];
+}
+
 // Payment is a payment as its page shows it (paymentResponse): as the list has it, with when it was recorded, what it
-// paid, its trail, the latest first, and the emails that carried its receipt, the first first.
+// paid, what went back of it, the first first, and how much more can (refundable, nothing for a payment none of whose
+// money can go back), its trail, the latest first, and the emails that carried its receipt, the first first.
 export interface Payment extends Listed {
   created_at: string;
   paid: Paid[];
+  refunds: Refund[];
+  refundable: number;
   trail: TrailEntry[];
   receipt_emails: ReceiptEmail[];
 }
@@ -177,6 +225,16 @@ export function getPayments(filter: Filter = {}, signal?: AbortSignal): Promise<
   return call<PaymentPage>("GET", `/admin/payments${qs ? `?${qs}` : ""}`, undefined, signal);
 }
 
+// getRefunds is a page of every refund, the latest given back first, for Payments' Refunds tab.
+export function getRefunds(page: { limit: number; offset: number }, signal?: AbortSignal): Promise<RefundPage> {
+  return call<RefundPage>(
+    "GET",
+    `/admin/payments/refunds?limit=${page.limit}&offset=${page.offset}`,
+    undefined,
+    signal,
+  );
+}
+
 export function getPayment(number: string, signal?: AbortSignal): Promise<Payment> {
   return call<Payment>("GET", paymentPath(number), undefined, signal);
 }
@@ -200,4 +258,20 @@ export function getOpen(customer: string, signal?: AbortSignal): Promise<Open> {
 // shows it.
 export function recordPayment(recording: Recording): Promise<Payment> {
   return call<Payment>("POST", "/admin/payments", recording);
+}
+
+// Refunding is money to give back from a payment (refundRequest): how much, in minor units of its currency, why, what
+// staff write with it, and the number of the invoice it is given back from, which it comes off first ("" leaves it to
+// come off the invoices the payment paid, the last first).
+export interface Refunding {
+  amount: number;
+  reason: RefundReason;
+  note: string;
+  invoice: string;
+}
+
+// refundPayment records money given back from the payment numbered number, and answers the payment as its page then
+// shows it.
+export function refundPayment(number: string, refunding: Refunding): Promise<Payment> {
+  return call<Payment>("POST", `${paymentPath(number)}/refunds`, refunding);
 }

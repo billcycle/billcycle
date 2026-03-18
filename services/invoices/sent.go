@@ -55,8 +55,9 @@ type PaidBy struct {
 }
 
 // paymentActions are what an invoice's page lists of the entries about the
-// payments that paid it.
-var paymentActions = []string{"payments.recorded"}
+// payments that paid it: each recorded, and each refund of one, which may
+// have come off another invoice the payment paid, as the entry says.
+var paymentActions = []string{"payments.recorded", "payments.refunded"}
 
 // historyActions are what an invoice's page lists of the entries about it:
 // what changed where it stands, rather than each save of the draft.
@@ -111,7 +112,9 @@ func (s *Service) sent(ctx context.Context, tx *gorm.DB, inv *models.Invoice) (*
 }
 
 // paidBy is the payments towards the invoice whose key is id, the first
-// recorded first, each with how much of it went there.
+// recorded first, each with how much of it went there and still does: what
+// went back of a payment from this invoice no longer pays it, so the shares
+// add up to what the invoice says was paid.
 func paidBy(ctx context.Context, tx *gorm.DB, id uint64) ([]PaidBy, error) {
 	var shares []models.PaymentAllocation
 	if err := tx.WithContext(ctx).Where("invoice_id = ?", id).Order("id").Find(&shares).Error; err != nil {
@@ -133,8 +136,24 @@ func paidBy(ctx context.Context, tx *gorm.DB, id uint64) ([]PaidBy, error) {
 	for _, p := range ps {
 		byID[p.ID] = p
 	}
+	var back []struct {
+		PaymentID uint64
+		Amount    int64
+	}
+	if err := tx.WithContext(ctx).Model(&models.RefundAllocation{}).
+		Select("refunds.payment_id, refund_allocations.amount").
+		Joins("JOIN refunds ON refunds.id = refund_allocations.refund_id").
+		Where("refund_allocations.invoice_id = ?", id).Scan(&back).Error; err != nil {
+		return nil, fmt.Errorf("read what went back of the invoice's payments: %w", err)
+	}
+	gone := make(map[uint64]int64, len(back))
+	for _, b := range back {
+		gone[b.PaymentID] += b.Amount
+	}
 	for _, a := range shares {
-		out = append(out, PaidBy{Payment: byID[a.PaymentID], Amount: a.Amount})
+		off := min(gone[a.PaymentID], a.Amount)
+		gone[a.PaymentID] -= off
+		out = append(out, PaidBy{Payment: byID[a.PaymentID], Amount: a.Amount - off})
 	}
 	return out, nil
 }

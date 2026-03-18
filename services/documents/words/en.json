@@ -49,6 +49,7 @@
     "opening": "Opening balance",
     "invoice": "Invoice {number}",
     "payment": "Payment, thank you",
+    "refund": "Refund of {number}",
     "openingOn": "Opening balance, {date}",
     "invoicesAndFees": "Invoices and fees",
     "paymentsTotal": "Payments",

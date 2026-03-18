@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 
@@ -10,12 +10,22 @@ import StatusBadge from "@/components/StatusBadge.vue";
 import { useLoad } from "@/composables/useLoad";
 import { useOpened } from "@/composables/useOpened";
 import { usePageTitle } from "@/composables/usePageTitle";
-import { getPayment, receiptPDF, type ReceiptEmail, type TrailEntry } from "@/features/payments/api";
+import {
+  getPayment,
+  receiptPDF,
+  refundReasons,
+  type Payment,
+  type ReceiptEmail,
+  type TrailEntry,
+} from "@/features/payments/api";
 import MethodLine from "@/features/payments/components/MethodLine.vue";
+import RefundModal from "@/features/payments/components/RefundModal.vue";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import { receipted } from "@/features/payments/receipt";
+import { useAdminSessionStore } from "@/stores/adminSession";
 import { useBusinessStore } from "@/stores/business";
-import { dayAndTime, dayAndYear, longDay } from "@/utils/dates";
+import { useToastsStore } from "@/stores/toasts";
+import { calendarDay, dayAndTime, dayAndYear, longDay } from "@/utils/dates";
 import { startSentence } from "@/utils/words";
 
 // One payment, at /payments/{number}, as the drawing's: its number and where it stands, who it came from, the day and
@@ -23,19 +33,24 @@ import { startSentence } from "@/utils/words";
 // keeps), what it paid (each invoice and how much went to it, each a link to the invoice), and refunds; on the right
 // its details and its trail, the latest first. On a phone the cards stack, the money first.
 //
-// A payment recorded by hand has no fees, and is given back outside BillCycle, which the Refunds card says. Its receipt,
-// which shares its number, opens as a PDF from the head's Receipt and from its number in the details, once its money
-// has come in. The details say where the receipt was emailed, as the drawing says it ("emailed to … and 2 others"), or
-// that it is on its way while an email waits to go; an email that failed, which nobody has dealt with, is said in its
-// place, with Fix it, which opens it on Emails. Once emailed, the trail says so, at the time it went. The drawing's
-// Refund button and the provider's own fee and reference join with refunds and payments through a provider. A number
-// nobody has is the not-found page, at the address asked for. A payment read is one opened lately, for the search box
-// to list.
+// A payment recorded by hand has no fees, and is given back outside BillCycle, which the Refunds card says until any of
+// it has gone back. The head's Refund, for those who may give money back, opens the refund window while some of it can
+// still go back; once it has, the money says what went back and what the business keeps, an alert over the page says
+// the last refund and why, the Refunds card lists each (how much, the day, who gave it back and why, «Refunded») and
+// what can still go back, and the trail says who gave back how much. Its receipt, which shares its number, opens as a
+// PDF from the head's Receipt and from its number in the details, once its money has come in. The details say where
+// the receipt was emailed, as the drawing says it ("emailed to … and 2 others"), or that it is on its way while an email
+// waits to go; an email that failed, which nobody has dealt with, is said in its place, with Fix it, which opens it on
+// Emails. Once emailed, the trail says so, at the time it went. The provider's own fee and reference join with payments
+// through a provider. A number nobody has is the not-found page, at the address asked for. A payment read is one opened
+// lately, for the search box to list.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const words = usePaymentWords();
 const business = useBusinessStore();
+const session = useAdminSessionStore();
+const toasts = useToastsStore();
 
 const number = computed(() => String(route.params.number ?? ""));
 const recent = useOpened();
@@ -82,6 +97,22 @@ const keeps = computed(() =>
   business.facts?.name ? t("payments.view.keeps", { business: business.facts.name }) : t("payments.view.keepsUnnamed"),
 );
 
+// What went back of it, and why: a refund's note when staff wrote one, or the reason it was given for; nothing for a
+// trail's entry that wrote down neither, rather than a key with no words.
+const refunds = computed(() => p.value?.refunds ?? []);
+const refunded = computed(() => refunds.value.reduce((sum, r) => sum + r.amount, 0));
+const last = computed(() => refunds.value.at(-1) ?? null);
+const reasons: readonly string[] = refundReasons;
+const why = (r: { reason: string; note: string }): string =>
+  r.note || (reasons.includes(r.reason) ? t(`payments.refund.reasons.${r.reason}`) : "");
+const canRefund = computed(() => session.can("payments.refund") && (p.value?.refundable ?? 0) > 0);
+const refunding = ref(false);
+function given(read: Payment): void {
+  const back = read.refunds.at(-1);
+  toasts.success(t("payments.refund.done", { amount: amount(back?.amount ?? 0), number: read.number }));
+  payment.data.value = read;
+}
+
 // Where the receipt went: an email that failed, which nobody has dealt with, first; else the addresses it is on its way
 // to while any waits to go, or those it went to once each has gone; nothing for a receipt never emailed, or one whose
 // every email failed and was dealt with.
@@ -101,9 +132,10 @@ const receiptSaid = computed<ReceiptSaid>(() => {
 });
 
 // The trail says who recorded the payment, in bold, how it came and the invoices it went to, as the entry recorded
-// them, each number kept whole where the line breaks; an entry it has no words for yet is left out. The receipt's
-// emails join it once they have gone, at the time the last of them went, among the entries by time, the latest first.
-const shown = (e: TrailEntry): boolean => e.action === "payments.recorded";
+// them, each number kept whole where the line breaks, and who gave back how much of it, and why, in amber as the
+// drawing has it; an entry it has no words for yet is left out. The receipt's emails join it once they have gone, at the time the last of them went, among
+// the entries by time, the latest first.
+const shown = (e: TrailEntry): boolean => e.action === "payments.recorded" || e.action === "payments.refunded";
 type TrailItem = { at: string; entry: TrailEntry } | { at: string; to: string };
 const items = computed<TrailItem[]>(() => {
   const list: TrailItem[] = (p.value?.trail ?? []).filter(shown).map((e) => ({ at: e.occurred_at, entry: e }));
@@ -114,6 +146,8 @@ const items = computed<TrailItem[]>(() => {
   }
   return list.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 });
+const entryWhy = (e: TrailEntry): string =>
+  why({ reason: String(e.details.reason ?? ""), note: String(e.details.note ?? "") });
 function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
   const list = Array.isArray(e.details.invoices) ? e.details.invoices : [];
   const numbers = list
@@ -146,8 +180,9 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
           <template #how>{{ how }}</template>
         </I18nT>
       </template>
-      <template v-if="receipted(p.status)" #actions>
+      <template v-if="receipted(p.status) || canRefund" #actions>
         <a
+          v-if="receipted(p.status)"
           :href="receiptPDF(p.number)"
           target="_blank"
           rel="noopener"
@@ -155,8 +190,27 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
         >
           <i class="bi bi-receipt" aria-hidden="true"></i>{{ t("payments.view.receipt") }}
         </a>
+        <button
+          v-if="canRefund"
+          type="button"
+          class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
+          @click="refunding = true"
+        >
+          <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>{{ t("payments.view.refund") }}
+        </button>
       </template>
     </PageHead>
+
+    <div v-if="last" class="alert alert-secondary d-flex gap-2 align-items-start" role="status">
+      <i class="bi bi-info-circle flex-none mt-1" aria-hidden="true"></i>
+      <I18nT keypath="payments.view.refundedOn" tag="div" class="flex-grow-1 min-w-0" scope="global">
+        <template #refunded
+          ><b>{{ t("payments.view.refundedAmount", { amount: amount(last.amount) }) }}</b></template
+        >
+        <template #date>{{ longDay(last.refunded_on) }}</template>
+        <template #why>{{ why(last) }}</template>
+      </I18nT>
+    </div>
 
     <div class="row g-4">
       <div class="col-lg-7 d-grid gap-4 align-content-start">
@@ -182,8 +236,13 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
                   >{{ t("payments.view.noFees") }}</span
                 >
               </div>
+              <div v-for="(r, i) in refunds" :key="i" class="bc-row-line">
+                <span class="text-body-secondary">{{
+                  t("payments.view.refunded", { day: calendarDay(r.refunded_on) })
+                }}</span><span class="text-end bc-money">{{ amount(-r.amount) }}</span>
+              </div>
               <div class="bc-row-line">
-                <b class="text-body">{{ keeps }}</b><b class="text-end bc-money">{{ amount(p.amount) }}</b>
+                <b class="text-body">{{ keeps }}</b><b class="text-end bc-money">{{ amount(p.amount - refunded) }}</b>
               </div>
             </div>
           </div>
@@ -225,7 +284,30 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
               <h2>{{ t("payments.view.refunds") }}</h2>
             </div>
           </div>
-          <p class="small text-body-secondary m-0 p-3">{{ t("payments.view.byHandRefunds") }}</p>
+          <template v-if="refunds.length">
+            <ul class="list-group list-group-flush">
+              <li v-for="(r, i) in refunds" :key="i" class="list-group-item d-flex flex-wrap align-items-center gap-3">
+                <i class="bi bi-arrow-counterclockwise text-body-secondary" aria-hidden="true"></i>
+                <div class="flex-grow-1 min-w-0 bc-refund-line">
+                  <div class="fw-semibold bc-money">{{ amount(r.amount) }}</div>
+                  <div class="small text-body-secondary">
+                    {{
+                      t("payments.view.refundLine", {
+                        date: dayAndYear(r.refunded_on),
+                        who: r.refunded_by,
+                        why: why(r),
+                      })
+                    }}
+                  </div>
+                </div>
+                <StatusBadge v-bind="words.badge('refunded')">{{ words.status("refunded") }}</StatusBadge>
+              </li>
+            </ul>
+            <p v-if="p.refundable > 0" class="small text-body-secondary m-0 px-3 py-2 border-top">
+              {{ t("payments.view.stillRefundable", { amount: amount(p.refundable) }) }}
+            </p>
+          </template>
+          <p v-else class="small text-body-secondary m-0 p-3">{{ t("payments.view.byHandRefunds") }}</p>
         </div>
       </div>
       <div class="col-lg-5 d-grid gap-4 align-content-start">
@@ -311,6 +393,15 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
                   {{ t("payments.view.receiptSent", { receipt: p.receipt, to: item.to })
                   }}<span class="when">{{ startSentence(dayAndTime(item.at)) }}</span>
                 </li>
+                <li v-else-if="item.entry.action === 'payments.refunded'" class="warn">
+                  <I18nT keypath="payments.view.refundedEntry" scope="global">
+                    <template #who
+                      ><b>{{ item.entry.actor_name }}</b></template
+                    >
+                    <template #amount>{{ amount(Number(item.entry.details.amount ?? 0)) }}</template>
+                    <template #why>{{ entryWhy(item.entry) }}</template> </I18nT
+                  ><span class="when">{{ startSentence(dayAndTime(item.at)) }}</span>
+                </li>
                 <li v-else class="ok">
                   <I18nT keypath="payments.view.recorded" scope="global">
                     <template #who
@@ -331,5 +422,18 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
         </div>
       </div>
     </div>
+    <RefundModal
+      v-if="session.can('payments.refund')"
+      v-model:open="refunding"
+      :number="p.number"
+      :paid="p.amount"
+      :refundable="p.refundable"
+      :currency="p.currency"
+      :received-on="p.received_on"
+      :method="p.method"
+      :reference="p.reference"
+      :invoices="p.paid.length"
+      @refunded="given"
+    />
   </template>
 </template>

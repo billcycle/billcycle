@@ -43,7 +43,8 @@ const TEAM = new Set([
 
 // The colour of an entry's dot where entries are a timeline (a customer's Activity card, the home page's): green for
 // one that adds, brings back or turns on, or a payment recorded; amber for one that takes away, turns off or calls off
-// a send, somebody seeing a customer's portal who is not the customer, or a reminder after the due date; blue for a
+// a send, money given back, somebody seeing a customer's portal who is not the customer, or a reminder after the due
+// date; blue for a
 // sign-in, an invoice sent or scheduled to be, or a way into the portal sent to the contact; and red for an invoice
 // voided, which cannot be undone, or a send that could not be made. Anything else has no colour.
 const TONES: Record<string, string> = {
@@ -65,6 +66,7 @@ const TONES: Record<string, string> = {
   "invoices.unscheduled": "warn",
   "invoices.not_sent": "danger",
   "payments.recorded": "ok",
+  "payments.refunded": "warn",
   "portal.invited": "accent",
   "portal.link_sent": "accent",
   "portal.viewed": "warn",
@@ -371,6 +373,23 @@ export function useEntryWords() {
         }
         break;
       }
+      // What went back of a payment, the invoices it came off, and why: what staff wrote, or the reason it was given.
+      case "payments.refunded": {
+        if (whole(d.amount) && /^[A-Z]{3}$/.test(text(d.currency))) {
+          parts.push(money(d.amount, text(d.currency), locale.value));
+        }
+        const off = objects(d.invoices)
+          .map((i) => text(i.number))
+          .filter(Boolean);
+        if (off.length > 0) {
+          parts.push(t("activity.detail.from", { invoices: and(off) }));
+        }
+        const why = text(d.note) || known(`payments.refund.reasons.${text(d.reason)}`, "");
+        if (why) {
+          parts.push(t("activity.detail.why", { why }));
+        }
+        break;
+      }
       case "counters.raised": {
         const [first, last] = [text(d.first_skipped), text(d.last_skipped)];
         if (first && last) {
@@ -393,15 +412,15 @@ export function useEntryWords() {
   // area is an area's name, as its chip and the What filter say it.
   const area = (name: string): string => known(`activity.areas.${name}`, name);
 
-  // target is the page an entry leads to, when what it is about has one: a payment recorded, its page; an invoice
-  // sent, its page; a draft's editor, for the roles that write invoices; a customer's page; or a product's, which opens
-  // in its window over the price list. An entry about a draft deleted leads to the customer's page. Any other entry
-  // opens beside the list.
+  // target is the page an entry leads to, when what it is about has one: a payment recorded or refunded, its page; an
+  // invoice sent, its page; a draft's editor, for the roles that write invoices; a customer's page; or a product's,
+  // which opens in its window over the price list. An entry about a draft deleted leads to the customer's page. Any
+  // other entry opens beside the list.
   function target(e: Entry): RouteLocationRaw | null {
     if (!session.can("customers.read")) {
       return null;
     }
-    if (e.action === "payments.recorded" && text(e.details.number) && router.hasRoute("admin-payment")) {
+    if (e.action.startsWith("payments.") && text(e.details.number) && router.hasRoute("admin-payment")) {
       return { name: "admin-payment", params: { number: text(e.details.number) } };
     }
     if (e.invoice?.number && router.hasRoute("admin-invoice")) {
