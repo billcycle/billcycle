@@ -58,15 +58,16 @@ type serverBody struct {
 		Count        int        `json:"count"`
 	} `json:"workers"`
 	Environment struct {
-		Addr           string   `json:"addr"`
-		PublicURL      string   `json:"public_url"`
-		AppEnv         string   `json:"app_env"`
-		LogFormat      string   `json:"log_format"`
-		DatabaseDriver string   `json:"database_driver"`
-		Database       string   `json:"database"`
-		SecretKeySet   bool     `json:"secret_key_set"`
-		TrustedProxies []string `json:"trusted_proxies"`
-		MailSender     string   `json:"mail_sender"`
+		Addr            string   `json:"addr"`
+		PublicURL       string   `json:"public_url"`
+		AppEnv          string   `json:"app_env"`
+		LogFormat       string   `json:"log_format"`
+		DatabaseDriver  string   `json:"database_driver"`
+		Database        string   `json:"database"`
+		SecretKeySet    bool     `json:"secret_key_set"`
+		TrustedProxies  []string `json:"trusted_proxies"`
+		MailSender      string   `json:"mail_sender"`
+		BillingProvider string   `json:"billing_provider"`
 	} `json:"environment"`
 	Health map[string]string `json:"health"`
 }
@@ -77,7 +78,8 @@ func TestTheServerReport(t *testing.T) {
 	a := newAPIFor(t, config.Config{
 		App: config.AppConfig{
 			Version: "1.0.0", Env: config.EnvProduction, LogFormat: "json", PublicURL: "http://localhost:8080",
-			MailSender: config.MailSMTP, SecretKey: []byte("a key of the server's own, kept out of every answer"),
+			MailSender: config.MailSMTP, BillingProvider: config.ProviderStripe,
+			SecretKey: []byte("a key of the server's own, kept out of every answer"),
 		},
 		Server: config.ServerConfig{Addr: "0.0.0.0:8080", TrustedProxies: []string{"10.0.4.1"}},
 		Database: config.DatabaseConfig{
@@ -126,7 +128,8 @@ func TestTheServerReport(t *testing.T) {
 	}
 	if e := r.Environment; e.Addr != "0.0.0.0:8080" || e.PublicURL != "http://localhost:8080" || e.AppEnv != "production" ||
 		e.LogFormat != "json" || e.DatabaseDriver != "mysql" || e.Database != "10.0.4.12:3306/billcycle" ||
-		!e.SecretKeySet || !slices.Equal(e.TrustedProxies, []string{"10.0.4.1"}) || e.MailSender != "smtp" {
+		!e.SecretKeySet || !slices.Equal(e.TrustedProxies, []string{"10.0.4.1"}) || e.MailSender != "smtp" ||
+		e.BillingProvider != "stripe" {
 		t.Fatalf("environment: %+v", e)
 	}
 	if r.Health["mail"] != "danger" || r.Health["server"] != "danger" {

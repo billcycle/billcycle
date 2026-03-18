@@ -33,7 +33,7 @@ func clearEnv(t *testing.T) {
 		"DB_DRIVER", "DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD", "DB_SSLMODE",
 		"DB_MAX_OPEN_CONNS", "DB_MAX_IDLE_CONNS", "DB_CONN_MAX_LIFETIME", "DB_CONN_MAX_IDLE_TIME",
 		"DB_CONNECT_RETRIES", "DB_CONNECT_BACKOFF", "DB_SLOW_QUERY_THRESHOLD",
-		"SECRET_KEY", "MAIL_SENDER",
+		"SECRET_KEY", "MAIL_SENDER", "BILLING_PROVIDER",
 	} {
 		t.Setenv(k, "")
 	}
@@ -101,6 +101,10 @@ func TestValidateRejects(t *testing.T) {
 			"APP_ENV": EnvProduction, "PUBLIC_URL": "https://billing.example.com", "SECRET_KEY": aKey, "MAIL_SENDER": "log",
 		}, "MAIL_SENDER=log"},
 		{"a way to send mail that is not one", map[string]string{"MAIL_SENDER": "sendmail"}, "MAIL_SENDER"},
+		{"the payments stand-in in production", map[string]string{
+			"APP_ENV": EnvProduction, "PUBLIC_URL": "https://billing.example.com", "SECRET_KEY": aKey, "BILLING_PROVIDER": "dev",
+		}, "BILLING_PROVIDER=dev"},
+		{"a payment provider that is not one", map[string]string{"BILLING_PROVIDER": "paypal"}, "BILLING_PROVIDER"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -205,6 +209,30 @@ func TestMailSender(t *testing.T) {
 			t.Setenv("MAIL_SENDER", tt.sender)
 			if got := Load().App.MailSender; got != tt.want {
 				t.Fatalf("MailSender = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// Payments are taken by the stand-in for Stripe on a development server and by
+// Stripe everywhere else, unless BILLING_PROVIDER says otherwise, in either
+// case.
+func TestBillingProvider(t *testing.T) {
+	tests := []struct {
+		env, provider, want string
+	}{
+		{EnvDevelopment, "", ProviderDev},
+		{EnvProduction, "", ProviderStripe},
+		{EnvDevelopment, " Stripe ", ProviderStripe},
+		{EnvProduction, "stripe", ProviderStripe},
+	}
+	for _, tt := range tests {
+		t.Run(tt.env+" "+tt.provider, func(t *testing.T) {
+			clearEnv(t)
+			t.Setenv("APP_ENV", tt.env)
+			t.Setenv("BILLING_PROVIDER", tt.provider)
+			if got := Load().App.BillingProvider; got != tt.want {
+				t.Fatalf("BillingProvider = %q, want %q", got, tt.want)
 			}
 		})
 	}

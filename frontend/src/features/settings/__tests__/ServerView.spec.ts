@@ -120,6 +120,7 @@ function report(more: Partial<ServerReport> = {}): ServerReport {
       secret_key_set: true,
       trusted_proxies: ["10.0.4.1"],
       mail_sender: "smtp",
+      billing_provider: "stripe",
     },
     health: { mail: "ok", server: "ok" },
     ...more,
@@ -290,6 +291,7 @@ describe("Settings › Server", () => {
         environment: {
           ...r.environment,
           mail_sender: "log",
+          billing_provider: "dev",
           secret_key_set: false,
           database_driver: "sqlite",
           database: "billcycle.db",
@@ -305,7 +307,15 @@ describe("Settings › Server", () => {
     expect(row(w, "Secret key").get<HTMLInputElement>("input").element.value).toBe(
       "Not set · the published development key",
     );
-    expect(row(w, "Development stand-ins").get<HTMLInputElement>("input").element.value).toBe("MAIL_SENDER=log");
+    expect(row(w, "Development stand-ins").get<HTMLInputElement>("input").element.value).toBe(
+      "MAIL_SENDER=log, BILLING_PROVIDER=dev",
+    );
+    expect(row(w, "Development stand-ins").get("p").text()).toBe(
+      "MAIL_SENDER=log writes mail to the log, and BILLING_PROVIDER=dev stands in for Stripe. Production refuses both.",
+    );
+    expect(source(w, "Development stand-ins")).toBe(
+      "MAIL_SENDER BILLING_PROVIDER Set in the server's environment, so it is changed there",
+    );
     expect(source(w, "Database")).toBe("DB_DRIVER DB_NAME Set in the server's environment, so it is changed there");
   });
 

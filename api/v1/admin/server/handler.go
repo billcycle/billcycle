@@ -115,6 +115,8 @@ type environmentResponse struct {
 	SecretKeySet   bool     `json:"secret_key_set"`
 	TrustedProxies []string `json:"trusted_proxies"`
 	MailSender     string   `json:"mail_sender"`
+	// BillingProvider is stripe, or dev for the development stand-in.
+	BillingProvider string `json:"billing_provider"`
 }
 
 // toResponse is the report as the API gives it. Lists are [] rather than
@@ -142,7 +144,7 @@ func toResponse(r status.Report) serverResponse {
 		Environment: environmentResponse{
 			Addr: e.Addr, PublicURL: e.PublicURL, AppEnv: e.AppEnv, LogFormat: e.LogFormat,
 			DatabaseDriver: e.DatabaseDriver, Database: e.Database, SecretKeySet: e.SecretKeySet,
-			TrustedProxies: orEmpty(e.TrustedProxies), MailSender: e.MailSender,
+			TrustedProxies: orEmpty(e.TrustedProxies), MailSender: e.MailSender, BillingProvider: e.BillingProvider,
 		},
 		Health: r.Health,
 	}

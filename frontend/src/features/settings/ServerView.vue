@@ -315,8 +315,14 @@ const moreEnvRows = computed<EnvRow[]>(() => {
       key: "stand_ins",
       title: t("server.standIns"),
       help: t("server.standInsHelp"),
-      value: e.mail_sender === "log" ? "MAIL_SENDER=log" : "",
-      variables: ["MAIL_SENDER"],
+      // Each stand-in in use, as the variable that sets it says it.
+      value: [
+        e.mail_sender === "log" ? "MAIL_SENDER=log" : "",
+        e.billing_provider === "dev" ? "BILLING_PROVIDER=dev" : "",
+      ]
+        .filter(Boolean)
+        .join(", "),
+      variables: ["MAIL_SENDER", "BILLING_PROVIDER"],
     },
   ];
 });
