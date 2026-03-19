@@ -71,6 +71,7 @@ function view(
     health,
     debug_ends_at: null,
     in_use: { currencies: {}, languages: {}, terms: {} },
+    stripe: { webhook_url: "", events: [] },
   };
 }
 // No server yet: email waits in the outbox.

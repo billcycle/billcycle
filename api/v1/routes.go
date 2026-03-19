@@ -60,6 +60,7 @@ import (
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/payments"
+	"github.com/billcycle/billcycle/services/payments/connect"
 	"github.com/billcycle/billcycle/services/portal"
 	"github.com/billcycle/billcycle/services/products"
 	"github.com/billcycle/billcycle/services/search"
@@ -110,6 +111,9 @@ type Deps struct {
 	// Search is what admin's search box finds among the customers and the
 	// invoices.
 	Search *search.Service
+	// Connect tries Stripe's keys before Settings › Payments saves them, and
+	// puts them in force once it has.
+	Connect *connect.Service
 }
 
 // RegisterRoutes mounts every v1 resource on g.
@@ -169,7 +173,7 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 		team.NewHandler(d.Staff))
 	adminsettings.RegisterRoutes(can(staff.SeeSettings), can(staff.BillingSettings), can(staff.PaymentSettings),
 		can(staff.ProviderSettings), can(staff.ServerSettings),
-		adminsettings.NewHandler(d.Settings, d.Staff, d.Mail, d.Status, d.Customers))
+		adminsettings.NewHandler(d.Settings, d.Staff, d.Mail, d.Status, d.Customers, d.Connect))
 	admincounters.RegisterRoutes(can(staff.SeeSettings), can(staff.BillingSettings), admincounters.NewHandler(d.Counters))
 	server.RegisterRoutes(can(staff.SeeSettings), server.NewHandler(d.Status))
 	emails.RegisterRoutes(can(staff.SeeRecords), can(staff.Resend), emails.NewHandler(d.Mail, d.Invoices))

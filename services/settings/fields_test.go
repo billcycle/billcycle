@@ -46,6 +46,8 @@ func TestTheSettings(t *testing.T) {
 		"payments.offer_cards boolean", "payments.offer_bank_accounts boolean", "payments.card_fee boolean",
 		"payments.card_fee_percent number", "payments.card_fee_fixed integer", "payments.card_fee_wording text",
 		"payments.part_payments boolean", "payments.part_payment_least integer", "payments.hand_methods text",
+		"stripe.stripe_publishable_key text", "stripe.stripe_secret_key text", "stripe.stripe_webhook_secret text",
+		"stripe.stripe_account text", "stripe.stripe_account_name text",
 		"late_fees.remind_before boolean", "late_fees.remind_before_days integer", "late_fees.remind_after text",
 		"mail.from_name text", "mail.from_address text", "mail.reply_to text", "mail.copy_to text",
 		"mail.smtp_host text", "mail.smtp_port integer", "mail.smtp_security text", "mail.smtp_username text",
@@ -140,10 +142,13 @@ func TestSecretAndRecentSettings(t *testing.T) {
 			recent = append(recent, f.whole)
 		}
 	}
-	if want := []string{"mail.smtp_password"}; !reflect.DeepEqual(secret, want) {
+	if want := []string{"stripe.stripe_secret_key", "stripe.stripe_webhook_secret", "mail.smtp_password"}; !reflect.DeepEqual(secret, want) {
 		t.Fatalf("secret = %q, want %q", secret, want)
 	}
-	if want := []string{"mail.smtp_host", "mail.smtp_password"}; !reflect.DeepEqual(recent, want) {
+	if want := []string{
+		"stripe.stripe_publishable_key", "stripe.stripe_secret_key", "stripe.stripe_webhook_secret",
+		"mail.smtp_host", "mail.smtp_password",
+	}; !reflect.DeepEqual(recent, want) {
 		t.Fatalf("recent = %q, want %q", recent, want)
 	}
 	// Each secret bound to a server is a secret, and the server a setting of

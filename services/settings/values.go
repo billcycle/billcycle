@@ -20,6 +20,7 @@ import (
 	"net"
 	"net/mail"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -39,6 +40,7 @@ const (
 	SectionInvoicing = "invoicing"
 	SectionTaxes     = "taxes"
 	SectionPayments  = "payments"
+	SectionStripe    = "stripe"
 	SectionLateFees  = "late_fees"
 	SectionMail      = "mail"
 	SectionServer    = "server"
@@ -46,7 +48,8 @@ const (
 
 // Sections is every section, in the order admin shows them.
 var Sections = []string{
-	SectionGeneral, SectionInvoicing, SectionTaxes, SectionPayments, SectionLateFees, SectionMail, SectionServer,
+	SectionGeneral, SectionInvoicing, SectionTaxes, SectionPayments, SectionStripe, SectionLateFees, SectionMail,
+	SectionServer,
 }
 
 // Values is every setting, as the server goes by it now.
@@ -77,6 +80,7 @@ type Values struct {
 	Invoicing Invoicing `section:"invoicing"`
 	Taxes     Taxes     `section:"taxes"`
 	Payments  Payments  `section:"payments"`
+	Stripe    Stripe    `section:"stripe"`
 	LateFees  LateFees  `section:"late_fees"`
 	Mail      Mail      `section:"mail"`
 	Server    Server    `section:"server"`
@@ -236,6 +240,32 @@ type Payments struct {
 	// some of models.MethodsByHand.
 	HandMethods string `setting:"hand_methods"`
 }
+
+// Stripe is the connection to Stripe, which takes payments online: the keys
+// of the account the money goes to, the secret Stripe signs its payment
+// events with, and that account, as Stripe named it when the keys were last
+// tried. The keys move money, so each is changed only with the password typed
+// lately; they are saved once Stripe has taken them, and the account is
+// written from Stripe's answer, never typed.
+type Stripe struct {
+	// PublishableKey opens Stripe's card field in the customer's browser,
+	// which is where it goes: it is no secret.
+	PublishableKey string `setting:"stripe_publishable_key,recent"`
+	// SecretKey is what BillCycle calls Stripe with: a secret key, or better
+	// a restricted one that may do only what BillCycle does.
+	SecretKey string `setting:"stripe_secret_key,secret,recent"`
+	// WebhookSecret is what Stripe signs its payment events with, which is
+	// how an event is known to be Stripe's.
+	WebhookSecret string `setting:"stripe_webhook_secret,secret,recent"`
+	// Account is the account's ID, acct_…, and AccountName what it goes by;
+	// both are empty for a restricted key, which may not read the account.
+	Account     string `setting:"stripe_account"`
+	AccountName string `setting:"stripe_account_name"`
+}
+
+// Connected reports whether Stripe has what it needs to take payments and
+// their events.
+func (s Stripe) Connected() bool { return s.SecretKey != "" && s.WebhookSecret != "" }
 
 // Hand is the ways Record a payment offers, in the order it offers them,
 // which is the order they are kept in.
@@ -558,6 +588,13 @@ func tidy(v Values) Values {
 	pay.CardFeeWording = tidyText(pay.CardFeeWording)
 	pay.HandMethods = tidyMethods(pay.HandMethods)
 
+	// Stripe's keys have no spaces in them, so those copied with one are
+	// trimmed of it.
+	st := &v.Stripe
+	for _, s := range []*string{&st.PublishableKey, &st.SecretKey, &st.WebhookSecret, &st.Account, &st.AccountName} {
+		*s = strings.TrimSpace(*s)
+	}
+
 	v.LateFees.RemindAfter = tidyDays(v.LateFees.RemindAfter)
 
 	// The password is kept as typed: spaces may be part of it.
@@ -687,6 +724,8 @@ func check(section string, v Values) error {
 		return checkTaxes(v.Taxes)
 	case SectionPayments:
 		return checkPayments(v.Payments)
+	case SectionStripe:
+		return checkStripe(v.Stripe)
 	case SectionLateFees:
 		return checkLateFees(v.LateFees)
 	case SectionMail:
@@ -961,6 +1000,52 @@ func checkPayments(p Payments) error {
 	return nil
 }
 
+// Stripe's keys, signing secrets and accounts as its dashboard shows them.
+var (
+	publishableKeyPattern = regexp.MustCompile(`^pk_(test|live)_[0-9A-Za-z]+$`)
+	secretKeyPattern      = regexp.MustCompile(`^(sk|rk)_(test|live)_[0-9A-Za-z]+$`)
+	signingSecretPattern  = regexp.MustCompile(`^whsec_[0-9A-Za-z+/=]+$`)
+	accountPattern        = regexp.MustCompile(`^acct_[0-9A-Za-z]+$`)
+)
+
+func checkStripe(s Stripe) error {
+	if s.PublishableKey != "" && (len(s.PublishableKey) > maxLine || !publishableKeyPattern.MatchString(s.PublishableKey)) {
+		return invalid(SectionStripe, "stripe_publishable_key", "%s starts pk_live_ or pk_test_, as Stripe's dashboard shows it.")
+	}
+	if s.SecretKey != "" && (len(s.SecretKey) > maxSecret || !secretKeyPattern.MatchString(s.SecretKey)) {
+		return invalid(SectionStripe, "stripe_secret_key",
+			"%s starts sk_ or rk_, then live_ or test_, as Stripe's dashboard shows it.")
+	}
+	if s.WebhookSecret != "" && (len(s.WebhookSecret) > maxSecret || !signingSecretPattern.MatchString(s.WebhookSecret)) {
+		return invalid(SectionStripe, "stripe_webhook_secret", "%s starts whsec_, as Stripe shows it for the endpoint.")
+	}
+	if s.Account != "" && (len(s.Account) > maxLine || !accountPattern.MatchString(s.Account)) {
+		return invalid(SectionStripe, "stripe_account", "%s starts acct_, as Stripe names it.")
+	}
+	if strings.ContainsAny(s.AccountName, "\r\n") || utf8.RuneCountInString(s.AccountName) > maxLine {
+		return invalid(SectionStripe, "stripe_account_name", "%s is one line, of at most %d characters.", maxLine)
+	}
+	// The keys go together, and the signing secret with them: Stripe takes
+	// payments only with both keys, and a signing secret is of no use without
+	// them. The keys may be saved before the signing secret, which Stripe
+	// shows once its webhook endpoint is added, and are in force once it is
+	// (Connected).
+	switch {
+	case s.SecretKey == "" && s.PublishableKey != "":
+		return invalid(SectionStripe, "stripe_secret_key", "%s goes with the publishable key.")
+	case s.SecretKey == "" && s.WebhookSecret != "":
+		return invalid(SectionStripe, "stripe_secret_key", "%s goes with the signing secret, and the publishable key.")
+	case s.SecretKey == "":
+	case s.PublishableKey == "":
+		return invalid(SectionStripe, "stripe_publishable_key",
+			"%s goes with the secret key: customers' browsers need it to take a card.")
+	case strings.HasPrefix(s.PublishableKey, "pk_live_") != strings.Contains(s.SecretKey, "_live_"):
+		return invalid(SectionStripe, "stripe_secret_key",
+			"%s must be for the same mode as the publishable key: both live, or both test.")
+	}
+	return nil
+}
+
 func checkServer(s Server) error {
 	if err := oneOf(SectionServer, "log_level", s.LogLevel); err != nil {
 		return err
@@ -1026,6 +1111,11 @@ var labels = map[string]string{
 	"payments.part_payments":            "Whether part payments are allowed",
 	"payments.part_payment_least":       "The least part payment",
 	"payments.hand_methods":             "The methods recorded by hand",
+	"stripe.stripe_publishable_key":     "Stripe's publishable key",
+	"stripe.stripe_secret_key":          "Stripe's secret key",
+	"stripe.stripe_webhook_secret":      "Stripe's signing secret",
+	"stripe.stripe_account":             "The Stripe account",
+	"stripe.stripe_account_name":        "The Stripe account's name",
 	"late_fees.remind_before":           "Whether a reminder goes before the due date",
 	"late_fees.remind_before_days":      "The days before the due date",
 	"late_fees.remind_after":            "The days after the due date",
