@@ -508,6 +508,7 @@ function wasVoided(s: Sent): void {
       :currency="inv.currency"
       :today="inv.today"
       :receipt-to="inv.receipt_to"
+      :methods="inv.hand_methods"
       @recorded="recorded"
     />
     <RefundModal

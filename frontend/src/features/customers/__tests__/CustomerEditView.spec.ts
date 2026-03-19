@@ -58,6 +58,7 @@ async function open(at: string, me: Staff = admin, more: Answers = {}): Promise<
       { path: "/customers/:slug/edit", name: "admin-customer-edit", component: CustomerEditView },
       { path: "/settings/general", name: "admin-settings-general", component: Blank },
       { path: "/settings/taxes", name: "admin-settings-taxes", component: Blank },
+      { path: "/settings/payments", name: "admin-settings-payments", component: Blank },
       { path: "/settings/late-fees", name: "admin-settings-late-fees", component: Blank },
       { path: "/:pathMatch(.*)*", name: "admin-not-found", component: { template: "<p>Page not found</p>" } },
     ],

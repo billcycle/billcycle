@@ -1916,6 +1916,7 @@ export const en = {
     general: "General",
     invoicing: "Invoices & quotes",
     taxes: "Taxes",
+    payments: "Payments",
     // By the section's name, as Activity names a section that changed.
     late_fees: "Late fees",
     mail: "Sending mail",
@@ -2311,6 +2312,70 @@ export const en = {
     },
   },
   // Settings › Late fees: when reminders ask for payment. How to pay, and the late fee itself, join its words with them.
+  // Settings › Payments: how customers pay, online and recorded by hand.
+  paymentSettings: {
+    sub: "The payment provider, Stripe: what customers can pay with, and its processing fee.",
+    stripe: "Stripe",
+    stripeSub:
+      "Cards and US bank accounts. Stripe keeps them and moves the money; invoices, subscriptions and retries are BillCycle’s own.",
+    cards: "Cards",
+    cardsHelp:
+      "Visa, Mastercard, American Express and Discover, and Apple Pay and Google Pay where the device has them.",
+    offerCards: "Offer cards",
+    banks: "US bank accounts (ACH)",
+    banksHelp:
+      "Cheaper than cards, and slower: a payment takes about four business days to clear, and the invoice shows it as clearing until then. No fee.",
+    offerBanks: "Offer bank accounts",
+    fee: "Processing fee",
+    feeHelp:
+      "Added to card payments, to cover what Stripe charges. Shown before the customer pays, and on the receipt.",
+    feeSwitch: "Fee on card payments",
+    feePercent: "Fee on card payments, percent",
+    feeFixed: "Fee on card payments, fixed amount",
+    // A fee of a percent and a fixed part, as the source line and the customer's words say it: "2.9% + $0.30".
+    feeBoth: "{percent} + {fixed}",
+    wording: "What the customer reads",
+    wordingHelp: "Shown beside the fee before they pay.",
+    wordingLabel: "Card fee wording",
+    ownWording: "BillCycle’s wording",
+    // BillCycle's own words for the fee, which follow it: "A 3% processing fee is added to card payments."
+    wordingFee: "A {fee} processing fee is added to card payments.",
+    wordingBank: "Pay from a bank account to avoid it.",
+    limits:
+      "Card networks limit fees like this: no more than 3% on Visa and Mastercard, never on debit or prepaid cards, and some states do not allow them at all. Check the rules where your customers are.",
+    online: "Paying online",
+    onlineSub: "For every payment provider.",
+    part: "Part payments",
+    partHelp: "Customers may pay less than the balance online. Staff can always record a part payment.",
+    partSwitch: "Allow part payments",
+    // Before the least part payment's box: "At least $".
+    atLeast: "At least {symbol}",
+    least: "Smallest part payment",
+    // Part payments as the source line says them: "on, at least $50.00".
+    partOn: "on, at least {least}",
+    byHand: "Payments recorded by hand",
+    byHandSub: "The ways a payment can arrive besides the payment providers.",
+    methods: "Methods",
+    methodsHelp: "Each shows in Record a payment.",
+    // By method, as the boxes name them.
+    method: {
+      check: "Check",
+      transfer: "Bank transfer",
+      cash: "Cash",
+      other: "Other, with a note",
+    },
+    // By method, as the source line lists them: "check, bank transfer, other".
+    methodSaid: {
+      check: "check",
+      transfer: "bank transfer",
+      cash: "cash",
+      other: "other",
+    },
+    on: "on",
+    off: "off",
+    // Beside the count of changes when the fee is one of them.
+    whyFee: "customers see the new fee on their next payment",
+  },
   lateFees: {
     sub: "Reminders before and after the due date.",
     reminders: "Reminders",
@@ -2771,6 +2836,15 @@ export const en = {
       remind_before: "reminder before the due date",
       remind_before_days: "days before the due date for reminders",
       remind_after: "days after the due date for reminders",
+      offer_cards: "cards offered",
+      offer_bank_accounts: "bank accounts offered",
+      card_fee: "card fee",
+      card_fee_percent: "card fee’s percent",
+      card_fee_fixed: "card fee’s fixed amount",
+      card_fee_wording: "card fee’s wording",
+      part_payments: "part payments",
+      part_payment_least: "least part payment",
+      hand_methods: "methods recorded by hand",
     },
     // More settings than a sentence names: "changed the business name, time zone and 3 more settings".
     moreSettings: "{n} more settings | {n} more setting | {n} more settings",

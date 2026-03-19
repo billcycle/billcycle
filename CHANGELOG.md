@@ -114,6 +114,7 @@ release notes from pull request labels, not here.
 * [FEATURE] The portal's Payments lists every payment a customer made, the newest first, with the invoices each paid, how it came and its receipt to open or save, under what they paid this year. The overview shows their last three payments, and an invoice paid in full says how it was paid, with Download receipt; one part paid lists each payment so far.
 * [FEATURE] Refund, on a payment's page and on an invoice one payment paid in full, records money given back by check, transfer or cash: all that can still go back or part of it, and why. It comes off the invoice it was asked from first, then the others the payment paid, the last paid first, and they are owed again. The payment's page says what went back, when, by whom and why, and what can still go back; Activity, the customer's timeline, an invoice's history, the customer's balance and statements count it.
 * [ENHANCEMENT] Payments has a Refunds tab: every refund, the latest first, under what this year's came to, each leading to its payment.
+* [FEATURE] Settings › Payments sets what customers may pay with online, cards and US bank accounts, a processing fee on card payments (a percent and a fixed part, off unless turned on) with the words the customer reads beside it, whether customers may pay part of an invoice online and how little, and which ways Record a payment offers: check, bank transfer and other by default, and cash once it is ticked.
 
 ## 0.1.0 / 2026-12-07
 

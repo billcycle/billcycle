@@ -14,16 +14,14 @@
 package payments
 
 import (
-	"slices"
-
 	"github.com/gin-gonic/gin"
 
 	"github.com/billcycle/billcycle/middlewares/response"
-	"github.com/billcycle/billcycle/models"
 )
 
 // getChoices is what recording a payment offers: the customers on the lists,
-// the ways a payment recorded by hand comes, and today.
+// the ways Settings › Payments offers a payment recorded by hand to come, and
+// today.
 func (h *Handler) getChoices(c *gin.Context) {
 	payers, err := h.payments.Payers(c.Request.Context())
 	if err != nil {
@@ -31,7 +29,7 @@ func (h *Handler) getChoices(c *gin.Context) {
 		return
 	}
 	out := choicesResponse{
-		Customers: make([]customerResponse, 0, len(payers)), Methods: slices.Clone(models.MethodsByHand),
+		Customers: make([]customerResponse, 0, len(payers)), Methods: h.payments.HandMethods(),
 		Today: h.payments.Today(),
 	}
 	for _, p := range payers {

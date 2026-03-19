@@ -85,7 +85,7 @@ func TestReadingTheSettings(t *testing.T) {
 	for _, s := range view.Sections {
 		names = append(names, s.Name)
 	}
-	if want := []string{"general", "invoicing", "taxes", "late_fees", "mail", "server"}; !slices.Equal(names, want) {
+	if want := []string{"general", "invoicing", "taxes", "payments", "late_fees", "mail", "server"}; !slices.Equal(names, want) {
 		t.Fatalf("sections %v, want %v", names, want)
 	}
 	name := view.setting(t, "general", "business_name")

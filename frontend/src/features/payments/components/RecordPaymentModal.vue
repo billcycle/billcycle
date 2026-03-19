@@ -5,7 +5,7 @@ import { useI18n } from "vue-i18n";
 
 import { errorMessage, refusedField } from "@/api/http";
 import BaseModal from "@/components/BaseModal.vue";
-import { methods, recordPayment, type CustomerRef, type Method, type Payment } from "@/features/payments/api";
+import { recordPayment, type CustomerRef, type Method, type Payment } from "@/features/payments/api";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
 
@@ -16,7 +16,8 @@ import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
 // invoice is not owed is said under the amount, which is the share here. Once recorded, the window closes, and only
 // then says so (recorded), with the payment as its page shows it. Under the fields, a switch, on unless turned off,
 // emails the receipt to every address the customer's invoices go to (receiptTo); with none, there is no switch, and
-// no receipt is emailed.
+// no receipt is emailed. It comes by one of the ways Settings › Payments offers (methods), the first unless another is
+// chosen.
 const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{
   number: string;
@@ -28,6 +29,8 @@ const props = defineProps<{
   today: string;
   // Every address the customer's invoices go to, where the receipt is emailed.
   receiptTo: string[];
+  // The ways a payment recorded by hand may come, as Settings › Payments offers them.
+  methods: Method[];
 }>();
 const emit = defineEmits<{ recorded: [payment: Payment] }>();
 const { t, locale } = useI18n();
@@ -64,13 +67,15 @@ const FIELDS = new Set(["amount", "received_on", "method", "reference"]);
 const fieldError = (field: string): string => (standing.value?.field === field ? standing.value.message : "");
 const formError = computed(() => (standing.value && !FIELDS.has(standing.value.field) ? standing.value.message : ""));
 
-// Each time it opens, the window starts afresh: the balance, paid today, by check, with the receipt emailed.
+// Each time it opens, the window starts afresh: the balance, paid today, the first way offered, with the receipt
+// emailed.
 watch(open, (now) => {
   if (now) {
     Object.assign(form, {
       amount: moneyTyped(props.balance, props.currency, locale.value),
       paidOn: props.today,
-      method: "check",
+      // Settings › Payments always offers one way at least.
+      method: props.methods[0] ?? "check",
       reference: "",
       emailReceipt: true,
     });

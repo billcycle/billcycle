@@ -167,8 +167,9 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	adminhome.RegisterRoutes(chosen, adminhome.NewHandler(d.Home))
 	team.RegisterRoutes(can(staff.SeeSettings), recent(staff.TeamSettings), recent(staff.ResetPasswords),
 		team.NewHandler(d.Staff))
-	adminsettings.RegisterRoutes(can(staff.SeeSettings), can(staff.BillingSettings), can(staff.ProviderSettings),
-		can(staff.ServerSettings), adminsettings.NewHandler(d.Settings, d.Staff, d.Mail, d.Status, d.Customers))
+	adminsettings.RegisterRoutes(can(staff.SeeSettings), can(staff.BillingSettings), can(staff.PaymentSettings),
+		can(staff.ProviderSettings), can(staff.ServerSettings),
+		adminsettings.NewHandler(d.Settings, d.Staff, d.Mail, d.Status, d.Customers))
 	admincounters.RegisterRoutes(can(staff.SeeSettings), can(staff.BillingSettings), admincounters.NewHandler(d.Counters))
 	server.RegisterRoutes(can(staff.SeeSettings), server.NewHandler(d.Status))
 	emails.RegisterRoutes(can(staff.SeeRecords), can(staff.Resend), emails.NewHandler(d.Mail, d.Invoices))
