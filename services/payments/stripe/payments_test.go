@@ -1,0 +1,463 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package stripe_test
+
+import (
+	"context"
+	"net/http"
+	"net/url"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/billcycle/billcycle/services/payments/provider"
+)
+
+// visa is a fixture card as a payment method, read with what of it is shown.
+func visa() map[string]any {
+	return map[string]any{
+		"id": "pm_1", "object": "payment_method", "type": "card", "customer": "cus_1",
+		"card": map[string]any{"brand": "visa", "last4": "4242", "exp_month": 12, "exp_year": 2030},
+		"billing_details": map[string]any{
+			"name": "Jo Bloggs", "address": map[string]any{"country": "GB", "postal_code": "LS1 1AA"},
+		},
+	}
+}
+
+// visaCard is what visa reads as.
+var visaCard = &provider.Card{Brand: "visa", Last4: "4242", ExpMonth: 12, ExpYear: 2030, Name: "Jo Bloggs",
+	Country: "GB", PostalCode: "LS1 1AA"}
+
+// intent is a fixture PaymentIntent, with fields of the test's own over the
+// usual ones.
+func intent(id, status string, fields map[string]any) map[string]any {
+	pi := map[string]any{
+		"id": id, "object": "payment_intent", "status": status, "amount": 1499, "currency": "usd",
+		"customer": "cus_1", "client_secret": id + "_secret_abc", "payment_method": visa(),
+		"metadata": map[string]any{"billcycle_payment": "pay_1"},
+	}
+	for k, v := range fields {
+		pi[k] = v
+	}
+	return pi
+}
+
+var charge1 = map[string]any{"id": "ch_1", "object": "charge"}
+
+func TestPay(t *testing.T) {
+	token := provider.Request{
+		Reference: "pay_1", Customer: "cus_1", Amount: 1499, Currency: "USD", Description: "BillCycle Pro, 1 seat",
+		ConfirmationToken: "ctoken_1", SaveCard: true, ReturnURL: "https://billing.example.test/pay",
+	}
+	saved := provider.Request{
+		Reference: "pay_1", Customer: "cus_1", Amount: 1499, Currency: "usd", PaymentMethod: "pm_1",
+		ReturnURL: "https://billing.example.test/portal/methods",
+	}
+	autopay := saved
+	autopay.OffSession, autopay.ReturnURL = true, ""
+
+	tests := []struct {
+		name   string
+		req    provider.Request
+		answer func(url.Values) (int, any)
+		sent   map[string]string
+		absent []string
+		want   provider.Result
+	}{
+		{
+			name:   "a card typed in, saved for autopay",
+			req:    token,
+			answer: answer(intent("pi_1", "succeeded", map[string]any{"latest_charge": charge1})),
+			sent: map[string]string{
+				"amount": "1499", "currency": "usd", "confirm": "true", "customer": "cus_1",
+				"description": "BillCycle Pro, 1 seat", "confirmation_token": "ctoken_1",
+				"setup_future_usage": "off_session", "allowed_payment_method_types[0]": "card",
+				"metadata[billcycle_payment]": "pay_1", "return_url": "https://billing.example.test/pay",
+				"expand[0]": "latest_charge", "expand[1]": "payment_method",
+			},
+			// The token carries use_stripe_sdk itself.
+			absent: []string{"payment_method", "off_session", "use_stripe_sdk"},
+			want: provider.Result{ID: "pi_1", Status: provider.Succeeded, Amount: 1499, Currency: "usd", Customer: "cus_1",
+				Reference: "pay_1", PaymentMethod: "pm_1", Card: visaCard, ChargeID: "ch_1"},
+		},
+		{
+			name:   "a saved card with the customer there, whose bank asks",
+			req:    saved,
+			answer: answer(intent("pi_2", "requires_action", nil)),
+			sent: map[string]string{
+				"payment_method": "pm_1", "use_stripe_sdk": "true", "confirm": "true",
+				"return_url": "https://billing.example.test/portal/methods",
+			},
+			absent: []string{"confirmation_token", "off_session", "setup_future_usage"},
+			want: provider.Result{ID: "pi_2", Status: provider.RequiresAction, Amount: 1499, Currency: "usd", Customer: "cus_1",
+				Reference: "pay_1", ClientSecret: "pi_2_secret_abc", PaymentMethod: "pm_1", Card: visaCard},
+		},
+		{
+			name:   "an autopay charge",
+			req:    autopay,
+			answer: answer(intent("pi_3", "succeeded", map[string]any{"latest_charge": charge1})),
+			sent:   map[string]string{"payment_method": "pm_1", "off_session": "true", "confirm": "true"},
+			absent: []string{"use_stripe_sdk", "return_url", "confirmation_token", "setup_future_usage"},
+			want: provider.Result{ID: "pi_3", Status: provider.Succeeded, Amount: 1499, Currency: "usd", Customer: "cus_1",
+				Reference: "pay_1", PaymentMethod: "pm_1", Card: visaCard, ChargeID: "ch_1"},
+		},
+		{
+			name: "an autopay charge whose bank wants an approval",
+			req:  autopay,
+			answer: stripeError(http.StatusPaymentRequired, "card_error", "authentication_required",
+				"Your card was declined. This transaction requires authentication.", map[string]any{
+					"decline_code":   "authentication_required",
+					"payment_intent": intent("pi_4", "requires_payment_method", map[string]any{"payment_method": "pm_1"}),
+				}),
+			want: provider.Result{ID: "pi_4", Status: provider.Failed, Amount: 1499, Currency: "usd", Customer: "cus_1",
+				Reference: "pay_1", PaymentMethod: "pm_1", FailureCode: provider.CodeAuthenticationRequired,
+				FailureMessage: "Your card was declined. This transaction requires authentication."},
+		},
+		{
+			name: "declined, the bank saying why",
+			req:  token,
+			answer: stripeError(http.StatusPaymentRequired, "card_error", "card_declined", "Your card has insufficient funds.",
+				map[string]any{"decline_code": "insufficient_funds", "payment_intent": intent("pi_5", "requires_payment_method", nil)}),
+			want: provider.Result{ID: "pi_5", Status: provider.Failed, Amount: 1499, Currency: "usd", Customer: "cus_1",
+				Reference: "pay_1", PaymentMethod: "pm_1", Card: visaCard, FailureCode: "insufficient_funds",
+				FailureMessage: "Your card has insufficient funds."},
+		},
+		{
+			name:   "declined before a payment was made",
+			req:    token,
+			answer: stripeError(http.StatusPaymentRequired, "card_error", "incorrect_cvc", "Your card's security code is incorrect.", nil),
+			want: provider.Result{Status: provider.Failed, FailureCode: "incorrect_cvc",
+				FailureMessage: "Your card's security code is incorrect."},
+		},
+		{
+			name:   "not answered for good",
+			req:    token,
+			answer: answer(intent("pi_6", "processing", map[string]any{"latest_charge": charge1})),
+			want: provider.Result{ID: "pi_6", Status: provider.Processing, Amount: 1499, Currency: "usd", Customer: "cus_1",
+				Reference: "pay_1", PaymentMethod: "pm_1", Card: visaCard},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p, f := newProvider(t, "")
+			f.on(http.MethodPost, "/v1/payment_intents", tt.answer)
+			got, err := p.Pay(context.Background(), tt.req)
+			if err != nil {
+				t.Fatalf("Pay: %v", err)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("Pay = %+v\nwant  %+v", got, tt.want)
+			}
+			sent := f.last(http.MethodPost, "/v1/payment_intents")
+			wantForm(t, sent.form, tt.sent, tt.absent)
+			if key := sent.header.Get("Idempotency-Key"); key != "payment:pay_1" {
+				t.Fatalf("Idempotency-Key = %q", key)
+			}
+		})
+	}
+}
+
+func TestPayFailures(t *testing.T) {
+	ok := provider.Request{Reference: "pay_1", Customer: "cus_1", Amount: 1499, Currency: "usd", ConfirmationToken: "ctoken_1"}
+	tests := []struct {
+		name   string
+		answer func(url.Values) (int, any)
+		want   error
+	}{
+		{"an unknown token", stripeError(http.StatusBadRequest, "invalid_request_error", "resource_missing",
+			"No such confirmationtoken: 'ctoken_1'", map[string]any{"param": "confirmation_token"}), provider.ErrCardDetails},
+		{"a token used already", stripeError(http.StatusBadRequest, "invalid_request_error", "token_already_used",
+			"This token was used already.", nil), provider.ErrCardDetails},
+		{"Stripe failing", stripeError(http.StatusInternalServerError, "api_error", "", "Something went wrong.", nil),
+			provider.ErrUnavailable},
+		{"rate limited", stripeError(http.StatusTooManyRequests, "invalid_request_error", "rate_limit", "Too many.", nil),
+			provider.ErrUnavailable},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p, f := newProvider(t, "")
+			f.on(http.MethodPost, "/v1/payment_intents", tt.answer)
+			_, err := p.Pay(context.Background(), ok)
+			wantErr(t, err, tt.want)
+		})
+	}
+
+	// Requests that cannot be right are refused before anything is sent.
+	bad := map[string]func(*provider.Request){
+		"no reference":            func(r *provider.Request) { r.Reference = "" },
+		"no amount":               func(r *provider.Request) { r.Amount = 0 },
+		"no currency":             func(r *provider.Request) { r.Currency = "" },
+		"a token and a card":      func(r *provider.Request) { r.PaymentMethod = "pm_1" },
+		"neither":                 func(r *provider.Request) { r.ConfirmationToken = "" },
+		"a token, nobody there":   func(r *provider.Request) { r.OffSession = true },
+		"a token that isn't one":  func(r *provider.Request) { r.ConfirmationToken = "ctoken_1&confirm=false" },
+		"a customer that isn't":   func(r *provider.Request) { r.Customer = "cus_1/x" },
+		"a saved card that isn't": func(r *provider.Request) { r.ConfirmationToken, r.PaymentMethod = "", "pm_1/x" },
+		"a saved card that isn't, nobody there": func(r *provider.Request) {
+			r.ConfirmationToken, r.PaymentMethod, r.OffSession = "", "pm_1/x", true
+		},
+	}
+	for name, change := range bad {
+		t.Run(name, func(t *testing.T) {
+			p, f := newProvider(t, "")
+			req := ok
+			change(&req)
+			if _, err := p.Pay(context.Background(), req); err == nil {
+				t.Fatal("Pay took it")
+			}
+			if f.requests() != 0 {
+				t.Fatalf("%d requests sent", f.requests())
+			}
+		})
+	}
+	t.Run("a token that isn't one is the card's to type again", func(t *testing.T) {
+		p, _ := newProvider(t, "")
+		req := ok
+		req.ConfirmationToken = "ctoken 1"
+		_, err := p.Pay(context.Background(), req)
+		wantErr(t, err, provider.ErrCardDetails)
+	})
+}
+
+// What the bank says is stored, so it is cut to fit, and never inside a
+// character, which would leave what is stored not text.
+func TestPayDeclineIsCut(t *testing.T) {
+	p, f := newProvider(t, "")
+	f.on(http.MethodPost, "/v1/payment_intents", stripeError(http.StatusPaymentRequired, "card_error", "card_declined",
+		strings.Repeat("a", 254)+"é, and more besides.", nil))
+	got, err := p.Pay(context.Background(), provider.Request{
+		Reference: "pay_1", Customer: "cus_1", Amount: 1499, Currency: "usd", ConfirmationToken: "ctoken_1",
+	})
+	if err != nil || got.FailureMessage != strings.Repeat("a", 254) {
+		t.Fatalf("Pay = %+v, %v", got, err)
+	}
+}
+
+// The bank's message is the customer's to read, and what it quotes of them
+// is taken out like anything else Stripe says.
+func TestPayDeclineIsRedacted(t *testing.T) {
+	p, f := newProvider(t, "")
+	f.on(http.MethodPost, "/v1/payment_intents", stripeError(http.StatusPaymentRequired, "card_error", "card_declined",
+		"Declined for jo@example.com.", nil))
+	got, err := p.Pay(context.Background(), provider.Request{
+		Reference: "pay_1", Customer: "cus_1", Amount: 1499, Currency: "usd", ConfirmationToken: "ctoken_1",
+	})
+	if err != nil || strings.Contains(got.FailureMessage, "jo@example.com") || got.FailureMessage == "" {
+		t.Fatalf("Pay = %+v, %v", got, err)
+	}
+}
+
+func TestPayment(t *testing.T) {
+	tests := []struct {
+		name string
+		pi   map[string]any
+		want provider.Result
+	}{
+		{"paid", intent("pi_1", "succeeded", map[string]any{"latest_charge": charge1}),
+			provider.Result{ID: "pi_1", Status: provider.Succeeded, Amount: 1499, Currency: "usd", Customer: "cus_1",
+				Reference: "pay_1", PaymentMethod: "pm_1", Card: visaCard, ChargeID: "ch_1"}},
+		{"the bank's approval failed", intent("pi_1", "requires_payment_method", map[string]any{
+			"last_payment_error": map[string]any{"type": "card_error", "code": "payment_intent_authentication_failure",
+				"message": "We are unable to authenticate your payment method."},
+		}), provider.Result{ID: "pi_1", Status: provider.Failed, Amount: 1499, Currency: "usd", Customer: "cus_1",
+			Reference: "pay_1", PaymentMethod: "pm_1", Card: visaCard, FailureCode: "payment_intent_authentication_failure",
+			FailureMessage: "We are unable to authenticate your payment method."}},
+		{"given up", intent("pi_1", "canceled", nil),
+			provider.Result{ID: "pi_1", Status: provider.Canceled, Amount: 1499, Currency: "usd", Customer: "cus_1",
+				Reference: "pay_1", PaymentMethod: "pm_1", Card: visaCard}},
+		{"waiting to be captured", intent("pi_1", "requires_capture", nil),
+			provider.Result{ID: "pi_1", Status: provider.Processing, Amount: 1499, Currency: "usd", Customer: "cus_1",
+				Reference: "pay_1", PaymentMethod: "pm_1", Card: visaCard}},
+		{"its card from the charge", intent("pi_1", "succeeded", map[string]any{
+			"payment_method": "pm_1",
+			"latest_charge": map[string]any{"id": "ch_1", "object": "charge",
+				"payment_method_details": map[string]any{"type": "card", "card": map[string]any{
+					"brand": "mastercard", "last4": "4444", "exp_month": 1, "exp_year": 2031}},
+				"billing_details": map[string]any{"name": "Jo", "address": map[string]any{"country": "US", "postal_code": "10001"}},
+			},
+		}), provider.Result{ID: "pi_1", Status: provider.Succeeded, Amount: 1499, Currency: "usd", Customer: "cus_1",
+			Reference: "pay_1", PaymentMethod: "pm_1", ChargeID: "ch_1",
+			Card: &provider.Card{Brand: "mastercard", Last4: "4444", ExpMonth: 1, ExpYear: 2031, Name: "Jo", Country: "US", PostalCode: "10001"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p, f := newProvider(t, "")
+			f.on(http.MethodGet, "/v1/payment_intents/pi_1", answer(tt.pi))
+			got, err := p.Payment(context.Background(), "pi_1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("Payment = %+v\nwant      %+v", got, tt.want)
+			}
+			wantForm(t, f.last(http.MethodGet, "/v1/payment_intents/pi_1").form,
+				map[string]string{"expand[0]": "latest_charge", "expand[1]": "payment_method"}, nil)
+		})
+	}
+	t.Run("missing", func(t *testing.T) {
+		p, _ := newProvider(t, "")
+		_, err := p.Payment(context.Background(), "pi_9")
+		wantErr(t, err, provider.ErrNotFound)
+	})
+}
+
+func TestCancelPayment(t *testing.T) {
+	unexpected := func(pi map[string]any) func(url.Values) (int, any) {
+		extra := map[string]any{}
+		if pi != nil {
+			extra["payment_intent"] = pi
+		}
+		return stripeError(http.StatusBadRequest, "invalid_request_error", "payment_intent_unexpected_state",
+			"You cannot cancel this PaymentIntent.", extra)
+	}
+	tests := []struct {
+		name   string
+		cancel func(url.Values) (int, any)
+		read   func(url.Values) (int, any)
+		ok     bool
+	}{
+		{"waiting", answer(intent("pi_1", "canceled", nil)), nil, true},
+		{"cancelled already, as the refusal says", unexpected(intent("pi_1", "canceled", nil)), nil, true},
+		{"cancelled already, as a read says", unexpected(nil), answer(intent("pi_1", "canceled", nil)), true},
+		{"paid", unexpected(intent("pi_1", "succeeded", nil)), nil, false},
+		{"refused, and Stripe failing on the read", unexpected(nil),
+			stripeError(http.StatusInternalServerError, "api_error", "", "down", nil), false},
+		{"Stripe failing", stripeError(http.StatusInternalServerError, "api_error", "", "down", nil), nil, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p, f := newProvider(t, "")
+			f.on(http.MethodPost, "/v1/payment_intents/pi_1/cancel", tt.cancel)
+			if tt.read != nil {
+				f.on(http.MethodGet, "/v1/payment_intents/pi_1", tt.read)
+			}
+			if err := p.CancelPayment(context.Background(), "pi_1"); (err == nil) != tt.ok {
+				t.Fatalf("CancelPayment = %v, want ok %v", err, tt.ok)
+			}
+		})
+	}
+	t.Run("not an ID", func(t *testing.T) {
+		p, f := newProvider(t, "")
+		wantErr(t, p.CancelPayment(context.Background(), "pi_1/x"), provider.ErrNotFound)
+		if f.requests() != 0 {
+			t.Fatalf("%d requests sent", f.requests())
+		}
+	})
+}
+
+func TestRefund(t *testing.T) {
+	refunded := answer(map[string]any{"id": "re_1", "object": "refund", "amount": 1499, "currency": "usd", "status": "succeeded"})
+	tests := []struct {
+		name   string
+		amount int64
+		answer func(url.Values) (int, any)
+		sent   map[string]string
+		absent []string
+		want   provider.Refund
+		err    error
+	}{
+		{"all that is left", 0, refunded,
+			map[string]string{"payment_intent": "pi_1", "reason": "requested_by_customer", "metadata[billcycle_refund]": "ref_1"},
+			[]string{"amount"}, provider.Refund{ID: "re_1", Amount: 1499, Currency: "usd"}, nil},
+		{"part of it", 500, answer(map[string]any{"id": "re_2", "object": "refund", "amount": 500, "currency": "usd", "status": "pending"}),
+			map[string]string{"payment_intent": "pi_1", "amount": "500"}, nil,
+			provider.Refund{ID: "re_2", Amount: 500, Currency: "usd"}, nil},
+		{"refunded already", 0, stripeError(http.StatusBadRequest, "invalid_request_error", "charge_already_refunded",
+			"Charge ch_1 has already been refunded.", nil), nil, nil, provider.Refund{}, provider.ErrNothingToRefund},
+		{"more than is left", 2000, stripeError(http.StatusBadRequest, "invalid_request_error", "",
+			"Refund amount ($20.00) is greater than unrefunded amount on charge ($14.99)", map[string]any{"param": "amount"}),
+			nil, nil, provider.Refund{}, provider.ErrNothingToRefund},
+		{"Stripe failing", 0, stripeError(http.StatusInternalServerError, "api_error", "", "down", nil),
+			nil, nil, provider.Refund{}, provider.ErrUnavailable},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p, f := newProvider(t, "")
+			f.on(http.MethodPost, "/v1/refunds", tt.answer)
+			got, err := p.Refund(context.Background(), provider.RefundRequest{Reference: "ref_1", PaymentID: "pi_1", Amount: tt.amount})
+			if tt.err != nil {
+				wantErr(t, err, tt.err)
+				return
+			}
+			if err != nil || got != tt.want {
+				t.Fatalf("Refund = %+v, %v; want %+v", got, err, tt.want)
+			}
+			sent := f.last(http.MethodPost, "/v1/refunds")
+			wantForm(t, sent.form, tt.sent, tt.absent)
+			if key := sent.header.Get("Idempotency-Key"); key != "refund:ref_1" {
+				t.Fatalf("Idempotency-Key = %q", key)
+			}
+		})
+	}
+	t.Run("one that failed straight away", func(t *testing.T) {
+		p, f := newProvider(t, "")
+		f.on(http.MethodPost, "/v1/refunds", answer(map[string]any{"id": "re_3", "object": "refund", "amount": 1499,
+			"currency": "usd", "status": "failed"}))
+		if _, err := p.Refund(context.Background(), provider.RefundRequest{Reference: "ref_1", PaymentID: "pi_1"}); err == nil {
+			t.Fatal("a failed refund read as made")
+		}
+	})
+	// Requests that cannot be right are refused before anything is sent.
+	for name, req := range map[string]provider.RefundRequest{
+		"no reference":             {PaymentID: "pi_1"},
+		"less than nothing":        {Reference: "ref_1", PaymentID: "pi_1", Amount: -1},
+		"a payment that isn't one": {Reference: "ref_1", PaymentID: "pi_1/x"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p, f := newProvider(t, "")
+			if _, err := p.Refund(context.Background(), req); err == nil || f.requests() != 0 {
+				t.Fatalf("Refund = %v after %d requests", err, f.requests())
+			}
+		})
+	}
+}
+
+func TestCharge(t *testing.T) {
+	p, f := newProvider(t, "")
+	f.on(http.MethodGet, "/v1/charges/ch_1", answer(map[string]any{
+		"id": "ch_1", "object": "charge", "amount": 1499, "amount_refunded": 700, "currency": "usd",
+		"disputed": true, "payment_intent": "pi_1",
+	}))
+	f.on(http.MethodGet, "/v1/refunds", answer(list(
+		map[string]any{"id": "re_2", "object": "refund", "amount": 500, "currency": "usd", "status": "succeeded", "created": 200},
+		map[string]any{"id": "re_x", "object": "refund", "amount": 999, "currency": "usd", "status": "failed", "created": 150},
+		map[string]any{"id": "re_1", "object": "refund", "amount": 200, "currency": "usd", "status": "succeeded", "created": 100},
+	)))
+	got, err := p.Charge(context.Background(), "ch_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := provider.Charge{ID: "ch_1", PaymentID: "pi_1", Amount: 1499, AmountRefunded: 700, Currency: "usd", Disputed: true,
+		Refunds: []provider.Refund{{ID: "re_1", Amount: 200, Currency: "usd"}, {ID: "re_2", Amount: 500, Currency: "usd"}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("Charge = %+v\nwant     %+v", got, want)
+	}
+	wantForm(t, f.last(http.MethodGet, "/v1/refunds").form, map[string]string{"charge": "ch_1"}, nil)
+
+	_, err = p.Charge(context.Background(), "ch_9")
+	wantErr(t, err, provider.ErrNotFound)
+
+	// A charge read without its refunds would say less was given back than
+	// was, so a list that fails fails the read.
+	f.on(http.MethodGet, "/v1/refunds", stripeError(http.StatusInternalServerError, "api_error", "", "down", nil))
+	_, err = p.Charge(context.Background(), "ch_1")
+	wantErr(t, err, provider.ErrUnavailable)
+
+	before := f.requests()
+	_, err = p.Charge(context.Background(), "ch_1/x")
+	wantErr(t, err, provider.ErrNotFound)
+	if f.requests() != before {
+		t.Fatal("an ID that isn't one was sent")
+	}
+}
