@@ -8,7 +8,8 @@ import { ADDRESS, ADMIN } from "./server";
 // payment, paying the oldest in full and part of the next, with its receipt emailed to the customer and opened from
 // the email; a transfer recorded on an invoice's own page, which pays it; and a check given back, part from its
 // invoice's page and the rest from its own. One server serves every test in both browsers (e2e/global-setup.ts), so
-// each test's customer is its own.
+// each test's customer is its own: named for the browser, the worker and the try, and called what no other spec's
+// customer is, as another spec's test can run in the same worker.
 
 async function signIn(page: Page): Promise<void> {
   await page.getByLabel("Username").fill(ADMIN.username);
@@ -248,12 +249,12 @@ test("a check given back from its invoice's page and its own owes the invoice ag
   page,
 }) => {
   const api = await asAdmin();
-  const kestrel = await customer(api, "Kestrel Law");
+  const saltmarsh = await customer(api, "Saltmarsh Notary");
   const { today } = (await (await api.get("/api/v1/admin/invoices/choices")).json()) as { today: string };
-  const invoice = await sent(api, kestrel, "Contract review", today, 30, 60_000);
+  const invoice = await sent(api, saltmarsh, "Contract review", today, 30, 60_000);
   const recorded = await api.post("/api/v1/admin/payments", {
     data: {
-      customer: kestrel.slug,
+      customer: saltmarsh.slug,
       amount: 60_000,
       received_on: today,
       method: "check",
