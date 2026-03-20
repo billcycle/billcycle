@@ -39,7 +39,18 @@ function home(setup: Partial<Setup> = {}, business: Partial<Home> = {}): Home {
     currency: "USD",
     time_zone: "UTC",
     ...business,
-    setup: { business: false, mail: false, from: "", tested: false, team: 1, ...setup },
+    setup: {
+      business: false,
+      payments: false,
+      provider: "stripe",
+      live: false,
+      keys: false,
+      mail: false,
+      from: "",
+      tested: false,
+      team: 1,
+      ...setup,
+    },
     ...firstDay(),
   };
 }
@@ -76,6 +87,7 @@ async function open(answer: Home | Response, me: Staff = admin, others: Record<s
     routes: [
       { path: "/", name: "admin-home", component: HomeView },
       { path: "/settings/general", name: "admin-settings-general", component: Blank },
+      { path: "/settings/payments", name: "admin-settings-payments", component: Blank },
       { path: "/settings/mail", name: "admin-settings-mail", component: Blank },
       { path: "/settings/team", name: "admin-settings-team", component: Blank },
       { path: "/invoices/new", name: "admin-invoice-new", component: Blank },
@@ -111,11 +123,13 @@ describe("admin's home, on the first day", () => {
     expect(w.get(".card h2").text()).toBe("Set up BillCycle");
     expect(steps(w)).toEqual([
       "Your business | Its name, contact details, time zone and currency | Fill in",
+      "Take payments online | Connect Stripe, for cards and US bank accounts | Connect",
       "Sending mail | Your mail server, and the address email is from | Set up",
       "Add your team | Each with a temporary password | Add",
     ]);
     expect(w.findAll(".list-group-item .btn").map((b) => b.attributes("href"))).toEqual([
       "/settings/general",
+      "/settings/payments",
       "/settings/mail",
       "/settings/team",
     ]);
@@ -125,27 +139,40 @@ describe("admin's home, on the first day", () => {
       expect(named.exists() && named.text()).toBeTruthy();
     }
     expect(w.get('[role="progressbar"]').attributes("aria-valuenow")).toBe("0");
-    expect(w.text()).toContain("0 of 3 done");
+    expect(w.text()).toContain("0 of 4 done");
   });
 
   it("says what each step done was set to", async () => {
     const w = await open(
-      home({ business: true, mail: true, from: "billing@harborpine.example", tested: true, team: 1 }, harborPine),
+      home(
+        {
+          business: true,
+          payments: true,
+          live: true,
+          keys: true,
+          mail: true,
+          from: "billing@harborpine.example",
+          tested: true,
+          team: 1,
+        },
+        harborPine,
+      ),
     );
     expect(sub(w).text()).toBe("Harbor & Pine Dental · set up in a few minutes");
     expect(steps(w)).toEqual([
       "Your business | Harbor & Pine Dental · US dollars · Eastern time | Done",
+      "Take payments online | Stripe connected, live mode | Done",
       "Sending mail | From billing@harborpine.example, test sent | Done",
       "Add your team | Each with a temporary password | Add",
     ]);
-    expect(w.get('[role="progressbar"]').attributes("aria-valuenow")).toBe("67");
-    expect(w.text()).toContain("2 of 3 done");
+    expect(w.get('[role="progressbar"]').attributes("aria-valuenow")).toBe("75");
+    expect(w.text()).toContain("3 of 4 done");
   });
 
   it("names a zone with no everyday name by its own name, mail not tested by its address alone, and the team", async () => {
     const w = await open(
       home(
-        { business: true, mail: true, from: "accounts@harborpine.example", team: 3 },
+        { business: true, payments: true, mail: true, from: "accounts@harborpine.example", team: 3 },
         { business_name: "Harbor & Pine Dental", currency: "EUR", time_zone: "Europe/Dublin" },
       ),
     );
@@ -156,15 +183,24 @@ describe("admin's home, on the first day", () => {
     wrapper?.unmount();
     const left = await open(
       home(
-        { mail: true, from: "accounts@harborpine.example", team: 3 },
+        { payments: true, provider: "dev", mail: true, from: "accounts@harborpine.example", team: 3 },
         { business_name: "", currency: "EUR", time_zone: "Europe/Dublin" },
       ),
     );
     expect(steps(left)).toEqual([
       "Your business | Its name, contact details, time zone and currency | Fill in",
+      "Take payments online | The development stand-in takes them, and moves no money | Done",
       "Sending mail | From accounts@harborpine.example | Done",
       "Add your team | 3 people can sign in | Done",
     ]);
+  });
+
+  it("says when Stripe's keys are saved and wait for its payment events", async () => {
+    const w = await open(home({ business: true, keys: true }, harborPine));
+    expect(steps(w)[1]).toBe(
+      "Take payments online | Stripe’s keys are saved: add its payment events to finish | Finish",
+    );
+    expect(w.text()).toContain("1 of 4 done");
   });
 
   it("leaves the list out for somebody who may not take every step", async () => {
@@ -518,7 +554,21 @@ describe("admin's home, on a normal day", () => {
   });
 
   it("keeps the setup list while a step is left", async () => {
-    const w = await open(normalDay({ setup: { business: true, mail: false, from: "", tested: false, team: 1 } }));
+    const w = await open(
+      normalDay({
+        setup: {
+          business: true,
+          payments: true,
+          provider: "stripe",
+          live: false,
+          keys: false,
+          mail: false,
+          from: "",
+          tested: false,
+          team: 1,
+        },
+      }),
+    );
     expect(w.get(".card h2").text()).toBe("Set up BillCycle");
     expect(sub(w).text()).toBe("Wednesday, December 9, 2026");
   });

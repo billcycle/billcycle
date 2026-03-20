@@ -148,11 +148,14 @@ func newAPIWith(t *testing.T, cfg config.Config, stripe connect.Options) *api {
 	pays := payments.New(gdb, store, counts, payments.Receipts{Documents: drawer(t), Links: linked, Outbox: outbox},
 		payments.Options{}, log)
 
+	// Who takes payments online, as on a server with Stripe's keys not saved.
+	online := provider.NewSwitch(config.ProviderStripe, nil)
+
 	r := gin.New()
 	r.Use(middlewares.RequestID(log))
 	v1.RegisterRoutes(r.Group("/api/v1"), v1.Deps{
 		Config: cfg, Log: log, DB: gdb, Staff: svc, Settings: store, Mail: mailer, Status: report,
-		Home: home.New(store, mailer, svc, bills, pays), Customers: people,
+		Home: home.New(store, mailer, svc, bills, pays, online), Customers: people,
 		Activity: activity.New(gdb), Taxes: taxEngine,
 		Products: products.New(gdb, store, products.Options{}, log),
 		Counters: counts,
@@ -160,7 +163,7 @@ func newAPIWith(t *testing.T, cfg config.Config, stripe connect.Options) *api {
 		Payments: pays,
 		Portal:   customerSignIn,
 		Search:   search.New(people, bills, pays),
-		Connect:  connect.New(provider.NewSwitch(config.ProviderStripe, nil), cfg.App.PublicURL, stripe, log),
+		Connect:  connect.New(online, cfg.App.PublicURL, stripe, log),
 	})
 	return &api{t: t, r: r, db: gdb, settings: store, keys: keys, runs: runs, staff: svc}
 }

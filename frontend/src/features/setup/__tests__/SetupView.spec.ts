@@ -119,7 +119,18 @@ const home = (setup: Partial<Home["setup"]> = {}): Home => ({
   business_name: "Harbor & Pine",
   currency: "USD",
   time_zone: "America/New_York",
-  setup: { business: true, mail: true, from: "billing@harborpine.example", tested: true, team: 1, ...setup },
+  setup: {
+    business: true,
+    payments: true,
+    provider: "dev",
+    live: false,
+    keys: false,
+    mail: true,
+    from: "billing@harborpine.example",
+    tested: true,
+    team: 1,
+    ...setup,
+  },
   ...firstDay(),
 });
 

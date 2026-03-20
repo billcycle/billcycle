@@ -55,6 +55,14 @@ type homeResponse struct {
 type setupResponse struct {
 	// Business is done once the business has a name.
 	Business bool `json:"business"`
+	// Payments is done once payments can be taken online; Provider is who
+	// takes them, "stripe" or "dev", Live whether Stripe's keys move real
+	// money, and Keys whether they are saved, which they may be before the
+	// signing secret is.
+	Payments bool   `json:"payments"`
+	Provider string `json:"provider"`
+	Live     bool   `json:"live"`
+	Keys     bool   `json:"keys"`
 	// Mail is done once the outbox is not held; From is the address it
 	// sends from, and Tested whether the last test went through.
 	Mail   bool   `json:"mail"`
@@ -139,7 +147,10 @@ func toResponse(h home.Home) homeResponse {
 	s, f := h.Setup, h.Figures
 	out := homeResponse{
 		BusinessName: h.BusinessName, Currency: h.Currency, TimeZone: h.TimeZone,
-		Setup: setupResponse{Business: s.Business, Mail: s.Mail, From: s.From, Tested: s.Tested, Team: s.Team},
+		Setup: setupResponse{
+			Business: s.Business, Payments: s.Payments, Provider: s.Provider, Live: s.Live, Keys: s.Keys,
+			Mail: s.Mail, From: s.From, Tested: s.Tested, Team: s.Team,
+		},
 		Today: h.Today, Billed: h.Billed,
 		Figures: figuresResponse{
 			Outstanding: sumResponse(f.Outstanding), Overdue: sumResponse(f.Overdue), OldestDays: f.OldestDays,

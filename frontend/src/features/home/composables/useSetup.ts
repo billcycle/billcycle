@@ -9,7 +9,7 @@ import { namedZone } from "@/utils/zones";
 
 // Step is one step of setting BillCycle up, as the first day's list draws it.
 export interface Step {
-  key: "business" | "mail" | "team";
+  key: "business" | "payments" | "mail" | "team";
   title: string;
   done: boolean;
   // detail is what the step was set to once it is done, and what it asks for until then.
@@ -30,13 +30,17 @@ export interface SetupList {
 // The permission that changes what each step sets (services/staff/roles.go).
 const PERMISSION: Record<Step["key"], Permission> = {
   business: "settings.billing",
+  payments: "settings.providers",
   mail: "settings.providers",
   team: "settings.team",
 };
 
 // useSetup is the first day's list of what is left to set up, from what the home page read (null until it has). Only
-// the steps that can be taken today are on it; taking payments online and bringing in the customers join it as
-// BillCycle comes to do them.
+// the steps that can be taken today are on it; bringing in the customers joins it when BillCycle comes to do it.
+//
+// Taking payments online is done once Stripe's keys and signing secret are saved, which says the mode the keys are in,
+// or at once on a development server, whose stand-in takes them. Keys saved without the signing secret, as setup saves
+// them, leave the step to finish in Settings › Payments.
 export function useSetup(home: Ref<Home | null>): SetupList {
   const { t } = useI18n();
   const session = useAdminSessionStore();
@@ -63,6 +67,18 @@ export function useSetup(home: Ref<Home | null>): SetupList {
           : t("home.setup.businessTodo"),
         go: t("home.setup.businessGo"),
         to: { name: "admin-settings-general" },
+      },
+      {
+        key: "payments",
+        title: t("home.setup.payments"),
+        done: setup.payments,
+        detail: !setup.payments
+          ? t(setup.keys ? "home.setup.paymentsKeys" : "home.setup.paymentsTodo")
+          : setup.provider === "dev"
+            ? t("home.setup.paymentsDev")
+            : t("home.setup.paymentsDone", { mode: t(setup.live ? "home.setup.live" : "home.setup.test") }),
+        go: t(setup.keys ? "home.setup.paymentsFinish" : "home.setup.paymentsGo"),
+        to: { name: "admin-settings-payments" },
       },
       {
         key: "mail",
