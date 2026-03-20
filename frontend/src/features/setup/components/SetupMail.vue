@@ -8,10 +8,10 @@ import { testMail, type MailTest } from "@/features/settings/api";
 import { useSettingsForm } from "@/features/settings/composables/useSettingsForm";
 import { useAdminSessionStore } from "@/stores/adminSession";
 
-// Setup's third step: the mail server, saved to Settings › Sending mail as its Save would save it. Send test tries what
+// Setup's fourth step: the mail server, saved to Settings › Sending mail as its Save would save it. Send test tries what
 // is typed before anything is saved, to the Admin's own address unless another is typed, and says what came of it.
-// Skip for now leaves mail for later: email waits in the outbox until there is a server. Back goes to the business,
-// which is saved, to change it.
+// Skip for now leaves mail for later: email waits in the outbox until there is a server. Back goes to payments, to
+// change them.
 //
 // The port and how the connection is kept private are one choice, as the drawing has them: the three pairs most mail
 // servers take, and the one saved when it is another. Send as is the name and the address mail is from, in one line:

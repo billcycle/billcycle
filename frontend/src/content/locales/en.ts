@@ -658,14 +658,16 @@ export const en = {
   charts: {
     bar: "{at}: {name} {amount}",
   },
-  // Setting BillCycle up on its first start: the first Admin, the business and sending mail, then what was set.
+  // Setting BillCycle up on its first start: the first Admin, the business, payments and sending mail, then what was
+  // set.
   setup: {
     title: "Set up BillCycle",
-    lead: "Three short steps. All of it can be changed later in Settings.",
+    lead: "Four short steps. All of it can be changed later in Settings.",
     openUntil: "Open until {time}",
     steps: {
       account: "Account",
       business: "Business",
+      payments: "Payments",
       mail: "Mail",
       done: "Done",
     },
@@ -703,6 +705,23 @@ export const en = {
     currencyNamed: "{name} ({code})",
     businessNameNeeded: "Type the business's name. It is on every invoice, receipt and email.",
     currencyHelp: "Every customer is billed in it. Settings › General can let customers choose theirs later.",
+    // Payments: Stripe's keys, and the fee a card payment carries.
+    payments: "Payments",
+    paymentsLead:
+      "Customers pay online through Stripe. Set it up now, or later. Invoices, subscriptions and retries are BillCycle's own.",
+    stripeWhat: "Cards and US bank accounts. Stripe keeps them, and moves the money.",
+    optionalChip: "Optional",
+    // What Stripe answered of the keys, beside Check with Stripe: "Fjord Works LLC, live mode"
+    answered: "{name}, {mode} mode",
+    answeredRestricted: "A restricted key, {mode} mode",
+    secretHelp:
+      "A restricted key is safer. It needs PaymentIntents, SetupIntents, Customers and PaymentMethods. It is sealed when saved, and never shown again.",
+    secretSaved: "Saved and sealed. Type another to replace it.",
+    fee: "Card processing fee",
+    feeHelp: "Added to each card payment. A bank account has no fee. 0 for none.",
+    feeWrong: "Type a percent, such as 3 or 2.9, or 0 for none.",
+    paymentsLater:
+      "Not yet? Skip this. Customers can still see their invoices, and staff can record checks and transfers. Stripe's payment events are set up later, in Settings › Payments.",
     // Sending mail.
     mail: "Sending mail",
     mailLead: "Invoices, receipts and sign-in links are sent from here.",
@@ -735,6 +754,7 @@ export const en = {
     admin: "Admin",
     // "Alex Rivera, signs in as alex"
     adminWho: "{name}, signs in as {username}",
+    paymentsSkipped: "Not set up yet: customers pay online once Stripe is connected, under Settings › Payments.",
     mailSkipped: "Not set up yet: email waits until it is, under Settings › Sending mail.",
     whenReady: "When you're ready",
     team: "Add your team",
