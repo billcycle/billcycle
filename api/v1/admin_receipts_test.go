@@ -81,9 +81,13 @@ func TestReceiptsEmailedThroughTheAPI(t *testing.T) {
 	}
 	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/invoices/" + first.Number, cookie: sam})
 	expect(t, rec, http.StatusOK, "")
+	// The receipt goes where the customer's invoices go, and the payment
+	// comes in one of the ways Settings › Payments offers.
 	if got := decode[struct {
-		ReceiptTo []string `json:"receipt_to"`
-	}](t, rec); !slices.Equal(got.ReceiptTo, []string{"billing@kestrel.example"}) {
+		ReceiptTo   []string `json:"receipt_to"`
+		HandMethods []string `json:"hand_methods"`
+	}](t, rec); !slices.Equal(got.ReceiptTo, []string{"billing@kestrel.example"}) ||
+		!slices.Equal(got.HandMethods, []string{"check", "transfer", "other"}) {
 		t.Fatalf("the invoice: %s", rec.Body)
 	}
 

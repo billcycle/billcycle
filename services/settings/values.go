@@ -16,6 +16,7 @@ package settings
 import (
 	"fmt"
 	"log/slog"
+	"math"
 	"net"
 	"net/mail"
 	"net/url"
@@ -37,13 +38,16 @@ const (
 	SectionGeneral   = "general"
 	SectionInvoicing = "invoicing"
 	SectionTaxes     = "taxes"
+	SectionPayments  = "payments"
 	SectionLateFees  = "late_fees"
 	SectionMail      = "mail"
 	SectionServer    = "server"
 )
 
 // Sections is every section, in the order admin shows them.
-var Sections = []string{SectionGeneral, SectionInvoicing, SectionTaxes, SectionLateFees, SectionMail, SectionServer}
+var Sections = []string{
+	SectionGeneral, SectionInvoicing, SectionTaxes, SectionPayments, SectionLateFees, SectionMail, SectionServer,
+}
 
 // Values is every setting, as the server goes by it now.
 //
@@ -72,6 +76,7 @@ type Values struct {
 	General   General   `section:"general"`
 	Invoicing Invoicing `section:"invoicing"`
 	Taxes     Taxes     `section:"taxes"`
+	Payments  Payments  `section:"payments"`
 	LateFees  LateFees  `section:"late_fees"`
 	Mail      Mail      `section:"mail"`
 	Server    Server    `section:"server"`
@@ -203,6 +208,38 @@ type Taxes struct {
 
 // ByLocation reports whether each customer pays the rates where they are.
 func (t Taxes) ByLocation() bool { return t.By == "location" }
+
+// Payments is how customers pay, whoever takes the money: what they may pay
+// with online and what a card costs them more, whether they may pay part of
+// an invoice there, and the ways staff record a payment that came some other
+// way.
+type Payments struct {
+	// OfferCards and OfferBankAccounts are what customers may pay with
+	// online: cards, and US bank accounts, which cost less and take days to
+	// clear.
+	OfferCards        bool `setting:"offer_cards"`
+	OfferBankAccounts bool `setting:"offer_bank_accounts"`
+	// CardFee adds a processing fee to a payment by card: CardFeePercent of
+	// what is paid, and CardFeeFixed more, in the currency's smallest unit.
+	// Off, paying by card costs the customer nothing more.
+	CardFee        bool    `setting:"card_fee"`
+	CardFeePercent float64 `setting:"card_fee_percent"`
+	CardFeeFixed   int     `setting:"card_fee_fixed"`
+	// CardFeeWording is what the customer reads beside the fee before they
+	// pay. Empty, it is BillCycle's own words, which follow the fee.
+	CardFeeWording string `setting:"card_fee_wording"`
+	// PartPayments lets a customer pay less than an invoice's balance
+	// online, PartPaymentLeast at the least, in the currency's smallest unit.
+	PartPayments     bool `setting:"part_payments"`
+	PartPaymentLeast int  `setting:"part_payment_least"`
+	// HandMethods are the ways Record a payment offers, separated by commas:
+	// some of models.MethodsByHand.
+	HandMethods string `setting:"hand_methods"`
+}
+
+// Hand is the ways Record a payment offers, in the order it offers them,
+// which is the order they are kept in.
+func (p Payments) Hand() []string { return splitList(p.HandMethods) }
 
 // LateFees is what happens to an invoice that is not paid on time: the
 // reminders that ask for payment, before its due date and after it. The
@@ -417,6 +454,12 @@ func numbers(list []int) []string {
 // Reminders go 3 days before an invoice is due, and 3, 7 and 14 days after
 // its due date, as the businesses BillCycle was made for send them.
 //
+// Customers may pay online by card or from a bank account, with no fee
+// until one is turned on (3% when it is, the most the card networks allow on
+// Visa and Mastercard), and pay each invoice in full: part payments are
+// turned on by whoever wants them, a dollar at the least then. Staff record
+// checks, transfers and others; cash is off until a business takes it.
+//
 // Tax is one rate for everyone, and there is none until one is added: a new
 // business charges no tax until it says where it collects it. Prices are
 // before tax and tax is rounded on the total, as an American customer
@@ -453,6 +496,13 @@ func FromConfig(cfg config.Config) Values {
 			Rounding:       "total",
 			ShowRates:      true,
 			AskCertificate: true,
+		},
+		Payments: Payments{
+			OfferCards:        true,
+			OfferBankAccounts: true,
+			CardFeePercent:    3,
+			PartPaymentLeast:  100,
+			HandMethods:       strings.Join([]string{models.MethodCheck, models.MethodTransfer, models.MethodOther}, ","),
 		},
 		LateFees: LateFees{RemindBefore: true, RemindBeforeDays: 3, RemindAfter: "3,7,14"},
 		Mail: Mail{
@@ -503,6 +553,10 @@ func tidy(v Values) Values {
 	for _, s := range []*string{&tx.By, &tx.Prices, &tx.Rounding} {
 		*s = strings.ToLower(strings.TrimSpace(*s))
 	}
+
+	pay := &v.Payments
+	pay.CardFeeWording = tidyText(pay.CardFeeWording)
+	pay.HandMethods = tidyMethods(pay.HandMethods)
 
 	v.LateFees.RemindAfter = tidyDays(v.LateFees.RemindAfter)
 
@@ -592,6 +646,25 @@ func tidyDays(s string) string {
 	return strings.Join(items, ",")
 }
 
+// tidyMethods is the methods recorded by hand as they are kept: each once, in
+// lower case, in the order Record a payment offers them. What is not one is
+// kept at the end, for the check to refuse.
+func tidyMethods(s string) string {
+	var known, other []string
+	items := splitList(strings.ToLower(s))
+	for _, m := range models.MethodsByHand {
+		if slices.Contains(items, m) {
+			known = append(known, m)
+		}
+	}
+	for _, item := range items {
+		if !slices.Contains(models.MethodsByHand, item) && !slices.Contains(other, item) {
+			other = append(other, item)
+		}
+	}
+	return strings.Join(append(known, other...), ",")
+}
+
 // splitList is a list kept as text: its items, separated by commas.
 func splitList(s string) []string {
 	var out []string
@@ -612,6 +685,8 @@ func check(section string, v Values) error {
 		return checkInvoicing(v.Invoicing)
 	case SectionTaxes:
 		return checkTaxes(v.Taxes)
+	case SectionPayments:
+		return checkPayments(v.Payments)
 	case SectionLateFees:
 		return checkLateFees(v.LateFees)
 	case SectionMail:
@@ -841,6 +916,51 @@ func checkLateFees(l LateFees) error {
 	return nil
 }
 
+// The most a card's processing fee may be, and the least part payment: a
+// fee is a few percent and a few cents, and far more is a mistake, as is a
+// part payment no smaller than an invoice.
+const (
+	maxFeePercent = 10
+	maxFeeFixed   = 10_000
+	maxPartLeast  = 10_000_000
+)
+
+func checkPayments(p Payments) error {
+	hundredths := p.CardFeePercent * 100
+	if p.CardFeePercent < 0 || p.CardFeePercent > maxFeePercent || math.Abs(hundredths-math.Round(hundredths)) > 1e-6 {
+		return invalid(SectionPayments, "card_fee_percent", "%s must be from 0 to %d, to two decimal places at most.",
+			maxFeePercent)
+	}
+	if p.CardFeeFixed < 0 || p.CardFeeFixed > maxFeeFixed {
+		return invalid(SectionPayments, "card_fee_fixed", "%s must be from 0 to %d of the currency's smallest unit.",
+			maxFeeFixed)
+	}
+	// A fee of nothing would be said to every customer paying by card, and
+	// add nothing.
+	if p.CardFee && p.CardFeePercent == 0 && p.CardFeeFixed == 0 {
+		return invalid(SectionPayments, "card_fee_percent", "%s or the fixed amount must be more than nothing, "+
+			"or the fee turned off.")
+	}
+	if utf8.RuneCountInString(p.CardFeeWording) > maxNote {
+		return invalid(SectionPayments, "card_fee_wording", "%s is at most %d characters.", maxNote)
+	}
+	if p.PartPaymentLeast < 0 || p.PartPaymentLeast > maxPartLeast {
+		return invalid(SectionPayments, "part_payment_least", "%s must be from 0 to %d of the currency's smallest unit.",
+			maxPartLeast)
+	}
+	methods := splitList(p.HandMethods)
+	for _, m := range methods {
+		if !slices.Contains(models.MethodsByHand, m) {
+			return invalid(SectionPayments, "hand_methods", "%s must be some of: %s.", strings.Join(models.MethodsByHand, ", "))
+		}
+	}
+	// A payment that came some other way is still recorded as something.
+	if len(methods) == 0 {
+		return invalid(SectionPayments, "hand_methods", "%s must keep one at least, for a payment that came some other way.")
+	}
+	return nil
+}
+
 func checkServer(s Server) error {
 	if err := oneOf(SectionServer, "log_level", s.LogLevel); err != nil {
 		return err
@@ -897,6 +1017,15 @@ var labels = map[string]string{
 	"taxes.tax_rounding":                "The rounding",
 	"taxes.tax_show_rates":              "Whether documents show each rate",
 	"taxes.tax_ask_certificate":         "Whether exempt customers need a certificate number",
+	"payments.offer_cards":              "Whether cards are offered",
+	"payments.offer_bank_accounts":      "Whether bank accounts are offered",
+	"payments.card_fee":                 "Whether card payments have a fee",
+	"payments.card_fee_percent":         "The card fee's percent",
+	"payments.card_fee_fixed":           "The card fee's fixed amount",
+	"payments.card_fee_wording":         "What the customer reads about the card fee",
+	"payments.part_payments":            "Whether part payments are allowed",
+	"payments.part_payment_least":       "The least part payment",
+	"payments.hand_methods":             "The methods recorded by hand",
 	"late_fees.remind_before":           "Whether a reminder goes before the due date",
 	"late_fees.remind_before_days":      "The days before the due date",
 	"late_fees.remind_after":            "The days after the due date",

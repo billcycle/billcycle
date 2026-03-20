@@ -152,6 +152,7 @@ async function open(me: Staff = admin, r: ServerReport = report(), settings: Set
       { path: "/settings/general", name: "admin-settings-general", component: Blank },
       { path: "/settings/invoicing", name: "admin-settings-invoicing", component: Blank },
       { path: "/settings/taxes", name: "admin-settings-taxes", component: Blank },
+      { path: "/settings/payments", name: "admin-settings-payments", component: Blank },
       { path: "/settings/late-fees", name: "admin-settings-late-fees", component: Blank },
       { path: "/settings/mail", name: "admin-settings-mail", component: Blank },
       { path: "/settings/team", name: "admin-settings-team", component: Blank },
@@ -433,11 +434,13 @@ describe("Settings › Server", () => {
     answer("GET /api/v1/admin/server", () => json({ error: "Something went wrong.", code: "internal" }, 500));
     const router = createRouter({
       history: createMemoryHistory(),
-      routes: ["general", "invoicing", "taxes", "late-fees", "mail", "team", "roles", "server"].map((n) => ({
-        path: `/settings/${n}`,
-        name: `admin-settings-${n}`,
-        component: Blank,
-      })),
+      routes: ["general", "invoicing", "taxes", "payments", "late-fees", "mail", "team", "roles", "server"].map(
+        (n) => ({
+          path: `/settings/${n}`,
+          name: `admin-settings-${n}`,
+          component: Blank,
+        }),
+      ),
     });
     await router.push("/settings/server");
     wrapper = mount(ServerView, { global: { plugins: [router] } });

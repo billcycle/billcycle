@@ -36,16 +36,18 @@ const maxVoidReason = 1000
 // when it was sent, its lines and taxes; the customer it is to as they are
 // now, for the page to lead to; the address staff copy to open it without
 // signing in, from their newest link, which is "" when there is none that
-// still opens it; the payments that paid it, the first first; and what has
-// happened to it, the latest first, the payments recorded among it.
+// still opens it; the payments that paid it, the first first; what has
+// happened to it, the latest first, the payments recorded among it; and the
+// ways Settings › Payments offers to record a payment towards it by hand.
 type Sent struct {
-	Invoice   models.Invoice
-	Lines     []models.InvoiceLine
-	Taxes     []models.InvoiceTax
-	Customer  models.Customer
-	StaffLink string
-	Payments  []PaidBy
-	History   []models.Activity
+	Invoice     models.Invoice
+	Lines       []models.InvoiceLine
+	Taxes       []models.InvoiceTax
+	Customer    models.Customer
+	StaffLink   string
+	Payments    []PaidBy
+	History     []models.Activity
+	HandMethods []string
 }
 
 // PaidBy is a payment towards an invoice, and how much of it went there.
@@ -84,7 +86,10 @@ func (s *Service) sent(ctx context.Context, tx *gorm.DB, inv *models.Invoice) (*
 	if err != nil {
 		return nil, err
 	}
-	out := &Sent{Invoice: d.Invoice, Lines: d.Lines, Taxes: d.Taxes, Customer: d.Customer}
+	out := &Sent{
+		Invoice: d.Invoice, Lines: d.Lines, Taxes: d.Taxes, Customer: d.Customer,
+		HandMethods: s.settings.Current().Payments.Hand(),
+	}
 	ls, err := s.sending.Links.Of(ctx, tx, models.LinkInvoice, inv.ID)
 	if err != nil {
 		return nil, err

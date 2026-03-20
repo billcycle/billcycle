@@ -90,6 +90,10 @@ func New(gdb *gorm.DB, st Settings, cs Counters, rc Receipts, opts Options, log 
 // a payment is received on unless another is chosen.
 func (s *Service) Today() string { return s.now().In(s.zone()).Format(time.DateOnly) }
 
+// HandMethods are the ways Settings › Payments offers a payment recorded by
+// hand to come, in the order Record a payment offers them.
+func (s *Service) HandMethods() []string { return s.settings.Current().Payments.Hand() }
+
 // zone is where the business is, as Settings › General says; UTC when it
 // names no zone this server knows.
 func (s *Service) zone() *time.Location {

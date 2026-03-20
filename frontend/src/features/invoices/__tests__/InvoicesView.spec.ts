@@ -45,6 +45,7 @@ async function open(at = "/invoices", me: Staff = biller, answers: Answers = {})
       { path: "/invoices/new", name: "admin-invoice-new", component: Blank },
       { path: "/invoices/drafts/:id", name: "admin-invoice-draft", component: Blank },
       { path: "/invoices/:number", name: "admin-invoice", component: Blank },
+      { path: "/settings/payments", name: "admin-settings-payments", component: Blank },
       { path: "/settings/late-fees", name: "admin-settings-late-fees", component: Blank },
     ],
   });

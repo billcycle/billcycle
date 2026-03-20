@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { answer, sent, type Answers } from "@/__tests__/answer";
 import { json } from "@/__tests__/staff";
+import type { Method } from "@/features/payments/api";
 import RecordPaymentModal from "@/features/payments/components/RecordPaymentModal.vue";
 
 import { ospreyRef, payment } from "./payments";
@@ -66,6 +67,7 @@ const over = {
   currency: "USD",
   today: "2026-12-08",
   receiptTo: ["will@ospreycharter.example"],
+  methods: ["check", "transfer", "cash", "other"] as Method[],
 };
 async function open(answers: Answers = { [RECORD]: recorded }, more: Partial<typeof over> = {}) {
   answer(fetchMock, answers);
@@ -110,6 +112,16 @@ describe("the record a payment window", () => {
     expect(recordButton().element.disabled).toBe(false);
     await amount().setValue("1000");
     expect(recordButton().text()).toBe("Record $1,000.00");
+  });
+
+  it("offers only the ways Settings › Payments offers, starting with the first", async () => {
+    await open(undefined, { methods: ["transfer", "other"] });
+    expect(
+      how()
+        .findAll("option")
+        .map((o) => o.text()),
+    ).toEqual(["Bank transfer", "Other"]);
+    expect(how().element.value).toBe("transfer");
   });
 
   it("waits for an amount it can read, and records nothing until it has one", async () => {

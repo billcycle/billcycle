@@ -2,6 +2,7 @@
 // The calls Invoices makes, with what they answer (api/v1/admin/invoices).
 
 import { apiURL, call } from "@/api/http";
+import type { Method } from "@/features/payments/api";
 import type { TaxBy } from "@/features/taxes/api";
 
 // CustomerRef is who an invoice is to, by the slug their page is at (customerResponse).
@@ -316,6 +317,8 @@ export interface Sent {
   payments: PaidBy[];
   // Every address the customer's invoices go to now, where a payment's receipt is emailed.
   receipt_to: string[];
+  // The ways Settings › Payments offers a payment towards it to be recorded by hand.
+  hand_methods: Method[];
   history: HistoryEntry[];
 }
 

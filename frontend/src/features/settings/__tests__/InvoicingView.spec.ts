@@ -120,6 +120,7 @@ async function open(more: Answers = {}, me: Staff = admin): Promise<VueWrapper> 
       { path: "/settings/general", name: "admin-settings-general", component: Blank },
       { path: "/settings/invoicing", name: "admin-settings-invoicing", component: InvoicingView },
       { path: "/settings/taxes", name: "admin-settings-taxes", component: Blank },
+      { path: "/settings/payments", name: "admin-settings-payments", component: Blank },
       { path: "/settings/late-fees", name: "admin-settings-late-fees", component: Blank },
       { path: "/settings/mail", name: "admin-settings-mail", component: Blank },
       { path: "/settings/team", name: "admin-settings-team", component: Blank },
@@ -257,11 +258,12 @@ describe("Settings › Invoices & quotes", () => {
 
     expect(bar(w)).toBe("Every change here is saved when you press Save, and logged under Activity.");
     expect(w.get<HTMLButtonElement>('button[type="submit"]').element.disabled).toBe(true);
-    // Invoices & quotes is the first of Billing in the side nav, before Taxes and Late fees.
+    // Invoices & quotes is the first of Billing in the side nav, before Taxes, Payments and Late fees.
     expect(w.findAll(".bc-sidenav a").map((a) => a.text())).toEqual([
       "General",
       "Invoices & quotes",
       "Taxes",
+      "Payments",
       "Late fees",
       "Sending mail",
       "Team",

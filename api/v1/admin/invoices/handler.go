@@ -398,10 +398,12 @@ type sentResponse struct {
 	PaidOn     string `json:"paid_on"`
 	// Payments are the payments towards it, the first first, each with how
 	// much of it went here; ReceiptTo is every address the customer's
-	// invoices go to now, where a payment's receipt is emailed.
-	Payments  []paidByResponse  `json:"payments"`
-	ReceiptTo []string          `json:"receipt_to"`
-	History   []historyResponse `json:"history"`
+	// invoices go to now, where a payment's receipt is emailed; and
+	// HandMethods are the ways recording a payment towards it offers.
+	Payments    []paidByResponse  `json:"payments"`
+	ReceiptTo   []string          `json:"receipt_to"`
+	HandMethods []string          `json:"hand_methods"`
+	History     []historyResponse `json:"history"`
 }
 
 // paidByResponse is a payment towards an invoice as the invoice's Payments
@@ -442,7 +444,7 @@ func newSentResponse(s *invsvc.Sent, today string) sentResponse {
 		Subtotal: inv.Subtotal, TaxTotal: inv.TaxTotal, Total: inv.Total, SentAt: inv.SentAt, SentBy: inv.SentBy,
 		VoidedAt: inv.VoidedAt, VoidedBy: inv.VoidedBy, VoidReason: inv.VoidReason, SentAs: sheet.NewSentAs(inv.SentAs),
 		StaffLink: s.StaffLink, AmountPaid: inv.AmountPaid, Balance: inv.Balance(), PaidOn: inv.PaidOn,
-		Payments: make([]paidByResponse, 0, len(s.Payments)), ReceiptTo: s.Customer.SendTo,
+		Payments: make([]paidByResponse, 0, len(s.Payments)), ReceiptTo: s.Customer.SendTo, HandMethods: s.HandMethods,
 		History: make([]historyResponse, 0, len(s.History)),
 	}
 	for _, p := range s.Payments {

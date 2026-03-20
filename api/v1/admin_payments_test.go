@@ -130,7 +130,7 @@ func TestPaymentsThroughTheAPI(t *testing.T) {
 	expect(t, rec, http.StatusOK, "")
 	choices := decode[paymentChoicesBody](t, rec)
 	if len(choices.Customers) != 1 || choices.Customers[0] != (namedBody{Slug: "kestrel-law", Name: "Kestrel Law"}) ||
-		!slices.Equal(choices.Methods, []string{"check", "transfer", "cash", "other"}) || choices.Today != today {
+		!slices.Equal(choices.Methods, []string{"check", "transfer", "other"}) || choices.Today != today {
 		t.Fatalf("choices: %s", rec.Body)
 	}
 
