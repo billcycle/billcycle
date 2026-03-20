@@ -49,6 +49,21 @@ export interface Settings {
   // until it is changed.
   debug_ends_at: string | null;
   in_use: InUse;
+  stripe: StripeInfo;
+}
+
+// StripeInfo is what Settings › Payments shows for pasting into Stripe (stripeResponse): where Stripe sends its payment
+// events, and the events it must send there.
+export interface StripeInfo {
+  webhook_url: string;
+  events: string[];
+}
+
+// StripeCheck is what Stripe answered when keys were tried (stripeCheckResponse): the account they belong to, its ID
+// and name "" for a restricted key, which may not read it, and what stands in the way of its payment events, in words.
+export interface StripeCheck {
+  account: { id: string; name: string; live: boolean };
+  problems: string[];
 }
 
 // InUse is how many customers on the lists are billed in each currency and written to in each language, by its code,
@@ -70,7 +85,7 @@ export interface Saved {
 }
 
 // The sections a page saves, by the names the API gives them.
-export type SectionName = "general" | "invoicing" | "taxes" | "payments" | "late_fees" | "mail" | "server";
+export type SectionName = "general" | "invoicing" | "taxes" | "payments" | "stripe" | "late_fees" | "mail" | "server";
 
 // What a page sends of a section: a setting's new value, or, for a secret, null to keep it and "" to remove it.
 export type Changes = Record<string, Value | null>;
@@ -180,6 +195,12 @@ export function getSettings(signal?: AbortSignal): Promise<Settings> {
 // its name with hyphens, as an address is written: late_fees is saved at /admin/settings/late-fees.
 export function saveSection(section: SectionName, values: Changes): Promise<Saved> {
   return call<Saved>("PATCH", `/admin/settings/${section.replaceAll("_", "-")}`, values);
+}
+
+// checkStripe tries Stripe's keys without saving them: those given, over those saved, which are its section's changes as
+// a save would send them. A key Stripe refuses is refused under the setting it names.
+export function checkStripe(settings: Changes): Promise<StripeCheck> {
+  return call<StripeCheck>("POST", "/admin/settings/stripe/checks", settings);
 }
 
 // getCounters reads where each count stands now, in the order Invoices & quotes shows them.

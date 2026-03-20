@@ -1,0 +1,126 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Package connect connects Stripe from Settings › Payments: it tries keys
+// with Stripe before they are saved, and puts Stripe in force with the keys
+// that are saved, or takes it away when they are removed.
+//
+// The keys are settings rather than environment, so that whoever runs the
+// business connects Stripe from admin, with the keys checked as they are
+// typed, and every server picks a change up as it does any setting's.
+package connect
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+
+	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/services/payments/provider"
+	"github.com/billcycle/billcycle/services/payments/stripe"
+	"github.com/billcycle/billcycle/services/settings"
+)
+
+// Stripe is the name a server that takes payments through Stripe goes by
+// (BILLING_PROVIDER), which is the only one the keys are put in force on.
+const Stripe = "stripe"
+
+// webhookPath is where Stripe sends its payment events, under the server's
+// public address.
+const webhookPath = "/api/v1/webhooks/stripe"
+
+// Options are for tests: Stripe holds the address and the client requests
+// go through, which a test points at a server of its own.
+type Options struct {
+	Stripe stripe.Options
+}
+
+// Service tries Stripe's keys and puts them in force.
+type Service struct {
+	online    *provider.Switch
+	publicURL string
+	opts      Options
+	log       *slog.Logger
+}
+
+// New returns the service, which puts Stripe into online. publicURL is the
+// address people reach the server at, which Stripe's payment events are
+// sent to.
+func New(online *provider.Switch, publicURL string, opts Options, log *slog.Logger) *Service {
+	return &Service{online: online, publicURL: publicURL, opts: opts, log: log.With("component", "connect")}
+}
+
+// WebhookURL is the address Stripe must send its payment events to, which
+// Settings › Payments shows for pasting into Stripe.
+func (s *Service) WebhookURL() string { return s.publicURL + webhookPath }
+
+// Events are the payment events Stripe must send there.
+func (s *Service) Events() []string { return stripe.EventTypes() }
+
+// options are keys as the adapter takes them.
+func (s *Service) options(keys settings.Stripe) stripe.Options {
+	o := s.opts.Stripe
+	o.SecretKey, o.PublishableKey, o.WebhookSecret = keys.SecretKey, keys.PublishableKey, keys.WebhookSecret
+	return o
+}
+
+// Try asks Stripe whose the keys are and whether it sends this server its
+// payment events, without saving or using them. What is wrong with the keys
+// is the client's to put right, and said so: Stripe refusing the secret key,
+// or a restricted key that may not do what BillCycle does.
+func (s *Service) Try(ctx context.Context, keys settings.Stripe) (stripe.Connection, error) {
+	conn, err := stripe.Try(ctx, s.options(keys), s.WebhookURL(), s.log)
+	switch {
+	case err == nil:
+		return conn, nil
+	case errors.Is(err, stripe.ErrKeyRefused):
+		return stripe.Connection{}, apierr.Validation(
+			"Stripe refused the secret key. Check that it was copied whole, and that it hasn't been rolled since.").
+			WithDetails(map[string]any{"setting": "stripe_secret_key"})
+	case errors.Is(err, provider.ErrUnavailable):
+		s.log.Warn("Stripe could not be reached to try its keys", "error", err)
+		return stripe.Connection{}, apierr.Unavailable("Stripe could not be reached. Try again in a moment.")
+	}
+	// Any other answer is Stripe refusing what the key asked, which is the
+	// key's doing: one restricted too far, or one from another account. What
+	// Stripe said, redacted, goes to the log.
+	s.log.Warn("Stripe refused what its keys were tried with", "error", err)
+	return stripe.Connection{}, apierr.Validation(
+		"Stripe would not let the secret key do what BillCycle needs. A restricted key needs PaymentIntents, " +
+			"SetupIntents, Customers and PaymentMethods, each Write, and Webhook Endpoints and Events, each Read.").
+		WithDetails(map[string]any{"setting": "stripe_secret_key"})
+}
+
+// Apply puts Stripe in force with the keys saved, on a server that takes
+// payments through Stripe, or takes it away while they are not all there.
+// It is called at start and on every change to them, on every server.
+func (s *Service) Apply(v settings.Values) {
+	if s.online.Name() != Stripe {
+		return
+	}
+	if !v.Stripe.Connected() {
+		s.online.Set(nil)
+		return
+	}
+	p, err := stripe.New(s.options(v.Stripe), s.log)
+	if err != nil {
+		// The keys were checked when they were saved, so this is keys saved
+		// in some other way: payments stay unavailable rather than going
+		// through keys that are wrong.
+		s.log.Error("Stripe's saved keys cannot be used: payments online are unavailable", "error", err)
+		s.online.Set(nil)
+		return
+	}
+	s.online.Set(p)
+	s.log.Info("payments online through Stripe", "account", v.Stripe.Account)
+}

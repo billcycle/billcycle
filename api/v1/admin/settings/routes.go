@@ -34,5 +34,7 @@ func RegisterRoutes(see, billing, payments, providers, server *gin.RouterGroup, 
 	payments.PATCH("/settings/payments", h.patchPayments)
 	providers.PATCH("/settings/mail", h.patchMail)
 	providers.POST("/settings/mail/tests", h.postMailTests)
+	providers.PATCH("/settings/stripe", h.patchStripe)
+	providers.POST("/settings/stripe/checks", h.postStripeChecks)
 	server.PATCH("/settings/server", h.patchServer)
 }

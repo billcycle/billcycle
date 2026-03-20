@@ -12,6 +12,7 @@ import {
   type SectionName,
   type Setting,
   type Settings,
+  type StripeInfo,
   type Value,
 } from "@/features/settings/api";
 import { useBusinessStore } from "@/stores/business";
@@ -42,6 +43,9 @@ export interface SettingsForm {
   // inUse is how many customers are billed in each currency and written to in each language, as the server last said
   // (Settings › General); null until the settings have been read.
   inUse: ComputedRef<InUse | null>;
+  // stripe is where Stripe sends its payment events, and which, as the server last said (Settings › Payments); null
+  // until the settings have been read.
+  stripe: ComputedRef<StripeInfo | null>;
   // cleared are the secrets the last save removed because the server they were typed for changed.
   cleared: Ref<string[]>;
   busy: Ref<boolean>;
@@ -154,6 +158,7 @@ export function useSettingsForm(section: SectionName): SettingsForm {
     health: computed(() => view.value?.health ?? null),
     debugEndsAt: computed(() => view.value?.debug_ends_at ?? null),
     inUse: computed(() => view.value?.in_use ?? null),
+    stripe: computed(() => view.value?.stripe ?? null),
     cleared,
     busy,
     refused,

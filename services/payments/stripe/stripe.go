@@ -122,6 +122,15 @@ func New(opts Options, log *slog.Logger) (*Provider, error) {
 	if opts.SecretKey == "" || opts.WebhookSecret == "" {
 		return nil, errors.New("stripe: the secret key and the webhook signing secret are needed")
 	}
+	return build(opts, log)
+}
+
+// build is the provider for opts, which needs a signing secret only to take
+// events: Try reads Stripe with the keys alone.
+func build(opts Options, log *slog.Logger) (*Provider, error) {
+	if opts.SecretKey == "" {
+		return nil, errors.New("stripe: the secret key is needed")
+	}
 	live := isLive(opts.SecretKey)
 	if pk := opts.PublishableKey; pk != "" {
 		switch {

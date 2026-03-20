@@ -41,6 +41,8 @@ import (
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/password"
 	"github.com/billcycle/billcycle/services/payments"
+	"github.com/billcycle/billcycle/services/payments/connect"
+	"github.com/billcycle/billcycle/services/payments/provider"
 	"github.com/billcycle/billcycle/services/portal"
 	"github.com/billcycle/billcycle/services/products"
 	"github.com/billcycle/billcycle/services/search"
@@ -90,6 +92,13 @@ func newAPI(t *testing.T, publicURL string) *api {
 
 // newAPIFor is newAPI with the server's settings as cfg has them.
 func newAPIFor(t *testing.T, cfg config.Config) *api {
+	t.Helper()
+	return newAPIWith(t, cfg, connect.Options{})
+}
+
+// newAPIWith is newAPIFor with Stripe where stripe says, for a test that
+// tries keys with a Stripe of its own.
+func newAPIWith(t *testing.T, cfg config.Config, stripe connect.Options) *api {
 	t.Helper()
 	gdb := testsupport.OpenDB(t)
 	if err := migrations.Run(gdb); err != nil {
@@ -151,6 +160,7 @@ func newAPIFor(t *testing.T, cfg config.Config) *api {
 		Payments: pays,
 		Portal:   customerSignIn,
 		Search:   search.New(people, bills, pays),
+		Connect:  connect.New(provider.NewSwitch(config.ProviderStripe, nil), cfg.App.PublicURL, stripe, log),
 	})
 	return &api{t: t, r: r, db: gdb, settings: store, keys: keys, runs: runs, staff: svc}
 }

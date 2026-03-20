@@ -69,6 +69,7 @@ function settings(change: Record<string, Partial<Setting>> = {}): Settings {
     health: {},
     debug_ends_at: null,
     in_use: { currencies: {}, languages: {}, terms: {} },
+    stripe: { webhook_url: "", events: [] },
   };
 }
 
@@ -146,7 +147,7 @@ describe("Settings › Payments", () => {
   it("shows how customers pay as drawn, saying where each value came from", async () => {
     const w = await open();
     expect(w.get(".bc-sub").text()).toBe(
-      "The payment provider, Stripe: what customers can pay with, and its processing fee.",
+      "The payment provider, Stripe: its connection, what customers can pay with, and its processing fee.",
     );
     expect(w.findAll("section.card h2").map((h) => h.text())).toEqual([
       "Stripe",

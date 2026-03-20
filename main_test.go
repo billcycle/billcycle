@@ -42,6 +42,8 @@ import (
 	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/payments/connect"
+	"github.com/billcycle/billcycle/services/payments/provider"
 	"github.com/billcycle/billcycle/services/secrets"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/testsupport"
@@ -479,8 +481,9 @@ func TestRunContextLogsAtTheSavedLevel(t *testing.T) {
 	}
 }
 
-// The log level follows Settings › Server while the server runs.
-func TestTheLogLevelFollowsTheSettings(t *testing.T) {
+// The log level follows Settings › Server while the server runs, and
+// payments online follow Stripe's keys.
+func TestTheServerFollowsTheSettings(t *testing.T) {
 	gdb := testsupport.OpenDB(t)
 	if err := migrations.Run(gdb); err != nil {
 		t.Fatal(err)
@@ -496,7 +499,9 @@ func TestTheLogLevelFollowsTheSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	level := new(slog.LevelVar)
-	watchSettings(store, level, func(settings.Values) {})
+	online := provider.NewSwitch(config.ProviderStripe, nil)
+	watchSettings(store, level, func(settings.Values) {}, connect.New(online, "https://billing.example.com",
+		connect.Options{}, testsupport.Logger()))
 
 	for _, want := range []slog.Level{slog.LevelDebug, slog.LevelError} {
 		name, _ := json.Marshal(strings.ToLower(want.String()))
@@ -509,6 +514,20 @@ func TestTheLogLevelFollowsTheSettings(t *testing.T) {
 		if got := level.Level(); got != want {
 			t.Fatalf("the level is %s, want %s", got, want)
 		}
+	}
+
+	if _, err := store.Save(t.Context(), settings.Edit{
+		Section: settings.SectionStripe, Actor: audit.Staff(7, "Sam Ortiz"), Recent: true,
+		Values: map[string]json.RawMessage{
+			"stripe_publishable_key": json.RawMessage(`"pk_test_51Example"`),
+			"stripe_secret_key":      json.RawMessage(`"sk_test_51Example"`),
+			"stripe_webhook_secret":  json.RawMessage(`"whsec_Example"`),
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !online.Ready() {
+		t.Fatal("Stripe's keys were saved, and payments online are not ready")
 	}
 }
 

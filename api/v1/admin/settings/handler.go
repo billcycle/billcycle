@@ -30,6 +30,7 @@ import (
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/services/customers"
 	"github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/payments/connect"
 	settingsvc "github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
 	"github.com/billcycle/billcycle/services/status"
@@ -49,12 +50,14 @@ type Handler struct {
 	// customers says how many customers each currency and language has,
 	// which General says beside them.
 	customers *customers.Service
+	// connect tries Stripe's keys before they are saved.
+	connect *connect.Service
 }
 
 // NewHandler returns the handler.
 func NewHandler(s *settingsvc.Service, st *staff.Service, m *mail.Service, ss *status.Service,
-	cs *customers.Service) *Handler {
-	return &Handler{settings: s, staff: st, mail: m, status: ss, customers: cs}
+	cs *customers.Service, cn *connect.Service) *Handler {
+	return &Handler{settings: s, staff: st, mail: m, status: ss, customers: cs, connect: cn}
 }
 
 // settingsResponse is every setting, a section at a time, in the order admin
@@ -80,6 +83,31 @@ type settingsResponse struct {
 	// so that whoever changes them knows who they reach. After a save it is
 	// null when it could not be read, as Health is.
 	InUse *inUseResponse `json:"in_use"`
+	// Stripe is what Settings › Payments shows for pasting into Stripe.
+	Stripe stripeResponse `json:"stripe"`
+}
+
+type stripeResponse struct {
+	// WebhookURL is where Stripe sends its payment events, and Events the
+	// events it must send there.
+	WebhookURL string   `json:"webhook_url"`
+	Events     []string `json:"events"`
+}
+
+type stripeCheckResponse struct {
+	Account stripeAccountResponse `json:"account"`
+	// Problems are what stands in the way of Stripe's payment events, in
+	// words for staff; empty when nothing does.
+	Problems []string `json:"problems"`
+}
+
+type stripeAccountResponse struct {
+	// ID and Name are empty for a restricted key, which may not read the
+	// account it belongs to.
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Live is whether the keys move real money.
+	Live bool `json:"live"`
 }
 
 type inUseResponse struct {
@@ -219,7 +247,10 @@ func (h *Handler) afterSave(c *gin.Context) settingsResponse {
 // and cannot fail to be read.
 func (h *Handler) values() settingsResponse {
 	v := h.settings.View()
-	out := settingsResponse{Sections: make([]sectionResponse, 0, len(v.Sections))}
+	out := settingsResponse{
+		Sections: make([]sectionResponse, 0, len(v.Sections)),
+		Stripe:   stripeResponse{WebhookURL: h.connect.WebhookURL(), Events: h.connect.Events()},
+	}
 	if ends, ok := h.settings.DebugEnds(); ok {
 		out.DebugEndsAt = &ends
 	}

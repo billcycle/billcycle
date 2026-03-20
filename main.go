@@ -57,6 +57,7 @@ import (
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/password"
 	"github.com/billcycle/billcycle/services/payments"
+	"github.com/billcycle/billcycle/services/payments/connect"
 	"github.com/billcycle/billcycle/services/payments/devpay"
 	"github.com/billcycle/billcycle/services/payments/provider"
 	"github.com/billcycle/billcycle/services/portal"
@@ -417,12 +418,15 @@ func runContext(ctx context.Context) error {
 	// Who takes payments online: on a development server the stand-in for
 	// Stripe, which keeps cards and takes payments in memory and moves no
 	// money, and everywhere else Stripe, which is set into the switch once
-	// Settings › Payments has its keys. Until a provider is set, the switch
-	// answers that payments are unavailable.
+	// Settings › Payments has its keys, here and on every change to them.
+	// Until a provider is set, the switch answers that payments are
+	// unavailable.
 	online := provider.NewSwitch(cfg.App.BillingProvider, nil)
 	if cfg.App.BillingProvider == config.ProviderDev {
 		online.Set(devpay.New(devpay.Options{}, log))
 	}
+	stripeKeys := connect.New(online, cfg.App.PublicURL, connect.Options{}, log)
+	stripeKeys.Apply(store.Current())
 	log.Info("payments online", "provider", online.Name(), "ready", online.Ready())
 
 	// An invoice's email and a receipt's carry their PDFs, which the mail
@@ -462,6 +466,7 @@ func runContext(ctx context.Context) error {
 		Payments:  paymentService,
 		Portal:    portalService,
 		Search:    searchService,
+		Connect:   stripeKeys,
 	}
 
 	r := newEngine(cfg, log, reg)
@@ -480,7 +485,7 @@ func runContext(ctx context.Context) error {
 
 	// From here on, a change to the settings, made through this instance or
 	// another, reaches whatever goes by it.
-	watchSettings(store, logLevel, configureMail)
+	watchSettings(store, logLevel, configureMail, stripeKeys)
 	workers.Go(func() { store.Run(workCtx) })
 	workers.Go(func() { staffService.Run(workCtx) })
 	workers.Go(func() { mailer.Run(workCtx) })
@@ -493,7 +498,8 @@ func runContext(ctx context.Context) error {
 // watchSettings hands each change to the settings to what goes by them. Each
 // section that something is built from has its hook here, beside the others,
 // so what a change to it reaches can be read in one place.
-func watchSettings(store *settings.Service, logLevel *slog.LevelVar, configureMail func(settings.Values)) {
+func watchSettings(store *settings.Service, logLevel *slog.LevelVar, configureMail func(settings.Values),
+	stripeKeys *connect.Service) {
 	store.OnChange(settings.SectionServer, func(v settings.Values) {
 		logLevel.Set(v.Server.Level())
 	})
@@ -501,6 +507,8 @@ func watchSettings(store *settings.Service, logLevel *slog.LevelVar, configureMa
 	// Sending mail says otherwise, so a change to either reaches it.
 	store.OnChange(settings.SectionMail, configureMail)
 	store.OnChange(settings.SectionGeneral, configureMail)
+	// Stripe's keys are put in force as they are saved, or taken away.
+	store.OnChange(settings.SectionStripe, stripeKeys.Apply)
 }
 
 // newEngine builds the Gin engine.

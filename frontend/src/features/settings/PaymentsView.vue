@@ -8,6 +8,7 @@ import type { Setting, Value } from "@/features/settings/api";
 import SaveBar from "@/features/settings/components/SaveBar.vue";
 import SettingRow from "@/features/settings/components/SettingRow.vue";
 import SettingsPage from "@/features/settings/components/SettingsPage.vue";
+import StripeConnection from "@/features/settings/components/StripeConnection.vue";
 import { useSettingsForm } from "@/features/settings/composables/useSettingsForm";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
@@ -16,8 +17,9 @@ import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
 // Settings › Payments: how customers pay. Admins and Billing change it (settings.payments); the other roles that may
 // see settings see it.
 //
-// Stripe's section holds what customers may pay with through it, cards and US bank accounts, and the card fee with the
-// words the customer reads beside it; Paying online holds part payments, for every provider; and Payments recorded by
+// Stripe's section holds its connection (StripeConnection, which Admins alone change, and saves apart from the rest),
+// what customers may pay with through it, cards and US bank accounts, and the card fee with the words the customer
+// reads beside it; Paying online holds part payments, for every provider; and Payments recorded by
 // hand the ways Record a payment offers. The fee is one row of three settings, as the drawing has it (whether there is
 // one, its percent and its fixed part), and part payments one row of two (whether, and the least): each row is changed
 // when any of its settings is, and the bar counts it once.
@@ -31,8 +33,8 @@ import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
 // server to say what is wrong with it beside its row. The fixed part and the least part payment are amounts in the
 // business's currency, kept in its smallest unit.
 //
-// The drawing's rows of what waits are left out until what they name is built: Stripe's keys and Check connection,
-// PayPal, Fees on autopay, Saving a card, and Tax the fee.
+// The drawing's rows of what waits are left out until what they name is built: PayPal, Fees on autopay, Saving a card,
+// and Tax the fee.
 const FEE = ["card_fee", "card_fee_percent", "card_fee_fixed"];
 const PART = ["part_payments", "part_payment_least"];
 const METHODS = ["check", "transfer", "cash", "other"];
@@ -215,119 +217,121 @@ async function submit(): Promise<void> {
     <form v-if="form.ready.value" novalidate @submit.prevent="submit">
       <fieldset :disabled="!canChange">
         <SettingsSection :title="t('paymentSettings.stripe')" :sub="t('paymentSettings.stripeSub')">
-          <SettingRow
-            v-slot="c"
-            v-bind="cardsRow"
-            :title="t('paymentSettings.cards')"
-            :help="t('paymentSettings.cardsHelp')"
-            @reset="form.reset('offer_cards')"
-          >
-            <div class="form-check form-switch">
-              <input
-                :id="ids.cards"
-                v-model="cards"
-                class="form-check-input"
-                type="checkbox"
-                role="switch"
-                :aria-describedby="c.describedby"
-              />
-              <label class="form-check-label" :for="ids.cards">{{ t("paymentSettings.offerCards") }}</label>
-            </div>
-          </SettingRow>
-          <SettingRow
-            v-slot="c"
-            v-bind="banksRow"
-            :title="t('paymentSettings.banks')"
-            :help="t('paymentSettings.banksHelp')"
-            @reset="form.reset('offer_bank_accounts')"
-          >
-            <div class="form-check form-switch">
-              <input
-                :id="ids.banks"
-                v-model="banks"
-                class="form-check-input"
-                type="checkbox"
-                role="switch"
-                :aria-describedby="c.describedby"
-              />
-              <label class="form-check-label" :for="ids.banks">{{ t("paymentSettings.offerBanks") }}</label>
-            </div>
-          </SettingRow>
-          <SettingRow
-            v-slot="c"
-            v-bind="feeRow"
-            :title="t('paymentSettings.fee')"
-            :help="t('paymentSettings.feeHelp')"
-            @reset="resetAll(FEE)"
-          >
-            <div class="form-check form-switch">
-              <input
-                :id="ids.fee"
-                v-model="fee"
-                class="form-check-input"
-                type="checkbox"
-                role="switch"
-                :aria-describedby="c.describedby"
-              />
-              <label class="form-check-label" :for="ids.fee">{{ t("paymentSettings.feeSwitch") }}</label>
-            </div>
-            <div class="row g-2 mt-1 bc-fee">
-              <div class="col-6">
-                <div class="input-group">
-                  <input
-                    v-model="percent"
-                    class="form-control text-end"
-                    :class="{ 'is-invalid': c.invalid }"
-                    inputmode="decimal"
-                    autocomplete="off"
-                    :aria-label="t('paymentSettings.feePercent')"
-                    :aria-describedby="c.describedby"
-                    :disabled="!fee"
-                  />
-                  <span class="input-group-text">%</span>
+          <StripeConnection>
+            <SettingRow
+              v-slot="c"
+              v-bind="cardsRow"
+              :title="t('paymentSettings.cards')"
+              :help="t('paymentSettings.cardsHelp')"
+              @reset="form.reset('offer_cards')"
+            >
+              <div class="form-check form-switch">
+                <input
+                  :id="ids.cards"
+                  v-model="cards"
+                  class="form-check-input"
+                  type="checkbox"
+                  role="switch"
+                  :aria-describedby="c.describedby"
+                />
+                <label class="form-check-label" :for="ids.cards">{{ t("paymentSettings.offerCards") }}</label>
+              </div>
+            </SettingRow>
+            <SettingRow
+              v-slot="c"
+              v-bind="banksRow"
+              :title="t('paymentSettings.banks')"
+              :help="t('paymentSettings.banksHelp')"
+              @reset="form.reset('offer_bank_accounts')"
+            >
+              <div class="form-check form-switch">
+                <input
+                  :id="ids.banks"
+                  v-model="banks"
+                  class="form-check-input"
+                  type="checkbox"
+                  role="switch"
+                  :aria-describedby="c.describedby"
+                />
+                <label class="form-check-label" :for="ids.banks">{{ t("paymentSettings.offerBanks") }}</label>
+              </div>
+            </SettingRow>
+            <SettingRow
+              v-slot="c"
+              v-bind="feeRow"
+              :title="t('paymentSettings.fee')"
+              :help="t('paymentSettings.feeHelp')"
+              @reset="resetAll(FEE)"
+            >
+              <div class="form-check form-switch">
+                <input
+                  :id="ids.fee"
+                  v-model="fee"
+                  class="form-check-input"
+                  type="checkbox"
+                  role="switch"
+                  :aria-describedby="c.describedby"
+                />
+                <label class="form-check-label" :for="ids.fee">{{ t("paymentSettings.feeSwitch") }}</label>
+              </div>
+              <div class="row g-2 mt-1 bc-fee">
+                <div class="col-6">
+                  <div class="input-group">
+                    <input
+                      v-model="percent"
+                      class="form-control text-end"
+                      :class="{ 'is-invalid': c.invalid }"
+                      inputmode="decimal"
+                      autocomplete="off"
+                      :aria-label="t('paymentSettings.feePercent')"
+                      :aria-describedby="c.describedby"
+                      :disabled="!fee"
+                    />
+                    <span class="input-group-text">%</span>
+                  </div>
+                </div>
+                <div class="col-6">
+                  <div class="input-group">
+                    <span class="input-group-text">+ {{ symbol }}</span>
+                    <input
+                      v-model="fixed"
+                      class="form-control text-end"
+                      :class="{ 'is-invalid': c.invalid }"
+                      inputmode="decimal"
+                      autocomplete="off"
+                      :aria-label="t('paymentSettings.feeFixed')"
+                      :aria-describedby="c.describedby"
+                      :disabled="!fee"
+                    />
+                  </div>
                 </div>
               </div>
-              <div class="col-6">
-                <div class="input-group">
-                  <span class="input-group-text">+ {{ symbol }}</span>
-                  <input
-                    v-model="fixed"
-                    class="form-control text-end"
-                    :class="{ 'is-invalid': c.invalid }"
-                    inputmode="decimal"
-                    autocomplete="off"
-                    :aria-label="t('paymentSettings.feeFixed')"
-                    :aria-describedby="c.describedby"
-                    :disabled="!fee"
-                  />
-                </div>
+            </SettingRow>
+            <SettingRow
+              v-slot="c"
+              v-bind="wordingRow"
+              :title="t('paymentSettings.wording')"
+              :help="t('paymentSettings.wordingHelp')"
+              resettable
+              @reset="form.reset('card_fee_wording')"
+            >
+              <textarea
+                v-model="wording"
+                class="form-control"
+                :class="{ 'is-invalid': c.invalid }"
+                rows="2"
+                :aria-label="t('paymentSettings.wordingLabel')"
+                :aria-describedby="c.describedby"
+                :disabled="!fee"
+              ></textarea>
+            </SettingRow>
+            <div class="bc-set-pad py-3 border-top">
+              <div class="alert alert-warning d-flex gap-2 align-items-start mb-0" role="note">
+                <i class="bi bi-exclamation-triangle-fill flex-none mt-1" aria-hidden="true"></i>
+                <div class="flex-grow-1 min-w-0">{{ t("paymentSettings.limits") }}</div>
               </div>
             </div>
-          </SettingRow>
-          <SettingRow
-            v-slot="c"
-            v-bind="wordingRow"
-            :title="t('paymentSettings.wording')"
-            :help="t('paymentSettings.wordingHelp')"
-            resettable
-            @reset="form.reset('card_fee_wording')"
-          >
-            <textarea
-              v-model="wording"
-              class="form-control"
-              :class="{ 'is-invalid': c.invalid }"
-              rows="2"
-              :aria-label="t('paymentSettings.wordingLabel')"
-              :aria-describedby="c.describedby"
-              :disabled="!fee"
-            ></textarea>
-          </SettingRow>
-          <div class="bc-set-pad py-3 border-top">
-            <div class="alert alert-warning d-flex gap-2 align-items-start mb-0" role="note">
-              <i class="bi bi-exclamation-triangle-fill flex-none mt-1" aria-hidden="true"></i>
-              <div class="flex-grow-1 min-w-0">{{ t("paymentSettings.limits") }}</div>
-            </div>
-          </div>
+          </StripeConnection>
         </SettingsSection>
 
         <SettingsSection :title="t('paymentSettings.online')" :sub="t('paymentSettings.onlineSub')">

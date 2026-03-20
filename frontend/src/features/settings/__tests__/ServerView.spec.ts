@@ -70,6 +70,7 @@ function view(change: Record<string, Partial<Setting>> = {}, debugEndsAt: string
     health: { mail: "ok", server: "ok" },
     debug_ends_at: debugEndsAt,
     in_use: { currencies: {}, languages: {}, terms: {} },
+    stripe: { webhook_url: "", events: [] },
   };
 }
 
