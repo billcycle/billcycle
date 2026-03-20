@@ -58,6 +58,7 @@ func production() config.Config {
 		App: config.AppConfig{
 			Version: "1.0.0", Env: config.EnvProduction, LogFormat: "json", PublicURL: "https://billing.example.com",
 			SecretKey: []byte("a key of the server's own, kept out of every answer"), MailSender: config.MailSMTP,
+			BillingProvider: config.ProviderStripe,
 		},
 		Server: config.ServerConfig{Addr: "0.0.0.0:8080", TrustedProxies: []string{"10.0.4.1"}},
 		Database: config.DatabaseConfig{
@@ -142,7 +143,7 @@ func TestReport(t *testing.T) {
 	want := Environment{
 		Addr: "0.0.0.0:8080", PublicURL: "https://billing.example.com", AppEnv: "production", LogFormat: "json",
 		DatabaseDriver: "mysql", Database: "10.0.4.12:3306/billcycle", SecretKeySet: true,
-		TrustedProxies: []string{"10.0.4.1"}, MailSender: "smtp",
+		TrustedProxies: []string{"10.0.4.1"}, MailSender: "smtp", BillingProvider: "stripe",
 	}
 	if got := r.Environment; !reflect.DeepEqual(got, want) {
 		t.Fatalf("environment %+v, want %+v", got, want)
@@ -168,13 +169,14 @@ func TestADevelopmentEnvironment(t *testing.T) {
 	s := newService(gdb, false, started)
 	s.opts.Config.App.SecretKey = nil
 	s.opts.Config.App.MailSender = config.MailLog
+	s.opts.Config.App.BillingProvider = config.ProviderDev
 	s.opts.Config.Database = config.DatabaseConfig{Driver: config.DriverSQLite, Name: "/var/lib/billcycle/billcycle.db"}
 	r, err := s.Report(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e := r.Environment; e.SecretKeySet || e.MailSender != "log" || e.Database != "/var/lib/billcycle/billcycle.db" ||
-		e.DatabaseDriver != "sqlite" {
+	if e := r.Environment; e.SecretKeySet || e.MailSender != "log" || e.BillingProvider != "dev" ||
+		e.Database != "/var/lib/billcycle/billcycle.db" || e.DatabaseDriver != "sqlite" {
 		t.Fatalf("environment: %+v", e)
 	}
 	if r.Database.Where != "billcycle.db" || r.Database.Name != "billcycle.db" {

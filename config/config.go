@@ -89,12 +89,24 @@ type AppConfig struct {
 	// Sending mail names, or MailLog, written to the log instead of sent, for
 	// development. Production refuses MailLog.
 	MailSender string
+
+	// BillingProvider is who takes payments online: ProviderStripe, once
+	// Settings › Payments has its keys, or ProviderDev, the development
+	// stand-in for Stripe, which moves no money. Production refuses
+	// ProviderDev.
+	BillingProvider string
 }
 
 // The ways email can leave, as MAIL_SENDER names them.
 const (
 	MailSMTP = "smtp"
 	MailLog  = "log"
+)
+
+// The payment providers BILLING_PROVIDER can name.
+const (
+	ProviderStripe = "stripe"
+	ProviderDev    = "dev"
 )
 
 // DevelopmentSecretKey seals saved secrets on a development server that was
@@ -151,20 +163,23 @@ func Load() Config {
 	var r reader
 	env := strings.ToLower(utils.GetEnv("APP_ENV", EnvDevelopment))
 	// Mail is written to the log on a development server unless it is told
-	// to send it, and sent everywhere else.
-	mailSender := MailSMTP
+	// to send it, and sent everywhere else; payments are taken by the
+	// stand-in for Stripe on a development server unless it is told to use
+	// Stripe, and by Stripe everywhere else.
+	mailSender, billingProvider := MailSMTP, ProviderStripe
 	if env == EnvDevelopment {
-		mailSender = MailLog
+		mailSender, billingProvider = MailLog, ProviderDev
 	}
 	c := Config{
 		App: AppConfig{
-			Env:        env,
-			Version:    utils.GetEnv("APP_VERSION", "dev"),
-			LogLevel:   parseLogLevel(utils.GetEnv("LOG_LEVEL", "info")),
-			LogFormat:  strings.ToLower(utils.GetEnv("LOG_FORMAT", "text")),
-			PublicURL:  strings.TrimRight(utils.GetEnv("PUBLIC_URL", "http://localhost:8080"), "/"),
-			SecretKey:  r.secretKey("SECRET_KEY"),
-			MailSender: strings.ToLower(strings.TrimSpace(utils.GetEnv("MAIL_SENDER", mailSender))),
+			Env:             env,
+			Version:         utils.GetEnv("APP_VERSION", "dev"),
+			LogLevel:        parseLogLevel(utils.GetEnv("LOG_LEVEL", "info")),
+			LogFormat:       strings.ToLower(utils.GetEnv("LOG_FORMAT", "text")),
+			PublicURL:       strings.TrimRight(utils.GetEnv("PUBLIC_URL", "http://localhost:8080"), "/"),
+			SecretKey:       r.secretKey("SECRET_KEY"),
+			MailSender:      strings.ToLower(strings.TrimSpace(utils.GetEnv("MAIL_SENDER", mailSender))),
+			BillingProvider: strings.ToLower(strings.TrimSpace(utils.GetEnv("BILLING_PROVIDER", billingProvider))),
 		},
 		Server: ServerConfig{
 			// Loopback by default, so an unconfigured instance is not reachable
@@ -253,20 +268,29 @@ func (c Config) Validate() (warnings []string, err error) {
 	return warnings, nil
 }
 
-// validateSecrets holds production to a secret key of its own and to sending
-// its mail: one sealed with a published key protects nothing, and mail written
-// to the log never reaches a customer.
+// validateSecrets holds production to a secret key of its own, to sending its
+// mail and to taking real payments: one sealed with a published key protects
+// nothing, mail written to the log never reaches a customer, and a payment
+// the stand-in takes moves no money.
 func (a AppConfig) validateSecrets() error {
 	switch a.MailSender {
 	case MailSMTP, MailLog:
 	default:
 		return fmt.Errorf("MAIL_SENDER must be %q or %q, got %q", MailSMTP, MailLog, a.MailSender)
 	}
+	switch a.BillingProvider {
+	case ProviderStripe, ProviderDev:
+	default:
+		return fmt.Errorf("BILLING_PROVIDER must be %q or %q, got %q", ProviderStripe, ProviderDev, a.BillingProvider)
+	}
 	if !a.IsProduction() {
 		return nil
 	}
 	if a.MailSender == MailLog {
 		return errors.New("MAIL_SENDER=log is for development: in production email must be sent, so leave it empty or smtp")
+	}
+	if a.BillingProvider == ProviderDev {
+		return errors.New("BILLING_PROVIDER=dev is for development: it moves no money, so in production leave it empty or stripe")
 	}
 	if len(a.SecretKey) == 0 {
 		return errors.New("SECRET_KEY is required in production: base64 of at least 32 bytes, such as openssl rand -base64 32 makes")

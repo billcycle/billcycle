@@ -201,6 +201,9 @@ type Environment struct {
 	SecretKeySet   bool
 	TrustedProxies []string
 	MailSender     string
+	// BillingProvider is who takes payments online: Stripe, or the
+	// development stand-in for it.
+	BillingProvider string
 }
 
 // Report asks each part how it stands.
@@ -346,9 +349,10 @@ func (s *Service) environment() Environment {
 	return Environment{
 		Addr: c.Server.Addr, PublicURL: c.App.PublicURL, AppEnv: c.App.Env, LogFormat: c.App.LogFormat,
 		DatabaseDriver: c.Database.Driver, Database: c.Database.Where(),
-		SecretKeySet:   len(c.App.SecretKey) > 0,
-		TrustedProxies: slices.Clone(c.Server.TrustedProxies),
-		MailSender:     c.App.MailSender,
+		SecretKeySet:    len(c.App.SecretKey) > 0,
+		TrustedProxies:  slices.Clone(c.Server.TrustedProxies),
+		MailSender:      c.App.MailSender,
+		BillingProvider: c.App.BillingProvider,
 	}
 }
 

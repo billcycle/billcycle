@@ -151,6 +151,8 @@ export interface ServerReport {
     secret_key_set: boolean;
     trusted_proxies: string[];
     mail_sender: string;
+    // stripe, or dev for the development stand-in for Stripe.
+    billing_provider: string;
   };
   // The side nav's dots as of this report, as the settings answer has them.
   health: Record<string, Health>;

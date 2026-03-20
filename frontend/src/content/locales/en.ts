@@ -3029,7 +3029,8 @@ export const en = {
     proxies: "Trusted proxies",
     proxiesHelp: "Only these may say which address a visitor came from, which sign-in limits and the history rely on.",
     standIns: "Development stand-ins",
-    standInsHelp: "MAIL_SENDER=log writes mail to the server's log instead of sending it. Production refuses it.",
+    standInsHelp:
+      "MAIL_SENDER=log writes mail to the log, and BILLING_PROVIDER=dev stands in for Stripe. Production refuses both.",
   },
   // The zones known by an everyday name (utils/zones.ts).
   zones: {

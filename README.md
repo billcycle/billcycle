@@ -51,6 +51,7 @@ directory. [`.env.example`](.env.example) lists every variable with its default.
 | `DB_NAME` | `billcycle.db` | File path on SQLite, database name elsewhere |
 | `SECRET_KEY` | *(empty)* | Base64 of at least 32 bytes that seals the secrets saved in the database; required in production, and backed up with the database |
 | `MAIL_SENDER` | `log` in development, `smtp` in production | `smtp` sends email; `log` writes it to the log instead (refusing an address at `.invalid`, as a mail server would), and production refuses it |
+| `BILLING_PROVIDER` | `dev` in development, `stripe` in production | `stripe` takes payments online through Stripe, once Settings › Payments has its keys; `dev` stands in for Stripe and moves no money, and production refuses it |
 | `METRICS_TOKEN` | *(empty)* | Bearer token required on `/metrics` |
 
 ## The first Admin

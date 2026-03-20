@@ -57,6 +57,8 @@ import (
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/password"
 	"github.com/billcycle/billcycle/services/payments"
+	"github.com/billcycle/billcycle/services/payments/devpay"
+	"github.com/billcycle/billcycle/services/payments/provider"
 	"github.com/billcycle/billcycle/services/portal"
 	"github.com/billcycle/billcycle/services/products"
 	"github.com/billcycle/billcycle/services/ratelimit"
@@ -412,6 +414,17 @@ func runContext(ctx context.Context) error {
 	paymentService := payments.New(gdb, store, counterService, payments.Receipts{
 		Documents: documentService, Links: linkService, Outbox: outbox,
 	}, payments.Options{}, log)
+	// Who takes payments online: on a development server the stand-in for
+	// Stripe, which keeps cards and takes payments in memory and moves no
+	// money, and everywhere else Stripe, which is set into the switch once
+	// Settings › Payments has its keys. Until a provider is set, the switch
+	// answers that payments are unavailable.
+	online := provider.NewSwitch(cfg.App.BillingProvider, nil)
+	if cfg.App.BillingProvider == config.ProviderDev {
+		online.Set(devpay.New(devpay.Options{}, log))
+	}
+	log.Info("payments online", "provider", online.Name(), "ready", online.Ready())
+
 	// An invoice's email and a receipt's carry their PDFs, which the mail
 	// worker, built before the invoices and the payments, asks them to draw
 	// when the email goes.
