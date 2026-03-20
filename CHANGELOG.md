@@ -116,6 +116,8 @@ release notes from pull request labels, not here.
 * [ENHANCEMENT] Payments has a Refunds tab: every refund, the latest first, under what this year's came to, each leading to its payment.
 * [FEATURE] Settings › Payments sets what customers may pay with online, cards and US bank accounts, a processing fee on card payments (a percent and a fixed part, off unless turned on) with the words the customer reads beside it, whether customers may pay part of an invoice online and how little, and which ways Record a payment offers: check, bank transfer and other by default, and cash once it is ticked.
 * [FEATURE] Settings › Payments connects Stripe: an Admin pastes the publishable and secret keys, Check with Stripe says whose account they are and whether Stripe sends this server its payment events, and the keys and the signing secret are sealed once saved, each changed only with the password typed lately. Check connection tries the saved keys again, and Replace checks a new secret key with Stripe before it is saved. A server with `BILLING_PROVIDER=stripe` takes payments through the keys as soon as they are saved.
+* [ENHANCEMENT] Home's list of what is left to set up has Take payments online, done once Stripe's keys and signing secret are saved, saying whether they are live or test keys.
+* [ENHANCEMENT] Setup has a Payments step: Stripe's keys, checked with Stripe before they are saved, and the card processing fee. It can be skipped; Stripe's payment events are added later, in Settings › Payments.
 
 ## 0.1.0 / 2026-12-07
 

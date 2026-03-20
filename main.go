@@ -445,7 +445,7 @@ func runContext(ctx context.Context) error {
 	// What admin's home page shows: the business, how far setting it up has
 	// come, and the day's figures, added up from the invoices and the
 	// payments.
-	homeService := home.New(store, mailService, staffService, invoiceService, paymentService)
+	homeService := home.New(store, mailService, staffService, invoiceService, paymentService, online)
 
 	deps := api.Deps{
 		Config:    cfg,

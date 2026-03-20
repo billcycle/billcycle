@@ -24,6 +24,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/billcycle/billcycle/models"
@@ -77,6 +78,13 @@ type Payments interface {
 	Received(ctx context.Context, from, to string) ([]payments.Received, error)
 }
 
+// Online is who takes payments online (provider.Switch): its name, "stripe"
+// or "dev", and whether it can take them now.
+type Online interface {
+	Name() string
+	Ready() bool
+}
+
 // Service reads what the home page shows.
 type Service struct {
 	settings Settings
@@ -84,11 +92,12 @@ type Service struct {
 	team     Team
 	invoices Invoices
 	payments Payments
+	online   Online
 }
 
 // New returns the service.
-func New(s Settings, m Mailer, t Team, i Invoices, p Payments) *Service {
-	return &Service{settings: s, mail: m, team: t, invoices: i, payments: p}
+func New(s Settings, m Mailer, t Team, i Invoices, p Payments, o Online) *Service {
+	return &Service{settings: s, mail: m, team: t, invoices: i, payments: p, online: o}
 }
 
 // Home is what the home page shows.
@@ -111,12 +120,22 @@ type Home struct {
 
 // Setup is how far setting BillCycle up has come, a step at a time, for the
 // list the first day's page opens with. Each step is one somebody can take
-// today; taking payments online and bringing the customers in join the list
-// as BillCycle comes to do them.
+// today; bringing the customers in joins the list when BillCycle comes to do
+// it.
 type Setup struct {
 	// Business is done once the business has a name, the first thing setup
 	// asks for: every invoice and email carries it.
 	Business bool
+	// Payments is done once payments can be taken online: through Stripe,
+	// once its keys are saved, or through the development stand-in on a
+	// development server. Provider is who takes them, "stripe" or "dev", and
+	// Live whether Stripe's keys move real money. Keys is whether Stripe's
+	// keys are saved, which they may be before its signing secret is: the
+	// step is then half taken.
+	Payments bool
+	Provider string
+	Live     bool
+	Keys     bool
 	// Mail is done once the outbox is not held: there is a mail server, or
 	// MAIL_SENDER=log, and an address to send from, which is From.
 	Mail bool
@@ -213,7 +232,9 @@ func (s *Service) Home(ctx context.Context) (Home, error) {
 		BusinessName: v.General.BusinessName, Currency: v.General.Currency, TimeZone: v.General.TimeZone,
 		Setup: Setup{
 			Business: v.General.BusinessName != "",
-			Mail:     !s.mail.Held(), From: v.From().Address, Tested: tested,
+			Payments: s.online.Ready(), Provider: s.online.Name(),
+			Live: strings.HasPrefix(v.Stripe.PublishableKey, "pk_live_"), Keys: v.Stripe.SecretKey != "",
+			Mail: !s.mail.Held(), From: v.From().Address, Tested: tested,
 			Team: signsIn,
 		},
 		Today:     s.invoices.Today(),

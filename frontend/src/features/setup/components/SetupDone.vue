@@ -32,6 +32,7 @@ interface Line {
 }
 const lines = computed<Line[]>(() => {
   const business = steps.value.find((s) => s.key === "business");
+  const payments = steps.value.find((s) => s.key === "payments");
   const mail = steps.value.find((s) => s.key === "mail");
   const me = session.me;
   return [
@@ -46,6 +47,15 @@ const lines = computed<Line[]>(() => {
       : null,
     business
       ? { key: "business", title: t("setup.steps.business"), detail: business.detail, done: business.done }
+      : null,
+    // Stripe's keys saved without its payment events say what is left; none saved, that it waits.
+    payments
+      ? {
+          key: "payments",
+          title: t("setup.steps.payments"),
+          detail: payments.done || home.value?.setup.keys ? payments.detail : t("setup.paymentsSkipped"),
+          done: payments.done,
+        }
       : null,
     mail
       ? {

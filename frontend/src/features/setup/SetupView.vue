@@ -13,10 +13,11 @@ import SetupBusiness from "@/features/setup/components/SetupBusiness.vue";
 import SetupClosed from "@/features/setup/components/SetupClosed.vue";
 import SetupDone from "@/features/setup/components/SetupDone.vue";
 import SetupMail from "@/features/setup/components/SetupMail.vue";
+import SetupPayments from "@/features/setup/components/SetupPayments.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
 
 // Setting BillCycle up on its first start, from the browser, so that nobody has to edit a file: the first Admin, then
-// the business and the mail server, then what was set. The page opens only while BillCycle has no account, and only
+// the business, Stripe and the mail server, then what was set. The page opens only while BillCycle has no account, and only
 // for thirty minutes from the server's start (router/adminGuards.ts): the chip says until when, and once they are up
 // the page says how to open it again.
 //
@@ -24,8 +25,8 @@ import { useAdminSessionStore } from "@/stores/adminSession";
 // rules and the same trail; from then on the thirty minutes no longer matter, and the chip goes. There is no going back
 // to the account, which is made, and the steps are not addresses of their own: the page opened again once there is an
 // account leads home, whose first-day list has whatever was left.
-type Step = "account" | "business" | "mail" | "done";
-const STEPS: Step[] = ["account", "business", "mail", "done"];
+type Step = "account" | "business" | "payments" | "mail" | "done";
+const STEPS: Step[] = ["account", "business", "payments", "mail", "done"];
 
 const session = useAdminSessionStore();
 const { t, locale } = useI18n();
@@ -42,6 +43,7 @@ const openUntil = computed(() => {
 const names = computed(() => [
   t("setup.steps.account"),
   t("setup.steps.business"),
+  t("setup.steps.payments"),
   t("setup.steps.mail"),
   t("setup.steps.done"),
 ]);
@@ -81,8 +83,9 @@ watch(step, async () => {
         </div>
         <div class="mb-4"><BaseSteps :steps="names" :now="now" /></div>
         <SetupAccount v-if="step === 'account'" :database="database" @done="step = 'business'" />
-        <SetupBusiness v-else-if="step === 'business'" @done="step = 'mail'" />
-        <SetupMail v-else-if="step === 'mail'" @back="step = 'business'" @done="step = 'done'" />
+        <SetupBusiness v-else-if="step === 'business'" @done="step = 'payments'" />
+        <SetupPayments v-else-if="step === 'payments'" @back="step = 'business'" @done="step = 'mail'" />
+        <SetupMail v-else-if="step === 'mail'" @back="step = 'payments'" @done="step = 'done'" />
         <SetupDone v-else :database="database" />
       </div>
     </div>

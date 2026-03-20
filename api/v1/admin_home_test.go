@@ -31,6 +31,10 @@ type homeBody struct {
 	TimeZone     string `json:"time_zone"`
 	Setup        struct {
 		Business bool   `json:"business"`
+		Payments bool   `json:"payments"`
+		Provider string `json:"provider"`
+		Live     bool   `json:"live"`
+		Keys     bool   `json:"keys"`
 		Mail     bool   `json:"mail"`
 		From     string `json:"from"`
 		Tested   bool   `json:"tested"`
@@ -95,10 +99,10 @@ func TestHome(t *testing.T) {
 	}
 
 	// The first start: the first Admin, and nothing else. Mail has no
-	// address to send from yet.
+	// address to send from yet, and Stripe no keys.
 	h := home()
 	if s := h.Setup; h.BusinessName != "" || h.Currency != "USD" || h.TimeZone != "UTC" ||
-		s.Business || s.Mail || s.From != "" || s.Tested || s.Team != 1 {
+		s.Business || s.Payments || s.Provider != "stripe" || s.Live || s.Keys || s.Mail || s.From != "" || s.Tested || s.Team != 1 {
 		t.Fatalf("at the first start: %+v", h)
 	}
 

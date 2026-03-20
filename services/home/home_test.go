@@ -48,6 +48,18 @@ type team []models.Staff
 
 func (t team) Team(context.Context) ([]models.Staff, error) { return t, nil }
 
+// online is who takes payments online, ready or not.
+type online struct {
+	name  string
+	ready bool
+}
+
+func (o online) Name() string { return o.name }
+func (o online) Ready() bool  { return o.ready }
+
+// waiting is a Stripe server whose keys are not saved yet.
+var waiting = online{name: "stripe"}
+
 // unreadable is a team that cannot be read.
 type unreadable struct{ err error }
 
@@ -144,26 +156,36 @@ func TestHome(t *testing.T) {
 		settings func() settings.Values
 		mail     mailer
 		team     team
+		online   online
 		want     Setup
 	}{
 		{"the first start: nothing set but the first Admin", func() settings.Values { return settings.Values{} },
-			mailer{held: true}, team{sam}, Setup{Team: 1}},
-		{"the business named, mail ready and tested, and a second person",
-			business, mailer{tested: true}, team{sam, lee},
-			Setup{Business: true, Mail: true, From: "billing@fjord.example", Tested: true, Team: 2}},
-		{"mail from an address of its own, not tested yet", func() settings.Values {
+			mailer{held: true}, team{sam}, waiting, Setup{Provider: "stripe", Team: 1}},
+		{"the business named, Stripe's live keys saved, mail ready and tested, and a second person", func() settings.Values {
+			v := business()
+			v.Stripe.PublishableKey, v.Stripe.SecretKey = "pk_live_51Example", "rk_live_51Example"
+			return v
+		}, mailer{tested: true}, team{sam, lee}, online{name: "stripe", ready: true},
+			Setup{Business: true, Payments: true, Provider: "stripe", Live: true, Keys: true, Mail: true,
+				From: "billing@fjord.example", Tested: true, Team: 2}},
+		{"mail from an address of its own, not tested yet, on a development server", func() settings.Values {
 			v := business()
 			v.Mail.FromAddress = "accounts@fjord.example"
 			return v
-		}, mailer{}, team{sam}, Setup{Business: true, Mail: true, From: "accounts@fjord.example", Team: 1}},
-		{"mail held, though tested before; somebody turned off is not counted",
-			business, mailer{held: true, tested: true}, team{sam, gone},
-			Setup{Business: true, From: "billing@fjord.example", Tested: true, Team: 1}},
+		}, mailer{}, team{sam}, online{name: "dev", ready: true},
+			Setup{Business: true, Payments: true, Provider: "dev", Mail: true, From: "accounts@fjord.example", Team: 1}},
+		{"mail held, though tested before; somebody turned off is not counted; Stripe's keys without the signing secret",
+			func() settings.Values {
+				v := business()
+				v.Stripe.PublishableKey, v.Stripe.SecretKey = "pk_test_51Example", "sk_test_51Example"
+				return v
+			}, mailer{held: true, tested: true}, team{sam, gone}, waiting,
+			Setup{Business: true, Provider: "stripe", Keys: true, From: "billing@fjord.example", Tested: true, Team: 1}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			v := tt.settings()
-			got, err := New(current(v), tt.mail, tt.team, &books{today: "2026-12-09"}, &till{}).Home(t.Context())
+			got, err := New(current(v), tt.mail, tt.team, &books{today: "2026-12-09"}, &till{}, tt.online).Home(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -229,7 +251,7 @@ func TestHomeOnANormalDay(t *testing.T) {
 		{ReceivedOn: "2026-12-01", Currency: "CAD", Amount: 600},  // in Canadian dollars
 		{ReceivedOn: "2026-12-09", Currency: "USD", Amount: 1100}, // today
 	}}
-	got, err := New(current(business()), mailer{tested: true}, team{}, b, c).Home(t.Context())
+	got, err := New(current(business()), mailer{tested: true}, team{}, b, c, waiting).Home(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,7 +299,7 @@ func TestHomeInJanuary(t *testing.T) {
 		{ReceivedOn: "2025-12-20", Currency: "USD", Amount: 500},
 		{ReceivedOn: "2026-01-02", Currency: "USD", Amount: 300},
 	}}
-	got, err := New(current(business()), mailer{}, team{}, &books{today: "2026-01-15", sent: true}, c).Home(t.Context())
+	got, err := New(current(business()), mailer{}, team{}, &books{today: "2026-01-15", sent: true}, c, waiting).Home(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +318,7 @@ func TestHomeListsFiveFarOverdue(t *testing.T) {
 	for n := range uint64(7) {
 		b.owing = append(b.owing, owed(n+1, "USD", 10000, fmt.Sprintf("2026-10-%02d", n+1)))
 	}
-	got, err := New(current(business()), mailer{}, team{}, b, &till{}).Home(t.Context())
+	got, err := New(current(business()), mailer{}, team{}, b, &till{}, waiting).Home(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -345,7 +367,7 @@ func TestHomeWhenAQuestionCannotBeAnswered(t *testing.T) {
 			if c == nil {
 				c = &till{}
 			}
-			got, err := New(current(business()), tt.mail, tt.team, tt.books, c).Home(t.Context())
+			got, err := New(current(business()), tt.mail, tt.team, tt.books, c, waiting).Home(t.Context())
 			if err == nil || !reflect.DeepEqual(got, Home{}) {
 				t.Fatalf("Home() = %+v, %v; want an error", got, err)
 			}

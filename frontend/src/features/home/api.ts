@@ -4,10 +4,18 @@
 import { call } from "@/api/http";
 
 // Setup is how far setting BillCycle up has come, a step at a time (setupResponse). Only the steps that can be taken
-// today are here: taking payments online and bringing in the customers join as BillCycle comes to do them.
+// today are here: bringing in the customers joins when BillCycle comes to do it.
 export interface Setup {
   // business is done once the business has a name.
   business: boolean;
+  // payments is done once payments can be taken online: through Stripe once its keys and signing secret are saved, or
+  // through the development stand-in on a development server. provider is who takes them, "stripe" or "dev", live
+  // whether Stripe's keys move real money, and keys whether they are saved, which they may be before the signing
+  // secret is.
+  payments: boolean;
+  provider: string;
+  live: boolean;
+  keys: boolean;
   // mail is done once the outbox is not held; from is the address it sends from, and tested whether the last test of
   // Sending mail went through.
   mail: boolean;

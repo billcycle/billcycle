@@ -10,6 +10,7 @@ import type { MailTest, Setting, Settings } from "@/features/settings/api";
 import SetupBusiness from "@/features/setup/components/SetupBusiness.vue";
 import SetupDone from "@/features/setup/components/SetupDone.vue";
 import SetupMail from "@/features/setup/components/SetupMail.vue";
+import SetupPayments from "@/features/setup/components/SetupPayments.vue";
 import SetupView from "@/features/setup/SetupView.vue";
 import { useAdminSessionStore, type SetupState } from "@/stores/adminSession";
 
@@ -76,8 +77,9 @@ const setting = (name: string, value: Setting["value"], more: Partial<Setting> =
   ...more,
 });
 
-// Every setting the steps ask for, as the server sends them on a new install, the business as given.
-function settings(business: { name?: string; email?: string } = {}): Settings {
+// Every setting the steps ask for, as the server sends them on a new install, the business as given; the card fee is
+// off unless one is given.
+function settings(business: { name?: string; email?: string } = {}, fee: number | null = null): Settings {
   return {
     sections: [
       {
@@ -104,6 +106,23 @@ function settings(business: { name?: string; email?: string } = {}): Settings {
           setting("smtp_password", "", { default: null, value: null, secret: true, recent: true }),
         ],
       },
+      {
+        name: "stripe",
+        settings: [
+          setting("stripe_publishable_key", "", { recent: true }),
+          setting("stripe_secret_key", "", { default: null, value: null, secret: true, recent: true }),
+          setting("stripe_webhook_secret", "", { default: null, value: null, secret: true, recent: true }),
+          setting("stripe_account", ""),
+          setting("stripe_account_name", ""),
+        ],
+      },
+      {
+        name: "payments",
+        settings: [
+          setting("card_fee", fee !== null, { kind: "boolean", default: false }),
+          setting("card_fee_percent", fee ?? 3, { kind: "number", default: 3 }),
+        ],
+      },
     ],
     health: { mail: "warn" },
     debug_ends_at: null,
@@ -119,7 +138,18 @@ const home = (setup: Partial<Home["setup"]> = {}): Home => ({
   business_name: "Harbor & Pine",
   currency: "USD",
   time_zone: "America/New_York",
-  setup: { business: true, mail: true, from: "billing@harborpine.example", tested: true, team: 1, ...setup },
+  setup: {
+    business: true,
+    payments: true,
+    provider: "dev",
+    live: false,
+    keys: false,
+    mail: true,
+    from: "billing@harborpine.example",
+    tested: true,
+    team: 1,
+    ...setup,
+  },
   ...firstDay(),
 });
 
@@ -228,8 +258,9 @@ describe("setting BillCycle up", () => {
     expect(steps(w)).toEqual([
       ["1", "Account", "now", "step"],
       ["2", "Business", "", ""],
-      ["3", "Mail", "", ""],
-      ["4", "Done", "", ""],
+      ["3", "Payments", "", ""],
+      ["4", "Mail", "", ""],
+      ["5", "Done", "", ""],
     ]);
     const next = () => w.get<HTMLButtonElement>('button[type="submit"]').element;
     expect(next().disabled).toBe(true);
@@ -252,8 +283,9 @@ describe("setting BillCycle up", () => {
     expect(steps(w)).toEqual([
       ["✓", "Account, done", "done", ""],
       ["2", "Business", "now", "step"],
-      ["3", "Mail", "", ""],
-      ["4", "Done", "", ""],
+      ["3", "Payments", "", ""],
+      ["4", "Mail", "", ""],
+      ["5", "Done", "", ""],
     ]);
     expect(field(w, "Billing email").element).toHaveProperty("value", "sam@harborpine.example");
     expect(field(w, "Time zone").element).toHaveProperty("value", here);
@@ -267,11 +299,43 @@ describe("setting BillCycle up", () => {
     ).toEqual(["Continue"]);
     await field(w, "Business name").setValue("Harbor & Pine");
     answer("PATCH /admin/settings/general", saved(named(), ["business_name", "billing_email", "time_zone"]));
-    answer("GET /admin/settings", json(named()));
+    answer("GET /admin/settings", json(named()), json(named()));
     await submit(w);
     expect(sent("PATCH /admin/settings/general")).toEqual([
       { business_name: "Harbor & Pine", billing_email: "sam@harborpine.example", time_zone: here },
     ]);
+
+    // Payments: Stripe's keys, checked with Stripe before they are saved, and the fee a card payment carries.
+    expect(w.get("h2").text()).toBe("Payments");
+    expect(document.activeElement).toBe(w.get("h2").element);
+    expect(steps(w)).toEqual([
+      ["✓", "Account, done", "done", ""],
+      ["✓", "Business, done", "done", ""],
+      ["3", "Payments", "now", "step"],
+      ["4", "Mail", "", ""],
+      ["5", "Done", "", ""],
+    ]);
+    expect(said(w.get(".border.rounded-3").get(".badge").text())).toBe("Optional");
+    expect(field(w, "Card processing fee").element).toHaveProperty("value", "0");
+    expect(button(w, "Check with Stripe").attributes("disabled")).toBeDefined();
+    await field(w, "Publishable key").setValue("pk_live_51Pharbor");
+    await field(w, "Secret key").setValue("rk_live_51Ppine");
+    answer(
+      "POST /admin/settings/stripe/checks",
+      json({ account: { id: "acct_1Pharbor", name: "Harbor & Pine LLC", live: true }, problems: [] }),
+    );
+    await button(w, "Check with Stripe").trigger("click");
+    await flushPromises();
+    const keys = { stripe_publishable_key: "pk_live_51Pharbor", stripe_secret_key: "rk_live_51Ppine" };
+    expect(sent("POST /admin/settings/stripe/checks")).toEqual([keys]);
+    expect(said(w.get('[role="status"]').text())).toBe("Harbor & Pine LLC, live mode");
+    await field(w, "Card processing fee").setValue("2.9");
+    answer("PATCH /admin/settings/stripe", saved(named(), Object.keys(keys)));
+    answer("PATCH /admin/settings/payments", saved(named(), ["card_fee", "card_fee_percent"]));
+    answer("GET /admin/settings", json(named()));
+    await submit(w);
+    expect(sent("PATCH /admin/settings/stripe")).toEqual([keys]);
+    expect(sent("PATCH /admin/settings/payments")).toEqual([{ card_fee: true, card_fee_percent: 2.9 }]);
 
     // Sending mail, tried before it is saved, from somebody other than the business's own.
     expect(w.get("h2").text()).toBe("Sending mail");
@@ -299,7 +363,7 @@ describe("setting BillCycle up", () => {
       /^The mail server took the test at .+\. Look for it at sam@harborpine\.example\.$/,
     );
     answer("PATCH /admin/settings/mail", saved(named(), Object.keys(typed)));
-    answer("GET /admin/home", json(home()));
+    answer("GET /admin/home", json(home({ payments: false, provider: "stripe", live: true, keys: true })));
     await submit(w);
     expect(sent("PATCH /admin/settings/mail")).toEqual([typed]);
 
@@ -309,6 +373,7 @@ describe("setting BillCycle up", () => {
     expect(steps(w)).toEqual([
       ["✓", "Account, done", "done", ""],
       ["✓", "Business, done", "done", ""],
+      ["✓", "Payments, done", "done", ""],
       ["✓", "Mail, done", "done", ""],
       ["✓", "Done, done", "done", ""],
     ]);
@@ -316,6 +381,7 @@ describe("setting BillCycle up", () => {
       ["Database", "MariaDB, billcycle on db.harborpine.lan, from the server's environment"],
       ["Admin", "Sam Ortiz, signs in as sortiz"],
       ["Business", "Harbor & Pine · US dollars · Eastern time"],
+      ["Payments", "Stripe’s keys are saved: add its payment events to finish"],
       ["Mail", "From billing@harborpine.example, test sent"],
     ]);
     const links = w.findAll("a.btn").map((a) => [a.text(), a.attributes("href")]);
@@ -519,6 +585,122 @@ describe("sending mail, as setup asks for it", () => {
   });
 });
 
+describe("payments, as setup asks for them", () => {
+  // payments mounts the step with both of its forms read: Stripe's keys, and the fee.
+  async function payments(view: Settings = named()): Promise<VueWrapper> {
+    answer("GET /admin/settings", json(view), json(view));
+    return step(SetupPayments);
+  }
+  const refusal = (error: string, setting = "", status = 422, code = "validation_failed") =>
+    json({ error, code, details: setting ? { setting } : {} }, status);
+
+  it("says what Stripe answered of a restricted key, and the problems it found", async () => {
+    const w = await payments();
+    await field(w, "Secret key").setValue("rk_test_51Pharbor");
+    answer(
+      "POST /admin/settings/stripe/checks",
+      json({ account: { id: "", name: "", live: false }, problems: ["Card payments are not turned on."] }),
+    );
+    await button(w, "Check with Stripe").trigger("click");
+    await flushPromises();
+    expect(said(w.get('[role="status"]').text())).toBe("A restricted key, test mode");
+    expect(w.findAll("ul li").map((li) => li.text())).toEqual(["Card payments are not turned on."]);
+    // A key changed after a check is checked again.
+    await field(w, "Secret key").setValue("rk_test_51Ppine");
+    expect(w.find('[role="status"]').exists()).toBe(false);
+  });
+
+  it("says why Stripe could not be asked", async () => {
+    const w = await payments();
+    await field(w, "Secret key").setValue("sk_live_51Pwrong");
+    const why = "Stripe refused the secret key. Check that it was copied whole, and that it hasn't been rolled since.";
+    answer("POST /admin/settings/stripe/checks", refusal(why, "stripe_secret_key"));
+    await button(w, "Check with Stripe").trigger("click");
+    await flushPromises();
+    expect(said(w.get('[role="alert"]').text())).toBe(why);
+  });
+
+  it("names the key the server refused, and saves no fee", async () => {
+    const w = await payments();
+    await field(w, "Secret key").setValue("sk_live_51Pwrong");
+    const why = "Stripe's secret key goes with the publishable key.";
+    answer("PATCH /admin/settings/stripe", refusal(why, "stripe_secret_key"));
+    await submit(w);
+    expect(field(w, "Secret key").classes()).toContain("is-invalid");
+    expect(w.get(".invalid-feedback").text()).toBe(why);
+    expect(sent("PATCH /admin/settings/payments")).toEqual([]);
+    expect(w.emitted("done")).toBeUndefined();
+  });
+
+  it("says a refusal that names no field above the buttons", async () => {
+    const w = await payments();
+    await field(w, "Publishable key").setValue("pk_live_51Pharbor");
+    await field(w, "Secret key").setValue("sk_live_51Ppine");
+    const why = "Stripe could not be reached. Try again in a moment.";
+    answer("PATCH /admin/settings/stripe", refusal(why, "", 503, "unavailable"));
+    await submit(w);
+    expect(said(w.get(".alert-danger").text())).toBe(why);
+    expect(w.emitted("done")).toBeUndefined();
+  });
+
+  it("names the fee the server refused", async () => {
+    const w = await payments();
+    await field(w, "Card processing fee").setValue("12");
+    const why = "The card fee's percent must be from 0 to 10, to two decimal places at most.";
+    answer("PATCH /admin/settings/payments", refusal(why, "card_fee_percent"));
+    await submit(w);
+    expect(sent("PATCH /admin/settings/stripe")).toEqual([]);
+    expect(sent("PATCH /admin/settings/payments")).toEqual([{ card_fee: true, card_fee_percent: 12 }]);
+    expect(field(w, "Card processing fee").classes()).toContain("is-invalid");
+    expect(w.get(".invalid-feedback").text()).toBe(why);
+    expect(w.emitted("done")).toBeUndefined();
+  });
+
+  it("asks for a percent it can read, and sends nothing", async () => {
+    const w = await payments();
+    await field(w, "Card processing fee").setValue("three");
+    await submit(w);
+    expect(w.get(".invalid-feedback").text()).toBe("Type a percent, such as 3 or 2.9, or 0 for none.");
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "PATCH")).toEqual([]);
+    await field(w, "Card processing fee").setValue("3");
+    expect(w.find(".invalid-feedback").exists()).toBe(false);
+  });
+
+  it("starts the fee as it stands, turns it off with 0, and keeps a saved key unless another is typed", async () => {
+    const view = named();
+    const stripe = view.sections.find((s) => s.name === "stripe")!;
+    stripe.settings[1] = setting("stripe_secret_key", null, { default: null, secret: true, set: true, recent: true });
+    const fee = settings({ name: "Harbor & Pine", email: "sam@harborpine.example" }, 2.5).sections.at(-1)!;
+    view.sections[view.sections.length - 1] = fee;
+    const w = await payments(view);
+    expect(field(w, "Card processing fee").element).toHaveProperty("value", "2.5");
+    expect(field(w, "Secret key").attributes("placeholder")).toBe("Saved and sealed. Type another to replace it.");
+    await field(w, "Card processing fee").setValue("0");
+    answer("PATCH /admin/settings/payments", saved(named(), ["card_fee"]));
+    await submit(w);
+    expect(sent("PATCH /admin/settings/stripe")).toEqual([]);
+    expect(sent("PATCH /admin/settings/payments")).toEqual([{ card_fee: false }]);
+    expect(w.emitted("done")).toEqual([[]]);
+  });
+
+  it("goes back, or on without saving anything", async () => {
+    const w = await payments();
+    await field(w, "Secret key").setValue("sk_live_51Ppine");
+    await button(w, "Back").trigger("click");
+    await button(w, "Skip for now").trigger("click");
+    expect([w.emitted("back"), w.emitted("done")]).toEqual([[[]], [[]]]);
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "PATCH")).toEqual([]);
+  });
+
+  it("says why the settings could not be read", async () => {
+    answer("GET /admin/settings", json({ error: "The database did not answer.", code: "internal" }, 500));
+    answer("GET /admin/settings", json(named()));
+    const w = await step(SetupPayments);
+    expect(w.get(".alert-danger").text()).toBe("The database did not answer.");
+    expect(w.find(".border.rounded-3").exists()).toBe(false);
+  });
+});
+
 describe("what setup set", () => {
   it("says mail waits when it was skipped", async () => {
     answer("GET /admin/home", json(home({ mail: false, from: "", tested: false })));
@@ -526,6 +708,7 @@ describe("what setup set", () => {
     expect(lines(w)).toEqual([
       ["Admin", "Sam Ortiz, signs in as sortiz"],
       ["Business", "Harbor & Pine · US dollars · Eastern time"],
+      ["Payments", "The development stand-in takes them, and moves no money"],
       ["Mail", "Not set up yet: email waits until it is, under Settings › Sending mail."],
     ]);
     const icons = w
@@ -534,6 +717,22 @@ describe("what setup set", () => {
       .findAll("li > i")
       .map((i) => i.classes().join(" "));
     expect(icons.at(-1)).toContain("bi-circle");
+  });
+
+  it("says payments wait when they were skipped, and that Stripe is connected once it is", async () => {
+    answer("GET /admin/home", json(home({ payments: false, provider: "stripe" })));
+    let w = await step(SetupDone, { database: null });
+    expect(lines(w)[2]).toEqual([
+      "Payments",
+      "Not set up yet: customers pay online once Stripe is connected, under Settings › Payments.",
+    ]);
+    expect(w.findAll(".list-group").at(0)!.findAll("li > i").at(2)!.classes()).toContain("bi-circle");
+    w.unmount();
+
+    answer("GET /admin/home", json(home({ provider: "stripe", live: false, keys: true })));
+    w = await step(SetupDone, { database: null });
+    expect(lines(w)[2]).toEqual(["Payments", "Stripe connected, test mode"]);
+    expect(w.findAll(".list-group").at(0)!.findAll("li > i").at(2)!.classes()).toContain("bi-check-circle-fill");
   });
 
   it("says why when what was set cannot be read", async () => {

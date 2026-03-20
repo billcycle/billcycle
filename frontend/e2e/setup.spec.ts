@@ -42,6 +42,11 @@ test("setup makes the first Admin, names the business and sets up mail, and Bill
   await card.getByLabel("Business name").fill("Larkspur Studio");
   await card.getByRole("button", { name: "Continue" }).click();
 
+  // Payments, left for later: this server takes them with the development stand-in.
+  await expect(page.getByRole("heading", { level: 2, name: "Payments" })).toBeVisible();
+  await expect(card.getByLabel("Card processing fee")).toHaveValue("0");
+  await card.getByRole("button", { name: "Skip for now" }).click();
+
   // Mail, tried before it is saved: this server writes email to its log.
   await expect(page.getByRole("heading", { level: 2, name: "Sending mail" })).toBeVisible();
   await expect(card.getByLabel("Send as")).toHaveAttribute("placeholder", "Larkspur Studio <robin@example.com>");
@@ -56,6 +61,7 @@ test("setup makes the first Admin, names the business and sets up mail, and Bill
   await expect(done).toContainText("SQLite, billcycle.db, from the server's environment");
   await expect(done).toContainText("Robin Hale, signs in as rhale");
   await expect(done).toContainText("Larkspur Studio · US dollars");
+  await expect(done).toContainText("The development stand-in takes them, and moves no money");
   await expect(done).toContainText("From robin@example.com, test sent");
   await card.getByRole("link", { name: "Open BillCycle" }).click();
   await expect(page).toHaveURL(at("/admin/"));
