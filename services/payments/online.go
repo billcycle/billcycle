@@ -1,0 +1,125 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package payments
+
+import (
+	"context"
+	"fmt"
+	"math"
+
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/settings"
+)
+
+// Online is the payment provider as paying online needs it: which it is,
+// whether it takes payments now, and what the customer's browser opens its
+// card field with (provider.Switch).
+type Online interface {
+	Name() string
+	Ready() bool
+	PublishableKey() string
+}
+
+// ToPay is what a customer can pay online, as the portal's Pay page starts:
+// their open invoices and what they come to, the ways they may pay, the fee a
+// card costs them, the least they may pay of it, and the provider that takes
+// the money.
+type ToPay struct {
+	// Invoices are those due, the soonest due first, which is the order a
+	// payment fills them in; Owed is what they come to, in Currency, the
+	// customer's.
+	Invoices []Owing
+	Owed     int64
+	Currency string
+	// Methods are the ways Settings › Payments offers, models.MethodCard and
+	// models.MethodBankAccount, in that order; none when it offers neither.
+	Methods []string
+	// FeePercent and FeeFixed are what a payment by card costs the customer
+	// more (CardFee), both 0 while the fee is off, and FeeWording what they
+	// read beside it, "" for BillCycle's own words. A bank account costs
+	// nothing more.
+	FeePercent float64
+	FeeFixed   int64
+	FeeWording string
+	// Least is the smallest part of what is owed the customer may pay, in
+	// minor units; 0 while part payments are off, when they pay all of it.
+	Least int64
+	// Provider names who takes the money, and Ready says whether it takes it
+	// now: until it does, nothing can be paid online. PublishableKey is what
+	// the browser opens the provider's card field with, "" for the
+	// development stand-in, whose card field is BillCycle's own.
+	Provider       string
+	Ready          bool
+	PublishableKey string
+}
+
+// Owing is an open invoice as paying online lists it: its number, what it is
+// for and when it is due, and what is still owed of it.
+type Owing struct {
+	Number, Title, DueOn string
+	Owed                 int64
+}
+
+// CardFee is what a payment of amount by card costs the customer more, as
+// Settings › Payments sets it: its percent of the amount, to the nearest
+// minor unit, a half going up, and its fixed part; nothing while the fee is
+// off. The percent has two decimal places at most (Settings' check), so it is
+// worked out in whole hundredths, and a fee is never a fraction of a cent
+// off from what the customer was told.
+func CardFee(p settings.Payments, amount int64) int64 {
+	if !p.CardFee || amount <= 0 {
+		return 0
+	}
+	hundredths := int64(math.Round(p.CardFeePercent * 100))
+	return (amount*hundredths+5_000)/10_000 + int64(p.CardFeeFixed)
+}
+
+// ToPay is what customer c can pay online (ToPay). It is read whether or not
+// a provider takes payments now, for the page to say which.
+func (s *Service) ToPay(ctx context.Context, c models.Customer) (*ToPay, error) {
+	pay := s.settings.Current().Payments
+	out := &ToPay{Currency: c.Currency, Methods: []string{}}
+	if out.Currency == "" {
+		out.Currency = s.settings.Current().General.Currency
+	}
+	var open []models.Invoice
+	if err := s.db.WithContext(ctx).Where("customer_id = ? AND status = ?", c.ID, models.InvoiceDue).
+		Order("due_on").Order("id").Find(&open).Error; err != nil {
+		return nil, fmt.Errorf("find the customer's open invoices: %w", err)
+	}
+	out.Invoices = make([]Owing, 0, len(open))
+	for i := range open {
+		inv := &open[i]
+		out.Invoices = append(out.Invoices, Owing{
+			Number: numberOf(*inv), Title: inv.Title, DueOn: inv.DueOn, Owed: inv.Balance(),
+		})
+		out.Owed += inv.Balance()
+	}
+	if pay.OfferCards {
+		out.Methods = append(out.Methods, models.MethodCard)
+	}
+	if pay.OfferBankAccounts {
+		out.Methods = append(out.Methods, models.MethodBankAccount)
+	}
+	if pay.CardFee {
+		out.FeePercent, out.FeeFixed, out.FeeWording = pay.CardFeePercent, int64(pay.CardFeeFixed), pay.CardFeeWording
+	}
+	if pay.PartPayments {
+		out.Least = int64(pay.PartPaymentLeast)
+	}
+	if s.online != nil {
+		out.Provider, out.Ready, out.PublishableKey = s.online.Name(), s.online.Ready(), s.online.PublishableKey()
+	}
+	return out, nil
+}

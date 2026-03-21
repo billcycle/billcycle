@@ -1,0 +1,132 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package payments_test
+
+import (
+	"reflect"
+	"testing"
+
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/payments"
+	"github.com/billcycle/billcycle/services/settings"
+	"github.com/billcycle/billcycle/testsupport"
+)
+
+// The fee is a whole number of cents, never a fraction off from what the
+// customer was told: the percent's hundredths, a half going up, then the
+// fixed part.
+func TestCardFee(t *testing.T) {
+	on := func(percent float64, fixed int) settings.Payments {
+		return settings.Payments{CardFee: true, CardFeePercent: percent, CardFeeFixed: fixed}
+	}
+	tests := []struct {
+		name   string
+		p      settings.Payments
+		amount int64
+		want   int64
+	}{
+		{"off, whatever its percent", settings.Payments{CardFeePercent: 3, CardFeeFixed: 30}, 429480, 0},
+		{"3% of the drawing's two invoices", on(3, 0), 429480, 12884},
+		{"a percent and a fixed part", on(2.9, 30), 10000, 320},
+		{"a half goes up", on(3, 0), 50, 2},
+		{"less than a half goes down", on(2.5, 0), 10, 0},
+		{"a fixed part alone", on(0, 50), 10000, 50},
+		{"a percent a float cannot hold exactly", on(2.95, 0), 100000, 2950},
+		{"nothing paid costs nothing", on(3, 30), 0, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := payments.CardFee(tt.p, tt.amount); got != tt.want {
+				t.Errorf("CardFee = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
+// online is a payment provider as paying online sees it.
+type online struct {
+	name, key string
+	ready     bool
+}
+
+func (o online) Name() string           { return o.name }
+func (o online) Ready() bool            { return o.ready }
+func (o online) PublishableKey() string { return o.key }
+
+// What a customer can pay online is their open invoices, soonest due first,
+// what they still owe of each, and how Settings › Payments lets them pay;
+// whatever else is theirs, or anybody else's, is not among it.
+func TestWhatACustomerCanPayOnline(t *testing.T) {
+	w := newWorld(t)
+	harbor := w.customer(t, "Harbor Pine Dental", "USD")
+	later := w.invoice(t, harbor, "INV-2026-0435", 195750, "2027-01-02")
+	sooner := w.invoice(t, harbor, "INV-2026-0406", 233730, "2026-12-18")
+	// Part of the sooner invoice is paid; another of theirs is paid in full,
+	// and a third is void.
+	if err := w.db.Model(&sooner).Update("amount_paid", 10000).Error; err != nil {
+		t.Fatal(err)
+	}
+	paid := w.invoice(t, harbor, "INV-2026-0300", 5000, "2026-11-01")
+	void := w.invoice(t, harbor, "INV-2026-0301", 7000, "2026-11-02")
+	for inv, status := range map[*models.Invoice]string{&paid: models.InvoicePaid, &void: models.InvoiceVoid} {
+		if err := w.db.Model(inv).Update("status", status).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	other := w.customer(t, "Copperline Logistics", "USD")
+	w.invoice(t, other, "INV-2026-0410", 99900, "2026-12-01")
+
+	w.rules.v.Payments = settings.Payments{
+		OfferCards: true, OfferBankAccounts: true, CardFee: true, CardFeePercent: 3, CardFeeFixed: 30,
+		CardFeeWording: "Cards cost 3% + $0.30 more.", PartPayments: true, PartPaymentLeast: 5000,
+	}
+	svc := payments.New(w.db, w.rules, nil, payments.Receipts{},
+		payments.Options{Online: online{name: "stripe", key: "pk_test_51Pharbor", ready: true}}, testsupport.Logger())
+	got, err := svc.ToPay(t.Context(), harbor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := payments.ToPay{
+		Invoices: []payments.Owing{
+			{Number: *sooner.Number, Title: sooner.Title, DueOn: "2026-12-18", Owed: 233730 - 10000},
+			{Number: *later.Number, Title: later.Title, DueOn: "2027-01-02", Owed: 195750},
+		},
+		Owed: 233730 - 10000 + 195750, Currency: "USD",
+		Methods:    []string{models.MethodCard, models.MethodBankAccount},
+		FeePercent: 3, FeeFixed: 30, FeeWording: "Cards cost 3% + $0.30 more.", Least: 5000,
+		Provider: "stripe", Ready: true, PublishableKey: "pk_test_51Pharbor",
+	}
+	if !reflect.DeepEqual(*got, want) {
+		t.Errorf("ToPay =\n%+v, want\n%+v", *got, want)
+	}
+
+	t.Run("nothing more, and no provider", func(t *testing.T) {
+		w.rules.v.Payments = settings.Payments{
+			OfferBankAccounts: true, CardFeePercent: 3, CardFeeFixed: 30, CardFeeWording: "Cards cost more.",
+			PartPaymentLeast: 5000,
+		}
+		// A customer not billed yet pays in the business's currency.
+		fresh := w.customer(t, "Saltmarsh Notary", "")
+		got, err := w.svc.ToPay(t.Context(), fresh)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := payments.ToPay{
+			Invoices: []payments.Owing{}, Currency: "USD", Methods: []string{models.MethodBankAccount},
+		}
+		if !reflect.DeepEqual(*got, want) {
+			t.Errorf("ToPay =\n%+v, want\n%+v", *got, want)
+		}
+	})
+}

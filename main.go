@@ -408,13 +408,6 @@ func runContext(ctx context.Context) error {
 		Customers: customerService,
 	}, invoices.Options{Runs: runs}, log)
 
-	// The money that comes in, recorded by staff for now, numbered from a
-	// count of its own and shared between the invoices it pays. Its receipt
-	// is drawn as a PDF by the documents above, and emailed with its links
-	// through the outbox when staff record it so.
-	paymentService := payments.New(gdb, store, counterService, payments.Receipts{
-		Documents: documentService, Links: linkService, Outbox: outbox,
-	}, payments.Options{}, log)
 	// Who takes payments online: on a development server the stand-in for
 	// Stripe, which keeps cards and takes payments in memory and moves no
 	// money, and everywhere else Stripe, which is set into the switch once
@@ -428,6 +421,14 @@ func runContext(ctx context.Context) error {
 	stripeKeys := connect.New(online, cfg.App.PublicURL, connect.Options{}, log)
 	stripeKeys.Apply(store.Current())
 	log.Info("payments online", "provider", online.Name(), "ready", online.Ready())
+
+	// The money that comes in, recorded by staff or paid online through the
+	// provider above, numbered from a count of its own and shared between the
+	// invoices it pays. Its receipt is drawn as a PDF by the documents above,
+	// and emailed with its links through the outbox.
+	paymentService := payments.New(gdb, store, counterService, payments.Receipts{
+		Documents: documentService, Links: linkService, Outbox: outbox,
+	}, payments.Options{Online: online}, log)
 
 	// An invoice's email and a receipt's carry their PDFs, which the mail
 	// worker, built before the invoices and the payments, asks them to draw

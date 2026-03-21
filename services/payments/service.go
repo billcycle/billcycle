@@ -65,6 +65,9 @@ type Counters interface {
 type Options struct {
 	// Now is the clock; nil means db.Now, the time in UTC.
 	Now func() time.Time
+	// Online is the payment provider customers pay through; nil means none,
+	// and nothing can be paid online.
+	Online Online
 }
 
 // Service keeps the payments.
@@ -73,6 +76,7 @@ type Service struct {
 	settings Settings
 	counters Counters
 	receipts Receipts
+	online   Online
 	now      func() time.Time
 	log      *slog.Logger
 }
@@ -83,7 +87,10 @@ func New(gdb *gorm.DB, st Settings, cs Counters, rc Receipts, opts Options, log 
 	if now == nil {
 		now = db.Now
 	}
-	return &Service{db: gdb, settings: st, counters: cs, receipts: rc, now: now, log: log.With("component", "payments")}
+	return &Service{
+		db: gdb, settings: st, counters: cs, receipts: rc, online: opts.Online, now: now,
+		log: log.With("component", "payments"),
+	}
 }
 
 // Today is the date it is now where the business is, as 2006-01-02: the day

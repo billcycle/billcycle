@@ -83,6 +83,9 @@ type api struct {
 	runs *jobs.Runs
 	// staff is the staff service, for a test to move the setup window.
 	staff *staff.Service
+	// online is who takes payments online: no one until a test sets a
+	// provider into it.
+	online *provider.Switch
 }
 
 func newAPI(t *testing.T, publicURL string) *api {
@@ -145,11 +148,10 @@ func newAPIWith(t *testing.T, cfg config.Config, stripe connect.Options) *api {
 		Counters: counts, Links: linked, Documents: drawer(t), Outbox: outbox, Words: renderer, Customers: people,
 	}, invoices.Options{}, log)
 
-	pays := payments.New(gdb, store, counts, payments.Receipts{Documents: drawer(t), Links: linked, Outbox: outbox},
-		payments.Options{}, log)
-
 	// Who takes payments online, as on a server with Stripe's keys not saved.
 	online := provider.NewSwitch(config.ProviderStripe, nil)
+	pays := payments.New(gdb, store, counts, payments.Receipts{Documents: drawer(t), Links: linked, Outbox: outbox},
+		payments.Options{Online: online}, log)
 
 	r := gin.New()
 	r.Use(middlewares.RequestID(log))
@@ -165,7 +167,7 @@ func newAPIWith(t *testing.T, cfg config.Config, stripe connect.Options) *api {
 		Search:   search.New(people, bills, pays),
 		Connect:  connect.New(online, cfg.App.PublicURL, stripe, log),
 	})
-	return &api{t: t, r: r, db: gdb, settings: store, keys: keys, runs: runs, staff: svc}
+	return &api{t: t, r: r, db: gdb, settings: store, keys: keys, runs: runs, staff: svc, online: online}
 }
 
 // drawer is the documents service, which reads the typefaces built into the

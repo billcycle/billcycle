@@ -109,6 +109,10 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 	}
 	// portal is the customer's payments as the portal lists them, and
 	// portalReceipt the receipt of theirs it offers.
+	toPay := func(w *world) error {
+		_, err := w.svc.ToPay(t.Context(), w.named(t, "copperline-logistics"))
+		return err
+	}
 	portal := func(w *world) error {
 		_, err := w.svc.Portal(t.Context(), w.named(t, "copperline-logistics"))
 		return err
@@ -197,6 +201,7 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		{"attaching a receipt: the payment", q("payments", 0), attach, "to draw"},
 		{"attaching a receipt: drawing it", q("customers", 0), attach, "find the payment's customer"},
 		{"the portal: the payments", q("payments", 0), portal, "list the customer's payments"},
+		{"paying online: the open invoices", q("invoices", 0), toPay, "find the customer's open invoices"},
 		{"the portal: the invoices they paid", testsupport.Fault{Op: testsupport.Row, Table: "payment_allocations"}, portal,
 			"find the invoices the payments paid"},
 		{"the portal's receipt: the payment", q("payments", 0), portalReceipt, "find the payment"},

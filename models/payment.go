@@ -40,6 +40,13 @@ const (
 	MethodOther    = "other"
 )
 
+// The ways a payment comes online, through the payment provider: a card, or
+// a US bank account, which costs the customer no fee and takes days to clear.
+const (
+	MethodCard        = "card"
+	MethodBankAccount = "bank_account"
+)
+
 // MethodsByHand are the methods staff record, in the order they are offered.
 var MethodsByHand = []string{MethodCheck, MethodTransfer, MethodCash, MethodOther}
 
