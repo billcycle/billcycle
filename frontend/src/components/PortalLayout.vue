@@ -44,7 +44,7 @@ onMounted(() => {
 
 // How many invoices there are to pay, beside Invoices, while there are any.
 const toPay = computed(() => account.overview?.open.length ?? 0);
-const onInvoices = computed(() => route.name === "portal-invoices" || route.name === "portal-invoice");
+const onInvoices = computed(() => ["portal-invoices", "portal-invoice", "portal-pay"].includes(String(route.name)));
 
 // Who the bar names: the contact, or their address when the customer names no contact.
 const who = computed(() => session.me?.person.name || session.me?.person.email || "");

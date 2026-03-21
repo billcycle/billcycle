@@ -398,6 +398,53 @@ export const en = {
     noMatch: "No invoice to pay matches “{query}”.",
   },
   // Every payment the customer has made, with its receipt, and what they paid this year.
+  // Paying invoices online, from the portal.
+  portalPay: {
+    title: "Pay invoices",
+    back: "Invoices",
+    // "2 invoices · $4,294.80 due"
+    sub: "No invoices · {amount} due | 1 invoice · {amount} due | {n} invoices · {amount} due",
+    what: "What you're paying",
+    payThis: "Pay {number}",
+    // "due Dec 18"
+    due: "due {day}",
+    all: "All of it, {amount}",
+    part: "Part of it",
+    partAmount: "Amount to pay",
+    partPlaceholder: "0.00",
+    partHelp: "At least {amount}. A part payment goes to the invoice due first.",
+    partUnread: "Type an amount, such as 250.00.",
+    partLeast: "Pay at least {amount}.",
+    partMore: "That is more than the invoices ticked come to, {amount}.",
+    how: "How you pay",
+    methods: {
+      card: "Card",
+      bank_account: "US bank account",
+    },
+    // "+3% fee"
+    feeTag: "+{fee} fee",
+    // "2.9% + $0.30"
+    feeBoth: "{percent} + {fixed}",
+    noFee: "No fee",
+    bankClears: "A bank payment takes about four business days to clear. The invoice shows it as clearing until then.",
+    secure: "Card and bank details go straight to Stripe. {business} never sees them.",
+    notSavedCard: "Paying doesn't save this card.",
+    notSavedBank: "Paying doesn't save this bank account.",
+    summary: "Summary",
+    youPay: "You pay",
+    // "Card processing fee, 3%"
+    feeLine: "Card processing fee, {fee}",
+    bankLine: "Bank account",
+    noFeeLine: "No fee",
+    total: "Total",
+    pay: "Pay {amount}",
+    bankSaves: "A bank account has no fee: it would save you {amount} here.",
+    bankClearsInvoices:
+      "A bank payment takes about four business days to clear. Your invoices show it as clearing until then.",
+    notOnline: "{business} doesn't take payments online yet. Your invoices say how else to pay.",
+    nothing: "Nothing to pay",
+    nothingSub: "Every invoice is paid. Thank you.",
+  },
   portalPayments: {
     title: "Payments",
     sub: "What you have paid, and the receipt for each.",
