@@ -82,6 +82,20 @@ type Payment struct {
 	// UpdatedAt is when it last changed, by the service's clock rather than
 	// GORM's.
 	UpdatedAt time.Time `gorm:"column:updated_at;not null;autoUpdateTime:false"`
+	// Provider is the payment provider a payment online came through, by
+	// its name, and ProviderPayment the provider's ID for it (Stripe's
+	// pi_…): what a refund through the provider names, and what the
+	// payment's page shows with Copy. Both are empty for a payment staff
+	// recorded.
+	Provider        string `gorm:"column:provider;size:16;not null;default:''"`
+	ProviderPayment string `gorm:"column:provider_payment;size:255;not null;default:''"`
+	// CardBrand, BankName and Last4 say what a payment online was paid
+	// with, as its page and receipt name it ("Charged to Visa ••4242",
+	// "Coming from Ledyard Bank ••3307"): the card's brand as the provider
+	// gives it, or the bank's name, and the last four digits of either.
+	CardBrand string `gorm:"column:card_brand;size:32;not null;default:''"`
+	BankName  string `gorm:"column:bank_name;size:100;not null;default:''"`
+	Last4     string `gorm:"column:last4;size:4;not null;default:''"`
 }
 
 // TableName is the payments table.
@@ -115,3 +129,90 @@ type PaymentAllocation struct {
 
 // TableName is the payment_allocations table.
 func (PaymentAllocation) TableName() string { return "payment_allocations" }
+
+// The states of a try at paying online. A try is started before the payment
+// provider is asked; the provider then leaves it waiting for the bank's
+// approval, clearing (a bank account takes days), succeeded, failed (a
+// decline), or called off.
+const (
+	TryStarted        = "started"
+	TryRequiresAction = "requires_action"
+	TryProcessing     = "processing"
+	TrySucceeded      = "succeeded"
+	TryFailed         = "failed"
+	TryCanceled       = "canceled"
+)
+
+// PaymentTry is one try at paying online.
+//
+// It is written before the payment provider is asked, so that its
+// Reference can be the provider's idempotency key, and can be named again
+// when the customer comes back from their bank's approval. A try that
+// succeeds, or starts to clear, becomes a payment (PaymentID), which is
+// when a number is given. One that is declined stays a try: it moved no
+// money and takes no number, so the count payments and receipts share
+// keeps no gaps. A table of its own rather than unnumbered payments for the
+// same reason, and because the drawing keeps failed tries apart from
+// payments ("Try 2 of 4", their own page).
+type PaymentTry struct {
+	ID uint64 `gorm:"column:id;primaryKey;autoIncrement"`
+	// Reference is random and the try's own.
+	Reference  string `gorm:"column:reference;size:64;not null;uniqueIndex:idx_payment_tries_reference"`
+	CustomerID uint64 `gorm:"column:customer_id;not null;index:idx_payment_tries_customer_id"`
+	// Status is one of the try states above.
+	Status string `gorm:"column:status;size:16;not null;index:idx_payment_tries_status"`
+	// Method is MethodCard or MethodBankAccount.
+	Method string `gorm:"column:method;size:16;not null"`
+	// Amount goes to invoices and Fee is the processing fee on top, as on
+	// a payment, worked out by the server when the try is made.
+	Amount   int64  `gorm:"column:amount;not null"`
+	Fee      int64  `gorm:"column:fee;not null;default:0"`
+	Currency string `gorm:"column:currency;size:3;not null"`
+	// Provider is the payment provider the try was made with, by its name,
+	// and ProviderPayment the provider's ID for it, once it has answered.
+	Provider        string `gorm:"column:provider;size:16;not null"`
+	ProviderPayment string `gorm:"column:provider_payment;size:255;not null;default:''"`
+	// FailureCode and FailureMessage are what the provider said of a
+	// decline: its code, and its words.
+	FailureCode    string `gorm:"column:failure_code;size:64;not null;default:''"`
+	FailureMessage string `gorm:"column:failure_message;size:500;not null;default:''"`
+	// PaymentID is the payment the try became.
+	PaymentID *uint64   `gorm:"column:payment_id;index:idx_payment_tries_payment_id"`
+	CreatedAt time.Time `gorm:"column:created_at;not null"`
+	// UpdatedAt is when it last changed, by the service's clock rather than
+	// GORM's.
+	UpdatedAt time.Time `gorm:"column:updated_at;not null;autoUpdateTime:false"`
+}
+
+// TableName is the payment_tries table.
+func (PaymentTry) TableName() string { return "payment_tries" }
+
+// Gross is what the try asks the customer for in all: what goes to
+// invoices, and the processing fee on top.
+func (t *PaymentTry) Gross() int64 { return t.Amount + t.Fee }
+
+// Settled reports whether the try has had its outcome, so that it is
+// landed once however many times the provider's answer is read: a payment
+// made, a decline kept, or the try called off. A try that is clearing has
+// become a payment already, whose own state follows the bank's.
+func (t *PaymentTry) Settled() bool {
+	switch t.Status {
+	case TrySucceeded, TryProcessing, TryFailed, TryCanceled:
+		return true
+	}
+	return false
+}
+
+// PaymentTryInvoice is how much of a try was for one invoice: what the
+// customer chose, shared out due-first as the Pay page showed it. When the
+// try becomes a payment these become its allocations.
+type PaymentTryInvoice struct {
+	ID        uint64 `gorm:"column:id;primaryKey;autoIncrement"`
+	TryID     uint64 `gorm:"column:try_id;not null;index:idx_payment_try_invoices_try_id"`
+	InvoiceID uint64 `gorm:"column:invoice_id;not null;index:idx_payment_try_invoices_invoice_id"`
+	// Amount is in minor units of the try's currency.
+	Amount int64 `gorm:"column:amount;not null"`
+}
+
+// TableName is the payment_try_invoices table.
+func (PaymentTryInvoice) TableName() string { return "payment_try_invoices" }
