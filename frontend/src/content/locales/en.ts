@@ -398,6 +398,21 @@ export const en = {
     noMatch: "No invoice to pay matches “{query}”.",
   },
   // Every payment the customer has made, with its receipt, and what they paid this year.
+  // The development stand-in's card field, drawn as Stripe's is.
+  devCard: {
+    number: "Card number",
+    brands: "Visa, Mastercard, American Express, Discover",
+    expiry: "Expiry",
+    expiryPlaceholder: "MM / YY",
+    cvc: "Security code",
+    cvcPlaceholder: "CVC",
+    zip: "ZIP code",
+    numberWrong: "Your card number is incomplete or not right.",
+    expiryWrong: "Type the expiry as MM / YY.",
+    expired: "Your card has expired.",
+    cvcWrong: "Your card's security code is incomplete.",
+    zipWrong: "Your ZIP code is incomplete.",
+  },
   // Paying invoices online, from the portal.
   portalPay: {
     title: "Pay invoices",

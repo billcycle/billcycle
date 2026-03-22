@@ -8,6 +8,7 @@ import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
 import { useLoad } from "@/composables/useLoad";
 import { getPay, type PayMethod } from "@/features/portal-pay/api";
+import DevCardField from "@/features/portal-pay/components/DevCardField.vue";
 import { useBusinessStore } from "@/stores/business";
 import { calendarDay } from "@/utils/dates";
 import { cardFee } from "@/utils/fees";
@@ -22,7 +23,8 @@ import { currencySymbol, money, parseMoney } from "@/utils/money";
 // will make. The fee is worked out as the server works it out (utils/fees.ts).
 //
 // The saved card and PayPal rows wait for saved methods and PayPal, so the ways to pay are the card field's own two,
-// drawn as Stripe's Payment Element draws them. The card field itself, and paying, come next: until then Pay waits.
+// drawn as Stripe's Payment Element draws them. Under the development stand-in the card field is BillCycle's own
+// (DevCardField); Stripe's, and paying, come next: until then Pay waits.
 const { t, locale } = useI18n();
 const business = useBusinessStore();
 const ids = { all: useId(), part: useId(), partBox: useId(), partHelp: useId(), how: useId() };
@@ -219,6 +221,7 @@ const sub = computed(() => {
                     </span>
                   </label>
                 </div>
+                <DevCardField v-if="method === 'card' && pay.provider === 'dev'" class="mt-3" />
                 <p v-if="method === 'bank_account'" class="small text-body-secondary mt-3 mb-0">
                   <i class="bi bi-info-circle" aria-hidden="true"></i> {{ t("portalPay.bankClears") }}
                 </p>

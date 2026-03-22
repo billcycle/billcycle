@@ -727,6 +727,13 @@
   box-shadow: 0 0 0 1px var(--bc-accent);
   color: var(--bc-accent);
 }
+.bc-cardno .form-label {
+  display: block;
+}
+.bc-cardno .bc-brand {
+  width: 34px;
+  height: 22px;
+}
 .bc-secure {
   display: flex;
   align-items: center;
