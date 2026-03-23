@@ -143,15 +143,47 @@ func (w words) method(method, reference string) string {
 	return name
 }
 
-// Method is how a payment came, in lang (English when there is no catalog
-// for it), as a receipt names it (words.method): what the email that carries
-// the receipt says of it too.
-func (s *Service) Method(lang, method, reference string) string {
+// paidWith is what payment p was paid with, as its receipt names it: a card
+// by its network and its last four digits, "Visa ••4242"; a bank account by
+// its bank's name, or as a bank account, and its last four; and a payment
+// recorded by hand as method says it came.
+func (w words) paidWith(p models.Payment) string {
+	var name string
+	switch p.Method {
+	case models.MethodCard:
+		name = w.brand(p.CardBrand)
+	case models.MethodBankAccount:
+		name = p.BankName
+		if name == "" {
+			name = w.t("methods." + models.MethodBankAccount)
+		}
+	default:
+		return w.method(p.Method, p.Reference)
+	}
+	if p.Last4 == "" {
+		return name
+	}
+	return w.t("paidWith.last4", "name", name, "last4", p.Last4)
+}
+
+// brand is a card's network by its name, from the provider's word for it
+// ("visa"), or "Card" for one the catalog has no name for.
+func (w words) brand(word string) string {
+	if name, ok := w["cards."+word]; ok {
+		return name
+	}
+	return w.t("methods." + models.MethodCard)
+}
+
+// Method is what payment p was paid with, in lang (English when there is no
+// catalog for it), as its receipt names it (words.paidWith): what the email
+// that carries the receipt says of it too.
+func (s *Service) Method(lang string, p models.Payment) string {
 	w, ok := s.words[lang]
 	if !ok {
 		w = s.words[fallback]
 	}
-	return w.method(method, reference)
+	return w.paidWith(p)
 }
 
 // tax is a tax by its name and rate, as the sheet prints it under the

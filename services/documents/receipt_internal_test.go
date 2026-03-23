@@ -127,6 +127,78 @@ func TestReceiptsOfEachWay(t *testing.T) {
 	}
 }
 
+// A card's receipt says the card and the day it was charged, the fee on a
+// line of its own named by the terms it was charged by, what was charged in
+// all, and the payment provider's reference for it, as the drawing's
+// doc-receipt:card does.
+func TestCardReceipt(t *testing.T) {
+	card := func(rate int, fixed, fee int64, provider string) Receipt {
+		r := receipt()
+		r.Payment.Method, r.Payment.Reference, r.Payment.CardBrand, r.Payment.Last4 = models.MethodCard, "", "visa", "4242"
+		r.Payment.Fee, r.Payment.FeeRate, r.Payment.FeeFixed = fee, rate, fixed
+		r.Payment.Provider, r.Payment.ProviderPayment = provider, "pi_3Qd1h7o4cp7304"
+		return r
+	}
+	tests := []struct {
+		name string
+		r    Receipt
+		want [][]string
+	}{
+		{"a fee of a percent", card(3000, 0, 8775, "stripe"), [][]string{
+			{"Paid with", "Visa ••4242", "Charged Dec 6, 2026"},
+			{"Paid to invoices", "$2,925.00", "Card processing fee, 3%", "$87.75", "Total charged", "$3,012.75"},
+			{"Payment", "Paid with Visa ••4242 on December 6, 2026.", "Reference", "Stripe payment pi_3Qd1h7o4cp7304"},
+		}},
+		{"a fee of a percent and a fixed part", card(2900, 30, 8513, "stripe"), [][]string{
+			// The sums' column is narrow, and the longer name wraps in it.
+			{"Card processing fee, 2.9% +", "$0.30", "$85.13", "Total charged", "$3,010.13"},
+		}},
+		{"a fee of a fixed part", card(0, 50, 50, "stripe"), [][]string{
+			{"Card processing fee, $0.50", "$0.50", "Total charged", "$2,925.50"},
+		}},
+		{"a fee whose terms were not kept", card(0, 0, 100, "stripe"), [][]string{
+			{"Card processing fee", "$1.00", "Total charged", "$2,926.00"},
+		}},
+		{"no fee", card(0, 0, 0, "stripe"), [][]string{
+			{"Paid to invoices", "$2,925.00", "Fee", "None", "Total charged", "$2,925.00"},
+		}},
+		{"the development stand-in", card(3000, 0, 8775, "dev"), [][]string{
+			{"Reference", "Test payment pi_3Qd1h7o4cp7304"},
+		}},
+		{"a provider with no words of its own", card(3000, 0, 8775, "acme"), [][]string{
+			{"Reference", "Payment pi_3Qd1h7o4cp7304"},
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.r.Payment.Amount = 292500
+			got := saidOn(receiptPages(t, tt.r, stamped))
+			for _, want := range tt.want {
+				if !follows(got, want...) {
+					t.Errorf("the receipt does not say %q in\n%q", want, got)
+				}
+			}
+		})
+	}
+}
+
+// A bank account's receipt names the bank and what was paid from it.
+func TestBankAccountReceipt(t *testing.T) {
+	r := receipt()
+	r.Payment.Method, r.Payment.Reference, r.Payment.BankName, r.Payment.Last4 = models.MethodBankAccount, "", "Ledyard Bank", "3307"
+	r.Payment.Provider, r.Payment.ProviderPayment = "stripe", "pi_3Q1yxw7eeqkmyj"
+	got := saidOn(receiptPages(t, r, stamped))
+	for _, want := range [][]string{
+		{"Paid with", "Ledyard Bank ••3307", "Received Dec 6, 2026"},
+		{"Paid to invoices", "$2,925.00", "Fee", "None", "Total paid", "$2,925.00"},
+		{"Payment", "Paid from Ledyard Bank ••3307 on December 6,", "2026.", "Reference", "Stripe payment pi_3Q1yxw7eeqkmyj"},
+	} {
+		if !follows(got, want...) {
+			t.Errorf("the receipt does not say %q in\n%q", want, got)
+		}
+	}
+}
+
 // A receipt in a language with no catalog is in English; one on paper
 // Settings does not know is on Letter; one Settings does not stamp has no
 // stamp; and an invoice with nothing it was for says its number alone.

@@ -69,6 +69,7 @@
     "from": "Received from",
     "with": "Paid with",
     "received": "Received {date}",
+    "charged": "Charged {date}",
     "invoice": "Invoice",
     "total": "Invoice total",
     "paidNow": "Paid now",
@@ -76,15 +77,26 @@
     "paidTo": "Paid to invoices",
     "fee": "Fee",
     "noFee": "None",
+    "cardFee": "Card processing fee, {terms}",
+    "cardFeePlain": "Card processing fee",
+    "feeBoth": "{percent} + {fixed}",
     "totalPaid": "Total paid",
+    "totalCharged": "Total charged",
     "paymentNote": "Payment",
     "paidBy": {
       "check": "Paid by check on {date}.",
       "transfer": "Paid by bank transfer on {date}.",
       "cash": "Paid in cash on {date}.",
-      "other": "Paid on {date}."
+      "other": "Paid on {date}.",
+      "card": "Paid with {how} on {date}.",
+      "bank_account": "Paid from {how} on {date}."
     },
-    "reference": "Reference"
+    "reference": "Reference",
+    "provider": {
+      "stripe": "Stripe payment {id}",
+      "dev": "Test payment {id}",
+      "other": "Payment {id}"
+    }
   },
   "statuses": {
     "due": "Due",
@@ -96,7 +108,21 @@
     "check": "Check",
     "transfer": "Bank transfer",
     "cash": "Cash",
-    "other": "Other"
+    "other": "Other",
+    "card": "Card",
+    "bank_account": "Bank account"
+  },
+  "paidWith": {
+    "last4": "{name} ••{last4}"
+  },
+  "cards": {
+    "visa": "Visa",
+    "mastercard": "Mastercard",
+    "amex": "American Express",
+    "discover": "Discover",
+    "diners": "Diners Club",
+    "jcb": "JCB",
+    "unionpay": "UnionPay"
   },
   "terms": {
     "now": "Due on receipt",

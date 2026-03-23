@@ -78,13 +78,36 @@ func TestWords(t *testing.T) {
 	}
 }
 
-// How a payment came is said in the customer's language, as the receipt the
-// email carries says it, and in English for a language with no catalog.
+// What a payment was paid with is said in the customer's language, as the
+// receipt the email carries says it, and in English for a language with no
+// catalog: a card by its network and last four digits, a bank account by
+// its bank, and a payment recorded by hand as it came.
 func TestMethod(t *testing.T) {
 	s := service(t)
-	for _, lang := range []string{"en", "xx"} {
-		if got := s.Method(lang, models.MethodCheck, "3134"); got != "Check 3134" {
-			t.Errorf("%s: got %q, want Check 3134", lang, got)
+	tests := []struct {
+		name string
+		p    models.Payment
+		want string
+	}{
+		{"a check", models.Payment{Method: models.MethodCheck, Reference: "3134"}, "Check 3134"},
+		{"a card", models.Payment{Method: models.MethodCard, CardBrand: "visa", Last4: "4242"}, "Visa ••4242"},
+		{"a card of another network", models.Payment{Method: models.MethodCard, CardBrand: "amex", Last4: "8431"},
+			"American Express ••8431"},
+		{"a card of a network with no name", models.Payment{Method: models.MethodCard, CardBrand: "eftpos_au", Last4: "0001"},
+			"Card ••0001"},
+		{"a card whose digits were not said", models.Payment{Method: models.MethodCard, CardBrand: "mastercard"}, "Mastercard"},
+		{"a bank account", models.Payment{Method: models.MethodBankAccount, BankName: "Ledyard Bank", Last4: "3307"},
+			"Ledyard Bank ••3307"},
+		{"a bank account whose bank was not said", models.Payment{Method: models.MethodBankAccount, Last4: "6789"},
+			"Bank account ••6789"},
+	}
+	for _, tt := range tests {
+		for _, lang := range []string{"en", "xx"} {
+			t.Run(tt.name+" in "+lang, func(t *testing.T) {
+				if got := s.Method(lang, tt.p); got != tt.want {
+					t.Errorf("got %q, want %q", got, tt.want)
+				}
+			})
 		}
 	}
 }

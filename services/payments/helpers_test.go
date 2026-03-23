@@ -87,8 +87,8 @@ func (p *paper) Receipt(r documents.Receipt, opt documents.Options) (*documents.
 	return &documents.File{Name: r.Payment.Receipt() + ".pdf", Data: []byte("%PDF-"), Pages: 1}, nil
 }
 
-func (p *paper) Method(lang, method, reference string) string {
-	return p.words.Method(lang, method, reference)
+func (p *paper) Method(lang string, pay models.Payment) string {
+	return p.words.Method(lang, pay)
 }
 
 func newWorld(t *testing.T) *world {
