@@ -89,15 +89,17 @@ func (s *Service) Start(ctx context.Context, c models.Customer, in Choice) (mode
 		if err != nil {
 			return err
 		}
-		var fee int64
+		var fee, fixed int64
+		var rate int
 		if method == models.MethodCard {
 			fee = CardFee(pay, amount)
+			rate, fixed = FeeTerms(pay)
 		}
 		now := s.now()
 		try = models.PaymentTry{
 			Reference: utils.NewToken(), CustomerID: c.ID, Status: models.TryStarted, Method: method,
-			Amount: amount, Fee: fee, Currency: open[0].Currency, Provider: s.online.Name(),
-			CreatedAt: now, UpdatedAt: now,
+			Amount: amount, Fee: fee, FeeRate: rate, FeeFixed: fixed, Currency: open[0].Currency,
+			Provider: s.online.Name(), CreatedAt: now, UpdatedAt: now,
 		}
 		if err := tx.WithContext(ctx).Create(&try).Error; err != nil {
 			return fmt.Errorf("write the try down: %w", err)

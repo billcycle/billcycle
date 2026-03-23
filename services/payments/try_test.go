@@ -116,7 +116,9 @@ func TestStartingATry(t *testing.T) {
 				CreatedAt: now, UpdatedAt: now,
 			}
 			if want.Method != models.MethodBankAccount {
-				want.Method = models.MethodCard
+				// A card's try keeps the terms its fee was worked out by:
+				// 3%, in thousandths of one, and 30¢.
+				want.Method, want.FeeRate, want.FeeFixed = models.MethodCard, 3000, 30
 			}
 			if !kept.CreatedAt.Equal(now) || !kept.UpdatedAt.Equal(now) {
 				t.Errorf("try made %v and changed %v, want both %v", kept.CreatedAt, kept.UpdatedAt, now)

@@ -85,6 +85,17 @@ func CardFee(p settings.Payments, amount int64) int64 {
 	return (amount*hundredths+5_000)/10_000 + int64(p.CardFeeFixed)
 }
 
+// FeeTerms are the terms of the card fee Settings › Payments sets, as a try
+// at paying online and the payment it becomes keep them: the percent, in
+// thousandths of one, and the fixed part, in minor units; both 0 while the
+// fee is off.
+func FeeTerms(p settings.Payments) (rate int, fixed int64) {
+	if !p.CardFee {
+		return 0, 0
+	}
+	return int(math.Round(p.CardFeePercent * 1000)), int64(p.CardFeeFixed)
+}
+
 // ToPay is what customer c can pay online (ToPay). It is read whether or not
 // a provider takes payments now, for the page to say which.
 func (s *Service) ToPay(ctx context.Context, c models.Customer) (*ToPay, error) {

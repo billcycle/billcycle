@@ -54,6 +54,29 @@ func TestCardFee(t *testing.T) {
 	}
 }
 
+// The fee's terms are kept as tax rates are, the percent in thousandths of
+// one, with its fixed part; a fee that is off has none, whatever its percent.
+func TestFeeTerms(t *testing.T) {
+	tests := []struct {
+		name  string
+		p     settings.Payments
+		rate  int
+		fixed int64
+	}{
+		{"off", settings.Payments{CardFeePercent: 3, CardFeeFixed: 30}, 0, 0},
+		{"a percent", settings.Payments{CardFee: true, CardFeePercent: 3}, 3000, 0},
+		{"a percent with places and a fixed part", settings.Payments{CardFee: true, CardFeePercent: 2.9, CardFeeFixed: 30}, 2900, 30},
+		{"a percent a float cannot hold exactly", settings.Payments{CardFee: true, CardFeePercent: 2.95}, 2950, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if rate, fixed := payments.FeeTerms(tt.p); rate != tt.rate || fixed != tt.fixed {
+				t.Errorf("FeeTerms = %d, %d, want %d, %d", rate, fixed, tt.rate, tt.fixed)
+			}
+		})
+	}
+}
+
 // online is a payment provider as paying online sees it.
 type online struct {
 	name, key string

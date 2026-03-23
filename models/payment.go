@@ -96,6 +96,14 @@ type Payment struct {
 	CardBrand string `gorm:"column:card_brand;size:32;not null;default:''"`
 	BankName  string `gorm:"column:bank_name;size:100;not null;default:''"`
 	Last4     string `gorm:"column:last4;size:4;not null;default:''"`
+	// FeeRate and FeeFixed are the terms of the card fee the payment was
+	// charged, as Settings › Payments set them when it was paid: a percent,
+	// in thousandths of one as tax rates are kept, and a fixed part, in
+	// minor units. Its receipt names the fee by them ("Card processing fee,
+	// 3%"), so that it says what was so when it was given, whatever the
+	// settings say since. Both are 0 where no fee was charged.
+	FeeRate  int   `gorm:"column:fee_rate;not null;default:0"`
+	FeeFixed int64 `gorm:"column:fee_fixed;not null;default:0"`
 }
 
 // TableName is the payments table.
@@ -165,8 +173,13 @@ type PaymentTry struct {
 	Method string `gorm:"column:method;size:16;not null"`
 	// Amount goes to invoices and Fee is the processing fee on top, as on
 	// a payment, worked out by the server when the try is made.
-	Amount   int64  `gorm:"column:amount;not null"`
-	Fee      int64  `gorm:"column:fee;not null;default:0"`
+	Amount int64 `gorm:"column:amount;not null"`
+	Fee    int64 `gorm:"column:fee;not null;default:0"`
+	// FeeRate and FeeFixed are the terms Fee was worked out by, which the
+	// payment the try becomes keeps (Payment.FeeRate): the settings may
+	// change while the customer's bank approves it.
+	FeeRate  int    `gorm:"column:fee_rate;not null;default:0"`
+	FeeFixed int64  `gorm:"column:fee_fixed;not null;default:0"`
 	Currency string `gorm:"column:currency;size:3;not null"`
 	// Provider is the payment provider the try was made with, by its name,
 	// and ProviderPayment the provider's ID for it, once it has answered.
