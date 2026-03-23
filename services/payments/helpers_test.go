@@ -63,12 +63,14 @@ func business() *rules {
 // world is a service over a database of its own, with the links and the
 // outbox its receipts go out by.
 type world struct {
-	db    *gorm.DB
-	svc   *payments.Service
-	rules *rules
-	paper *paper
-	keys  *secrets.Secrets
-	links *links.Service
+	db       *gorm.DB
+	svc      *payments.Service
+	rules    *rules
+	paper    *paper
+	keys     *secrets.Secrets
+	links    *links.Service
+	counts   *counters.Service
+	receipts payments.Receipts
 	// clock is what the service's clock says; a test moves it on.
 	clock time.Time
 }
@@ -112,10 +114,9 @@ func newWorld(t *testing.T) *world {
 		t.Fatal(err)
 	}
 	w.links = links.New(gdb, keys, site, clock)
-	counts := counters.New(gdb, w.rules, counters.Options{Now: clock}, testsupport.Logger())
-	w.svc = payments.New(gdb, w.rules, counts,
-		payments.Receipts{Documents: w.paper, Links: w.links, Outbox: mail.NewOutbox(keys, renderer, clock)},
-		payments.Options{Now: clock}, testsupport.Logger())
+	w.counts = counters.New(gdb, w.rules, counters.Options{Now: clock}, testsupport.Logger())
+	w.receipts = payments.Receipts{Documents: w.paper, Links: w.links, Outbox: mail.NewOutbox(keys, renderer, clock)}
+	w.svc = payments.New(gdb, w.rules, w.counts, w.receipts, payments.Options{Now: clock}, testsupport.Logger())
 	return w
 }
 

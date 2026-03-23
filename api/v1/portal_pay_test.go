@@ -55,12 +55,13 @@ func TestWhatTheCustomerCanPayOnline(t *testing.T) {
 	expect(t, a.do(request{method: http.MethodGet, path: "/api/v1/portal/pay"}), http.StatusUnauthorized, "")
 
 	// Nothing sent yet, Stripe's keys not saved, and Settings › Payments as it
-	// starts: cards and bank accounts, no fee, all of it paid at once.
+	// starts: cards and bank accounts, no fee, all of it paid at once. Bank
+	// accounts are not taken online yet, so cards alone are offered.
 	rec := a.do(request{method: http.MethodGet, path: "/api/v1/portal/pay", cookie: cookie})
 	expect(t, rec, http.StatusOK, "")
 	fresh := decode[payBody](t, rec)
 	if fresh.Ready || fresh.Provider != "stripe" || fresh.Currency != "USD" || fresh.Owed != 0 ||
-		fresh.Invoices == nil || len(fresh.Invoices) != 0 || !reflect.DeepEqual(fresh.Methods, []string{"card", "bank_account"}) ||
+		fresh.Invoices == nil || len(fresh.Invoices) != 0 || !reflect.DeepEqual(fresh.Methods, []string{"card"}) ||
 		fresh.CardFee.Percent != 0 || fresh.Least != 0 {
 		t.Fatalf("before anything is sent: %s", rec.Body)
 	}

@@ -17,18 +17,39 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/payments/provider"
 	"github.com/billcycle/billcycle/services/settings"
 )
 
 // Online is the payment provider as paying online needs it: which it is,
 // whether it takes payments now, and what the customer's browser opens its
-// card field with (provider.Switch).
+// card field with; asking it for a payment, and reading one back
+// (provider.Switch).
 type Online interface {
 	Name() string
 	Ready() bool
 	PublishableKey() string
+	Pay(ctx context.Context, req provider.Request) (provider.Result, error)
+	Payment(ctx context.Context, id string) (provider.Result, error)
+}
+
+// onlineMethods are the ways to pay online that BillCycle takes so far: a
+// card. A US bank account joins it with bank payments, which take days to
+// clear, and need the provider's payment events to say when one has; until
+// then Settings › Payments may offer bank accounts, and the Pay page does
+// not.
+var onlineMethods = []string{models.MethodCard}
+
+// offered reports whether p, Settings › Payments, offers method online, and
+// BillCycle takes it.
+func offered(p settings.Payments, method string) bool {
+	if !slices.Contains(onlineMethods, method) {
+		return false
+	}
+	return (method == models.MethodCard && p.OfferCards) || (method == models.MethodBankAccount && p.OfferBankAccounts)
 }
 
 // ToPay is what a customer can pay online, as the portal's Pay page starts:
@@ -42,8 +63,9 @@ type ToPay struct {
 	Invoices []Owing
 	Owed     int64
 	Currency string
-	// Methods are the ways Settings › Payments offers, models.MethodCard and
-	// models.MethodBankAccount, in that order; none when it offers neither.
+	// Methods are the ways Settings › Payments offers that BillCycle takes
+	// online (onlineMethods), models.MethodCard and then
+	// models.MethodBankAccount; none when it offers neither.
 	Methods []string
 	// FeePercent and FeeFixed are what a payment by card costs the customer
 	// more (CardFee), both 0 while the fee is off, and FeeWording what they
@@ -117,11 +139,10 @@ func (s *Service) ToPay(ctx context.Context, c models.Customer) (*ToPay, error) 
 		})
 		out.Owed += inv.Balance()
 	}
-	if pay.OfferCards {
-		out.Methods = append(out.Methods, models.MethodCard)
-	}
-	if pay.OfferBankAccounts {
-		out.Methods = append(out.Methods, models.MethodBankAccount)
+	for _, m := range []string{models.MethodCard, models.MethodBankAccount} {
+		if offered(pay, m) {
+			out.Methods = append(out.Methods, m)
+		}
 	}
 	if pay.CardFee {
 		out.FeePercent, out.FeeFixed, out.FeeWording = pay.CardFeePercent, int64(pay.CardFeeFixed), pay.CardFeeWording

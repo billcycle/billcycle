@@ -35,7 +35,7 @@ func paying(t *testing.T, w *world, prov payments.Online) *payments.Service {
 		OfferCards: true, OfferBankAccounts: true, CardFee: true, CardFeePercent: 3, CardFeeFixed: 30,
 		PartPayments: true, PartPaymentLeast: 5000,
 	}
-	return payments.New(w.db, w.rules, nil, payments.Receipts{},
+	return payments.New(w.db, w.rules, w.counts, w.receipts,
 		payments.Options{Online: prov, Now: func() time.Time { return w.clock }}, testsupport.Logger())
 }
 
@@ -60,7 +60,7 @@ func (w *world) tryOf(t *testing.T, ref string) (models.PaymentTry, map[uint64]i
 
 // A try is written down before the provider is asked: for all that is owed
 // or a part, shared out soonest due first, with the fee a card costs worked
-// out by the server, and none for a bank account.
+// out by the server.
 func TestStartingATry(t *testing.T) {
 	w := newWorld(t)
 	harbor := w.customer(t, "Harbor Pine Dental", "USD")
@@ -86,13 +86,13 @@ func TestStartingATry(t *testing.T) {
 		},
 		{
 			"all of it named by its amount",
-			payments.Choice{Invoices: []string{"INV-2026-0406"}, Amount: 223730, Method: models.MethodBankAccount},
-			223730, 0, map[uint64]int64{sooner.ID: 223730},
+			payments.Choice{Invoices: []string{"INV-2026-0406"}, Amount: 223730, Method: models.MethodCard},
+			223730, payments.CardFee(w.rules.v.Payments, 223730), map[uint64]int64{sooner.ID: 223730},
 		},
 		{
-			"a part, by bank account, the sooner first",
-			payments.Choice{Invoices: []string{"INV-2026-0435", "INV-2026-0406"}, Amount: 250000, Method: models.MethodBankAccount},
-			250000, 0, map[uint64]int64{sooner.ID: 223730, later.ID: 26270},
+			"a part, the sooner first",
+			payments.Choice{Invoices: []string{"INV-2026-0435", "INV-2026-0406"}, Amount: 250000, Method: models.MethodCard},
+			250000, payments.CardFee(w.rules.v.Payments, 250000), map[uint64]int64{sooner.ID: 223730, later.ID: 26270},
 		},
 		{
 			"the least part, by card",
@@ -110,15 +110,12 @@ func TestStartingATry(t *testing.T) {
 				t.Errorf("reference %q, want 43 characters of a random token", got.Reference)
 			}
 			kept, shares := w.tryOf(t, got.Reference)
+			// A card's try keeps the terms its fee was worked out by: 3%, in
+			// thousandths of one, and 30¢.
 			want := models.PaymentTry{
 				ID: got.ID, Reference: got.Reference, CustomerID: harbor.ID, Status: models.TryStarted,
-				Method: tt.in.Method, Amount: tt.amount, Fee: tt.fee, Currency: "USD", Provider: "dev",
-				CreatedAt: now, UpdatedAt: now,
-			}
-			if want.Method != models.MethodBankAccount {
-				// A card's try keeps the terms its fee was worked out by:
-				// 3%, in thousandths of one, and 30¢.
-				want.Method, want.FeeRate, want.FeeFixed = models.MethodCard, 3000, 30
+				Method: models.MethodCard, Amount: tt.amount, Fee: tt.fee, FeeRate: 3000, FeeFixed: 30, Currency: "USD",
+				Provider: "dev", CreatedAt: now, UpdatedAt: now,
 			}
 			if !kept.CreatedAt.Equal(now) || !kept.UpdatedAt.Equal(now) {
 				t.Errorf("try made %v and changed %v, want both %v", kept.CreatedAt, kept.UpdatedAt, now)
@@ -168,6 +165,8 @@ func TestWhatAStartRefuses(t *testing.T) {
 		{"cards not offered", ready, func(p *settings.Payments) { p.OfferCards = false },
 			payments.Choice{Invoices: one, Method: models.MethodCard}, "method"},
 		{"bank accounts not offered", ready, func(p *settings.Payments) { p.OfferBankAccounts = false },
+			payments.Choice{Invoices: one, Method: models.MethodBankAccount}, "method"},
+		{"bank accounts offered, and not taken online yet", ready, nil,
 			payments.Choice{Invoices: one, Method: models.MethodBankAccount}, "method"},
 		{"a way paid by hand", ready, nil, payments.Choice{Invoices: one, Method: models.MethodCheck}, "method"},
 		{"no invoices", ready, nil, payments.Choice{Method: models.MethodCard}, "invoices"},

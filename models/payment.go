@@ -206,12 +206,16 @@ func (t *PaymentTry) Gross() int64 { return t.Amount + t.Fee }
 
 // Settled reports whether the try has had its outcome, so that it is
 // landed once however many times the provider's answer is read: a payment
-// made, a decline kept, or the try called off. A try that is clearing has
-// become a payment already, whose own state follows the bank's.
+// made, a decline kept, or the try called off. A try the provider is still
+// processing is settled once it has become a payment, as a bank account's
+// will while it clears, whose own state follows the bank's from then on;
+// until then it waits for the provider's answer like any other.
 func (t *PaymentTry) Settled() bool {
 	switch t.Status {
-	case TrySucceeded, TryProcessing, TryFailed, TryCanceled:
+	case TrySucceeded, TryFailed, TryCanceled:
 		return true
+	case TryProcessing:
+		return t.PaymentID != nil
 	}
 	return false
 }

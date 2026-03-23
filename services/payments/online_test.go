@@ -14,11 +14,15 @@
 package payments_test
 
 import (
+	"context"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/payments"
+	"github.com/billcycle/billcycle/services/payments/devpay"
+	"github.com/billcycle/billcycle/services/payments/provider"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/testsupport"
 )
@@ -77,15 +81,58 @@ func TestFeeTerms(t *testing.T) {
 	}
 }
 
-// online is a payment provider as paying online sees it.
+// online is a payment provider as paying online sees it: the development
+// stand-in, which takes and declines cards as Stripe's test cards are taken
+// and declined, under the name and readiness a test gives it, and failing
+// where a test says.
 type online struct {
+	*devpay.Provider
 	name, key string
 	ready     bool
+	// payErr and readErr are what asking for a payment and reading one back
+	// fail with, where a test says; answer and read are what they answer in
+	// place of the stand-in.
+	payErr, readErr error
+	answer, read    *provider.Result
+	// reading is done as a payment is read back, before it is answered: what
+	// happens meanwhile.
+	reading func()
 }
 
 func (o online) Name() string           { return o.name }
 func (o online) Ready() bool            { return o.ready }
 func (o online) PublishableKey() string { return o.key }
+
+func (o online) Pay(ctx context.Context, req provider.Request) (provider.Result, error) {
+	switch {
+	case o.payErr != nil:
+		return provider.Result{}, o.payErr
+	case o.answer != nil:
+		return *o.answer, nil
+	}
+	return o.Provider.Pay(ctx, req)
+}
+
+func (o online) Payment(ctx context.Context, id string) (provider.Result, error) {
+	if o.reading != nil {
+		o.reading()
+	}
+	switch {
+	case o.readErr != nil:
+		return provider.Result{}, o.readErr
+	case o.read != nil:
+		return *o.read, nil
+	}
+	return o.Provider.Payment(ctx, id)
+}
+
+// stand is the development stand-in, ready, on the tests' clock.
+func stand() online {
+	return online{
+		Provider: devpay.New(devpay.Options{Now: func() time.Time { return now }}, testsupport.Logger()),
+		name:     devpay.Name, ready: true,
+	}
+}
 
 // What a customer can pay online is their open invoices, soonest due first,
 // what they still owe of each, and how Settings › Payments lets them pay;
@@ -126,7 +173,8 @@ func TestWhatACustomerCanPayOnline(t *testing.T) {
 			{Number: *later.Number, Title: later.Title, DueOn: "2027-01-02", Owed: 195750},
 		},
 		Owed: 233730 - 10000 + 195750, Currency: "USD",
-		Methods:    []string{models.MethodCard, models.MethodBankAccount},
+		// Bank accounts are offered, and not taken online yet.
+		Methods:    []string{models.MethodCard},
 		FeePercent: 3, FeeFixed: 30, FeeWording: "Cards cost 3% + $0.30 more.", Least: 5000,
 		Provider: "stripe", Ready: true, PublishableKey: "pk_test_51Pharbor",
 	}
@@ -145,9 +193,7 @@ func TestWhatACustomerCanPayOnline(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := payments.ToPay{
-			Invoices: []payments.Owing{}, Currency: "USD", Methods: []string{models.MethodBankAccount},
-		}
+		want := payments.ToPay{Invoices: []payments.Owing{}, Currency: "USD", Methods: []string{}}
 		if !reflect.DeepEqual(*got, want) {
 			t.Errorf("ToPay =\n%+v, want\n%+v", *got, want)
 		}

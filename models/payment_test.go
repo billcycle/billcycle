@@ -34,23 +34,28 @@ func TestPaymentReceipt(t *testing.T) {
 	}
 }
 
-// A try is landed once: when it is paid, clearing, declined or called off,
-// and not while it waits to be asked or for the bank's approval.
+// A try is landed once: when it is paid, declined or called off, or has
+// become a payment that clears, and not while it waits to be asked, for the
+// bank's approval, or for the provider's answer.
 func TestPaymentTrySettled(t *testing.T) {
+	payment := uint64(4)
 	tests := []struct {
-		status string
-		want   bool
+		name    string
+		status  string
+		payment *uint64
+		want    bool
 	}{
-		{TryStarted, false},
-		{TryRequiresAction, false},
-		{TryProcessing, true},
-		{TrySucceeded, true},
-		{TryFailed, true},
-		{TryCanceled, true},
+		{"started", TryStarted, nil, false},
+		{"waiting for an approval", TryRequiresAction, nil, false},
+		{"processing", TryProcessing, nil, false},
+		{"clearing as a payment", TryProcessing, &payment, true},
+		{"succeeded", TrySucceeded, &payment, true},
+		{"failed", TryFailed, nil, true},
+		{"called off", TryCanceled, nil, true},
 	}
 	for _, tt := range tests {
-		t.Run(tt.status, func(t *testing.T) {
-			try := PaymentTry{Status: tt.status}
+		t.Run(tt.name, func(t *testing.T) {
+			try := PaymentTry{Status: tt.status, PaymentID: tt.payment}
 			if got := try.Settled(); got != tt.want {
 				t.Errorf("Settled() = %v, want %v", got, tt.want)
 			}

@@ -48,33 +48,39 @@ type Choice struct {
 // What is chosen is checked as the Pay page checks it: open invoices of c's,
 // in one currency; all that they owe, or a part no less than Settings ›
 // Payments' least and no more than they owe, where it allows parts; and a
-// way to pay that it offers. The amount is shared out among the invoices
-// soonest due first, each up to what is owed of it, as the page's summary
-// showed it. Nothing is written when anything is refused, nor while no
-// provider takes payments.
+// way to pay that it offers, and BillCycle takes. The amount is shared out
+// among the invoices soonest due first, each up to what is owed of it, as
+// the page's summary showed it. Nothing is written when anything is refused,
+// nor while no provider takes payments.
 func (s *Service) Start(ctx context.Context, c models.Customer, in Choice) (models.PaymentTry, error) {
+	try, _, err := s.start(ctx, c, in)
+	return try, err
+}
+
+// start is Start, which also says the numbers of the invoices the try is
+// for, the soonest due first: what the provider is told it is for.
+func (s *Service) start(ctx context.Context, c models.Customer, in Choice) (models.PaymentTry, []string, error) {
 	var try models.PaymentTry
+	var numbers []string
 	if s.online == nil || !s.online.Ready() {
-		return try, apierr.Unavailable("Payments can't be taken online just now. Try again later.")
+		return try, nil, apierr.Unavailable("Payments can't be taken online just now. Try again later.")
 	}
 	pay := s.settings.Current().Payments
 	method := strings.TrimSpace(in.Method)
-	offered := (method == models.MethodCard && pay.OfferCards) ||
-		(method == models.MethodBankAccount && pay.OfferBankAccounts)
-	if !offered {
-		return try, invalid("method", "Choose a way to pay that is offered.")
+	if !offered(pay, method) {
+		return try, nil, invalid("method", "Choose a way to pay that is offered.")
 	}
-	numbers, err := chosen(in.Invoices)
+	asked, err := chosen(in.Invoices)
 	if err != nil {
-		return try, err
+		return try, nil, err
 	}
 	err = db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
 		var open []models.Invoice
-		if err := tx.WithContext(ctx).Where("customer_id = ? AND status = ? AND number IN ?", c.ID, models.InvoiceDue, numbers).
+		if err := tx.WithContext(ctx).Where("customer_id = ? AND status = ? AND number IN ?", c.ID, models.InvoiceDue, asked).
 			Order("due_on").Order("id").Find(&open).Error; err != nil {
 			return fmt.Errorf("find the invoices chosen: %w", err)
 		}
-		if err := allOpen(numbers, open); err != nil {
+		if err := allOpen(asked, open); err != nil {
 			return err
 		}
 		var owed int64
@@ -105,6 +111,7 @@ func (s *Service) Start(ctx context.Context, c models.Customer, in Choice) (mode
 			return fmt.Errorf("write the try down: %w", err)
 		}
 		left := amount
+		numbers = numbers[:0]
 		for i := range open {
 			share := min(left, open[i].Balance())
 			if share == 0 {
@@ -114,16 +121,17 @@ func (s *Service) Start(ctx context.Context, c models.Customer, in Choice) (mode
 			if err := tx.WithContext(ctx).Create(&row).Error; err != nil {
 				return fmt.Errorf("write down what the try is for: %w", err)
 			}
+			numbers = append(numbers, *open[i].Number)
 			left -= share
 		}
 		return nil
 	})
 	if err != nil {
-		return models.PaymentTry{}, err
+		return models.PaymentTry{}, nil, err
 	}
 	s.log.Info("payment try started", "try", try.ID, "customer", c.ID, "method", try.Method,
 		"amount", try.Amount, "fee", try.Fee)
-	return try, nil
+	return try, numbers, nil
 }
 
 // chosen is the invoices' numbers, each once: none chosen, or one twice, is
