@@ -1,0 +1,172 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package payments
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/db"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/utils"
+)
+
+// Choice is what a customer chose on the Pay page: the open invoices they
+// pay, how much of what those owe, and the way they pay.
+type Choice struct {
+	// Invoices are the numbers of the open invoices chosen.
+	Invoices []string
+	// Amount is what is paid towards them, in minor units of the customer's
+	// currency: all they owe, or a part of it where Settings › Payments
+	// allows one. 0 is all they owe.
+	Amount int64
+	// Method is models.MethodCard or models.MethodBankAccount.
+	Method string
+}
+
+// Start writes down a try at paying what customer c chose, before the
+// payment provider is asked, and returns it: its reference is what the
+// provider is asked with, and what it asks for is worked out here, the fee
+// from Settings › Payments, never taken from the browser.
+//
+// What is chosen is checked as the Pay page checks it: open invoices of c's,
+// in one currency; all that they owe, or a part no less than Settings ›
+// Payments' least and no more than they owe, where it allows parts; and a
+// way to pay that it offers. The amount is shared out among the invoices
+// soonest due first, each up to what is owed of it, as the page's summary
+// showed it. Nothing is written when anything is refused, nor while no
+// provider takes payments.
+func (s *Service) Start(ctx context.Context, c models.Customer, in Choice) (models.PaymentTry, error) {
+	var try models.PaymentTry
+	if s.online == nil || !s.online.Ready() {
+		return try, apierr.Unavailable("Payments can't be taken online just now. Try again later.")
+	}
+	pay := s.settings.Current().Payments
+	method := strings.TrimSpace(in.Method)
+	offered := (method == models.MethodCard && pay.OfferCards) ||
+		(method == models.MethodBankAccount && pay.OfferBankAccounts)
+	if !offered {
+		return try, invalid("method", "Choose a way to pay that is offered.")
+	}
+	numbers, err := chosen(in.Invoices)
+	if err != nil {
+		return try, err
+	}
+	err = db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
+		var open []models.Invoice
+		if err := tx.WithContext(ctx).Where("customer_id = ? AND status = ? AND number IN ?", c.ID, models.InvoiceDue, numbers).
+			Order("due_on").Order("id").Find(&open).Error; err != nil {
+			return fmt.Errorf("find the invoices chosen: %w", err)
+		}
+		if err := allOpen(numbers, open); err != nil {
+			return err
+		}
+		var owed int64
+		for i := range open {
+			if open[i].Currency != open[0].Currency {
+				return invalid("invoices", "%s and %s are in different currencies: pay them one at a time.",
+					*open[0].Number, *open[i].Number)
+			}
+			owed += open[i].Balance()
+		}
+		amount, err := partOf(in.Amount, owed, int64(pay.PartPaymentLeast), pay.PartPayments, open[0].Currency)
+		if err != nil {
+			return err
+		}
+		var fee int64
+		if method == models.MethodCard {
+			fee = CardFee(pay, amount)
+		}
+		now := s.now()
+		try = models.PaymentTry{
+			Reference: utils.NewToken(), CustomerID: c.ID, Status: models.TryStarted, Method: method,
+			Amount: amount, Fee: fee, Currency: open[0].Currency, Provider: s.online.Name(),
+			CreatedAt: now, UpdatedAt: now,
+		}
+		if err := tx.WithContext(ctx).Create(&try).Error; err != nil {
+			return fmt.Errorf("write the try down: %w", err)
+		}
+		left := amount
+		for i := range open {
+			share := min(left, open[i].Balance())
+			if share == 0 {
+				break
+			}
+			row := models.PaymentTryInvoice{TryID: try.ID, InvoiceID: open[i].ID, Amount: share}
+			if err := tx.WithContext(ctx).Create(&row).Error; err != nil {
+				return fmt.Errorf("write down what the try is for: %w", err)
+			}
+			left -= share
+		}
+		return nil
+	})
+	if err != nil {
+		return models.PaymentTry{}, err
+	}
+	s.log.Info("payment try started", "try", try.ID, "customer", c.ID, "method", try.Method,
+		"amount", try.Amount, "fee", try.Fee)
+	return try, nil
+}
+
+// chosen is the invoices' numbers, each once: none chosen, or one twice, is
+// refused.
+func chosen(list []string) ([]string, error) {
+	if len(list) == 0 {
+		return nil, invalid("invoices", "Choose the invoices you're paying.")
+	}
+	out := make([]string, 0, len(list))
+	for _, n := range list {
+		n = strings.TrimSpace(n)
+		if slices.Contains(out, n) {
+			return nil, invalid("invoices", "%s is chosen twice.", n)
+		}
+		out = append(out, n)
+	}
+	return out, nil
+}
+
+// allOpen refuses numbers that are not all among open, the customer's open
+// invoices found by them, naming the first that is not.
+func allOpen(numbers []string, open []models.Invoice) error {
+	for _, n := range numbers {
+		if !slices.ContainsFunc(open, func(inv models.Invoice) bool { return *inv.Number == n }) {
+			return invalid("invoices", "%s is not one of your open invoices.", n)
+		}
+	}
+	return nil
+}
+
+// partOf is how much of owed is paid when amount is asked for: all of it
+// for 0 or for owed itself, or a part where parts are allowed, no less than
+// least and no more than owed.
+func partOf(amount, owed, least int64, parts bool, currency string) (int64, error) {
+	switch {
+	case amount == 0 || amount == owed:
+		return owed, nil
+	case amount < 0:
+		return 0, invalid("amount", "Type the amount you're paying.")
+	case amount > owed:
+		return 0, invalid("amount", "That is more than the %s owed.", utils.Money(owed, currency))
+	case !parts:
+		return 0, invalid("amount", "Pay all of the %s owed.", utils.Money(owed, currency))
+	case amount < least:
+		return 0, invalid("amount", "Pay at least %s.", utils.Money(least, currency))
+	}
+	return amount, nil
+}

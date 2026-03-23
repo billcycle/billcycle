@@ -221,12 +221,12 @@ func check(c models.Customer, inv models.Invoice, amount int64) payments.Input {
 	}
 }
 
-// snapshot is everything recording or refunding a payment can change: the
-// payments, what they paid, the invoices, the counts and the trail, the
-// emails and links a receipt goes out with, and the refunds and what they
-// came off.
+// snapshot is everything recording, refunding or paying online can change:
+// the payments, what they paid, the invoices, the counts and the trail, the
+// emails and links a receipt goes out with, the refunds and what they came
+// off, and the tries at paying online and what they were for.
 type snapshot struct {
-	payments, shares, invoices, counts, activity, emails, links, refunds string
+	payments, shares, invoices, counts, activity, emails, links, refunds, tries string
 }
 
 func (w *world) snapshot(t *testing.T) snapshot {
@@ -247,6 +247,7 @@ func (w *world) snapshot(t *testing.T) snapshot {
 		activity: dump(&[]models.Activity{}, "id"), emails: dump(&[]models.Email{}, "id"),
 		links:   dump(&[]models.DocumentLink{}, "id"),
 		refunds: dump(&[]models.Refund{}, "id") + dump(&[]models.RefundAllocation{}, "id"),
+		tries:   dump(&[]models.PaymentTry{}, "id") + dump(&[]models.PaymentTryInvoice{}, "id"),
 	}
 }
 

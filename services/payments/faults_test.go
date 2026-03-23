@@ -113,6 +113,15 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		_, err := w.svc.ToPay(t.Context(), w.named(t, "copperline-logistics"))
 		return err
 	}
+	// start writes down a try at paying the invoice each world starts with
+	// online.
+	start := func(w *world) error {
+		svc := paying(t, w, online{name: "dev", ready: true})
+		_, err := svc.Start(t.Context(), w.named(t, "copperline-logistics"), payments.Choice{
+			Invoices: []string{"INV-2026-0358"}, Method: models.MethodCard,
+		})
+		return err
+	}
 	portal := func(w *world) error {
 		_, err := w.svc.Portal(t.Context(), w.named(t, "copperline-logistics"))
 		return err
@@ -202,6 +211,11 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		{"attaching a receipt: drawing it", q("customers", 0), attach, "find the payment's customer"},
 		{"the portal: the payments", q("payments", 0), portal, "list the customer's payments"},
 		{"paying online: the open invoices", q("invoices", 0), toPay, "find the customer's open invoices"},
+		{"paying online: the invoices chosen", q("invoices", 0), start, "find the invoices chosen"},
+		{"paying online: the try", testsupport.Fault{Op: testsupport.Create, Table: "payment_tries"}, start,
+			"write the try down"},
+		{"paying online: what the try is for", testsupport.Fault{Op: testsupport.Create, Table: "payment_try_invoices"},
+			start, "write down what the try is for"},
 		{"the portal: the invoices they paid", testsupport.Fault{Op: testsupport.Row, Table: "payment_allocations"}, portal,
 			"find the invoices the payments paid"},
 		{"the portal's receipt: the payment", q("payments", 0), portalReceipt, "find the payment"},
@@ -250,7 +264,7 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 			after.invoices, before.invoices = "", ""
 			if after.payments != before.payments || after.shares != before.shares || after.counts != before.counts ||
 				after.activity != before.activity || after.emails != before.emails || after.links != before.links ||
-				after.refunds != before.refunds {
+				after.refunds != before.refunds || after.tries != before.tries {
 				t.Error("a failed statement left something changed")
 			}
 			var paid int64
