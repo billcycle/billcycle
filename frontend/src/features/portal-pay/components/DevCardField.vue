@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { reactive, ref, useId } from "vue";
+import { computed, reactive, ref, useId } from "vue";
 import { useI18n } from "vue-i18n";
 
 // The card field on a server whose payments the development stand-in takes (BILLING_PROVIDER=dev): BillCycle's own,
@@ -11,6 +11,7 @@ import { useI18n } from "vue-i18n";
 // bank's approval.
 //
 // token() is the token for what is typed, or null with each field that is wrong marked, and why said under it.
+// refuse() marks the card number as one the bank declined, as the drawing's declined state does, until it is changed.
 const { t } = useI18n();
 const ids = { number: useId(), expiry: useId(), cvc: useId(), zip: useId(), brands: useId() };
 const BRANDS = ["VISA", "MC", "AMEX", "DISC"];
@@ -20,6 +21,9 @@ const expiry = ref("");
 const cvc = ref("");
 const zip = ref("");
 const wrong = reactive({ number: "", expiry: "", cvc: "", zip: "" });
+// The number the bank declined, while it is still the one typed.
+const refused = ref<string | null>(null);
+const declined = computed(() => refused.value !== null && refused.value === number.value);
 
 // luhn is whether digits pass the check every card number passes.
 function luhn(digits: string): boolean {
@@ -65,7 +69,11 @@ function token(now = new Date()): string | null {
   return `ctok_dev_${digits}_${String(until.month).padStart(2, "0")}_${until.year}`;
 }
 
-defineExpose({ token });
+function refuse(): void {
+  refused.value = number.value;
+}
+
+defineExpose({ token, refuse });
 </script>
 
 <template>
@@ -83,7 +91,7 @@ defineExpose({ token });
         :id="ids.number"
         v-model="number"
         class="form-control"
-        :class="{ 'is-invalid': wrong.number }"
+        :class="{ 'is-invalid': wrong.number || declined }"
         inputmode="numeric"
         autocomplete="cc-number"
         placeholder="1234 1234 1234 1234"

@@ -459,6 +459,45 @@ export const en = {
     notOnline: "{business} doesn't take payments online yet. Your invoices say how else to pay.",
     nothing: "Nothing to pay",
     nothingSub: "Every invoice is paid. Thank you.",
+    // Pay, while the payment is made.
+    paying: "Paying…",
+    // A payment the provider is still working on, which needs nothing more of the customer.
+    processing:
+      "Your bank is still working on this payment. Nothing more is needed: the receipt comes by email once it goes through.",
+    // A card the bank declined, said plainly, the first sentence in bold: "Your card was declined. Your bank said there
+    // isn't enough money on it, and nothing was charged. Try another card, or a bank account, which has no fee." What
+    // the bank said is by the payment provider's code, and a code these words do not know is said as a plain decline,
+    // as Stripe asks for a card reported lost or stolen. Then what to try: another card, and a bank account where one is
+    // offered.
+    declined: {
+      title: "Your card was declined.",
+      notApprovedTitle: "The payment wasn't approved.",
+      cardDetailsTitle: "Those card details can't be used.",
+      said: {
+        card_declined: "Nothing was charged.",
+        insufficient_funds: "Your bank said there isn't enough money on it, and nothing was charged.",
+        expired_card: "Your bank said it has expired, and nothing was charged.",
+        incorrect_cvc: "Your bank said the security code is wrong, and nothing was charged.",
+        payment_intent_authentication_failure: "Your bank didn't approve it, and nothing was charged.",
+        not_approved: "Nothing was charged.",
+        card_details: "Nothing was charged.",
+      },
+      tryCard: "Try another card.",
+      tryBank: "Try another card, or a bank account.",
+      tryBankNoFee: "Try another card, or a bank account, which has no fee.",
+      typeAgain: "Type them in again, or try another card.",
+      approveAgain: "Pay again to approve it, or try another card.",
+    },
+  },
+  // The customer's bank on a development server, whose payments the stand-in takes: the window a real bank opens over
+  // the Pay page to have a payment approved, drawn by BillCycle as there is no bank to draw it.
+  devBank: {
+    title: "Approve this payment",
+    // "Fjord Works asks for $4,423.64."
+    asks: "{business} asks for {amount}.",
+    note: "This stands in for your bank's own window on a development server. No real money moves.",
+    approve: "Approve",
+    refuse: "Refuse",
   },
   portalPayments: {
     title: "Payments",

@@ -1,14 +1,16 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, onMounted, ref, useId, watch } from "vue";
+import { computed, onMounted, ref, useId, useTemplateRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { RouterLink } from "vue-router";
+import { RouterLink, useRoute, useRouter } from "vue-router";
 
 import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
 import { useLoad } from "@/composables/useLoad";
 import { getPay, type PayMethod } from "@/features/portal-pay/api";
+import DevBankWindow from "@/features/portal-pay/components/DevBankWindow.vue";
 import DevCardField from "@/features/portal-pay/components/DevCardField.vue";
+import { NOT_APPROVED, usePayOnline } from "@/features/portal-pay/composables/usePayOnline";
 import { useBusinessStore } from "@/stores/business";
 import { calendarDay } from "@/utils/dates";
 import { cardFee, feeTerms } from "@/utils/fees";
@@ -24,8 +26,16 @@ import { currencySymbol, money, parseMoney } from "@/utils/money";
 //
 // The saved card and PayPal rows wait for saved methods and PayPal, so the ways to pay are the card field's own two,
 // drawn as Stripe's Payment Element draws them. Under the development stand-in the card field is BillCycle's own
-// (DevCardField); Stripe's, and paying, come next: until then Pay waits.
-const { t, locale } = useI18n();
+// (DevCardField); Stripe's comes next, and until then Pay waits under Stripe.
+//
+// Pay pays what the summary says (usePayOnline), and the page after paying follows. A card the bank declines is said
+// plainly inside How you pay, with the number marked, as the drawing's declined state has it. A payment the bank wants
+// approved opens the bank's window over the page (under the stand-in, DevBankWindow), and is asked after once it is
+// answered; a bank whose approval is a page of its own sends the customer back here with ?paying= and the payment's
+// reference, which is asked after as the page opens.
+const { t, te, locale } = useI18n();
+const route = useRoute();
+const router = useRouter();
 const business = useBusinessStore();
 const ids = { all: useId(), part: useId(), partBox: useId(), partHelp: useId(), how: useId() };
 
@@ -48,7 +58,28 @@ watch(pay, (p, before) => {
     method.value = p.methods[0] ?? "card";
   }
 });
-onMounted(load.load);
+const card = useTemplateRef<InstanceType<typeof DevCardField>>("card");
+const paying = usePayOnline({
+  paid: async (number) => {
+    await router.push({ name: "portal-paid", params: { number } });
+  },
+  changed: () => load.load(),
+});
+const bankOpen = ref(false);
+watch(paying.waiting, (w) => (bankOpen.value = !!w));
+watch(paying.declined, (code) => {
+  if (code && code !== NOT_APPROVED) {
+    card.value?.refuse();
+  }
+});
+onMounted(async () => {
+  const back = route.query.paying;
+  if (typeof back === "string" && back) {
+    await router.replace({ query: {} });
+    void paying.returned(back);
+  }
+  await load.load();
+});
 
 const ticked = computed(() => (pay.value?.invoices ?? []).filter((i) => chosen.value.includes(i.number)));
 const due = computed(() => sum(ticked.value.map((i) => i.owed)));
@@ -99,6 +130,48 @@ const total = computed(() => amount.value + fee.value);
 const bankSaves = computed(
   () => method.value === "card" && fee.value > 0 && !!pay.value?.methods.includes("bank_account"),
 );
+// Pay can be pressed once there is something to pay, by a card typed into a field this page draws: the stand-in's,
+// until Stripe's comes.
+const canPay = computed(
+  () =>
+    !!pay.value &&
+    pay.value.provider === "dev" &&
+    method.value === "card" &&
+    ticked.value.length > 0 &&
+    amount.value > 0 &&
+    !partWrong.value,
+);
+function payNow(): void {
+  const token = card.value?.token();
+  if (!token || !canPay.value) {
+    return;
+  }
+  void paying.pay({ invoices: ticked.value.map((i) => i.number), amount: amount.value, method: method.value, token });
+}
+// The declined alert, its first sentence in bold: what the bank said, and what to try instead.
+const declinedSaid = computed(() => {
+  const code = paying.declined.value;
+  if (!code) {
+    return null;
+  }
+  const said = te(`portalPay.declined.said.${code}`)
+    ? t(`portalPay.declined.said.${code}`)
+    : t("portalPay.declined.said.card_declined");
+  let title = t("portalPay.declined.title");
+  let next = pay.value?.methods.includes("bank_account")
+    ? feeOn.value
+      ? t("portalPay.declined.tryBankNoFee")
+      : t("portalPay.declined.tryBank")
+    : t("portalPay.declined.tryCard");
+  if (code === NOT_APPROVED || code === "payment_intent_authentication_failure") {
+    title = t("portalPay.declined.notApprovedTitle");
+    next = code === NOT_APPROVED ? t("portalPay.declined.approveAgain") : next;
+  } else if (code === "card_details") {
+    title = t("portalPay.declined.cardDetailsTitle");
+    next = t("portalPay.declined.typeAgain");
+  }
+  return { title, rest: `${said} ${next}` };
+});
 const sub = computed(() => {
   const p = pay.value;
   return p ? t("portalPay.sub", { n: p.invoices.length, amount: say(p.owed) }, p.invoices.length) : "";
@@ -203,6 +276,12 @@ const sub = computed(() => {
               </div>
             </div>
             <div class="card-body">
+              <div v-if="declinedSaid" class="alert alert-danger d-flex gap-2 align-items-start mb-3" role="alert">
+                <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
+                <div class="flex-grow-1 min-w-0">
+                  <b>{{ declinedSaid.title }}</b> {{ declinedSaid.rest }}
+                </div>
+              </div>
               <div class="bc-payel">
                 <div class="bc-paytabs" role="radiogroup" :aria-labelledby="ids.how">
                   <label v-for="m in pay.methods" :key="m" class="bc-paytab" :class="{ on: method === m }">
@@ -214,7 +293,7 @@ const sub = computed(() => {
                     </span>
                   </label>
                 </div>
-                <DevCardField v-if="method === 'card' && pay.provider === 'dev'" class="mt-3" />
+                <DevCardField v-if="method === 'card' && pay.provider === 'dev'" ref="card" class="mt-3" />
                 <p v-if="method === 'bank_account'" class="small text-body-secondary mt-3 mb-0">
                   <i class="bi bi-info-circle" aria-hidden="true"></i> {{ t("portalPay.bankClears") }}
                 </p>
@@ -267,8 +346,32 @@ const sub = computed(() => {
                 >
               </div>
             </div>
-            <button type="button" class="btn btn-primary w-100 mt-3" disabled>
-              {{ t("portalPay.pay", { amount: say(total) }) }}
+            <div
+              v-if="paying.problem.value"
+              class="alert alert-danger small d-flex gap-2 align-items-start mt-3 mb-0"
+              role="alert"
+            >
+              <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
+              <div class="flex-grow-1 min-w-0">{{ paying.problem.value }}</div>
+            </div>
+            <div
+              v-if="paying.processing.value"
+              class="alert alert-info small d-flex gap-2 align-items-start mt-3 mb-0"
+              role="status"
+            >
+              <i class="bi bi-hourglass-split flex-none mt-1" aria-hidden="true"></i>
+              <div class="flex-grow-1 min-w-0">{{ t("portalPay.processing") }}</div>
+            </div>
+            <button
+              type="button"
+              class="btn btn-primary w-100 mt-3 d-inline-flex align-items-center justify-content-center gap-2"
+              :disabled="!canPay || paying.busy.value"
+              @click="payNow"
+            >
+              <template v-if="paying.busy.value">
+                <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>{{ t("portalPay.paying") }}
+              </template>
+              <template v-else>{{ t("portalPay.pay", { amount: say(total) }) }}</template>
             </button>
             <p v-if="method === 'bank_account'" class="small text-body-secondary mt-3 mb-0">
               {{ t("portalPay.bankClearsInvoices") }}
@@ -280,5 +383,12 @@ const sub = computed(() => {
         </div>
       </div>
     </div>
+    <DevBankWindow
+      v-if="pay.provider === 'dev'"
+      v-model:open="bankOpen"
+      :amount="say(total)"
+      :business="business.facts?.name ?? ''"
+      @answer="paying.answer"
+    />
   </template>
 </template>

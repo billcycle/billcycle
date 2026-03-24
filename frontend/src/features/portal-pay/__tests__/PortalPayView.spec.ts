@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createMemoryHistory, createRouter } from "vue-router";
+import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
-import { answer } from "@/__tests__/answer";
+import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json } from "@/__tests__/staff";
 import type { ToPay } from "@/features/portal-pay/api";
 import PortalPayView from "@/features/portal-pay/PortalPayView.vue";
@@ -37,16 +37,19 @@ const harbor: ToPay = {
 };
 
 const Page = { template: "<p>page</p>" };
-async function open(toPay: ToPay | (() => Response) = harbor): Promise<VueWrapper> {
+let router: Router;
+async function open(toPay: ToPay | (() => Response) = harbor, more: Answers = {}, at = "/pay"): Promise<VueWrapper> {
   useBusinessStore().facts = { name: "Fjord Works", email: "billing@fjord.example", phone: "", version: "1.0.0" };
-  answer(fetchMock, { "GET /portal/pay": toPay });
-  const router = createRouter({
+  answer(fetchMock, { "GET /portal/pay": toPay, ...more });
+  router = createRouter({
     history: createMemoryHistory(),
     routes: [
       { path: "/pay", name: "portal-pay", component: PortalPayView },
       { path: "/invoices", name: "portal-invoices", component: Page },
+      { path: "/paid/:number", name: "portal-paid", component: Page },
     ],
   });
+  await router.push(at);
   wrapper = mount(PortalPayView, { global: { plugins: [router] } });
   await flushPromises();
   return wrapper;
@@ -191,5 +194,238 @@ describe("paying invoices", () => {
     await w.get(".alert-danger button").trigger("click");
     await flushPromises();
     expect(figure(w)).toBe("$4,423.64");
+  });
+});
+
+// Harbor & Pine on a development server: the stand-in takes the payments, by cards alone.
+const onStandIn: ToPay = { ...harbor, provider: "dev", publishable_key: "", methods: ["card"] };
+const PAY = "POST /portal/payments";
+const RETURNS = "POST /portal/payments/ref-harbor-0415/returns";
+const BANK = "POST /dev/authentications";
+const paid = { reference: "ref-harbor-0415", status: "succeeded", number: "PAY-2026-0415" };
+// refusal is the server refusing with code, saying error, with details.
+const refusal =
+  (status: number, code: string, error: string, details: Record<string, unknown> = {}) =>
+  () =>
+    json({ error, code, details }, status);
+const declinedWith = (code: string) =>
+  refusal(402, "payment_failed", "Your card was declined. Nothing was charged.", {
+    code,
+    reference: "ref-harbor-0415",
+  });
+const approval = refusal(402, "payment_requires_action", "Your bank wants you to approve this payment.", {
+  client_secret: "pi_dev_7_secret_q2",
+  reference: "ref-harbor-0415",
+});
+
+// typeCard types a card into the stand-in's field: number, good until December 2030.
+async function typeCard(w: VueWrapper, number = "4242 4242 4242 4242"): Promise<void> {
+  await w.get('input[autocomplete="cc-number"]').setValue(number);
+  await w.get('input[autocomplete="cc-exp"]').setValue("12 / 30");
+  await w.get('input[autocomplete="cc-csc"]').setValue("123");
+  await w.get('input[autocomplete="postal-code"]').setValue("04101");
+}
+async function payNow(w: VueWrapper): Promise<void> {
+  await payButton(w).trigger("click");
+  await flushPromises();
+}
+const declinedAlert = (w: VueWrapper) => said(w.get(".col-lg-7 .alert-danger"));
+const bankWindow = () => new DOMWrapper(document.body.querySelector<HTMLElement>(".modal")!);
+// once is when the bank's window next says it has opened or closed: Bootstrap takes a moment over each.
+async function once(event: "shown.bs.modal" | "hidden.bs.modal"): Promise<void> {
+  await new Promise<void>((resolve) => bankWindow().element.addEventListener(event, () => resolve(), { once: true }));
+  await flushPromises();
+}
+
+describe("paying", () => {
+  it("pays what the summary says by the card typed, saying so while it does, and opens the page after paying", async () => {
+    const w = await open(onStandIn, { [PAY]: paid });
+    await typeCard(w);
+    await payButton(w).trigger("click");
+    expect(said(payButton(w))).toBe("Paying…");
+    expect(payButton(w).attributes("disabled")).toBeDefined();
+    await flushPromises();
+    expect(sent(fetchMock, PAY)).toEqual({
+      invoices: ["INV-2026-0406", "INV-2026-0435"],
+      amount: 429480,
+      method: "card",
+      token: "ctok_dev_4242424242424242_12_2030",
+    });
+    expect(router.currentRoute.value.fullPath).toBe("/paid/PAY-2026-0415");
+  });
+
+  it("pays a part as typed, of the invoices ticked", async () => {
+    const w = await open(onStandIn, { [PAY]: paid });
+    await w.findAll('input[type="radio"]')[1]!.setValue();
+    await w.get('input[inputmode="decimal"]').setValue("500.00");
+    await typeCard(w);
+    await payNow(w);
+    expect(sent(fetchMock, PAY)).toMatchObject({ invoices: ["INV-2026-0406", "INV-2026-0435"], amount: 50000 });
+  });
+
+  it("sends nothing until the card is typed right, nor while there is nothing to pay, nor under Stripe yet", async () => {
+    let w = await open(onStandIn);
+    await payNow(w);
+    expect(w.findAll(".invalid-feedback").length).toBe(4);
+    for (const c of w.findAll('input[type="checkbox"]')) {
+      await c.setValue(false);
+    }
+    expect(payButton(w).attributes("disabled")).toBeDefined();
+    await payNow(w);
+    w.unmount();
+    // Stripe's own card field comes next: until it does, Pay waits.
+    w = await open();
+    expect(payButton(w).attributes("disabled")).toBeDefined();
+    expect(asked(fetchMock)).toEqual(["GET /portal/pay", "GET /portal/pay"]);
+  });
+
+  it.each([
+    [
+      "for want of money, as the drawing has it",
+      "insufficient_funds",
+      { ...onStandIn, methods: ["card", "bank_account"] } as ToPay,
+      "Your card was declined. Your bank said there isn't enough money on it, and nothing was charged. Try another card, or a bank account, which has no fee.",
+    ],
+    [
+      "with no bank account offered",
+      "insufficient_funds",
+      onStandIn,
+      "Your card was declined. Your bank said there isn't enough money on it, and nothing was charged. Try another card.",
+    ],
+    [
+      "with a bank account offered and no fee",
+      "expired_card",
+      { ...onStandIn, methods: ["card", "bank_account"], card_fee: { percent: 0, fixed: 0, wording: "" } } as ToPay,
+      "Your card was declined. Your bank said it has expired, and nothing was charged. Try another card, or a bank account.",
+    ],
+    [
+      "for a reason the bank keeps to itself",
+      "stolen_card",
+      onStandIn,
+      "Your card was declined. Nothing was charged. Try another card.",
+    ],
+    ["with no reason given", "", onStandIn, "Your card was declined. Nothing was charged. Try another card."],
+  ])("says a declined card plainly, %s, and marks its number until it is changed", async (_, code, toPay, words) => {
+    const w = await open(toPay, { [PAY]: declinedWith(code) });
+    await typeCard(w, "4000 0000 0000 9995");
+    await payNow(w);
+    expect(declinedAlert(w)).toBe(words);
+    expect(router.currentRoute.value.name).toBe("portal-pay");
+    const number = w.get('input[autocomplete="cc-number"]');
+    expect(number.classes()).toContain("is-invalid");
+    await number.setValue("4242 4242 4242 4242");
+    expect(number.classes()).not.toContain("is-invalid");
+    // The alert stays until the next try, which forgets it.
+    expect(declinedAlert(w)).toBe(words);
+    answer(fetchMock, { [PAY]: paid });
+    await payNow(w);
+    expect(router.currentRoute.value.fullPath).toBe("/paid/PAY-2026-0415");
+  });
+
+  it("says card details the provider could not use, to be typed again", async () => {
+    const w = await open(onStandIn, {
+      [PAY]: refusal(422, "card_details", "Those card details can't be used. Type them in again."),
+    });
+    await typeCard(w);
+    await payNow(w);
+    expect(declinedAlert(w)).toBe(
+      "Those card details can't be used. Nothing was charged. Type them in again, or try another card.",
+    );
+  });
+
+  it("opens the bank's window for a payment the bank wants approved, and pays once it is approved", async () => {
+    const w = await open(onStandIn, {
+      [PAY]: approval,
+      [BANK]: () => new Response(null, { status: 204 }),
+      [RETURNS]: paid,
+    });
+    await typeCard(w, "4000 0025 0000 3155");
+    const shown = once("shown.bs.modal");
+    await payNow(w);
+    await shown;
+    expect(bankWindow().get(".modal-title").text()).toBe("Approve this payment");
+    expect(said(bankWindow().get(".modal-body"))).toBe(
+      "Fjord Works asks for $4,423.64. This stands in for your bank's own window on a development server. No real money moves.",
+    );
+    const hidden = once("hidden.bs.modal");
+    await bankWindow().get("form").trigger("submit");
+    await hidden;
+    await flushPromises();
+    expect(sent(fetchMock, BANK)).toEqual({ client_secret: "pi_dev_7_secret_q2", approve: true });
+    expect(asked(fetchMock).slice(-2)).toEqual([BANK, RETURNS]);
+    expect(router.currentRoute.value.fullPath).toBe("/paid/PAY-2026-0415");
+  });
+
+  it("says a payment the bank's window refused wasn't approved", async () => {
+    const w = await open(onStandIn, {
+      [PAY]: approval,
+      [BANK]: () => new Response(null, { status: 204 }),
+      [RETURNS]: declinedWith("payment_intent_authentication_failure"),
+    });
+    await typeCard(w, "4000 0025 0000 3155");
+    const shown = once("shown.bs.modal");
+    await payNow(w);
+    await shown;
+    const hidden = once("hidden.bs.modal");
+    await bankWindow().findAll(".modal-footer button")[0]!.trigger("click");
+    await hidden;
+    await flushPromises();
+    expect(sent(fetchMock, BANK)).toEqual({ client_secret: "pi_dev_7_secret_q2", approve: false });
+    expect(declinedAlert(w)).toBe(
+      "The payment wasn't approved. Your bank didn't approve it, and nothing was charged. Try another card.",
+    );
+  });
+
+  it("says a payment whose bank's window was closed unanswered wasn't approved, and asks nothing", async () => {
+    const w = await open(onStandIn, { [PAY]: approval });
+    await typeCard(w, "4000 0025 0000 3155");
+    const shown = once("shown.bs.modal");
+    await payNow(w);
+    await shown;
+    const hidden = once("hidden.bs.modal");
+    await bankWindow().get(".btn-close").trigger("click");
+    await hidden;
+    await flushPromises();
+    expect(declinedAlert(w)).toBe(
+      "The payment wasn't approved. Nothing was charged. Pay again to approve it, or try another card.",
+    );
+    expect(w.get('input[autocomplete="cc-number"]').classes()).not.toContain("is-invalid");
+    expect(asked(fetchMock)).toEqual(["GET /portal/pay", PAY]);
+  });
+
+  it("says a payment the provider is still working on needs nothing more", async () => {
+    const w = await open(onStandIn, { [PAY]: { reference: "ref-harbor-0415", status: "processing", number: "" } });
+    await typeCard(w);
+    await payNow(w);
+    expect(said(w.get(".col-lg-5 .alert-info"))).toBe(
+      "Your bank is still working on this payment. Nothing more is needed: the receipt comes by email once it goes through.",
+    );
+    expect(router.currentRoute.value.name).toBe("portal-pay");
+  });
+
+  it("says in the server's words what else went wrong, and reads what is owed again when it has changed", async () => {
+    const w = await open(onStandIn, {
+      [PAY]: refusal(503, "unavailable", "The payment provider can't be reached just now. Try again in a minute."),
+    });
+    await typeCard(w);
+    await payNow(w);
+    expect(said(w.get(".col-lg-5 .alert-danger"))).toBe(
+      "The payment provider can't be reached just now. Try again in a minute.",
+    );
+    expect(asked(fetchMock)).toEqual(["GET /portal/pay", PAY]);
+
+    answer(fetchMock, {
+      "GET /portal/pay": onStandIn,
+      [PAY]: refusal(422, "validation_failed", "INV-2026-0406 is not one of your open invoices."),
+    });
+    await payNow(w);
+    expect(said(w.get(".col-lg-5 .alert-danger"))).toBe("INV-2026-0406 is not one of your open invoices.");
+    expect(asked(fetchMock).slice(-2)).toEqual([PAY, "GET /portal/pay"]);
+  });
+
+  it("asks after a payment the customer is back from approving on their bank's own page", async () => {
+    await open(onStandIn, { [RETURNS]: paid }, "/pay?paying=ref-harbor-0415");
+    expect(asked(fetchMock)).toContain(RETURNS);
+    expect(router.currentRoute.value.fullPath).toBe("/paid/PAY-2026-0415");
   });
 });
