@@ -13,6 +13,7 @@ import {
   fullDay,
   localDay,
   longDay,
+  longDayAndTime,
   localTime,
   mailDate,
   monthAndYear,
@@ -74,6 +75,11 @@ describe("times as the pages write them", () => {
     expect(addDays("2026-12-20", 30)).toBe("2027-01-19");
     expect(addDays("2028-02-15", 14)).toBe("2028-02-29");
     expect(addDays("2026-03-01", -1)).toBe("2026-02-28");
+  });
+
+  it("write a moment out as a receipt says when something was paid, in the browser's zone", () => {
+    expect(longDayAndTime(at(2026, 12, 6, 10, 21))).toBe("December 6, 2026, 10:21 AM");
+    expect(longDayAndTime(at(2027, 1, 2, 16, 5))).toBe("January 2, 2027, 4:05 PM");
   });
 
   it("write a day the server sends as a date alone out in full, with its year", () => {

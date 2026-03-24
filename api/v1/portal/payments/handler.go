@@ -162,11 +162,14 @@ type paidResponse struct {
 	ReceiptTo  []string              `json:"receipt_to"`
 }
 
-// paidInvoiceResponse is an invoice a payment paid, and how much of it.
+// paidInvoiceResponse is an invoice a payment paid, how much of it, and
+// what is still owed of it now, 0 once it is paid in full, for the page to
+// say whether the payment paid it or went towards it.
 type paidInvoiceResponse struct {
-	Number string `json:"number"`
-	Title  string `json:"title"`
-	Amount int64  `json:"amount"`
+	Number  string `json:"number"`
+	Title   string `json:"title"`
+	Amount  int64  `json:"amount"`
+	Balance int64  `json:"balance"`
 }
 
 func newPaidResponse(f *paysvc.Found) paidResponse {
@@ -179,7 +182,7 @@ func newPaidResponse(f *paysvc.Found) paidResponse {
 	}
 	for _, x := range f.Paid {
 		// Every invoice a payment paid was sent, and so numbered.
-		inv := paidInvoiceResponse{Title: x.Invoice.Title, Amount: x.Amount}
+		inv := paidInvoiceResponse{Title: x.Invoice.Title, Amount: x.Amount, Balance: x.Invoice.Balance()}
 		if x.Invoice.Number != nil {
 			inv.Number = *x.Invoice.Number
 		}

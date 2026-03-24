@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it } from "vitest";
 
-import { cardFee } from "@/utils/fees";
+import { cardFee, feeTerms } from "@/utils/fees";
 
 // The same cases as the server's, which works the fee out the same way (services/payments/online_test.go).
 describe("cardFee", () => {
@@ -16,5 +16,19 @@ describe("cardFee", () => {
     ["no fee", 0, 0, 10000, 0],
   ])("%s", (_, percent, fixed, amount, want) => {
     expect(cardFee(percent, fixed, amount)).toBe(want);
+  });
+});
+
+// The terms as a page names them: a percent alone, a percent and a fixed amount, or a fixed amount alone, in the
+// payment's currency.
+describe("feeTerms", () => {
+  it.each([
+    ["a percent alone", 3, 0, "USD", "3%"],
+    ["a percent to two places", 2.95, 0, "USD", "2.95%"],
+    ["a percent and a fixed amount", 2.9, 30, "USD", "2.9% + $0.30"],
+    ["a fixed amount alone", 0, 50, "USD", "$0.50"],
+    ["in another currency", 2.9, 30, "EUR", "2.9% + €0.30"],
+  ])("%s", (_, percent, fixed, currency, want) => {
+    expect(feeTerms(percent, fixed, currency, "en-US")).toBe(want);
   });
 });

@@ -16,7 +16,7 @@ describe("how a payment came", () => {
     ["a bank transfer, by the way's name alone", "transfer", "Wire 88213", "arrow-left-right", "Bank transfer"],
     ["cash", "cash", "", "cash", "Cash"],
     ["some other way, by what staff wrote with it", "other", "Venmo @kestrel", "three-dots", "Venmo @kestrel"],
-    ["a way it does not know yet, by its name", "card", "4242", "cash-coin", "card"],
+    ["a way it does not know yet, by its name", "barter", "4242", "cash-coin", "barter"],
   ])("says %s, beside the way's mark", (_, method, reference, icon, label) => {
     wrapper = mount(MethodLine, { props: { method, reference } });
     expect(wrapper.text()).toBe(label);

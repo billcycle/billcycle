@@ -69,6 +69,13 @@ export const routes: RouteRecordRaw[] = [
     component: () => import("@/features/portal-emails/PortalEmailView.vue"),
     meta: { customer: true, title: "portalEmails.message.title" },
   },
+  // The page after paying online, outside the portal's frame, as the drawing has it: what was paid, and how.
+  {
+    path: "/paid/:number",
+    name: "portal-paid",
+    component: () => import("@/features/portal-paid/PaymentDoneView.vue"),
+    meta: { customer: true, title: "paymentDone.title" },
+  },
   // Signing in to it, with a link emailed or a password, and the page a link opens, with its token after the "#".
   {
     path: "/sign-in",

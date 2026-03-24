@@ -11,7 +11,7 @@ import { getPay, type PayMethod } from "@/features/portal-pay/api";
 import DevCardField from "@/features/portal-pay/components/DevCardField.vue";
 import { useBusinessStore } from "@/stores/business";
 import { calendarDay } from "@/utils/dates";
-import { cardFee } from "@/utils/fees";
+import { cardFee, feeTerms } from "@/utils/fees";
 import { currencySymbol, money, parseMoney } from "@/utils/money";
 
 // Paying invoices online, as the drawing's portal-pay has it: what the customer is paying (their open invoices, all
@@ -85,17 +85,10 @@ const feeOn = computed(() => {
   const f = pay.value?.card_fee;
   return !!f && (f.percent > 0 || f.fixed > 0);
 });
-const percentSaid = (percent: number) =>
-  new Intl.NumberFormat(locale.value, { style: "percent", maximumFractionDigits: 2 }).format(percent / 100);
 // The fee as a card's tag and the summary's line say it: "3%", "2.9% + $0.30", "$0.50".
 const feeSaid = computed(() => {
   const f = pay.value!.card_fee;
-  if (f.fixed > 0) {
-    return f.percent > 0
-      ? t("portalPay.feeBoth", { percent: percentSaid(f.percent), fixed: say(f.fixed) })
-      : say(f.fixed);
-  }
-  return percentSaid(f.percent);
+  return feeTerms(f.percent, f.fixed, pay.value!.currency, locale.value);
 });
 const fee = computed(() =>
   method.value === "card" && pay.value

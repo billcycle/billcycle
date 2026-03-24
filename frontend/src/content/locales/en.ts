@@ -483,6 +483,22 @@ export const en = {
     withFee: "with {fee} card fee",
     none: "No payments yet. Each one you make shows here, with its receipt.",
   },
+  // The page after paying online, at /paid/{number}: what was paid, how, and where the receipt went.
+  paymentDone: {
+    title: "Payment received",
+    // Under the title: every invoice it went to paid in full, or still owing after a part payment.
+    paid: "Thank you. Your invoice is paid. | Thank you. Your invoice is paid. | Thank you. Your invoices are paid.",
+    part: "Thank you. It went towards your invoice. | Thank you. It went towards your invoice. | Thank you. It went towards your invoices.",
+    // Under what was charged: "Charged to Visa ••4242 · December 6, 2026, 10:21 AM".
+    charged: "Charged to {card} · {when}",
+    // A line for each invoice it paid: "INV-2026-0406 · Workstation replacements". The fee's line and the total's are
+    // the Pay page's words, as the summary there said them before paying.
+    invoice: "{number} · {title}",
+    // "Receipt RCT-2026-0415 is on its way to office@harborpine.example."
+    receiptTo: "Receipt {receipt} is on its way to {to}.",
+    download: "Download receipt",
+    back: "Back to your account",
+  },
   // One invoice as the customer sees it: what is owed and by when, the invoice as it was sent, and the others open.
   portalInvoice: {
     // The tab's title: "Invoice INV-2026-0406".
@@ -1787,15 +1803,28 @@ export const en = {
       refunded: "Refunded",
       part_refunded: "Part refunded",
     },
-    // How a payment came, by the method the API gives, as recording offers it.
+    // How a payment came, by the method the API gives: as recording offers it, or paid online.
     methods: {
       check: "Check",
       transfer: "Bank transfer",
       cash: "Cash",
       other: "Other",
+      card: "Card",
+      bank_account: "Bank account",
     },
     // A check by its number, as a list names it: "Check 3134".
     checkNumbered: "Check {reference}",
+    // A card by its brand, in the payment provider's word for it, and its last four digits: "Visa ••4242".
+    cards: {
+      visa: "Visa",
+      mastercard: "Mastercard",
+      amex: "American Express",
+      discover: "Discover",
+      diners: "Diners Club",
+      jcb: "JCB",
+      unionpay: "UnionPay",
+    },
+    cardEnding: "{name} ••{last4}",
     // Where a receipt goes, by the first address and how many more: "office@harborpine.example and 2 others".
     toWhom: "{first} | {first} and {n} other | {first} and {n} others",
     // One payment, on its own page.

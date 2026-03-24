@@ -48,7 +48,19 @@ describe("a payment's facts in words", () => {
     expect(w.methodName("transfer")).toBe("Bank transfer");
     expect(w.methodName("cash")).toBe("Cash");
     expect(w.methodName("other")).toBe("Other");
-    expect(w.methodName("card")).toBe("card");
+    expect(w.methodName("card")).toBe("Card");
+    expect(w.methodName("bank_account")).toBe("Bank account");
+    expect(w.methodName("barter")).toBe("barter");
+  });
+
+  it("name a card by its brand and last four digits, a brand they do not know as the provider gives it", () => {
+    const w = words();
+    expect(w.card("visa", "4242")).toBe("Visa ••4242");
+    expect(w.card("amex", "0005")).toBe("American Express ••0005");
+    expect(w.card("cartes_bancaires", "1001")).toBe("cartes_bancaires ••1001");
+    expect(w.card("", "4242")).toBe("Card ••4242");
+    expect(w.card("visa", "")).toBe("Visa");
+    expect(w.card("", "")).toBe("Card");
   });
 
   it("say how it came as a list names it: a check by its number, and some other way by what staff wrote with it", () => {
@@ -63,7 +75,7 @@ describe("a payment's facts in words", () => {
     expect(w.method("cash", "Front desk")).toBe("Cash");
     expect(w.method("other", "Venmo @kestrel")).toBe("Venmo @kestrel");
     expect(w.method("other", "")).toBe("Other");
-    expect(w.method("card", "4242")).toBe("card");
+    expect(w.method("barter", "4242")).toBe("barter");
   });
 
   it("give each way its mark, and a way they do not know the mark of money", () => {
@@ -72,7 +84,9 @@ describe("a payment's facts in words", () => {
     expect(w.icon("transfer")).toBe("arrow-left-right");
     expect(w.icon("cash")).toBe("cash");
     expect(w.icon("other")).toBe("three-dots");
-    expect(w.icon("card")).toBe("cash-coin");
+    expect(w.icon("card")).toBe("credit-card");
+    expect(w.icon("bank_account")).toBe("bank");
+    expect(w.icon("barter")).toBe("cash-coin");
   });
 
   it("say amounts in the payment's currency, to the places it has", () => {

@@ -11,12 +11,14 @@ export interface Badge {
   tone?: "ok" | "danger";
 }
 
-// The icon beside each way a payment recorded by hand comes, as the drawing's method marks have them.
+// The icon beside each way a payment comes, as the drawing's method marks have them.
 const ICONS: Record<string, string> = {
   check: "envelope-paper",
   transfer: "arrow-left-right",
   cash: "cash",
   other: "three-dots",
+  card: "credit-card",
+  bank_account: "bank",
 };
 
 // usePaymentWords says a payment's facts as the pages write them: where it stands, in a word and as its badge; how it
@@ -62,6 +64,13 @@ export function usePaymentWords() {
     return name;
   };
 
+  // card is a card as the pages name it, by its brand in the payment provider's word and its last four digits: "Visa
+  // ••4242". A brand these words do not know is said as the provider gives it, and a card with no brand is a "Card".
+  const card = (brand: string, last4: string): string => {
+    const name = te(`payments.cards.${brand}`) ? t(`payments.cards.${brand}`) : brand || methodName("card");
+    return last4 ? t("payments.cardEnding", { name, last4 }) : name;
+  };
+
   // icon is the icon beside a way a payment came.
   const icon = (m: string): string => ICONS[m] ?? "cash-coin";
 
@@ -72,5 +81,5 @@ export function usePaymentWords() {
   const toWhom = (addresses: string[]): string =>
     t("payments.toWhom", { first: addresses[0] ?? "", n: addresses.length - 1 }, Math.max(addresses.length - 1, 0));
 
-  return { status, badge, methodName, method, icon, amount, toWhom };
+  return { status, badge, methodName, method, card, icon, amount, toWhom };
 }

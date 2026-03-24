@@ -49,9 +49,10 @@ type paidBody struct {
 	FeeFixed   int64     `json:"fee_fixed"`
 	Currency   string    `json:"currency"`
 	Invoices   []struct {
-		Number string `json:"number"`
-		Title  string `json:"title"`
-		Amount int64  `json:"amount"`
+		Number  string `json:"number"`
+		Title   string `json:"title"`
+		Amount  int64  `json:"amount"`
+		Balance int64  `json:"balance"`
 	} `json:"invoices"`
 	ReceiptTo []string `json:"receipt_to"`
 }
@@ -113,7 +114,8 @@ func TestPayingOnlineInThePortal(t *testing.T) {
 		paid.Method != models.MethodCard || paid.Card != "visa" || paid.Last4 != "4242" || paid.Amount != sent.Balance ||
 		paid.Fee != fee || fee == 0 || paid.FeePercent != 2.9 || paid.FeeFixed != 30 || paid.Currency != "USD" ||
 		len(paid.Invoices) != 1 || paid.Invoices[0].Number != sent.Number || paid.Invoices[0].Title != sent.Title ||
-		paid.Invoices[0].Amount != sent.Balance || !reflect.DeepEqual(paid.ReceiptTo, []string{"billing@kestrel.example"}) ||
+		paid.Invoices[0].Amount != sent.Balance || paid.Invoices[0].Balance != 0 ||
+		!reflect.DeepEqual(paid.ReceiptTo, []string{"billing@kestrel.example"}) ||
 		time.Since(paid.PaidAt) > time.Minute {
 		t.Fatalf("the page after paying: %s", rec.Body)
 	}
