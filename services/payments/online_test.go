@@ -97,6 +97,9 @@ type online struct {
 	// reading is done as a payment is read back, before it is answered: what
 	// happens meanwhile.
 	reading func()
+	// asked, when a test gives one, keeps what the provider was asked to
+	// pay.
+	asked *[]provider.Request
 }
 
 func (o online) Name() string           { return o.name }
@@ -104,6 +107,9 @@ func (o online) Ready() bool            { return o.ready }
 func (o online) PublishableKey() string { return o.key }
 
 func (o online) Pay(ctx context.Context, req provider.Request) (provider.Result, error) {
+	if o.asked != nil {
+		*o.asked = append(*o.asked, req)
+	}
 	switch {
 	case o.payErr != nil:
 		return provider.Result{}, o.payErr

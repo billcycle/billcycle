@@ -25,10 +25,13 @@ import (
 	"github.com/billcycle/billcycle/testsupport"
 )
 
-// paying is a world whose payment service takes payments online, through a
-// provider called name that is ready or not, with Settings › Payments
-// offering cards and bank accounts, a card fee of 3% and 30¢, and parts of
-// $50.00 or more.
+// payPage is the Pay page of the tests' server, which a bank's own approval
+// page sends the customer back to.
+const payPage = "https://billing.example/pay"
+
+// paying is a world whose payment service takes payments online, through
+// prov, with Settings › Payments offering cards and bank accounts, a card
+// fee of 3% and 30¢, and parts of $50.00 or more.
 func paying(t *testing.T, w *world, prov payments.Online) *payments.Service {
 	t.Helper()
 	w.rules.v.Payments = settings.Payments{
@@ -36,7 +39,7 @@ func paying(t *testing.T, w *world, prov payments.Online) *payments.Service {
 		PartPayments: true, PartPaymentLeast: 5000,
 	}
 	return payments.New(w.db, w.rules, w.counts, w.receipts,
-		payments.Options{Online: prov, Now: func() time.Time { return w.clock }}, testsupport.Logger())
+		payments.Options{Online: prov, PayPage: payPage, Now: func() time.Time { return w.clock }}, testsupport.Logger())
 }
 
 // tryOf is what was written down for the try with reference ref: the try,

@@ -32,6 +32,7 @@ import (
 	"github.com/billcycle/billcycle/api/metrics"
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/migrations"
+	"github.com/billcycle/billcycle/services/payments/devpay"
 	"github.com/billcycle/billcycle/services/staff"
 	"github.com/billcycle/billcycle/testsupport"
 )
@@ -137,6 +138,7 @@ func TestRouteTable(t *testing.T) {
 		"GET /api/v1/portal/overview",
 		"GET /api/v1/portal/pay",
 		"GET /api/v1/portal/payments",
+		"GET /api/v1/portal/payments/:number",
 		"GET /api/v1/portal/payments/:number/receipt",
 		"GET /api/v1/portal/session",
 		"GET /api/v1/portal/signing-in",
@@ -191,6 +193,8 @@ func TestRouteTable(t *testing.T) {
 		"POST /api/v1/admin/team/:id/temporary-password",
 		"POST /api/v1/links/:token/renewals",
 		"POST /api/v1/portal/account/addresses",
+		"POST /api/v1/portal/payments",
+		"POST /api/v1/portal/payments/:reference/returns",
 		"POST /api/v1/portal/sessions",
 		"POST /api/v1/portal/sign-in-links",
 		"POST /api/v1/portal/signing-in/password/checks",
@@ -226,6 +230,22 @@ func TestRouteTable(t *testing.T) {
 
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("route table changed:\n got: %v\nwant: %v", got, want)
+	}
+}
+
+// The development stand-in's bank is a route of its own, there only when
+// the stand-in takes the payments: a server with any other provider has no
+// such address, which the route table above shows.
+func TestTheStandInsBankIsMountedWithIt(t *testing.T) {
+	log := testsupport.Logger()
+	r := gin.New()
+	api.RegisterAPI(r, api.Deps{Config: config.Load(), Log: log, DevPay: devpay.New(devpay.Options{}, log)})
+	var found bool
+	for _, route := range r.Routes() {
+		found = found || route.Method+" "+route.Path == "POST /api/v1/dev/authentications"
+	}
+	if !found {
+		t.Fatal("no stand-in's bank on a server whose payments the stand-in takes")
 	}
 }
 

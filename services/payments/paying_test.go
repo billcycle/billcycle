@@ -719,3 +719,92 @@ func TestReadingWhatATryBecameFails(t *testing.T) {
 		})
 	}
 }
+
+// The provider is asked for what the try was for, under its reference, and
+// told what to show staff it was for and where a bank's own approval page
+// sends the customer back to: the server's Pay page, told which payment to
+// ask after, or nowhere when the server has no Pay page, and the provider
+// then opens every approval over the page.
+func TestWhatTheProviderIsAsked(t *testing.T) {
+	tests := []struct {
+		name     string
+		page     bool
+		invoices []string
+		says     string
+	}{
+		{"both invoices, back to the Pay page", true, []string{"INV-2026-0406", "INV-2026-0435"},
+			"Invoices INV-2026-0406, INV-2026-0435"},
+		{"one invoice, with no Pay page", false, []string{"INV-2026-0435"}, "Invoice INV-2026-0435"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			harbor, _, _ := harborOwes(t, w)
+			var asked []provider.Request
+			prov := stand()
+			prov.asked = &asked
+			svc := paying(t, w, prov)
+			if !tt.page {
+				svc = payments.New(w.db, w.rules, w.counts, w.receipts, payments.Options{Online: prov},
+					testsupport.Logger())
+			}
+			in := both(cardPays, 0)
+			in.Invoices = tt.invoices
+			out, err := svc.PayOnline(t.Context(), audit.Contact(harbor), harbor, in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			back := ""
+			if tt.page {
+				back = payPage + "?paying=" + out.Try.Reference
+			}
+			want := provider.Request{
+				Reference: out.Try.Reference, Amount: out.Try.Gross(), Currency: "USD", Description: tt.says,
+				ConfirmationToken: card(cardPays), ReturnURL: back,
+			}
+			if len(asked) != 1 || !reflect.DeepEqual(asked[0], want) {
+				t.Fatalf("asked %+v, want %+v", asked, want)
+			}
+		})
+	}
+}
+
+// The page after paying shows a payment the customer made online: what it
+// paid, the sooner due first, and the emails its receipt went in. One staff
+// recorded, another customer's and a number nobody has are not found alike.
+func TestThePageAfterPaying(t *testing.T) {
+	w := newWorld(t)
+	harbor, sooner, later := harborOwes(t, w)
+	svc := paying(t, w, stand())
+	out, err := svc.PayOnline(t.Context(), audit.Contact(harbor), harbor, both(cardPays, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	number := out.Payment.Payment.Number
+	f, err := svc.PortalPayment(t.Context(), harbor, " "+number+" ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Payment.ID != out.Payment.Payment.ID || len(f.Paid) != 2 || f.Paid[0].Invoice.ID != sooner.ID ||
+		f.Paid[1].Invoice.ID != later.ID || len(f.Emails) != 1 || f.Emails[0].ToAddress != harbor.Email {
+		t.Fatalf("found %+v", f)
+	}
+
+	kestrel := w.customer(t, "Kestrel Law", "USD")
+	w.invoice(t, kestrel, "INV-2026-0500", 10000, "2026-12-20")
+	theirs, err := svc.PayOnline(t.Context(), audit.Contact(kestrel), kestrel, payments.OnlineChoice{
+		Choice: payments.Choice{Invoices: []string{"INV-2026-0500"}, Method: models.MethodCard}, Token: card(cardPays),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	byHand := w.record(t, check(harbor, w.invoice(t, harbor, "INV-2026-0450", 5000, "2027-01-10"), 5000))
+	for _, n := range []string{theirs.Payment.Payment.Number, byHand.Payment.Number, "PAY-1999-0001"} {
+		t.Run(n, func(t *testing.T) {
+			_, err := svc.PortalPayment(t.Context(), harbor, n)
+			if e, ok := apierr.As(err); !ok || e.Status != http.StatusNotFound || e.Message != "There is no payment "+n+"." {
+				t.Errorf("got %v, want not found", err)
+			}
+		})
+	}
+}

@@ -17,6 +17,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 
 	"gorm.io/gorm"
@@ -42,10 +43,6 @@ type OnlineChoice struct {
 	// Token is the confirmation token the provider's card field made of the
 	// card: the card itself never reaches BillCycle.
 	Token string
-	// ReturnURL is where a bank's own approval page sends the customer back
-	// to, for the few banks whose approval is a page of theirs rather than a
-	// window over the Pay page.
-	ReturnURL string
 }
 
 // Outcome is what came of a try at paying online: the try as it stands, and
@@ -79,12 +76,25 @@ func (s *Service) PayOnline(ctx context.Context, by audit.Actor, c models.Custom
 	}
 	res, err := s.online.Pay(ctx, provider.Request{
 		Reference: try.Reference, Amount: try.Gross(), Currency: try.Currency, Description: describe(numbers),
-		ConfirmationToken: token, ReturnURL: in.ReturnURL,
+		ConfirmationToken: token, ReturnURL: s.returnTo(try.Reference),
 	})
 	if err != nil {
 		return nil, s.unanswered(ctx, try, err)
 	}
 	return s.land(ctx, by, try.ID, res)
+}
+
+// returnTo is where a bank's own approval page sends the customer back to,
+// for the few banks whose approval is a page of theirs rather than a window
+// over the Pay page: the Pay page, told which payment to ask after. It is
+// the server's to say, never the browser's, so that no request can have a
+// bank send a customer anywhere else. "" when the service was given no Pay
+// page, and the provider then opens every approval over the page.
+func (s *Service) returnTo(reference string) string {
+	if s.payPage == "" {
+		return ""
+	}
+	return s.payPage + "?paying=" + url.QueryEscape(reference)
 }
 
 // Returned is what came of customer c's try with reference, once the

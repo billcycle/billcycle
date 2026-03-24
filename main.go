@@ -414,9 +414,14 @@ func runContext(ctx context.Context) error {
 	// Settings › Payments has its keys, here and on every change to them.
 	// Until a provider is set, the switch answers that payments are
 	// unavailable.
+	//
+	// The stand-in is kept, as well, for the API to answer for a customer's
+	// bank with it: the approval a real bank asks for in a window of its own.
 	online := provider.NewSwitch(cfg.App.BillingProvider, nil)
+	var standIn *devpay.Provider
 	if cfg.App.BillingProvider == config.ProviderDev {
-		online.Set(devpay.New(devpay.Options{}, log))
+		standIn = devpay.New(devpay.Options{}, log)
+		online.Set(standIn)
 	}
 	stripeKeys := connect.New(online, cfg.App.PublicURL, connect.Options{}, log)
 	stripeKeys.Apply(store.Current())
@@ -428,7 +433,7 @@ func runContext(ctx context.Context) error {
 	// and emailed with its links through the outbox.
 	paymentService := payments.New(gdb, store, counterService, payments.Receipts{
 		Documents: documentService, Links: linkService, Outbox: outbox,
-	}, payments.Options{Online: online}, log)
+	}, payments.Options{Online: online, PayPage: cfg.App.PublicURL + "/pay"}, log)
 
 	// An invoice's email and a receipt's carry their PDFs, which the mail
 	// worker, built before the invoices and the payments, asks them to draw
@@ -468,6 +473,7 @@ func runContext(ctx context.Context) error {
 		Portal:    portalService,
 		Search:    searchService,
 		Connect:   stripeKeys,
+		DevPay:    standIn,
 	}
 
 	r := newEngine(cfg, log, reg)

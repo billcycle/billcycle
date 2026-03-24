@@ -89,16 +89,39 @@ func (s *Service) Portal(ctx context.Context, c models.Customer) (*Paying, error
 // came in, as Portal lists them. Any other number is not found, whoever's it
 // is, so that a customer learns nothing of anybody else's payments.
 func (s *Service) PortalReceipt(ctx context.Context, c models.Customer, number string) (*documents.File, error) {
-	var p models.Payment
-	err := s.db.WithContext(ctx).Where("number = ? AND customer_id = ? AND status IN ?",
-		strings.TrimSpace(number), c.ID, collected).Take(&p).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, apierr.NotFound("There is no payment %s.", number)
-	}
+	p, err := theirs(s.db.WithContext(ctx), c, number)
 	if err != nil {
-		return nil, fmt.Errorf("find the payment: %w", err)
+		return nil, err
 	}
 	return s.drawReceipt(ctx, s.db, p)
+}
+
+// PortalPayment is customer c's payment numbered number as the page after
+// paying shows it: what it paid, how, and where its receipt went. Only one
+// they paid online has that page, as only it was made there: one staff
+// recorded is on the portal's Payments page, with its receipt. Any other
+// number is not found, as PortalReceipt's is.
+func (s *Service) PortalPayment(ctx context.Context, c models.Customer, number string) (*Found, error) {
+	p, err := theirs(s.db.WithContext(ctx).Where("provider <> ?", ""), c, number)
+	if err != nil {
+		return nil, err
+	}
+	return s.with(ctx, s.db, p)
+}
+
+// theirs is customer c's payment numbered number whose money came in, found
+// through q, which may narrow it further; not found when there is none.
+func theirs(q *gorm.DB, c models.Customer, number string) (models.Payment, error) {
+	var p models.Payment
+	err := q.Where("number = ? AND customer_id = ? AND status IN ?", strings.TrimSpace(number), c.ID, collected).
+		Take(&p).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return p, apierr.NotFound("There is no payment %s.", number)
+	}
+	if err != nil {
+		return p, fmt.Errorf("find the payment: %w", err)
+	}
+	return p, nil
 }
 
 // invoicesPaid is the numbers of the invoices each of ps paid, by payment, in

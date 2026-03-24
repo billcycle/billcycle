@@ -13,14 +13,20 @@
 
 // Package payments is a signed-in customer's own payments in the portal:
 // every one whose money came in, the latest first, with what they paid this
-// year, and each one's receipt as its PDF.
+// year, and each one's receipt as its PDF; and paying online, through the
+// payment provider, with the page after paying.
 //
 // A payment is the customer's only if it came from them and its money came
 // in; any other number is not found, whoever's it is, so that a customer
-// learns nothing of any payment but their own.
+// learns nothing of any payment but their own. A payment being made has no
+// number yet, and is named by its reference, which only the customer making
+// it was given.
 package payments
 
 import (
+	"slices"
+	"time"
+
 	paysvc "github.com/billcycle/billcycle/services/payments"
 )
 
@@ -84,6 +90,106 @@ func newPaymentsResponse(p *paysvc.Paying) paymentsResponse {
 			Method: x.Payment.Method, Reference: x.Payment.Reference, Amount: x.Payment.Amount, Fee: x.Payment.Fee,
 			Currency: x.Payment.Currency, ByHand: x.Payment.RecordedBy != "", Invoices: x.Invoices,
 		})
+	}
+	return out
+}
+
+// payRequest is a payment made online, as the Pay page sends it: the numbers
+// of the open invoices chosen, what is paid towards them (0 for all they
+// owe), the way it is paid, and the confirmation token the provider's card
+// field made of the card, which never reaches BillCycle itself. What it
+// costs, a fee included, is the server's to work out, and never sent.
+type payRequest struct {
+	Invoices []string `json:"invoices"`
+	Amount   int64    `json:"amount"`
+	Method   string   `json:"method"`
+	Token    string   `json:"token"`
+}
+
+func (r payRequest) choice() paysvc.OnlineChoice {
+	return paysvc.OnlineChoice{
+		Choice: paysvc.Choice{Invoices: r.Invoices, Amount: r.Amount, Method: r.Method},
+		Token:  r.Token,
+	}
+}
+
+// triedResponse is what came of paying online: the payment's reference,
+// which the page asks after it with again; its status, "succeeded" once paid
+// or "processing" while the provider is still working on it; and the number
+// of the payment it became, which opens the page after paying, "" until it
+// has one.
+//
+// A card the bank declined is a 402 payment_failed instead, whose details
+// carry the bank's code (code); and a payment the bank wants the customer to
+// approve a 402 payment_requires_action, whose details carry what the page
+// opens the bank's window with (client_secret). Both carry the reference.
+type triedResponse struct {
+	Reference string `json:"reference"`
+	Status    string `json:"status"`
+	Number    string `json:"number"`
+}
+
+func newTriedResponse(o *paysvc.Outcome) triedResponse {
+	out := triedResponse{Reference: o.Try.Reference, Status: o.Try.Status}
+	if o.Payment != nil {
+		out.Number = o.Payment.Payment.Number
+	}
+	return out
+}
+
+// paidResponse is a payment the customer made online, as the page after
+// paying shows it: its number and its receipt's; its status; when it was
+// made; how, with the card's brand in the provider's word ("visa") and its
+// last four digits; what went to invoices, the fee on top and the terms it
+// was worked out by, a percent and a fixed amount in minor units, for the
+// page to name it as the receipt does; each invoice it paid; and the
+// addresses its receipt was emailed to, the first first, none when it went
+// to no invoice and so had no receipt to send.
+type paidResponse struct {
+	Number     string                `json:"number"`
+	Receipt    string                `json:"receipt"`
+	Status     string                `json:"status"`
+	PaidAt     time.Time             `json:"paid_at"`
+	Method     string                `json:"method"`
+	Card       string                `json:"card"`
+	Last4      string                `json:"last4"`
+	Amount     int64                 `json:"amount"`
+	Fee        int64                 `json:"fee"`
+	FeePercent float64               `json:"fee_percent"`
+	FeeFixed   int64                 `json:"fee_fixed"`
+	Currency   string                `json:"currency"`
+	Invoices   []paidInvoiceResponse `json:"invoices"`
+	ReceiptTo  []string              `json:"receipt_to"`
+}
+
+// paidInvoiceResponse is an invoice a payment paid, and how much of it.
+type paidInvoiceResponse struct {
+	Number string `json:"number"`
+	Title  string `json:"title"`
+	Amount int64  `json:"amount"`
+}
+
+func newPaidResponse(f *paysvc.Found) paidResponse {
+	p := f.Payment
+	out := paidResponse{
+		Number: p.Number, Receipt: p.Receipt(), Status: p.Status, PaidAt: p.CreatedAt, Method: p.Method,
+		Card: p.CardBrand, Last4: p.Last4, Amount: p.Amount, Fee: p.Fee,
+		FeePercent: float64(p.FeeRate) / 1000, FeeFixed: p.FeeFixed, Currency: p.Currency,
+		Invoices: make([]paidInvoiceResponse, 0, len(f.Paid)), ReceiptTo: make([]string, 0, len(f.Emails)),
+	}
+	for _, x := range f.Paid {
+		// Every invoice a payment paid was sent, and so numbered.
+		inv := paidInvoiceResponse{Title: x.Invoice.Title, Amount: x.Amount}
+		if x.Invoice.Number != nil {
+			inv.Number = *x.Invoice.Number
+		}
+		out.Invoices = append(out.Invoices, inv)
+	}
+	// A receipt sent again, to an address it went to before, names it once.
+	for _, e := range f.Emails {
+		if !slices.Contains(out.ReceiptTo, e.ToAddress) {
+			out.ReceiptTo = append(out.ReceiptTo, e.ToAddress)
+		}
 	}
 	return out
 }

@@ -45,6 +45,7 @@ import (
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/payments/connect"
+	"github.com/billcycle/billcycle/services/payments/devpay"
 	"github.com/billcycle/billcycle/services/portal"
 	"github.com/billcycle/billcycle/services/products"
 	"github.com/billcycle/billcycle/services/search"
@@ -76,6 +77,9 @@ type Deps struct {
 	Search    *search.Service
 	// Connect tries Stripe's keys, and puts them in force.
 	Connect *connect.Service
+	// DevPay is the development stand-in for the payment provider, nil but
+	// on a server run with BILLING_PROVIDER=dev.
+	DevPay *devpay.Provider
 }
 
 // RegisterAPI mounts everything that is not the fallback.
@@ -105,6 +109,7 @@ func RegisterAPI(r *gin.Engine, d Deps) {
 		Portal:    d.Portal,
 		Search:    d.Search,
 		Connect:   d.Connect,
+		DevPay:    d.DevPay,
 	})
 }
 

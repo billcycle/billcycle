@@ -68,6 +68,10 @@ type Options struct {
 	// Online is the payment provider customers pay through; nil means none,
 	// and nothing can be paid online.
 	Online Online
+	// PayPage is the portal's Pay page, PUBLIC_URL's /pay, which a bank's
+	// own approval page sends the customer back to; "" means none, and the
+	// provider opens every approval over the page.
+	PayPage string
 }
 
 // Service keeps the payments.
@@ -77,6 +81,7 @@ type Service struct {
 	counters Counters
 	receipts Receipts
 	online   Online
+	payPage  string
 	now      func() time.Time
 	log      *slog.Logger
 }
@@ -88,7 +93,7 @@ func New(gdb *gorm.DB, st Settings, cs Counters, rc Receipts, opts Options, log 
 		now = db.Now
 	}
 	return &Service{
-		db: gdb, settings: st, counters: cs, receipts: rc, online: opts.Online, now: now,
+		db: gdb, settings: st, counters: cs, receipts: rc, online: opts.Online, payPage: opts.PayPage, now: now,
 		log: log.With("component", "payments"),
 	}
 }
