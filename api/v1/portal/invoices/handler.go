@@ -47,7 +47,8 @@ type invoiceResponse struct {
 // paidResponse is a payment towards the invoice as the customer it came from
 // sees it: its number, which opens its receipt, and the receipt's; the day
 // it came in; how it came, with what staff wrote with it, which its receipt
-// prints too; and how much of it went to this invoice. Who recorded it is
+// prints too, or the card it was paid online with, by brand and last four
+// digits; and how much of it went to this invoice. Who recorded it is
 // staff's business.
 type paidResponse struct {
 	Number     string `json:"number"`
@@ -55,6 +56,8 @@ type paidResponse struct {
 	ReceivedOn string `json:"received_on"`
 	Method     string `json:"method"`
 	Reference  string `json:"reference"`
+	Card       string `json:"card"`
+	Last4      string `json:"last4"`
 	Amount     int64  `json:"amount"`
 }
 
@@ -68,7 +71,8 @@ func newInvoiceResponse(p *invsvc.PortalInvoice, today string) invoiceResponse {
 	for _, x := range p.Payments {
 		out.Payments = append(out.Payments, paidResponse{
 			Number: x.Payment.Number, Receipt: x.Payment.Receipt(), ReceivedOn: x.Payment.ReceivedOn,
-			Method: x.Payment.Method, Reference: x.Payment.Reference, Amount: x.Amount,
+			Method: x.Payment.Method, Reference: x.Payment.Reference, Card: x.Payment.CardBrand, Last4: x.Payment.Last4,
+			Amount: x.Amount,
 		})
 	}
 	return out

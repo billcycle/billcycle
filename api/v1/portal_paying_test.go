@@ -349,3 +349,102 @@ func TestPayingOnlineWhenTheDatabaseFails(t *testing.T) {
 	failed(t, a.do(request{method: http.MethodPost, path: "/api/v1/portal/payments/" + tried.Reference + "/returns",
 		cookie: kestrel}))
 }
+
+// cardBody is how a list or a page names a payment paid online: the provider
+// it came through and the card, and on the payment's own page the provider's
+// ID for it and the fee's terms; on an invoice's, the fee on top when it paid
+// that invoice alone.
+type cardBody struct {
+	Number          string  `json:"number"`
+	RecordedBy      string  `json:"recorded_by"`
+	Provider        string  `json:"provider"`
+	Card            string  `json:"card"`
+	Last4           string  `json:"last4"`
+	Fee             int64   `json:"fee"`
+	ProviderPayment string  `json:"provider_payment"`
+	FeePercent      float64 `json:"fee_percent"`
+	FeeFixed        int64   `json:"fee_fixed"`
+}
+
+// A payment made online is named by its card wherever it is listed, in admin
+// and in the portal, and says it came through the provider, not from staff.
+// The invoice's own list adds the card fee to a payment that paid it alone,
+// and none to one that paid others with it: that fee was for them all; its
+// history says the customer paid it.
+func TestACardPaymentIsNamedByItsCard(t *testing.T) {
+	a := standIn(t)
+	sam := billing(t, a)
+	kestrel := a.kestrelSignedIn()
+	alone, first, second := sentDraft(t, a, sam), sentDraft(t, a, sam), sentDraft(t, a, sam)
+	expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/payments", cookie: sam,
+		body: map[string]any{"card_fee": true, "card_fee_percent": 3, "card_fee_fixed": 0}}), http.StatusOK, "")
+
+	pay := func(body map[string]any) string {
+		t.Helper()
+		rec := a.do(request{method: http.MethodPost, path: "/api/v1/portal/payments", cookie: kestrel, body: body})
+		expect(t, rec, http.StatusCreated, "")
+		return decode[triedBody](t, rec).Number
+	}
+	number := pay(paying(alone.Number, cardPays))
+	both := paying(first.Number, cardPays)
+	both["invoices"] = []string{first.Number, second.Number}
+	together := pay(both)
+	fee := payments.CardFee(a.settings.Current().Payments, alone.Balance)
+
+	get := func(cookie *http.Cookie, path string) *httptest.ResponseRecorder {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: path, cookie: cookie})
+		expect(t, rec, http.StatusOK, "")
+		return rec
+	}
+	visa := func(b cardBody) bool { return b.Card == "visa" && b.Last4 == "4242" }
+
+	page := decode[cardBody](t, get(sam, "/api/v1/admin/payments/"+number))
+	if !visa(page) || page.Provider != devpay.Name || page.RecordedBy != "" || page.ProviderPayment == "" ||
+		page.FeePercent != 3 || page.FeeFixed != 0 || page.Fee != fee {
+		t.Errorf("the payment's page: %+v", page)
+	}
+	listed := decode[struct {
+		Items []cardBody `json:"items"`
+	}](t, get(sam, "/api/v1/admin/payments"))
+	if len(listed.Items) != 2 || !visa(listed.Items[0]) || listed.Items[0].Provider != devpay.Name {
+		t.Errorf("the list: %+v", listed.Items)
+	}
+	type payingInvoice struct {
+		Payments []cardBody `json:"payments"`
+		History  []struct {
+			Action string `json:"action"`
+		} `json:"history"`
+	}
+	for _, c := range []struct {
+		name, invoice, payment string
+		fee                    int64
+	}{
+		{"paid alone", alone.Number, number, fee},
+		{"paid with another", first.Number, together, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			inv := decode[payingInvoice](t, get(sam, "/api/v1/admin/invoices/"+c.invoice))
+			if got := inv.Payments; len(got) != 1 || got[0].Number != c.payment || !visa(got[0]) ||
+				got[0].Provider != devpay.Name || got[0].Fee != c.fee {
+				t.Errorf("the invoice's payments: %+v, want %s with a fee of %d", got, c.payment, c.fee)
+			}
+			// Its history says the customer paid it, the latest first.
+			if len(inv.History) == 0 || inv.History[0].Action != payments.ActionPaidOnline {
+				t.Errorf("the invoice's history: %+v", inv.History)
+			}
+			theirs := decode[payingInvoice](t, get(kestrel, "/api/v1/portal/invoices/"+c.invoice)).Payments
+			if len(theirs) != 1 || !visa(theirs[0]) {
+				t.Errorf("the portal's invoice: %+v", theirs)
+			}
+		})
+	}
+	mine := decode[payingInvoice](t, get(kestrel, "/api/v1/portal/payments")).Payments
+	if len(mine) != 2 || !visa(mine[0]) || !visa(mine[1]) {
+		t.Errorf("the portal's payments: %+v", mine)
+	}
+	if hits := a.searched(sam, number).Payments.Items; len(hits) != 1 || hits[0].Card != "visa" ||
+		hits[0].Last4 != "4242" {
+		t.Errorf("searched: %+v", hits)
+	}
+}

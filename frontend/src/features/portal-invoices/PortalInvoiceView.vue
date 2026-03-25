@@ -109,12 +109,12 @@ const facts = computed((): [string, string][] => {
   const one = single.value;
   if (one) {
     return [
-      [t("portalInvoice.paidWith"), payWords.method(one.method, one.reference)],
+      [t("portalInvoice.paidWith"), payWords.how(one)],
       [t("portalInvoice.receipt"), one.receipt],
     ];
   }
   return i.payments.map((p) => [
-    t("portalInvoice.paidOn", { day: calendarDay(p.received_on), how: payWords.method(p.method, p.reference) }),
+    t("portalInvoice.paidOn", { day: calendarDay(p.received_on), how: payWords.how(p) }),
     amount(p.amount, i.currency),
   ]);
 });

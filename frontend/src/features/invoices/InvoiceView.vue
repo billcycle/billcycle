@@ -138,7 +138,7 @@ const dueLine = computed(() => {
     const date = x.paid_on ? calendarDay(x.paid_on) : "";
     const only = x.payments.length === 1 ? x.payments[0]! : null;
     return only
-      ? t("invoices.view.paidLine", { date, how: payWords.method(only.method, only.reference) })
+      ? t("invoices.view.paidLine", { date, how: payWords.how(only) })
       : t("invoices.view.paidLineSeveral", { date, n: x.payments.length }, x.payments.length);
   }
   const date = calendarDay(x.due_on);
@@ -228,7 +228,8 @@ async function refunded(p: Payment): Promise<void> {
   await invoice.load();
 }
 
-// The alert over an invoice paid in full: by the one payment that paid it, how, when, how much and who recorded it, or
+// The alert over an invoice paid in full: by the one payment that paid it, how, when, how much and who recorded it, or,
+// for one paid online, the card fee on top of it, when it was this invoice's alone, and the card it was charged to; or
 // that several did.
 const paidAlert = computed(() => {
   const x = inv.value;
@@ -237,13 +238,27 @@ const paidAlert = computed(() => {
   }
   const date = x.paid_on ? longDay(x.paid_on) : "";
   const only = x.payments.length === 1 ? x.payments[0]! : null;
+  if (only?.provider) {
+    return {
+      keypath: only.fee > 0 ? "invoices.view.paidAlertOnlineFee" : "invoices.view.paidAlertOnline",
+      paid: t("invoices.view.paidOnline"),
+      date,
+      amount: amount(only.amount),
+      fee: amount(only.fee),
+      who: "",
+      card: payWords.how(only),
+      n: 1,
+    };
+  }
   return only
     ? {
         keypath: "invoices.view.paidAlert",
         paid: t("invoices.view.paidBy", { how: payWords.method(only.method, only.reference) }),
         date,
         amount: amount(only.amount),
+        fee: "",
         who: only.recorded_by,
+        card: "",
         n: 1,
       }
     : {
@@ -251,7 +266,9 @@ const paidAlert = computed(() => {
         paid: t("invoices.view.paidWord"),
         date,
         amount: amount(x.total),
+        fee: "",
         who: "",
+        card: "",
         n: x.payments.length,
       };
 });
@@ -356,7 +373,9 @@ function wasVoided(s: Sent): void {
         >
         <template #date>{{ paidAlert.date }}</template>
         <template #amount>{{ paidAlert.amount }}</template>
+        <template #fee>{{ paidAlert.fee }}</template>
         <template #who>{{ paidAlert.who }}</template>
+        <template #card>{{ paidAlert.card }}</template>
         <template #n>{{ paidAlert.n }}</template>
       </I18nT>
     </div>

@@ -61,6 +61,8 @@ type paymentHitBody struct {
 	Amount     int64     `json:"amount"`
 	Method     string    `json:"method"`
 	Reference  string    `json:"reference"`
+	Card       string    `json:"card"`
+	Last4      string    `json:"last4"`
 	ReceivedOn string    `json:"received_on"`
 	Invoices   []string  `json:"invoices"`
 }

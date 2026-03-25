@@ -313,6 +313,8 @@ const refundOf = (more: Partial<ListedRefund> = {}): ListedRefund => ({
   customer: { slug: "pinecrest-montessori", name: "Pinecrest Montessori" },
   method: "check",
   reference: "2210",
+  card: "",
+  last4: "",
   currency: "USD",
   amount: 40500,
   reason: "other",
@@ -387,6 +389,17 @@ describe("Payments' Refunds tab", () => {
     await rows[1]!.get("td:nth-child(4)").trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe("/payments/PAY-2026-0222");
+  });
+
+  it("says a refund of a payment paid online went back to its card", async () => {
+    await open("/payments?show=refunds", viewer, {
+      "GET /admin/payments/refunds": twoRefunds({
+        items: [refundOf({ method: "card", reference: "", card: "visa", last4: "4242" })],
+      }),
+    });
+    const cell = wrapper!.get(".card tbody tr").findAll("td")[3]!;
+    expect(cell.text()).toBe("VISAVisa ••4242");
+    expect(cell.find(".text-body-secondary").exists()).toBe(false);
   });
 
   it("says what went back this year in each currency, and nothing for a reason it has no words for", async () => {

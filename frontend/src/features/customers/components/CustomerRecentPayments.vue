@@ -5,6 +5,7 @@ import { RouterLink } from "vue-router";
 
 import StatusBadge from "@/components/StatusBadge.vue";
 import type { Listed } from "@/features/payments/api";
+import BrandMark from "@/features/payments/components/BrandMark.vue";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import { dayAndYear } from "@/utils/dates";
 
@@ -39,14 +40,14 @@ const words = usePaymentWords();
         :to="{ name: 'admin-payment', params: { number: p.number } }"
         class="list-group-item list-group-item-action d-flex align-items-center gap-3"
       >
-        <span class="bc-brand" aria-hidden="true"><i class="bi" :class="`bi-${words.icon(p.method)}`"></i></span>
+        <BrandMark :way="p" />
         <span class="flex-grow-1 min-w-0">
           <span class="d-block fw-semibold bc-money">{{ words.amount(p.amount, p.currency) }}</span>
           <span class="d-block small text-body-secondary">{{
             t("customers.paymentLine", {
               day: dayAndYear(p.received_on),
               number: p.number,
-              how: t("customers.recordedBy", { who: p.recorded_by }),
+              how: p.provider ? t("customers.paidOnline") : t("customers.recordedBy", { who: p.recorded_by }),
             })
           }}</span>
         </span>

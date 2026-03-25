@@ -409,7 +409,14 @@ type sentResponse struct {
 // paidByResponse is a payment towards an invoice as the invoice's Payments
 // card lists it: its number and status, how it came, the day it came in and
 // who recorded it, and Amount, how much of it went to this invoice, in minor
-// units of the invoice's currency.
+// units of the invoice's currency. One paid online names the provider it
+// came through, which says so in place of who recorded it, and its card by
+// brand and last four digits ("Visa ••4242").
+//
+// Fee is the card fee charged on top, for a payment that paid this invoice
+// alone, which the card adds to its amount ("$950.00 + $28.50 card fee"). One
+// that paid others too charged its fee for all of them together, and no
+// share of it is this invoice's, so it says none here.
 type paidByResponse struct {
 	Number     string `json:"number"`
 	Status     string `json:"status"`
@@ -417,7 +424,11 @@ type paidByResponse struct {
 	Reference  string `json:"reference"`
 	ReceivedOn string `json:"received_on"`
 	RecordedBy string `json:"recorded_by"`
+	Provider   string `json:"provider"`
+	Card       string `json:"card"`
+	Last4      string `json:"last4"`
 	Amount     int64  `json:"amount"`
+	Fee        int64  `json:"fee"`
 }
 
 // historyResponse is one thing that happened to an invoice, as its History
@@ -448,10 +459,15 @@ func newSentResponse(s *invsvc.Sent, today string) sentResponse {
 		History: make([]historyResponse, 0, len(s.History)),
 	}
 	for _, p := range s.Payments {
-		out.Payments = append(out.Payments, paidByResponse{
+		paid := paidByResponse{
 			Number: p.Payment.Number, Status: p.Payment.Status, Method: p.Payment.Method, Reference: p.Payment.Reference,
-			ReceivedOn: p.Payment.ReceivedOn, RecordedBy: p.Payment.RecordedBy, Amount: p.Amount,
-		})
+			ReceivedOn: p.Payment.ReceivedOn, RecordedBy: p.Payment.RecordedBy, Provider: p.Payment.Provider,
+			Card: p.Payment.CardBrand, Last4: p.Payment.Last4, Amount: p.Amount,
+		}
+		if p.Amount == p.Payment.Amount {
+			paid.Fee = p.Payment.Fee
+		}
+		out.Payments = append(out.Payments, paid)
 	}
 	for _, a := range s.History {
 		// The details are written as a JSON object (services/audit), and

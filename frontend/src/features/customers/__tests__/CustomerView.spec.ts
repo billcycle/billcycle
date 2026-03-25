@@ -8,7 +8,7 @@ import { json, sam } from "@/__tests__/staff";
 import { app } from "@/content/app";
 import CustomerView from "@/features/customers/CustomerView.vue";
 import { invoicePage, listedDraft } from "@/features/invoices/__tests__/invoices";
-import { listedCheck, paymentPage } from "@/features/payments/__tests__/payments";
+import { listedCheck, listedOnline, paymentPage } from "@/features/payments/__tests__/payments";
 import type { Listed } from "@/features/payments/api";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useTitleStore } from "@/stores/title";
@@ -547,6 +547,16 @@ describe("a customer's payments", () => {
       ],
     ]);
     expect(wrapper!.findAll(".bc-tabs a")[2]!.text()).toBe("Payments 2");
+  });
+
+  it("marks a payment made online by its card, and says it was paid online", async () => {
+    await open("/customers/harbor-pine-dental", admin, {
+      [`GET ${LATEST}`]: paymentPage([listedOnline], { limit: 3 }),
+      [`GET ${PAYMENTS}`]: theirs,
+    });
+    const row = wrapper!.get(".col-xl-8").findAll(".card").at(-1)!.get(".list-group-item");
+    expect(row.get(".bc-brand").text()).toBe("VISA");
+    expect(row.get(".small").text()).toBe("Dec 1, 2026 · PAY-2026-0398 · paid online");
   });
 
   it("leaves the latest out while there are none, and says when they could not be read", async () => {

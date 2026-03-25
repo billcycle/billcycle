@@ -45,6 +45,8 @@ const paidBy = (n: number, day: string, method: string, reference: string, amoun
   received_on: day,
   method,
   reference,
+  card: "",
+  last4: "",
   amount,
 });
 
@@ -233,6 +235,13 @@ describe("an invoice in the portal", () => {
       wrapper!.unmount();
     }
     wrapper = null;
+  });
+
+  it("says the card a payment made online paid it with", async () => {
+    await open({
+      [`GET ${INVOICE}`]: paidInFull({ ...paidBy(412, "2026-12-06", "card", "", 103869), card: "visa", last4: "4242" }),
+    });
+    expect(facts()[0]).toEqual(["Paid with", "Visa ••4242"]);
   });
 
   it("lists each payment that paid it, when several did, with how much of each went here", async () => {

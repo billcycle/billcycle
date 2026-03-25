@@ -9,6 +9,7 @@ import {
   dayHeading,
   dayInFull,
   daysApart,
+  dayYearAndTime,
   fromToday,
   fullDay,
   localDay,
@@ -80,6 +81,11 @@ describe("times as the pages write them", () => {
   it("write a moment out as a receipt says when something was paid, in the browser's zone", () => {
     expect(longDayAndTime(at(2026, 12, 6, 10, 21))).toBe("December 6, 2026, 10:21 AM");
     expect(longDayAndTime(at(2027, 1, 2, 16, 5))).toBe("January 2, 2027, 4:05 PM");
+  });
+
+  it("say when a record's moment was, with its year and time, as its details do", () => {
+    expect(dayYearAndTime(at(2026, 12, 6, 10, 21))).toBe("Dec 6, 2026, 10:21 AM");
+    expect(dayYearAndTime(at(2027, 1, 2, 16, 5))).toBe("Jan 2, 2027, 4:05 PM");
   });
 
   it("write a day the server sends as a date alone out in full, with its year", () => {

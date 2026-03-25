@@ -41,8 +41,9 @@ export interface InvoiceHit {
 }
 
 // PaymentHit is a payment as the box shows one (paymentHit): its number and where it stands, who it came from, what it
-// came to in its currency's minor units, how it came (the method, and a check's number or a bank's reference), the day
-// it came in, and the numbers of the invoices it paid, in the order it paid them.
+// came to in its currency's minor units, how it came (the method, and a check's number or a bank's reference, or the
+// card it was paid online with, by brand and last four digits), the day it came in, and the numbers of the invoices it
+// paid, in the order it paid them.
 export interface PaymentHit {
   number: string;
   status: PaymentStatus;
@@ -51,6 +52,8 @@ export interface PaymentHit {
   amount: number;
   method: string;
   reference: string;
+  card: string;
+  last4: string;
   received_on: string;
   invoices: string[];
 }

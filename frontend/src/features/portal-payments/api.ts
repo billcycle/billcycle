@@ -10,15 +10,18 @@ export interface PaidSum {
 }
 
 // TheirPayment is a payment as the customer it came from sees it (paymentResponse): its number, which opens its
-// receipt, and the receipt's; the day it came in, as YYYY-MM-DD; how it came, with what staff wrote with it; what went
-// to invoices and the processing fee on top, in minor units of its currency; whether staff recorded it (a check, a
-// transfer, cash) rather than the customer paying online; and the numbers of the invoices it paid.
+// receipt, and the receipt's; the day it came in, as YYYY-MM-DD; how it came, with what staff wrote with it, or the
+// card it was paid online with, by brand and last four digits; what went to invoices and the processing fee on top, in
+// minor units of its currency; whether staff recorded it (a check, a transfer, cash) rather than the customer paying
+// online; and the numbers of the invoices it paid.
 export interface TheirPayment {
   number: string;
   receipt: string;
   received_on: string;
   method: string;
   reference: string;
+  card: string;
+  last4: string;
   amount: number;
   fee: number;
   currency: string;

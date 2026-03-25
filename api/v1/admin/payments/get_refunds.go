@@ -33,8 +33,8 @@ func (h *Handler) getRefunds(c *gin.Context) {
 		r := &page.Items[i]
 		items = append(items, listedRefundResponse{
 			Payment: r.Payment.Number, Customer: customerResponse{Slug: r.Customer.Slug, Name: r.Customer.Name},
-			Method: r.Payment.Method, Reference: r.Payment.Reference, Currency: r.Payment.Currency,
-			Amount: r.Refund.Amount, Reason: r.Refund.Reason, Note: r.Refund.Note,
+			Method: r.Payment.Method, Reference: r.Payment.Reference, Card: r.Payment.CardBrand, Last4: r.Payment.Last4,
+			Currency: r.Payment.Currency, Amount: r.Refund.Amount, Reason: r.Refund.Reason, Note: r.Refund.Note,
 			RefundedOn: r.Refund.RefundedOn, RefundedBy: r.Refund.RefundedBy,
 		})
 	}

@@ -1060,11 +1060,12 @@ export const en = {
     invoicesYear: "{n} invoices this year | {n} invoice this year | {n} invoices this year",
     noInvoices: "No invoices yet",
     noInvoicesMore: "Invoices written to {name} are listed here, drafts and sent alike.",
-    // The Overview's latest payments: "Dec 1, 2026 · PAY-2026-0398 · recorded by Sam Ortiz".
+    // The Overview's latest payments: "Dec 1, 2026 · PAY-2026-0398 · recorded by Sam Ortiz", or "· paid online".
     recentPayments: "Recent payments",
     allPayments: "All payments",
     paymentLine: "{day} · {number} · {how}",
     recordedBy: "recorded by {who}",
+    paidOnline: "paid online",
     // The Payments tab: "$11,400.00 paid this year" and "12 payments" over every payment from them, the latest first.
     paidThisYear: "{amount} paid this year",
     paymentsYear: "No payments this year | {n} payment this year | {n} payments this year",
@@ -1161,9 +1162,11 @@ export const en = {
         viewed: "{who} viewed the portal as the customer",
       },
       // A payment, by its number, what it came to and how it came: "Sam Ortiz recorded payment PAY-2026-0414,
-      // $1,156.25 by Check 3134"; and money given back from one: "Sam Ortiz refunded $50.00 of payment PAY-2026-0414".
+      // $1,156.25 by Check 3134", or "Dana Whitlock made payment PAY-2026-0415 online, $950.00 by Visa ••4242"; and
+      // money given back from one: "Sam Ortiz refunded $50.00 of payment PAY-2026-0414".
       payments: {
         recorded: "{who} recorded payment {number}, {amount} by {how}",
+        paid_online: "{who} made payment {number} online, {amount} by {how}",
         refunded: "{who} refunded {amount} of payment {number}",
       },
       // An action these words do not know yet, by its name.
@@ -1689,9 +1692,14 @@ export const en = {
       paidInFull: "Paid in full",
       paidLine: "Paid {date} by {how}",
       paidLineSeveral: "Paid {date}, by {n} payments",
-      // Over an invoice paid in full: "Paid by Check 3134 on December 6, 2026: $2,337.30, recorded by Sam Ortiz."
+      // Over an invoice paid in full: "Paid by Check 3134 on December 6, 2026: $2,337.30, recorded by Sam Ortiz."; or,
+      // paid online, "Paid online on December 11, 2026: $950.00 and a $28.50 card fee, to Visa ••4242.", the fee said
+      // only when the payment paid this invoice alone.
       paidAlert: "{paid} on {date}: {amount}, recorded by {who}.",
       paidBy: "Paid by {how}",
+      paidOnline: "Paid online",
+      paidAlertOnline: "{paid} on {date}: {amount}, to {card}.",
+      paidAlertOnlineFee: "{paid} on {date}: {amount} and a {fee} card fee, to {card}.",
       paidAlertSeveral: "{paid} on {date}, by {n} payments.",
       paidWord: "Paid in full",
       // Under a part-paid invoice's figure, what payments have paid of it: "$500.00 of $2,337.30 paid".
@@ -1700,12 +1708,16 @@ export const en = {
       downloadReceipt: "Download receipt",
       refund: "Refund",
       record: "Record a payment",
-      // The payments towards it, each with what went to it, the day it came in, how and who recorded it.
+      // The payments towards it, each with what went to it, the day it came in, how and who recorded it, or that it was
+      // paid online: "Dec 11, 2026 · Visa ••4242 · paid online", under "$950.00 + $28.50 card fee" when it paid this
+      // invoice alone.
       payments: "Payments",
       noPayments: "No payments yet.",
       noPaymentsRecord: "No payments yet. {record}, or send a reminder.",
       recordOne: "Record one",
       paymentLine: "{date} · {how} · recorded by {who}",
+      paymentLineOnline: "{date} · {how} · paid online",
+      plusFee: "{amount} + {fee} card fee",
     },
     // What happened to an invoice, as its History card says it, the latest first.
     history: {
@@ -1826,6 +1838,7 @@ export const en = {
     fee: "Fee",
     status: "Status",
     recordedBy: "Recorded by {who}",
+    paidOnline: "Paid online",
     nothing: "—",
     // A payment's receipt, as a customer's list links it, its number heard after the word.
     receipt: "Receipt",
@@ -1868,14 +1881,19 @@ export const en = {
     toWhom: "{first} | {first} and {n} other | {first} and {n} others",
     // One payment, on its own page.
     view: {
-      // Under the number: "Kestrel Law · December 6, 2026 · Recorded by Sam Ortiz".
+      // Under the number: "Kestrel Law · December 6, 2026 · Recorded by Sam Ortiz", or "· Paid online".
       sub: "{customer} · {date} · {how}",
+      paidOnline: "Paid online",
       more: "More",
       receipt: "Receipt",
       money: "The money",
+      // Over the figure of a payment paid online: "Charged to Visa ••4242".
+      chargedTo: "Charged to {card}",
       towardInvoices: "Toward invoices",
       fees: "Fees",
       noFees: "None",
+      // The card fee on top, named by its terms as they were when it was paid: "Card processing fee, 3%".
+      cardFee: "Card processing fee, {terms}",
       // What the business keeps of it, by its name: "Fjord Works keeps".
       keeps: "{business} keeps",
       keepsUnnamed: "Kept",
@@ -1902,9 +1920,19 @@ export const en = {
       when: "When",
       how: "How",
       reference: "Reference",
+      // The payment provider's own ID for a payment paid online, by the provider's name, with Copy.
+      providers: {
+        stripe: "Stripe",
+        dev: "Stand-in",
+      },
+      copy: "Copy",
       trail: "Its trail",
       // What happened to it, the latest first: "Sam Ortiz recorded Check 3134 for INV-2026-0401 and INV-2026-0402".
       recorded: "{who} recorded {how} for {invoices}",
+      // One paid online: "Dana Whitlock paid INV-2026-0401 with Visa ••4242 in the portal", or what was paid, when none
+      // of it went to an invoice.
+      paidOnlineEntry: "{who} paid {invoices} with {card} in the portal",
+      paidOnlineNothing: "{who} paid {amount} with {card} in the portal",
       // A refund in its trail: "Sam Ortiz refunded $405.00: Booking widget dropped from the project".
       refundedEntry: "{who} refunded {amount}: {why}",
       // Where its receipt went, beside the receipt's number: "RCT-2026-0398, emailed to office@harborpine.example and

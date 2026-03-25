@@ -14,22 +14,30 @@ export interface CustomerRef {
 export const methods = ["check", "transfer", "cash", "other"] as const;
 export type Method = (typeof methods)[number];
 
+// The ways a payment made online comes (models.MethodCard, models.MethodBankAccount).
+export type OnlineMethod = "card" | "bank_account";
+
 // PaymentStatus is where a payment stands (models.Payment*): one recorded by hand has succeeded; the rest come with
 // payments through a provider and refunds.
 export type PaymentStatus = "pending" | "succeeded" | "failed" | "refunded" | "part_refunded";
 
 // Listed is a payment as the list shows it (listedResponse): its number, its receipt's, which shares it, and its status,
 // who it came from, the day it came in (the business's, as 2026-12-31), how it came and what staff wrote with it, who
-// recorded it, and what it paid towards invoices and the processing fee on top, in minor units of its currency.
+// recorded it, and what it paid towards invoices and the processing fee on top, in minor units of its currency. One
+// paid online names the payment provider it came through, and its card by brand and last four digits ("visa", "4242");
+// all three are "" for one recorded by hand.
 export interface Listed {
   number: string;
   receipt: string;
   status: PaymentStatus;
   customer: CustomerRef;
   received_on: string;
-  method: Method;
+  method: Method | OnlineMethod;
   reference: string;
   recorded_by: string;
+  provider: string;
+  card: string;
+  last4: string;
   currency: string;
   amount: number;
   fee: number;
@@ -58,13 +66,15 @@ export interface PaymentPage {
 }
 
 // ListedRefund is a refund as Payments' Refunds tab lists it (listedRefundResponse): the number of the payment it was
-// of, whose it was, how that payment came, how much went back in the payment's currency, why, with what staff wrote,
-// the day it went back (the business's, as 2026-12-31) and who gave it back.
+// of, whose it was, how that payment came (by its card, for one paid online), how much went back in the payment's
+// currency, why, with what staff wrote, the day it went back (the business's, as 2026-12-31) and who gave it back.
 export interface ListedRefund {
   payment: string;
   customer: CustomerRef;
   method: string;
   reference: string;
+  card: string;
+  last4: string;
   currency: string;
   amount: number;
   reason: RefundReason;
@@ -147,8 +157,13 @@ export interface Refund {
 
 // Payment is a payment as its page shows it (paymentResponse): as the list has it, with when it was recorded, what it
 // paid, what went back of it, the first first, and how much more can (refundable, nothing for a payment none of whose
-// money can go back), its trail, the latest first, and the emails that carried its receipt, the first first.
+// money can go back), its trail, the latest first, and the emails that carried its receipt, the first first. One paid
+// online has the provider's own ID for it, and the terms of the card fee it was charged, as they were then: a percent,
+// and a fixed part in minor units.
 export interface Payment extends Listed {
+  provider_payment: string;
+  fee_percent: number;
+  fee_fixed: number;
   created_at: string;
   paid: Paid[];
   refunds: Refund[];

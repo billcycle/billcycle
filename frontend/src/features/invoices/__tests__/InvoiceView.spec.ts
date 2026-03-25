@@ -126,9 +126,15 @@ const payment: Payment = {
   method: "check",
   reference: "3134",
   recorded_by: "Sam Ortiz",
+  provider: "",
+  card: "",
+  last4: "",
   currency: "USD",
   amount: 50000,
   fee: 0,
+  provider_payment: "",
+  fee_percent: 0,
+  fee_fixed: 0,
   created_at: "2026-12-08T17:00:00Z",
   paid: [{ number: "INV-2026-0004", title: "Website care, December", amount: 50000 }],
   refunds: [],
@@ -745,6 +751,44 @@ describe("payments towards an invoice", () => {
     await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: { ...paidInFull, paid_on: "" } }, recorder);
     expect(summary().get("p").text()).toBe("Paid  by Check 3134");
     expect(wrapper!.get(".alert-success").text()).toBe("Paid by Check 3134 on : $1,038.69, recorded by Sam Ortiz.");
+  });
+
+  it("says a payment made online paid it, by its card, with the card fee when that was this invoice's alone", async () => {
+    const card = { method: "card", reference: "", card: "visa", last4: "4242" };
+    const online = paidBy({ ...card, recorded_by: "", provider: "stripe", fee: 3116 });
+    const paidOnline = {
+      ...recordedEntry([{ number: "INV-2026-0004", amount: 103869 }], card),
+      actor_kind: "customer",
+      actor_name: "Dana Whitlock",
+      action: "payments.paid_online",
+    };
+    await open(
+      "/invoices/INV-2026-0004",
+      { [`GET ${INVOICE}`]: { ...paidInFull, payments: [online], history: [paidOnline, ...due.history] } },
+      recorder,
+    );
+    const alert = wrapper!.get(".alert-success");
+    expect(alert.text()).toBe("Paid online on December 8, 2026: $1,038.69 and a $31.16 card fee, to Visa ••4242.");
+    expect(alert.get("b").text()).toBe("Paid online");
+    expect(summary().get("p").text()).toBe("Paid Dec 8 by Visa ••4242");
+    // The Payments card adds the fee to what went to the invoice, marks the card by its brand, and says it was paid
+    // online rather than who recorded it; History says it by the card too.
+    const item = paymentsCard().get("li");
+    expect(item.get("a").text()).toBe("$1,038.69 + $31.16 card fee · PAY-2026-0001");
+    expect(item.get(".bc-brand").text()).toBe("VISA");
+    expect(item.get(".small").text()).toBe("Dec 8, 2026 · Visa ••4242 · paid online");
+    expect(history()[0]).toBe("Paid $1,038.69 by Visa ••4242 | Today, 12:00 PM");
+    expect(wrapper!.get(".bc-tl li").classes()).toEqual(["ok"]);
+
+    // One that paid others with it had its fee for them all, which none of here is.
+    wrapper!.unmount();
+    await open(
+      "/invoices/INV-2026-0004",
+      { [`GET ${INVOICE}`]: { ...paidInFull, payments: [{ ...online, fee: 0 }] } },
+      recorder,
+    );
+    expect(wrapper!.get(".alert-success").text()).toBe("Paid online on December 8, 2026: $1,038.69, to Visa ••4242.");
+    expect(paymentsCard().get("li a").text()).toBe("$1,038.69 · PAY-2026-0001");
   });
 
   it("owes what payments have left of it, badged Part paid until it is late, and is voided no more", async () => {

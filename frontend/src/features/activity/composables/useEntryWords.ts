@@ -42,11 +42,11 @@ const TEAM = new Set([
 ]);
 
 // The colour of an entry's dot where entries are a timeline (a customer's Activity card, the home page's): green for
-// one that adds, brings back or turns on, or a payment recorded; amber for one that takes away, turns off or calls off
-// a send, money given back, somebody seeing a customer's portal who is not the customer, or a reminder after the due
-// date; blue for a
-// sign-in, an invoice sent or scheduled to be, or a way into the portal sent to the contact; and red for an invoice
-// voided, which cannot be undone, or a send that could not be made. Anything else has no colour.
+// one that adds, brings back or turns on, or a payment recorded or made online; amber for one that takes away, turns
+// off or calls off a send, money given back, somebody seeing a customer's portal who is not the customer, or a
+// reminder after the due date; blue for a sign-in, an invoice sent or scheduled to be, or a way into the portal sent
+// to the contact; and red for an invoice voided, which cannot be undone, or a send that could not be made. Anything
+// else has no colour.
 const TONES: Record<string, string> = {
   "customers.added": "ok",
   "customers.restored": "ok",
@@ -66,6 +66,7 @@ const TONES: Record<string, string> = {
   "invoices.unscheduled": "warn",
   "invoices.not_sent": "danger",
   "payments.recorded": "ok",
+  "payments.paid_online": "ok",
   "payments.refunded": "warn",
   "portal.invited": "accent",
   "portal.link_sent": "accent",
@@ -355,13 +356,19 @@ export function useEntryWords() {
           parts.push(t("activity.detail.sent", { to: text(d.email) }));
         }
         break;
-      // What a payment came to and how it came, and the invoices it paid.
-      case "payments.recorded": {
+      // What a payment came to and how it came, by its card for one paid online, and the invoices it paid.
+      case "payments.recorded":
+      case "payments.paid_online": {
         if (whole(d.amount) && /^[A-Z]{3}$/.test(text(d.currency))) {
           parts.push(
             t("activity.detail.paidBy", {
               amount: money(d.amount, text(d.currency), locale.value),
-              how: payment.method(text(d.method), text(d.reference)),
+              how: payment.how({
+                method: text(d.method),
+                reference: text(d.reference),
+                card: text(d.card),
+                last4: text(d.last4),
+              }),
             }),
           );
         }

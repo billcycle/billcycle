@@ -6,7 +6,7 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import type { Listed } from "@/features/payments/api";
 import PaymentTable from "@/features/payments/components/PaymentTable.vue";
 
-import { listedCheck, listedTransfer } from "./payments";
+import { listedCheck, listedOnline, listedTransfer } from "./payments";
 
 // The days are said as this year's, which leaves the year out, on the tests' today.
 beforeEach(() => vi.setSystemTime(new Date(2026, 11, 8, 12, 0)));
@@ -82,6 +82,22 @@ describe("a list of payments", () => {
     // No fee is a muted dash rather than nothing at all.
     expect(wrapper!.findAll("tbody tr")[0]!.findAll("td")[5]!.get("span").classes()).toContain("text-body-secondary");
     expect(wrapper!.findAll("tbody .bc-badge").map((b) => b.attributes("data-tone"))).toEqual(["ok", "ok"]);
+  });
+
+  it("says a payment was paid online, and names it by its card, its mark beside it", async () => {
+    await open([listedOnline]);
+    expect(cells(0)).toEqual([
+      "PAY-2026-0398Paid onlineHarbor & Pine Dental",
+      "HPHarbor & Pine Dental",
+      "Dec 1",
+      "VISAVisa ••4242",
+      "$950.00",
+      "$28.50",
+      "Succeeded",
+    ]);
+    wrapper!.unmount();
+    await open([listedOnline], "", false);
+    expect(cells(0)[0]).toBe("PAY-2026-0398Dec 1 · Paid online");
   });
 
   it("says a processing fee in the payment's currency, and badges each status as it stands", async () => {

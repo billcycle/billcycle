@@ -9,6 +9,7 @@ import PageHead from "@/components/PageHead.vue";
 import PortalInvoiceTable from "@/components/PortalInvoiceTable.vue";
 import StepsChart from "@/components/StepsChart.vue";
 import { useLoad } from "@/composables/useLoad";
+import BrandMark from "@/features/payments/components/BrandMark.vue";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import { getPayments, receiptPDF } from "@/features/portal-payments/api";
 import { useBusinessStore } from "@/stores/business";
@@ -123,16 +124,14 @@ const outlook = computed(() => {
             </div>
             <ul class="list-group list-group-flush">
               <li v-for="p in recent" :key="p.number" class="list-group-item d-flex align-items-center gap-3">
-                <span class="bc-brand" aria-hidden="true"
-                  ><i class="bi" :class="`bi-${words.icon(p.method)}`"></i
-                ></span>
+                <BrandMark :way="p" />
                 <div class="flex-grow-1 min-w-0">
                   <div class="fw-semibold bc-money">{{ words.amount(p.amount + p.fee, p.currency) }}</div>
                   <div class="small text-body-secondary">
                     {{
                       t("portalHome.paidHow", {
                         day: dayAndYear(p.received_on),
-                        how: words.method(p.method, p.reference),
+                        how: words.how(p),
                       })
                     }}
                   </div>

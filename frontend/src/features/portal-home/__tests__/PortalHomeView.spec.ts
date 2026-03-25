@@ -169,6 +169,8 @@ const paidBy = (number: string, received_on: string, method: string, reference: 
   received_on,
   method,
   reference,
+  card: "",
+  last4: "",
   amount: 95000,
   fee,
   currency: "USD",
@@ -181,7 +183,7 @@ const paying: Paying = {
   payments: [
     paidBy("PAY-2026-0412", "2026-12-03", "check", "2901"),
     paidBy("PAY-2026-0398", "2026-11-14", "transfer", ""),
-    paidBy("PAY-2026-0357", "2026-11-01", "other", "Visa ••4242", 2850),
+    { ...paidBy("PAY-2026-0357", "2026-11-01", "card", "", 2850), card: "visa", last4: "4242" },
     paidBy("PAY-2026-0316", "2026-10-01", "cash", ""),
   ],
 };
@@ -205,7 +207,7 @@ describe("the overview's Recent payments", () => {
       card
         .findAll(".list-group-item")
         .map((li) => [
-          li.get(".bc-brand .bi").classes().at(-1),
+          li.find(".bc-brand .bi").exists() ? li.get(".bc-brand .bi").classes().at(-1) : li.get(".bc-brand").text(),
           li.get(".fw-semibold").text(),
           li.get(".small.text-body-secondary").text(),
           li.get("a").text(),
@@ -227,7 +229,8 @@ describe("the overview's Recent payments", () => {
         "/api/v1/portal/payments/PAY-2026-0398/receipt?download=1",
       ],
       [
-        "bi-three-dots",
+        // Paid online, it is marked and named by its card.
+        "VISA",
         "$978.50",
         "Nov 1, 2026 · Visa ••4242",
         "Receipt RCT-2026-0357",

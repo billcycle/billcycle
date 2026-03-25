@@ -317,7 +317,7 @@ const listed = (numbers: string[]) => new Intl.ListFormat(locale.value, { type: 
 // How a payment came, as its list says it, and its reference beside that when the words do not name it already (a bank
 // transfer's), since what was typed may be found in it.
 function paymentHow(p: PaymentHit): string[] {
-  const how = payWords.method(p.method, p.reference);
+  const how = payWords.how(p);
   return p.reference && !how.includes(p.reference) ? [how, p.reference] : [how];
 }
 

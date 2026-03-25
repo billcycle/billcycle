@@ -347,7 +347,11 @@ export function paidBy(more: Partial<PaidBy> = {}): PaidBy {
     reference: "3134",
     received_on: "2026-12-08",
     recorded_by: "Sam Ortiz",
+    provider: "",
+    card: "",
+    last4: "",
     amount: draft.total,
+    fee: 0,
     ...more,
   };
 }

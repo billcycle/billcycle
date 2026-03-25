@@ -78,6 +78,28 @@ describe("a payment's facts in words", () => {
     expect(w.method("barter", "4242")).toBe("barter");
   });
 
+  it("say how a payment came by its card when it was paid online with one, and any other way as a list names it", () => {
+    const w = words();
+    expect(w.how({ method: "card", reference: "", card: "visa", last4: "4242" })).toBe("Visa ••4242");
+    expect(w.how({ method: "card", reference: "", card: "", last4: "4242" })).toBe("Card ••4242");
+    expect(w.how({ method: "card", reference: "" })).toBe("Card");
+    // A card is said only of a payment that came by one.
+    expect(w.how({ method: "check", reference: "3134", card: "visa", last4: "4242" })).toBe("Check 3134");
+    expect(w.how({ method: "check", reference: "3134" })).toBe("Check 3134");
+  });
+
+  it("mark a card by its brand's short word, one of another brand as a card, and any other way by its icon", () => {
+    const w = words();
+    expect(w.mark({ method: "card", reference: "", card: "amex", last4: "0005" })).toEqual({ text: "AMEX" });
+    expect(w.mark({ method: "card", reference: "", card: "discover", last4: "1117" })).toEqual({ text: "DISC" });
+    expect(w.mark({ method: "card", reference: "", card: "jcb", last4: "0505" })).toEqual({ text: "CARD" });
+    expect(w.mark({ method: "card", reference: "", last4: "0505" })).toEqual({ text: "CARD" });
+    expect(w.mark({ method: "card", reference: "" })).toEqual({ icon: "credit-card" });
+    expect(w.mark({ method: "transfer", reference: "", card: "visa", last4: "4242" })).toEqual({
+      icon: "arrow-left-right",
+    });
+  });
+
   it("give each way its mark, and a way they do not know the mark of money", () => {
     const w = words();
     expect(w.icon("check")).toBe("envelope-paper");

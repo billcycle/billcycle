@@ -324,7 +324,9 @@ export interface Sent {
 
 // PaidBy is a payment towards an invoice as its Payments card lists it (paidByResponse), the first first: its number
 // and status, how it came, the day it came in where the business is and who recorded it, and amount, how much of it
-// went to this invoice, in minor units of the invoice's currency.
+// went to this invoice, in minor units of the invoice's currency. One paid online names the provider it came through
+// and its card, by brand and last four digits; fee is the card fee on top of one that paid this invoice alone, and 0
+// for one that paid others with it, whose fee was for them all.
 export interface PaidBy {
   number: string;
   status: string;
@@ -332,7 +334,11 @@ export interface PaidBy {
   reference: string;
   received_on: string;
   recorded_by: string;
+  provider: string;
+  card: string;
+  last4: string;
   amount: number;
+  fee: number;
 }
 
 // Voiding is the void window as it is sent (voidRequest): why, kept with the invoice, and its number typed to be sure.

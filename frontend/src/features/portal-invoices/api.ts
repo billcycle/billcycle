@@ -6,14 +6,17 @@ import { apiURL, call } from "@/api/http";
 import type { Opened } from "@/features/links/api";
 
 // PaidToward is a payment towards an invoice as the customer it came from sees it (paidResponse): its number, which
-// opens its receipt, and the receipt's; the day it came in, as YYYY-MM-DD; how it came, with what staff wrote with it;
-// and how much of it went to the invoice, in minor units of the invoice's currency.
+// opens its receipt, and the receipt's; the day it came in, as YYYY-MM-DD; how it came, with what staff wrote with it,
+// or the card it was paid online with, by brand and last four digits; and how much of it went to the invoice, in minor
+// units of the invoice's currency.
 export interface PaidToward {
   number: string;
   receipt: string;
   received_on: string;
   method: string;
   reference: string;
+  card: string;
+  last4: string;
   amount: number;
 }
 

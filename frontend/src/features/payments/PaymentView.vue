@@ -25,7 +25,8 @@ import { receipted } from "@/features/payments/receipt";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useBusinessStore } from "@/stores/business";
 import { useToastsStore } from "@/stores/toasts";
-import { calendarDay, dayAndTime, dayAndYear, longDay } from "@/utils/dates";
+import { calendarDay, dayAndTime, dayAndYear, dayYearAndTime, longDay } from "@/utils/dates";
+import { feeTerms } from "@/utils/fees";
 import { startSentence } from "@/utils/words";
 
 // One payment, at /payments/{number}, as the drawing's: its number and where it stands, who it came from, the day and
@@ -41,10 +42,15 @@ import { startSentence } from "@/utils/words";
 // PDF from the head's Receipt and from its number in the details, once its money has come in. The details say where
 // the receipt was emailed, as the drawing says it ("emailed to … and 2 others"), or that it is on its way while an email
 // waits to go; an email that failed, which nobody has dealt with, is said in its place, with Fix it, which opens it on
-// Emails. Once emailed, the trail says so, at the time it went. The provider's own fee and reference join with payments
-// through a provider. A number nobody has is the not-found page, at the address asked for. A payment read is one opened
-// lately, for the search box to list.
-const { t, locale } = useI18n();
+// Emails. Once emailed, the trail says so, at the time it went. A number nobody has is the not-found page, at the address
+// asked for. A payment read is one opened lately, for the search box to list.
+//
+// A payment paid online came through a payment provider, which charged a card: the head says it was paid online; the
+// money says what card it was charged to, and the card fee on top, named by its terms as they were when it was paid,
+// which the business keeps with the rest; the details give the moment it was paid and the provider's own ID for it,
+// with Copy; and the trail says who paid which invoices with the card. What the provider kept of it joins with its
+// payment events.
+const { t, te, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const words = usePaymentWords();
@@ -87,8 +93,53 @@ watch(
 usePageTitle(() => p.value?.number ?? "");
 
 const amount = (minor: number): string => words.amount(minor, p.value?.currency ?? "USD");
-const how = computed(() => (p.value ? t("payments.recordedBy", { who: p.value.recorded_by }) : ""));
-const label = computed(() => (p.value ? words.method(p.value.method, p.value.reference) : ""));
+const online = computed(() => !!p.value?.provider);
+const how = computed(() => {
+  if (!p.value) {
+    return "";
+  }
+  return online.value ? t("payments.view.paidOnline") : t("payments.recordedBy", { who: p.value.recorded_by });
+});
+const label = computed(() => {
+  if (!p.value) {
+    return "";
+  }
+  return online.value
+    ? t("payments.view.chargedTo", { card: words.how(p.value) })
+    : words.method(p.value.method, p.value.reference);
+});
+const feeLine = computed(() =>
+  p.value
+    ? t("payments.view.cardFee", {
+        terms: feeTerms(p.value.fee_percent, p.value.fee_fixed, p.value.currency, locale.value),
+      })
+    : "",
+);
+const when = computed(() => {
+  if (!p.value) {
+    return "";
+  }
+  return online.value ? dayYearAndTime(p.value.created_at) : dayAndYear(p.value.received_on);
+});
+
+// The provider's own ID for a payment paid online, by the provider's name, copied whole. The clipboard is there only on
+// a page served over HTTPS or from the computer it is opened on, so without it there is no Copy, and the ID is there to
+// select.
+const providerName = computed(() => {
+  const name = p.value?.provider ?? "";
+  return te(`payments.view.providers.${name}`) ? t(`payments.view.providers.${name}`) : name;
+});
+const canCopy = !!globalThis.navigator?.clipboard;
+const copied = ref(false);
+async function copy(): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(p.value?.provider_payment ?? "");
+  } catch {
+    return;
+  }
+  copied.value = true;
+  window.setTimeout(() => (copied.value = false), 2000);
+}
 // The reference has a row of its own when the way it came does not name it already, as a check's number is named.
 const reference = computed(() =>
   p.value?.reference && !label.value.includes(p.value.reference) ? p.value.reference : "",
@@ -132,10 +183,12 @@ const receiptSaid = computed<ReceiptSaid>(() => {
 });
 
 // The trail says who recorded the payment, in bold, how it came and the invoices it went to, as the entry recorded
-// them, each number kept whole where the line breaks, and who gave back how much of it, and why, in amber as the
-// drawing has it; an entry it has no words for yet is left out. The receipt's emails join it once they have gone, at the time the last of them went, among
-// the entries by time, the latest first.
-const shown = (e: TrailEntry): boolean => e.action === "payments.recorded" || e.action === "payments.refunded";
+// them, each number kept whole where the line breaks, or, for one paid online, who paid them with which card, in blue
+// as the drawing has it; and who gave back how much of it, and why, in amber; an entry it has no words for yet is left
+// out. The receipt's emails join it once they have gone, at the time the last of them went, among the entries by time,
+// the latest first.
+const ACTIONS = ["payments.recorded", "payments.paid_online", "payments.refunded"];
+const shown = (e: TrailEntry): boolean => ACTIONS.includes(e.action);
 type TrailItem = { at: string; entry: TrailEntry } | { at: string; to: string };
 const items = computed<TrailItem[]>(() => {
   const list: TrailItem[] = (p.value?.trail ?? []).filter(shown).map((e) => ({ at: e.occurred_at, entry: e }));
@@ -148,6 +201,13 @@ const items = computed<TrailItem[]>(() => {
 });
 const entryWhy = (e: TrailEntry): string =>
   why({ reason: String(e.details.reason ?? ""), note: String(e.details.note ?? "") });
+const cardOf = (e: TrailEntry): string =>
+  words.how({
+    method: String(e.details.method ?? ""),
+    reference: "",
+    card: String(e.details.card ?? ""),
+    last4: String(e.details.last4 ?? ""),
+  });
 function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
   const list = Array.isArray(e.details.invoices) ? e.details.invoices : [];
   const numbers = list
@@ -230,7 +290,12 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
                   >{{ amount(p.amount) }}</span
                 >
               </div>
-              <div class="bc-row-line">
+              <div v-if="p.fee > 0" class="bc-row-line">
+                <span class="text-body-secondary">{{ feeLine }}</span><span class="text-end bc-money">{{
+                  amount(p.fee)
+                }}</span>
+              </div>
+              <div v-else class="bc-row-line">
                 <span class="text-body-secondary">{{ t("payments.view.fees") }}</span><span
                   class="text-end text-body-secondary"
                   >{{ t("payments.view.noFees") }}</span
@@ -242,7 +307,9 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
                 }}</span><span class="text-end bc-money">{{ amount(-r.amount) }}</span>
               </div>
               <div class="bc-row-line">
-                <b class="text-body">{{ keeps }}</b><b class="text-end bc-money">{{ amount(p.amount - refunded) }}</b>
+                <b class="text-body">{{ keeps }}</b><b class="text-end bc-money">{{
+                  amount(p.amount + p.fee - refunded)
+                }}</b>
               </div>
             </div>
           </div>
@@ -328,15 +395,33 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
                 >
               </dd>
               <dt>{{ t("payments.view.method") }}</dt>
-              <dd><MethodLine :method="p.method" :reference="p.reference" /></dd>
+              <dd><MethodLine :way="p" /></dd>
               <template v-if="reference">
                 <dt>{{ t("payments.view.reference") }}</dt>
                 <dd class="text-break">{{ reference }}</dd>
               </template>
               <dt>{{ t("payments.view.when") }}</dt>
-              <dd>{{ dayAndYear(p.received_on) }}</dd>
+              <dd>{{ when }}</dd>
               <dt>{{ t("payments.view.how") }}</dt>
               <dd>{{ how }}</dd>
+              <template v-if="p.provider_payment">
+                <dt>{{ providerName }}</dt>
+                <dd>
+                  <div class="bc-code">
+                    <span class="text-break user-select-all">{{ p.provider_payment }}</span>
+                    <button
+                      v-if="canCopy"
+                      type="button"
+                      class="btn btn-outline-secondary btn-sm"
+                      :title="t('payments.view.copy')"
+                      :aria-label="t('payments.view.copy')"
+                      @click="copy"
+                    >
+                      <i class="bi" :class="copied ? 'bi-check-lg' : 'bi-copy'" aria-hidden="true"></i>
+                    </button>
+                  </div>
+                </dd>
+              </template>
               <template v-if="receipted(p.status)">
                 <dt>{{ t("payments.view.receipt") }}</dt>
                 <dd>
@@ -400,6 +485,26 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
                     >
                     <template #amount>{{ amount(Number(item.entry.details.amount ?? 0)) }}</template>
                     <template #why>{{ entryWhy(item.entry) }}</template> </I18nT
+                  ><span class="when">{{ startSentence(dayAndTime(item.at)) }}</span>
+                </li>
+                <li v-else-if="item.entry.action === 'payments.paid_online'" class="accent">
+                  <I18nT
+                    :keypath="
+                      invoicesOf(item.entry).length
+                        ? 'payments.view.paidOnlineEntry'
+                        : 'payments.view.paidOnlineNothing'
+                    "
+                    scope="global"
+                  >
+                    <template #who>{{ item.entry.actor_name }}</template>
+                    <template #card>{{ cardOf(item.entry) }}</template>
+                    <template #amount>{{ amount(Number(item.entry.details.amount ?? 0)) }}</template>
+                    <template #invoices
+                      ><template v-for="(part, j) in invoicesOf(item.entry)" :key="j"
+                        ><span v-if="part.number" class="text-nowrap">{{ part.value }}</span
+                        ><template v-else>{{ part.value }}</template></template
+                      ></template
+                    > </I18nT
                   ><span class="when">{{ startSentence(dayAndTime(item.at)) }}</span>
                 </li>
                 <li v-else class="ok">
