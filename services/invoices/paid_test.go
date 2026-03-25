@@ -348,7 +348,8 @@ func TestAnInvoicesPaymentsOnceRefunded(t *testing.T) {
 // A statement lists each refund by the day it went back, after the payments
 // of that day, raising what is owed again; one before it began goes back on
 // the opening balance; and an invoice a refund made due again is open,
-// owing what went back.
+// owing what went back. A card fee given back with a refund was never owed,
+// and raises nothing.
 func TestAStatementWithRefunds(t *testing.T) {
 	w := newWorld(t)
 	c := w.account(t)
@@ -364,6 +365,12 @@ func TestAStatementWithRefunds(t *testing.T) {
 	w.clock = now
 	w.pay(t, c, today, share(*november.Number, november.Total))
 	w.refund(t, "PAY-2026-0002", 2500)
+	for amount, fee := range map[int64]int64{1000: 30, 2500: 75} {
+		if err := w.db.Model(&models.Refund{}).Where("amount = ?", amount).
+			Updates(map[string]any{"amount": amount + fee, "fee": fee}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	if _, err := w.svc.Statement(t.Context(), c.Slug, ""); err != nil {
 		t.Fatal(err)

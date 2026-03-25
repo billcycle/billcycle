@@ -97,9 +97,11 @@ func (s *Service) Statement(ctx context.Context, slug, from string) (*documents.
 			Day: p.ReceivedOn, Number: p.Number, Amount: -p.Amount, Payment: true, Method: p.Method, Reference: p.Reference,
 		})
 	}
+	// A card fee given back with a refund was never owed, as the payment's
+	// own line leaves it out too: only the rest of the refund is owed again.
 	var back []givenBack
 	if err := s.db.WithContext(ctx).Model(&models.Refund{}).
-		Select("refunds.refunded_on, refunds.amount, payments.number").
+		Select("refunds.refunded_on, refunds.amount - refunds.fee AS amount, payments.number").
 		Joins("JOIN payments ON payments.id = refunds.payment_id").
 		Where("payments.customer_id = ?", c.ID).Order("refunds.refunded_on, refunds.id").Scan(&back).Error; err != nil {
 		return nil, fmt.Errorf("read the customer's refunds: %w", err)
@@ -123,7 +125,8 @@ func (s *Service) Statement(ctx context.Context, slug, from string) (*documents.
 }
 
 // givenBack is money given back from a payment, as a statement lists it: the
-// day it went back, how much, and the number of the payment it came from.
+// day it went back, how much, but for the card fee, and the number of the
+// payment it came from.
 type givenBack struct {
 	RefundedOn string
 	Amount     int64

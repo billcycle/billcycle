@@ -221,6 +221,7 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		{"the portal's receipt: the payment", q("payments", 0), portalReceipt, "find the payment"},
 		{"reading a payment: its refunds", q("refunds", 0), get, "read the payment's refunds"},
 		{"refund: the payment", q("payments", 0), refund, "find the payment"},
+		{"refund: its refunds so far", q("refunds", 0), refund, "read the payment's refunds so far"},
 		{"refund: what it paid", q("payment_allocations", 0), refund, "read what the payment paid"},
 		{"refund: what went back", q("refund_allocations", 0), refund, "read what went back of the payment"},
 		{"refund: the invoices", q("invoices", 0), refund, "find the invoices the payment paid"},

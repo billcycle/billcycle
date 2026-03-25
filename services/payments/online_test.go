@@ -100,6 +100,12 @@ type online struct {
 	// asked, when a test gives one, keeps what the provider was asked to
 	// pay.
 	asked *[]provider.Request
+	// refundErr is what asking for a refund fails with, where a test says,
+	// and refund what it answers in place of the stand-in; backs, when a
+	// test gives one, keeps what the provider was asked to give back.
+	refundErr error
+	refund    *provider.Refund
+	backs     *[]provider.RefundRequest
 }
 
 func (o online) Name() string           { return o.name }
@@ -130,6 +136,19 @@ func (o online) Payment(ctx context.Context, id string) (provider.Result, error)
 		return *o.read, nil
 	}
 	return o.Provider.Payment(ctx, id)
+}
+
+func (o online) Refund(ctx context.Context, req provider.RefundRequest) (provider.Refund, error) {
+	if o.backs != nil {
+		*o.backs = append(*o.backs, req)
+	}
+	switch {
+	case o.refundErr != nil:
+		return provider.Refund{}, o.refundErr
+	case o.refund != nil:
+		return *o.refund, nil
+	}
+	return o.Provider.Refund(ctx, req)
 }
 
 // stand is the development stand-in, ready, on the tests' clock.

@@ -418,6 +418,7 @@ const refunder: Staff = { ...sam, role: "billing", permissions: ["customers.read
 // says otherwise, all of it off the second invoice it paid.
 const gaveBack = (amount: number, day: number, more: Partial<Refund> = {}): Refund => ({
   amount,
+  fee: 0,
   reason: "customer_asked",
   note: "",
   refunded_on: `2026-12-${String(day).padStart(2, "0")}`,
@@ -566,6 +567,7 @@ describe("money given back from a payment", () => {
     await hidden;
     expect(sent(fetchMock, "POST /admin/payments/PAY-2026-0414/refunds")).toEqual({
       amount: 115625,
+      fee: false,
       reason: "customer_asked",
       note: "",
       invoice: "",
@@ -574,5 +576,86 @@ describe("money given back from a payment", () => {
     expect(wrapper!.get(".alert-secondary").text()).toContain("$40.00 refunded");
     // The page is the payment the server answered: it is not read again.
     expect(asked(fetchMock)).toEqual([`GET ${PAYMENT}`, "POST /admin/payments/PAY-2026-0414/refunds"]);
+  });
+});
+
+describe("money given back from a payment paid online", () => {
+  const ONLINE = "/admin/payments/PAY-2026-0398";
+  const opened = (more = paidOnline()) => open("/payments/PAY-2026-0398", { [`GET ${ONLINE}`]: more });
+  const said = (w: { text(): string }): string => w.text().replace(/\s+/g, " ");
+  afterEach(() => {
+    useAdminSessionStore().me = null;
+    useToastsStore().items = [];
+  });
+  // The $405.00 that went back to the card yesterday, written why, none of it the card fee unless more says otherwise.
+  const toCard = (more: Partial<Refund> = {}): Refund =>
+    gaveBack(40500, 8, {
+      reason: "other",
+      note: "Booking widget dropped from the project",
+      refunded_by: "Sam Ortiz",
+      invoices: [{ number: "INV-2026-0407", title: "Managed IT & website care", amount: 40500 }],
+      ...more,
+    });
+
+  it("says all or part can go back with the card fee, and what Stripe keeps, until any has; Refund all or part opens the window", async () => {
+    useAdminSessionStore().me = refunder;
+    await opened();
+    const nothing = card("Refunds").get("p");
+    expect(said(nothing)).toBe(
+      "Nothing refunded. Refund all or part, the card fee too; Stripe keeps its own fee either way.",
+    );
+    const shown = once("shown.bs.modal");
+    await nothing.get("button").trigger("click");
+    await shown;
+    expect(refundWindow().get(".modal-body p").text()).toBe(
+      "$950.00 and a $28.50 card fee, paid Dec 1 by Visa ••4242.",
+    );
+    expect(refundWindow().get('.modal-footer button[type="submit"]').text()).toBe("Refund $978.50");
+    expect(refundWindow().get<HTMLInputElement>('input[type="checkbox"]').element.checked).toBe(true);
+    expect(refundWindow().get(".form-text").text()).toBe("Stripe keeps its own fee on a refund either way.");
+  });
+
+  it("says so without a link to a role that may not give money back, and names no fee a payment never carried", async () => {
+    useAdminSessionStore().me = sam;
+    await opened();
+    expect(card("Refunds").find("p button").exists()).toBe(false);
+    expect(said(card("Refunds").get("p"))).toBe(
+      "Nothing refunded. Refund all or part, the card fee too; Stripe keeps its own fee either way.",
+    );
+    wrapper!.unmount();
+    wrapper = null;
+    await opened(paidOnline({ fee: 0, refundable: 95000, refundable_fee: 0, provider: "dev" }));
+    expect(said(card("Refunds").get("p"))).toBe(
+      "Nothing refunded. Refund all or part; the stand-in keeps no fee of its own.",
+    );
+  });
+
+  it("names the card each refund went to, and says over the page when the card fee was kept", async () => {
+    useAdminSessionStore().me = refunder;
+    await opened(
+      paidOnline({ status: "part_refunded", refundable: 97850 - 40500, refundable_fee: 2850, refunds: [toCard()] }),
+    );
+    expect(wrapper!.get(".alert-secondary").text()).toBe(
+      "$405.00 refunded on December 8, 2026: Booking widget dropped from the project. The card fee was kept.",
+    );
+    expect(card("Refunds").get(".bc-refund-line").text()).toBe(
+      "$405.00Dec 8, 2026 · to Visa ••4242 · by Sam Ortiz · Booking widget dropped from the project",
+    );
+    expect(card("Refunds").get("p").text()).toBe("$573.50 can still be refunded.");
+    wrapper!.unmount();
+    wrapper = null;
+
+    // A refund that gave some of the fee back did not keep it.
+    await opened(
+      paidOnline({
+        status: "part_refunded",
+        refundable: 97850 - 41700,
+        refundable_fee: 1650,
+        refunds: [toCard({ amount: 41700, fee: 1200 })],
+      }),
+    );
+    expect(wrapper!.get(".alert-secondary").text()).toBe(
+      "$417.00 refunded on December 8, 2026: Booking widget dropped from the project.",
+    );
   });
 });

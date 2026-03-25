@@ -366,8 +366,7 @@ describe("Payments' Refunds tab", () => {
     const card = wrapper!.get(".card");
     expect(card.get(".card-header h2").text()).toBe("$615.00 refunded this year");
     expect(card.get(".card-header .bc-sub").text()).toBe(
-      "A payment recorded by hand is given back outside BillCycle, and its refund is recorded here to keep the " +
-        "balances right.",
+      "A refund goes back the way it was paid, and the provider keeps its own fee.",
     );
     expect(card.findAll("th").map((th) => th.text())).toEqual(["Refund of", "Customer", "Date", "To", "Amount", "Why"]);
     const rows = card.findAll("tbody tr");

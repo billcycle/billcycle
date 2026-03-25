@@ -32,6 +32,7 @@ const refunded = payment({
   refunds: [
     {
       amount: 5000,
+      fee: 0,
       reason: "customer_asked",
       note: "",
       refunded_on: "2026-12-08",
@@ -84,8 +85,10 @@ const over = {
   refundable: 115625,
   currency: "USD",
   receivedOn: "2026-12-06",
-  method: "check",
-  reference: "3134",
+  way: { method: "check", reference: "3134" },
+  provider: "",
+  fee: 0,
+  refundableFee: 0,
   invoices: 2,
 };
 async function open(answers: Answers = { [REFUND]: refunded }, more: Partial<typeof over & { invoice: string }> = {}) {
@@ -140,6 +143,7 @@ describe("the refund window", () => {
     await flushPromises();
     expect(sent(fetchMock, REFUND)).toEqual({
       amount: 115625,
+      fee: false,
       reason: "billed_by_mistake",
       note: "Billed twice for November.",
       invoice: "",
@@ -169,7 +173,13 @@ describe("the refund window", () => {
     }
     await amount().setValue("50");
     await submit();
-    expect(sent(fetchMock, REFUND)).toEqual({ amount: 5000, reason: "customer_asked", note: "", invoice: "" });
+    expect(sent(fetchMock, REFUND)).toEqual({
+      amount: 5000,
+      fee: false,
+      reason: "customer_asked",
+      note: "",
+      invoice: "",
+    });
     expect(w.emitted("refunded")).toEqual([[refunded]]);
     // Choosing all of it again gives back all that can go.
     wrapper!.unmount();
@@ -210,6 +220,7 @@ describe("the refund window", () => {
     await submit();
     expect(sent(fetchMock, REFUND)).toEqual({
       amount: 115625,
+      fee: false,
       reason: "customer_asked",
       note: "",
       invoice: "INV-2026-0402",
@@ -334,5 +345,133 @@ describe("the refund window", () => {
     give(json(refunded, 201));
     await flushPromises();
     expect(w.emitted("refunded")).toEqual([[refunded]]);
+  });
+});
+
+describe("the refund window over a payment made online", () => {
+  // Harbor & Pine Dental's $950.00 towards INV-2026-0407 and its $28.50 card fee, charged through Stripe to Visa ••4242
+  // on December 1, asked for back from the invoice's page, none of it given back yet.
+  const CARD_REFUND = "POST /admin/payments/PAY-2026-0398/refunds";
+  const card = {
+    number: "PAY-2026-0398",
+    paid: 95000,
+    fee: 2850,
+    refundable: 97850,
+    refundableFee: 2850,
+    currency: "USD",
+    receivedOn: "2026-12-01",
+    way: { method: "card", reference: "", card: "visa", last4: "4242" },
+    provider: "stripe",
+    invoices: 1,
+    invoice: "INV-2026-0407",
+  };
+  async function openCard(more: Partial<typeof card> = {}) {
+    answer(fetchMock, { [CARD_REFUND]: refunded });
+    wrapper = mount(RefundModal, { props: { open: false, ...card, ...more }, attachTo: document.body });
+    const shown = once(win().element, "shown.bs.modal");
+    await wrapper.setProps({ open: true });
+    await shown;
+    return wrapper;
+  }
+  const fee = () => field<HTMLInputElement>("Give back the card fee too");
+
+  it("says what it was and its card fee, offers all of it back with the fee, and where the money goes", async () => {
+    await openCard();
+    expect(win().get(".modal-body p").text()).toBe("$950.00 and a $28.50 card fee, paid Dec 1 by Visa ••4242.");
+    expect(labels()).toEqual([
+      "All of it, $978.50",
+      "Part of it",
+      "Give back the card fee too",
+      "Why",
+      "Note (optional)",
+    ]);
+    expect(fee().element.checked).toBe(true);
+    const help = win().get(".form-text");
+    expect(help.text()).toBe("Stripe keeps its own fee on a refund either way.");
+    expect(fee().attributes("aria-describedby")).toBe(help.attributes("id"));
+    expect(win().get(".modal-body p.small").text()).toBe(
+      "The money goes back to Visa ••4242 in 5 to 10 days. The invoice becomes due again unless you also void it.",
+    );
+    expect(refundButton().text()).toBe("Refund $978.50");
+    await submit();
+    expect(sent(fetchMock, CARD_REFUND)).toEqual({
+      amount: 97850,
+      fee: true,
+      reason: "customer_asked",
+      note: "",
+      invoice: "INV-2026-0407",
+    });
+  });
+
+  it("keeps the card fee once it is unticked, and gives back what was paid towards the invoice", async () => {
+    await openCard();
+    await fee().setValue(false);
+    expect(labels()[0]).toBe("All of it, $950.00");
+    expect(refundButton().text()).toBe("Refund $950.00");
+    await submit();
+    expect(sent(fetchMock, CARD_REFUND)).toMatchObject({ amount: 95000, fee: false });
+  });
+
+  it("gives back part with the card fee in it, as typed", async () => {
+    await openCard();
+    await part().setValue(true);
+    expect(amount().element.value).toBe("978.50");
+    await amount().setValue("500");
+    expect(refundButton().text()).toBe("Refund $500.00");
+    await submit();
+    expect(sent(fetchMock, CARD_REFUND)).toMatchObject({ amount: 50000, fee: true });
+  });
+
+  it("gives back the card fee with nothing to ask once it is all that is left, and makes no invoice due", async () => {
+    await openCard({ refundable: 2850 });
+    expect(win().get(".modal-body p").text()).toBe(
+      "$950.00 and a $28.50 card fee, paid Dec 1 by Visa ••4242. $28.50 of it can still go back.",
+    );
+    expect(labels()).toEqual(["All of it, $28.50", "Part of it", "Why", "Note (optional)"]);
+    expect(win().get(".modal-body p.small").text()).toBe("The money goes back to Visa ••4242 in 5 to 10 days.");
+    await submit();
+    expect(sent(fetchMock, CARD_REFUND)).toMatchObject({ amount: 2850, fee: true });
+  });
+
+  it("asks nothing of a fee a payment never carried, and says what each provider keeps in its own words", async () => {
+    await openCard({ fee: 0, refundable: 95000, refundableFee: 0, provider: "dev" });
+    expect(win().get(".modal-body p").text()).toBe("$950.00, paid Dec 1 by Visa ••4242.");
+    expect(labels()).toEqual(["All of it, $950.00", "Part of it", "Why", "Note (optional)"]);
+    await submit();
+    expect(sent(fetchMock, CARD_REFUND)).toMatchObject({ amount: 95000, fee: false });
+
+    wrapper!.unmount();
+    document.body.innerHTML = "";
+    fetchMock.mockReset();
+    await openCard({ provider: "dev" });
+    expect(win().get(".form-text").text()).toBe("The stand-in keeps no fee of its own.");
+
+    wrapper!.unmount();
+    document.body.innerHTML = "";
+    fetchMock.mockReset();
+    // A provider the words do not know keeps what it keeps unsaid.
+    await openCard({ provider: "elsewhere" });
+    expect(win().find(".form-text").exists()).toBe(false);
+    expect(fee().attributes("aria-describedby")).toBeUndefined();
+  });
+
+  it("says a refusal of the card fee under it while it is asked about, and below everything once it is not", async () => {
+    const refusedFee = refused("Only the card fee of PAY-2026-0398 is left to give back.", "fee");
+    await openCard();
+    answer(fetchMock, { [CARD_REFUND]: refusedFee });
+    await submit(false);
+    expect(feedback()).toEqual(["Only the card fee of PAY-2026-0398 is left to give back."]);
+    expect(fee().classes()).toContain("is-invalid");
+    await fee().setValue(false);
+    expect(feedback()).toEqual([]);
+
+    wrapper!.unmount();
+    document.body.innerHTML = "";
+    fetchMock.mockReset();
+    await openCard({ refundable: 2850 });
+    answer(fetchMock, { [CARD_REFUND]: refusedFee });
+    await submit(false);
+    expect(feedback()).toEqual([]);
+    expect(win().get(".alert-danger").text()).toBe("Only the card fee of PAY-2026-0398 is left to give back.");
   });
 });

@@ -48,8 +48,10 @@ import { startSentence } from "@/utils/words";
 // A payment paid online came through a payment provider, which charged a card: the head says it was paid online; the
 // money says what card it was charged to, and the card fee on top, named by its terms as they were when it was paid,
 // which the business keeps with the rest; the details give the moment it was paid and the provider's own ID for it,
-// with Copy; and the trail says who paid which invoices with the card. What the provider kept of it joins with its
-// payment events.
+// with Copy; and the trail says who paid which invoices with the card. It goes back to the card through the provider:
+// until any of it has, the Refunds card says it can, all or part and the card fee too, with Refund all or part opening
+// the refund window, and what the provider keeps of its own either way; each refund names the card it went to, and the
+// alert over the page says when the card fee was kept. What the provider kept of it joins with its payment events.
 const { t, te, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -157,6 +159,13 @@ const reasons: readonly string[] = refundReasons;
 const why = (r: { reason: string; note: string }): string =>
   r.note || (reasons.includes(r.reason) ? t(`payments.refund.reasons.${r.reason}`) : "");
 const canRefund = computed(() => session.can("payments.refund") && (p.value?.refundable ?? 0) > 0);
+// What the payment provider keeps of its own on a refund, in its words, for one the words know; and whether the last
+// refund of a payment that carried a card fee kept all of it.
+const keepsOwn = computed(() => {
+  const key = `payments.view.keepsOwn.${p.value?.provider ?? ""}`;
+  return te(key) ? t(key) : "";
+});
+const feeKept = computed(() => online.value && (p.value?.fee ?? 0) > 0 && last.value?.fee === 0);
 const refunding = ref(false);
 function given(read: Payment): void {
   const back = read.refunds.at(-1);
@@ -263,7 +272,12 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
 
     <div v-if="last" class="alert alert-secondary d-flex gap-2 align-items-start" role="status">
       <i class="bi bi-info-circle flex-none mt-1" aria-hidden="true"></i>
-      <I18nT keypath="payments.view.refundedOn" tag="div" class="flex-grow-1 min-w-0" scope="global">
+      <I18nT
+        :keypath="feeKept ? 'payments.view.refundedOnFeeKept' : 'payments.view.refundedOn'"
+        tag="div"
+        class="flex-grow-1 min-w-0"
+        scope="global"
+      >
         <template #refunded
           ><b>{{ t("payments.view.refundedAmount", { amount: amount(last.amount) }) }}</b></template
         >
@@ -359,11 +373,18 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
                   <div class="fw-semibold bc-money">{{ amount(r.amount) }}</div>
                   <div class="small text-body-secondary">
                     {{
-                      t("payments.view.refundLine", {
-                        date: dayAndYear(r.refunded_on),
-                        who: r.refunded_by,
-                        why: why(r),
-                      })
+                      online
+                        ? t("payments.view.refundLineTo", {
+                            date: dayAndYear(r.refunded_on),
+                            card: words.how(p),
+                            who: r.refunded_by,
+                            why: why(r),
+                          })
+                        : t("payments.view.refundLine", {
+                            date: dayAndYear(r.refunded_on),
+                            who: r.refunded_by,
+                            why: why(r),
+                          })
                     }}
                   </div>
                 </div>
@@ -374,6 +395,25 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
               {{ t("payments.view.stillRefundable", { amount: amount(p.refundable) }) }}
             </p>
           </template>
+          <I18nT
+            v-else-if="online"
+            :keypath="p.fee > 0 ? 'payments.view.nothingRefunded' : 'payments.view.nothingRefundedNoFee'"
+            tag="p"
+            class="small text-body-secondary m-0 p-3"
+            scope="global"
+          >
+            <template #refund
+              ><button
+                v-if="canRefund"
+                type="button"
+                class="btn btn-link p-0 align-baseline bc-small-link"
+                @click="refunding = true"
+              >
+                {{ t("payments.view.refundAllOrPart") }}</button
+              ><template v-else>{{ t("payments.view.refundAllOrPart") }}</template></template
+            >
+            <template #keeps>{{ keepsOwn }}</template>
+          </I18nT>
           <p v-else class="small text-body-secondary m-0 p-3">{{ t("payments.view.byHandRefunds") }}</p>
         </div>
       </div>
@@ -532,11 +572,13 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
       v-model:open="refunding"
       :number="p.number"
       :paid="p.amount"
+      :fee="p.fee"
       :refundable="p.refundable"
+      :refundable-fee="p.refundable_fee"
       :currency="p.currency"
       :received-on="p.received_on"
-      :method="p.method"
-      :reference="p.reference"
+      :way="p"
+      :provider="p.provider"
       :invoices="p.paid.length"
       @refunded="given"
     />

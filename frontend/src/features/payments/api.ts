@@ -143,11 +143,12 @@ export interface ReceiptEmail {
 export const refundReasons = ["billed_by_mistake", "not_delivered", "customer_asked", "other"] as const;
 export type RefundReason = (typeof refundReasons)[number];
 
-// Refund is money given back from a payment (refundResponse): how much, in minor units of the payment's currency, why,
-// with what staff wrote, the day it went back (the business's, as 2026-12-31) and who gave it, and how much came off
-// each invoice, in the order it came off them.
+// Refund is money given back from a payment (refundResponse): how much, in minor units of the payment's currency, and
+// how much of that was the card fee, why, with what staff wrote, the day it went back (the business's, as 2026-12-31)
+// and who gave it, and how much came off each invoice, in the order it came off them.
 export interface Refund {
   amount: number;
+  fee: number;
   reason: RefundReason;
   note: string;
   refunded_on: string;
@@ -156,10 +157,10 @@ export interface Refund {
 }
 
 // Payment is a payment as its page shows it (paymentResponse): as the list has it, with when it was recorded, what it
-// paid, what went back of it, the first first, and how much more can (refundable, nothing for a payment none of whose
-// money can go back), its trail, the latest first, and the emails that carried its receipt, the first first. One paid
-// online has the provider's own ID for it, and the terms of the card fee it was charged, as they were then: a percent,
-// and a fixed part in minor units.
+// paid, what went back of it, the first first, and how much more can (refundable, the card fee counted in, and
+// refundable_fee how much of that is the fee; nothing for a payment none of whose money can go back), its trail, the
+// latest first, and the emails that carried its receipt, the first first. One paid online has the provider's own ID for
+// it, and the terms of the card fee it was charged, as they were then: a percent, and a fixed part in minor units.
 export interface Payment extends Listed {
   provider_payment: string;
   fee_percent: number;
@@ -168,6 +169,7 @@ export interface Payment extends Listed {
   paid: Paid[];
   refunds: Refund[];
   refundable: number;
+  refundable_fee: number;
   trail: TrailEntry[];
   receipt_emails: ReceiptEmail[];
 }
@@ -275,11 +277,13 @@ export function recordPayment(recording: Recording): Promise<Payment> {
   return call<Payment>("POST", "/admin/payments", recording);
 }
 
-// Refunding is money to give back from a payment (refundRequest): how much, in minor units of its currency, why, what
-// staff write with it, and the number of the invoice it is given back from, which it comes off first ("" leaves it to
-// come off the invoices the payment paid, the last first).
+// Refunding is money to give back from a payment (refundRequest): how much, in minor units of its currency, and whether
+// the card fee goes back too, which the amount then counts in; why, what staff write with it, and the number of the
+// invoice it is given back from, which it comes off first ("" leaves it to come off the invoices the payment paid, the
+// last first).
 export interface Refunding {
   amount: number;
+  fee: boolean;
   reason: RefundReason;
   note: string;
   invoice: string;

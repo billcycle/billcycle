@@ -139,6 +139,7 @@ const payment: Payment = {
   paid: [{ number: "INV-2026-0004", title: "Website care, December", amount: 50000 }],
   refunds: [],
   refundable: 50000,
+  refundable_fee: 0,
   trail: [],
   receipt_emails: [],
 };
@@ -901,6 +902,7 @@ describe("money given back from an invoice", () => {
       refunds: [
         {
           amount: 20000,
+          fee: 0,
           reason: "billed_by_mistake",
           note: "",
           refunded_on: "2026-12-08",
@@ -953,6 +955,7 @@ describe("money given back from an invoice", () => {
     await flushPromises();
     expect(sent(fetchMock, "POST /admin/payments/PAY-2026-0001/refunds")).toEqual({
       amount: 20000,
+      fee: false,
       reason: "billed_by_mistake",
       note: "",
       invoice: "INV-2026-0004",
@@ -971,5 +974,50 @@ describe("money given back from an invoice", () => {
     expect(summary().get(".bc-figure").text()).toBe("$200.00");
     expect(history()[0]).toBe("Refunded $200.00 of PAY-2026-0001 | Today, 12:05 PM");
     expect(refundAt()).toBe(-1);
+  });
+
+  it("offers back the card fee of a card payment that paid it alone, and says the money goes back to the card", async () => {
+    const online = paidBy({
+      method: "card",
+      reference: "",
+      card: "visa",
+      last4: "4242",
+      recorded_by: "",
+      provider: "stripe",
+      fee: 3116,
+    });
+    await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: { ...paidInFull, payments: [online] } }, refunder);
+    answer(fetchMock, {
+      [`GET ${INVOICE}`]: paidInFull,
+      "GET /admin/invoices/overdue": { count: 0 },
+      "POST /admin/payments/PAY-2026-0001/refunds": () => json(payment, 201),
+    });
+    const at = refundAt();
+    const shown = once("shown.bs.modal", at);
+    await summary().get(".d-grid button").trigger("click");
+    await shown;
+    const dialog = windows()[at]!;
+    expect(dialog.get(".modal-body p").text()).toBe("$1,038.69 and a $31.16 card fee, paid Dec 8 by Visa ••4242.");
+    expect(dialog.findAll("label").map((l) => l.text())).toEqual([
+      "All of it, $1,069.85",
+      "Part of it",
+      "Give back the card fee too",
+      "Why",
+      "Note (optional)",
+    ]);
+    expect(dialog.get(".modal-body p.small").text()).toBe(
+      "The money goes back to Visa ••4242 in 5 to 10 days. The invoice becomes due again unless you also void it.",
+    );
+    const hidden = once("hidden.bs.modal", at);
+    await dialog.get("form").trigger("submit");
+    await flushPromises();
+    expect(sent(fetchMock, "POST /admin/payments/PAY-2026-0001/refunds")).toEqual({
+      amount: 106985,
+      fee: true,
+      reason: "customer_asked",
+      note: "",
+      invoice: "INV-2026-0004",
+    });
+    await hidden;
   });
 });

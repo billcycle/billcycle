@@ -67,7 +67,7 @@ func TestRefundingAllOfAPayment(t *testing.T) {
 	if err := json.Unmarshal([]byte(f.Trail[0].Details), &details); err != nil {
 		t.Fatal(err)
 	}
-	want := `{"amount":147500,"currency":"USD","customer":"Copperline Logistics",` +
+	want := `{"amount":147500,"currency":"USD","customer":"Copperline Logistics","fee":0,` +
 		`"invoices":[{"amount":147500,"due":true,"number":"INV-2026-0358"}],"note":"Sent to the wrong office",` +
 		`"number":"PAY-2026-0001","reason":"billed_by_mistake"}`
 	if got, _ := json.Marshal(details); string(got) != want {

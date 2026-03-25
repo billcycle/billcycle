@@ -211,8 +211,9 @@ async function recorded(p: Payment): Promise<void> {
 
 // ---- giving money back
 // An invoice paid in full by one payment offers Refund beside its receipt, as the drawing's paid box does: it comes off
-// this invoice first, and no more than was paid of it goes back from here. One paid by several is refunded from each
-// payment's page, which says what comes off which.
+// this invoice first, and no more than was paid of it goes back from here, with the card fee the payment carried when
+// it paid this invoice alone, none of which can have gone back while the invoice is paid. One paid by several is
+// refunded from each payment's page, which says what comes off which.
 const refunding = ref(false);
 const refundable = computed(() => {
   const x = inv.value;
@@ -535,11 +536,13 @@ function wasVoided(s: Sent): void {
       v-model:open="refunding"
       :number="refundable.number"
       :paid="refundable.amount"
-      :refundable="inv.amount_paid"
+      :fee="refundable.fee"
+      :refundable="inv.amount_paid + refundable.fee"
+      :refundable-fee="refundable.fee"
       :currency="inv.currency"
       :received-on="refundable.received_on"
-      :method="refundable.method"
-      :reference="refundable.reference"
+      :way="refundable"
+      :provider="refundable.provider"
       :invoices="1"
       :invoice="inv.number"
       @refunded="refunded"

@@ -20,14 +20,16 @@ import (
 	"time"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/payments"
 )
 
 // refundedBody is a payment as its page is sent it, with what went back of
-// it and what still can.
+// it and what still can, and how much of each was the card fee.
 type refundedBody struct {
 	listedPaymentBody
 	Refunds []struct {
 		Amount     int64  `json:"amount"`
+		Fee        int64  `json:"fee"`
 		Reason     string `json:"reason"`
 		Note       string `json:"note"`
 		RefundedOn string `json:"refunded_on"`
@@ -38,7 +40,51 @@ type refundedBody struct {
 			Amount int64  `json:"amount"`
 		} `json:"invoices"`
 	} `json:"refunds"`
-	Refundable int64 `json:"refundable"`
+	Refundable    int64 `json:"refundable"`
+	RefundableFee int64 `json:"refundable_fee"`
+}
+
+// A card payment goes back to the card through the API: part of it with the
+// card fee kept, then the rest with the fee, once staff ask for it too. The
+// payment's page says what can still go back, the fee counted in, and how
+// much of that is the fee.
+func TestRefundingACardPaymentThroughTheAPI(t *testing.T) {
+	a := standIn(t)
+	sam := billing(t, a)
+	kestrel := a.kestrelSignedIn()
+	sent := sentDraft(t, a, sam)
+	expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/payments", cookie: sam,
+		body: map[string]any{"card_fee": true, "card_fee_percent": 3, "card_fee_fixed": 0}}), http.StatusOK, "")
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/portal/payments", cookie: kestrel,
+		body: paying(sent.Number, cardPays)})
+	expect(t, rec, http.StatusCreated, "")
+	number := decode[triedBody](t, rec).Number
+	fee := payments.CardFee(a.settings.Current().Payments, sent.Total)
+	path := "/api/v1/admin/payments/" + number
+
+	rec = a.do(request{method: http.MethodGet, path: path, cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[refundedBody](t, rec); got.Refundable != sent.Total+fee || got.RefundableFee != fee {
+		t.Fatalf("before any refund: %s", rec.Body)
+	}
+
+	rec = a.do(request{method: http.MethodPost, path: path + "/refunds", cookie: sam,
+		body: map[string]any{"amount": 5000, "fee": false, "reason": "customer_asked"}})
+	expect(t, rec, http.StatusCreated, "")
+	got := decode[refundedBody](t, rec)
+	if got.Status != "part_refunded" || got.Refundable != sent.Total+fee-5000 || got.RefundableFee != fee ||
+		len(got.Refunds) != 1 || got.Refunds[0].Amount != 5000 || got.Refunds[0].Fee != 0 {
+		t.Fatalf("part refunded: %s", rec.Body)
+	}
+
+	rec = a.do(request{method: http.MethodPost, path: path + "/refunds", cookie: sam,
+		body: map[string]any{"amount": sent.Total + fee - 5000, "fee": true, "reason": "billed_by_mistake"}})
+	expect(t, rec, http.StatusCreated, "")
+	got = decode[refundedBody](t, rec)
+	if got.Status != "refunded" || got.Refundable != 0 || got.RefundableFee != 0 || len(got.Refunds) != 2 ||
+		got.Refunds[1].Fee != fee || got.Refunds[1].Invoices[0].Amount != sent.Total-5000 {
+		t.Fatalf("refunded in full: %s", rec.Body)
+	}
 }
 
 // Part of Kestrel Law's check is given back from the invoice it paid, which

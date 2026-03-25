@@ -1807,7 +1807,7 @@ export const en = {
     // The Refunds tab: what this year's came to over every refund, the latest first: "$615.00 refunded this year".
     refundList: {
       thisYear: "{amount} refunded this year",
-      line: "A payment recorded by hand is given back outside BillCycle, and its refund is recorded here to keep the balances right.",
+      line: "A refund goes back the way it was paid, and the provider keeps its own fee.",
       refundOf: "Refund of",
       to: "To",
       why: "Why",
@@ -1904,15 +1904,29 @@ export const en = {
       refunds: "Refunds",
       byHandRefunds:
         "A check, a transfer or cash is given back outside BillCycle: record it here as a refund to keep the balance right.",
+      // One paid online, until any of it has gone back: "Nothing refunded. Refund all or part, the card fee too; Stripe
+      // keeps its own fee either way.", Refund all or part opening the refund window; without a card fee, no fee to
+      // name. What the provider keeps of its own, by its name, ends it.
+      nothingRefunded: "Nothing refunded. {refund}, the card fee too; {keeps}",
+      nothingRefundedNoFee: "Nothing refunded. {refund}; {keeps}",
+      refundAllOrPart: "Refund all or part",
+      keepsOwn: {
+        stripe: "Stripe keeps its own fee either way.",
+        dev: "the stand-in keeps no fee of its own.",
+      },
       refund: "Refund",
       // In the money: "Refunded, Jul 18".
       refunded: "Refunded, {day}",
       // Over the page, for the last refund: "$405.00 refunded on July 18, 2026: Booking widget dropped from the project.",
       // the first part in bold.
       refundedOn: "{refunded} on {date}: {why}.",
+      // The same, of a payment paid online whose card fee the refund kept.
+      refundedOnFeeKept: "{refunded} on {date}: {why}. The card fee was kept.",
       refundedAmount: "{amount} refunded",
       // Under a refund: "Jul 18, 2026 · by Sam Ortiz · Booking widget dropped from the project".
       refundLine: "{date} · by {who} · {why}",
+      // Of one paid online, with the card it went back to: "Jul 18, 2026 · to Mastercard ••8812 · by Sam Ortiz · …".
+      refundLineTo: "{date} · to {card} · by {who} · {why}",
       stillRefundable: "{amount} can still be refunded.",
       details: "Details",
       customer: "Customer",
@@ -2030,13 +2044,21 @@ export const en = {
     // Giving back money from a payment, in a window over its page or its invoice's.
     refund: {
       title: "Refund a payment",
-      // What it was: "$150.00, paid Dec 3 by Check 3134."
+      // What it was: "$150.00, paid Dec 3 by Check 3134.", or with the card fee it carried on top: "$950.00 and a $28.50
+      // card fee, paid Dec 1 by Visa ••4242."
       paid: "{amount}, paid {day} by {how}.",
+      paidWithFee: "{amount} and a {fee} card fee, paid {day} by {how}.",
       // Once some has gone back: "$1,541.70 of it can still go back."
       left: "{amount} of it can still go back.",
       all: "All of it, {amount}",
       part: "Part of it",
       amount: "Amount",
+      fee: "Give back the card fee too",
+      // What the payment provider keeps of its own on a refund, by its name.
+      keeps: {
+        stripe: "Stripe keeps its own fee on a refund either way.",
+        dev: "The stand-in keeps no fee of its own.",
+      },
       why: "Why",
       // Why money goes back, by the reason the API gives.
       reasons: {
@@ -2049,6 +2071,8 @@ export const en = {
       optional: "(optional)",
       byHand:
         "BillCycle sends nothing back itself: return the money by check or transfer, and this records that it went.",
+      // Where a payment made online goes back: "The money goes back to Visa ••4242 in 5 to 10 days."
+      toCard: "The money goes back to {card} in 5 to 10 days.",
       dueAgain: "The invoice becomes due again unless you also void it.",
       dueAgainMany: "It comes off the invoices it paid, the last first, which become due again for it.",
       cancel: "Cancel",
