@@ -1,0 +1,237 @@
+// SPDX-License-Identifier: Apache-2.0
+import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
+
+import { inbox } from "./mail";
+import { ADDRESS, ADMIN } from "./server";
+
+// Paying online through the real server, with the development stand-in's test cards, numbered as Stripe's are. A
+// customer signed in to the portal pays an invoice on Pay, with the card fee on top: a card the bank declines says so,
+// a card whose bank wants the payment approved opens the bank's window, and approved, the page after paying says what
+// was paid, and where its receipt went. Staff see the payment named by its card, and give it back to the card: part
+// with the card fee kept, then the rest with the fee, after which the invoice is due again. One server serves every
+// test in both browsers (e2e/global-setup.ts), so each test's customer has an address no other test uses; every test
+// sets the same 3% card fee, which no other spec reads.
+
+// mine is an address no other test uses, in either browser, on a retry included, and a name to go with it.
+function mine(who: string): { email: string; name: string } {
+  const info = test.info();
+  const tag = `${info.project.name} ${info.workerIndex} ${info.retry}`;
+  return { email: `${who}.${tag.replaceAll(" ", ".")}@harborpine.example`, name: `Harbor Pine ${who} ${tag}` };
+}
+
+// staff is the admin API, signed in as the Admin every test shares.
+async function staff(): Promise<APIRequestContext> {
+  const api = await request.newContext({ baseURL: ADDRESS });
+  const signedIn = await api.post("/api/v1/admin/sessions", {
+    data: { username: ADMIN.username, password: ADMIN.password },
+  });
+  expect(signedIn.status()).toBe(201);
+  return api;
+}
+
+// owing adds a customer whose contact is at email, sends them an invoice dated today for one line of cents, due in 30
+// days, and charges cards 3% on top, as Settings › Payments sets it. It answers the invoice's number.
+async function owing(who: { email: string; name: string }, title: string, cents: number): Promise<string> {
+  const api = await staff();
+  const added = await api.post("/api/v1/admin/customers", {
+    data: { name: who.name, contact: "Dana Whitlock", email: who.email },
+  });
+  expect(added.status()).toBe(201);
+  const { slug } = (await added.json()) as { slug: string };
+  const { today } = (await (await api.get("/api/v1/admin/invoices/choices")).json()) as { today: string };
+  const made = await api.post("/api/v1/admin/invoices", {
+    data: {
+      customer: slug,
+      send_to: [who.email],
+      title,
+      issued_on: today,
+      terms_days: 30,
+      due_on: "",
+      note: "",
+      terms_text: "",
+      lines: [
+        {
+          kind: "item",
+          product: "",
+          description: title,
+          details: "",
+          quantity: 1000,
+          unit_price: cents,
+          taxable: false,
+          discount_percent: 0,
+          discount_amount: 0,
+        },
+      ],
+    },
+  });
+  expect(made.status()).toBe(201);
+  const { id } = (await made.json()) as { id: number };
+  const sent = await api.post(`/api/v1/admin/invoices/drafts/${id}/send`, {
+    data: { to: [who.email], subject: `New invoice: ${title}`, message: "Here is this month's invoice." },
+  });
+  expect(sent.status()).toBe(200);
+  const { number } = (await sent.json()) as { number: string };
+  const fee = await api.patch("/api/v1/admin/settings/payments", {
+    data: { card_fee: true, card_fee_percent: 3, card_fee_fixed: 0 },
+  });
+  expect(fee.status()).toBe(200);
+  await api.dispose();
+  return number;
+}
+
+// network is an address of a network of its own, for each link a test asks for: the server takes only so many sign-in
+// links from one network, and every test runs on this machine, which the server trusts as its proxy (e2e/start.ts).
+let networks = 0;
+function network(): string {
+  const info = test.info();
+  return `10.${info.project.name === "firefox" ? 4 : 3}.${info.workerIndex % 250}.${(networks++ % 250) + 1}`;
+}
+
+// signIn signs the customer whose contact is at email in to the portal, with a link emailed to them, as they would.
+async function signIn(page: Page, email: string): Promise<void> {
+  const links = () => inbox(email).filter((m) => m.subject === "Sign-in link");
+  const seen = links().length;
+  const api = await request.newContext({ baseURL: ADDRESS, extraHTTPHeaders: { "X-Forwarded-For": network() } });
+  expect((await api.post("/api/v1/portal/sign-in-links", { data: { email } })).status()).toBe(200);
+  await api.dispose();
+  await expect
+    .poll(() => links().length, { message: `a sign-in link to ${email}`, timeout: 15_000 })
+    .toBeGreaterThan(seen);
+  const link = new RegExp(`${ADDRESS.replaceAll(".", "\\.")}/sign-in/link#[A-Za-z0-9_-]+`).exec(links().at(-1)!.text);
+  expect(link, "a sign-in link in the email").not.toBeNull();
+  await page.goto(link![0]);
+  await expect(page).toHaveURL("/");
+}
+
+// card types a test card into the stand-in's card field, good until the end of 2030.
+async function card(page: Page, number: string): Promise<void> {
+  await page.getByLabel("Card number").fill(number);
+  await page.getByLabel("Expiry").fill("12 / 30");
+  await page.getByLabel("Security code").fill("123");
+  await page.getByLabel("ZIP code").fill("04101");
+}
+
+// pays pays all the customer owes on Pay by the card numbered number, which asks nothing more, and answers the
+// payment's number from the page after paying.
+async function pays(page: Page, number: string): Promise<string> {
+  await page.goto("/pay");
+  await expect(page.getByRole("heading", { name: "Pay invoices" })).toBeVisible();
+  await card(page, number);
+  await page.getByRole("button", { name: /^Pay / }).click();
+  await expect(page).toHaveURL(/\/paid\/PAY-\d{4}-\d{4}$/);
+  return page.url().split("/paid/")[1]!;
+}
+
+test("a customer pays an invoice by card on Pay, after a declined card and the bank's window", async ({ page }) => {
+  const harbor = mine("pays");
+  const invoice = await owing(harbor, "Patient portal integration", 95_000);
+  await signIn(page, harbor.email);
+
+  // Pay offers what is owed, with the card fee on top before anything is charged.
+  await page.goto("/pay");
+  await expect(page.getByRole("heading", { name: "Pay invoices" })).toBeVisible();
+  await expect(page.getByText(invoice).first()).toBeVisible();
+  const pay = page.getByRole("button", { name: "Pay $978.50" });
+  await expect(pay).toBeVisible();
+
+  // A card the bank declines is refused in plain words, and nothing is paid.
+  await card(page, "4000 0000 0000 0002");
+  await pay.click();
+  await expect(page.getByText("Your card was declined.")).toBeVisible();
+  await expect(page).toHaveURL("/pay");
+
+  // A card whose bank wants the payment approved opens the bank's window; refused there, nothing is paid either, and
+  // the same amount is still owed.
+  await card(page, "4000 0025 0000 3155");
+  await pay.click();
+  const bank = page.getByRole("dialog", { name: "Approve this payment" });
+  await expect(bank).toBeVisible();
+  await bank.getByRole("button", { name: "Refuse" }).click();
+  await expect(bank).toBeHidden();
+  await expect(page.getByText("The payment wasn't approved.")).toBeVisible();
+  await expect(page).toHaveURL("/pay");
+
+  // Paid again with the same card, the bank's window opens again, and this time the payment is approved.
+  await card(page, "4000 0025 0000 3155");
+  await pay.click();
+  await expect(bank).toBeVisible();
+  await bank.getByRole("button", { name: "Approve" }).click();
+
+  // Approved, the page after paying says what was paid, how, and where the receipt went.
+  await expect(page).toHaveURL(/\/paid\/PAY-\d{4}-\d{4}$/);
+  await expect(page.getByRole("heading", { name: "Payment received" })).toBeVisible();
+  await expect(page.getByText("Thank you. Your invoice is paid.")).toBeVisible();
+  await expect(page.getByText(/^Charged to Visa ••3155 · /)).toBeVisible();
+  await expect(page.getByText(`${invoice} · Patient portal integration`)).toBeVisible();
+  await expect(page.getByText(/^Receipt RCT-\d{4}-\d{4} is on its way to /)).toContainText(harbor.email);
+
+  // The invoice is paid, in the portal and to staff, who see the payment named by its card.
+  const number = page.url().split("/paid/")[1]!;
+  await page.goto(`/invoices/${invoice}`);
+  await expect(page.getByText("Visa ••3155").first()).toBeVisible();
+  const api = await staff();
+  const paid = (await (await api.get(`/api/v1/admin/payments/${number}`)).json()) as {
+    amount: number;
+    fee: number;
+    card: string;
+    last4: string;
+    provider: string;
+  };
+  expect(paid).toMatchObject({ amount: 95_000, fee: 2_850, card: "visa", last4: "3155", provider: "dev" });
+  await api.dispose();
+});
+
+test("staff give a card payment back to the card, part with the card fee kept, then the rest with the fee", async ({
+  page,
+}) => {
+  const harbor = mine("refunded");
+  const invoice = await owing(harbor, "Managed IT & website care", 95_000);
+  await signIn(page, harbor.email);
+  const number = await pays(page, "4242 4242 4242 4242");
+
+  // Staff sign in on the payment's page, which says nothing has gone back, and what Stripe's stand-in keeps.
+  await page.goto(`/admin/payments/${number}`);
+  await page.getByLabel("Username").fill(ADMIN.username);
+  await page.getByLabel("Password", { exact: true }).fill(ADMIN.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText(number);
+  const refunds = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Refunds" }) });
+  await expect(refunds).toContainText(
+    "Nothing refunded. Refund all or part, the card fee too; the stand-in keeps no fee of its own.",
+  );
+
+  // Part goes back to the card with the fee kept.
+  await refunds.getByRole("button", { name: "Refund all or part" }).click();
+  const dialog = page.getByRole("dialog", { name: "Refund a payment" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("$950.00 and a $28.50 card fee, paid");
+  await expect(dialog).toContainText("by Visa ••4242.");
+  await expect(dialog.getByLabel("All of it, $978.50")).toBeChecked();
+  await expect(dialog.getByLabel("Give back the card fee too")).toBeChecked();
+  await expect(dialog).toContainText("The money goes back to Visa ••4242 in 5 to 10 days.");
+  await dialog.getByLabel("Part of it").check();
+  await dialog.getByLabel("Amount").fill("500");
+  await dialog.getByLabel("Give back the card fee too").uncheck();
+  await dialog.getByLabel("Why").selectOption({ label: "Service not delivered" });
+  await dialog.getByRole("button", { name: "Refund $500.00" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Part refunded");
+  await expect(page.locator(".alert-secondary")).toContainText("Service not delivered. The card fee was kept.");
+  await expect(refunds).toContainText("to Visa ••4242 · by");
+  await expect(refunds).toContainText("$478.50 can still be refunded.");
+
+  // The rest goes back with the fee, from the head's Refund, and nothing more can.
+  await page.locator(".bc-head").getByRole("button", { name: "Refund" }).click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("$478.50 of it can still go back.");
+  await expect(dialog.getByLabel("All of it, $478.50")).toBeChecked();
+  await dialog.getByRole("button", { name: "Refund $478.50" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Refunded");
+  await expect(page.locator(".bc-head").getByRole("button", { name: "Refund" })).toHaveCount(0);
+  await expect(page.locator(".alert-secondary")).not.toContainText("The card fee was kept.");
+
+  // The invoice owes all of it again.
+  await page.goto(`/admin/invoices/${invoice}`);
+  await expect(page.locator(".bc-head")).toContainText("Due");
+});
