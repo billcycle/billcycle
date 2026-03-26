@@ -17,6 +17,7 @@ import { getInvoice, invoicePDF } from "@/features/portal-invoices/api";
 import { receiptPDF } from "@/features/portal-payments/api";
 import { usePortalAccountStore } from "@/stores/portalAccount";
 import { calendarDay, dayAndYear, daysApart, fromToday, longDay } from "@/utils/dates";
+import { cardFee, feeTerms } from "@/utils/fees";
 
 // One of the customer's invoices in the portal, as the drawing's portal-invoice has it in layout B: back to the
 // invoices; the number with where it stands, what it is for and when it was sent; a box across the top with what is
@@ -29,11 +30,16 @@ import { calendarDay, dayAndYear, daysApart, fromToday, longDay } from "@/utils/
 // payment, as the drawing has it, how it was paid and its receipt too, with Download receipt first, and by several,
 // each payment as part paid lists them, their receipts being on Payments.
 //
-// What waits on later work is left out: Pay, what paying by each way would come to, the smallest part payment, a card
-// payment's fee and what was charged in all, autopay's line, Pay both, and the late fee's lines and the next one's
-// warning. An invoice the customer does not have (a void one is no longer theirs to see) is the not-found page, at the
-// address asked for.
-const { t, te } = useI18n();
+// Once it can be paid online, Pay, saying what is owed of it, opens the Pay page with only this invoice ticked. Owed and
+// not paid yet, the box says what it comes to by each way offered, while a card costs more; part paid, the least part
+// that may be paid, while parts may be. Paid by card, it says the card fee charged and what was charged in all, as the
+// receipt does, when the payment paid this invoice alone: one that paid others too charged its fee for them all. The
+// other invoices open sit under the sheet (Still to pay, once this one is paid), with one button to pay them, this one
+// too while it is owed, as the drawing words it: Pay both for two, Pay all for more.
+//
+// What waits on later work is left out: autopay's line, and the late fee's lines and the next one's warning. An invoice
+// the customer does not have (a void one is no longer theirs to see) is the not-found page, at the address asked for.
+const { t, te, locale } = useI18n();
 const payWords = usePaymentWords();
 const route = useRoute();
 const router = useRouter();
@@ -102,22 +108,69 @@ const sub = computed(() => {
 // several.
 const single = computed(() => (paid.value && inv.value?.payments.length === 1 ? inv.value.payments[0]! : null));
 
-// What the box lists beside the figure: how the one payment that paid it came, and its receipt; or each payment so far,
-// by its day and how, with how much of it went here.
+// Whether this invoice can be paid online now, which offers Pay, and what the ways to pay cost.
+const payable = computed(() => !!inv.value && inv.value.balance > 0 && account.payableInvoice(inv.value.number));
+const offer = computed(() => account.offer);
+
+// What paying what is owed comes to by each way offered, while a card costs more than a bank account: "By card, with
+// the 3% fee … $2,407.42", "By bank account, no fee … $2,337.30". With no fee, every way comes to what is owed, which
+// the figure already says.
+const ways = computed((): [string, string][] => {
+  const o = offer.value;
+  const i = inv.value!;
+  if (!payable.value || !o || !o.methods.includes("card")) {
+    return [];
+  }
+  const fee = cardFee(o.card_fee.percent, o.card_fee.fixed, i.balance);
+  if (fee === 0) {
+    return [];
+  }
+  const terms = feeTerms(o.card_fee.percent, o.card_fee.fixed, i.currency, locale.value);
+  const out: [string, string][] = [[t("portalInvoice.byCard", { fee: terms }), amount(i.balance + fee, i.currency)]];
+  if (o.methods.includes("bank_account")) {
+    out.push([t("portalInvoice.byBank"), amount(i.balance, i.currency)]);
+  }
+  return out;
+});
+
+// What the box lists beside the figure: how the one payment that paid it came, and its receipt, with the card fee and
+// what was charged in all for a card's; or each payment so far, by its day and how, with how much of it went here; or,
+// with nothing paid yet, what paying comes to by each way.
 const facts = computed((): [string, string][] => {
   const i = inv.value!;
   const one = single.value;
+  if (one?.method === "card") {
+    const out: [string, string][] = [[t("portalInvoice.chargedTo"), payWords.how(one)]];
+    if (one.fee > 0) {
+      const terms = feeTerms(one.fee_percent, one.fee_fixed, i.currency, locale.value);
+      out.push(
+        [t("portalInvoice.cardFee", { terms }), amount(one.fee, i.currency)],
+        [t("portalInvoice.chargedInAll"), amount(one.amount + one.fee, i.currency)],
+      );
+    }
+    return [...out, [t("portalInvoice.receipt"), one.receipt]];
+  }
   if (one) {
     return [
       [t("portalInvoice.paidWith"), payWords.how(one)],
       [t("portalInvoice.receipt"), one.receipt],
     ];
   }
+  if (i.payments.length === 0) {
+    return ways.value;
+  }
   return i.payments.map((p) => [
     t("portalInvoice.paidOn", { day: calendarDay(p.received_on), how: payWords.how(p) }),
     amount(p.amount, i.currency),
   ]);
 });
+
+// The line under the box, part paid: the least part that may be paid, while parts may be paid online.
+const least = computed(() =>
+  part.value && payable.value && offer.value && offer.value.least > 0
+    ? t("portalInvoice.partLeast", { amount: amount(offer.value.least, inv.value!.currency) })
+    : "",
+);
 
 const line = computed(() => {
   const i = inv.value!;
@@ -141,6 +194,22 @@ const line = computed(() => {
 
 // The other invoices open, from where the customer stands, which the frame has asked for.
 const others = computed(() => (account.overview?.open ?? []).filter((o) => o.number !== number.value));
+
+// The one button over them, which pays every invoice that can be paid online, this one too while it is owed: "Pay
+// both, $4,294.80" for two, "Pay all 3, $5,250.00" for more, and "Pay $1,957.50" for one other once this is paid.
+const payOthers = computed(() => {
+  const o = offer.value;
+  if (!account.payable || !o || !o.invoices.some((i) => i.number !== number.value)) {
+    return "";
+  }
+  const n = o.invoices.length;
+  const sum = amount(o.owed, o.currency);
+  return n === 1
+    ? t("portalInvoice.payOne", { amount: sum })
+    : n === 2
+      ? t("portalInvoice.payBoth", { amount: sum })
+      : t("portalInvoice.payAll", { n, amount: sum });
+});
 
 const amount = (minor: number, currency: string): string => words.amount(minor, currency);
 </script>
@@ -199,6 +268,12 @@ const amount = (minor: number, currency: string): string => words.amount(minor, 
             </div>
             <div class="col-md-3 ms-auto order-1 order-md-2">
               <div class="d-grid gap-2">
+                <RouterLink
+                  v-if="payable"
+                  :to="{ name: 'portal-pay', query: { invoice: inv.number } }"
+                  class="btn btn-primary"
+                  >{{ t("portalInvoice.pay", { amount: amount(inv.balance, inv.currency) }) }}</RouterLink
+                >
                 <a
                   v-if="single"
                   :href="receiptPDF(single.number)"
@@ -215,6 +290,12 @@ const amount = (minor: number, currency: string): string => words.amount(minor, 
               </div>
             </div>
           </div>
+          <template v-if="least">
+            <hr class="my-3" />
+            <p class="small text-body-secondary mb-0">
+              <i class="bi bi-info-circle me-1" aria-hidden="true"></i>{{ least }}
+            </p>
+          </template>
         </div>
       </div>
       <InvoiceSheet
@@ -227,7 +308,12 @@ const amount = (minor: number, currency: string): string => words.amount(minor, 
       <div v-if="others.length > 0" class="card">
         <div class="card-header">
           <div class="min-w-0">
-            <h2>{{ t("portalInvoice.alsoOpen") }}</h2>
+            <h2>{{ inv.balance > 0 ? t("portalInvoice.alsoOpen") : t("portalInvoice.stillToPay") }}</h2>
+          </div>
+          <div v-if="payOthers" class="bc-acts">
+            <RouterLink :to="{ name: 'portal-pay' }" class="btn btn-sm btn-outline-secondary">{{
+              payOthers
+            }}</RouterLink>
           </div>
         </div>
         <div class="card-body">

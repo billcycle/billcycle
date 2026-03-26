@@ -4,10 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { viewed } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import type { ToPay } from "@/features/portal-pay/api";
 import PortalPayView from "@/features/portal-pay/PortalPayView.vue";
 import { useBusinessStore } from "@/stores/business";
+import { usePortalSessionStore } from "@/stores/portalSession";
 
 const fetchMock = vi.fn<typeof fetch>();
 let wrapper: VueWrapper | null = null;
@@ -122,6 +124,21 @@ describe("paying invoices", () => {
     await w.findAll('input[type="checkbox"]')[0]!.setValue(false);
     expect(summary(w)).toEqual(["INV-2026-0435 $1,957.50", "Card processing fee, 3% $58.73", "Total $2,016.23"]);
     expect(w.get("label.form-check-label").text()).toBe("All of it, $1,957.50");
+  });
+
+  it("starts with only the invoice it was opened for ticked, or every one when that one is not owed", async () => {
+    let w = await open(harbor, {}, "/pay?invoice=INV-2026-0435");
+    expect(w.findAll('input[type="checkbox"]').map((c) => (c.element as HTMLInputElement).checked)).toEqual([
+      false,
+      true,
+    ]);
+    expect(summary(w)).toEqual(["INV-2026-0435 $1,957.50", "Card processing fee, 3% $58.73", "Total $2,016.23"]);
+    w.unmount();
+    w = await open(harbor, {}, "/pay?invoice=INV-2026-0401");
+    expect(w.findAll('input[type="checkbox"]').map((c) => (c.element as HTMLInputElement).checked)).toEqual([
+      true,
+      true,
+    ]);
   });
 
   it("shares a part payment from the invoice due first, and says what it cannot take", async () => {
@@ -277,6 +294,16 @@ describe("paying", () => {
     w = await open();
     expect(payButton(w).attributes("disabled")).toBeDefined();
     expect(asked(fetchMock)).toEqual(["GET /portal/pay", "GET /portal/pay"]);
+  });
+
+  it("keeps Pay off for staff viewing the portal as the customer, who see the page as the customer would", async () => {
+    usePortalSessionStore().me = viewed;
+    const w = await open(onStandIn);
+    await typeCard(w);
+    expect(said(payButton(w))).toBe("Pay $4,423.64");
+    expect(payButton(w).attributes("disabled")).toBeDefined();
+    await payNow(w);
+    expect(asked(fetchMock)).toEqual(["GET /portal/pay"]);
   });
 
   it.each([

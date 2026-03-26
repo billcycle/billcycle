@@ -2,6 +2,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
+import { RouterLink } from "vue-router";
 
 import OrgTile from "@/components/OrgTile.vue";
 import StepsChart from "@/components/StepsChart.vue";
@@ -17,9 +18,9 @@ import { money } from "@/utils/money";
 // The drawing's card says "next due" even of a day gone by; when any invoice is late, this says how many and since when
 // instead, as the drawing's own correction for its other customers does (portalAs). What is owed in a currency other
 // than the customer's own, which happens only when a customer who chooses theirs has changed it, follows the figure on
-// a line of its own, as nothing is converted. Pay now and the autopay line join the card with payments and
-// subscriptions.
-const props = defineProps<{ customer: PortalCustomer; overview: PortalOverview | null }>();
+// a line of its own, as nothing is converted. Once something owed can be paid online (payable), Pay now opens the Pay
+// page with every open invoice ticked. The autopay line joins the card with subscriptions.
+const props = defineProps<{ customer: PortalCustomer; overview: PortalOverview | null; payable?: boolean }>();
 const { t, locale } = useI18n();
 
 const figure = computed(() => {
@@ -74,6 +75,9 @@ const standing = computed(() => {
             bare
           />
         </div>
+        <RouterLink v-if="payable" :to="{ name: 'portal-pay' }" class="btn btn-primary w-100 mt-3">{{
+          t("portal.payNow")
+        }}</RouterLink>
       </template>
       <!-- Until the server has said, the figure keeps its room, so that the card does not grow when it comes. -->
       <div v-else class="bc-figure placeholder-glow" aria-hidden="true"><span class="placeholder col-7"></span></div>

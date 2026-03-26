@@ -157,7 +157,7 @@ function signOut(): void {
     </header>
     <div class="bc-pgrid">
       <aside class="bc-pside">
-        <PortalAccountCard :customer="session.me.customer" :overview="account.overview" />
+        <PortalAccountCard :customer="session.me.customer" :overview="account.overview" :payable="account.payable" />
         <nav class="bc-snav" :aria-label="t('portal.nav')">
           <RouterLink :to="{ name: 'portal-home' }">
             <i class="bi bi-house" aria-hidden="true"></i><span>{{ t("portal.overview") }}</span>

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
 import { answer, asked } from "@/__tests__/answer";
-import { fresh, late, owing } from "@/__tests__/portal";
+import { fresh, late, offered, owing } from "@/__tests__/portal";
 import EmptyState from "@/components/EmptyState.vue";
 import PortalInvoiceTable from "@/components/PortalInvoiceTable.vue";
 import PortalInvoicesView from "@/features/portal-invoices/PortalInvoicesView.vue";
@@ -37,6 +37,7 @@ function open(overview: PortalOverview | null, name = business.name): VueWrapper
     routes: [
       { path: "/invoices", name: "portal-invoices", component: PortalInvoicesView },
       { path: "/invoices/:number", name: "portal-invoice", component: Page },
+      { path: "/pay", name: "portal-pay", component: Page },
     ],
   });
   wrapper = mount(PortalInvoicesView, { global: { plugins: [router] } });
@@ -148,7 +149,7 @@ describe("the customer's invoices", () => {
     expect(w.find("table").exists()).toBe(false);
     await w.get('[role="alert"] button').trigger("click");
     await flushPromises();
-    expect(asked(fetchMock)).toEqual(["GET /portal/overview"]);
+    expect(asked(fetchMock)).toEqual(["GET /portal/overview", "GET /portal/pay"]);
     expect(numbers(w)).toEqual(["INV-2026-0406", "INV-2026-0435"]);
   });
 
@@ -157,5 +158,24 @@ describe("the customer's invoices", () => {
     expect(w.get("h1").text()).toBe("Invoices");
     expect(w.find(".card").exists()).toBe(false);
     expect(w.find('[role="alert"]').exists()).toBe(false);
+  });
+
+  it("offers Pay all, saying what can be paid online, and Pay on each invoice that can be", () => {
+    usePortalAccountStore().offer = { ...offered, owed: 233730, invoices: [offered.invoices[0]!] };
+    const w = open(owing);
+    const all = w.get(".card-header .bc-acts a");
+    expect(all.text()).toBe("Pay all, $2,337.30");
+    expect(all.attributes("href")).toBe("/pay");
+    expect(all.classes()).toEqual(expect.arrayContaining(["btn-sm", "btn-primary"]));
+    expect(w.getComponent(PortalInvoiceTable).props("payable")!("INV-2026-0406")).toBe(true);
+    expect(w.getComponent(PortalInvoiceTable).props("payable")!("INV-2026-0435")).toBe(false);
+    expect(w.findAll("tbody .btn").map((a) => a.attributes("href"))).toEqual(["/pay?invoice=INV-2026-0406"]);
+  });
+
+  it("offers no Pay all until the payment provider takes payments", () => {
+    usePortalAccountStore().offer = { ...offered, ready: false };
+    const w = open(owing);
+    expect(w.find(".card-header .bc-acts").exists()).toBe(false);
+    expect(w.findAll("tbody .btn")).toHaveLength(0);
   });
 });

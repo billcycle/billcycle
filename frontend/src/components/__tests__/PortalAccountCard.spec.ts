@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { mount } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter } from "vue-router";
 
 import { dana, fresh, late, owing, paid } from "@/__tests__/portal";
 import PortalAccountCard from "@/components/PortalAccountCard.vue";
@@ -62,5 +63,34 @@ describe("the account card", () => {
     expect(w.get(".bc-figure").text()).toBe("$4,294.80");
     expect(w.text()).toContain("plus CA$650.00 and €800.00");
     expect(card(owing).text()).not.toContain("plus");
+  });
+
+  it("offers Pay now, opening the Pay page, once what is owed can be paid online", async () => {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: "/", component: { template: "<p>page</p>" } },
+        { path: "/pay", name: "portal-pay", component: { template: "<p>pay</p>" } },
+      ],
+    });
+    await router.push("/");
+    const w = mount(PortalAccountCard, {
+      props: { customer: dana.customer, overview: owing, payable: true },
+      global: { plugins: [router] },
+    });
+    const pay = w.get("a.btn");
+    expect(pay.text()).toBe("Pay now");
+    expect(pay.attributes("href")).toBe("/pay");
+    expect(pay.classes()).toEqual(expect.arrayContaining(["btn-primary", "w-100"]));
+    // Until then, and while the figure is still being asked for, there is none.
+    expect(card(owing).find("a").exists()).toBe(false);
+    expect(
+      mount(PortalAccountCard, {
+        props: { customer: dana.customer, overview: null, payable: true },
+        global: { plugins: [router] },
+      })
+        .find("a")
+        .exists(),
+    ).toBe(false);
   });
 });

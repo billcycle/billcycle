@@ -2,6 +2,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import { RouterLink } from "vue-router";
 
 import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
@@ -18,8 +19,9 @@ import { currencySymbol, money, moneyTyped } from "@/utils/money";
 // is told their invoices will show here.
 //
 // The invoices to pay are the overview's, which the frame asks for once, so this list and the card beside it always
-// agree. Until payments come every invoice sent is to pay, so the Paid card is left out, and with it Show and When,
-// which choose between the two and narrow the paid ones to a year; Pay all and Pay on each row join with payments.
+// agree. Once something owed can be paid online, Pay all opens the Pay page with every open invoice ticked, saying what
+// they come to, and Pay on a row with only that one. The Paid card is left out for now, and with it Show and When, which
+// choose between the two and narrow the paid ones to a year.
 const account = usePortalAccountStore();
 const business = useBusinessStore();
 const { t, locale } = useI18n();
@@ -66,6 +68,12 @@ function finds(inv: OpenInvoice, typed: string): boolean {
 }
 
 const found = computed(() => (overview.value?.open ?? []).filter((inv) => finds(inv, query.value)));
+
+// What Pay all pays: everything owed that can be paid online, in the customer's currency.
+const payAll = computed(() => {
+  const o = account.offer;
+  return account.payable && o ? t("portalInvoices.payAll", { amount: money(o.owed, o.currency, locale.value) }) : "";
+});
 </script>
 
 <template>
@@ -109,11 +117,15 @@ const found = computed(() => (overview.value?.open ?? []).filter((inv) => finds(
           <h2>{{ t("portalInvoices.toPay") }}</h2>
           <p class="bc-sub">{{ count }}</p>
         </div>
+        <div v-if="payAll" class="bc-acts">
+          <RouterLink :to="{ name: 'portal-pay' }" class="btn btn-sm btn-primary">{{ payAll }}</RouterLink>
+        </div>
       </div>
       <PortalInvoiceTable
         :invoices="found"
         :today="overview.today"
         :empty="t('portalInvoices.noMatch', { query: query.trim() })"
+        :payable="account.payableInvoice"
       />
     </div>
   </template>

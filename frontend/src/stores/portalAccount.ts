@@ -3,9 +3,12 @@
 // portal's frame shows it in the account card beside every page, and the overview shows the rest, so it is asked for
 // here, once, by the frame, rather than by each page; a page that changes what is owed asks again. It is asked for here
 // rather than through a feature's own calls because the frame, which shows it, sits below the features.
+//
+// With it comes what the customer can pay online (the Pay page's own answer, api/v1/portal/pay), which says whether
+// the Pay buttons beside what is owed are offered at all, and what each way to pay comes to.
 
 import { acceptHMRUpdate, defineStore } from "pinia";
-import { ref } from "vue";
+import { computed, ref } from "vue";
 
 import { call, errorMessage } from "@/api/http";
 
@@ -58,18 +61,38 @@ export interface PortalOverview {
   history: BalanceHistory;
 }
 
+// PayOffer is what the customer can pay online, as much of the Pay page's answer (api/v1/portal/pay, payResponse) as
+// the pages beside it use: whether the payment provider takes payments now; what is owed that can be paid online, in
+// the customer's currency, and the open invoices it comes from, by number with what is still owed of each; the ways
+// offered ("card", "bank_account"); what a card costs more, a percent and a fixed amount in minor units, both 0 for
+// nothing; and the least part that may be paid, 0 while part payments are off.
+export interface PayOffer {
+  ready: boolean;
+  currency: string;
+  owed: number;
+  invoices: { number: string; owed: number }[];
+  methods: string[];
+  card_fee: { percent: number; fixed: number };
+  least: number;
+}
+
 export const usePortalAccountStore = defineStore("portalAccount", () => {
   // What the server last said, and null until it has said.
   const overview = ref<PortalOverview | null>(null);
   // problem is why the last question went unanswered, for the overview to say, and "" when it was answered.
   const problem = ref("");
+  // What the customer can pay online, and null until the server has said, or when it could not: the pages then offer
+  // no Pay, as what is owed is still shown, and the Pay page says why when opened.
+  const offer = ref<PayOffer | null>(null);
   // asking numbers the questions, so that an answer to an older one, arriving late, does not undo a newer one's.
   let asking = 0;
 
   async function load(): Promise<void> {
     const n = ++asking;
+    const standing = call<PortalOverview>("GET", "/portal/overview");
+    const offered = call<PayOffer>("GET", "/portal/pay").catch(() => null);
     try {
-      const answer = await call<PortalOverview>("GET", "/portal/overview");
+      const answer = await standing;
       if (n === asking) {
         overview.value = answer;
         problem.value = "";
@@ -79,6 +102,21 @@ export const usePortalAccountStore = defineStore("portalAccount", () => {
         problem.value = errorMessage(e);
       }
     }
+    const pay = await offered;
+    if (n === asking) {
+      offer.value = pay;
+    }
+  }
+
+  // payable is whether Pay is offered at all: the provider takes payments now, by a way the business offers, and
+  // something is owed that can be paid online.
+  const payable = computed(
+    () => !!offer.value?.ready && offer.value.methods.length > 0 && offer.value.invoices.length > 0,
+  );
+
+  // payableInvoice is whether the open invoice numbered number can be paid online now.
+  function payableInvoice(number: string): boolean {
+    return payable.value && offer.value!.invoices.some((i) => i.number === number);
   }
 
   // forget drops what was said, when whoever it was said to signs out, so that nobody signing in after them in this
@@ -87,9 +125,10 @@ export const usePortalAccountStore = defineStore("portalAccount", () => {
     asking++;
     overview.value = null;
     problem.value = "";
+    offer.value = null;
   }
 
-  return { overview, problem, load, forget };
+  return { overview, problem, offer, payable, payableInvoice, load, forget };
 });
 
 if (import.meta.hot) {

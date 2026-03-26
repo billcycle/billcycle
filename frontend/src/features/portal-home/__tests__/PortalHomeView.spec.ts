@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
 import { answer, asked } from "@/__tests__/answer";
-import { dana, fresh, late, owing, paid } from "@/__tests__/portal";
+import { dana, fresh, late, offered, owing, paid } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import type { Paying, TheirPayment } from "@/features/portal-payments/api";
 import EmptyState from "@/components/EmptyState.vue";
@@ -42,6 +42,7 @@ function open(overview: PortalOverview | null, me: PortalSession = dana) {
       { path: "/invoices", name: "portal-invoices", component: Blank },
       { path: "/invoices/:number", name: "portal-invoice", component: Blank },
       { path: "/payments", name: "portal-payments", component: Blank },
+      { path: "/pay", name: "portal-pay", component: Blank },
     ],
   });
   return mount(PortalHomeView, { global: { plugins: [router] } });
@@ -144,10 +145,20 @@ describe("the customer's overview", () => {
     answer(fetchMock, { "GET /portal/overview": owing });
     await w.get('[role="alert"] button').trigger("click");
     await flushPromises();
-    // The payments were asked for as the page opened, and are not asked for again.
-    expect(asked(fetchMock)).toEqual(["GET /portal/payments", "GET /portal/overview"]);
+    // The payments were asked for as the page opened, and are not asked for again; what can be paid online is asked
+    // for with where they stand.
+    expect(asked(fetchMock)).toEqual(["GET /portal/payments", "GET /portal/overview", "GET /portal/pay"]);
     expect(w.find('[role="alert"]').exists()).toBe(false);
     expect(w.get("tbody tr td").text()).toBe("INV-2026-0406");
+  });
+
+  it("offers Pay beside each invoice to pay that can be paid online", () => {
+    usePortalAccountStore().offer = offered;
+    const w = open(owing);
+    expect(w.findAll("tbody .btn").map((a) => [a.text(), a.attributes("href")])).toEqual([
+      ["Pay INV-2026-0406", "/pay?invoice=INV-2026-0406"],
+      ["Pay INV-2026-0435", "/pay?invoice=INV-2026-0435"],
+    ]);
   });
 
   it("keeps showing what it was told when asking again fails", async () => {

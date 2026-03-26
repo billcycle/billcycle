@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { answer, asked } from "@/__tests__/answer";
-import { owing, paid } from "@/__tests__/portal";
+import { offered, owing, paid } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import { usePortalAccountStore } from "@/stores/portalAccount";
 
@@ -14,14 +14,50 @@ afterEach(() => {
 });
 
 describe("where the signed-in customer stands", () => {
-  it("keeps what the server said", async () => {
-    answer(fetchMock, { "GET /portal/overview": owing });
+  it("keeps what the server said, and what the customer can pay online", async () => {
+    answer(fetchMock, { "GET /portal/overview": owing, "GET /portal/pay": offered });
     const account = usePortalAccountStore();
     expect(account.overview).toBeNull();
+    expect(account.offer).toBeNull();
+    expect(account.payable).toBe(false);
     await account.load();
-    expect(asked(fetchMock)).toEqual(["GET /portal/overview"]);
+    expect(asked(fetchMock)).toEqual(["GET /portal/overview", "GET /portal/pay"]);
     expect(account.overview).toEqual(owing);
+    expect(account.offer).toEqual(offered);
     expect(account.problem).toBe("");
+    expect(account.payable).toBe(true);
+    expect(account.payableInvoice("INV-2026-0406")).toBe(true);
+    expect(account.payableInvoice("INV-2026-0388")).toBe(false);
+  });
+
+  it("offers no Pay until the provider takes payments, by a way offered, for something owed", async () => {
+    const account = usePortalAccountStore();
+    for (const offer of [
+      { ...offered, ready: false },
+      { ...offered, methods: [] },
+      { ...offered, owed: 0, invoices: [] },
+    ]) {
+      answer(fetchMock, { "GET /portal/overview": owing, "GET /portal/pay": offer });
+      await account.load();
+      expect(account.offer).toEqual(offer);
+      expect(account.payable).toBe(false);
+      expect(account.payableInvoice("INV-2026-0406")).toBe(false);
+    }
+  });
+
+  it("offers no Pay when the server cannot say what can be paid online, though it says where the customer stands", async () => {
+    const account = usePortalAccountStore();
+    answer(fetchMock, { "GET /portal/overview": owing, "GET /portal/pay": offered });
+    await account.load();
+    answer(fetchMock, {
+      "GET /portal/overview": paid,
+      "GET /portal/pay": () => json({ error: "Something went wrong.", code: "internal_error" }, 500),
+    });
+    await account.load();
+    expect(account.overview).toEqual(paid);
+    expect(account.problem).toBe("");
+    expect(account.offer).toBeNull();
+    expect(account.payable).toBe(false);
   });
 
   it("says why the server did not answer, keeping what it said before, until it answers again", async () => {
@@ -71,6 +107,7 @@ describe("where the signed-in customer stands", () => {
     late(json(paid));
     await coming;
     expect(account.overview).toBeNull();
+    expect(account.offer).toBeNull();
     expect(account.problem).toBe("");
   });
 });

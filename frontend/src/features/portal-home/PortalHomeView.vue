@@ -27,9 +27,11 @@ import { dayAndYear, longDay } from "@/utils/dates";
 // server could not give it, says so with a way to ask again. The payments are the Payments page's list, read for the
 // card; one that cannot be read leaves the card out, as the overview is about what is owed, and Payments says why.
 //
+// Each invoice that can be paid online has Pay beside it, which opens the Pay page with only that invoice ticked.
+//
 // What waits on later work is left out: Waiting for you (quotes), Subscription, which sits beside Recent payments in the
-// drawing, Pay beside each invoice, and the getting-started card of a new customer (its four steps are about payments,
-// subscriptions and people).
+// drawing, and the getting-started card of a new customer (its four steps are about payments, subscriptions and
+// people).
 const session = usePortalSessionStore();
 const account = usePortalAccountStore();
 const business = useBusinessStore();
@@ -105,7 +107,12 @@ const outlook = computed(() => {
           }}</RouterLink>
         </div>
       </div>
-      <PortalInvoiceTable v-if="overview.open.length > 0" :invoices="overview.open" :today="overview.today" />
+      <PortalInvoiceTable
+        v-if="overview.open.length > 0"
+        :invoices="overview.open"
+        :today="overview.today"
+        :payable="account.payableInvoice"
+      />
       <p v-else class="text-body-secondary m-0 p-3">{{ t("portalHome.noneToPay") }}</p>
     </div>
     <div v-if="recent.length > 0" class="mt-4">

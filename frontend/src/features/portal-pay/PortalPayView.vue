@@ -12,6 +12,7 @@ import DevBankWindow from "@/features/portal-pay/components/DevBankWindow.vue";
 import DevCardField from "@/features/portal-pay/components/DevCardField.vue";
 import { NOT_APPROVED, usePayOnline } from "@/features/portal-pay/composables/usePayOnline";
 import { useBusinessStore } from "@/stores/business";
+import { usePortalSessionStore } from "@/stores/portalSession";
 import { calendarDay } from "@/utils/dates";
 import { cardFee, feeTerms } from "@/utils/fees";
 import { currencySymbol, money, parseMoney } from "@/utils/money";
@@ -19,7 +20,8 @@ import { currencySymbol, money, parseMoney } from "@/utils/money";
 // Paying invoices online, as the drawing's portal-pay has it: what the customer is paying (their open invoices, all
 // ticked to start, and all of it or a part), how (a card, or a US bank account, as Settings › Payments offers them),
 // and the summary, whose fee line follows the way chosen, so that the fee is shown before anything is charged. The
-// total and the Pay button say the same amount.
+// total and the Pay button say the same amount. Opened from one invoice's Pay (?invoice= and its number), only that
+// invoice is ticked to start.
 //
 // A part payment goes to the invoice due first, as the server shares it, so the summary's lines are the shares it
 // will make. The fee is worked out as the server works it out (utils/fees.ts).
@@ -33,10 +35,15 @@ import { currencySymbol, money, parseMoney } from "@/utils/money";
 // approved opens the bank's window over the page (under the stand-in, DevBankWindow), and is asked after once it is
 // answered; a bank whose approval is a page of its own sends the customer back here with ?paying= and the payment's
 // reference, which is asked after as the page opens.
+//
+// Staff viewing the portal as the customer's contact sees it see the page as the customer would, but Pay stays off, as
+// the strip over the page says, and the server would refuse the payment.
 const { t, te, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const business = useBusinessStore();
+const session = usePortalSessionStore();
+const viewing = computed(() => session.me?.viewing != null);
 const ids = { all: useId(), part: useId(), partBox: useId(), partHelp: useId(), how: useId() };
 
 const load = useLoad(() => getPay());
@@ -50,11 +57,13 @@ const chosen = ref<string[]>([]);
 const whole = ref(true);
 const part = ref("");
 const method = ref<PayMethod>("card");
-// Every invoice starts ticked, and the first way offered chosen, once what is owed is first read: on opening, or on
-// trying again after a read that failed.
+// Every invoice starts ticked, or only the one the page was opened for, and the first way offered chosen, once what is
+// owed is first read: on opening, or on trying again after a read that failed. An invoice asked for that is not owed
+// any more (paid since, say) ticks them all.
+const only = typeof route.query.invoice === "string" ? route.query.invoice : "";
 watch(pay, (p, before) => {
   if (p && !before) {
-    chosen.value = p.invoices.map((i) => i.number);
+    chosen.value = p.invoices.some((i) => i.number === only) ? [only] : p.invoices.map((i) => i.number);
     method.value = p.methods[0] ?? "card";
   }
 });
@@ -131,10 +140,11 @@ const bankSaves = computed(
   () => method.value === "card" && fee.value > 0 && !!pay.value?.methods.includes("bank_account"),
 );
 // Pay can be pressed once there is something to pay, by a card typed into a field this page draws: the stand-in's,
-// until Stripe's comes.
+// until Stripe's comes; never by staff viewing as the customer.
 const canPay = computed(
   () =>
     !!pay.value &&
+    !viewing.value &&
     pay.value.provider === "dev" &&
     method.value === "card" &&
     ticked.value.length > 0 &&

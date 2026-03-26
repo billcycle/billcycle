@@ -15,12 +15,18 @@ afterEach(() => {
 
 const Page = { template: "<p>page</p>" };
 
-async function open(props: { invoices: OpenInvoice[]; today: string; empty?: string }): Promise<Router> {
+async function open(props: {
+  invoices: OpenInvoice[];
+  today: string;
+  empty?: string;
+  payable?: (number: string) => boolean;
+}): Promise<Router> {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
       { path: "/", component: Page },
       { path: "/invoices/:number", name: "portal-invoice", component: Page },
+      { path: "/pay", name: "portal-pay", component: Page },
     ],
   });
   await router.push("/");
@@ -86,5 +92,38 @@ describe("the invoices to pay", () => {
     wrapper!.unmount();
     await open({ invoices: [], today: owing.today });
     expect(wrapper!.findAll("tbody tr")).toHaveLength(0);
+  });
+
+  it("offers Pay on each invoice that can be paid online, which opens Pay with that one alone, and not on a phone", async () => {
+    const router = await open({
+      invoices: owing.open,
+      today: owing.today,
+      payable: (number) => number === "INV-2026-0406",
+    });
+    const heads = wrapper!.findAll("thead th");
+    expect(heads).toHaveLength(5);
+    expect(heads.at(-1)!.classes()).toEqual(expect.arrayContaining(["d-none", "d-md-table-cell"]));
+    expect(heads.at(-1)!.get(".visually-hidden").text()).toBe("Pay");
+    const [first, second] = wrapper!.findAll("tbody tr");
+    const pay = first!.findAll("td").at(-1)!;
+    expect(pay.classes()).toEqual(expect.arrayContaining(["d-none", "d-md-table-cell"]));
+    const link = pay.get("a");
+    expect(link.text()).toBe("Pay INV-2026-0406");
+    expect(link.get(".visually-hidden").text()).toBe("INV-2026-0406");
+    expect(link.attributes("href")).toBe("/pay?invoice=INV-2026-0406");
+    expect(link.classes()).toEqual(expect.arrayContaining(["btn", "btn-sm", "btn-outline-primary"]));
+    // One that cannot be paid online keeps its cell, empty.
+    expect(second!.findAll("td")).toHaveLength(5);
+    expect(second!.findAll("td").at(-1)!.find("a").exists()).toBe(false);
+    // Pay is its own link, not a click that opens the invoice.
+    await link.trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/pay?invoice=INV-2026-0406");
+  });
+
+  it("has no Pay column while none of the invoices can be paid online", async () => {
+    await open({ invoices: owing.open, today: owing.today, payable: () => false, empty: "Nothing" });
+    expect(wrapper!.findAll("thead th")).toHaveLength(4);
+    expect(wrapper!.findAll("tbody tr").map((tr) => tr.findAll("td").length)).toEqual([4, 4]);
   });
 });

@@ -361,6 +361,11 @@ export const en = {
     noInvoicesBody: "They show here as {business} sends them, and arrive by email too.",
     noInvoicesBodyNoName: "They show here as they are sent, and arrive by email too.",
     tryAgain: "Try again",
+    // Paying online: the account card's button, and each invoice's at the end of its row, heard with the invoice's
+    // number ("Pay INV-2026-0406"), under a column heard as Pay.
+    payNow: "Pay now",
+    pay: "Pay",
+    payColumn: "Pay",
   },
   portalHome: {
     title: "Overview",
@@ -396,8 +401,9 @@ export const en = {
     // "2 invoices · $4,294.80"
     count: "{n} invoices · {amount} | {n} invoice · {amount} | {n} invoices · {amount}",
     noMatch: "No invoice to pay matches “{query}”.",
+    // Over the invoices to pay, paying all that can be paid online: "Pay all, $4,294.80".
+    payAll: "Pay all, {amount}",
   },
-  // Every payment the customer has made, with its receipt, and what they paid this year.
   // The development stand-in's card field, drawn as Stripe's is.
   devCard: {
     number: "Card number",
@@ -499,6 +505,7 @@ export const en = {
     approve: "Approve",
     refuse: "Refuse",
   },
+  // Every payment the customer has made, with its receipt, and what they paid this year.
   portalPayments: {
     title: "Payments",
     sub: "What you have paid, and the receipt for each.",
@@ -565,13 +572,33 @@ export const en = {
       check: "{day}, by check",
       transfer: "{day}, by bank transfer",
       cash: "{day}, in cash",
+      card: "{day}, by card",
     },
     paidWith: "Paid with",
     receipt: "Receipt",
     downloadReceipt: "Download receipt",
+    // Paid by card, how it was charged, as the receipt says it: "Charged to … Visa ••4242", "Card fee, 3% … $28.50",
+    // "Charged in all … $978.50"; the fee only for a payment that paid this invoice alone.
+    chargedTo: "Charged to",
+    cardFee: "Card fee, {terms}",
+    chargedInAll: "Charged in all",
     // Each payment so far, when more than one paid it or some is left: "Paid Nov 20, Check 2901".
     paidOn: "Paid {day}, {how}",
+    // Pay, saying what is owed of it: "Pay $2,337.30".
+    pay: "Pay {amount}",
+    // Owed and not paid yet, what it comes to by each way, while a card costs more: "By card, with the 3% fee".
+    byCard: "By card, with the {fee} fee",
+    byBank: "By bank account, no fee",
+    // Part paid, under the box, while parts may be paid online.
+    partLeast: "Pay the rest at once, or in parts of at least {amount}.",
     alsoOpen: "Also open",
+    // Over the other invoices open once this one is paid.
+    stillToPay: "Still to pay",
+    // The one button over them, paying every invoice that can be paid online: one other once this is paid, both, or
+    // all of them with how many.
+    payOne: "Pay {amount}",
+    payBoth: "Pay both, {amount}",
+    payAll: "Pay all {n}, {amount}",
     // "Patient portal integration, November · due Jan 2, 2027"
     alsoDue: "{title} · due {day}",
     alsoDueUntitled: "Due {day}",

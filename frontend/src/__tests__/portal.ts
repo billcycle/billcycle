@@ -2,7 +2,7 @@
 // Somebody signed in to the portal, for the tests of the site's pages, and where their customer stands, as the API sends
 // them. The day is the drawing's, December 6, 2026.
 
-import type { PortalOverview } from "@/stores/portalAccount";
+import type { PayOffer, PortalOverview } from "@/stores/portalAccount";
 import type { PortalSession } from "@/stores/portalSession";
 
 // dana is Harbor & Pine Dental's contact, signed in to its portal.
@@ -113,4 +113,19 @@ export const fresh: PortalOverview = {
   ...paid,
   invoiced: false,
   history: { from: "2025-12-06", to: "2026-12-06", opening: 0, steps: [] },
+};
+
+// offered is what Harbor & Pine Dental can pay online while it owes the two invoices of owing: all of it, by card, with
+// the drawing's 3% card fee, and no part payments.
+export const offered: PayOffer = {
+  ready: true,
+  currency: "USD",
+  owed: 429480,
+  invoices: [
+    { number: "INV-2026-0406", owed: 233730 },
+    { number: "INV-2026-0435", owed: 195750 },
+  ],
+  methods: ["card"],
+  card_fee: { percent: 3, fixed: 0 },
+  least: 0,
 };

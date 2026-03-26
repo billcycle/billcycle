@@ -368,9 +368,10 @@ type cardBody struct {
 
 // A payment made online is named by its card wherever it is listed, in admin
 // and in the portal, and says it came through the provider, not from staff.
-// The invoice's own list adds the card fee to a payment that paid it alone,
-// and none to one that paid others with it: that fee was for them all; its
-// history says the customer paid it.
+// The invoice's own list, in admin and in the portal, adds the card fee to a
+// payment that paid it alone, the portal with its terms, and none to one that
+// paid others with it: that fee was for them all; its history says the
+// customer paid it.
 func TestACardPaymentIsNamedByItsCard(t *testing.T) {
 	a := standIn(t)
 	sam := billing(t, a)
@@ -434,8 +435,13 @@ func TestACardPaymentIsNamedByItsCard(t *testing.T) {
 				t.Errorf("the invoice's history: %+v", inv.History)
 			}
 			theirs := decode[payingInvoice](t, get(kestrel, "/api/v1/portal/invoices/"+c.invoice)).Payments
-			if len(theirs) != 1 || !visa(theirs[0]) {
-				t.Errorf("the portal's invoice: %+v", theirs)
+			percent := 3.0
+			if c.fee == 0 {
+				percent = 0
+			}
+			if len(theirs) != 1 || !visa(theirs[0]) || theirs[0].Fee != c.fee || theirs[0].FeePercent != percent ||
+				theirs[0].FeeFixed != 0 {
+				t.Errorf("the portal's invoice: %+v, want a fee of %d at %v%%", theirs, c.fee, percent)
 			}
 		})
 	}
