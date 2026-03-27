@@ -223,6 +223,17 @@ func TestWhatACustomerCanPayOnline(t *testing.T) {
 			t.Errorf("ToPay =\n%+v, want\n%+v", *got, want)
 		}
 	})
+
+	t.Run("a part of any amount", func(t *testing.T) {
+		w.rules.v.Payments = settings.Payments{OfferCards: true, PartPayments: true}
+		got, err := w.svc.ToPay(t.Context(), harbor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Least != 1 {
+			t.Errorf("the least part is %d, want a cent", got.Least)
+		}
+	})
 }
 
 // How an invoice sent now can be paid online, which it keeps with what it

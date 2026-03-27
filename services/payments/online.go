@@ -180,7 +180,9 @@ func (s *Service) offer(currency string) *ToPay {
 		out.FeePercent, out.FeeFixed, out.FeeWording = pay.CardFeePercent, int64(pay.CardFeeFixed), pay.CardFeeWording
 	}
 	if pay.PartPayments {
-		out.Least = int64(pay.PartPaymentLeast)
+		// A part of no least may be any amount, which is one minor unit at
+		// the least: 0 says part payments are off.
+		out.Least = max(1, int64(pay.PartPaymentLeast))
 	}
 	if s.online != nil {
 		out.Provider, out.Ready, out.PublishableKey = s.online.Name(), s.online.Ready(), s.online.PublishableKey()
