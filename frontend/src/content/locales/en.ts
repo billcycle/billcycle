@@ -71,6 +71,35 @@ export const en = {
     paidThanks: "Paid. Thank you.",
     paidLine: "{amount}, paid in full on {date}.",
     paidPdf: "Download invoice",
+    // Paid by one card: "$2,337.30 by Visa ••4242 on December 6, 2026.", with its receipt; and once it was paid on
+    // the page, where the receipt went: "A receipt is on its way to office@harborpine.example."
+    paidByCard: "{amount} by {card} on {date}.",
+    receiptTo: "A receipt is on its way to {to}.",
+    paidReceipt: "Download receipt",
+    // A part of it paid on the page, which still owes the rest: "Thank you. $500.00 is paid by Visa ••4242."
+    partPaid: "Thank you. {amount} is paid by {card}.",
+    // Pay, in the box that says what is owed, and under it the ways it can be paid, each saying what it costs while a
+    // card costs more: "Card (+3% fee) or US bank account (no fee)."
+    pay: "Pay {amount}",
+    ways: "{ways}.",
+    wayCard: "Card (+{fee} fee)",
+    wayCardPlain: "Card",
+    wayBank: "US bank account (no fee)",
+    wayBankPlain: "US bank account",
+    // Paying it, in place of that box, as the portal's Pay page does: "Paying INV-2026-0406", the amount, all of it to
+    // start, the ways, and what that comes to.
+    paying: {
+      title: "Paying {number}",
+      amount: "Amount",
+      balance: "The balance is {balance}. You can pay part of it.",
+      balanceLeast: "The balance is {balance}. You can pay part of it, at least {least}.",
+      more: "That is more than the balance, {amount}.",
+      invoice: "Invoice",
+      youPay: "You pay",
+      // Under Pay, while a card costs more: "A card adds 3%. A US bank account has no fee."
+      cardAdds: "A card adds {fee}.",
+      bankNoFee: "A US bank account has no fee.",
+    },
     safe: "This link opens this invoice only, so it is safe to forward to whoever pays.",
     // After it: "To see your account, sign in.", the last words leading to the customers' sign-in.
     account: "To see your account, {signIn}.",

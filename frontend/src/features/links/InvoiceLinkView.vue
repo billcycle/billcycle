@@ -11,30 +11,46 @@ import { useAction } from "@/composables/useAction";
 import { usePageTitle } from "@/composables/usePageTitle";
 import InvoiceSheet from "@/features/invoices/components/InvoiceSheet.vue";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
-import { getLink, linkPDF, renewLink, type Opened, type Stopped } from "@/features/links/api";
+import {
+  getLink,
+  linkPDF,
+  linkReceipt,
+  renewLink,
+  type Linked,
+  type LinkTried,
+  type Stopped,
+} from "@/features/links/api";
+import LinkPaying from "@/features/links/components/LinkPaying.vue";
+import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import { daysApart, localDay, longDay } from "@/utils/dates";
+import { feeTerms } from "@/utils/fees";
 
 // What View invoice in an email opens, at /i/{token}, without signing in, as the drawing's: under the bar, the invoice
-// as it was sent, stamped with where it stands, and beside it what is owed and by when, and that the link opens this
-// invoice alone, so it is safe to forward, with the way to sign in to the account. Download PDF saves it as its PDF
-// prints, void or not. A void invoice is owed nothing, and says so. One payments have paid some of is owed what is
-// left. One paid in full has the drawing's paid box in place of what is owed: stamped Paid, with thanks, what it came to
-// and the day it was paid, and Download invoice (the drawing's receipt joins with receipts). Nothing is left to pay, so
-// the box no longer says the link is safe to forward to whoever pays; the bar's Sign in still leads to the account. On a
-// phone the box comes first.
+// as it was sent, stamped with where it stands, and beside it what is owed and by when, Pay while it can be paid online,
+// and the ways it can be, with what each costs; and that the link opens this invoice alone, so it is safe to forward,
+// with the way to sign in to the account. Download PDF saves it as its PDF prints, void or not. A void invoice is owed
+// nothing, and says so. One payments have paid some of is owed what is left. On a phone the box comes first.
+//
+// Pay puts the drawing's paying box in place of what is owed (LinkPaying), and a payment made there reads the invoice
+// again. Paid in full, it has the drawing's paid box in place of what is owed: stamped Paid, with thanks, what it came
+// to and how it was paid and when, by one card, or else the day it was paid in full; where the receipt went, once paid
+// on the page; and Download receipt, of what paid it, with Download invoice. Nothing is left to pay, so the box no
+// longer says the link is safe to forward to whoever pays; the bar's Sign in still leads to the account. A part of it
+// paid on the page thanks whoever paid over what is still owed (not drawn).
 //
 // A link that has run out (links last 90 days) is the drawing's expired page instead: which invoice it opened and when
 // it stopped, and Email me a new link, which sends a fresh one to the address this one was sent to, masked; a link staff
 // copied was sent to nobody, so it says to ask for one. Either way a customer can sign in instead, to see every invoice
 // they have. A link that opens nothing is the not-found page, at the address asked for. The drawing's Pay joins with
 // payments.
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const words = useInvoiceWords();
+const payWords = usePaymentWords();
 
 const token = computed(() => String(route.params.token ?? ""));
-const opened = ref<Opened | null>(null);
+const opened = ref<Linked | null>(null);
 const stopped = ref<Stopped | null>(null);
 const loadError = ref("");
 
@@ -43,6 +59,12 @@ function stoppedOf(e: ApiError): Stopped {
   const text = (v: unknown): string => (typeof v === "string" ? v : "");
   return { number: text(e.details.number), stopped_at: text(e.details.stopped_at), sent_to: text(e.details.sent_to) };
 }
+
+// paying is whether the paying box is open; returning is the reference of a payment a bank's own approval page sent
+// whoever pays back to ask after, which opens it; paid is what came of the payment made on the page, once one was.
+const paying = ref(false);
+const returning = ref("");
+const paid = ref<LinkTried | null>(null);
 
 watch(
   token,
@@ -53,6 +75,14 @@ watch(
     opened.value = null;
     stopped.value = null;
     loadError.value = "";
+    paying.value = false;
+    paid.value = null;
+    const back = route.query.paying;
+    if (typeof back === "string" && back) {
+      returning.value = back;
+      paying.value = true;
+      await router.replace({ query: {} });
+    }
     try {
       const o = await getLink(now);
       if (token.value === now) {
@@ -103,6 +133,93 @@ const line = computed(() => {
   return late.value ? t("links.wasDue", { date, n: late.value }, late.value) : t("links.due", { date });
 });
 
+// Once paid on the page, the invoice is read again, for what it owes now and how it was paid.
+async function madePayment(tried: LinkTried): Promise<void> {
+  paid.value = tried;
+  paying.value = false;
+  returning.value = "";
+  await reread();
+}
+async function reread(): Promise<void> {
+  const now = token.value;
+  loadError.value = "";
+  try {
+    const o = await getLink(now);
+    if (token.value === now) {
+      opened.value = o;
+    }
+  } catch (e) {
+    loadError.value = errorMessage(e);
+  }
+}
+
+// The ways the invoice can be paid online, under Pay, each saying what it costs while a card costs more; said only
+// while it tells more than Pay does: a fee, or a choice of ways.
+const ways = computed(() => {
+  const p = opened.value?.pay;
+  if (!p) {
+    return "";
+  }
+  const f = p.card_fee;
+  const fee = f.percent > 0 || f.fixed > 0 ? feeTerms(f.percent, f.fixed, p.currency, locale.value) : "";
+  if (!fee && p.methods.length < 2) {
+    return "";
+  }
+  const list = p.methods.map((m) =>
+    m === "card"
+      ? fee
+        ? t("links.wayCard", { fee })
+        : t("links.wayCardPlain")
+      : fee
+        ? t("links.wayBank")
+        : t("links.wayBankPlain"),
+  );
+  const all =
+    list.length < 2
+      ? list.join("")
+      : t("invoices.sheet.or", { first: list.slice(0, -1).join(", "), last: list[list.length - 1] });
+  return t("links.ways", { ways: all });
+});
+// The payment the paid box names: the one made on the page, or the one that paid it.
+const paidBy = computed(() => {
+  const o = opened.value;
+  if (!o) {
+    return null;
+  }
+  return o.payments.find((p) => p.number === paid.value?.number) ?? (o.payments.length === 1 ? o.payments[0]! : null);
+});
+// How it was paid in full: by one card, with how much and when; or else the day it was paid in full.
+const paidLine = computed(() => {
+  const o = opened.value!;
+  const p = paidBy.value;
+  if (o.payments.length === 1 && p && p.method === "card") {
+    return t("links.paidByCard", {
+      amount: amount(p.amount),
+      card: payWords.how({ ...p, reference: "" }),
+      date: longDay(p.received_on),
+    });
+  }
+  return t("links.paidLine", { amount: amount(o.total), date: o.paid_on ? longDay(o.paid_on) : "" });
+});
+const receiptTo = computed(() =>
+  paid.value && paid.value.receipt_to.length > 0
+    ? t("links.receiptTo", { to: payWords.toWhom(paid.value.receipt_to) })
+    : "",
+);
+// A part paid on the page, which still owes the rest.
+const partPaid = computed(() => {
+  const p = opened.value?.payments.find((x) => x.number === paid.value?.number);
+  if (!p || opened.value?.status === "paid") {
+    return "";
+  }
+  return [
+    t("links.partPaid", { amount: amount(p.amount), card: payWords.how({ ...p, reference: "" }) }),
+    receiptTo.value,
+  ]
+    .filter(Boolean)
+    .join(" ");
+});
+
 // Email me a new link sends one, once; the page then says where it went.
 const sentTo = ref("");
 const renewing = useAction(async () => {
@@ -126,20 +243,30 @@ const renewing = useAction(async () => {
         </div>
         <div class="col-lg-4 order-1 order-lg-2">
           <div class="d-grid gap-3">
-            <div class="card">
+            <div v-if="loadError" class="alert alert-danger mb-0" role="alert">{{ loadError }}</div>
+            <LinkPaying
+              v-if="paying && opened.pay"
+              :token="token"
+              :number="opened.number"
+              :pay="opened.pay"
+              :returning="returning"
+              @paid="madePayment"
+              @changed="reread"
+            />
+            <div v-else class="card">
               <div class="card-body">
                 <div v-if="opened.status === 'paid'" class="text-center py-2">
                   <span class="bc-stamp" data-status="paid" style="font-size: 1.5rem">{{ t("links.paidStamp") }}</span>
                   <h2 class="h5 mt-3">{{ t("links.paidThanks") }}</h2>
-                  <p class="text-body-secondary small">
-                    {{
-                      t("links.paidLine", {
-                        amount: amount(opened.total),
-                        date: opened.paid_on ? longDay(opened.paid_on) : "",
-                      })
-                    }}
-                  </p>
+                  <p class="text-body-secondary small">{{ [paidLine, receiptTo].filter(Boolean).join(" ") }}</p>
                   <div class="d-grid gap-2">
+                    <a
+                      v-if="paidBy"
+                      :href="linkReceipt(token, paidBy.number)"
+                      class="btn btn-outline-secondary d-inline-flex align-items-center justify-content-center gap-2"
+                    >
+                      <i class="bi bi-download" aria-hidden="true"></i>{{ t("links.paidReceipt") }}
+                    </a>
                     <a
                       :href="linkPDF(token)"
                       class="btn btn-outline-secondary d-inline-flex align-items-center justify-content-center gap-2"
@@ -149,14 +276,22 @@ const renewing = useAction(async () => {
                   </div>
                 </div>
                 <template v-else>
+                  <div v-if="partPaid" class="alert alert-success small d-flex gap-2 align-items-start" role="status">
+                    <i class="bi bi-check-circle-fill flex-none mt-1" aria-hidden="true"></i>
+                    <div class="flex-grow-1 min-w-0">{{ partPaid }}</div>
+                  </div>
                   <div class="bc-label">{{ label }}</div>
                   <div class="bc-figure">{{ amount(opened.balance) }}</div>
                   <p class="small mt-1" :class="late ? 'text-danger fw-semibold' : 'text-body-secondary'">{{ line }}</p>
                   <div class="d-grid gap-2">
+                    <button v-if="opened.pay" type="button" class="btn btn-primary" @click="paying = true">
+                      {{ t("links.pay", { amount: amount(opened.balance) }) }}
+                    </button>
                     <a :href="linkPDF(token)" class="btn btn-outline-secondary d-inline-flex align-items-center gap-2">
                       <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i>{{ t("links.pdf") }}
                     </a>
                   </div>
+                  <p v-if="ways" class="small text-body-secondary mt-3 mb-0">{{ ways }}</p>
                   <hr />
                   <p class="small text-body-secondary mb-0">
                     <i class="bi bi-shield-check" aria-hidden="true"></i> {{ t("links.safe") }}

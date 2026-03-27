@@ -2,7 +2,7 @@
 import { ref } from "vue";
 
 import { errorMessage, isRefusal } from "@/api/http";
-import { answerForBank, askAfter, payOnline, type PayChoice, type Tried } from "@/features/portal-pay/api";
+import { answerForBank, type PayChoice, type Tried } from "@/features/portal-pay/api";
 
 // Waiting is a payment the customer's bank wants them to approve: what the bank's window opens with, and the reference
 // the page asks after the payment with once the window has been answered.
@@ -11,18 +11,25 @@ export interface Waiting {
   reference: string;
 }
 
-// What the page is told when a payment has been made, and when the server refused what was chosen because what is owed
-// has changed since the page read it, for the page to read it again.
-export interface PayOnlineHooks {
-  paid: (number: string) => void | Promise<void>;
+// What the page is told when a payment has been made, with what came of it, and when the server refused what was chosen
+// because what is owed has changed since the page read it, for the page to read it again.
+export interface PayOnlineHooks<T extends Tried> {
+  paid: (tried: T) => void | Promise<void>;
   changed: () => void | Promise<void>;
+}
+
+// PayCalls are the calls paying makes: paying what is chosen, and asking after a payment by its reference. The portal's
+// Pay page makes the portal's (payOnline, askAfter); the page an invoice's link opens makes the link's.
+export interface PayCalls<T extends Tried> {
+  pay: (choice: PayChoice) => Promise<T>;
+  askAfter: (reference: string) => Promise<T>;
 }
 
 // NOT_APPROVED is the code a payment is declined with on the page when the bank's window was closed unanswered: the
 // payment waits at the bank, approved by nobody, and nothing is charged. It is the page's own, never the provider's.
 export const NOT_APPROVED = "not_approved";
 
-// usePayOnline is paying online as the Pay page does it, and what came of it:
+// usePayOnline is paying online as a page does it, through calls, and what came of it:
 //
 //	busy        a payment is being made or asked after, and Pay says so and waits
 //	declined    the provider's code for a card the bank declined ("insufficient_funds"), "card_details" for card details
@@ -32,7 +39,7 @@ export const NOT_APPROVED = "not_approved";
 //	problem     anything else that went wrong, in the server's words
 //
 // Each try starts by forgetting what came of the last.
-export function usePayOnline(hooks: PayOnlineHooks) {
+export function usePayOnline<T extends Tried>(hooks: PayOnlineHooks<T>, calls: PayCalls<T>) {
   const busy = ref(false);
   const declined = ref("");
   const waiting = ref<Waiting | null>(null);
@@ -47,9 +54,9 @@ export function usePayOnline(hooks: PayOnlineHooks) {
     processing.value = false;
   }
 
-  async function settled(tried: Tried): Promise<void> {
+  async function settled(tried: T): Promise<void> {
     if (tried.number) {
-      await hooks.paid(tried.number);
+      await hooks.paid(tried);
       return;
     }
     processing.value = true;
@@ -70,7 +77,7 @@ export function usePayOnline(hooks: PayOnlineHooks) {
     }
   }
 
-  async function run(ask: () => Promise<Tried>): Promise<void> {
+  async function run(ask: () => Promise<T>): Promise<void> {
     busy.value = true;
     try {
       await settled(await ask());
@@ -84,13 +91,13 @@ export function usePayOnline(hooks: PayOnlineHooks) {
   // pay pays what is chosen, by the card the field gave.
   function pay(choice: PayChoice): Promise<void> {
     forget();
-    return run(() => payOnline(choice));
+    return run(() => calls.pay(choice));
   }
 
   // returned asks after a payment the customer is back from approving on their bank's own page.
   function returned(reference: string): Promise<void> {
     forget();
-    return run(() => askAfter(reference));
+    return run(() => calls.askAfter(reference));
   }
 
   // answer is the customer's answer in the development stand-in's bank window, null for a window closed unanswered:
@@ -108,7 +115,7 @@ export function usePayOnline(hooks: PayOnlineHooks) {
     }
     await run(async () => {
       await answerForBank(w.secret, approve);
-      return askAfter(w.reference);
+      return calls.askAfter(w.reference);
     });
   }
 

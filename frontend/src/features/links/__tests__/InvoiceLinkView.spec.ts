@@ -3,10 +3,12 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
-import { answer, asked, type Answers } from "@/__tests__/answer";
+import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json } from "@/__tests__/staff";
 import { openedInvoice } from "@/features/invoices/__tests__/invoices";
+import type { LinkPaid, LinkPay, Linked } from "@/features/links/api";
 import InvoiceLinkView from "@/features/links/InvoiceLinkView.vue";
+import { useBusinessStore } from "@/stores/business";
 import { useTitleStore } from "@/stores/title";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -20,6 +22,29 @@ afterEach(() => {
 });
 
 const LINK = "/links/4-Hq2Lk7";
+
+// linked is the invoice as its link opens it: due, nothing paid of it yet, and nothing to pay online.
+const linked = (more: Partial<Linked> = {}): Linked => ({ ...openedInvoice(), payments: [], pay: null, ...more });
+// offer is what it can be paid online: all of it, by card with a 3% fee.
+const offer: LinkPay = {
+  provider: "dev",
+  publishable_key: "",
+  currency: "USD",
+  owed: 103869,
+  methods: ["card"],
+  card_fee: { percent: 3, fixed: 0, wording: "" },
+  least: 0,
+};
+// byVisa is the payment by Visa ••4242 that paid amount of it, on December 11.
+const byVisa = (amount: number): LinkPaid => ({
+  number: "PAY-2026-0415",
+  receipt: "RCT-2026-0415",
+  received_on: "2026-12-11",
+  method: "card",
+  card: "visa",
+  last4: "4242",
+  amount,
+});
 // What a link that has run out says of itself, as the server refuses it.
 const expired = (sentTo: string) => () =>
   json(
@@ -32,6 +57,7 @@ const expired = (sentTo: string) => () =>
   );
 
 async function open(answers: Answers, at = "/i/4-Hq2Lk7"): Promise<Router> {
+  useBusinessStore().facts = { name: "Fjord Works", email: "billing@fjord.example", phone: "", version: "1.0.0" };
   answer(fetchMock, answers);
   const router = createRouter({
     history: createMemoryHistory(),
@@ -52,7 +78,7 @@ const box = () => wrapper!.get(".col-lg-4 .card");
 
 describe("an invoice opened from its email", () => {
   it("is the invoice as it was sent, under the bar, with what is owed and by when, and that the link is safe to pass on", async () => {
-    await open({ [`GET ${LINK}`]: openedInvoice() });
+    await open({ [`GET ${LINK}`]: linked() });
     expect(asked(fetchMock)).toEqual([`GET ${LINK}`]);
     expect(useTitleStore().own).toBe("Invoice INV-2026-0004");
     expect(wrapper!.get("header.bc-ptop .small").text()).toBe("Opened from your email link");
@@ -77,7 +103,7 @@ describe("an invoice opened from its email", () => {
   });
 
   it("says in red how long ago an overdue invoice was due", async () => {
-    await open({ [`GET ${LINK}`]: openedInvoice({ status: "overdue", due_on: "2026-11-19" }) });
+    await open({ [`GET ${LINK}`]: linked({ status: "overdue", due_on: "2026-11-19" }) });
     expect(box().get(".bc-label").text()).toBe("Overdue");
     expect(box().get("p").text()).toBe("Was due November 19, 2026, 19 days ago.");
     expect(box().get("p").classes()).toEqual(expect.arrayContaining(["text-danger", "fw-semibold"]));
@@ -85,12 +111,12 @@ describe("an invoice opened from its email", () => {
   });
 
   it("says a day late in the singular, on the day after it was due", async () => {
-    await open({ [`GET ${LINK}`]: openedInvoice({ status: "overdue", due_on: "2026-12-08" }) });
+    await open({ [`GET ${LINK}`]: linked({ status: "overdue", due_on: "2026-12-08" }) });
     expect(box().get("p").text()).toBe("Was due December 8, 2026, 1 day ago.");
   });
 
   it("says a void invoice owes nothing", async () => {
-    await open({ [`GET ${LINK}`]: openedInvoice({ status: "void", balance: 0 }) });
+    await open({ [`GET ${LINK}`]: linked({ status: "void", balance: 0 }) });
     expect(box().get(".bc-label").text()).toBe("Nothing owed");
     expect(box().get(".bc-figure").text()).toBe("$0.00");
     expect(box().get("p").text()).toBe("This invoice was voided, so nothing is owed on it.");
@@ -99,14 +125,14 @@ describe("an invoice opened from its email", () => {
   });
 
   it("says on its sheet how it could be paid online when it was sent", async () => {
-    const sent = openedInvoice();
+    const sent = linked();
     const paying = {
       site: "billing.fjordworks.example",
       methods: ["card", "bank_account"],
       fee_percent: 0,
       fee_fixed: 0,
     };
-    await open({ [`GET ${LINK}`]: openedInvoice({ sent_as: { ...sent.sent_as, paying } }) });
+    await open({ [`GET ${LINK}`]: linked({ sent_as: { ...sent.sent_as, paying } }) });
     expect(wrapper!.get(".bc-sheet-notes > div").text()).toBe(
       "PayingPay online at billing.fjordworks.example: card or bank account. " +
         "Checks to Fjord Works LLC, at the address above.",
@@ -114,7 +140,7 @@ describe("an invoice opened from its email", () => {
   });
 
   it("says a part-paid invoice owes what payments have left of it, as its sheet does", async () => {
-    await open({ [`GET ${LINK}`]: openedInvoice({ amount_paid: 50000, balance: 53869 }) });
+    await open({ [`GET ${LINK}`]: linked({ amount_paid: 50000, balance: 53869 }) });
     expect(box().get(".bc-label").text()).toBe("Amount due");
     expect(box().get(".bc-figure").text()).toBe("$538.69");
     expect(box().get("p").text()).toBe("Due December 22, 2026");
@@ -126,7 +152,7 @@ describe("an invoice opened from its email", () => {
 
   it("has the paid box in place of what is owed once it is paid in full: stamped, with thanks, and the invoice to keep", async () => {
     await open({
-      [`GET ${LINK}`]: openedInvoice({ status: "paid", amount_paid: 103869, balance: 0, paid_on: "2026-12-08" }),
+      [`GET ${LINK}`]: linked({ status: "paid", amount_paid: 103869, balance: 0, paid_on: "2026-12-08" }),
     });
     const stamp = box().get(".bc-stamp");
     expect(stamp.text()).toBe("Paid");
@@ -147,8 +173,193 @@ describe("an invoice opened from its email", () => {
     expect(wrapper!.get(".bc-sheet-stamp").text()).toBe("Paid");
   });
 
+  it("offers Pay while it can be paid online, and says the ways it can be, with what each costs", async () => {
+    await open({ [`GET ${LINK}`]: linked({ pay: offer }) });
+    const [pay, pdf] = box().findAll(".d-grid > .btn");
+    expect(pay!.text()).toBe("Pay $1,038.69");
+    expect(pay!.classes()).toContain("btn-primary");
+    expect(pdf!.text()).toBe("Download PDF");
+    expect(box().get("p.mt-3").text()).toBe("Card (+3% fee).");
+    await pay!.trigger("click");
+    expect(box().get(".bc-label").text()).toBe("Paying INV-2026-0004");
+    expect(box().text()).not.toContain("Amount due");
+  });
+
+  it.each([
+    ["a card with a fee or a bank account", ["card", "bank_account"], 3, "Card (+3% fee) or US bank account (no fee)."],
+    ["a card or a bank account, neither costing more", ["card", "bank_account"], 0, "Card or US bank account."],
+  ])("names the ways it can be paid: %s", async (_, methods, percent, want) => {
+    const pay = { ...offer, methods: methods as LinkPay["methods"], card_fee: { percent, fixed: 0, wording: "" } };
+    await open({ [`GET ${LINK}`]: linked({ pay }) });
+    expect(box().get("p.mt-3").text()).toBe(want);
+  });
+
+  it("says nothing of the ways while a card alone costs nothing more", async () => {
+    await open({ [`GET ${LINK}`]: linked({ pay: { ...offer, card_fee: { percent: 0, fixed: 0, wording: "" } } }) });
+    expect(box().find("p.mt-3").exists()).toBe(false);
+  });
+
+  it("has the paid box once paid on the page: how, by the card, where the receipt went, and the receipt to keep", async () => {
+    let reads = 0;
+    await open({
+      [`GET ${LINK}`]: () => {
+        reads++;
+        return json(
+          reads === 1
+            ? linked({ pay: offer })
+            : linked({
+                status: "paid",
+                amount_paid: 103869,
+                balance: 0,
+                paid_on: "2026-12-11",
+                payments: [byVisa(103869)],
+              }),
+        );
+      },
+      [`POST ${LINK}/payments`]: {
+        reference: "ref-harbor-0004",
+        status: "succeeded",
+        number: "PAY-2026-0415",
+        receipt_to: ["office@harborpine.example"],
+      },
+    });
+    await box().get(".d-grid > .btn-primary").trigger("click");
+    await box().get('input[autocomplete="cc-number"]').setValue("4242 4242 4242 4242");
+    await box().get('input[autocomplete="cc-exp"]').setValue("12 / 30");
+    await box().get('input[autocomplete="cc-csc"]').setValue("123");
+    await box().get('input[autocomplete="postal-code"]').setValue("04101");
+    await box().get("button.btn-primary").trigger("click");
+    await flushPromises();
+    expect(sent(fetchMock, `POST ${LINK}/payments`)).toEqual({
+      amount: 103869,
+      method: "card",
+      token: "ctok_dev_4242424242424242_12_2030",
+    });
+    expect(asked(fetchMock)).toEqual([`GET ${LINK}`, `POST ${LINK}/payments`, `GET ${LINK}`]);
+    expect(box().get("h2").text()).toBe("Paid. Thank you.");
+    expect(box().get("p").text()).toBe(
+      "$1,038.69 by Visa ••4242 on December 11, 2026. A receipt is on its way to office@harborpine.example.",
+    );
+    const [receipt, pdf] = box().findAll(".d-grid a.btn");
+    expect(receipt!.text()).toBe("Download receipt");
+    expect(receipt!.attributes("href")).toBe("/api/v1/links/4-Hq2Lk7/receipts/PAY-2026-0415?download=1");
+    expect(receipt!.find(".bi-download").exists()).toBe(true);
+    expect(pdf!.text()).toBe("Download invoice");
+  });
+
+  it("thanks whoever paid a part of it on the page over what is still owed", async () => {
+    let reads = 0;
+    await open({
+      [`GET ${LINK}`]: () => {
+        reads++;
+        return json(
+          reads === 1
+            ? linked({ pay: { ...offer, least: 5000 } })
+            : linked({ amount_paid: 50000, balance: 53869, payments: [byVisa(50000)], pay: { ...offer, owed: 53869 } }),
+        );
+      },
+      [`POST ${LINK}/payments`]: {
+        reference: "ref-harbor-0004",
+        status: "succeeded",
+        number: "PAY-2026-0415",
+        receipt_to: ["office@harborpine.example"],
+      },
+    });
+    await box().get(".d-grid > .btn-primary").trigger("click");
+    await box().get("input[inputmode=decimal]").setValue("500.00");
+    await box().get('input[autocomplete="cc-number"]').setValue("4242 4242 4242 4242");
+    await box().get('input[autocomplete="cc-exp"]').setValue("12 / 30");
+    await box().get('input[autocomplete="cc-csc"]').setValue("123");
+    await box().get('input[autocomplete="postal-code"]').setValue("04101");
+    await box().get("button.btn-primary").trigger("click");
+    await flushPromises();
+    expect(box().get(".alert-success").text()).toBe(
+      "Thank you. $500.00 is paid by Visa ••4242. A receipt is on its way to office@harborpine.example.",
+    );
+    expect(box().get(".bc-figure").text()).toBe("$538.69");
+    expect(box().get(".d-grid > .btn-primary").text()).toBe("Pay $538.69");
+  });
+
+  it("names how a paid invoice was paid by its one card when opened later, with its receipt", async () => {
+    await open({
+      [`GET ${LINK}`]: linked({
+        status: "paid",
+        amount_paid: 103869,
+        balance: 0,
+        paid_on: "2026-12-11",
+        payments: [byVisa(103869)],
+      }),
+    });
+    expect(box().get("p").text()).toBe("$1,038.69 by Visa ••4242 on December 11, 2026.");
+    expect(
+      box()
+        .findAll(".d-grid a.btn")
+        .map((a) => a.text()),
+    ).toEqual(["Download receipt", "Download invoice"]);
+  });
+
+  it("says the day a paid invoice was paid in full when several payments paid it, and offers no one receipt", async () => {
+    await open({
+      [`GET ${LINK}`]: linked({
+        status: "paid",
+        amount_paid: 103869,
+        balance: 0,
+        paid_on: "2026-12-11",
+        payments: [byVisa(50000), { ...byVisa(53869), number: "PAY-2026-0416", receipt: "RCT-2026-0416" }],
+      }),
+    });
+    expect(box().get("p").text()).toBe("$1,038.69, paid in full on December 11, 2026.");
+    expect(
+      box()
+        .findAll(".d-grid a.btn")
+        .map((a) => a.text()),
+    ).toEqual(["Download invoice"]);
+  });
+
+  it("asks after a payment a bank's own page sent whoever pays back with, and leaves the address as the link", async () => {
+    const router = await open(
+      {
+        [`GET ${LINK}`]: linked({ pay: offer }),
+        [`POST ${LINK}/payments/ref-harbor-0004/returns`]: {
+          reference: "ref-harbor-0004",
+          status: "processing",
+          number: "",
+          receipt_to: [],
+        },
+      },
+      "/i/4-Hq2Lk7?paying=ref-harbor-0004",
+    );
+    expect(router.currentRoute.value.fullPath).toBe("/i/4-Hq2Lk7");
+    expect(asked(fetchMock)).toContain(`POST ${LINK}/payments/ref-harbor-0004/returns`);
+    expect(box().get(".bc-label").text()).toBe("Paying INV-2026-0004");
+    expect(box().get(".alert-info").text()).toContain("Your bank is still working on this payment.");
+  });
+
+  it("reads the invoice again when what is owed has changed since, and says when it cannot", async () => {
+    let reads = 0;
+    await open({
+      [`GET ${LINK}`]: () => {
+        reads++;
+        return reads === 1
+          ? json(linked({ pay: offer }))
+          : json({ error: "Something went wrong.", code: "internal", details: {} }, 500);
+      },
+      [`POST ${LINK}/payments`]: () =>
+        json({ error: "INV-2026-0004 has been paid since.", code: "validation_failed", details: {} }, 422),
+    });
+    await box().get(".d-grid > .btn-primary").trigger("click");
+    await box().get('input[autocomplete="cc-number"]').setValue("4242 4242 4242 4242");
+    await box().get('input[autocomplete="cc-exp"]').setValue("12 / 30");
+    await box().get('input[autocomplete="cc-csc"]').setValue("123");
+    await box().get('input[autocomplete="postal-code"]').setValue("04101");
+    await box().get("button.btn-primary").trigger("click");
+    await flushPromises();
+    expect(asked(fetchMock)).toEqual([`GET ${LINK}`, `POST ${LINK}/payments`, `GET ${LINK}`]);
+    expect(wrapper!.text()).toContain("Something went wrong.");
+  });
+
   it("says what a paid invoice came to as plainly as it can without the day it was paid", async () => {
-    await open({ [`GET ${LINK}`]: openedInvoice({ status: "paid", amount_paid: 103869, balance: 0 }) });
+    await open({ [`GET ${LINK}`]: linked({ status: "paid", amount_paid: 103869, balance: 0 }) });
     expect(box().get("p").text()).toBe("$1,038.69, paid in full on .");
   });
 
@@ -238,11 +449,11 @@ describe("an invoice opened from its email", () => {
     let first: (r: Response) => void = () => {};
     const router = await open({
       [`GET ${LINK}`]: () => new Promise<Response>((resolve) => (first = resolve)) as unknown as Response,
-      "GET /links/5-Zx9": openedInvoice({ number: "INV-2026-0005" }),
+      "GET /links/5-Zx9": linked({ number: "INV-2026-0005" }),
     });
     await router.push("/i/5-Zx9");
     await flushPromises();
-    first(json(openedInvoice()));
+    first(json(linked()));
     await flushPromises();
     expect(wrapper!.get("article").attributes("aria-label")).toBe("Invoice INV-2026-0005");
   });
@@ -251,7 +462,7 @@ describe("an invoice opened from its email", () => {
     let first: (r: Response) => void = () => {};
     const router = await open({
       [`GET ${LINK}`]: () => new Promise<Response>((resolve) => (first = resolve)) as unknown as Response,
-      "GET /links/5-Zx9": openedInvoice({ number: "INV-2026-0005" }),
+      "GET /links/5-Zx9": linked({ number: "INV-2026-0005" }),
     });
     await router.push("/i/5-Zx9");
     await flushPromises();

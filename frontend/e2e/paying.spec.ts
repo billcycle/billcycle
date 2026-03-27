@@ -7,8 +7,9 @@ import { ADDRESS, ADMIN } from "./server";
 // Paying online through the real server, with the development stand-in's test cards, numbered as Stripe's are. A
 // customer signed in to the portal pays an invoice on Pay, with the card fee on top: a card the bank declines says so,
 // a card whose bank wants the payment approved opens the bank's window, and approved, the page after paying says what
-// was paid, and where its receipt went. Staff see the payment named by its card, and give it back to the card: part
-// with the card fee kept, then the rest with the fee, after which the invoice is due again. One server serves every
+// was paid, and where its receipt went. Whoever has an invoice's emailed link pays it there, without signing in, and
+// keeps its receipt. Staff see the payment named by its card, and give it back to the card: part with the card fee
+// kept, then the rest with the fee, after which the invoice is due again. One server serves every
 // test in both browsers (e2e/global-setup.ts), so each test's customer has an address no other test uses; every test
 // sets the same 3% card fee, which no other spec reads.
 
@@ -179,6 +180,36 @@ test("a customer pays an invoice by card on Pay, after a declined card and the b
   };
   expect(paid).toMatchObject({ amount: 95_000, fee: 2_850, card: "visa", last4: "3155", provider: "dev" });
   await api.dispose();
+});
+
+test("whoever has an invoice's emailed link pays it by card without signing in, and keeps its receipt", async ({
+  page,
+}) => {
+  const who = mine("link");
+  const number = await owing(who, "Workstation replacements", 233730);
+  const emails = () => inbox(who.email).filter((m) => m.subject === "New invoice: Workstation replacements");
+  await expect
+    .poll(() => emails().length, { message: `the invoice's email to ${who.email}`, timeout: 15_000 })
+    .toBeGreaterThan(0);
+  const link = new RegExp(`${ADDRESS.replaceAll(".", "\\.")}/i/[A-Za-z0-9_-]+`).exec(emails().at(-1)!.text);
+  expect(link, "the invoice's link in the email").not.toBeNull();
+
+  await page.goto(link![0]);
+  await expect(page.getByText("Opened from your email link")).toBeVisible();
+  await expect(page.getByText("Card (+3% fee).")).toBeVisible();
+  await page.getByRole("button", { name: "Pay $2,337.30" }).click();
+  await expect(page.getByText(`Paying ${number}`)).toBeVisible();
+  await expect(page.getByText("Card processing fee, 3%")).toBeVisible();
+  await card(page, "4242 4242 4242 4242");
+  await page.getByRole("button", { name: "Pay $2,407.42" }).click();
+
+  await expect(page.getByText("Paid. Thank you.")).toBeVisible();
+  await expect(page.getByText(/^\$2,337\.30 by Visa ••4242 on .+\. A receipt is on its way to /)).toContainText(
+    who.email,
+  );
+  const download = page.waitForEvent("download");
+  await page.getByRole("link", { name: "Download receipt" }).click();
+  expect((await download).suggestedFilename()).toMatch(/^RCT-\d{4}-\d{4} .+\.pdf$/);
 });
 
 test("staff give a card payment back to the card, part with the card fee kept, then the rest with the fee", async ({
