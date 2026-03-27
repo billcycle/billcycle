@@ -124,7 +124,16 @@ type invoiceChoicesBody struct {
 		Email      string `json:"email"`
 		DateFormat string `json:"date_format"`
 	} `json:"business"`
+	Paying    *payingBody `json:"paying"`
 	Customers []namedBody `json:"customers"`
+}
+
+// payingBody is how an invoice says it can be paid online.
+type payingBody struct {
+	Site       string   `json:"site"`
+	Methods    []string `json:"methods"`
+	FeePercent float64  `json:"fee_percent"`
+	FeeFixed   int64    `json:"fee_fixed"`
 }
 
 // taxed is the tax lines as a test compares them.
@@ -185,7 +194,8 @@ func TestInvoicesThroughTheAPI(t *testing.T) {
 	if choices.Today != today || choices.TimeZone != "UTC" || choices.NextNumber != fmt.Sprintf("INV-%s-0001", today[:4]) ||
 		!slices.Equal(choices.Terms, []int{0, 7, 15, 30, 45, 60}) || choices.TermsDays != 30 || choices.TaxBy != "location" ||
 		choices.Business.DateFormat != "month_day_year" || choices.Currency != "USD" ||
-		len(choices.Customers) != 1 || choices.Customers[0] != (namedBody{"kestrel-law", "Kestrel Law"}) {
+		len(choices.Customers) != 1 || choices.Customers[0] != (namedBody{"kestrel-law", "Kestrel Law"}) ||
+		choices.Paying != nil {
 		t.Fatalf("choices: %s", rec.Body)
 	}
 

@@ -1139,6 +1139,7 @@ watch(
             :customer="chosen"
             :show-rates="choices.data.value.show_rates"
             :foot-note="choices.data.value.note"
+            :paying="choices.data.value.paying"
           />
           <p v-else class="text-body-secondary text-center my-5">{{ t("invoices.previewWaits") }}</p>
         </div>

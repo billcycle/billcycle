@@ -397,17 +397,6 @@ func runContext(ctx context.Context) error {
 		return fmt.Errorf("documents: %w", err)
 	}
 
-	// The invoices, whose totals take each customer's rates from the tax
-	// engine above and how tax is worked out from the settings as they
-	// stand when each draft is saved. Sending one numbers it from the
-	// counts, and queues its email, with its links, in the outbox; sending
-	// a failed one again may change where the customer's invoices go. A
-	// sent one is drawn as its PDF by the documents above.
-	invoiceService := invoices.New(gdb, store, taxService, invoices.Sending{
-		Counters: counterService, Links: linkService, Documents: documentService, Outbox: outbox, Words: renderer,
-		Customers: customerService,
-	}, invoices.Options{Runs: runs}, log)
-
 	// Who takes payments online: on a development server the stand-in for
 	// Stripe, which keeps cards and takes payments in memory and moves no
 	// money, and everywhere else Stripe, which is set into the switch once
@@ -433,7 +422,21 @@ func runContext(ctx context.Context) error {
 	// and emailed with its links through the outbox.
 	paymentService := payments.New(gdb, store, counterService, payments.Receipts{
 		Documents: documentService, Links: linkService, Outbox: outbox,
-	}, payments.Options{Online: online, PayPage: cfg.App.PublicURL + "/pay"}, log)
+	}, payments.Options{
+		Online: online, PayPage: cfg.App.PublicURL + "/pay", Site: cfg.App.PublicSite(),
+	}, log)
+
+	// The invoices, whose totals take each customer's rates from the tax
+	// engine above and how tax is worked out from the settings as they
+	// stand when each draft is saved. Sending one numbers it from the
+	// counts, and queues its email, with its links, in the outbox; sending
+	// a failed one again may change where the customer's invoices go. A
+	// sent one is drawn as its PDF by the documents above, and keeps how
+	// the payments above said it could be paid online when it was sent.
+	invoiceService := invoices.New(gdb, store, taxService, invoices.Sending{
+		Counters: counterService, Links: linkService, Documents: documentService, Outbox: outbox, Words: renderer,
+		Customers: customerService,
+	}, invoices.Options{Runs: runs, Paying: paymentService}, log)
 
 	// An invoice's email and a receipt's carry their PDFs, which the mail
 	// worker, built before the invoices and the payments, asks them to draw

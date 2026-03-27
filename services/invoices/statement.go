@@ -65,9 +65,10 @@ func (s *Service) Statement(ctx context.Context, slug, from string) (*documents.
 		return nil, fmt.Errorf("read the customer's invoices: %w", err)
 	}
 	v := s.settings.Current()
-	as := sentAs(v, c)
+	as := s.sentAs(v, c)
 	st := documents.Statement{
-		Business: as.Business, Customer: as.Customer, Language: c.Language, Currency: c.Currency, Today: today, From: from,
+		Business: as.Business, Customer: as.Customer, Paying: as.Paying, Language: c.Language, Currency: c.Currency,
+		Today: today, From: from,
 	}
 	for _, inv := range sent {
 		if inv.Status == models.InvoiceDue {

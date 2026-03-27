@@ -14,13 +14,15 @@
 package sheet_test
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/billcycle/billcycle/api/v1/sheet"
 	"github.com/billcycle/billcycle/models"
 )
 
-// What an invoice was sent as is sent as it was kept; an invoice kept with
+// What an invoice was sent as is sent as it was kept, how it could be paid
+// online too, its card fee's percent to two places; an invoice kept with
 // nothing, which only a draft is, says nothing rather than failing.
 func TestNewSentAs(t *testing.T) {
 	kept := &models.SentAs{
@@ -28,16 +30,35 @@ func TestNewSentAs(t *testing.T) {
 		Customer:  models.SentCustomer{Name: "Kestrel Law", Contact: "Dr. Nora Fields", City: "Burlington", Country: "US"},
 		ShowRates: true, FootNote: "Thank you.", Language: "en",
 	}
-	got := sheet.NewSentAs(kept)
 	want := sheet.SentAs{
 		Business:  sheet.Business{Name: "Fjord Works", LegalName: "Fjord Works LLC", DateFormat: "iso"},
 		Customer:  sheet.Billed{Name: "Kestrel Law", Contact: "Dr. Nora Fields", City: "Burlington", Country: "US"},
 		ShowRates: true, FootNote: "Thank you.", Language: "en",
 	}
-	if got != want {
-		t.Errorf("got  %+v\nwant %+v", got, want)
+	tests := []struct {
+		name   string
+		paying *models.SentPaying
+		want   *sheet.Paying
+	}{
+		{"not payable online", nil, nil},
+		{
+			"payable online",
+			&models.SentPaying{Site: "billing.example.com", Methods: []string{"card", "bank_account"}, FeeRate: 2900, FeeFixed: 30},
+			&sheet.Paying{Site: "billing.example.com", Methods: []string{"card", "bank_account"}, FeePercent: 2.9, FeeFixed: 30},
+		},
 	}
-	if got := sheet.NewSentAs(nil); got != (sheet.SentAs{}) {
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			k := *kept
+			k.Paying = tt.paying
+			w := want
+			w.Paying = tt.want
+			if got := sheet.NewSentAs(&k); !reflect.DeepEqual(got, w) {
+				t.Errorf("got  %+v\nwant %+v", got, w)
+			}
+		})
+	}
+	if got := sheet.NewSentAs(nil); !reflect.DeepEqual(got, sheet.SentAs{}) {
 		t.Errorf("of nothing: %+v", got)
 	}
 }

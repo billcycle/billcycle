@@ -275,6 +275,17 @@ describe("an invoice sent", () => {
     expect(summary().get("p").text()).toBe("Voided  by Sam Ortiz");
   });
 
+  it("says on its sheet how it could be paid online when it was sent, not as it could be now", async () => {
+    const paying = { site: "billing.fjordworks.example", methods: ["card"], fee_percent: 2.9, fee_fixed: 30 };
+    await open("/invoices/INV-2026-0004", {
+      [`GET ${INVOICE}`]: sentInvoice({ sent_as: { ...due.sent_as, paying } }),
+    });
+    expect(wrapper!.get(".bc-sheet-notes > div").text()).toBe(
+      "PayingPay online at billing.fjordworks.example: card (a 2.9% + $0.30 processing fee is added). " +
+        "Checks to Fjord Works LLC, at the address above.",
+    );
+  });
+
   it("names its customer alone when it is for nothing in particular", async () => {
     await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: sentInvoice({ title: "" }) });
     expect(wrapper!.get(".bc-sub").text()).toBe("Harbor & Pine Dental");

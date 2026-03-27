@@ -98,6 +98,21 @@ describe("an invoice opened from its email", () => {
     expect(box().get(".d-grid a.btn").text()).toBe("Download PDF");
   });
 
+  it("says on its sheet how it could be paid online when it was sent", async () => {
+    const sent = openedInvoice();
+    const paying = {
+      site: "billing.fjordworks.example",
+      methods: ["card", "bank_account"],
+      fee_percent: 0,
+      fee_fixed: 0,
+    };
+    await open({ [`GET ${LINK}`]: openedInvoice({ sent_as: { ...sent.sent_as, paying } }) });
+    expect(wrapper!.get(".bc-sheet-notes > div").text()).toBe(
+      "PayingPay online at billing.fjordworks.example: card or bank account. " +
+        "Checks to Fjord Works LLC, at the address above.",
+    );
+  });
+
   it("says a part-paid invoice owes what payments have left of it, as its sheet does", async () => {
     await open({ [`GET ${LINK}`]: openedInvoice({ amount_paid: 50000, balance: 53869 }) });
     expect(box().get(".bc-label").text()).toBe("Amount due");

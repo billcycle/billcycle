@@ -72,9 +72,10 @@ type sheetBody struct {
 			Postcode     string `json:"postcode"`
 			Country      string `json:"country"`
 		} `json:"customer"`
-		ShowRates bool   `json:"show_rates"`
-		FootNote  string `json:"foot_note"`
-		Language  string `json:"language"`
+		ShowRates bool        `json:"show_rates"`
+		FootNote  string      `json:"foot_note"`
+		Language  string      `json:"language"`
+		Paying    *payingBody `json:"paying"`
 	} `json:"sent_as"`
 }
 

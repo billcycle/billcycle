@@ -24,6 +24,15 @@
     "paying": "Paying",
     "void": "Void",
     "voidNote": "Nothing is owed on this invoice.",
+    "payOnline": "Pay online at {site}: {ways}.",
+    "byCardFee": "card (a {fee} processing fee is added)",
+    "byBankNoFee": "bank account (no fee)",
+    "way": {
+      "card": "card",
+      "bank_account": "bank account"
+    },
+    "or": "{first} or {last}",
+    "feeBoth": "{percent} + {fixed}",
     "byCheck": "Checks to {name}, at the address above.",
     "questions": "Questions",
     "foot": "{seller} · {document} · Page {page} of {pages}"
@@ -79,7 +88,6 @@
     "noFee": "None",
     "cardFee": "Card processing fee, {terms}",
     "cardFeePlain": "Card processing fee",
-    "feeBoth": "{percent} + {fixed}",
     "totalPaid": "Total paid",
     "totalCharged": "Total charged",
     "paymentNote": "Payment",

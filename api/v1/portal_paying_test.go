@@ -454,3 +454,54 @@ func TestACardPaymentIsNamedByItsCard(t *testing.T) {
 		t.Errorf("searched: %+v", hits)
 	}
 }
+
+// An invoice says how it can be paid online as it could be when it was sent:
+// the editor previews a draft as one sent now would say it, and a sent
+// invoice keeps what it said, on its page and in the portal, once Settings ›
+// Payments has changed since.
+func TestAnInvoiceSaysHowItCanBePaidOnline(t *testing.T) {
+	a := standIn(t)
+	sam := billing(t, a)
+	kestrel := a.kestrelSignedIn()
+	set := func(body map[string]any) {
+		t.Helper()
+		expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/payments", cookie: sam, body: body}),
+			http.StatusOK, "")
+	}
+	previewed := func() *payingBody {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/invoices/choices", cookie: sam})
+		expect(t, rec, http.StatusOK, "")
+		return decode[invoiceChoicesBody](t, rec).Paying
+	}
+
+	set(map[string]any{"card_fee": true, "card_fee_percent": 3, "card_fee_fixed": 0})
+	want := payingBody{Site: "localhost:8080", Methods: []string{models.MethodCard}, FeePercent: 3}
+	if got := previewed(); got == nil || !reflect.DeepEqual(*got, want) {
+		t.Fatalf("the editor previews %+v, want %+v", got, want)
+	}
+	sent := sentDraft(t, a, sam)
+	set(map[string]any{"card_fee": false})
+	if got := previewed(); got == nil || got.FeePercent != 0 || got.FeeFixed != 0 {
+		t.Fatalf("with no fee, the editor previews %+v", got)
+	}
+	for _, at := range []struct {
+		cookie *http.Cookie
+		path   string
+	}{
+		{sam, "/api/v1/admin/invoices/" + sent.Number},
+		{kestrel, "/api/v1/portal/invoices/" + sent.Number},
+	} {
+		rec := a.do(request{method: http.MethodGet, path: at.path, cookie: at.cookie})
+		expect(t, rec, http.StatusOK, "")
+		if got := decode[sheetBody](t, rec).SentAs.Paying; got == nil || !reflect.DeepEqual(*got, want) {
+			t.Errorf("%s says %+v, want %+v, as it was sent", at.path, got, want)
+		}
+	}
+
+	// Offering no way to pay online, a draft would be sent saying none.
+	set(map[string]any{"offer_cards": false, "offer_bank_accounts": false})
+	if got := previewed(); got != nil {
+		t.Fatalf("with no way offered, the editor previews %+v", got)
+	}
+}

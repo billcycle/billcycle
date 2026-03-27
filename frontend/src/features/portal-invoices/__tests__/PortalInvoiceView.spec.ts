@@ -127,6 +127,7 @@ describe("an invoice in the portal", () => {
       invoice: website(),
       business: website().sent_as.business,
       customer: website().sent_as.customer,
+      paying: null,
     });
     // The other invoice open, which opens its own page; this one is not listed again.
     const also = wrapper!.findAll(".card").at(-1)!;
@@ -136,6 +137,17 @@ describe("an invoice in the portal", () => {
     expect(also.get("li a").attributes("href")).toBe("/invoices/INV-2026-0435");
     expect(also.get("li .small").text()).toBe("Patient portal integration, November · due Jan 2, 2027");
     expect(also.get("li > span").text()).toBe("$1,957.50");
+  });
+
+  it("says on its sheet how it could be paid online when it was sent", async () => {
+    const paying = { site: "billing.fjordworks.example", methods: ["card"], fee_percent: 3, fee_fixed: 0 };
+    const sent = website();
+    await open({ [`GET ${INVOICE}`]: website({ sent_as: { ...sent.sent_as, paying } }) });
+    expect(wrapper!.getComponent(InvoiceSheet).props("paying")).toEqual(paying);
+    expect(wrapper!.get(".bc-sheet-notes > div").text()).toBe(
+      "PayingPay online at billing.fjordworks.example: card (a 3% processing fee is added). " +
+        "Checks to Fjord Works LLC, at the address above.",
+    );
   });
 
   it("counts the days an overdue invoice is late, in red", async () => {

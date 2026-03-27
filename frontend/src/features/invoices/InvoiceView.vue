@@ -389,6 +389,7 @@ function wasVoided(s: Sent): void {
           :customer="inv.sent_as.customer"
           :show-rates="inv.sent_as.show_rates"
           :foot-note="inv.sent_as.foot_note"
+          :paying="inv.sent_as.paying"
         />
       </div>
       <div class="col-xl-4 order-1 order-xl-2 d-grid gap-4 align-content-start">

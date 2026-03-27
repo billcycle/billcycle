@@ -224,3 +224,42 @@ func TestWhatACustomerCanPayOnline(t *testing.T) {
 		}
 	})
 }
+
+// How an invoice sent now can be paid online, which it keeps with what it
+// said: at the portal's address, by the ways offered that BillCycle takes
+// online, a card with its fee's terms; nothing while there is no provider,
+// or it takes no payments, the portal has no address, or no way it takes
+// is offered.
+func TestHowAnInvoiceCanBePaidOnline(t *testing.T) {
+	w := newWorld(t)
+	ready := online{name: "stripe", ready: true}
+	offer := settings.Payments{
+		OfferCards: true, OfferBankAccounts: true, CardFee: true, CardFeePercent: 2.9, CardFeeFixed: 30,
+	}
+	for _, c := range []struct {
+		name   string
+		online payments.Online
+		site   string
+		pay    settings.Payments
+		want   *models.SentPaying
+	}{
+		{"by card, with a fee", ready, "billing.example", offer, &models.SentPaying{
+			Site: "billing.example", Methods: []string{models.MethodCard}, FeeRate: 2900, FeeFixed: 30,
+		}},
+		{"with no fee", ready, "billing.example", settings.Payments{OfferCards: true, CardFeePercent: 3},
+			&models.SentPaying{Site: "billing.example", Methods: []string{models.MethodCard}}},
+		{"no provider", nil, "billing.example", offer, nil},
+		{"a provider taking no payments", online{name: "stripe"}, "billing.example", offer, nil},
+		{"no address", ready, "", offer, nil},
+		{"no way taken online", ready, "billing.example", settings.Payments{OfferBankAccounts: true}, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w.rules.v.Payments = c.pay
+			svc := payments.New(w.db, w.rules, nil, payments.Receipts{},
+				payments.Options{Online: c.online, Site: c.site}, testsupport.Logger())
+			if got := svc.Paying(); !reflect.DeepEqual(got, c.want) {
+				t.Errorf("Paying = %+v, want %+v", got, c.want)
+			}
+		})
+	}
+}

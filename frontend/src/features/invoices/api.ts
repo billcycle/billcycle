@@ -201,8 +201,8 @@ export interface Business {
 // new invoice is dated, and the time zone it is the day in, which a send scheduled for later is chosen in; the number
 // the next invoice sent takes; the currency a draft is in until it has a customer;
 // the terms offered, and those a draft starts with before it has a customer; how tax is charged, and whether the
-// sheet shows each line's rate; the note on every invoice; who invoices are from; and the customers a draft can be to,
-// those on the lists.
+// sheet shows each line's rate; the note on every invoice; who invoices are from; how an invoice sent now could be paid
+// online, null while it could not be; and the customers a draft can be to, those on the lists.
 export interface Choices {
   today: string;
   time_zone: string;
@@ -214,6 +214,7 @@ export interface Choices {
   show_rates: boolean;
   note: string;
   business: Business;
+  paying: SentPaying | null;
   customers: CustomerRef[];
 }
 
@@ -262,13 +263,25 @@ export interface Billed {
 }
 
 // SentAs is what a sent invoice said beside its lines, kept as it was when it was sent: who it was from, who it was
-// to, whether each line showed its rate, the note at its foot, and the language it was written in.
+// to, whether each line showed its rate, the note at its foot, the language it was written in, and how it said it
+// could be paid online, null when it could not be when it was sent.
 export interface SentAs {
   business: Business;
   customer: Billed;
   show_rates: boolean;
   foot_note: string;
   language: string;
+  paying: SentPaying | null;
+}
+
+// SentPaying is how an invoice says it can be paid online, in its note on paying (sheet.Paying): at site, the portal's
+// address as a customer types it, by methods ("card", then "bank_account"), a card with the fee set when it was sent,
+// a percent and a fixed amount in minor units, both 0 for none.
+export interface SentPaying {
+  site: string;
+  methods: string[];
+  fee_percent: number;
+  fee_fixed: number;
 }
 
 // HistoryEntry is one thing that happened to an invoice (historyResponse): who did it, what, and what the words for

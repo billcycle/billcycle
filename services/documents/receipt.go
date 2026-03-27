@@ -208,14 +208,8 @@ func (s *receiptSheet) totals() block {
 // processing fee, 2.9% + $0.30", or without them where none were kept.
 func (s *receiptSheet) feeName() string {
 	p := s.r.Payment
-	switch {
-	case p.FeeRate > 0 && p.FeeFixed > 0:
-		return s.w.t("receipt.cardFee", "terms",
-			s.w.t("receipt.feeBoth", "percent", percent(p.FeeRate), "fixed", s.amount(p.FeeFixed)))
-	case p.FeeRate > 0:
-		return s.w.t("receipt.cardFee", "terms", percent(p.FeeRate))
-	case p.FeeFixed > 0:
-		return s.w.t("receipt.cardFee", "terms", s.amount(p.FeeFixed))
+	if terms := s.feeTerms(p.FeeRate, p.FeeFixed); terms != "" {
+		return s.w.t("receipt.cardFee", "terms", terms)
 	}
 	return s.w.t("receipt.cardFeePlain")
 }

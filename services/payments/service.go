@@ -72,6 +72,11 @@ type Options struct {
 	// own approval page sends the customer back to; "" means none, and the
 	// provider opens every approval over the page.
 	PayPage string
+	// Site is the portal's address as a customer types it, PUBLIC_URL
+	// without its scheme ("billing.fjord.example"), which an invoice's note
+	// on paying names; "" means none, and no invoice says it can be paid
+	// online.
+	Site string
 }
 
 // Service keeps the payments.
@@ -82,6 +87,7 @@ type Service struct {
 	receipts Receipts
 	online   Online
 	payPage  string
+	site     string
 	now      func() time.Time
 	log      *slog.Logger
 }
@@ -93,8 +99,8 @@ func New(gdb *gorm.DB, st Settings, cs Counters, rc Receipts, opts Options, log 
 		now = db.Now
 	}
 	return &Service{
-		db: gdb, settings: st, counters: cs, receipts: rc, online: opts.Online, payPage: opts.PayPage, now: now,
-		log: log.With("component", "payments"),
+		db: gdb, settings: st, counters: cs, receipts: rc, online: opts.Online, payPage: opts.PayPage, site: opts.Site,
+		now: now, log: log.With("component", "payments"),
 	}
 }
 

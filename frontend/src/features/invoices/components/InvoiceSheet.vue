@@ -4,12 +4,13 @@ import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
-import type { Billed, Business } from "@/features/invoices/api";
+import type { Billed, Business, SentPaying } from "@/features/invoices/api";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
 import { partPaid } from "@/features/invoices/paid";
 import type { SheetInvoice, SheetLine } from "@/features/invoices/sheet";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import { longDay } from "@/utils/dates";
+import { feeTerms } from "@/utils/fees";
 
 // An invoice drawn as the customer reads it, as the drawing's sheet: who it is from, with the invoice's number and its
 // days; who it is to and what it is for; its lines; the totals, with a line for each tax on what it is charged on;
@@ -18,8 +19,9 @@ import { longDay } from "@/utils/dates";
 // It prints what the editor's fields say they print, each only when it has something to say: the invoice's note under
 // the totals, its terms at the foot, and the note Settings puts on every invoice under them; the business's legal name
 // over its address and its tax number under it; and the customer's contact, address, email and Tax ID. How to pay says
-// to send a check to the address above, while the business has one. The rate column shows when Settings › Taxes puts
-// each line's rate on documents (showRates). With no logo to print yet, the business's name heads the sheet.
+// where it can be paid online, as the invoice said when it was sent (paying), and to send a check to the address
+// above, while the business has one. The rate column shows when Settings › Taxes puts each line's rate on documents
+// (showRates). With no logo to print yet, the business's name heads the sheet.
 //
 // A sent invoice is stamped beside the parties with where it stands: due, overdue and paid in the brand kit's stamps,
 // one due that payments have paid some of as Part paid in due's, and void in the plain frame. Under the total is what
@@ -34,8 +36,11 @@ const props = defineProps<{
   showRates: boolean;
   // The note Settings › Invoices & quotes puts at the foot of every invoice.
   footNote: string;
+  // How the invoice says it can be paid online: as a sent one said it, or as a draft would say it if it were sent
+  // now; null when it cannot be.
+  paying: SentPaying | null;
 }>();
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const words = useInvoiceWords();
 const customerWords = useCustomerWords();
 const tax = useTaxWords();
@@ -97,6 +102,40 @@ const stamp = computed(() => {
 const seller = computed(() => props.business.name);
 const questions = computed(() => [props.business.email, props.business.phone].filter(Boolean).join(" · "));
 const checksTo = computed(() => props.business.legal_name || props.business.name);
+
+// either is ways as one, as the PDF writes them: "a", "a or b", or "a, b or c".
+const either = (ways: string[]): string =>
+  ways.length < 2
+    ? ways.join("")
+    : t("invoices.sheet.or", { first: ways.slice(0, -1).join(", "), last: ways[ways.length - 1] });
+
+// payingNote is how to pay, word for word as the PDF says it: online at the portal's address, by the ways it can be,
+// a card naming the fee it costs while it costs one, and a bank account then saying it costs nothing; then by check,
+// to the address above, while the business has one. Empty, the note is left out.
+const payingNote = computed(() => {
+  const said: string[] = [];
+  const p = props.paying;
+  if (p && p.methods.length > 0) {
+    const fee =
+      p.fee_percent > 0 || p.fee_fixed > 0
+        ? feeTerms(p.fee_percent, p.fee_fixed, inv.value.currency, locale.value)
+        : "";
+    const ways = p.methods.map((m) => {
+      if (m === "card" && fee) {
+        return t("invoices.sheet.byCardFee", { fee });
+      }
+      if (m === "bank_account" && fee) {
+        return t("invoices.sheet.byBankNoFee");
+      }
+      return t(`invoices.sheet.way.${m}`);
+    });
+    said.push(t("invoices.sheet.payOnline", { site: p.site, ways: either(ways) }));
+  }
+  if (props.business.address) {
+    said.push(t("invoices.sheet.byCheck", { name: checksTo.value }));
+  }
+  return said.join(" ");
+});
 </script>
 
 <template>
@@ -186,8 +225,8 @@ const checksTo = computed(() => props.business.legal_name || props.business.name
             : t("invoices.sheet.paidInFullUndated")
         }}
       </div>
-      <div v-else-if="business.address">
-        <b>{{ t("invoices.sheet.paying") }}</b>{{ t("invoices.sheet.byCheck", { name: checksTo }) }}
+      <div v-else-if="payingNote">
+        <b>{{ t("invoices.sheet.paying") }}</b>{{ payingNote }}
       </div>
       <div v-if="questions">
         <b>{{ t("invoices.sheet.questions") }}</b>{{ questions }}

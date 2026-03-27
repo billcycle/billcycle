@@ -308,7 +308,7 @@ func (s *Service) ComingInvoice(ctx context.Context, id uint64, within time.Dura
 	v := s.settings.Current()
 	totals(&inv, worked)
 	inv.Number, inv.Status, inv.SendTo, inv.SentAt, inv.SentAs = &number, models.InvoiceDue, send.SendTo, &send.SendAt,
-		sentAs(v, c)
+		s.sentAs(v, c)
 	e := email{to: send.SendTo, subject: send.Subject, message: send.Message, attach: send.AttachPDF}.
 		renumbered(send.WrittenFor, number)
 	params := emailParams(inv, c, v.General.DateFormat, "")

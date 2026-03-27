@@ -53,6 +53,36 @@ func offered(p settings.Payments, method string) bool {
 	return (method == models.MethodCard && p.OfferCards) || (method == models.MethodBankAccount && p.OfferBankAccounts)
 }
 
+// offeredMethods are the ways Settings › Payments offers that BillCycle takes
+// online, a card first, as every page lists them.
+func offeredMethods(p settings.Payments) []string {
+	var out []string
+	for _, m := range []string{models.MethodCard, models.MethodBankAccount} {
+		if offered(p, m) {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// Paying is how an invoice sent now can be paid online, as its note on paying
+// says (invoices.Paying): at the portal's address, by the ways offered, a
+// card with the fee Settings › Payments sets. It is nil while the provider
+// takes no payments, no way BillCycle takes online is offered, or the
+// portal has no address to name.
+func (s *Service) Paying() *models.SentPaying {
+	if s.online == nil || !s.online.Ready() || s.site == "" {
+		return nil
+	}
+	pay := s.settings.Current().Payments
+	methods := offeredMethods(pay)
+	if len(methods) == 0 {
+		return nil
+	}
+	rate, fixed := FeeTerms(pay)
+	return &models.SentPaying{Site: s.site, Methods: methods, FeeRate: rate, FeeFixed: fixed}
+}
+
 // ToPay is what a customer can pay online, as the portal's Pay page starts:
 // their open invoices and what they come to, the ways they may pay, the fee a
 // card costs them, the least they may pay of it, and the provider that takes
@@ -140,11 +170,7 @@ func (s *Service) ToPay(ctx context.Context, c models.Customer) (*ToPay, error) 
 		})
 		out.Owed += inv.Balance()
 	}
-	for _, m := range []string{models.MethodCard, models.MethodBankAccount} {
-		if offered(pay, m) {
-			out.Methods = append(out.Methods, m)
-		}
-	}
+	out.Methods = append(out.Methods, offeredMethods(pay)...)
 	if pay.CardFee {
 		out.FeePercent, out.FeeFixed, out.FeeWording = pay.CardFeePercent, int64(pay.CardFeeFixed), pay.CardFeeWording
 	}

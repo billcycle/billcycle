@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -25,6 +26,7 @@ import (
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/invoices"
+	"github.com/billcycle/billcycle/testsupport"
 )
 
 // fields is Kestrel Law with a contact, Dr. Nora Fields, whom the emails sent
@@ -567,4 +569,55 @@ func TestOutgoing(t *testing.T) {
 			t.Errorf("no invoice's: %v, want not found", err)
 		}
 	})
+}
+
+// paysOnline answers how the tests' invoices can be paid online, as the
+// payment service does: now, or nil while nothing can be.
+type paysOnline struct{ now *models.SentPaying }
+
+func (p *paysOnline) Paying() *models.SentPaying { return p.now }
+
+// An invoice sent while it can be paid online keeps how with what it said,
+// which no change afterwards changes, and one sent while it cannot be keeps
+// nothing of it. A statement, drawn as things stand, says how the customer
+// can pay today.
+func TestAnInvoiceKeepsHowItCouldBePaidOnline(t *testing.T) {
+	w := newWorld(t)
+	drawn := w.drawing()
+	card := &models.SentPaying{Site: "billing.example", Methods: []string{models.MethodCard}, FeeRate: 3000}
+	online := &paysOnline{now: card}
+	w.svc = invoices.New(w.db, w.rules, w.taxes, w.sending,
+		invoices.Options{Now: func() time.Time { return w.clock }, Paying: online}, testsupport.Logger())
+	w.vermont(t)
+	w.product(t, "design-day", "Design, one day", 120000, false)
+	c := w.fields(t)
+	kept := func(id uint64) *models.SentPaying {
+		t.Helper()
+		var inv models.Invoice
+		if err := w.db.Take(&inv, id).Error; err != nil {
+			t.Fatal(err)
+		}
+		return inv.SentAs.Paying
+	}
+
+	first := w.send(t, w.make(t, redesign(c)), "billing@kestrel.example")
+	if got := kept(first.Invoice.ID); !reflect.DeepEqual(got, card) {
+		t.Errorf("kept %+v, want %+v", got, card)
+	}
+	online.now = nil
+	second := w.send(t, w.make(t, redesign(c)), "billing@kestrel.example")
+	if got := kept(second.Invoice.ID); got != nil {
+		t.Errorf("sent while nothing can be paid online, kept %+v", got)
+	}
+	if got := kept(first.Invoice.ID); !reflect.DeepEqual(got, card) {
+		t.Errorf("the first now says %+v, want what it was sent with", got)
+	}
+
+	online.now = card
+	if _, err := w.svc.Statement(t.Context(), c.Slug, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := drawn.statements[0].Paying; !reflect.DeepEqual(got, card) {
+		t.Errorf("the statement says %+v, want %+v", got, card)
+	}
 }

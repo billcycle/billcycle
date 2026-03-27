@@ -273,7 +273,8 @@ type countsResponse struct {
 // number the next invoice sent takes; the currency a draft is in until it
 // has a customer; the terms offered, and those a draft starts with before it
 // has a customer; how tax is charged, and whether the sheet shows each
-// line's rate; the note on every invoice; who invoices are from; and the
+// line's rate; the note on every invoice; who invoices are from; how an
+// invoice sent now could be paid online, null while it could not be; and the
 // customers a draft can be to, those on the lists.
 type choicesResponse struct {
 	Today      string             `json:"today"`
@@ -286,6 +287,7 @@ type choicesResponse struct {
 	ShowRates  bool               `json:"show_rates"`
 	Note       string             `json:"note"`
 	Business   sheet.Business     `json:"business"`
+	Paying     *sheet.Paying      `json:"paying"`
 	Customers  []customerResponse `json:"customers"`
 }
 

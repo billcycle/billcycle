@@ -94,6 +94,15 @@ func (w words) t(key string, args ...string) string {
 	return s
 }
 
+// or is items as one choice among them, in the catalog's words: "card or
+// bank account", "card, PayPal or bank account"; one item alone is itself.
+func (w words) or(items []string) string {
+	if len(items) < 2 {
+		return strings.Join(items, "")
+	}
+	return w.t("sheet.or", "first", strings.Join(items[:len(items)-1], ", "), "last", items[len(items)-1])
+}
+
 // terms are the terms in a word: "Due on receipt", or "Net 30".
 func (w words) terms(days int) string {
 	if days == 0 {

@@ -145,9 +145,6 @@ func newAPIWith(t *testing.T, cfg config.Config, stripe connect.Options) *api {
 	people := customers.New(gdb, store, customers.Options{Inviter: customerSignIn}, log)
 
 	linked := links.New(gdb, keys, cfg.App.PublicURL, nil)
-	bills := invoices.New(gdb, store, taxEngine, invoices.Sending{
-		Counters: counts, Links: linked, Documents: drawer(t), Outbox: outbox, Words: renderer, Customers: people,
-	}, invoices.Options{}, log)
 
 	// Who takes payments online, as main sets it up: on a development server
 	// the stand-in, which answers for the customer's bank too, and on any
@@ -159,7 +156,13 @@ func newAPIWith(t *testing.T, cfg config.Config, stripe connect.Options) *api {
 		online = provider.NewSwitch(config.ProviderDev, bank)
 	}
 	pays := payments.New(gdb, store, counts, payments.Receipts{Documents: drawer(t), Links: linked, Outbox: outbox},
-		payments.Options{Online: online, PayPage: cfg.App.PublicURL + "/pay"}, log)
+		payments.Options{Online: online, PayPage: cfg.App.PublicURL + "/pay", Site: cfg.App.PublicSite()}, log)
+
+	// The invoices, which keep how the payments said they could be paid
+	// online when each was sent.
+	bills := invoices.New(gdb, store, taxEngine, invoices.Sending{
+		Counters: counts, Links: linked, Documents: drawer(t), Outbox: outbox, Words: renderer, Customers: people,
+	}, invoices.Options{Paying: pays}, log)
 
 	r := gin.New()
 	r.Use(middlewares.RequestID(log))

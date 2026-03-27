@@ -884,6 +884,18 @@ describe("a draft", () => {
     expect(wrapper!.find(".bc-sheet").exists()).toBe(false);
   });
 
+  it("previews how the invoice will say it can be paid online, as one sent now would", async () => {
+    const paying = { site: "billing.fjordworks.example", methods: ["card"], fee_percent: 3, fee_fixed: 0 };
+    await open("/invoices/drafts/4?view=preview", {
+      [WORK]: draftWorked,
+      "GET /admin/invoices/choices": { ...choices, paying },
+    });
+    expect(wrapper!.get(".bc-sheet-notes > div").text()).toBe(
+      "PayingPay online at billing.fjordworks.example: card (a 3% processing fee is added). " +
+        "Checks to Fjord Works LLC, at the address above.",
+    );
+  });
+
   it("previews beside a kept draft the email sending sends, and what sending will do", async () => {
     await open("/invoices/drafts/4?view=preview", { [WORK]: draftWorked }, sender);
     const [mail, ready] = wrapper!.findAll(".col-xl-4 .card");

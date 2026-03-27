@@ -221,7 +221,7 @@ func (s *Service) send(ctx context.Context, id uint64, job sendJob) (*Sent, erro
 		now := s.now()
 		inv.Number, inv.Status, inv.SendTo = &n.Text, models.InvoiceDue, e.to
 		inv.SentAt, inv.SentBy, inv.UpdatedAt = &now, job.sentBy, now
-		inv.SentAs = sentAs(s.settings.Current(), c)
+		inv.SentAs = s.sentAs(s.settings.Current(), c)
 		if err := tx.WithContext(ctx).Save(inv).Error; err != nil {
 			return fmt.Errorf("keep the invoice as sent: %w", err)
 		}
@@ -425,10 +425,18 @@ func emailParams(inv models.Invoice, c models.Customer, format, link string) map
 }
 
 // sentAs is what an invoice to c says beside its lines when it is sent, as the
-// settings v stand.
-func sentAs(v settings.Values, c models.Customer) *models.SentAs {
+// settings v stand, and how it can be paid online now.
+func (s *Service) sentAs(v settings.Values, c models.Customer) *models.SentAs {
 	return &models.SentAs{
 		Business: v.General.Sent(), Customer: c.Sent(),
-		ShowRates: v.Taxes.ShowRates, FootNote: v.Invoicing.InvoiceNote, Language: c.Language,
+		ShowRates: v.Taxes.ShowRates, FootNote: v.Invoicing.InvoiceNote, Language: c.Language, Paying: s.payingNow(),
 	}
+}
+
+// payingNow is how an invoice can be paid online now, nil while it cannot be.
+func (s *Service) payingNow() *models.SentPaying {
+	if s.paying == nil {
+		return nil
+	}
+	return s.paying.Paying()
 }
