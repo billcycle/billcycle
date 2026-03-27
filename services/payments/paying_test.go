@@ -722,19 +722,24 @@ func TestReadingWhatATryBecameFails(t *testing.T) {
 
 // The provider is asked for what the try was for, under its reference, and
 // told what to show staff it was for and where a bank's own approval page
-// sends the customer back to: the server's Pay page, told which payment to
-// ask after, or nowhere when the server has no Pay page, and the provider
-// then opens every approval over the page.
+// sends the customer back to: the page they paid on, an invoice's link's, or
+// else the server's Pay page, told which payment to ask after; or nowhere
+// when the server has no Pay page and the payment was made there, and the
+// provider then opens every approval over the page.
 func TestWhatTheProviderIsAsked(t *testing.T) {
+	const link = "https://billing.example/i/0406-7Hq2"
 	tests := []struct {
 		name     string
 		page     bool
+		from     string
 		invoices []string
 		says     string
 	}{
-		{"both invoices, back to the Pay page", true, []string{"INV-2026-0406", "INV-2026-0435"},
+		{"both invoices, back to the Pay page", true, "", []string{"INV-2026-0406", "INV-2026-0435"},
 			"Invoices INV-2026-0406, INV-2026-0435"},
-		{"one invoice, with no Pay page", false, []string{"INV-2026-0435"}, "Invoice INV-2026-0435"},
+		{"one invoice, with no Pay page", false, "", []string{"INV-2026-0435"}, "Invoice INV-2026-0435"},
+		{"one invoice by its link, back to the link", true, link, []string{"INV-2026-0435"}, "Invoice INV-2026-0435"},
+		{"by its link with no Pay page", false, link, []string{"INV-2026-0435"}, "Invoice INV-2026-0435"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -749,13 +754,16 @@ func TestWhatTheProviderIsAsked(t *testing.T) {
 					testsupport.Logger())
 			}
 			in := both(cardPays, 0)
-			in.Invoices = tt.invoices
+			in.Invoices, in.ReturnTo = tt.invoices, tt.from
 			out, err := svc.PayOnline(t.Context(), audit.Contact(harbor), harbor, in)
 			if err != nil {
 				t.Fatal(err)
 			}
 			back := ""
-			if tt.page {
+			switch {
+			case tt.from != "":
+				back = tt.from + "?paying=" + out.Try.Reference
+			case tt.page:
 				back = payPage + "?paying=" + out.Try.Reference
 			}
 			want := provider.Request{

@@ -12,9 +12,9 @@
 // limitations under the License.
 
 // Package links is the site's side of a document's link: the invoice it
-// opens, without signing in, and its PDF, and a fresh link emailed in place
-// of one that has run out; and the receipt a receipt's email links to, as
-// its PDF.
+// opens, without signing in, and its PDF, paying it online and the receipts
+// of what paid it, and a fresh link emailed in place of one that has run
+// out; and the receipt a receipt's email links to, as its PDF.
 //
 // The link is the credential. It opens its one document and nothing else of
 // the customer's account, and what it shows is what the document said when
@@ -24,6 +24,9 @@
 package links
 
 import (
+	"slices"
+
+	"github.com/billcycle/billcycle/api/v1/sheet"
 	invsvc "github.com/billcycle/billcycle/services/invoices"
 	paysvc "github.com/billcycle/billcycle/services/payments"
 )
@@ -49,4 +52,128 @@ type receiptLinkResponse struct {
 // was sent to, masked (d•••a@example.com), as the page says it.
 type renewedResponse struct {
 	SentTo string `json:"sent_to"`
+}
+
+// linkResponse is the invoice the link opens, as it was sent, on today, the
+// business's day; the payments towards it whose money came in, the first
+// first; and what can be paid of it online, null while nothing can be: the
+// payment provider takes nothing now, Settings › Payments offers no way
+// BillCycle takes online, or the invoice is owed nothing.
+type linkResponse struct {
+	sheet.Invoice
+	Payments []paidResponse `json:"payments"`
+	Pay      *payResponse   `json:"pay"`
+}
+
+// paidResponse is a payment towards the invoice, as the page says how it was
+// paid: its number and its receipt's, the day its money came in, how, with
+// the card's brand in the provider's word ("visa") and its last four digits,
+// and how much of it went to this invoice.
+type paidResponse struct {
+	Number     string `json:"number"`
+	Receipt    string `json:"receipt"`
+	ReceivedOn string `json:"received_on"`
+	Method     string `json:"method"`
+	Card       string `json:"card"`
+	Last4      string `json:"last4"`
+	Amount     int64  `json:"amount"`
+}
+
+// payResponse is what the page offers to pay online: who takes the money,
+// and what their card field opens with ("" for the development stand-in's
+// own); what is owed of the invoice, in its currency; the ways it may be
+// paid, "card", then "bank_account"; the card fee; and the least that may be
+// paid of it, 0 when all of it is.
+type payResponse struct {
+	Provider       string      `json:"provider"`
+	PublishableKey string      `json:"publishable_key"`
+	Currency       string      `json:"currency"`
+	Owed           int64       `json:"owed"`
+	Methods        []string    `json:"methods"`
+	CardFee        feeResponse `json:"card_fee"`
+	Least          int64       `json:"least"`
+}
+
+// feeResponse is the card fee: a percent of what is paid, to two decimal
+// places, and a fixed amount in minor units, with what the customer reads
+// beside it, "" for BillCycle's own words.
+type feeResponse struct {
+	Percent float64 `json:"percent"`
+	Fixed   int64   `json:"fixed"`
+	Wording string  `json:"wording"`
+}
+
+func newLinkResponse(o *invsvc.Opened, today string, pay *paysvc.ToPay) linkResponse {
+	out := linkResponse{Invoice: sheet.NewInvoice(o, today), Payments: make([]paidResponse, 0, len(o.Payments))}
+	for _, x := range o.Payments {
+		out.Payments = append(out.Payments, paidResponse{
+			Number: x.Payment.Number, Receipt: x.Payment.Receipt(), ReceivedOn: x.Payment.ReceivedOn,
+			Method: x.Payment.Method, Card: x.Payment.CardBrand, Last4: x.Payment.Last4, Amount: x.Amount,
+		})
+	}
+	if pay.Ready && len(pay.Methods) > 0 && pay.Owed > 0 {
+		out.Pay = &payResponse{
+			Provider: pay.Provider, PublishableKey: pay.PublishableKey, Currency: pay.Currency, Owed: pay.Owed,
+			Methods: pay.Methods, CardFee: feeResponse{Percent: pay.FeePercent, Fixed: pay.FeeFixed, Wording: pay.FeeWording},
+			Least: pay.Least,
+		}
+	}
+	return out
+}
+
+// payRequest is the page paying the invoice its link opens, and nothing
+// else: what is paid towards it, in minor units, as the page showed it; the
+// way; and the confirmation token the card field made of the card. What it
+// costs in all, the fee included, is the server's to work out, as the page
+// did.
+type payRequest struct {
+	Amount int64  `json:"amount"`
+	Method string `json:"method"`
+	Token  string `json:"token"`
+}
+
+// choice is what r pays by the link p: its invoice alone, a bank's own
+// approval page sending whoever pays back to the page the link opens.
+func (r payRequest) choice(p *invsvc.Payer) paysvc.OnlineChoice {
+	number := ""
+	if p.Invoice.Number != nil {
+		number = *p.Invoice.Number
+	}
+	return paysvc.OnlineChoice{
+		Choice: paysvc.Choice{Invoices: []string{number}, Amount: r.Amount, Method: r.Method},
+		Token:  r.Token, ReturnTo: p.Page,
+	}
+}
+
+// triedResponse is what came of paying, as the portal's Pay page is told:
+// the payment's reference, which the page asks after it with again; its
+// status, "succeeded" once paid or "processing" while the provider is still
+// working on it; the number of the payment it became, "" until it has one;
+// and where that payment's receipt was emailed, for the page to say, none
+// until then.
+//
+// A card the bank declined is a 402 payment_failed instead, whose details
+// carry the bank's code (code); and a payment the bank wants approved a 402
+// payment_requires_action, whose details carry what the page opens the
+// bank's window with (client_secret). Both carry the reference.
+type triedResponse struct {
+	Reference string   `json:"reference"`
+	Status    string   `json:"status"`
+	Number    string   `json:"number"`
+	ReceiptTo []string `json:"receipt_to"`
+}
+
+func newTriedResponse(o *paysvc.Outcome) triedResponse {
+	out := triedResponse{Reference: o.Try.Reference, Status: o.Try.Status, ReceiptTo: []string{}}
+	if o.Payment != nil {
+		out.Number = o.Payment.Payment.Number
+		// A receipt sent again, to an address it went to before, names it
+		// once.
+		for _, e := range o.Payment.Emails {
+			if !slices.Contains(out.ReceiptTo, e.ToAddress) {
+				out.ReceiptTo = append(out.ReceiptTo, e.ToAddress)
+			}
+		}
+	}
+	return out
 }

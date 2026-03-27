@@ -152,25 +152,30 @@ func FeeTerms(p settings.Payments) (rate int, fixed int64) {
 // ToPay is what customer c can pay online (ToPay). It is read whether or not
 // a provider takes payments now, for the page to say which.
 func (s *Service) ToPay(ctx context.Context, c models.Customer) (*ToPay, error) {
-	pay := s.settings.Current().Payments
-	out := &ToPay{Currency: c.Currency, Methods: []string{}}
-	if out.Currency == "" {
-		out.Currency = s.settings.Current().General.Currency
+	currency := c.Currency
+	if currency == "" {
+		currency = s.settings.Current().General.Currency
 	}
+	out := s.offer(currency)
 	var open []models.Invoice
 	if err := s.db.WithContext(ctx).Where("customer_id = ? AND status = ?", c.ID, models.InvoiceDue).
 		Order("due_on").Order("id").Find(&open).Error; err != nil {
 		return nil, fmt.Errorf("find the customer's open invoices: %w", err)
 	}
-	out.Invoices = make([]Owing, 0, len(open))
-	for i := range open {
-		inv := &open[i]
-		out.Invoices = append(out.Invoices, Owing{
-			Number: numberOf(*inv), Title: inv.Title, DueOn: inv.DueOn, Owed: inv.Balance(),
-		})
-		out.Owed += inv.Balance()
+	for _, inv := range open {
+		out.add(inv)
 	}
-	out.Methods = append(out.Methods, offeredMethods(pay)...)
+	return out, nil
+}
+
+// offer is what paying online in currency offers as Settings › Payments and
+// the provider stand now, with nothing yet to pay.
+func (s *Service) offer(currency string) *ToPay {
+	pay := s.settings.Current().Payments
+	out := &ToPay{Currency: currency, Invoices: []Owing{}, Methods: offeredMethods(pay)}
+	if out.Methods == nil {
+		out.Methods = []string{}
+	}
 	if pay.CardFee {
 		out.FeePercent, out.FeeFixed, out.FeeWording = pay.CardFeePercent, int64(pay.CardFeeFixed), pay.CardFeeWording
 	}
@@ -180,5 +185,11 @@ func (s *Service) ToPay(ctx context.Context, c models.Customer) (*ToPay, error) 
 	if s.online != nil {
 		out.Provider, out.Ready, out.PublishableKey = s.online.Name(), s.online.Ready(), s.online.PublishableKey()
 	}
-	return out, nil
+	return out
+}
+
+// add lists inv among what is to pay, with what is still owed of it.
+func (t *ToPay) add(inv models.Invoice) {
+	t.Invoices = append(t.Invoices, Owing{Number: numberOf(inv), Title: inv.Title, DueOn: inv.DueOn, Owed: inv.Balance()})
+	t.Owed += inv.Balance()
 }
