@@ -88,6 +88,7 @@ const email: Email = {
   message: "Hi Dana,\n\n\nHere is invoice INV-2026-0004, for Website care, December.\n",
   number: "INV-2026-0004",
   attach_pdf: true,
+  paying: [],
 };
 
 const answers = (more: Answers = {}): Answers => ({
@@ -925,6 +926,34 @@ describe("a draft", () => {
     ]);
     expect(ready!.get("ul").classes()).toContain("mb-3");
     expect(ready!.get("button").text()).toBe("Send");
+  });
+
+  it("offers in the email to pay the draft, by the ways named, while it can be paid online, and checks them", async () => {
+    await open("/invoices/drafts/4?view=preview", {
+      [WORK]: draftWorked,
+      [`GET ${DRAFT}/email`]: { ...email, paying: ["card", "bank_account"] },
+    });
+    const [mail, ready] = wrapper!.findAll(".col-xl-4 .card");
+    expect(mail!.get(".btn-primary").text()).toBe("View and pay invoice");
+    expect(mail!.get(".btn-primary + p").text()).toBe(
+      "The button opens this invoice only, to pay by card or bank account.",
+    );
+    expect(ready!.findAll("li").map((li) => li.text())).toEqual([
+      "Due December 22, 2026, net 15",
+      "In English and US dollars, as set for Harbor & Pine Dental",
+      "Card and bank account payments on",
+      "Takes the number INV-2026-0004",
+    ]);
+  });
+
+  it("names the one way a draft can be paid online", async () => {
+    await open("/invoices/drafts/4?view=preview", {
+      [WORK]: draftWorked,
+      [`GET ${DRAFT}/email`]: { ...email, paying: ["card"] },
+    });
+    const [mail, ready] = wrapper!.findAll(".col-xl-4 .card");
+    expect(mail!.get(".btn-primary + p").text()).toBe("The button opens this invoice only, to pay by card.");
+    expect(ready!.findAll("li").map((li) => li.text())).toContain("Card payments on");
   });
 
   it("says a draft due on receipt so, and has no Send beside the checks for a role that may not send", async () => {

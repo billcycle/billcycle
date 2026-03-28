@@ -1658,13 +1658,21 @@ export const en = {
     // Under the amount in the email: "Due December 22, 2026".
     mailDue: "Due {date}",
     viewInvoice: "View invoice",
+    // While the invoice can be paid online, the email's button pays it, and the words under it name the ways: "The
+    // button opens this invoice only, to pay by card or bank account."
+    viewAndPay: "View and pay invoice",
     buttonOpens: "The button opens this invoice only.",
+    buttonOpensToPay: "The button opens this invoice only, to pay by {ways}.",
     ready: "Ready to send",
     readyDue: "Due {date}, net {n}",
     readyDueNow: "Due {date}, on receipt",
     // "In English and US dollars, as set for Kestrel Law".
     readyLanguage: "In {language} and {currency}, as set for {name}",
     readyNumber: "Takes the number {number}",
+    // While it can be paid online: "Card and bank account payments on".
+    readyPaying: "{ways} payments on",
+    // The last of several ways that are all on: "card and bank account".
+    and: "{first} and {last}",
     // For a draft scheduled to be sent, which takes its number when it goes: "Sends Wed, Dec 9, 8:00 AM, with the next
     // number: INV-2026-0142 as things stand".
     readySends: "Sends {when}, with the next number: {number} as things stand",
@@ -1679,6 +1687,11 @@ export const en = {
       attach: "Attach the PDF",
       numberNote: "Sending gives it the number {number}. The email’s View invoice button opens this invoice only.",
       againNote: "Each address gets a link of its own. The email’s View invoice button opens this invoice only.",
+      // While the invoice can be paid online, the email's button pays it: "… to pay by card or bank account."
+      numberNotePay:
+        "Sending gives it the number {number}. The email’s View and pay invoice button opens this invoice only, to pay by {ways}.",
+      againNotePay:
+        "Each address gets a link of its own. The email’s View and pay invoice button opens this invoice only, to pay by {ways}.",
       // When another invoice took the number, or the count was raised, while the window was open: "While this window
       // was open, the next number moved on to INV-2026-0143. Where the email said INV-2026-0142, it now says
       // INV-2026-0143: check it, then send."

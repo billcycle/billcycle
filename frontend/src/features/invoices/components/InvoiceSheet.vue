@@ -11,6 +11,7 @@ import type { SheetInvoice, SheetLine } from "@/features/invoices/sheet";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import { longDay } from "@/utils/dates";
 import { feeTerms } from "@/utils/fees";
+import { either } from "@/utils/ways";
 
 // An invoice drawn as the customer reads it, as the drawing's sheet: who it is from, with the invoice's number and its
 // days; who it is to and what it is for; its lines; the totals, with a line for each tax on what it is charged on;
@@ -102,12 +103,6 @@ const stamp = computed(() => {
 const seller = computed(() => props.business.name);
 const questions = computed(() => [props.business.email, props.business.phone].filter(Boolean).join(" · "));
 const checksTo = computed(() => props.business.legal_name || props.business.name);
-
-// either is ways as one, as the PDF writes them: "a", "a or b", or "a, b or c".
-const either = (ways: string[]): string =>
-  ways.length < 2
-    ? ways.join("")
-    : t("invoices.sheet.or", { first: ways.slice(0, -1).join(", "), last: ways[ways.length - 1] });
 
 // payingNote is how to pay, word for word as the PDF says it: online at the portal's address, by the ways it can be,
 // a card naming the fee it costs while it costs one, and a bank account then saying it costs nothing; then by check,

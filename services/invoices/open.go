@@ -130,7 +130,7 @@ func (s *Service) Renew(ctx context.Context, token string) (string, error) {
 		if err != nil {
 			return err
 		}
-		params := emailParams(inv, c, s.settings.Current().General.DateFormat, s.sending.Links.URL(fresh))
+		params := s.emailParams(inv, c, s.settings.Current().General.DateFormat, s.sending.Links.URL(fresh))
 		o, err := s.outgoing(inv, c, *inv.Number)
 		if err != nil {
 			return err

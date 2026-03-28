@@ -2,3 +2,4 @@
 
 --
 {{with .Business.Name}}{{.}} · {{end}}{{with .Business.Address}}{{.}} · {{end}}{{template "why" .}}
+{{define "ways"}}Pay {{if .card}}by card{{if .fee}} (a {{.fee}} fee is added){{end}}{{if .bank}} or {{end}}{{end}}{{if .bank}}from a bank account{{if .fee}} (no fee){{end}}{{end}}.{{end}}

@@ -49,6 +49,8 @@ import { useOverdueStore } from "@/stores/overdue";
 import { useToastsStore } from "@/stores/toasts";
 import { addDays, longDay, wallTime } from "@/utils/dates";
 import { money } from "@/utils/money";
+import { either, every, wayNames } from "@/utils/ways";
+import { upperFirst } from "@/utils/words";
 
 // Writing an invoice, at /invoices/new, or finishing a draft, at /invoices/drafts/{id}: who it is to and what it is
 // for, its lines, and its notes, with the totals worked out by the server as the lines are typed, so that what the
@@ -634,8 +636,14 @@ const paragraphs = computed(() =>
     .map((p) => p.trim())
     .filter(Boolean),
 );
+// The email's button, and the words under it: while the invoice can be paid online, it pays it, by the ways named.
+const paysBy = computed(() => wayNames(email.value?.paying ?? []));
+const button = computed(() => (paysBy.value.length > 0 ? t("invoices.viewAndPay") : t("invoices.viewInvoice")));
+const buttonNote = computed(() =>
+  paysBy.value.length > 0 ? t("invoices.buttonOpensToPay", { ways: either(paysBy.value) }) : t("invoices.buttonOpens"),
+);
 // What sending will do, as the drawing's checks say it: when it is due and on what terms, the language and currency it
-// is written in, and the number it takes.
+// is written in, the ways it can be paid online while it can be, and the number it takes.
 const checks = computed(() => {
   const c = chosen.value;
   if (!c || !email.value) {
@@ -649,6 +657,7 @@ const checks = computed(() => {
       ? t("invoices.readyDueNow", { date: due })
       : t("invoices.readyDue", { date: due, n: form.termsDays }),
     t("invoices.readyLanguage", { language: customerWords.language(c.language), currency: money, name: c.name }),
+    ...(paysBy.value.length > 0 ? [t("invoices.readyPaying", { ways: upperFirst(every(paysBy.value)) })] : []),
     waiting.value
       ? t("invoices.readySends", { when: wallTime(waiting.value.local), number })
       : t("invoices.readyNumber", { number }),
@@ -1173,8 +1182,8 @@ watch(
                 <p v-for="(p, i) in paragraphs" :key="i" class="bc-mail-para mb-2">{{ p }}</p>
                 <p class="fs-5 fw-bold lh-sm mt-3 mb-0">{{ total }}</p>
                 <p class="mb-3">{{ t("invoices.mailDue", { date: longDay(dueShown) }) }}</p>
-                <span class="btn btn-sm btn-primary pe-none" aria-hidden="true">{{ t("invoices.viewInvoice") }}</span>
-                <p class="mt-3 mb-0 text-body-secondary">{{ t("invoices.buttonOpens") }}</p>
+                <span class="btn btn-sm btn-primary pe-none" aria-hidden="true">{{ button }}</span>
+                <p class="mt-3 mb-0 text-body-secondary">{{ buttonNote }}</p>
               </div>
             </template>
           </div>

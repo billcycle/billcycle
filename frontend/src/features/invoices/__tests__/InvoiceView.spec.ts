@@ -61,6 +61,7 @@ const email: Email = {
   message: "Hi Dana,\n\nHere is invoice INV-2026-0004, for Website care, December.",
   number: "INV-2026-0004",
   attach_pdf: true,
+  paying: [],
 };
 const voided: Sent = sentInvoice({
   status: "void",

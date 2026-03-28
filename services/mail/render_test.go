@@ -643,6 +643,119 @@ func TestTheOverdueEmail(t *testing.T) {
 	}
 }
 
+// While an invoice can be paid online, its emails' button offers to pay it,
+// and the invoice email and the reminder name the ways, a card's fee said and
+// a bank account then said to cost nothing; the overdue email names none. An
+// email queued before then, with no paying, only shows the invoice.
+func TestTheWaysToPayOnline(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	ways := []struct {
+		name   string
+		paying map[string]any
+		said   string
+	}{
+		{"by card or from a bank account, with a fee", map[string]any{"card": true, "bank": true, "fee": "3%"},
+			"Pay by card (a 3% fee is added) or from a bank account (no fee)."},
+		{"with a fee of a percent and an amount", map[string]any{"card": true, "bank": true, "fee": "2.9% + $0.30"},
+			"Pay by card (a 2.9% + $0.30 fee is added) or from a bank account (no fee)."},
+		{"with no fee", map[string]any{"card": true, "bank": true, "fee": ""}, "Pay by card or from a bank account."},
+		{"by card alone, with a fee", map[string]any{"card": true, "bank": false, "fee": "3%"},
+			"Pay by card (a 3% fee is added)."},
+		{"by card alone", map[string]any{"card": true, "bank": false, "fee": ""}, "Pay by card."},
+		{"from a bank account alone", map[string]any{"card": false, "bank": true, "fee": ""}, "Pay from a bank account."},
+		{"from a bank account alone, a card's fee set", map[string]any{"card": false, "bank": true, "fee": "3%"},
+			"Pay from a bank account (no fee)."},
+	}
+	for _, w := range ways {
+		t.Run("the invoice email "+w.name, func(t *testing.T) {
+			params := invoiceSample()
+			params["paying"] = w.paying
+			got, err := r.Render("en", TemplateInvoice, params)
+			if err != nil {
+				t.Fatal(err)
+			}
+			link := "The link opens this invoice only, so it is safe to pass on to whoever pays."
+			if want := ">View and pay invoice</a>"; !strings.Contains(got.HTML, want) {
+				t.Errorf("the HTML has no %q:\n%s", want, got.HTML)
+			}
+			if want := `<p style="margin:16px 0 16px 0;">` + escapeHTML(w.said) + " " + link + "</p>"; !strings.Contains(got.HTML, want) {
+				t.Errorf("the HTML has no %q:\n%s", want, got.HTML)
+			}
+			for _, want := range []string{
+				"View and pay invoice:\nhttps://billing.fjord.example/i/16-eFwvFDqmxCAEIC3tpGYF4g",
+				"Amount: $1,038.69\n\n" + w.said + " " + link + "\n\nThank you,",
+			} {
+				if !strings.Contains(got.Text, want) {
+					t.Errorf("the text has no %q:\n%s", want, got.Text)
+				}
+			}
+		})
+		t.Run("the reminder "+w.name, func(t *testing.T) {
+			params := reminderSample()
+			params["paying"] = w.paying
+			got, err := r.Render("en", TemplateReminder, params)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []string{
+				">View and pay invoice</a>",
+				`<p style="margin:16px 0 0 0;">` + escapeHTML(w.said) + "</p>\n" +
+					`<p style="margin:16px 0 16px 0;">Paid already? Thank you; it can take a moment to show.</p>`,
+			} {
+				if !strings.Contains(got.HTML, want) {
+					t.Errorf("the HTML has no %q:\n%s", want, got.HTML)
+				}
+			}
+			for _, want := range []string{
+				"View and pay invoice:\nhttps://billing.fjord.example/i/16-eFwvFDqmxCAEIC3tpGYF4g",
+				"Balance: $1,038.69\n\n" + w.said + "\n\nPaid already? Thank you; it can take a moment to show.",
+			} {
+				if !strings.Contains(got.Text, want) {
+					t.Errorf("the text has no %q:\n%s", want, got.Text)
+				}
+			}
+		})
+	}
+
+	t.Run("the overdue email", func(t *testing.T) {
+		params := overdueSample()
+		params["paying"] = ways[0].paying
+		got, err := r.Render("en", TemplateOverdue, params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(got.HTML, ">View and pay invoice</a>") ||
+			!strings.Contains(got.Text, "View and pay invoice:\nhttps://billing.fjord.example/i/16-eFwvFDqmxCAEIC3tpGYF4g") {
+			t.Errorf("no View and pay invoice:\n%s\n%s", got.Text, got.HTML)
+		}
+		if strings.Contains(got.HTML, "Pay by") || strings.Contains(got.Text, "Pay by") {
+			t.Errorf("the overdue email names the ways:\n%s\n%s", got.Text, got.HTML)
+		}
+	})
+
+	for _, name := range []string{TemplateInvoice, TemplateReminder, TemplateOverdue} {
+		t.Run("the "+name+" email with no paying", func(t *testing.T) {
+			got, err := r.Render("en", name, samples[name])
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(got.HTML, ">View invoice</a>") || !strings.Contains(got.Text, "View invoice:\n") {
+				t.Errorf("no View invoice:\n%s\n%s", got.Text, got.HTML)
+			}
+			for _, part := range []string{got.Text, got.HTML} {
+				if strings.Contains(part, "pay invoice") || strings.Contains(part, "Pay by") || strings.Contains(part, "Pay from") {
+					t.Errorf("an email that cannot be paid online offers it:\n%s", part)
+				}
+			}
+		})
+	}
+}
+
+// escapeHTML is words as an email's HTML writes them.
+func escapeHTML(words string) string {
+	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", "+", "&#43;").Replace(words)
+}
+
 // What the invoice email offers to be changed is written by its template:
 // the subject, by the title or else by the number and the business; and the
 // message, to the contact by their first name, or to nobody in particular.

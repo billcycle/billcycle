@@ -21,6 +21,7 @@ const email: Email = {
   message: "Hi Dana,\n\nHere is invoice INV-2026-0004, for Website care, December.",
   number: "INV-2026-0004",
   attach_pdf: true,
+  paying: [],
 };
 const refused = (message: string, field?: string) =>
   new ApiError(422, message, "validation", field === undefined ? {} : { field });
@@ -174,6 +175,24 @@ describe("the send window", () => {
     );
     await submit();
     expect(sends.mock.calls[0]![0]).not.toHaveProperty("number");
+  });
+
+  it.each([
+    [
+      "a draft",
+      false,
+      "Sending gives it the number INV-2026-0004. The email’s View and pay invoice button opens this invoice only, " +
+        "to pay by card or bank account.",
+    ],
+    [
+      "an invoice sent again",
+      true,
+      "Each address gets a link of its own. The email’s View and pay invoice button opens this invoice only, " +
+        "to pay by card or bank account.",
+    ],
+  ])("says, for %s, that the email's button pays it while it can be paid online", async (_, again, said) => {
+    await open({ load: () => Promise.resolve({ ...email, paying: ["card", "bank_account"] }), again });
+    expect(win().get(".alert-info").text()).toBe(said);
   });
 
   it("writes in the number sending gives now where the email named the one taken while it was open, and says so", async () => {

@@ -14,9 +14,11 @@
 package v1_test
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -480,7 +482,23 @@ func TestAnInvoiceSaysHowItCanBePaidOnline(t *testing.T) {
 	if got := previewed(); got == nil || !reflect.DeepEqual(*got, want) {
 		t.Fatalf("the editor previews %+v, want %+v", got, want)
 	}
+	// The send window's email offers to pay it by the ways the editor names,
+	// as its button does, the draft's and the one sent alike.
+	offered := func(path string) []string {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: path + "/email", cookie: sam})
+		expect(t, rec, http.StatusOK, "")
+		return decode[offeredBody](t, rec).Paying
+	}
+	d := decode[draftBody](t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/invoices", cookie: sam,
+		body: redesignBody("kestrel-law")}))
+	if got := offered(fmt.Sprintf("/api/v1/admin/invoices/drafts/%d", d.ID)); !slices.Equal(got, want.Methods) {
+		t.Errorf("the draft's email pays by %v, want %v", got, want.Methods)
+	}
 	sent := sentDraft(t, a, sam)
+	if got := offered("/api/v1/admin/invoices/" + sent.Number); !slices.Equal(got, want.Methods) {
+		t.Errorf("sent again, its email pays by %v, want %v", got, want.Methods)
+	}
 	set(map[string]any{"card_fee": false})
 	if got := previewed(); got == nil || got.FeePercent != 0 || got.FeeFixed != 0 {
 		t.Fatalf("with no fee, the editor previews %+v", got)
@@ -499,9 +517,13 @@ func TestAnInvoiceSaysHowItCanBePaidOnline(t *testing.T) {
 		}
 	}
 
-	// Offering no way to pay online, a draft would be sent saying none.
+	// Offering no way to pay online, a draft would be sent saying none, and
+	// an email only shows the invoice.
 	set(map[string]any{"offer_cards": false, "offer_bank_accounts": false})
 	if got := previewed(); got != nil {
 		t.Fatalf("with no way offered, the editor previews %+v", got)
+	}
+	if got := offered("/api/v1/admin/invoices/" + sent.Number); got == nil || len(got) != 0 {
+		t.Errorf("with no way offered, its email pays by %#v, want none", got)
 	}
 }

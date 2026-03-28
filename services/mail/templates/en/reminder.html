@@ -3,9 +3,10 @@
 <p style="margin:0 0 16px 0;">{{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}</p>
 <p style="margin:0 0 16px 0;">Invoice {{.Params.number}}{{if .Params.title}}, for {{.Params.title}},{{end}} {{if eq .Params.days "0"}}is due today, {{.Params.due_long}}{{else}}is due on {{.Params.due_long}}{{end}}.</p>
 <div style="margin:16px 0 4px 0;font-size:32px;line-height:1.6;font-weight:700;letter-spacing:-0.02em;font-variant-numeric:tabular-nums;">{{.Params.amount}}</div>
-{{template "button" (btn .Params.link "View invoice")}}
+{{if index .Params "paying"}}{{template "button" (btn .Params.link "View and pay invoice")}}{{else}}{{template "button" (btn .Params.link "View invoice")}}{{end}}
 {{template "facts" (facts "Invoice" .Params.number "Due" .Params.due "Balance" .Params.amount)}}
-<p style="margin:16px 0 16px 0;">Paid already? Thank you; it can take a moment to show.</p>
+{{with index .Params "paying"}}<p style="margin:16px 0 0 0;">{{template "ways" .}}</p>
+{{end}}<p style="margin:16px 0 16px 0;">Paid already? Thank you; it can take a moment to show.</p>
 <p style="margin:0;">Thank you,<br>{{or .Business.Name "BillCycle"}}</p>
 {{end}}
 {{define "why"}}You get this because you are a billing contact for {{.Params.customer}}.{{end}}

@@ -23,6 +23,7 @@ import (
 	"strings"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // Every word a document prints comes from a catalog of the language it is
@@ -210,34 +211,17 @@ func (w words) tax(x models.InvoiceTax) string {
 }
 
 // The numbers below are written as English writes them, as utils.Money
-// writes amounts; the languages to come will bring their own marks.
+// writes amounts (utils.Thousandths); the languages to come will bring their
+// own marks.
 
 // quantity is a quantity in thousandths as a document prints it, with the
 // places it needs and no more, the thousands marked: "1", "2.5", "1,250".
 func quantity(thousandths int64) string {
-	return thousandthsWritten(thousandths)
+	return utils.Thousandths(thousandths)
 }
 
 // percent is a rate in thousandths of a percent as a percentage: "6%",
 // "5.5%", "9.975%".
 func percent(thousandths int) string {
-	return thousandthsWritten(int64(thousandths)) + "%"
-}
-
-// thousandthsWritten is a number kept in thousandths, written with up to
-// three places, the zeros at their end dropped, and the thousands marked.
-func thousandthsWritten(n int64) string {
-	sign := ""
-	if n < 0 {
-		sign, n = "-", -n
-	}
-	whole := strconv.FormatInt(n/1000, 10)
-	for i := len(whole) - 3; i > 0; i -= 3 {
-		whole = whole[:i] + "," + whole[i:]
-	}
-	part := strings.TrimRight(fmt.Sprintf("%03d", n%1000), "0")
-	if part == "" {
-		return sign + whole
-	}
-	return sign + whole + "." + part
+	return utils.Percent(thousandths)
 }

@@ -228,6 +228,8 @@ export interface Email {
   message: string;
   number: string;
   attach_pdf: boolean;
+  // The ways its button lets the invoice be paid online ("card", "bank_account"), none while it only shows it.
+  paying: string[];
 }
 
 // Outgoing is the send window as it is sent (emailRequest), with whether the email carries the invoice's PDF. A draft's

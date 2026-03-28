@@ -10,7 +10,7 @@ Here is invoice {{.Params.number}}{{if .Params.title}}, for {{.Params.title}}{{e
 {{.Params.amount}}
 Due {{.Params.due_long}}
 
-View invoice:
+{{if index .Params "paying"}}View and pay invoice:{{else}}View invoice:{{end}}
 {{.Params.link}}
 
 Invoice: {{.Params.number}}
@@ -18,7 +18,7 @@ Issued: {{.Params.issued}}
 Due: {{.Params.due}}
 Amount: {{.Params.amount}}
 
-The link opens this invoice only, so it is safe to pass on to whoever pays.
+{{with index .Params "paying"}}{{template "ways" .}} {{end}}The link opens this invoice only, so it is safe to pass on to whoever pays.
 
 Thank you,
 {{or .Business.Name "BillCycle"}}{{end}}

@@ -237,7 +237,7 @@ func (s *Service) comingEmail(ctx context.Context, c Coming, l Listed) (ComingEm
 	if c.Step == StepAfter {
 		template, attach = mailer.TemplateOverdue, v.Invoicing.AttachPDF
 	}
-	params := emailParams(inv, cust, v.General.DateFormat, "")
+	params := s.emailParams(inv, cust, v.General.DateFormat, "")
 	reminderParams(params, inv, reminder{step: c.Step, days: c.Days, dueOn: c.DueOn})
 	out := ComingEmail{
 		Message: mailer.Message{
@@ -311,7 +311,7 @@ func (s *Service) ComingInvoice(ctx context.Context, id uint64, within time.Dura
 		s.sentAs(v, c)
 	e := email{to: send.SendTo, subject: send.Subject, message: send.Message, attach: send.AttachPDF}.
 		renumbered(send.WrittenFor, number)
-	params := emailParams(inv, c, v.General.DateFormat, "")
+	params := s.emailParams(inv, c, v.General.DateFormat, "")
 	params["subject"], params["message"] = e.subject, e.message
 	out := ComingEmail{
 		Message: invoiceMessage(inv, c, addressed(e.to[0], c), params, 0, e.attach),

@@ -7,14 +7,16 @@ Invoice {{.Params.number}}{{if .Params.title}}, for {{.Params.title}},{{end}} {{
 
 {{.Params.amount}}
 
-View invoice:
+{{if index .Params "paying"}}View and pay invoice:{{else}}View invoice:{{end}}
 {{.Params.link}}
 
 Invoice: {{.Params.number}}
 Due: {{.Params.due}}
 Balance: {{.Params.amount}}
 
-Paid already? Thank you; it can take a moment to show.
+{{with index .Params "paying"}}{{template "ways" .}}
+
+{{end}}Paid already? Thank you; it can take a moment to show.
 
 Thank you,
 {{or .Business.Name "BillCycle"}}{{end}}

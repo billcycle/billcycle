@@ -339,17 +339,26 @@ func (r scheduleRequest) input() invsvc.ScheduleInput {
 // emailResponse is the email the send window offers, and Preview shows: the
 // addresses the invoice goes to, the subject and message its template
 // writes, the number it has, or for a draft the one sending would give it, if
-// nothing else is sent first, and whether it carries the PDF.
+// nothing else is sent first, whether it carries the PDF, and the ways its
+// button lets the invoice be paid online ("card", "bank_account"), none while
+// it only shows it.
 type emailResponse struct {
 	To        []string `json:"to"`
 	Subject   string   `json:"subject"`
 	Message   string   `json:"message"`
 	Number    string   `json:"number"`
 	AttachPDF bool     `json:"attach_pdf"`
+	Paying    []string `json:"paying"`
 }
 
 func newEmailResponse(o invsvc.Outgoing) emailResponse {
-	return emailResponse{To: o.To, Subject: o.Subject, Message: o.Message, Number: o.Number, AttachPDF: o.AttachPDF}
+	paying := o.Paying
+	if paying == nil {
+		paying = []string{}
+	}
+	return emailResponse{
+		To: o.To, Subject: o.Subject, Message: o.Message, Number: o.Number, AttachPDF: o.AttachPDF, Paying: paying,
+	}
 }
 
 // voidRequest is the void window: why the invoice is voided, kept with it,

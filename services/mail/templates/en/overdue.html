@@ -3,7 +3,7 @@
 <p style="margin:0 0 16px 0;">{{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}</p>
 <p style="margin:0 0 16px 0;">Invoice {{.Params.number}}{{if .Params.title}}, for {{.Params.title}},{{end}} {{if .Params.yesterday}}was due yesterday, {{.Params.due_full}}{{else}}was due on {{.Params.due_full}}, {{.Params.days}} days ago{{end}}.</p>
 <div style="margin:16px 0 4px 0;font-size:32px;line-height:1.6;font-weight:700;letter-spacing:-0.02em;font-variant-numeric:tabular-nums;">{{.Params.amount}}</div>
-{{template "button" (btn .Params.link "View invoice")}}
+{{if index .Params "paying"}}{{template "button" (btn .Params.link "View and pay invoice")}}{{else}}{{template "button" (btn .Params.link "View invoice")}}{{end}}
 {{template "facts" (facts "Invoice" .Params.number "Was due" .Params.due "Balance" .Params.amount)}}
 <p style="margin:16px 0 16px 0;">If something on the invoice is wrong, reply to this email and we will put it right.</p>
 <p style="margin:0;">Thank you,<br>{{or .Business.Name "BillCycle"}}</p>

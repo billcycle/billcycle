@@ -17,6 +17,7 @@ import (
 	"context"
 	"fmt"
 	"net/mail"
+	"slices"
 
 	"gorm.io/gorm"
 
@@ -61,14 +62,16 @@ type SendInput struct {
 // Outgoing is the email an invoice would be sent with, as the send window and
 // Preview offer it: the addresses the invoice goes to, the subject and the
 // message its template writes, the number it has, or for a draft the one
-// sending would give it, and whether it carries the PDF, as Settings ›
-// Invoices & quotes says.
+// sending would give it, whether it carries the PDF, as Settings › Invoices
+// & quotes says, and the ways its button lets the invoice be paid online
+// (payable), none while it only shows it.
 type Outgoing struct {
 	To        []string
 	Subject   string
 	Message   string
 	Number    string
 	AttachPDF bool
+	Paying    []string
 }
 
 // Outgoing is the email the draft with id would be sent with now: for a
@@ -85,7 +88,10 @@ func (s *Service) Outgoing(ctx context.Context, id uint64) (Outgoing, error) {
 	}
 	if send := d.Schedule; send != nil {
 		e := email{to: send.SendTo, subject: send.Subject, message: send.Message}.renumbered(send.WrittenFor, number)
-		return Outgoing{To: e.to, Subject: e.subject, Message: e.message, Number: number, AttachPDF: send.AttachPDF}, nil
+		return Outgoing{
+			To: e.to, Subject: e.subject, Message: e.message, Number: number, AttachPDF: send.AttachPDF,
+			Paying: s.payingWays(d.Invoice),
+		}, nil
 	}
 	return s.outgoing(d.Invoice, d.Customer, number)
 }
@@ -112,6 +118,7 @@ func (s *Service) outgoing(inv models.Invoice, c models.Customer, number string)
 	}
 	return Outgoing{
 		To: inv.SendTo, Subject: subject, Message: message, Number: number, AttachPDF: s.settings.Current().Invoicing.AttachPDF,
+		Paying: s.payingWays(inv),
 	}, nil
 }
 
@@ -360,7 +367,7 @@ func (s *Service) workAgain(ctx context.Context, tx *gorm.DB, inv *models.Invoic
 func (s *Service) deliver(ctx context.Context, tx *gorm.DB, inv *models.Invoice, c models.Customer, e email) ([]string, error) {
 	format := s.settings.Current().General.DateFormat
 	return s.mailEach(ctx, tx, inv, c, e.to, func(_ int, who mail.Address, l models.DocumentLink) mailer.Message {
-		params := emailParams(*inv, c, format, s.sending.Links.URL(l))
+		params := s.emailParams(*inv, c, format, s.sending.Links.URL(l))
 		params["subject"], params["message"] = e.subject, e.message
 		return invoiceMessage(*inv, c, who, params, l.ID, e.attach)
 	})
@@ -409,19 +416,25 @@ func invoiceMessage(inv models.Invoice, c models.Customer, who mail.Address, par
 	}
 }
 
-// emailParams are what the invoice email says of inv, sent to c, which link
-// opens. The amount is what is left to pay of it: its total, until a payment
-// has paid some.
-func emailParams(inv models.Invoice, c models.Customer, format, link string) map[string]any {
+// emailParams are what the invoice email, and the reminders after it, say of
+// inv, sent to c, which link opens. The amount is what is left to pay of it:
+// its total, until a payment has paid some. While it can be paid online
+// (payable), paying says how (payingParams), and the button offers to pay
+// it; an email queued before it could be has no paying, and only shows it.
+func (s *Service) emailParams(inv models.Invoice, c models.Customer, format, link string) map[string]any {
 	number := ""
 	if inv.Number != nil {
 		number = *inv.Number
 	}
-	return map[string]any{
+	params := map[string]any{
 		"customer": c.Name, "first": utils.FirstName(c.Contact), "number": number, "title": inv.Title,
 		"issued": utils.WriteDay(format, inv.IssuedOn), "due": utils.WriteDay(format, inv.DueOn),
 		"due_long": utils.LongDay(inv.DueOn), "amount": utils.Money(inv.Total-inv.AmountPaid, inv.Currency), "link": link,
 	}
+	if p := s.payable(inv); p != nil {
+		params["paying"] = payingParams(p, inv.Currency)
+	}
+	return params
 }
 
 // sentAs is what an invoice to c says beside its lines when it is sent, as the
@@ -439,4 +452,51 @@ func (s *Service) payingNow() *models.SentPaying {
 		return nil
 	}
 	return s.paying.Paying()
+}
+
+// payable is how inv can be paid online now, as its emails offer it, nil
+// while it cannot be: while nothing is offered online (payingNow), or while
+// nothing of it is owed. A draft is owed its total, as it will be once it is
+// sent, which is when its email goes; a paid or a void invoice, nothing. It
+// is what the page its link opens offers now that counts, not what the
+// invoice said when it was sent (SentAs.Paying), as the button leads there.
+func (s *Service) payable(inv models.Invoice) *models.SentPaying {
+	owed := inv.Balance()
+	if inv.IsDraft() {
+		owed = inv.Total
+	}
+	if owed <= 0 {
+		return nil
+	}
+	return s.payingNow()
+}
+
+// payingWays are the ways an email's button lets inv be paid online
+// (payable), as the send window names them; nil while it only shows it.
+func (s *Service) payingWays(inv models.Invoice) []string {
+	if p := s.payable(inv); p != nil {
+		return p.Methods
+	}
+	return nil
+}
+
+// payingParams are what an email says of paying online as p offers it:
+// whether by card, whether from a bank account, and the fee a card adds, in
+// currency, as the email writes it ("3%", "2.9% + $0.30", "$0.50"), "" for
+// none. Each is there, whatever it holds, as a template reads every one.
+func payingParams(p *models.SentPaying, currency string) map[string]any {
+	fee := ""
+	switch {
+	case p.FeeRate > 0 && p.FeeFixed > 0:
+		fee = utils.Percent(p.FeeRate) + " + " + utils.Money(p.FeeFixed, currency)
+	case p.FeeRate > 0:
+		fee = utils.Percent(p.FeeRate)
+	case p.FeeFixed > 0:
+		fee = utils.Money(p.FeeFixed, currency)
+	}
+	return map[string]any{
+		"card": slices.Contains(p.Methods, models.MethodCard),
+		"bank": slices.Contains(p.Methods, models.MethodBankAccount),
+		"fee":  fee,
+	}
 }
