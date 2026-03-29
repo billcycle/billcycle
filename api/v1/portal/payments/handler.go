@@ -110,10 +110,12 @@ type payRequest struct {
 	Token    string   `json:"token"`
 }
 
-func (r payRequest) choice() paysvc.OnlineChoice {
+// choice is what r pays, sent from the address from, which a card declined
+// counts against.
+func (r payRequest) choice(from string) paysvc.OnlineChoice {
 	return paysvc.OnlineChoice{
 		Choice: paysvc.Choice{Invoices: r.Invoices, Amount: r.Amount, Method: r.Method},
-		Token:  r.Token,
+		Token:  r.Token, From: from,
 	}
 }
 

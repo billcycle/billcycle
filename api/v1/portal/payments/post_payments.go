@@ -28,7 +28,7 @@ func (h *Handler) postPayments(c *gin.Context) {
 		return
 	}
 	p, _ := middlewares.Customer(c)
-	out, err := h.payments.PayOnline(c.Request.Context(), p.Actor(), p.Customer, req.choice())
+	out, err := h.payments.PayOnline(c.Request.Context(), p.Actor(), p.Customer, req.choice(c.ClientIP()))
 	if err != nil {
 		response.Fail(c, err)
 		return

@@ -40,6 +40,7 @@ import (
 
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/services/counters"
+	"github.com/billcycle/billcycle/services/ratelimit"
 	"github.com/billcycle/billcycle/services/settings"
 )
 
@@ -77,6 +78,10 @@ type Options struct {
 	// on paying names; "" means none, and no invoice says it can be paid
 	// online.
 	Site string
+	// Limits counts the cards declined, by network and by customer
+	// (tooManyDeclined), in the limiter sign-in counts wrong passwords in.
+	// Nil makes one for the service alone.
+	Limits *ratelimit.Memory
 }
 
 // Service keeps the payments.
@@ -88,6 +93,7 @@ type Service struct {
 	online   Online
 	payPage  string
 	site     string
+	limits   *ratelimit.Memory
 	now      func() time.Time
 	log      *slog.Logger
 }
@@ -98,9 +104,13 @@ func New(gdb *gorm.DB, st Settings, cs Counters, rc Receipts, opts Options, log 
 	if now == nil {
 		now = db.Now
 	}
+	limits := opts.Limits
+	if limits == nil {
+		limits = ratelimit.NewMemory(now)
+	}
 	return &Service{
 		db: gdb, settings: st, counters: cs, receipts: rc, online: opts.Online, payPage: opts.PayPage, site: opts.Site,
-		now: now, log: log.With("component", "payments"),
+		limits: limits, now: now, log: log.With("component", "payments"),
 	}
 }
 

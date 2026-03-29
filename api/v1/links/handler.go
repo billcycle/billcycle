@@ -132,16 +132,17 @@ type payRequest struct {
 	Token  string `json:"token"`
 }
 
-// choice is what r pays by the link p: its invoice alone, a bank's own
-// approval page sending whoever pays back to the page the link opens.
-func (r payRequest) choice(p *invsvc.Payer) paysvc.OnlineChoice {
+// choice is what r pays by the link p, sent from the address from: its
+// invoice alone, a bank's own approval page sending whoever pays back to the
+// page the link opens, and a card declined counted against from.
+func (r payRequest) choice(p *invsvc.Payer, from string) paysvc.OnlineChoice {
 	number := ""
 	if p.Invoice.Number != nil {
 		number = *p.Invoice.Number
 	}
 	return paysvc.OnlineChoice{
 		Choice: paysvc.Choice{Invoices: []string{number}, Amount: r.Amount, Method: r.Method},
-		Token:  r.Token, ReturnTo: p.Page,
+		Token:  r.Token, ReturnTo: p.Page, From: from,
 	}
 }
 

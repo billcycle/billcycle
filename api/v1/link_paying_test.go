@@ -278,3 +278,36 @@ func TestPayingByALinkWhenTheDatabaseFails(t *testing.T) {
 	failed(t, a.do(request{method: http.MethodPost, path: "/api/v1/links/" + token + "/payments",
 		body: payingByLink(sent.Balance, cardPays)}))
 }
+
+// Cards declined in the portal and by a link count against the network they
+// came from alike: past five within an hour, the next card from there is
+// refused, by either, before anything is tried.
+func TestCardsDeclinedOverAndOver(t *testing.T) {
+	a := standIn(t)
+	sam := billing(t, a)
+	sent := sentDraft(t, a, sam)
+	kestrel := a.kestrelSignedIn()
+	token := tokenOf(t, sent.StaffLink)
+	inPortal := func(number string) *httptest.ResponseRecorder {
+		return a.do(request{method: http.MethodPost, path: "/api/v1/portal/payments", cookie: kestrel,
+			body: paying(sent.Number, number)})
+	}
+	byLink := func(number string) *httptest.ResponseRecorder {
+		return a.do(request{method: http.MethodPost, path: "/api/v1/links/" + token + "/payments",
+			body: payingByLink(sent.Balance, number)})
+	}
+
+	for i, pay := range []func(string) *httptest.ResponseRecorder{inPortal, byLink, inPortal, byLink, inPortal} {
+		if rec := pay(cardDeclined); rec.Code != http.StatusPaymentRequired {
+			t.Fatalf("decline %d: %d %s", i+1, rec.Code, rec.Body)
+		}
+	}
+	for _, pay := range []func(string) *httptest.ResponseRecorder{byLink, inPortal} {
+		rec := pay(cardPays)
+		expect(t, rec, http.StatusTooManyRequests, "rate_limited")
+		if e := decode[errorBody](t, rec); e.Error !=
+			"Too many cards have been declined from your network. Try again in an hour." || e.Details["until"] == nil {
+			t.Errorf("refused: %s", rec.Body)
+		}
+	}
+}

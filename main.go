@@ -345,8 +345,9 @@ func runContext(ctx context.Context) error {
 
 	// Wrong passwords are counted by address in memory, shared by whatever
 	// takes a password, so that one address trying many places is counted
-	// once. Passwords are hashed a few at a time, by one hasher for staff
-	// and customers alike, as each hash takes 64 MiB while it runs.
+	// once; the payments below count declined cards in it too. Passwords
+	// are hashed a few at a time, by one hasher for staff and customers
+	// alike, as each hash takes 64 MiB while it runs.
 	limits := ratelimit.NewMemory(nil)
 	hasher := password.NewHasher(password.HashesAtOnce)
 	// Customers sign in to the portal with a link emailed to them, which
@@ -419,11 +420,12 @@ func runContext(ctx context.Context) error {
 	// The money that comes in, recorded by staff or paid online through the
 	// provider above, numbered from a count of its own and shared between the
 	// invoices it pays. Its receipt is drawn as a PDF by the documents above,
-	// and emailed with its links through the outbox.
+	// and emailed with its links through the outbox. Cards declined are
+	// counted in the limits above, by address and by customer.
 	paymentService := payments.New(gdb, store, counterService, payments.Receipts{
 		Documents: documentService, Links: linkService, Outbox: outbox,
 	}, payments.Options{
-		Online: online, PayPage: cfg.App.PublicURL + "/pay", Site: cfg.App.PublicSite(),
+		Online: online, PayPage: cfg.App.PublicURL + "/pay", Site: cfg.App.PublicSite(), Limits: limits,
 	}, log)
 
 	// The invoices, whose totals take each customer's rates from the tax

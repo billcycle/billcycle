@@ -33,7 +33,7 @@ func (h *Handler) postLinkPayments(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	out, err := h.payments.PayOnline(ctx, p.By, p.Customer, req.choice(p))
+	out, err := h.payments.PayOnline(ctx, p.By, p.Customer, req.choice(p, c.ClientIP()))
 	if err != nil {
 		response.Fail(c, err)
 		return

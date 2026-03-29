@@ -47,6 +47,9 @@ type OnlineChoice struct {
 	// back to, "" for the portal's Pay page: the page they paid on, which
 	// the server says, never the browser (returnTo).
 	ReturnTo string
+	// From is the address the card came from, which a card declined counts
+	// against (tooManyDeclined); "" counts it against the customer alone.
+	From string
 }
 
 // Outcome is what came of a try at paying online: the try as it stands, and
@@ -68,11 +71,16 @@ type Outcome struct {
 // with; the page asks again once it has (Returned). Either way the try is
 // kept with what the provider said. A provider out of reach is a 503, and a
 // card it cannot use as given a 422 (apierr.CardDetails), after which the
-// card is typed in again.
+// card is typed in again. Either of those counts against the network the
+// card came from and the customer, and once one has had too many, another
+// card is refused before anything is tried (tooManyDeclined).
 func (s *Service) PayOnline(ctx context.Context, by audit.Actor, c models.Customer, in OnlineChoice) (*Outcome, error) {
 	token := strings.TrimSpace(in.Token)
 	if token == "" {
 		return nil, invalid("token", "Type the card's details.")
+	}
+	if err := s.tooManyDeclined(in.From, c); err != nil {
+		return nil, err
 	}
 	try, numbers, err := s.start(ctx, c, in.Choice)
 	if err != nil {
@@ -83,9 +91,16 @@ func (s *Service) PayOnline(ctx context.Context, by audit.Actor, c models.Custom
 		ConfirmationToken: token, ReturnURL: s.returnTo(in.ReturnTo, try.Reference),
 	})
 	if err != nil {
+		if errors.Is(err, provider.ErrCardDetails) {
+			s.countDeclined(in.From, c)
+		}
 		return nil, s.unanswered(ctx, try, err)
 	}
-	return s.land(ctx, by, try.ID, res)
+	out, err := s.land(ctx, by, try.ID, res)
+	if e, ok := apierr.As(err); ok && e.Code == apierr.CodePaymentFailed {
+		s.countDeclined(in.From, c)
+	}
+	return out, err
 }
 
 // returnTo is where a bank's own approval page sends the customer back to,

@@ -204,6 +204,27 @@ describe("paying an invoice from its link", () => {
     expect(w.emitted("changed")).toHaveLength(1);
   });
 
+  it("says in the server's words a card refused after too many were declined, and reads nothing again", async () => {
+    const w = box(offer, {
+      [PAY]: refusal(
+        429,
+        "rate_limited",
+        "Too many cards have been declined from your network. Try again in 42 minutes.",
+        {
+          until: "2026-12-11T23:42:00Z",
+        },
+      ),
+    });
+    await typeCard(w);
+    await payNow(w);
+    expect(said(w.get(".alert-danger"))).toBe(
+      "Too many cards have been declined from your network. Try again in 42 minutes.",
+    );
+    expect(w.get('input[autocomplete="cc-number"]').classes()).not.toContain("is-invalid");
+    expect(w.emitted("changed")).toBeUndefined();
+    expect(w.emitted("paid")).toBeUndefined();
+  });
+
   it("says a payment the provider is still working on needs nothing more", async () => {
     const w = box(offer, { [PAY]: { ...paid, status: "processing", number: "", receipt_to: [] } });
     await typeCard(w);
