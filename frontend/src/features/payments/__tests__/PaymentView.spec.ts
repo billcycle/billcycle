@@ -13,7 +13,7 @@ import { useBusinessStore } from "@/stores/business";
 import { useTitleStore } from "@/stores/title";
 import { useToastsStore } from "@/stores/toasts";
 
-import { at, payment, recordedEntry } from "./payments";
+import { at, paidOnline, paidOnlineEntry, payment, recordedEntry } from "./payments";
 
 const fetchMock = vi.fn<typeof fetch>();
 // The days are said as this year's, which leaves the year out, on the tests' today.
@@ -326,11 +326,99 @@ describe("a payment", () => {
 });
 
 // A member of Billing who may give money back.
+// The clipboard the page copies with, whose writing does what the test says; a browser has one only on a page served
+// over HTTPS or from the computer it is opened on.
+function clipboard(writeText: () => Promise<void>): void {
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+}
+
+describe("a payment paid online", () => {
+  const ONLINE = "/admin/payments/PAY-2026-0398";
+  afterEach(() => Reflect.deleteProperty(navigator, "clipboard"));
+  const opened = (more = paidOnline()) => open("/payments/PAY-2026-0398", { [`GET ${ONLINE}`]: more });
+
+  it("is the money charged to its card with the card fee on top, its details and its trail, as the drawing has it", async () => {
+    useBusinessStore().facts = { name: "Fjord Works", email: "", phone: "", version: "" };
+    await opened();
+    expect(wrapper!.get("h1").text()).toBe("PAY-2026-0398Succeeded");
+    expect(wrapper!.get(".bc-sub").text()).toBe("Harbor & Pine Dental · December 1, 2026 · Paid online");
+    // The money: the card it was charged to, the figure with the fee in, the fee named by its terms, and all of it kept.
+    expect(money().get(".bc-label").text()).toBe("Charged to Visa ••4242");
+    expect(money().get(".bc-figure").text()).toBe("$978.50");
+    expect(lines()).toEqual(["Toward invoices$950.00", "Card processing fee, 3%$28.50", "Fjord Works keeps$978.50"]);
+    // The details: the card, the moment it was paid, and the provider's own ID for it, to select.
+    expect(details()).toEqual([
+      ["Customer", "Harbor & Pine Dental"],
+      ["Method", "VISAVisa ••4242"],
+      ["When", "Dec 1, 2026, 6:01 AM"],
+      ["How", "Paid online"],
+      ["Stripe", "pi_3Qd1h7o4cp7304"],
+      ["Receipt", "RCT-2026-0398"],
+    ]);
+    expect(card("Details").get(".bc-code span").classes()).toContain("user-select-all");
+    expect(card("Details").find(".bc-code button").exists()).toBe(false);
+    // Its trail: who paid which invoices with the card, in blue, the customer's name plain.
+    expect(trail()).toEqual(["Dana Whitlock paid INV-2026-0407 with Visa ••4242 in the portal | Dec 1, 6:01 AM"]);
+    expect(wrapper!.get(".bc-tl li").classes()).toEqual(["accent"]);
+    expect(wrapper!.find(".bc-tl li b").exists()).toBe(false);
+  });
+
+  it("copies the provider's ID, and says so for a moment", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    const writeText = vi.fn(() => Promise.resolve());
+    clipboard(writeText);
+    await opened();
+    const button = card("Details").get('.bc-code button[aria-label="Copy"]');
+    expect(button.find(".bi-copy").exists()).toBe(true);
+    await button.trigger("click");
+    await flushPromises();
+    expect(writeText).toHaveBeenCalledWith("pi_3Qd1h7o4cp7304");
+    expect(button.find(".bi-check-lg").exists()).toBe(true);
+    vi.advanceTimersByTime(2000);
+    await flushPromises();
+    expect(button.find(".bi-copy").exists()).toBe(true);
+  });
+
+  it("says nothing was copied when the browser refuses", async () => {
+    clipboard(() => Promise.reject(new DOMException("Not allowed", "NotAllowedError")));
+    await opened();
+    const button = card("Details").get(".bc-code button");
+    await button.trigger("click");
+    await flushPromises();
+    expect(button.find(".bi-copy").exists()).toBe(true);
+  });
+
+  it.each([
+    ["the development stand-in, by its name", "dev", "Stand-in"],
+    ["a provider it has no word for, as the server names it", "acme", "acme"],
+  ])("names %s", async (_, provider, said) => {
+    await opened(paidOnline({ provider }));
+    expect(details()[4]).toEqual([said, "pi_3Qd1h7o4cp7304"]);
+  });
+
+  it("names the fee by both its parts, and says none where none was charged", async () => {
+    await opened(paidOnline({ fee: 2785, fee_percent: 2.9, fee_fixed: 30 }));
+    expect(lines()[1]).toBe("Card processing fee, 2.9% + $0.30$27.85");
+    wrapper!.unmount();
+    await opened(paidOnline({ fee: 0, fee_percent: 0, provider_payment: "" }));
+    expect(lines()).toEqual(["Toward invoices$950.00", "FeesNone", "Kept$950.00"]);
+    expect(money().get(".bc-figure").text()).toBe("$950.00");
+    // With no ID from the provider there is nothing to show, or copy.
+    expect(details().map(([name]) => name)).toEqual(["Customer", "Method", "When", "How", "Receipt"]);
+  });
+
+  it("says in its trail what was paid when none of it went to an invoice", async () => {
+    await opened(paidOnline({ trail: [paidOnlineEntry([])] }));
+    expect(trail()).toEqual(["Dana Whitlock paid $950.00 with Visa ••4242 in the portal | Dec 1, 6:01 AM"]);
+  });
+});
+
 const refunder: Staff = { ...sam, role: "billing", permissions: ["customers.read", "payments.refund"] };
 // gaveBack is money given back from check 3134 on a day this month, by Lee Chen because the customer asked, unless more
 // says otherwise, all of it off the second invoice it paid.
 const gaveBack = (amount: number, day: number, more: Partial<Refund> = {}): Refund => ({
   amount,
+  fee: 0,
   reason: "customer_asked",
   note: "",
   refunded_on: `2026-12-${String(day).padStart(2, "0")}`,
@@ -479,6 +567,7 @@ describe("money given back from a payment", () => {
     await hidden;
     expect(sent(fetchMock, "POST /admin/payments/PAY-2026-0414/refunds")).toEqual({
       amount: 115625,
+      fee: false,
       reason: "customer_asked",
       note: "",
       invoice: "",
@@ -487,5 +576,86 @@ describe("money given back from a payment", () => {
     expect(wrapper!.get(".alert-secondary").text()).toContain("$40.00 refunded");
     // The page is the payment the server answered: it is not read again.
     expect(asked(fetchMock)).toEqual([`GET ${PAYMENT}`, "POST /admin/payments/PAY-2026-0414/refunds"]);
+  });
+});
+
+describe("money given back from a payment paid online", () => {
+  const ONLINE = "/admin/payments/PAY-2026-0398";
+  const opened = (more = paidOnline()) => open("/payments/PAY-2026-0398", { [`GET ${ONLINE}`]: more });
+  const said = (w: { text(): string }): string => w.text().replace(/\s+/g, " ");
+  afterEach(() => {
+    useAdminSessionStore().me = null;
+    useToastsStore().items = [];
+  });
+  // The $405.00 that went back to the card yesterday, written why, none of it the card fee unless more says otherwise.
+  const toCard = (more: Partial<Refund> = {}): Refund =>
+    gaveBack(40500, 8, {
+      reason: "other",
+      note: "Booking widget dropped from the project",
+      refunded_by: "Sam Ortiz",
+      invoices: [{ number: "INV-2026-0407", title: "Managed IT & website care", amount: 40500 }],
+      ...more,
+    });
+
+  it("says all or part can go back with the card fee, and what Stripe keeps, until any has; Refund all or part opens the window", async () => {
+    useAdminSessionStore().me = refunder;
+    await opened();
+    const nothing = card("Refunds").get("p");
+    expect(said(nothing)).toBe(
+      "Nothing refunded. Refund all or part, the card fee too; Stripe keeps its own fee either way.",
+    );
+    const shown = once("shown.bs.modal");
+    await nothing.get("button").trigger("click");
+    await shown;
+    expect(refundWindow().get(".modal-body p").text()).toBe(
+      "$950.00 and a $28.50 card fee, paid Dec 1 by Visa ••4242.",
+    );
+    expect(refundWindow().get('.modal-footer button[type="submit"]').text()).toBe("Refund $978.50");
+    expect(refundWindow().get<HTMLInputElement>('input[type="checkbox"]').element.checked).toBe(true);
+    expect(refundWindow().get(".form-text").text()).toBe("Stripe keeps its own fee on a refund either way.");
+  });
+
+  it("says so without a link to a role that may not give money back, and names no fee a payment never carried", async () => {
+    useAdminSessionStore().me = sam;
+    await opened();
+    expect(card("Refunds").find("p button").exists()).toBe(false);
+    expect(said(card("Refunds").get("p"))).toBe(
+      "Nothing refunded. Refund all or part, the card fee too; Stripe keeps its own fee either way.",
+    );
+    wrapper!.unmount();
+    wrapper = null;
+    await opened(paidOnline({ fee: 0, refundable: 95000, refundable_fee: 0, provider: "dev" }));
+    expect(said(card("Refunds").get("p"))).toBe(
+      "Nothing refunded. Refund all or part; the stand-in keeps no fee of its own.",
+    );
+  });
+
+  it("names the card each refund went to, and says over the page when the card fee was kept", async () => {
+    useAdminSessionStore().me = refunder;
+    await opened(
+      paidOnline({ status: "part_refunded", refundable: 97850 - 40500, refundable_fee: 2850, refunds: [toCard()] }),
+    );
+    expect(wrapper!.get(".alert-secondary").text()).toBe(
+      "$405.00 refunded on December 8, 2026: Booking widget dropped from the project. The card fee was kept.",
+    );
+    expect(card("Refunds").get(".bc-refund-line").text()).toBe(
+      "$405.00Dec 8, 2026 · to Visa ••4242 · by Sam Ortiz · Booking widget dropped from the project",
+    );
+    expect(card("Refunds").get("p").text()).toBe("$573.50 can still be refunded.");
+    wrapper!.unmount();
+    wrapper = null;
+
+    // A refund that gave some of the fee back did not keep it.
+    await opened(
+      paidOnline({
+        status: "part_refunded",
+        refundable: 97850 - 41700,
+        refundable_fee: 1650,
+        refunds: [toCard({ amount: 41700, fee: 1200 })],
+      }),
+    );
+    expect(wrapper!.get(".alert-secondary").text()).toBe(
+      "$417.00 refunded on December 8, 2026: Booking widget dropped from the project.",
+    );
   });
 });

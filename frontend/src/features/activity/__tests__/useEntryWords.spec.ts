@@ -667,6 +667,25 @@ describe("an entry in words", () => {
     ],
     ["a payment that records nothing more", entry(1, "payments.recorded"), "recorded payment  from ", ""],
     [
+      "a payment made online, by what it came to, the card it was paid with and the invoices it paid",
+      entry(1, "payments.paid_online", {
+        customer: harbor,
+        details: {
+          number: "PAY-2026-0003",
+          customer: "Harbor & Pine Dental",
+          amount: 95_000,
+          fee: 2_850,
+          currency: "USD",
+          method: "card",
+          card: "visa",
+          last4: "4242",
+          invoices: [{ number: "INV-2026-0005", amount: 95_000, paid: true }],
+        },
+      }),
+      "made payment PAY-2026-0003 online for Harbor & Pine Dental",
+      "$950.00 by Visa ••4242 · To INV-2026-0005",
+    ],
+    [
       "money given back from a payment, by how much, the invoices it came off and why",
       entry(1, "payments.refunded", {
         customer: harbor,
@@ -941,6 +960,7 @@ describe("where an entry leads", () => {
 describe("the colour of an entry's dot", () => {
   it("colours a payment recorded green, as it does whatever adds, whatever it paid", () => {
     expect(entryTone(entry(1, "payments.recorded"))).toBe("ok");
+    expect(entryTone(entry(1, "payments.paid_online"))).toBe("ok");
     expect(entryTone(entry(1, "payments.refunded"))).toBe("warn");
     expect(entryTone(entry(1, "payments.recorded", { details: { amount: 0, invoices: [] } }))).toBe("ok");
   });

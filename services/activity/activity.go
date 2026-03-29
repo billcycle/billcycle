@@ -112,8 +112,9 @@ var actions = map[string]string{
 	// Invoices & quotes.
 	counters.ActionRaised: AreaSettings,
 
-	payments.ActionRecorded: AreaPayments,
-	payments.ActionRefunded: AreaPayments,
+	payments.ActionRecorded:   AreaPayments,
+	payments.ActionRefunded:   AreaPayments,
+	payments.ActionPaidOnline: AreaPayments,
 
 	invoices.ActionDraftMade:    AreaInvoices,
 	invoices.ActionDraftChanged: AreaInvoices,

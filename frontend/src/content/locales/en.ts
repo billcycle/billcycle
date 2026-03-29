@@ -71,6 +71,35 @@ export const en = {
     paidThanks: "Paid. Thank you.",
     paidLine: "{amount}, paid in full on {date}.",
     paidPdf: "Download invoice",
+    // Paid by one card: "$2,337.30 by Visa ••4242 on December 6, 2026.", with its receipt; and once it was paid on
+    // the page, where the receipt went: "A receipt is on its way to office@harborpine.example."
+    paidByCard: "{amount} by {card} on {date}.",
+    receiptTo: "A receipt is on its way to {to}.",
+    paidReceipt: "Download receipt",
+    // A part of it paid on the page, which still owes the rest: "Thank you. $500.00 is paid by Visa ••4242."
+    partPaid: "Thank you. {amount} is paid by {card}.",
+    // Pay, in the box that says what is owed, and under it the ways it can be paid, each saying what it costs while a
+    // card costs more: "Card (+3% fee) or US bank account (no fee)."
+    pay: "Pay {amount}",
+    ways: "{ways}.",
+    wayCard: "Card (+{fee} fee)",
+    wayCardPlain: "Card",
+    wayBank: "US bank account (no fee)",
+    wayBankPlain: "US bank account",
+    // Paying it, in place of that box, as the portal's Pay page does: "Paying INV-2026-0406", the amount, all of it to
+    // start, the ways, and what that comes to.
+    paying: {
+      title: "Paying {number}",
+      amount: "Amount",
+      balance: "The balance is {balance}. You can pay part of it.",
+      balanceLeast: "The balance is {balance}. You can pay part of it, at least {least}.",
+      more: "That is more than the balance, {amount}.",
+      invoice: "Invoice",
+      youPay: "You pay",
+      // Under Pay, while a card costs more: "A card adds 3%. A US bank account has no fee."
+      cardAdds: "A card adds {fee}.",
+      bankNoFee: "A US bank account has no fee.",
+    },
     safe: "This link opens this invoice only, so it is safe to forward to whoever pays.",
     // After it: "To see your account, sign in.", the last words leading to the customers' sign-in.
     account: "To see your account, {signIn}.",
@@ -361,6 +390,11 @@ export const en = {
     noInvoicesBody: "They show here as {business} sends them, and arrive by email too.",
     noInvoicesBodyNoName: "They show here as they are sent, and arrive by email too.",
     tryAgain: "Try again",
+    // Paying online: the account card's button, and each invoice's at the end of its row, heard with the invoice's
+    // number ("Pay INV-2026-0406"), under a column heard as Pay.
+    payNow: "Pay now",
+    pay: "Pay",
+    payColumn: "Pay",
   },
   portalHome: {
     title: "Overview",
@@ -396,6 +430,109 @@ export const en = {
     // "2 invoices · $4,294.80"
     count: "{n} invoices · {amount} | {n} invoice · {amount} | {n} invoices · {amount}",
     noMatch: "No invoice to pay matches “{query}”.",
+    // Over the invoices to pay, paying all that can be paid online: "Pay all, $4,294.80".
+    payAll: "Pay all, {amount}",
+  },
+  // The development stand-in's card field, drawn as Stripe's is.
+  devCard: {
+    number: "Card number",
+    brands: "Visa, Mastercard, American Express, Discover",
+    expiry: "Expiry",
+    expiryPlaceholder: "MM / YY",
+    cvc: "Security code",
+    cvcPlaceholder: "CVC",
+    zip: "ZIP code",
+    numberWrong: "Your card number is incomplete or not right.",
+    expiryWrong: "Type the expiry as MM / YY.",
+    expired: "Your card has expired.",
+    cvcWrong: "Your card's security code is incomplete.",
+    zipWrong: "Your ZIP code is incomplete.",
+  },
+  // Paying invoices online, from the portal.
+  portalPay: {
+    title: "Pay invoices",
+    back: "Invoices",
+    // "2 invoices · $4,294.80 due"
+    sub: "No invoices · {amount} due | 1 invoice · {amount} due | {n} invoices · {amount} due",
+    what: "What you're paying",
+    payThis: "Pay {number}",
+    // "due Dec 18"
+    due: "due {day}",
+    all: "All of it, {amount}",
+    part: "Part of it",
+    partAmount: "Amount to pay",
+    partPlaceholder: "0.00",
+    partHelp: "At least {amount}. A part payment goes to the invoice due first.",
+    partUnread: "Type an amount, such as 250.00.",
+    partLeast: "Pay at least {amount}.",
+    partMore: "That is more than the invoices ticked come to, {amount}.",
+    how: "How you pay",
+    methods: {
+      card: "Card",
+      bank_account: "US bank account",
+    },
+    // "+3% fee"
+    feeTag: "+{fee} fee",
+    // "2.9% + $0.30"
+    feeBoth: "{percent} + {fixed}",
+    noFee: "No fee",
+    bankClears: "A bank payment takes about four business days to clear. The invoice shows it as clearing until then.",
+    secure: "Card and bank details go straight to Stripe. {business} never sees them.",
+    notSavedCard: "Paying doesn't save this card.",
+    notSavedBank: "Paying doesn't save this bank account.",
+    summary: "Summary",
+    youPay: "You pay",
+    // "Card processing fee, 3%"
+    feeLine: "Card processing fee, {fee}",
+    bankLine: "Bank account",
+    noFeeLine: "No fee",
+    total: "Total",
+    pay: "Pay {amount}",
+    bankSaves: "A bank account has no fee: it would save you {amount} here.",
+    bankClearsInvoices:
+      "A bank payment takes about four business days to clear. Your invoices show it as clearing until then.",
+    notOnline: "{business} doesn't take payments online yet. Your invoices say how else to pay.",
+    nothing: "Nothing to pay",
+    nothingSub: "Every invoice is paid. Thank you.",
+    // Pay, while the payment is made.
+    paying: "Paying…",
+    // A payment the provider is still working on, which needs nothing more of the customer.
+    processing:
+      "Your bank is still working on this payment. Nothing more is needed: the receipt comes by email once it goes through.",
+    // A card the bank declined, said plainly, the first sentence in bold: "Your card was declined. Your bank said there
+    // isn't enough money on it, and nothing was charged. Try another card, or a bank account, which has no fee." What
+    // the bank said is by the payment provider's code, and a code these words do not know is said as a plain decline,
+    // as Stripe asks for a card reported lost or stolen. Then what to try: another card, and a bank account where one is
+    // offered.
+    declined: {
+      title: "Your card was declined.",
+      notApprovedTitle: "The payment wasn't approved.",
+      cardDetailsTitle: "Those card details can't be used.",
+      said: {
+        card_declined: "Nothing was charged.",
+        insufficient_funds: "Your bank said there isn't enough money on it, and nothing was charged.",
+        expired_card: "Your bank said it has expired, and nothing was charged.",
+        incorrect_cvc: "Your bank said the security code is wrong, and nothing was charged.",
+        payment_intent_authentication_failure: "Your bank didn't approve it, and nothing was charged.",
+        not_approved: "Nothing was charged.",
+        card_details: "Nothing was charged.",
+      },
+      tryCard: "Try another card.",
+      tryBank: "Try another card, or a bank account.",
+      tryBankNoFee: "Try another card, or a bank account, which has no fee.",
+      typeAgain: "Type them in again, or try another card.",
+      approveAgain: "Pay again to approve it, or try another card.",
+    },
+  },
+  // The customer's bank on a development server, whose payments the stand-in takes: the window a real bank opens over
+  // the Pay page to have a payment approved, drawn by BillCycle as there is no bank to draw it.
+  devBank: {
+    title: "Approve this payment",
+    // "Fjord Works asks for $4,423.64."
+    asks: "{business} asks for {amount}.",
+    note: "This stands in for your bank's own window on a development server. No real money moves.",
+    approve: "Approve",
+    refuse: "Refuse",
   },
   // Every payment the customer has made, with its receipt, and what they paid this year.
   portalPayments: {
@@ -420,6 +557,22 @@ export const en = {
     // Under what was paid in all, the card fee in it: "with $28.50 card fee".
     withFee: "with {fee} card fee",
     none: "No payments yet. Each one you make shows here, with its receipt.",
+  },
+  // The page after paying online, at /paid/{number}: what was paid, how, and where the receipt went.
+  paymentDone: {
+    title: "Payment received",
+    // Under the title: every invoice it went to paid in full, or still owing after a part payment.
+    paid: "Thank you. Your invoice is paid. | Thank you. Your invoice is paid. | Thank you. Your invoices are paid.",
+    part: "Thank you. It went towards your invoice. | Thank you. It went towards your invoice. | Thank you. It went towards your invoices.",
+    // Under what was charged: "Charged to Visa ••4242 · December 6, 2026, 10:21 AM".
+    charged: "Charged to {card} · {when}",
+    // A line for each invoice it paid: "INV-2026-0406 · Workstation replacements". The fee's line and the total's are
+    // the Pay page's words, as the summary there said them before paying.
+    invoice: "{number} · {title}",
+    // "Receipt RCT-2026-0415 is on its way to office@harborpine.example."
+    receiptTo: "Receipt {receipt} is on its way to {to}.",
+    download: "Download receipt",
+    back: "Back to your account",
   },
   // One invoice as the customer sees it: what is owed and by when, the invoice as it was sent, and the others open.
   portalInvoice: {
@@ -448,13 +601,33 @@ export const en = {
       check: "{day}, by check",
       transfer: "{day}, by bank transfer",
       cash: "{day}, in cash",
+      card: "{day}, by card",
     },
     paidWith: "Paid with",
     receipt: "Receipt",
     downloadReceipt: "Download receipt",
+    // Paid by card, how it was charged, as the receipt says it: "Charged to … Visa ••4242", "Card fee, 3% … $28.50",
+    // "Charged in all … $978.50"; the fee only for a payment that paid this invoice alone.
+    chargedTo: "Charged to",
+    cardFee: "Card fee, {terms}",
+    chargedInAll: "Charged in all",
     // Each payment so far, when more than one paid it or some is left: "Paid Nov 20, Check 2901".
     paidOn: "Paid {day}, {how}",
+    // Pay, saying what is owed of it: "Pay $2,337.30".
+    pay: "Pay {amount}",
+    // Owed and not paid yet, what it comes to by each way, while a card costs more: "By card, with the 3% fee".
+    byCard: "By card, with the {fee} fee",
+    byBank: "By bank account, no fee",
+    // Part paid, under the box, while parts may be paid online.
+    partLeast: "Pay the rest at once, or in parts of at least {amount}.",
     alsoOpen: "Also open",
+    // Over the other invoices open once this one is paid.
+    stillToPay: "Still to pay",
+    // The one button over them, paying every invoice that can be paid online: one other once this is paid, both, or
+    // all of them with how many.
+    payOne: "Pay {amount}",
+    payBoth: "Pay both, {amount}",
+    payAll: "Pay all {n}, {amount}",
     // "Patient portal integration, November · due Jan 2, 2027"
     alsoDue: "{title} · due {day}",
     alsoDueUntitled: "Due {day}",
@@ -943,11 +1116,12 @@ export const en = {
     invoicesYear: "{n} invoices this year | {n} invoice this year | {n} invoices this year",
     noInvoices: "No invoices yet",
     noInvoicesMore: "Invoices written to {name} are listed here, drafts and sent alike.",
-    // The Overview's latest payments: "Dec 1, 2026 · PAY-2026-0398 · recorded by Sam Ortiz".
+    // The Overview's latest payments: "Dec 1, 2026 · PAY-2026-0398 · recorded by Sam Ortiz", or "· paid online".
     recentPayments: "Recent payments",
     allPayments: "All payments",
     paymentLine: "{day} · {number} · {how}",
     recordedBy: "recorded by {who}",
+    paidOnline: "paid online",
     // The Payments tab: "$11,400.00 paid this year" and "12 payments" over every payment from them, the latest first.
     paidThisYear: "{amount} paid this year",
     paymentsYear: "No payments this year | {n} payment this year | {n} payments this year",
@@ -1044,9 +1218,11 @@ export const en = {
         viewed: "{who} viewed the portal as the customer",
       },
       // A payment, by its number, what it came to and how it came: "Sam Ortiz recorded payment PAY-2026-0414,
-      // $1,156.25 by Check 3134"; and money given back from one: "Sam Ortiz refunded $50.00 of payment PAY-2026-0414".
+      // $1,156.25 by Check 3134", or "Dana Whitlock made payment PAY-2026-0415 online, $950.00 by Visa ••4242"; and
+      // money given back from one: "Sam Ortiz refunded $50.00 of payment PAY-2026-0414".
       payments: {
         recorded: "{who} recorded payment {number}, {amount} by {how}",
+        paid_online: "{who} made payment {number} online, {amount} by {how}",
         refunded: "{who} refunded {amount} of payment {number}",
       },
       // An action these words do not know yet, by its name.
@@ -1482,13 +1658,21 @@ export const en = {
     // Under the amount in the email: "Due December 22, 2026".
     mailDue: "Due {date}",
     viewInvoice: "View invoice",
+    // While the invoice can be paid online, the email's button pays it, and the words under it name the ways: "The
+    // button opens this invoice only, to pay by card or bank account."
+    viewAndPay: "View and pay invoice",
     buttonOpens: "The button opens this invoice only.",
+    buttonOpensToPay: "The button opens this invoice only, to pay by {ways}.",
     ready: "Ready to send",
     readyDue: "Due {date}, net {n}",
     readyDueNow: "Due {date}, on receipt",
     // "In English and US dollars, as set for Kestrel Law".
     readyLanguage: "In {language} and {currency}, as set for {name}",
     readyNumber: "Takes the number {number}",
+    // While it can be paid online: "Card and bank account payments on".
+    readyPaying: "{ways} payments on",
+    // The last of several ways that are all on: "card and bank account".
+    and: "{first} and {last}",
     // For a draft scheduled to be sent, which takes its number when it goes: "Sends Wed, Dec 9, 8:00 AM, with the next
     // number: INV-2026-0142 as things stand".
     readySends: "Sends {when}, with the next number: {number} as things stand",
@@ -1503,6 +1687,11 @@ export const en = {
       attach: "Attach the PDF",
       numberNote: "Sending gives it the number {number}. The email’s View invoice button opens this invoice only.",
       againNote: "Each address gets a link of its own. The email’s View invoice button opens this invoice only.",
+      // While the invoice can be paid online, the email's button pays it: "… to pay by card or bank account."
+      numberNotePay:
+        "Sending gives it the number {number}. The email’s View and pay invoice button opens this invoice only, to pay by {ways}.",
+      againNotePay:
+        "Each address gets a link of its own. The email’s View and pay invoice button opens this invoice only, to pay by {ways}.",
       // When another invoice took the number, or the count was raised, while the window was open: "While this window
       // was open, the next number moved on to INV-2026-0143. Where the email said INV-2026-0142, it now says
       // INV-2026-0143: check it, then send."
@@ -1572,9 +1761,14 @@ export const en = {
       paidInFull: "Paid in full",
       paidLine: "Paid {date} by {how}",
       paidLineSeveral: "Paid {date}, by {n} payments",
-      // Over an invoice paid in full: "Paid by Check 3134 on December 6, 2026: $2,337.30, recorded by Sam Ortiz."
+      // Over an invoice paid in full: "Paid by Check 3134 on December 6, 2026: $2,337.30, recorded by Sam Ortiz."; or,
+      // paid online, "Paid online on December 11, 2026: $950.00 and a $28.50 card fee, to Visa ••4242.", the fee said
+      // only when the payment paid this invoice alone.
       paidAlert: "{paid} on {date}: {amount}, recorded by {who}.",
       paidBy: "Paid by {how}",
+      paidOnline: "Paid online",
+      paidAlertOnline: "{paid} on {date}: {amount}, to {card}.",
+      paidAlertOnlineFee: "{paid} on {date}: {amount} and a {fee} card fee, to {card}.",
       paidAlertSeveral: "{paid} on {date}, by {n} payments.",
       paidWord: "Paid in full",
       // Under a part-paid invoice's figure, what payments have paid of it: "$500.00 of $2,337.30 paid".
@@ -1583,12 +1777,16 @@ export const en = {
       downloadReceipt: "Download receipt",
       refund: "Refund",
       record: "Record a payment",
-      // The payments towards it, each with what went to it, the day it came in, how and who recorded it.
+      // The payments towards it, each with what went to it, the day it came in, how and who recorded it, or that it was
+      // paid online: "Dec 11, 2026 · Visa ••4242 · paid online", under "$950.00 + $28.50 card fee" when it paid this
+      // invoice alone.
       payments: "Payments",
       noPayments: "No payments yet.",
       noPaymentsRecord: "No payments yet. {record}, or send a reminder.",
       recordOne: "Record one",
       paymentLine: "{date} · {how} · recorded by {who}",
+      paymentLineOnline: "{date} · {how} · paid online",
+      plusFee: "{amount} + {fee} card fee",
     },
     // What happened to an invoice, as its History card says it, the latest first.
     history: {
@@ -1656,6 +1854,17 @@ export const en = {
       paying: "Paying",
       void: "Void",
       voidNote: "Nothing is owed on this invoice.",
+      // How to pay, as the PDF says it: "Pay online at billing.fjord.example: card (a 3% processing fee is added) or
+      // bank account (no fee). Checks to Fjord Works LLC, at the address above."
+      payOnline: "Pay online at {site}: {ways}.",
+      byCardFee: "card (a {fee} processing fee is added)",
+      byBankNoFee: "bank account (no fee)",
+      way: {
+        card: "card",
+        bank_account: "bank account",
+      },
+      // The last of several ways to pay: "card or bank account".
+      or: "{first} or {last}",
       byCheck: "Checks to {name}, at the address above.",
       questions: "Questions",
       // The foot of each page: "Fjord Works · Invoice INV-2026-0142 · Page 1 of 1".
@@ -1678,7 +1887,7 @@ export const en = {
     // The Refunds tab: what this year's came to over every refund, the latest first: "$615.00 refunded this year".
     refundList: {
       thisYear: "{amount} refunded this year",
-      line: "A payment recorded by hand is given back outside BillCycle, and its refund is recorded here to keep the balances right.",
+      line: "A refund goes back the way it was paid, and the provider keeps its own fee.",
       refundOf: "Refund of",
       to: "To",
       why: "Why",
@@ -1709,6 +1918,7 @@ export const en = {
     fee: "Fee",
     status: "Status",
     recordedBy: "Recorded by {who}",
+    paidOnline: "Paid online",
     nothing: "—",
     // A payment's receipt, as a customer's list links it, its number heard after the word.
     receipt: "Receipt",
@@ -1725,27 +1935,45 @@ export const en = {
       refunded: "Refunded",
       part_refunded: "Part refunded",
     },
-    // How a payment came, by the method the API gives, as recording offers it.
+    // How a payment came, by the method the API gives: as recording offers it, or paid online.
     methods: {
       check: "Check",
       transfer: "Bank transfer",
       cash: "Cash",
       other: "Other",
+      card: "Card",
+      bank_account: "Bank account",
     },
     // A check by its number, as a list names it: "Check 3134".
     checkNumbered: "Check {reference}",
+    // A card by its brand, in the payment provider's word for it, and its last four digits: "Visa ••4242".
+    cards: {
+      visa: "Visa",
+      mastercard: "Mastercard",
+      amex: "American Express",
+      discover: "Discover",
+      diners: "Diners Club",
+      jcb: "JCB",
+      unionpay: "UnionPay",
+    },
+    cardEnding: "{name} ••{last4}",
     // Where a receipt goes, by the first address and how many more: "office@harborpine.example and 2 others".
     toWhom: "{first} | {first} and {n} other | {first} and {n} others",
     // One payment, on its own page.
     view: {
-      // Under the number: "Kestrel Law · December 6, 2026 · Recorded by Sam Ortiz".
+      // Under the number: "Kestrel Law · December 6, 2026 · Recorded by Sam Ortiz", or "· Paid online".
       sub: "{customer} · {date} · {how}",
+      paidOnline: "Paid online",
       more: "More",
       receipt: "Receipt",
       money: "The money",
+      // Over the figure of a payment paid online: "Charged to Visa ••4242".
+      chargedTo: "Charged to {card}",
       towardInvoices: "Toward invoices",
       fees: "Fees",
       noFees: "None",
+      // The card fee on top, named by its terms as they were when it was paid: "Card processing fee, 3%".
+      cardFee: "Card processing fee, {terms}",
       // What the business keeps of it, by its name: "Fjord Works keeps".
       keeps: "{business} keeps",
       keepsUnnamed: "Kept",
@@ -1756,15 +1984,29 @@ export const en = {
       refunds: "Refunds",
       byHandRefunds:
         "A check, a transfer or cash is given back outside BillCycle: record it here as a refund to keep the balance right.",
+      // One paid online, until any of it has gone back: "Nothing refunded. Refund all or part, the card fee too; Stripe
+      // keeps its own fee either way.", Refund all or part opening the refund window; without a card fee, no fee to
+      // name. What the provider keeps of its own, by its name, ends it.
+      nothingRefunded: "Nothing refunded. {refund}, the card fee too; {keeps}",
+      nothingRefundedNoFee: "Nothing refunded. {refund}; {keeps}",
+      refundAllOrPart: "Refund all or part",
+      keepsOwn: {
+        stripe: "Stripe keeps its own fee either way.",
+        dev: "the stand-in keeps no fee of its own.",
+      },
       refund: "Refund",
       // In the money: "Refunded, Jul 18".
       refunded: "Refunded, {day}",
       // Over the page, for the last refund: "$405.00 refunded on July 18, 2026: Booking widget dropped from the project.",
       // the first part in bold.
       refundedOn: "{refunded} on {date}: {why}.",
+      // The same, of a payment paid online whose card fee the refund kept.
+      refundedOnFeeKept: "{refunded} on {date}: {why}. The card fee was kept.",
       refundedAmount: "{amount} refunded",
       // Under a refund: "Jul 18, 2026 · by Sam Ortiz · Booking widget dropped from the project".
       refundLine: "{date} · by {who} · {why}",
+      // Of one paid online, with the card it went back to: "Jul 18, 2026 · to Mastercard ••8812 · by Sam Ortiz · …".
+      refundLineTo: "{date} · to {card} · by {who} · {why}",
       stillRefundable: "{amount} can still be refunded.",
       details: "Details",
       customer: "Customer",
@@ -1772,9 +2014,19 @@ export const en = {
       when: "When",
       how: "How",
       reference: "Reference",
+      // The payment provider's own ID for a payment paid online, by the provider's name, with Copy.
+      providers: {
+        stripe: "Stripe",
+        dev: "Stand-in",
+      },
+      copy: "Copy",
       trail: "Its trail",
       // What happened to it, the latest first: "Sam Ortiz recorded Check 3134 for INV-2026-0401 and INV-2026-0402".
       recorded: "{who} recorded {how} for {invoices}",
+      // One paid online: "Dana Whitlock paid INV-2026-0401 with Visa ••4242 in the portal", or what was paid, when none
+      // of it went to an invoice.
+      paidOnlineEntry: "{who} paid {invoices} with {card} in the portal",
+      paidOnlineNothing: "{who} paid {amount} with {card} in the portal",
       // A refund in its trail: "Sam Ortiz refunded $405.00: Booking widget dropped from the project".
       refundedEntry: "{who} refunded {amount}: {why}",
       // Where its receipt went, beside the receipt's number: "RCT-2026-0398, emailed to office@harborpine.example and
@@ -1872,13 +2124,21 @@ export const en = {
     // Giving back money from a payment, in a window over its page or its invoice's.
     refund: {
       title: "Refund a payment",
-      // What it was: "$150.00, paid Dec 3 by Check 3134."
+      // What it was: "$150.00, paid Dec 3 by Check 3134.", or with the card fee it carried on top: "$950.00 and a $28.50
+      // card fee, paid Dec 1 by Visa ••4242."
       paid: "{amount}, paid {day} by {how}.",
+      paidWithFee: "{amount} and a {fee} card fee, paid {day} by {how}.",
       // Once some has gone back: "$1,541.70 of it can still go back."
       left: "{amount} of it can still go back.",
       all: "All of it, {amount}",
       part: "Part of it",
       amount: "Amount",
+      fee: "Give back the card fee too",
+      // What the payment provider keeps of its own on a refund, by its name.
+      keeps: {
+        stripe: "Stripe keeps its own fee on a refund either way.",
+        dev: "The stand-in keeps no fee of its own.",
+      },
       why: "Why",
       // Why money goes back, by the reason the API gives.
       reasons: {
@@ -1891,6 +2151,8 @@ export const en = {
       optional: "(optional)",
       byHand:
         "BillCycle sends nothing back itself: return the money by check or transfer, and this records that it went.",
+      // Where a payment made online goes back: "The money goes back to Visa ••4242 in 5 to 10 days."
+      toCard: "The money goes back to {card} in 5 to 10 days.",
       dueAgain: "The invoice becomes due again unless you also void it.",
       dueAgainMany: "It comes off the invoices it paid, the last first, which become due again for it.",
       cancel: "Cancel",
@@ -2775,10 +3037,11 @@ export const en = {
         not_sent: "could not send an invoice for {customer} as scheduled",
         reminded: "reminded {customer} to pay invoice {number}",
       },
-      // A payment, by its number and whom it came from, as they are now.
+      // A payment, by its number and whom it came from, as they are now; one paid online is the customer's own doing.
       payments: {
         recorded: "recorded payment {number} from {customer}",
         refunded: "refunded payment {number} to {customer}",
+        paid_online: "made payment {number} online for {customer}",
       },
       // A product is named as it is now, and called a product where its name alone could read as something else:
       // "added the product IT support".

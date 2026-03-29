@@ -163,6 +163,23 @@ type SentAs struct {
 	// Language is the customer's, which the invoice and its emails are
 	// written in.
 	Language string `json:"language"`
+	// Paying is how it said it could be paid online, in its note on paying;
+	// nil when it could not be when it was sent, which an invoice sent
+	// before it could be keeps saying.
+	Paying *SentPaying `json:"paying,omitempty"`
+}
+
+// SentPaying is how an invoice said it could be paid online when it was
+// sent: at Site, the portal's address as a customer types it
+// ("billing.fjord.example"), by Methods, the ways taken online then
+// (MethodCard, then MethodBankAccount), a card with the fee Settings ›
+// Payments set then, a percent in thousandths of one (FeeRate) and a fixed
+// amount in minor units (FeeFixed), both 0 for none.
+type SentPaying struct {
+	Site     string   `json:"site"`
+	Methods  []string `json:"methods"`
+	FeeRate  int      `json:"fee_rate"`
+	FeeFixed int64    `json:"fee_fixed"`
 }
 
 // SentBusiness is who a sent invoice was from, as Settings › General had it,

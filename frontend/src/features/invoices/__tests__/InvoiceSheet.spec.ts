@@ -36,12 +36,17 @@ function sheet(more: Partial<InstanceType<typeof InvoiceSheet>["$props"]> = {}) 
       customer: harbor,
       showRates: true,
       footNote: choices.note,
+      paying: null,
       ...more,
     },
   });
 }
 
 const texts = (w: ReturnType<typeof sheet>, selector: string): string[] => w.findAll(selector).map((e) => e.text());
+
+// The portal's address as an invoice names it, and where checks go.
+const site = "billing.fjordworks.example";
+const checks = "Checks to Fjord Works LLC, at the address above.";
 
 describe("an invoice as the customer reads it", () => {
   it("says who it is from, with its number and its days written as the business writes dates", () => {
@@ -155,6 +160,54 @@ describe("an invoice as the customer reads it", () => {
     });
     expect(w.findAll(".bc-lines tbody tr")[1]!.findAll("td")[3]!.text()).toBe("—");
     expect(w.get(".bc-sheet-notes > div").text()).toBe("PayingChecks to Fjord Works, at the address above.");
+  });
+
+  // How to pay says what the PDF says, word for word: where the invoice can be paid online and how, a card naming the
+  // fee it costs while it costs one, and then where checks go, while the business has an address for them.
+  it.each([
+    ["it cannot be paid online", null, choices.business.address, checks],
+    [
+      "a card costs a fee",
+      { site, methods: ["card"], fee_percent: 3, fee_fixed: 0 },
+      choices.business.address,
+      `Pay online at ${site}: card (a 3% processing fee is added). ${checks}`,
+    ],
+    [
+      "a card and a bank account, a card's fee a share and an amount",
+      { site, methods: ["card", "bank_account"], fee_percent: 2.9, fee_fixed: 30 },
+      choices.business.address,
+      `Pay online at ${site}: card (a 2.9% + $0.30 processing fee is added) or bank account (no fee). ${checks}`,
+    ],
+    [
+      "a card's fee is an amount alone",
+      { site, methods: ["card"], fee_percent: 0, fee_fixed: 50 },
+      choices.business.address,
+      `Pay online at ${site}: card (a $0.50 processing fee is added). ${checks}`,
+    ],
+    [
+      "nothing costs a fee",
+      { site, methods: ["card", "bank_account"], fee_percent: 0, fee_fixed: 0 },
+      choices.business.address,
+      `Pay online at ${site}: card or bank account. ${checks}`,
+    ],
+    [
+      "the business has no address",
+      { site, methods: ["card"], fee_percent: 3, fee_fixed: 0 },
+      "",
+      `Pay online at ${site}: card (a 3% processing fee is added).`,
+    ],
+  ])("says how to pay when %s", (_, paying, address, want) => {
+    const w = sheet({ invoice: { ...invoice, status: "due" }, business: { ...choices.business, address }, paying });
+    expect(w.get(".bc-sheet-notes > div").text()).toBe(`Paying${want}`);
+  });
+
+  it("says nothing of paying when there is no way to and no address for checks", () => {
+    const w = sheet({
+      invoice: { ...invoice, status: "due" },
+      business: { ...choices.business, address: "" },
+      paying: { site, methods: [], fee_percent: 3, fee_fixed: 0 },
+    });
+    expect(texts(w, ".bc-sheet-notes > div b")).toEqual(["Questions", "Terms"]);
   });
 
   it("stamps an invoice sent with where it stands, due and overdue in their colours and void plainly, and a draft not", () => {

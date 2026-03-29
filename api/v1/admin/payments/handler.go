@@ -73,18 +73,20 @@ func (r paymentRequest) input() paysvc.Input {
 }
 
 // refundRequest is money to give back from a payment, as its window asks:
-// how much, in minor units of the payment's currency; why, one of the
-// reasons the window offers, with what staff write; and the invoice it was
-// asked for from, when it was, which it comes off first.
+// how much, in minor units of the payment's currency, and whether the card
+// fee goes back too, which the amount then counts in; why, one of the reasons
+// the window offers, with what staff write; and the invoice it was asked for
+// from, when it was, which it comes off first.
 type refundRequest struct {
 	Amount  int64  `json:"amount"`
+	Fee     bool   `json:"fee"`
 	Reason  string `json:"reason"`
 	Note    string `json:"note"`
 	Invoice string `json:"invoice"`
 }
 
 func (r refundRequest) input() paysvc.RefundInput {
-	return paysvc.RefundInput{Amount: r.Amount, Reason: r.Reason, Note: r.Note, Invoice: r.Invoice}
+	return paysvc.RefundInput{Amount: r.Amount, Fee: r.Fee, Reason: r.Reason, Note: r.Note, Invoice: r.Invoice}
 }
 
 // customerResponse is who a payment came from, by the slug their page is at.
@@ -96,7 +98,11 @@ type customerResponse struct {
 // listedResponse is a payment as the list shows it: its number, its
 // receipt's, which shares it, and its status, who it came from, the day it
 // came in, how it came and who recorded it, and what it paid towards
-// invoices and the processing fee on top, in minor units of Currency.
+// invoices and the processing fee on top, in minor units of Currency. One
+// paid online names the payment provider it came through, which says it
+// was paid online rather than recorded, and the card's brand and last four
+// digits, which name it ("Visa ••4242"); all three are empty for one
+// recorded by hand.
 type listedResponse struct {
 	Number     string           `json:"number"`
 	Receipt    string           `json:"receipt"`
@@ -106,6 +112,9 @@ type listedResponse struct {
 	Method     string           `json:"method"`
 	Reference  string           `json:"reference"`
 	RecordedBy string           `json:"recorded_by"`
+	Provider   string           `json:"provider"`
+	Card       string           `json:"card"`
+	Last4      string           `json:"last4"`
 	Currency   string           `json:"currency"`
 	Amount     int64            `json:"amount"`
 	Fee        int64            `json:"fee"`
@@ -115,7 +124,7 @@ func newListedResponse(p *models.Payment, c *models.Customer) listedResponse {
 	return listedResponse{
 		Number: p.Number, Receipt: p.Receipt(), Status: p.Status, Customer: customerResponse{Slug: c.Slug, Name: c.Name},
 		ReceivedOn: p.ReceivedOn, Method: p.Method, Reference: p.Reference, RecordedBy: p.RecordedBy,
-		Currency: p.Currency, Amount: p.Amount, Fee: p.Fee,
+		Provider: p.Provider, Card: p.CardBrand, Last4: p.Last4, Currency: p.Currency, Amount: p.Amount, Fee: p.Fee,
 	}
 }
 
@@ -145,13 +154,16 @@ type refundsResponse struct {
 
 // listedRefundResponse is a refund as the Refunds tab lists it: the number of
 // the payment it was of, whose it was, how that payment came (the way the
-// money went back, for one recorded by hand), how much went back in the
-// payment's currency, why, the day and who gave it back.
+// money went back: for one recorded by hand, as staff gave it back; for one
+// paid online, to its card, named by Card and Last4), how much went back in
+// the payment's currency, why, the day and who gave it back.
 type listedRefundResponse struct {
 	Payment    string           `json:"payment"`
 	Customer   customerResponse `json:"customer"`
 	Method     string           `json:"method"`
 	Reference  string           `json:"reference"`
+	Card       string           `json:"card"`
+	Last4      string           `json:"last4"`
 	Currency   string           `json:"currency"`
 	Amount     int64            `json:"amount"`
 	Reason     string           `json:"reason"`
@@ -178,25 +190,37 @@ type sumResponse struct {
 // paymentResponse is a payment as its page shows it: as the list has it,
 // with when it was recorded, what it paid, what went back of it, the first
 // first, and how much more can, its trail, the latest first, and the emails
-// that carried its receipt, the first first. Refundable is nothing for a
+// that carried its receipt, the first first. Refundable is what can still
+// go back, the card fee counted in, and RefundableFee how much of that is the
+// fee, which goes back only when staff ask for it too; both are nothing for a
 // payment none of whose money can go back: one still clearing, one that
 // failed, and one all of which went back already.
+//
+// One paid online has the provider's own ID for it, which the page shows
+// with Copy, for finding it at the provider, and the terms of the card fee
+// it was charged, as they were when it was paid, which name the fee ("Card
+// processing fee, 3%"): FeePercent a percent, FeeFixed in minor units.
 type paymentResponse struct {
 	listedResponse
-	CreatedAt     time.Time              `json:"created_at"`
-	Paid          []paidResponse         `json:"paid"`
-	Refunds       []refundResponse       `json:"refunds"`
-	Refundable    int64                  `json:"refundable"`
-	Trail         []trailResponse        `json:"trail"`
-	ReceiptEmails []receiptEmailResponse `json:"receipt_emails"`
+	ProviderPayment string                 `json:"provider_payment"`
+	FeePercent      float64                `json:"fee_percent"`
+	FeeFixed        int64                  `json:"fee_fixed"`
+	CreatedAt       time.Time              `json:"created_at"`
+	Paid            []paidResponse         `json:"paid"`
+	Refunds         []refundResponse       `json:"refunds"`
+	Refundable      int64                  `json:"refundable"`
+	RefundableFee   int64                  `json:"refundable_fee"`
+	Trail           []trailResponse        `json:"trail"`
+	ReceiptEmails   []receiptEmailResponse `json:"receipt_emails"`
 }
 
 // refundResponse is money given back from a payment: how much, in minor
-// units of the payment's currency, why, with what staff wrote, the day it
-// went back and who gave it, by name, and how much came off each invoice,
-// in the order it came off them.
+// units of the payment's currency, and how much of that was the card fee,
+// why, with what staff wrote, the day it went back and who gave it, by name,
+// and how much came off each invoice, in the order it came off them.
 type refundResponse struct {
 	Amount     int64          `json:"amount"`
+	Fee        int64          `json:"fee"`
 	Reason     string         `json:"reason"`
 	Note       string         `json:"note"`
 	RefundedOn string         `json:"refunded_on"`
@@ -240,7 +264,8 @@ type trailResponse struct {
 // session's), so that the same moment always reads the same.
 func newPaymentResponse(f *paysvc.Found) paymentResponse {
 	out := paymentResponse{
-		listedResponse: newListedResponse(&f.Payment, &f.Customer), CreatedAt: f.Payment.CreatedAt.UTC(),
+		listedResponse: newListedResponse(&f.Payment, &f.Customer), ProviderPayment: f.Payment.ProviderPayment,
+		FeePercent: float64(f.Payment.FeeRate) / 1000, FeeFixed: f.Payment.FeeFixed, CreatedAt: f.Payment.CreatedAt.UTC(),
 		Refunds: make([]refundResponse, 0, len(f.Refunds)), Trail: make([]trailResponse, 0, len(f.Trail)),
 		ReceiptEmails: make([]receiptEmailResponse, 0, len(f.Emails)),
 	}
@@ -260,13 +285,12 @@ func newPaymentResponse(f *paysvc.Found) paymentResponse {
 	out.Paid = newPaidResponses(f.Paid)
 	for _, g := range f.Refunds {
 		out.Refunds = append(out.Refunds, refundResponse{
-			Amount: g.Refund.Amount, Reason: g.Refund.Reason, Note: g.Refund.Note, RefundedOn: g.Refund.RefundedOn,
-			RefundedBy: g.Refund.RefundedBy, Invoices: newPaidResponses(g.Off),
+			Amount: g.Refund.Amount, Fee: g.Refund.Fee, Reason: g.Refund.Reason, Note: g.Refund.Note,
+			RefundedOn: g.Refund.RefundedOn, RefundedBy: g.Refund.RefundedBy, Invoices: newPaidResponses(g.Off),
 		})
 	}
-	if s := f.Payment.Status; s == models.PaymentSucceeded || s == models.PaymentPartRefunded {
-		out.Refundable = f.Payment.Amount - f.Refunded()
-	}
+	amount, fee := f.Left()
+	out.Refundable, out.RefundableFee = amount+fee, fee
 	for _, a := range f.Trail {
 		// The details are written as a JSON object (services/audit), and
 		// sent as they are; an entry whose details are not one has none to

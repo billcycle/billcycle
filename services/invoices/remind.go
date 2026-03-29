@@ -315,7 +315,7 @@ func (s *Service) queueReminder(ctx context.Context, tx *gorm.DB, inv *models.In
 		template, attach = mailer.TemplateOverdue, v.Invoicing.AttachPDF
 	}
 	_, err := s.mailEach(ctx, tx, inv, c, inv.SendTo, func(at int, who mail.Address, l models.DocumentLink) mailer.Message {
-		params := emailParams(*inv, c, v.General.DateFormat, s.sending.Links.URL(l))
+		params := s.emailParams(*inv, c, v.General.DateFormat, s.sending.Links.URL(l))
 		reminderParams(params, *inv, r)
 		return mailer.Message{
 			Template: template, Language: c.Language, To: who, Params: params, CustomerID: &c.ID,

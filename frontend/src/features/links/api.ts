@@ -3,6 +3,7 @@
 
 import { apiURL, call } from "@/api/http";
 import type { Line, SentAs, Standing, Tax } from "@/features/invoices/api";
+import type { CardFee, PayChoice, PayMethod, Tried } from "@/features/portal-pay/api";
 
 // Opened is an invoice as its link shows it (openedResponse): what the sheet prints, as it was sent, and where it
 // stands on today, the business's day. Its lines name no product. amount_paid is what payments have paid of the total
@@ -39,10 +40,70 @@ export interface Stopped {
   sent_to: string;
 }
 
+// LinkPaid is a payment towards the invoice a link opens (paidResponse): its number and its receipt's, the day its money
+// came in, how, with the card's brand in the provider's word ("visa") and its last four digits, and how much of it went
+// to this invoice, in minor units.
+export interface LinkPaid {
+  number: string;
+  receipt: string;
+  received_on: string;
+  method: string;
+  card: string;
+  last4: string;
+  amount: number;
+}
+
+// LinkPay is what the page a link opens offers to pay online (payResponse): who takes the money, and what their card
+// field opens with ("" for the development stand-in's own); what is owed of the invoice, in its currency; the ways it
+// may be paid; the card fee; and the least a part of it may be, 0 when all of it is paid at once.
+export interface LinkPay {
+  provider: string;
+  publishable_key: string;
+  currency: string;
+  owed: number;
+  methods: PayMethod[];
+  card_fee: CardFee;
+  least: number;
+}
+
+// Linked is an invoice as its link opens it (linkResponse): as Opened, with the payments towards it whose money came in,
+// the first first, and what can be paid of it online, null while nothing can be.
+export interface Linked extends Opened {
+  payments: LinkPaid[];
+  pay: LinkPay | null;
+}
+
+// LinkTried is what came of paying by a link (triedResponse): as the portal's Pay page is told, with where the receipt
+// of the payment it became was emailed, none until it has one.
+export interface LinkTried extends Tried {
+  receipt_to: string[];
+}
+
 const linkPath = (token: string): string => `/links/${encodeURIComponent(token)}`;
 
-export function getLink(token: string, signal?: AbortSignal): Promise<Opened> {
-  return call<Opened>("GET", linkPath(token), undefined, signal);
+export function getLink(token: string, signal?: AbortSignal): Promise<Linked> {
+  return call<Linked>("GET", linkPath(token), undefined, signal);
+}
+
+// payByLink pays the invoice a link opens, and nothing else, whatever invoices the choice names. It is refused as the
+// portal's payOnline is.
+export function payByLink(token: string, choice: PayChoice): Promise<LinkTried> {
+  return call<LinkTried>("POST", `${linkPath(token)}/payments`, {
+    amount: choice.amount,
+    method: choice.method,
+    token: choice.token,
+  });
+}
+
+// askAfterByLink asks again what came of the payment with reference made by a link, as the portal's askAfter does.
+export function askAfterByLink(token: string, reference: string): Promise<LinkTried> {
+  return call<LinkTried>("POST", `${linkPath(token)}/payments/${encodeURIComponent(reference)}/returns`);
+}
+
+// linkReceipt is the address that saves the receipt of the payment numbered number, which paid the invoice a link
+// opens, under the receipt's name.
+export function linkReceipt(token: string, number: string): string {
+  return apiURL(`${linkPath(token)}/receipts/${encodeURIComponent(number)}?download=1`);
 }
 
 // linkPDF is the address that saves the PDF of the invoice a link opens, under the PDF's name.

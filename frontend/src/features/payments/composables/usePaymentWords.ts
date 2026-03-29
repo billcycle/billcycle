@@ -11,12 +11,27 @@ export interface Badge {
   tone?: "ok" | "danger";
 }
 
-// The icon beside each way a payment recorded by hand comes, as the drawing's method marks have them.
+// Way is how a payment came, as the server says it: the method and what staff wrote with it, and for one paid online,
+// the card it was paid with, by its brand in the payment provider's word and its last four digits.
+export interface Way {
+  method: string;
+  reference: string;
+  card?: string;
+  last4?: string;
+}
+
+// The marks the drawing prints in a card's small frame, by its brand in the payment provider's word; a card of any
+// other brand is marked "CARD", as the drawing marks one.
+const MARKS: Record<string, string> = { visa: "VISA", mastercard: "MC", amex: "AMEX", discover: "DISC" };
+
+// The icon beside each way a payment comes, as the drawing's method marks have them.
 const ICONS: Record<string, string> = {
   check: "envelope-paper",
   transfer: "arrow-left-right",
   cash: "cash",
   other: "three-dots",
+  card: "credit-card",
+  bank_account: "bank",
 };
 
 // usePaymentWords says a payment's facts as the pages write them: where it stands, in a word and as its badge; how it
@@ -62,8 +77,24 @@ export function usePaymentWords() {
     return name;
   };
 
+  // card is a card as the pages name it, by its brand in the payment provider's word and its last four digits: "Visa
+  // ••4242". A brand these words do not know is said as the provider gives it, and a card with no brand is a "Card".
+  const card = (brand: string, last4: string): string => {
+    const name = te(`payments.cards.${brand}`) ? t(`payments.cards.${brand}`) : brand || methodName("card");
+    return last4 ? t("payments.cardEnding", { name, last4 }) : name;
+  };
+
+  // how is how a payment came, as a list names it: a card it was paid online with by the card ("Visa ••4242"), and any
+  // other way as method says it.
+  const how = (w: Way): string =>
+    w.method === "card" && (w.card || w.last4) ? card(w.card ?? "", w.last4 ?? "") : method(w.method, w.reference);
+
   // icon is the icon beside a way a payment came.
   const icon = (m: string): string => ICONS[m] ?? "cash-coin";
+
+  // mark is what a way's small frame holds: a card's brand in the drawing's short word, or the way's icon.
+  const mark = (w: Way): { text: string } | { icon: string } =>
+    w.method === "card" && (w.card || w.last4) ? { text: MARKS[w.card ?? ""] ?? "CARD" } : { icon: icon(w.method) };
 
   // amount is an amount in minor units of the payment's currency: "$1,156.25".
   const amount = (minor: number, currency: string): string => money(minor, currency, locale.value);
@@ -72,5 +103,5 @@ export function usePaymentWords() {
   const toWhom = (addresses: string[]): string =>
     t("payments.toWhom", { first: addresses[0] ?? "", n: addresses.length - 1 }, Math.max(addresses.length - 1, 0));
 
-  return { status, badge, methodName, method, icon, amount, toWhom };
+  return { status, badge, methodName, method, card, how, icon, mark, amount, toWhom };
 }

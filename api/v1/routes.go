@@ -42,11 +42,13 @@ import (
 	admintaxes "github.com/billcycle/billcycle/api/v1/admin/taxes"
 	"github.com/billcycle/billcycle/api/v1/admin/team"
 	"github.com/billcycle/billcycle/api/v1/business"
+	"github.com/billcycle/billcycle/api/v1/dev"
 	"github.com/billcycle/billcycle/api/v1/links"
 	portalaccount "github.com/billcycle/billcycle/api/v1/portal/account"
 	portalemails "github.com/billcycle/billcycle/api/v1/portal/emails"
 	portalinvoices "github.com/billcycle/billcycle/api/v1/portal/invoices"
 	portaloverview "github.com/billcycle/billcycle/api/v1/portal/overview"
+	portalpay "github.com/billcycle/billcycle/api/v1/portal/pay"
 	portalpayments "github.com/billcycle/billcycle/api/v1/portal/payments"
 	portalsession "github.com/billcycle/billcycle/api/v1/portal/session"
 	portalsignin "github.com/billcycle/billcycle/api/v1/portal/signingin"
@@ -61,6 +63,7 @@ import (
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/payments/connect"
+	"github.com/billcycle/billcycle/services/payments/devpay"
 	"github.com/billcycle/billcycle/services/portal"
 	"github.com/billcycle/billcycle/services/products"
 	"github.com/billcycle/billcycle/services/search"
@@ -114,6 +117,10 @@ type Deps struct {
 	// Connect tries Stripe's keys before Settings › Payments saves them, and
 	// puts them in force once it has.
 	Connect *connect.Service
+	// DevPay is the development stand-in for the payment provider, on a
+	// server run with BILLING_PROVIDER=dev, and nil on any other: what
+	// answers for a customer's bank when it wants a payment approved.
+	DevPay *devpay.Provider
 }
 
 // RegisterRoutes mounts every v1 resource on g.
@@ -193,8 +200,15 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	portaloverview.RegisterRoutes(customer, portaloverview.NewHandler(d.Invoices))
 	portalinvoices.RegisterRoutes(customer, portalinvoices.NewHandler(d.Invoices))
 	portalstatement.RegisterRoutes(customer, portalstatement.NewHandler(d.Invoices))
-	portalpayments.RegisterRoutes(customer, portalpayments.NewHandler(d.Payments))
+	portalpayments.RegisterRoutes(customer, acting, portalpayments.NewHandler(d.Payments))
+	portalpay.RegisterRoutes(customer, portalpay.NewHandler(d.Payments))
 	portalaccount.RegisterRoutes(customer, acting, portalaccount.NewHandler(d.Customers))
 	portalsignin.RegisterRoutes(customer, acting, portalsignin.NewHandler(d.Portal))
 	portalemails.RegisterRoutes(customer, acting, portalemails.NewHandler(d.Customers, d.Mail))
+
+	// The development stand-in's bank, only on a server whose payments it
+	// takes, which production refuses.
+	if d.DevPay != nil {
+		dev.RegisterRoutes(site, dev.NewHandler(d.DevPay))
+	}
 }

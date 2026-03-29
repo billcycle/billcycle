@@ -6,15 +6,22 @@ import { apiURL, call } from "@/api/http";
 import type { Opened } from "@/features/links/api";
 
 // PaidToward is a payment towards an invoice as the customer it came from sees it (paidResponse): its number, which
-// opens its receipt, and the receipt's; the day it came in, as YYYY-MM-DD; how it came, with what staff wrote with it;
-// and how much of it went to the invoice, in minor units of the invoice's currency.
+// opens its receipt, and the receipt's; the day it came in, as YYYY-MM-DD; how it came, with what staff wrote with it,
+// or the card it was paid online with, by brand and last four digits; and how much of it went to the invoice, in minor
+// units of the invoice's currency. fee is the card fee charged on top of a payment that paid this invoice alone, with
+// its terms, a percent and a fixed amount; all 0 for one that paid others too, whose fee was for them all.
 export interface PaidToward {
   number: string;
   receipt: string;
   received_on: string;
   method: string;
   reference: string;
+  card: string;
+  last4: string;
   amount: number;
+  fee: number;
+  fee_percent: number;
+  fee_fixed: number;
 }
 
 // PortalInvoice is one of the customer's invoices as the portal shows it (invoiceResponse): what its link shows, what

@@ -32,6 +32,7 @@ type offeredBody struct {
 	Subject string   `json:"subject"`
 	Message string   `json:"message"`
 	Number  string   `json:"number"`
+	Paying  []string `json:"paying"`
 }
 
 // sheetBody is what a sent invoice prints, as both its page and its link
@@ -72,9 +73,10 @@ type sheetBody struct {
 			Postcode     string `json:"postcode"`
 			Country      string `json:"country"`
 		} `json:"customer"`
-		ShowRates bool   `json:"show_rates"`
-		FootNote  string `json:"foot_note"`
-		Language  string `json:"language"`
+		ShowRates bool        `json:"show_rates"`
+		FootNote  string      `json:"foot_note"`
+		Language  string      `json:"language"`
+		Paying    *payingBody `json:"paying"`
 	} `json:"sent_as"`
 }
 

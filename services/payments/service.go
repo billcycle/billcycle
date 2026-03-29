@@ -40,6 +40,7 @@ import (
 
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/services/counters"
+	"github.com/billcycle/billcycle/services/ratelimit"
 	"github.com/billcycle/billcycle/services/settings"
 )
 
@@ -65,6 +66,22 @@ type Counters interface {
 type Options struct {
 	// Now is the clock; nil means db.Now, the time in UTC.
 	Now func() time.Time
+	// Online is the payment provider customers pay through; nil means none,
+	// and nothing can be paid online.
+	Online Online
+	// PayPage is the portal's Pay page, PUBLIC_URL's /pay, which a bank's
+	// own approval page sends the customer back to; "" means none, and the
+	// provider opens every approval over the page.
+	PayPage string
+	// Site is the portal's address as a customer types it, PUBLIC_URL
+	// without its scheme ("billing.fjord.example"), which an invoice's note
+	// on paying names; "" means none, and no invoice says it can be paid
+	// online.
+	Site string
+	// Limits counts the cards declined, by network and by customer
+	// (tooManyDeclined), in the limiter sign-in counts wrong passwords in.
+	// Nil makes one for the service alone.
+	Limits *ratelimit.Memory
 }
 
 // Service keeps the payments.
@@ -73,6 +90,10 @@ type Service struct {
 	settings Settings
 	counters Counters
 	receipts Receipts
+	online   Online
+	payPage  string
+	site     string
+	limits   *ratelimit.Memory
 	now      func() time.Time
 	log      *slog.Logger
 }
@@ -83,7 +104,14 @@ func New(gdb *gorm.DB, st Settings, cs Counters, rc Receipts, opts Options, log 
 	if now == nil {
 		now = db.Now
 	}
-	return &Service{db: gdb, settings: st, counters: cs, receipts: rc, now: now, log: log.With("component", "payments")}
+	limits := opts.Limits
+	if limits == nil {
+		limits = ratelimit.NewMemory(now)
+	}
+	return &Service{
+		db: gdb, settings: st, counters: cs, receipts: rc, online: opts.Online, payPage: opts.PayPage, site: opts.Site,
+		limits: limits, now: now, log: log.With("component", "payments"),
+	}
 }
 
 // Today is the date it is now where the business is, as 2006-01-02: the day

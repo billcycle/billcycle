@@ -44,7 +44,7 @@ onMounted(() => {
 
 // How many invoices there are to pay, beside Invoices, while there are any.
 const toPay = computed(() => account.overview?.open.length ?? 0);
-const onInvoices = computed(() => route.name === "portal-invoices" || route.name === "portal-invoice");
+const onInvoices = computed(() => ["portal-invoices", "portal-invoice", "portal-pay"].includes(String(route.name)));
 
 // Who the bar names: the contact, or their address when the customer names no contact.
 const who = computed(() => session.me?.person.name || session.me?.person.email || "");
@@ -157,7 +157,7 @@ function signOut(): void {
     </header>
     <div class="bc-pgrid">
       <aside class="bc-pside">
-        <PortalAccountCard :customer="session.me.customer" :overview="account.overview" />
+        <PortalAccountCard :customer="session.me.customer" :overview="account.overview" :payable="account.payable" />
         <nav class="bc-snav" :aria-label="t('portal.nav')">
           <RouterLink :to="{ name: 'portal-home' }">
             <i class="bi bi-house" aria-hidden="true"></i><span>{{ t("portal.overview") }}</span>

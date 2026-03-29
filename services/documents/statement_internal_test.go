@@ -105,6 +105,14 @@ func TestStatement(t *testing.T) {
 	if slices.Contains(got, "Overdue") || len(pages[0].stamps) != 0 {
 		t.Errorf("a statement with nothing late says it is")
 	}
+	// Payable online today, it says so before the check.
+	st := statement()
+	st.Paying = &models.SentPaying{Site: "billing.larkspur.example", Methods: []string{models.MethodCard}, FeeRate: 3000}
+	if got := saidOn(statementPages(t, st, stamped)); !follows(got, "Paying",
+		"Pay online at billing.larkspur.example: card (a 3%", "processing fee is added). Checks to Larkspur Studio,",
+		"at the address above.") {
+		t.Errorf("the statement payable online says %q", got)
+	}
 	// The ages are five boxes in a frame with rounded corners, a pixel apart.
 	if f := pages[0].frames; len(f) != 1 || f[0].radius != 6 || !near(f[0].w, sheetRight-sheetLeft) {
 		t.Errorf("the ages' frame is %+v", f)

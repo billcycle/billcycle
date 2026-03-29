@@ -313,6 +313,8 @@ const refundOf = (more: Partial<ListedRefund> = {}): ListedRefund => ({
   customer: { slug: "pinecrest-montessori", name: "Pinecrest Montessori" },
   method: "check",
   reference: "2210",
+  card: "",
+  last4: "",
   currency: "USD",
   amount: 40500,
   reason: "other",
@@ -364,8 +366,7 @@ describe("Payments' Refunds tab", () => {
     const card = wrapper!.get(".card");
     expect(card.get(".card-header h2").text()).toBe("$615.00 refunded this year");
     expect(card.get(".card-header .bc-sub").text()).toBe(
-      "A payment recorded by hand is given back outside BillCycle, and its refund is recorded here to keep the " +
-        "balances right.",
+      "A refund goes back the way it was paid, and the provider keeps its own fee.",
     );
     expect(card.findAll("th").map((th) => th.text())).toEqual(["Refund of", "Customer", "Date", "To", "Amount", "Why"]);
     const rows = card.findAll("tbody tr");
@@ -387,6 +388,17 @@ describe("Payments' Refunds tab", () => {
     await rows[1]!.get("td:nth-child(4)").trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe("/payments/PAY-2026-0222");
+  });
+
+  it("says a refund of a payment paid online went back to its card", async () => {
+    await open("/payments?show=refunds", viewer, {
+      "GET /admin/payments/refunds": twoRefunds({
+        items: [refundOf({ method: "card", reference: "", card: "visa", last4: "4242" })],
+      }),
+    });
+    const cell = wrapper!.get(".card tbody tr").findAll("td")[3]!;
+    expect(cell.text()).toBe("VISAVisa ••4242");
+    expect(cell.find(".text-body-secondary").exists()).toBe(false);
   });
 
   it("says what went back this year in each currency, and nothing for a reason it has no words for", async () => {

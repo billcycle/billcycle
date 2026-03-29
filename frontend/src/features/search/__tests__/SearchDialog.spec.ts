@@ -101,6 +101,8 @@ const check: PaymentHit = {
   amount: 115625,
   method: "check",
   reference: "3134",
+  card: "",
+  last4: "",
   received_on: "2026-12-06",
   invoices: ["INV-2026-0406"],
 };
@@ -312,6 +314,24 @@ describe("the search box, with nothing typed", () => {
       "Kestrel Law · Bank transfer · From Newport Bank · Nov 20",
     ]);
     expect(row(1).find(".bi-arrow-left-right").exists()).toBe(true);
+  });
+
+  it("says a payment made online came by its card", async () => {
+    keep(["payment:PAY-2026-0415"]);
+    const online: PaymentHit = {
+      ...check,
+      number: "PAY-2026-0415",
+      method: "card",
+      reference: "",
+      card: "visa",
+      last4: "4242",
+      received_on: "2026-12-01",
+    };
+    await open(biller, {
+      "GET /admin/search/opened": { items: [{ kind: "payment", customer: null, invoice: null, payment: online }] },
+    });
+    expect(sub(0)).toBe("Harbor & Pine Dental · Visa ••4242 · Dec 1");
+    expect(row(0).find(".bi-credit-card").exists()).toBe(true);
   });
 
   it("lists recording a payment last of what can be made, with the New menu's key, for a role that records them", async () => {

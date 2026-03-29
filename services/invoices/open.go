@@ -40,6 +40,11 @@ type Opened struct {
 	Invoice models.Invoice
 	Lines   []models.InvoiceLine
 	Taxes   []models.InvoiceTax
+	// Payments are the payments towards it whose money came in, the first
+	// recorded first, each with how much of it went there: each has its
+	// receipt. One still clearing has no receipt yet, and pays nothing the
+	// customer can count on until it clears.
+	Payments []PaidBy
 }
 
 // Open is the invoice token opens, recording that it was opened, the first
@@ -76,7 +81,11 @@ func (s *Service) Open(ctx context.Context, token string) (*Opened, error) {
 		if err != nil {
 			return err
 		}
-		out = &Opened{Invoice: d.Invoice, Lines: d.Lines, Taxes: d.Taxes}
+		paid, err := received(ctx, tx, inv.ID)
+		if err != nil {
+			return err
+		}
+		out = &Opened{Invoice: d.Invoice, Lines: d.Lines, Taxes: d.Taxes, Payments: paid}
 		return nil
 	})
 	if err != nil {
@@ -121,7 +130,7 @@ func (s *Service) Renew(ctx context.Context, token string) (string, error) {
 		if err != nil {
 			return err
 		}
-		params := emailParams(inv, c, s.settings.Current().General.DateFormat, s.sending.Links.URL(fresh))
+		params := s.emailParams(inv, c, s.settings.Current().General.DateFormat, s.sending.Links.URL(fresh))
 		o, err := s.outgoing(inv, c, *inv.Number)
 		if err != nil {
 			return err
@@ -182,6 +191,41 @@ func expired(l models.DocumentLink, inv models.Invoice) error {
 	return apierr.LinkExpired("This link to invoice %s has run out.", *inv.Number).WithDetails(map[string]any{
 		"number": *inv.Number, "stopped_at": stopped, "sent_to": links.Mask(l.Email),
 	})
+}
+
+// Payer is a link as what pays its invoice: the invoice, which the payment
+// pays alone, its customer, as whom it is paid, who pays, and the page the
+// link opens, which a bank's own approval page sends whoever pays back to.
+type Payer struct {
+	Invoice  models.Invoice
+	Customer models.Customer
+	By       audit.Actor
+	Page     string
+}
+
+// Payer is the link token as what pays its invoice. Who pays is the customer,
+// by the name or else the address the link was sent to; by staff's own link,
+// which may have been passed to anyone, by the customer's name alone. A token
+// that opens nothing is not found, and a link that has run out is refused as
+// its page is refused. Whether the invoice is owed anything is the payment's
+// to say, as it is in the portal.
+func (s *Service) Payer(ctx context.Context, token string) (*Payer, error) {
+	l, inv, err := s.linked(ctx, s.db, token)
+	if err != nil {
+		return nil, err
+	}
+	if !s.sending.Links.Opens(l) {
+		return nil, expired(l, inv)
+	}
+	var c models.Customer
+	if err := s.db.WithContext(ctx).Take(&c, inv.CustomerID).Error; err != nil {
+		return nil, fmt.Errorf("find the invoice's customer: %w", err)
+	}
+	by := opener(l, inv)
+	if by.Name == "" {
+		by.Name = c.Name
+	}
+	return &Payer{Invoice: inv, Customer: c, By: by, Page: s.sending.Links.URL(l)}, nil
 }
 
 // opener is who opened inv by l, which was sent to somebody: the customer, by

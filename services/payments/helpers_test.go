@@ -63,12 +63,14 @@ func business() *rules {
 // world is a service over a database of its own, with the links and the
 // outbox its receipts go out by.
 type world struct {
-	db    *gorm.DB
-	svc   *payments.Service
-	rules *rules
-	paper *paper
-	keys  *secrets.Secrets
-	links *links.Service
+	db       *gorm.DB
+	svc      *payments.Service
+	rules    *rules
+	paper    *paper
+	keys     *secrets.Secrets
+	links    *links.Service
+	counts   *counters.Service
+	receipts payments.Receipts
 	// clock is what the service's clock says; a test moves it on.
 	clock time.Time
 }
@@ -87,8 +89,8 @@ func (p *paper) Receipt(r documents.Receipt, opt documents.Options) (*documents.
 	return &documents.File{Name: r.Payment.Receipt() + ".pdf", Data: []byte("%PDF-"), Pages: 1}, nil
 }
 
-func (p *paper) Method(lang, method, reference string) string {
-	return p.words.Method(lang, method, reference)
+func (p *paper) Method(lang string, pay models.Payment) string {
+	return p.words.Method(lang, pay)
 }
 
 func newWorld(t *testing.T) *world {
@@ -112,10 +114,9 @@ func newWorld(t *testing.T) *world {
 		t.Fatal(err)
 	}
 	w.links = links.New(gdb, keys, site, clock)
-	counts := counters.New(gdb, w.rules, counters.Options{Now: clock}, testsupport.Logger())
-	w.svc = payments.New(gdb, w.rules, counts,
-		payments.Receipts{Documents: w.paper, Links: w.links, Outbox: mail.NewOutbox(keys, renderer, clock)},
-		payments.Options{Now: clock}, testsupport.Logger())
+	w.counts = counters.New(gdb, w.rules, counters.Options{Now: clock}, testsupport.Logger())
+	w.receipts = payments.Receipts{Documents: w.paper, Links: w.links, Outbox: mail.NewOutbox(keys, renderer, clock)}
+	w.svc = payments.New(gdb, w.rules, w.counts, w.receipts, payments.Options{Now: clock}, testsupport.Logger())
 	return w
 }
 
@@ -221,12 +222,12 @@ func check(c models.Customer, inv models.Invoice, amount int64) payments.Input {
 	}
 }
 
-// snapshot is everything recording or refunding a payment can change: the
-// payments, what they paid, the invoices, the counts and the trail, the
-// emails and links a receipt goes out with, and the refunds and what they
-// came off.
+// snapshot is everything recording, refunding or paying online can change:
+// the payments, what they paid, the invoices, the counts and the trail, the
+// emails and links a receipt goes out with, the refunds and what they came
+// off, and the tries at paying online and what they were for.
 type snapshot struct {
-	payments, shares, invoices, counts, activity, emails, links, refunds string
+	payments, shares, invoices, counts, activity, emails, links, refunds, tries string
 }
 
 func (w *world) snapshot(t *testing.T) snapshot {
@@ -247,6 +248,7 @@ func (w *world) snapshot(t *testing.T) snapshot {
 		activity: dump(&[]models.Activity{}, "id"), emails: dump(&[]models.Email{}, "id"),
 		links:   dump(&[]models.DocumentLink{}, "id"),
 		refunds: dump(&[]models.Refund{}, "id") + dump(&[]models.RefundAllocation{}, "id"),
+		tries:   dump(&[]models.PaymentTry{}, "id") + dump(&[]models.PaymentTryInvoice{}, "id"),
 	}
 }
 

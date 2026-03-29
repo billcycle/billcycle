@@ -158,8 +158,8 @@ func (s *Service) layout(inv Invoice, opt Options) (*sheet, paper, error) {
 	as := *inv.Invoice.SentAs
 	return &sheet{
 		doc: doc{
-			tf: s.faces, w: w, lang: lang, business: as.Business, currency: inv.Invoice.Currency, opt: opt, stamps: s.stamps,
-			width: pp.w - 2*marginX,
+			tf: s.faces, w: w, lang: lang, business: as.Business, online: as.Paying, currency: inv.Invoice.Currency, opt: opt,
+			stamps: s.stamps, width: pp.w - 2*marginX,
 		},
 		inv: inv, as: as, num: *inv.Invoice.Number,
 	}, pp, nil

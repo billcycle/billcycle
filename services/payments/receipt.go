@@ -30,12 +30,12 @@ import (
 	"github.com/billcycle/billcycle/utils"
 )
 
-// Documents draws a payment's receipt as its PDF, and says how a payment
-// came as the receipt names it, which the email that carries the receipt
-// says too (services/documents).
+// Documents draws a payment's receipt as its PDF, and says what a payment
+// was paid with as the receipt names it, which the email that carries the
+// receipt says too (services/documents).
 type Documents interface {
 	Receipt(r documents.Receipt, opt documents.Options) (*documents.File, error)
-	Method(lang, method, reference string) string
+	Method(lang string, p models.Payment) string
 }
 
 // Outbox queues email through the transaction of the change it is about
@@ -176,7 +176,7 @@ func (s *Service) mailReceipt(ctx context.Context, tx *gorm.DB, p models.Payment
 			Params: map[string]any{
 				"customer": c.Name, "first": utils.FirstName(c.Contact), "receipt": p.Receipt(),
 				"amount": utils.Money(p.Gross(), p.Currency), "paid": utils.WriteDay(v.General.DateFormat, p.ReceivedOn),
-				"method": s.receipts.Documents.Method(c.Language, p.Method, p.Reference), "numbers": numbers,
+				"method": s.receipts.Documents.Method(c.Language, p), "numbers": numbers,
 				"several": len(numbers) > 1, "invoice": invoice, "left": utils.Money(left, p.Currency),
 				"link": s.receipts.Links.URL(l),
 			},

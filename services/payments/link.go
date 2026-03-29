@@ -1,0 +1,48 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package payments
+
+import (
+	"context"
+
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/documents"
+)
+
+// ToPayInvoice is what can be paid online of inv alone, as the page its
+// emailed link opens offers it: ToPay, with inv the one open invoice while it
+// is owed anything, and none of its customer's others, which the link shows
+// nothing of.
+func (s *Service) ToPayInvoice(inv models.Invoice) *ToPay {
+	out := s.offer(inv.Currency)
+	if inv.Status == models.InvoiceDue && inv.Balance() > 0 {
+		out.add(inv)
+	}
+	return out
+}
+
+// InvoiceReceipt is the receipt of customer c's payment numbered number,
+// drawn as its PDF, as the page the link to the invoice with id offers it:
+// only one whose money came in that paid that invoice. Any other is not
+// found, whoever's it is, so that the link tells nothing of the customer's
+// other payments.
+func (s *Service) InvoiceReceipt(ctx context.Context, c models.Customer, invoice uint64, number string) (*documents.File, error) {
+	towards := s.db.WithContext(ctx).Model(&models.PaymentAllocation{}).Select("payment_id").
+		Where("invoice_id = ?", invoice)
+	p, err := theirs(s.db.WithContext(ctx).Where("id IN (?)", towards), c, number)
+	if err != nil {
+		return nil, err
+	}
+	return s.drawReceipt(ctx, s.db, p)
+}

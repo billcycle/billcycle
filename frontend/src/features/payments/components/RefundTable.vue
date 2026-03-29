@@ -5,6 +5,7 @@ import { RouterLink, useRouter } from "vue-router";
 
 import OrgTile from "@/components/OrgTile.vue";
 import { refundReasons, type ListedRefund } from "@/features/payments/api";
+import MethodLine from "@/features/payments/components/MethodLine.vue";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import { calendarDay } from "@/utils/dates";
 
@@ -66,7 +67,10 @@ function open(r: ListedRefund, event: MouseEvent): void {
           <td class="d-none d-md-table-cell">
             <span class="bc-num">{{ calendarDay(r.refunded_on) }}</span>
           </td>
-          <td class="d-none d-lg-table-cell text-body-secondary">{{ t("payments.refundList.byHand") }}</td>
+          <td class="d-none d-lg-table-cell">
+            <MethodLine v-if="r.card || r.last4" :way="r" />
+            <span v-else class="text-body-secondary">{{ t("payments.refundList.byHand") }}</span>
+          </td>
           <td class="bc-money">{{ words.amount(r.amount, r.currency) }}</td>
           <td class="d-none d-lg-table-cell">{{ why(r) }}</td>
         </tr>

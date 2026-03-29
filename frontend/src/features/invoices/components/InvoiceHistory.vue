@@ -23,6 +23,7 @@ const TONES: Record<string, string> = {
   "invoices.link_renewed": "accent",
   "invoices.voided": "danger",
   "payments.recorded": "ok",
+  "payments.paid_online": "ok",
   "payments.refunded": "warn",
 };
 
@@ -56,14 +57,19 @@ function share(e: HistoryEntry): string | null {
   return found ? payWords.amount(found.amount, text(e.details.currency) || props.currency) : null;
 }
 
-// paid is what a payment says of the invoice: how much of it went here, and how it came; refunded, how much of a refund
+// paid is what a payment says of the invoice: how much of it went here, and how it came, by its card for one paid
+// online; refunded, how much of a refund
 // came off it, and of which payment. One that lists no share of this invoice says nothing: a refund of a payment that
 // paid several can come off the others alone.
 function paid(e: HistoryEntry): string {
   const amount = share(e);
-  return amount
-    ? t("invoices.history.payment", { amount, how: payWords.method(text(e.details.method), text(e.details.reference)) })
-    : "";
+  const how = payWords.how({
+    method: text(e.details.method),
+    reference: text(e.details.reference),
+    card: text(e.details.card),
+    last4: text(e.details.last4),
+  });
+  return amount ? t("invoices.history.payment", { amount, how }) : "";
 }
 function refunded(e: HistoryEntry): string {
   const amount = share(e);
@@ -72,7 +78,7 @@ function refunded(e: HistoryEntry): string {
 
 // said is what the card says of an entry, or "" for one it leaves out.
 function said(e: HistoryEntry): string {
-  if (e.action === "payments.recorded") {
+  if (e.action === "payments.recorded" || e.action === "payments.paid_online") {
     return paid(e);
   }
   if (e.action === "payments.refunded") {

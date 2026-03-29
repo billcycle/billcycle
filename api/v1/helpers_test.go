@@ -42,6 +42,7 @@ import (
 	"github.com/billcycle/billcycle/services/password"
 	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/payments/connect"
+	"github.com/billcycle/billcycle/services/payments/devpay"
 	"github.com/billcycle/billcycle/services/payments/provider"
 	"github.com/billcycle/billcycle/services/portal"
 	"github.com/billcycle/billcycle/services/products"
@@ -83,6 +84,9 @@ type api struct {
 	runs *jobs.Runs
 	// staff is the staff service, for a test to move the setup window.
 	staff *staff.Service
+	// online is who takes payments online: no one until a test sets a
+	// provider into it.
+	online *provider.Switch
 }
 
 func newAPI(t *testing.T, publicURL string) *api {
@@ -141,15 +145,24 @@ func newAPIWith(t *testing.T, cfg config.Config, stripe connect.Options) *api {
 	people := customers.New(gdb, store, customers.Options{Inviter: customerSignIn}, log)
 
 	linked := links.New(gdb, keys, cfg.App.PublicURL, nil)
+
+	// Who takes payments online, as main sets it up: on a development server
+	// the stand-in, which answers for the customer's bank too, and on any
+	// other a server with Stripe's keys not saved.
+	online := provider.NewSwitch(config.ProviderStripe, nil)
+	var bank *devpay.Provider
+	if cfg.App.BillingProvider == config.ProviderDev {
+		bank = devpay.New(devpay.Options{}, log)
+		online = provider.NewSwitch(config.ProviderDev, bank)
+	}
+	pays := payments.New(gdb, store, counts, payments.Receipts{Documents: drawer(t), Links: linked, Outbox: outbox},
+		payments.Options{Online: online, PayPage: cfg.App.PublicURL + "/pay", Site: cfg.App.PublicSite()}, log)
+
+	// The invoices, which keep how the payments said they could be paid
+	// online when each was sent.
 	bills := invoices.New(gdb, store, taxEngine, invoices.Sending{
 		Counters: counts, Links: linked, Documents: drawer(t), Outbox: outbox, Words: renderer, Customers: people,
-	}, invoices.Options{}, log)
-
-	pays := payments.New(gdb, store, counts, payments.Receipts{Documents: drawer(t), Links: linked, Outbox: outbox},
-		payments.Options{}, log)
-
-	// Who takes payments online, as on a server with Stripe's keys not saved.
-	online := provider.NewSwitch(config.ProviderStripe, nil)
+	}, invoices.Options{Paying: pays}, log)
 
 	r := gin.New()
 	r.Use(middlewares.RequestID(log))
@@ -164,8 +177,9 @@ func newAPIWith(t *testing.T, cfg config.Config, stripe connect.Options) *api {
 		Portal:   customerSignIn,
 		Search:   search.New(people, bills, pays),
 		Connect:  connect.New(online, cfg.App.PublicURL, stripe, log),
+		DevPay:   bank,
 	})
-	return &api{t: t, r: r, db: gdb, settings: store, keys: keys, runs: runs, staff: svc}
+	return &api{t: t, r: r, db: gdb, settings: store, keys: keys, runs: runs, staff: svc, online: online}
 }
 
 // drawer is the documents service, which reads the typefaces built into the

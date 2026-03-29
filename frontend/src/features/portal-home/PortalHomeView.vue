@@ -9,6 +9,7 @@ import PageHead from "@/components/PageHead.vue";
 import PortalInvoiceTable from "@/components/PortalInvoiceTable.vue";
 import StepsChart from "@/components/StepsChart.vue";
 import { useLoad } from "@/composables/useLoad";
+import BrandMark from "@/features/payments/components/BrandMark.vue";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import { getPayments, receiptPDF } from "@/features/portal-payments/api";
 import { useBusinessStore } from "@/stores/business";
@@ -26,9 +27,11 @@ import { dayAndYear, longDay } from "@/utils/dates";
 // server could not give it, says so with a way to ask again. The payments are the Payments page's list, read for the
 // card; one that cannot be read leaves the card out, as the overview is about what is owed, and Payments says why.
 //
+// Each invoice that can be paid online has Pay beside it, which opens the Pay page with only that invoice ticked.
+//
 // What waits on later work is left out: Waiting for you (quotes), Subscription, which sits beside Recent payments in the
-// drawing, Pay beside each invoice, and the getting-started card of a new customer (its four steps are about payments,
-// subscriptions and people).
+// drawing, and the getting-started card of a new customer (its four steps are about payments, subscriptions and
+// people).
 const session = usePortalSessionStore();
 const account = usePortalAccountStore();
 const business = useBusinessStore();
@@ -104,7 +107,12 @@ const outlook = computed(() => {
           }}</RouterLink>
         </div>
       </div>
-      <PortalInvoiceTable v-if="overview.open.length > 0" :invoices="overview.open" :today="overview.today" />
+      <PortalInvoiceTable
+        v-if="overview.open.length > 0"
+        :invoices="overview.open"
+        :today="overview.today"
+        :payable="account.payableInvoice"
+      />
       <p v-else class="text-body-secondary m-0 p-3">{{ t("portalHome.noneToPay") }}</p>
     </div>
     <div v-if="recent.length > 0" class="mt-4">
@@ -123,16 +131,14 @@ const outlook = computed(() => {
             </div>
             <ul class="list-group list-group-flush">
               <li v-for="p in recent" :key="p.number" class="list-group-item d-flex align-items-center gap-3">
-                <span class="bc-brand" aria-hidden="true"
-                  ><i class="bi" :class="`bi-${words.icon(p.method)}`"></i
-                ></span>
+                <BrandMark :way="p" />
                 <div class="flex-grow-1 min-w-0">
                   <div class="fw-semibold bc-money">{{ words.amount(p.amount + p.fee, p.currency) }}</div>
                   <div class="small text-body-secondary">
                     {{
                       t("portalHome.paidHow", {
                         day: dayAndYear(p.received_on),
-                        how: words.method(p.method, p.reference),
+                        how: words.how(p),
                       })
                     }}
                   </div>

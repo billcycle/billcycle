@@ -140,6 +140,23 @@ describe("what happened to an invoice", () => {
     expect(euros.get("li").text()).toContain("Paid €500.00 by Check 3134");
   });
 
+  it("says what of a payment made online went to it, by the card it was paid with, in green", () => {
+    const online = entry(
+      "payments.paid_online",
+      {
+        number: "PAY-2026-0002",
+        currency: "USD",
+        amount: 50000,
+        method: "card",
+        card: "mastercard",
+        last4: "5100",
+        invoices: [{ number: "INV-2026-0004", amount: 50000 }],
+      },
+      8,
+    );
+    expect(said([online])).toEqual([["Paid $500.00 by Mastercard ••5100", "Today, 9:30 AM", "ok"]]);
+  });
+
   it("says nothing of a payment that lists no share of this invoice it can read", () => {
     const recorded = (invoices: unknown) =>
       entry("payments.recorded", { currency: "USD", method: "cash", reference: "", invoices });

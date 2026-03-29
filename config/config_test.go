@@ -238,25 +238,28 @@ func TestBillingProvider(t *testing.T) {
 	}
 }
 
-// The public address is kept without the slash it may be written with, and
-// decides whether the cookies are Secure.
+// The public address is kept without the slash it may be written with,
+// decides whether the cookies are Secure, and is named without its scheme as
+// people type it.
 func TestPublicURL(t *testing.T) {
 	tests := []struct {
 		value  string
 		want   string
 		secure bool
+		site   string
 	}{
-		{"", "http://localhost:8080", false},
-		{"https://billing.example.com/", "https://billing.example.com", true},
-		{"http://192.0.2.10:8080", "http://192.0.2.10:8080", false},
+		{"", "http://localhost:8080", false, "localhost:8080"},
+		{"https://billing.example.com/", "https://billing.example.com", true, "billing.example.com"},
+		{"http://192.0.2.10:8080", "http://192.0.2.10:8080", false, "192.0.2.10:8080"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.value, func(t *testing.T) {
 			clearEnv(t)
 			t.Setenv("PUBLIC_URL", tt.value)
 			cfg := Load()
-			if cfg.App.PublicURL != tt.want || cfg.App.SecureCookies() != tt.secure {
-				t.Fatalf("PUBLIC_URL=%q gave %q (secure %v)", tt.value, cfg.App.PublicURL, cfg.App.SecureCookies())
+			if cfg.App.PublicURL != tt.want || cfg.App.SecureCookies() != tt.secure || cfg.App.PublicSite() != tt.site {
+				t.Fatalf("PUBLIC_URL=%q gave %q (secure %v, site %q)", tt.value, cfg.App.PublicURL,
+					cfg.App.SecureCookies(), cfg.App.PublicSite())
 			}
 			if _, err := cfg.Validate(); err != nil {
 				t.Fatalf("refused: %v", err)

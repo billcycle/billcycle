@@ -4,13 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked, type Answers } from "@/__tests__/answer";
-import { owing } from "@/__tests__/portal";
+import { offered, owing } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import { openedInvoice } from "@/features/invoices/__tests__/invoices";
 import InvoiceSheet from "@/features/invoices/components/InvoiceSheet.vue";
 import type { PaidToward, PortalInvoice } from "@/features/portal-invoices/api";
 import PortalInvoiceView from "@/features/portal-invoices/PortalInvoiceView.vue";
-import { usePortalAccountStore } from "@/stores/portalAccount";
+import { usePortalAccountStore, type PayOffer } from "@/stores/portalAccount";
 import { useTitleStore } from "@/stores/title";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -45,7 +45,12 @@ const paidBy = (n: number, day: string, method: string, reference: string, amoun
   received_on: day,
   method,
   reference,
+  card: "",
+  last4: "",
   amount,
+  fee: 0,
+  fee_percent: 0,
+  fee_fixed: 0,
 });
 
 // paidInFull is the invoice paid in full on Dec 6 by the payments given.
@@ -77,13 +82,16 @@ async function open(
   answers: Answers,
   at = "/invoices/INV-2026-0004",
   others = [open2, owing.open[1]!],
+  offer: PayOffer | null = null,
 ): Promise<Router> {
   answer(fetchMock, answers);
   usePortalAccountStore().overview = { ...owing, open: others };
+  usePortalAccountStore().offer = offer;
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
       { path: "/invoices", name: "portal-invoices", component: Page },
+      { path: "/pay", name: "portal-pay", component: Page },
       { path: "/invoices/:number", name: "portal-invoice", component: PortalInvoiceView },
       { path: "/:pathMatch(.*)*", name: "not-found", component: { template: "<p>Page not found</p>" } },
     ],
@@ -119,6 +127,7 @@ describe("an invoice in the portal", () => {
       invoice: website(),
       business: website().sent_as.business,
       customer: website().sent_as.customer,
+      paying: null,
     });
     // The other invoice open, which opens its own page; this one is not listed again.
     const also = wrapper!.findAll(".card").at(-1)!;
@@ -128,6 +137,17 @@ describe("an invoice in the portal", () => {
     expect(also.get("li a").attributes("href")).toBe("/invoices/INV-2026-0435");
     expect(also.get("li .small").text()).toBe("Patient portal integration, November · due Jan 2, 2027");
     expect(also.get("li > span").text()).toBe("$1,957.50");
+  });
+
+  it("says on its sheet how it could be paid online when it was sent", async () => {
+    const paying = { site: "billing.fjordworks.example", methods: ["card"], fee_percent: 3, fee_fixed: 0 };
+    const sent = website();
+    await open({ [`GET ${INVOICE}`]: website({ sent_as: { ...sent.sent_as, paying } }) });
+    expect(wrapper!.getComponent(InvoiceSheet).props("paying")).toEqual(paying);
+    expect(wrapper!.get(".bc-sheet-notes > div").text()).toBe(
+      "PayingPay online at billing.fjordworks.example: card (a 3% processing fee is added). " +
+        "Checks to Fjord Works LLC, at the address above.",
+    );
   });
 
   it("counts the days an overdue invoice is late, in red", async () => {
@@ -235,6 +255,18 @@ describe("an invoice in the portal", () => {
     wrapper = null;
   });
 
+  it("says the card a payment made online was charged to, and the day it was paid by card", async () => {
+    await open({
+      [`GET ${INVOICE}`]: paidInFull({ ...paidBy(412, "2026-12-06", "card", "", 103869), card: "visa", last4: "4242" }),
+    });
+    expect(box().get("p").text()).toBe("December 6, 2026, by card");
+    // It paid others too, so its fee was for them all, and none of it is this invoice's to say.
+    expect(facts()).toEqual([
+      ["Charged to", "Visa ••4242"],
+      ["Receipt", "RCT-2026-0412"],
+    ]);
+  });
+
   it("lists each payment that paid it, when several did, with how much of each went here", async () => {
     await open({
       [`GET ${INVOICE}`]: paidInFull(
@@ -310,5 +342,149 @@ describe("an invoice in the portal", () => {
     expect(wrapper!.get('[role="alert"]').text()).toBe("Something went wrong on the server.");
     expect(wrapper!.find("h1").exists()).toBe(false);
     expect(wrapper!.get(".mb-2 a").text()).toBe("Invoices");
+  });
+});
+
+// What the customer can pay online while they owe this invoice and the overview's second: all of it, by card with the
+// 3% fee, or by bank account.
+const payable = (more: Partial<PayOffer> = {}): PayOffer => ({
+  ...offered,
+  owed: 103869 + 195750,
+  invoices: [
+    { number: "INV-2026-0004", owed: 103869 },
+    { number: "INV-2026-0435", owed: 195750 },
+  ],
+  methods: ["card", "bank_account"],
+  ...more,
+});
+// also is the card under the sheet, of the other invoices open.
+const also = () => wrapper!.findAll(".card").at(-1)!;
+
+describe("paying an invoice in the portal online", () => {
+  it("offers Pay for what is owed, says what it comes to by card and by bank account, and pays both together", async () => {
+    await open({ [`GET ${INVOICE}`]: website() }, undefined, undefined, payable());
+    expect(buttons()).toEqual([
+      ["Pay $1,038.69", "/pay?invoice=INV-2026-0004", true],
+      ["Download PDF", "/api/v1/portal/invoices/INV-2026-0004/pdf?download=1", false],
+    ]);
+    expect(facts()).toEqual([
+      ["By card, with the 3% fee", "$1,069.85"],
+      ["By bank account, no fee", "$1,038.69"],
+    ]);
+    // Nothing is paid of it yet, so the least part says nothing.
+    expect(box().find("hr").exists()).toBe(false);
+    expect(also().get(".card-header h2").text()).toBe("Also open");
+    const both = also().get(".card-header .bc-acts a");
+    expect(both.text()).toBe("Pay both, $2,996.19");
+    expect(both.attributes("href")).toBe("/pay");
+    expect(both.classes()).toEqual(expect.arrayContaining(["btn-sm", "btn-outline-secondary"]));
+  });
+
+  it("says a card's fee with its fixed part, and by card alone when no bank account is offered", async () => {
+    await open(
+      { [`GET ${INVOICE}`]: website() },
+      undefined,
+      undefined,
+      payable({ methods: ["card"], card_fee: { percent: 2.9, fixed: 30 } }),
+    );
+    expect(facts()).toEqual([["By card, with the 2.9% + $0.30 fee", "$1,069.11"]]);
+  });
+
+  it("lists no ways to pay when a card costs nothing more, or only a bank account is offered", async () => {
+    for (const offer of [payable({ card_fee: { percent: 0, fixed: 0 } }), payable({ methods: ["bank_account"] })]) {
+      await open({ [`GET ${INVOICE}`]: website() }, undefined, undefined, offer);
+      expect(buttons().map(([text]) => text)).toEqual(["Pay $1,038.69", "Download PDF"]);
+      expect(box().find(".col-md-5").exists()).toBe(false);
+      wrapper!.unmount();
+    }
+    wrapper = null;
+  });
+
+  it("offers Pay for what is left of one part paid, and says the least part that may be paid", async () => {
+    const part = website({
+      amount_paid: 50000,
+      balance: 53869,
+      payments: [paidBy(398, "2026-12-03", "check", "2901", 50000)],
+    });
+    await open({ [`GET ${INVOICE}`]: part }, undefined, undefined, payable({ least: 5000 }));
+    expect(buttons()[0]).toEqual(["Pay $538.69", "/pay?invoice=INV-2026-0004", true]);
+    expect(facts()).toEqual([["Paid Dec 3, Check 2901", "$500.00"]]);
+    expect(box().find("hr").exists()).toBe(true);
+    expect(box().get("hr + p").text()).toBe("Pay the rest at once, or in parts of at least $50.00.");
+    expect(box().get("hr + p i").classes()).toContain("bi-info-circle");
+    // While parts may not be paid, it says nothing of them.
+    wrapper!.unmount();
+    await open({ [`GET ${INVOICE}`]: part }, undefined, undefined, payable());
+    expect(box().find("hr").exists()).toBe(false);
+  });
+
+  it("says the card fee one card payment charged for it alone and what was charged in all, and offers the rest still to pay", async () => {
+    const card = {
+      ...paidBy(412, "2026-12-06", "card", "", 103869),
+      card: "visa",
+      last4: "4242",
+      fee: 3116,
+      fee_percent: 3,
+      fee_fixed: 0,
+    };
+    await open(
+      { [`GET ${INVOICE}`]: paidInFull(card) },
+      undefined,
+      [owing.open[1]!],
+      payable({ owed: 195750, invoices: [{ number: "INV-2026-0435", owed: 195750 }] }),
+    );
+    expect(box().get("p").text()).toBe("December 6, 2026, by card");
+    expect(facts()).toEqual([
+      ["Charged to", "Visa ••4242"],
+      ["Card fee, 3%", "$31.16"],
+      ["Charged in all", "$1,069.85"],
+      ["Receipt", "RCT-2026-0412"],
+    ]);
+    expect(buttons().map(([text]) => text)).toEqual(["Download receipt", "Download PDF"]);
+    expect(also().get(".card-header h2").text()).toBe("Still to pay");
+    expect(also().get(".card-header .bc-acts a").text()).toBe("Pay $1,957.50");
+  });
+
+  it("pays all of them, saying how many, when more than two are open", async () => {
+    const third = { ...owing.open[0]! };
+    await open(
+      { [`GET ${INVOICE}`]: website() },
+      undefined,
+      [open2, owing.open[1]!, third],
+      payable({
+        owed: 103869 + 195750 + 233730,
+        invoices: [...payable().invoices, { number: third.number, owed: 233730 }],
+      }),
+    );
+    expect(also().get(".card-header .bc-acts a").text()).toBe("Pay all 3, $5,333.49");
+  });
+
+  it("offers no Pay for an invoice that cannot be paid online, and none over the others unless one of them can", async () => {
+    // Owed in another currency than the customer's, it is not among those that can be paid online.
+    await open(
+      { [`GET ${INVOICE}`]: website() },
+      undefined,
+      undefined,
+      payable({ owed: 195750, invoices: [{ number: "INV-2026-0435", owed: 195750 }] }),
+    );
+    expect(buttons().map(([text]) => text)).toEqual(["Download PDF"]);
+    expect(box().find(".col-md-5").exists()).toBe(false);
+    expect(also().get(".card-header .bc-acts a").text()).toBe("Pay $1,957.50");
+    wrapper!.unmount();
+    await open(
+      { [`GET ${INVOICE}`]: website() },
+      undefined,
+      undefined,
+      payable({ owed: 103869, invoices: [{ number: "INV-2026-0004", owed: 103869 }] }),
+    );
+    expect(buttons()[0]![0]).toBe("Pay $1,038.69");
+    expect(also().find(".card-header .bc-acts").exists()).toBe(false);
+  });
+
+  it("offers no Pay anywhere until the payment provider takes payments", async () => {
+    await open({ [`GET ${INVOICE}`]: website() }, undefined, undefined, payable({ ready: false }));
+    expect(buttons().map(([text]) => text)).toEqual(["Download PDF"]);
+    expect(box().find(".col-md-5").exists()).toBe(false);
+    expect(also().find(".card-header .bc-acts").exists()).toBe(false);
   });
 });

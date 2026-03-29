@@ -588,6 +588,33 @@ describe("what happened with a customer", () => {
     expect(items[1]!.get("b").text()).toBe("Lee Chen");
   });
 
+  it("says a payment the customer made online by its number, what it came to and its card, the name plain", () => {
+    const wrapper = mount(CustomerActivity, {
+      props: {
+        entries: [
+          entry(1, "payments.paid_online", {
+            actor_kind: "customer",
+            actor_name: "Dana Whitlock",
+            details: {
+              number: "PAY-2026-0415",
+              amount: 95000,
+              currency: "USD",
+              method: "card",
+              card: "visa",
+              last4: "4242",
+            },
+          }),
+        ],
+      },
+    });
+    const li = wrapper.get("li");
+    expect(li.text().replace(li.get(".when").text(), "").trim()).toBe(
+      "Dana Whitlock made payment PAY-2026-0415 online, $950.00 by Visa ••4242",
+    );
+    expect(li.classes()).toEqual(["ok"]);
+    expect(li.find("b").exists()).toBe(false);
+  });
+
   it("says money given back from a payment by how much and the payment's number, in amber", () => {
     const wrapper = mount(CustomerActivity, {
       props: {

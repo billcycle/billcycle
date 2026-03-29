@@ -454,6 +454,7 @@ func TestPaymentsWhenTheDatabaseFails(t *testing.T) {
 		{"listing", q("payments", 0), request{method: http.MethodGet, path: "/api/v1/admin/payments"}},
 		{"the figures", q("payments", 2), request{method: http.MethodGet, path: "/api/v1/admin/payments"}},
 		{"opening one", q("payments", 0), request{method: http.MethodGet, path: one}},
+		{"listing refunds", q("refunds", 0), request{method: http.MethodGet, path: "/api/v1/admin/payments/refunds"}},
 		{"its receipt", q("payment_allocations", 0), request{method: http.MethodGet, path: one + "/receipt"}},
 		{"what recording offers", q("customers", 0), request{method: http.MethodGet, path: "/api/v1/admin/payments/choices"}},
 		{"what is open", q("customers", 0), request{method: http.MethodGet, path: "/api/v1/admin/payments/open/kestrel-law"}},

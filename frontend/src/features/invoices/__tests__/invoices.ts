@@ -133,6 +133,7 @@ export const choices: Choices = {
     website: "",
     date_format: "month_day_year",
   },
+  paying: null,
   customers: [harborRef, kestrelRef],
 };
 
@@ -295,6 +296,7 @@ export function sentInvoice(more: Partial<Sent> = {}): Sent {
       show_rates: false,
       foot_note: "Thank you for your business.",
       language: "en",
+      paying: null,
     },
     staff_link: "https://billing.fjordworks.example/i/4-Hq2Lk7",
     amount_paid: 0,
@@ -347,7 +349,11 @@ export function paidBy(more: Partial<PaidBy> = {}): PaidBy {
     reference: "3134",
     received_on: "2026-12-08",
     recorded_by: "Sam Ortiz",
+    provider: "",
+    card: "",
+    last4: "",
     amount: draft.total,
+    fee: 0,
     ...more,
   };
 }

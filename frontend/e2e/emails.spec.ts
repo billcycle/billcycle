@@ -211,7 +211,7 @@ test("staff resend a failed invoice email to another address, made the billing e
         message: doc.documentElement.getBoundingClientRect().height,
       };
     });
-  await expect.poll(async () => (await inside()).links).toEqual([["View invoice", null]]);
+  await expect.poll(async () => (await inside()).links).toEqual([["View and pay invoice", null]]);
   const shown = await inside();
   expect(shown.said).toContain("Here is this month's invoice.");
   // Fitted to the message, so that the page scrolls rather than the frame.
@@ -220,7 +220,7 @@ test("staff resend a failed invoice email to another address, made the billing e
   expect(problems).toEqual([]);
 
   // Its button leads nowhere: the message stays as it is.
-  await page.frameLocator("iframe.bc-mail-frame").getByText("View invoice").click();
+  await page.frameLocator("iframe.bc-mail-frame").getByText("View and pay invoice").click();
   await expect(page).toHaveURL(`${ADDRESS}/admin/emails/${bounce.id}`);
   expect((await inside()).said).toContain("Here is this month's invoice.");
 });

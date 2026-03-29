@@ -70,7 +70,7 @@ func (a *api) portalSignIn(hp models.Customer) *http.Cookie {
 
 // Staff open a customer's portal from admin: the view's own cookie, an hour
 // long; the portal as the contact sees it, saying it is a view and where
-// stopping goes; every page to read, and nothing to change; the look on the
+// stopping goes; every page to read, and nothing to change or pay; the look on the
 // customer's Activity and no visit of the contact's; and stopping it ends it.
 func TestViewingThePortalAsTheCustomer(t *testing.T) {
 	a := newAPI(t, "http://localhost:8080")
@@ -120,6 +120,9 @@ func TestViewingThePortalAsTheCustomer(t *testing.T) {
 		{http.MethodDelete, "/signing-in/password", nil},
 		{http.MethodDelete, "/signing-in/sessions", nil},
 		{http.MethodDelete, "/signing-in/sessions/1", nil},
+		{http.MethodPost, "/payments", map[string]any{"invoices": []string{"INV-2026-0001"}, "method": "card",
+			"token": "ctok_dev_4242424242424242_12_2030"}},
+		{http.MethodPost, "/payments/a-reference/returns", nil},
 	} {
 		t.Run(w.method+" "+w.path, func(t *testing.T) {
 			expect(t, a.do(request{method: w.method, path: "/api/v1/portal" + w.path, cookie: view, body: w.body}),

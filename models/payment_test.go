@@ -33,3 +33,57 @@ func TestPaymentReceipt(t *testing.T) {
 		})
 	}
 }
+
+// A try is landed once: when it is paid, declined or called off, or has
+// become a payment that clears, and not while it waits to be asked, for the
+// bank's approval, or for the provider's answer.
+func TestPaymentTrySettled(t *testing.T) {
+	payment := uint64(4)
+	tests := []struct {
+		name    string
+		status  string
+		payment *uint64
+		want    bool
+	}{
+		{"started", TryStarted, nil, false},
+		{"waiting for an approval", TryRequiresAction, nil, false},
+		{"processing", TryProcessing, nil, false},
+		{"clearing as a payment", TryProcessing, &payment, true},
+		{"succeeded", TrySucceeded, &payment, true},
+		{"failed", TryFailed, nil, true},
+		{"called off", TryCanceled, nil, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			try := PaymentTry{Status: tt.status, PaymentID: tt.payment}
+			if got := try.Settled(); got != tt.want {
+				t.Errorf("Settled() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// What a try and a payment ask of the customer in all is what goes to
+// invoices and the fee on top.
+func TestGross(t *testing.T) {
+	tests := []struct {
+		name        string
+		amount, fee int64
+		want        int64
+	}{
+		{"no fee", 120000, 0, 120000},
+		{"a card fee", 120000, 3600, 123600},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			try := PaymentTry{Amount: tt.amount, Fee: tt.fee}
+			if got := try.Gross(); got != tt.want {
+				t.Errorf("try's Gross() = %d, want %d", got, tt.want)
+			}
+			p := Payment{Amount: tt.amount, Fee: tt.fee}
+			if got := p.Gross(); got != tt.want {
+				t.Errorf("payment's Gross() = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}

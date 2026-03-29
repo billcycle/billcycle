@@ -23,6 +23,7 @@ import (
 	"strings"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // Every word a document prints comes from a catalog of the language it is
@@ -94,6 +95,15 @@ func (w words) t(key string, args ...string) string {
 	return s
 }
 
+// or is items as one choice among them, in the catalog's words: "card or
+// bank account", "card, PayPal or bank account"; one item alone is itself.
+func (w words) or(items []string) string {
+	if len(items) < 2 {
+		return strings.Join(items, "")
+	}
+	return w.t("sheet.or", "first", strings.Join(items[:len(items)-1], ", "), "last", items[len(items)-1])
+}
+
 // terms are the terms in a word: "Due on receipt", or "Net 30".
 func (w words) terms(days int) string {
 	if days == 0 {
@@ -143,15 +153,47 @@ func (w words) method(method, reference string) string {
 	return name
 }
 
-// Method is how a payment came, in lang (English when there is no catalog
-// for it), as a receipt names it (words.method): what the email that carries
-// the receipt says of it too.
-func (s *Service) Method(lang, method, reference string) string {
+// paidWith is what payment p was paid with, as its receipt names it: a card
+// by its network and its last four digits, "Visa ••4242"; a bank account by
+// its bank's name, or as a bank account, and its last four; and a payment
+// recorded by hand as method says it came.
+func (w words) paidWith(p models.Payment) string {
+	var name string
+	switch p.Method {
+	case models.MethodCard:
+		name = w.brand(p.CardBrand)
+	case models.MethodBankAccount:
+		name = p.BankName
+		if name == "" {
+			name = w.t("methods." + models.MethodBankAccount)
+		}
+	default:
+		return w.method(p.Method, p.Reference)
+	}
+	if p.Last4 == "" {
+		return name
+	}
+	return w.t("paidWith.last4", "name", name, "last4", p.Last4)
+}
+
+// brand is a card's network by its name, from the provider's word for it
+// ("visa"), or "Card" for one the catalog has no name for.
+func (w words) brand(word string) string {
+	if name, ok := w["cards."+word]; ok {
+		return name
+	}
+	return w.t("methods." + models.MethodCard)
+}
+
+// Method is what payment p was paid with, in lang (English when there is no
+// catalog for it), as its receipt names it (words.paidWith): what the email
+// that carries the receipt says of it too.
+func (s *Service) Method(lang string, p models.Payment) string {
 	w, ok := s.words[lang]
 	if !ok {
 		w = s.words[fallback]
 	}
-	return w.method(method, reference)
+	return w.paidWith(p)
 }
 
 // tax is a tax by its name and rate, as the sheet prints it under the
@@ -169,34 +211,17 @@ func (w words) tax(x models.InvoiceTax) string {
 }
 
 // The numbers below are written as English writes them, as utils.Money
-// writes amounts; the languages to come will bring their own marks.
+// writes amounts (utils.Thousandths); the languages to come will bring their
+// own marks.
 
 // quantity is a quantity in thousandths as a document prints it, with the
 // places it needs and no more, the thousands marked: "1", "2.5", "1,250".
 func quantity(thousandths int64) string {
-	return thousandthsWritten(thousandths)
+	return utils.Thousandths(thousandths)
 }
 
 // percent is a rate in thousandths of a percent as a percentage: "6%",
 // "5.5%", "9.975%".
 func percent(thousandths int) string {
-	return thousandthsWritten(int64(thousandths)) + "%"
-}
-
-// thousandthsWritten is a number kept in thousandths, written with up to
-// three places, the zeros at their end dropped, and the thousands marked.
-func thousandthsWritten(n int64) string {
-	sign := ""
-	if n < 0 {
-		sign, n = "-", -n
-	}
-	whole := strconv.FormatInt(n/1000, 10)
-	for i := len(whole) - 3; i > 0; i -= 3 {
-		whole = whole[:i] + "," + whole[i:]
-	}
-	part := strings.TrimRight(fmt.Sprintf("%03d", n%1000), "0")
-	if part == "" {
-		return sign + whole
-	}
-	return sign + whole + "." + part
+	return utils.Percent(thousandths)
 }

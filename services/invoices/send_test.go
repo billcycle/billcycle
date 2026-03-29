@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -25,6 +26,8 @@ import (
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/invoices"
+	"github.com/billcycle/billcycle/services/payments"
+	"github.com/billcycle/billcycle/testsupport"
 )
 
 // fields is Kestrel Law with a contact, Dr. Nora Fields, whom the emails sent
@@ -567,4 +570,133 @@ func TestOutgoing(t *testing.T) {
 			t.Errorf("no invoice's: %v, want not found", err)
 		}
 	})
+}
+
+// paysOnline answers how the tests' invoices can be paid online, as the
+// payment service does: now, or nil while nothing can be.
+type paysOnline struct{ now *models.SentPaying }
+
+func (p *paysOnline) Paying() *models.SentPaying { return p.now }
+
+// An invoice sent while it can be paid online keeps how with what it said,
+// which no change afterwards changes, and one sent while it cannot be keeps
+// nothing of it. A statement, drawn as things stand, says how the customer
+// can pay today.
+func TestAnInvoiceKeepsHowItCouldBePaidOnline(t *testing.T) {
+	w := newWorld(t)
+	drawn := w.drawing()
+	card := &models.SentPaying{Site: "billing.example", Methods: []string{models.MethodCard}, FeeRate: 3000}
+	online := &paysOnline{now: card}
+	w.svc = invoices.New(w.db, w.rules, w.taxes, w.sending,
+		invoices.Options{Now: func() time.Time { return w.clock }, Paying: online}, testsupport.Logger())
+	w.vermont(t)
+	w.product(t, "design-day", "Design, one day", 120000, false)
+	c := w.fields(t)
+	kept := func(id uint64) *models.SentPaying {
+		t.Helper()
+		var inv models.Invoice
+		if err := w.db.Take(&inv, id).Error; err != nil {
+			t.Fatal(err)
+		}
+		return inv.SentAs.Paying
+	}
+
+	first := w.send(t, w.make(t, redesign(c)), "billing@kestrel.example")
+	if got := kept(first.Invoice.ID); !reflect.DeepEqual(got, card) {
+		t.Errorf("kept %+v, want %+v", got, card)
+	}
+	online.now = nil
+	second := w.send(t, w.make(t, redesign(c)), "billing@kestrel.example")
+	if got := kept(second.Invoice.ID); got != nil {
+		t.Errorf("sent while nothing can be paid online, kept %+v", got)
+	}
+	if got := kept(first.Invoice.ID); !reflect.DeepEqual(got, card) {
+		t.Errorf("the first now says %+v, want what it was sent with", got)
+	}
+
+	online.now = card
+	if _, err := w.svc.Statement(t.Context(), c.Slug, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := drawn.statements[0].Paying; !reflect.DeepEqual(got, card) {
+		t.Errorf("the statement says %+v, want %+v", got, card)
+	}
+}
+
+// While an invoice can be paid online, each email about it says so as things
+// stand when it is written, as the page its link opens offers it then: the
+// send window and the email it sends, sending it again and a reminder name
+// the ways and what a card costs, in the invoice's currency. Once nothing can
+// be paid online, or nothing of it is owed, they only show it.
+func TestAnInvoicesEmailsSayHowItCanBePaidOnline(t *testing.T) {
+	w := newWorld(t)
+	both := []string{models.MethodCard, models.MethodBankAccount}
+	online := &paysOnline{now: &models.SentPaying{Site: "billing.example", Methods: both, FeeRate: 3000}}
+	w.svc = invoices.New(w.db, w.rules, w.taxes, w.sending,
+		invoices.Options{Now: func() time.Time { return w.clock }, Paying: online}, testsupport.Logger())
+	w.vermont(t)
+	w.product(t, "design-day", "Design, one day", 120000, false)
+	c := w.fields(t)
+	lastSays := func() string {
+		t.Helper()
+		mails := w.outbox(t)
+		return said(t, mails[len(mails)-1].Params["paying"])
+	}
+
+	d := w.make(t, redesign(c))
+	if o, err := w.svc.Outgoing(t.Context(), d.Invoice.ID); err != nil || !reflect.DeepEqual(o.Paying, both) {
+		t.Fatalf("the draft's email pays by %v, %v; want %v", o.Paying, err, both)
+	}
+	sent := w.send(t, d, "billing@kestrel.example")
+	number := *sent.Invoice.Number
+	if got, want := lastSays(), `{"bank":true,"card":true,"fee":"3%"}`; got != want {
+		t.Errorf("the email it sent says %s, want %s", got, want)
+	}
+	if o, err := w.svc.OutgoingSent(t.Context(), number); err != nil || !reflect.DeepEqual(o.Paying, both) {
+		t.Errorf("sent again, its email pays by %v, %v; want %v", o.Paying, err, both)
+	}
+
+	fees := []struct {
+		name   string
+		paying models.SentPaying
+		want   string
+	}{
+		{"a percent and an amount", models.SentPaying{Methods: both, FeeRate: 2900, FeeFixed: 30},
+			`{"bank":true,"card":true,"fee":"2.9% + $0.30"}`},
+		{"an amount alone, by card alone", models.SentPaying{Methods: []string{models.MethodCard}, FeeFixed: 50},
+			`{"bank":false,"card":true,"fee":"$0.50"}`},
+		{"no fee, from a bank account alone", models.SentPaying{Methods: []string{models.MethodBankAccount}},
+			`{"bank":true,"card":false,"fee":""}`},
+	}
+	for _, tt := range fees {
+		t.Run(tt.name, func(t *testing.T) {
+			online.now = &tt.paying
+			if _, err := w.svc.SendAgain(t.Context(), sam, number, letter("ap@kestrel.example")); err != nil {
+				t.Fatal(err)
+			}
+			if got := lastSays(); got != tt.want {
+				t.Errorf("sent again, it says %s, want %s", got, tt.want)
+			}
+		})
+	}
+
+	online.now = &models.SentPaying{Methods: both, FeeRate: 3000}
+	w.remind(t, number)
+	if got, want := lastSays(), `{"bank":true,"card":true,"fee":"3%"}`; got != want {
+		t.Errorf("the reminder says %s, want %s", got, want)
+	}
+	online.now = nil
+	w.remind(t, number)
+	if got := lastSays(); got != "null" {
+		t.Errorf("a reminder while nothing can be paid online says %s", got)
+	}
+	if o, err := w.svc.OutgoingSent(t.Context(), number); err != nil || o.Paying != nil {
+		t.Errorf("while nothing can be paid online, its email pays by %v, %v", o.Paying, err)
+	}
+
+	online.now = &models.SentPaying{Methods: both, FeeRate: 3000}
+	w.pay(t, c, today, payments.Apply{Number: number, Amount: sent.Invoice.Total})
+	if o, err := w.svc.OutgoingSent(t.Context(), number); err != nil || o.Paying != nil {
+		t.Errorf("paid, its email pays by %v, %v", o.Paying, err)
+	}
 }

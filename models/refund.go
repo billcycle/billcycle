@@ -32,15 +32,27 @@ var RefundReasons = []string{RefundBilledByMistake, RefundNotDelivered, RefundCu
 // Refund is money given back from a payment: all of what it paid towards
 // invoices, or part. A payment recorded by hand is given back outside
 // BillCycle, by check or by transfer, and the refund is the record that it
-// was, so that what its invoices are owed is right again.
+// was, so that what its invoices are owed is right again. A payment made
+// online is given back through the payment provider it came through, to the
+// card it was paid with, and the refund is the provider's.
 //
 // What a refund gives back comes off the invoices the payment paid
-// (RefundAllocation), each of which is owed that much again.
+// (RefundAllocation), each of which is owed that much again, but for the card
+// fee: that was the payment's, not an invoice's, and what no invoice took of
+// the payment, which paid for nothing.
 type Refund struct {
 	ID        uint64 `gorm:"column:id;primaryKey;autoIncrement"`
 	PaymentID uint64 `gorm:"column:payment_id;not null;index:idx_refunds_payment_id"`
-	// Amount is in minor units of the payment's currency.
+	// Amount is all that went back, in minor units of the payment's currency,
+	// and Fee the part of it that was the card fee the payment carried on
+	// top, given back when staff asked for that too: what the provider
+	// gives back is the two together, as the payment was.
 	Amount int64 `gorm:"column:amount;not null"`
+	Fee    int64 `gorm:"column:fee;not null;default:0"`
+	// ProviderRefund is the provider's ID for the refund of a payment made
+	// online (Stripe's re_…), by which one it tells BillCycle of is known
+	// to be this; "" for a payment recorded by hand.
+	ProviderRefund string `gorm:"column:provider_refund;size:255;not null;default:''"`
 	// Reason is one of the reasons above, and Note what staff wrote with it.
 	Reason string `gorm:"column:reason;size:32;not null"`
 	Note   string `gorm:"column:note;size:1000;not null"`

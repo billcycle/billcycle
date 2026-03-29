@@ -31,6 +31,9 @@ export const listedCheck: Listed = {
   method: "check",
   reference: "3134",
   recorded_by: "Sam Ortiz",
+  provider: "",
+  card: "",
+  last4: "",
   currency: "USD",
   amount: 115625,
   fee: 0,
@@ -47,9 +50,31 @@ export const listedTransfer: Listed = {
   method: "transfer",
   reference: "Wire 88213",
   recorded_by: "Lee Chen",
+  provider: "",
+  card: "",
+  last4: "",
   currency: "CAD",
   amount: 30000,
   fee: 0,
+};
+
+// listedOnline is Harbor & Pine Dental's payment of December 1, as the list shows it: $950.00 and a $28.50 card fee,
+// paid online through Stripe with a Visa ending 4242.
+export const listedOnline: Listed = {
+  number: "PAY-2026-0398",
+  receipt: "RCT-2026-0398",
+  status: "succeeded",
+  customer: harborRef,
+  received_on: "2026-12-01",
+  method: "card",
+  reference: "",
+  recorded_by: "",
+  provider: "stripe",
+  card: "visa",
+  last4: "4242",
+  currency: "USD",
+  amount: 95000,
+  fee: 2850,
 };
 
 // paymentPage is a page of payments as the list sends it, counted as the server counts them, with what the page says
@@ -104,6 +129,9 @@ function paidInvoices(): unknown[] {
 export function payment(more: Partial<Payment> = {}): Payment {
   return {
     ...listedCheck,
+    provider_payment: "",
+    fee_percent: 0,
+    fee_fixed: 0,
     created_at: at(9, 12),
     paid: [
       { number: "INV-2026-0401", title: "Contract review, October", amount: 62000 },
@@ -111,7 +139,51 @@ export function payment(more: Partial<Payment> = {}): Payment {
     ],
     refunds: [],
     refundable: 115625,
+    refundable_fee: 0,
     trail: [recordedEntry()],
+    receipt_emails: [],
+    ...more,
+  };
+}
+
+// paidOnlineEntry is the trail's entry for the payment below: Dana Whitlock paid it in the portal, and the server wrote
+// down with it what it was, the card and the invoices it went to, as services/payments does. invoices changes those.
+export function paidOnlineEntry(
+  invoices: unknown = [{ number: "INV-2026-0407", amount: 95000, paid: true }],
+): TrailEntry {
+  return {
+    occurred_at: at(6, 1, 1),
+    actor_kind: "customer",
+    actor_name: "Dana Whitlock",
+    action: "payments.paid_online",
+    details: {
+      number: "PAY-2026-0398",
+      customer: "Harbor & Pine Dental",
+      amount: 95000,
+      fee: 2850,
+      currency: "USD",
+      method: "card",
+      card: "visa",
+      last4: "4242",
+      invoices,
+    },
+  };
+}
+
+// paidOnline is Harbor & Pine Dental's payment of December 1, as the drawing has it: $950.00 towards INV-2026-0407 and a
+// 3% card fee on top, charged through Stripe to Dana Whitlock's Visa ••4242 in the portal, with its trail.
+export function paidOnline(more: Partial<Payment> = {}): Payment {
+  return {
+    ...listedOnline,
+    provider_payment: "pi_3Qd1h7o4cp7304",
+    fee_percent: 3,
+    fee_fixed: 0,
+    created_at: at(6, 1, 1),
+    paid: [{ number: "INV-2026-0407", title: "Managed IT & website care", amount: 95000 }],
+    refunds: [],
+    refundable: 95000 + 2850,
+    refundable_fee: 2850,
+    trail: [paidOnlineEntry()],
     receipt_emails: [],
     ...more,
   };

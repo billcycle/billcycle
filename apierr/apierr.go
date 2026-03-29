@@ -66,6 +66,12 @@ const (
 
 	// Staff viewing the portal as a customer sees it.
 	CodeViewingOnly Code = "viewing_only"
+
+	// Paying online, through the payment provider, each of which the paying
+	// pages answer in their own way.
+	CodePaymentFailed         Code = "payment_failed"
+	CodePaymentRequiresAction Code = "payment_requires_action"
+	CodeCardDetails           Code = "card_details"
 )
 
 // Error is an API-level failure: something a client can be told about.
@@ -265,4 +271,27 @@ func NumberChanged(format string, args ...any) *Error {
 // controls off while staff look, and this is the answer to one that did not.
 func ViewingOnly(format string, args ...any) *Error {
 	return &Error{Code: CodeViewingOnly, Status: http.StatusForbidden, Message: fmt.Sprintf(format, args...)}
+}
+
+// PaymentFailed is a payment the payment provider did not take: the bank
+// declined the card, or the payment was called off. Nothing was charged. Its
+// message is the bank's answer, and its details carry the provider's code
+// for it, for the page to say it plainly, and the try's reference.
+func PaymentFailed(format string, args ...any) *Error {
+	return &Error{Code: CodePaymentFailed, Status: http.StatusPaymentRequired, Message: fmt.Sprintf(format, args...)}
+}
+
+// PaymentRequiresAction is a payment the customer's bank wants them to
+// approve before it goes through. Its details carry what the browser opens
+// the bank's approval with, which goes to that browser alone, and the try's
+// reference, which the page names when it asks again after the approval.
+func PaymentRequiresAction(format string, args ...any) *Error {
+	return &Error{Code: CodePaymentRequiresAction, Status: http.StatusPaymentRequired, Message: fmt.Sprintf(format, args...)}
+}
+
+// CardDetails is a card that the payment provider's field gave but that
+// cannot be used as given: its token unknown, used already or too old.
+// Nothing was charged, and the card is typed in again.
+func CardDetails(format string, args ...any) *Error {
+	return &Error{Code: CodeCardDetails, Status: http.StatusUnprocessableEntity, Message: fmt.Sprintf(format, args...)}
 }

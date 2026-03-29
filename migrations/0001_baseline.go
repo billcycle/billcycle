@@ -84,6 +84,11 @@ func baselineTables() []any {
 		// off each invoice (services/payments).
 		&models.Refund{},
 		&models.RefundAllocation{},
+		// Each try at paying online, and the invoices it was for: written
+		// before the payment provider is asked, and a payment once it is paid
+		// (services/payments).
+		&models.PaymentTry{},
+		&models.PaymentTryInvoice{},
 	}
 }
 

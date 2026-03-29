@@ -47,15 +47,27 @@ type invoiceResponse struct {
 // paidResponse is a payment towards the invoice as the customer it came from
 // sees it: its number, which opens its receipt, and the receipt's; the day
 // it came in; how it came, with what staff wrote with it, which its receipt
-// prints too; and how much of it went to this invoice. Who recorded it is
+// prints too, or the card it was paid online with, by brand and last four
+// digits; and how much of it went to this invoice. Who recorded it is
 // staff's business.
+//
+// Fee is the card fee charged on top, for a payment that paid this invoice
+// alone, with its terms: a percent, to two places, and a fixed amount in
+// minor units ("Card fee, 3%"). One that paid others too charged its fee for
+// all of them together, and no share of it is this invoice's, so it says
+// none here, as the invoice's page in admin does.
 type paidResponse struct {
-	Number     string `json:"number"`
-	Receipt    string `json:"receipt"`
-	ReceivedOn string `json:"received_on"`
-	Method     string `json:"method"`
-	Reference  string `json:"reference"`
-	Amount     int64  `json:"amount"`
+	Number     string  `json:"number"`
+	Receipt    string  `json:"receipt"`
+	ReceivedOn string  `json:"received_on"`
+	Method     string  `json:"method"`
+	Reference  string  `json:"reference"`
+	Card       string  `json:"card"`
+	Last4      string  `json:"last4"`
+	Amount     int64   `json:"amount"`
+	Fee        int64   `json:"fee"`
+	FeePercent float64 `json:"fee_percent"`
+	FeeFixed   int64   `json:"fee_fixed"`
 }
 
 // newInvoiceResponse is p as its customer is shown it on today, the
@@ -66,10 +78,16 @@ func newInvoiceResponse(p *invsvc.PortalInvoice, today string) invoiceResponse {
 		Payments: make([]paidResponse, 0, len(p.Payments)),
 	}
 	for _, x := range p.Payments {
-		out.Payments = append(out.Payments, paidResponse{
+		paid := paidResponse{
 			Number: x.Payment.Number, Receipt: x.Payment.Receipt(), ReceivedOn: x.Payment.ReceivedOn,
-			Method: x.Payment.Method, Reference: x.Payment.Reference, Amount: x.Amount,
-		})
+			Method: x.Payment.Method, Reference: x.Payment.Reference, Card: x.Payment.CardBrand, Last4: x.Payment.Last4,
+			Amount: x.Amount,
+		}
+		if x.Amount == x.Payment.Amount && x.Payment.Fee > 0 {
+			paid.Fee = x.Payment.Fee
+			paid.FeePercent, paid.FeeFixed = float64(x.Payment.FeeRate)/1000, x.Payment.FeeFixed
+		}
+		out.Payments = append(out.Payments, paid)
 	}
 	return out
 }

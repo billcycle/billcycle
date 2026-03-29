@@ -17,6 +17,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/big"
 	"slices"
 	"strings"
 	"time"
@@ -28,6 +29,7 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/payments/provider"
 	"github.com/billcycle/billcycle/utils"
 )
 
@@ -40,8 +42,13 @@ const maxNote = 1000
 // RefundInput is money to give back from a payment, as staff ask for it.
 type RefundInput struct {
 	// Amount is how much goes back, in minor units of the payment's
-	// currency: all that has not gone back yet, or part of it.
+	// currency: all that has not gone back yet, or part of it, the card fee
+	// counted in when it goes back too.
 	Amount int64
+	// Fee gives back the card fee the payment carried on top as well, as
+	// "Give back the card fee too" asks; without it the business keeps the
+	// fee, and only what was paid towards invoices goes back.
+	Fee bool
 	// Reason is why, one of models.RefundReasons, and Note what staff write
 	// with it, which Other needs, as it says nothing itself.
 	Reason string
@@ -59,7 +66,8 @@ type Given struct {
 	Off    []Paid
 }
 
-// Refunded is what has gone back of the payment so far.
+// Refunded is what has gone back of the payment so far, the card fee given
+// back counted in.
 func (f *Found) Refunded() int64 {
 	var out int64
 	for _, g := range f.Refunds {
@@ -68,26 +76,68 @@ func (f *Found) Refunded() int64 {
 	return out
 }
 
-// Refund records money given back from the payment numbered number, all of
-// what it paid or part of it, as in says, and answers the payment as its page
-// then shows it. The refund comes off the invoices the payment paid: the one
-// it was asked for from first, then the rest, the last it paid first, each by
-// no more than the payment paid it less what went back from it already. Each
-// is owed that much again, and one that was paid is due again, as the refund
-// window says: the money that paid it is not there any more. The payment is
-// part refunded, or refunded once all of it has gone back.
+// Left is what of the payment can still go back: of what it paid, towards
+// invoices or not, and of the card fee it carried on top. A payment that
+// cannot be refunded at all, clearing or failed, has nothing left.
+func (f *Found) Left() (amount, fee int64) {
+	if canGoBack(f.Payment) != nil {
+		return 0, 0
+	}
+	rs := make([]models.Refund, len(f.Refunds))
+	for i, g := range f.Refunds {
+		rs[i] = g.Refund
+	}
+	return left(f.Payment, rs)
+}
+
+// left is what of p can still go back once the refunds rs have: of what it
+// paid, towards invoices or not, and of its card fee.
+func left(p models.Payment, rs []models.Refund) (amount, fee int64) {
+	amount, fee = p.Amount, p.Fee
+	for _, r := range rs {
+		amount -= r.Amount - r.Fee
+		fee -= r.Fee
+	}
+	return amount, fee
+}
+
+// Refund gives back money from the payment numbered number, all of what can
+// still go back or part of it, as in says, and answers the payment as its page
+// then shows it.
 //
-// A payment recorded by hand was given back outside BillCycle, by check or by
-// transfer, and this records that it was, so that what its invoices are owed
-// is right. Only money that came in, and has not all gone back, can go back.
+// What no invoice took of the payment goes back first, as it paid for
+// nothing; then the invoices the payment paid, the last it paid first, each
+// by no more than the payment paid it less what went back from it already;
+// the invoice the refund was asked for from, on its page, comes before all of
+// it. Each invoice is owed that much again, and one that was paid is due
+// again, as the refund window says: the money that paid it is not there any
+// more. The card fee a payment made online carried on top is the payment's,
+// not an invoice's: it goes back only when staff ask for that too, and then in
+// the same share of what is left of it as of all that is left, so that the
+// last of a payment given back in parts takes the last of its fee. The
+// payment is part refunded, or refunded once all of it has gone back.
+//
+// A payment made online goes back through the payment provider it came
+// through, to the card it was paid with, before the refund is recorded and
+// in the same transaction, so that a refund the provider refused is never
+// recorded; one recorded already, by the provider's ID, is not recorded
+// twice. A payment recorded by hand was given back outside BillCycle, by
+// check or by transfer, and this records that it was, so that what its
+// invoices are owed is right. Only money that came in, and has not all gone
+// back, can go back.
 func (s *Service) Refund(ctx context.Context, by audit.Actor, number string, in RefundInput) (*Found, error) {
-	r, err := s.refund(in)
+	asked, err := s.refund(in)
 	if err != nil {
 		return nil, err
 	}
-	r.RefundedBy = utils.Truncate(by.Name, 255)
+	asked.RefundedBy = utils.Truncate(by.Name, 255)
 	var out *Found
+	var recorded bool
 	err = db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
+		// Each try at the transaction starts from the refund as asked for,
+		// with nothing of an earlier try's left in it.
+		r := asked
+		recorded = false
 		var p models.Payment
 		err := db.LockForUpdate(tx.WithContext(ctx)).Where("number = ?", strings.TrimSpace(number)).Take(&p).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -99,32 +149,49 @@ func (s *Service) Refund(ctx context.Context, by audit.Actor, number string, in 
 		if err := canGoBack(p); err != nil {
 			return err
 		}
+		var before []models.Refund
+		if err := tx.WithContext(ctx).Where("payment_id = ?", p.ID).Find(&before).Error; err != nil {
+			return fmt.Errorf("read the payment's refunds so far: %w", err)
+		}
+		amountLeft, feeLeft := left(p, before)
+		if err := split(&r, in.Fee, amountLeft, feeLeft, p); err != nil {
+			return err
+		}
 		invs, rooms, err := roomsOf(ctx, tx, p)
 		if err != nil {
 			return err
 		}
-		var left int64
-		for _, room := range rooms {
-			left += room
-		}
-		if r.Amount > left {
-			return invalid("amount", "No more than %s of %s can go back.", utils.Money(left, p.Currency), p.Number)
-		}
-		order, err := offFirst(p, invs, strings.TrimSpace(in.Invoice))
+		parts, err := partsOf(p, invs, rooms, amountLeft, strings.TrimSpace(in.Invoice))
 		if err != nil {
 			return err
+		}
+		if p.Provider != "" {
+			back := p.Gross() - amountLeft - feeLeft
+			given, err := s.giveBack(ctx, p, r.Amount, back)
+			if err != nil {
+				return err
+			}
+			if given.ID != "" && slices.ContainsFunc(before, func(b models.Refund) bool {
+				return b.ProviderRefund == given.ID
+			}) {
+				s.log.Warn("payment provider answered a refund recorded already", "payment", p.Number,
+					"refund", given.ID)
+				out, err = s.with(ctx, tx, p)
+				return err
+			}
+			r.ProviderRefund = utils.Truncate(given.ID, 255)
 		}
 		now := s.now()
 		r.PaymentID, r.RefundedOn, r.CreatedAt = p.ID, s.Today(), now
 		if err := tx.WithContext(ctx).Create(&r).Error; err != nil {
 			return fmt.Errorf("record the refund: %w", err)
 		}
-		off, err := takeOff(ctx, tx, r, order, rooms, now)
+		off, unapplied, err := takeOff(ctx, tx, r, parts, now)
 		if err != nil {
 			return err
 		}
 		status := models.PaymentPartRefunded
-		if r.Amount == left {
+		if r.Amount == amountLeft+feeLeft {
 			status = models.PaymentRefunded
 		}
 		if err := tx.WithContext(ctx).Model(&models.Payment{}).Where("id = ?", p.ID).
@@ -135,12 +202,18 @@ func (s *Service) Refund(ctx context.Context, by audit.Actor, number string, in 
 		if err := tx.WithContext(ctx).Take(&c, p.CustomerID).Error; err != nil {
 			return fmt.Errorf("find the payment's customer: %w", err)
 		}
+		details := map[string]any{
+			"number": p.Number, "customer": c.Name, "amount": r.Amount, "fee": r.Fee, "currency": p.Currency,
+			"reason": r.Reason, "note": r.Note, "invoices": off,
+		}
+		if unapplied > 0 {
+			details["unapplied"] = unapplied
+		}
+		if p.Provider != "" {
+			details["card"], details["last4"] = p.CardBrand, p.Last4
+		}
 		if err := audit.Record(ctx, tx, now, audit.Event{
-			Actor: by, Action: ActionRefunded, About: audit.Payment(p.ID, c.ID),
-			Details: map[string]any{
-				"number": p.Number, "customer": c.Name, "amount": r.Amount, "currency": p.Currency,
-				"reason": r.Reason, "note": r.Note, "invoices": off,
-			},
+			Actor: by, Action: ActionRefunded, About: audit.Payment(p.ID, c.ID), Details: details,
 		}); err != nil {
 			return err
 		}
@@ -149,14 +222,89 @@ func (s *Service) Refund(ctx context.Context, by audit.Actor, number string, in 
 			return fmt.Errorf("read back the payment: %w", err)
 		}
 		out, err = s.with(ctx, tx, kept)
+		recorded = err == nil
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-	s.log.Info("payment refunded", "payment", out.Payment.ID, "number", out.Payment.Number, "amount", in.Amount,
-		"by", by.Name)
+	if recorded {
+		s.log.Info("payment refunded", "payment", out.Payment.ID, "number", out.Payment.Number, "amount", in.Amount,
+			"fee", in.Fee, "by", by.Name)
+	}
 	return out, nil
+}
+
+// split checks that r is no more than can still go back of p, amountLeft of
+// what it paid and feeLeft of its card fee, the fee counted in only when it
+// goes back too (fee), and works out how much of r is the fee: none when the
+// business keeps it, and otherwise the same share of what is left of it as r
+// is of all that is left, a half going up. All that is left takes all of the
+// fee, to the cent.
+func split(r *models.Refund, fee bool, amountLeft, feeLeft int64, p models.Payment) error {
+	most := amountLeft
+	if fee {
+		most += feeLeft
+	}
+	switch {
+	case most <= 0 && feeLeft > 0:
+		return invalid("fee", "Only the card fee of %s is left to give back.", p.Number)
+	case r.Amount > most:
+		return invalid("amount", "No more than %s of %s can go back.", utils.Money(most, p.Currency), p.Number)
+	}
+	if fee && feeLeft > 0 {
+		r.Fee = share(r.Amount, feeLeft, most)
+	}
+	return nil
+}
+
+// share is a times b divided by d, rounded half up, worked out in as many
+// digits as it needs, as two amounts multiplied can come to more than an
+// int64 holds. Neither a nor b is below zero or more than d, which is above
+// zero, so the share is no more than b.
+func share(a, b, d int64) int64 {
+	n := new(big.Int).Mul(big.NewInt(a), big.NewInt(b))
+	return n.Add(n, big.NewInt(d/2)).Quo(n, big.NewInt(d)).Int64()
+}
+
+// giveBack asks the payment provider p came through to give amount of it back
+// to the card it was paid with. The reference names the payment and what had
+// gone back of it before, back, so that the refund asked for again, as when
+// the transaction recording it is tried again, is the same refund at the
+// provider and never a second, while the next refund of the payment is
+// another.
+//
+// A payment made through a provider this server does not take payments
+// through now can't be given back from here, and is refused: the provider's
+// own dashboard can. The refund is what the provider gave back, and a
+// difference from what was asked is logged loudly, as it can only be a
+// mistake.
+func (s *Service) giveBack(ctx context.Context, p models.Payment, amount, back int64) (provider.Refund, error) {
+	if s.online == nil || s.online.Name() != p.Provider {
+		return provider.Refund{}, apierr.Conflict(
+			"%s was paid through a payment provider this server no longer takes payments through: refund it there.",
+			p.Number)
+	}
+	given, err := s.online.Refund(ctx, provider.RefundRequest{
+		Reference: fmt.Sprintf("%s:%d", p.Number, back), PaymentID: p.ProviderPayment, Amount: amount,
+	})
+	switch {
+	case errors.Is(err, provider.ErrNothingToRefund):
+		return given, apierr.Conflict(
+			"The payment provider has less of %s left to give back than that: some of it may have been refunded "+
+				"there, or taken back by the card's bank.", p.Number).Wrap(err)
+	case errors.Is(err, provider.ErrUnavailable):
+		return given, apierr.Unavailable("The payment provider can't be reached just now. Try again in a minute.").
+			Wrap(err)
+	case err != nil:
+		return given, fmt.Errorf("give back %s through the payment provider: %w", p.Number, err)
+	}
+	if given.Amount != amount || (given.Currency != "" && !strings.EqualFold(given.Currency, p.Currency)) {
+		s.log.Error("payment provider gave back another amount than was asked", "payment", p.Number,
+			"asked", amount, "currency", p.Currency, "gave", given.Amount, "gave_currency", given.Currency,
+			"refund", given.ID)
+	}
+	return given, nil
 }
 
 // refund is what in says of the refund itself, checked: how much, why, and
@@ -234,43 +382,72 @@ func roomsOf(ctx context.Context, tx *gorm.DB, p models.Payment) ([]models.Invoi
 	return invs, rooms, nil
 }
 
-// offFirst is the order a refund of p comes off invs, the invoices it paid in
-// the order it paid them: the one numbered first, when the refund was asked
-// for from its page, then the rest, the last paid first.
-func offFirst(p models.Payment, invs []models.Invoice, first string) ([]models.Invoice, error) {
-	out := slices.Clone(invs)
-	slices.Reverse(out)
-	if first == "" {
-		return out, nil
-	}
-	at := slices.IndexFunc(out, func(inv models.Invoice) bool { return *inv.Number == first })
-	if at < 0 {
-		return nil, invalid("invoice", "%s paid nothing towards %s.", p.Number, first)
-	}
-	// The one asked for is taken out of the list before the rest close up
-	// over it, which clears where it was.
-	chosen := out[at]
-	return append([]models.Invoice{chosen}, slices.Delete(out, at, at+1)...), nil
+// part is somewhere a refund comes off: an invoice the payment paid, or, with
+// none, what of the payment no invoice took; with how much of it can still go
+// back (room).
+type part struct {
+	inv  *models.Invoice
+	room int64
 }
 
-// takeOff takes refund r off the invoices in order, through tx, each by as
-// much as its room allows until all of r is taken: it records how much came
-// off each, and each invoice is owed that much again, one that was paid due
-// again. It is what the trail says of each invoice: its number, how much came
-// off it, and whether that made it due again.
-func takeOff(ctx context.Context, tx *gorm.DB, r models.Refund, order []models.Invoice, rooms map[uint64]int64,
-	now time.Time) ([]map[string]any, error) {
+// partsOf is where a refund of p comes off, in order, as Refund says: the
+// invoice numbered first, when the refund was asked for from its page; then
+// what no invoice took of p's amountLeft, what can still go back of what it
+// paid; then the invoices it paid, invs in the order it paid them, the last
+// paid first. The room of each invoice is its own in rooms.
+func partsOf(p models.Payment, invs []models.Invoice, rooms map[uint64]int64, amountLeft int64,
+	first string) ([]part, error) {
+	order := slices.Clone(invs)
+	slices.Reverse(order)
+	out := make([]part, 0, len(order)+2)
+	if first != "" {
+		at := slices.IndexFunc(order, func(inv models.Invoice) bool { return *inv.Number == first })
+		if at < 0 {
+			return nil, invalid("invoice", "%s paid nothing towards %s.", p.Number, first)
+		}
+		chosen := order[at]
+		out = append(out, part{inv: &chosen, room: rooms[chosen.ID]})
+		order = slices.Delete(order, at, at+1)
+	}
+	unapplied := amountLeft
+	for _, room := range rooms {
+		unapplied -= room
+	}
+	out = append(out, part{room: max(unapplied, 0)})
+	for i := range order {
+		out = append(out, part{inv: &order[i], room: rooms[order[i].ID]})
+	}
+	return out, nil
+}
+
+// takeOff takes refund r, but for its card fee, off the parts in order,
+// through tx, each by as much as its room allows until all of it is taken: it
+// records how much came off each invoice, and each is owed that much again,
+// one that was paid due again. It is what the trail says of each invoice (its
+// number, how much came off it, and whether that made it due again), and how
+// much came off what no invoice took.
+func takeOff(ctx context.Context, tx *gorm.DB, r models.Refund, parts []part,
+	now time.Time) ([]map[string]any, int64, error) {
 	out := []map[string]any{}
-	rest := r.Amount
-	for _, inv := range order {
-		amount := min(rest, rooms[inv.ID])
+	var unapplied int64
+	rest := r.Amount - r.Fee
+	for _, pt := range parts {
+		if rest == 0 {
+			break
+		}
+		amount := min(rest, pt.room)
 		if amount <= 0 {
 			continue
 		}
 		rest -= amount
+		if pt.inv == nil {
+			unapplied = amount
+			continue
+		}
+		inv := pt.inv
 		share := models.RefundAllocation{RefundID: r.ID, InvoiceID: inv.ID, Amount: amount}
 		if err := tx.WithContext(ctx).Create(&share).Error; err != nil {
-			return nil, fmt.Errorf("record what the refund came off: %w", err)
+			return nil, 0, fmt.Errorf("record what the refund came off: %w", err)
 		}
 		changes := map[string]any{"amount_paid": inv.AmountPaid - amount, "updated_at": now}
 		due := inv.Status == models.InvoicePaid
@@ -278,14 +455,11 @@ func takeOff(ctx context.Context, tx *gorm.DB, r models.Refund, order []models.I
 			changes["status"], changes["paid_on"] = models.InvoiceDue, ""
 		}
 		if err := tx.WithContext(ctx).Model(&models.Invoice{}).Where("id = ?", inv.ID).Updates(changes).Error; err != nil {
-			return nil, fmt.Errorf("mark %s owed again: %w", *inv.Number, err)
+			return nil, 0, fmt.Errorf("mark %s owed again: %w", *inv.Number, err)
 		}
 		out = append(out, map[string]any{"number": *inv.Number, "amount": amount, "due": due})
-		if rest == 0 {
-			break
-		}
 	}
-	return out, nil
+	return out, unapplied, nil
 }
 
 // refundsOf is what went back of p, read through tx, the first first, each

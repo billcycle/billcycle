@@ -61,6 +61,7 @@ const email: Email = {
   message: "Hi Dana,\n\nHere is invoice INV-2026-0004, for Website care, December.",
   number: "INV-2026-0004",
   attach_pdf: true,
+  paying: [],
 };
 const voided: Sent = sentInvoice({
   status: "void",
@@ -126,13 +127,20 @@ const payment: Payment = {
   method: "check",
   reference: "3134",
   recorded_by: "Sam Ortiz",
+  provider: "",
+  card: "",
+  last4: "",
   currency: "USD",
   amount: 50000,
   fee: 0,
+  provider_payment: "",
+  fee_percent: 0,
+  fee_fixed: 0,
   created_at: "2026-12-08T17:00:00Z",
   paid: [{ number: "INV-2026-0004", title: "Website care, December", amount: 50000 }],
   refunds: [],
   refundable: 50000,
+  refundable_fee: 0,
   trail: [],
   receipt_emails: [],
 };
@@ -266,6 +274,17 @@ describe("an invoice sent", () => {
   it("says a void invoice without the day it was voided as plainly as it can", async () => {
     await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: { ...voided, voided_at: null } });
     expect(summary().get("p").text()).toBe("Voided  by Sam Ortiz");
+  });
+
+  it("says on its sheet how it could be paid online when it was sent, not as it could be now", async () => {
+    const paying = { site: "billing.fjordworks.example", methods: ["card"], fee_percent: 2.9, fee_fixed: 30 };
+    await open("/invoices/INV-2026-0004", {
+      [`GET ${INVOICE}`]: sentInvoice({ sent_as: { ...due.sent_as, paying } }),
+    });
+    expect(wrapper!.get(".bc-sheet-notes > div").text()).toBe(
+      "PayingPay online at billing.fjordworks.example: card (a 2.9% + $0.30 processing fee is added). " +
+        "Checks to Fjord Works LLC, at the address above.",
+    );
   });
 
   it("names its customer alone when it is for nothing in particular", async () => {
@@ -747,6 +766,44 @@ describe("payments towards an invoice", () => {
     expect(wrapper!.get(".alert-success").text()).toBe("Paid by Check 3134 on : $1,038.69, recorded by Sam Ortiz.");
   });
 
+  it("says a payment made online paid it, by its card, with the card fee when that was this invoice's alone", async () => {
+    const card = { method: "card", reference: "", card: "visa", last4: "4242" };
+    const online = paidBy({ ...card, recorded_by: "", provider: "stripe", fee: 3116 });
+    const paidOnline = {
+      ...recordedEntry([{ number: "INV-2026-0004", amount: 103869 }], card),
+      actor_kind: "customer",
+      actor_name: "Dana Whitlock",
+      action: "payments.paid_online",
+    };
+    await open(
+      "/invoices/INV-2026-0004",
+      { [`GET ${INVOICE}`]: { ...paidInFull, payments: [online], history: [paidOnline, ...due.history] } },
+      recorder,
+    );
+    const alert = wrapper!.get(".alert-success");
+    expect(alert.text()).toBe("Paid online on December 8, 2026: $1,038.69 and a $31.16 card fee, to Visa ••4242.");
+    expect(alert.get("b").text()).toBe("Paid online");
+    expect(summary().get("p").text()).toBe("Paid Dec 8 by Visa ••4242");
+    // The Payments card adds the fee to what went to the invoice, marks the card by its brand, and says it was paid
+    // online rather than who recorded it; History says it by the card too.
+    const item = paymentsCard().get("li");
+    expect(item.get("a").text()).toBe("$1,038.69 + $31.16 card fee · PAY-2026-0001");
+    expect(item.get(".bc-brand").text()).toBe("VISA");
+    expect(item.get(".small").text()).toBe("Dec 8, 2026 · Visa ••4242 · paid online");
+    expect(history()[0]).toBe("Paid $1,038.69 by Visa ••4242 | Today, 12:00 PM");
+    expect(wrapper!.get(".bc-tl li").classes()).toEqual(["ok"]);
+
+    // One that paid others with it had its fee for them all, which none of here is.
+    wrapper!.unmount();
+    await open(
+      "/invoices/INV-2026-0004",
+      { [`GET ${INVOICE}`]: { ...paidInFull, payments: [{ ...online, fee: 0 }] } },
+      recorder,
+    );
+    expect(wrapper!.get(".alert-success").text()).toBe("Paid online on December 8, 2026: $1,038.69, to Visa ••4242.");
+    expect(paymentsCard().get("li a").text()).toBe("$1,038.69 · PAY-2026-0001");
+  });
+
   it("owes what payments have left of it, badged Part paid until it is late, and is voided no more", async () => {
     await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: partPaid });
     expect(wrapper!.get("h1").text()).toBe("INV-2026-0004Part paid");
@@ -857,6 +914,7 @@ describe("money given back from an invoice", () => {
       refunds: [
         {
           amount: 20000,
+          fee: 0,
           reason: "billed_by_mistake",
           note: "",
           refunded_on: "2026-12-08",
@@ -909,6 +967,7 @@ describe("money given back from an invoice", () => {
     await flushPromises();
     expect(sent(fetchMock, "POST /admin/payments/PAY-2026-0001/refunds")).toEqual({
       amount: 20000,
+      fee: false,
       reason: "billed_by_mistake",
       note: "",
       invoice: "INV-2026-0004",
@@ -927,5 +986,50 @@ describe("money given back from an invoice", () => {
     expect(summary().get(".bc-figure").text()).toBe("$200.00");
     expect(history()[0]).toBe("Refunded $200.00 of PAY-2026-0001 | Today, 12:05 PM");
     expect(refundAt()).toBe(-1);
+  });
+
+  it("offers back the card fee of a card payment that paid it alone, and says the money goes back to the card", async () => {
+    const online = paidBy({
+      method: "card",
+      reference: "",
+      card: "visa",
+      last4: "4242",
+      recorded_by: "",
+      provider: "stripe",
+      fee: 3116,
+    });
+    await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: { ...paidInFull, payments: [online] } }, refunder);
+    answer(fetchMock, {
+      [`GET ${INVOICE}`]: paidInFull,
+      "GET /admin/invoices/overdue": { count: 0 },
+      "POST /admin/payments/PAY-2026-0001/refunds": () => json(payment, 201),
+    });
+    const at = refundAt();
+    const shown = once("shown.bs.modal", at);
+    await summary().get(".d-grid button").trigger("click");
+    await shown;
+    const dialog = windows()[at]!;
+    expect(dialog.get(".modal-body p").text()).toBe("$1,038.69 and a $31.16 card fee, paid Dec 8 by Visa ••4242.");
+    expect(dialog.findAll("label").map((l) => l.text())).toEqual([
+      "All of it, $1,069.85",
+      "Part of it",
+      "Give back the card fee too",
+      "Why",
+      "Note (optional)",
+    ]);
+    expect(dialog.get(".modal-body p.small").text()).toBe(
+      "The money goes back to Visa ••4242 in 5 to 10 days. The invoice becomes due again unless you also void it.",
+    );
+    const hidden = once("hidden.bs.modal", at);
+    await dialog.get("form").trigger("submit");
+    await flushPromises();
+    expect(sent(fetchMock, "POST /admin/payments/PAY-2026-0001/refunds")).toEqual({
+      amount: 106985,
+      fee: true,
+      reason: "customer_asked",
+      note: "",
+      invoice: "INV-2026-0004",
+    });
+    await hidden;
   });
 });

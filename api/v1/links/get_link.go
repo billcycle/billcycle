@@ -16,16 +16,16 @@ package links
 import (
 	"github.com/gin-gonic/gin"
 
-	"github.com/billcycle/billcycle/api/v1/sheet"
 	"github.com/billcycle/billcycle/middlewares/response"
 )
 
-// getLink is the invoice the link token opens, recording that it was opened.
+// getLink is the invoice the link token opens, recording that it was opened,
+// with what paid it and what can be paid of it online.
 func (h *Handler) getLink(c *gin.Context) {
 	o, err := h.invoices.Open(c.Request.Context(), c.Param("token"))
 	if err != nil {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, sheet.NewInvoice(o, h.invoices.Today()))
+	response.OK(c, newLinkResponse(o, h.invoices.Today(), h.payments.ToPayInvoice(o.Invoice)))
 }

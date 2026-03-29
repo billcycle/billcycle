@@ -62,7 +62,7 @@ const amount = (minor: number, currency: string): string => money(minor, currenc
             <span class="bc-cell-sub d-md-none">{{ dayAndYear(p.received_on) }}</span>
           </td>
           <td class="d-none d-md-table-cell">
-            <MethodLine :method="p.method" :reference="p.reference" />
+            <MethodLine :way="p" />
             <span v-if="p.by_hand && business.facts?.name" class="bc-cell-sub">{{
               t("portalPayments.recordedBy", { business: business.facts.name })
             }}</span>

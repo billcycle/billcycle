@@ -109,8 +109,9 @@ func newInvoiceHit(l *invoices.Listed, today string) *invoiceHit {
 
 // paymentHit is a payment as the box shows one: its number and status, who
 // it came from, what it came to in minor units of Currency, how it came (the
-// method, and the check's number or the bank's reference), the day it came in,
-// and the numbers of the invoices it paid, empty when it paid none.
+// method, and the check's number or the bank's reference, or the card it was
+// paid online with, by brand and last four digits), the day it came in, and
+// the numbers of the invoices it paid, empty when it paid none.
 type paymentHit struct {
 	Number     string      `json:"number"`
 	Status     string      `json:"status"`
@@ -119,6 +120,8 @@ type paymentHit struct {
 	Amount     int64       `json:"amount"`
 	Method     string      `json:"method"`
 	Reference  string      `json:"reference"`
+	Card       string      `json:"card"`
+	Last4      string      `json:"last4"`
 	ReceivedOn string      `json:"received_on"`
 	Invoices   []string    `json:"invoices"`
 }
@@ -127,8 +130,8 @@ func newPaymentHit(h *payments.Hit) *paymentHit {
 	p := h.Payment
 	return &paymentHit{
 		Number: p.Number, Status: p.Status, Customer: customerRef{Slug: h.Customer.Slug, Name: h.Customer.Name},
-		Currency: p.Currency, Amount: p.Amount, Method: p.Method, Reference: p.Reference, ReceivedOn: p.ReceivedOn,
-		Invoices: append([]string{}, h.Invoices...),
+		Currency: p.Currency, Amount: p.Amount, Method: p.Method, Reference: p.Reference, Card: p.CardBrand,
+		Last4: p.Last4, ReceivedOn: p.ReceivedOn, Invoices: append([]string{}, h.Invoices...),
 	}
 }
 

@@ -7,7 +7,7 @@ Invoice {{.Params.number}}{{if .Params.title}}, for {{.Params.title}},{{end}} {{
 
 {{.Params.amount}}
 
-View invoice:
+{{if index .Params "paying"}}View and pay invoice:{{else}}View invoice:{{end}}
 {{.Params.link}}
 
 Invoice: {{.Params.number}}

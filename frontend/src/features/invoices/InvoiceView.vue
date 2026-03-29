@@ -138,7 +138,7 @@ const dueLine = computed(() => {
     const date = x.paid_on ? calendarDay(x.paid_on) : "";
     const only = x.payments.length === 1 ? x.payments[0]! : null;
     return only
-      ? t("invoices.view.paidLine", { date, how: payWords.method(only.method, only.reference) })
+      ? t("invoices.view.paidLine", { date, how: payWords.how(only) })
       : t("invoices.view.paidLineSeveral", { date, n: x.payments.length }, x.payments.length);
   }
   const date = calendarDay(x.due_on);
@@ -211,8 +211,9 @@ async function recorded(p: Payment): Promise<void> {
 
 // ---- giving money back
 // An invoice paid in full by one payment offers Refund beside its receipt, as the drawing's paid box does: it comes off
-// this invoice first, and no more than was paid of it goes back from here. One paid by several is refunded from each
-// payment's page, which says what comes off which.
+// this invoice first, and no more than was paid of it goes back from here, with the card fee the payment carried when
+// it paid this invoice alone, none of which can have gone back while the invoice is paid. One paid by several is
+// refunded from each payment's page, which says what comes off which.
 const refunding = ref(false);
 const refundable = computed(() => {
   const x = inv.value;
@@ -228,7 +229,8 @@ async function refunded(p: Payment): Promise<void> {
   await invoice.load();
 }
 
-// The alert over an invoice paid in full: by the one payment that paid it, how, when, how much and who recorded it, or
+// The alert over an invoice paid in full: by the one payment that paid it, how, when, how much and who recorded it, or,
+// for one paid online, the card fee on top of it, when it was this invoice's alone, and the card it was charged to; or
 // that several did.
 const paidAlert = computed(() => {
   const x = inv.value;
@@ -237,13 +239,27 @@ const paidAlert = computed(() => {
   }
   const date = x.paid_on ? longDay(x.paid_on) : "";
   const only = x.payments.length === 1 ? x.payments[0]! : null;
+  if (only?.provider) {
+    return {
+      keypath: only.fee > 0 ? "invoices.view.paidAlertOnlineFee" : "invoices.view.paidAlertOnline",
+      paid: t("invoices.view.paidOnline"),
+      date,
+      amount: amount(only.amount),
+      fee: amount(only.fee),
+      who: "",
+      card: payWords.how(only),
+      n: 1,
+    };
+  }
   return only
     ? {
         keypath: "invoices.view.paidAlert",
         paid: t("invoices.view.paidBy", { how: payWords.method(only.method, only.reference) }),
         date,
         amount: amount(only.amount),
+        fee: "",
         who: only.recorded_by,
+        card: "",
         n: 1,
       }
     : {
@@ -251,7 +267,9 @@ const paidAlert = computed(() => {
         paid: t("invoices.view.paidWord"),
         date,
         amount: amount(x.total),
+        fee: "",
         who: "",
+        card: "",
         n: x.payments.length,
       };
 });
@@ -356,7 +374,9 @@ function wasVoided(s: Sent): void {
         >
         <template #date>{{ paidAlert.date }}</template>
         <template #amount>{{ paidAlert.amount }}</template>
+        <template #fee>{{ paidAlert.fee }}</template>
         <template #who>{{ paidAlert.who }}</template>
+        <template #card>{{ paidAlert.card }}</template>
         <template #n>{{ paidAlert.n }}</template>
       </I18nT>
     </div>
@@ -369,6 +389,7 @@ function wasVoided(s: Sent): void {
           :customer="inv.sent_as.customer"
           :show-rates="inv.sent_as.show_rates"
           :foot-note="inv.sent_as.foot_note"
+          :paying="inv.sent_as.paying"
         />
       </div>
       <div class="col-xl-4 order-1 order-xl-2 d-grid gap-4 align-content-start">
@@ -516,11 +537,13 @@ function wasVoided(s: Sent): void {
       v-model:open="refunding"
       :number="refundable.number"
       :paid="refundable.amount"
-      :refundable="inv.amount_paid"
+      :fee="refundable.fee"
+      :refundable="inv.amount_paid + refundable.fee"
+      :refundable-fee="refundable.fee"
       :currency="inv.currency"
       :received-on="refundable.received_on"
-      :method="refundable.method"
-      :reference="refundable.reference"
+      :way="refundable"
+      :provider="refundable.provider"
       :invoices="1"
       :invoice="inv.number"
       @refunded="refunded"

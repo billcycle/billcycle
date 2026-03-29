@@ -1,0 +1,458 @@
+// SPDX-License-Identifier: Apache-2.0
+import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter, type Router } from "vue-router";
+
+import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { viewed } from "@/__tests__/portal";
+import { json } from "@/__tests__/staff";
+import type { ToPay } from "@/features/portal-pay/api";
+import PortalPayView from "@/features/portal-pay/PortalPayView.vue";
+import { useBusinessStore } from "@/stores/business";
+import { usePortalSessionStore } from "@/stores/portalSession";
+
+const fetchMock = vi.fn<typeof fetch>();
+let wrapper: VueWrapper | null = null;
+beforeEach(() => vi.stubGlobal("fetch", fetchMock));
+afterEach(() => {
+  wrapper?.unmount();
+  wrapper = null;
+  fetchMock.mockReset();
+  vi.unstubAllGlobals();
+});
+
+// What Harbor & Pine Dental can pay, as the drawing has it: two open invoices, a 3% card fee, part payments of $50.00
+// at least, and Stripe taking payments.
+const harbor: ToPay = {
+  ready: true,
+  provider: "stripe",
+  publishable_key: "pk_test_51Pharbor",
+  currency: "USD",
+  owed: 429480,
+  invoices: [
+    { number: "INV-2026-0406", title: "Workstation replacements", due_on: "2026-12-18", owed: 233730 },
+    { number: "INV-2026-0435", title: "Patient portal integration, November", due_on: "2027-01-02", owed: 195750 },
+  ],
+  methods: ["card", "bank_account"],
+  card_fee: { percent: 3, fixed: 0, wording: "" },
+  least: 5000,
+};
+
+const Page = { template: "<p>page</p>" };
+let router: Router;
+async function open(toPay: ToPay | (() => Response) = harbor, more: Answers = {}, at = "/pay"): Promise<VueWrapper> {
+  useBusinessStore().facts = { name: "Fjord Works", email: "billing@fjord.example", phone: "", version: "1.0.0" };
+  answer(fetchMock, { "GET /portal/pay": toPay, ...more });
+  router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/pay", name: "portal-pay", component: PortalPayView },
+      { path: "/invoices", name: "portal-invoices", component: Page },
+      { path: "/paid/:number", name: "portal-paid", component: Page },
+    ],
+  });
+  await router.push(at);
+  wrapper = mount(PortalPayView, { global: { plugins: [router] } });
+  await flushPromises();
+  return wrapper;
+}
+
+// said is what an element reads as: its pieces of text a space apart, as a screen shows them.
+function said(w: { element: Node }): string {
+  const walker = document.createTreeWalker(w.element, NodeFilter.SHOW_TEXT);
+  const pieces: string[] = [];
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const piece = (n.textContent ?? "").replace(/\s+/g, " ").trim();
+    if (piece) {
+      pieces.push(piece);
+    }
+  }
+  return pieces.join(" ");
+}
+// summary is the summary's lines, as they read.
+const summary = (w: VueWrapper) => w.findAll(".bc-row-line").map((l) => said(l));
+const figure = (w: VueWrapper) => w.get(".bc-figure-plain").text();
+const payButton = (w: VueWrapper) => w.get("button.btn-primary");
+const tab = (w: VueWrapper, name: string) => w.findAll(".bc-paytab").find((l) => l.text().startsWith(name))!;
+
+describe("paying invoices", () => {
+  it("starts with every open invoice ticked, all of it, by card, with the fee shown before anything is charged", async () => {
+    const w = await open();
+    expect(w.get("h1").text()).toBe("Pay invoices");
+    expect(said(w.get(".bc-head"))).toContain("2 invoices · $4,294.80 due");
+    expect(w.findAll('input[type="checkbox"]').map((c) => (c.element as HTMLInputElement).checked)).toEqual([
+      true,
+      true,
+    ]);
+    expect(said(w.findAll(".list-group-item")[0]!)).toBe(
+      "INV-2026-0406 Workstation replacements · due Dec 18 $2,337.30",
+    );
+    expect(said(tab(w, "Card"))).toBe("Card +3% fee");
+    expect(tab(w, "Card").classes()).toContain("on");
+    expect(said(tab(w, "US bank account"))).toBe("US bank account No fee");
+    expect(figure(w)).toBe("$4,423.64");
+    expect(summary(w)).toEqual([
+      "INV-2026-0406 $2,337.30",
+      "INV-2026-0435 $1,957.50",
+      "Card processing fee, 3% $128.84",
+      "Total $4,423.64",
+    ]);
+    expect(said(payButton(w))).toBe("Pay $4,423.64");
+    expect(said(w.get(".col-lg-5 p.small"))).toBe("A bank account has no fee: it would save you $128.84 here.");
+    expect(said(w.get(".bc-secure"))).toBe("Card and bank details go straight to Stripe. Fjord Works never sees them.");
+  });
+
+  it("drops the fee by bank account, and says it takes days to clear", async () => {
+    const w = await open();
+    await tab(w, "US bank account").get("input").setValue();
+    expect(tab(w, "US bank account").classes()).toContain("on");
+    expect(figure(w)).toBe("$4,294.80");
+    expect(summary(w)).toEqual([
+      "INV-2026-0406 $2,337.30",
+      "INV-2026-0435 $1,957.50",
+      "Bank account No fee",
+      "Total $4,294.80",
+    ]);
+    expect(said(w.get(".col-lg-5 p.small"))).toBe(
+      "A bank payment takes about four business days to clear. Your invoices show it as clearing until then.",
+    );
+    expect(said(w.get(".col-lg-7"))).toContain("Paying doesn't save this bank account.");
+  });
+
+  it("pays only the invoices ticked", async () => {
+    const w = await open();
+    await w.findAll('input[type="checkbox"]')[0]!.setValue(false);
+    expect(summary(w)).toEqual(["INV-2026-0435 $1,957.50", "Card processing fee, 3% $58.73", "Total $2,016.23"]);
+    expect(w.get("label.form-check-label").text()).toBe("All of it, $1,957.50");
+  });
+
+  it("starts with only the invoice it was opened for ticked, or every one when that one is not owed", async () => {
+    let w = await open(harbor, {}, "/pay?invoice=INV-2026-0435");
+    expect(w.findAll('input[type="checkbox"]').map((c) => (c.element as HTMLInputElement).checked)).toEqual([
+      false,
+      true,
+    ]);
+    expect(summary(w)).toEqual(["INV-2026-0435 $1,957.50", "Card processing fee, 3% $58.73", "Total $2,016.23"]);
+    w.unmount();
+    w = await open(harbor, {}, "/pay?invoice=INV-2026-0401");
+    expect(w.findAll('input[type="checkbox"]').map((c) => (c.element as HTMLInputElement).checked)).toEqual([
+      true,
+      true,
+    ]);
+  });
+
+  it("shares a part payment from the invoice due first, and says what it cannot take", async () => {
+    const w = await open();
+    const box = w.get('input[inputmode="decimal"]');
+    expect(box.attributes("disabled")).toBeDefined();
+    expect(said(w.get(".ps-4.form-text"))).toBe("At least $50.00. A part payment goes to the invoice due first.");
+    await w.findAll('input[type="radio"]')[1]!.setValue();
+    expect(box.attributes("disabled")).toBeUndefined();
+    await box.setValue("3,000.00");
+    expect(summary(w)).toEqual([
+      "INV-2026-0406 $2,337.30",
+      "INV-2026-0435 $662.70",
+      "Card processing fee, 3% $90.00",
+      "Total $3,090.00",
+    ]);
+    for (const [typed, why] of [
+      ["ten", "Type an amount, such as 250.00."],
+      ["20", "Pay at least $50.00."],
+      ["5000", "That is more than the invoices ticked come to, $4,294.80."],
+    ]) {
+      await box.setValue(typed);
+      expect(box.classes()).toContain("is-invalid");
+      expect(said(w.get(".ps-4.form-text"))).toBe(why);
+    }
+    await box.setValue("");
+    expect(box.classes()).not.toContain("is-invalid");
+  });
+
+  it("says a fee with a fixed part, or none, and no part payments when they are off", async () => {
+    const w = await open({
+      ...harbor,
+      methods: ["card"],
+      card_fee: { percent: 2.9, fixed: 30, wording: "" },
+      least: 0,
+    });
+    expect(said(tab(w, "Card"))).toBe("Card +2.9% + $0.30 fee");
+    expect(summary(w)[2]).toBe("Card processing fee, 2.9% + $0.30 $124.85");
+    expect(w.findAll('input[type="radio"]').map((r) => (r.element as HTMLInputElement).value)).not.toContain("false");
+    expect(w.find(".col-lg-5 p.small").exists()).toBe(false);
+    wrapper!.unmount();
+
+    const fixed = await open({ ...harbor, card_fee: { percent: 0, fixed: 50, wording: "" } });
+    expect(said(tab(fixed, "Card"))).toBe("Card +$0.50 fee");
+    fixed.unmount();
+
+    const free = await open({ ...harbor, card_fee: { percent: 0, fixed: 0, wording: "" } });
+    expect(said(tab(free, "Card"))).toBe("Card No fee");
+    expect(summary(free)[2]).toBe("Card No fee");
+  });
+
+  it("says when nothing can be paid online, or nothing is owed", async () => {
+    let w = await open({ ...harbor, ready: false });
+    expect(said(w.get(".alert-info"))).toBe(
+      "Fjord Works doesn't take payments online yet. Your invoices say how else to pay.",
+    );
+    w.unmount();
+    w = await open({ ...harbor, methods: [] });
+    expect(w.find(".alert-info").exists()).toBe(true);
+    w.unmount();
+    w = await open({ ...harbor, owed: 0, invoices: [] });
+    expect(said(w.get(".bc-empty"))).toBe("Nothing to pay Every invoice is paid. Thank you.");
+    expect(said(w.get(".bc-head"))).toContain("No invoices · $0.00 due");
+  });
+
+  it("says why when what is owed cannot be read, and tries again", async () => {
+    const w = await open(() => json({ error: "The database did not answer.", code: "internal" }, 500));
+    expect(said(w.get(".alert-danger"))).toBe("The database did not answer. Try again");
+    answer(fetchMock, { "GET /portal/pay": harbor });
+    await w.get(".alert-danger button").trigger("click");
+    await flushPromises();
+    expect(figure(w)).toBe("$4,423.64");
+  });
+});
+
+// Harbor & Pine on a development server: the stand-in takes the payments, by cards alone.
+const onStandIn: ToPay = { ...harbor, provider: "dev", publishable_key: "", methods: ["card"] };
+const PAY = "POST /portal/payments";
+const RETURNS = "POST /portal/payments/ref-harbor-0415/returns";
+const BANK = "POST /dev/authentications";
+const paid = { reference: "ref-harbor-0415", status: "succeeded", number: "PAY-2026-0415" };
+// refusal is the server refusing with code, saying error, with details.
+const refusal =
+  (status: number, code: string, error: string, details: Record<string, unknown> = {}) =>
+  () =>
+    json({ error, code, details }, status);
+const declinedWith = (code: string) =>
+  refusal(402, "payment_failed", "Your card was declined. Nothing was charged.", {
+    code,
+    reference: "ref-harbor-0415",
+  });
+const approval = refusal(402, "payment_requires_action", "Your bank wants you to approve this payment.", {
+  client_secret: "pi_dev_7_secret_q2",
+  reference: "ref-harbor-0415",
+});
+
+// typeCard types a card into the stand-in's field: number, good until December 2030.
+async function typeCard(w: VueWrapper, number = "4242 4242 4242 4242"): Promise<void> {
+  await w.get('input[autocomplete="cc-number"]').setValue(number);
+  await w.get('input[autocomplete="cc-exp"]').setValue("12 / 30");
+  await w.get('input[autocomplete="cc-csc"]').setValue("123");
+  await w.get('input[autocomplete="postal-code"]').setValue("04101");
+}
+async function payNow(w: VueWrapper): Promise<void> {
+  await payButton(w).trigger("click");
+  await flushPromises();
+}
+const declinedAlert = (w: VueWrapper) => said(w.get(".col-lg-7 .alert-danger"));
+const bankWindow = () => new DOMWrapper(document.body.querySelector<HTMLElement>(".modal")!);
+// once is when the bank's window next says it has opened or closed: Bootstrap takes a moment over each.
+async function once(event: "shown.bs.modal" | "hidden.bs.modal"): Promise<void> {
+  await new Promise<void>((resolve) => bankWindow().element.addEventListener(event, () => resolve(), { once: true }));
+  await flushPromises();
+}
+
+describe("paying", () => {
+  it("pays what the summary says by the card typed, saying so while it does, and opens the page after paying", async () => {
+    const w = await open(onStandIn, { [PAY]: paid });
+    await typeCard(w);
+    await payButton(w).trigger("click");
+    expect(said(payButton(w))).toBe("Paying…");
+    expect(payButton(w).attributes("disabled")).toBeDefined();
+    await flushPromises();
+    expect(sent(fetchMock, PAY)).toEqual({
+      invoices: ["INV-2026-0406", "INV-2026-0435"],
+      amount: 429480,
+      method: "card",
+      token: "ctok_dev_4242424242424242_12_2030",
+    });
+    expect(router.currentRoute.value.fullPath).toBe("/paid/PAY-2026-0415");
+  });
+
+  it("pays a part as typed, of the invoices ticked", async () => {
+    const w = await open(onStandIn, { [PAY]: paid });
+    await w.findAll('input[type="radio"]')[1]!.setValue();
+    await w.get('input[inputmode="decimal"]').setValue("500.00");
+    await typeCard(w);
+    await payNow(w);
+    expect(sent(fetchMock, PAY)).toMatchObject({ invoices: ["INV-2026-0406", "INV-2026-0435"], amount: 50000 });
+  });
+
+  it("sends nothing until the card is typed right, nor while there is nothing to pay, nor under Stripe yet", async () => {
+    let w = await open(onStandIn);
+    await payNow(w);
+    expect(w.findAll(".invalid-feedback").length).toBe(4);
+    for (const c of w.findAll('input[type="checkbox"]')) {
+      await c.setValue(false);
+    }
+    expect(payButton(w).attributes("disabled")).toBeDefined();
+    await payNow(w);
+    w.unmount();
+    // Stripe's own card field comes next: until it does, Pay waits.
+    w = await open();
+    expect(payButton(w).attributes("disabled")).toBeDefined();
+    expect(asked(fetchMock)).toEqual(["GET /portal/pay", "GET /portal/pay"]);
+  });
+
+  it("keeps Pay off for staff viewing the portal as the customer, who see the page as the customer would", async () => {
+    usePortalSessionStore().me = viewed;
+    const w = await open(onStandIn);
+    await typeCard(w);
+    expect(said(payButton(w))).toBe("Pay $4,423.64");
+    expect(payButton(w).attributes("disabled")).toBeDefined();
+    await payNow(w);
+    expect(asked(fetchMock)).toEqual(["GET /portal/pay"]);
+  });
+
+  it.each([
+    [
+      "for want of money, as the drawing has it",
+      "insufficient_funds",
+      { ...onStandIn, methods: ["card", "bank_account"] } as ToPay,
+      "Your card was declined. Your bank said there isn't enough money on it, and nothing was charged. Try another card, or a bank account, which has no fee.",
+    ],
+    [
+      "with no bank account offered",
+      "insufficient_funds",
+      onStandIn,
+      "Your card was declined. Your bank said there isn't enough money on it, and nothing was charged. Try another card.",
+    ],
+    [
+      "with a bank account offered and no fee",
+      "expired_card",
+      { ...onStandIn, methods: ["card", "bank_account"], card_fee: { percent: 0, fixed: 0, wording: "" } } as ToPay,
+      "Your card was declined. Your bank said it has expired, and nothing was charged. Try another card, or a bank account.",
+    ],
+    [
+      "for a reason the bank keeps to itself",
+      "stolen_card",
+      onStandIn,
+      "Your card was declined. Nothing was charged. Try another card.",
+    ],
+    ["with no reason given", "", onStandIn, "Your card was declined. Nothing was charged. Try another card."],
+  ])("says a declined card plainly, %s, and marks its number until it is changed", async (_, code, toPay, words) => {
+    const w = await open(toPay, { [PAY]: declinedWith(code) });
+    await typeCard(w, "4000 0000 0000 9995");
+    await payNow(w);
+    expect(declinedAlert(w)).toBe(words);
+    expect(router.currentRoute.value.name).toBe("portal-pay");
+    const number = w.get('input[autocomplete="cc-number"]');
+    expect(number.classes()).toContain("is-invalid");
+    await number.setValue("4242 4242 4242 4242");
+    expect(number.classes()).not.toContain("is-invalid");
+    // The alert stays until the next try, which forgets it.
+    expect(declinedAlert(w)).toBe(words);
+    answer(fetchMock, { [PAY]: paid });
+    await payNow(w);
+    expect(router.currentRoute.value.fullPath).toBe("/paid/PAY-2026-0415");
+  });
+
+  it("says card details the provider could not use, to be typed again", async () => {
+    const w = await open(onStandIn, {
+      [PAY]: refusal(422, "card_details", "Those card details can't be used. Type them in again."),
+    });
+    await typeCard(w);
+    await payNow(w);
+    expect(declinedAlert(w)).toBe(
+      "Those card details can't be used. Nothing was charged. Type them in again, or try another card.",
+    );
+  });
+
+  it("opens the bank's window for a payment the bank wants approved, and pays once it is approved", async () => {
+    const w = await open(onStandIn, {
+      [PAY]: approval,
+      [BANK]: () => new Response(null, { status: 204 }),
+      [RETURNS]: paid,
+    });
+    await typeCard(w, "4000 0025 0000 3155");
+    const shown = once("shown.bs.modal");
+    await payNow(w);
+    await shown;
+    expect(bankWindow().get(".modal-title").text()).toBe("Approve this payment");
+    expect(said(bankWindow().get(".modal-body"))).toBe(
+      "Fjord Works asks for $4,423.64. This stands in for your bank's own window on a development server. No real money moves.",
+    );
+    const hidden = once("hidden.bs.modal");
+    await bankWindow().get("form").trigger("submit");
+    await hidden;
+    await flushPromises();
+    expect(sent(fetchMock, BANK)).toEqual({ client_secret: "pi_dev_7_secret_q2", approve: true });
+    expect(asked(fetchMock).slice(-2)).toEqual([BANK, RETURNS]);
+    expect(router.currentRoute.value.fullPath).toBe("/paid/PAY-2026-0415");
+  });
+
+  it("says a payment the bank's window refused wasn't approved", async () => {
+    const w = await open(onStandIn, {
+      [PAY]: approval,
+      [BANK]: () => new Response(null, { status: 204 }),
+      [RETURNS]: declinedWith("payment_intent_authentication_failure"),
+    });
+    await typeCard(w, "4000 0025 0000 3155");
+    const shown = once("shown.bs.modal");
+    await payNow(w);
+    await shown;
+    const hidden = once("hidden.bs.modal");
+    await bankWindow().findAll(".modal-footer button")[0]!.trigger("click");
+    await hidden;
+    await flushPromises();
+    expect(sent(fetchMock, BANK)).toEqual({ client_secret: "pi_dev_7_secret_q2", approve: false });
+    expect(declinedAlert(w)).toBe(
+      "The payment wasn't approved. Your bank didn't approve it, and nothing was charged. Try another card.",
+    );
+  });
+
+  it("says a payment whose bank's window was closed unanswered wasn't approved, and asks nothing", async () => {
+    const w = await open(onStandIn, { [PAY]: approval });
+    await typeCard(w, "4000 0025 0000 3155");
+    const shown = once("shown.bs.modal");
+    await payNow(w);
+    await shown;
+    const hidden = once("hidden.bs.modal");
+    await bankWindow().get(".btn-close").trigger("click");
+    await hidden;
+    await flushPromises();
+    expect(declinedAlert(w)).toBe(
+      "The payment wasn't approved. Nothing was charged. Pay again to approve it, or try another card.",
+    );
+    expect(w.get('input[autocomplete="cc-number"]').classes()).not.toContain("is-invalid");
+    expect(asked(fetchMock)).toEqual(["GET /portal/pay", PAY]);
+  });
+
+  it("says a payment the provider is still working on needs nothing more", async () => {
+    const w = await open(onStandIn, { [PAY]: { reference: "ref-harbor-0415", status: "processing", number: "" } });
+    await typeCard(w);
+    await payNow(w);
+    expect(said(w.get(".col-lg-5 .alert-info"))).toBe(
+      "Your bank is still working on this payment. Nothing more is needed: the receipt comes by email once it goes through.",
+    );
+    expect(router.currentRoute.value.name).toBe("portal-pay");
+  });
+
+  it("says in the server's words what else went wrong, and reads what is owed again when it has changed", async () => {
+    const w = await open(onStandIn, {
+      [PAY]: refusal(503, "unavailable", "The payment provider can't be reached just now. Try again in a minute."),
+    });
+    await typeCard(w);
+    await payNow(w);
+    expect(said(w.get(".col-lg-5 .alert-danger"))).toBe(
+      "The payment provider can't be reached just now. Try again in a minute.",
+    );
+    expect(asked(fetchMock)).toEqual(["GET /portal/pay", PAY]);
+
+    answer(fetchMock, {
+      "GET /portal/pay": onStandIn,
+      [PAY]: refusal(422, "validation_failed", "INV-2026-0406 is not one of your open invoices."),
+    });
+    await payNow(w);
+    expect(said(w.get(".col-lg-5 .alert-danger"))).toBe("INV-2026-0406 is not one of your open invoices.");
+    expect(asked(fetchMock).slice(-2)).toEqual([PAY, "GET /portal/pay"]);
+  });
+
+  it("asks after a payment the customer is back from approving on their bank's own page", async () => {
+    await open(onStandIn, { [RETURNS]: paid }, "/pay?paying=ref-harbor-0415");
+    expect(asked(fetchMock)).toContain(RETURNS);
+    expect(router.currentRoute.value.fullPath).toBe("/paid/PAY-2026-0415");
+  });
+});

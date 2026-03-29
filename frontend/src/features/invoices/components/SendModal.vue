@@ -9,6 +9,7 @@ import BaseModal from "@/components/BaseModal.vue";
 import RecipientsField from "@/features/customers/components/RecipientsField.vue";
 import type { Draft, Email, Later, Outgoing, Sent } from "@/features/invoices/api";
 import { addDays, wallTime, weekday } from "@/utils/dates";
+import { either, wayNames } from "@/utils/ways";
 import { namedZone } from "@/utils/zones";
 
 // The send window, as the drawing's: who the email goes to, its subject and its message, each as the customer's
@@ -126,10 +127,13 @@ watch(
   { immediate: true },
 );
 
+// What sending does, under the fields: the number it gives a draft, or that each address gets a link of its own, and
+// what the email's button opens, which pays the invoice, by the ways named, while it can be paid online.
 const note = computed(() => {
   const number = email.value?.number;
+  const ways = either(wayNames(email.value?.paying ?? []));
   if (props.again) {
-    return t("invoices.sending.againNote");
+    return ways ? t("invoices.sending.againNotePay", { ways }) : t("invoices.sending.againNote");
   }
   if (choosing.value) {
     return t("invoices.sending.laterNote", { number });
@@ -137,7 +141,7 @@ const note = computed(() => {
   if (props.later?.sendsAt) {
     return t("invoices.sending.scheduledNote", { when: wallTime(props.later.sendsAt), number });
   }
-  return t("invoices.sending.numberNote", { number });
+  return ways ? t("invoices.sending.numberNotePay", { number, ways }) : t("invoices.sending.numberNote", { number });
 });
 
 // ---- sending later

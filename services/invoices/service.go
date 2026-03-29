@@ -151,6 +151,16 @@ type Options struct {
 	// the reminders worker nothing to say the day's reminders went but its
 	// own memory.
 	Runs Runs
+	// Paying says how an invoice sent now can be paid online, which it
+	// keeps with what it said, and a statement says of today; nil means it
+	// cannot be.
+	Paying Paying
+}
+
+// Paying is how an invoice can be paid online now (the payments' service):
+// nil while it cannot be.
+type Paying interface {
+	Paying() *models.SentPaying
 }
 
 // Service keeps the invoices.
@@ -161,6 +171,7 @@ type Service struct {
 	sending  Sending
 	now      func() time.Time
 	runs     Runs
+	paying   Paying
 	log      *slog.Logger
 }
 
@@ -171,7 +182,8 @@ func New(gdb *gorm.DB, st Settings, tx Taxes, send Sending, opts Options, log *s
 		now = db.Now
 	}
 	return &Service{
-		db: gdb, settings: st, taxes: tx, sending: send, now: now, runs: opts.Runs, log: log.With("component", "invoices"),
+		db: gdb, settings: st, taxes: tx, sending: send, now: now, runs: opts.Runs, paying: opts.Paying,
+		log: log.With("component", "invoices"),
 	}
 }
 

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
 import { answer, asked } from "@/__tests__/answer";
-import { dana, fresh, late, owing, paid } from "@/__tests__/portal";
+import { dana, fresh, late, offered, owing, paid } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import type { Paying, TheirPayment } from "@/features/portal-payments/api";
 import EmptyState from "@/components/EmptyState.vue";
@@ -42,6 +42,7 @@ function open(overview: PortalOverview | null, me: PortalSession = dana) {
       { path: "/invoices", name: "portal-invoices", component: Blank },
       { path: "/invoices/:number", name: "portal-invoice", component: Blank },
       { path: "/payments", name: "portal-payments", component: Blank },
+      { path: "/pay", name: "portal-pay", component: Blank },
     ],
   });
   return mount(PortalHomeView, { global: { plugins: [router] } });
@@ -144,10 +145,20 @@ describe("the customer's overview", () => {
     answer(fetchMock, { "GET /portal/overview": owing });
     await w.get('[role="alert"] button').trigger("click");
     await flushPromises();
-    // The payments were asked for as the page opened, and are not asked for again.
-    expect(asked(fetchMock)).toEqual(["GET /portal/payments", "GET /portal/overview"]);
+    // The payments were asked for as the page opened, and are not asked for again; what can be paid online is asked
+    // for with where they stand.
+    expect(asked(fetchMock)).toEqual(["GET /portal/payments", "GET /portal/overview", "GET /portal/pay"]);
     expect(w.find('[role="alert"]').exists()).toBe(false);
     expect(w.get("tbody tr td").text()).toBe("INV-2026-0406");
+  });
+
+  it("offers Pay beside each invoice to pay that can be paid online", () => {
+    usePortalAccountStore().offer = offered;
+    const w = open(owing);
+    expect(w.findAll("tbody .btn").map((a) => [a.text(), a.attributes("href")])).toEqual([
+      ["Pay INV-2026-0406", "/pay?invoice=INV-2026-0406"],
+      ["Pay INV-2026-0435", "/pay?invoice=INV-2026-0435"],
+    ]);
   });
 
   it("keeps showing what it was told when asking again fails", async () => {
@@ -169,6 +180,8 @@ const paidBy = (number: string, received_on: string, method: string, reference: 
   received_on,
   method,
   reference,
+  card: "",
+  last4: "",
   amount: 95000,
   fee,
   currency: "USD",
@@ -181,7 +194,7 @@ const paying: Paying = {
   payments: [
     paidBy("PAY-2026-0412", "2026-12-03", "check", "2901"),
     paidBy("PAY-2026-0398", "2026-11-14", "transfer", ""),
-    paidBy("PAY-2026-0357", "2026-11-01", "other", "Visa ••4242", 2850),
+    { ...paidBy("PAY-2026-0357", "2026-11-01", "card", "", 2850), card: "visa", last4: "4242" },
     paidBy("PAY-2026-0316", "2026-10-01", "cash", ""),
   ],
 };
@@ -205,7 +218,7 @@ describe("the overview's Recent payments", () => {
       card
         .findAll(".list-group-item")
         .map((li) => [
-          li.get(".bc-brand .bi").classes().at(-1),
+          li.find(".bc-brand .bi").exists() ? li.get(".bc-brand .bi").classes().at(-1) : li.get(".bc-brand").text(),
           li.get(".fw-semibold").text(),
           li.get(".small.text-body-secondary").text(),
           li.get("a").text(),
@@ -227,7 +240,8 @@ describe("the overview's Recent payments", () => {
         "/api/v1/portal/payments/PAY-2026-0398/receipt?download=1",
       ],
       [
-        "bi-three-dots",
+        // Paid online, it is marked and named by its card.
+        "VISA",
         "$978.50",
         "Nov 1, 2026 · Visa ••4242",
         "Receipt RCT-2026-0357",

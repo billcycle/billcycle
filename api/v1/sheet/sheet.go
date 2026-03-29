@@ -131,14 +131,27 @@ type Billed struct {
 }
 
 // SentAs is what a sent invoice said beside its lines: who it was from, who
-// it was to, whether each line showed its rate, the note at its foot, and
-// the language it was written in.
+// it was to, whether each line showed its rate, the note at its foot, the
+// language it was written in, and how it said it could be paid online, null
+// when it could not be when it was sent.
 type SentAs struct {
 	Business  Business `json:"business"`
 	Customer  Billed   `json:"customer"`
 	ShowRates bool     `json:"show_rates"`
 	FootNote  string   `json:"foot_note"`
 	Language  string   `json:"language"`
+	Paying    *Paying  `json:"paying"`
+}
+
+// Paying is how a sent invoice said it could be paid online, in its note on
+// paying: at Site, the portal's address as a customer types it, by Methods
+// ("card", then "bank_account"), a card with the fee set then, a percent to
+// two places and a fixed amount in minor units, both 0 for none.
+type Paying struct {
+	Site       string   `json:"site"`
+	Methods    []string `json:"methods"`
+	FeePercent float64  `json:"fee_percent"`
+	FeeFixed   int64    `json:"fee_fixed"`
 }
 
 // NewSentAs is what a sent invoice said, a, as the sheet is sent it. Every
@@ -158,7 +171,19 @@ func NewSentAs(a *models.SentAs) SentAs {
 			Name: c.Name, Contact: c.Contact, Email: c.Email, TaxID: c.TaxID, AddressLine1: c.AddressLine1,
 			AddressLine2: c.AddressLine2, City: c.City, Region: c.Region, Postcode: c.Postcode, Country: c.Country,
 		},
-		ShowRates: a.ShowRates, FootNote: a.FootNote, Language: a.Language,
+		ShowRates: a.ShowRates, FootNote: a.FootNote, Language: a.Language, Paying: NewPaying(a.Paying),
+	}
+}
+
+// NewPaying is how an invoice said it could be paid online, p, as the sheet
+// is sent it; nil, sent as null, when it could not be.
+func NewPaying(p *models.SentPaying) *Paying {
+	if p == nil {
+		return nil
+	}
+	return &Paying{
+		Site: p.Site, Methods: append([]string{}, p.Methods...), FeePercent: float64(p.FeeRate) / 1000,
+		FeeFixed: p.FeeFixed,
 	}
 }
 

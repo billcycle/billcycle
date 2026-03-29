@@ -27,11 +27,13 @@ import (
 // with its total, what this payment paid of it and what was left on it once
 // it had; what was paid in all; and how it was paid, with whom to ask.
 //
-// The drawing draws only payments made through a payment provider, which
-// come later: a card's receipt names the card and its fee, a bank's when it
-// cleared. A payment recorded by hand is drawn in the same parts, saying
-// what the drawing's admin pages say of one: the way it came, the day it was
-// received, and that it carried no fee.
+// The drawing draws payments made through a payment provider: a card's
+// receipt names the card, the day it was charged and the fee on a line of
+// its own, with what was charged in all, and the provider's own reference
+// for the payment, so that it can be traced on both sides. A payment
+// recorded by hand is drawn in the same parts, saying what the drawing's
+// admin pages say of one: the way it came, the day it was received, and
+// that it carried no fee.
 
 // Receipt is a payment as its receipt prints it: who it is from and to, as
 // they are today, in the customer's language; the payment, whose number the
@@ -117,15 +119,21 @@ func (s *receiptSheet) facts() [][2]string {
 	}
 }
 
-// how is the way the payment came, as the receipt names it: "Check 10482",
-// "Bank transfer", "Cash", or what staff wrote for another way.
+// how is what the payment was paid with, as the receipt names it: "Visa
+// ••4242", "Check 10482", "Bank transfer", "Cash", or what staff wrote for
+// another way.
 func (s *receiptSheet) how() string {
-	return s.w.method(s.r.Payment.Method, s.r.Payment.Reference)
+	return s.w.paidWith(s.r.Payment)
 }
 
+// card reports whether the payment was a card's, which was charged, and
+// whose fee is its own line.
+func (s *receiptSheet) card() bool { return s.r.Payment.Method == models.MethodCard }
+
 // parties are who paid, as the drawing names them (their name, their contact,
-// their town, their email), and what they paid with and when it came in, with
-// the paid stamp at the right when Settings stamps documents.
+// their town, their email), and what they paid with and when it came in, a
+// card's on the day it was charged, with the paid stamp at the right when
+// Settings stamps documents.
 func (s *receiptSheet) parties() block {
 	body, bold := s.text(400, sizeText, inkText), s.text(700, sizeText, inkText)
 	c := s.r.Customer
@@ -133,11 +141,15 @@ func (s *receiptSheet) parties() block {
 	for _, l := range nonEmpty(c.Contact, strings.Join(nonEmpty(c.City, c.Region), ", "), c.Email) {
 		who = append(who, line(l, body))
 	}
+	when := "receipt.received"
+	if s.card() {
+		when = "receipt.charged"
+	}
 	boxes := []box{
 		s.labelled(s.w.t("receipt.from"), who),
 		s.labelled(s.w.t("receipt.with"), column{
 			line(s.how(), bold),
-			line(s.w.t("receipt.received", "date", s.day(s.r.Payment.ReceivedOn)), body),
+			line(s.w.t(when, "date", s.day(s.r.Payment.ReceivedOn)), body),
 		}),
 	}
 	if st, ok := s.stamp(models.InvoicePaid); ok {
@@ -168,31 +180,67 @@ func (s *receiptSheet) lines() lineTable {
 	return s.table(cols, rows)
 }
 
-// totals are the receipt's sums: what went to invoices, the fee, which a
-// payment recorded by hand never carries, and what was paid in all.
+// totals are the receipt's sums: what went to invoices; the fee, a card's
+// named with the terms it was charged by, which a payment recorded by hand
+// never carries; and what was paid in all, or charged, for a card.
 func (s *receiptSheet) totals() block {
+	p := s.r.Payment
 	var paid int64
 	for _, l := range s.r.Lines {
 		paid += l.Paid
 	}
+	fee, total := s.mutedRow(s.w.t("receipt.fee"), s.w.t("receipt.noFee")), "receipt.totalPaid"
+	if s.card() {
+		total = "receipt.totalCharged"
+		if p.Fee > 0 {
+			fee = s.mutedRow(s.feeName(), s.amount(p.Fee))
+		}
+	}
 	return s.sums([]totalRow{
 		s.mutedRow(s.w.t("receipt.paidTo"), s.amount(paid)),
-		s.mutedRow(s.w.t("receipt.fee"), s.w.t("receipt.noFee")),
-		s.dueRow(s.w.t("receipt.totalPaid"), s.amount(s.r.Payment.Gross())),
+		fee,
+		s.dueRow(s.w.t(total), s.amount(p.Gross())),
 	})
 }
 
-// notes are the receipt's notes: how and when it was paid; what staff wrote
-// with it, when the way it came does not say it already, as a check's number
-// is said; and whom to ask.
+// feeName is a card's fee as the receipt names it, by the terms it was
+// charged by, which the payment keeps: "Card processing fee, 3%", "Card
+// processing fee, 2.9% + $0.30", or without them where none were kept.
+func (s *receiptSheet) feeName() string {
+	p := s.r.Payment
+	if terms := s.feeTerms(p.FeeRate, p.FeeFixed); terms != "" {
+		return s.w.t("receipt.cardFee", "terms", terms)
+	}
+	return s.w.t("receipt.cardFeePlain")
+}
+
+// notes are the receipt's notes: how and when it was paid; the payment
+// provider's reference for a payment made through one, or what staff wrote
+// with one they recorded, when the way it came does not say it already, as
+// a check's number is said; and whom to ask.
 func (s *receiptSheet) notes() block {
 	p := s.r.Payment
-	notes := []note{{s.w.t("receipt.paymentNote"), s.w.t("receipt.paidBy."+p.Method, "date", longDay(p.ReceivedOn))}}
-	if p.Reference != "" && !strings.Contains(s.how(), p.Reference) {
+	notes := []note{{s.w.t("receipt.paymentNote"),
+		s.w.t("receipt.paidBy."+p.Method, "date", longDay(p.ReceivedOn), "how", s.how())}}
+	switch {
+	case p.ProviderPayment != "":
+		notes = append(notes, note{s.w.t("receipt.reference"), s.providerReference()})
+	case p.Reference != "" && !strings.Contains(s.how(), p.Reference):
 		notes = append(notes, note{s.w.t("receipt.reference"), p.Reference})
 	}
 	if n, ok := s.questions(); ok {
 		notes = append(notes, n)
 	}
 	return s.doc.notes(notes)
+}
+
+// providerReference is the payment provider's own reference for the
+// payment, named for the provider: "Stripe payment pi_3Qd1h7o4cp7304".
+func (s *receiptSheet) providerReference() string {
+	p := s.r.Payment
+	key := "receipt.provider." + p.Provider
+	if _, ok := s.w[key]; !ok {
+		key = "receipt.provider.other"
+	}
+	return s.w.t(key, "id", p.ProviderPayment)
 }

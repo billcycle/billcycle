@@ -72,6 +72,22 @@ export function mailDate(iso: string): string {
   }).format(new Date(iso));
 }
 
+// dayYearAndTime is a moment as a record's details say when it happened: "Dec 6, 2026, 10:21 AM".
+export function dayYearAndTime(iso: string): string {
+  const day = new Intl.DateTimeFormat(locale(), { month: "short", day: "numeric", year: "numeric" }).format(
+    new Date(iso),
+  );
+  return `${day}, ${timeOfDay(iso)}`;
+}
+
+// longDayAndTime is a moment written out as a receipt says when something was paid: "December 6, 2026, 10:21 AM".
+export function longDayAndTime(iso: string): string {
+  const day = new Intl.DateTimeFormat(locale(), { month: "long", day: "numeric", year: "numeric" }).format(
+    new Date(iso),
+  );
+  return `${day}, ${timeOfDay(iso)}`;
+}
+
 // localDay and localTime are a moment as a spreadsheet reads it, in the browser's zone: "2026-12-07" and "14:05". The
 // day is also how a list tells which day a moment falls on, wherever the browser is.
 export function localDay(iso: string): string {

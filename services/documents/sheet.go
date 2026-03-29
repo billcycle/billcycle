@@ -243,6 +243,9 @@ type doc struct {
 	w        words
 	lang     string
 	business models.SentBusiness
+	// online is how what the document asks for could be paid online, nil
+	// while it could not be (paying).
+	online   *models.SentPaying
 	currency string
 	opt      Options
 	stamps   map[string]art
@@ -651,18 +654,55 @@ func (d *doc) message(text string) block {
 // note is one of a document's notes: its heading and what it says.
 type note struct{ head, text string }
 
-// paying is the note on how to pay by check, while the business has an
-// address to send one to.
+// paying is the note on how to pay: online, at the portal's address, by each
+// way it could be paid when the document was drawn (an invoice's when it was
+// sent), a card's fee said, and a bank account's none beside it ("Pay online
+// at billing.fjord.example: card (a 3% processing fee is added) or bank
+// account (no fee)."); then by check, while the business has an address to
+// send one to.
 func (d *doc) paying() (note, bool) {
-	b := d.business
-	if b.Address == "" {
+	var said []string
+	if p := d.online; p != nil && len(p.Methods) > 0 {
+		fee := d.feeTerms(p.FeeRate, p.FeeFixed)
+		ways := make([]string, len(p.Methods))
+		for i, m := range p.Methods {
+			switch {
+			case m == models.MethodCard && fee != "":
+				ways[i] = d.w.t("sheet.byCardFee", "fee", fee)
+			case m == models.MethodBankAccount && fee != "":
+				ways[i] = d.w.t("sheet.byBankNoFee")
+			default:
+				ways[i] = d.w.t("sheet.way." + m)
+			}
+		}
+		said = append(said, d.w.t("sheet.payOnline", "site", p.Site, "ways", d.w.or(ways)))
+	}
+	if b := d.business; b.Address != "" {
+		name := b.LegalName
+		if name == "" {
+			name = b.Name
+		}
+		said = append(said, d.w.t("sheet.byCheck", "name", name))
+	}
+	if len(said) == 0 {
 		return note{}, false
 	}
-	name := b.LegalName
-	if name == "" {
-		name = b.Name
+	return note{d.w.t("sheet.paying"), strings.Join(said, " ")}, true
+}
+
+// feeTerms are the terms of a card fee, a percent in thousandths of one and a
+// fixed amount in minor units, as a document names them: "3%", "2.9% +
+// $0.30", or "$0.50" for a fixed amount alone; "" for no fee.
+func (d *doc) feeTerms(rate int, fixed int64) string {
+	switch {
+	case rate > 0 && fixed > 0:
+		return d.w.t("sheet.feeBoth", "percent", percent(rate), "fixed", d.amount(fixed))
+	case rate > 0:
+		return percent(rate)
+	case fixed > 0:
+		return d.amount(fixed)
 	}
-	return note{d.w.t("sheet.paying"), d.w.t("sheet.byCheck", "name", name)}, true
+	return ""
 }
 
 // questions is the note on whom to ask, while the business can be reached.

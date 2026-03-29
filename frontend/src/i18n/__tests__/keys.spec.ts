@@ -275,4 +275,13 @@ describe("the words", () => {
   ])("customers.%s, which the customer form's currency or sales tax puts together, has words in English", (key) => {
     expect(typeof words(`customers.${key}`)).toBe("string");
   });
+
+  // How a payment came and the card it was paid with, by the names the server gives them (models and the payment
+  // provider's brands), which every page that shows a payment puts together.
+  it.each([
+    ...["check", "transfer", "cash", "other", "card", "bank_account"].map((m) => `payments.methods.${m}`),
+    ...["visa", "mastercard", "amex", "discover", "diners", "jcb", "unionpay"].map((b) => `payments.cards.${b}`),
+  ])("%s, which a payment's pages put together, has words in English", (key) => {
+    expect(typeof words(key), key).toBe("string");
+  });
 });

@@ -273,7 +273,8 @@ type countsResponse struct {
 // number the next invoice sent takes; the currency a draft is in until it
 // has a customer; the terms offered, and those a draft starts with before it
 // has a customer; how tax is charged, and whether the sheet shows each
-// line's rate; the note on every invoice; who invoices are from; and the
+// line's rate; the note on every invoice; who invoices are from; how an
+// invoice sent now could be paid online, null while it could not be; and the
 // customers a draft can be to, those on the lists.
 type choicesResponse struct {
 	Today      string             `json:"today"`
@@ -286,6 +287,7 @@ type choicesResponse struct {
 	ShowRates  bool               `json:"show_rates"`
 	Note       string             `json:"note"`
 	Business   sheet.Business     `json:"business"`
+	Paying     *sheet.Paying      `json:"paying"`
 	Customers  []customerResponse `json:"customers"`
 }
 
@@ -337,17 +339,26 @@ func (r scheduleRequest) input() invsvc.ScheduleInput {
 // emailResponse is the email the send window offers, and Preview shows: the
 // addresses the invoice goes to, the subject and message its template
 // writes, the number it has, or for a draft the one sending would give it, if
-// nothing else is sent first, and whether it carries the PDF.
+// nothing else is sent first, whether it carries the PDF, and the ways its
+// button lets the invoice be paid online ("card", "bank_account"), none while
+// it only shows it.
 type emailResponse struct {
 	To        []string `json:"to"`
 	Subject   string   `json:"subject"`
 	Message   string   `json:"message"`
 	Number    string   `json:"number"`
 	AttachPDF bool     `json:"attach_pdf"`
+	Paying    []string `json:"paying"`
 }
 
 func newEmailResponse(o invsvc.Outgoing) emailResponse {
-	return emailResponse{To: o.To, Subject: o.Subject, Message: o.Message, Number: o.Number, AttachPDF: o.AttachPDF}
+	paying := o.Paying
+	if paying == nil {
+		paying = []string{}
+	}
+	return emailResponse{
+		To: o.To, Subject: o.Subject, Message: o.Message, Number: o.Number, AttachPDF: o.AttachPDF, Paying: paying,
+	}
 }
 
 // voidRequest is the void window: why the invoice is voided, kept with it,
@@ -409,7 +420,14 @@ type sentResponse struct {
 // paidByResponse is a payment towards an invoice as the invoice's Payments
 // card lists it: its number and status, how it came, the day it came in and
 // who recorded it, and Amount, how much of it went to this invoice, in minor
-// units of the invoice's currency.
+// units of the invoice's currency. One paid online names the provider it
+// came through, which says so in place of who recorded it, and its card by
+// brand and last four digits ("Visa ••4242").
+//
+// Fee is the card fee charged on top, for a payment that paid this invoice
+// alone, which the card adds to its amount ("$950.00 + $28.50 card fee"). One
+// that paid others too charged its fee for all of them together, and no
+// share of it is this invoice's, so it says none here.
 type paidByResponse struct {
 	Number     string `json:"number"`
 	Status     string `json:"status"`
@@ -417,7 +435,11 @@ type paidByResponse struct {
 	Reference  string `json:"reference"`
 	ReceivedOn string `json:"received_on"`
 	RecordedBy string `json:"recorded_by"`
+	Provider   string `json:"provider"`
+	Card       string `json:"card"`
+	Last4      string `json:"last4"`
 	Amount     int64  `json:"amount"`
+	Fee        int64  `json:"fee"`
 }
 
 // historyResponse is one thing that happened to an invoice, as its History
@@ -448,10 +470,15 @@ func newSentResponse(s *invsvc.Sent, today string) sentResponse {
 		History: make([]historyResponse, 0, len(s.History)),
 	}
 	for _, p := range s.Payments {
-		out.Payments = append(out.Payments, paidByResponse{
+		paid := paidByResponse{
 			Number: p.Payment.Number, Status: p.Payment.Status, Method: p.Payment.Method, Reference: p.Payment.Reference,
-			ReceivedOn: p.Payment.ReceivedOn, RecordedBy: p.Payment.RecordedBy, Amount: p.Amount,
-		})
+			ReceivedOn: p.Payment.ReceivedOn, RecordedBy: p.Payment.RecordedBy, Provider: p.Payment.Provider,
+			Card: p.Payment.CardBrand, Last4: p.Payment.Last4, Amount: p.Amount,
+		}
+		if p.Amount == p.Payment.Amount {
+			paid.Fee = p.Payment.Fee
+		}
+		out.Payments = append(out.Payments, paid)
 	}
 	for _, a := range s.History {
 		// The details are written as a JSON object (services/audit), and

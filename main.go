@@ -345,8 +345,9 @@ func runContext(ctx context.Context) error {
 
 	// Wrong passwords are counted by address in memory, shared by whatever
 	// takes a password, so that one address trying many places is counted
-	// once. Passwords are hashed a few at a time, by one hasher for staff
-	// and customers alike, as each hash takes 64 MiB while it runs.
+	// once; the payments below count declined cards in it too. Passwords
+	// are hashed a few at a time, by one hasher for staff and customers
+	// alike, as each hash takes 64 MiB while it runs.
 	limits := ratelimit.NewMemory(nil)
 	hasher := password.NewHasher(password.HashesAtOnce)
 	// Customers sign in to the portal with a link emailed to them, which
@@ -397,37 +398,47 @@ func runContext(ctx context.Context) error {
 		return fmt.Errorf("documents: %w", err)
 	}
 
-	// The invoices, whose totals take each customer's rates from the tax
-	// engine above and how tax is worked out from the settings as they
-	// stand when each draft is saved. Sending one numbers it from the
-	// counts, and queues its email, with its links, in the outbox; sending
-	// a failed one again may change where the customer's invoices go. A
-	// sent one is drawn as its PDF by the documents above.
-	invoiceService := invoices.New(gdb, store, taxService, invoices.Sending{
-		Counters: counterService, Links: linkService, Documents: documentService, Outbox: outbox, Words: renderer,
-		Customers: customerService,
-	}, invoices.Options{Runs: runs}, log)
-
-	// The money that comes in, recorded by staff for now, numbered from a
-	// count of its own and shared between the invoices it pays. Its receipt
-	// is drawn as a PDF by the documents above, and emailed with its links
-	// through the outbox when staff record it so.
-	paymentService := payments.New(gdb, store, counterService, payments.Receipts{
-		Documents: documentService, Links: linkService, Outbox: outbox,
-	}, payments.Options{}, log)
 	// Who takes payments online: on a development server the stand-in for
 	// Stripe, which keeps cards and takes payments in memory and moves no
 	// money, and everywhere else Stripe, which is set into the switch once
 	// Settings › Payments has its keys, here and on every change to them.
 	// Until a provider is set, the switch answers that payments are
 	// unavailable.
+	//
+	// The stand-in is kept, as well, for the API to answer for a customer's
+	// bank with it: the approval a real bank asks for in a window of its own.
 	online := provider.NewSwitch(cfg.App.BillingProvider, nil)
+	var standIn *devpay.Provider
 	if cfg.App.BillingProvider == config.ProviderDev {
-		online.Set(devpay.New(devpay.Options{}, log))
+		standIn = devpay.New(devpay.Options{}, log)
+		online.Set(standIn)
 	}
 	stripeKeys := connect.New(online, cfg.App.PublicURL, connect.Options{}, log)
 	stripeKeys.Apply(store.Current())
 	log.Info("payments online", "provider", online.Name(), "ready", online.Ready())
+
+	// The money that comes in, recorded by staff or paid online through the
+	// provider above, numbered from a count of its own and shared between the
+	// invoices it pays. Its receipt is drawn as a PDF by the documents above,
+	// and emailed with its links through the outbox. Cards declined are
+	// counted in the limits above, by address and by customer.
+	paymentService := payments.New(gdb, store, counterService, payments.Receipts{
+		Documents: documentService, Links: linkService, Outbox: outbox,
+	}, payments.Options{
+		Online: online, PayPage: cfg.App.PublicURL + "/pay", Site: cfg.App.PublicSite(), Limits: limits,
+	}, log)
+
+	// The invoices, whose totals take each customer's rates from the tax
+	// engine above and how tax is worked out from the settings as they
+	// stand when each draft is saved. Sending one numbers it from the
+	// counts, and queues its email, with its links, in the outbox; sending
+	// a failed one again may change where the customer's invoices go. A
+	// sent one is drawn as its PDF by the documents above, and keeps how
+	// the payments above said it could be paid online when it was sent.
+	invoiceService := invoices.New(gdb, store, taxService, invoices.Sending{
+		Counters: counterService, Links: linkService, Documents: documentService, Outbox: outbox, Words: renderer,
+		Customers: customerService,
+	}, invoices.Options{Runs: runs, Paying: paymentService}, log)
 
 	// An invoice's email and a receipt's carry their PDFs, which the mail
 	// worker, built before the invoices and the payments, asks them to draw
@@ -467,6 +478,7 @@ func runContext(ctx context.Context) error {
 		Portal:    portalService,
 		Search:    searchService,
 		Connect:   stripeKeys,
+		DevPay:    standIn,
 	}
 
 	r := newEngine(cfg, log, reg)

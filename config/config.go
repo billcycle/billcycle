@@ -133,6 +133,13 @@ func (a AppConfig) IsProduction() bool { return a.Env == EnvProduction }
 // development server.
 func (a AppConfig) SecureCookies() bool { return strings.HasPrefix(a.PublicURL, "https://") }
 
+// PublicSite is the public address as people type it, without its scheme
+// ("billing.example.com"), as an invoice names the portal to pay at. The
+// address has no path (Validate), so it is the host, and its port if any.
+func (a AppConfig) PublicSite() string {
+	return strings.TrimPrefix(strings.TrimPrefix(a.PublicURL, "https://"), "http://")
+}
+
 // ServerConfig covers the HTTP listener.
 type ServerConfig struct {
 	Addr string

@@ -12,7 +12,8 @@ import { usePaymentWords } from "@/features/payments/composables/usePaymentWords
 import { receipted } from "@/features/payments/receipt";
 import { calendarDay } from "@/utils/dates";
 
-// A list of payments, as the drawing's: each one's number, with how it came under it ("Recorded by Sam Ortiz"); who it
+// A list of payments, as the drawing's: each one's number, with how it came under it ("Recorded by Sam Ortiz", "Paid
+// online"); who it
 // came from; the day it came in; how it came; what it paid towards invoices; the processing fee on top, a dash when
 // there is none; and where it stands. On a phone the list keeps the payment, the amount and the status, and the line
 // under the number names the customer instead; the fee folds away first, as the drawing has it. A row opens the
@@ -28,6 +29,10 @@ const props = withDefaults(defineProps<{ payments: Listed[]; empty: string; with
 const { t } = useI18n();
 const words = usePaymentWords();
 const router = useRouter();
+
+// How each came, under its number: paid online, or recorded by whom.
+const came = (p: Listed): string =>
+  p.provider ? t("payments.paidOnline") : t("payments.recordedBy", { who: p.recorded_by });
 
 // The widths the method and the fee fold away below.
 const methodCell = computed(() => (props.withCustomer ? "d-none d-lg-table-cell" : "d-none d-md-table-cell"));
@@ -67,12 +72,11 @@ function open(p: Listed, event: MouseEvent): void {
               >{{ p.number }}</RouterLink
             >
             <span v-if="withCustomer" class="bc-cell-sub"
-              ><span class="d-none d-md-inline">{{ t("payments.recordedBy", { who: p.recorded_by }) }}</span
+              ><span class="d-none d-md-inline">{{ came(p) }}</span
               ><span class="d-md-none">{{ p.customer.name }}</span></span
             >
             <span v-else class="bc-cell-sub"
-              ><span class="d-md-none">{{ calendarDay(p.received_on) }} · </span
-              >{{ t("payments.recordedBy", { who: p.recorded_by }) }}</span
+              ><span class="d-md-none">{{ calendarDay(p.received_on) }} · </span>{{ came(p) }}</span
             >
           </td>
           <td v-if="withCustomer" class="d-none d-md-table-cell">
@@ -84,7 +88,7 @@ function open(p: Listed, event: MouseEvent): void {
           <td class="d-none d-md-table-cell">
             <span class="bc-num">{{ calendarDay(p.received_on) }}</span>
           </td>
-          <td :class="methodCell"><MethodLine :method="p.method" :reference="p.reference" /></td>
+          <td :class="methodCell"><MethodLine :way="p" /></td>
           <td class="bc-money">{{ words.amount(p.amount, p.currency) }}</td>
           <td class="bc-money" :class="feeCell">
             <span v-if="p.fee === 0" class="text-body-secondary">{{ t("payments.nothing") }}</span>

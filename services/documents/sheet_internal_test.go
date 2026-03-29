@@ -413,3 +413,64 @@ func TestMessages(t *testing.T) {
 		t.Errorf("blank notes were printed: %q", got)
 	}
 }
+
+// The note on paying says how the invoice could be paid online when it was
+// sent, at the portal's address, by each way, a card's fee in its terms and a
+// bank account's none beside it, before the check to the address above; an
+// invoice that could not be paid online says the check alone, and one with
+// neither has no note.
+func TestPayingOnline(t *testing.T) {
+	site := "billing.larkspur.example"
+	checks := "Checks to Larkspur Studio LLC, at the address above."
+	for _, c := range []struct {
+		name    string
+		paying  *models.SentPaying
+		address string
+		want    string
+	}{
+		{"not online", nil, "12 Church Street", checks},
+		{"a card with a fee", &models.SentPaying{Site: site, Methods: []string{models.MethodCard}, FeeRate: 3000},
+			"12 Church Street",
+			"Pay online at billing.larkspur.example: card (a 3% processing fee is added). " + checks},
+		{"a card and a bank account", &models.SentPaying{
+			Site: site, Methods: []string{models.MethodCard, models.MethodBankAccount}, FeeRate: 2900, FeeFixed: 30,
+		}, "12 Church Street",
+			"Pay online at billing.larkspur.example: card (a 2.9% + $0.30 processing fee is added) or bank account (no fee). " +
+				checks},
+		{"a fixed fee", &models.SentPaying{Site: site, Methods: []string{models.MethodCard}, FeeFixed: 50}, "12 Church Street",
+			"Pay online at billing.larkspur.example: card (a $0.50 processing fee is added). " + checks},
+		{"no fee", &models.SentPaying{Site: site, Methods: []string{models.MethodCard, models.MethodBankAccount}},
+			"12 Church Street", "Pay online at billing.larkspur.example: card or bank account. " + checks},
+		{"no address", &models.SentPaying{Site: site, Methods: []string{models.MethodCard}, FeeRate: 3000}, "",
+			"Pay online at billing.larkspur.example: card (a 3% processing fee is added)."},
+		{"no way", &models.SentPaying{Site: site}, "", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			inv := sample(models.InvoiceDue)
+			inv.Invoice.SentAs.Paying, inv.Invoice.SentAs.Business.Address = c.paying, c.address
+			sh, _ := sheetOf(t, service(t), inv, stamped)
+			n, ok := sh.paying()
+			if ok != (c.want != "") || n.text != c.want || (ok && n.head != "Paying") {
+				t.Errorf("the note is %+v (%v), want %q", n, ok, c.want)
+			}
+		})
+	}
+}
+
+// A choice among more than two ways names them all, the last after "or".
+func TestOr(t *testing.T) {
+	w := service(t).words[fallback]
+	for _, c := range []struct {
+		items []string
+		want  string
+	}{
+		{nil, ""},
+		{[]string{"card"}, "card"},
+		{[]string{"card", "bank account"}, "card or bank account"},
+		{[]string{"card", "PayPal", "bank account"}, "card, PayPal or bank account"},
+	} {
+		if got := w.or(c.items); got != c.want {
+			t.Errorf("%q: %q, want %q", c.items, got, c.want)
+		}
+	}
+}
