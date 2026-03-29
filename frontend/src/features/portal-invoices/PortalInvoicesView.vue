@@ -16,7 +16,7 @@ import { currencySymbol, money, moneyTyped } from "@/utils/money";
 // The customer's invoices in the portal, as the drawing's portal-invoices lists them: under the head, what they owe and
 // when the next is due, or since when they are late, with the statement of their account a click away; a search; and
 // the invoices to pay, the soonest due first, each opening the invoice. A customer who has not been sent an invoice yet
-// is told their invoices will show here.
+// is told their invoices will show here, and one who owes nothing that all is paid.
 //
 // The invoices to pay are the overview's, which the frame asks for once, so this list and the card beside it always
 // agree. Once something owed can be paid online, Pay all opens the Pay page with every open invoice ticked, saying what
@@ -38,6 +38,9 @@ const sub = computed(() => {
   const o = overview.value;
   if (!o?.invoiced) {
     return "";
+  }
+  if (o.open.length === 0) {
+    return t("portalInvoices.allPaid");
   }
   return o.overdue_since
     ? t("portalInvoices.subOverdue", { amount: owed.value, day: longDay(o.overdue_since) })
@@ -115,18 +118,20 @@ const payAll = computed(() => {
       <div class="card-header">
         <div class="min-w-0">
           <h2>{{ t("portalInvoices.toPay") }}</h2>
-          <p class="bc-sub">{{ count }}</p>
+          <p v-if="overview.open.length > 0" class="bc-sub">{{ count }}</p>
         </div>
         <div v-if="payAll" class="bc-acts">
           <RouterLink :to="{ name: 'portal-pay' }" class="btn btn-sm btn-primary">{{ payAll }}</RouterLink>
         </div>
       </div>
       <PortalInvoiceTable
+        v-if="overview.open.length > 0"
         :invoices="found"
         :today="overview.today"
         :empty="t('portalInvoices.noMatch', { query: query.trim() })"
         :payable="account.payableInvoice"
       />
+      <p v-else class="text-body-secondary m-0 p-3">{{ t("portalInvoices.noneToPay") }}</p>
     </div>
   </template>
   <div v-else-if="overview" class="card">

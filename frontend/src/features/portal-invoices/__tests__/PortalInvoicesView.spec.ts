@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
 import { answer, asked } from "@/__tests__/answer";
-import { fresh, late, offered, owing } from "@/__tests__/portal";
+import { fresh, late, offered, owing, paid } from "@/__tests__/portal";
 import EmptyState from "@/components/EmptyState.vue";
 import PortalInvoiceTable from "@/components/PortalInvoiceTable.vue";
 import PortalInvoicesView from "@/features/portal-invoices/PortalInvoicesView.vue";
@@ -122,6 +122,16 @@ describe("the customer's invoices", () => {
     expect(await found("1337.30")).toEqual(["INV-2026-0406"]);
     // What it came to is no longer what is to pay, so it finds nothing.
     expect(await found("2337")).toEqual([]);
+  });
+
+  it("says all is paid up when nothing is left to pay", () => {
+    const w = open(paid);
+    expect(w.get(".bc-head .bc-sub").text()).toBe("All paid up: thank you.");
+    expect(w.get(".card-header h2").text()).toBe("To pay");
+    expect(w.find(".card-header .bc-sub").exists()).toBe(false);
+    expect(w.find(".card-header .bc-acts").exists()).toBe(false);
+    expect(w.find("table").exists()).toBe(false);
+    expect(w.get(".card p.text-body-secondary").text()).toBe("No invoices to pay.");
   });
 
   it("tells a customer not sent an invoice yet that their invoices will show here", () => {

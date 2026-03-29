@@ -424,12 +424,15 @@ export const en = {
     // "$4,294.80 to pay · the next is due December 18, 2026"
     sub: "{amount} to pay · the next is due {day}",
     subOverdue: "{amount} to pay · overdue since {day}",
+    // Under the head when nothing is left to pay.
+    allPaid: "All paid up: thank you.",
     statement: "Statement",
     find: "Find an invoice or amount",
     toPay: "To pay",
     // "2 invoices · $4,294.80"
     count: "{n} invoices · {amount} | {n} invoice · {amount} | {n} invoices · {amount}",
     noMatch: "No invoice to pay matches “{query}”.",
+    noneToPay: "No invoices to pay.",
     // Over the invoices to pay, paying all that can be paid online: "Pay all, $4,294.80".
     payAll: "Pay all, {amount}",
   },
