@@ -134,6 +134,7 @@ func TestRouteTable(t *testing.T) {
 		"GET /api/v1/portal/account",
 		"GET /api/v1/portal/emails",
 		"GET /api/v1/portal/emails/:id",
+		"GET /api/v1/portal/invoices",
 		"GET /api/v1/portal/invoices/:number",
 		"GET /api/v1/portal/invoices/:number/pdf",
 		"GET /api/v1/portal/overview",

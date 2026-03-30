@@ -116,6 +116,8 @@ func TestThePortalsInvoicesRefused(t *testing.T) {
 		{"nobody opens one", nil, page, http.StatusUnauthorized, "unauthorized"},
 		{"nobody opens its PDF", nil, page + "/pdf", http.StatusUnauthorized, "unauthorized"},
 		{"nobody opens a statement", nil, "/api/v1/portal/statement", http.StatusUnauthorized, "unauthorized"},
+		{"nobody lists the paid", nil, "/api/v1/portal/invoices", http.StatusUnauthorized, "unauthorized"},
+		{"staff list the paid", sam, "/api/v1/portal/invoices", http.StatusUnauthorized, "unauthorized"},
 		{"staff open one", sam, page, http.StatusUnauthorized, "unauthorized"},
 		{"another customer opens it", harbor, page, http.StatusNotFound, "not_found"},
 		{"another customer opens its PDF", harbor, page + "/pdf", http.StatusNotFound, "not_found"},
@@ -133,8 +135,8 @@ func TestThePortalsInvoicesRefused(t *testing.T) {
 	expect(t, a.do(request{method: http.MethodGet, path: page + "/pdf", cookie: kestrel}), http.StatusNotFound, "not_found")
 }
 
-// The portal's invoice, its PDF and the statement, when the database fails,
-// answer 500, and say nothing of why.
+// The portal's paid invoices, an invoice, its PDF and the statement, when the
+// database fails, answer 500, and say nothing of why.
 func TestThePortalsInvoicesWhenTheDatabaseFails(t *testing.T) {
 	a := newAPI(t, "http://localhost:8080")
 	sam := billing(t, a)
@@ -142,8 +144,67 @@ func TestThePortalsInvoicesWhenTheDatabaseFails(t *testing.T) {
 	sent := sentDraft(t, a, sam)
 	testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Query, Table: "invoices"})
 	for _, path := range []string{
-		"/api/v1/portal/invoices/" + sent.Number, "/api/v1/portal/invoices/" + sent.Number + "/pdf", "/api/v1/portal/statement",
+		"/api/v1/portal/invoices", "/api/v1/portal/invoices/" + sent.Number,
+		"/api/v1/portal/invoices/" + sent.Number + "/pdf", "/api/v1/portal/statement",
 	} {
 		failed(t, a.do(request{method: http.MethodGet, path: path, cookie: cookie}))
+	}
+}
+
+// portalPaidBody is the portal's paid invoices as the Invoices page reads
+// them.
+type portalPaidBody struct {
+	Paid []struct {
+		Number    string `json:"number"`
+		Title     string `json:"title"`
+		PaidOn    string `json:"paid_on"`
+		Total     int64  `json:"total"`
+		Currency  string `json:"currency"`
+		Payments  int    `json:"payments"`
+		Method    string `json:"method"`
+		Reference string `json:"reference"`
+		Card      string `json:"card"`
+		Last4     string `json:"last4"`
+	} `json:"paid"`
+}
+
+// A signed-in customer lists their paid invoices, each with how it was paid:
+// one paid by check by the check, and one paid online by its card. One still
+// to pay is not listed, and a customer who has paid nothing lists none.
+func TestThePortalsPaidInvoices(t *testing.T) {
+	a := standIn(t)
+	sam := billing(t, a)
+	kestrel := a.kestrelSignedIn()
+	harbor := a.harborPineSignedIn(sam)
+	byCheck, _ := paidByCheck(t, a, sam)
+	byCard := sentDraft(t, a, sam)
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/portal/payments", cookie: kestrel,
+		body: paying(byCard.Number, cardPays)}), http.StatusCreated, "")
+	toPay := sentDraft(t, a, sam)
+
+	rec := a.do(request{method: http.MethodGet, path: "/api/v1/portal/invoices", cookie: kestrel})
+	expect(t, rec, http.StatusOK, "")
+	got := decode[portalPaidBody](t, rec)
+	if len(got.Paid) != 2 || strings.Contains(rec.Body.String(), toPay.Number) {
+		t.Fatalf("the paid: %s", rec.Body)
+	}
+	// The business is in UTC, as a new one is; both were paid today, so the
+	// later sent comes first.
+	today := time.Now().UTC().Format(time.DateOnly)
+	if card := got.Paid[0]; card.Number != byCard.Number || card.Title != byCard.Title || card.PaidOn != today ||
+		card.Total != byCard.Total || card.Currency != "USD" || card.Payments != 1 || card.Method != models.MethodCard ||
+		card.Reference != "" || card.Card != "visa" || card.Last4 != "4242" {
+		t.Errorf("paid by card: %+v", card)
+	}
+	if check := got.Paid[1]; check.Number != byCheck.Number || check.PaidOn != today || check.Total != byCheck.Total ||
+		check.Payments != 1 || check.Method != models.MethodCheck || check.Reference != "3134" || check.Card != "" ||
+		check.Last4 != "" {
+		t.Errorf("paid by check: %+v", check)
+	}
+
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/portal/invoices", cookie: harbor})
+	expect(t, rec, http.StatusOK, "")
+	if !strings.Contains(rec.Body.String(), `"paid":[]`) {
+		t.Errorf("nothing paid: %s", rec.Body)
 	}
 }
