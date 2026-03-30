@@ -170,6 +170,14 @@ test("a customer pays an invoice by card on Pay, after a declined card and the b
   const number = page.url().split("/paid/")[1]!;
   await page.goto(`/invoices/${invoice}`);
   await expect(page.getByText("Visa ••3155").first()).toBeVisible();
+
+  // The Invoices page has nothing left to pay, and lists the invoice under Paid with the card it was paid by.
+  await page.goto("/invoices");
+  await expect(page.getByText("All paid up: thank you.")).toBeVisible();
+  await expect(page.getByText("No invoices to pay.")).toBeVisible();
+  const paidCard = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Paid", exact: true }) });
+  await expect(paidCard.getByText("1 invoice this year · $950.00")).toBeVisible();
+  await expect(paidCard.getByRole("row").filter({ hasText: invoice })).toContainText("Visa ••3155");
   const api = await staff();
   const paid = (await (await api.get(`/api/v1/admin/payments/${number}`)).json()) as {
     amount: number;

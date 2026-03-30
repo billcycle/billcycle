@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // The calls the portal's invoice pages make, with what they answer (api/v1/portal/invoices and api/v1/portal/statement).
-// The invoices to pay come with the overview, which the frame asks for (stores/portalAccount.ts).
+// The invoices to pay come with the overview, which the frame asks for (stores/portalAccount.ts); the paid ones are asked
+// for here.
 
 import { apiURL, call } from "@/api/http";
 import type { Opened } from "@/features/links/api";
@@ -30,6 +31,33 @@ export interface PaidToward {
 export interface PortalInvoice extends Opened {
   sent_on: string;
   payments: PaidToward[];
+}
+
+// PaidInvoice is a paid invoice as the Invoices page lists it under Paid (paidInvoiceResponse): its number, which opens
+// it, and title; the day the last of it came in, as YYYY-MM-DD; its total, in minor units of its currency; and how it
+// was paid: in how many payments, and how the first came, with what staff wrote with it, or the card it was paid online
+// with, by brand and last four digits, which the list says when it was the only one.
+export interface PaidInvoice {
+  number: string;
+  title: string;
+  paid_on: string;
+  total: number;
+  currency: string;
+  payments: number;
+  method: string;
+  reference: string;
+  card: string;
+  last4: string;
+}
+
+// TheirInvoices is the customer's invoices as the Invoices page lists them beside the ones to pay (invoicesResponse):
+// the paid ones, every one, the latest paid first.
+export interface TheirInvoices {
+  paid: PaidInvoice[];
+}
+
+export function getInvoices(signal?: AbortSignal): Promise<TheirInvoices> {
+  return call<TheirInvoices>("GET", "/portal/invoices", undefined, signal);
 }
 
 const invoicePath = (number: string): string => `/portal/invoices/${encodeURIComponent(number)}`;

@@ -127,6 +127,7 @@ release notes from pull request labels, not here.
 * [ENHANCEMENT] A payment made online is named by its card wherever payments are listed, on its page and on its receipt, which shows the card fee on a line of its own and what was charged in all.
 * [FEATURE] Refund gives a payment made online back to its card through Stripe, all of it or a part, with the card fee given back too only when asked. A refund Stripe refuses is not recorded.
 * [ENHANCEMENT] Cards declined over and over are slowed down: past five from one network within an hour, or ten for one customer within a day, the next card is refused for a while, saying how long, before anything is tried.
+* [FEATURE] The portal's Invoices lists the paid invoices under those to pay, the latest paid first, each with the day it was paid, how (by card, check or transfer, or in how many payments), what it came to and its PDF, saying how many were paid and what they came to. Show chooses between the two lists, When narrows the paid ones to the year they were paid in, or any time, and the search finds paid invoices too.
 
 ## 0.1.0 / 2026-12-07
 

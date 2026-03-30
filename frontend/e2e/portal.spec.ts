@@ -343,9 +343,13 @@ test("a customer lists their invoices, finds one, opens it, and downloads it and
   const invoices = page.getByRole("navigation", { name: "Your account" }).getByRole("link", { name: /^Invoices/ });
   await expect(invoices).toHaveAttribute("aria-current", "page");
   await expect(invoices).toContainText("2 to pay");
-  const rows = page.locator("tbody tr");
+  const toPay = page.locator(".card").filter({ has: page.getByRole("heading", { name: "To pay" }) });
+  const rows = toPay.locator("tbody tr");
   await expect(rows).toHaveCount(2);
   await expect(rows.first()).toContainText(first);
+  // Under them, the paid ones, of which there are none yet.
+  const paid = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Paid", exact: true }) });
+  await expect(paid).toContainText("No invoices paid this year.");
 
   // The search finds one by its amount, written as it is shown.
   const find = page.getByRole("searchbox", { name: "Find an invoice or amount" });
