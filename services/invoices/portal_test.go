@@ -162,7 +162,7 @@ func TestThePortalsInvoiceWhenTheDatabaseFails(t *testing.T) {
 		{"the invoice", q("invoices"), false, "find the invoice"},
 		{"its lines", q("invoice_lines"), false, "read the invoice's lines"},
 		{"its taxes", q("invoice_taxes"), false, "read the invoice's taxes"},
-		{"its payments", q("payment_allocations"), false, "read the invoice's payments"},
+		{"its payments", q("payment_allocations"), false, "read the invoices' payments"},
 		{"the PDF's invoice", q("invoices"), true, "find the invoice"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -176,6 +176,112 @@ func TestThePortalsInvoiceWhenTheDatabaseFails(t *testing.T) {
 				_, err = w.svc.PortalInvoice(t.Context(), d.Customer, number)
 			}
 			if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), c.says) {
+				t.Errorf("= %v, want the failure, saying %q", err, c.says)
+			}
+		})
+	}
+}
+
+// The portal lists a customer's paid invoices, the latest paid first and, of
+// those paid on one day, the latest sent first; each with the payments that
+// paid it, the first first. A payment still clearing, and one whose share all
+// went back, paid it nothing, though another paid it since. An invoice paid
+// in part, one a refund made due again, a void one and another customer's
+// are not listed.
+func TestPortalPaid(t *testing.T) {
+	w := newWorld(t)
+	harbor := w.customer(t, "Harbor & Pine Dental", "Portland", "ME")
+	kestrel := w.customer(t, "Kestrel Labs", "Burlington", "VT")
+	w.kept(t, harbor, 1, "2026-09-01", "2026-10-01", 100000)
+	w.kept(t, harbor, 2, "2026-10-01", "2026-10-31", 50000)
+	w.kept(t, harbor, 3, "2026-11-01", "2026-12-01", 30000)
+	w.kept(t, harbor, 4, "2026-11-01", "2026-12-01", 20000)
+	w.kept(t, harbor, 5, "2025-12-01", "2025-12-31", 10000)
+	w.kept(t, harbor, 6, "2026-11-01", "2026-12-01", 5000, voidedAt(now))
+	w.kept(t, kestrel, 7, "2026-11-01", "2026-12-01", 70000)
+	w.kept(t, harbor, 8, "2026-10-01", "2026-10-31", 40000)
+	w.kept(t, harbor, 9, "2026-11-01", "2026-12-01", 60000)
+	w.kept(t, harbor, 10, "2026-09-15", "2026-10-15", 15000)
+
+	one := w.pay(t, harbor, "2026-10-15", share("INV-2026-0001", 100000))
+	first := w.pay(t, harbor, "2026-11-01", share("INV-2026-0002", 20000))
+	rest := w.pay(t, harbor, "2026-11-20", share("INV-2026-0002", 30000))
+	w.pay(t, harbor, "2026-11-25", share("INV-2026-0003", 10000))
+	given := w.pay(t, harbor, "2026-11-02", share("INV-2026-0004", 20000))
+	w.refund(t, given.Payment.Number, 5000)
+	before := w.pay(t, harbor, "2025-12-20", share("INV-2026-0005", 10000))
+	w.pay(t, kestrel, "2026-11-30", share("INV-2026-0007", 70000))
+	back := w.pay(t, harbor, "2026-11-10", share("INV-2026-0008", 40000))
+	w.refund(t, back.Payment.Number, 40000)
+	again := w.pay(t, harbor, "2026-12-01", share("INV-2026-0008", 40000))
+	clearing := w.pay(t, harbor, "2026-12-02", share("INV-2026-0009", 20000))
+	cleared := w.pay(t, harbor, "2026-12-03", share("INV-2026-0009", 40000))
+	if err := w.db.Model(&clearing.Payment).Update("status", models.PaymentPending).Error; err != nil {
+		t.Fatal(err)
+	}
+	sameDay := w.pay(t, harbor, "2026-10-15", share("INV-2026-0010", 15000))
+
+	got, err := w.svc.PortalPaid(t.Context(), *harbor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type row struct {
+		number, paidOn string
+		total          int64
+		payments       string
+	}
+	rows := make([]row, len(got))
+	for i, p := range got {
+		numbers := make([]string, len(p.Payments))
+		for j, x := range p.Payments {
+			numbers[j] = x.Number
+		}
+		rows[i] = row{*p.Invoice.Number, p.Invoice.PaidOn, p.Invoice.Total, strings.Join(numbers, " ")}
+	}
+	want := []row{
+		{"INV-2026-0009", "2026-12-03", 60000, cleared.Payment.Number},
+		{"INV-2026-0008", "2026-12-01", 40000, again.Payment.Number},
+		{"INV-2026-0002", "2026-11-20", 50000, first.Payment.Number + " " + rest.Payment.Number},
+		{"INV-2026-0010", "2026-10-15", 15000, sameDay.Payment.Number},
+		{"INV-2026-0001", "2026-10-15", 100000, one.Payment.Number},
+		{"INV-2026-0005", "2025-12-20", 10000, before.Payment.Number},
+	}
+	if !slices.Equal(rows, want) {
+		t.Errorf("paid:\n got %+v\nwant %+v", rows, want)
+	}
+	if p := got[0].Payments[0]; p.Method != models.MethodCheck || p.Reference != "3134" || got[0].Invoice.Title !=
+		"Invoice INV-2026-0009" || got[0].Invoice.Currency != "USD" {
+		t.Errorf("the first is %+v, paid by %+v", got[0].Invoice, p)
+	}
+
+	// A customer who has paid nothing has nothing listed, rather than nothing
+	// at all.
+	none := w.customer(t, "Maple Street Bakery", "Montpelier", "VT")
+	if paid, err := w.svc.PortalPaid(t.Context(), *none); err != nil || paid == nil || len(paid) != 0 {
+		t.Errorf("nothing paid = %v, %v", paid, err)
+	}
+}
+
+// Each statement the portal's paid invoices read, failed, is an error that
+// says what was being read.
+func TestThePortalsPaidInvoicesWhenTheDatabaseFails(t *testing.T) {
+	q := func(table string) testsupport.Fault { return testsupport.Fault{Op: testsupport.Query, Table: table} }
+	for _, c := range []struct {
+		name  string
+		fault testsupport.Fault
+		says  string
+	}{
+		{"the invoices", q("invoices"), "list the customer's paid invoices"},
+		{"what paid them", q("payment_allocations"), "read the invoices' payments"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld(t)
+			harbor := w.customer(t, "Harbor & Pine Dental", "Portland", "ME")
+			w.kept(t, harbor, 1, "2026-10-01", "2026-10-31", 100000)
+			w.pay(t, harbor, "2026-10-15", share("INV-2026-0001", 100000))
+			testsupport.Fail(t, w.db, c.fault)
+			if _, err := w.svc.PortalPaid(t.Context(), *harbor); !errors.Is(err, testsupport.ErrInjected) ||
+				!strings.Contains(err.Error(), c.says) {
 				t.Errorf("= %v, want the failure, saying %q", err, c.says)
 			}
 		})

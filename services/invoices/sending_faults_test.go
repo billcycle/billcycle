@@ -159,10 +159,10 @@ func TestEverySendingStatementThatFailsChangesNothing(t *testing.T) {
 		{"sent: its customer", nil, q("customers", 0), sent, "find the invoice's customer"},
 		{"sent: its products", nil, q("products", 0), sent, "find the invoice's products"},
 		{"sent: its links", nil, q("document_links", 0), sent, "list the links to invoice"},
-		{"sent: what paid it", nil, q("payment_allocations", 0), sent, "read the invoice's payments"},
-		{"sent: the payments", paid, q("payments", 0), sent, "find the invoice's payments"},
+		{"sent: what paid it", nil, q("payment_allocations", 0), sent, "read the invoices' payments"},
+		{"sent: the payments", paid, q("payments", 0), sent, "find the invoices' payments"},
 		{"sent: what went back of them", paid, testsupport.Fault{Op: testsupport.Row, Table: "refund_allocations"}, sent,
-			"read what went back of the invoice's payments"},
+			"read what went back of the invoices' payments"},
 		{"sent: its history", nil, q("activity", 0), sent, "read what happened to the invoice"},
 
 		{"outgoing: the draft", nil, q("invoices", 0), outgoing, "find the draft"},

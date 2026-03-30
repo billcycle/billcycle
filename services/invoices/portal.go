@@ -71,16 +71,63 @@ func (s *Service) PortalInvoice(ctx context.Context, c models.Customer, number s
 }
 
 // received are the payments towards the invoice with id whose money came in,
-// as its customer is shown them: one still waiting for its money, or that
-// never had it, paid nothing yet.
+// as its customer is shown them.
 func received(ctx context.Context, tx *gorm.DB, id uint64) ([]PaidBy, error) {
 	paid, err := paidBy(ctx, tx, id)
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(paid, func(p PaidBy) bool {
-		return p.Payment.Status == models.PaymentPending || p.Payment.Status == models.PaymentFailed
-	}), nil
+	return slices.DeleteFunc(paid, func(p PaidBy) bool { return !came(p.Payment) }), nil
+}
+
+// came is whether p's money came in: one still waiting for its money, or
+// that never had it, paid nothing yet.
+func came(p models.Payment) bool {
+	return p.Status != models.PaymentPending && p.Status != models.PaymentFailed
+}
+
+// PaidInvoice is a paid invoice as the portal's Invoices page lists it: the
+// invoice, and the payments that paid it, the first first.
+type PaidInvoice struct {
+	Invoice  models.Invoice
+	Payments []models.Payment
+}
+
+// PortalPaid is customer c's paid invoices, as the portal's Invoices page
+// lists them under Paid: the latest paid first, each with the payments that
+// paid it (PaidInvoice). Every one is listed, however long ago, as the
+// portal's Payments page lists every payment: the page narrows them to a
+// year itself, and a customer is sent a few invoices a month at most.
+//
+// A payment paid an invoice when its money came in and some of it still pays
+// the invoice: one whose share went back paid it nothing, though another may
+// have paid it since. What the list shows of an invoice is only what its row
+// says, so its sheet and the rest are not read.
+func (s *Service) PortalPaid(ctx context.Context, c models.Customer) ([]PaidInvoice, error) {
+	var invs []models.Invoice
+	if err := s.db.WithContext(ctx).Select("id", "number", "title", "paid_on", "total", "currency").
+		Where("customer_id = ? AND status = ?", c.ID, models.InvoicePaid).
+		Order("paid_on DESC").Order("id DESC").Find(&invs).Error; err != nil {
+		return nil, fmt.Errorf("list the customer's paid invoices: %w", err)
+	}
+	ids := make([]uint64, len(invs))
+	for i, inv := range invs {
+		ids[i] = inv.ID
+	}
+	each, err := paidByEach(ctx, s.db, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]PaidInvoice, len(invs))
+	for i, inv := range invs {
+		out[i] = PaidInvoice{Invoice: inv, Payments: []models.Payment{}}
+		for _, p := range each[inv.ID] {
+			if p.Amount > 0 && came(p.Payment) {
+				out[i].Payments = append(out[i].Payments, p.Payment)
+			}
+		}
+	}
+	return out, nil
 }
 
 // PortalPDF is the invoice numbered number drawn as its PDF, as the portal

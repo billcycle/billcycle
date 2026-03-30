@@ -1,20 +1,64 @@
 // SPDX-License-Identifier: Apache-2.0
-import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createMemoryHistory, createRouter } from "vue-router";
+import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked } from "@/__tests__/answer";
-import { fresh, late, offered, owing } from "@/__tests__/portal";
+import { fresh, late, offered, owing, paid as paidUp } from "@/__tests__/portal";
 import EmptyState from "@/components/EmptyState.vue";
 import PortalInvoiceTable from "@/components/PortalInvoiceTable.vue";
+import type { PaidInvoice } from "@/features/portal-invoices/api";
+import PaidInvoiceTable from "@/features/portal-invoices/components/PaidInvoiceTable.vue";
 import PortalInvoicesView from "@/features/portal-invoices/PortalInvoicesView.vue";
 import { useBusinessStore } from "@/stores/business";
 import { usePortalAccountStore, type PortalOverview } from "@/stores/portalAccount";
+
+// harbor is Harbor & Pine Dental's paid invoices, the latest paid first: two this year, by card and by check, and one
+// last year, billed in euros.
+const harbor: PaidInvoice[] = [
+  {
+    number: "INV-2026-0407",
+    title: "Managed IT & website care",
+    paid_on: "2026-12-01",
+    total: 95000,
+    currency: "USD",
+    payments: 1,
+    method: "card",
+    reference: "",
+    card: "visa",
+    last4: "4242",
+  },
+  {
+    number: "INV-2026-0368",
+    title: "Network upgrade",
+    paid_on: "2026-11-01",
+    total: 120000,
+    currency: "USD",
+    payments: 1,
+    method: "check",
+    reference: "3134",
+    card: "",
+    last4: "",
+  },
+  {
+    number: "INV-2025-0391",
+    title: "Server move",
+    paid_on: "2025-12-01",
+    total: 80000,
+    currency: "EUR",
+    payments: 1,
+    method: "transfer",
+    reference: "",
+    card: "",
+    last4: "",
+  },
+];
 
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
   vi.setSystemTime(new Date(2026, 11, 6, 9, 2));
+  answer(fetchMock, { "GET /portal/invoices": { paid: harbor } });
 });
 let wrapper: VueWrapper | null = null;
 afterEach(() => {
@@ -28,8 +72,10 @@ afterEach(() => {
 const business = { name: "Fjord Works", email: "billing@fjord.example", phone: "(802) 555-0142", version: "1.0.0" };
 const Page = { template: "<p>page</p>" };
 
-// open shows the invoices page, where the customer stands as the frame was told.
-function open(overview: PortalOverview | null, name = business.name): VueWrapper {
+// open shows the invoices page at the address at, where the customer stands as the frame was told, once the paid
+// invoices have been read.
+async function open(overview: PortalOverview | null, at = "/invoices", name = business.name): Promise<Router> {
+  wrapper?.unmount();
   usePortalAccountStore().overview = overview;
   useBusinessStore().facts = { ...business, name };
   const router = createRouter({
@@ -40,15 +86,29 @@ function open(overview: PortalOverview | null, name = business.name): VueWrapper
       { path: "/pay", name: "portal-pay", component: Page },
     ],
   });
+  await router.push(at);
   wrapper = mount(PortalInvoicesView, { global: { plugins: [router] } });
-  return wrapper;
+  await flushPromises();
+  return router;
 }
 
-const numbers = (w: VueWrapper): string[] => w.findAll("tbody a").map((a) => a.text());
+const titles = (w: VueWrapper): string[] => w.findAll(".card-header h2").map((h) => h.text());
+const card = (w: VueWrapper, title: string): DOMWrapper<Element> =>
+  w.findAll(".card").find((c) => c.find(".card-header h2").text() === title)!;
+// numbers are the invoices a card lists, by the links their numbers are.
+const numbers = (w: VueWrapper, title = "To pay"): string[] =>
+  card(w, title)
+    .findAll("tbody a.fw-semibold")
+    .map((a) => a.text());
+type Select = Omit<DOMWrapper<HTMLSelectElement>, "exists">;
+const show = (w: VueWrapper): Select => w.get<HTMLSelectElement>('select[aria-label="Show"]');
+const when = (w: VueWrapper): Select => w.get<HTMLSelectElement>('select[aria-label="When"]');
+const options = (select: Select): string[][] => select.findAll("option").map((o) => [o.attributes("value")!, o.text()]);
 
 describe("the customer's invoices", () => {
-  it("says what is owed and when the next is due, offers the statement, and lists what is to pay", () => {
-    const w = open(owing);
+  it("says what is owed and when the next is due, offers the statement, and lists what is to pay", async () => {
+    await open(owing);
+    const w = wrapper!;
     expect(w.get("h1").text()).toBe("Invoices");
     expect(w.get(".bc-head .bc-sub").text()).toBe("$4,294.80 to pay · the next is due December 18, 2026");
     const statement = w.get(".bc-head .bc-acts a");
@@ -61,14 +121,14 @@ describe("the customer's invoices", () => {
     expect(numbers(w)).toEqual(["INV-2026-0406", "INV-2026-0435"]);
   });
 
-  it("says since when invoices are late", () => {
-    const w = open(late);
-    expect(w.get(".bc-head .bc-sub").text()).toBe("$340.00 to pay · overdue since November 14, 2026");
-    expect(w.get(".card-header .bc-sub").text()).toBe("2 invoices · $340.00");
+  it("says since when invoices are late", async () => {
+    await open(late);
+    expect(wrapper!.get(".bc-head .bc-sub").text()).toBe("$340.00 to pay · overdue since November 14, 2026");
+    expect(wrapper!.get(".card-header .bc-sub").text()).toBe("2 invoices · $340.00");
   });
 
-  it("counts one invoice in the singular, and what is owed in another currency after the customer's own", () => {
-    const w = open({
+  it("counts one invoice in the singular, and what is owed in another currency after the customer's own", async () => {
+    await open({
       ...owing,
       owed: [
         { currency: "USD", total: 233730 },
@@ -76,12 +136,15 @@ describe("the customer's invoices", () => {
       ],
       open: [owing.open[0]!],
     });
-    expect(w.get(".bc-head .bc-sub").text()).toBe("$2,337.30 + €800.00 to pay · the next is due December 18, 2026");
-    expect(w.get(".card-header .bc-sub").text()).toBe("1 invoice · $2,337.30 + €800.00");
+    expect(wrapper!.get(".bc-head .bc-sub").text()).toBe(
+      "$2,337.30 + €800.00 to pay · the next is due December 18, 2026",
+    );
+    expect(wrapper!.get(".card-header .bc-sub").text()).toBe("1 invoice · $2,337.30 + €800.00");
   });
 
   it("finds an invoice by its number, what it is for, or its amount, however the amount is written", async () => {
-    const w = open(owing);
+    await open(owing);
+    const w = wrapper!;
     const find = w.get('input[type="search"]');
     expect(find.attributes()).toMatchObject({
       placeholder: "Find an invoice or amount",
@@ -103,16 +166,21 @@ describe("the customer's invoices", () => {
     // A sign alone is no figure, and nothing matches what no invoice has.
     expect(await found("$")).toEqual([]);
     expect(await found("bogus ")).toEqual([]);
-    expect(w.get("tbody td").text()).toBe("No invoice to pay matches “bogus”.");
+    expect(card(w, "To pay").get("tbody td").text()).toBe("No invoice to pay matches “bogus”.");
   });
 
   it("finds an invoice payments have paid some of by what is left to pay, as the list shows it", async () => {
-    const w = open({
+    await open({
       ...owing,
       owed: [{ currency: "USD", total: 329480 }],
       open: [{ ...owing.open[0]!, balance: 133730 }, owing.open[1]!],
     });
-    expect(w.findAll("tbody tr").map((tr) => tr.findAll("td").at(-1)!.text())).toEqual(["$1,337.30", "$1,957.50"]);
+    const w = wrapper!;
+    expect(
+      card(w, "To pay")
+        .findAll("tbody tr")
+        .map((tr) => tr.findAll("td").at(-1)!.text()),
+    ).toEqual(["$1,337.30", "$1,957.50"]);
     const find = w.get('input[type="search"]');
     const found = async (typed: string): Promise<string[]> => {
       await find.setValue(typed);
@@ -124,45 +192,52 @@ describe("the customer's invoices", () => {
     expect(await found("2337")).toEqual([]);
   });
 
-  it("tells a customer not sent an invoice yet that their invoices will show here", () => {
-    const w = open(fresh);
+  it("tells a customer not sent an invoice yet that their invoices will show here", async () => {
+    await open(fresh);
+    const w = wrapper!;
     expect(w.get("h1").text()).toBe("Invoices");
     expect(w.find(".bc-head .bc-sub").exists()).toBe(false);
     expect(w.find(".bc-head .bc-acts").exists()).toBe(false);
     expect(w.find('input[type="search"]').exists()).toBe(false);
+    expect(w.find("select").exists()).toBe(false);
     expect(w.getComponent(EmptyState).text()).toContain("No invoices yet");
     expect(w.getComponent(EmptyState).text()).toContain(
       "They show here as Fjord Works sends them, and arrive by email too.",
     );
   });
 
-  it("says the same without the business's name before it has one", () => {
-    const w = open(fresh, "");
-    expect(w.getComponent(EmptyState).text()).toContain("They show here as they are sent, and arrive by email too.");
+  it("says the same without the business's name before it has one", async () => {
+    await open(fresh, "/invoices", "");
+    expect(wrapper!.getComponent(EmptyState).text()).toContain(
+      "They show here as they are sent, and arrive by email too.",
+    );
   });
 
   it("says why it cannot list the invoices, and asks again", async () => {
-    answer(fetchMock, { "GET /portal/overview": owing });
+    answer(fetchMock, { "GET /portal/overview": owing, "GET /portal/invoices": { paid: harbor } });
     usePortalAccountStore().problem = "Couldn't reach the server. Check your connection and try again.";
-    const w = open(null);
+    await open(null);
+    const w = wrapper!;
     expect(w.get('[role="alert"]').text()).toContain("Couldn't reach the server.");
     expect(w.find("table").exists()).toBe(false);
     await w.get('[role="alert"] button').trigger("click");
     await flushPromises();
-    expect(asked(fetchMock)).toEqual(["GET /portal/overview", "GET /portal/pay"]);
+    expect(asked(fetchMock)).toEqual(["GET /portal/invoices", "GET /portal/overview", "GET /portal/pay"]);
     expect(numbers(w)).toEqual(["INV-2026-0406", "INV-2026-0435"]);
+    expect(numbers(w, "Paid")).toEqual(["INV-2026-0407", "INV-2026-0368"]);
   });
 
-  it("shows nothing while it waits to hear where the customer stands", () => {
-    const w = open(null);
-    expect(w.get("h1").text()).toBe("Invoices");
-    expect(w.find(".card").exists()).toBe(false);
-    expect(w.find('[role="alert"]').exists()).toBe(false);
+  it("shows nothing while it waits to hear where the customer stands", async () => {
+    await open(null);
+    expect(wrapper!.get("h1").text()).toBe("Invoices");
+    expect(wrapper!.find(".card").exists()).toBe(false);
+    expect(wrapper!.find('[role="alert"]').exists()).toBe(false);
   });
 
-  it("offers Pay all, saying what can be paid online, and Pay on each invoice that can be", () => {
+  it("offers Pay all, saying what can be paid online, and Pay on each invoice that can be", async () => {
     usePortalAccountStore().offer = { ...offered, owed: 233730, invoices: [offered.invoices[0]!] };
-    const w = open(owing);
+    await open(owing);
+    const w = wrapper!;
     const all = w.get(".card-header .bc-acts a");
     expect(all.text()).toBe("Pay all, $2,337.30");
     expect(all.attributes("href")).toBe("/pay");
@@ -172,10 +247,185 @@ describe("the customer's invoices", () => {
     expect(w.findAll("tbody .btn").map((a) => a.attributes("href"))).toEqual(["/pay?invoice=INV-2026-0406"]);
   });
 
-  it("offers no Pay all until the payment provider takes payments", () => {
+  it("offers no Pay all until the payment provider takes payments", async () => {
     usePortalAccountStore().offer = { ...offered, ready: false };
-    const w = open(owing);
-    expect(w.find(".card-header .bc-acts").exists()).toBe(false);
-    expect(w.findAll("tbody .btn")).toHaveLength(0);
+    await open(owing);
+    expect(wrapper!.find(".card-header .bc-acts").exists()).toBe(false);
+    expect(wrapper!.findAll("tbody .btn")).toHaveLength(0);
+  });
+
+  it("says all is paid up when nothing is left to pay, and lists what was paid", async () => {
+    await open(paidUp);
+    const w = wrapper!;
+    expect(w.get(".bc-head .bc-sub").text()).toBe("All paid up: thank you.");
+    const toPay = card(w, "To pay");
+    expect(toPay.find(".bc-sub").exists()).toBe(false);
+    expect(toPay.find(".bc-acts").exists()).toBe(false);
+    expect(toPay.find("table").exists()).toBe(false);
+    expect(toPay.get("p.text-body-secondary").text()).toBe("No invoices to pay.");
+    expect(numbers(w, "Paid")).toEqual(["INV-2026-0407", "INV-2026-0368"]);
+  });
+});
+
+describe("the paid invoices", () => {
+  it("lists the invoices paid this year under those to pay, with what they came to", async () => {
+    const router = await open(owing);
+    const w = wrapper!;
+    expect(titles(w)).toEqual(["To pay", "Paid"]);
+    expect(card(w, "Paid").get(".bc-sub").text()).toBe("2 invoices this year · $2,150.00");
+    expect(w.getComponent(PaidInvoiceTable).props("invoices")).toEqual(harbor.slice(0, 2));
+    expect(numbers(w, "Paid")).toEqual(["INV-2026-0407", "INV-2026-0368"]);
+    expect(asked(fetchMock)).toEqual(["GET /portal/invoices"]);
+    // The filters say what is shown: both lists, and this year's paid invoices.
+    expect(options(show(w))).toEqual([
+      ["all", "Open and paid"],
+      ["to-pay", "To pay"],
+      ["paid", "Paid"],
+    ]);
+    expect(show(w).element.value).toBe("all");
+    expect(options(when(w))).toEqual([
+      ["2026", "2026"],
+      ["2025", "2025"],
+      ["any", "Any time"],
+    ]);
+    expect(when(w).element.value).toBe("2026");
+    expect(router.currentRoute.value.fullPath).toBe("/invoices");
+  });
+
+  it("narrows the paid invoices to another year, or to none, and keeps the choice in the address", async () => {
+    const router = await open(owing);
+    const w = wrapper!;
+    await when(w).setValue("2025");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/invoices?when=2025");
+    expect(card(w, "Paid").get(".bc-sub").text()).toBe("1 invoice in 2025 · €800.00");
+    expect(numbers(w, "Paid")).toEqual(["INV-2025-0391"]);
+    // An invoice to pay is to pay whenever it was sent.
+    expect(numbers(w)).toEqual(["INV-2026-0406", "INV-2026-0435"]);
+
+    await when(w).setValue("any");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/invoices?when=any");
+    expect(card(w, "Paid").get(".bc-sub").text()).toBe("3 invoices · $2,150.00 + €800.00");
+    expect(numbers(w, "Paid")).toEqual(["INV-2026-0407", "INV-2026-0368", "INV-2025-0391"]);
+
+    await when(w).setValue("2026");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/invoices");
+    expect(numbers(w, "Paid")).toEqual(["INV-2026-0407", "INV-2026-0368"]);
+    // What was read once is narrowed, rather than read again.
+    expect(asked(fetchMock)).toEqual(["GET /portal/invoices"]);
+  });
+
+  it("shows only the invoices to pay, or only the paid ones, and keeps the choice in the address", async () => {
+    const router = await open(owing, "/invoices?when=2025");
+    const w = wrapper!;
+    await show(w).setValue("to-pay");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/invoices?when=2025&show=to-pay");
+    expect(titles(w)).toEqual(["To pay"]);
+    // When has nothing to narrow while only the invoices to pay are shown.
+    expect(when(w).attributes("disabled")).toBeDefined();
+
+    await show(w).setValue("paid");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/invoices?when=2025&show=paid");
+    expect(titles(w)).toEqual(["Paid"]);
+    expect(when(w).attributes("disabled")).toBeUndefined();
+
+    await show(w).setValue("all");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/invoices?when=2025");
+    expect(titles(w)).toEqual(["To pay", "Paid"]);
+  });
+
+  it("opens with the filters the address chose, offering a year nothing was paid in, and ignores what it does not know", async () => {
+    await open(owing, "/invoices?show=paid&when=2025");
+    expect(titles(wrapper!)).toEqual(["Paid"]);
+    expect(numbers(wrapper!, "Paid")).toEqual(["INV-2025-0391"]);
+    expect([show(wrapper!).element.value, when(wrapper!).element.value]).toEqual(["paid", "2025"]);
+
+    await open(owing, "/invoices?when=2019");
+    expect(options(when(wrapper!)).map(([value]) => value)).toEqual(["2026", "2025", "2019", "any"]);
+    expect(when(wrapper!).element.value).toBe("2019");
+    expect(card(wrapper!, "Paid").find(".bc-sub").exists()).toBe(false);
+    expect(card(wrapper!, "Paid").get("tbody td").text()).toBe("No invoices paid in 2019.");
+
+    await open(owing, "/invoices?show=everything&when=soon");
+    expect(titles(wrapper!)).toEqual(["To pay", "Paid"]);
+    expect([show(wrapper!).element.value, when(wrapper!).element.value]).toEqual(["all", "2026"]);
+  });
+
+  it("finds a paid invoice by its number, what it is for, or what it came to", async () => {
+    await open(owing);
+    const w = wrapper!;
+    const find = w.get('input[type="search"]');
+    const found = async (typed: string): Promise<string[]> => {
+      await find.setValue(typed);
+      return numbers(w, "Paid");
+    };
+    expect(await found("0368")).toEqual(["INV-2026-0368"]);
+    expect(numbers(w)).toEqual([]);
+    expect(await found("managed")).toEqual(["INV-2026-0407"]);
+    expect(await found("$1,200")).toEqual(["INV-2026-0368"]);
+    expect(await found("950.00")).toEqual(["INV-2026-0407"]);
+    // Only this year's are searched while When says this year.
+    expect(await found("Server")).toEqual([]);
+    expect(card(w, "Paid").get("tbody td").text()).toBe("No paid invoice matches “Server”.");
+    // What the card counts is the year's, whatever is typed.
+    expect(card(w, "Paid").get(".bc-sub").text()).toBe("2 invoices this year · $2,150.00");
+  });
+
+  it("says when none were paid this year, or at all", async () => {
+    answer(fetchMock, { "GET /portal/invoices": { paid: [] } });
+    await open(owing);
+    const w = wrapper!;
+    expect(card(w, "Paid").find(".bc-sub").exists()).toBe(false);
+    expect(card(w, "Paid").get("tbody td").text()).toBe("No invoices paid this year.");
+    expect(options(when(w)).map(([value]) => value)).toEqual(["2026", "any"]);
+    // A search finds nothing where nothing was paid, which is what the card says.
+    await w.get('input[type="search"]').setValue("bogus");
+    expect(card(w, "Paid").get("tbody td").text()).toBe("No invoices paid this year.");
+    await when(w).setValue("any");
+    await flushPromises();
+    expect(card(w, "Paid").get("tbody td").text()).toBe("No invoices paid yet.");
+  });
+
+  it("counts what was paid in each currency it was billed in, the customer's own first, and one in the singular", async () => {
+    const at = (inv: PaidInvoice, currency: string, total: number): PaidInvoice => ({ ...inv, currency, total });
+    answer(fetchMock, {
+      "GET /portal/invoices": {
+        paid: [at(harbor[0]!, "EUR", 80000), at(harbor[1]!, "USD", 95000), at(harbor[0]!, "CAD", 65000)],
+      },
+    });
+    await open(owing);
+    expect(card(wrapper!, "Paid").get(".bc-sub").text()).toBe("3 invoices this year · $950.00 + CA$650.00 + €800.00");
+
+    answer(fetchMock, { "GET /portal/invoices": { paid: [harbor[1]!] } });
+    await open(owing);
+    expect(card(wrapper!, "Paid").get(".bc-sub").text()).toBe("1 invoice this year · $1,200.00");
+  });
+
+  it("shows the paid invoices once they have been read", async () => {
+    fetchMock.mockImplementation(() => new Promise(() => {}));
+    await open(owing);
+    expect(titles(wrapper!)).toEqual(["To pay"]);
+  });
+
+  it("says why it cannot list the paid invoices, and asks again", async () => {
+    answer(fetchMock, {});
+    await open(owing);
+    const w = wrapper!;
+    const paid = card(w, "Paid");
+    expect(paid.get('[role="alert"]').text()).toContain("Couldn't reach the server.");
+    expect(paid.find("table").exists()).toBe(false);
+    // What is to pay is still listed.
+    expect(numbers(w)).toEqual(["INV-2026-0406", "INV-2026-0435"]);
+
+    answer(fetchMock, { "GET /portal/invoices": { paid: harbor } });
+    await paid.get('[role="alert"] button').trigger("click");
+    await flushPromises();
+    expect(card(w, "Paid").find('[role="alert"]').exists()).toBe(false);
+    expect(numbers(w, "Paid")).toEqual(["INV-2026-0407", "INV-2026-0368"]);
   });
 });

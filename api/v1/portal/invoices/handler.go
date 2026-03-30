@@ -11,9 +11,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package invoices is a signed-in customer's own invoices in the portal: one
-// as its page shows it, and its PDF. The list is the overview's open
-// invoices, which every portal page has already for the account card.
+// Package invoices is a signed-in customer's own invoices in the portal: the
+// paid ones, as the Invoices page lists them, and one as its page shows it,
+// with its PDF. The ones to pay are the overview's open invoices, which every
+// portal page has already for the account card, so the list here is only of
+// the paid.
 //
 // An invoice is the customer's only if it was sent to them and is not void;
 // any other number is not found, whoever's it is, so that a customer learns
@@ -88,6 +90,49 @@ func newInvoiceResponse(p *invsvc.PortalInvoice, today string) invoiceResponse {
 			paid.FeePercent, paid.FeeFixed = float64(x.Payment.FeeRate)/1000, x.Payment.FeeFixed
 		}
 		out.Payments = append(out.Payments, paid)
+	}
+	return out
+}
+
+// invoicesResponse is the customer's invoices as their Invoices page lists
+// them beside the ones to pay: the paid ones, the latest paid first.
+type invoicesResponse struct {
+	Paid []paidInvoiceResponse `json:"paid"`
+}
+
+// paidInvoiceResponse is a paid invoice as the Paid card lists it: its
+// number, which opens it, and title; the day the last of it came in, as
+// YYYY-MM-DD where the business is; its total, in minor units of its
+// currency; and how it was paid: in how many payments, and how the first of
+// them came, as the invoice's page names a payment (paidResponse), which the
+// card says when it was the only one.
+type paidInvoiceResponse struct {
+	Number    string `json:"number"`
+	Title     string `json:"title"`
+	PaidOn    string `json:"paid_on"`
+	Total     int64  `json:"total"`
+	Currency  string `json:"currency"`
+	Payments  int    `json:"payments"`
+	Method    string `json:"method"`
+	Reference string `json:"reference"`
+	Card      string `json:"card"`
+	Last4     string `json:"last4"`
+}
+
+// newInvoicesResponse is the customer's paid invoices as their page lists
+// them.
+func newInvoicesResponse(paid []invsvc.PaidInvoice) invoicesResponse {
+	out := invoicesResponse{Paid: make([]paidInvoiceResponse, 0, len(paid))}
+	for _, p := range paid {
+		row := paidInvoiceResponse{
+			Number: *p.Invoice.Number, Title: p.Invoice.Title, PaidOn: p.Invoice.PaidOn, Total: p.Invoice.Total,
+			Currency: p.Invoice.Currency, Payments: len(p.Payments),
+		}
+		if len(p.Payments) > 0 {
+			first := p.Payments[0]
+			row.Method, row.Reference, row.Card, row.Last4 = first.Method, first.Reference, first.CardBrand, first.Last4
+		}
+		out.Paid = append(out.Paid, row)
 	}
 	return out
 }

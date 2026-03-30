@@ -424,14 +424,41 @@ export const en = {
     // "$4,294.80 to pay · the next is due December 18, 2026"
     sub: "{amount} to pay · the next is due {day}",
     subOverdue: "{amount} to pay · overdue since {day}",
+    // Under the head when nothing is left to pay.
+    allPaid: "All paid up: thank you.",
     statement: "Statement",
     find: "Find an invoice or amount",
+    // Show chooses which of the lists the page shows, and When the year the paid ones were paid in.
+    show: "Show",
+    openAndPaid: "Open and paid",
+    when: "When",
+    anyTime: "Any time",
     toPay: "To pay",
     // "2 invoices · $4,294.80"
     count: "{n} invoices · {amount} | {n} invoice · {amount} | {n} invoices · {amount}",
     noMatch: "No invoice to pay matches “{query}”.",
+    noneToPay: "No invoices to pay.",
     // Over the invoices to pay, paying all that can be paid online: "Pay all, $4,294.80".
     payAll: "Pay all, {amount}",
+    // The paid invoices and what they came to, in the year When chose or at any time: "12 invoices this year ·
+    // $11,400.00", "3 invoices in 2025 · $2,850.00".
+    paid: "Paid",
+    paidThisYear:
+      "{n} invoices this year · {amount} | {n} invoice this year · {amount} | {n} invoices this year · {amount}",
+    paidIn: "{n} invoices in {year} · {amount} | {n} invoice in {year} · {amount} | {n} invoices in {year} · {amount}",
+    paidAny: "{n} invoices · {amount} | {n} invoice · {amount} | {n} invoices · {amount}",
+    // The column of the day each was paid, with how under it: by the payment's way, or, for one that took more than
+    // one payment, how many: "2 payments".
+    paidOn: "Paid",
+    inPayments: "{n} payments",
+    // The link at the end of each row that saves its PDF, heard with the invoice's number ("PDF INV-2026-0407"), under a
+    // column heard as PDF.
+    pdf: "PDF",
+    pdfColumn: "PDF",
+    paidNoMatch: "No paid invoice matches “{query}”.",
+    paidNone: "No invoices paid yet.",
+    paidNoneThisYear: "No invoices paid this year.",
+    paidNoneIn: "No invoices paid in {year}.",
   },
   // The development stand-in's card field, drawn as Stripe's is.
   devCard: {
