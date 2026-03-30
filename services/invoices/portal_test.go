@@ -162,7 +162,7 @@ func TestThePortalsInvoiceWhenTheDatabaseFails(t *testing.T) {
 		{"the invoice", q("invoices"), false, "find the invoice"},
 		{"its lines", q("invoice_lines"), false, "read the invoice's lines"},
 		{"its taxes", q("invoice_taxes"), false, "read the invoice's taxes"},
-		{"its payments", q("payment_allocations"), false, "read the invoice's payments"},
+		{"its payments", q("payment_allocations"), false, "read the invoices' payments"},
 		{"the PDF's invoice", q("invoices"), true, "find the invoice"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

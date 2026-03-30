@@ -122,21 +122,37 @@ func (s *Service) sent(ctx context.Context, tx *gorm.DB, inv *models.Invoice) (*
 // went back of a payment from this invoice no longer pays it, so the shares
 // add up to what the invoice says was paid.
 func paidBy(ctx context.Context, tx *gorm.DB, id uint64) ([]PaidBy, error) {
-	var shares []models.PaymentAllocation
-	if err := tx.WithContext(ctx).Where("invoice_id = ?", id).Order("id").Find(&shares).Error; err != nil {
-		return nil, fmt.Errorf("read the invoice's payments: %w", err)
+	each, err := paidByEach(ctx, tx, []uint64{id})
+	if err != nil {
+		return nil, err
 	}
-	out := make([]PaidBy, 0, len(shares))
+	// Never nil, so that an invoice nothing paid lists no payments rather
+	// than nothing.
+	return append([]PaidBy{}, each[id]...), nil
+}
+
+// paidByEach is paidBy for each of the invoices whose keys are ids, by key,
+// read through tx in three statements for them all, so that a list of
+// invoices reads its payments in as many statements as one invoice does.
+func paidByEach(ctx context.Context, tx *gorm.DB, ids []uint64) (map[uint64][]PaidBy, error) {
+	out := make(map[uint64][]PaidBy, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	var shares []models.PaymentAllocation
+	if err := tx.WithContext(ctx).Where("invoice_id IN ?", ids).Order("id").Find(&shares).Error; err != nil {
+		return nil, fmt.Errorf("read the invoices' payments: %w", err)
+	}
 	if len(shares) == 0 {
 		return out, nil
 	}
-	ids := make([]uint64, len(shares))
+	pids := make([]uint64, len(shares))
 	for i, a := range shares {
-		ids[i] = a.PaymentID
+		pids[i] = a.PaymentID
 	}
 	var ps []models.Payment
-	if err := tx.WithContext(ctx).Where("id IN ?", ids).Find(&ps).Error; err != nil {
-		return nil, fmt.Errorf("find the invoice's payments: %w", err)
+	if err := tx.WithContext(ctx).Where("id IN ?", pids).Find(&ps).Error; err != nil {
+		return nil, fmt.Errorf("find the invoices' payments: %w", err)
 	}
 	byID := make(map[uint64]models.Payment, len(ps))
 	for _, p := range ps {
@@ -144,22 +160,27 @@ func paidBy(ctx context.Context, tx *gorm.DB, id uint64) ([]PaidBy, error) {
 	}
 	var back []struct {
 		PaymentID uint64
+		InvoiceID uint64
 		Amount    int64
 	}
 	if err := tx.WithContext(ctx).Model(&models.RefundAllocation{}).
-		Select("refunds.payment_id, refund_allocations.amount").
+		Select("refunds.payment_id, refund_allocations.invoice_id, refund_allocations.amount").
 		Joins("JOIN refunds ON refunds.id = refund_allocations.refund_id").
-		Where("refund_allocations.invoice_id = ?", id).Scan(&back).Error; err != nil {
-		return nil, fmt.Errorf("read what went back of the invoice's payments: %w", err)
+		Where("refund_allocations.invoice_id IN ?", ids).Scan(&back).Error; err != nil {
+		return nil, fmt.Errorf("read what went back of the invoices' payments: %w", err)
 	}
-	gone := make(map[uint64]int64, len(back))
+	// What went back is kept by invoice and payment: a payment that paid two
+	// of the invoices may have gone back from one and still pay the other.
+	type share struct{ invoice, payment uint64 }
+	gone := make(map[share]int64, len(back))
 	for _, b := range back {
-		gone[b.PaymentID] += b.Amount
+		gone[share{b.InvoiceID, b.PaymentID}] += b.Amount
 	}
 	for _, a := range shares {
-		off := min(gone[a.PaymentID], a.Amount)
-		gone[a.PaymentID] -= off
-		out = append(out, PaidBy{Payment: byID[a.PaymentID], Amount: a.Amount - off})
+		k := share{a.InvoiceID, a.PaymentID}
+		off := min(gone[k], a.Amount)
+		gone[k] -= off
+		out[a.InvoiceID] = append(out[a.InvoiceID], PaidBy{Payment: byID[a.PaymentID], Amount: a.Amount - off})
 	}
 	return out, nil
 }
