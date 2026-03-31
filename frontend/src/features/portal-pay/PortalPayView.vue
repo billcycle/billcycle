@@ -28,14 +28,14 @@ import { currencySymbol, money, parseMoney } from "@/utils/money";
 // will make. The fee is worked out as the server works it out (utils/fees.ts).
 //
 // The saved card and PayPal rows wait for saved methods and PayPal, so the ways to pay are the card field's own two,
-// drawn as Stripe's Payment Element draws them (PayElement). Under the development stand-in the card field is
-// BillCycle's own; Stripe's comes next, and until then Pay waits under Stripe.
+// drawn as Stripe's Payment Element draws them (PayElement): Stripe's own card field under Stripe, told the total, and
+// BillCycle's under the development stand-in.
 //
 // Pay pays what the summary says (usePayOnline), and the page after paying follows. A card the bank declines is said
 // plainly inside How you pay, with the number marked, as the drawing's declined state has it. A payment the bank wants
-// approved opens the bank's window over the page (under the stand-in, DevBankWindow), and is asked after once it is
-// answered; a bank whose approval is a page of its own sends the customer back here with ?paying= and the payment's
-// reference, which is asked after as the page opens.
+// approved opens the bank's window over the page (Stripe's, or under the stand-in DevBankWindow), and is asked after
+// once it is answered; a bank whose approval is a page of its own sends the customer back here with ?paying= and the
+// payment's reference, which is asked after as the page opens.
 //
 // Staff viewing the portal as the customer's contact sees it see the page as the customer would, but Pay stays off, as
 // the strip over the page says, and the server would refuse the payment.
@@ -76,7 +76,11 @@ const paying = usePayOnline(
     },
     changed: () => load.load(),
   },
-  { pay: payOnline, askAfter },
+  {
+    pay: payOnline,
+    askAfter,
+    stripeKey: () => (pay.value?.provider === "stripe" ? pay.value.publishable_key : ""),
+  },
 );
 const bankOpen = ref(false);
 watch(paying.waiting, (w) => (bankOpen.value = !!w));
@@ -143,24 +147,28 @@ const total = computed(() => amount.value + fee.value);
 const bankSaves = computed(
   () => method.value === "card" && fee.value > 0 && !!pay.value?.methods.includes("bank_account"),
 );
-// Pay can be pressed once there is something to pay, by a card typed into a field this page draws: the stand-in's,
-// until Stripe's comes; never by staff viewing as the customer.
+// Pay can be pressed once there is something to pay, by card, with the card field ready to take it; never by staff
+// viewing as the customer.
 const canPay = computed(
   () =>
     !!pay.value &&
     !viewing.value &&
-    pay.value.provider === "dev" &&
+    (element.value?.ready ?? false) &&
     method.value === "card" &&
     ticked.value.length > 0 &&
     amount.value > 0 &&
     !partWrong.value,
 );
 function payNow(): void {
-  const token = element.value?.token();
-  if (!token || !canPay.value) {
+  if (!canPay.value || paying.busy.value) {
     return;
   }
-  void paying.pay({ invoices: ticked.value.map((i) => i.number), amount: amount.value, method: method.value, token });
+  const invoices = ticked.value.map((i) => i.number);
+  const [paid, how] = [amount.value, method.value];
+  void paying.pay(async () => {
+    const token = await element.value?.token();
+    return token ? { invoices, amount: paid, method: how, token } : null;
+  });
 }
 // The declined alert, its first sentence in bold: what the bank said, and what to try instead.
 const declinedSaid = computed(() =>
@@ -282,6 +290,9 @@ const sub = computed(() => {
                 :methods="pay.methods"
                 :fee="feeOn ? feeSaid : ''"
                 :provider="pay.provider"
+                :publishable-key="pay.publishable_key"
+                :amount="total"
+                :currency="pay.currency"
                 :labelledby="ids.how"
               />
               <p class="small text-body-secondary d-flex gap-2 mt-3 mb-0">

@@ -475,6 +475,14 @@ export const en = {
     cvcWrong: "Your card's security code is incomplete.",
     zipWrong: "Your ZIP code is incomplete.",
   },
+  // Stripe's card field, under Stripe, round what Stripe draws itself.
+  stripeCard: {
+    opening: "Opening the card field…",
+    unreachable:
+      "The card field couldn't be loaded from Stripe. Check your connection, and that nothing in your browser blocks js.stripe.com, then try again.",
+    notReady: "The card field is still opening. Try again in a moment.",
+    unchecked: "Your card couldn't be checked. Try again.",
+  },
   // Paying invoices online, from the portal.
   portalPay: {
     title: "Pay invoices",

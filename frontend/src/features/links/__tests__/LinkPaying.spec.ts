@@ -4,9 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json } from "@/__tests__/staff";
+import { fakeStripe } from "@/__tests__/stripe";
 import type { LinkPay } from "@/features/links/api";
 import LinkPaying from "@/features/links/components/LinkPaying.vue";
+import { stripeFor } from "@/features/portal-pay/stripe";
 import { useBusinessStore } from "@/stores/business";
+
+vi.mock("@/features/portal-pay/stripe", () => ({ stripeFor: vi.fn() }));
 
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => vi.stubGlobal("fetch", fetchMock));
@@ -15,6 +19,7 @@ afterEach(() => {
   wrapper?.unmount();
   wrapper = null;
   fetchMock.mockReset();
+  vi.mocked(stripeFor).mockReset();
   vi.unstubAllGlobals();
 });
 
@@ -184,6 +189,31 @@ describe("paying an invoice from its link", () => {
     await flushPromises();
     expect(sent(fetchMock, BANK)).toEqual({ client_secret: "pi_dev_7_secret_q2", approve: true });
     expect(asked(fetchMock)).toEqual([PAY, BANK, RETURNS]);
+    expect(w.emitted("paid")).toEqual([[paid]]);
+  });
+
+  it("pays under Stripe with the token Stripe's card field makes, opening the bank's window with Stripe.js", async () => {
+    const fake = fakeStripe();
+    vi.mocked(stripeFor).mockResolvedValue(fake.stripe);
+    const w = box(
+      { ...offer, provider: "stripe", publishable_key: "pk_test_51Pharbor" },
+      {
+        [PAY]: refusal(402, "payment_requires_action", "Your bank wants you to approve this payment.", {
+          client_secret: "pi_3_secret_4",
+          reference: "ref-harbor-0406",
+        }),
+        [RETURNS]: paid,
+      },
+    );
+    await flushPromises();
+    expect(vi.mocked(fake.stripe.elements).mock.lastCall![0]).toMatchObject({ amount: 240742, currency: "usd" });
+    expect(payButton(w).attributes("disabled")).toBeDefined();
+    fake.ready();
+    await flushPromises();
+    await payNow(w);
+    expect(sent(fetchMock, PAY)).toEqual({ amount: 233730, method: "card", token: "ctok_1Harbor" });
+    expect(fake.stripe.handleNextAction).toHaveBeenCalledWith({ clientSecret: "pi_3_secret_4" });
+    expect(asked(fetchMock)).toEqual([PAY, RETURNS]);
     expect(w.emitted("paid")).toEqual([[paid]]);
   });
 

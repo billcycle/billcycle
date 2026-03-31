@@ -21,10 +21,11 @@ import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
 //
 // Pay pays as the portal's Pay page does (usePayOnline), through the link: a card the bank declines is said plainly
 // above the ways to pay, with the number marked, and a payment the bank wants approved opens the bank's window over the
-// page, and is asked after once it is answered. A bank whose approval is a page of its own sends whoever pays back to
-// the link with ?paying= and the payment's reference, which the page that opens the link hands on (returning), to be
-// asked after at once. Once a payment is made the page is told (paid), with where its receipt went; when the server
-// refused what was paid because what is owed has changed, the page is told to read the invoice again (changed).
+// page (Stripe's, or under the stand-in DevBankWindow), and is asked after once it is answered. A bank whose approval
+// is a page of its own sends whoever pays back to the link with ?paying= and the payment's reference, which the page
+// that opens the link hands on (returning), to be asked after at once. Once a payment is made the page is told (paid),
+// with where its receipt went; when the server refused what was paid because what is owed has changed, the page is told
+// to read the invoice again (changed).
 const props = defineProps<{
   token: string;
   // The invoice's number, which the box is headed with.
@@ -89,7 +90,11 @@ const feeNote = computed(() =>
 const element = useTemplateRef<InstanceType<typeof PayElement>>("element");
 const paying = usePayOnline<LinkTried>(
   { paid: (tried) => emit("paid", tried), changed: () => emit("changed") },
-  { pay: (choice) => payByLink(props.token, choice), askAfter: (reference) => askAfterByLink(props.token, reference) },
+  {
+    pay: (choice) => payByLink(props.token, choice),
+    askAfter: (reference) => askAfterByLink(props.token, reference),
+    stripeKey: () => (props.pay.provider === "stripe" ? props.pay.publishable_key : ""),
+  },
 );
 const bankOpen = ref(false);
 watch(paying.waiting, (w) => (bankOpen.value = !!w));
@@ -104,17 +109,19 @@ onMounted(() => {
   }
 });
 const declinedSaid = computed(() => declined(paying.declined.value, bank.value, feeOn.value));
-// Pay can be pressed once there is something to pay, by a card typed into a field this page draws: the stand-in's,
-// until Stripe's comes.
+// Pay can be pressed once there is something to pay, by card, with the card field ready to take it.
 const canPay = computed(
-  () => props.pay.provider === "dev" && method.value === "card" && amount.value > 0 && !wrong.value,
+  () => (element.value?.ready ?? false) && method.value === "card" && amount.value > 0 && !wrong.value,
 );
 function payNow(): void {
-  const token = element.value?.token();
-  if (!token || !canPay.value) {
+  if (!canPay.value || paying.busy.value) {
     return;
   }
-  void paying.pay({ invoices: [props.number], amount: amount.value, method: method.value, token });
+  const [paid, how] = [amount.value, method.value];
+  void paying.pay(async () => {
+    const token = await element.value?.token();
+    return token ? { invoices: [props.number], amount: paid, method: how, token } : null;
+  });
 }
 </script>
 
@@ -151,6 +158,9 @@ function payNow(): void {
         :methods="pay.methods"
         :fee="feeOn ? feeSaid : ''"
         :provider="pay.provider"
+        :publishable-key="pay.publishable_key"
+        :amount="total"
+        :currency="pay.currency"
         :labelledby="ids.how"
       />
       <div class="mt-3">

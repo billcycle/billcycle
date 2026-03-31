@@ -1,36 +1,53 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { useTemplateRef } from "vue";
+import { computed, useTemplateRef } from "vue";
 import { useI18n } from "vue-i18n";
 
 import type { PayMethod } from "@/features/portal-pay/api";
 import DevCardField from "@/features/portal-pay/components/DevCardField.vue";
+import StripeCardField from "@/features/portal-pay/components/StripeCardField.vue";
 import { useBusinessStore } from "@/stores/business";
 
 // The ways to pay as Stripe's Payment Element draws them, on the portal's Pay page and on the page an invoice's link
 // opens alike: a tab for each way offered (method, the one chosen), a card's naming the fee it costs while it costs
 // one (fee, "" for none), and under them the card's details, or what paying by bank account takes, and that both go
-// straight to the provider. Under the development stand-in the card field is BillCycle's own (DevCardField); Stripe's
-// comes next, and until then there is no card field to type into.
+// straight to the provider. The card field is Stripe's own under Stripe (StripeCardField), told what is to be paid
+// (amount, in minor units of currency), and BillCycle's under the development stand-in (DevCardField). Stripe's is
+// kept while another tab is chosen, so a card typed into it is still there on coming back.
 //
-// token() is the confirmation token the field made of the card, null until it is typed whole; refuse() marks the
-// number refused, as a card the bank declined is.
+// ready is whether the field can make a token: the stand-in's at once, Stripe's once Stripe has drawn it. token() is
+// the confirmation token the field makes of the card, null when it cannot make one, and the field has said why.
+// refuse() marks the number refused, as a card the bank declined is, in the stand-in's field: Stripe's cannot be
+// marked from the page, and the declined alert over it says it.
 const method = defineModel<PayMethod>("method", { required: true });
-defineProps<{
+const props = defineProps<{
   methods: PayMethod[];
   fee: string;
   provider: string;
+  // Stripe's publishable key, "" under the stand-in.
+  publishableKey: string;
+  amount: number;
+  currency: string;
   // The id of the heading that names the ways, which the tabs are a group under.
   labelledby: string;
 }>();
 const { t } = useI18n();
 const business = useBusinessStore();
-const card = useTemplateRef<InstanceType<typeof DevCardField>>("card");
+const dev = useTemplateRef<InstanceType<typeof DevCardField>>("dev");
+const stripe = useTemplateRef<InstanceType<typeof StripeCardField>>("stripe");
+const stripeOffered = computed(
+  () => props.provider === "stripe" && props.publishableKey !== "" && props.methods.includes("card"),
+);
+const ready = computed(() => (props.provider === "dev" ? true : (stripe.value?.ready ?? false)));
 
-defineExpose({
-  token: (): string | null => card.value?.token() ?? null,
-  refuse: (): void => card.value?.refuse(),
-});
+async function token(): Promise<string | null> {
+  if (props.provider === "dev") {
+    return dev.value?.token() ?? null;
+  }
+  return (await stripe.value?.token()) ?? null;
+}
+
+defineExpose({ ready, token, refuse: (): void => dev.value?.refuse() });
 </script>
 
 <template>
@@ -45,7 +62,16 @@ defineExpose({
         </span>
       </label>
     </div>
-    <DevCardField v-if="method === 'card' && provider === 'dev'" ref="card" class="mt-3" />
+    <DevCardField v-if="method === 'card' && provider === 'dev'" ref="dev" class="mt-3" />
+    <StripeCardField
+      v-if="stripeOffered"
+      v-show="method === 'card'"
+      ref="stripe"
+      class="mt-3"
+      :publishable-key="publishableKey"
+      :amount="amount"
+      :currency="currency"
+    />
     <p v-if="method === 'bank_account'" class="small text-body-secondary mt-3 mb-0">
       <i class="bi bi-info-circle" aria-hidden="true"></i> {{ t("portalPay.bankClears") }}
     </p>

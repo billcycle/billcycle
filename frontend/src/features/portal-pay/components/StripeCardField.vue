@@ -1,0 +1,229 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<script setup lang="ts">
+import { onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
+import { useI18n } from "vue-i18n";
+
+import {
+  stripeFor,
+  type Appearance,
+  type PaymentElement,
+  type Stripe,
+  type StripeElements,
+} from "@/features/portal-pay/stripe";
+
+// The card field under Stripe: Stripe's Payment Element, which draws the card's number, expiry, security code, country
+// and postcode in frames of Stripe's, so that they go from the customer's browser to Stripe and never reach BillCycle.
+// It is opened without a payment made first (Stripe's deferred intent): the page pays with the confirmation token it
+// makes of the card (token()), which the server makes the payment with, so the field is told only what is to be paid,
+// which a bank's approval shows.
+//
+// It offers cards alone: the ways to pay are the page's own tabs over it (PayElement), and the server takes nothing
+// else online yet. Apple Pay and Google Pay are left out, as they need the business's address registered with Stripe,
+// and Link, which is a way to pay of its own.
+//
+// It is drawn in the page's colours, read from the palette where it is, as Stripe's frames cannot read the page's
+// styles, and drawn again when the colour mode changes.
+const props = defineProps<{
+  publishableKey: string;
+  // What is to be paid, in minor units of currency, the fee included.
+  amount: number;
+  currency: string;
+}>();
+const { t, locale } = useI18n();
+
+// opening: Stripe.js is loading. open: Stripe draws the field, ready once it has. unavailable: Stripe.js or the field
+// could not be loaded.
+const state = ref<"opening" | "open" | "unavailable">("opening");
+const ready = ref(false);
+// What went wrong making a token, other than what Stripe marks beside the card itself.
+const said = ref("");
+const host = useTemplateRef<HTMLDivElement>("host");
+let stripe: Stripe | null = null;
+let elements: StripeElements | null = null;
+let element: PaymentElement | null = null;
+let modes: MutationObserver | null = null;
+let gone = false;
+
+// Stripe's colours, by the palette's custom property each is read from (styles/_brand.scss), which holds the colour
+// as #rrggbb in either mode, as Stripe wants its colours.
+const colours = {
+  colorPrimary: "--bc-accent",
+  colorBackground: "--bc-surface",
+  colorText: "--bc-fg",
+  colorTextSecondary: "--bc-muted",
+  colorTextPlaceholder: "--bc-muted",
+  colorDanger: "--bc-danger",
+} as const;
+
+// faded is colour, #rrggbb, at opacity: the focus ring's, as the page's own fields draw it.
+function faded(colour: string, opacity: number): string {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(colour);
+  if (!m) {
+    return colour;
+  }
+  const [r, g, b] = m.slice(1).map((h) => parseInt(h, 16));
+  return `rgba(${r}, ${g}, ${b}, ${opacity})`;
+}
+
+// appearance is the field drawn as the page's own fields are, in the colour mode where it is: Bootstrap's form-control
+// and form-label as the theme sets them (styles/_variables.scss), on Stripe's own theme for the mode. The card's
+// numbers are typed at 16px, which Stripe asks for so that a phone does not zoom in on the field, and its boxes are
+// as tall as the page's.
+function appearance(): Appearance {
+  const at = host.value ?? document.documentElement;
+  const css = getComputedStyle(at);
+  const read = (property: string): string => css.getPropertyValue(property).trim();
+  const variables: Record<string, string> = {
+    fontFamily: getComputedStyle(document.body).fontFamily,
+    fontSizeBase: "16px",
+    borderRadius: "8px",
+  };
+  for (const [variable, property] of Object.entries(colours)) {
+    const colour = read(property);
+    if (colour) {
+      variables[variable] = colour;
+    }
+  }
+  const dark = at.closest("[data-bs-theme]")?.getAttribute("data-bs-theme") === "dark";
+  return {
+    theme: dark ? "night" : "stripe",
+    labels: "above",
+    variables,
+    rules: {
+      ".Input": {
+        border: `1px solid ${read("--bc-border")}`,
+        boxShadow: "none",
+        padding: "8px 12px",
+        lineHeight: "1.4",
+      },
+      ".Input:focus": {
+        border: `1px solid ${read("--bc-accent")}`,
+        boxShadow: `0 0 0 0.2rem ${faded(read("--bc-accent"), 0.35)}`,
+      },
+      ".Input--invalid": { border: `1px solid ${read("--bc-danger")}`, boxShadow: "none" },
+      ".Label": { fontSize: "14px", fontWeight: "600" },
+      ".Error": { fontSize: "13px" },
+    },
+  };
+}
+
+function drop(): void {
+  modes?.disconnect();
+  modes = null;
+  element?.destroy();
+  element = null;
+  elements = null;
+  stripe = null;
+  ready.value = false;
+}
+
+async function open(): Promise<void> {
+  drop();
+  state.value = "opening";
+  said.value = "";
+  const loaded = await stripeFor(props.publishableKey);
+  if (gone) {
+    return;
+  }
+  if (!loaded || !host.value) {
+    state.value = "unavailable";
+    return;
+  }
+  state.value = "open";
+  stripe = loaded;
+  elements = loaded.elements({
+    mode: "payment",
+    // Stripe wants something to be paid; until there is, Pay is off, and the field is told once there is.
+    amount: Math.max(props.amount, 1),
+    currency: props.currency.toLowerCase(),
+    allowedPaymentMethodTypes: ["card"],
+    appearance: appearance(),
+    locale: locale.value,
+  });
+  // Tabs, as the page's own over it are, which Stripe leaves out for a field offering one way: the card's form alone,
+  // under the page's Card tab, rather than in a box of its own headed Card again.
+  element = elements.create("payment", {
+    layout: "tabs",
+    wallets: { applePay: "never", googlePay: "never", link: "never" },
+  });
+  element.on("ready", () => {
+    ready.value = true;
+  });
+  element.on("loaderror", () => {
+    state.value = "unavailable";
+    ready.value = false;
+  });
+  element.mount(host.value);
+  // The colour mode is the page's, set on it by the theme store (stores/theme.ts), and the field follows it.
+  modes = new MutationObserver(() => elements?.update({ appearance: appearance() }));
+  modes.observe(document.documentElement, { attributes: true, attributeFilter: ["data-bs-theme"] });
+}
+
+// What is to be paid changes with what is ticked, the part typed and the way chosen, and a bank's approval says it.
+watch(
+  () => [props.amount, props.currency] as const,
+  ([amount, currency]) => {
+    if (elements && amount > 0) {
+      elements.update({ amount, currency: currency.toLowerCase() });
+    }
+  },
+);
+
+// token is the confirmation token Stripe makes of the card as typed, which the page pays with; or null when there is
+// none to give, and why has been said: by Stripe, beside the card, for what is typed wrong, and under the field for
+// anything else.
+async function token(): Promise<string | null> {
+  said.value = "";
+  if (!stripe || !elements || !ready.value) {
+    said.value = t("stripeCard.notReady");
+    return null;
+  }
+  const submitted = await elements.submit();
+  if (submitted.error) {
+    if (submitted.error.type !== "validation_error") {
+      said.value = submitted.error.message || t("stripeCard.unchecked");
+    }
+    return null;
+  }
+  const made = await stripe.createConfirmationToken({ elements });
+  if (!made.confirmationToken) {
+    said.value = made.error?.message || t("stripeCard.unchecked");
+    return null;
+  }
+  return made.confirmationToken.id;
+}
+
+onMounted(() => void open());
+onBeforeUnmount(() => {
+  gone = true;
+  drop();
+});
+
+defineExpose({ token, ready });
+</script>
+
+<template>
+  <div>
+    <div
+      v-if="state === 'opening'"
+      class="d-flex align-items-center gap-2 small text-body-secondary py-2"
+      role="status"
+    >
+      <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>{{ t("stripeCard.opening") }}
+    </div>
+    <div
+      v-else-if="state === 'unavailable'"
+      class="alert alert-danger d-flex gap-2 align-items-start mb-0"
+      role="alert"
+    >
+      <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
+      <div class="flex-grow-1 min-w-0">{{ t("stripeCard.unreachable") }}</div>
+      <button type="button" class="btn btn-sm btn-outline-danger flex-none" @click="open">
+        {{ t("portal.tryAgain") }}
+      </button>
+    </div>
+    <!-- Stripe draws the field in here, in frames of its own. -->
+    <div v-show="state === 'open'" ref="host"></div>
+    <div v-if="said" class="text-danger small mt-2" role="alert">{{ said }}</div>
+  </div>
+</template>
