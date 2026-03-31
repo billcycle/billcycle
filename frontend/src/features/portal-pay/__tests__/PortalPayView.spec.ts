@@ -6,18 +6,27 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { viewed } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
+import { fakeStripe } from "@/__tests__/stripe";
 import type { ToPay } from "@/features/portal-pay/api";
 import PortalPayView from "@/features/portal-pay/PortalPayView.vue";
+import { stripeFor } from "@/features/portal-pay/stripe";
 import { useBusinessStore } from "@/stores/business";
 import { usePortalSessionStore } from "@/stores/portalSession";
 
+vi.mock("@/features/portal-pay/stripe", () => ({ stripeFor: vi.fn() }));
+
 const fetchMock = vi.fn<typeof fetch>();
 let wrapper: VueWrapper | null = null;
-beforeEach(() => vi.stubGlobal("fetch", fetchMock));
+beforeEach(() => {
+  vi.stubGlobal("fetch", fetchMock);
+  // Stripe.js is loading until a test says it has loaded.
+  vi.mocked(stripeFor).mockReturnValue(new Promise(() => {}));
+});
 afterEach(() => {
   wrapper?.unmount();
   wrapper = null;
   fetchMock.mockReset();
+  vi.mocked(stripeFor).mockReset();
   vi.unstubAllGlobals();
 });
 
@@ -280,7 +289,7 @@ describe("paying", () => {
     expect(sent(fetchMock, PAY)).toMatchObject({ invoices: ["INV-2026-0406", "INV-2026-0435"], amount: 50000 });
   });
 
-  it("sends nothing until the card is typed right, nor while there is nothing to pay, nor under Stripe yet", async () => {
+  it("sends nothing until the card is typed right, nor while there is nothing to pay, nor while Stripe's field opens", async () => {
     let w = await open(onStandIn);
     await payNow(w);
     expect(w.findAll(".invalid-feedback").length).toBe(4);
@@ -290,10 +299,65 @@ describe("paying", () => {
     expect(payButton(w).attributes("disabled")).toBeDefined();
     await payNow(w);
     w.unmount();
-    // Stripe's own card field comes next: until it does, Pay waits.
+    // Under Stripe, Pay waits for Stripe's own card field to have drawn itself.
     w = await open();
+    expect(w.get('.bc-payel [role="status"]').text()).toBe("Opening the card field…");
     expect(payButton(w).attributes("disabled")).toBeDefined();
     expect(asked(fetchMock)).toEqual(["GET /portal/pay", "GET /portal/pay"]);
+  });
+
+  it("pays under Stripe with the token Stripe's card field makes, the field told the total as it changes", async () => {
+    const fake = fakeStripe();
+    vi.mocked(stripeFor).mockResolvedValue(fake.stripe);
+    const w = await open(harbor, { [PAY]: paid });
+    expect(stripeFor).toHaveBeenCalledWith("pk_test_51Pharbor");
+    expect(vi.mocked(fake.stripe.elements).mock.lastCall![0]).toMatchObject({ amount: 442364, currency: "usd" });
+    expect(payButton(w).attributes("disabled")).toBeDefined();
+    fake.ready();
+    await flushPromises();
+    expect(payButton(w).attributes("disabled")).toBeUndefined();
+    await w.findAll('input[type="checkbox"]')[1]!.setValue(false);
+    expect(fake.elements.update).toHaveBeenLastCalledWith({ amount: 240742, currency: "usd" });
+    // The bank account's tab keeps the card typed, and Pay waits for a card.
+    await tab(w, "US bank account").get("input").setValue();
+    expect(fake.elements.update).toHaveBeenLastCalledWith({ amount: 233730, currency: "usd" });
+    expect(payButton(w).attributes("disabled")).toBeDefined();
+    await tab(w, "Card").get("input").setValue();
+    expect(fake.element.destroy).not.toHaveBeenCalled();
+    await payNow(w);
+    expect(fake.elements.submit).toHaveBeenCalledTimes(1);
+    expect(sent(fetchMock, PAY)).toEqual({
+      invoices: ["INV-2026-0406"],
+      amount: 233730,
+      method: "card",
+      token: "ctok_1Harbor",
+    });
+    expect(router.currentRoute.value.fullPath).toBe("/paid/PAY-2026-0415");
+  });
+
+  it("sends nothing under Stripe when its field makes no token of the card", async () => {
+    const fake = fakeStripe();
+    vi.mocked(fake.elements.submit).mockResolvedValue({ error: { type: "validation_error" } });
+    vi.mocked(stripeFor).mockResolvedValue(fake.stripe);
+    const w = await open();
+    fake.ready();
+    await flushPromises();
+    await payNow(w);
+    expect(asked(fetchMock)).toEqual(["GET /portal/pay"]);
+    expect(said(payButton(w))).toBe("Pay $4,423.64");
+  });
+
+  it("opens the bank's window with Stripe.js under Stripe, and pays once the server says it went through", async () => {
+    const fake = fakeStripe();
+    vi.mocked(stripeFor).mockResolvedValue(fake.stripe);
+    const w = await open(harbor, { [PAY]: approval, [RETURNS]: paid });
+    fake.ready();
+    await flushPromises();
+    await payNow(w);
+    expect(fake.stripe.handleNextAction).toHaveBeenCalledWith({ clientSecret: "pi_dev_7_secret_q2" });
+    expect(asked(fetchMock)).toEqual(["GET /portal/pay", PAY, RETURNS]);
+    expect(document.body.querySelector(".modal")).toBeNull();
+    expect(router.currentRoute.value.fullPath).toBe("/paid/PAY-2026-0415");
   });
 
   it("keeps Pay off for staff viewing the portal as the customer, who see the page as the customer would", async () => {

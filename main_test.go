@@ -702,3 +702,29 @@ func freeAddr(t *testing.T) string {
 	defer func() { _ = l.Close() }()
 	return l.Addr().String()
 }
+
+// The site's pages may use Stripe's script, frames and API while Stripe takes
+// the payments, keys saved or not; under the development stand-in nothing
+// beyond this origin. Admin's pages are where api/ui serves them.
+func TestPagesAllowStripeOnlyWhileItTakesThePayments(t *testing.T) {
+	for _, tc := range []struct {
+		provider string
+		script   []string
+	}{
+		{config.ProviderStripe, []string{"https://js.stripe.com", "https://*.js.stripe.com"}},
+		{config.ProviderDev, nil},
+	} {
+		t.Run(tc.provider, func(t *testing.T) {
+			p := pages(config.Config{App: config.AppConfig{BillingProvider: tc.provider}})
+			if p.Admin != "/admin" {
+				t.Errorf("Admin = %q, want /admin", p.Admin)
+			}
+			if fmt.Sprint(p.Site.Script) != fmt.Sprint(tc.script) {
+				t.Errorf("Script = %v, want %v", p.Site.Script, tc.script)
+			}
+			if stripe := tc.script != nil; (len(p.Site.Frame) > 0) != stripe || (len(p.Site.Connect) > 0) != stripe {
+				t.Errorf("Frame = %v, Connect = %v, for %s", p.Site.Frame, p.Site.Connect, tc.provider)
+			}
+		})
+	}
+}

@@ -1,24 +1,153 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { askAfter, payOnline } from "@/features/portal-pay/api";
-import { usePayOnline } from "@/features/portal-pay/composables/usePayOnline";
+import { ApiError } from "@/api/http";
+import { askAfter, payOnline, type PayChoice, type Tried } from "@/features/portal-pay/api";
+import { MOST_APPROVALS, NOT_APPROVED, usePayOnline } from "@/features/portal-pay/composables/usePayOnline";
+import { stripeFor, type Stripe } from "@/features/portal-pay/stripe";
+import { en } from "@/content/locales/en";
+
+vi.mock("@/features/portal-pay/stripe", () => ({ stripeFor: vi.fn() }));
 
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => vi.stubGlobal("fetch", fetchMock));
 afterEach(() => {
   fetchMock.mockReset();
+  vi.mocked(stripeFor).mockReset();
   vi.unstubAllGlobals();
 });
+
+const choice: PayChoice = { invoices: ["INV-0042"], amount: 95000, method: "card", token: "ctok_1" };
+const done: Tried = { reference: "PAY-REF-1", status: "succeeded", number: "PAY-0007" };
+const asked = new ApiError(402, "Your bank wants you to approve this payment.", "payment_requires_action", {
+  client_secret: "pi_1_secret_2",
+  reference: "PAY-REF-1",
+});
+
+// paying is the composable with calls that answer as given, Stripe's key as given ("" for the stand-in).
+function paying(pay: () => Promise<Tried>, again: () => Promise<Tried>, key = "pk_test_1") {
+  const hooks = { paid: vi.fn(), changed: vi.fn() };
+  const calls = { pay: vi.fn(pay), askAfter: vi.fn(again), stripeKey: () => key };
+  return { hooks, calls, p: usePayOnline(hooks, calls) };
+}
+
+// stripe is Stripe.js as far as the bank's window goes.
+function stripe(handleNextAction: Stripe["handleNextAction"]): Stripe {
+  return { handleNextAction: vi.fn(handleNextAction) } as unknown as Stripe;
+}
 
 describe("paying online", () => {
   it("takes an answer for the bank with nothing waiting as nothing, and asks nobody", async () => {
     const paid = vi.fn();
-    const p = usePayOnline({ paid, changed: vi.fn() }, { pay: payOnline, askAfter });
+    const p = usePayOnline({ paid, changed: vi.fn() }, { pay: payOnline, askAfter, stripeKey: () => "" });
     await p.answer(true);
     await p.answer(null);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(paid).not.toHaveBeenCalled();
     expect([p.busy.value, p.declined.value, p.problem.value, p.processing.value]).toEqual([false, "", "", false]);
+  });
+
+  it("waits while the card field makes its token, then pays with it", async () => {
+    const { hooks, calls, p } = paying(
+      () => Promise.resolve(done),
+      () => Promise.reject(new Error("not asked")),
+    );
+    let made!: (c: PayChoice) => void;
+    const going = p.pay(() => new Promise<PayChoice>((resolve) => (made = resolve)));
+    expect(p.busy.value).toBe(true);
+    expect(calls.pay).not.toHaveBeenCalled();
+    made(choice);
+    await going;
+    expect(calls.pay).toHaveBeenCalledWith(choice);
+    expect(hooks.paid).toHaveBeenCalledWith(done);
+    expect(p.busy.value).toBe(false);
+  });
+
+  it("pays nothing when the field could not make a token, which the field has said", async () => {
+    const { hooks, calls, p } = paying(
+      () => Promise.resolve(done),
+      () => Promise.resolve(done),
+    );
+    await p.pay(() => Promise.resolve(null));
+    expect(calls.pay).not.toHaveBeenCalled();
+    expect(hooks.paid).not.toHaveBeenCalled();
+    expect([p.busy.value, p.problem.value]).toEqual([false, ""]);
+  });
+
+  it("says the card couldn't be checked when the field fails outright", async () => {
+    const { calls, p } = paying(
+      () => Promise.resolve(done),
+      () => Promise.resolve(done),
+    );
+    await p.pay(() => Promise.reject(new Error("Stripe.js broke")));
+    expect(calls.pay).not.toHaveBeenCalled();
+    expect([p.busy.value, p.problem.value]).toEqual([false, en.stripeCard.unchecked]);
+  });
+
+  it("opens the bank's window with Stripe.js under Stripe, then asks after the payment", async () => {
+    const s = stripe(() => Promise.resolve({}));
+    vi.mocked(stripeFor).mockResolvedValue(s);
+    const { hooks, calls, p } = paying(
+      () => Promise.reject(asked),
+      () => Promise.resolve(done),
+    );
+    await p.pay(() => Promise.resolve(choice));
+    expect(stripeFor).toHaveBeenCalledWith("pk_test_1");
+    expect(s.handleNextAction).toHaveBeenCalledWith({ clientSecret: "pi_1_secret_2" });
+    expect(calls.askAfter).toHaveBeenCalledWith("PAY-REF-1");
+    expect(hooks.paid).toHaveBeenCalledWith(done);
+    // The window was Stripe's, and the page opens none of its own.
+    expect(p.waiting.value).toBeNull();
+  });
+
+  it("asks after the payment when Stripe cannot open the window, and says what the server answers", async () => {
+    vi.mocked(stripeFor).mockResolvedValue(stripe(() => Promise.reject(new Error("no longer waits"))));
+    const declinedNow = new ApiError(402, "Declined.", "payment_failed", {
+      code: "payment_intent_authentication_failure",
+    });
+    const { calls, p } = paying(
+      () => Promise.reject(asked),
+      () => Promise.reject(declinedNow),
+    );
+    await p.pay(() => Promise.resolve(choice));
+    expect(calls.askAfter).toHaveBeenCalledTimes(1);
+    expect(p.declined.value).toBe("payment_intent_authentication_failure");
+  });
+
+  it("says Stripe.js could not be loaded for the bank's window, and asks after nothing", async () => {
+    vi.mocked(stripeFor).mockResolvedValue(null);
+    const { calls, p } = paying(
+      () => Promise.reject(asked),
+      () => Promise.resolve(done),
+    );
+    await p.pay(() => Promise.resolve(choice));
+    expect(calls.askAfter).not.toHaveBeenCalled();
+    expect([p.busy.value, p.problem.value, p.declined.value]).toEqual([false, en.stripeCard.unreachable, ""]);
+  });
+
+  it("stops opening the bank's window after the most it is opened for, and says the payment was not approved", async () => {
+    const s = stripe(() => Promise.resolve({}));
+    vi.mocked(stripeFor).mockResolvedValue(s);
+    const { hooks, calls, p } = paying(
+      () => Promise.reject(asked),
+      () => Promise.reject(asked),
+    );
+    await p.pay(() => Promise.resolve(choice));
+    expect(s.handleNextAction).toHaveBeenCalledTimes(MOST_APPROVALS);
+    expect(calls.askAfter).toHaveBeenCalledTimes(MOST_APPROVALS);
+    expect(hooks.paid).not.toHaveBeenCalled();
+    expect([p.busy.value, p.declined.value]).toEqual([false, NOT_APPROVED]);
+  });
+
+  it("leaves the bank's window to the page under the stand-in", async () => {
+    const { calls, p } = paying(
+      () => Promise.reject(asked),
+      () => Promise.resolve(done),
+      "",
+    );
+    await p.pay(() => Promise.resolve(choice));
+    expect(stripeFor).not.toHaveBeenCalled();
+    expect(calls.askAfter).not.toHaveBeenCalled();
+    expect(p.waiting.value).toEqual({ secret: "pi_1_secret_2", reference: "PAY-REF-1" });
   });
 });

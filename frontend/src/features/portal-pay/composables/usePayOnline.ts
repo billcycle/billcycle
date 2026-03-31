@@ -3,6 +3,8 @@ import { ref } from "vue";
 
 import { errorMessage, isRefusal } from "@/api/http";
 import { answerForBank, type PayChoice, type Tried } from "@/features/portal-pay/api";
+import { stripeFor } from "@/features/portal-pay/stripe";
+import { t } from "@/i18n";
 
 // Waiting is a payment the customer's bank wants them to approve: what the bank's window opens with, and the reference
 // the page asks after the payment with once the window has been answered.
@@ -19,24 +21,33 @@ export interface PayOnlineHooks<T extends Tried> {
 }
 
 // PayCalls are the calls paying makes: paying what is chosen, and asking after a payment by its reference. The portal's
-// Pay page makes the portal's (payOnline, askAfter); the page an invoice's link opens makes the link's.
+// Pay page makes the portal's (payOnline, askAfter); the page an invoice's link opens makes the link's. stripeKey is
+// Stripe's publishable key while Stripe takes the payments, whose Stripe.js opens the bank's window, and "" under the
+// development stand-in, whose window is the page's own.
 export interface PayCalls<T extends Tried> {
   pay: (choice: PayChoice) => Promise<T>;
   askAfter: (reference: string) => Promise<T>;
+  stripeKey: () => string;
 }
 
 // NOT_APPROVED is the code a payment is declined with on the page when the bank's window was closed unanswered: the
 // payment waits at the bank, approved by nobody, and nothing is charged. It is the page's own, never the provider's.
 export const NOT_APPROVED = "not_approved";
 
+// MOST_APPROVALS is how many times one payment's bank window is opened under Stripe: a bank asks once, and a second
+// time for a step more. A payment still waiting after that is said not approved, rather than the window opening again
+// and again.
+export const MOST_APPROVALS = 3;
+
 // usePayOnline is paying online as a page does it, through calls, and what came of it:
 //
-//	busy        a payment is being made or asked after, and Pay says so and waits
+//	busy        the card is being checked, or a payment made or asked after, and Pay says so and waits
 //	declined    the provider's code for a card the bank declined ("insufficient_funds"), "card_details" for card details
 //	            the provider could not use, or NOT_APPROVED, for the page to say plainly; "" while nothing is declined
-//	waiting     a payment the bank wants approved, for the page to open the bank's window over itself; null otherwise
+//	waiting     a payment the bank wants approved, for the page to open the stand-in's bank window over itself; null
+//	            otherwise, and always under Stripe, whose Stripe.js opens the bank's own window here
 //	processing  the provider is still working on the payment, which the page says, as nothing more is needed
-//	problem     anything else that went wrong, in the server's words
+//	problem     anything else that went wrong, in the server's words, or that Stripe.js could not be loaded
 //
 // Each try starts by forgetting what came of the last.
 export function usePayOnline<T extends Tried>(hooks: PayOnlineHooks<T>, calls: PayCalls<T>) {
@@ -77,21 +88,79 @@ export function usePayOnline<T extends Tried>(hooks: PayOnlineHooks<T>, calls: P
     }
   }
 
+  // approval is what a payment the bank wants approved waits with, null for any other answer.
+  function approval(e: unknown): Waiting | null {
+    return isRefusal(e, "payment_requires_action")
+      ? { secret: text(e.details.client_secret), reference: text(e.details.reference) }
+      : null;
+  }
+
+  // bankWindow opens the bank's window under Stripe (handleNextAction), over the page, and settles once it has been
+  // answered, approved or not: the server is asked after the payment, and says what came of it in its own words, so
+  // Stripe's answer here is not read. A window Stripe cannot open (the payment no longer waits) is asked after the same
+  // way. It is false when Stripe.js could not be loaded, which the page says.
+  async function bankWindow(key: string, secret: string): Promise<boolean> {
+    const stripe = await stripeFor(key);
+    if (!stripe) {
+      problem.value = t("stripeCard.unreachable");
+      return false;
+    }
+    try {
+      await stripe.handleNextAction({ clientSecret: secret });
+    } catch {
+      // Asked after all the same.
+    }
+    return true;
+  }
+
+  // run asks, and while the answer is a payment the bank wants approved under Stripe, opens the bank's window and asks
+  // after the payment again, up to MOST_APPROVALS windows.
   async function run(ask: () => Promise<T>): Promise<void> {
     busy.value = true;
     try {
-      await settled(await ask());
-    } catch (e) {
-      await refused(e);
+      for (let windows = 0; ; windows++) {
+        try {
+          await settled(await ask());
+          return;
+        } catch (e) {
+          const w = approval(e);
+          const key = calls.stripeKey();
+          if (!w || !key) {
+            await refused(e);
+            return;
+          }
+          if (windows >= MOST_APPROVALS) {
+            declined.value = NOT_APPROVED;
+            return;
+          }
+          if (!(await bankWindow(key, w.secret))) {
+            return;
+          }
+          ask = () => calls.askAfter(w.reference);
+        }
+      }
     } finally {
       busy.value = false;
     }
   }
 
-  // pay pays what is chosen, by the card the field gave.
-  function pay(choice: PayChoice): Promise<void> {
+  // pay pays what choose says is chosen, with the token the card field made of the card; choose answers null when the
+  // field could not make one, and has said why. Pay waits while the field checks the card, as it does while paying.
+  async function pay(choose: () => Promise<PayChoice | null>): Promise<void> {
     forget();
-    return run(() => calls.pay(choice));
+    busy.value = true;
+    let choice: PayChoice | null = null;
+    try {
+      choice = await choose();
+    } catch {
+      problem.value = t("stripeCard.unchecked");
+    }
+    if (!choice) {
+      busy.value = false;
+      return;
+    }
+    const chosen = choice;
+    await run(() => calls.pay(chosen));
   }
 
   // returned asks after a payment the customer is back from approving on their bank's own page.
