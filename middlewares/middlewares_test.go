@@ -249,7 +249,7 @@ func TestRequestIDRejectsUnusableInboundValues(t *testing.T) {
 func TestSecurityHeadersHSTSIsOptIn(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
 		r := gin.New()
-		r.Use(middlewares.SecurityHeaders(enabled))
+		r.Use(middlewares.SecurityHeaders(enabled, middlewares.Pages{}))
 		r.GET("/x", func(c *gin.Context) { c.Status(http.StatusOK) })
 
 		w := httptest.NewRecorder()
@@ -267,7 +267,7 @@ func TestSecurityHeadersHSTSIsOptIn(t *testing.T) {
 
 func TestSecurityHeadersCSP(t *testing.T) {
 	r := gin.New()
-	r.Use(middlewares.SecurityHeaders(false))
+	r.Use(middlewares.SecurityHeaders(false, middlewares.Pages{}))
 	r.GET("/x", func(c *gin.Context) { c.Status(http.StatusOK) })
 
 	w := httptest.NewRecorder()
@@ -292,7 +292,7 @@ func TestSecurityHeadersCSP(t *testing.T) {
 func TestSecurityHeadersAllowTheGivenScriptHashes(t *testing.T) {
 	hashes := []string{"'sha256-AAAA'", "'sha256-BBBB'"}
 	r := gin.New()
-	r.Use(middlewares.SecurityHeaders(false, hashes...))
+	r.Use(middlewares.SecurityHeaders(false, middlewares.Pages{}, hashes...))
 	r.GET("/x", func(c *gin.Context) { c.Status(http.StatusOK) })
 
 	w := httptest.NewRecorder()
@@ -306,5 +306,73 @@ func TestSecurityHeadersAllowTheGivenScriptHashes(t *testing.T) {
 	}
 	if want := "script-src 'self' 'sha256-AAAA' 'sha256-BBBB'"; script != want {
 		t.Fatalf("script-src = %q, want %q", script, want)
+	}
+}
+
+// directives reads a Content-Security-Policy into its directives, by name.
+func directives(csp string) map[string]string {
+	out := map[string]string{}
+	for _, d := range strings.Split(csp, "; ") {
+		name, _, _ := strings.Cut(d, " ")
+		out[name] = d
+	}
+	return out
+}
+
+// The site's pages may use what they are given beyond this origin (Stripe's
+// card field), each after the page's own and its scripts' hashes; admin's
+// pages, at their address and under it, may use nothing beyond it.
+func TestSecurityHeadersGiveTheSitesPagesTheirSources(t *testing.T) {
+	stripe := middlewares.Sources{
+		Script:  []string{"https://js.stripe.com", "https://*.js.stripe.com"},
+		Frame:   []string{"https://js.stripe.com", "https://hooks.stripe.com"},
+		Connect: []string{"https://api.stripe.com"},
+	}
+	site := map[string]string{
+		"script-src":  "script-src 'self' 'sha256-AAAA' https://js.stripe.com https://*.js.stripe.com",
+		"frame-src":   "frame-src 'self' https://js.stripe.com https://hooks.stripe.com",
+		"connect-src": "connect-src 'self' https://api.stripe.com",
+	}
+	own := map[string]string{
+		"script-src":  "script-src 'self' 'sha256-AAAA'",
+		"frame-src":   "",
+		"connect-src": "connect-src 'self'",
+	}
+	for _, tc := range []struct {
+		name  string
+		pages middlewares.Pages
+		path  string
+		want  map[string]string
+	}{
+		{"the portal's Pay page", middlewares.Pages{Admin: "/admin", Site: stripe}, "/pay", site},
+		{"an invoice's link", middlewares.Pages{Admin: "/admin", Site: stripe}, "/i/abc", site},
+		{"admin's address", middlewares.Pages{Admin: "/admin", Site: stripe}, "/admin", own},
+		{"an admin page", middlewares.Pages{Admin: "/admin", Site: stripe}, "/admin/payments/PAY-1", own},
+		{"an address only starting as admin's", middlewares.Pages{Admin: "/admin", Site: stripe}, "/administrators", site},
+		{"with no admin address, every page", middlewares.Pages{Site: stripe}, "/admin/x", site},
+		{"with nothing beyond this origin", middlewares.Pages{Admin: "/admin"}, "/pay", own},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := gin.New()
+			r.Use(middlewares.SecurityHeaders(false, tc.pages, "'sha256-AAAA'"))
+			r.NoRoute(func(c *gin.Context) { c.Status(http.StatusOK) })
+
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, tc.path, nil))
+
+			got := directives(w.Header().Get("Content-Security-Policy"))
+			for name, want := range tc.want {
+				if got[name] != want {
+					t.Errorf("%s = %q, want %q", name, got[name], want)
+				}
+			}
+			// What stays the same whatever a page may use.
+			for _, d := range []string{"default-src 'self'", "frame-ancestors 'none'", "object-src 'none'"} {
+				name, _, _ := strings.Cut(d, " ")
+				if got[name] != d {
+					t.Errorf("%s = %q, want %q", name, got[name], d)
+				}
+			}
+		})
 	}
 }

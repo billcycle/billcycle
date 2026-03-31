@@ -19,12 +19,36 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// Sources are origins beyond this one that a page may load scripts from, draw
+// frames from, and send requests to.
+type Sources struct {
+	Script  []string
+	Frame   []string
+	Connect []string
+}
+
+// Pages say what the server's pages may use beyond this origin, by where they
+// are. The site's pages draw Stripe's card field while Stripe takes the
+// payments: the portal's Pay page and the page an invoice's link opens, and
+// every page of the site with them, as the site is one application that moves
+// from page to page without loading another. Admin's pages take no card, and
+// are allowed nothing beyond this origin whatever the site's are, so a script
+// injected into one cannot send what staff see to Stripe's API either.
+type Pages struct {
+	// Admin is where admin's pages are: that address and every one under it.
+	// Empty, every page is the site's.
+	Admin string
+	// Site is what the site's pages, at every other address, may use.
+	Site Sources
+}
+
 // SecurityHeaders sets the response headers that constrain what a browser will
 // do with this origin.
 //
 // The server hosts its own single-page application, so the policy can be strict
-// in a way a general-purpose API's cannot: everything is same-origin, and there
-// is no third-party script to make room for.
+// in a way a general-purpose API's cannot: everything is same-origin, but for
+// what pages says the site's pages may use, which is Stripe's and nobody
+// else's.
 //
 // scriptHashes are the CSP hashes of the pages' inline scripts (api/ui works
 // them out from the built pages at startup). Each page has one, which sets the
@@ -32,27 +56,15 @@ import (
 // see a white flash on every load. Allowing exactly that script, by its hash,
 // is what lets script-src leave out 'unsafe-inline', so a script somebody
 // manages to inject into a page does not run.
-func SecurityHeaders(hstsEnabled bool, scriptHashes ...string) gin.HandlerFunc {
-	// style-src keeps 'unsafe-inline': Bootstrap and Vue set styles on
-	// elements as the page runs, and a style cannot run code.
-	//
-	// connect-src 'self' is the control that matters most after script-src:
-	// it stops a script that does run from sending anything it can read on the
-	// page (an invoice, a customer's address, a sign-in link) to another origin.
-	csp := strings.Join([]string{
-		"default-src 'self'",
-		"base-uri 'self'",
-		strings.Join(append([]string{"script-src", "'self'"}, scriptHashes...), " "),
-		"style-src 'self' 'unsafe-inline'",
-		"img-src 'self' data:",
-		"font-src 'self' data:",
-		"connect-src 'self'",
-		"form-action 'self'",
-		"frame-ancestors 'none'",
-		"object-src 'none'",
-	}, "; ")
+func SecurityHeaders(hstsEnabled bool, pages Pages, scriptHashes ...string) gin.HandlerFunc {
+	admin := policy(Sources{}, scriptHashes)
+	site := policy(pages.Site, scriptHashes)
 
 	return func(c *gin.Context) {
+		csp := site
+		if p := c.Request.URL.Path; pages.Admin != "" && (p == pages.Admin || strings.HasPrefix(p, pages.Admin+"/")) {
+			csp = admin
+		}
 		h := c.Writer.Header()
 		h.Set("Content-Security-Policy", csp)
 		h.Set("X-Content-Type-Options", "nosniff")
@@ -71,4 +83,43 @@ func SecurityHeaders(hstsEnabled bool, scriptHashes ...string) gin.HandlerFunc {
 
 		c.Next()
 	}
+}
+
+// policy is the Content-Security-Policy of a page that may use from beyond
+// this origin what from says, and run the inline scripts whose hashes are
+// scriptHashes.
+func policy(from Sources, scriptHashes []string) string {
+	// style-src keeps 'unsafe-inline': Bootstrap and Vue set styles on
+	// elements as the page runs, and a style cannot run code. Stripe's card
+	// field needs nothing more: it draws itself in frames of Stripe's.
+	//
+	// connect-src is the control that matters most after script-src: it stops
+	// a script that does run from sending anything it can read on the page (an
+	// invoice, a customer's address, a sign-in link) to another origin.
+	//
+	// frame-src is written only when frames are drawn from elsewhere: until
+	// then default-src 'self' says the same.
+	directives := []string{
+		"default-src 'self'",
+		"base-uri 'self'",
+		directive("script-src", scriptHashes, from.Script),
+		"style-src 'self' 'unsafe-inline'",
+		"img-src 'self' data:",
+		"font-src 'self' data:",
+		directive("connect-src", nil, from.Connect),
+	}
+	if len(from.Frame) > 0 {
+		directives = append(directives, directive("frame-src", nil, from.Frame))
+	}
+	return strings.Join(append(directives,
+		"form-action 'self'",
+		"frame-ancestors 'none'",
+		"object-src 'none'",
+	), "; ")
+}
+
+// directive is name allowing this origin, then the hashes, then the origins.
+func directive(name string, hashes, origins []string) string {
+	words := append([]string{name, "'self'"}, hashes...)
+	return strings.Join(append(words, origins...), " ")
 }

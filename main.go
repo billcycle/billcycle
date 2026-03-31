@@ -60,6 +60,7 @@ import (
 	"github.com/billcycle/billcycle/services/payments/connect"
 	"github.com/billcycle/billcycle/services/payments/devpay"
 	"github.com/billcycle/billcycle/services/payments/provider"
+	"github.com/billcycle/billcycle/services/payments/stripe"
 	"github.com/billcycle/billcycle/services/portal"
 	"github.com/billcycle/billcycle/services/products"
 	"github.com/billcycle/billcycle/services/ratelimit"
@@ -546,7 +547,7 @@ func newEngine(cfg config.Config, log *slog.Logger, reg *metrics.Registry) *gin.
 		middlewares.RequestID(log),
 		reg.Middleware(),
 		middlewares.Recovery(),
-		middlewares.SecurityHeaders(cfg.Server.HSTSEnabled, ui.ScriptHashes()...),
+		middlewares.SecurityHeaders(cfg.Server.HSTSEnabled, pages(cfg), ui.ScriptHashes()...),
 		middlewares.SkipPaths(middlewares.RequestLogger(), "/health", "/metrics"),
 	)
 
@@ -571,6 +572,27 @@ func newEngine(cfg config.Config, log *slog.Logger, reg *metrics.Registry) *gin.
 	}
 
 	return r
+}
+
+// pages says what the pages may use beyond this origin: the site's, Stripe's
+// script, frames and API while Stripe takes the payments, for the card field
+// the portal and an invoice's link draw; nothing under the development
+// stand-in, whose card field is the page's own. Admin's take no card.
+//
+// The provider is set for the server's life (BILLING_PROVIDER), so the policy
+// is too. Stripe's origins are allowed before its keys are saved, as the
+// settings put the keys in force without a restart, and a page that cannot
+// take a card yet loads nothing of Stripe's.
+func pages(cfg config.Config) middlewares.Pages {
+	p := middlewares.Pages{Admin: ui.AdminPath}
+	if cfg.App.BillingProvider == config.ProviderStripe {
+		p.Site = middlewares.Sources{
+			Script:  stripe.ScriptSources,
+			Frame:   stripe.FrameSources,
+			Connect: stripe.ConnectSources,
+		}
+	}
+	return p
 }
 
 func newServer(cfg config.Config, h http.Handler) *http.Server {
