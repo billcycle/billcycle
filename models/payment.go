@@ -21,13 +21,17 @@ import (
 // The states of a payment. A payment recorded by staff has succeeded when it
 // is recorded. Refunded and part refunded are a payment some or all of which
 // went back. Pending, failed and disputed come with paying online: a bank
-// payment clears in a few days, and a card can be declined or disputed.
+// payment clears in a few days, and a card can be declined or disputed. A
+// disputed payment is one the card holder's bank is asking for back, which
+// the business answers at the payment provider: until the bank decides, the
+// money stays where it went.
 const (
 	PaymentPending      = "pending"
 	PaymentSucceeded    = "succeeded"
 	PaymentFailed       = "failed"
 	PaymentRefunded     = "refunded"
 	PaymentPartRefunded = "part_refunded"
+	PaymentDisputed     = "disputed"
 )
 
 // The ways a payment comes. Staff record a check, a bank transfer, cash or
@@ -88,7 +92,7 @@ type Payment struct {
 	// payment's page shows with Copy. Both are empty for a payment staff
 	// recorded.
 	Provider        string `gorm:"column:provider;size:16;not null;default:''"`
-	ProviderPayment string `gorm:"column:provider_payment;size:255;not null;default:''"`
+	ProviderPayment string `gorm:"column:provider_payment;size:255;not null;default:'';index:idx_payments_provider_payment"`
 	// CardBrand, BankName and Last4 say what a payment online was paid
 	// with, as its page and receipt name it ("Charged to Visa ••4242",
 	// "Coming from Ledyard Bank ••3307"): the card's brand as the provider
@@ -184,7 +188,7 @@ type PaymentTry struct {
 	// Provider is the payment provider the try was made with, by its name,
 	// and ProviderPayment the provider's ID for it, once it has answered.
 	Provider        string `gorm:"column:provider;size:16;not null"`
-	ProviderPayment string `gorm:"column:provider_payment;size:255;not null;default:''"`
+	ProviderPayment string `gorm:"column:provider_payment;size:255;not null;default:'';index:idx_payment_tries_provider_payment"`
 	// FailureCode and FailureMessage are what the provider said of a
 	// decline: its code, and its words.
 	FailureCode    string `gorm:"column:failure_code;size:64;not null;default:''"`

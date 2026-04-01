@@ -503,8 +503,8 @@ func TestRefundingWhatNoInvoiceTook(t *testing.T) {
 }
 
 // What can still go back of a payment is what it paid and its fee, less what
-// went back already, and nothing of one still clearing, one that failed, or
-// one all of which went back.
+// went back already, and nothing of one still clearing, one that failed, one
+// all of which went back, or one disputed.
 func TestWhatCanStillGoBack(t *testing.T) {
 	tests := []struct {
 		status    string
@@ -514,6 +514,7 @@ func TestWhatCanStillGoBack(t *testing.T) {
 		{models.PaymentPending, 0, 0},
 		{models.PaymentFailed, 0, 0},
 		{models.PaymentRefunded, 0, 0},
+		{models.PaymentDisputed, 0, 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.status, func(t *testing.T) {

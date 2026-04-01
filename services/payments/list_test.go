@@ -201,20 +201,26 @@ func TestFigures(t *testing.T) {
 
 // The money received is every payment that came in between two days, both
 // included, the earliest first, in its own currency, leaving out a failed try
-// and anything outside the days.
+// and anything outside the days. A disputed payment came in, and counts until
+// the card's bank decides.
 func TestReceived(t *testing.T) {
 	w := ledger(t)
 	failed := models.Payment{
 		Number: "PAY-2026-0099", CustomerID: 1, Status: models.PaymentFailed, Method: "card", Amount: 99900,
 		Currency: "USD", ReceivedOn: "2026-12-02", CreatedAt: now, UpdatedAt: now,
 	}
-	if err := w.db.Create(&failed).Error; err != nil {
+	disputed := models.Payment{
+		Number: "PAY-2026-0098", CustomerID: 1, Status: models.PaymentDisputed, Method: "card", Amount: 22000,
+		Currency: "USD", ReceivedOn: "2026-12-03", CreatedAt: now, UpdatedAt: now,
+	}
+	if err := w.db.Create([]*models.Payment{&failed, &disputed}).Error; err != nil {
 		t.Fatal(err)
 	}
 	got, err := w.svc.Received(t.Context(), "2026-11-20", "2026-12-06")
 	want := []payments.Received{
 		{ReceivedOn: "2026-11-20", Currency: "USD", Amount: 145000},
 		{ReceivedOn: "2026-12-01", Currency: "EUR", Amount: 33300},
+		{ReceivedOn: "2026-12-03", Currency: "USD", Amount: 22000},
 		{ReceivedOn: "2026-12-06", Currency: "USD", Amount: 147500},
 	}
 	if err != nil || !slices.Equal(got, want) {

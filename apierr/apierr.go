@@ -72,6 +72,11 @@ const (
 	CodePaymentFailed         Code = "payment_failed"
 	CodePaymentRequiresAction Code = "payment_requires_action"
 	CodeCardDetails           Code = "card_details"
+
+	// Taking in a payment provider's events, which the provider's own
+	// dashboard shows beside each delivery, for whoever set its webhook up.
+	CodeInvalidSignature Code = "invalid_signature"
+	CodeTooLarge         Code = "too_large"
 )
 
 // Error is an API-level failure: something a client can be told about.
@@ -169,6 +174,21 @@ func InUse(format string, args ...any) *Error {
 // changed instead, rather than show a collision nobody can resolve from it.
 func Pinned(format string, args ...any) *Error {
 	return &Error{Code: CodePinned, Status: http.StatusConflict, Message: fmt.Sprintf(format, args...)}
+}
+
+// InvalidSignature is a request that does not carry the signature of whom
+// it says it is from: a payment provider's event whose signature does not
+// check out with the secret this server has for the provider.
+//
+// Separate from BadRequest so that whoever sets the provider's webhook up
+// can tell a secret that does not match from an event that did not parse.
+func InvalidSignature(format string, args ...any) *Error {
+	return &Error{Code: CodeInvalidSignature, Status: http.StatusBadRequest, Message: fmt.Sprintf(format, args...)}
+}
+
+// TooLarge is a request whose body is larger than the endpoint takes.
+func TooLarge(format string, args ...any) *Error {
+	return &Error{Code: CodeTooLarge, Status: http.StatusRequestEntityTooLarge, Message: fmt.Sprintf(format, args...)}
 }
 
 // RateLimited means the caller should slow down.

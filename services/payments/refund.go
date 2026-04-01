@@ -331,7 +331,9 @@ func (s *Service) refund(in RefundInput) (models.Refund, error) {
 }
 
 // canGoBack refuses a payment none of whose money can go back: one still
-// clearing, one that failed, and one all of which went back already.
+// clearing, one that failed, one all of which went back already, and one the
+// card holder's bank has disputed, which the payment provider refuses to give
+// back while the bank decides: the dispute is answered there.
 func canGoBack(p models.Payment) error {
 	switch p.Status {
 	case models.PaymentPending:
@@ -340,6 +342,9 @@ func canGoBack(p models.Payment) error {
 		return apierr.Conflict("%s failed, so no money came in to give back.", p.Number)
 	case models.PaymentRefunded:
 		return apierr.Conflict("%s has been refunded in full already.", p.Number)
+	case models.PaymentDisputed:
+		return apierr.Conflict("%s is disputed: answer the dispute at the payment provider, which holds the money "+
+			"until the card's bank decides.", p.Number)
 	}
 	return nil
 }

@@ -18,8 +18,8 @@ export type Method = (typeof methods)[number];
 export type OnlineMethod = "card" | "bank_account";
 
 // PaymentStatus is where a payment stands (models.Payment*): one recorded by hand has succeeded; the rest come with
-// payments through a provider and refunds.
-export type PaymentStatus = "pending" | "succeeded" | "failed" | "refunded" | "part_refunded";
+// payments through a provider and refunds, and disputed with the card holder's bank asking for the money back.
+export type PaymentStatus = "pending" | "succeeded" | "failed" | "refunded" | "part_refunded" | "disputed";
 
 // Listed is a payment as the list shows it (listedResponse): its number, its receipt's, which shares it, and its status,
 // who it came from, the day it came in (the business's, as 2026-12-31), how it came and what staff wrote with it, who

@@ -135,9 +135,12 @@ type givenBack struct {
 }
 
 // paidIn are the states of a payment whose money came in, which lowers what
-// the customer owes: one that succeeded, and one some or all of which went
-// back since, which a refund's own line raises again.
-var paidIn = []string{models.PaymentSucceeded, models.PaymentPartRefunded, models.PaymentRefunded}
+// the customer owes: one that succeeded, one some or all of which went back
+// since, which a refund's own line raises again, and one the card holder's
+// bank has disputed, which stays paid until the bank decides.
+var paidIn = []string{
+	models.PaymentSucceeded, models.PaymentPartRefunded, models.PaymentRefunded, models.PaymentDisputed,
+}
 
 // rank is where a line goes among a day's: the invoices, then the payments,
 // then the refunds.

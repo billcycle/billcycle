@@ -1970,6 +1970,7 @@ export const en = {
       failed: "Failed",
       refunded: "Refunded",
       part_refunded: "Part refunded",
+      disputed: "Disputed",
     },
     // How a payment came, by the method the API gives: as recording offers it, or paid online.
     methods: {
