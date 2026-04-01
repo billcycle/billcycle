@@ -326,13 +326,12 @@ describe("a new invoice", () => {
 
   it("says when the customer could not be read, under the field, until another is chosen", async () => {
     await open("/invoices/new", {
-      "GET /admin/customers/kestrel-law": () =>
-        json({ error: "The database is not answering.", code: "internal_error" }, 500),
+      "GET /admin/customers/kestrel-law": () => json({ error: "internal error", code: "internal_error" }, 500),
     });
     await field("Customer").setValue("kestrel-law");
     await settle();
     expect(field("Customer").classes()).toContain("is-invalid");
-    expect(feedback("Customer").text()).toBe("The database is not answering.");
+    expect(feedback("Customer").text()).toBe("Something went wrong on the server. Try again in a moment.");
     expect(chips()).toEqual([]);
     await field("Customer").setValue("harbor-pine-dental");
     await settle();
@@ -989,13 +988,13 @@ describe("a draft", () => {
       "/invoices/drafts/4?view=preview",
       {
         [WORK]: draftWorked,
-        [`GET ${DRAFT}/email`]: () => json({ error: "The database is not answering.", code: "internal_error" }, 500),
+        [`GET ${DRAFT}/email`]: () => json({ error: "internal error", code: "internal_error" }, 500),
       },
       sender,
     );
     const cards = wrapper!.findAll(".col-xl-4 .card");
     expect(cards).toHaveLength(1);
-    expect(cards[0]!.get(".alert-danger").text()).toBe("The database is not answering.");
+    expect(cards[0]!.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
   });
 
   it("asks for the email again each time the draft is kept, and keeps only the latest", async () => {
@@ -1207,16 +1206,15 @@ describe("a draft", () => {
 
   it("says when it could not be read, and when the editor's choices could not", async () => {
     await open("/invoices/drafts/4", {
-      [`GET ${DRAFT}`]: () => json({ error: "The database is not answering.", code: "internal_error" }, 500),
+      [`GET ${DRAFT}`]: () => json({ error: "internal error", code: "internal_error" }, 500),
     });
-    expect(wrapper!.get(".alert-danger").text()).toBe("The database is not answering.");
+    expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
     expect(wrapper!.find("form").exists()).toBe(false);
     wrapper!.unmount();
     await open("/invoices/new", {
-      "GET /admin/invoices/choices": () =>
-        json({ error: "The database is not answering.", code: "internal_error" }, 500),
+      "GET /admin/invoices/choices": () => json({ error: "internal error", code: "internal_error" }, 500),
     });
-    expect(wrapper!.get(".alert-danger").text()).toBe("The database is not answering.");
+    expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
     expect(wrapper!.find("form").exists()).toBe(false);
     expect(saveButton().attributes("disabled")).toBeDefined();
   });

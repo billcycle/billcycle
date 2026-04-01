@@ -337,7 +337,7 @@ describe("an invoice in the portal", () => {
 
   it("says what went wrong when the invoice cannot be read", async () => {
     await open({
-      [`GET ${INVOICE}`]: () => json({ error: "Something went wrong on the server.", code: "internal" }, 500),
+      [`GET ${INVOICE}`]: () => json({ error: "Something went wrong on the server.", code: "unavailable" }, 503),
     });
     expect(wrapper!.get('[role="alert"]').text()).toBe("Something went wrong on the server.");
     expect(wrapper!.find("h1").exists()).toBe(false);

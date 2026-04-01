@@ -265,6 +265,30 @@ func TestSecurityHeadersHSTSIsOptIn(t *testing.T) {
 	}
 }
 
+// The headers every response carries, whatever the page.
+func TestSecurityHeadersFixed(t *testing.T) {
+	r := gin.New()
+	r.Use(middlewares.SecurityHeaders(false, middlewares.Pages{}))
+	r.GET("/x", func(c *gin.Context) { c.Status(http.StatusOK) })
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/x", nil))
+
+	for _, tc := range []struct{ name, want string }{
+		{"X-Content-Type-Options", "nosniff"},
+		{"X-Frame-Options", "DENY"},
+		{"Referrer-Policy", "no-referrer"},
+		{"Permissions-Policy", "camera=(), microphone=(), geolocation=()"},
+		{"Cross-Origin-Opener-Policy", "same-origin"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := w.Header().Get(tc.name); got != tc.want {
+				t.Errorf("%s = %q, want %q", tc.name, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestSecurityHeadersCSP(t *testing.T) {
 	r := gin.New()
 	r.Use(middlewares.SecurityHeaders(false, middlewares.Pages{}))

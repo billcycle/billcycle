@@ -235,9 +235,9 @@ describe("Emails", () => {
 
   it("says when the page cannot be read, and reads it again on asking", async () => {
     const { w } = await open(onlyOffice, {
-      "GET /portal/emails": () => json({ error: "Something went wrong on our side.", code: "internal_error" }, 500),
+      "GET /portal/emails": () => json({ error: "internal error", code: "internal_error" }, 500),
     });
-    expect(w.get(".alert-danger").text()).toContain("Something went wrong on our side.");
+    expect(w.get(".alert-danger").text()).toContain("Something went wrong on the server. Try again in a moment.");
     expect(w.find(".card").exists()).toBe(false);
     answer(fetchMock, { "GET /portal/emails": onlyOffice });
     await w.get(".alert-danger button").trigger("click");

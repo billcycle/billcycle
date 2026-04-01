@@ -500,11 +500,13 @@ describe("recording a payment", () => {
 
     answer(fetchMock, {
       ...base,
-      [RECORD]: () => json({ error: "The database is not answering.", code: "internal_error" }, 500),
+      [RECORD]: () => json({ error: "internal error", code: "internal_error" }, 500),
     });
     await submit();
     expect(card("Open invoices").find('[role="alert"]').exists()).toBe(false);
-    expect(card("Summary").get('[role="alert"]').text()).toBe("The database is not answering.");
+    expect(card("Summary").get('[role="alert"]').text()).toBe(
+      "Something went wrong on the server. Try again in a moment.",
+    );
 
     answer(fetchMock, {
       ...base,
@@ -564,10 +566,12 @@ describe("recording a payment", () => {
 
   it("says when a customer's open invoices could not be read, and reads them again when they are chosen again", async () => {
     await open("/payments/new", {
-      [OPEN]: () => json({ error: "The database is not answering.", code: "internal_error" }, 500),
+      [OPEN]: () => json({ error: "internal error", code: "internal_error" }, 500),
     });
     await choose("osprey-charter");
-    expect(card("Open invoices").get(".alert-danger").text()).toBe("The database is not answering.");
+    expect(card("Open invoices").get(".alert-danger").text()).toBe(
+      "Something went wrong on the server. Try again in a moment.",
+    );
     expect(card("Open invoices").find("table").exists()).toBe(false);
     answer(fetchMock, base);
     await choose("");
@@ -612,7 +616,7 @@ describe("recording a payment", () => {
     await customer().setValue("osprey-charter");
     await choose("kestrel-law");
     expect(boxes()).toHaveLength(2);
-    osprey.give(json({ error: "The database is not answering.", code: "internal_error" }, 500));
+    osprey.give(json({ error: "internal error", code: "internal_error" }, 500));
     await flushPromises();
     expect(card("Open invoices").find(".alert-danger").exists()).toBe(false);
     expect(boxes()).toHaveLength(2);
@@ -620,9 +624,9 @@ describe("recording a payment", () => {
 
   it("says when what it offers could not be read, and offers no form", async () => {
     await open("/payments/new?customer=osprey-charter", {
-      [CHOICES]: () => json({ error: "The database is not answering.", code: "internal_error" }, 500),
+      [CHOICES]: () => json({ error: "internal error", code: "internal_error" }, 500),
     });
-    expect(wrapper!.get(".alert-danger").text()).toBe("The database is not answering.");
+    expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
     expect(wrapper!.find("form").exists()).toBe(false);
     expect(asked(fetchMock)).toEqual([CHOICES]);
   });

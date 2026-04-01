@@ -65,6 +65,10 @@ export function refusedField(e: unknown): string {
 
 // refusal is the ApiError for a refused request. It is exported for a request made without call(), such as an upload
 // that reports its progress.
+//
+// A failure of the server's own (code internal_error, apierr.CodeInternal) is said in the interface's words: the server
+// keeps what went wrong to its log, found by the request's ID, and says only "internal error", which tells a person
+// nothing they can act on.
 export function refusal(path: string, status: number, statusText: string, data: Refused): ApiError {
   if (status === 401 && data.code === "unauthorized") {
     for (const listener of [...unauthorizedListeners]) {
@@ -73,7 +77,7 @@ export function refusal(path: string, status: number, statusText: string, data: 
   }
   return new ApiError(
     status,
-    data.error || `${status} ${statusText}`.trim(),
+    data.code === "internal_error" ? t("errors.internal") : data.error || `${status} ${statusText}`.trim(),
     data.code ?? "",
     data.details ?? {},
     data.request_id ?? "",

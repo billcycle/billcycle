@@ -242,7 +242,7 @@ describe("the customers' sign-in", () => {
 
   it("says what the server said of anything else", async () => {
     answer(fetchMock, {
-      "POST /portal/sessions": () => json({ error: "Something went wrong.", code: "internal_error" }, 500),
+      "POST /portal/sessions": () => json({ error: "internal error", code: "internal_error" }, 500),
     });
     const { wrapper } = await open();
     await wrapper
@@ -253,7 +253,7 @@ describe("the customers' sign-in", () => {
     await wrapper.get('input[type="password"]').setValue("harbor-pine-front-desk");
     await wrapper.get("form").trigger("submit");
     await flushPromises();
-    expect(wrapper.get('[role="alert"]').text()).toBe("Something went wrong.");
+    expect(wrapper.get('[role="alert"]').text()).toBe("Something went wrong on the server. Try again in a moment.");
   });
 
   it("says a link has expired, with the address it went to filled in, for a new one in one click", async () => {

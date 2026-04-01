@@ -207,9 +207,9 @@ describe("Payments", () => {
 
   it("says when the payments cannot be read, and reads them again on asking", async () => {
     const w = await open(harbor, {
-      "GET /portal/payments": () => json({ error: "Something went wrong on our side.", code: "internal_error" }, 500),
+      "GET /portal/payments": () => json({ error: "internal error", code: "internal_error" }, 500),
     });
-    expect(w.get(".alert-danger").text()).toContain("Something went wrong on our side.");
+    expect(w.get(".alert-danger").text()).toContain("Something went wrong on the server. Try again in a moment.");
     expect(w.find(".card").exists()).toBe(false);
     answer(fetchMock, { "GET /portal/payments": harbor });
     await w.get(".alert-danger button").trigger("click");

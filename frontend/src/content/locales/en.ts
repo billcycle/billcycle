@@ -27,6 +27,7 @@ export const en = {
   },
   errors: {
     unreachable: "Couldn't reach the server. Check your connection and try again.",
+    internal: "Something went wrong on the server. Try again in a moment.",
     unexpected: "Something went wrong on this page.",
     reloadMayHelp: "Reloading the page may help.",
   },

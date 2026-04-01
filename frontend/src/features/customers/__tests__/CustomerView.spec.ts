@@ -161,9 +161,11 @@ describe("a customer's page", () => {
     expect(wide.find("h2").exists()).toBe(false);
     wrapper!.unmount();
     await open("/customers/harbor-pine-dental", admin, {
-      [`GET ${HARBOR}/account`]: () => json({ error: "The database is not answering.", code: "internal_error" }, 500),
+      [`GET ${HARBOR}/account`]: () => json({ error: "internal error", code: "internal_error" }, 500),
     });
-    expect(wrapper!.get(".col-xl-8 .alert-danger").text()).toBe("The database is not answering.");
+    expect(wrapper!.get(".col-xl-8 .alert-danger").text()).toBe(
+      "Something went wrong on the server. Try again in a moment.",
+    );
     expect(wrapper!.find(".bc-figure").exists()).toBe(false);
   });
 
@@ -255,15 +257,16 @@ describe("a customer's page", () => {
 
   it("says when the customer could not be read, and when what happened could not", async () => {
     await open("/customers/harbor-pine-dental", admin, {
-      [`GET ${HARBOR}/activity?limit=20`]: () =>
-        json({ error: "The database is not answering.", code: "internal_error" }, 500),
+      [`GET ${HARBOR}/activity?limit=20`]: () => json({ error: "internal error", code: "internal_error" }, 500),
     });
-    expect(wrapper!.find(".col-xl-4 .alert-danger").text()).toBe("The database is not answering.");
+    expect(wrapper!.find(".col-xl-4 .alert-danger").text()).toBe(
+      "Something went wrong on the server. Try again in a moment.",
+    );
     wrapper!.unmount();
     await open("/customers/harbor-pine-dental", admin, {
-      [`GET ${HARBOR}`]: () => json({ error: "The database is not answering.", code: "internal_error" }, 500),
+      [`GET ${HARBOR}`]: () => json({ error: "internal error", code: "internal_error" }, 500),
     });
-    expect(wrapper!.find(".alert-danger").text()).toBe("The database is not answering.");
+    expect(wrapper!.find(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
     expect(wrapper!.find("h1").exists()).toBe(false);
   });
 
@@ -279,10 +282,11 @@ describe("a customer's page", () => {
 
   it("says when what happened could not be read on the Notes tab", async () => {
     await open("/customers/harbor-pine-dental/notes", admin, {
-      [`GET ${HARBOR}/activity?limit=20`]: () =>
-        json({ error: "The database is not answering.", code: "internal_error" }, 500),
+      [`GET ${HARBOR}/activity?limit=20`]: () => json({ error: "internal error", code: "internal_error" }, 500),
     });
-    expect(wrapper!.find(".col-xl-6 + .col-xl-6 .alert-danger").text()).toBe("The database is not answering.");
+    expect(wrapper!.find(".col-xl-6 + .col-xl-6 .alert-danger").text()).toBe(
+      "Something went wrong on the server. Try again in a moment.",
+    );
   });
 
   it("reads another customer when the address names them, without reading again for a tab", async () => {
@@ -482,9 +486,9 @@ describe("a customer's page", () => {
 
   it("says when their invoices could not be read", async () => {
     await open("/customers/harbor-pine-dental/invoices", admin, {
-      [`GET ${INVOICES}`]: () => json({ error: "The database is not answering.", code: "internal_error" }, 500),
+      [`GET ${INVOICES}`]: () => json({ error: "internal error", code: "internal_error" }, 500),
     });
-    expect(wrapper!.get(".alert-danger").text()).toBe("The database is not answering.");
+    expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
     expect(wrapper!.find(".card").exists()).toBe(false);
   });
 });
@@ -569,7 +573,7 @@ describe("a customer's payments", () => {
     ).toEqual(["Open invoices"]);
     wrapper!.unmount();
     await open("/customers/harbor-pine-dental", admin, {
-      [`GET ${LATEST}`]: () => json({ error: "The database did not answer.", code: "internal" }, 500),
+      [`GET ${LATEST}`]: () => json({ error: "The database did not answer.", code: "unavailable" }, 503),
     });
     expect(wrapper!.get(".col-xl-8 .alert-danger").text()).toBe("The database did not answer.");
   });
@@ -644,7 +648,7 @@ describe("a customer's payments", () => {
     );
     wrapper!.unmount();
     await open("/customers/harbor-pine-dental/payments", admin, {
-      [`GET ${PAYMENTS}`]: () => json({ error: "The database did not answer.", code: "internal" }, 500),
+      [`GET ${PAYMENTS}`]: () => json({ error: "The database did not answer.", code: "unavailable" }, 503),
     });
     expect(wrapper!.get(".alert-danger").text()).toBe("The database did not answer.");
   });

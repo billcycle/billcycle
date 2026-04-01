@@ -516,9 +516,9 @@ describe("an invoice sent", () => {
 
   it("says when it could not be read", async () => {
     await open("/invoices/INV-2026-0004", {
-      [`GET ${INVOICE}`]: () => json({ error: "The database is not answering.", code: "internal_error" }, 500),
+      [`GET ${INVOICE}`]: () => json({ error: "internal error", code: "internal_error" }, 500),
     });
-    expect(wrapper!.get(".alert-danger").text()).toBe("The database is not answering.");
+    expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
     expect(wrapper!.find("h1").exists()).toBe(false);
   });
 

@@ -68,6 +68,13 @@ describe("call", () => {
     expect(errorMessage(e)).toBe("That invoice is already paid.");
   });
 
+  it("says a failure of the server's own in the interface's words, keeping its request ID for support", async () => {
+    fetchMock.mockResolvedValue(json({ error: "internal error", code: "internal_error", request_id: "5d6d0aae" }, 500));
+    const e = await call("GET", "/invoices").catch((x: unknown) => x);
+    expect(e).toMatchObject({ status: 500, code: "internal_error", requestId: "5d6d0aae" });
+    expect(errorMessage(e)).toBe(en.errors.internal);
+  });
+
   it("says the status when a refusal has no words of its own", async () => {
     fetchMock.mockResolvedValue(new Response("<html>bad gateway</html>", { status: 502, statusText: "Bad Gateway" }));
     await expect(call("GET", "/invoices")).rejects.toThrow("502 Bad Gateway");

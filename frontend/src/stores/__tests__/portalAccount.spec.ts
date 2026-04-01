@@ -51,7 +51,7 @@ describe("where the signed-in customer stands", () => {
     await account.load();
     answer(fetchMock, {
       "GET /portal/overview": paid,
-      "GET /portal/pay": () => json({ error: "Something went wrong.", code: "internal_error" }, 500),
+      "GET /portal/pay": () => json({ error: "internal error", code: "internal_error" }, 500),
     });
     await account.load();
     expect(account.overview).toEqual(paid);
@@ -65,10 +65,10 @@ describe("where the signed-in customer stands", () => {
     answer(fetchMock, { "GET /portal/overview": owing });
     await account.load();
     answer(fetchMock, {
-      "GET /portal/overview": () => json({ error: "Something went wrong.", code: "internal_error" }, 500),
+      "GET /portal/overview": () => json({ error: "internal error", code: "internal_error" }, 500),
     });
     await account.load();
-    expect(account.problem).toBe("Something went wrong.");
+    expect(account.problem).toBe("Something went wrong on the server. Try again in a moment.");
     expect(account.overview).toEqual(owing);
     answer(fetchMock, { "GET /portal/overview": paid });
     await account.load();
@@ -91,7 +91,7 @@ describe("where the signed-in customer stands", () => {
     const failing = account.load();
     answer(fetchMock, { "GET /portal/overview": owing });
     await account.load();
-    late(json({ error: "Something went wrong.", code: "internal_error" }, 500));
+    late(json({ error: "internal error", code: "internal_error" }, 500));
     await failing;
     expect(account.problem).toBe("");
   });

@@ -342,7 +342,7 @@ describe("an invoice opened from its email", () => {
         reads++;
         return reads === 1
           ? json(linked({ pay: offer }))
-          : json({ error: "Something went wrong.", code: "internal", details: {} }, 500);
+          : json({ error: "Something went wrong.", code: "unavailable", details: {} }, 503);
       },
       [`POST ${LINK}/payments`]: () =>
         json({ error: "INV-2026-0004 has been paid since.", code: "validation_failed", details: {} }, 422),
@@ -439,9 +439,9 @@ describe("an invoice opened from its email", () => {
 
   it("says when the invoice could not be read", async () => {
     await open({
-      [`GET ${LINK}`]: () => json({ error: "The database is not answering.", code: "internal_error" }, 500),
+      [`GET ${LINK}`]: () => json({ error: "internal error", code: "internal_error" }, 500),
     });
-    expect(wrapper!.get(".alert-danger").text()).toBe("The database is not answering.");
+    expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
     expect(useTitleStore().own).toBe("");
   });
 

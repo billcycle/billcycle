@@ -24,7 +24,7 @@ describe("the failed emails nobody has dealt with", () => {
   it("keep the count they have when the server could not give one", async () => {
     fetchMock
       .mockResolvedValueOnce(json({ count: 2 }))
-      .mockResolvedValueOnce(json({ error: "The database is not answering.", code: "internal_error" }, 500))
+      .mockResolvedValueOnce(json({ error: "internal error", code: "internal_error" }, 500))
       .mockRejectedValueOnce(new TypeError("Failed to fetch"));
     const failed = useFailedEmailsStore();
     await failed.load();

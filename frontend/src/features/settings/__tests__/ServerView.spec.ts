@@ -358,7 +358,7 @@ describe("Settings › Server", () => {
     expect(dot(w, "Server").classes()).toContain("danger");
 
     // A check that fails keeps what the last one said, and says it could not check.
-    answer("GET /api/v1/admin/server", () => json({ error: "Something went wrong.", code: "internal" }, 500));
+    answer("GET /api/v1/admin/server", () => json({ error: "Something went wrong.", code: "unavailable" }, 503));
     await check.trigger("click");
     await flushPromises();
     expect(section(w, "Health").text()).toContain("Could not check again: Something went wrong.");
@@ -432,7 +432,7 @@ describe("Settings › Server", () => {
   it("says the first report that fails", async () => {
     useAdminSessionStore().me = admin;
     answer("GET /api/v1/admin/settings", () => json(view()));
-    answer("GET /api/v1/admin/server", () => json({ error: "Something went wrong.", code: "internal" }, 500));
+    answer("GET /api/v1/admin/server", () => json({ error: "Something went wrong.", code: "unavailable" }, 503));
     const router = createRouter({
       history: createMemoryHistory(),
       routes: ["general", "invoicing", "taxes", "payments", "late-fees", "mail", "team", "roles", "server"].map(

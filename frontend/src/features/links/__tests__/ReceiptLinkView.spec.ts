@@ -105,9 +105,9 @@ describe("a receipt opened from its email", () => {
 
   it("says when the receipt could not be found", async () => {
     await open({
-      [`GET ${LINK}`]: () => json({ error: "The database is not answering.", code: "internal_error" }, 500),
+      [`GET ${LINK}`]: () => json({ error: "internal error", code: "internal_error" }, 500),
     });
-    expect(wrapper!.get(".alert-danger").text()).toBe("The database is not answering.");
+    expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
     expect(useTitleStore().own).toBe("");
     expect(replaceWith).not.toHaveBeenCalled();
   });

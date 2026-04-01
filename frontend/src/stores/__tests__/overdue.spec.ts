@@ -30,7 +30,7 @@ describe("what is overdue", () => {
   it("keeps the count it has when the server could not give one", async () => {
     fetchMock
       .mockResolvedValueOnce(json({ count: 2 }))
-      .mockResolvedValueOnce(json({ error: "The database is not answering.", code: "internal_error" }, 500))
+      .mockResolvedValueOnce(json({ error: "internal error", code: "internal_error" }, 500))
       .mockRejectedValueOnce(new TypeError("Failed to fetch"));
     const overdue = useOverdueStore();
     await overdue.load();

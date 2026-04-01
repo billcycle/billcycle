@@ -191,7 +191,7 @@ describe("the portal's frame", () => {
     answer(fetchMock, {
       "GET /portal/overview": owing,
       "GET /business": business,
-      "DELETE /portal/sessions/current": () => json({ error: "Something went wrong.", code: "internal_error" }, 500),
+      "DELETE /portal/sessions/current": () => json({ error: "internal error", code: "internal_error" }, 500),
     });
     const router = await open("/");
     await wrapper!.get(".bc-acct-menu button.dropdown-item").trigger("click");
@@ -249,7 +249,7 @@ describe("the portal viewed by staff", () => {
     answer(fetchMock, {
       "GET /portal/overview": owing,
       "GET /business": business,
-      "DELETE /portal/sessions/current": () => json({ error: "Something went wrong.", code: "internal_error" }, 500),
+      "DELETE /portal/sessions/current": () => json({ error: "internal error", code: "internal_error" }, 500),
     });
     await open("/", viewed);
     await wrapper!.get(".bc-imp button").trigger("click");

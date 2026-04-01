@@ -249,9 +249,9 @@ describe("Invoices", () => {
 
   it("says when the list could not be read", async () => {
     await open("/invoices", biller, {
-      "GET /admin/invoices": () => json({ error: "The database is not answering.", code: "internal_error" }, 500),
+      "GET /admin/invoices": () => json({ error: "internal error", code: "internal_error" }, 500),
     });
-    expect(wrapper!.get(".alert-danger").text()).toBe("The database is not answering.");
+    expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
     expect(wrapper!.find(".bc-sub").exists()).toBe(false);
   });
 });
@@ -332,12 +332,12 @@ describe("choosing several", () => {
   it("says why reminders could not be sent, and offers none to a role that may not send", async () => {
     await open("/invoices", sender, {
       "GET /admin/invoices": three,
-      "POST /admin/invoices/reminders": () => json({ error: "Something went wrong.", code: "internal_error" }, 500),
+      "POST /admin/invoices/reminders": () => json({ error: "internal error", code: "internal_error" }, 500),
     });
     await boxes()[1]!.setValue(true);
     await remindButton().trigger("click");
     await flushPromises();
-    expect(told()).toEqual([["danger", "Something went wrong.", undefined]]);
+    expect(told()).toEqual([["danger", "Something went wrong on the server. Try again in a moment.", undefined]]);
     expect(remindButton().attributes("disabled")).toBeUndefined();
     wrapper!.unmount();
     await open("/invoices", biller, { "GET /admin/invoices": three });
@@ -440,12 +440,11 @@ describe("the Overdue tab's notice", () => {
     const router = await open(OVERDUE, admin, {
       "GET /admin/invoices": page,
       "GET /admin/invoices/overdue": sixOwed,
-      "POST /admin/invoices/overdue/reminders": () =>
-        json({ error: "Something went wrong.", code: "internal_error" }, 500),
+      "POST /admin/invoices/overdue/reminders": () => json({ error: "internal error", code: "internal_error" }, 500),
     });
     await notice().get("button").trigger("click");
     await flushPromises();
-    expect(told()).toEqual([["danger", "Something went wrong.", undefined]]);
+    expect(told()).toEqual([["danger", "Something went wrong on the server. Try again in a moment.", undefined]]);
     await router.push("/invoices?status=due");
     await flushPromises();
     expect(notice().exists()).toBe(false);
