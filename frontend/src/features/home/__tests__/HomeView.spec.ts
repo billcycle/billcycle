@@ -249,7 +249,7 @@ describe("admin's home, on the first day", () => {
   });
 
   it("says why when the page cannot be read", async () => {
-    const w = await open(json({ error: "The database did not answer.", code: "internal" }, 500));
+    const w = await open(json({ error: "The database did not answer.", code: "unavailable" }, 503));
     expect(w.get(".alert-danger").text()).toBe("The database did not answer.");
     expect(w.find(".bc-kpis").exists()).toBe(false);
   });
@@ -533,7 +533,7 @@ describe("admin's home, on a normal day", () => {
     wrapper?.unmount();
     const unread = await open(quiet, reader, {
       ...asked,
-      "/api/v1/admin/emails": () => json({ error: "The database did not answer.", code: "internal" }, 500),
+      "/api/v1/admin/emails": () => json({ error: "The database did not answer.", code: "unavailable" }, 503),
     });
     expect(card(unread, "Needs attention").get(".bc-empty p").text()).toBe("Nothing is far overdue.");
   });
@@ -541,7 +541,7 @@ describe("admin's home, on a normal day", () => {
   it("says when the activity cannot be read, or there is none", async () => {
     const w = await open(normalDay(), reader, {
       ...asked,
-      "/api/v1/admin/activity": () => json({ error: "The database did not answer.", code: "internal" }, 500),
+      "/api/v1/admin/activity": () => json({ error: "The database did not answer.", code: "unavailable" }, 503),
     });
     expect(card(w, "Activity").get(".text-danger").text()).toBe("The database did not answer.");
 

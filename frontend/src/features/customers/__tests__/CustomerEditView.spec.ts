@@ -378,10 +378,9 @@ describe("the form for a new customer", () => {
 
   it("says when what the form offers could not be read, and draws no form", async () => {
     await open("/customers/new", admin, {
-      "GET /admin/customers/choices": () =>
-        json({ error: "The database is not answering.", code: "internal_error" }, 500),
+      "GET /admin/customers/choices": () => json({ error: "internal error", code: "internal_error" }, 500),
     });
-    expect(wrapper!.find(".alert-danger").text()).toBe("The database is not answering.");
+    expect(wrapper!.find(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
     expect(wrapper!.find("form").exists()).toBe(false);
     expect(save().attributes("disabled")).toBeDefined();
   });
@@ -589,9 +588,9 @@ describe("the form for a customer being changed", () => {
 
   it("says when the customer could not be read", async () => {
     await open("/customers/harbor-pine-dental/edit", admin, {
-      [`GET ${HARBOR}`]: () => json({ error: "The database is not answering.", code: "internal_error" }, 500),
+      [`GET ${HARBOR}`]: () => json({ error: "internal error", code: "internal_error" }, 500),
     });
-    expect(wrapper!.find(".alert-danger").text()).toBe("The database is not answering.");
+    expect(wrapper!.find(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
     expect(wrapper!.find("form").exists()).toBe(false);
     expect(wrapper!.find(".bc-sub").exists()).toBe(false);
   });

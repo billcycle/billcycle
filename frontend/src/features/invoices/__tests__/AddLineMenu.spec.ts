@@ -91,10 +91,12 @@ describe("Add a line", () => {
 
   it("says when the price list could not be read", async () => {
     open("USD", {
-      "GET /admin/products": () => json({ error: "The database is not answering.", code: "internal_error" }, 500),
+      "GET /admin/products": () => json({ error: "internal error", code: "internal_error" }, 500),
     });
     await show();
-    expect(wrapper!.get(".bc-admin-addmenu-list .text-danger").text()).toBe("The database is not answering.");
+    expect(wrapper!.get(".bc-admin-addmenu-list .text-danger").text()).toBe(
+      "Something went wrong on the server. Try again in a moment.",
+    );
   });
 
   it("keeps only the answer to the last search", async () => {

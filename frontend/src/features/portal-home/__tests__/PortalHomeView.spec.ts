@@ -163,7 +163,7 @@ describe("the customer's overview", () => {
 
   it("keeps showing what it was told when asking again fails", async () => {
     answer(fetchMock, {
-      "GET /portal/overview": () => json({ error: "Something went wrong.", code: "internal_error" }, 500),
+      "GET /portal/overview": () => json({ error: "internal error", code: "internal_error" }, 500),
     });
     const w = open(owing);
     await usePortalAccountStore().load();
@@ -259,7 +259,7 @@ describe("the overview's Recent payments", () => {
 
   it("is left out when the payments cannot be read, the overview still saying what is owed", async () => {
     answer(fetchMock, {
-      "GET /portal/payments": () => json({ error: "Something went wrong.", code: "internal_error" }, 500),
+      "GET /portal/payments": () => json({ error: "internal error", code: "internal_error" }, 500),
     });
     const w = open(owing);
     await flushPromises();

@@ -214,7 +214,7 @@ describe("paying invoices", () => {
   });
 
   it("says why when what is owed cannot be read, and tries again", async () => {
-    const w = await open(() => json({ error: "The database did not answer.", code: "internal" }, 500));
+    const w = await open(() => json({ error: "The database did not answer.", code: "unavailable" }, 503));
     expect(said(w.get(".alert-danger"))).toBe("The database did not answer. Try again");
     answer(fetchMock, { "GET /portal/pay": harbor });
     await w.get(".alert-danger button").trigger("click");

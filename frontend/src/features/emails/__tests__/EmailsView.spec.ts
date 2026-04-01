@@ -825,7 +825,7 @@ describe("Coming up", () => {
   });
 
   it("says when what is coming up could not be read", async () => {
-    serve(page([]), records, () => json({ error: "The database is not answering.", code: "internal" }, 500));
+    serve(page([]), records, () => json({ error: "The database is not answering.", code: "unavailable" }, 503));
     const w = await open("/emails?status=queued");
     expect(card(w).get(".alert-danger").text()).toBe("The database is not answering.");
   });

@@ -156,10 +156,11 @@ describe("the page after paying", () => {
   it("says why it could not be read, and reads it again", async () => {
     let fail = true;
     await open({
-      [`GET ${PAID}`]: () =>
-        fail ? json({ error: "The server could not answer.", code: "internal_error" }, 500) : json(harbor()),
+      [`GET ${PAID}`]: () => (fail ? json({ error: "internal error", code: "internal_error" }, 500) : json(harbor())),
     });
-    expect(wrapper!.get(".alert-danger").text()).toContain("The server could not answer.");
+    expect(wrapper!.get(".alert-danger").text()).toContain(
+      "Something went wrong on the server. Try again in a moment.",
+    );
     fail = false;
     await wrapper!.get(".alert-danger button").trigger("click");
     await flushPromises();

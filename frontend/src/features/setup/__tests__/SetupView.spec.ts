@@ -693,7 +693,7 @@ describe("payments, as setup asks for them", () => {
   });
 
   it("says why the settings could not be read", async () => {
-    answer("GET /admin/settings", json({ error: "The database did not answer.", code: "internal" }, 500));
+    answer("GET /admin/settings", json({ error: "The database did not answer.", code: "unavailable" }, 503));
     answer("GET /admin/settings", json(named()));
     const w = await step(SetupPayments);
     expect(w.get(".alert-danger").text()).toBe("The database did not answer.");
@@ -736,7 +736,7 @@ describe("what setup set", () => {
   });
 
   it("says why when what was set cannot be read", async () => {
-    answer("GET /admin/home", json({ error: "The database did not answer.", code: "internal" }, 500));
+    answer("GET /admin/home", json({ error: "The database did not answer.", code: "unavailable" }, 503));
     const w = await step(SetupDone, { database: null });
     expect(w.get(".alert-danger").text()).toBe("The database did not answer.");
     expect(lines(w)).toEqual([["Admin", "Sam Ortiz, signs in as sortiz"]]);

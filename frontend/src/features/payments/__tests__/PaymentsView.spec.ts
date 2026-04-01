@@ -279,9 +279,9 @@ describe("Payments", () => {
 
   it("says when the list could not be read", async () => {
     await open("/payments", biller, {
-      "GET /admin/payments": () => json({ error: "The database is not answering.", code: "internal_error" }, 500),
+      "GET /admin/payments": () => json({ error: "internal error", code: "internal_error" }, 500),
     });
-    expect(wrapper!.get(".alert-danger").text()).toBe("The database is not answering.");
+    expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
     expect(wrapper!.find(".bc-sub").exists()).toBe(false);
     expect(tabs().map((a) => a.text())).toEqual(["All", "Refunds"]);
     expect(kpi().get(".val").text()).toBe("");
@@ -463,10 +463,9 @@ describe("Payments' Refunds tab", () => {
 
   it("says when the refunds could not be read", async () => {
     await open("/payments?show=refunds", biller, {
-      "GET /admin/payments/refunds": () =>
-        json({ error: "The database is not answering.", code: "internal_error" }, 500),
+      "GET /admin/payments/refunds": () => json({ error: "internal error", code: "internal_error" }, 500),
     });
-    expect(wrapper!.get(".alert-danger").text()).toBe("The database is not answering.");
+    expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
     expect(wrapper!.find(".card").exists()).toBe(false);
   });
 });
