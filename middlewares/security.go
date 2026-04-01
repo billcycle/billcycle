@@ -70,7 +70,10 @@ func SecurityHeaders(hstsEnabled bool, pages Pages, scriptHashes ...string) gin.
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "no-referrer")
-		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), interest-cohort=()")
+		// Only features browsers know are named: Chrome warns in the console
+		// of every page about one it does not, as it did about interest-cohort
+		// once it dropped the trial that feature belonged to.
+		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")
 
 		// HSTS is opt-in because it is sticky and unrecoverable from the server
