@@ -28,8 +28,8 @@ import (
 // Online is the payment provider as paying online needs it: which it is,
 // whether it takes payments now, and what the customer's browser opens its
 // card field with; asking it for a payment, and reading one back; giving the
-// money of one back; and checking and reading the events it sends
-// (provider.Switch).
+// money of one back, and reading what a refund or a dispute names; and
+// checking and reading the events it sends (provider.Switch).
 type Online interface {
 	Name() string
 	Ready() bool
@@ -37,6 +37,7 @@ type Online interface {
 	Pay(ctx context.Context, req provider.Request) (provider.Result, error)
 	Payment(ctx context.Context, id string) (provider.Result, error)
 	Refund(ctx context.Context, req provider.RefundRequest) (provider.Refund, error)
+	Charge(ctx context.Context, id string) (provider.Charge, error)
 	VerifyWebhook(header http.Header, body []byte) error
 	ParseEvent(body []byte) (provider.Event, error)
 }

@@ -1254,12 +1254,14 @@ export const en = {
         viewed: "{who} viewed the portal as the customer",
       },
       // A payment, by its number, what it came to and how it came: "Sam Ortiz recorded payment PAY-2026-0414,
-      // $1,156.25 by Check 3134", or "Dana Whitlock made payment PAY-2026-0415 online, $950.00 by Visa ••4242"; and
-      // money given back from one: "Sam Ortiz refunded $50.00 of payment PAY-2026-0414".
+      // $1,156.25 by Check 3134", or "Dana Whitlock made payment PAY-2026-0415 online, $950.00 by Visa ••4242"; money
+      // given back from one: "Sam Ortiz refunded $50.00 of payment PAY-2026-0414", or "Stripe refunded …" for money
+      // given back in Stripe's own dashboard; and one the card holder's bank disputed, which the provider told of.
       payments: {
         recorded: "{who} recorded payment {number}, {amount} by {how}",
         paid_online: "{who} made payment {number} online, {amount} by {how}",
         refunded: "{who} refunded {amount} of payment {number}",
+        disputed: "{who} said the card holder's bank disputed payment {number}, {amount} by {how}",
       },
       // An action these words do not know yet, by its name.
       other: "{who}: {action}",
@@ -3079,6 +3081,7 @@ export const en = {
         recorded: "recorded payment {number} from {customer}",
         refunded: "refunded payment {number} to {customer}",
         paid_online: "made payment {number} online for {customer}",
+        disputed: "said payment {number} from {customer} was disputed",
       },
       // A product is named as it is now, and called a product where its name alone could read as something else:
       // "added the product IT support".

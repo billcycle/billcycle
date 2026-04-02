@@ -1,0 +1,543 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package payments
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/db"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/jobs"
+	"github.com/billcycle/billcycle/services/payments/provider"
+	"github.com/billcycle/billcycle/utils"
+)
+
+const (
+	// EventsPoll is how often the worker looks for events to apply when
+	// nothing nudges it, which is how long a try again waits beyond its time
+	// at most, and what Settings › Server says of the worker.
+	EventsPoll = 15 * time.Second
+	// eventBatch is how many events one look tries.
+	eventBatch = 20
+	// eventHold keeps an event for the instance trying it, so that two never
+	// apply it at once. One that stops mid-try lets it go after this long.
+	eventHold = 5 * time.Minute
+	// EventTries is how many times the worker tries an event before it
+	// waits for staff to replay it: at once, then about five minutes after
+	// it came and about half an hour after, as the drawing tries one. A
+	// payment the provider had not finished, or a dispute that came before
+	// its payment, has settled by then; what has not is worth a person's
+	// look, which Home and the rail ask for.
+	EventTries = 3
+	// maxProblem is the most of why a try failed that is kept.
+	maxProblem = 1000
+)
+
+// eventWaits are the waits after the first try and the second, which bring
+// the third to half an hour after the event came.
+var eventWaits = [EventTries - 1]time.Duration{5 * time.Minute, 25 * time.Minute}
+
+// errLost is an event another instance took while this one tried it: its
+// hold ran out, which a try held up for five minutes can do.
+var errLost = errors.New("another instance is trying the event")
+
+// usedKinds are the kinds of event BillCycle acts on: a payment that changed,
+// money given back, and a dispute. A saved card its network updated is
+// stored and ignored until cards can be saved.
+var usedKinds = map[provider.EventKind]bool{
+	provider.EventPayment: true, provider.EventRefunded: true, provider.EventDisputed: true,
+}
+
+// Runs keeps how the worker fared at each look, for Settings › Server
+// (services/jobs).
+type Runs interface {
+	Idle(ctx context.Context, name string)
+	Counted(ctx context.Context, name string, n int)
+	Failed(ctx context.Context, name string, problem error)
+}
+
+// EventsPass is what one look at the events waiting came to: how many were
+// tried, and whether a full batch was, so that the worker looks again at
+// once.
+type EventsPass struct {
+	Tried int
+	More  bool
+}
+
+// RunEvents applies payment events until ctx ends, looking every EventsPoll
+// and whenever it is nudged (NudgeEvents), and records how each look went.
+func (s *Service) RunEvents(ctx context.Context) {
+	for {
+		for {
+			pass, err := s.ApplyEvents(ctx)
+			if ctx.Err() != nil {
+				return
+			}
+			s.recordEvents(ctx, pass, err)
+			if err != nil || !pass.More {
+				break
+			}
+		}
+		timer := time.NewTimer(EventsPoll)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		case <-s.events:
+			timer.Stop()
+		}
+	}
+}
+
+// recordEvents keeps how a look went, for Settings › Server: the events tried,
+// or trouble reading them. An event that failed is the event's trouble, which
+// its row and the rail say, not the worker's.
+func (s *Service) recordEvents(ctx context.Context, p EventsPass, err error) {
+	if err != nil {
+		s.log.Error("could not look at the payment events", "error", err)
+	}
+	if s.runs == nil {
+		return
+	}
+	switch {
+	case err != nil:
+		s.runs.Failed(ctx, jobs.PaymentEvents, err)
+	case p.Tried > 0:
+		s.runs.Counted(ctx, jobs.PaymentEvents, p.Tried)
+	default:
+		s.runs.Idle(ctx, jobs.PaymentEvents)
+	}
+}
+
+// ApplyEvents tries the events whose time has come, the longest waiting
+// first, up to a batch, and says what it came to. Each is held while it is
+// tried, so that instances sharing the database never try one together.
+func (s *Service) ApplyEvents(ctx context.Context) (EventsPass, error) {
+	now := s.now()
+	var due []models.PaymentEvent
+	if err := s.db.WithContext(ctx).Where("status = ? AND next_attempt_at <= ?", models.EventPending, now).
+		Order("next_attempt_at").Order("id").Limit(eventBatch).Find(&due).Error; err != nil {
+		return EventsPass{}, fmt.Errorf("read the payment events waiting: %w", err)
+	}
+	var p EventsPass
+	for _, e := range due {
+		held, err := s.hold(ctx, e, now)
+		if err != nil {
+			return p, err
+		}
+		if !held {
+			continue
+		}
+		e.Attempts++
+		if _, err := s.tryEvent(ctx, e, ""); err != nil {
+			return p, err
+		}
+		p.Tried++
+	}
+	p.More = len(due) == eventBatch
+	return p, nil
+}
+
+// hold claims e for this instance's try, and reports whether it got it: the
+// try is counted, and the event held until eventHold from now, by an update
+// that only one instance's can make.
+func (s *Service) hold(ctx context.Context, e models.PaymentEvent, now time.Time) (bool, error) {
+	claim := s.db.WithContext(ctx).Model(&models.PaymentEvent{}).
+		Where("id = ? AND status = ? AND attempts = ? AND next_attempt_at <= ?", e.ID, models.EventPending, e.Attempts, now).
+		Updates(map[string]any{"attempts": gorm.Expr("attempts + 1"), "next_attempt_at": now.Add(eventHold), "updated_at": now})
+	if claim.Error != nil {
+		return false, fmt.Errorf("hold payment event %d: %w", e.ID, claim.Error)
+	}
+	return claim.RowsAffected == 1, nil
+}
+
+// fetched is what the provider says now of what an event names, read before
+// the transaction that applies it, so that no transaction waits on the
+// provider: the payment, for an event about one, or one a refund or a
+// dispute names that BillCycle has not landed yet; and the charge, for a
+// refund or a dispute.
+type fetched struct {
+	payment *provider.Result
+	// try is the ID of the try that asked for payment; 0 for one BillCycle
+	// never asked for. It is found before the transaction that applies the
+	// event (tryFor), which locks the try before it reads anything else
+	// (lockTry).
+	try    uint64
+	charge *provider.Charge
+}
+
+// tryEvent tries e, which this instance holds with its tries counted in, and
+// keeps what came of it: processed or ignored, or, when it failed, why, and
+// when it is tried next, if it is (failed). by is who replayed it, "" for the
+// worker. It answers the event as it then stands.
+//
+// An error is the database failing to keep what came of the try; the
+// event's own failure is kept on it, and is no error here.
+func (s *Service) tryEvent(ctx context.Context, e models.PaymentEvent, by string) (models.PaymentEvent, error) {
+	// What came of a try is kept even when the server is stopping: an event
+	// applied but not marked would be applied again once its hold ran out,
+	// which applying makes harmless, but wasted.
+	record := context.WithoutCancel(ctx)
+	f, err := s.fetch(ctx, e)
+	if err == nil && f.payment != nil {
+		// Once the provider has answered, which try asked for its payment is
+		// found even when the server is stopping, as the rest is.
+		f.try, err = s.tryFor(record, e.Provider, *f.payment)
+	}
+	if err != nil {
+		return s.failed(record, e, by, err)
+	}
+	var out models.PaymentEvent
+	err = db.WithTx(record, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
+		var held models.PaymentEvent
+		if err := db.LockForUpdate(tx.WithContext(record)).Take(&held, e.ID).Error; err != nil {
+			return fmt.Errorf("find payment event %d: %w", e.ID, err)
+		}
+		if held.Status != models.EventPending || held.Attempts != e.Attempts {
+			return errLost
+		}
+		outcome, err := s.applyEvent(record, tx, &held, f)
+		if err != nil {
+			return err
+		}
+		now := s.now()
+		held.Status, held.ProcessedAt, held.NextAttemptAt, held.LastError, held.UpdatedAt =
+			outcome, &now, nil, "", now
+		if err := tx.WithContext(record).Model(&models.PaymentEvent{}).Where("id = ?", e.ID).
+			Updates(map[string]any{
+				"status": outcome, "processed_at": now, "next_attempt_at": nil, "last_error": "", "updated_at": now,
+				"provider_payment": held.ProviderPayment, "customer_id": held.CustomerID, "payment_id": held.PaymentID,
+				"try_id": held.TryID, "amount": held.Amount, "currency": held.Currency, "card_brand": held.CardBrand,
+				"bank_name": held.BankName, "last4": held.Last4,
+			}).Error; err != nil {
+			return fmt.Errorf("mark payment event %d %s: %w", e.ID, outcome, err)
+		}
+		if err := tx.WithContext(record).Create(&models.PaymentEventTry{
+			PaymentEventID: e.ID, TriedAt: now, Outcome: outcome, TriedBy: utils.Truncate(by, 255),
+		}).Error; err != nil {
+			return fmt.Errorf("record the try at payment event %d: %w", e.ID, err)
+		}
+		out = held
+		return nil
+	})
+	switch {
+	case errors.Is(err, errLost):
+		s.log.Warn("payment event taken by another instance mid-try", "event", e.EventID)
+		return e, nil
+	case err != nil:
+		return s.failed(record, e, by, err)
+	}
+	s.log.Info("payment event applied", "event", out.EventID, "type", out.EventType, "outcome", out.Status,
+		"attempts", out.Attempts)
+	return out, nil
+}
+
+// fetch reads back from the provider what e names (fetched).
+func (s *Service) fetch(ctx context.Context, e models.PaymentEvent) (fetched, error) {
+	var f fetched
+	switch kind := provider.EventKind(e.Kind); {
+	case !usedKinds[kind]:
+		// Nothing BillCycle uses, as an ignored event replayed is: there is
+		// nothing to read, and it is ignored again (applyEvent).
+		return f, nil
+	case s.online == nil || s.online.Name() != e.Provider:
+		return f, fmt.Errorf("%w: this server takes payments through another provider than this event's", errElsewhere)
+	case kind == provider.EventPayment:
+		res, err := s.online.Payment(ctx, e.ProviderPayment)
+		if err != nil {
+			return f, fmt.Errorf("read payment %s back: %w", e.ProviderPayment, err)
+		}
+		f.payment = &res
+		return f, nil
+	}
+	ch, err := s.online.Charge(ctx, e.ProviderCharge)
+	if err != nil {
+		return f, fmt.Errorf("read charge %s back: %w", e.ProviderCharge, err)
+	}
+	f.charge = &ch
+	var known int64
+	if err := s.db.WithContext(ctx).Model(&models.Payment{}).
+		Where("provider = ? AND provider_payment = ?", e.Provider, ch.PaymentID).Count(&known).Error; err != nil {
+		return f, fmt.Errorf("find the payment of charge %s: %w", ch.ID, err)
+	}
+	if known == 0 && ch.PaymentID != "" {
+		// A refund or a dispute of a payment BillCycle has not landed yet,
+		// whose page went away before it heard back: the payment is read
+		// too, to land it first.
+		res, err := s.online.Payment(ctx, ch.PaymentID)
+		if err != nil {
+			return f, fmt.Errorf("read payment %s back: %w", ch.PaymentID, err)
+		}
+		f.payment = &res
+	}
+	return f, nil
+}
+
+// errElsewhere is an event from a provider this server no longer takes
+// payments through, which it cannot read back.
+var errElsewhere = errors.New("the event's provider is not this server's")
+
+// applyEvent applies e through tx, from what the provider says now (f), and
+// answers the event's outcome: processed, or ignored when it is about nothing
+// BillCycle keeps. It fills in what e is about as it goes.
+func (s *Service) applyEvent(ctx context.Context, tx *gorm.DB, e *models.PaymentEvent, f fetched) (string, error) {
+	switch provider.EventKind(e.Kind) {
+	case provider.EventPayment:
+		return s.applyPayment(ctx, tx, e, *f.payment, f.try)
+	case provider.EventRefunded:
+		return s.applyRefunds(ctx, tx, e, f)
+	case provider.EventDisputed:
+		return s.applyDispute(ctx, tx, e, f)
+	}
+	return models.EventIgnored, nil
+}
+
+// applyPayment lands res, a payment as the provider has it now, on the try
+// with id that asked for it, as the customer's return from their bank would
+// have: a payment that went through becomes one, with its receipt, and a
+// decline keeps why. A try landed already is left as it is. A payment
+// BillCycle never asked for (id 0), such as one another system made through
+// the same account at the provider, is ignored.
+func (s *Service) applyPayment(ctx context.Context, tx *gorm.DB, e *models.PaymentEvent,
+	res provider.Result, id uint64,
+) (string, error) {
+	if id == 0 {
+		return models.EventIgnored, nil
+	}
+	try, err := lockTry(ctx, tx, id)
+	if err != nil {
+		return "", err
+	}
+	var c models.Customer
+	if err := tx.WithContext(ctx).Take(&c, try.CustomerID).Error; err != nil {
+		return "", fmt.Errorf("find the customer of try %d: %w", try.ID, err)
+	}
+	// What the provider said is kept whether or not the customer would be
+	// refused for it, and they are not here to be told.
+	if _, _, err := s.landIn(ctx, tx, audit.Contact(c), try, res); err != nil {
+		return "", err
+	}
+	if res.Card != nil {
+		e.CardBrand, e.Last4 = utils.Truncate(res.Card.Brand, 32), utils.Truncate(res.Card.Last4, 4)
+	}
+	return models.EventProcessed, s.about(ctx, tx, e)
+}
+
+// tryFor is the ID of the try that asked for res, the provider's payment
+// through the provider with name: by the reference BillCycle gave the
+// provider, which the payment carries, or by the provider's ID for it; 0 for
+// a payment BillCycle never asked for. Which try asked for a payment never
+// changes, so it is found outside the transaction that lands it.
+func (s *Service) tryFor(ctx context.Context, name string, res provider.Result) (uint64, error) {
+	var try models.PaymentTry
+	q := s.db.WithContext(ctx).Where("provider = ?", name)
+	if res.Reference != "" {
+		q = q.Where("reference = ?", res.Reference)
+	} else {
+		q = q.Where("provider_payment = ?", res.ID)
+	}
+	if err := q.Order("id").Limit(1).Find(&try).Error; err != nil {
+		return 0, fmt.Errorf("find the try of payment %s: %w", res.ID, err)
+	}
+	return try.ID, nil
+}
+
+// paymentOf is the payment of charge, locked for the rest of tx, landing the
+// try that asked for it first when the payment's page went away before it
+// heard back (f.payment): nil for a payment BillCycle never took.
+func (s *Service) paymentOf(ctx context.Context, tx *gorm.DB, e *models.PaymentEvent, f fetched) (*models.Payment, error) {
+	if f.charge.PaymentID == "" {
+		// A charge made without a payment, which BillCycle never makes.
+		return nil, nil
+	}
+	if f.payment != nil {
+		if _, err := s.applyPayment(ctx, tx, e, *f.payment, f.try); err != nil {
+			return nil, err
+		}
+	}
+	var p models.Payment
+	err := db.LockForUpdate(tx.WithContext(ctx)).Where("provider = ? AND provider_payment = ?", e.Provider,
+		f.charge.PaymentID).Order("id").Limit(1).Find(&p).Error
+	if err != nil {
+		return nil, fmt.Errorf("find the payment of charge %s: %w", f.charge.ID, err)
+	}
+	if p.ID == 0 {
+		return nil, nil
+	}
+	e.ProviderPayment = utils.Truncate(f.charge.PaymentID, 255)
+	return &p, s.about(ctx, tx, e)
+}
+
+// applyRefunds records each refund the provider made of the charge that
+// BillCycle has not recorded: one made in the provider's own dashboard
+// (recordGiven). One BillCycle asked for is recorded already, by the
+// provider's ID for it, as it was recorded in the transaction that asked for
+// it, which the payment's lock waits for. The event's money is what went back
+// that BillCycle had not recorded, or the latest refund's when it had.
+func (s *Service) applyRefunds(ctx context.Context, tx *gorm.DB, e *models.PaymentEvent, f fetched) (string, error) {
+	p, err := s.paymentOf(ctx, tx, e, f)
+	if err != nil || p == nil {
+		return models.EventIgnored, err
+	}
+	var before []models.Refund
+	if err := tx.WithContext(ctx).Where("payment_id = ?", p.ID).Find(&before).Error; err != nil {
+		return "", fmt.Errorf("read the refunds of %s: %w", p.Number, err)
+	}
+	known := make(map[string]bool, len(before))
+	for _, r := range before {
+		known[r.ProviderRefund] = true
+	}
+	var newly int64
+	for _, given := range f.charge.Refunds {
+		if given.ID == "" || known[given.ID] {
+			continue
+		}
+		var now models.Payment
+		if err := tx.WithContext(ctx).Take(&now, p.ID).Error; err != nil {
+			return "", fmt.Errorf("read %s again: %w", p.Number, err)
+		}
+		if err := s.recordGiven(ctx, tx, now, given); err != nil {
+			return "", err
+		}
+		newly += given.Amount
+	}
+	e.Amount, e.Currency = newly, p.Currency
+	if newly == 0 && len(f.charge.Refunds) > 0 {
+		e.Amount = f.charge.Refunds[len(f.charge.Refunds)-1].Amount
+	}
+	return models.EventProcessed, nil
+}
+
+// ActionDisputed is a payment the card holder's bank disputed, which the
+// provider told BillCycle of: about the payment and concerning its customer.
+const ActionDisputed = "payments.disputed"
+
+// applyDispute marks the charge's payment disputed, with the trail's entry,
+// which Home lists for staff to answer at the provider. A payment still
+// clearing cannot be disputed yet, and the event fails until it has cleared,
+// as the drawing's does; one disputed already is left as it is. A payment
+// BillCycle never took is ignored.
+func (s *Service) applyDispute(ctx context.Context, tx *gorm.DB, e *models.PaymentEvent, f fetched) (string, error) {
+	p, err := s.paymentOf(ctx, tx, e, f)
+	if err != nil || p == nil {
+		return models.EventIgnored, err
+	}
+	e.Amount, e.Currency = p.Gross(), p.Currency
+	switch p.Status {
+	case models.PaymentDisputed:
+		return models.EventProcessed, nil
+	case models.PaymentPending:
+		return "", apierr.Conflict("%s was still clearing when the dispute arrived, so it could not be attached. "+
+			"Once the payment has cleared, a replay attaches it.", p.Number)
+	}
+	now := s.now()
+	if err := tx.WithContext(ctx).Model(&models.Payment{}).Where("id = ?", p.ID).
+		Updates(map[string]any{"status": models.PaymentDisputed, "updated_at": now}).Error; err != nil {
+		return "", fmt.Errorf("mark %s disputed: %w", p.Number, err)
+	}
+	var c models.Customer
+	if err := tx.WithContext(ctx).Take(&c, p.CustomerID).Error; err != nil {
+		return "", fmt.Errorf("find the payment's customer: %w", err)
+	}
+	if err := audit.Record(ctx, tx, now, audit.Event{
+		Actor: audit.Actor{Kind: models.ActorSystem, Name: providerName(p.Provider)}, Action: ActionDisputed,
+		About: audit.Payment(p.ID, c.ID),
+		Details: map[string]any{
+			"number": p.Number, "customer": c.Name, "amount": p.Gross(), "currency": p.Currency, "method": p.Method,
+			"reference": p.Reference, "card": p.CardBrand, "last4": p.Last4, "provider": p.Provider, "was": p.Status,
+		},
+	}); err != nil {
+		return "", err
+	}
+	s.log.Warn("payment disputed", "payment", p.ID, "number", p.Number)
+	return models.EventProcessed, nil
+}
+
+// failed keeps that e's try failed, and why: it is tried again after the
+// wait for its try while it has tries left and the worker tried it, and
+// otherwise waits for staff, failed. What it is about is found again, so its
+// row says whose it is. It answers the event as it then stands, or as it was
+// given when another instance took it meanwhile.
+func (s *Service) failed(ctx context.Context, e models.PaymentEvent, by string, cause error) (models.PaymentEvent, error) {
+	now := s.now()
+	problem := utils.Truncate(problemOf(cause), maxProblem)
+	row := e
+	row.Status, row.NextAttemptAt, row.LastError, row.UpdatedAt = models.EventFailed, nil, problem, now
+	if by == "" && e.Attempts < EventTries {
+		next := now.Add(eventWaits[e.Attempts-1])
+		row.Status, row.NextAttemptAt = models.EventPending, &next
+	}
+	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
+		if err := s.about(ctx, tx, &row); err != nil {
+			return err
+		}
+		res := tx.WithContext(ctx).Model(&models.PaymentEvent{}).Where("id = ? AND attempts = ?", e.ID, e.Attempts).
+			Updates(map[string]any{
+				"status": row.Status, "next_attempt_at": row.NextAttemptAt, "last_error": problem, "updated_at": now,
+				"customer_id": row.CustomerID, "payment_id": row.PaymentID, "try_id": row.TryID, "amount": row.Amount,
+				"currency": row.Currency, "card_brand": row.CardBrand, "bank_name": row.BankName, "last4": row.Last4,
+			})
+		if res.Error != nil {
+			return fmt.Errorf("keep why payment event %d failed: %w", e.ID, res.Error)
+		}
+		if res.RowsAffected == 0 {
+			return errLost
+		}
+		if err := tx.WithContext(ctx).Create(&models.PaymentEventTry{
+			PaymentEventID: e.ID, TriedAt: now, Outcome: models.EventTryFailed, Problem: problem,
+			TriedBy: utils.Truncate(by, 255),
+		}).Error; err != nil {
+			return fmt.Errorf("record the try at payment event %d: %w", e.ID, err)
+		}
+		return nil
+	})
+	switch {
+	case errors.Is(err, errLost):
+		s.log.Warn("payment event taken by another instance mid-try", "event", e.EventID)
+		return e, nil
+	case err != nil:
+		return e, err
+	}
+	s.log.Warn("payment event failed", "event", e.EventID, "type", e.EventType, "attempts", e.Attempts,
+		"next", row.NextAttemptAt, "error", cause)
+	return row, nil
+}
+
+// problemOf is why a try failed, in words staff can act on: a refusal's own,
+// the provider out of reach or without the object, an event from a provider
+// this server no longer takes payments through, and anything else as it was
+// said, for the log's fuller account to explain.
+func problemOf(err error) string {
+	var e *apierr.Error
+	switch {
+	case errors.As(err, &e):
+		return e.Message
+	case errors.Is(err, provider.ErrUnavailable):
+		return "The payment provider could not be reached."
+	case errors.Is(err, provider.ErrNotFound):
+		return "The payment provider has no record of what the event names."
+	case errors.Is(err, errElsewhere):
+		return "The event came from a payment provider this server no longer takes payments through, so it " +
+			"cannot be read back."
+	}
+	return "BillCycle could not apply it: " + err.Error()
+}

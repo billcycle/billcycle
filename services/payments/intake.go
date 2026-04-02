@@ -102,7 +102,8 @@ func (s *Service) Receive(ctx context.Context, name string, header http.Header, 
 //
 // It is kept with what it is about in BillCycle, as far as is known now
 // (about), so that its row says whose it is even before it is applied. One
-// BillCycle does not use is kept as ignored, and never tried.
+// of a kind BillCycle does not use (usedKinds) is kept as ignored, and never
+// tried.
 func (s *Service) keepEvent(ctx context.Context, name string, ev provider.Event, raw []byte,
 	caughtUp bool,
 ) (bool, error) {
@@ -117,7 +118,7 @@ func (s *Service) keepEvent(ctx context.Context, name string, ev provider.Event,
 		NextAttemptAt: &now, ProviderPayment: utils.Truncate(ev.PaymentID, 255),
 		ProviderCharge: utils.Truncate(ev.ChargeID, 255), CreatedAt: now, UpdatedAt: now,
 	}
-	if ev.Kind == "" {
+	if !usedKinds[ev.Kind] {
 		e.Status, e.NextAttemptAt, e.ProcessedAt = models.EventIgnored, nil, &now
 	}
 	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {

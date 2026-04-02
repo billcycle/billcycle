@@ -22,6 +22,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -422,12 +423,20 @@ func runContext(ctx context.Context) error {
 	// provider above, numbered from a count of its own and shared between the
 	// invoices it pays. Its receipt is drawn as a PDF by the documents above,
 	// and emailed with its links through the outbox. Cards declined are
-	// counted in the limits above, by address and by customer.
+	// counted in the limits above, by address and by customer. Its worker
+	// applies the provider's payment events, and records its runs.
 	paymentService := payments.New(gdb, store, counterService, payments.Receipts{
 		Documents: documentService, Links: linkService, Outbox: outbox,
 	}, payments.Options{
-		Online: online, PayPage: cfg.App.PublicURL + "/pay", Site: cfg.App.PublicSite(), Limits: limits,
+		Online: online, PayPage: cfg.App.PublicURL + "/pay", Site: cfg.App.PublicSite(), Limits: limits, Runs: runs,
 	}, log)
+	// The stand-in sends its events to the payments, as Stripe sends its own
+	// to the webhook address: signed, and taken in as any provider's are.
+	if standIn != nil {
+		standIn.Attach(func(ctx context.Context, header http.Header, body []byte) error {
+			return paymentService.Receive(ctx, devpay.Name, header, bytes.NewReader(body))
+		})
+	}
 
 	// The invoices, whose totals take each customer's rates from the tax
 	// engine above and how tax is worked out from the settings as they
@@ -504,6 +513,7 @@ func runContext(ctx context.Context) error {
 	workers.Go(func() { mailer.Run(workCtx) })
 	workers.Go(func() { invoiceService.RunScheduled(workCtx) })
 	workers.Go(func() { invoiceService.RunReminders(workCtx) })
+	workers.Go(func() { paymentService.RunEvents(workCtx) })
 
 	return serve(ctx, newServer(cfg, r), cfg, log)
 }
