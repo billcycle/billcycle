@@ -53,6 +53,7 @@ import (
 	portalsession "github.com/billcycle/billcycle/api/v1/portal/session"
 	portalsignin "github.com/billcycle/billcycle/api/v1/portal/signingin"
 	portalstatement "github.com/billcycle/billcycle/api/v1/portal/statement"
+	"github.com/billcycle/billcycle/api/v1/webhooks"
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/services/activity"
@@ -205,6 +206,8 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	portalaccount.RegisterRoutes(customer, acting, portalaccount.NewHandler(d.Customers))
 	portalsignin.RegisterRoutes(customer, acting, portalsignin.NewHandler(d.Portal))
 	portalemails.RegisterRoutes(customer, acting, portalemails.NewHandler(d.Customers, d.Mail))
+
+	webhooks.RegisterRoutes(site, webhooks.NewHandler(d.Payments))
 
 	// The development stand-in's bank, only on a server whose payments it
 	// takes, which production refuses.

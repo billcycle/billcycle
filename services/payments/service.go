@@ -96,6 +96,8 @@ type Service struct {
 	limits   *ratelimit.Memory
 	now      func() time.Time
 	log      *slog.Logger
+	// events nudges the worker that applies payment events (NudgeEvents).
+	events chan struct{}
 }
 
 // New returns the service.
@@ -110,7 +112,7 @@ func New(gdb *gorm.DB, st Settings, cs Counters, rc Receipts, opts Options, log 
 	}
 	return &Service{
 		db: gdb, settings: st, counters: cs, receipts: rc, online: opts.Online, payPage: opts.PayPage, site: opts.Site,
-		limits: limits, now: now, log: log.With("component", "payments"),
+		limits: limits, now: now, log: log.With("component", "payments"), events: make(chan struct{}, 1),
 	}
 }
 
