@@ -423,8 +423,9 @@ func runContext(ctx context.Context) error {
 	// provider above, numbered from a count of its own and shared between the
 	// invoices it pays. Its receipt is drawn as a PDF by the documents above,
 	// and emailed with its links through the outbox. Cards declined are
-	// counted in the limits above, by address and by customer. Its worker
-	// applies the provider's payment events, and records its runs.
+	// counted in the limits above, by address and by customer. Its workers
+	// apply the provider's payment events, and catch up on any that never
+	// arrived, and record their runs.
 	paymentService := payments.New(gdb, store, counterService, payments.Receipts{
 		Documents: documentService, Links: linkService, Outbox: outbox,
 	}, payments.Options{
@@ -514,6 +515,7 @@ func runContext(ctx context.Context) error {
 	workers.Go(func() { invoiceService.RunScheduled(workCtx) })
 	workers.Go(func() { invoiceService.RunReminders(workCtx) })
 	workers.Go(func() { paymentService.RunEvents(workCtx) })
+	workers.Go(func() { paymentService.RunCatchUp(workCtx) })
 
 	return serve(ctx, newServer(cfg, r), cfg, log)
 }

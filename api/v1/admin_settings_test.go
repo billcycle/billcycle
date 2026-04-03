@@ -493,6 +493,8 @@ func TestSettingsWhenTheDatabaseFails(t *testing.T) {
 	}{
 		{"reading them", request{method: http.MethodGet, path: "/api/v1/admin/settings"},
 			testsupport.Fault{Op: testsupport.Query, Table: "job_runs"}},
+		{"reading when Stripe's last event came", request{method: http.MethodGet, path: "/api/v1/admin/settings"},
+			testsupport.Fault{Op: testsupport.Query, Table: "payment_events", After: 1}},
 		{"saving General", request{method: http.MethodPatch, path: "/api/v1/admin/settings/general",
 			body: map[string]any{"business_name": "Fjord Works"}}, trail},
 		{"saving Sending mail", request{method: http.MethodPatch, path: "/api/v1/admin/settings/mail",
@@ -570,6 +572,9 @@ func TestASaveThatCannotBeReadBack(t *testing.T) {
 	}{
 		{"the side nav's dots", "Fjord Works", testsupport.Fault{Op: testsupport.Query, Table: "job_runs"}, false, true},
 		{"who each setting reaches", "Fjord Works LLC", testsupport.Fault{Op: testsupport.Row, Table: "customers"}, true, false},
+		// The dots count the payment events waiting for staff first.
+		{"when Stripe's last event came", "Fjord Works Inc", testsupport.Fault{Op: testsupport.Query, Table: "payment_events",
+			After: 1}, true, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

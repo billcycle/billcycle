@@ -31,6 +31,7 @@ import (
 	"github.com/billcycle/billcycle/services/customers"
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/payments/connect"
+	"github.com/billcycle/billcycle/services/payments/stripe"
 	settingsvc "github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
 	"github.com/billcycle/billcycle/services/status"
@@ -92,6 +93,10 @@ type stripeResponse struct {
 	// events it must send there.
 	WebhookURL string   `json:"webhook_url"`
 	Events     []string `json:"events"`
+	// LastEventAt is when Stripe's last event came, which says its events
+	// reach BillCycle; null before the first, and after a save when it could
+	// not be read.
+	LastEventAt *time.Time `json:"last_event_at"`
 }
 
 type stripeCheckResponse struct {
@@ -216,9 +221,14 @@ func (h *Handler) view(ctx context.Context) (settingsResponse, error) {
 	if err != nil {
 		return settingsResponse{}, err
 	}
+	last, err := h.status.LastEvent(ctx, stripe.Name)
+	if err != nil {
+		return settingsResponse{}, err
+	}
 	out := h.values()
 	out.Health = dots
 	out.InUse = &inUseResponse{Currencies: inUse.Currencies, Languages: inUse.Languages, Terms: byDays(inUse.Terms)}
+	out.Stripe.LastEventAt = last
 	return out, nil
 }
 
@@ -239,6 +249,11 @@ func (h *Handler) afterSave(c *gin.Context) settingsResponse {
 		out.InUse = &inUseResponse{Currencies: inUse.Currencies, Languages: inUse.Languages, Terms: byDays(inUse.Terms)}
 	} else {
 		middlewares.Logger(c).Warn("settings saved, but who each one reaches could not be read", "error", err)
+	}
+	if last, err := h.status.LastEvent(ctx, stripe.Name); err == nil {
+		out.Stripe.LastEventAt = last
+	} else {
+		middlewares.Logger(c).Warn("settings saved, but when Stripe's last event came could not be read", "error", err)
 	}
 	return out
 }

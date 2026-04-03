@@ -31,6 +31,7 @@ import (
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/jobs"
 	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/payments/devpay"
 	"github.com/billcycle/billcycle/services/payments/provider"
@@ -904,40 +905,55 @@ func TestAnEventNotUsedIsIgnoredAgain(t *testing.T) {
 	}
 }
 
-// looks keeps how each of the worker's looks went, for a test to wait on.
-type looks chan string
+// looks keeps how each of the workers' runs went, for a test to wait on, and
+// says how the catch-up last ran, as a test sets it.
+type looks struct {
+	ran     chan string
+	catchUp *models.JobRun
+	lastErr error
+}
 
-func (l looks) tell(ctx context.Context, s string) {
+func newLooks() *looks { return &looks{ran: make(chan string, 8)} }
+
+func (l *looks) tell(ctx context.Context, s string) {
 	select {
-	case l <- s:
+	case l.ran <- s:
 	case <-ctx.Done():
 	}
 }
 
-func (l looks) Idle(ctx context.Context, name string) { l.tell(ctx, name+": idle") }
-func (l looks) Counted(ctx context.Context, name string, n int) {
-	l.tell(ctx, fmt.Sprintf("%s: tried %d", name, n))
+func (l *looks) Done(ctx context.Context, name string) { l.tell(ctx, name+": done") }
+func (l *looks) Counted(ctx context.Context, name string, n int) {
+	l.tell(ctx, fmt.Sprintf("%s: counted %d", name, n))
 }
-func (l looks) Failed(ctx context.Context, name string, err error) {
+
+func (l *looks) Failed(ctx context.Context, name string, err error) {
 	l.tell(ctx, fmt.Sprintf("%s: failed: %v", name, err))
 }
 
-// next fails the test unless the worker's next look went as want says.
-func (l looks) next(t *testing.T, want string) {
+func (l *looks) Last(_ context.Context, name string) (models.JobRun, bool, error) {
+	if name != jobs.CatchUp || l.catchUp == nil {
+		return models.JobRun{}, false, l.lastErr
+	}
+	return *l.catchUp, true, nil
+}
+
+// next fails the test unless the next run went as want says.
+func (l *looks) next(t *testing.T, want string) {
 	t.Helper()
 	select {
-	case got := <-l:
+	case got := <-l.ran:
 		if got != want {
-			t.Errorf("the worker's look: %q, want %q", got, want)
+			t.Errorf("the run: %q, want %q", got, want)
 		}
 	case <-time.After(10 * time.Second):
-		t.Fatalf("the worker did not look, want %q", want)
+		t.Fatalf("no run, want %q", want)
 	}
 }
 
 // working is the paying world's service through prov, its worker's looks
 // kept in l.
-func working(t *testing.T, w *world, prov payments.Online, l looks) *payments.Service {
+func working(t *testing.T, w *world, prov payments.Online, l *looks) *payments.Service {
 	t.Helper()
 	paying(t, w, prov) // for the paying world's settings, which it sets
 	return payments.New(w.db, w.rules, w.counts, w.receipts, payments.Options{
@@ -945,15 +961,15 @@ func working(t *testing.T, w *world, prov payments.Online, l looks) *payments.Se
 	}, testsupport.Logger())
 }
 
-// run runs svc's worker until the test ends, and stops it then, failing the
-// test if it does not stop.
-func run(t *testing.T, svc *payments.Service) {
+// run runs a worker until the test ends, and stops it then, failing the test
+// if it does not stop.
+func run(t *testing.T, worker func(context.Context)) {
 	t.Helper()
 	ctx, stop := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		svc.RunEvents(ctx)
+		worker(ctx)
 	}()
 	t.Cleanup(func() {
 		stop()
@@ -993,12 +1009,12 @@ func TestTheEventsWorker(t *testing.T) {
 		prov := stand()
 		box := catching(prov)
 		paidOnline(t, w, prov)
-		l := make(looks, 8)
+		l := newLooks()
 		svc := working(t, w, prov, l)
-		run(t, svc)
-		l.next(t, "payment_events: idle")
+		run(t, svc.RunEvents)
+		l.next(t, "payment_events: done")
 		box.takeIn(t, prov, svc, "payment_intent.succeeded")
-		l.next(t, "payment_events: tried 1")
+		l.next(t, "payment_events: counted 1")
 		if e := w.eventOf(t, "payment_intent.succeeded"); e.Status != models.EventProcessed {
 			t.Errorf("the event is %+v", e)
 		}
@@ -1007,17 +1023,17 @@ func TestTheEventsWorker(t *testing.T) {
 	t.Run("a full batch", func(t *testing.T) {
 		w := newWorld(t)
 		w.waiting(t, 21)
-		l := make(looks, 8)
-		run(t, working(t, w, stand(), l))
-		l.next(t, "payment_events: tried 20")
-		l.next(t, "payment_events: tried 1")
+		l := newLooks()
+		run(t, working(t, w, stand(), l).RunEvents)
+		l.next(t, "payment_events: counted 20")
+		l.next(t, "payment_events: counted 1")
 	})
 
 	t.Run("unread", func(t *testing.T) {
 		w := newWorld(t)
 		testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: "payment_events"})
-		l := make(looks, 8)
-		run(t, working(t, w, stand(), l))
+		l := newLooks()
+		run(t, working(t, w, stand(), l).RunEvents)
 		l.next(t, "payment_events: failed: read the payment events waiting: "+testsupport.ErrInjected.Error())
 	})
 
@@ -1030,7 +1046,7 @@ func TestTheEventsWorker(t *testing.T) {
 		ctx, stop := context.WithCancel(t.Context())
 		slow := prov
 		slow.reading = stop
-		l := make(looks, 8)
+		l := newLooks()
 		worker := working(t, w, slow, l)
 		done := make(chan struct{})
 		go func() {
@@ -1047,7 +1063,7 @@ func TestTheEventsWorker(t *testing.T) {
 			t.Errorf("the event is %+v", e)
 		}
 		select {
-		case got := <-l:
+		case got := <-l.ran:
 			t.Errorf("the look was kept: %q", got)
 		default:
 		}
@@ -1058,7 +1074,7 @@ func TestTheEventsWorker(t *testing.T) {
 		prov := stand()
 		box := catching(prov)
 		svc, _, _, _ := paidOnline(t, w, prov)
-		run(t, svc)
+		run(t, svc.RunEvents)
 		box.takeIn(t, prov, svc, "payment_intent.succeeded")
 		deadline := time.Now().Add(10 * time.Second)
 		for w.eventOf(t, "payment_intent.succeeded").Status != models.EventProcessed {

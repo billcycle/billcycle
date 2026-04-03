@@ -86,17 +86,20 @@ func TestConnectingStripe(t *testing.T) {
 	path, checks := "/api/v1/admin/settings/stripe", "/api/v1/admin/settings/stripe/checks"
 	keys := map[string]any{"stripe_publishable_key": "pk_test_51Example", "stripe_secret_key": "sk_test_51Example"}
 
-	// The page shows where Stripe sends its events, and which.
+	// The page shows where Stripe sends its events, and which, and that
+	// none has come yet.
 	rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/settings", cookie: pat})
 	expect(t, rec, http.StatusOK, "")
 	view := decode[struct {
 		settingsBody
 		Stripe struct {
-			WebhookURL string   `json:"webhook_url"`
-			Events     []string `json:"events"`
+			WebhookURL  string     `json:"webhook_url"`
+			Events      []string   `json:"events"`
+			LastEventAt *time.Time `json:"last_event_at"`
 		} `json:"stripe"`
 	}](t, rec)
-	if view.Stripe.WebhookURL != stripeURL+"/api/v1/webhooks/stripe" || len(view.Stripe.Events) != len(stripe.EventTypes()) {
+	if view.Stripe.WebhookURL != stripeURL+"/api/v1/webhooks/stripe" || len(view.Stripe.Events) != len(stripe.EventTypes()) ||
+		view.Stripe.LastEventAt != nil {
 		t.Fatalf("stripe: %+v", view.Stripe)
 	}
 	if key := view.setting(t, "stripe", "stripe_secret_key"); !key.Secret || key.Set || !key.Recent {
@@ -132,6 +135,19 @@ func TestConnectingStripe(t *testing.T) {
 	expect(t, a.do(request{method: http.MethodPost, path: checks, cookie: sam, body: []string{}}),
 		http.StatusUnprocessableEntity, "validation_failed")
 
+	// An event from Stripe, then one from the development stand-in, which
+	// is not Stripe's: the save answers when Stripe's came.
+	came := time.Date(2026, 12, 7, 14, 2, 0, 0, time.UTC)
+	for i, name := range []string{"stripe", "dev"} {
+		at := came.Add(time.Duration(i) * time.Hour)
+		if err := a.db.Create(&models.PaymentEvent{
+			Provider: name, EventID: "evt_" + name, EventType: "payment_intent.succeeded", Kind: "payment",
+			OccurredAt: at, ReceivedAt: at, Payload: "{}", Status: models.EventProcessed, CreatedAt: at, UpdatedAt: at,
+		}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	// Saved with all three, and the account Stripe named, which a typed
 	// account does not change.
 	keys["stripe_webhook_secret"] = "whsec_Example"
@@ -139,9 +155,17 @@ func TestConnectingStripe(t *testing.T) {
 	rec = a.do(request{method: http.MethodPatch, path: path, cookie: sam, body: keys})
 	expect(t, rec, http.StatusOK, "")
 	saved := decode[struct {
-		Changed  []string     `json:"changed"`
-		Settings settingsBody `json:"settings"`
+		Changed  []string `json:"changed"`
+		Settings struct {
+			settingsBody
+			Stripe struct {
+				LastEventAt *time.Time `json:"last_event_at"`
+			} `json:"stripe"`
+		} `json:"settings"`
 	}](t, rec)
+	if last := saved.Settings.Stripe.LastEventAt; last == nil || !last.Equal(came) {
+		t.Fatalf("the last event came at %v", last)
+	}
 	if got := strings.Join(saved.Changed, ","); got !=
 		"stripe_publishable_key,stripe_secret_key,stripe_webhook_secret,stripe_account,stripe_account_name" {
 		t.Fatalf("changed %s", got)

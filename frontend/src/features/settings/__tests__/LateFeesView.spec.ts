@@ -59,7 +59,7 @@ function settings(change: Record<string, Partial<Setting>> = {}): Settings {
     health: {},
     debug_ends_at: null,
     in_use: { currencies: {}, languages: {}, terms: {} },
-    stripe: { webhook_url: "", events: [] },
+    stripe: { webhook_url: "", events: [], last_event_at: null },
   };
 }
 

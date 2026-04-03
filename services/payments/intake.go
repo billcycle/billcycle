@@ -76,14 +76,9 @@ func (s *Service) Receive(ctx context.Context, name string, header http.Header, 
 		return apierr.InvalidSignature("The event's signature does not check out with the signing secret this " +
 			"server has.").Wrap(err)
 	}
-	ev, err := s.online.ParseEvent(raw)
-	switch {
-	case err != nil:
-		return apierr.BadRequest("That is not an event BillCycle can read.").Wrap(err)
-	case len(ev.ID) > maxEventID || len(ev.Type) > maxEventType:
-		return apierr.BadRequest("The event's ID or type is longer than an event's can be.")
-	case !utf8.Valid(raw):
-		return apierr.BadRequest("The event is not text.")
+	ev, err := s.readEvent(raw)
+	if err != nil {
+		return err
 	}
 	kept, err := s.keepEvent(ctx, name, ev, raw, false)
 	if err != nil {
@@ -94,6 +89,22 @@ func (s *Service) Receive(ctx context.Context, name string, header http.Header, 
 		s.NudgeEvents()
 	}
 	return nil
+}
+
+// readEvent reads raw, an event the provider sent or listed, as one
+// BillCycle can keep, and refuses it when it is not one: not an event, or
+// with an ID or a type longer than the provider's are, or not text.
+func (s *Service) readEvent(raw []byte) (provider.Event, error) {
+	ev, err := s.online.ParseEvent(raw)
+	switch {
+	case err != nil:
+		return ev, apierr.BadRequest("That is not an event BillCycle can read.").Wrap(err)
+	case len(ev.ID) > maxEventID || len(ev.Type) > maxEventType:
+		return ev, apierr.BadRequest("The event's ID or type is longer than an event's can be.")
+	case !utf8.Valid(raw):
+		return ev, apierr.BadRequest("The event is not text.")
+	}
+	return ev, nil
 }
 
 // keepEvent keeps ev, which the provider called name sent as raw, unless it

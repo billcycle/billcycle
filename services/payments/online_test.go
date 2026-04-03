@@ -111,6 +111,9 @@ type online struct {
 	// where a test says: an event the stand-in would never sign.
 	verify func(header http.Header, body []byte) error
 	parse  func(body []byte) (provider.Event, error)
+	// events lists the provider's events in place of the stand-in, where a
+	// test says.
+	events func(since, until time.Time) ([][]byte, error)
 }
 
 func (o online) Name() string           { return o.name }
@@ -168,6 +171,13 @@ func (o online) ParseEvent(body []byte) (provider.Event, error) {
 		return o.parse(body)
 	}
 	return o.Provider.ParseEvent(body)
+}
+
+func (o online) Events(ctx context.Context, since, until time.Time) ([][]byte, error) {
+	if o.events != nil {
+		return o.events(since, until)
+	}
+	return o.Provider.Events(ctx, since, until)
 }
 
 // stand is the development stand-in, ready, on the tests' clock.

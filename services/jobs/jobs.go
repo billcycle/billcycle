@@ -56,6 +56,9 @@ const (
 	// PaymentEvents applies the events the payment provider sends, as they
 	// arrive (services/payments).
 	PaymentEvents = "payment_events"
+	// CatchUp asks the payment provider every hour for the events it sent,
+	// and keeps any that never arrived (services/payments).
+	CatchUp = "catch_up"
 )
 
 // maxProblem is the most of what went wrong that is kept: enough for any

@@ -47,7 +47,7 @@ const secret = (name: string, set: boolean): Setting =>
   setting(name, "", { value: null, default: null, secret: true, set, recent: true, changed: set ? alex : null });
 
 // settings are Stripe's: none, as first start leaves them, or connected by Alex with test keys, a signing secret or
-// not.
+// not. Connected and signed, its last event came this morning; without the secret, none has come.
 function settings(state: "none" | "connected" | "unsigned"): Settings {
   const on = state !== "none";
   return {
@@ -69,7 +69,11 @@ function settings(state: "none" | "connected" | "unsigned"): Settings {
     health: {},
     debug_ends_at: null,
     in_use: { currencies: {}, languages: {}, terms: {} },
-    stripe: { webhook_url: HOOK, events: EVENTS },
+    stripe: {
+      webhook_url: HOOK,
+      events: EVENTS,
+      last_event_at: state === "connected" ? new Date(2026, 11, 10, 11, 40).toISOString() : null,
+    },
   };
 }
 const answered = (problems: string[] = []): StripeCheck => ({
@@ -187,6 +191,11 @@ describe("Stripe's connection", () => {
     expect(rows[1]!.get<HTMLInputElement>("input").element.value).toBe("pk_test_51P••••••••••••••hT3k");
     expect(rows[2]!.get(".src").text()).toBe("Sealed and write-only · saved by Alex Rivera, Nov 2");
     expect(rows[3]!.get(".bc-code").text()).toBe(HOOK);
+    expect(rows[3]!.findAll(".src").map((s) => s.text())).toEqual([
+      "Sealed and write-only · saved by Alex Rivera, Nov 2",
+      "Last event today, 11:40 AM",
+    ]);
+    expect(rows[3]!.find(".src .bc-dot.ok").exists()).toBe(true);
 
     await button(w, "Check connection").trigger("click");
     await flushPromises();
@@ -228,6 +237,7 @@ describe("Stripe's connection", () => {
       [SAVE]: () => json({ changed: ["stripe_webhook_secret"], cleared: [], settings: settings("connected") }),
     });
     expect(w.get(".alert-warning").text()).toBe("Stripe takes no payments until the signing secret is saved.");
+    expect(w.findAll(".bc-set .src").at(-1)!.text()).toBe("Default: none yet");
     expect(button(w, "Save secret").attributes("disabled")).toBeDefined();
     await w.get("input[placeholder='whsec_…']").setValue("whsec_Example");
     await button(w, "Save secret").trigger("click");

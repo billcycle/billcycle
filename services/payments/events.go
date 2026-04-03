@@ -66,12 +66,13 @@ var usedKinds = map[provider.EventKind]bool{
 	provider.EventPayment: true, provider.EventRefunded: true, provider.EventDisputed: true,
 }
 
-// Runs keeps how the worker fared at each look, for Settings › Server
-// (services/jobs).
+// Runs keeps how the payments' workers fared at each run, for Settings ›
+// Server, and tells the catch-up how its last run fared (services/jobs).
 type Runs interface {
-	Idle(ctx context.Context, name string)
+	Done(ctx context.Context, name string)
 	Counted(ctx context.Context, name string, n int)
 	Failed(ctx context.Context, name string, problem error)
+	Last(ctx context.Context, name string) (models.JobRun, bool, error)
 }
 
 // EventsPass is what one look at the events waiting came to: how many were
@@ -109,8 +110,9 @@ func (s *Service) RunEvents(ctx context.Context) {
 }
 
 // recordEvents keeps how a look went, for Settings › Server: the events tried,
-// or trouble reading them. An event that failed is the event's trouble, which
-// its row and the rail say, not the worker's.
+// or trouble reading them, which a look that reads them ends. An event that
+// failed is the event's trouble, which its row and the rail say, not the
+// worker's.
 func (s *Service) recordEvents(ctx context.Context, p EventsPass, err error) {
 	if err != nil {
 		s.log.Error("could not look at the payment events", "error", err)
@@ -124,7 +126,7 @@ func (s *Service) recordEvents(ctx context.Context, p EventsPass, err error) {
 	case p.Tried > 0:
 		s.runs.Counted(ctx, jobs.PaymentEvents, p.Tried)
 	default:
-		s.runs.Idle(ctx, jobs.PaymentEvents)
+		s.runs.Done(ctx, jobs.PaymentEvents)
 	}
 }
 

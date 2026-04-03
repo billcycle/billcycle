@@ -19,6 +19,7 @@ import (
 	"math"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/payments/provider"
@@ -29,7 +30,8 @@ import (
 // whether it takes payments now, and what the customer's browser opens its
 // card field with; asking it for a payment, and reading one back; giving the
 // money of one back, and reading what a refund or a dispute names; and
-// checking and reading the events it sends (provider.Switch).
+// checking and reading the events it sends, and listing those it made, for
+// the catch-up (provider.Switch).
 type Online interface {
 	Name() string
 	Ready() bool
@@ -40,6 +42,7 @@ type Online interface {
 	Charge(ctx context.Context, id string) (provider.Charge, error)
 	VerifyWebhook(header http.Header, body []byte) error
 	ParseEvent(body []byte) (provider.Event, error)
+	Events(ctx context.Context, since, until time.Time) ([][]byte, error)
 }
 
 // onlineMethods are the ways to pay online that BillCycle takes so far: a

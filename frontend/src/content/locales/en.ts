@@ -2741,6 +2741,10 @@ export const en = {
     eventsHelp:
       "Stripe tells BillCycle when a payment succeeds, fails or is disputed. Add this address in Stripe, with these events.",
     copy: "Copy address",
+    // When Stripe's last event came, which says its events reach BillCycle: "Last event today, 9:12 AM", or by default
+    // none yet.
+    lastEvent: "Last event {when}",
+    noEvent: "none yet",
     signing: "Signing secret",
     signingPlaceholder: "whsec_…",
     signingHelp: "Stripe shows it on the endpoint’s page once the endpoint is added.",
@@ -3412,6 +3416,15 @@ export const en = {
     nothingSent: "Nothing sent yet.",
     held: "Email waits in the outbox until Sending mail has a server and an address to send from.",
     logged: "Each email is written to the server's log instead of being sent, as MAIL_SENDER=log says.",
+    // The payment provider's row, by the name the server gives it: "Last payment event Dec 11, 4:02 PM. All processed."
+    providers: {
+      stripe: "Stripe",
+      dev: "Development stand-in",
+    },
+    lastEvent: "Last payment event {when}.",
+    noEvent: "Last payment event none yet.",
+    eventsFailed: "{n} event failed to process. | {n} events failed to process.",
+    allProcessed: "All processed.",
     check: "Check now",
     checkAbout: "Asks each part again. The page also checks every minute on its own.",
     checkFailed: "Could not check again: {problem}",
@@ -3422,6 +3435,13 @@ export const en = {
       mail: {
         name: "Mail",
         what: "Sends what is in the outbox, and tries again when the server is down. Every 10 seconds.",
+      },
+      payment_events: {
+        name: "Payment events",
+        what: "Records what Stripe reports, and retries any that failed. As events arrive.",
+        // The events that ran out of tries and wait for staff, or that none does.
+        waiting: "{n} event waiting for a replay | {n} events waiting for a replay",
+        processed: "All processed",
       },
       cleanup: {
         name: "Clean-up",

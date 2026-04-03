@@ -17,6 +17,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"reflect"
 	"slices"
@@ -74,6 +75,27 @@ func newService(gdb *gorm.DB, held bool, now time.Time) *Service {
 	})
 }
 
+// event keeps a payment event from the provider called provider, received
+// at received, in status, handled or not.
+func event(t *testing.T, gdb *gorm.DB, provider, status string, received time.Time, handled bool) {
+	t.Helper()
+	var n int64
+	if err := gdb.Model(&models.PaymentEvent{}).Count(&n).Error; err != nil {
+		t.Fatal(err)
+	}
+	e := models.PaymentEvent{
+		Provider: provider, EventID: fmt.Sprintf("evt_%d", n+1), EventType: "payment_intent.succeeded",
+		Kind: "payment", OccurredAt: received, ReceivedAt: received, Payload: "{}", Status: status,
+		CreatedAt: received, UpdatedAt: received,
+	}
+	if handled {
+		e.HandledAt, e.HandledBy = new(received), "Sam Ortiz"
+	}
+	if err := gdb.Create(&e).Error; err != nil {
+		t.Fatal(err)
+	}
+}
+
 // run records how a worker last fared, as services/jobs keeps it.
 func run(t *testing.T, gdb *gorm.DB, r models.JobRun) {
 	t.Helper()
@@ -105,6 +127,8 @@ func TestReport(t *testing.T) {
 	run(t, gdb, models.JobRun{Name: jobs.Mail, LastRunAt: now.Add(-10 * time.Second)})
 	run(t, gdb, models.JobRun{Name: jobs.Cleanup, LastRunAt: now.Add(-20 * time.Minute)})
 	run(t, gdb, models.JobRun{Name: jobs.Sending, LastRunAt: now.Add(-30 * time.Second)})
+	run(t, gdb, models.JobRun{Name: jobs.PaymentEvents, LastRunAt: now.Add(-15 * time.Second)})
+	event(t, gdb, "stripe", models.EventProcessed, now.Add(-90*time.Minute), false)
 
 	r, err := newService(gdb, false, now).Report(t.Context())
 	if err != nil {
@@ -128,10 +152,16 @@ func TestReport(t *testing.T) {
 		t.Fatalf("mail: %+v", m)
 	}
 
-	if len(r.Workers) != 4 || r.Workers[0].Name != jobs.Reminders || r.Workers[0].Every != 24*time.Hour ||
+	if e := r.Events; e.State != OK || e.Provider != "stripe" || e.LastAt == nil ||
+		!e.LastAt.Equal(now.Add(-90*time.Minute)) || e.Failed != 0 || e.CatchUpFailingSince != nil {
+		t.Fatalf("events: %+v", e)
+	}
+
+	if len(r.Workers) != 5 || r.Workers[0].Name != jobs.Reminders || r.Workers[0].Every != 24*time.Hour ||
 		r.Workers[0].Count != 3 || r.Workers[1].Name != jobs.Mail || r.Workers[1].Every != 10*time.Second ||
-		r.Workers[1].Count != 0 || r.Workers[2].Name != jobs.Sending || r.Workers[2].Every != time.Minute ||
-		r.Workers[3].Name != jobs.Cleanup || r.Workers[3].Every != time.Hour {
+		r.Workers[1].Count != 0 || r.Workers[2].Name != jobs.PaymentEvents || r.Workers[2].Every != 15*time.Second ||
+		r.Workers[3].Name != jobs.Sending || r.Workers[3].Every != time.Minute ||
+		r.Workers[4].Name != jobs.Cleanup || r.Workers[4].Every != time.Hour {
 		t.Fatalf("workers: %+v", r.Workers)
 	}
 	for _, w := range r.Workers {
@@ -203,26 +233,33 @@ func TestWorkersLateAndFailing(t *testing.T) {
 		{"all ran lately", []models.JobRun{
 			{Name: jobs.Reminders, LastRunAt: ago(71 * time.Hour)},
 			{Name: jobs.Mail, LastRunAt: ago(4 * time.Minute)}, {Name: jobs.Cleanup, LastRunAt: ago(2*time.Hour + 59*time.Minute)},
-			{Name: jobs.Sending, LastRunAt: ago(4 * time.Minute)},
-		}, started, map[string]string{jobs.Reminders: OK, jobs.Mail: OK, jobs.Cleanup: OK, jobs.Sending: OK}, nil},
+			{Name: jobs.Sending, LastRunAt: ago(4 * time.Minute)}, {Name: jobs.PaymentEvents, LastRunAt: ago(4 * time.Minute)},
+		}, started, map[string]string{
+			jobs.Reminders: OK, jobs.Mail: OK, jobs.PaymentEvents: OK, jobs.Cleanup: OK, jobs.Sending: OK,
+		}, nil},
 		{"none ran for too long", []models.JobRun{
 			{Name: jobs.Reminders, LastRunAt: ago(72*time.Hour + time.Minute)},
 			{Name: jobs.Mail, LastRunAt: ago(6 * time.Minute)}, {Name: jobs.Cleanup, LastRunAt: ago(3*time.Hour + time.Minute)},
-			{Name: jobs.Sending, LastRunAt: ago(6 * time.Minute)},
-		}, started, map[string]string{jobs.Reminders: Warn, jobs.Mail: Warn, jobs.Cleanup: Warn, jobs.Sending: Warn},
-			[]string{jobs.Reminders, jobs.Mail, jobs.Sending, jobs.Cleanup}},
-		{"none ran at all", nil, started,
-			map[string]string{jobs.Reminders: Warn, jobs.Mail: Warn, jobs.Cleanup: Warn, jobs.Sending: Warn},
-			[]string{jobs.Reminders, jobs.Mail, jobs.Sending, jobs.Cleanup}},
+			{Name: jobs.Sending, LastRunAt: ago(6 * time.Minute)}, {Name: jobs.PaymentEvents, LastRunAt: ago(6 * time.Minute)},
+		}, started, map[string]string{
+			jobs.Reminders: Warn, jobs.Mail: Warn, jobs.PaymentEvents: Warn, jobs.Cleanup: Warn, jobs.Sending: Warn,
+		}, []string{jobs.Reminders, jobs.Mail, jobs.PaymentEvents, jobs.Sending, jobs.Cleanup}},
+		{"none ran at all", nil, started, map[string]string{
+			jobs.Reminders: Warn, jobs.Mail: Warn, jobs.PaymentEvents: Warn, jobs.Cleanup: Warn, jobs.Sending: Warn,
+		}, []string{jobs.Reminders, jobs.Mail, jobs.PaymentEvents, jobs.Sending, jobs.Cleanup}},
 		{"the server only just started again", []models.JobRun{
 			{Name: jobs.Mail, LastRunAt: ago(7 * 24 * time.Hour)},
-		}, ago(time.Minute), map[string]string{jobs.Reminders: OK, jobs.Mail: OK, jobs.Cleanup: OK, jobs.Sending: OK}, nil},
+		}, ago(time.Minute), map[string]string{
+			jobs.Reminders: OK, jobs.Mail: OK, jobs.PaymentEvents: OK, jobs.Cleanup: OK, jobs.Sending: OK,
+		}, nil},
 		{"failing, which is worse than late", []models.JobRun{
 			{Name: jobs.Reminders, LastRunAt: ago(time.Hour), FailingSince: new(ago(time.Hour)), Problem: "find the invoices to remind: the database went away"},
 			{Name: jobs.Mail, LastRunAt: ago(time.Hour), FailingSince: new(ago(2 * time.Hour)), Problem: "could not reach mail.example.com:587: it did not answer in time"},
 			{Name: jobs.Sending, LastRunAt: ago(time.Minute), FailingSince: new(ago(3 * time.Minute)), Problem: "read the scheduled sends: the database went away"},
-		}, started, map[string]string{jobs.Reminders: Danger, jobs.Mail: Danger, jobs.Cleanup: Warn, jobs.Sending: Danger},
-			[]string{jobs.Mail, jobs.Cleanup}},
+			{Name: jobs.PaymentEvents, LastRunAt: ago(time.Minute), FailingSince: new(ago(time.Minute)), Problem: "read the payment events waiting: the database went away"},
+		}, started, map[string]string{
+			jobs.Reminders: Danger, jobs.Mail: Danger, jobs.PaymentEvents: Danger, jobs.Cleanup: Warn, jobs.Sending: Danger,
+		}, []string{jobs.Mail, jobs.Cleanup}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -258,19 +295,29 @@ func TestDots(t *testing.T) {
 		return models.JobRun{Name: name, LastRunAt: now, FailingSince: new(now.Add(-time.Minute)), Problem: "down"}
 	}
 	well := func(name string) models.JobRun { return models.JobRun{Name: name, LastRunAt: now} }
+	// all is every worker running well, but for those given.
+	all := func(but ...models.JobRun) []models.JobRun {
+		out := []models.JobRun{well(jobs.Mail), well(jobs.Cleanup), well(jobs.Sending), well(jobs.PaymentEvents)}
+		for _, b := range but {
+			out = slices.DeleteFunc(out, func(r models.JobRun) bool { return r.Name == b.Name })
+			out = append(out, b)
+		}
+		return out
+	}
 	tests := []struct {
 		name         string
 		held         bool
 		runs         []models.JobRun
 		mail, server string
 	}{
-		{"all running", false, []models.JobRun{well(jobs.Mail), well(jobs.Cleanup), well(jobs.Sending)}, OK, OK},
-		{"mail held", true, []models.JobRun{well(jobs.Mail), well(jobs.Cleanup), well(jobs.Sending)}, Warn, Warn},
-		{"mail failing", true, []models.JobRun{failing(jobs.Mail), well(jobs.Cleanup), well(jobs.Sending)}, Danger, Danger},
-		{"the clean-up failing", false, []models.JobRun{well(jobs.Mail), failing(jobs.Cleanup), well(jobs.Sending)}, OK, Danger},
-		{"sending later failing", false, []models.JobRun{well(jobs.Mail), well(jobs.Cleanup), failing(jobs.Sending)}, OK, Danger},
-		{"the reminders failing", false, []models.JobRun{failing(jobs.Reminders), well(jobs.Mail), well(jobs.Cleanup),
-			well(jobs.Sending)}, OK, Danger},
+		{"all running", false, all(), OK, OK},
+		{"mail held", true, all(), Warn, Warn},
+		{"mail failing", true, all(failing(jobs.Mail)), Danger, Danger},
+		{"the clean-up failing", false, all(failing(jobs.Cleanup)), OK, Danger},
+		{"sending later failing", false, all(failing(jobs.Sending)), OK, Danger},
+		{"the reminders failing", false, all(failing(jobs.Reminders)), OK, Danger},
+		{"the payment events failing", false, all(failing(jobs.PaymentEvents)), OK, Danger},
+		{"the catch-up failing", false, all(failing(jobs.CatchUp)), OK, Warn},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -296,6 +343,77 @@ func TestDots(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The payment events are the provider's: when its last came, and how many
+// ran out of tries and wait for staff, which the payment events worker needs
+// a look for, as does the provider while the catch-up cannot ask it for its
+// events. Events handled, or another provider's, are not its; and with no
+// provider taking payments, Health has no row for one.
+func TestThePaymentEvents(t *testing.T) {
+	now := started.Add(time.Hour)
+	for _, tt := range []struct {
+		name     string
+		provider string
+		events   func(t *testing.T, gdb *gorm.DB)
+		catchUp  *models.JobRun
+		want     Events
+		worker   string
+	}{
+		{"none yet", "stripe", func(*testing.T, *gorm.DB) {}, nil, Events{State: OK, Provider: "stripe"}, OK},
+		{"processed", "stripe", func(t *testing.T, gdb *gorm.DB) {
+			event(t, gdb, "stripe", models.EventFailed, now.Add(-3*time.Hour), true)
+			event(t, gdb, "stripe", models.EventProcessed, now.Add(-2*time.Hour), false)
+			event(t, gdb, "stripe", models.EventIgnored, now.Add(-time.Hour), false)
+			event(t, gdb, "dev", models.EventProcessed, now.Add(-time.Minute), false)
+		}, nil, Events{State: OK, Provider: "stripe", LastAt: new(now.Add(-time.Hour))}, OK},
+		{"one waiting for staff", "stripe", func(t *testing.T, gdb *gorm.DB) {
+			event(t, gdb, "stripe", models.EventFailed, now.Add(-time.Hour), false)
+			event(t, gdb, "stripe", models.EventPending, now.Add(-time.Minute), false)
+		}, nil, Events{State: Warn, Provider: "stripe", LastAt: new(now.Add(-time.Minute)), Failed: 1}, Warn},
+		{"the catch-up failing", "stripe", func(*testing.T, *gorm.DB) {}, &models.JobRun{
+			Name: jobs.CatchUp, LastRunAt: now, FailingSince: new(now.Add(-time.Hour)),
+			Problem: "could not ask the payment provider for its events: payments are not available",
+		}, Events{
+			State: Warn, Provider: "stripe", CatchUpFailingSince: new(now.Add(-time.Hour)),
+			CatchUpProblem: "could not ask the payment provider for its events: payments are not available",
+		}, OK},
+		{"no provider", "", func(t *testing.T, gdb *gorm.DB) {
+			event(t, gdb, "stripe", models.EventProcessed, now.Add(-time.Hour), false)
+		}, nil, Events{State: OK}, OK},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			gdb := openDB(t)
+			tt.events(t, gdb)
+			run(t, gdb, models.JobRun{Name: jobs.PaymentEvents, LastRunAt: now})
+			if tt.catchUp != nil {
+				run(t, gdb, *tt.catchUp)
+			}
+			s := newService(gdb, false, now)
+			s.opts.Config.App.BillingProvider = tt.provider
+			r, err := s.Report(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := r.Events
+			if got.State != tt.want.State || got.Provider != tt.want.Provider || got.Failed != tt.want.Failed ||
+				!sameTime(got.LastAt, tt.want.LastAt) || !sameTime(got.CatchUpFailingSince, tt.want.CatchUpFailingSince) ||
+				got.CatchUpProblem != tt.want.CatchUpProblem {
+				t.Errorf("events %+v, want %+v", got, tt.want)
+			}
+			if w := r.Workers[2]; w.Name != jobs.PaymentEvents || w.State != tt.worker {
+				t.Errorf("the worker is %+v, want %s", w, tt.worker)
+			}
+		})
+	}
+}
+
+// sameTime is whether a and b are the same moment, or both none.
+func sameTime(a, b *time.Time) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Equal(*b)
 }
 
 // A database without a table this version needs is failing, and says which.
@@ -348,6 +466,12 @@ func TestAReportThatCannotBeRead(t *testing.T) {
 			"find the last email sent: "},
 		{"the report, without the emails waiting", testsupport.Fault{Op: testsupport.Query, Table: "emails", After: 1}, report,
 			"count the emails waiting: "},
+		{"the dots, without the payment events", testsupport.Fault{Op: testsupport.Query, Table: "payment_events"}, dots,
+			"count the payment events waiting for staff: "},
+		{"the report, without the payment events", testsupport.Fault{Op: testsupport.Query, Table: "payment_events"}, report,
+			"count the payment events waiting for staff: "},
+		{"the report, without the last payment event", testsupport.Fault{Op: testsupport.Query, Table: "payment_events", After: 1},
+			report, "find the last payment event: "},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

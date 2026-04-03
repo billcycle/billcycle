@@ -47,6 +47,14 @@ type serverBody struct {
 		LastSentAt   *time.Time `json:"last_sent_at"`
 		Queued       int64      `json:"queued"`
 	} `json:"mail"`
+	Events struct {
+		State               string     `json:"state"`
+		Provider            string     `json:"provider"`
+		LastAt              *time.Time `json:"last_at"`
+		Failed              int64      `json:"failed"`
+		CatchUpFailingSince *time.Time `json:"catch_up_failing_since"`
+		CatchUpProblem      string     `json:"catch_up_problem"`
+	} `json:"events"`
 	Workers []struct {
 		Name         string     `json:"name"`
 		EverySeconds int64      `json:"every_seconds"`
@@ -91,6 +99,7 @@ func TestTheServerReport(t *testing.T) {
 	a.runs.Failed(t.Context(), jobs.Mail, errors.New("could not reach mail.example.com:587: it did not answer in time"))
 	a.runs.Done(t.Context(), jobs.Cleanup)
 	a.runs.Counted(t.Context(), jobs.Reminders, 3)
+	a.runs.Failed(t.Context(), jobs.CatchUp, errors.New("could not ask the payment provider for its events: it did not answer"))
 	path := "/api/v1/admin/server"
 
 	rec := a.do(request{method: http.MethodGet, path: path, cookie: a.signIn("kim", kimPassword, computerUA)})
@@ -107,7 +116,11 @@ func TestTheServerReport(t *testing.T) {
 		m.LastSentAt != nil || m.Queued != 0 {
 		t.Fatalf("mail: %+v", m)
 	}
-	if len(r.Workers) != 4 {
+	if e := r.Events; e.State != "warn" || e.Provider != "stripe" || e.LastAt != nil || e.Failed != 0 ||
+		e.CatchUpFailingSince == nil || !strings.Contains(e.CatchUpProblem, "did not answer") {
+		t.Fatalf("events: %+v", e)
+	}
+	if len(r.Workers) != 5 {
 		t.Fatalf("workers: %+v", r.Workers)
 	}
 	if w := r.Workers[0]; w.Name != "reminders" || w.EverySeconds != 86400 || w.State != "ok" || w.LastRunAt == nil ||
@@ -118,12 +131,16 @@ func TestTheServerReport(t *testing.T) {
 		w.LastRunAt == nil || w.Late || w.Count != 0 {
 		t.Fatalf("the mail worker: %+v", w)
 	}
-	// Sending later has not looked yet on a server that has only just
-	// started, which is not late.
-	if w := r.Workers[2]; w.Name != "sending" || w.EverySeconds != 60 || w.State != "ok" || w.LastRunAt != nil || w.Late {
+	// Neither the payment events nor sending later has looked yet on a
+	// server that has only just started, which is not late.
+	if w := r.Workers[2]; w.Name != "payment_events" || w.EverySeconds != 15 || w.State != "ok" || w.LastRunAt != nil ||
+		w.Late {
+		t.Fatalf("the payment events: %+v", w)
+	}
+	if w := r.Workers[3]; w.Name != "sending" || w.EverySeconds != 60 || w.State != "ok" || w.LastRunAt != nil || w.Late {
 		t.Fatalf("sending later: %+v", w)
 	}
-	if w := r.Workers[3]; w.Name != "cleanup" || w.EverySeconds != 3600 || w.State != "ok" || w.Problem != "" {
+	if w := r.Workers[4]; w.Name != "cleanup" || w.EverySeconds != 3600 || w.State != "ok" || w.Problem != "" {
 		t.Fatalf("the clean-up: %+v", w)
 	}
 	if e := r.Environment; e.Addr != "0.0.0.0:8080" || e.PublicURL != "http://localhost:8080" || e.AppEnv != "production" ||
@@ -162,6 +179,7 @@ func TestTheServerReportWhenTheDatabaseFails(t *testing.T) {
 		{"the workers' runs", testsupport.Fault{Op: testsupport.Query, Table: "job_runs"}},
 		{"the last email sent", testsupport.Fault{Op: testsupport.Query, Table: "emails"}},
 		{"the emails waiting", testsupport.Fault{Op: testsupport.Query, Table: "emails", After: 1}},
+		{"the payment events", testsupport.Fault{Op: testsupport.Query, Table: "payment_events"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
