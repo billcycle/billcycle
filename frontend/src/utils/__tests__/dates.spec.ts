@@ -19,6 +19,7 @@ import {
   mailDate,
   monthAndYear,
   monthName,
+  relativeDay,
   shortDay,
   timeOfDay,
   wallMailDate,
@@ -142,6 +143,9 @@ describe("times as the pages write them", () => {
     expect(dayAndTime(at(2026, 12, 7, 9, 12), now)).toBe("today, 9:12 AM");
     expect(dayAndTime(at(2026, 12, 6, 16, 5), now)).toBe("yesterday, 4:05 PM");
     expect(dayAndTime(at(2026, 12, 2, 9, 12), now)).toBe("Dec 2, 9:12 AM");
+    expect(relativeDay(at(2026, 12, 7, 23, 59), now)).toBe("today");
+    expect(relativeDay(at(2026, 12, 6, 0, 0), now)).toBe("yesterday");
+    expect(relativeDay(at(2025, 12, 5, 9, 12), now)).toBe("Dec 5, 2025");
   });
 });
 

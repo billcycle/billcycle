@@ -245,6 +245,15 @@ export const adminRoutes: RouteRecordRaw[] = [
         component: () => import("@/features/emails/EmailsView.vue"),
         meta: { title: "emails.title", permission: "records.read" },
       },
+      // Payment events: what the payment provider told BillCycle, and what BillCycle did with it. An event opened beside
+      // the list is at its own address, by the provider's ID for it, which the page reads from the same route, so that
+      // opening one keeps the list as it is.
+      {
+        path: "payment-events/:event?",
+        name: "admin-payment-events",
+        component: () => import("@/features/payment-events/PaymentEventsView.vue"),
+        meta: { title: "paymentEvents.title", permission: "records.read" },
+      },
       {
         path: "activity",
         name: "admin-activity",
