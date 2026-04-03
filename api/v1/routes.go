@@ -31,6 +31,7 @@ import (
 	"github.com/billcycle/billcycle/api/v1/admin/emails"
 	adminhome "github.com/billcycle/billcycle/api/v1/admin/home"
 	admininvoices "github.com/billcycle/billcycle/api/v1/admin/invoices"
+	"github.com/billcycle/billcycle/api/v1/admin/paymentevents"
 	adminpayments "github.com/billcycle/billcycle/api/v1/admin/payments"
 	adminproducts "github.com/billcycle/billcycle/api/v1/admin/products"
 	"github.com/billcycle/billcycle/api/v1/admin/profile"
@@ -185,6 +186,7 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	admincounters.RegisterRoutes(can(staff.SeeSettings), can(staff.BillingSettings), admincounters.NewHandler(d.Counters))
 	server.RegisterRoutes(can(staff.SeeSettings), server.NewHandler(d.Status))
 	emails.RegisterRoutes(can(staff.SeeRecords), can(staff.Resend), emails.NewHandler(d.Mail, d.Invoices))
+	paymentevents.RegisterRoutes(can(staff.SeeRecords), can(staff.Resend), paymentevents.NewHandler(d.Payments, d.Connect))
 	admincustomers.RegisterRoutes(can(staff.SeeCustomers), can(staff.EditCustomers), can(staff.SeeRecords),
 		can(staff.ViewAsCustomer), admincustomers.NewHandler(d.Customers, d.Taxes, d.Invoices, d.Portal, cookies))
 	adminactivity.RegisterRoutes(can(staff.SeeRecords), adminactivity.NewHandler(d.Activity))

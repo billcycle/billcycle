@@ -114,6 +114,9 @@ type online struct {
 	// events lists the provider's events in place of the stand-in, where a
 	// test says.
 	events func(since, until time.Time) ([][]byte, error)
+	// dashboard is where the provider's dashboard shows what kind and id
+	// name, which the stand-in has none of, where a test says.
+	dashboard func(kind, id string) string
 }
 
 func (o online) Name() string           { return o.name }
@@ -178,6 +181,13 @@ func (o online) Events(ctx context.Context, since, until time.Time) ([][]byte, e
 		return o.events(since, until)
 	}
 	return o.Provider.Events(ctx, since, until)
+}
+
+func (o online) DashboardURL(kind, id string) string {
+	if o.dashboard != nil {
+		return o.dashboard(kind, id)
+	}
+	return o.Provider.DashboardURL(kind, id)
 }
 
 // stand is the development stand-in, ready, on the tests' clock.

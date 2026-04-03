@@ -31,7 +31,8 @@ import (
 // card field with; asking it for a payment, and reading one back; giving the
 // money of one back, and reading what a refund or a dispute names; and
 // checking and reading the events it sends, and listing those it made, for
-// the catch-up (provider.Switch).
+// the catch-up; and the address of an event's page in its dashboard, for
+// Payment events (provider.Switch).
 type Online interface {
 	Name() string
 	Ready() bool
@@ -43,6 +44,7 @@ type Online interface {
 	VerifyWebhook(header http.Header, body []byte) error
 	ParseEvent(body []byte) (provider.Event, error)
 	Events(ctx context.Context, since, until time.Time) ([][]byte, error)
+	DashboardURL(kind, id string) string
 }
 
 // onlineMethods are the ways to pay online that BillCycle takes so far: a
