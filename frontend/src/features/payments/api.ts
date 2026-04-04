@@ -2,6 +2,7 @@
 // The calls Payments makes, with what they answer (api/v1/admin/payments).
 
 import { apiURL, call } from "@/api/http";
+import type { EventStatus } from "@/features/payment-events/api";
 
 // CustomerRef is who a payment came from, by the slug their page is at (customerResponse).
 export interface CustomerRef {
@@ -138,6 +139,18 @@ export interface ReceiptEmail {
   error: string;
 }
 
+// ProviderEvent is one event the payment provider sent about a payment (providerEventResponse), as its trail says it:
+// the provider's ID for it, which Payment events opens it by, the provider, the event's name there, where it stands,
+// whether staff marked it handled, and when BillCycle took it in.
+export interface ProviderEvent {
+  event: string;
+  provider: string;
+  type: string;
+  status: EventStatus;
+  handled: boolean;
+  received_at: string;
+}
+
 // Why money goes back, in the order the refund window offers them (models.RefundReasons): the invoice was a mistake,
 // the work was not done, the customer asked, or something else, which the note then says.
 export const refundReasons = ["billed_by_mistake", "not_delivered", "customer_asked", "other"] as const;
@@ -160,7 +173,8 @@ export interface Refund {
 // paid, what went back of it, the first first, and how much more can (refundable, the card fee counted in, and
 // refundable_fee how much of that is the fee; nothing for a payment none of whose money can go back), its trail, the
 // latest first, and the emails that carried its receipt, the first first. One paid online has the provider's own ID for
-// it, and the terms of the card fee it was charged, as they were then: a percent, and a fixed part in minor units.
+// it, and the terms of the card fee it was charged, as they were then: a percent, and a fixed part in minor units; and
+// what the provider said of it, the latest first, which its trail joins in.
 export interface Payment extends Listed {
   provider_payment: string;
   fee_percent: number;
@@ -172,6 +186,7 @@ export interface Payment extends Listed {
   refundable_fee: number;
   trail: TrailEntry[];
   receipt_emails: ReceiptEmail[];
+  events: ProviderEvent[];
 }
 
 // Choices are what recording a payment offers (choicesResponse): the customers it can come from, by name; the ways it

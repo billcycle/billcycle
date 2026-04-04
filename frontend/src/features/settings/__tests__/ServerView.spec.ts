@@ -168,6 +168,7 @@ async function open(me: Staff = admin, r: ServerReport = report(), settings: Set
       { path: "/settings/team", name: "admin-settings-team", component: Blank },
       { path: "/settings/roles", name: "admin-settings-roles", component: Blank },
       { path: "/settings/server", name: "admin-settings-server", component: ServerView },
+      { path: "/payment-events/:event?", name: "admin-payment-events", component: Blank },
     ],
   });
   await router.push("/settings/server");
@@ -357,6 +358,29 @@ describe("Settings › Server", () => {
       "Payment events | Records what Stripe reports, and retries any that failed. As events arrive. | Last run today, 4:59 PM | 2 events waiting for a replay",
     ]);
     expect(dot(w, "Server").classes()).toContain("warn");
+    // The events waiting lead to Payment events' Failed, for a role that may read them, as the drawing has it.
+    expect(section(w, "Workers").find(".bc-set-run a").exists()).toBe(false);
+    w.unmount();
+    wrapper = null;
+    const reads = await open(
+      { ...admin, permissions: [...admin.permissions, "records.read"] },
+      report({
+        events: {
+          state: "warn",
+          provider: "stripe",
+          last_at: at(6, 15, 12),
+          failed: 2,
+          catch_up_failing_since: null,
+          catch_up_problem: "",
+        },
+        workers: [worker("payment_events", { state: "warn" })],
+      }),
+    );
+    const link = section(reads, "Workers").get(".bc-set-run a");
+    expect([link.text(), link.attributes("href")]).toEqual([
+      "2 events waiting for a replay",
+      "/payment-events?status=failed",
+    ]);
   });
 
   it("names a provider it has no name for, and has no row for no provider", async () => {

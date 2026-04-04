@@ -232,10 +232,34 @@ func TestReceived(t *testing.T) {
 	}
 }
 
-// A payment's page has its customer, what it paid, and its trail; a number no
-// payment has is not found.
+// A payment's page has its customer, what it paid, its trail, and what the
+// payment provider said of it, the latest first, without what the provider
+// sent; a number no payment has is not found.
 func TestGettingAPayment(t *testing.T) {
 	w := ledger(t)
+	var p, other models.Payment
+	if err := w.db.Where("number = ?", "PAY-2026-0003").Take(&p).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := w.db.Where("number <> ?", "PAY-2026-0003").Take(&other).Error; err != nil {
+		t.Fatal(err)
+	}
+	for i, e := range []models.PaymentEvent{
+		{EventID: "evt_first", EventType: "payment_intent.processing", PaymentID: &p.ID},
+		{EventID: "evt_then", EventType: "payment_intent.succeeded", PaymentID: &p.ID},
+		{EventID: "evt_other", EventType: "payment_intent.succeeded", PaymentID: &other.ID},
+		{EventID: "evt_nobodys", EventType: "customer.updated", Status: models.EventIgnored},
+	} {
+		at := now.Add(time.Duration(i) * time.Minute)
+		e.Provider, e.Kind, e.OccurredAt, e.ReceivedAt, e.CreatedAt, e.UpdatedAt = "stripe", "payment", at, at, at, at
+		if e.Status == "" {
+			e.Status = models.EventProcessed
+		}
+		e.Payload = `{"id":"` + e.EventID + `"}`
+		if err := w.db.Create(&e).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
 	f, err := w.svc.Get(t.Context(), " PAY-2026-0003 ")
 	if err != nil {
 		t.Fatal(err)
@@ -243,6 +267,18 @@ func TestGettingAPayment(t *testing.T) {
 	if f.Payment.Number != "PAY-2026-0003" || f.Customer.Name != "Copperline Logistics" || len(f.Paid) != 1 ||
 		*f.Paid[0].Invoice.Number != "INV-2026-0200" || f.Paid[0].Amount != 145000 || len(f.Trail) != 1 {
 		t.Errorf("payment = %+v", f)
+	}
+	var said []string
+	for _, e := range f.Events {
+		said = append(said, e.EventID+" "+e.EventType+" "+e.Status)
+		if e.Payload != "" || e.ReceivedAt.IsZero() || e.Provider != "stripe" {
+			t.Errorf("event %s = %+v", e.EventID, e)
+		}
+	}
+	if want := []string{
+		"evt_then payment_intent.succeeded processed", "evt_first payment_intent.processing processed",
+	}; !slices.Equal(said, want) {
+		t.Errorf("the provider's events = %v; want %v", said, want)
 	}
 	_, err = w.svc.Get(t.Context(), "PAY-2026-0999")
 	if e, _ := refusal(t, err); e.Code != apierr.CodeNotFound || e.Message != "There is no payment PAY-2026-0999." {

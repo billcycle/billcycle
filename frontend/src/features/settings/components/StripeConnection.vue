@@ -2,6 +2,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, useId, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { RouterLink } from "vue-router";
 
 import { errorMessage } from "@/api/http";
 import BaseChip from "@/components/BaseChip.vue";
@@ -414,7 +415,11 @@ const unplaced = computed(() =>
         <template #source>
           <span v-if="info?.last_event_at">
             <span class="bc-dot ok" aria-hidden="true"></span>
-            {{ t("stripeSettings.lastEvent", { when: dayAndTime(info.last_event_at) }) }}
+            {{ t("stripeSettings.lastEvent", { when: dayAndTime(info.last_event_at) })
+            }}<template v-if="session.can('records.read')">
+              ·
+              <RouterLink :to="{ name: 'admin-payment-events' }">{{ t("paymentEvents.title") }}</RouterLink></template
+            >
           </span>
           <span v-else>{{ t("settings.source.default", { value: t("stripeSettings.noEvent") }) }}</span>
         </template>

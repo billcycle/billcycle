@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter } from "vue-router";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
@@ -86,9 +87,19 @@ const CHECK = "POST /admin/settings/stripe/checks";
 async function open(state: "none" | "connected" | "unsigned", more: Answers = {}, me = admin): Promise<VueWrapper> {
   useAdminSessionStore().me = me;
   answer(fetchMock, { "GET /admin/settings": settings(state), ...more });
+  const page = { template: "<p>page</p>" };
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/settings/payments", name: "admin-settings-payments", component: page },
+      { path: "/payment-events/:event?", name: "admin-payment-events", component: page },
+    ],
+  });
+  await router.push("/settings/payments");
   wrapper = mount(StripeConnection, {
     slots: { default: "<p class='rows'>the page's rows</p>" },
     attachTo: document.body,
+    global: { plugins: [router] },
   });
   await flushPromises();
   return wrapper;
@@ -203,6 +214,16 @@ describe("Stripe's connection", () => {
     expect(w.get(".alert-success").text()).toBe(
       "Stripe answered. Fjord Works LLC, test mode. The payment events are signed and all 2 are on.",
     );
+  });
+
+  it("leads from Stripe's last event to Payment events, for a role that may read them", async () => {
+    const w = await open("connected", {}, { ...admin, permissions: [...admin.permissions, "records.read"] });
+    const row = w.findAll(".bc-set")[3]!;
+    expect(row.findAll(".src").map((s) => s.text())).toEqual([
+      "Sealed and write-only · saved by Alex Rivera, Nov 2",
+      "Last event today, 11:40 AM · Payment events",
+    ]);
+    expect(row.get(".src a").attributes("href")).toBe("/payment-events");
   });
 
   it("replaces the secret key once Stripe has taken the new one", async () => {

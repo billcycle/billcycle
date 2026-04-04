@@ -10,11 +10,13 @@ import StatusBadge from "@/components/StatusBadge.vue";
 import { useLoad } from "@/composables/useLoad";
 import { useOpened } from "@/composables/useOpened";
 import { usePageTitle } from "@/composables/usePageTitle";
+import { useEventWords } from "@/features/payment-events/composables/useEventWords";
 import {
   getPayment,
   receiptPDF,
   refundReasons,
   type Payment,
+  type ProviderEvent,
   type ReceiptEmail,
   type TrailEntry,
 } from "@/features/payments/api";
@@ -52,10 +54,14 @@ import { startSentence } from "@/utils/words";
 // until any of it has, the Refunds card says it can, all or part and the card fee too, with Refund all or part opening
 // the refund window, and what the provider keeps of its own either way; each refund names the card it went to, and the
 // alert over the page says when the card fee was kept. What the provider kept of it joins with its payment events.
+// What the provider said of it joins the trail, each event by its name, as the drawing has it, leading to the event on
+// Payment events for a role that may read them: in green the event that says the payment went through, and in red one
+// BillCycle could not apply, which waits for staff.
 const { t, te, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const words = usePaymentWords();
+const eventWords = useEventWords();
 const business = useBusinessStore();
 const session = useAdminSessionStore();
 const toasts = useToastsStore();
@@ -198,9 +204,12 @@ const receiptSaid = computed<ReceiptSaid>(() => {
 // the latest first.
 const ACTIONS = ["payments.recorded", "payments.paid_online", "payments.refunded"];
 const shown = (e: TrailEntry): boolean => ACTIONS.includes(e.action);
-type TrailItem = { at: string; entry: TrailEntry } | { at: string; to: string };
+type TrailItem = { at: string; entry: TrailEntry } | { at: string; to: string } | { at: string; event: ProviderEvent };
 const items = computed<TrailItem[]>(() => {
   const list: TrailItem[] = (p.value?.trail ?? []).filter(shown).map((e) => ({ at: e.occurred_at, entry: e }));
+  for (const e of p.value?.events ?? []) {
+    list.push({ at: e.received_at, event: e });
+  }
   const times = gone.value.map((e) => e.sent_at).filter((at): at is string => at !== null);
   if (times.length) {
     const last = times.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
@@ -208,6 +217,18 @@ const items = computed<TrailItem[]>(() => {
   }
   return list.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 });
+// The events that say a payment went through, which the trail says confirmed it. PayPal's capture joins them with
+// PayPal.
+const CONFIRMING = ["payment_intent.succeeded"];
+function eventLine(e: ProviderEvent): { keypath: string; tone: string } {
+  if (e.status === "failed" && !e.handled) {
+    return { keypath: "payments.view.eventFailed", tone: "danger" };
+  }
+  if (e.status === "processed" && CONFIRMING.includes(e.type)) {
+    return { keypath: "payments.view.eventConfirmed", tone: "ok" };
+  }
+  return { keypath: "payments.view.eventSaid", tone: "" };
+}
 const entryWhy = (e: TrailEntry): string =>
   why({ reason: String(e.details.reason ?? ""), note: String(e.details.note ?? "") });
 const cardOf = (e: TrailEntry): string =>
@@ -517,6 +538,18 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
                 <li v-if="'to' in item" class="ok">
                   {{ t("payments.view.receiptSent", { receipt: p.receipt, to: item.to })
                   }}<span class="when">{{ startSentence(dayAndTime(item.at)) }}</span>
+                </li>
+                <li v-else-if="'event' in item" :class="eventLine(item.event).tone">
+                  <I18nT :keypath="eventLine(item.event).keypath" scope="global">
+                    <template #provider>{{ eventWords.provider(item.event.provider) }}</template>
+                    <template #type
+                      ><RouterLink
+                        v-if="session.can('records.read')"
+                        :to="{ name: 'admin-payment-events', params: { event: item.event.event } }"
+                        >{{ item.event.type }}</RouterLink
+                      ><template v-else>{{ item.event.type }}</template></template
+                    > </I18nT
+                  ><span class="when">{{ startSentence(dayAndTime(item.at)) }}</span>
                 </li>
                 <li v-else-if="item.entry.action === 'payments.refunded'" class="warn">
                   <I18nT keypath="payments.view.refundedEntry" scope="global">

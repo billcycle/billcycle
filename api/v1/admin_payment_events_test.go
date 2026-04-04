@@ -318,6 +318,27 @@ func TestPaymentEventsThroughTheAPI(t *testing.T) {
 		!strings.Contains(rec.Body.String(), `"latest":null`) {
 		t.Fatalf("failed after the replay: %s", rec.Body)
 	}
+
+	// The payment's page says what the provider said of it, for its trail:
+	// the payment that went through, and not the decline before it, which
+	// is no payment's.
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/payments/" + payNumber("0001"), cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	said := decode[paymentSaidBody](t, rec).Events
+	if len(said) != 1 || said[0].Event != paid.EventID || said[0].Provider != devpay.Name ||
+		said[0].Type != "payment_intent.succeeded" || said[0].Status != models.EventProcessed || said[0].Handled ||
+		!said[0].ReceivedAt.Equal(paid.ReceivedAt) {
+		t.Fatalf("the payment's events: %+v", said)
+	}
+}
+
+// paymentSaidBody is what a payment's page says the provider said of it.
+type paymentSaidBody struct {
+	Events []struct {
+		Event, Provider, Type, Status string
+		Handled                       bool
+		ReceivedAt                    time.Time `json:"received_at"`
+	} `json:"events"`
 }
 
 // standInEvent is the stand-in's event of type typ, as the database has it.

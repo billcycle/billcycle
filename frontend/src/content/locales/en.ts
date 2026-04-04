@@ -1071,10 +1071,10 @@ export const en = {
     // A part of the bar, pointed at: "31–60 days: $4,400.00".
     ageTitle: "{age}: {amount}",
     // Needs attention once anything has been billed: an invoice more than 30 days overdue, a scheduled send that could
-    // not be made, an email that failed, each with the one button that deals with it, five of each kind and a line for
-    // the rest; and when there is nothing, what was looked at.
+    // not be made, a payment event that ran out of tries, an email that failed, each with the one button that deals
+    // with it, five of each kind and a line for the rest; and when there is nothing, what was looked at.
     attentionClear: "Nothing needs you today",
-    attentionClearAll: "Nothing far overdue, and every email delivered.",
+    attentionClearAll: "Nothing far overdue, every email delivered, and no payment event waiting.",
     attentionClearInvoices: "Nothing is far overdue.",
     farOverdue: "{customer} is {days} days overdue",
     farOverdueDetail: "{number} · {amount} · {reminders}",
@@ -1082,10 +1082,13 @@ export const en = {
     moreOverdue: "{n} more invoices far overdue | {n} more invoice far overdue | {n} more invoices far overdue",
     notSent: "{customer}'s invoice was not sent as scheduled",
     moreNotSent: "{n} more not sent as scheduled",
+    eventFailed: "A payment event failed to process",
+    moreEvents: "{n} more payment events failed | {n} more payment event failed | {n} more payment events failed",
     emailFailed: "{kind} could not be delivered",
     moreEmails: "{n} more emails not delivered | {n} more email not delivered | {n} more emails not delivered",
     open: "Open",
     fix: "Fix",
+    replay: "Replay",
     seeAll: "See all",
     // The latest entries on Activity, for whoever may read it.
     activity: "Activity",
@@ -2081,6 +2084,12 @@ export const en = {
       fixIt: "Fix it",
       // In its trail: "Receipt RCT-2026-0398 emailed to office@harborpine.example and 2 others".
       receiptSent: "Receipt {receipt} emailed to {to}",
+      // What the payment provider said of it, each event by its name, which leads to it on Payment events: "Stripe
+      // confirmed it: payment_intent.succeeded" once the payment went through, "Stripe: payment_intent.processing", and
+      // one BillCycle could not apply, which waits for staff: "Stripe: charge.dispute.created, which failed to process".
+      eventConfirmed: "{provider} confirmed it: {type}",
+      eventSaid: "{provider}: {type}",
+      eventFailed: "{provider}: {type}, which failed to process",
     },
     // Recording a payment, on its page.
     new: {
@@ -2744,8 +2753,8 @@ export const en = {
     eventsHelp:
       "Stripe tells BillCycle when a payment succeeds, fails or is disputed. Add this address in Stripe, with these events.",
     copy: "Copy address",
-    // When Stripe's last event came, which says its events reach BillCycle: "Last event today, 9:12 AM", or by default
-    // none yet.
+    // When Stripe's last event came, which says its events reach BillCycle: "Last event today, 9:12 AM", with the way to
+    // them (named as their page is) for a role that may read them, or by default none yet.
     lastEvent: "Last event {when}",
     noEvent: "none yet",
     signing: "Signing secret",

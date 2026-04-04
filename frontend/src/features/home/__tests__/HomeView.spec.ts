@@ -9,8 +9,11 @@ import { bySystem, entry } from "@/features/activity/__tests__/entries";
 import type { Email, EmailPage } from "@/features/emails/api";
 import type { Home, Setup } from "@/features/home/api";
 import HomeView from "@/features/home/HomeView.vue";
+import { disputed, event } from "@/features/payment-events/__tests__/events";
+import type { EventPage, PaymentEvent } from "@/features/payment-events/api";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useFailedEmailsStore } from "@/stores/failedEmails";
+import { useFailedEventsStore } from "@/stores/failedEvents";
 
 const fetchMock = vi.fn<typeof fetch>();
 let wrapper: VueWrapper | null = null;
@@ -97,6 +100,7 @@ async function open(answer: Home | Response, me: Staff = admin, others: Record<s
       { path: "/payments", name: "admin-payments", component: Blank },
       { path: "/payments/new", name: "admin-payment-new", component: Blank },
       { path: "/emails", name: "admin-emails", component: Blank },
+      { path: "/payment-events/:event?", name: "admin-payment-events", component: Blank },
       { path: "/activity", name: "admin-activity", component: Blank },
     ],
   });
@@ -289,6 +293,18 @@ const failures = (items: Email[], failed = items.length): (() => Response) => {
   };
   return () => json(page);
 };
+// waiting is Payment events' Failed tab as Home asks for it: five of those that ran out of tries, and how many there are.
+const waiting = (items: PaymentEvent[], failed = items.length): (() => Response) => {
+  const page: EventPage = {
+    items,
+    total: failed,
+    limit: 5,
+    offset: 0,
+    counts: { all: 40, failed, ignored: 2 },
+    source: null,
+  };
+  return () => json(page);
+};
 const latest = (): Response =>
   json({
     items: [
@@ -304,7 +320,11 @@ const latest = (): Response =>
 // Whoever reads the records, Sam here, sees the emails and Activity; Billing writes invoices and reads no records.
 const reader: Staff = { ...admin, permissions: [...admin.permissions, "records.read", "documents.write"] };
 const writer: Staff = { ...billing, permissions: [...billing.permissions, "documents.write"] };
-const asked = { "/api/v1/admin/emails": failures([failure(12)]), "/api/v1/admin/activity": latest };
+const asked = {
+  "/api/v1/admin/emails": failures([failure(12)]),
+  "/api/v1/admin/payment-events": waiting([disputed]),
+  "/api/v1/admin/activity": latest,
+};
 
 // tiles are the figures as they read: what each counts, the figure, the lines under it, and where it leads.
 const tiles = (w: VueWrapper) =>
@@ -457,7 +477,7 @@ describe("admin's home, on a normal day", () => {
 
   it("lists what needs somebody, each with its one button, and the latest activity, for a reader", async () => {
     const w = await open(normalDay(), reader, asked);
-    expect(card(w, "Needs attention").get(".badge").text()).toBe("3");
+    expect(card(w, "Needs attention").get(".badge").text()).toBe("4");
     expect(attention(w)).toEqual([
       [
         "Kestrel Law is 45 days overdue",
@@ -469,6 +489,12 @@ describe("admin's home, on a normal day", () => {
         "Wren Bakery is archived, so nothing is sent to them.",
         "Open /invoices/drafts/7",
       ],
+      // A reader may open the event, and not replay it.
+      [
+        "A payment event failed to process",
+        "Stripe · charge.dispute.created · Driftwood Marine Supply · $220.00",
+        "Open /payment-events/evt_1QdXr2Ke8bT4Lw2e",
+      ],
       [
         "Invoice could not be delivered",
         "Kestrel Law · ap@kestrel.invalid · 550 5.1.1 No such user",
@@ -476,14 +502,30 @@ describe("admin's home, on a normal day", () => {
       ],
     ]);
     expect(fetchMock.mock.calls.map((c) => String(c[0]))).toContain("/api/v1/admin/emails?status=failed&limit=5");
-    // What the emails counted is the rail's count too.
+    expect(fetchMock.mock.calls.map((c) => String(c[0]))).toContain(
+      "/api/v1/admin/payment-events?status=failed&limit=5",
+    );
+    // What the emails and the events counted is the rail's count too.
     expect(useFailedEmailsStore().count).toBe(1);
+    expect(useFailedEventsStore().count).toBe(1);
+    const icon = card(w, "Needs attention").findAll(".list-group-item > i")[2]!;
+    expect(icon.classes()).toEqual(["bi", "bi-lightning-charge", "flex-none", "mt-1", "text-danger"]);
 
     const activity = card(w, "Activity");
     expect(activity.element.parentElement!.className).toBe("col-xl-5");
     expect(activity.get(".bc-acts .btn").attributes("href")).toBe("/activity");
     expect(activity.findAll(".bc-tl > li").map((li) => li.classes())).toEqual([["accent"], ["danger"], ["warn"]]);
     expect(activity.get(".bc-tl > li b").text()).toBe("Sam Ortiz");
+  });
+
+  it("offers Replay on a payment event that failed to whoever may replay it", async () => {
+    const resender: Staff = { ...reader, permissions: [...reader.permissions, "records.resend"] };
+    const w = await open(normalDay(), resender, asked);
+    expect(attention(w)[2]).toEqual([
+      "A payment event failed to process",
+      "Stripe · charge.dispute.created · Driftwood Marine Supply · $220.00",
+      "Replay /payment-events/evt_1QdXr2Ke8bT4Lw2e",
+    ]);
   });
 
   it("lists five of each kind and a row for the rest, counting them all", async () => {
@@ -497,26 +539,35 @@ describe("admin's home, on a normal day", () => {
           [1, 2, 3, 4, 5].map((id) => failure(id)),
           7,
         ),
+        "/api/v1/admin/payment-events": waiting(
+          [1, 2, 3, 4, 5].map((n) => event(`evt_${n}`, { status: "failed", replayable: true })),
+          6,
+        ),
       },
     );
-    expect(card(w, "Needs attention").get(".badge").text()).toBe(String(1 + 2 + 6 + 7));
+    expect(card(w, "Needs attention").get(".badge").text()).toBe(String(1 + 2 + 6 + 6 + 7));
     const rests = attention(w).filter(([, , button]) => button!.startsWith("See all"));
     expect(rests).toEqual([
       ["2 more invoices far overdue", "", "See all /invoices?status=overdue"],
       ["1 more not sent as scheduled", "", "See all /invoices?status=draft"],
+      ["1 more payment event failed", "", "See all /payment-events?status=failed"],
       ["2 more emails not delivered", "", "See all /emails?status=failed"],
     ]);
-    expect(attention(w)).toHaveLength(1 + 1 + 5 + 1 + 5 + 1);
+    expect(attention(w)).toHaveLength(1 + 1 + 5 + 1 + 5 + 1 + 5 + 1);
   });
 
   it("says what was looked at when nothing needs anybody", async () => {
     const quiet = normalDay({ attention: { overdue: [], more_overdue: 0, not_sent: [] } });
-    const w = await open(quiet, reader, { ...asked, "/api/v1/admin/emails": failures([]) });
+    const w = await open(quiet, reader, {
+      ...asked,
+      "/api/v1/admin/emails": failures([]),
+      "/api/v1/admin/payment-events": waiting([]),
+    });
     const empty = card(w, "Needs attention");
     expect(empty.find(".badge").exists()).toBe(false);
     expect([empty.get(".bc-empty-title").text(), empty.get(".bc-empty p").text()]).toEqual([
       "Nothing needs you today",
-      "Nothing far overdue, and every email delivered.",
+      "Nothing far overdue, every email delivered, and no payment event waiting.",
     ]);
 
     // Somebody who does not read the emails is not told they all went, and Needs attention takes the row, as there is
@@ -529,13 +580,19 @@ describe("admin's home, on a normal day", () => {
     expect(writes.findAll(".card h2").map((h) => h.text())).not.toContain("Activity");
     expect(fetchMock.mock.calls.map((c) => String(c[0]))).toEqual(["/api/v1/admin/home"]);
 
-    // Nor is anybody whose emails could not be read.
-    wrapper?.unmount();
-    const unread = await open(quiet, reader, {
-      ...asked,
-      "/api/v1/admin/emails": () => json({ error: "The database did not answer.", code: "unavailable" }, 503),
-    });
-    expect(card(unread, "Needs attention").get(".bc-empty p").text()).toBe("Nothing is far overdue.");
+    // Nor is anybody whose emails, or whose events, could not be read.
+    for (const [path, other] of [
+      ["/api/v1/admin/emails", "/api/v1/admin/payment-events"],
+      ["/api/v1/admin/payment-events", "/api/v1/admin/emails"],
+    ] as const) {
+      wrapper?.unmount();
+      const unread = await open(quiet, reader, {
+        ...asked,
+        [other]: other.endsWith("emails") ? failures([]) : waiting([]),
+        [path]: () => json({ error: "The database did not answer.", code: "unavailable" }, 503),
+      });
+      expect(card(unread, "Needs attention").get(".bc-empty p").text()).toBe("Nothing is far overdue.");
+    }
   });
 
   it("says when the activity cannot be read, or there is none", async () => {

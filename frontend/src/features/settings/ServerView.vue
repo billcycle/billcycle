@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import { RouterLink } from "vue-router";
+import { RouterLink, type RouteLocationRaw } from "vue-router";
 
 import SettingsSection from "@/components/SettingsSection.vue";
 import { useLoad } from "@/composables/useLoad";
@@ -189,6 +189,9 @@ interface Job {
   lastRun: string;
   result: string;
   resultClass: string;
+  // Where what it did leads: the payment events waiting for a replay, on Payment events, for a role that may read
+  // them, as the drawing has it; null for the rest.
+  to: RouteLocationRaw | null;
   // What went wrong, for a worker whose trouble Health does not already say.
   problem: string;
 }
@@ -202,6 +205,7 @@ function job(w: ServerWorker, r: ServerReport): Job {
     lastRun: w.last_run_at ? dayAndTime(w.last_run_at) : "",
     result: "",
     resultClass: "text-body-secondary",
+    to: null,
     problem: "",
   };
   if (w.failing_since) {
@@ -227,6 +231,9 @@ function job(w: ServerWorker, r: ServerReport): Job {
       r.events.failed > 0
         ? t("server.jobs.payment_events.waiting", r.events.failed)
         : t("server.jobs.payment_events.processed");
+    if (r.events.failed > 0 && session.can("records.read")) {
+      out.to = { name: "admin-payment-events", query: { status: "failed" } };
+    }
   } else {
     out.result = t("server.done");
   }
@@ -431,7 +438,11 @@ const moreEnvRows = computed<EnvRow[]>(() => {
                   {{ t("server.lastRun") }} <b class="text-nowrap">{{ j.lastRun }}</b>
                 </div>
                 <div v-else>{{ t("server.notRun") }}</div>
-                <div v-if="j.result" :class="j.resultClass">{{ j.result }}</div>
+                <div v-if="j.result" :class="j.resultClass">
+                  <RouterLink v-if="j.to" :to="j.to">{{ j.result }}</RouterLink><template v-else>{{
+                    j.result
+                  }}</template>
+                </div>
                 <div v-if="j.problem" class="text-break">{{ j.problem }}</div>
               </div>
             </div>

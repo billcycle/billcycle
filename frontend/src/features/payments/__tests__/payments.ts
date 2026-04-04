@@ -142,6 +142,7 @@ export function payment(more: Partial<Payment> = {}): Payment {
     refundable_fee: 0,
     trail: [recordedEntry()],
     receipt_emails: [],
+    events: [],
     ...more,
   };
 }
@@ -185,6 +186,7 @@ export function paidOnline(more: Partial<Payment> = {}): Payment {
     refundable_fee: 2850,
     trail: [paidOnlineEntry()],
     receipt_emails: [],
+    events: [],
     ...more,
   };
 }
