@@ -44,6 +44,7 @@ type serverResponse struct {
 	CheckedAt   time.Time           `json:"checked_at"`
 	Database    databaseResponse    `json:"database"`
 	Mail        mailResponse        `json:"mail"`
+	Events      eventsResponse      `json:"events"`
 	Workers     []workerResponse    `json:"workers"`
 	Environment environmentResponse `json:"environment"`
 	// Health are the dots in the settings' side nav as of this report, by
@@ -83,8 +84,26 @@ type mailResponse struct {
 	Queued int64 `json:"queued"`
 }
 
+// eventsResponse is how the payment provider's events stand, for its row of
+// Health and the payment events worker's.
+type eventsResponse struct {
+	State string `json:"state"`
+	// Provider is stripe, or dev for the development stand-in; "" when no
+	// provider takes payments, and Health has no row for one.
+	Provider string `json:"provider"`
+	// LastAt is when its last event came; null before the first.
+	LastAt *time.Time `json:"last_at"`
+	// Failed are the events that ran out of tries, waiting for staff.
+	Failed int64 `json:"failed"`
+	// CatchUpFailingSince and CatchUpProblem are the trouble the hourly
+	// catch-up is in, asking the provider for its events; null and "" for
+	// none.
+	CatchUpFailingSince *time.Time `json:"catch_up_failing_since"`
+	CatchUpProblem      string     `json:"catch_up_problem"`
+}
+
 // workerResponse is how one worker last fared. Name is the worker's, which
-// admin has words for: reminders, mail, sending or cleanup.
+// admin has words for: reminders, mail, payment_events, sending or cleanup.
 type workerResponse struct {
 	Name string `json:"name"`
 	// EverySeconds is how often it runs.
@@ -96,7 +115,8 @@ type workerResponse struct {
 	// Late is a worker that has not run for far longer than it should.
 	Late bool `json:"late"`
 	// Count is how many things its last run did, for a worker that counts
-	// them: the reminders sent. Zero for the others.
+	// them: the reminders sent, or the payment events tried. Zero for the
+	// others.
 	Count int `json:"count"`
 }
 
@@ -129,7 +149,7 @@ func toResponse(r status.Report) serverResponse {
 			LastRunAt: w.LastRunAt, FailingSince: w.FailingSince, Problem: w.Problem, Late: w.Late, Count: w.Count,
 		})
 	}
-	d, m, e := r.Database, r.Mail, r.Environment
+	d, m, e, ev := r.Database, r.Mail, r.Environment, r.Events
 	return serverResponse{
 		Version: r.Version, StartedAt: r.StartedAt, CheckedAt: r.CheckedAt,
 		Database: databaseResponse{
@@ -139,6 +159,10 @@ func toResponse(r status.Report) serverResponse {
 		Mail: mailResponse{
 			State: m.State, Held: m.Held, FailingSince: m.FailingSince, Problem: m.Problem,
 			LastSentAt: m.LastSentAt, LastSubject: m.LastSubject, Queued: m.Queued,
+		},
+		Events: eventsResponse{
+			State: ev.State, Provider: ev.Provider, LastAt: ev.LastAt, Failed: ev.Failed,
+			CatchUpFailingSince: ev.CatchUpFailingSince, CatchUpProblem: ev.CatchUpProblem,
 		},
 		Workers: workers,
 		Environment: environmentResponse{

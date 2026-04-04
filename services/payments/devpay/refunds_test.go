@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/billcycle/billcycle/services/payments/devpay"
 	"github.com/billcycle/billcycle/services/payments/provider"
@@ -223,6 +224,62 @@ func TestSimulate(t *testing.T) {
 					t.Errorf("Simulate = %v, want %d", err, tt.status)
 				}
 			})
+		}
+	})
+}
+
+func TestTheDisputedCard(t *testing.T) {
+	ctx := context.Background()
+	t.Run("paid with", func(t *testing.T) {
+		p, s, _ := newProvider(t)
+		r, err := p.Pay(ctx, provider.Request{
+			Reference: "pay_1", Customer: customer(t, p), Amount: 1499, Currency: "usd", ConfirmationToken: token(disputed),
+		})
+		if err != nil || r.Status != provider.Succeeded || r.ChargeID == "" {
+			t.Fatalf("Pay = %+v, %v; want it gone through", r, err)
+		}
+		events := s.events(t, p)
+		if len(events) != 2 || events[0].Type != "payment_intent.succeeded" {
+			t.Fatalf("events = %+v, want the payment's and then the dispute's", events)
+		}
+		if e := events[1]; e.Type != "charge.dispute.created" || e.ChargeID != r.ChargeID || e.PaymentID != r.ID {
+			t.Errorf("the dispute's event = %+v", e)
+		}
+		if ch, err := p.Charge(ctx, r.ChargeID); err != nil || !ch.Disputed {
+			t.Errorf("Charge = %+v, %v; want it disputed", ch, err)
+		}
+		if _, err := p.Refund(ctx, provider.RefundRequest{Reference: "ref_1", PaymentID: r.ID}); !errors.Is(err, provider.ErrNothingToRefund) {
+			t.Errorf("refunding it = %v, want ErrNothingToRefund", err)
+		}
+	})
+	t.Run("saved, and charged with nobody there", func(t *testing.T) {
+		p, s, _ := newProvider(t)
+		cus := customer(t, p)
+		card := saved(t, p, cus, token(disputed))
+		r, err := p.Pay(ctx, provider.Request{
+			Reference: "pay_1", Customer: cus, Amount: 1499, Currency: "usd", PaymentMethod: card, OffSession: true,
+		})
+		if err != nil || r.Status != provider.Succeeded {
+			t.Fatalf("Pay = %+v, %v", r, err)
+		}
+		if got := s.types(t, p); strings.Join(got, " ") != "setup_intent.succeeded payment_intent.succeeded charge.dispute.created" {
+			t.Errorf("events = %v", got)
+		}
+	})
+	t.Run("expired since it was saved", func(t *testing.T) {
+		// A payment that never went through has nothing to dispute.
+		p, s, c := newProvider(t)
+		cus := customer(t, p)
+		card := saved(t, p, cus, devpay.Token(disputed, 12, 2026))
+		c.advance(31 * 24 * time.Hour)
+		r, err := p.Pay(ctx, provider.Request{
+			Reference: "pay_1", Customer: cus, Amount: 1499, Currency: "usd", PaymentMethod: card,
+		})
+		if err != nil || r.Status != provider.Failed {
+			t.Fatalf("Pay = %+v, %v; want it declined", r, err)
+		}
+		if got := s.types(t, p); strings.Join(got, " ") != "setup_intent.succeeded payment_intent.payment_failed" {
+			t.Errorf("events = %v", got)
 		}
 	})
 }

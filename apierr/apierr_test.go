@@ -59,6 +59,8 @@ func TestConstructorStatusAndCode(t *testing.T) {
 		{"payment requires action", apierr.PaymentRequiresAction("x"), http.StatusPaymentRequired,
 			apierr.CodePaymentRequiresAction},
 		{"card details", apierr.CardDetails("x"), http.StatusUnprocessableEntity, apierr.CodeCardDetails},
+		{"invalid signature", apierr.InvalidSignature("x"), http.StatusBadRequest, apierr.CodeInvalidSignature},
+		{"too large", apierr.TooLarge("x"), http.StatusRequestEntityTooLarge, apierr.CodeTooLarge},
 	}
 
 	for _, tc := range tests {

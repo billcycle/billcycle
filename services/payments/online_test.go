@@ -15,6 +15,7 @@ package payments_test
 
 import (
 	"context"
+	"net/http"
 	"reflect"
 	"testing"
 	"time"
@@ -106,6 +107,16 @@ type online struct {
 	refundErr error
 	refund    *provider.Refund
 	backs     *[]provider.RefundRequest
+	// verify and parse check and read an event in place of the stand-in,
+	// where a test says: an event the stand-in would never sign.
+	verify func(header http.Header, body []byte) error
+	parse  func(body []byte) (provider.Event, error)
+	// events lists the provider's events in place of the stand-in, where a
+	// test says.
+	events func(since, until time.Time) ([][]byte, error)
+	// dashboard is where the provider's dashboard shows what kind and id
+	// name, which the stand-in has none of, where a test says.
+	dashboard func(kind, id string) string
 }
 
 func (o online) Name() string           { return o.name }
@@ -149,6 +160,34 @@ func (o online) Refund(ctx context.Context, req provider.RefundRequest) (provide
 		return *o.refund, nil
 	}
 	return o.Provider.Refund(ctx, req)
+}
+
+func (o online) VerifyWebhook(header http.Header, body []byte) error {
+	if o.verify != nil {
+		return o.verify(header, body)
+	}
+	return o.Provider.VerifyWebhook(header, body)
+}
+
+func (o online) ParseEvent(body []byte) (provider.Event, error) {
+	if o.parse != nil {
+		return o.parse(body)
+	}
+	return o.Provider.ParseEvent(body)
+}
+
+func (o online) Events(ctx context.Context, since, until time.Time) ([][]byte, error) {
+	if o.events != nil {
+		return o.events(since, until)
+	}
+	return o.Provider.Events(ctx, since, until)
+}
+
+func (o online) DashboardURL(kind, id string) string {
+	if o.dashboard != nil {
+		return o.dashboard(kind, id)
+	}
+	return o.Provider.DashboardURL(kind, id)
 }
 
 // stand is the development stand-in, ready, on the tests' clock.

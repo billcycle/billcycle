@@ -16,7 +16,12 @@ package dev
 import "github.com/gin-gonic/gin"
 
 // RegisterRoutes adds the stand-in's bank to site, the site's own group with
-// no credential, as a bank's window has none of BillCycle's.
-func RegisterRoutes(site *gin.RouterGroup, h *Handler) {
+// no credential, as a bank's window has none of BillCycle's; its dashboard to
+// dashboard, for whoever holds the provider's keys; and the hurrying of the
+// events' tries to replay, for whoever may replay an event.
+func RegisterRoutes(site, dashboard, replay *gin.RouterGroup, h *Handler) {
 	site.POST("/dev/authentications", h.postAuthentications)
+	dashboard.POST("/dev/payments/:number/events", h.postPaymentEvents)
+	dashboard.PUT("/dev/outage", h.putOutage)
+	replay.POST("/dev/payment-events/tries", h.postPaymentEventTries)
 }

@@ -12,27 +12,34 @@
 // limitations under the License.
 
 // Package dev is what the development stand-in for the payment provider
-// answers for a customer's bank: a payment the bank wants the customer to
-// approve, approved or refused, as a real bank asks in a window of its own
-// over the Pay page. It is mounted only on a server run with
-// BILLING_PROVIDER=dev, which production refuses, and needs no sign-in, as a
-// bank's window needs none of BillCycle's: the client secret is the proof,
-// and the page then asks the server what came of the payment, as it does
-// after a real bank's window.
+// answers in place of others: the customer's bank, approving or refusing a
+// payment in a window of its own over the Pay page; Stripe's dashboard, where
+// a payment is refunded or disputed; and Stripe itself, out of reach. It is
+// mounted only on a server run with BILLING_PROVIDER=dev, which production
+// refuses, so that each can be seen, and tested end to end, with no money
+// moving.
+//
+// The bank's window needs no sign-in, as a bank's needs none of BillCycle's:
+// the client secret is the proof, and the page then asks the server what came
+// of the payment, as it does after a real bank's window. The dashboard is
+// for whoever holds the provider's keys, as Stripe's is theirs, and hurrying
+// the tries of the events waiting for whoever may replay one.
 package dev
 
 import (
+	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/payments/devpay"
 )
 
-// Handler serves the stand-in's bank.
+// Handler serves the stand-in's bank and dashboard.
 type Handler struct {
-	bank *devpay.Provider
+	bank     *devpay.Provider
+	payments *payments.Service
 }
 
 // NewHandler returns the handler.
-func NewHandler(p *devpay.Provider) *Handler {
-	return &Handler{bank: p}
+func NewHandler(p *devpay.Provider, pays *payments.Service) *Handler {
+	return &Handler{bank: p, payments: pays}
 }
 
 // authenticationRequest is the customer's answer in the stand-in's bank
@@ -41,4 +48,22 @@ func NewHandler(p *devpay.Provider) *Handler {
 type authenticationRequest struct {
 	ClientSecret string `json:"client_secret"`
 	Approve      bool   `json:"approve"`
+}
+
+// simulationRequest is what is done to a payment at the stand-in: Kind
+// "refund" gives back Amount, or all that is left when it is 0, and Kind
+// "dispute" has the card holder's bank dispute all of it.
+type simulationRequest struct {
+	Kind   string `json:"kind"`
+	Amount int64  `json:"amount"`
+}
+
+// outageRequest puts the stand-in out of BillCycle's reach, or back in it.
+type outageRequest struct {
+	On bool `json:"on"`
+}
+
+// triesResponse is how many events waiting for a try were tried.
+type triesResponse struct {
+	Tried int `json:"tried"`
 }

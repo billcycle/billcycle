@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { expect, test } from "@playwright/test";
 
-import { NEW_INSTALLS } from "./server";
+import { OWN_SERVERS } from "./server";
 import { start, type Started } from "./start";
 
 // Setting BillCycle up on its first start, in the browser, as somebody installing it does. The server the other tests
@@ -10,7 +10,7 @@ import { start, type Started } from "./start";
 let server: Started | undefined;
 
 test.beforeEach(async () => {
-  server = await start(NEW_INSTALLS + test.info().parallelIndex);
+  server = await start(OWN_SERVERS + test.info().parallelIndex);
 });
 
 test.afterEach(async () => {

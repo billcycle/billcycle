@@ -57,6 +57,8 @@ export interface Settings {
 export interface StripeInfo {
   webhook_url: string;
   events: string[];
+  // When Stripe's last event came, which says its events reach BillCycle; null before the first.
+  last_event_at: string | null;
 }
 
 // StripeCheck is what Stripe answered when keys were tried (stripeCheckResponse): the account they belong to, its ID
@@ -153,6 +155,19 @@ export interface ServerReport {
     // The emails waiting in the outbox.
     queued: number;
   };
+  // How the payment provider's events stand, for its row of Health and the payment events worker's (eventsResponse).
+  events: {
+    state: Health;
+    // stripe, or dev for the development stand-in; "" when no provider takes payments, and Health has no row for one.
+    provider: string;
+    // When its last event came; null before the first.
+    last_at: string | null;
+    // The events that ran out of tries, waiting for staff.
+    failed: number;
+    // The trouble the hourly catch-up is in, asking the provider for its events; null and "" for none.
+    catch_up_failing_since: string | null;
+    catch_up_problem: string;
+  };
   workers: ServerWorker[];
   environment: {
     addr: string;
@@ -173,7 +188,7 @@ export interface ServerReport {
   health: Record<string, Health>;
 }
 
-// ServerWorker is how one worker last fared. Its name is reminders, mail, sending or cleanup.
+// ServerWorker is how one worker last fared. Its name is reminders, mail, payment_events, sending or cleanup.
 export interface ServerWorker {
   name: string;
   every_seconds: number;
@@ -183,7 +198,8 @@ export interface ServerWorker {
   problem: string;
   // It has not run for far longer than it should.
   late: boolean;
-  // How many things its last run did, for a worker that counts them: the invoices reminded. Zero for the others.
+  // How many things its last run did, for a worker that counts them: the invoices reminded, or the payment events tried.
+  // Zero for the others.
   count: number;
 }
 

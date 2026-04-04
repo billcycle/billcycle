@@ -89,6 +89,10 @@ func baselineTables() []any {
 		// (services/payments).
 		&models.PaymentTry{},
 		&models.PaymentTryInvoice{},
+		// What the payment provider told BillCycle, kept once each and applied
+		// by a worker, and each try at applying one (services/payments).
+		&models.PaymentEvent{},
+		&models.PaymentEventTry{},
 	}
 }
 

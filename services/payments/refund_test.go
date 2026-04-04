@@ -198,6 +198,10 @@ func TestRefundingRefuses(t *testing.T) {
 		{"one that failed", "PAY-2026-0001",
 			payments.RefundInput{Amount: 100, Reason: models.RefundCustomerAsked}, models.PaymentFailed,
 			apierr.CodeConflict, "", "PAY-2026-0001 failed, so no money came in to give back."},
+		{"one disputed", "PAY-2026-0001",
+			payments.RefundInput{Amount: 100, Reason: models.RefundCustomerAsked}, models.PaymentDisputed,
+			apierr.CodeConflict, "", "PAY-2026-0001 is disputed: answer the dispute at the payment provider, which " +
+				"holds the money until the card's bank decides."},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

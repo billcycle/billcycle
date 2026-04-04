@@ -239,7 +239,8 @@ func TestThePDFOfAPaidInvoice(t *testing.T) {
 
 // A statement lists each payment by the day it came in, after the invoices
 // of that day; one before it began comes off the opening balance; and the
-// open invoices are those not paid, each owing what is left.
+// open invoices are those not paid, each owing what is left. A payment the
+// card's bank disputes is listed as paid until the bank decides.
 func TestAStatementWithPayments(t *testing.T) {
 	w := newWorld(t)
 	c := w.account(t)
@@ -251,6 +252,10 @@ func TestAStatementWithPayments(t *testing.T) {
 	october, november, todays := sent[0], sent[1], sent[2]
 	w.pay(t, c, "2026-10-25", share(*october.Number, october.Total))
 	w.pay(t, c, today, share(*november.Number, 5000))
+	if err := w.db.Model(&models.Payment{}).Where("number = ?", "PAY-2026-0002").
+		Update("status", models.PaymentDisputed).Error; err != nil {
+		t.Fatal(err)
+	}
 
 	if _, err := w.svc.Statement(t.Context(), c.Slug, ""); err != nil {
 		t.Fatal(err)

@@ -87,6 +87,9 @@ type api struct {
 	// online is who takes payments online: no one until a test sets a
 	// provider into it.
 	online *provider.Switch
+	// bank is the development stand-in on a development server, nil on any
+	// other.
+	bank *devpay.Provider
 }
 
 func newAPI(t *testing.T, publicURL string) *api {
@@ -179,7 +182,7 @@ func newAPIWith(t *testing.T, cfg config.Config, stripe connect.Options) *api {
 		Connect:  connect.New(online, cfg.App.PublicURL, stripe, log),
 		DevPay:   bank,
 	})
-	return &api{t: t, r: r, db: gdb, settings: store, keys: keys, runs: runs, staff: svc, online: online}
+	return &api{t: t, r: r, db: gdb, settings: store, keys: keys, runs: runs, staff: svc, online: online, bank: bank}
 }
 
 // drawer is the documents service, which reads the typefaces built into the
@@ -215,7 +218,10 @@ func (a *api) member(username, name, role, plain string) *models.Staff {
 type request struct {
 	method, path string
 	body         any
-	cookie       *http.Cookie
+	// raw is a body sent as it is, in place of body as JSON: a payment
+	// event, whose signature is of its bytes.
+	raw    []byte
+	cookie *http.Cookie
 	// more are the other cookies the browser holds, such as a view of the
 	// portal beside a session of its own.
 	more   []*http.Cookie
@@ -225,7 +231,10 @@ type request struct {
 func (a *api) do(req request) *httptest.ResponseRecorder {
 	a.t.Helper()
 	var body bytes.Buffer
-	if req.body != nil {
+	switch {
+	case req.raw != nil:
+		body.Write(req.raw)
+	case req.body != nil:
 		if err := json.NewEncoder(&body).Encode(req.body); err != nil {
 			a.t.Fatal(err)
 		}

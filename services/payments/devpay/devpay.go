@@ -17,8 +17,9 @@
 // customers' cards, takes payments, asks for a bank's approval, gives refunds,
 // and sends the same events Stripe would, signed, through the same webhook
 // intake. Everything after the provider is the code that runs in
-// production, so paying, saving a card, an autopay charge that fails and a chargeback
-// can all be worked on, and tested, without a Stripe account.
+// production, so paying, saving a card, an autopay charge that fails, a chargeback
+// and Stripe out of reach can all be worked on, and tested, without a Stripe
+// account.
 //
 // Cards come from BillCycle's own card form, which stands in for Stripe's
 // card field: it turns what was typed into a confirmation token, and what a
@@ -42,6 +43,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/billcycle/billcycle/services/payments/provider"
@@ -80,6 +82,8 @@ type Provider struct {
 	// secret signs events. Made at startup: events only ever travel inside
 	// this process.
 	secret []byte
+	// down is whether BillCycle cannot reach the provider (SetDown).
+	down atomic.Bool
 
 	mu sync.Mutex
 	// deliver is BillCycle's intake of payment events, once attached.
@@ -148,6 +152,32 @@ func (p *Provider) Attach(deliver func(ctx context.Context, header http.Header, 
 	p.deliver = deliver
 }
 
+// SetDown puts the provider out of BillCycle's reach, or back in it. While it
+// is down, everything BillCycle asks of it fails with ErrUnavailable, as it
+// would with Stripe's API out of reach, while what happens at the provider
+// itself goes on: a refund or a chargeback made there (Simulate), the bank's
+// window (Authenticate), and the events they send, as Stripe's webhooks
+// arrive from elsewhere than its API answers. It is how an event BillCycle
+// cannot apply is made in development, to see it fail and replay it, and how
+// an outage is tested.
+func (p *Provider) SetDown(down bool) {
+	p.down.Store(down)
+	if down {
+		p.log.Warn("the development payment provider is down: BillCycle cannot reach it until it is back")
+	} else {
+		p.log.Info("the development payment provider is back")
+	}
+}
+
+// reachable is ErrUnavailable while the provider is down (SetDown), and nil
+// otherwise.
+func (p *Provider) reachable() error {
+	if p.down.Load() {
+		return fmt.Errorf("%w: the development provider is down", provider.ErrUnavailable)
+	}
+	return nil
+}
+
 // Name is "dev".
 func (p *Provider) Name() string { return Name }
 
@@ -166,6 +196,9 @@ func (p *Provider) DashboardURL(_, _ string) string { return "" }
 // refuses one it never made: a database moved from Stripe to the development
 // provider holds Stripe's customers, and BillCycle makes new ones for them.
 func (p *Provider) SaveCustomer(_ context.Context, c provider.Customer) (string, error) {
+	if err := p.reachable(); err != nil {
+		return "", err
+	}
 	if c.ID != "" {
 		if !strings.HasPrefix(c.ID, prefixCustomer) {
 			return "", fmt.Errorf("customer %s: %w", c.ID, provider.ErrNotFound)

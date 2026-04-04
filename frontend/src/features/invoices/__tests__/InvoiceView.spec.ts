@@ -143,6 +143,7 @@ const payment: Payment = {
   refundable_fee: 0,
   trail: [],
   receipt_emails: [],
+  events: [],
 };
 
 const Blank = { template: "<p>page</p>" };

@@ -6,7 +6,7 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import { app } from "@/content/app";
-import type { ReceiptEmail, Refund, TrailEntry } from "@/features/payments/api";
+import type { ProviderEvent, ReceiptEmail, Refund, TrailEntry } from "@/features/payments/api";
 import PaymentView from "@/features/payments/PaymentView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useBusinessStore } from "@/stores/business";
@@ -51,6 +51,7 @@ async function open(at = "/payments/PAY-2026-0414", more: Answers = {}): Promise
       { path: "/customers/:slug", name: "admin-customer", component: Blank },
       { path: "/invoices/:number", name: "admin-invoice", component: Blank },
       { path: "/emails", name: "admin-emails", component: Blank },
+      { path: "/payment-events/:event?", name: "admin-payment-events", component: Blank },
       { path: "/:pathMatch(.*)*", name: "admin-not-found", component: { template: "<p>Page not found</p>" } },
     ],
   });
@@ -361,6 +362,51 @@ describe("a payment paid online", () => {
     expect(trail()).toEqual(["Dana Whitlock paid INV-2026-0407 with Visa ••4242 in the portal | Dec 1, 6:01 AM"]);
     expect(wrapper!.get(".bc-tl li").classes()).toEqual(["accent"]);
     expect(wrapper!.find(".bc-tl li b").exists()).toBe(false);
+  });
+
+  it("says in its trail what Stripe said of it, each event leading to it on Payment events for a role that may read them", async () => {
+    // Stripe's word that it went through, in green; a dispute BillCycle could not apply, in red, as it waits for staff;
+    // and a refund that failed, which somebody dealt with, plain.
+    const said = (
+      event: string,
+      type: string,
+      status: ProviderEvent["status"],
+      receivedAt: string,
+      handled = false,
+    ) => ({
+      event,
+      provider: "stripe",
+      type,
+      status,
+      handled,
+      received_at: receivedAt,
+    });
+    const events: ProviderEvent[] = [
+      said("evt_refund", "charge.refunded", "failed", at(10, 0, 4), true),
+      said("evt_dispute", "charge.dispute.created", "failed", at(13, 2, 3)),
+      said("evt_paid", "payment_intent.succeeded", "processed", at(6, 2, 1)),
+    ];
+    useAdminSessionStore().me = { ...sam, permissions: [...sam.permissions, "records.read"] };
+    await opened({ ...paidOnline(), events });
+    expect(trail()).toEqual([
+      "Stripe: charge.refunded | Dec 4, 10:00 AM",
+      "Stripe: charge.dispute.created, which failed to process | Dec 3, 1:02 PM",
+      "Stripe confirmed it: payment_intent.succeeded | Dec 1, 6:02 AM",
+      "Dana Whitlock paid INV-2026-0407 with Visa ••4242 in the portal | Dec 1, 6:01 AM",
+    ]);
+    expect(wrapper!.findAll(".bc-tl li").map((li) => li.classes())).toEqual([[], ["danger"], ["ok"], ["accent"]]);
+    expect(wrapper!.findAll(".bc-tl li a").map((a) => [a.text(), a.attributes("href")])).toEqual([
+      ["charge.refunded", "/payment-events/evt_refund"],
+      ["charge.dispute.created", "/payment-events/evt_dispute"],
+      ["payment_intent.succeeded", "/payment-events/evt_paid"],
+    ]);
+
+    // A role that may not read them is told the same, with nothing to follow.
+    wrapper!.unmount();
+    useAdminSessionStore().me = sam;
+    await opened({ ...paidOnline(), events });
+    expect(trail()[2]).toBe("Stripe confirmed it: payment_intent.succeeded | Dec 1, 6:02 AM");
+    expect(wrapper!.find(".bc-tl li a").exists()).toBe(false);
   });
 
   it("copies the provider's ID, and says so for a moment", async () => {

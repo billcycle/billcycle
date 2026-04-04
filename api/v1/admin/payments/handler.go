@@ -199,19 +199,35 @@ type sumResponse struct {
 // One paid online has the provider's own ID for it, which the page shows
 // with Copy, for finding it at the provider, and the terms of the card fee
 // it was charged, as they were when it was paid, which name the fee ("Card
-// processing fee, 3%"): FeePercent a percent, FeeFixed in minor units.
+// processing fee, 3%"): FeePercent a percent, FeeFixed in minor units. Its
+// events are what the provider said of it, the latest first, which its trail
+// joins in.
 type paymentResponse struct {
 	listedResponse
-	ProviderPayment string                 `json:"provider_payment"`
-	FeePercent      float64                `json:"fee_percent"`
-	FeeFixed        int64                  `json:"fee_fixed"`
-	CreatedAt       time.Time              `json:"created_at"`
-	Paid            []paidResponse         `json:"paid"`
-	Refunds         []refundResponse       `json:"refunds"`
-	Refundable      int64                  `json:"refundable"`
-	RefundableFee   int64                  `json:"refundable_fee"`
-	Trail           []trailResponse        `json:"trail"`
-	ReceiptEmails   []receiptEmailResponse `json:"receipt_emails"`
+	ProviderPayment string                  `json:"provider_payment"`
+	FeePercent      float64                 `json:"fee_percent"`
+	FeeFixed        int64                   `json:"fee_fixed"`
+	CreatedAt       time.Time               `json:"created_at"`
+	Paid            []paidResponse          `json:"paid"`
+	Refunds         []refundResponse        `json:"refunds"`
+	Refundable      int64                   `json:"refundable"`
+	RefundableFee   int64                   `json:"refundable_fee"`
+	Trail           []trailResponse         `json:"trail"`
+	ReceiptEmails   []receiptEmailResponse  `json:"receipt_emails"`
+	Events          []providerEventResponse `json:"events"`
+}
+
+// providerEventResponse is one event the payment provider sent about a
+// payment, as its trail says it: the provider's ID for it, which Payment
+// events opens it by, the provider, the event's name there, where it stands,
+// whether staff marked it handled, and when BillCycle took it in.
+type providerEventResponse struct {
+	Event      string    `json:"event"`
+	Provider   string    `json:"provider"`
+	Type       string    `json:"type"`
+	Status     string    `json:"status"`
+	Handled    bool      `json:"handled"`
+	ReceivedAt time.Time `json:"received_at"`
 }
 
 // refundResponse is money given back from a payment: how much, in minor
@@ -268,6 +284,13 @@ func newPaymentResponse(f *paysvc.Found) paymentResponse {
 		FeePercent: float64(f.Payment.FeeRate) / 1000, FeeFixed: f.Payment.FeeFixed, CreatedAt: f.Payment.CreatedAt.UTC(),
 		Refunds: make([]refundResponse, 0, len(f.Refunds)), Trail: make([]trailResponse, 0, len(f.Trail)),
 		ReceiptEmails: make([]receiptEmailResponse, 0, len(f.Emails)),
+		Events:        make([]providerEventResponse, 0, len(f.Events)),
+	}
+	for _, e := range f.Events {
+		out.Events = append(out.Events, providerEventResponse{
+			Event: e.EventID, Provider: e.Provider, Type: e.EventType, Status: e.Status, Handled: e.HandledAt != nil,
+			ReceivedAt: e.ReceivedAt.UTC(),
+		})
 	}
 	for _, e := range f.Emails {
 		r := receiptEmailResponse{ID: e.ID, To: e.ToAddress, Status: e.Status}

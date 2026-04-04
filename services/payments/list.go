@@ -43,8 +43,12 @@ const (
 )
 
 // collected are the states of a payment whose money came in: one that
-// succeeded, and one some or all of which went back again since.
-var collected = []string{models.PaymentSucceeded, models.PaymentPartRefunded, models.PaymentRefunded}
+// succeeded, one some or all of which went back again since, and one the
+// card holder's bank has disputed, whose money stays where it went until the
+// bank decides.
+var collected = []string{
+	models.PaymentSucceeded, models.PaymentPartRefunded, models.PaymentRefunded, models.PaymentDisputed,
+}
 
 // ListOptions say which payments a list is of.
 type ListOptions struct {

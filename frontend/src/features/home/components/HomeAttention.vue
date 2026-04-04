@@ -9,25 +9,31 @@ import { useLoad } from "@/composables/useLoad";
 import { getEmails } from "@/features/emails/api";
 import { useEmailWords } from "@/features/emails/composables/useEmailWords";
 import type { Attention } from "@/features/home/api";
+import { getEvents } from "@/features/payment-events/api";
+import { useEventWords } from "@/features/payment-events/composables/useEventWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useFailedEmailsStore } from "@/stores/failedEmails";
+import { useFailedEventsStore } from "@/stores/failedEvents";
 import { money } from "@/utils/money";
 
 // What needs somebody today, as the drawing lists it: a row for each thing with what it is, a line on it, and the one
 // button that deals with it, under a red badge with how many there are. As far as BillCycle goes yet, that is an
 // invoice more than 30 days overdue, the longest overdue first, with the reminders it has had; a scheduled send that
-// could not be made, which the drawing does not show, as the nearest of its failures; and an email that failed which
-// nobody has dealt with, for a role that may read the emails. Each kind lists five, then a row for the rest, leading to
-// their list. Failed charges, late fees, cancelled subscriptions, bank payments clearing and payment events join as
-// BillCycle comes to them.
+// could not be made, which the drawing does not show, as the nearest of its failures; and, for a role that may read the
+// records, a payment event that ran out of tries, the latest first, whose Replay opens it beside Payment events (Open,
+// for a role that may only read it), and an email that failed which nobody has dealt with. Each kind lists five, then
+// a row for the rest, leading to their list. Failed charges, late fees, cancelled subscriptions and bank payments
+// clearing join as BillCycle comes to them.
 //
-// The emails are asked for here, as the home page's own answer carries only what every role may see; what they count
-// is the rail's count too. With nothing to show, the card says what was looked at.
+// The events and the emails are asked for here, as the home page's own answer carries only what every role may see;
+// what they count is the rail's count too. With nothing to show, the card says what was looked at.
 const props = defineProps<{ attention: Attention }>();
 const { t, locale } = useI18n();
 const session = useAdminSessionStore();
 const words = useEmailWords();
+const eventWords = useEventWords();
 const failedEmails = useFailedEmailsStore();
+const failedEvents = useFailedEventsStore();
 
 // The kinds the server lists in full are cut to this many, as it cuts the overdue invoices.
 const LISTED = 5;
@@ -42,13 +48,17 @@ interface Row {
   to: RouteLocationRaw;
 }
 
-const mayReadEmails = computed(() => session.can("records.read"));
+const mayReadRecords = computed(() => session.can("records.read"));
 const emails = useLoad(() => getEmails({ status: "failed", limit: LISTED }));
+const events = useLoad(() => getEvents({ status: "failed", limit: LISTED }));
 onMounted(async () => {
-  if (mayReadEmails.value) {
-    await emails.load();
+  if (mayReadRecords.value) {
+    await Promise.all([emails.load(), events.load()]);
     if (emails.data.value) {
       failedEmails.heard(emails.data.value.counts.failed);
+    }
+    if (events.data.value) {
+      failedEvents.heard(events.data.value.counts.failed);
     }
   }
 });
@@ -56,6 +66,7 @@ onMounted(async () => {
 // The icon and colour of each kind of row, and of the row for the rest of it.
 const OVERDUE = { tone: "text-danger", icon: "exclamation-octagon" };
 const NOT_SENT = { tone: "text-danger", icon: "send-exclamation" };
+const EVENT = { tone: "text-danger", icon: "lightning-charge" };
 const EMAIL = { tone: "text-warning", icon: "envelope-exclamation" };
 
 const rows = computed<Row[]>(() => {
@@ -98,6 +109,25 @@ const rows = computed<Row[]>(() => {
       }),
     );
   }
+  const failed = events.data.value;
+  for (const e of failed?.items ?? []) {
+    out.push({
+      key: `event-${e.provider}-${e.event}`,
+      ...EVENT,
+      what: t("home.eventFailed"),
+      detail: [eventWords.provider(e.provider), e.type, eventWords.about(e)].filter(Boolean).join(" · "),
+      label: session.can("records.resend") ? t("home.replay") : t("home.open"),
+      to: { name: "admin-payment-events", params: { event: e.event } },
+    });
+  }
+  if (failed && failed.counts.failed > failed.items.length) {
+    out.push(
+      rest("events", EVENT, t("home.moreEvents", failed.counts.failed - failed.items.length), {
+        name: "admin-payment-events",
+        query: { status: "failed" },
+      }),
+    );
+  }
   const page = emails.data.value;
   for (const e of page?.items ?? []) {
     out.push({
@@ -128,12 +158,22 @@ function rest(kind: string, look: { tone: string; icon: string }, what: string, 
 // How many things need somebody, the rest of each kind counted in.
 const count = computed(() => {
   const a = props.attention;
-  return a.overdue.length + a.more_overdue + a.not_sent.length + (emails.data.value?.counts.failed ?? 0);
+  return (
+    a.overdue.length +
+    a.more_overdue +
+    a.not_sent.length +
+    (events.data.value?.counts.failed ?? 0) +
+    (emails.data.value?.counts.failed ?? 0)
+  );
 });
-// Nothing to show is said once the emails have been asked, so that the card does not say all is well and then list a
-// failure; and it says every email was delivered only when the emails were read.
-const settled = computed(() => !mayReadEmails.value || emails.data.value !== null || emails.error.value !== "");
-const clearWords = computed(() => (emails.data.value ? t("home.attentionClearAll") : t("home.attentionClearInvoices")));
+// Nothing to show is said once the events and the emails have been asked, so that the card does not say all is well
+// and then list a failure; and it says every email was delivered and no event waits only when both were read.
+const answered = (l: { data: { value: unknown }; error: { value: string } }): boolean =>
+  l.data.value !== null || l.error.value !== "";
+const settled = computed(() => !mayReadRecords.value || (answered(emails) && answered(events)));
+const clearWords = computed(() =>
+  emails.data.value && events.data.value ? t("home.attentionClearAll") : t("home.attentionClearInvoices"),
+);
 </script>
 
 <template>

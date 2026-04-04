@@ -686,6 +686,26 @@ describe("an entry in words", () => {
       "$950.00 by Visa ••4242 · To INV-2026-0005",
     ],
     [
+      "a payment the card holder's bank disputed, which Stripe told of, by what it came to and its card",
+      entry(1, "payments.disputed", {
+        customer: harbor,
+        details: {
+          number: "PAY-2026-0397",
+          customer: "Harbor & Pine Dental",
+          amount: 22_000,
+          currency: "USD",
+          method: "card",
+          reference: "",
+          card: "mastercard",
+          last4: "5100",
+          provider: "stripe",
+          was: "succeeded",
+        },
+      }),
+      "said payment PAY-2026-0397 from Harbor & Pine Dental was disputed",
+      "$220.00 by Mastercard ••5100",
+    ],
+    [
       "money given back from a payment, by how much, the invoices it came off and why",
       entry(1, "payments.refunded", {
         customer: harbor,
@@ -962,6 +982,7 @@ describe("the colour of an entry's dot", () => {
     expect(entryTone(entry(1, "payments.recorded"))).toBe("ok");
     expect(entryTone(entry(1, "payments.paid_online"))).toBe("ok");
     expect(entryTone(entry(1, "payments.refunded"))).toBe("warn");
+    expect(entryTone(entry(1, "payments.disputed"))).toBe("danger");
     expect(entryTone(entry(1, "payments.recorded", { details: { amount: 0, invoices: [] } }))).toBe("ok");
   });
 });

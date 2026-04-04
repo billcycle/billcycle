@@ -2,6 +2,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, useId, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { RouterLink } from "vue-router";
 
 import { errorMessage } from "@/api/http";
 import BaseChip from "@/components/BaseChip.vue";
@@ -12,7 +13,7 @@ import SettingRow from "@/features/settings/components/SettingRow.vue";
 import { useSettingsForm } from "@/features/settings/composables/useSettingsForm";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
-import { shortDay } from "@/utils/dates";
+import { dayAndTime, shortDay } from "@/utils/dates";
 
 // Stripe's connection, at the top of Settings › Payments' Stripe section: its keys, the account they belong to, and
 // where Stripe sends its payment events. Admins connect it (settings.providers); the other roles that may see settings
@@ -22,8 +23,8 @@ import { shortDay } from "@/utils/dates";
 // Not connected, it is the drawing's steps: the two keys pasted, Check with Stripe, which says whose account they are,
 // then the payment events' address and events to add in Stripe, with the signing secret Stripe gives for them, and
 // Save. Connected, it is the account, the publishable key, the sealed secret key with Replace, and the payment events,
-// with the sealed signing secret; Replace opens a window that checks a new key with Stripe before it is saved. Check
-// connection, under the rows the page puts in the section, tries the saved keys again.
+// with the sealed signing secret and when the last one came; Replace opens a window that checks a new key with Stripe
+// before it is saved. Check connection, under the rows the page puts in the section, tries the saved keys again.
 //
 // The page's rows (what customers pay with, and the card fee) go in the slot, between the connection and Check
 // connection, as the drawing has them; they are shown before Stripe is connected too, as they are settings of their own.
@@ -411,6 +412,17 @@ const unplaced = computed(() =>
         <div v-if="signed && savedBy('stripe_webhook_secret')" class="src">
           <span>{{ t("stripeSettings.sealedBy", savedBy("stripe_webhook_secret")!) }}</span>
         </div>
+        <template #source>
+          <span v-if="info?.last_event_at">
+            <span class="bc-dot ok" aria-hidden="true"></span>
+            {{ t("stripeSettings.lastEvent", { when: dayAndTime(info.last_event_at) })
+            }}<template v-if="session.can('records.read')">
+              ·
+              <RouterLink :to="{ name: 'admin-payment-events' }">{{ t("paymentEvents.title") }}</RouterLink></template
+            >
+          </span>
+          <span v-else>{{ t("settings.source.default", { value: t("stripeSettings.noEvent") }) }}</span>
+        </template>
       </SettingRow>
     </template>
   </fieldset>

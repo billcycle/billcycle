@@ -70,15 +70,15 @@ function view(change: Record<string, Partial<Setting>> = {}, debugEndsAt: string
     health: { mail: "ok", server: "ok" },
     debug_ends_at: debugEndsAt,
     in_use: { currencies: {}, languages: {}, terms: {} },
-    stripe: { webhook_url: "", events: [] },
+    stripe: { webhook_url: "", events: [], last_event_at: null },
   };
 }
 
 const worker = (name: string, more: Partial<ServerWorker> = {}): ServerWorker => ({
   name,
-  every_seconds: { mail: 10, sending: 60, reminders: 86_400 }[name] ?? 3600,
+  every_seconds: { mail: 10, payment_events: 15, sending: 60, reminders: 86_400 }[name] ?? 3600,
   state: "ok",
-  last_run_at: { mail: at(7, 16, 59), reminders: at(7, 7, 0) }[name] ?? at(7, 16, 0),
+  last_run_at: { mail: at(7, 16, 59), payment_events: at(7, 16, 59), reminders: at(7, 7, 0) }[name] ?? at(7, 16, 0),
   failing_since: null,
   problem: "",
   late: false,
@@ -86,7 +86,8 @@ const worker = (name: string, more: Partial<ServerWorker> = {}): ServerWorker =>
   ...more,
 });
 
-// A server where everything runs: MariaDB, mail last sent this morning, every worker lately.
+// A server where everything runs: MariaDB, mail last sent this morning, Stripe's last event this afternoon, every
+// worker lately.
 function report(more: Partial<ServerReport> = {}): ServerReport {
   return {
     version: "1.0.0",
@@ -110,7 +111,15 @@ function report(more: Partial<ServerReport> = {}): ServerReport {
       last_subject: "Choose a new password for BillCycle",
       queued: 0,
     },
-    workers: [worker("reminders"), worker("mail"), worker("sending"), worker("cleanup")],
+    events: {
+      state: "ok",
+      provider: "stripe",
+      last_at: at(7, 16, 2),
+      failed: 0,
+      catch_up_failing_since: null,
+      catch_up_problem: "",
+    },
+    workers: [worker("reminders"), worker("mail"), worker("payment_events"), worker("sending"), worker("cleanup")],
     environment: {
       addr: "0.0.0.0:8080",
       public_url: "https://billing.harborpine.example",
@@ -159,6 +168,7 @@ async function open(me: Staff = admin, r: ServerReport = report(), settings: Set
       { path: "/settings/team", name: "admin-settings-team", component: Blank },
       { path: "/settings/roles", name: "admin-settings-roles", component: Blank },
       { path: "/settings/server", name: "admin-settings-server", component: ServerView },
+      { path: "/payment-events/:event?", name: "admin-payment-events", component: Blank },
     ],
   });
   await router.push("/settings/server");
@@ -211,11 +221,13 @@ describe("Settings › Server", () => {
     expect(items(w, "Health")).toEqual([
       "BillCycle 1.0.0 | Up since Nov 30, 2:14 AM | Running",
       "Database | MariaDB 11.4.2 at 10.0.4.12 answered in 2 ms. Its tables are up to date. | Running",
+      "Stripe | Last payment event today, 4:02 PM. All processed. | Running",
       "Mail | Last sent today, 9:31 AM. | Running",
     ]);
     expect(items(w, "Workers")).toEqual([
       "Reminders | Sends reminders, as Late fees sets them. Daily at 7:00 AM. | Last run today, 7:00 AM | 3 reminders sent",
       "Mail | Sends what is in the outbox, and tries again when the server is down. Every 10 seconds. | Last run today, 4:59 PM | Sent: Choose a new password for BillCycle",
+      "Payment events | Records what Stripe reports, and retries any that failed. As events arrive. | Last run today, 4:59 PM | All processed",
       "Scheduled sends | Sends the invoices scheduled to be sent later, when their time comes. Every minute. | Last run today, 4:00 PM | Done",
       "Clean-up | Removes expired sign-in links, password reset links and sessions. Every hour. | Last run today, 4:00 PM | Done",
     ]);
@@ -249,7 +261,7 @@ describe("Settings › Server", () => {
       "Mail is failing since 9:40 AM. Emails wait in the outbox, and go out once the mail server answers.",
     );
     expect(alarm.get("a").attributes("href")).toBe("/settings/mail");
-    expect(items(w, "Health")[2]).toBe(
+    expect(items(w, "Health")[3]).toBe(
       "Mail | Could not reach mail.harborpine.example:587 since 9:40 AM: it did not answer in time. | Failing",
     );
     const mail = section(w, "Workers").findAll(".list-group-item")[0]!;
@@ -283,12 +295,13 @@ describe("Settings › Server", () => {
     );
   });
 
-  it("says mail held for want of a server, mail written to the log, and a worker not run yet", async () => {
+  it("says mail held for want of a server, the stand-ins, and a worker not run yet", async () => {
     const r = report();
     const w = await open(
       admin,
       report({
         mail: { ...r.mail, state: "warn", held: true, last_sent_at: null, last_subject: "" },
+        events: { ...r.events, provider: "dev", last_at: null },
         workers: [worker("mail", { last_run_at: null }), worker("cleanup")],
         environment: {
           ...r.environment,
@@ -303,6 +316,7 @@ describe("Settings › Server", () => {
     );
     expect(items(w, "Health").slice(1)).toEqual([
       "Database | SQLite 3.47.2 in billcycle.db answered in under 1 ms. Its tables are up to date. | Running",
+      "Development stand-in | Last payment event none yet. All processed. | Running",
       "Mail | Email waits in the outbox until Sending mail has a server and an address to send from. | Needs a look",
     ]);
     expect(items(w, "Workers")[0]).toContain("Every 10 seconds. | Not run yet");
@@ -319,6 +333,69 @@ describe("Settings › Server", () => {
       "MAIL_SENDER BILLING_PROVIDER Set in the server's environment, so it is changed there",
     );
     expect(source(w, "Database")).toBe("DB_DRIVER DB_NAME Set in the server's environment, so it is changed there");
+  });
+
+  it("says the payment events that ran out of tries, and the catch-up's trouble, on the provider's row", async () => {
+    const w = await open(
+      admin,
+      report({
+        events: {
+          state: "warn",
+          provider: "stripe",
+          last_at: at(6, 15, 12),
+          failed: 2,
+          catch_up_failing_since: at(7, 9, 0),
+          catch_up_problem: "could not ask the payment provider for its events: Stripe did not answer",
+        },
+        workers: [worker("payment_events", { state: "warn" })],
+        health: { mail: "ok", server: "warn" },
+      }),
+    );
+    expect(items(w, "Health")[2]).toBe(
+      "Stripe | Last payment event yesterday, 3:12 PM. 2 events failed to process. Could not ask the payment provider for its events since 9:00 AM: Stripe did not answer. | Needs a look",
+    );
+    expect(items(w, "Workers")).toEqual([
+      "Payment events | Records what Stripe reports, and retries any that failed. As events arrive. | Last run today, 4:59 PM | 2 events waiting for a replay",
+    ]);
+    expect(dot(w, "Server").classes()).toContain("warn");
+    // The events waiting lead to Payment events' Failed, for a role that may read them, as the drawing has it.
+    expect(section(w, "Workers").find(".bc-set-run a").exists()).toBe(false);
+    w.unmount();
+    wrapper = null;
+    const reads = await open(
+      { ...admin, permissions: [...admin.permissions, "records.read"] },
+      report({
+        events: {
+          state: "warn",
+          provider: "stripe",
+          last_at: at(6, 15, 12),
+          failed: 2,
+          catch_up_failing_since: null,
+          catch_up_problem: "",
+        },
+        workers: [worker("payment_events", { state: "warn" })],
+      }),
+    );
+    const link = section(reads, "Workers").get(".bc-set-run a");
+    expect([link.text(), link.attributes("href")]).toEqual([
+      "2 events waiting for a replay",
+      "/payment-events?status=failed",
+    ]);
+  });
+
+  it("names a provider it has no name for, and has no row for no provider", async () => {
+    const r = report();
+    const health = async (events: Partial<ServerReport["events"]>) => {
+      const w = await open(admin, report({ events: { ...r.events, ...events } }));
+      const said = items(w, "Health").slice(2, -1);
+      w.unmount();
+      wrapper = null;
+      return said;
+    };
+    expect(await health({ provider: "paypal", state: "warn", failed: 1 })).toEqual([
+      "paypal | Last payment event today, 4:02 PM. 1 event failed to process. | Needs a look",
+    ]);
+    expect(await health({ provider: "" })).toEqual([]);
   });
 
   it("says how many invoices the reminders' last run reminded, and when none were due", async () => {
@@ -362,7 +439,7 @@ describe("Settings › Server", () => {
     await check.trigger("click");
     await flushPromises();
     expect(section(w, "Health").text()).toContain("Could not check again: Something went wrong.");
-    expect(items(w, "Health")[2]).toContain("Failing");
+    expect(items(w, "Health")[3]).toContain("Failing");
   });
 
   it("turns debug on for an hour, warns while it is on, and says when it ends", async () => {

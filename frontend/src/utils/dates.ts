@@ -25,16 +25,18 @@ export function shortDay(iso: string, now = new Date()): string {
   }).format(d);
 }
 
-// dayAndTime is a moment as a person says it: "today, 9:12 AM", "yesterday, 4:05 PM", "Nov 2, 9:12 AM". Today and
-// yesterday are the language's own words for them.
+// dayAndTime is a moment as a person says it: "today, 9:12 AM", "yesterday, 4:05 PM", "Nov 2, 9:12 AM".
 export function dayAndTime(iso: string, now = new Date()): string {
-  const d = new Date(iso);
-  const days = Math.round((startOfDay(now) - startOfDay(d)) / 86_400_000);
-  const day =
-    days === 0 || days === 1
-      ? new Intl.RelativeTimeFormat(locale(), { numeric: "auto" }).format(-days, "day")
-      : shortDay(iso, now);
-  return `${day}, ${timeOfDay(iso)}`;
+  return `${relativeDay(iso, now)}, ${timeOfDay(iso)}`;
+}
+
+// relativeDay is the day a moment falls on as a person says it: "today", "yesterday", "Nov 2". Today and yesterday are
+// the language's own words for them.
+export function relativeDay(iso: string, now = new Date()): string {
+  const days = Math.round((startOfDay(now) - startOfDay(new Date(iso))) / 86_400_000);
+  return days === 0 || days === 1
+    ? new Intl.RelativeTimeFormat(locale(), { numeric: "auto" }).format(-days, "day")
+    : shortDay(iso, now);
 }
 
 // dayHeading is a day as a list grouped by day heads its part of it: "Today", "Yesterday", "Monday, Dec 1", with the

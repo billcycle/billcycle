@@ -82,6 +82,9 @@ type Options struct {
 	// (tooManyDeclined), in the limiter sign-in counts wrong passwords in.
 	// Nil makes one for the service alone.
 	Limits *ratelimit.Memory
+	// Runs records how the payment events worker fared at each look, for
+	// Settings › Server; nil records nothing.
+	Runs Runs
 }
 
 // Service keeps the payments.
@@ -96,6 +99,9 @@ type Service struct {
 	limits   *ratelimit.Memory
 	now      func() time.Time
 	log      *slog.Logger
+	// events nudges the worker that applies payment events (NudgeEvents).
+	events chan struct{}
+	runs   Runs
 }
 
 // New returns the service.
@@ -110,7 +116,8 @@ func New(gdb *gorm.DB, st Settings, cs Counters, rc Receipts, opts Options, log 
 	}
 	return &Service{
 		db: gdb, settings: st, counters: cs, receipts: rc, online: opts.Online, payPage: opts.PayPage, site: opts.Site,
-		limits: limits, now: now, log: log.With("component", "payments"),
+		limits: limits, now: now, log: log.With("component", "payments"), events: make(chan struct{}, 1),
+		runs: opts.Runs,
 	}
 }
 

@@ -143,10 +143,13 @@ export const en = {
     products: "Products",
     records: "Records",
     emails: "Emails",
+    paymentEvents: "Payment events",
     activity: "Activity",
-    // The count beside Invoices, as a screen reader hears it: "3 overdue"; and beside Emails: "2 not delivered".
+    // The count beside Invoices, as a screen reader hears it: "3 overdue"; beside Emails: "2 not delivered"; and beside
+    // Payment events: "1 failed".
     overdue: "{n} overdue",
     notDelivered: "{n} not delivered",
+    eventsFailed: "{n} failed",
     // The bar's New button, and its menu of what can be made, each with the key that makes it while the menu is open.
     new: "New",
     create: "Create",
@@ -1068,10 +1071,10 @@ export const en = {
     // A part of the bar, pointed at: "31–60 days: $4,400.00".
     ageTitle: "{age}: {amount}",
     // Needs attention once anything has been billed: an invoice more than 30 days overdue, a scheduled send that could
-    // not be made, an email that failed, each with the one button that deals with it, five of each kind and a line for
-    // the rest; and when there is nothing, what was looked at.
+    // not be made, a payment event that ran out of tries, an email that failed, each with the one button that deals
+    // with it, five of each kind and a line for the rest; and when there is nothing, what was looked at.
     attentionClear: "Nothing needs you today",
-    attentionClearAll: "Nothing far overdue, and every email delivered.",
+    attentionClearAll: "Nothing far overdue, every email delivered, and no payment event waiting.",
     attentionClearInvoices: "Nothing is far overdue.",
     farOverdue: "{customer} is {days} days overdue",
     farOverdueDetail: "{number} · {amount} · {reminders}",
@@ -1079,10 +1082,13 @@ export const en = {
     moreOverdue: "{n} more invoices far overdue | {n} more invoice far overdue | {n} more invoices far overdue",
     notSent: "{customer}'s invoice was not sent as scheduled",
     moreNotSent: "{n} more not sent as scheduled",
+    eventFailed: "A payment event failed to process",
+    moreEvents: "{n} more payment events failed | {n} more payment event failed | {n} more payment events failed",
     emailFailed: "{kind} could not be delivered",
     moreEmails: "{n} more emails not delivered | {n} more email not delivered | {n} more emails not delivered",
     open: "Open",
     fix: "Fix",
+    replay: "Replay",
     seeAll: "See all",
     // The latest entries on Activity, for whoever may read it.
     activity: "Activity",
@@ -1254,12 +1260,14 @@ export const en = {
         viewed: "{who} viewed the portal as the customer",
       },
       // A payment, by its number, what it came to and how it came: "Sam Ortiz recorded payment PAY-2026-0414,
-      // $1,156.25 by Check 3134", or "Dana Whitlock made payment PAY-2026-0415 online, $950.00 by Visa ••4242"; and
-      // money given back from one: "Sam Ortiz refunded $50.00 of payment PAY-2026-0414".
+      // $1,156.25 by Check 3134", or "Dana Whitlock made payment PAY-2026-0415 online, $950.00 by Visa ••4242"; money
+      // given back from one: "Sam Ortiz refunded $50.00 of payment PAY-2026-0414", or "Stripe refunded …" for money
+      // given back in Stripe's own dashboard; and one the card holder's bank disputed, which the provider told of.
       payments: {
         recorded: "{who} recorded payment {number}, {amount} by {how}",
         paid_online: "{who} made payment {number} online, {amount} by {how}",
         refunded: "{who} refunded {amount} of payment {number}",
+        disputed: "{who} said the card holder's bank disputed payment {number}, {amount} by {how}",
       },
       // An action these words do not know yet, by its name.
       other: "{who}: {action}",
@@ -1970,6 +1978,7 @@ export const en = {
       failed: "Failed",
       refunded: "Refunded",
       part_refunded: "Part refunded",
+      disputed: "Disputed",
     },
     // How a payment came, by the method the API gives: as recording offers it, or paid online.
     methods: {
@@ -2075,6 +2084,12 @@ export const en = {
       fixIt: "Fix it",
       // In its trail: "Receipt RCT-2026-0398 emailed to office@harborpine.example and 2 others".
       receiptSent: "Receipt {receipt} emailed to {to}",
+      // What the payment provider said of it, each event by its name, which leads to it on Payment events: "Stripe
+      // confirmed it: payment_intent.succeeded" once the payment went through, "Stripe: payment_intent.processing", and
+      // one BillCycle could not apply, which waits for staff: "Stripe: charge.dispute.created, which failed to process".
+      eventConfirmed: "{provider} confirmed it: {type}",
+      eventSaid: "{provider}: {type}",
+      eventFailed: "{provider}: {type}, which failed to process",
     },
     // Recording a payment, on its page.
     new: {
@@ -2738,6 +2753,10 @@ export const en = {
     eventsHelp:
       "Stripe tells BillCycle when a payment succeeds, fails or is disputed. Add this address in Stripe, with these events.",
     copy: "Copy address",
+    // When Stripe's last event came, which says its events reach BillCycle: "Last event today, 9:12 AM", with the way to
+    // them (named as their page is) for a role that may read them, or by default none yet.
+    lastEvent: "Last event {when}",
+    noEvent: "none yet",
     signing: "Signing secret",
     signingPlaceholder: "whsec_…",
     signingHelp: "Stripe shows it on the endpoint’s page once the endpoint is added.",
@@ -2956,6 +2975,162 @@ export const en = {
       openDraft: "Open the draft",
     },
   },
+  // Payment events: what the payment provider told BillCycle, and what BillCycle did with it, with Replay for one that
+  // ran out of tries (api/v1/admin/paymentevents).
+  paymentEvents: {
+    title: "Payment events",
+    sub: "What Stripe told BillCycle, and what BillCycle did with it",
+    download: "Download log",
+    tabs: "Payment events",
+    all: "All",
+    failed: "Failed",
+    ignored: "Ignored",
+    find: "Find by event, customer or ID",
+    provider: "Provider",
+    allProviders: "All providers",
+    when: "When",
+    whens: {
+      last30: "Last 30 days",
+      last7: "Last 7 days",
+      thisYear: "This year",
+    },
+    // The card that says where the provider sends its events, how each is checked, and how they have come.
+    where: "Where the providers send events",
+    paymentSettings: "Payments settings",
+    sendsTo: "{provider} sends events to",
+    copy: "Copy {provider}'s address",
+    standIn: "The stand-in hands its events to this server directly: there is no address to give it.",
+    checked: {
+      stripe: "Each event is checked against your Stripe signing secret",
+      dev: "Each event is checked against the stand-in's own signature",
+    },
+    lastEvent: "Last event {when} · {n} event since {first} | Last event {when} · {n} events since {first}",
+    noEvent: "Last event none yet",
+    // The alert over the list, which names the latest event that failed, and what waits on it.
+    alert: "An event failed to process.",
+    alertFrom: "from {provider} for {about}.",
+    alertFromNobody: "from {provider}.",
+    waits: {
+      payment: "Until it is processed, what it says is not on the payment.",
+      refunded: "Until it is processed, the refund does not show on the payment.",
+      disputed: "Until it is processed, the dispute does not show on the payment.",
+      card_changed: "Until it is processed, the saved card is not brought up to date.",
+    },
+    others: "{n} more waits on Failed. | {n} more wait on Failed.",
+    open: "Open",
+    // The list.
+    whenColumn: "When",
+    from: "From",
+    event: "Event",
+    about: "About",
+    status: "Status",
+    notUsed: "not used by BillCycle",
+    replayedOn: "Replayed {day}",
+    handled: "Marked handled",
+    replay: "Replay",
+    none: "No payment events yet",
+    noneMore: "What Stripe tells BillCycle about payments, refunds and disputes is listed here as it arrives.",
+    noMatch: "No events match.",
+    nothingFailed: "Nothing failed",
+    nothingFailedMore: "Every event BillCycle uses was processed, or was dealt with.",
+    statuses: {
+      pending: "Pending",
+      processed: "Processed",
+      ignored: "Ignored",
+      failed: "Failed",
+    },
+    // Each event in plain words, by its name with each dot as an underscore. One these words do not know has none.
+    says: {
+      payment_intent_succeeded: "A payment went through",
+      payment_intent_payment_failed: "A payment was declined",
+      payment_intent_processing: "A bank payment started clearing",
+      payment_intent_requires_action: "A payment waits for the customer's bank to approve it",
+      payment_intent_canceled: "A payment was cancelled",
+      payment_method_automatically_updated: "A saved card's bank updated it",
+      payment_method_updated: "A saved card was changed",
+      payment_method_detached: "A saved card was removed",
+      setup_intent_succeeded: "A card was saved",
+      charge_refunded: "A refund went through",
+      charge_dispute_created: "A customer disputed a payment",
+      customer_updated: "Customer details changed at {provider}",
+    },
+    // The providers, as a chip names them, and in a sentence.
+    providers: {
+      stripe: "Stripe",
+      dev: "Stand-in",
+    },
+    named: {
+      stripe: "Stripe",
+      dev: "the stand-in",
+    },
+    bank: "Bank",
+    // One event, opened beside the list.
+    panel: {
+      title: "Payment event",
+      openIn: "Open in {provider}",
+      markHandled: "Mark as handled",
+      what: "What",
+      from: "From",
+      payment: "Payment",
+      invoices: "Invoices",
+      customer: "Customer",
+      received: "Received",
+      caughtUp: "Found by the hourly catch-up: it never arrived by itself.",
+      tries: "Tries",
+      triesAt: "{n}, at {time} | {n}, the last at {time}",
+      triesOn: "{n}, on {day} at {time} | {n}, the last on {day} at {time}",
+      nextTry: "Next try",
+      replayed: "Replayed",
+      handled: "Handled",
+      by: "{who}, {when}",
+      event: "Event",
+      happened: "What happened",
+      sentIt: "As {provider} sent it",
+    },
+    // What happened to it, newest first: how it came, then each try, then what waits.
+    happened: {
+      received: "Received from {provider}, signature checked.",
+      found: "Found at {provider} by the hourly catch-up.",
+      first: "First try",
+      second: "Second try",
+      third: "Third try",
+      nth: "Try {n}",
+      processed: "{try} processed it.",
+      ignored: "{try} ignored it: BillCycle does not use it.",
+      failed: "{try} failed: {problem}",
+      failedAgain: "{try} failed, the same way.",
+      failedTold: "{try} failed.",
+      replayProcessed: "{who} replayed it, and it was processed.",
+      replayIgnored: "{who} replayed it: BillCycle does not use it.",
+      replayFailed: "{who} replayed it, and it failed: {problem}",
+      noMore: "No more tries until it is replayed.",
+      next: "Will be tried again on its own.",
+      waiting: "Waiting for its first try.",
+      marked: "{who} marked it handled.",
+    },
+    // What a replay came to, after its word in bold, and marking one handled.
+    replayed: "Replayed.",
+    replayedDispute: "The dispute is now on {number}, and {customer}'s payment shows it.",
+    replayedRefund: "The refund is now on {number}.",
+    replayedPayment: "{number} is up to date.",
+    replayedDone: "It was processed.",
+    replayedIgnored: "BillCycle does not use it, so it is ignored.",
+    replayedWaiting: "It is being tried.",
+    failedAgain: "It failed again.",
+    marked: "Marked as handled.",
+    // The log, as a spreadsheet reads it: the events the filters choose.
+    csv: {
+      file: "payment-events-{day}.csv",
+      day: "Day",
+      time: "Time",
+      provider: "Provider",
+      event: "Event",
+      type: "Type",
+      what: "What",
+      about: "About",
+      status: "Status",
+    },
+  },
   // Activity: who did what, staff, customers and BillCycle itself, newest first (api/v1/admin/activity).
   activity: {
     title: "Activity",
@@ -3078,6 +3253,7 @@ export const en = {
         recorded: "recorded payment {number} from {customer}",
         refunded: "refunded payment {number} to {customer}",
         paid_online: "made payment {number} online for {customer}",
+        disputed: "said payment {number} from {customer} was disputed",
       },
       // A product is named as it is now, and called a product where its name alone could read as something else:
       // "added the product IT support".
@@ -3408,6 +3584,15 @@ export const en = {
     nothingSent: "Nothing sent yet.",
     held: "Email waits in the outbox until Sending mail has a server and an address to send from.",
     logged: "Each email is written to the server's log instead of being sent, as MAIL_SENDER=log says.",
+    // The payment provider's row, by the name the server gives it: "Last payment event Dec 11, 4:02 PM. All processed."
+    providers: {
+      stripe: "Stripe",
+      dev: "Development stand-in",
+    },
+    lastEvent: "Last payment event {when}.",
+    noEvent: "Last payment event none yet.",
+    eventsFailed: "{n} event failed to process. | {n} events failed to process.",
+    allProcessed: "All processed.",
     check: "Check now",
     checkAbout: "Asks each part again. The page also checks every minute on its own.",
     checkFailed: "Could not check again: {problem}",
@@ -3418,6 +3603,13 @@ export const en = {
       mail: {
         name: "Mail",
         what: "Sends what is in the outbox, and tries again when the server is down. Every 10 seconds.",
+      },
+      payment_events: {
+        name: "Payment events",
+        what: "Records what Stripe reports, and retries any that failed. As events arrive.",
+        // The events that ran out of tries and wait for staff, or that none does.
+        waiting: "{n} event waiting for a replay | {n} events waiting for a replay",
+        processed: "All processed",
       },
       cleanup: {
         name: "Clean-up",

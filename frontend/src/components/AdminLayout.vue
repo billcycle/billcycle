@@ -14,6 +14,7 @@ import ThemeChoice from "@/components/ThemeChoice.vue";
 import { useMakes } from "@/composables/useMakes";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useFailedEmailsStore } from "@/stores/failedEmails";
+import { useFailedEventsStore } from "@/stores/failedEvents";
 import { useOverdueStore } from "@/stores/overdue";
 import { useTitleStore } from "@/stores/title";
 
@@ -119,14 +120,16 @@ watch(
   { immediate: true },
 );
 
-// How many emails failed that nobody has dealt with, which the rail counts beside Emails: asked for in the same way, as
-// soon as the session says the role may read the emails.
+// How many emails and payment events failed that nobody has dealt with, which the rail counts beside Emails and Payment
+// events: asked for in the same way, as soon as the session says the role may read the records.
 const failedEmails = useFailedEmailsStore();
+const failedEvents = useFailedEventsStore();
 watch(
   () => session.can("records.read"),
   (may) => {
     if (may) {
       void failedEmails.load();
+      void failedEvents.load();
     }
   },
   { immediate: true },

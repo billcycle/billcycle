@@ -31,6 +31,7 @@ import (
 	"github.com/billcycle/billcycle/api/v1/admin/emails"
 	adminhome "github.com/billcycle/billcycle/api/v1/admin/home"
 	admininvoices "github.com/billcycle/billcycle/api/v1/admin/invoices"
+	"github.com/billcycle/billcycle/api/v1/admin/paymentevents"
 	adminpayments "github.com/billcycle/billcycle/api/v1/admin/payments"
 	adminproducts "github.com/billcycle/billcycle/api/v1/admin/products"
 	"github.com/billcycle/billcycle/api/v1/admin/profile"
@@ -53,6 +54,7 @@ import (
 	portalsession "github.com/billcycle/billcycle/api/v1/portal/session"
 	portalsignin "github.com/billcycle/billcycle/api/v1/portal/signingin"
 	portalstatement "github.com/billcycle/billcycle/api/v1/portal/statement"
+	"github.com/billcycle/billcycle/api/v1/webhooks"
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/services/activity"
@@ -119,7 +121,8 @@ type Deps struct {
 	Connect *connect.Service
 	// DevPay is the development stand-in for the payment provider, on a
 	// server run with BILLING_PROVIDER=dev, and nil on any other: what
-	// answers for a customer's bank when it wants a payment approved.
+	// answers for a customer's bank when it wants a payment approved, and
+	// for Stripe's dashboard (api/v1/dev).
 	DevPay *devpay.Provider
 }
 
@@ -184,6 +187,7 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	admincounters.RegisterRoutes(can(staff.SeeSettings), can(staff.BillingSettings), admincounters.NewHandler(d.Counters))
 	server.RegisterRoutes(can(staff.SeeSettings), server.NewHandler(d.Status))
 	emails.RegisterRoutes(can(staff.SeeRecords), can(staff.Resend), emails.NewHandler(d.Mail, d.Invoices))
+	paymentevents.RegisterRoutes(can(staff.SeeRecords), can(staff.Resend), paymentevents.NewHandler(d.Payments, d.Connect))
 	admincustomers.RegisterRoutes(can(staff.SeeCustomers), can(staff.EditCustomers), can(staff.SeeRecords),
 		can(staff.ViewAsCustomer), admincustomers.NewHandler(d.Customers, d.Taxes, d.Invoices, d.Portal, cookies))
 	adminactivity.RegisterRoutes(can(staff.SeeRecords), adminactivity.NewHandler(d.Activity))
@@ -206,9 +210,11 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	portalsignin.RegisterRoutes(customer, acting, portalsignin.NewHandler(d.Portal))
 	portalemails.RegisterRoutes(customer, acting, portalemails.NewHandler(d.Customers, d.Mail))
 
-	// The development stand-in's bank, only on a server whose payments it
-	// takes, which production refuses.
+	webhooks.RegisterRoutes(site, webhooks.NewHandler(d.Payments))
+
+	// The development stand-in's bank and dashboard, only on a server whose
+	// payments it takes, which production refuses.
 	if d.DevPay != nil {
-		dev.RegisterRoutes(site, dev.NewHandler(d.DevPay))
+		dev.RegisterRoutes(site, can(staff.ProviderSettings), can(staff.Resend), dev.NewHandler(d.DevPay, d.Payments))
 	}
 }

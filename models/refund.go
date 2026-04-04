@@ -29,6 +29,12 @@ const (
 // offered.
 var RefundReasons = []string{RefundBilledByMistake, RefundNotDelivered, RefundCustomerAsked, RefundOther}
 
+// RefundAtProvider is a refund made at the payment provider, in its own
+// dashboard, which BillCycle learns of from the provider's event: nobody
+// gave a reason in BillCycle, so it is never offered, and the refund says
+// where it was made instead.
+const RefundAtProvider = "at_provider"
+
 // Refund is money given back from a payment: all of what it paid towards
 // invoices, or part. A payment recorded by hand is given back outside
 // BillCycle, by check or by transfer, and the refund is the record that it

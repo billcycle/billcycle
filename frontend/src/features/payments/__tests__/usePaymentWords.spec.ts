@@ -29,17 +29,18 @@ describe("a payment's facts in words", () => {
     expect(w.status("failed")).toBe("Failed");
     expect(w.status("refunded")).toBe("Refunded");
     expect(w.status("part_refunded")).toBe("Part refunded");
-    expect(w.status("disputed")).toBe("disputed");
+    expect(w.status("disputed")).toBe("Disputed");
+    expect(w.status("written_off")).toBe("written_off");
   });
 
-  it("badge one that succeeded in green, one pending in the kit's own stamp, one that failed in red, and the rest muted", () => {
+  it("badge one that succeeded in green, one pending in the kit's own stamp, one failed or disputed in red, and the rest muted", () => {
     const w = words();
     expect(w.badge("succeeded")).toEqual({ tone: "ok" });
     expect(w.badge("pending")).toEqual({ status: "pending" });
     expect(w.badge("failed")).toEqual({ tone: "danger" });
+    expect(w.badge("disputed")).toEqual({ tone: "danger" });
     expect(w.badge("refunded")).toEqual({});
     expect(w.badge("part_refunded")).toEqual({});
-    expect(w.badge("disputed")).toEqual({});
   });
 
   it("name each way a payment comes, and one they do not know by its name", () => {

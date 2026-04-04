@@ -219,48 +219,12 @@ func (s *Service) land(ctx context.Context, by audit.Actor, id uint64, res provi
 	var out *Outcome
 	var refusal error
 	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
-		out, refusal = nil, nil
-		var try models.PaymentTry
-		if err := db.LockForUpdate(tx.WithContext(ctx)).Take(&try, id).Error; err != nil {
-			return fmt.Errorf("find try %d: %w", id, err)
-		}
-		if try.Settled() {
-			var err error
-			out, err = s.settled(ctx, tx, try)
-			if _, ok := apierr.As(err); ok {
-				out, refusal, err = nil, err, nil
-			}
+		try, err := lockTry(ctx, tx, id)
+		if err != nil {
 			return err
 		}
-		now := s.now()
-		try.ProviderPayment, try.UpdatedAt = utils.Truncate(res.ID, 255), now
-		switch res.Status {
-		case provider.Succeeded:
-			f, err := s.collect(ctx, tx, by, &try, res)
-			if err != nil {
-				return err
-			}
-			out = &Outcome{Try: try, Payment: f}
-			return nil
-		case provider.Processing:
-			try.Status = models.TryProcessing
-			out = &Outcome{Try: try}
-		case provider.RequiresAction:
-			try.Status = models.TryRequiresAction
-			refusal = apierr.PaymentRequiresAction("Your bank wants you to approve this payment.").
-				WithDetails(map[string]any{"client_secret": res.ClientSecret, "reference": try.Reference})
-		case provider.Failed, provider.Canceled:
-			try.Status = models.TryFailed
-			if res.Status == provider.Canceled {
-				try.Status = models.TryCanceled
-			}
-			try.FailureCode = utils.Truncate(res.FailureCode, 64)
-			try.FailureMessage = utils.Truncate(res.FailureMessage, 500)
-			refusal = declined(try)
-		default:
-			return fmt.Errorf("try %d: the provider answered %q, which is no state of a payment", try.ID, res.Status)
-		}
-		return keep(ctx, tx, try)
+		out, refusal, err = s.landIn(ctx, tx, by, try, res)
+		return err
 	})
 	if err != nil {
 		return nil, err
@@ -269,6 +233,67 @@ func (s *Service) land(ctx context.Context, by audit.Actor, id uint64, res provi
 		return nil, refusal
 	}
 	return out, nil
+}
+
+// lockTry is the try with id, locked for the rest of tx. It is read before
+// anything else in tx: on MySQL and MariaDB a transaction reads the database
+// as it stood at its first plain read, so a try locked after one could be
+// found settled by a payment the transaction cannot see, made by whoever
+// held the lock it waited for.
+func lockTry(ctx context.Context, tx *gorm.DB, id uint64) (models.PaymentTry, error) {
+	var try models.PaymentTry
+	if err := db.LockForUpdate(tx.WithContext(ctx)).Take(&try, id).Error; err != nil {
+		return try, fmt.Errorf("find try %d: %w", id, err)
+	}
+	return try, nil
+}
+
+// landIn is land through tx, which its caller commits, of try, which the
+// caller has locked (lockTry): the payment event worker lands a try in the
+// transaction that applies the event. What the provider said is kept whether or not the
+// customer is refused for it, so a refusal is not an error of the
+// transaction's: it is answered beside it.
+func (s *Service) landIn(ctx context.Context, tx *gorm.DB, by audit.Actor, try models.PaymentTry,
+	res provider.Result,
+) (out *Outcome, refusal, err error) {
+	if try.Settled() {
+		out, err := s.settled(ctx, tx, try)
+		if _, ok := apierr.As(err); ok {
+			return nil, err, nil
+		}
+		return out, nil, err
+	}
+	now := s.now()
+	try.ProviderPayment, try.UpdatedAt = utils.Truncate(res.ID, 255), now
+	switch res.Status {
+	case provider.Succeeded:
+		f, err := s.collect(ctx, tx, by, &try, res)
+		if err != nil {
+			return nil, nil, err
+		}
+		return &Outcome{Try: try, Payment: f}, nil, nil
+	case provider.Processing:
+		try.Status = models.TryProcessing
+		out = &Outcome{Try: try}
+	case provider.RequiresAction:
+		try.Status = models.TryRequiresAction
+		refusal = apierr.PaymentRequiresAction("Your bank wants you to approve this payment.").
+			WithDetails(map[string]any{"client_secret": res.ClientSecret, "reference": try.Reference})
+	case provider.Failed, provider.Canceled:
+		try.Status = models.TryFailed
+		if res.Status == provider.Canceled {
+			try.Status = models.TryCanceled
+		}
+		try.FailureCode = utils.Truncate(res.FailureCode, 64)
+		try.FailureMessage = utils.Truncate(res.FailureMessage, 500)
+		refusal = declined(try)
+	default:
+		return nil, nil, fmt.Errorf("try %d: the provider answered %q, which is no state of a payment", try.ID, res.Status)
+	}
+	if err := keep(ctx, tx, try); err != nil {
+		return nil, nil, err
+	}
+	return out, refusal, nil
 }
 
 // keep writes try's state, and what the provider said of it, through tx.

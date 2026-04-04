@@ -51,6 +51,12 @@ async function open(at: string, me: Staff, search?: Component): Promise<Router> 
           { path: "", name: "admin-home", component: Page, meta: { title: "home.title" } },
           { path: "profile", name: "admin-profile", component: Page, meta: { title: "profile.title" } },
           { path: "emails", name: "admin-emails", component: Page, meta: { title: "emails.title" } },
+          {
+            path: "payment-events/:event?",
+            name: "admin-payment-events",
+            component: Page,
+            meta: { title: "paymentEvents.title" },
+          },
           { path: "activity", name: "admin-activity", component: Page, meta: { title: "activity.title" } },
           { path: "settings", name: "admin-settings", component: Page, meta: { title: "settings.title" } },
           { path: "customers", name: "admin-customers", component: Page, meta: { title: "customers.title" } },
@@ -392,18 +398,25 @@ describe("admin's rail", () => {
     expect(link("Products")!.attributes("aria-current")).toBeUndefined();
   });
 
-  it("has Emails and Activity under Records for the roles that may see records, each marked on its page", async () => {
+  it("has Emails, Payment events and Activity under Records for the roles that may see records, each marked on its page", async () => {
     const router = await open("/activity", viewer);
     const records = wrapper!.findAll(".bc-admin-rail nav .bc-rail-link").map((a) => a.text());
-    expect(records.slice(-2)).toEqual(["Emails", "Activity"]);
+    expect(records.slice(-3)).toEqual(["Emails", "Payment events", "Activity"]);
     expect(link("Activity")!.attributes("href")).toBe("/activity");
     expect(link("Activity")!.attributes("aria-current")).toBe("page");
     expect(link("Activity")!.find(".bi-clock-history").exists()).toBe(true);
     expect(link("Emails")!.attributes("aria-current")).toBeUndefined();
+    expect(link("Payment events")!.attributes("href")).toBe("/payment-events");
+    expect(link("Payment events")!.find(".bi-lightning-charge").exists()).toBe(true);
     await router.push("/emails");
     await flushPromises();
     expect(link("Emails")!.attributes("aria-current")).toBe("page");
     expect(link("Activity")!.attributes("aria-current")).toBeUndefined();
+    // An event opened beside the list is still on Payment events.
+    await router.push("/payment-events/evt_1QdXr2Ke8bT4Lw2e");
+    await flushPromises();
+    expect(link("Payment events")!.attributes("aria-current")).toBe("page");
+    expect(link("Emails")!.attributes("aria-current")).toBeUndefined();
   });
 
   it("has Billing and Work without Records for Staff", async () => {
@@ -479,6 +492,37 @@ describe("admin's rail", () => {
     fetchMock.mockClear();
     await open("/", staff);
     expect(failedAsked()).toHaveLength(0);
+  });
+
+  it("counts beside Payment events those that failed which nobody has dealt with, asked for once with the emails'", async () => {
+    const failedAsked = () => fetchMock.mock.calls.filter(([u]) => String(u).endsWith("/admin/payment-events/failed"));
+    fetchMock.mockImplementation((input) => {
+      const url = String(input);
+      return Promise.resolve(
+        url.endsWith("/admin/payment-events/failed")
+          ? json({ count: 1, latest: null })
+          : url.endsWith("/failed") || url.endsWith("/overdue")
+            ? json({ count: 0 })
+            : json({ name: "", email: "", phone: "", version: "" }),
+      );
+    });
+    await open("/", viewer);
+    expect(failedAsked()).toHaveLength(1);
+    const counts = wrapper!.findAll('a.bc-rail-link[href="/payment-events"]').map((a) => a.get(".bc-count"));
+    expect(counts).toHaveLength(2);
+    const count = counts[0]!;
+    expect(count.classes()).toContain("danger");
+    expect(count.attributes("title")).toBe("1 failed");
+    expect(count.get('[aria-hidden="true"]').text()).toBe("1");
+    expect(count.get(".visually-hidden").text()).toBe("1 failed");
+    expect(wrapper!.find('a.bc-rail-link[href="/emails"] .bc-count').exists()).toBe(false);
+
+    // Staff read no records, so the count is not asked for, and Payment events is not in their rail.
+    wrapper!.unmount();
+    fetchMock.mockClear();
+    await open("/", staff);
+    expect(failedAsked()).toHaveLength(0);
+    expect(link("Payment events")).toBeUndefined();
   });
 
   it("has neither for somebody who may see no customers and no records", async () => {

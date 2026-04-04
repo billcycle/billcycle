@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import { RouterLink } from "vue-router";
+import { RouterLink, type RouteLocationRaw } from "vue-router";
 
 import SettingsSection from "@/components/SettingsSection.vue";
 import { useLoad } from "@/composables/useLoad";
@@ -23,11 +23,13 @@ import { startSentence } from "@/utils/words";
 // settings are read again too unless a change is being made. The report keeps the side nav's dots as current as
 // itself. Debug logging goes back to info on its own after the time chosen, which the page says once it is saved.
 //
-// Health and Workers have what is built: Stripe, PayPal and the directory, and the other workers, join them with the
-// milestones that build them, as admin's own address joins the environment with its listener (ADMIN_ADDR).
+// Health and Workers have what is built: PayPal and the directory, and the other workers, join them with the milestones
+// that build them, as admin's own address joins the environment with its listener (ADMIN_ADDR). The payment provider's
+// row says how its events stand, and the trouble the hourly catch-up on them is in, which has no row of its own.
 const CHECK_EVERY = 60_000;
 const ENGINES = ["sqlite", "postgres", "mysql", "mariadb"];
-const JOBS = ["reminders", "mail", "sending", "cleanup"];
+const JOBS = ["reminders", "mail", "payment_events", "sending", "cleanup"];
+const PROVIDERS = ["stripe", "dev"];
 const LEVELS = ["debug", "info", "warn", "error"];
 const FORS = ["1h", "24h", "until_changed"];
 // The variables that say where the database is, by engine: SQLite needs only its file.
@@ -130,6 +132,19 @@ function mailSaid(r: ServerReport): string {
   }
   return m.last_sent_at ? t("server.lastSent", { when: dayAndTime(m.last_sent_at) }) : t("server.nothingSent");
 }
+// eventsSaid is the payment provider's row, as the drawing words it ("Last payment event today, 4:02 PM. All
+// processed."), with what the hourly catch-up could not do, and since when.
+function eventsSaid(r: ServerReport): string {
+  const e = r.events;
+  const said = [
+    e.last_at ? t("server.lastEvent", { when: dayAndTime(e.last_at) }) : t("server.noEvent"),
+    e.failed > 0 ? t("server.eventsFailed", e.failed) : t("server.allProcessed"),
+  ];
+  if (e.catch_up_failing_since) {
+    said.push(problemSince(e.catch_up_problem, e.catch_up_failing_since));
+  }
+  return said.join(" ");
+}
 const parts = computed<Part[]>(() => {
   const r = data.value;
   if (!r) {
@@ -143,6 +158,18 @@ const parts = computed<Part[]>(() => {
       state: "ok",
     },
     { key: "database", title: t("server.database"), detail: databaseSaid(r), state: r.database.state },
+    ...(r.events.provider
+      ? [
+          {
+            key: "provider",
+            title: PROVIDERS.includes(r.events.provider)
+              ? t(`server.providers.${r.events.provider}`)
+              : r.events.provider,
+            detail: eventsSaid(r),
+            state: r.events.state,
+          },
+        ]
+      : []),
     { key: "mail", title: t("server.mail"), detail: mailSaid(r), state: r.mail.state },
   ];
 });
@@ -162,6 +189,9 @@ interface Job {
   lastRun: string;
   result: string;
   resultClass: string;
+  // Where what it did leads: the payment events waiting for a replay, on Payment events, for a role that may read
+  // them, as the drawing has it; null for the rest.
+  to: RouteLocationRaw | null;
   // What went wrong, for a worker whose trouble Health does not already say.
   problem: string;
 }
@@ -175,6 +205,7 @@ function job(w: ServerWorker, r: ServerReport): Job {
     lastRun: w.last_run_at ? dayAndTime(w.last_run_at) : "",
     result: "",
     resultClass: "text-body-secondary",
+    to: null,
     problem: "",
   };
   if (w.failing_since) {
@@ -195,6 +226,14 @@ function job(w: ServerWorker, r: ServerReport): Job {
       : t("server.nothingSentShort");
   } else if (w.name === "reminders") {
     out.result = t("server.jobs.reminders.result", w.count);
+  } else if (w.name === "payment_events") {
+    out.result =
+      r.events.failed > 0
+        ? t("server.jobs.payment_events.waiting", r.events.failed)
+        : t("server.jobs.payment_events.processed");
+    if (r.events.failed > 0 && session.can("records.read")) {
+      out.to = { name: "admin-payment-events", query: { status: "failed" } };
+    }
   } else {
     out.result = t("server.done");
   }
@@ -399,7 +438,11 @@ const moreEnvRows = computed<EnvRow[]>(() => {
                   {{ t("server.lastRun") }} <b class="text-nowrap">{{ j.lastRun }}</b>
                 </div>
                 <div v-else>{{ t("server.notRun") }}</div>
-                <div v-if="j.result" :class="j.resultClass">{{ j.result }}</div>
+                <div v-if="j.result" :class="j.resultClass">
+                  <RouterLink v-if="j.to" :to="j.to">{{ j.result }}</RouterLink><template v-else>{{
+                    j.result
+                  }}</template>
+                </div>
                 <div v-if="j.problem" class="text-break">{{ j.problem }}</div>
               </div>
             </div>

@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { ADMIN } from "./server";
+
 // Starting a server for the tests to run against: the binary that make build makes, with the interface built into it
 // (BILLCYCLE_BIN names another), on a database of its own in a folder that is thrown away afterwards. The tests share
-// one, which global-setup.ts starts with its first Admin; a test of a new install starts another, with nobody.
+// one, which global-setup.ts starts with its first Admin; a test of a new install starts another, with nobody, and a
+// test that would upset the others starts one with its first Admin, to itself.
 
 // Started is a server running for the tests: where it answers, the folder it runs in, the log it writes, and what stops
 // it and throws the folder away.
@@ -97,6 +100,81 @@ export async function start(port: number, prepare?: (directory: string) => void)
     throw new Error(`the server did not start: ${String(error)}\n${said}`, { cause: error });
   }
   return { address, directory, log, stop };
+}
+
+// startWithAdmin starts a server on port (start) whose database starts with its first Admin (ADMIN), who has chosen
+// their password, and with an address for email to be from, so that email is sent.
+export async function startWithAdmin(port: number): Promise<Started> {
+  let temporary = "";
+  const server = await start(port, (directory) => {
+    temporary = addAdmin(directory, port);
+  });
+  try {
+    await sendEmailFrom(server.address, await chooseAdminPassword(server.address, temporary));
+  } catch (error) {
+    const said = readFileSync(server.log, "utf8").slice(-4000);
+    await server.stop();
+    throw new Error(`the server did not start: ${String(error)}\n${said}`, { cause: error });
+  }
+  return server;
+}
+
+// addAdmin adds the first Admin on the command line, as somebody installing BillCycle does, and returns the temporary
+// password it shows them. It runs before the server starts, on the database the server then opens.
+function addAdmin(directory: string, port: number): string {
+  const shown = execFileSync(
+    binary(),
+    ["admins", "add", ADMIN.username, "--name", ADMIN.name, "--email", ADMIN.email],
+    {
+      cwd: directory,
+      env: environment(directory, port),
+      encoding: "utf8",
+    },
+  );
+  const temporary = /shown this once:\s+(\S+)/.exec(shown)?.[1];
+  if (!temporary) {
+    throw new Error(`billcycle admins add showed no temporary password:\n${shown}`);
+  }
+  return temporary;
+}
+
+// chooseAdminPassword signs the first Admin in with their temporary password and chooses their own, as their first
+// sign-in does, and returns the session's cookie. It is carried by hand: there is no browser here to keep it.
+async function chooseAdminPassword(address: string, temporary: string): Promise<string> {
+  const signedIn = await fetch(`${address}/api/v1/admin/sessions`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username: ADMIN.username, password: temporary }),
+  });
+  if (!signedIn.ok) {
+    throw new Error(`the first Admin could not sign in: ${signedIn.status} ${await signedIn.text()}`);
+  }
+  const cookie = signedIn.headers
+    .getSetCookie()
+    .map((c) => c.split(";")[0])
+    .join("; ");
+  const chosen = await fetch(`${address}/api/v1/admin/first-password`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", Cookie: cookie },
+    body: JSON.stringify({ password: ADMIN.password }),
+  });
+  if (!chosen.ok) {
+    throw new Error(`the first Admin could not choose a password: ${chosen.status} ${await chosen.text()}`);
+  }
+  return cookie;
+}
+
+// sendEmailFrom saves the address email is from, as the first Admin does on Settings › Sending mail. Without one, email
+// waits in the outbox, and a test waiting for a reset link would wait for nothing.
+async function sendEmailFrom(address: string, cookie: string): Promise<void> {
+  const saved = await fetch(`${address}/api/v1/admin/settings/mail`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Cookie: cookie },
+    body: JSON.stringify({ from_address: "billing@example.com" }),
+  });
+  if (!saved.ok) {
+    throw new Error(`the address email is from could not be saved: ${saved.status} ${await saved.text()}`);
+  }
 }
 
 // ready waits for the server to answer, which takes a moment after it is started, and gives up at once if it stops,

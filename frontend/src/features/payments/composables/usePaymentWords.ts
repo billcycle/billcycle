@@ -42,8 +42,8 @@ export function usePaymentWords() {
   // status is where a payment stands, in a word; a status these words do not know yet is said by its name.
   const status = (s: string): string => (te(`payments.statuses.${s}`) ? t(`payments.statuses.${s}`) : s);
 
-  // badge is the badge of a status: succeeded in the kit's green, pending in its own stamp, failed in red, and a refund
-  // muted.
+  // badge is the badge of a status: succeeded in the kit's green, pending in its own stamp, failed and disputed in red,
+  // and a refund muted.
   const badge = (s: PaymentStatus | string): Badge => {
     switch (s) {
       case "succeeded":
@@ -51,6 +51,7 @@ export function usePaymentWords() {
       case "pending":
         return { status: "pending" };
       case "failed":
+      case "disputed":
         return { tone: "danger" };
       default:
         return {};

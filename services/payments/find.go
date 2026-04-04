@@ -27,8 +27,9 @@ import (
 
 // Found is a payment as its page shows it: the payment, the customer it came
 // from as they are now, what it paid, what went back of it, the first first,
-// what happened to it, the latest first, and the emails that carried its
-// receipt, the first first.
+// what happened to it, the latest first, the emails that carried its receipt,
+// the first first, and what the payment provider said of it, the latest
+// first.
 type Found struct {
 	Payment  models.Payment
 	Customer models.Customer
@@ -36,6 +37,7 @@ type Found struct {
 	Refunds  []Given
 	Trail    []models.Activity
 	Emails   []models.Email
+	Events   []models.PaymentEvent
 }
 
 // Paid is how much of a payment went to one invoice.
@@ -67,7 +69,8 @@ func (s *Service) numbered(ctx context.Context, number string) (models.Payment, 
 }
 
 // with is p with its customer, what it paid, in the order it was shared, what
-// went back of it, and its trail, read through tx.
+// went back of it, its trail and the provider's events about it, read through
+// tx.
 func (s *Service) with(ctx context.Context, tx *gorm.DB, p models.Payment) (*Found, error) {
 	out := &Found{Payment: p}
 	if err := tx.WithContext(ctx).Take(&out.Customer, p.CustomerID).Error; err != nil {
@@ -87,6 +90,14 @@ func (s *Service) with(ctx context.Context, tx *gorm.DB, p models.Payment) (*Fou
 	if err := tx.WithContext(ctx).Where("document_kind = ? AND document_id = ?", models.LinkReceipt, p.ID).
 		Order("id").Find(&out.Emails).Error; err != nil {
 		return nil, fmt.Errorf("read the emails of the payment's receipt: %w", err)
+	}
+	// The trail says each event by its name and where it stands, and leads to
+	// it on Payment events, so what the provider sent, which can be large, is
+	// left where it is.
+	if err := tx.WithContext(ctx).Model(&models.PaymentEvent{}).
+		Select("id", "provider", "event_id", "event_type", "status", "received_at", "handled_at").
+		Where("payment_id = ?", p.ID).Order("received_at DESC, id DESC").Find(&out.Events).Error; err != nil {
+		return nil, fmt.Errorf("read what the payment provider said of the payment: %w", err)
 	}
 	return out, nil
 }

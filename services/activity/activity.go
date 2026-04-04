@@ -115,6 +115,7 @@ var actions = map[string]string{
 	payments.ActionRecorded:   AreaPayments,
 	payments.ActionRefunded:   AreaPayments,
 	payments.ActionPaidOnline: AreaPayments,
+	payments.ActionDisputed:   AreaPayments,
 
 	invoices.ActionDraftMade:    AreaInvoices,
 	invoices.ActionDraftChanged: AreaInvoices,

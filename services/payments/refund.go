@@ -181,40 +181,7 @@ func (s *Service) Refund(ctx context.Context, by audit.Actor, number string, in 
 			}
 			r.ProviderRefund = utils.Truncate(given.ID, 255)
 		}
-		now := s.now()
-		r.PaymentID, r.RefundedOn, r.CreatedAt = p.ID, s.Today(), now
-		if err := tx.WithContext(ctx).Create(&r).Error; err != nil {
-			return fmt.Errorf("record the refund: %w", err)
-		}
-		off, unapplied, err := takeOff(ctx, tx, r, parts, now)
-		if err != nil {
-			return err
-		}
-		status := models.PaymentPartRefunded
-		if r.Amount == amountLeft+feeLeft {
-			status = models.PaymentRefunded
-		}
-		if err := tx.WithContext(ctx).Model(&models.Payment{}).Where("id = ?", p.ID).
-			Updates(map[string]any{"status": status, "updated_at": now}).Error; err != nil {
-			return fmt.Errorf("mark %s refunded: %w", p.Number, err)
-		}
-		var c models.Customer
-		if err := tx.WithContext(ctx).Take(&c, p.CustomerID).Error; err != nil {
-			return fmt.Errorf("find the payment's customer: %w", err)
-		}
-		details := map[string]any{
-			"number": p.Number, "customer": c.Name, "amount": r.Amount, "fee": r.Fee, "currency": p.Currency,
-			"reason": r.Reason, "note": r.Note, "invoices": off,
-		}
-		if unapplied > 0 {
-			details["unapplied"] = unapplied
-		}
-		if p.Provider != "" {
-			details["card"], details["last4"] = p.CardBrand, p.Last4
-		}
-		if err := audit.Record(ctx, tx, now, audit.Event{
-			Actor: by, Action: ActionRefunded, About: audit.Payment(p.ID, c.ID), Details: details,
-		}); err != nil {
+		if err := s.keepRefund(ctx, tx, by, p, r, parts, amountLeft+feeLeft); err != nil {
 			return err
 		}
 		var kept models.Payment
@@ -233,6 +200,119 @@ func (s *Service) Refund(ctx context.Context, by audit.Actor, number string, in 
 			"fee", in.Fee, "by", by.Name)
 	}
 	return out, nil
+}
+
+// keepRefund records refund r of p through tx, as by gave it: the refund,
+// how much of it came off each of the parts, in order (takeOff), the payment
+// refunded, or part refunded while some of all that could go back before it,
+// left, is left still, and the trail's entry.
+func (s *Service) keepRefund(ctx context.Context, tx *gorm.DB, by audit.Actor, p models.Payment, r models.Refund,
+	parts []part, left int64,
+) error {
+	now := s.now()
+	r.PaymentID, r.RefundedOn, r.CreatedAt = p.ID, s.Today(), now
+	if err := tx.WithContext(ctx).Create(&r).Error; err != nil {
+		return fmt.Errorf("record the refund: %w", err)
+	}
+	off, unapplied, err := takeOff(ctx, tx, r, parts, now)
+	if err != nil {
+		return err
+	}
+	status := models.PaymentPartRefunded
+	switch {
+	case p.Status == models.PaymentDisputed:
+		// Only a refund the provider made can be of a disputed payment
+		// (recordGiven), which stays disputed until the bank decides.
+		status = models.PaymentDisputed
+	case r.Amount == left:
+		status = models.PaymentRefunded
+	}
+	if err := tx.WithContext(ctx).Model(&models.Payment{}).Where("id = ?", p.ID).
+		Updates(map[string]any{"status": status, "updated_at": now}).Error; err != nil {
+		return fmt.Errorf("mark %s refunded: %w", p.Number, err)
+	}
+	var c models.Customer
+	if err := tx.WithContext(ctx).Take(&c, p.CustomerID).Error; err != nil {
+		return fmt.Errorf("find the payment's customer: %w", err)
+	}
+	details := map[string]any{
+		"number": p.Number, "customer": c.Name, "amount": r.Amount, "fee": r.Fee, "currency": p.Currency,
+		"reason": r.Reason, "note": r.Note, "invoices": off,
+	}
+	if unapplied > 0 {
+		details["unapplied"] = unapplied
+	}
+	if p.Provider != "" {
+		details["card"], details["last4"] = p.CardBrand, p.Last4
+	}
+	if r.Reason == models.RefundAtProvider {
+		details["provider"], details["provider_refund"] = p.Provider, r.ProviderRefund
+	}
+	return audit.Record(ctx, tx, now, audit.Event{
+		Actor: by, Action: ActionRefunded, About: audit.Payment(p.ID, c.ID), Details: details,
+	})
+}
+
+// recordGiven records refund given, which the payment provider made of p
+// outside BillCycle, in its own dashboard, through tx, with p locked: as a
+// refund staff gave in BillCycle would be, but for the reason, which nobody
+// gave in BillCycle, and the card fee, which goes back in the same share of
+// what is left of it as of all that is left, as no one said to keep it. The
+// trail says the provider gave it.
+//
+// The provider's refund must fit what is left of p: one that does not, or of
+// a payment none of which can go back, is refused in words that say why, as
+// BillCycle and the provider then disagree, which staff look into. A payment
+// disputed since is no such payment: the refund was given before the dispute
+// came, whatever order the provider's events arrived in, and the payment
+// stays disputed (keepRefund), as the card's bank still decides.
+func (s *Service) recordGiven(ctx context.Context, tx *gorm.DB, p models.Payment, given provider.Refund) error {
+	if p.Status != models.PaymentDisputed {
+		if err := canGoBack(p); err != nil {
+			return err
+		}
+	}
+	var before []models.Refund
+	if err := tx.WithContext(ctx).Where("payment_id = ?", p.ID).Find(&before).Error; err != nil {
+		return fmt.Errorf("read the payment's refunds so far: %w", err)
+	}
+	amountLeft, feeLeft := left(p, before)
+	name := providerName(p.Provider)
+	r := models.Refund{
+		Amount: given.Amount, Reason: models.RefundAtProvider, ProviderRefund: utils.Truncate(given.ID, 255),
+		RefundedBy: name,
+	}
+	if err := split(&r, true, amountLeft, feeLeft, p); err != nil {
+		return err
+	}
+	invs, rooms, err := roomsOf(ctx, tx, p)
+	if err != nil {
+		return err
+	}
+	parts, err := partsOf(p, invs, rooms, amountLeft, "")
+	if err != nil {
+		return err
+	}
+	by := audit.Actor{Kind: models.ActorSystem, Name: name}
+	if err := s.keepRefund(ctx, tx, by, p, r, parts, amountLeft+feeLeft); err != nil {
+		return err
+	}
+	s.log.Info("payment refunded at the provider", "payment", p.ID, "number", p.Number, "amount", r.Amount,
+		"refund", r.ProviderRefund)
+	return nil
+}
+
+// providerNames are the payment providers as staff read them, by the names
+// they are stored and routed by: Stripe's, and the development stand-in's.
+var providerNames = map[string]string{"stripe": "Stripe", "dev": "Stand-in"}
+
+// providerName is the payment provider called name as staff read it, or its
+// name when it has no other.
+func providerName(name string) string {
+	if n, ok := providerNames[name]; ok {
+		return n
+	}
+	return name
 }
 
 // split checks that r is no more than can still go back of p, amountLeft of
@@ -331,7 +411,9 @@ func (s *Service) refund(in RefundInput) (models.Refund, error) {
 }
 
 // canGoBack refuses a payment none of whose money can go back: one still
-// clearing, one that failed, and one all of which went back already.
+// clearing, one that failed, one all of which went back already, and one the
+// card holder's bank has disputed, which the payment provider refuses to give
+// back while the bank decides: the dispute is answered there.
 func canGoBack(p models.Payment) error {
 	switch p.Status {
 	case models.PaymentPending:
@@ -340,6 +422,9 @@ func canGoBack(p models.Payment) error {
 		return apierr.Conflict("%s failed, so no money came in to give back.", p.Number)
 	case models.PaymentRefunded:
 		return apierr.Conflict("%s has been refunded in full already.", p.Number)
+	case models.PaymentDisputed:
+		return apierr.Conflict("%s is disputed: answer the dispute at the payment provider, which holds the money "+
+			"until the card's bank decides.", p.Number)
 	}
 	return nil
 }

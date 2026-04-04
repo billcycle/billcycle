@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter } from "vue-router";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
@@ -47,7 +48,7 @@ const secret = (name: string, set: boolean): Setting =>
   setting(name, "", { value: null, default: null, secret: true, set, recent: true, changed: set ? alex : null });
 
 // settings are Stripe's: none, as first start leaves them, or connected by Alex with test keys, a signing secret or
-// not.
+// not. Connected and signed, its last event came this morning; without the secret, none has come.
 function settings(state: "none" | "connected" | "unsigned"): Settings {
   const on = state !== "none";
   return {
@@ -69,7 +70,11 @@ function settings(state: "none" | "connected" | "unsigned"): Settings {
     health: {},
     debug_ends_at: null,
     in_use: { currencies: {}, languages: {}, terms: {} },
-    stripe: { webhook_url: HOOK, events: EVENTS },
+    stripe: {
+      webhook_url: HOOK,
+      events: EVENTS,
+      last_event_at: state === "connected" ? new Date(2026, 11, 10, 11, 40).toISOString() : null,
+    },
   };
 }
 const answered = (problems: string[] = []): StripeCheck => ({
@@ -82,9 +87,19 @@ const CHECK = "POST /admin/settings/stripe/checks";
 async function open(state: "none" | "connected" | "unsigned", more: Answers = {}, me = admin): Promise<VueWrapper> {
   useAdminSessionStore().me = me;
   answer(fetchMock, { "GET /admin/settings": settings(state), ...more });
+  const page = { template: "<p>page</p>" };
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/settings/payments", name: "admin-settings-payments", component: page },
+      { path: "/payment-events/:event?", name: "admin-payment-events", component: page },
+    ],
+  });
+  await router.push("/settings/payments");
   wrapper = mount(StripeConnection, {
     slots: { default: "<p class='rows'>the page's rows</p>" },
     attachTo: document.body,
+    global: { plugins: [router] },
   });
   await flushPromises();
   return wrapper;
@@ -187,6 +202,11 @@ describe("Stripe's connection", () => {
     expect(rows[1]!.get<HTMLInputElement>("input").element.value).toBe("pk_test_51P••••••••••••••hT3k");
     expect(rows[2]!.get(".src").text()).toBe("Sealed and write-only · saved by Alex Rivera, Nov 2");
     expect(rows[3]!.get(".bc-code").text()).toBe(HOOK);
+    expect(rows[3]!.findAll(".src").map((s) => s.text())).toEqual([
+      "Sealed and write-only · saved by Alex Rivera, Nov 2",
+      "Last event today, 11:40 AM",
+    ]);
+    expect(rows[3]!.find(".src .bc-dot.ok").exists()).toBe(true);
 
     await button(w, "Check connection").trigger("click");
     await flushPromises();
@@ -194,6 +214,16 @@ describe("Stripe's connection", () => {
     expect(w.get(".alert-success").text()).toBe(
       "Stripe answered. Fjord Works LLC, test mode. The payment events are signed and all 2 are on.",
     );
+  });
+
+  it("leads from Stripe's last event to Payment events, for a role that may read them", async () => {
+    const w = await open("connected", {}, { ...admin, permissions: [...admin.permissions, "records.read"] });
+    const row = w.findAll(".bc-set")[3]!;
+    expect(row.findAll(".src").map((s) => s.text())).toEqual([
+      "Sealed and write-only · saved by Alex Rivera, Nov 2",
+      "Last event today, 11:40 AM · Payment events",
+    ]);
+    expect(row.get(".src a").attributes("href")).toBe("/payment-events");
   });
 
   it("replaces the secret key once Stripe has taken the new one", async () => {
@@ -228,6 +258,7 @@ describe("Stripe's connection", () => {
       [SAVE]: () => json({ changed: ["stripe_webhook_secret"], cleared: [], settings: settings("connected") }),
     });
     expect(w.get(".alert-warning").text()).toBe("Stripe takes no payments until the signing secret is saved.");
+    expect(w.findAll(".bc-set .src").at(-1)!.text()).toBe("Default: none yet");
     expect(button(w, "Save secret").attributes("disabled")).toBeDefined();
     await w.get("input[placeholder='whsec_…']").setValue("whsec_Example");
     await button(w, "Save secret").trigger("click");
