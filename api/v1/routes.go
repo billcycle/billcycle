@@ -121,7 +121,8 @@ type Deps struct {
 	Connect *connect.Service
 	// DevPay is the development stand-in for the payment provider, on a
 	// server run with BILLING_PROVIDER=dev, and nil on any other: what
-	// answers for a customer's bank when it wants a payment approved.
+	// answers for a customer's bank when it wants a payment approved, and
+	// for Stripe's dashboard (api/v1/dev).
 	DevPay *devpay.Provider
 }
 
@@ -211,9 +212,9 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 
 	webhooks.RegisterRoutes(site, webhooks.NewHandler(d.Payments))
 
-	// The development stand-in's bank, only on a server whose payments it
-	// takes, which production refuses.
+	// The development stand-in's bank and dashboard, only on a server whose
+	// payments it takes, which production refuses.
 	if d.DevPay != nil {
-		dev.RegisterRoutes(site, dev.NewHandler(d.DevPay))
+		dev.RegisterRoutes(site, can(staff.ProviderSettings), can(staff.Resend), dev.NewHandler(d.DevPay, d.Payments))
 	}
 }

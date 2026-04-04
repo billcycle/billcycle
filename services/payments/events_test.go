@@ -781,6 +781,77 @@ func TestAnEventTakenByAnotherInstanceMidTry(t *testing.T) {
 	}
 }
 
+// Hurried, each event waiting for its next try is tried at once, as if its
+// wait had passed, until it is out of tries and left for staff; one an
+// instance is trying is left to it, so that its try is kept.
+func TestHurriedEventsAreTriedAtOnce(t *testing.T) {
+	// failedOnce is an event whose first try failed with the provider out of
+	// reach, the service that reaches it, and one that does not.
+	failedOnce := func(t *testing.T) (*world, *payments.Service, *payments.Service, models.Payment) {
+		w := newWorld(t)
+		prov := stand()
+		box := catching(prov)
+		svc, _, _, p := paidOnline(t, w, prov)
+		down := prov
+		down.readErr = fmt.Errorf("dial tcp: %w", provider.ErrUnavailable)
+		stopped := paying(t, w, down)
+		box.takeIn(t, prov, svc, "payment_intent.succeeded")
+		apply(t, stopped, 1)
+		return w, svc, stopped, p
+	}
+	hurry := func(t *testing.T, w *world, svc *payments.Service, tried int) models.PaymentEvent {
+		t.Helper()
+		pass, err := svc.HurryEvents(t.Context())
+		if err != nil || pass.Tried != tried || pass.More {
+			t.Fatalf("HurryEvents = %+v, %v; want %d tried", pass, err, tried)
+		}
+		return w.eventOf(t, "payment_intent.succeeded")
+	}
+
+	t.Run("until it is out of tries", func(t *testing.T) {
+		w, svc, stopped, _ := failedOnce(t)
+		if e := hurry(t, w, stopped, 1); e.Status != models.EventPending || e.Attempts != 2 ||
+			!e.NextAttemptAt.Equal(now.Add(25*time.Minute)) {
+			t.Errorf("hurried once, the event is %+v", e)
+		}
+		if e := hurry(t, w, stopped, 1); e.Status != models.EventFailed || e.Attempts != 3 || e.NextAttemptAt != nil {
+			t.Errorf("hurried twice, the event is %+v", e)
+		}
+		e := hurry(t, w, svc, 0)
+		if e.Status != models.EventFailed {
+			t.Errorf("out of tries, the event is %+v, want it left for staff", e)
+		}
+		if tries := w.triedAt(t, e); len(tries) != 3 {
+			t.Errorf("tried %+v, want 3 tries kept", tries)
+		}
+	})
+	t.Run("once the provider answers", func(t *testing.T) {
+		w, svc, _, p := failedOnce(t)
+		if e := hurry(t, w, svc, 1); e.Status != models.EventProcessed || e.Attempts != 2 || *e.PaymentID != p.ID {
+			t.Errorf("hurried, the event is %+v", e)
+		}
+	})
+	t.Run("mid-try at another instance", func(t *testing.T) {
+		w, svc, _, _ := failedOnce(t)
+		e := w.eventOf(t, "payment_intent.succeeded")
+		// Its second try is counted, and not yet kept.
+		if err := w.db.Model(&models.PaymentEvent{}).Where("id = ?", e.ID).Update("attempts", 2).Error; err != nil {
+			t.Fatal(err)
+		}
+		if got := hurry(t, w, svc, 0); got.Attempts != 2 || !got.NextAttemptAt.Equal(*e.NextAttemptAt) {
+			t.Errorf("the event came to %+v", got)
+		}
+	})
+	t.Run("the database failing", func(t *testing.T) {
+		w, svc, _, _ := failedOnce(t)
+		testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Update, Table: "payment_events"})
+		if _, err := svc.HurryEvents(t.Context()); !errors.Is(err, testsupport.ErrInjected) ||
+			!strings.Contains(err.Error(), "bring the payment events waiting forward") {
+			t.Errorf("HurryEvents = %v", err)
+		}
+	})
+}
+
 // Why a try failed is said in words staff can act on: the provider out of
 // reach, or without what the event names; an event from a provider the
 // server no longer takes payments through; and anything else as it was

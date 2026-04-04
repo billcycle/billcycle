@@ -193,6 +193,9 @@ func kindOf(typ string) provider.EventKind {
 // Events lists the events BillCycle acts on that were made from since until
 // until, whether or not BillCycle took them, for the catch-up.
 func (p *Provider) Events(_ context.Context, since, until time.Time) ([][]byte, error) {
+	if err := p.reachable(); err != nil {
+		return nil, err
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	var out [][]byte

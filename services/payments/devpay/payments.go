@@ -92,6 +92,9 @@ func (ch *charge) view() provider.Charge {
 // (Authenticate), or it was declined. A request sent again with the same
 // reference is the same payment, as Stripe's idempotency key makes it.
 func (p *Provider) Pay(ctx context.Context, req provider.Request) (provider.Result, error) {
+	if err := p.reachable(); err != nil {
+		return provider.Result{}, err
+	}
 	if err := checkRequest(req); err != nil {
 		return provider.Result{}, err
 	}
@@ -159,6 +162,11 @@ func (p *Provider) Pay(ctx context.Context, req provider.Request) (provider.Resu
 	p.queueEvent(ctx, paymentEventType(in.status), now, event{
 		Payment: in.id, Customer: in.customer, PaymentMethod: in.cardID, Charge: in.charge,
 	})
+	if in.status == provider.Succeeded && in.card.behaviour() == disputes {
+		// The bank disputes it once it has gone through, so its event comes
+		// after the payment's, as Stripe's does.
+		p.dispute(ctx, p.charges[in.charge])
+	}
 	return in.view(), nil
 }
 
@@ -207,6 +215,9 @@ func (p *Provider) succeed(in *intent) {
 
 // Payment reads a payment back.
 func (p *Provider) Payment(_ context.Context, id string) (provider.Result, error) {
+	if err := p.reachable(); err != nil {
+		return provider.Result{}, err
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	in, ok := p.payments[id]
@@ -220,6 +231,9 @@ func (p *Provider) Payment(_ context.Context, id string) (provider.Result, error
 // already is left as it is; one that went through can't be, as Stripe's
 // can't.
 func (p *Provider) CancelPayment(ctx context.Context, id string) error {
+	if err := p.reachable(); err != nil {
+		return err
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	in, ok := p.payments[id]
@@ -287,6 +301,9 @@ func (p *Provider) Authenticate(ctx context.Context, clientSecret string, approv
 // Without an amount there is no knowing what all of it was, and it is refused
 // as unknown. Its currency is not known either, and is answered empty.
 func (p *Provider) Refund(ctx context.Context, req provider.RefundRequest) (provider.Refund, error) {
+	if err := p.reachable(); err != nil {
+		return provider.Refund{}, err
+	}
 	if req.Amount < 0 {
 		return provider.Refund{}, fmt.Errorf("%w: a refund is of more than nothing", errInvalid)
 	}
@@ -369,6 +386,9 @@ func (p *Provider) refund(ctx context.Context, ch *charge, amount int64) (provid
 
 // Charge reads a charge, with its refunds.
 func (p *Provider) Charge(_ context.Context, id string) (provider.Charge, error) {
+	if err := p.reachable(); err != nil {
+		return provider.Charge{}, err
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	ch, ok := p.charges[id]
@@ -439,13 +459,19 @@ func (p *Provider) Simulate(ctx context.Context, s Simulation) error {
 			p.mu.Unlock()
 			return apierr.Conflict("That payment is disputed already.")
 		}
-		ch.disputed = true
-		// Stripe's dispute names the charge and its payment, not the
-		// customer: BillCycle finds them from the payment.
-		p.queueEvent(ctx, "charge.dispute.created", p.now(), event{Charge: ch.id, Payment: ch.payment})
+		p.dispute(ctx, ch)
 	}
 	p.mu.Unlock()
 	return p.Flush(ctx)
+}
+
+// dispute has the card holder's bank dispute a charge, with p.mu held, and
+// tells BillCycle as Stripe does, with charge.dispute.created. Stripe's
+// dispute names the charge and its payment, not the customer: BillCycle finds
+// them from the payment.
+func (p *Provider) dispute(ctx context.Context, ch *charge) {
+	ch.disputed = true
+	p.queueEvent(ctx, "charge.dispute.created", p.now(), event{Charge: ch.id, Payment: ch.payment})
 }
 
 // simulatedCharge finds the charge a simulation is about, with p.mu held, or

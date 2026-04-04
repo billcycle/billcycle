@@ -130,6 +130,12 @@ release notes from pull request labels, not here.
 * [ENHANCEMENT] Cards declined over and over are slowed down: past five from one network within an hour, or ten for one customer within a day, the next card is refused for a while, saying how long, before anything is tried.
 * [FEATURE] The portal's Invoices lists the paid invoices under those to pay, the latest paid first, each with the day it was paid, how (by card, check or transfer, or in how many payments), what it came to and its PDF, saying how many were paid and what they came to. Show chooses between the two lists, When narrows the paid ones to the year they were paid in, or any time, and the search finds paid invoices too.
 * [ENHANCEMENT] When the server fails, a page says so in plain words and asks to try again in a moment, rather than showing "internal error".
+* [FEATURE] Stripe's payment events are taken in at `/api/v1/webhooks/stripe`, checked against the signing secret, and applied as they come: a payment whose page was closed before it heard back is recorded, with its receipt; a refund made in Stripe's dashboard is recorded, and what it came off is due again; and a payment the card holder's bank disputes is marked Disputed. An event that cannot be applied is tried again about 5 and 30 minutes later, then waits for staff.
+* [FEATURE] Every hour BillCycle asks Stripe for the events it sent since the last look, and applies any that never arrived, so that one Stripe could not deliver while the server was down is not lost.
+* [FEATURE] Payment events lists what Stripe told BillCycle, the latest first, with All, Failed and Ignored tabs, found by event, customer or ID and narrowed by provider and period. Each opens beside the list with what it was about, what happened to it try by try, and what Stripe sent; Download log gives the events the filters choose as a CSV.
+* [FEATURE] Replay, on a failed event's row or its panel, tries it again once what made it fail is put right, and Mark as handled takes one dealt with another way off Failed. Both are for Admin and Billing.
+* [ENHANCEMENT] The rail counts the payment events waiting on Failed, and Home's Needs attention lists them with Replay. Settings › Server leads to them from the Payment events worker, and Settings › Payments from Stripe's last event.
+* [ENHANCEMENT] A payment's page says what Stripe told BillCycle of it, each event leading to its record, and a disputed payment is badged Disputed.
 
 ## 0.1.0 / 2026-12-07
 

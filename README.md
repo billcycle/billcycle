@@ -102,6 +102,31 @@ make check      # everything CI runs
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the branching model, commit rules
 and release process.
 
+### Paying in development
+
+A development server takes payments through a stand-in for Stripe
+(`BILLING_PROVIDER=dev`), which moves no money. Its card field takes Stripe's
+test card numbers, with any expiry date to come, and each does what Stripe's
+does:
+
+| Card | What it does |
+|---|---|
+| `4242 4242 4242 4242` | pays, as does any number not below |
+| `4000 0000 0000 0002` | is declined |
+| `4000 0000 0000 9995` | saves; a payment is declined for want of funds |
+| `4000 0000 0000 0341` | saves; a payment is declined |
+| `4000 0025 0000 3155` | the bank asks to approve it the first time |
+| `4000 0027 6000 3184` | the bank asks to approve every payment |
+| `4000 0000 0000 0259` | pays, and the card holder's bank disputes it |
+
+What Stripe's dashboard would do is an API call for an Admin signed in:
+`POST /api/v1/admin/dev/payments/{number}/events` with `{"kind": "refund",
+"amount": 1000}` (in cents; 0 for all of it) or `{"kind": "dispute"}`;
+`PUT /api/v1/admin/dev/outage` with `{"on": true}` puts the stand-in out of
+reach, to see what fails; and `POST /api/v1/admin/dev/payment-events/tries`
+tries the events waiting for another try at once, rather than in 5 or 25
+minutes.
+
 ### The interface
 
 The web interface is Vue 3 and Bootstrap 5 in [`frontend/`](frontend), built

@@ -41,6 +41,7 @@ const (
 	chargesDeclined   = "4000000000000341"
 	approvesOnce      = "4000002500003155"
 	approvesAlways    = "4000002760003184"
+	disputed          = "4000000000000259"
 	// discover's network is one the pages have no words for.
 	discover = "6011111111111117"
 )
@@ -699,5 +700,100 @@ func TestAnEventRefusedIsLeftForTheCatchUp(t *testing.T) {
 	}
 	if e, err := p.ParseEvent(bodies[0]); err != nil || e.PaymentID != r.ID {
 		t.Errorf("the event = %+v, %v; want %s's", e, err, r.ID)
+	}
+}
+
+func TestWhileItIsDownNothingBillCycleAsksIsAnswered(t *testing.T) {
+	ctx := context.Background()
+	p, s, _ := newProvider(t)
+	cus := customer(t, p)
+	card := saved(t, p, cus, token(visa))
+	r := paid(t, p, "pay_1", 1499)
+	waiting, err := p.Pay(ctx, provider.Request{
+		Reference: "pay_2", Customer: cus, Amount: 500, Currency: "usd", ConfirmationToken: token(approvesOnce),
+	})
+	if err != nil || waiting.Status != provider.RequiresAction {
+		t.Fatalf("Pay = %+v, %v", waiting, err)
+	}
+	flush(t, p)
+	before := len(s.types(t, p))
+
+	p.SetDown(true)
+	calls := []struct {
+		name string
+		call func() error
+	}{
+		{"SaveCustomer", func() error {
+			_, err := p.SaveCustomer(ctx, provider.Customer{Reference: "cus_new"})
+			return err
+		}},
+		{"Pay", func() error {
+			_, err := p.Pay(ctx, provider.Request{Reference: "pay_3", Amount: 100, Currency: "usd", ConfirmationToken: token(visa)})
+			return err
+		}},
+		{"Payment", func() error {
+			_, err := p.Payment(ctx, r.ID)
+			return err
+		}},
+		{"CancelPayment", func() error { return p.CancelPayment(ctx, waiting.ID) }},
+		{"SaveCard", func() error {
+			_, err := p.SaveCard(ctx, provider.SetupRequest{Reference: "setup_2", Customer: cus, ConfirmationToken: token(visa)})
+			return err
+		}},
+		{"Setup", func() error {
+			_, err := p.Setup(ctx, "seti_dev_any")
+			return err
+		}},
+		{"Card", func() error {
+			_, err := p.Card(ctx, card)
+			return err
+		}},
+		{"RemoveCard", func() error { return p.RemoveCard(ctx, card) }},
+		{"Refund", func() error {
+			_, err := p.Refund(ctx, provider.RefundRequest{Reference: "ref_1", PaymentID: r.ID})
+			return err
+		}},
+		{"Charge", func() error {
+			_, err := p.Charge(ctx, r.ChargeID)
+			return err
+		}},
+		{"Events", func() error {
+			_, err := p.Events(ctx, start, start.Add(time.Hour))
+			return err
+		}},
+	}
+	for _, c := range calls {
+		t.Run(c.name, func(t *testing.T) {
+			if err := c.call(); !errors.Is(err, provider.ErrUnavailable) {
+				t.Errorf("%s = %v, want ErrUnavailable", c.name, err)
+			}
+		})
+	}
+
+	// What happens at the provider itself goes on, and BillCycle is told.
+	if err := p.Authenticate(ctx, waiting.ClientSecret, true); err != nil {
+		t.Errorf("Authenticate while it is down = %v", err)
+	}
+	if err := p.Simulate(ctx, devpay.Simulation{Kind: devpay.SimulateRefund, PaymentID: r.ID, Amount: 400}); err != nil {
+		t.Errorf("Simulate while it is down = %v", err)
+	}
+	if got := s.types(t, p)[before:]; strings.Join(got, " ") != "payment_intent.succeeded charge.refunded" {
+		t.Errorf("events sent while it was down = %v", got)
+	}
+
+	// Back up, what was done meanwhile is there to read, and nothing asked
+	// while it was down was done.
+	p.SetDown(false)
+	if res, err := p.Payment(ctx, waiting.ID); err != nil || res.Status != provider.Succeeded {
+		t.Errorf("the approved payment = %+v, %v", res, err)
+	}
+	if ch, err := p.Charge(ctx, r.ChargeID); err != nil || ch.AmountRefunded != 400 {
+		t.Errorf("the refunded charge = %+v, %v", ch, err)
+	}
+	if _, err := p.Card(ctx, card); err != nil {
+		t.Errorf("the card asked to be removed while it was down = %v, want it still saved", err)
+	}
+	if _, err := p.Pay(ctx, provider.Request{Reference: "pay_4", Customer: cus, Amount: 100, Currency: "usd", PaymentMethod: card}); err != nil {
+		t.Errorf("paying with the card once it is back = %v", err)
 	}
 }

@@ -243,19 +243,26 @@ func TestRouteTable(t *testing.T) {
 	}
 }
 
-// The development stand-in's bank is a route of its own, there only when
-// the stand-in takes the payments: a server with any other provider has no
-// such address, which the route table above shows.
-func TestTheStandInsBankIsMountedWithIt(t *testing.T) {
+// The development stand-in's bank and dashboard are routes of their own,
+// there only when the stand-in takes the payments: a server with any other
+// provider has no such addresses, which the route table above shows.
+func TestTheStandInsRoutesAreMountedWithIt(t *testing.T) {
 	log := testsupport.Logger()
 	r := gin.New()
 	api.RegisterAPI(r, api.Deps{Config: config.Load(), Log: log, DevPay: devpay.New(devpay.Options{}, log)})
-	var found bool
+	found := map[string]bool{}
 	for _, route := range r.Routes() {
-		found = found || route.Method+" "+route.Path == "POST /api/v1/dev/authentications"
+		found[route.Method+" "+route.Path] = true
 	}
-	if !found {
-		t.Fatal("no stand-in's bank on a server whose payments the stand-in takes")
+	for _, want := range []string{
+		"POST /api/v1/dev/authentications",
+		"POST /api/v1/admin/dev/payments/:number/events",
+		"PUT /api/v1/admin/dev/outage",
+		"POST /api/v1/admin/dev/payment-events/tries",
+	} {
+		if !found[want] {
+			t.Errorf("no %s on a server whose payments the stand-in takes", want)
+		}
 	}
 }
 

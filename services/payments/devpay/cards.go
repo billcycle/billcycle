@@ -49,6 +49,10 @@ const (
 	// approvesAlways is 4000 0027 6000 3184: the bank wants to approve every
 	// payment, so one made with nobody there fails.
 	approvesAlways
+	// disputes is 4000 0000 0000 0259: every payment goes through, and the
+	// card holder's bank disputes it at once, as Stripe's card does, so that
+	// a chargeback can be seen without a dashboard to make one in.
+	disputes
 )
 
 // behaviourOf is what a card ending in last4 does.
@@ -64,6 +68,8 @@ func behaviourOf(last4 string) behaviour {
 		return approvesOnce
 	case "3184":
 		return approvesAlways
+	case "0259":
+		return disputes
 	}
 	return succeeds
 }
@@ -262,6 +268,9 @@ func (s *setup) view() provider.Setup {
 // whose bank wants to approve it waits for Authenticate; one that is declined
 // is a result, not an error.
 func (p *Provider) SaveCard(ctx context.Context, req provider.SetupRequest) (provider.Setup, error) {
+	if err := p.reachable(); err != nil {
+		return provider.Setup{}, err
+	}
 	if req.Customer == "" {
 		return provider.Setup{}, fmt.Errorf("%w: a card is saved to a customer", errInvalid)
 	}
@@ -310,6 +319,9 @@ func (p *Provider) saveSetup(s *setup) {
 
 // Setup reads a card being saved back.
 func (p *Provider) Setup(_ context.Context, id string) (provider.Setup, error) {
+	if err := p.reachable(); err != nil {
+		return provider.Setup{}, err
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	s, ok := p.setups[id]
@@ -323,6 +335,9 @@ func (p *Provider) Setup(_ context.Context, id string) (provider.Setup, error) {
 // reads as well as one saved since. A card taken off its customer is still
 // read, as Stripe still answers for one.
 func (p *Provider) Card(_ context.Context, paymentMethodID string) (provider.Card, error) {
+	if err := p.reachable(); err != nil {
+		return provider.Card{}, err
+	}
 	c, err := readCardID(paymentMethodID)
 	if err != nil {
 		return provider.Card{}, err
@@ -335,6 +350,9 @@ func (p *Provider) Card(_ context.Context, paymentMethodID string) (provider.Car
 // a card replaced by another as best it can, and has nothing to do about a
 // card already gone.
 func (p *Provider) RemoveCard(_ context.Context, paymentMethodID string) error {
+	if err := p.reachable(); err != nil {
+		return err
+	}
 	if _, err := readCardID(paymentMethodID); err != nil {
 		return err
 	}

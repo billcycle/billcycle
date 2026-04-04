@@ -159,6 +159,28 @@ func (s *Service) ApplyEvents(ctx context.Context) (EventsPass, error) {
 	return p, nil
 }
 
+// HurryEvents tries each event waiting for its next try now, as if its wait
+// had passed, up to a batch, and says what that came to. It is for the
+// development provider's routes (api/v1/dev), so that what each try leaves can
+// be seen, and tested end to end, without waiting half an hour for the last;
+// production never calls it, as the waits are what give a provider time to
+// settle.
+//
+// An event an instance is trying is left to it: its tries are counted as they
+// start and kept as they end, so one with fewer kept than counted is mid-try,
+// and hurried it would be taken from that instance, whose try would be lost.
+func (s *Service) HurryEvents(ctx context.Context) (EventsPass, error) {
+	now := s.now()
+	kept := s.db.Model(&models.PaymentEventTry{}).Select("COUNT(*)").
+		Where("payment_event_tries.payment_event_id = payment_events.id")
+	if err := s.db.WithContext(ctx).Model(&models.PaymentEvent{}).
+		Where("status = ? AND next_attempt_at > ? AND attempts = (?)", models.EventPending, now, kept).
+		Updates(map[string]any{"next_attempt_at": now, "updated_at": now}).Error; err != nil {
+		return EventsPass{}, fmt.Errorf("bring the payment events waiting forward: %w", err)
+	}
+	return s.ApplyEvents(ctx)
+}
+
 // hold claims e for this instance's try, and reports whether it got it: the
 // try is counted, and the event held until eventHold from now, by an update
 // that only one instance's can make.
