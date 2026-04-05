@@ -13,7 +13,7 @@
 
 // Package home is admin's home page: the business it is for, how far setting
 // BillCycle up has come, and once anything has been billed, the day's figures
-// and what among the invoices needs somebody.
+// and what among the invoices and the payments needs somebody.
 package home
 
 import (
@@ -35,8 +35,8 @@ func NewHandler(s *home.Service) *Handler {
 // homeResponse is what the home page shows. Every role opens it, and nothing
 // in it is more than every member of staff sees elsewhere: the business's
 // name, currency and time zone are on every invoice and date, the address
-// mail is from on every email, and every role sees the invoices the figures
-// are added up from.
+// mail is from on every email, and every role sees the invoices and the
+// payments the figures are added up from and the attention lists.
 type homeResponse struct {
 	BusinessName string        `json:"business_name"`
 	Currency     string        `json:"currency"`
@@ -113,13 +113,17 @@ type customerResponse struct {
 	Name string `json:"name"`
 }
 
-// attentionResponse is what needs somebody among the invoices: those far
-// overdue, the longest overdue first, with how many more there are; and the
-// scheduled sends that could not be made.
+// attentionResponse is what needs somebody among the invoices and the
+// payments: the invoices far overdue, the longest overdue first, with how many
+// more there are; the scheduled sends that could not be made; and the payments
+// disputed over the last three weeks, the latest dispute first, with how many
+// more there are.
 type attentionResponse struct {
-	Overdue     []farOverdueResponse `json:"overdue"`
-	MoreOverdue int                  `json:"more_overdue"`
-	NotSent     []notSentResponse    `json:"not_sent"`
+	Overdue      []farOverdueResponse `json:"overdue"`
+	MoreOverdue  int                  `json:"more_overdue"`
+	NotSent      []notSentResponse    `json:"not_sent"`
+	Disputed     []disputedResponse   `json:"disputed"`
+	MoreDisputed int                  `json:"more_disputed"`
 }
 
 // farOverdueResponse is an invoice far overdue: how many days past its due
@@ -143,6 +147,18 @@ type notSentResponse struct {
 	FailedAt  time.Time        `json:"failed_at"`
 }
 
+// disputedResponse is a payment the card holder's bank disputed: its number,
+// whose it is, what was charged, the card fee with it, the provider it came
+// through, and when the provider told of the dispute.
+type disputedResponse struct {
+	Number     string           `json:"number"`
+	Customer   customerResponse `json:"customer"`
+	Currency   string           `json:"currency"`
+	Amount     int64            `json:"amount"`
+	Provider   string           `json:"provider"`
+	DisputedAt time.Time        `json:"disputed_at"`
+}
+
 func toResponse(h home.Home) homeResponse {
 	s, f := h.Setup, h.Figures
 	out := homeResponse{
@@ -158,9 +174,11 @@ func toResponse(h home.Home) homeResponse {
 			Aging: make([]sumResponse, 0, len(f.Aging)), Others: make([]otherResponse, 0, len(f.Others)),
 		},
 		Attention: attentionResponse{
-			Overdue:     make([]farOverdueResponse, 0, len(h.Attention.Overdue)),
-			MoreOverdue: h.Attention.MoreOverdue,
-			NotSent:     make([]notSentResponse, 0, len(h.Attention.NotSent)),
+			Overdue:      make([]farOverdueResponse, 0, len(h.Attention.Overdue)),
+			MoreOverdue:  h.Attention.MoreOverdue,
+			NotSent:      make([]notSentResponse, 0, len(h.Attention.NotSent)),
+			Disputed:     make([]disputedResponse, 0, len(h.Attention.Disputed)),
+			MoreDisputed: h.Attention.MoreDisputed,
 		},
 	}
 	for _, a := range f.Aging {
@@ -179,6 +197,12 @@ func toResponse(h home.Home) homeResponse {
 		out.Attention.NotSent = append(out.Attention.NotSent, notSentResponse{
 			InvoiceID: n.InvoiceID, Customer: customerResponse{Slug: n.Slug, Name: n.Customer},
 			Problem: n.Problem, FailedAt: n.FailedAt.UTC(),
+		})
+	}
+	for _, d := range h.Attention.Disputed {
+		out.Attention.Disputed = append(out.Attention.Disputed, disputedResponse{
+			Number: d.Number, Customer: customerResponse{Slug: d.Slug, Name: d.Customer},
+			Currency: d.Currency, Amount: d.Amount, Provider: d.Provider, DisputedAt: d.DisputedAt.UTC(),
 		})
 	}
 	return out

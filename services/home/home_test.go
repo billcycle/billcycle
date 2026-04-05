@@ -122,20 +122,31 @@ func (b *books) NotSent(context.Context) ([]invoices.NotSent, error) {
 	return b.notSent, nil
 }
 
-// till is the money that came in as home reads it, the read failing while
-// fail is set. from and to are the period it was read for.
+// till is the money that came in as home reads it, and the payments
+// disputed, with the read named by fail failing. from and to are the period
+// the money was read for, and since the moment the disputes were.
 type till struct {
 	came     []payments.Received
-	fail     bool
+	disputed []payments.Disputed
+	fail     string
 	from, to string
+	since    time.Time
 }
 
 func (c *till) Received(_ context.Context, from, to string) ([]payments.Received, error) {
 	c.from, c.to = from, to
-	if c.fail {
+	if c.fail == "received" {
 		return nil, errBroken
 	}
 	return c.came, nil
+}
+
+func (c *till) Disputed(_ context.Context, since time.Time) ([]payments.Disputed, error) {
+	c.since = since
+	if c.fail == "disputed" {
+		return nil, errBroken
+	}
+	return c.disputed, nil
 }
 
 // business is Fjord Works's General settings, Sending mail left to them.
@@ -195,7 +206,9 @@ func TestHome(t *testing.T) {
 			}
 			// Nothing billed yet, it is the first day's page, with nothing added up and nothing needing anybody.
 			if got.Billed || !reflect.DeepEqual(got.Figures, Figures{Others: []Other{}}) ||
-				!reflect.DeepEqual(got.Attention, Attention{Overdue: []FarOverdue{}, NotSent: []invoices.NotSent{}}) {
+				!reflect.DeepEqual(got.Attention, Attention{
+					Overdue: []FarOverdue{}, NotSent: []invoices.NotSent{}, Disputed: []payments.Disputed{},
+				}) {
 				t.Fatalf("the first day's figures are %+v and %+v", got.Figures, got.Attention)
 			}
 		})
@@ -215,7 +228,9 @@ func owed(n uint64, currency string, total int64, due string) invoices.Owing {
 // how long past its due date each is, and what each month of the year billed;
 // other currencies are added up apart. The invoices more than a month past
 // their due dates need somebody, the longest overdue first, each with the
-// reminders it has had, and so does a send that could not be made.
+// reminders it has had, and so do a send that could not be made and the
+// payments disputed since the day three weeks ago began, where the business
+// is.
 func TestHomeOnANormalDay(t *testing.T) {
 	failedAt := time.Date(2026, 12, 8, 13, 0, 0, 0, time.UTC)
 	b := &books{
@@ -250,7 +265,10 @@ func TestHomeOnANormalDay(t *testing.T) {
 		{ReceivedOn: "2026-11-10", Currency: "USD", Amount: 900},  // the first of them
 		{ReceivedOn: "2026-12-01", Currency: "CAD", Amount: 600},  // in Canadian dollars
 		{ReceivedOn: "2026-12-09", Currency: "USD", Amount: 1100}, // today
-	}}
+	}, disputed: []payments.Disputed{{
+		Number: "PAY-2026-0002", Slug: "harbor-pine-dental", Customer: "Harbor & Pine Dental", Currency: "USD",
+		Amount: 82400, Provider: "stripe", DisputedAt: failedAt,
+	}}}
 	got, err := New(current(business()), mailer{tested: true}, team{}, b, c, waiting).Home(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -260,6 +278,13 @@ func TestHomeOnANormalDay(t *testing.T) {
 	}
 	if c.from != "2026-01-01" || c.to != "2026-12-09" {
 		t.Fatalf("payments read from %s to %s", c.from, c.to)
+	}
+	newYork, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := time.Date(2026, 11, 18, 0, 0, 0, 0, newYork); !c.since.Equal(want) {
+		t.Fatalf("disputes read since %s, want %s", c.since, want)
 	}
 	want := Figures{
 		Outstanding:      Sum{240000, 5},
@@ -284,7 +309,7 @@ func TestHomeOnANormalDay(t *testing.T) {
 		{Owing: b.owing[2], Days: 55, Reminders: 1},
 		{Owing: b.owing[3], Days: 50},
 	}
-	if !reflect.DeepEqual(got.Attention, Attention{Overdue: late, NotSent: b.notSent}) {
+	if !reflect.DeepEqual(got.Attention, Attention{Overdue: late, NotSent: b.notSent, Disputed: c.disputed}) {
 		t.Fatalf("needs attention\n%+v", got.Attention)
 	}
 	if !slices.Equal(b.asked, []uint64{1, 2, 3, 4}) {
@@ -328,6 +353,30 @@ func TestHomeListsFiveFarOverdue(t *testing.T) {
 	}
 }
 
+// Five payments disputed are listed, the latest dispute first, and the rest
+// are counted. With a time zone this server does not know, the days are UTC's.
+func TestHomeListsFiveDisputed(t *testing.T) {
+	c := &till{}
+	for n := range 7 {
+		c.disputed = append(c.disputed, payments.Disputed{
+			Number: fmt.Sprintf("PAY-2026-%04d", 7-n), Currency: "USD", Amount: 10000,
+			DisputedAt: time.Date(2026, 12, 8-n, 15, 0, 0, 0, time.UTC),
+		})
+	}
+	v := business()
+	v.General.TimeZone = "Nowhere/Never"
+	got, err := New(current(v), mailer{}, team{}, &books{today: "2026-12-09", sent: true}, c, waiting).Home(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := got.Attention; !reflect.DeepEqual(a.Disputed, c.disputed[:Listed]) || a.MoreDisputed != 2 {
+		t.Fatalf("listed %+v and %d more", a.Disputed, a.MoreDisputed)
+	}
+	if want := time.Date(2026, 11, 18, 0, 0, 0, 0, time.UTC); !c.since.Equal(want) || c.since.Location() != time.UTC {
+		t.Fatalf("disputes read since %s, want %s", c.since, want)
+	}
+}
+
 // A question the page cannot answer is an error, not a step left undone or a
 // figure of nothing.
 func TestHomeWhenAQuestionCannotBeAnswered(t *testing.T) {
@@ -353,7 +402,8 @@ func TestHomeWhenAQuestionCannotBeAnswered(t *testing.T) {
 		{"a due date that is no day", mailer{}, team{}, &books{
 			today: "2026-12-09", sent: true, owing: []invoices.Owing{owed(1, "USD", 1000, "soon")},
 		}, nil, "read INV-2026-0001's due date"},
-		{"the money that came in", mailer{}, team{}, billed(""), &till{fail: true}, ""},
+		{"the money that came in", mailer{}, team{}, billed(""), &till{fail: "received"}, ""},
+		{"the payments disputed", mailer{}, team{}, billed(""), &till{fail: "disputed"}, ""},
 		{"a day a payment came in that is no day", mailer{}, team{}, billed(""), &till{
 			came: []payments.Received{{ReceivedOn: "soon", Currency: "USD"}},
 		}, "read the day a payment came in"},
