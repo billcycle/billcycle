@@ -486,6 +486,13 @@ describe("Payment events", () => {
     expect(rows(w)).toEqual([["No events match."]]);
   });
 
+  it("starts from the words the address gives, as Home's line for more disputes sends them", async () => {
+    serve(() => page([disputed]));
+    const w = await open("/payment-events?q=%20dispute%20");
+    expect((w.get('input[type="search"]').element as HTMLInputElement).value).toBe("dispute");
+    expect(lists()).toEqual([{ when: "last-30-days", q: "dispute", limit: "50", offset: "0" }]);
+  });
+
   it("says when the events could not be read", async () => {
     fetchMock.mockResolvedValue(json({ error: 'There is no tab "waiting".', code: "validation_failed" }, 422));
     const w = await open("/payment-events?status=waiting");
