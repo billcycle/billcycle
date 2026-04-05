@@ -5,8 +5,8 @@ import { ADMIN, OWN_SERVERS } from "./server";
 import { startWithAdmin, type Started } from "./start";
 
 // Payment events through the real server, with the development stand-in's test cards and its dashboard. A payment's
-// event is processed as it comes, and a card whose bank disputes the payment leaves it Disputed. With the stand-in out
-// of reach, refunds made in its dashboard fail to process, and once the waits between their tries have passed (hurried
+// event is processed as it comes, and a card whose bank disputes the payment leaves it Disputed, which Home tells of.
+// With the stand-in out of reach, refunds made in its dashboard fail to process, and once the waits between their tries have passed (hurried
 // through the stand-in's routes, as they take half an hour), they wait for staff: on the rail, on Home and on Failed.
 // The stand-in back, one is replayed, and both refunds are on the payment; the other, with nothing left to do, is marked
 // handled. Putting the stand-in out of reach would fail any other test paying meanwhile, so this one has a server to
@@ -181,6 +181,12 @@ test("payment events are processed as they come, and one that failed is replayed
   const attention = page.locator(".card").filter({ hasText: "A payment event failed to process" });
   await expect(attention.getByText("A payment event failed to process")).toHaveCount(2);
   await expect(attention).toContainText("Stand-in · charge.refunded");
+  // It tells of the dispute too, leading to the payment.
+  const dispute = attention.locator(".list-group-item").filter({ hasText: "Harbor Pine Dental disputed a payment" });
+  await expect(dispute).toContainText(`${disputed} · $800.00 · disputed today`);
+  await dispute.getByRole("link", { name: "Open" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText(disputed);
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Disputed");
 
   // On Failed, the first refund's event says why it failed, and that nothing more is tried until it is replayed.
   await rail.click();

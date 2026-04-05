@@ -20,7 +20,7 @@ export function firstDay(): Pick<Home, "today" | "billed" | "figures" | "attenti
       aging: Array.from({ length: 5 }, none),
       others: [],
     },
-    attention: { overdue: [], more_overdue: 0, not_sent: [] },
+    attention: { overdue: [], more_overdue: 0, not_sent: [], disputed: [], more_disputed: 0 },
   };
 }
 
@@ -59,6 +59,17 @@ export const notSent: Attention["not_sent"][number] = {
   failed_at: "2026-12-09T13:00:00Z",
 };
 
+// disputedPayment is Driftwood Marine Supply's payment by card, which their bank disputed this morning: $220.00 toward
+// an invoice and the card fee of $6.60 on top, all of it asked back.
+export const disputedPayment: Attention["disputed"][number] = {
+  number: "PAY-2026-0397",
+  customer: { slug: "driftwood-marine-supply", name: "Driftwood Marine Supply" },
+  currency: "USD",
+  amount: 22660,
+  provider: "stripe",
+  disputed_at: "2026-12-09T14:02:00Z",
+};
+
 // normalDay is the home page's answer on a normal day, with what is given set over it.
 export function normalDay(more: Partial<Home> = {}): Home {
   return {
@@ -79,7 +90,7 @@ export function normalDay(more: Partial<Home> = {}): Home {
     today: "2026-12-09",
     billed: true,
     figures: figures(),
-    attention: { overdue: [farOverdue], more_overdue: 0, not_sent: [notSent] },
+    attention: { overdue: [farOverdue], more_overdue: 0, not_sent: [notSent], disputed: [], more_disputed: 0 },
     ...more,
   };
 }

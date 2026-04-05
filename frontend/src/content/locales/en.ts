@@ -1071,8 +1071,9 @@ export const en = {
     // A part of the bar, pointed at: "31–60 days: $4,400.00".
     ageTitle: "{age}: {amount}",
     // Needs attention once anything has been billed: an invoice more than 30 days overdue, a scheduled send that could
-    // not be made, a payment event that ran out of tries, an email that failed, each with the one button that deals
-    // with it, five of each kind and a line for the rest; and when there is nothing, what was looked at.
+    // not be made, a payment disputed in the last three weeks ("disputed today", "disputed Dec 3"), a payment event
+    // that ran out of tries, an email that failed, each with the one button that deals with it, five of each kind and a
+    // line for the rest; and when there is nothing, what was looked at.
     attentionClear: "Nothing needs you today",
     attentionClearAll: "Nothing far overdue, every email delivered, and no payment event waiting.",
     attentionClearInvoices: "Nothing is far overdue.",
@@ -1082,6 +1083,9 @@ export const en = {
     moreOverdue: "{n} more invoices far overdue | {n} more invoice far overdue | {n} more invoices far overdue",
     notSent: "{customer}'s invoice was not sent as scheduled",
     moreNotSent: "{n} more not sent as scheduled",
+    disputed: "{customer} disputed a payment",
+    disputedDetail: "{number} · {amount} · disputed {when}",
+    moreDisputed: "{n} more payments disputed | {n} more payment disputed | {n} more payments disputed",
     eventFailed: "A payment event failed to process",
     moreEvents: "{n} more payment events failed | {n} more payment event failed | {n} more payment events failed",
     emailFailed: "{kind} could not be delivered",
