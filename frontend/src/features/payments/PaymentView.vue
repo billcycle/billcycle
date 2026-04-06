@@ -57,6 +57,11 @@ import { startSentence } from "@/utils/words";
 // What the provider said of it joins the trail, each event by its name, as the drawing has it, leading to the event on
 // Payment events for a role that may read them: in green the event that says the payment went through, and in red one
 // BillCycle could not apply, which waits for staff.
+//
+// One the card holder's bank disputed, which the drawing never shows, says so over the page as the drawing says a
+// payment's other states, in red: what a dispute means, that none of it can be refunded meanwhile, and where it is
+// answered, with Open in Stripe leading to the payment there, as Home's row for it leads here; the Refunds card says
+// nothing can be refunded rather than offering it.
 const { t, te, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -172,6 +177,11 @@ const keepsOwn = computed(() => {
   return te(key) ? t(key) : "";
 });
 const feeKept = computed(() => online.value && (p.value?.fee ?? 0) > 0 && last.value?.fee === 0);
+// Where a dispute is answered, by the provider that took the payment, for one the words know.
+const answered = computed(() => {
+  const key = `payments.view.answered.${p.value?.provider ?? ""}`;
+  return te(key) ? t(key) : "";
+});
 const refunding = ref(false);
 function given(read: Payment): void {
   const back = read.refunds.at(-1);
@@ -291,6 +301,31 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
       </template>
     </PageHead>
 
+    <div
+      v-if="p.status === 'disputed'"
+      class="alert alert-danger d-flex gap-2 align-items-start"
+      :class="{ 'bc-alert-acts': p.dashboard_url }"
+      role="note"
+    >
+      <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
+      <I18nT keypath="payments.view.disputed" tag="div" class="flex-grow-1 min-w-0" scope="global">
+        <template #disputed
+          ><b>{{ t("payments.view.disputedHead") }}</b></template
+        >
+        <template #answer>{{ answered }}</template>
+      </I18nT>
+      <div v-if="p.dashboard_url" class="flex-none d-flex flex-wrap gap-2 bc-alert-act">
+        <a
+          :href="p.dashboard_url"
+          target="_blank"
+          rel="noopener"
+          class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-2"
+        >
+          <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i
+          >{{ t("payments.view.openIn", { provider: providerName }) }}
+        </a>
+      </div>
+    </div>
     <div v-if="last" class="alert alert-secondary d-flex gap-2 align-items-start" role="status">
       <i class="bi bi-info-circle flex-none mt-1" aria-hidden="true"></i>
       <I18nT
@@ -416,6 +451,9 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
               {{ t("payments.view.stillRefundable", { amount: amount(p.refundable) }) }}
             </p>
           </template>
+          <p v-else-if="p.status === 'disputed'" class="small text-body-secondary m-0 p-3">
+            {{ t("payments.view.nothingRefundedDisputed") }}
+          </p>
           <I18nT
             v-else-if="online"
             :keypath="p.fee > 0 ? 'payments.view.nothingRefunded' : 'payments.view.nothingRefundedNoFee'"

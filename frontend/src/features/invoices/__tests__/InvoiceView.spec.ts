@@ -144,6 +144,7 @@ const payment: Payment = {
   trail: [],
   receipt_emails: [],
   events: [],
+  dashboard_url: "",
 };
 
 const Blank = { template: "<p>page</p>" };

@@ -6,7 +6,7 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import { app } from "@/content/app";
-import type { ProviderEvent, ReceiptEmail, Refund, TrailEntry } from "@/features/payments/api";
+import type { Payment, ProviderEvent, ReceiptEmail, Refund, TrailEntry } from "@/features/payments/api";
 import PaymentView from "@/features/payments/PaymentView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useBusinessStore } from "@/stores/business";
@@ -703,5 +703,58 @@ describe("money given back from a payment paid online", () => {
     expect(wrapper!.get(".alert-secondary").text()).toBe(
       "$417.00 refunded on December 8, 2026: Booking widget dropped from the project.",
     );
+  });
+});
+
+describe("a payment disputed", () => {
+  const ONLINE = "/admin/payments/PAY-2026-0398";
+  const opened = (more: Partial<Payment>) =>
+    open("/payments/PAY-2026-0398", {
+      [`GET ${ONLINE}`]: paidOnline({ status: "disputed", refundable: 0, refundable_fee: 0, ...more }),
+    });
+  const said = (w: { text(): string }): string => w.text().replace(/\s+/g, " ").trim();
+  const alert = () => wrapper!.get(".alert-danger");
+  afterEach(() => {
+    useAdminSessionStore().me = null;
+  });
+
+  it("says over the page what a dispute is and where it is answered, with Open in Stripe, and offers no refund", async () => {
+    useAdminSessionStore().me = refunder;
+    await opened({ dashboard_url: "https://dashboard.stripe.com/payments/pi_3Qd1h7o4cp7304" });
+    expect(wrapper!.get("h1").text()).toBe("PAY-2026-0398Disputed");
+    expect(alert().attributes("role")).toBe("note");
+    expect(alert().classes()).toContain("bc-alert-acts");
+    expect(said(alert().get(".flex-grow-1"))).toBe(
+      "Disputed. The card holder's bank is asking for this payment back, and none of it can be refunded while the " +
+        "bank decides. The dispute is answered in Stripe, by the date Stripe gives.",
+    );
+    expect(alert().get(".flex-grow-1 b").text()).toBe("Disputed.");
+    const stripe = alert().get("a");
+    expect([stripe.text(), stripe.attributes("href"), stripe.attributes("target"), stripe.attributes("rel")]).toEqual([
+      "Open in Stripe",
+      "https://dashboard.stripe.com/payments/pi_3Qd1h7o4cp7304",
+      "_blank",
+      "noopener",
+    ]);
+    expect(buttons()).toEqual(["Receipt"]);
+    expect(said(card("Refunds").get("p"))).toBe("Nothing refunded, and nothing can be while the payment is disputed.");
+  });
+
+  it("names no place to answer it that the words do not know, and opens nothing where there is no page", async () => {
+    await opened({ provider: "dev" });
+    expect(said(alert().get(".flex-grow-1"))).toMatch(/while the bank decides\. The stand-in asks for no answer\.$/);
+    expect(alert().find("a").exists()).toBe(false);
+    expect(alert().classes()).not.toContain("bc-alert-acts");
+    wrapper!.unmount();
+    wrapper = null;
+
+    await opened({ provider: "elsewhere" });
+    expect(said(alert().get(".flex-grow-1"))).toMatch(/while the bank decides\.$/);
+  });
+
+  it("lists what went back before the dispute, with nothing more to refund", async () => {
+    await opened({ refunds: [gaveBack(40500, 8, { reason: "customer_asked", refunded_by: "Sam Ortiz" })] });
+    expect(card("Refunds").findAll(".list-group-item")).toHaveLength(1);
+    expect(card("Refunds").find("p").exists()).toBe(false);
   });
 });

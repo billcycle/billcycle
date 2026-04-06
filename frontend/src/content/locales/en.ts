@@ -2038,6 +2038,8 @@ export const en = {
       // name. What the provider keeps of its own, by its name, ends it.
       nothingRefunded: "Nothing refunded. {refund}, the card fee too; {keeps}",
       nothingRefundedNoFee: "Nothing refunded. {refund}; {keeps}",
+      // A payment disputed, until any of it has gone back.
+      nothingRefundedDisputed: "Nothing refunded, and nothing can be while the payment is disputed.",
       refundAllOrPart: "Refund all or part",
       keepsOwn: {
         stripe: "Stripe keeps its own fee either way.",
@@ -2052,6 +2054,16 @@ export const en = {
       // The same, of a payment paid online whose card fee the refund kept.
       refundedOnFeeKept: "{refunded} on {date}: {why}. The card fee was kept.",
       refundedAmount: "{amount} refunded",
+      // Over the page of a payment the card holder's bank disputed, which the drawing never shows: "Disputed." in bold,
+      // what it means, and where it is answered, by the provider that took it, with Open in Stripe where it has a page.
+      disputed:
+        "{disputed} The card holder's bank is asking for this payment back, and none of it can be refunded while the bank decides. {answer}",
+      disputedHead: "Disputed.",
+      answered: {
+        stripe: "The dispute is answered in Stripe, by the date Stripe gives.",
+        dev: "The stand-in asks for no answer.",
+      },
+      openIn: "Open in {provider}",
       // Under a refund: "Jul 18, 2026 · by Sam Ortiz · Booking widget dropped from the project".
       refundLine: "{date} · by {who} · {why}",
       // Of one paid online, with the card it went back to: "Jul 18, 2026 · to Mastercard ••8812 · by Sam Ortiz · …".
