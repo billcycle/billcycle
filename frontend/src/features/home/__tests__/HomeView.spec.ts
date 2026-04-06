@@ -3,11 +3,11 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
-import { farOverdue, figures, firstDay, normalDay, notSent } from "@/__tests__/home";
+import { disputedPayment, farOverdue, figures, firstDay, normalDay, notSent } from "@/__tests__/home";
 import { json, sam } from "@/__tests__/staff";
 import { bySystem, entry } from "@/features/activity/__tests__/entries";
 import type { Email, EmailPage } from "@/features/emails/api";
-import type { Home, Setup } from "@/features/home/api";
+import type { Attention, Home, Setup } from "@/features/home/api";
 import HomeView from "@/features/home/HomeView.vue";
 import { disputed, event } from "@/features/payment-events/__tests__/events";
 import type { EventPage, PaymentEvent } from "@/features/payment-events/api";
@@ -99,6 +99,7 @@ async function open(answer: Home | Response, me: Staff = admin, others: Record<s
       { path: "/invoices/:number", name: "admin-invoice", component: Blank },
       { path: "/payments", name: "admin-payments", component: Blank },
       { path: "/payments/new", name: "admin-payment-new", component: Blank },
+      { path: "/payments/:number", name: "admin-payment", component: Blank },
       { path: "/emails", name: "admin-emails", component: Blank },
       { path: "/payment-events/:event?", name: "admin-payment-events", component: Blank },
       { path: "/activity", name: "admin-activity", component: Blank },
@@ -531,7 +532,9 @@ describe("admin's home, on a normal day", () => {
   it("lists five of each kind and a row for the rest, counting them all", async () => {
     const drafts = Array.from({ length: 6 }, (_, i) => ({ ...notSent, invoice_id: 20 + i }));
     const w = await open(
-      normalDay({ attention: { overdue: [farOverdue], more_overdue: 2, not_sent: drafts } }),
+      normalDay({
+        attention: { overdue: [farOverdue], more_overdue: 2, not_sent: drafts, disputed: [], more_disputed: 0 },
+      }),
       reader,
       {
         ...asked,
@@ -556,8 +559,64 @@ describe("admin's home, on a normal day", () => {
     expect(attention(w)).toHaveLength(1 + 1 + 5 + 1 + 5 + 1 + 5 + 1);
   });
 
+  describe("with payments disputed", () => {
+    // Days are said as this year's, and the latest dispute as today's, so the clock is held at the normal day.
+    beforeEach(() => vi.setSystemTime(new Date(2026, 11, 9, 12, 0)));
+    afterEach(() => vi.useRealTimers());
+    // Admins and Billing are told, who may give money back.
+    const answering: Staff = { ...reader, permissions: [...reader.permissions, "payments.refund"] };
+    const earlier: Attention["disputed"][number] = {
+      ...disputedPayment,
+      number: "PAY-2026-0391",
+      customer: { slug: "wren-bakery", name: "Wren Bakery" },
+      amount: 48000,
+      disputed_at: "2026-12-03T18:02:00Z",
+    };
+    const day = (more: Partial<Attention> = {}) =>
+      normalDay({ attention: { ...normalDay().attention, disputed: [disputedPayment, earlier], ...more } });
+
+    it("lists them first, the latest first, each opening its payment, to a role that may give money back", async () => {
+      const w = await open(day(), answering, asked);
+      expect(card(w, "Needs attention").get(".badge").text()).toBe("6");
+      expect(attention(w).slice(0, 3)).toEqual([
+        [
+          "Driftwood Marine Supply disputed a payment",
+          "PAY-2026-0397 · $226.60 · disputed today",
+          "Open /payments/PAY-2026-0397",
+        ],
+        ["Wren Bakery disputed a payment", "PAY-2026-0391 · $480.00 · disputed Dec 3", "Open /payments/PAY-2026-0391"],
+        [
+          "Kestrel Law is 45 days overdue",
+          "INV-2026-0042 · $4,400.00 · 3 reminders sent",
+          "Open /invoices/INV-2026-0042",
+        ],
+      ]);
+      const icon = card(w, "Needs attention").findAll(".list-group-item > i")[0]!;
+      expect(icon.classes()).toEqual(["bi", "bi-shield-exclamation", "flex-none", "mt-1", "text-danger"]);
+    });
+
+    it("says how many more there are, leading to their events, and counts them", async () => {
+      const w = await open(day({ more_disputed: 3 }), answering, asked);
+      expect(card(w, "Needs attention").get(".badge").text()).toBe(String(2 + 3 + 1 + 1 + 1 + 1));
+      expect(attention(w)[2]).toEqual(["3 more payments disputed", "", "See all /payment-events?q=dispute"]);
+    });
+
+    it("leaves them out, uncounted, for a role that may not give money back", async () => {
+      const w = await open(day({ more_disputed: 3 }), reader, asked);
+      expect(card(w, "Needs attention").get(".badge").text()).toBe("4");
+      expect(attention(w).map(([what]) => what)).toEqual([
+        "Kestrel Law is 45 days overdue",
+        "Wren Bakery's invoice was not sent as scheduled",
+        "A payment event failed to process",
+        "Invoice could not be delivered",
+      ]);
+    });
+  });
+
   it("says what was looked at when nothing needs anybody", async () => {
-    const quiet = normalDay({ attention: { overdue: [], more_overdue: 0, not_sent: [] } });
+    const quiet = normalDay({
+      attention: { overdue: [], more_overdue: 0, not_sent: [], disputed: [], more_disputed: 0 },
+    });
     const w = await open(quiet, reader, {
       ...asked,
       "/api/v1/admin/emails": failures([]),

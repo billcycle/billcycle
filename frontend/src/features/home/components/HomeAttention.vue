@@ -14,16 +14,21 @@ import { useEventWords } from "@/features/payment-events/composables/useEventWor
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useFailedEmailsStore } from "@/stores/failedEmails";
 import { useFailedEventsStore } from "@/stores/failedEvents";
+import { relativeDay } from "@/utils/dates";
 import { money } from "@/utils/money";
 
 // What needs somebody today, as the drawing lists it: a row for each thing with what it is, a line on it, and the one
-// button that deals with it, under a red badge with how many there are. As far as BillCycle goes yet, that is an
-// invoice more than 30 days overdue, the longest overdue first, with the reminders it has had; a scheduled send that
-// could not be made, which the drawing does not show, as the nearest of its failures; and, for a role that may read the
-// records, a payment event that ran out of tries, the latest first, whose Replay opens it beside Payment events (Open,
-// for a role that may only read it), and an email that failed which nobody has dealt with. Each kind lists five, then
-// a row for the rest, leading to their list. Failed charges, late fees, cancelled subscriptions and bank payments
-// clearing join as BillCycle comes to them.
+// button that deals with it, under a red badge with how many there are. As far as BillCycle goes yet, that is a payment
+// the card holder's bank disputed in the last three weeks, the latest first, for a role that may give money back: the
+// Admins and Billing whom the drawing says a dispute's event tells; an invoice more than 30 days overdue, the longest
+// overdue first, with the reminders it has had; a scheduled send that could not be made, which the drawing does not
+// show, as the nearest of its failures; and, for a role that may read the records, a payment event that ran out of
+// tries, the latest first, whose Replay opens it beside Payment events (Open, for a role that may only read it), and an
+// email that failed which nobody has dealt with. Each kind lists five, then a row for the rest, leading to their list.
+// The drawing lists no dispute: its row opens the payment, whose trail leads to the dispute's event and on to the
+// provider, where a dispute is answered, and the rest of them lead to Payment events, searched for disputes, there
+// being no list of disputed payments. Failed charges, late fees, cancelled subscriptions and bank payments clearing join
+// as BillCycle comes to them.
 //
 // The events and the emails are asked for here, as the home page's own answer carries only what every role may see;
 // what they count is the rail's count too. With nothing to show, the card says what was looked at.
@@ -49,6 +54,7 @@ interface Row {
 }
 
 const mayReadRecords = computed(() => session.can("records.read"));
+const mayAnswerDisputes = computed(() => session.can("payments.refund"));
 const emails = useLoad(() => getEmails({ status: "failed", limit: LISTED }));
 const events = useLoad(() => getEvents({ status: "failed", limit: LISTED }));
 onMounted(async () => {
@@ -64,6 +70,7 @@ onMounted(async () => {
 });
 
 // The icon and colour of each kind of row, and of the row for the rest of it.
+const DISPUTED = { tone: "text-danger", icon: "shield-exclamation" };
 const OVERDUE = { tone: "text-danger", icon: "exclamation-octagon" };
 const NOT_SENT = { tone: "text-danger", icon: "send-exclamation" };
 const EVENT = { tone: "text-danger", icon: "lightning-charge" };
@@ -71,18 +78,45 @@ const EMAIL = { tone: "text-warning", icon: "envelope-exclamation" };
 
 const rows = computed<Row[]>(() => {
   const a = props.attention;
-  const out: Row[] = a.overdue.map((inv) => ({
-    key: `overdue-${inv.number}`,
-    ...OVERDUE,
-    what: t("home.farOverdue", { customer: inv.customer.name, days: inv.days }),
-    detail: t("home.farOverdueDetail", {
-      number: inv.number,
-      amount: money(inv.total, inv.currency, locale.value),
-      reminders: t("home.reminders", inv.reminders),
-    }),
-    label: t("home.open"),
-    to: { name: "admin-invoice", params: { number: inv.number } },
-  }));
+  const out: Row[] = [];
+  if (mayAnswerDisputes.value) {
+    for (const d of a.disputed) {
+      out.push({
+        key: `disputed-${d.number}`,
+        ...DISPUTED,
+        what: t("home.disputed", { customer: d.customer.name }),
+        detail: t("home.disputedDetail", {
+          number: d.number,
+          amount: money(d.amount, d.currency, locale.value),
+          when: relativeDay(d.disputed_at),
+        }),
+        label: t("home.open"),
+        to: { name: "admin-payment", params: { number: d.number } },
+      });
+    }
+    if (a.more_disputed > 0) {
+      out.push(
+        rest("disputed", DISPUTED, t("home.moreDisputed", a.more_disputed), {
+          name: "admin-payment-events",
+          query: { q: "dispute" },
+        }),
+      );
+    }
+  }
+  for (const inv of a.overdue) {
+    out.push({
+      key: `overdue-${inv.number}`,
+      ...OVERDUE,
+      what: t("home.farOverdue", { customer: inv.customer.name, days: inv.days }),
+      detail: t("home.farOverdueDetail", {
+        number: inv.number,
+        amount: money(inv.total, inv.currency, locale.value),
+        reminders: t("home.reminders", inv.reminders),
+      }),
+      label: t("home.open"),
+      to: { name: "admin-invoice", params: { number: inv.number } },
+    });
+  }
   if (a.more_overdue > 0) {
     out.push(
       rest("overdue", OVERDUE, t("home.moreOverdue", a.more_overdue), {
@@ -159,6 +193,7 @@ function rest(kind: string, look: { tone: string; icon: string }, what: string, 
 const count = computed(() => {
   const a = props.attention;
   return (
+    (mayAnswerDisputes.value ? a.disputed.length + a.more_disputed : 0) +
     a.overdue.length +
     a.more_overdue +
     a.not_sent.length +

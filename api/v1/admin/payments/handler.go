@@ -201,7 +201,9 @@ type sumResponse struct {
 // it was charged, as they were when it was paid, which name the fee ("Card
 // processing fee, 3%"): FeePercent a percent, FeeFixed in minor units. Its
 // events are what the provider said of it, the latest first, which its trail
-// joins in.
+// joins in. DashboardURL is its own page at the provider, where a dispute is
+// answered, while the server takes payments through that provider, and ""
+// otherwise.
 type paymentResponse struct {
 	listedResponse
 	ProviderPayment string                  `json:"provider_payment"`
@@ -215,6 +217,7 @@ type paymentResponse struct {
 	Trail           []trailResponse         `json:"trail"`
 	ReceiptEmails   []receiptEmailResponse  `json:"receipt_emails"`
 	Events          []providerEventResponse `json:"events"`
+	DashboardURL    string                  `json:"dashboard_url"`
 }
 
 // providerEventResponse is one event the payment provider sent about a
@@ -285,6 +288,7 @@ func newPaymentResponse(f *paysvc.Found) paymentResponse {
 		Refunds: make([]refundResponse, 0, len(f.Refunds)), Trail: make([]trailResponse, 0, len(f.Trail)),
 		ReceiptEmails: make([]receiptEmailResponse, 0, len(f.Emails)),
 		Events:        make([]providerEventResponse, 0, len(f.Events)),
+		DashboardURL:  f.DashboardURL,
 	}
 	for _, e := range f.Events {
 		out.Events = append(out.Events, providerEventResponse{

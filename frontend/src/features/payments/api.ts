@@ -173,8 +173,9 @@ export interface Refund {
 // paid, what went back of it, the first first, and how much more can (refundable, the card fee counted in, and
 // refundable_fee how much of that is the fee; nothing for a payment none of whose money can go back), its trail, the
 // latest first, and the emails that carried its receipt, the first first. One paid online has the provider's own ID for
-// it, and the terms of the card fee it was charged, as they were then: a percent, and a fixed part in minor units; and
-// what the provider said of it, the latest first, which its trail joins in.
+// it, and the terms of the card fee it was charged, as they were then: a percent, and a fixed part in minor units; what
+// the provider said of it, the latest first, which its trail joins in; and its own page at the provider, where a dispute
+// is answered, while the server takes payments through that provider ("" otherwise).
 export interface Payment extends Listed {
   provider_payment: string;
   fee_percent: number;
@@ -187,6 +188,7 @@ export interface Payment extends Listed {
   trail: TrailEntry[];
   receipt_emails: ReceiptEmail[];
   events: ProviderEvent[];
+  dashboard_url: string;
 }
 
 // Choices are what recording a payment offers (choicesResponse): the customers it can come from, by name; the ways it

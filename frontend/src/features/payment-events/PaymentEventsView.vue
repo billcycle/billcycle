@@ -46,7 +46,8 @@ import { dayAndTime, localDay, localTime, shortDay } from "@/utils/dates";
 // or what it is about, the provider, and when it came, the last 30 days unless it says otherwise. Failed has no period:
 // it holds every event waiting for staff, however long it has waited, as nothing else brings one back. The tab is in the
 // address (?status=), and so is an event opened beside the list (/payment-events/evt_…), so that a failed event can be
-// sent as a link, and Back closes it. Download log gives the events the filters choose as a CSV, read a few hundred at a
+// sent as a link, and Back closes it. Words to find can come in the address too (?q=), where the list starts: Home's
+// line for more disputes than it lists sends "dispute". Download log gives the events the filters choose as a CSV, read a few hundred at a
 // time.
 //
 // An event that failed is replayed from its row or its panel, once what made it fail is put right, or marked handled
@@ -72,9 +73,11 @@ const status = computed<Tab | undefined>(() =>
   route.query.status === "failed" || route.query.status === "ignored" ? route.query.status : undefined,
 );
 
-// The filters. The words are searched for a moment after typing stops, rather than at every key.
-const typed = ref("");
-const searched = ref("");
+// The filters. The words are searched for a moment after typing stops, rather than at every key, starting from any the
+// address gives.
+const given = typeof route.query.q === "string" ? route.query.q.trim() : "";
+const typed = ref(given);
+const searched = ref(given);
 const provider = ref("");
 const when = ref<When>("last-30-days");
 let typing: ReturnType<typeof setTimeout> | undefined;

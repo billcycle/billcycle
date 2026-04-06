@@ -136,6 +136,7 @@ release notes from pull request labels, not here.
 * [FEATURE] Replay, on a failed event's row or its panel, tries it again once what made it fail is put right, and Mark as handled takes one dealt with another way off Failed. Both are for Admin and Billing.
 * [ENHANCEMENT] The rail counts the payment events waiting on Failed, and Home's Needs attention lists them with Replay. Settings › Server leads to them from the Payment events worker, and Settings › Payments from Stripe's last event.
 * [ENHANCEMENT] A payment's page says what Stripe told BillCycle of it, each event leading to its record, and a disputed payment is badged Disputed.
+* [ENHANCEMENT] Home's Needs attention tells Admins and Billing of each payment disputed in the last three weeks, the latest first, with Open leading to the payment; more than five lead to Payment events, which can now be opened with words to find in its address (`?q=`). A disputed payment's page says what the dispute means, that none of it can be refunded meanwhile and where it is answered, with Open in Stripe.
 
 ## 0.1.0 / 2026-12-07
 

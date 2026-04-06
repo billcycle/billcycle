@@ -42,8 +42,15 @@ const CollectedDays = 30
 const FarOverdueDays = 30
 
 // Listed is how many invoices far overdue home lists, the longest overdue
-// first; how many more there are is said under them.
+// first, and how many payments disputed, the latest first; how many more
+// there are is said under them.
 const Listed = 5
+
+// DisputedDays is how many days after the day a dispute arrived, where the
+// business is, home lists the payment disputed: the card networks give from
+// 7 to 21 days to answer a dispute, which is done at the provider, and
+// BillCycle does not hear how one ends.
+const DisputedDays = 21
 
 // Settings are the settings as the server goes by them (settings.Service).
 type Settings interface {
@@ -73,9 +80,11 @@ type Invoices interface {
 	NotSent(ctx context.Context) ([]invoices.NotSent, error)
 }
 
-// Payments are the money that came in (payments.Service).
+// Payments are the money that came in, and the payments disputed since a
+// moment (payments.Service).
 type Payments interface {
 	Received(ctx context.Context, from, to string) ([]payments.Received, error)
+	Disputed(ctx context.Context, since time.Time) ([]payments.Disputed, error)
 }
 
 // Online is who takes payments online (provider.Switch): its name, "stripe"
@@ -193,14 +202,18 @@ type Other struct {
 	Collected   int64
 }
 
-// Attention is what needs somebody, as far as the invoices say: the invoices
-// more than FarOverdueDays days past their due dates, the longest overdue
-// first, Listed of them and how many more; and the scheduled sends that could
-// not be made.
+// Attention is what needs somebody, as far as the invoices and the payments
+// say: the invoices more than FarOverdueDays days past their due dates, the
+// longest overdue first, Listed of them and how many more; the scheduled
+// sends that could not be made; and the payments disputed over the last
+// DisputedDays days, the latest dispute first, Listed of them and how many
+// more.
 type Attention struct {
-	Overdue     []FarOverdue
-	MoreOverdue int
-	NotSent     []invoices.NotSent
+	Overdue      []FarOverdue
+	MoreOverdue  int
+	NotSent      []invoices.NotSent
+	Disputed     []payments.Disputed
+	MoreDisputed int
 }
 
 // FarOverdue is an invoice far overdue: how many days past its due date it
@@ -239,7 +252,7 @@ func (s *Service) Home(ctx context.Context) (Home, error) {
 		},
 		Today:     s.invoices.Today(),
 		Figures:   Figures{Others: []Other{}},
-		Attention: Attention{Overdue: []FarOverdue{}, NotSent: []invoices.NotSent{}},
+		Attention: Attention{Overdue: []FarOverdue{}, NotSent: []invoices.NotSent{}, Disputed: []payments.Disputed{}},
 	}
 	billed, err := s.invoices.AnySent(ctx)
 	if err != nil {
@@ -277,6 +290,18 @@ func (s *Service) billed(ctx context.Context, h Home) (Home, error) {
 	if h.Attention.NotSent, err = s.invoices.NotSent(ctx); err != nil {
 		return Home{}, err
 	}
+	// The disputes that arrived on the day DisputedDays ago or since, by the
+	// business's days.
+	disputed, err := s.payments.Disputed(ctx,
+		time.Date(today.Year(), today.Month(), today.Day()-DisputedDays, 0, 0, 0, 0, zone(h.TimeZone)))
+	if err != nil {
+		return Home{}, err
+	}
+	if len(disputed) > Listed {
+		h.Attention.MoreDisputed = len(disputed) - Listed
+		disputed = disputed[:Listed]
+	}
+	h.Attention.Disputed = disputed
 
 	others := map[string]*Other{}
 	other := func(currency string) *Other {
@@ -363,6 +388,17 @@ func (s *Service) billed(ctx context.Context, h Home) (Home, error) {
 		h.Attention.Overdue = append(h.Attention.Overdue, f)
 	}
 	return h, nil
+}
+
+// zone is where the business is, named by Settings › General, whose days the
+// lists count; UTC when it names no zone this server knows, as the invoices'
+// days are then.
+func zone(name string) *time.Location {
+	loc, err := time.LoadLocation(name)
+	if err != nil {
+		return time.UTC
+	}
+	return loc
 }
 
 // add counts one more invoice or payment of total into sum.

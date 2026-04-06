@@ -143,6 +143,7 @@ export function payment(more: Partial<Payment> = {}): Payment {
     trail: [recordedEntry()],
     receipt_emails: [],
     events: [],
+    dashboard_url: "",
     ...more,
   };
 }
@@ -187,6 +188,7 @@ export function paidOnline(more: Partial<Payment> = {}): Payment {
     trail: [paidOnlineEntry()],
     receipt_emails: [],
     events: [],
+    dashboard_url: "",
     ...more,
   };
 }

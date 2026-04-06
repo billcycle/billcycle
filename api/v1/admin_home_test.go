@@ -22,6 +22,7 @@ import (
 
 	"github.com/billcycle/billcycle/config"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/testsupport"
 )
 
@@ -75,6 +76,15 @@ type homeBody struct {
 			Problem   string    `json:"problem"`
 			FailedAt  time.Time `json:"failed_at"`
 		} `json:"not_sent"`
+		Disputed []struct {
+			Number     string    `json:"number"`
+			Customer   namedBody `json:"customer"`
+			Currency   string    `json:"currency"`
+			Amount     int64     `json:"amount"`
+			Provider   string    `json:"provider"`
+			DisputedAt time.Time `json:"disputed_at"`
+		} `json:"disputed"`
+		MoreDisputed int `json:"more_disputed"`
 	} `json:"attention"`
 }
 
@@ -138,7 +148,8 @@ func TestHome(t *testing.T) {
 // Once an invoice has gone, home adds up what is owed, what was billed this
 // year and what was collected in the business's currency, any other counted
 // apart, and lists what needs somebody: an invoice far overdue, with the
-// reminders it was sent, and a scheduled send that could not be made.
+// reminders it was sent, a scheduled send that could not be made, and a
+// payment disputed.
 func TestHomeOnANormalDay(t *testing.T) {
 	a := newAPI(t, "http://localhost:8080")
 	sam := billing(t, a)
@@ -155,7 +166,7 @@ func TestHomeOnANormalDay(t *testing.T) {
 	h := home()
 	if f := h.Figures; h.Billed || h.Today != today.Format(time.DateOnly) || f.Outstanding != (countedBody{}) ||
 		len(f.ByMonth) != 12 || len(f.CollectedByMonth) != 12 || len(f.Aging) != 5 || f.Others == nil ||
-		h.Attention.Overdue == nil || h.Attention.NotSent == nil {
+		h.Attention.Overdue == nil || h.Attention.NotSent == nil || h.Attention.Disputed == nil {
 		t.Fatalf("before anything is sent: %+v", h)
 	}
 
@@ -190,8 +201,30 @@ func TestHomeOnANormalDay(t *testing.T) {
 
 	// A check towards the invoice not yet due, which is what was collected,
 	// and leaves the rest of that invoice owed.
-	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/payments", cookie: sam,
-		body: checkBody(5000, due.Number, 5000)}), http.StatusCreated, "")
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/payments", cookie: sam,
+		body: checkBody(5000, due.Number, 5000)})
+	expect(t, rec, http.StatusCreated, "")
+	paid := decode[paymentBody](t, rec)
+
+	// The payment disputed an hour ago, as one by card with its fee would
+	// be, which the trail says the provider told of. That is written in here
+	// too.
+	var p models.Payment
+	if err := a.db.Where("number = ?", paid.Number).Take(&p).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := a.db.Model(&p).Updates(map[string]any{
+		"status": models.PaymentDisputed, "fee": 150, "provider": "stripe",
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	disputedAt := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+	if err := a.db.Create(&models.Activity{
+		OccurredAt: disputedAt, ActorKind: models.ActorSystem, ActorName: "Stripe", Action: payments.ActionDisputed,
+		Details: "{}", CustomerID: &p.CustomerID, SubjectKind: models.SubjectPayment, SubjectID: &p.ID,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
 
 	h = home()
 	f := h.Figures
@@ -215,6 +248,11 @@ func TestHomeOnANormalDay(t *testing.T) {
 	if n := h.Attention.NotSent; len(n) != 1 || n[0].InvoiceID != draft.ID || n[0].Customer != kestrel ||
 		n[0].Problem != problem || !n[0].FailedAt.Equal(failedAt) {
 		t.Fatalf("not sent: %+v", h.Attention)
+	}
+	if d := h.Attention.Disputed; len(d) != 1 || d[0].Number != paid.Number || d[0].Customer != kestrel ||
+		d[0].Currency != "USD" || d[0].Amount != 5150 || d[0].Provider != "stripe" ||
+		!d[0].DisputedAt.Equal(disputedAt) || h.Attention.MoreDisputed != 0 {
+		t.Fatalf("disputed: %+v", h.Attention)
 	}
 }
 
@@ -245,7 +283,10 @@ func TestHomeWhenTheDatabaseFails(t *testing.T) {
 		{"the invoices billed", testsupport.Fault{Op: testsupport.Row, Table: "invoices", After: 1}},
 		{"the money that came in", testsupport.Fault{Op: testsupport.Row, Table: "payments"}},
 		{"the sends not made", testsupport.Fault{Op: testsupport.Row, Table: "scheduled_sends"}},
-		{"the reminders sent", testsupport.Fault{Op: testsupport.Row, Table: "activity"}},
+		// The payments disputed are found from the trail before the
+		// reminders are counted from it.
+		{"the payments disputed", testsupport.Fault{Op: testsupport.Row, Table: "activity"}},
+		{"the reminders sent", testsupport.Fault{Op: testsupport.Row, Table: "activity", After: 1}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

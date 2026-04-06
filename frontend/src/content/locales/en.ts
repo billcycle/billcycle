@@ -1071,8 +1071,9 @@ export const en = {
     // A part of the bar, pointed at: "31–60 days: $4,400.00".
     ageTitle: "{age}: {amount}",
     // Needs attention once anything has been billed: an invoice more than 30 days overdue, a scheduled send that could
-    // not be made, a payment event that ran out of tries, an email that failed, each with the one button that deals
-    // with it, five of each kind and a line for the rest; and when there is nothing, what was looked at.
+    // not be made, a payment disputed in the last three weeks ("disputed today", "disputed Dec 3"), a payment event
+    // that ran out of tries, an email that failed, each with the one button that deals with it, five of each kind and a
+    // line for the rest; and when there is nothing, what was looked at.
     attentionClear: "Nothing needs you today",
     attentionClearAll: "Nothing far overdue, every email delivered, and no payment event waiting.",
     attentionClearInvoices: "Nothing is far overdue.",
@@ -1082,6 +1083,9 @@ export const en = {
     moreOverdue: "{n} more invoices far overdue | {n} more invoice far overdue | {n} more invoices far overdue",
     notSent: "{customer}'s invoice was not sent as scheduled",
     moreNotSent: "{n} more not sent as scheduled",
+    disputed: "{customer} disputed a payment",
+    disputedDetail: "{number} · {amount} · disputed {when}",
+    moreDisputed: "{n} more payments disputed | {n} more payment disputed | {n} more payments disputed",
     eventFailed: "A payment event failed to process",
     moreEvents: "{n} more payment events failed | {n} more payment event failed | {n} more payment events failed",
     emailFailed: "{kind} could not be delivered",
@@ -2034,6 +2038,8 @@ export const en = {
       // name. What the provider keeps of its own, by its name, ends it.
       nothingRefunded: "Nothing refunded. {refund}, the card fee too; {keeps}",
       nothingRefundedNoFee: "Nothing refunded. {refund}; {keeps}",
+      // A payment disputed, until any of it has gone back.
+      nothingRefundedDisputed: "Nothing refunded, and nothing can be while the payment is disputed.",
       refundAllOrPart: "Refund all or part",
       keepsOwn: {
         stripe: "Stripe keeps its own fee either way.",
@@ -2048,6 +2054,16 @@ export const en = {
       // The same, of a payment paid online whose card fee the refund kept.
       refundedOnFeeKept: "{refunded} on {date}: {why}. The card fee was kept.",
       refundedAmount: "{amount} refunded",
+      // Over the page of a payment the card holder's bank disputed, which the drawing never shows: "Disputed." in bold,
+      // what it means, and where it is answered, by the provider that took it, with Open in Stripe where it has a page.
+      disputed:
+        "{disputed} The card holder's bank is asking for this payment back, and none of it can be refunded while the bank decides. {answer}",
+      disputedHead: "Disputed.",
+      answered: {
+        stripe: "The dispute is answered in Stripe, by the date Stripe gives.",
+        dev: "The stand-in asks for no answer.",
+      },
+      openIn: "Open in {provider}",
       // Under a refund: "Jul 18, 2026 · by Sam Ortiz · Booking widget dropped from the project".
       refundLine: "{date} · by {who} · {why}",
       // Of one paid online, with the card it went back to: "Jul 18, 2026 · to Mastercard ••8812 · by Sam Ortiz · …".

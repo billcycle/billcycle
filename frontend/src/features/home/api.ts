@@ -82,12 +82,26 @@ export interface NotSent {
   failed_at: string;
 }
 
-// Attention is what needs somebody among the invoices (attentionResponse): those far overdue, the longest overdue
-// first, five at most, with how many more there are; and the scheduled sends that could not be made.
+// Disputed is a payment the card holder's bank disputed lately (disputedResponse): what was charged, the card fee with
+// it, the provider it came through, and when the provider told of the dispute.
+export interface Disputed {
+  number: string;
+  customer: Customer;
+  currency: string;
+  amount: number;
+  provider: string;
+  disputed_at: string;
+}
+
+// Attention is what needs somebody among the invoices and the payments (attentionResponse): the invoices far overdue,
+// the longest overdue first, five at most, with how many more there are; the scheduled sends that could not be made;
+// and the payments disputed over the last three weeks, the latest dispute first, five at most, with how many more.
 export interface Attention {
   overdue: FarOverdue[];
   more_overdue: number;
   not_sent: NotSent[];
+  disputed: Disputed[];
+  more_disputed: number;
 }
 
 // Home is what the home page shows (homeResponse): the business's name, the currency its figures are in, its time
