@@ -23,6 +23,7 @@ import (
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/payments/provider"
 )
 
 // Found is a payment as its page shows it: the payment, the customer it came
@@ -38,6 +39,11 @@ type Found struct {
 	Trail    []models.Activity
 	Emails   []models.Email
 	Events   []models.PaymentEvent
+	// DashboardURL is the payment's own page at the provider that took it,
+	// where staff answer a dispute, while this server takes payments through
+	// that provider; "" for one recorded by hand, and for a provider with no
+	// dashboard.
+	DashboardURL string
 }
 
 // Paid is how much of a payment went to one invoice.
@@ -98,6 +104,9 @@ func (s *Service) with(ctx context.Context, tx *gorm.DB, p models.Payment) (*Fou
 		Select("id", "provider", "event_id", "event_type", "status", "received_at", "handled_at").
 		Where("payment_id = ?", p.ID).Order("received_at DESC, id DESC").Find(&out.Events).Error; err != nil {
 		return nil, fmt.Errorf("read what the payment provider said of the payment: %w", err)
+	}
+	if s.online != nil && p.ProviderPayment != "" && s.online.Name() == p.Provider {
+		out.DashboardURL = s.online.DashboardURL(provider.LinkPayment, p.ProviderPayment)
 	}
 	return out, nil
 }

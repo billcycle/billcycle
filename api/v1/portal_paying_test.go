@@ -26,6 +26,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/payments/devpay"
+	"github.com/billcycle/billcycle/services/payments/stripe"
 	"github.com/billcycle/billcycle/testsupport"
 )
 
@@ -354,8 +355,8 @@ func TestPayingOnlineWhenTheDatabaseFails(t *testing.T) {
 
 // cardBody is how a list or a page names a payment paid online: the provider
 // it came through and the card, and on the payment's own page the provider's
-// ID for it and the fee's terms; on an invoice's, the fee on top when it paid
-// that invoice alone.
+// ID for it, the fee's terms and its page at the provider; on an invoice's,
+// the fee on top when it paid that invoice alone.
 type cardBody struct {
 	Number          string  `json:"number"`
 	RecordedBy      string  `json:"recorded_by"`
@@ -366,6 +367,49 @@ type cardBody struct {
 	ProviderPayment string  `json:"provider_payment"`
 	FeePercent      float64 `json:"fee_percent"`
 	FeeFixed        int64   `json:"fee_fixed"`
+	DashboardURL    string  `json:"dashboard_url"`
+}
+
+// A payment Stripe took links to its own page in Stripe's dashboard, where
+// staff answer a dispute, once Stripe's keys are saved; one recorded by hand
+// links nowhere. The stand-in has no such page (TestACardPaymentIsNamedByItsCard).
+func TestAPaymentLinksToItsPageAtTheProvider(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/payments", cookie: sam,
+		body: checkBody(5000, sentDraft(t, a, sam).Number, 5000)})
+	expect(t, rec, http.StatusCreated, "")
+	number := decode[paymentBody](t, rec).Number
+	dashboard := func() string {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/payments/" + number, cookie: sam})
+		expect(t, rec, http.StatusOK, "")
+		return decode[struct {
+			DashboardURL string `json:"dashboard_url"`
+		}](t, rec).DashboardURL
+	}
+	if got := dashboard(); got != "" {
+		t.Fatalf("the payment recorded by hand links to %q", got)
+	}
+
+	// The same payment as Stripe would have taken it, written in here: it
+	// links to Stripe once the keys are saved.
+	if err := a.db.Model(&models.Payment{}).Where("number = ?", number).
+		Updates(map[string]any{"provider": stripe.Name, "provider_payment": "pi_3Q8q08sfbz3gay"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got := dashboard(); got != "" {
+		t.Fatalf("with no keys saved, the payment links to %q", got)
+	}
+	keyed, err := stripe.New(stripe.Options{SecretKey: "sk_test_51Example", WebhookSecret: "whsec_example"},
+		testsupport.Logger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.online.Set(keyed)
+	if got := dashboard(); got != "https://dashboard.stripe.com/test/payments/pi_3Q8q08sfbz3gay" {
+		t.Fatalf("the payment links to %q", got)
+	}
 }
 
 // A payment made online is named by its card wherever it is listed, in admin
@@ -373,7 +417,7 @@ type cardBody struct {
 // The invoice's own list, in admin and in the portal, adds the card fee to a
 // payment that paid it alone, the portal with its terms, and none to one that
 // paid others with it: that fee was for them all; its history says the
-// customer paid it.
+// customer paid it. The stand-in has no page of its own for a payment.
 func TestACardPaymentIsNamedByItsCard(t *testing.T) {
 	a := standIn(t)
 	sam := billing(t, a)
@@ -404,7 +448,7 @@ func TestACardPaymentIsNamedByItsCard(t *testing.T) {
 
 	page := decode[cardBody](t, get(sam, "/api/v1/admin/payments/"+number))
 	if !visa(page) || page.Provider != devpay.Name || page.RecordedBy != "" || page.ProviderPayment == "" ||
-		page.FeePercent != 3 || page.FeeFixed != 0 || page.Fee != fee {
+		page.FeePercent != 3 || page.FeeFixed != 0 || page.Fee != fee || page.DashboardURL != "" {
 		t.Errorf("the payment's page: %+v", page)
 	}
 	listed := decode[struct {

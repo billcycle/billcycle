@@ -22,6 +22,7 @@ import (
 
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/payments"
+	"github.com/billcycle/billcycle/services/payments/provider"
 	"github.com/billcycle/billcycle/testsupport"
 )
 
@@ -113,5 +114,43 @@ func TestDisputedLatelyWhenTheDatabaseFails(t *testing.T) {
 	got, err := w.svc.Disputed(t.Context(), now.AddDate(0, 0, -21))
 	if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), "disputed lately") || got != nil {
 		t.Errorf("disputed = %+v, %v; want the database's error", got, err)
+	}
+}
+
+// A payment taken online links to its own page at the provider, where staff
+// answer a dispute, while this server takes payments through that provider;
+// one recorded by hand links nowhere, and so does one another provider took.
+func TestAPaymentsPageAtItsProvider(t *testing.T) {
+	w := newWorld(t)
+	prov := stand()
+	prov.dashboard = func(kind, id string) string { return "https://dashboard.example/" + kind + "/" + id }
+	svc, harbor, _, online := paidOnline(t, w, prov)
+	var later models.Invoice
+	if err := w.db.Where("number = ?", "INV-2026-0435").Take(&later).Error; err != nil {
+		t.Fatal(err)
+	}
+	byHand, err := svc.Record(t.Context(), sam, check(harbor, later, 1000))
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := func(number string) string {
+		t.Helper()
+		got, err := svc.Get(t.Context(), number)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.DashboardURL
+	}
+	if got, want := page(online.Number), "https://dashboard.example/"+provider.LinkPayment+"/"+online.ProviderPayment; got != want {
+		t.Errorf("the payment taken online links to %q, want %q", got, want)
+	}
+	if got := page(byHand.Payment.Number); got != "" {
+		t.Errorf("the payment recorded by hand links to %q", got)
+	}
+	if err := w.db.Model(&models.Payment{}).Where("id = ?", online.ID).Update("provider", "stripe").Error; err != nil {
+		t.Fatal(err)
+	}
+	if got := page(online.Number); got != "" {
+		t.Errorf("the payment another provider took links to %q", got)
 	}
 }
