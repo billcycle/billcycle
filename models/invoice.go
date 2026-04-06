@@ -115,6 +115,12 @@ type Invoice struct {
 	// is in them: turned off on the draft, and kept once it is sent. It says
 	// what is turned off for the reason Customer.RemindersOff does.
 	RemindersOff bool `gorm:"column:reminders_off;not null;default:false"`
+	// AmountClearing is what bank payments still clearing bring to Total, in
+	// minor units of Currency: left out of what can be paid (Payable) while
+	// they clear, so the invoice is not asked for it twice, and moved into
+	// AmountPaid once the bank confirms them. A payment the bank returns
+	// takes its share back off, and the invoice is owed it again.
+	AmountClearing int64 `gorm:"column:amount_clearing;not null;default:0"`
 }
 
 // TableName is the invoices table.
@@ -131,6 +137,12 @@ func (i *Invoice) Balance() int64 {
 	}
 	return i.Total - i.AmountPaid
 }
+
+// Payable is what can still be paid on the invoice: its balance, less what
+// bank payments still clearing bring to it, and never less than nothing. The
+// invoice keeps its whole balance while they clear, as its pages show it: due,
+// with what is clearing beside it.
+func (i *Invoice) Payable() int64 { return max(i.Balance()-i.AmountClearing, 0) }
 
 // PartPaid reports whether the invoice is due and payments have paid some of
 // it, which the pages say beside its standing ("Part paid").

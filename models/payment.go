@@ -108,6 +108,11 @@ type Payment struct {
 	// settings say since. Both are 0 where no fee was charged.
 	FeeRate  int   `gorm:"column:fee_rate;not null;default:0"`
 	FeeFixed int64 `gorm:"column:fee_fixed;not null;default:0"`
+	// ClearedOn is the day a bank payment cleared, as YYYY-MM-DD in the
+	// business's time: the day its receipt is dated, and the day an invoice
+	// it finished paying was paid. ReceivedOn is the day it started. Every
+	// other payment, and a bank payment still clearing or returned, has "".
+	ClearedOn string `gorm:"column:cleared_on;size:10;not null;default:''"`
 }
 
 // TableName is the payments table.
