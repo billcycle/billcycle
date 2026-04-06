@@ -56,7 +56,29 @@ func (p *Provider) Pay(ctx context.Context, req provider.Request) (provider.Resu
 		}
 		return provider.Result{}, wrap("pay "+req.Reference, err)
 	}
+	if err := p.callOffUnverified(ctx, pi); err != nil {
+		return provider.Result{}, err
+	}
 	return result(pi), nil
+}
+
+// callOffUnverified cancels a payment by bank that waits for its account to be
+// verified by small deposits, which the customer would type in days later:
+// BillCycle asks only for accounts verified at once, and answers such a
+// payment as failed (result), so it must never go through after all. Any
+// other payment is left as it is.
+func (p *Provider) callOffUnverified(ctx context.Context, pi *sdk.PaymentIntent) error {
+	if !waitsForDeposits(pi) {
+		return nil
+	}
+	return p.CancelPayment(ctx, pi.ID)
+}
+
+// waitsForDeposits reports whether pi waits for its bank account to be
+// verified by small deposits.
+func waitsForDeposits(pi *sdk.PaymentIntent) bool {
+	return pi.Status == sdk.PaymentIntentStatusRequiresAction && pi.NextAction != nil &&
+		pi.NextAction.Type == sdk.PaymentIntentNextActionTypeVerifyWithMicrodeposits
 }
 
 // payParams is the PaymentIntent a request makes, or why it cannot be made.
@@ -83,13 +105,34 @@ func payParams(req provider.Request) (*sdk.PaymentIntentCreateParams, error) {
 			req.Reference, errBadRequest)
 	case req.ConfirmationToken != "" && req.OffSession:
 		return nil, fmt.Errorf("pay %s: a card typed in just now is paid with somebody there: %w", req.Reference, errBadRequest)
+	case req.Method != "" && req.Method != provider.MethodCard && req.Method != provider.MethodBankAccount:
+		return nil, fmt.Errorf("pay %s: a method of %q: %w", req.Reference, req.Method, errBadRequest)
+	case req.Method == provider.MethodBankAccount && (req.ConfirmationToken == "" || req.SaveCard):
+		return nil, fmt.Errorf("pay %s: a bank account is paid with one the browser just gave, and not saved: %w",
+			req.Reference, errBadRequest)
+	}
+	types := cardOnly
+	if req.Method == provider.MethodBankAccount {
+		types = bankOnly
 	}
 	params := &sdk.PaymentIntentCreateParams{
 		Amount:                    sdk.Int64(req.Amount),
 		Currency:                  sdk.String(strings.ToLower(req.Currency)),
 		Confirm:                   sdk.Bool(true),
-		AllowedPaymentMethodTypes: sdk.StringSlice(cardOnly),
+		AllowedPaymentMethodTypes: sdk.StringSlice(types),
 		Metadata:                  map[string]string{metaPayment: req.Reference},
+	}
+	if req.Method == provider.MethodBankAccount {
+		// Only an account verified at once, by the customer signing in to
+		// their bank in Stripe's field. One verified by small deposits would
+		// wait days for them to type the amounts in, which nothing in
+		// BillCycle asks them to do; Stripe's field leaves typing the
+		// account's numbers out when this is so.
+		params.PaymentMethodOptions = &sdk.PaymentIntentCreatePaymentMethodOptionsParams{
+			USBankAccount: &sdk.PaymentIntentCreatePaymentMethodOptionsUSBankAccountParams{
+				VerificationMethod: sdk.String("instant"),
+			},
+		}
 	}
 	if req.Customer != "" {
 		if err := checkID("customer", req.Customer); err != nil {
@@ -150,6 +193,12 @@ func (p *Provider) Payment(ctx context.Context, id string) (provider.Result, err
 	if err != nil {
 		return provider.Result{}, wrap("read payment "+id, err)
 	}
+	// A payment read back as failed for want of an account verified at once
+	// is called off here too, in case the cancelling when it was made did
+	// not get through.
+	if err := p.callOffUnverified(ctx, pi); err != nil {
+		return provider.Result{}, err
+	}
 	return result(pi), nil
 }
 
@@ -207,25 +256,41 @@ func result(pi *sdk.PaymentIntent) provider.Result {
 	if pi.PaymentMethod != nil {
 		out.PaymentMethod = pi.PaymentMethod.ID
 		out.Card = cardOf(pi.PaymentMethod)
+		out.Bank = bankOf(pi.PaymentMethod)
 	}
 	if out.Card == nil {
 		out.Card = chargeCard(pi.LatestCharge)
 	}
-	switch pi.Status {
-	case sdk.PaymentIntentStatusSucceeded:
+	if out.Bank == nil {
+		out.Bank = chargeBank(pi.LatestCharge)
+	}
+	switch {
+	case pi.Status == sdk.PaymentIntentStatusSucceeded:
 		out.Status = provider.Succeeded
 		if pi.LatestCharge != nil {
 			out.ChargeID = pi.LatestCharge.ID
 		}
-	case sdk.PaymentIntentStatusRequiresAction:
+	case waitsForDeposits(pi):
+		// Called off as it came back (callOffUnverified): nothing waits for
+		// the customer, so nothing of it goes to their browser.
+		out.Status = provider.Failed
+		out.FailureCode = provider.CodeBankNotVerified
+		out.FailureMessage = "Your bank account could not be verified at once."
+	case pi.Status == sdk.PaymentIntentStatusRequiresAction:
 		out.Status = provider.RequiresAction
 		out.ClientSecret = pi.ClientSecret
-	case sdk.PaymentIntentStatusRequiresPaymentMethod:
-		// Back to needing a card: the last one was refused, or its approval
-		// failed. This payment is over as far as that card goes.
+	case pi.Status == sdk.PaymentIntentStatusRequiresPaymentMethod:
+		// Back to needing a card or an account: the last one was refused, its
+		// approval failed, or the bank sent a payment back. This payment is
+		// over as far as that one goes. A bank's refusal is on the charge
+		// when the payment does not carry it.
 		out.Status = provider.Failed
 		out.FailureCode, out.FailureMessage = failure(pi.LastPaymentError)
-	case sdk.PaymentIntentStatusCanceled:
+		if out.FailureCode == "" && pi.LatestCharge != nil {
+			out.FailureCode = truncate(pi.LatestCharge.FailureCode, 64)
+			out.FailureMessage = truncate(redact(pi.LatestCharge.FailureMessage), 255)
+		}
+	case pi.Status == sdk.PaymentIntentStatusCanceled:
 		out.Status = provider.Canceled
 	default:
 		// Processing, waiting to be confirmed or captured, or a state newer
@@ -370,6 +435,25 @@ func cardOf(pm *sdk.PaymentMethod) *provider.Card {
 		}
 	}
 	return c
+}
+
+// bankOf is what of a payment method's US bank account is shown, or nil for
+// one that is not a bank account, or was named and not read.
+func bankOf(pm *sdk.PaymentMethod) *provider.Bank {
+	if pm == nil || pm.USBankAccount == nil {
+		return nil
+	}
+	return &provider.Bank{Name: pm.USBankAccount.BankName, Last4: pm.USBankAccount.Last4}
+}
+
+// chargeBank is the bank account a charge was made from, for a payment whose
+// payment method was not read with it.
+func chargeBank(ch *sdk.Charge) *provider.Bank {
+	if ch == nil || ch.PaymentMethodDetails == nil || ch.PaymentMethodDetails.USBankAccount == nil {
+		return nil
+	}
+	b := ch.PaymentMethodDetails.USBankAccount
+	return &provider.Bank{Name: b.BankName, Last4: b.Last4}
 }
 
 // chargeCard is the card a charge was made with, for a payment whose payment

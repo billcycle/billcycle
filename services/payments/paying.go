@@ -88,7 +88,7 @@ func (s *Service) PayOnline(ctx context.Context, by audit.Actor, c models.Custom
 	}
 	res, err := s.online.Pay(ctx, provider.Request{
 		Reference: try.Reference, Amount: try.Gross(), Currency: try.Currency, Description: describe(numbers),
-		ConfirmationToken: token, ReturnURL: s.returnTo(in.ReturnTo, try.Reference),
+		Method: try.Method, ConfirmationToken: token, ReturnURL: s.returnTo(in.ReturnTo, try.Reference),
 	})
 	if err != nil {
 		if errors.Is(err, provider.ErrCardDetails) {

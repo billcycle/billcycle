@@ -62,12 +62,15 @@ var (
 	ConnectSources = []string{"https://api.stripe.com"}
 )
 
-// cardOnly is the payment methods accepted so far: cards, which can be
-// charged again with nobody there, as every autopay charge is. The card field
-// in BillCycle's pages offers cards alone for now, and a payment's allowed
-// types must cover what its confirmation token carries. US bank accounts
-// join them with paying online.
+// cardOnly is what a card is asked for as, and saved as: cards, which can be
+// charged again with nobody there, as every autopay charge is. A payment's
+// allowed types must cover what its confirmation token carries, so a payment
+// asks for the one its request names: a card, or a US bank account
+// (bankOnly), each from a field of its own in BillCycle's pages.
 var cardOnly = []string{"card"}
+
+// bankOnly is what a US bank account is asked for as.
+var bankOnly = []string{"us_bank_account"}
 
 // requestTimeout bounds one call to Stripe. A customer is waiting on most of
 // them; Stripe answers in well under a second, and one that has not answered
