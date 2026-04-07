@@ -2854,9 +2854,11 @@ export const en = {
       portal_invite: "Portal invitation",
       password_reset: "Password reset",
       receipt: "Receipt",
+      bank_started: "Bank payment started",
     },
-    // The Kind filter's reminders are both kinds, before the due date and after; its sign-in links are those asked for or
-    // sent by staff, and the portal's invitations.
+    // The Kind filter's reminders are both kinds, before the due date and after; its receipts are the receipts and the
+    // emails saying a bank payment started, whose receipt follows once it clears; its sign-in links are those asked for
+    // or sent by staff, and the portal's invitations.
     kindsOffered: {
       invoice: "Invoices",
       reminders: "Reminders",
@@ -2899,6 +2901,7 @@ export const en = {
       portal_invite: "A portal invitation could not be delivered.",
       password_reset: "A password reset could not be delivered.",
       receipt: "A receipt could not be delivered.",
+      bank_started: "An email saying a bank payment started could not be delivered.",
     },
     failedKind: "An email could not be delivered.",
     failedMore: "The email to {address} on {day} failed, and BillCycle stopped trying.",

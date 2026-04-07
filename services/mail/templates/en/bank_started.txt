@@ -1,0 +1,20 @@
+{{define "subject"}}Payment received: pending until your bank clears it{{end}}
+{{define "content"}}Payment on its way.
+
+{{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}
+
+Your bank payment for {{if .Params.several}}invoices{{else}}invoice{{end}} {{range $i, $n := .Params.numbers}}{{if $i}}, {{end}}{{$n}}{{end}} has started.
+
+{{.Params.amount}}
+
+Payment: {{.Params.payment}}
+Started: {{.Params.started}}
+From: {{.Params.method}}
+{{if .Params.several}}Invoices{{else}}Invoice{{end}}: {{.Params.invoice}}
+Should clear by: {{.Params.clears}}
+
+A bank payment takes about four business days. This one should clear by {{.Params.clears_long}}. Until then your {{if .Params.several}}invoices show{{else}}invoice shows{{end}} it as clearing, and nothing more is due. The receipt comes when it clears; if the bank turns it down, we email you.
+
+Thank you,
+{{or .Business.Name "BillCycle"}}{{end}}
+{{define "why"}}You get this because you are a billing contact for {{.Params.customer}}, and a bank payment for it was started at {{.Host}}.{{end}}

@@ -160,9 +160,30 @@ func TestABankPaymentStarts(t *testing.T) {
 			if got := detailsOf(t, trail[0]); !reflect.DeepEqual(got, want) {
 				t.Errorf("the trail says\n%v\nwant\n%v", got, want)
 			}
-			if len(w.trailOf(t, payments.ActionPaidOnline)) != 0 || len(w.outbox(t)) != 0 {
-				t.Errorf("paid online %d times, with %d emails", len(w.trailOf(t, payments.ActionPaidOnline)),
-					len(w.outbox(t)))
+			if len(w.trailOf(t, payments.ActionPaidOnline)) != 0 {
+				t.Errorf("paid online %d times", len(w.trailOf(t, payments.ActionPaidOnline)))
+			}
+			// Each address the invoices go to is told it started, and when it
+			// should clear; its receipt waits for that.
+			mails := w.outbox(t)
+			if len(mails) != len(harbor.SendTo) {
+				t.Fatalf("%d emails, want one for each of %q", len(mails), harbor.SendTo)
+			}
+			for i, m := range mails {
+				if m.Template != "bank_started" || m.ToAddress != harbor.SendTo[i] || m.CustomerID == nil ||
+					*m.CustomerID != harbor.ID || m.DocumentKind != models.LinkReceipt || m.DocumentID == nil ||
+					*m.DocumentID != p.ID || m.AttachPDF {
+					t.Errorf("email %d is %+v", i, m.Email)
+				}
+				want := map[string]any{
+					"customer": "Harbor Pine Dental", "first": "", "payment": "PAY-2026-0001", "amount": "$4,294.80",
+					"started": "Dec 8, 2026", "clears": "Dec 14, 2026", "clears_long": "Monday, December 14",
+					"method": "TEST BANK ••6789", "numbers": []any{"INV-2026-0406", "INV-2026-0435"}, "several": true,
+					"invoice": "INV-2026-0406, INV-2026-0435",
+				}
+				if !reflect.DeepEqual(m.Params, want) {
+					t.Errorf("email %d says\n%v\nwant\n%v", i, m.Params, want)
+				}
 			}
 
 			// Asked again, the page is answered the payment the try is.
@@ -173,9 +194,10 @@ func TestABankPaymentStarts(t *testing.T) {
 			if err != nil || again.Payment == nil || again.Payment.Payment.ID != p.ID || len(again.Payment.Paid) != 2 {
 				t.Fatalf("asked again: %+v, %v", again, err)
 			}
-			if made := w.made(t); len(made) != 1 || len(w.trailOf(t, payments.ActionBankStarted)) != 1 {
-				t.Errorf("made %d payments, the trail says it started %d times", len(made),
-					len(w.trailOf(t, payments.ActionBankStarted)))
+			if made := w.made(t); len(made) != 1 || len(w.trailOf(t, payments.ActionBankStarted)) != 1 ||
+				len(w.outbox(t)) != len(mails) {
+				t.Errorf("made %d payments, the trail says it started %d times, with %d emails", len(made),
+					len(w.trailOf(t, payments.ActionBankStarted)), len(w.outbox(t)))
 			}
 		})
 	}
@@ -388,8 +410,8 @@ func TestWhenABankPaymentShouldClear(t *testing.T) {
 
 // Each statement a bank payment's start sends, failed in turn, is an error
 // that says what was being done, never the client's fault, and starts
-// nothing: no payment, number, share, clearing or trail is made, and the try
-// is left as it was, to be landed again.
+// nothing: no payment, number, share, clearing, trail or email is made, and
+// the try is left as it was, to be landed again.
 func TestEveryStatementABankPaymentsStartSendsThatFails(t *testing.T) {
 	for _, tt := range []struct {
 		name  string
@@ -402,6 +424,9 @@ func TestEveryStatementABankPaymentsStartSendsThatFails(t *testing.T) {
 		{"what is clearing", testsupport.Fault{Op: testsupport.Update, Table: "invoices"},
 			"hold what is clearing on INV-2026-0406"},
 		{"the trail", testsupport.Fault{Op: testsupport.Create, Table: "activity"}, "record payments.bank_started"},
+		{"the invoices' titles", testsupport.Fault{Op: testsupport.Query, Table: "invoice_lines"},
+			"find what the invoices were for"},
+		{"the email", testsupport.Fault{Op: testsupport.Create, Table: "emails"}, "queue the bank_started email"},
 		{"what came of the try", testsupport.Fault{Op: testsupport.Update, Table: "payment_tries"},
 			"keep what came of try"},
 		{"reading back the payment", testsupport.Fault{Op: testsupport.Query, Table: "payments"},
@@ -410,6 +435,10 @@ func TestEveryStatementABankPaymentsStartSendsThatFails(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			w := newWorld(t)
 			harbor, sooner, _ := harborOwes(t, w)
+			// Untitled, the invoice is named by its first line, which is read.
+			if err := w.db.Model(&sooner).Update("title", "").Error; err != nil {
+				t.Fatal(err)
+			}
 			prov := stand()
 			svc := paying(t, w, prov)
 			try, res := w.byBank(t, prov, harbor, 233730, sooner)

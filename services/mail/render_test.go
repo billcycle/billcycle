@@ -47,6 +47,12 @@ var samples = map[string]map[string]any{
 	TemplatePortalInvite: {"customer": "Harbor & Pine Dental", "first": "Dana", "days": 7, "by": "Sam Ortiz",
 		"link": "https://billing.fjord.example/sign-in/link#bG9uZy1yYW5kb20tdG9rZW4"},
 	TemplateReceipt: receiptSample(),
+	TemplateBankStarted: {
+		"customer": "Bluebird Bakery", "first": "Rosa", "payment": "PAY-2026-0416", "amount": "$1,250.00",
+		"started": "Dec 4, 2026", "clears": "Dec 10, 2026", "clears_long": "Thursday, December 10",
+		"method": "Ledyard Bank ••3307", "numbers": []string{"INV-2026-0441"}, "several": false,
+		"invoice": "INV-2026-0441 · Bread and pastry, December",
+	},
 }
 
 // receiptSample is a receipt email's parameters: Harbor & Pine's check for
@@ -327,6 +333,50 @@ func TestTheReceipt(t *testing.T) {
 	}
 	if !strings.Contains(several.HTML, ">Invoices</td>") {
 		t.Fatalf("the HTML of several is %q", several.HTML)
+	}
+}
+
+// A bank payment's start says it is on its way: the invoices it is for, what
+// it came to and the facts of it, and the day it should clear by, in the
+// drawing's words; a payment shared between invoices names each. It opens
+// nothing: its receipt follows once it clears.
+func TestABankPaymentStarted(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	got, err := r.Render("en", TemplateBankStarted, samples[TemplateBankStarted])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Subject != "Payment received: pending until your bank clears it" {
+		t.Fatalf("subject %q", got.Subject)
+	}
+	for _, want := range []string{"Payment on its way.", "Hi Rosa,",
+		"Your bank payment for invoice INV-2026-0441 has started.", "$1,250.00", "Payment: PAY-2026-0416",
+		"Started: Dec 4, 2026", "From: Ledyard Bank ••3307", "Invoice: INV-2026-0441 · Bread and pastry, December",
+		"Should clear by: Dec 10, 2026",
+		"A bank payment takes about four business days. This one should clear by Thursday, December 10. Until then " +
+			"your invoice shows it as clearing, and nothing more is due. The receipt comes when it clears; if the " +
+			"bank turns it down, we email you.",
+		"You get this because you are a billing contact for Bluebird Bakery, and a bank payment for it was started " +
+			"at billing.fjord.example."} {
+		if !strings.Contains(got.Text, want) || !strings.Contains(got.HTML, strings.SplitN(want, ": ", 2)[0]) {
+			t.Fatalf("%q is not in %q", want, got.Text)
+		}
+	}
+	if !strings.Contains(got.HTML, ">Should clear by</td>") || strings.Contains(got.HTML, "<a ") {
+		t.Fatalf("the HTML is %q", got.HTML)
+	}
+	params := maps.Clone(samples[TemplateBankStarted])
+	params["first"], params["several"] = "", true
+	params["numbers"], params["invoice"] = []any{"INV-2026-0441", "INV-2026-0442"}, "INV-2026-0441, INV-2026-0442"
+	several, err := r.Render("en", TemplateBankStarted, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Hello,", "Your bank payment for invoices INV-2026-0441, INV-2026-0442 has started.",
+		"Invoices: INV-2026-0441, INV-2026-0442", "Until then your invoices show it as clearing"} {
+		if !strings.Contains(several.Text, want) {
+			t.Fatalf("%q is not in %q", want, several.Text)
+		}
 	}
 }
 

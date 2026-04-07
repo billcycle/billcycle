@@ -98,12 +98,21 @@ const (
 	// numbers of those it paid), left (what was left to pay of them once it
 	// had) and link (not kept).
 	TemplateReceipt = "receipt"
+	// TemplateBankStarted says a bank payment has started, which pays
+	// nothing until the bank confirms it, sent to the customer when it
+	// starts; its receipt follows once it clears. Params customer, first,
+	// payment (its number), amount (what it brings in all), started (the day
+	// it started) and clears (the day it should clear by), each as the
+	// business writes a day, clears_long (as a letter writes it), method
+	// (the bank account it comes from, as the receipt names it), and
+	// numbers, several and invoice, as the receipt's.
+	TemplateBankStarted = "bank_started"
 )
 
 // templates are every template, for the renderer to parse at startup.
 var templates = []string{
 	TemplateTest, TemplatePasswordReset, TemplateInvoice, TemplateReminder, TemplateOverdue, TemplateSignInLink,
-	TemplatePortalInvite, TemplateReceipt,
+	TemplatePortalInvite, TemplateReceipt, TemplateBankStarted,
 }
 
 // secretParams are each template's params that open something, which are

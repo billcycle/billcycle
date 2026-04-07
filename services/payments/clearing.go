@@ -16,12 +16,15 @@ package payments
 import (
 	"context"
 	"fmt"
+	"net/mail"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
+	mailer "github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/payments/provider"
 	"github.com/billcycle/billcycle/utils"
 )
@@ -52,8 +55,10 @@ func ClearsOn(p models.Payment) string {
 // the bank confirms the money, and dated the day it started, with what it
 // brings to each invoice the try was for held there as clearing (hold), so
 // that the invoice is not asked for it again, nor paid by money the bank may
-// yet return. The trail says it started, and the day it should clear; the
-// try keeps the payment it is, and stays processing until the bank answers.
+// yet return. The trail says it started, and the day it should clear, and so
+// does an email to every address the customer's invoices go to (mailStarted);
+// the try keeps the payment it is, and stays processing until the bank
+// answers.
 //
 // Each invoice takes what the try was for of it, up to what can be paid of it
 // now, and what none takes stays on the payment, unapplied, and is logged, as
@@ -75,6 +80,11 @@ func (s *Service) begin(ctx context.Context, tx *gorm.DB, by audit.Actor, try *m
 		Actor: by, Action: ActionBankStarted, About: audit.Payment(m.p.ID, m.c.ID), Details: details,
 	}); err != nil {
 		return nil, err
+	}
+	if len(m.invs) > 0 {
+		if err := s.mailStarted(ctx, tx, m.p, m.c, m.invs); err != nil {
+			return nil, err
+		}
 	}
 	try.Status, try.PaymentID = models.TryProcessing, &m.p.ID
 	if err := keep(ctx, tx, *try); err != nil {
@@ -105,4 +115,39 @@ func hold(ctx context.Context, tx *gorm.DB, p models.Payment, invs []models.Invo
 		out = append(out, map[string]any{"number": *inv.Number, "amount": share.Amount})
 	}
 	return out, nil
+}
+
+// mailStarted queues the email that says bank payment p has started, through
+// tx, to each address customer c's invoices go to: what it brings to invs,
+// the invoices it is towards, and the day it should clear by. It opens
+// nothing, as there is nothing yet to open: the receipt follows once the
+// payment clears. Each address is sent it once, and it is filed with the
+// payment's receipt, which its page lists the emails of.
+func (s *Service) mailStarted(ctx context.Context, tx *gorm.DB, p models.Payment, c models.Customer,
+	invs []models.Invoice,
+) error {
+	numbers, invoice, err := naming(ctx, tx, invs)
+	if err != nil {
+		return err
+	}
+	format := s.settings.Current().General.DateFormat
+	clears := ClearsOn(p)
+	for _, address := range c.SendTo {
+		if err := s.receipts.Outbox.Queue(ctx, tx, mailer.Message{
+			Template: mailer.TemplateBankStarted, Language: c.Language,
+			To: mail.Address{Name: c.NameAt(address), Address: address}, CustomerID: &c.ID,
+			Params: map[string]any{
+				"customer": c.Name, "first": utils.FirstName(c.Contact), "payment": p.Number,
+				"amount": utils.Money(p.Gross(), p.Currency), "started": utils.WriteDay(format, p.ReceivedOn),
+				"clears": utils.WriteDay(format, clears), "clears_long": utils.LongDay(clears),
+				"method": s.receipts.Documents.Method(c.Language, p), "numbers": numbers, "several": len(numbers) > 1,
+				"invoice": invoice,
+			},
+			Document:  &mailer.Document{Kind: models.LinkReceipt, ID: p.ID},
+			DedupeKey: fmt.Sprintf("bank_started:%d:%s", p.ID, strings.ToLower(address)),
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }

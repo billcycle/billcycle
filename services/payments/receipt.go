@@ -147,22 +147,13 @@ func noLink() error {
 func (s *Service) mailReceipt(ctx context.Context, tx *gorm.DB, p models.Payment, c models.Customer,
 	invs []models.Invoice, shares []Apply,
 ) error {
-	paid := make([]Paid, len(invs))
-	numbers := make([]string, len(invs))
 	var left int64
 	for i, inv := range invs {
-		paid[i], numbers[i] = Paid{Invoice: inv, Amount: shares[i].Amount}, numberOf(inv)
 		left += inv.Balance() - shares[i].Amount
 	}
-	titles, err := titlesOf(ctx, tx, paid)
+	numbers, invoice, err := naming(ctx, tx, invs)
 	if err != nil {
 		return err
-	}
-	// One invoice is named with what it was for, as the drawing's email
-	// names it; several by their numbers.
-	invoice := strings.Join(numbers, ", ")
-	if title := titles[invs[0].ID]; len(invs) == 1 && title != "" {
-		invoice += " · " + title
 	}
 	v := s.settings.Current()
 	for _, address := range c.SendTo {
@@ -253,6 +244,26 @@ func paidUpTo(ctx context.Context, tx *gorm.DB, p models.Payment, ids []uint64) 
 		out[x.InvoiceID] = x.Paid
 	}
 	return out, nil
+}
+
+// naming is how an email about a payment names invs, the invoices it went
+// to, read through tx: their numbers, and in one line, one invoice with what
+// it was for, as the drawing's email names it, or several by their numbers.
+func naming(ctx context.Context, tx *gorm.DB, invs []models.Invoice) (numbers []string, line string, err error) {
+	numbers = make([]string, len(invs))
+	paid := make([]Paid, len(invs))
+	for i, inv := range invs {
+		numbers[i], paid[i] = numberOf(inv), Paid{Invoice: inv}
+	}
+	titles, err := titlesOf(ctx, tx, paid)
+	if err != nil {
+		return nil, "", err
+	}
+	line = strings.Join(numbers, ", ")
+	if title := titles[invs[0].ID]; len(invs) == 1 && title != "" {
+		line += " · " + title
+	}
+	return numbers, line, nil
 }
 
 // titlesOf is what each invoice paid was for, by invoice, as a statement says
