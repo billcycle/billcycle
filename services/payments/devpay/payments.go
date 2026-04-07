@@ -32,6 +32,9 @@ type intent struct {
 	currency   string
 	customer   string
 	card       card
+	// bank is the bank account a payment by bank is paid from, and nil for a
+	// payment by card.
+	bank *bank
 	// cardID is the card it is paid with: the saved card it was asked for
 	// with, or, for a card the form gave, the one saved for later payments
 	// once it goes through, when the request asked for that.
@@ -52,10 +55,14 @@ func (in *intent) view() provider.Result {
 		Customer:       in.customer,
 		Reference:      in.reference,
 		PaymentMethod:  in.cardID,
-		Card:           in.card.shown(),
 		ChargeID:       in.charge,
 		FailureCode:    in.failureCode,
 		FailureMessage: in.failureMessage,
+	}
+	if in.bank != nil {
+		out.Bank = in.bank.shown()
+	} else {
+		out.Card = in.card.shown()
 	}
 	if in.status == provider.RequiresAction {
 		out.ClientSecret = in.secret
@@ -89,8 +96,10 @@ func (ch *charge) view() provider.Charge {
 
 // Pay takes a payment with a card BillCycle's card form gave, or a saved
 // one, and answers at once: it went through, the bank wants it approved
-// (Authenticate), or it was declined. A request sent again with the same
-// reference is the same payment, as Stripe's idempotency key makes it.
+// (Authenticate), or it was declined. A payment from a bank account the bank
+// form gave is answered processing, and waits for the development dashboard
+// to clear it or have it returned (Simulate). A request sent again with the
+// same reference is the same payment, as Stripe's idempotency key makes it.
 func (p *Provider) Pay(ctx context.Context, req provider.Request) (provider.Result, error) {
 	if err := p.reachable(); err != nil {
 		return provider.Result{}, err
@@ -114,7 +123,14 @@ func (p *Provider) Pay(ctx context.Context, req provider.Request) (provider.Resu
 	}
 	in.secret = in.id + "_secret_" + randomHex(12)
 
-	if req.ConfirmationToken != "" {
+	switch {
+	case req.Method == provider.MethodBankAccount:
+		b, err := readBankToken(req.ConfirmationToken)
+		if err != nil {
+			return provider.Result{}, err
+		}
+		in.bank, in.status = &b, provider.Processing
+	case req.ConfirmationToken != "":
 		c, err := readToken(req.ConfirmationToken, now)
 		if err != nil {
 			return provider.Result{}, err
@@ -130,7 +146,7 @@ func (p *Provider) Pay(ctx context.Context, req provider.Request) (provider.Resu
 		default:
 			p.succeed(in)
 		}
-	} else {
+	default:
 		c, err := p.savedCard(req.PaymentMethod, req.Customer)
 		if err != nil {
 			return provider.Result{}, err
@@ -186,6 +202,10 @@ func checkRequest(req provider.Request) error {
 		return fmt.Errorf("%w: a card is saved to a customer", errInvalid)
 	case req.PaymentMethod != "" && req.Customer == "":
 		return fmt.Errorf("%w: a saved card is charged to its customer", errInvalid)
+	case req.Method != "" && req.Method != provider.MethodCard && req.Method != provider.MethodBankAccount:
+		return fmt.Errorf("%w: %q is no way to pay", errInvalid, req.Method)
+	case req.Method == provider.MethodBankAccount && (req.ConfirmationToken == "" || req.SaveCard):
+		return fmt.Errorf("%w: a bank account is paid with one the form just gave, and not saved", errInvalid)
 	}
 	if req.Customer != "" {
 		return knownCustomer(req.Customer)
@@ -399,21 +419,27 @@ func (p *Provider) Charge(_ context.Context, id string) (provider.Charge, error)
 }
 
 // The simulations: what would be done in Stripe's dashboard, by support or by
-// a card holder's bank.
+// a card holder's bank, and what a bank does with a payment from an account
+// days after it was made: SimulateClear has it go through or come back, as
+// its account does (bankBehaviour), and SimulateReturn has it come back
+// whatever the account, for want of money.
 const (
 	SimulateRefund  = "refund"
 	SimulateDispute = "dispute"
+	SimulateClear   = "clear"
+	SimulateReturn  = "return"
 )
 
 // Simulation is a refund or a chargeback made at the provider rather than
-// through BillCycle.
+// through BillCycle, or a bank payment's bank answering.
 //
 // The provider may not remember the payment, if the server has restarted
 // since it was made, so the caller passes what BillCycle stored: the payment,
 // its charge, its customer and its currency. A charge it does not remember is
 // recorded from them, as of Amount.
 type Simulation struct {
-	// Kind is SimulateRefund or SimulateDispute.
+	// Kind is SimulateRefund, SimulateDispute, SimulateClear or
+	// SimulateReturn.
 	Kind string
 	// PaymentID and ChargeID are the provider's; either finds a charge it
 	// remembers.
@@ -423,7 +449,8 @@ type Simulation struct {
 	Currency  string
 	// Amount is what a refund gives back, 0 for all that is left; for a
 	// charge the provider does not remember, it is what the charge is taken
-	// to have been, so pass what is left of the payment.
+	// to have been, so pass what is left of the payment. For a bank payment
+	// it does not remember, it is what the payment was.
 	Amount int64
 }
 
@@ -434,11 +461,14 @@ type Simulation struct {
 // has it stored and the caller can have it worked at once; it is never called
 // inside a transaction, where that wait could be for the transaction itself.
 func (p *Provider) Simulate(ctx context.Context, s Simulation) error {
-	if s.Kind != SimulateRefund && s.Kind != SimulateDispute {
-		return apierr.Validation("kind must be %q or %q.", SimulateRefund, SimulateDispute)
-	}
-	if s.Amount < 0 {
+	switch {
+	case s.Kind != SimulateRefund && s.Kind != SimulateDispute && s.Kind != SimulateClear && s.Kind != SimulateReturn:
+		return apierr.Validation("kind must be %q, %q, %q or %q.", SimulateRefund, SimulateDispute, SimulateClear,
+			SimulateReturn)
+	case s.Amount < 0:
 		return apierr.Validation("amount must not be below zero.")
+	case s.Kind == SimulateClear || s.Kind == SimulateReturn:
+		return p.settleBank(ctx, s)
 	}
 	p.mu.Lock()
 	ch := p.simulatedCharge(s)
@@ -500,15 +530,16 @@ func (p *Provider) simulatedCharge(s Simulation) *charge {
 	return ch
 }
 
-// paymentEventType is Stripe's event for a payment's new state. A card is
-// never left processing here, so neither is a payment, and Stripe's event
-// for that is not one this provider sends.
+// paymentEventType is Stripe's event for a payment's new state. Only a
+// payment from a bank account is left processing here, as a card never is.
 func paymentEventType(status provider.Status) string {
 	switch status {
 	case provider.Succeeded:
 		return "payment_intent.succeeded"
 	case provider.RequiresAction:
 		return "payment_intent.requires_action"
+	case provider.Processing:
+		return "payment_intent.processing"
 	case provider.Canceled:
 		return "payment_intent.canceled"
 	}
