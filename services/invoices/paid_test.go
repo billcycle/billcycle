@@ -20,6 +20,7 @@ import (
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/testsupport"
@@ -392,5 +393,93 @@ func TestAStatementWithRefunds(t *testing.T) {
 	}
 	if len(st.Open) != 3 || st.Open[0].Owed != 1000 || st.Open[1].Owed != 2500 || st.Open[2].Owed != todays.Total {
 		t.Errorf("open %+v", st.Open)
+	}
+}
+
+// byBank writes a bank payment from c, numbered pay, of amount towards the
+// invoice numbered number, started on day and standing at status, with the
+// trail's entry of its start: one still clearing holds its amount on the
+// invoice, as its start does, and one the bank returned holds nothing.
+func (w *world) byBank(t *testing.T, c *models.Customer, number, pay, day, status string, amount int64) models.Payment {
+	t.Helper()
+	var inv models.Invoice
+	if err := w.db.Where("number = ?", number).Take(&inv).Error; err != nil {
+		t.Fatal(err)
+	}
+	p := models.Payment{
+		Number: pay, CustomerID: c.ID, Status: status, Method: models.MethodBankAccount, Amount: amount,
+		Currency: "USD", ReceivedOn: day, Provider: "dev", ProviderPayment: "pi_dev_" + pay, BankName: "TEST BANK",
+		Last4: "6789", CreatedAt: w.clock, UpdatedAt: w.clock,
+	}
+	if err := w.db.Create(&p).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := w.db.Create(&models.PaymentAllocation{PaymentID: p.ID, InvoiceID: inv.ID, Amount: amount}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if status == models.PaymentPending {
+		if err := w.db.Model(&inv).Update("amount_clearing", inv.AmountClearing+amount).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := audit.Record(t.Context(), w.db, w.clock, audit.Event{
+		Actor: audit.Contact(*c), Action: payments.ActionBankStarted, About: audit.Payment(p.ID, c.ID),
+		Details: map[string]any{"number": pay},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// A bank payment still clearing, or one the bank returned, has paid nothing:
+// what the customer owes, and the history of their balance, leave both out.
+// The invoice's page lists both, each with where it stands, and its history
+// says each started; and the invoice cannot be voided while one is clearing,
+// as the bank may yet pay it.
+func TestASentInvoiceWhileABankPaymentClears(t *testing.T) {
+	w := newWorld(t)
+	d, number := w.sentToKestrel(t)
+	kestrel := w.customerOf(t, d)
+	total := d.Invoice.Total
+	w.byBank(t, kestrel, number, "PAY-2026-0901", "2026-12-01", models.PaymentFailed, 1000)
+	w.byBank(t, kestrel, number, "PAY-2026-0902", "2026-12-02", models.PaymentPending, 2000)
+
+	s, err := w.svc.Sent(t.Context(), number)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inv := s.Invoice
+	if inv.Status != models.InvoiceDue || inv.AmountPaid != 0 || inv.AmountClearing != 2000 || inv.Balance() != total ||
+		inv.Payable() != total-2000 {
+		t.Errorf("the invoice is %s, paid %d, clearing %d", inv.Status, inv.AmountPaid, inv.AmountClearing)
+	}
+	if len(s.Payments) != 2 || s.Payments[0].Payment.Status != models.PaymentFailed ||
+		s.Payments[1].Payment.Status != models.PaymentPending || s.Payments[1].Amount != 2000 {
+		t.Errorf("payments = %+v", s.Payments)
+	}
+	if len(s.History) < 2 || s.History[0].Action != payments.ActionBankStarted ||
+		s.History[1].Action != payments.ActionBankStarted {
+		t.Errorf("history = %+v, want both starts first", s.History)
+	}
+
+	a, err := w.svc.Account(t.Context(), *kestrel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []invoices.Owed{{Currency: "USD", Total: total}}; !reflect.DeepEqual(a.Owed, want) {
+		t.Errorf("owed %+v, want %+v", a.Owed, want)
+	}
+	if steps := a.History.Steps; len(steps) != 1 || steps[0].Balance != total {
+		t.Errorf("history %+v, want the invoice alone", steps)
+	}
+
+	before := w.snapshot(t)
+	_, err = w.svc.Void(t.Context(), sam, number, "Billed twice.", number)
+	if e, _ := refusal(t, err); e.Code != apierr.CodeConflict || e.Message != "A bank payment of $20.00 towards "+
+		number+" is still clearing, so it cannot be voided until the bank answers." {
+		t.Errorf("voiding it = %v", err)
+	}
+	if after := w.snapshot(t); after != before {
+		t.Errorf("the refusal changed what was there:\nbefore %s\nafter  %s", before, after)
 	}
 }

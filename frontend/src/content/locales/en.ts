@@ -1264,12 +1264,15 @@ export const en = {
         viewed: "{who} viewed the portal as the customer",
       },
       // A payment, by its number, what it came to and how it came: "Sam Ortiz recorded payment PAY-2026-0414,
-      // $1,156.25 by Check 3134", or "Dana Whitlock made payment PAY-2026-0415 online, $950.00 by Visa ••4242"; money
-      // given back from one: "Sam Ortiz refunded $50.00 of payment PAY-2026-0414", or "Stripe refunded …" for money
-      // given back in Stripe's own dashboard; and one the card holder's bank disputed, which the provider told of.
+      // $1,156.25 by Check 3134", or "Dana Whitlock made payment PAY-2026-0415 online, $950.00 by Visa ••4242"; a bank
+      // payment started, which pays nothing until it clears: "Dana Whitlock started bank payment PAY-2026-0416,
+      // $950.00 by Ledyard Bank ••3307"; money given back from one: "Sam Ortiz refunded $50.00 of payment
+      // PAY-2026-0414", or "Stripe refunded …" for money given back in Stripe's own dashboard; and one the card holder's
+      // bank disputed, which the provider told of.
       payments: {
         recorded: "{who} recorded payment {number}, {amount} by {how}",
         paid_online: "{who} made payment {number} online, {amount} by {how}",
+        bank_started: "{who} started bank payment {number}, {amount} by {how}",
         refunded: "{who} refunded {amount} of payment {number}",
         disputed: "{who} said the card holder's bank disputed payment {number}, {amount} by {how}",
       },
@@ -1855,8 +1858,11 @@ export const en = {
         "Reminder sent by {who}: {n} days overdue | Reminder sent by {who}: 1 day overdue | Reminder sent by {who}: {n} days overdue",
       // Whom it went to, by the first address: "billing@kestrel.example and 1 other".
       toMore: "{first} and {n} others | {first} and {n} other | {first} and {n} others",
-      // A payment towards it, by what went to it and how it came: "Paid $950.00 by Check 3134".
+      // A payment towards it, by what went to it and how it came: "Paid $950.00 by Check 3134"; and a bank payment
+      // towards it that has started, which pays nothing until it clears: "Payment started $950.00 by Ledyard Bank
+      // ••3307".
       payment: "Paid {amount} by {how}",
+      bankStarted: "Payment started {amount} by {how}",
       // Money given back from a payment, by what came off it: "Refunded $50.00 of PAY-2026-0414".
       refund: "Refunded {amount} of {payment}",
     },
@@ -2006,6 +2012,8 @@ export const en = {
       unionpay: "UnionPay",
     },
     cardEnding: "{name} ••{last4}",
+    // A bank account paid online from, by its bank and its last four digits: "Ledyard Bank ••3307".
+    bankEnding: "{name} ••{last4}",
     // Where a receipt goes, by the first address and how many more: "office@harborpine.example and 2 others".
     toWhom: "{first} | {first} and {n} other | {first} and {n} others",
     // One payment, on its own page.
@@ -3264,11 +3272,13 @@ export const en = {
         not_sent: "could not send an invoice for {customer} as scheduled",
         reminded: "reminded {customer} to pay invoice {number}",
       },
-      // A payment, by its number and whom it came from, as they are now; one paid online is the customer's own doing.
+      // A payment, by its number and whom it came from, as they are now; one paid online, or a bank payment started,
+      // is the customer's own doing.
       payments: {
         recorded: "recorded payment {number} from {customer}",
         refunded: "refunded payment {number} to {customer}",
         paid_online: "made payment {number} online for {customer}",
+        bank_started: "started bank payment {number} for {customer}",
         disputed: "said payment {number} from {customer} was disputed",
       },
       // A product is named as it is now, and called a product where its name alone could read as something else:

@@ -363,6 +363,9 @@ func (s *Service) applyPayment(ctx context.Context, tx *gorm.DB, e *models.Payme
 	if res.Card != nil {
 		e.CardBrand, e.Last4 = utils.Truncate(res.Card.Brand, 32), utils.Truncate(res.Card.Last4, 4)
 	}
+	if res.Bank != nil {
+		e.BankName, e.Last4 = utils.Truncate(res.Bank.Name, 100), utils.Truncate(res.Bank.Last4, 4)
+	}
 	return models.EventProcessed, s.about(ctx, tx, e)
 }
 

@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -54,7 +55,8 @@ type OnlineChoice struct {
 
 // Outcome is what came of a try at paying online: the try as it stands, and
 // the payment it became, which is nil while the provider is still working on
-// it (models.TryProcessing).
+// a card's (models.TryProcessing). A bank payment's is pending from the moment
+// it starts until the bank confirms it, while its try stays processing.
 type Outcome struct {
 	Try     models.PaymentTry
 	Payment *Found
@@ -273,6 +275,17 @@ func (s *Service) landIn(ctx context.Context, tx *gorm.DB, by audit.Actor, try m
 		}
 		return &Outcome{Try: try, Payment: f}, nil, nil
 	case provider.Processing:
+		// A bank payment is under way once the provider has asked the bank
+		// for it, and takes days to clear: it is a payment from then on,
+		// pending until the bank confirms it (begin). A card the provider is
+		// still working on is nothing yet.
+		if try.Method == models.MethodBankAccount {
+			f, err := s.begin(ctx, tx, by, &try, res)
+			if err != nil {
+				return nil, nil, err
+			}
+			return &Outcome{Try: try, Payment: f}, nil, nil
+		}
 		try.Status = models.TryProcessing
 		out = &Outcome{Try: try}
 	case provider.RequiresAction:
@@ -344,87 +357,133 @@ func declined(try models.PaymentTry) error {
 // receipt emailed to every address the customer's invoices go to, and the
 // try marked as having become it.
 //
-// What the payment is, and what it carried as a fee, is the try's, which the
-// server worked out, and never what the provider says it took; a difference
-// is logged loudly, as it can only be a mistake. Each invoice is paid what
-// the try was for of it, up to what it still owes now: one paid some other
-// way since the customer chose it, or voided, takes less or nothing, and
-// what no invoice takes stays on the payment, unapplied, and is logged, for
-// staff to give back until account credit can hold it.
+// Each invoice is paid what the try was for of it, up to what can still be
+// paid of it now (lockedFor): one paid some other way since the customer
+// chose it, or voided, takes less or nothing, and what no invoice takes
+// stays on the payment, unapplied, and is logged (made, detailsOf).
 func (s *Service) collect(ctx context.Context, tx *gorm.DB, by audit.Actor, try *models.PaymentTry,
 	res provider.Result,
 ) (*Found, error) {
+	m, err := s.made(ctx, tx, try, res, models.PaymentSucceeded)
+	if err != nil {
+		return nil, err
+	}
+	paid, err := pay(ctx, tx, m.p, m.invs, m.shares, m.now)
+	if err != nil {
+		return nil, err
+	}
+	details := s.detailsOf(m, paid)
+	details["fee"], details["card"] = m.p.Fee, m.p.CardBrand
+	if err := audit.Record(ctx, tx, m.now, audit.Event{
+		Actor: by, Action: ActionPaidOnline, About: audit.Payment(m.p.ID, m.c.ID), Details: details,
+	}); err != nil {
+		return nil, err
+	}
+	if len(m.invs) > 0 {
+		if err := s.mailReceipt(ctx, tx, m.p, m.c, m.invs, m.shares); err != nil {
+			return nil, err
+		}
+	}
+	try.Status, try.PaymentID = models.TrySucceeded, &m.p.ID
+	if err := keep(ctx, tx, *try); err != nil {
+		return nil, err
+	}
+	return s.readBack(ctx, tx, m.p.ID)
+}
+
+// making is a payment online as it is made of a try (made): whose it is, the
+// payment as written, the invoices it goes to, locked, with what each takes,
+// and when it was made.
+type making struct {
+	c      models.Customer
+	p      models.Payment
+	invs   []models.Invoice
+	shares []Apply
+	now    time.Time
+}
+
+// made writes the payment of try with status, through tx, as the provider
+// took it or started taking it: its number, the day, and what it was paid
+// with, as the provider names it; and finds the invoices it goes to, locked,
+// with what each takes (lockedFor), which its caller writes.
+//
+// What the payment is, and what it carried as a fee, is the try's, which the
+// server worked out, and never what the provider says it took; a difference
+// is logged loudly, as it can only be a mistake.
+func (s *Service) made(ctx context.Context, tx *gorm.DB, try *models.PaymentTry, res provider.Result,
+	status string,
+) (making, error) {
+	var m making
 	if res.Amount != try.Gross() || !strings.EqualFold(res.Currency, try.Currency) {
 		s.log.Error("payment provider took another amount than was asked", "try", try.ID,
 			"asked", try.Gross(), "currency", try.Currency, "took", res.Amount, "took_currency", res.Currency)
 	}
-	var c models.Customer
-	if err := tx.WithContext(ctx).Take(&c, try.CustomerID).Error; err != nil {
-		return nil, fmt.Errorf("find the customer of try %d: %w", try.ID, err)
+	if err := tx.WithContext(ctx).Take(&m.c, try.CustomerID).Error; err != nil {
+		return m, fmt.Errorf("find the customer of try %d: %w", try.ID, err)
 	}
-	invs, shares, err := lockedFor(ctx, tx, *try)
-	if err != nil {
-		return nil, err
+	var err error
+	if m.invs, m.shares, err = lockedFor(ctx, tx, *try); err != nil {
+		return m, err
 	}
 	n, err := s.counters.Issue(ctx, tx, models.CounterPayment)
 	if err != nil {
-		return nil, err
+		return m, err
 	}
-	now := s.now()
-	p := models.Payment{
-		Number: n.Text, CustomerID: c.ID, Status: models.PaymentSucceeded, Method: try.Method, Amount: try.Amount,
+	m.now = s.now()
+	m.p = models.Payment{
+		Number: n.Text, CustomerID: m.c.ID, Status: status, Method: try.Method, Amount: try.Amount,
 		Fee: try.Fee, FeeRate: try.FeeRate, FeeFixed: try.FeeFixed, Currency: try.Currency, ReceivedOn: s.Today(),
-		Provider: try.Provider, ProviderPayment: try.ProviderPayment, CreatedAt: now, UpdatedAt: now,
+		Provider: try.Provider, ProviderPayment: try.ProviderPayment, CreatedAt: m.now, UpdatedAt: m.now,
 	}
 	if res.Card != nil {
-		p.CardBrand, p.Last4 = utils.Truncate(res.Card.Brand, 32), utils.Truncate(res.Card.Last4, 4)
+		m.p.CardBrand, m.p.Last4 = utils.Truncate(res.Card.Brand, 32), utils.Truncate(res.Card.Last4, 4)
 	}
-	if err := tx.WithContext(ctx).Create(&p).Error; err != nil {
-		return nil, fmt.Errorf("record the payment: %w", err)
+	if res.Bank != nil {
+		m.p.BankName, m.p.Last4 = utils.Truncate(res.Bank.Name, 100), utils.Truncate(res.Bank.Last4, 4)
 	}
-	paid, err := pay(ctx, tx, p, invs, shares, now)
-	if err != nil {
-		return nil, err
+	if err := tx.WithContext(ctx).Create(&m.p).Error; err != nil {
+		return m, fmt.Errorf("record the payment: %w", err)
 	}
+	return m, nil
+}
+
+// detailsOf is what the trail says of the payment m made, given what it
+// says of each invoice: the payment, whose it is, its money and what it was
+// paid with, and what of it went to no invoice. Money that went to none is
+// logged loudly too: it stays on the payment, unapplied, for staff to give
+// back until account credit can hold it.
+func (s *Service) detailsOf(m making, invoices []map[string]any) map[string]any {
 	var applied int64
-	for _, a := range shares {
+	for _, a := range m.shares {
 		applied += a.Amount
 	}
-	details := map[string]any{
-		"number": p.Number, "customer": c.Name, "amount": p.Amount, "fee": p.Fee, "currency": p.Currency,
-		"method": p.Method, "card": p.CardBrand, "last4": p.Last4, "invoices": paid,
+	out := map[string]any{
+		"number": m.p.Number, "customer": m.c.Name, "amount": m.p.Amount, "currency": m.p.Currency,
+		"method": m.p.Method, "last4": m.p.Last4, "invoices": invoices,
 	}
-	if applied < p.Amount {
-		details["unapplied"] = p.Amount - applied
-		s.log.Error("money paid online went to no invoice", "payment", p.Number, "unapplied", p.Amount-applied,
-			"currency", p.Currency)
+	if applied < m.p.Amount {
+		out["unapplied"] = m.p.Amount - applied
+		s.log.Error("money paid online went to no invoice", "payment", m.p.Number, "unapplied", m.p.Amount-applied,
+			"currency", m.p.Currency)
 	}
-	if err := audit.Record(ctx, tx, now, audit.Event{
-		Actor: by, Action: ActionPaidOnline, About: audit.Payment(p.ID, c.ID), Details: details,
-	}); err != nil {
-		return nil, err
-	}
-	if len(invs) > 0 {
-		if err := s.mailReceipt(ctx, tx, p, c, invs, shares); err != nil {
-			return nil, err
-		}
-	}
-	try.Status, try.PaymentID = models.TrySucceeded, &p.ID
-	if err := keep(ctx, tx, *try); err != nil {
-		return nil, err
-	}
-	// Read back through the transaction, as Record does, for the answer to
-	// be what the payment's pages say.
+	return out
+}
+
+// readBack is the payment with id, read back through tx, as Record reads
+// one, for the answer to be what the payment's pages say.
+func (s *Service) readBack(ctx context.Context, tx *gorm.DB, id uint64) (*Found, error) {
 	var kept models.Payment
-	if err := tx.WithContext(ctx).Take(&kept, p.ID).Error; err != nil {
+	if err := tx.WithContext(ctx).Take(&kept, id).Error; err != nil {
 		return nil, fmt.Errorf("read back the payment: %w", err)
 	}
 	return s.with(ctx, tx, kept)
 }
 
-// lockedFor is the invoices try was for that still owe something, locked for
-// the rest of tx, in the order the try shared itself between them, with what
-// each takes: what the try was for of it, up to what it owes now.
+// lockedFor is the invoices try was for that can still be paid something,
+// locked for the rest of tx, in the order the try shared itself between them,
+// with what each takes: what the try was for of it, up to what can be paid of
+// it now (models.Invoice.Payable), which leaves out what a bank payment still
+// clearing brings it.
 func lockedFor(ctx context.Context, tx *gorm.DB, try models.PaymentTry) ([]models.Invoice, []Apply, error) {
 	var rows []models.PaymentTryInvoice
 	if err := tx.WithContext(ctx).Where("try_id = ?", try.ID).Order("id").Find(&rows).Error; err != nil {
@@ -451,7 +510,7 @@ func lockedFor(ctx context.Context, tx *gorm.DB, try models.PaymentTry) ([]model
 		if !ok || inv.Status != models.InvoiceDue {
 			continue
 		}
-		if share := min(r.Amount, inv.Balance()); share > 0 {
+		if share := min(r.Amount, inv.Payable()); share > 0 {
 			invs = append(invs, inv)
 			shares = append(shares, Apply{Number: numberOf(inv), Amount: share})
 		}

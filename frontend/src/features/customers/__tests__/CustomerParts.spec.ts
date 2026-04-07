@@ -615,6 +615,32 @@ describe("what happened with a customer", () => {
     expect(li.find("b").exists()).toBe(false);
   });
 
+  it("says a bank payment the customer started by its number, what it came to and its bank, in blue", () => {
+    const wrapper = mount(CustomerActivity, {
+      props: {
+        entries: [
+          entry(1, "payments.bank_started", {
+            actor_kind: "customer",
+            actor_name: "Dana Whitlock",
+            details: {
+              number: "PAY-2026-0416",
+              amount: 95000,
+              currency: "USD",
+              method: "bank_account",
+              bank: "Ledyard Bank",
+              last4: "3307",
+            },
+          }),
+        ],
+      },
+    });
+    const li = wrapper.get("li");
+    expect(li.text().replace(li.get(".when").text(), "").trim()).toBe(
+      "Dana Whitlock started bank payment PAY-2026-0416, $950.00 by Ledyard Bank ••3307",
+    );
+    expect(li.classes()).toEqual(["accent"]);
+  });
+
   it("says money given back from a payment by how much and the payment's number, in amber", () => {
     const wrapper = mount(CustomerActivity, {
       props: {

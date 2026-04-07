@@ -40,12 +40,14 @@ function amount(e: Entry): string {
   return typeof minor === "number" && /^[A-Z]{3}$/.test(currency) ? money(minor, currency, locale.value) : "";
 }
 
-// how is how a payment came, as a list names it: "Check 3134", or the card one paid online was paid with, "Visa ••4242".
+// how is how a payment came, as a list names it: "Check 3134", the card one paid online was paid with, "Visa ••4242",
+// or the bank a bank payment comes from, "Ledyard Bank ••3307".
 const how = (e: Entry): string =>
   payment.how({
     method: text(e.details.method),
     reference: text(e.details.reference),
     card: text(e.details.card),
+    bank: text(e.details.bank),
     last4: text(e.details.last4),
   });
 

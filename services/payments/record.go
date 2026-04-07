@@ -231,8 +231,9 @@ func lockedOpen(ctx context.Context, tx *gorm.DB, c models.Customer, shares []Ap
 }
 
 // fits refuses shares that the amount and the invoices cannot hold: the
-// whole amount goes to the invoices, and none of them is paid more than it
-// is owed.
+// whole amount goes to the invoices, and none of them is paid more than can
+// be paid of it, which leaves out what a bank payment still clearing brings
+// it.
 func fits(c models.Customer, amount int64, invs []models.Invoice, shares []Apply) error {
 	var applied int64
 	for i, inv := range invs {
@@ -240,7 +241,12 @@ func fits(c models.Customer, amount int64, invs []models.Invoice, shares []Apply
 			return invalid("invoices", "%s is in %s and %s in %s: a payment is in one currency.",
 				*invs[0].Number, invs[0].Currency, *inv.Number, inv.Currency)
 		}
-		if shares[i].Amount > inv.Balance() {
+		if shares[i].Amount > inv.Payable() && inv.AmountClearing > 0 {
+			return invalid("invoices", "%s is owed %s, and a bank payment of %s towards it is clearing, so no more "+
+				"than %s can go to it.", *inv.Number, utils.Money(inv.Balance(), inv.Currency),
+				utils.Money(inv.AmountClearing, inv.Currency), utils.Money(inv.Payable(), inv.Currency))
+		}
+		if shares[i].Amount > inv.Payable() {
 			return invalid("invoices", "%s is owed %s, so no more than that can go to it.",
 				*inv.Number, utils.Money(inv.Balance(), inv.Currency))
 		}

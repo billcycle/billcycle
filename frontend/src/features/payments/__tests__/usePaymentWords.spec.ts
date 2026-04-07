@@ -89,6 +89,19 @@ describe("a payment's facts in words", () => {
     expect(w.how({ method: "check", reference: "3134" })).toBe("Check 3134");
   });
 
+  it("say how a payment came by its bank when it came from a bank account, as the drawing names one", () => {
+    const w = words();
+    expect(w.how({ method: "bank_account", reference: "", bank: "Ledyard Bank", last4: "3307" })).toBe(
+      "Ledyard Bank ••3307",
+    );
+    expect(w.how({ method: "bank_account", reference: "", bank: "", last4: "6789" })).toBe("Bank account ••6789");
+    expect(w.how({ method: "bank_account", reference: "", bank: "TEST BANK" })).toBe("TEST BANK");
+    expect(w.how({ method: "bank_account", reference: "" })).toBe("Bank account");
+    // A bank is said only of a payment that came from one.
+    expect(w.how({ method: "card", reference: "", bank: "Ledyard Bank", last4: "4242" })).toBe("Card ••4242");
+    expect(w.bank("Mascoma Bank", "")).toBe("Mascoma Bank");
+  });
+
   it("mark a card by its brand's short word, one of another brand as a card, and any other way by its icon", () => {
     const w = words();
     expect(w.mark({ method: "card", reference: "", card: "amex", last4: "0005" })).toEqual({ text: "AMEX" });

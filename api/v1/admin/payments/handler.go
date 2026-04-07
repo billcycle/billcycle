@@ -373,8 +373,9 @@ type openResponse struct {
 }
 
 // openInvoice is an open invoice as the page lists it to be paid: its number
-// and what it was for, the day it is due, its total and what is left to pay
-// of it, in minor units of its currency.
+// and what it was for, the day it is due, its total and what can still be
+// paid of it, in minor units of its currency. What can be paid leaves out
+// what a bank payment still clearing brings it.
 type openInvoice struct {
 	Number   string `json:"number"`
 	Title    string `json:"title"`

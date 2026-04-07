@@ -67,6 +67,7 @@ const TONES: Record<string, string> = {
   "invoices.not_sent": "danger",
   "payments.recorded": "ok",
   "payments.paid_online": "ok",
+  "payments.bank_started": "accent",
   "payments.refunded": "warn",
   "payments.disputed": "danger",
   "portal.invited": "accent",
@@ -357,10 +358,11 @@ export function useEntryWords() {
           parts.push(t("activity.detail.sent", { to: text(d.email) }));
         }
         break;
-      // What a payment came to and how it came, by its card for one paid online, and the invoices it paid; and what a
-      // disputed one came to, and the card it was paid with.
+      // What a payment came to and how it came, by its card or its bank for one paid online, and the invoices it paid or
+      // a bank payment started towards; and what a disputed one came to, and the card it was paid with.
       case "payments.recorded":
       case "payments.paid_online":
+      case "payments.bank_started":
       case "payments.disputed": {
         if (whole(d.amount) && /^[A-Z]{3}$/.test(text(d.currency))) {
           parts.push(
@@ -370,6 +372,7 @@ export function useEntryWords() {
                 method: text(d.method),
                 reference: text(d.reference),
                 card: text(d.card),
+                bank: text(d.bank),
                 last4: text(d.last4),
               }),
             }),

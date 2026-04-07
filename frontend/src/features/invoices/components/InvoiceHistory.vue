@@ -8,9 +8,10 @@ import { dayAndTime } from "@/utils/dates";
 import { startSentence } from "@/utils/words";
 
 // What happened to an invoice, the latest first, as the drawing's History card says it: made, sent (in blue), viewed by
-// whoever opened their link, sent again, a fresh link asked for, reminded (in amber once it is overdue), paid (in
-// green: how much of a payment went to it, and how the payment came), refunded (in amber: how much came off it, of
-// which payment), and voided (in red), each with when under it. One BillCycle sent later says who scheduled it, and a
+// whoever opened their link, sent again, a fresh link asked for, reminded (in amber once it is overdue), a bank payment
+// started (in blue: how much it brings, and from which bank), paid (in green: how much of a payment went to it, and how
+// the payment came), refunded (in amber: how much came off it, of which payment), and voided (in red), each with when
+// under it. One BillCycle sent later says who scheduled it, and a
 // reminder somebody sent says who did. A change to it while it was a draft, and its sending scheduled or called off,
 // are left out: the invoice as sent is what the page is about, and Activity keeps every change.
 const props = defineProps<{ entries: HistoryEntry[]; number: string; currency: string }>();
@@ -24,11 +25,12 @@ const TONES: Record<string, string> = {
   "invoices.voided": "danger",
   "payments.recorded": "ok",
   "payments.paid_online": "ok",
+  "payments.bank_started": "accent",
   "payments.refunded": "warn",
 };
 
 // The words under invoices.history that name no action of an invoice's own.
-const NOT_ACTIONS = new Set(["toMore", "payment", "refund"]);
+const NOT_ACTIONS = new Set(["toMore", "payment", "bankStarted", "refund"]);
 
 // What an entry's details hold is whatever its action recorded, so each is read for the type it should be.
 const text = (v: unknown): string => (typeof v === "string" ? v : "");
@@ -57,19 +59,20 @@ function share(e: HistoryEntry): string | null {
   return found ? payWords.amount(found.amount, text(e.details.currency) || props.currency) : null;
 }
 
-// paid is what a payment says of the invoice: how much of it went here, and how it came, by its card for one paid
-// online; refunded, how much of a refund
+// paid is what a payment says of the invoice: how much of it went here, and how it came, by its card or its bank for
+// one paid online, in the words key gives, a bank payment's start saying it started; refunded, how much of a refund
 // came off it, and of which payment. One that lists no share of this invoice says nothing: a refund of a payment that
 // paid several can come off the others alone.
-function paid(e: HistoryEntry): string {
+function paid(e: HistoryEntry, key: string): string {
   const amount = share(e);
   const how = payWords.how({
     method: text(e.details.method),
     reference: text(e.details.reference),
     card: text(e.details.card),
+    bank: text(e.details.bank),
     last4: text(e.details.last4),
   });
-  return amount ? t("invoices.history.payment", { amount, how }) : "";
+  return amount ? t(key, { amount, how }) : "";
 }
 function refunded(e: HistoryEntry): string {
   const amount = share(e);
@@ -79,7 +82,10 @@ function refunded(e: HistoryEntry): string {
 // said is what the card says of an entry, or "" for one it leaves out.
 function said(e: HistoryEntry): string {
   if (e.action === "payments.recorded" || e.action === "payments.paid_online") {
-    return paid(e);
+    return paid(e, "invoices.history.payment");
+  }
+  if (e.action === "payments.bank_started") {
+    return paid(e, "invoices.history.bankStarted");
   }
   if (e.action === "payments.refunded") {
     return refunded(e);

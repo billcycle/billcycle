@@ -232,14 +232,20 @@ func (s *Service) drawReceipt(ctx context.Context, tx *gorm.DB, p models.Payment
 }
 
 // paidUpTo is how much each of the invoices with ids had been paid once p
-// was, by p and the payments recorded before it, by invoice.
+// was, by p and the payments recorded before it whose money came in, by
+// invoice: a bank payment still clearing, or one the bank returned, paid
+// nothing.
 func paidUpTo(ctx context.Context, tx *gorm.DB, p models.Payment, ids []uint64) (map[uint64]int64, error) {
 	var sums []struct {
 		InvoiceID uint64
 		Paid      int64
 	}
-	if err := tx.WithContext(ctx).Model(&models.PaymentAllocation{}).Select("invoice_id, SUM(amount) AS paid").
-		Where("invoice_id IN ? AND payment_id <= ?", ids, p.ID).Group("invoice_id").Scan(&sums).Error; err != nil {
+	if err := tx.WithContext(ctx).Model(&models.PaymentAllocation{}).
+		Select("payment_allocations.invoice_id, SUM(payment_allocations.amount) AS paid").
+		Joins("JOIN payments ON payments.id = payment_allocations.payment_id").
+		Where("payment_allocations.invoice_id IN ? AND payment_allocations.payment_id <= ? AND payments.status IN ?",
+			ids, p.ID, collected).
+		Group("payment_allocations.invoice_id").Scan(&sums).Error; err != nil {
 		return nil, fmt.Errorf("find what the invoices had been paid: %w", err)
 	}
 	out := make(map[uint64]int64, len(sums))

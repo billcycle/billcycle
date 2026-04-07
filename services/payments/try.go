@@ -48,9 +48,11 @@ type Choice struct {
 // What is chosen is checked as the Pay page checks it: open invoices of c's,
 // in one currency; all that they owe, or a part no less than Settings ›
 // Payments' least and no more than they owe, where it allows parts; and a
-// way to pay that it offers, and BillCycle takes. The amount is shared out
-// among the invoices soonest due first, each up to what is owed of it, as
-// the page's summary showed it. Nothing is written when anything is refused,
+// way to pay that it offers, and BillCycle takes. What they owe leaves out
+// what bank payments still clearing bring the invoices (models.Invoice.
+// Payable), and an invoice they bring all of is refused. The amount is shared
+// out among the invoices soonest due first, each up to what can be paid of
+// it, as the page's summary showed it. Nothing is written when anything is refused,
 // nor while no provider takes payments.
 func (s *Service) Start(ctx context.Context, c models.Customer, in Choice) (models.PaymentTry, error) {
 	try, _, err := s.start(ctx, c, in)
@@ -89,7 +91,13 @@ func (s *Service) start(ctx context.Context, c models.Customer, in Choice) (mode
 				return invalid("invoices", "%s and %s are in different currencies: pay them one at a time.",
 					*open[0].Number, *open[i].Number)
 			}
-			owed += open[i].Balance()
+			// What a bank payment still clearing brings an invoice is not
+			// asked for again: until the bank answers, it is all that is due.
+			if open[i].Payable() == 0 {
+				return invalid("invoices", "A bank payment is clearing for all %s owes, so nothing more is due on it.",
+					*open[i].Number)
+			}
+			owed += open[i].Payable()
 		}
 		amount, err := partOf(in.Amount, owed, int64(pay.PartPaymentLeast), pay.PartPayments, open[0].Currency)
 		if err != nil {
@@ -113,7 +121,7 @@ func (s *Service) start(ctx context.Context, c models.Customer, in Choice) (mode
 		left := amount
 		numbers = numbers[:0]
 		for i := range open {
-			share := min(left, open[i].Balance())
+			share := min(left, open[i].Payable())
 			if share == 0 {
 				break
 			}

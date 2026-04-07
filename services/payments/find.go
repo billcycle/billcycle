@@ -17,6 +17,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"gorm.io/gorm"
@@ -143,8 +144,9 @@ func paidBy(ctx context.Context, tx *gorm.DB, p models.Payment) ([]Paid, error) 
 // between, and the number the payment would take.
 type Open struct {
 	Customer models.Customer
-	// Invoices are those due, the soonest due first, which is the order a
-	// payment fills them in; the first sent first of those due on one day.
+	// Invoices are those due that can be paid something, the soonest due
+	// first, which is the order a payment fills them in; the first sent
+	// first of those due on one day.
 	Invoices []models.Invoice
 	// Next is the number the next payment recorded takes, unless another is
 	// recorded first.
@@ -165,6 +167,9 @@ func (s *Service) Open(ctx context.Context, slug string) (*Open, error) {
 		Order("due_on").Order("id").Find(&out.Invoices).Error; err != nil {
 		return nil, fmt.Errorf("find the customer's open invoices: %w", err)
 	}
+	// An invoice a bank payment still clearing brings all it owes can be paid
+	// nothing more until the bank answers.
+	out.Invoices = slices.DeleteFunc(out.Invoices, func(inv models.Invoice) bool { return inv.Payable() == 0 })
 	if out.Next, err = s.counters.NextNumber(ctx, models.CounterPayment); err != nil {
 		return nil, err
 	}

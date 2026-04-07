@@ -17,6 +17,8 @@ export interface Way {
   method: string;
   reference: string;
   card?: string;
+  // bank is the name of the bank a bank account paid online is at, as the payment provider gives it.
+  bank?: string;
   last4?: string;
 }
 
@@ -85,10 +87,24 @@ export function usePaymentWords() {
     return last4 ? t("payments.cardEnding", { name, last4 }) : name;
   };
 
-  // how is how a payment came, as a list names it: a card it was paid online with by the card ("Visa ••4242"), and any
-  // other way as method says it.
-  const how = (w: Way): string =>
-    w.method === "card" && (w.card || w.last4) ? card(w.card ?? "", w.last4 ?? "") : method(w.method, w.reference);
+  // bank is a bank account as the pages name it, by its bank and its last four digits, as the drawing does: "Ledyard
+  // Bank ••3307". One whose bank is not known is a "Bank account".
+  const bank = (name: string, last4: string): string => {
+    const named = name || methodName("bank_account");
+    return last4 ? t("payments.bankEnding", { name: named, last4 }) : named;
+  };
+
+  // how is how a payment came, as a list names it: a card it was paid online with by the card ("Visa ••4242"), a bank
+  // account by its bank ("Ledyard Bank ••3307"), and any other way as method says it.
+  const how = (w: Way): string => {
+    if (w.method === "card" && (w.card || w.last4)) {
+      return card(w.card ?? "", w.last4 ?? "");
+    }
+    if (w.method === "bank_account" && (w.bank || w.last4)) {
+      return bank(w.bank ?? "", w.last4 ?? "");
+    }
+    return method(w.method, w.reference);
+  };
 
   // icon is the icon beside a way a payment came.
   const icon = (m: string): string => ICONS[m] ?? "cash-coin";
@@ -104,5 +120,5 @@ export function usePaymentWords() {
   const toWhom = (addresses: string[]): string =>
     t("payments.toWhom", { first: addresses[0] ?? "", n: addresses.length - 1 }, Math.max(addresses.length - 1, 0));
 
-  return { status, badge, methodName, method, card, how, icon, mark, amount, toWhom };
+  return { status, badge, methodName, method, card, bank, how, icon, mark, amount, toWhom };
 }

@@ -105,7 +105,7 @@ func (s *Service) Account(ctx context.Context, c models.Customer) (*Account, err
 	if err := s.db.WithContext(ctx).Model(&models.PaymentAllocation{}).
 		Select("payment_allocations.invoice_id, payment_allocations.amount, payments.received_on").
 		Joins("JOIN payments ON payments.id = payment_allocations.payment_id").
-		Where("payments.customer_id = ?", c.ID).Scan(&paid).Error; err != nil {
+		Where("payments.customer_id = ? AND payments.status NOT IN ?", c.ID, uncollected).Scan(&paid).Error; err != nil {
 		return nil, fmt.Errorf("find what the customer paid: %w", err)
 	}
 	// What went back is paid taken back: it comes off each invoice's share

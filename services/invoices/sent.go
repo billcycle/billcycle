@@ -58,9 +58,9 @@ type PaidBy struct {
 
 // paymentActions are what an invoice's page lists of the entries about the
 // payments that paid it: each recorded by staff or made online by the
-// customer, and each refund of one, which may have come off another invoice
-// the payment paid, as the entry says.
-var paymentActions = []string{"payments.recorded", "payments.paid_online", "payments.refunded"}
+// customer, a bank payment's start, and each refund of one, which may have
+// come off another invoice the payment paid, as the entry says.
+var paymentActions = []string{"payments.recorded", "payments.paid_online", "payments.bank_started", "payments.refunded"}
 
 // historyActions are what an invoice's page lists of the entries about it:
 // what changed where it stands, rather than each save of the draft.
@@ -256,6 +256,13 @@ func (s *Service) Void(ctx context.Context, by audit.Actor, number, reason, type
 		if inv.AmountPaid > 0 {
 			return apierr.Conflict("%s has been paid %s, so it cannot be voided: refund the payment first.",
 				number, utils.Money(inv.AmountPaid, inv.Currency))
+		}
+		// Nor is one a bank payment is still clearing towards: if the bank
+		// confirms it, the money pays it, and if the bank returns it, the
+		// invoice is due again, and can be voided then.
+		if inv.AmountClearing > 0 {
+			return apierr.Conflict("A bank payment of %s towards %s is still clearing, so it cannot be voided until "+
+				"the bank answers.", utils.Money(inv.AmountClearing, inv.Currency), number)
 		}
 		now := s.now()
 		inv.Status, inv.VoidedAt, inv.VoidedBy, inv.VoidReason, inv.UpdatedAt = models.InvoiceVoid, &now, by.Name, why, now
