@@ -73,8 +73,8 @@ func comingRows(svc *invoices.Service, coming []invoices.Coming) []string {
 // one going to two addresses, and one due on December 5, three days late;
 // one due on December 11 reminded by hand today, and one sent today; and
 // beside them what is never reminded: an invoice left out, one whose
-// customer is archived, a void one, a draft, and one due after the next 14
-// days.
+// customer is archived, a void one, a draft, one a bank payment is clearing
+// towards, and one due after the next 14 days.
 func owedAndComing(t *testing.T) *world {
 	t.Helper()
 	w := reminding(t)
@@ -104,6 +104,7 @@ func owedAndComing(t *testing.T) *world {
 	draft.Title, draft.DueOn, draft.Lines = "Draft", due, draft.Lines[:1]
 	w.make(t, draft)
 	w.owing(t, w.customer(t, "Lark Press", "", ""), "Far off", "2027-01-06", one)
+	w.clearing(t, w.owing(t, w.customer(t, "Marten Bakery", "", ""), "Clearing", due, one), 100)
 	return w
 }
 

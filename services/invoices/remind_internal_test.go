@@ -206,6 +206,7 @@ func TestARemindNoLongerDueIsLeftAlone(t *testing.T) {
 		{"due another day", func(inv *models.Invoice) { inv.DueOn = "2026-12-13" }, nil, false, false},
 		{"void", func(inv *models.Invoice) { inv.Status = models.InvoiceVoid }, nil, false, false},
 		{"left out", func(inv *models.Invoice) { inv.RemindersOff = true }, nil, false, false},
+		{"a bank payment clearing", func(inv *models.Invoice) { inv.AmountClearing = 100 }, nil, false, false},
 		{"sent today", func(inv *models.Invoice) { inv.SentAt = &eight }, nil, false, false},
 		{"never sent", func(inv *models.Invoice) { inv.SentAt = nil }, nil, false, false},
 		{"its customer archived", nil, func(c *models.Customer) { c.ArchivedAt = &yesterday }, false, false},
