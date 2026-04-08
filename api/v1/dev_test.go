@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/payments/devpay"
@@ -113,6 +114,69 @@ func TestTheStandInsDashboard(t *testing.T) {
 	}
 	if got := page(); got.Status != models.PaymentDisputed {
 		t.Fatalf("the dispute applied, the payment is %+v", got)
+	}
+}
+
+// A bank payment still clearing clears from the dashboard, as its bank would
+// days later, and the invoice it brought all of is paid; another, returned,
+// leaves its invoice owed again. Each is one the stand-in forgot, as it
+// forgets everything when the server stops, and records again from what the
+// payment was.
+func TestTheStandInsDashboardAnswersForTheBank(t *testing.T) {
+	for _, tt := range []struct {
+		kind            string
+		payment, status string
+		paid            bool
+	}{
+		{devpay.SimulateClear, models.PaymentSucceeded, models.InvoicePaid, true},
+		{devpay.SimulateReturn, models.PaymentFailed, models.InvoiceDue, false},
+	} {
+		t.Run(tt.kind, func(t *testing.T) {
+			a := standIn(t)
+			sam := billing(t, a)
+			a.intake()
+			sent := sentDraft(t, a, sam)
+			// A bank payment for all of it, started, as the Pay page starts one.
+			var inv models.Invoice
+			if err := a.db.Where("number = ?", sent.Number).Take(&inv).Error; err != nil {
+				t.Fatal(err)
+			}
+			now := time.Now().UTC()
+			p := models.Payment{
+				Number: payNumber("0001"), CustomerID: inv.CustomerID, Status: models.PaymentPending,
+				Method: models.MethodBankAccount, Amount: inv.Total, Currency: inv.Currency,
+				ReceivedOn: now.Format(time.DateOnly), Provider: devpay.Name, ProviderPayment: "pi_dev_forgotten",
+				BankName: "TEST BANK", Last4: "6789", CreatedAt: now, UpdatedAt: now,
+			}
+			if err := a.db.Create(&p).Error; err != nil {
+				t.Fatal(err)
+			}
+			for _, row := range []any{
+				&models.PaymentAllocation{PaymentID: p.ID, InvoiceID: inv.ID, Amount: inv.Total},
+				&models.PaymentTry{
+					Reference: "forgotten", CustomerID: inv.CustomerID, Status: models.TryProcessing,
+					Method: models.MethodBankAccount, Amount: inv.Total, Currency: inv.Currency, Provider: devpay.Name,
+					ProviderPayment: "pi_dev_forgotten", PaymentID: &p.ID, CreatedAt: now, UpdatedAt: now,
+				},
+			} {
+				if err := a.db.Create(row).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := a.db.Model(&inv).Update("amount_clearing", inv.Total).Error; err != nil {
+				t.Fatal(err)
+			}
+
+			expect(t, a.do(request{method: http.MethodPost, path: devPayments + p.Number + "/events", cookie: sam,
+				body: map[string]any{"kind": tt.kind}}), http.StatusNoContent, "")
+			if err := a.db.Take(&p, p.ID).Error; err != nil || p.Status != tt.payment {
+				t.Errorf("the payment is %s, %v", p.Status, err)
+			}
+			if err := a.db.Take(&inv, inv.ID).Error; err != nil || inv.Status != tt.status || inv.AmountClearing != 0 ||
+				(inv.AmountPaid == inv.Total) != tt.paid {
+				t.Errorf("the invoice is %s, paid %d, clearing %d, %v", inv.Status, inv.AmountPaid, inv.AmountClearing, err)
+			}
+		})
 	}
 }
 

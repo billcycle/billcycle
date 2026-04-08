@@ -22,16 +22,19 @@ import (
 )
 
 // postPaymentEvents does to payment :number at the stand-in what Stripe's
-// dashboard or the card holder's bank would: refunds it, or disputes it. The
-// stand-in tells BillCycle as Stripe would, and the events waiting are tried
-// before the answer, as the worker would a moment later, so that the
-// payment's page shows what came of it; an event the worker took first may
-// still be mid-try.
+// dashboard or the customer's bank would: refunds it, or disputes it, or,
+// for a bank payment still clearing, clears it or returns it, as its bank
+// would days later. The stand-in tells BillCycle as Stripe would, and the
+// events waiting are tried before the answer, as the worker would a moment
+// later, so that the payment's page shows what came of it; an event the
+// worker took first may still be mid-try.
 //
 // The stand-in forgets its payments when the server stops, so it is told what
-// BillCycle knows of this one: what is left of it, as what the payment was,
-// should it have to record it again. A refund of all of such a payment needs
-// an amount, as the stand-in cannot know what all of it was.
+// BillCycle knows of this one, should it have to record it again: what is
+// left of it, as what the payment was, for a dispute, and all of it for a
+// bank payment, which nothing has been taken from yet. A refund of all of
+// such a payment needs an amount, as the stand-in cannot know what all of it
+// was.
 func (h *Handler) postPaymentEvents(c *gin.Context) {
 	var req simulationRequest
 	if !response.Bind(c, &req) {
@@ -49,8 +52,11 @@ func (h *Handler) postPaymentEvents(c *gin.Context) {
 		return
 	}
 	amount := req.Amount
-	if req.Kind == devpay.SimulateDispute {
+	switch req.Kind {
+	case devpay.SimulateDispute:
 		amount = p.Gross() - found.Refunded()
+	case devpay.SimulateClear, devpay.SimulateReturn:
+		amount = p.Gross()
 	}
 	err = h.bank.Simulate(ctx, devpay.Simulation{
 		Kind: req.Kind, PaymentID: p.ProviderPayment, Currency: p.Currency, Amount: amount,
