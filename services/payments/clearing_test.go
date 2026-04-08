@@ -1239,12 +1239,27 @@ func TestWhatIsClearingIsListedAndCounted(t *testing.T) {
 		t.Errorf("figures in the new year = %+v, %v", f, err)
 	}
 
-	// Why a payment failed cannot be read, so the list cannot be made.
+	// The returned payment's page says why, as the list does, and the one
+	// clearing has nothing to say.
+	for number, want := range map[string]string{
+		"PAY-2026-0002": "The bank account has insufficient funds to cover this payment.", "PAY-2026-0003": "",
+	} {
+		if f, err := svc.Get(t.Context(), number); err != nil || f.Failure != want {
+			t.Errorf("%s is found failing for %q, %v; want %q", number, f.Failure, err, want)
+		}
+	}
+
+	// Why a payment failed cannot be read, so neither the list nor the
+	// payment's page can be made.
 	t.Run("failing", func(t *testing.T) {
 		testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: "payment_tries"})
 		_, _, err := svc.List(t.Context(), payments.ListOptions{When: payments.WhenAnyTime, Limit: 50})
 		if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), "find why the payments failed") {
 			t.Errorf("listing = %v", err)
+		}
+		_, err = svc.Get(t.Context(), "PAY-2026-0002")
+		if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), "find why the payments failed") {
+			t.Errorf("getting = %v", err)
 		}
 	})
 }

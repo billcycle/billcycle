@@ -31,7 +31,8 @@ import (
 // from as they are now, what it paid, what went back of it, the first first,
 // what happened to it, the latest first, the emails that carried its receipt,
 // the first first, and what the payment provider said of it, the latest
-// first.
+// first. One that failed, a bank payment the bank returned, has why in
+// Failure, in the provider's words, when it gave any.
 type Found struct {
 	Payment  models.Payment
 	Customer models.Customer
@@ -45,6 +46,7 @@ type Found struct {
 	// that provider; "" for one recorded by hand, and for a provider with no
 	// dashboard.
 	DashboardURL string
+	Failure      string
 }
 
 // Paid is how much of a payment went to one invoice.
@@ -109,6 +111,11 @@ func (s *Service) with(ctx context.Context, tx *gorm.DB, p models.Payment) (*Fou
 	if s.online != nil && p.ProviderPayment != "" && s.online.Name() == p.Provider {
 		out.DashboardURL = s.online.DashboardURL(provider.LinkPayment, p.ProviderPayment)
 	}
+	why, err := failures(ctx, tx, []models.Payment{p})
+	if err != nil {
+		return nil, err
+	}
+	out.Failure = why[p.ID]
 	return out, nil
 }
 

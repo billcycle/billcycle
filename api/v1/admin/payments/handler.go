@@ -217,6 +217,11 @@ type sumResponse struct {
 // joins in. DashboardURL is its own page at the provider, where a dispute is
 // answered, while the server takes payments through that provider, and ""
 // otherwise.
+//
+// A bank payment that cleared has the day it did in ClearedOn, as YYYY-MM-DD
+// in the business's time; every other payment has "". Contact is who staff
+// deal with at the customer, by name, whom the page names as the one told
+// when the bank returns a payment still clearing.
 type paymentResponse struct {
 	listedResponse
 	ProviderPayment string                  `json:"provider_payment"`
@@ -231,6 +236,8 @@ type paymentResponse struct {
 	ReceiptEmails   []receiptEmailResponse  `json:"receipt_emails"`
 	Events          []providerEventResponse `json:"events"`
 	DashboardURL    string                  `json:"dashboard_url"`
+	ClearedOn       string                  `json:"cleared_on"`
+	Contact         string                  `json:"contact"`
 }
 
 // providerEventResponse is one event the payment provider sent about a
@@ -296,12 +303,12 @@ type trailResponse struct {
 // session's), so that the same moment always reads the same.
 func newPaymentResponse(f *paysvc.Found) paymentResponse {
 	out := paymentResponse{
-		listedResponse: newListedResponse(&f.Payment, &f.Customer, ""), ProviderPayment: f.Payment.ProviderPayment,
+		listedResponse: newListedResponse(&f.Payment, &f.Customer, f.Failure), ProviderPayment: f.Payment.ProviderPayment,
 		FeePercent: float64(f.Payment.FeeRate) / 1000, FeeFixed: f.Payment.FeeFixed, CreatedAt: f.Payment.CreatedAt.UTC(),
 		Refunds: make([]refundResponse, 0, len(f.Refunds)), Trail: make([]trailResponse, 0, len(f.Trail)),
 		ReceiptEmails: make([]receiptEmailResponse, 0, len(f.Emails)),
 		Events:        make([]providerEventResponse, 0, len(f.Events)),
-		DashboardURL:  f.DashboardURL,
+		DashboardURL:  f.DashboardURL, ClearedOn: f.Payment.ClearedOn, Contact: f.Customer.Contact,
 	}
 	for _, e := range f.Events {
 		out.Events = append(out.Events, providerEventResponse{

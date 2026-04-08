@@ -245,7 +245,7 @@ func (s *Service) withCustomers(ctx context.Context, ps []models.Payment) ([]Lis
 	for _, c := range found {
 		byID[c.ID] = c
 	}
-	why, err := s.failures(ctx, ps)
+	why, err := failures(ctx, s.db, ps)
 	if err != nil {
 		return nil, err
 	}
@@ -256,10 +256,10 @@ func (s *Service) withCustomers(ctx context.Context, ps []models.Payment) ([]Lis
 }
 
 // failures is why each payment of ps that failed did, by its ID, in the
-// provider's words for it: a bank payment the bank returned keeps them on the
-// try it was paid by, as a card declined does. A payment that did not fail,
-// and one whose bank gave no words, has none.
-func (s *Service) failures(ctx context.Context, ps []models.Payment) (map[uint64]string, error) {
+// provider's words for it, read through tx: a bank payment the bank returned
+// keeps them on the try it was paid by, as a card declined does. A payment
+// that did not fail, and one whose bank gave no words, has none.
+func failures(ctx context.Context, tx *gorm.DB, ps []models.Payment) (map[uint64]string, error) {
 	ids := make([]uint64, 0, len(ps))
 	for _, p := range ps {
 		if p.Status == models.PaymentFailed {
@@ -271,7 +271,7 @@ func (s *Service) failures(ctx context.Context, ps []models.Payment) (map[uint64
 		return out, nil
 	}
 	var tries []models.PaymentTry
-	if err := s.db.WithContext(ctx).Select("payment_id", "failure_message").
+	if err := tx.WithContext(ctx).Select("payment_id", "failure_message").
 		Where("payment_id IN ? AND failure_message <> ''", ids).Find(&tries).Error; err != nil {
 		return nil, fmt.Errorf("find why the payments failed: %w", err)
 	}

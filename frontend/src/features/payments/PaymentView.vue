@@ -62,6 +62,15 @@ import { startSentence } from "@/utils/words";
 // payment's other states, in red: what a dispute means, that none of it can be refunded meanwhile, and where it is
 // answered, with Open in Stripe leading to the payment there, as Home's row for it leads here; the Refunds card says
 // nothing can be refunded rather than offering it.
+//
+// A bank payment is the drawing's Bank, clearing while its bank has yet to confirm it: an alert over the page says how
+// long clearing takes, the day it should clear about, the invoices that show it as clearing, and who is emailed if the
+// bank returns it; the money says the bank it is coming from, that bank payments carry no fee, and what the business
+// gets once it clears; the Refunds card says it can be refunded once it has; its receipt is sent when it clears; and
+// the trail starts with the day it is expected to clear, over who paid which invoices from which bank. One the bank
+// returned, which the drawing never shows, is said as its failed try is: in red over the page, the bank's reason and
+// the invoices due again, the money tried on the bank and moving nothing, what it was for, no Refunds card and no
+// receipt; the trail says the bank returned it, and why. One that cleared says the day it did.
 const { t, te, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -107,6 +116,10 @@ usePageTitle(() => p.value?.number ?? "");
 
 const amount = (minor: number): string => words.amount(minor, p.value?.currency ?? "USD");
 const online = computed(() => !!p.value?.provider);
+// A bank payment, still clearing or returned by the bank; every failed payment is one the bank returned.
+const bank = computed(() => p.value?.method === "bank_account");
+const clearing = computed(() => p.value?.status === "pending");
+const returned = computed(() => p.value?.status === "failed");
 const how = computed(() => {
   if (!p.value) {
     return "";
@@ -116,6 +129,10 @@ const how = computed(() => {
 const label = computed(() => {
   if (!p.value) {
     return "";
+  }
+  if (bank.value) {
+    const key = clearing.value ? "comingFrom" : returned.value ? "triedOn" : "paidFrom";
+    return t(`payments.view.${key}`, { bank: words.how(p.value) });
   }
   return online.value
     ? t("payments.view.chargedTo", { card: words.how(p.value) })
@@ -157,9 +174,21 @@ async function copy(): Promise<void> {
 const reference = computed(() =>
   p.value?.reference && !label.value.includes(p.value.reference) ? p.value.reference : "",
 );
-const keeps = computed(() =>
-  business.facts?.name ? t("payments.view.keeps", { business: business.facts.name }) : t("payments.view.keepsUnnamed"),
-);
+// What the business keeps of it, by its name, or of a bank payment still clearing, what it gets once it clears.
+const keeps = computed(() => {
+  const name = business.facts?.name;
+  if (clearing.value) {
+    return name ? t("payments.view.gets", { business: name }) : t("payments.view.getsUnnamed");
+  }
+  return name ? t("payments.view.keeps", { business: name }) : t("payments.view.keepsUnnamed");
+});
+// The invoices a bank payment is for, as its alert names them, and who is emailed if the bank returns it: the
+// customer's contact, by name, or the customer.
+const forInvoices = computed(() => listParts((p.value?.paid ?? []).map((x) => x.number)));
+const told = computed(() => p.value?.contact || t("payments.view.theCustomer"));
+// The bank's reason for returning one, as the alert's sentence ends it; "" when the bank gave none.
+const reasonOf = (said: string): string => said.trim().replace(/[.!]+$/, "");
+const returnedWhy = computed(() => reasonOf(p.value?.failure ?? ""));
 
 // What went back of it, and why: a refund's note when staff wrote one, or the reason it was given for; nothing for a
 // trail's entry that wrote down neither, rather than a key with no words.
@@ -212,7 +241,14 @@ const receiptSaid = computed<ReceiptSaid>(() => {
 // as the drawing has it; and who gave back how much of it, and why, in amber; an entry it has no words for yet is left
 // out. The receipt's emails join it once they have gone, at the time the last of them went, among the entries by time,
 // the latest first.
-const ACTIONS = ["payments.recorded", "payments.paid_online", "payments.refunded"];
+const ACTIONS = [
+  "payments.recorded",
+  "payments.paid_online",
+  "payments.bank_started",
+  "payments.cleared",
+  "payments.returned",
+  "payments.refunded",
+];
 const shown = (e: TrailEntry): boolean => ACTIONS.includes(e.action);
 type TrailItem = { at: string; entry: TrailEntry } | { at: string; to: string } | { at: string; event: ProviderEvent };
 const items = computed<TrailItem[]>(() => {
@@ -241,21 +277,37 @@ function eventLine(e: ProviderEvent): { keypath: string; tone: string } {
 }
 const entryWhy = (e: TrailEntry): string =>
   why({ reason: String(e.details.reason ?? ""), note: String(e.details.note ?? "") });
-const cardOf = (e: TrailEntry): string =>
+// The card or bank account an entry paid with, as the entry wrote it down: "Visa ••4242", "Ledyard Bank ••3307".
+const wayOf = (e: TrailEntry): string =>
   words.how({
     method: String(e.details.method ?? ""),
     reference: "",
     card: String(e.details.card ?? ""),
+    bank: String(e.details.bank ?? ""),
     last4: String(e.details.last4 ?? ""),
   });
-function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
-  const list = Array.isArray(e.details.invoices) ? e.details.invoices : [];
-  const numbers = list
-    .map((x) => (typeof x === "object" && x !== null ? (x as Record<string, unknown>).number : null))
-    .filter((n): n is string => typeof n === "string");
+// The words of one paid online by who paid it: what they paid, with which card, or from which bank.
+function paidKeypath(e: TrailEntry): string {
+  const started = e.action === "payments.bank_started";
+  if (invoicesOf(e).length) {
+    return started ? "payments.view.bankStartedEntry" : "payments.view.paidOnlineEntry";
+  }
+  return started ? "payments.view.bankStartedNothing" : "payments.view.paidOnlineNothing";
+}
+// listParts is numbers as a sentence lists them, "INV-2026-0401 and INV-2026-0402", each number marked so that it is
+// kept whole where the line breaks.
+function listParts(numbers: string[]): { value: string; number: boolean }[] {
   return new Intl.ListFormat(locale.value, { type: "conjunction" })
     .formatToParts(numbers)
     .map((part) => ({ value: part.value, number: part.type === "element" }));
+}
+function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
+  const list = Array.isArray(e.details.invoices) ? e.details.invoices : [];
+  return listParts(
+    list
+      .map((x) => (typeof x === "object" && x !== null ? (x as Record<string, unknown>).number : null))
+      .filter((n): n is string => typeof n === "string"),
+  );
 }
 </script>
 
@@ -326,6 +378,38 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
         </a>
       </div>
     </div>
+    <div v-if="clearing && p.clears_on" class="alert alert-info d-flex gap-2 align-items-start" role="status">
+      <i class="bi bi-hourglass-split flex-none mt-1" aria-hidden="true"></i>
+      <div class="flex-grow-1 min-w-0">
+        <b>{{ t("payments.view.clearingHead") }}</b>
+        {{ t("payments.view.clearingLine", { day: longDay(p.clears_on) }) }}
+        <I18nT v-if="p.paid.length" keypath="payments.view.clearingInvoices" :plural="p.paid.length" scope="global">
+          <template #invoices
+            ><template v-for="(part, j) in forInvoices" :key="j"
+              ><span v-if="part.number" class="text-nowrap">{{ part.value }}</span
+              ><template v-else>{{ part.value }}</template></template
+            ></template
+          >
+          <template #who>{{ told }}</template>
+        </I18nT>
+      </div>
+    </div>
+    <div v-if="bank && returned" class="alert alert-danger d-flex gap-2 align-items-start" role="note">
+      <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
+      <div class="flex-grow-1 min-w-0">
+        <b>{{ t("payments.view.returnedHead") }}</b>
+        {{ returnedWhy ? t("payments.view.returnedWhy", { why: returnedWhy }) : t("payments.view.returnedNoWhy") }}
+        <I18nT v-if="p.paid.length" keypath="payments.view.returnedInvoices" :plural="p.paid.length" scope="global">
+          <template #invoices
+            ><template v-for="(part, j) in forInvoices" :key="j"
+              ><span v-if="part.number" class="text-nowrap">{{ part.value }}</span
+              ><template v-else>{{ part.value }}</template></template
+            ></template
+          >
+          <template #who>{{ told }}</template>
+        </I18nT>
+      </div>
+    </div>
     <div v-if="last" class="alert alert-secondary d-flex gap-2 align-items-start" role="status">
       <i class="bi bi-info-circle flex-none mt-1" aria-hidden="true"></i>
       <I18nT
@@ -366,10 +450,11 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
                 }}</span>
               </div>
               <div v-else class="bc-row-line">
-                <span class="text-body-secondary">{{ t("payments.view.fees") }}</span><span
-                  class="text-end text-body-secondary"
-                  >{{ t("payments.view.noFees") }}</span
-                >
+                <span class="text-body-secondary">{{
+                  bank ? t("payments.view.processingFee") : t("payments.view.fees")
+                }}</span><span class="text-end text-body-secondary">{{
+                  bank ? t("payments.view.noFeeBank") : t("payments.view.noFees")
+                }}</span>
               </div>
               <div v-for="(r, i) in refunds" :key="i" class="bc-row-line">
                 <span class="text-body-secondary">{{
@@ -377,9 +462,10 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
                 }}</span><span class="text-end bc-money">{{ amount(-r.amount) }}</span>
               </div>
               <div class="bc-row-line">
-                <b class="text-body">{{ keeps }}</b><b class="text-end bc-money">{{
-                  amount(p.amount + p.fee - refunded)
-                }}</b>
+                <b class="text-body">{{ returned ? t("payments.view.moved") : keeps }}</b><b
+                  class="text-end bc-money"
+                  >{{ amount(returned ? 0 : p.amount + p.fee - refunded) }}</b
+                >
               </div>
             </div>
           </div>
@@ -387,7 +473,7 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
         <div class="card">
           <div class="card-header">
             <div class="min-w-0">
-              <h2>{{ t("payments.view.whatItPaid") }}</h2>
+              <h2>{{ returned ? t("payments.view.whatItWasFor") : t("payments.view.whatItPaid") }}</h2>
             </div>
           </div>
           <div class="table-responsive">
@@ -396,7 +482,9 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
                 <tr>
                   <th scope="col">{{ t("payments.view.invoice") }}</th>
                   <th scope="col" class="d-none d-md-table-cell">{{ t("payments.view.for") }}</th>
-                  <th scope="col" class="bc-money">{{ t("payments.view.applied") }}</th>
+                  <th scope="col" class="bc-money">
+                    {{ returned ? t("payments.view.tried") : t("payments.view.applied") }}
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -415,7 +503,7 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
             </table>
           </div>
         </div>
-        <div class="card">
+        <div v-if="!returned" class="card">
           <div class="card-header">
             <div class="min-w-0">
               <h2>{{ t("payments.view.refunds") }}</h2>
@@ -453,6 +541,9 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
           </template>
           <p v-else-if="p.status === 'disputed'" class="small text-body-secondary m-0 p-3">
             {{ t("payments.view.nothingRefundedDisputed") }}
+          </p>
+          <p v-else-if="clearing" class="small text-body-secondary m-0 p-3">
+            {{ t("payments.view.refundableOnceCleared") }}
           </p>
           <I18nT
             v-else-if="online"
@@ -501,6 +592,10 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
               </template>
               <dt>{{ t("payments.view.when") }}</dt>
               <dd>{{ when }}</dd>
+              <template v-if="p.cleared_on">
+                <dt>{{ t("payments.view.cleared") }}</dt>
+                <dd>{{ dayAndYear(p.cleared_on) }}</dd>
+              </template>
               <dt>{{ t("payments.view.how") }}</dt>
               <dd>{{ how }}</dd>
               <template v-if="p.provider_payment">
@@ -561,6 +656,10 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
                   }}</a>
                 </dd>
               </template>
+              <template v-else>
+                <dt>{{ t("payments.view.receipt") }}</dt>
+                <dd>{{ clearing ? t("payments.view.receiptWhenCleared") : t("payments.view.noReceipt") }}</dd>
+              </template>
             </dl>
           </div>
         </div>
@@ -572,6 +671,9 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
           </div>
           <div class="card-body">
             <ul class="bc-tl">
+              <li v-if="p.clears_on" class="accent">
+                {{ t("payments.view.expected") }}<span class="when">{{ calendarDay(p.clears_on) }}</span>
+              </li>
               <template v-for="(item, i) in items" :key="i">
                 <li v-if="'to' in item" class="ok">
                   {{ t("payments.view.receiptSent", { receipt: p.receipt, to: item.to })
@@ -598,17 +700,27 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
                     <template #why>{{ entryWhy(item.entry) }}</template> </I18nT
                   ><span class="when">{{ startSentence(dayAndTime(item.at)) }}</span>
                 </li>
-                <li v-else-if="item.entry.action === 'payments.paid_online'" class="accent">
-                  <I18nT
-                    :keypath="
-                      invoicesOf(item.entry).length
-                        ? 'payments.view.paidOnlineEntry'
-                        : 'payments.view.paidOnlineNothing'
-                    "
-                    scope="global"
-                  >
+                <li v-else-if="item.entry.action === 'payments.cleared'" class="ok">
+                  {{ t("payments.view.clearedEntry")
+                  }}<span class="when">{{ startSentence(dayAndTime(item.at)) }}</span>
+                </li>
+                <li v-else-if="item.entry.action === 'payments.returned'" class="danger">
+                  {{
+                    reasonOf(String(item.entry.details.reason ?? ""))
+                      ? t("payments.view.returnedEntry", { why: reasonOf(String(item.entry.details.reason ?? "")) })
+                      : t("payments.view.returnedEntryNoWhy")
+                  }}<span class="when">{{ startSentence(dayAndTime(item.at)) }}</span>
+                </li>
+                <li
+                  v-else-if="
+                    item.entry.action === 'payments.paid_online' || item.entry.action === 'payments.bank_started'
+                  "
+                  class="accent"
+                >
+                  <I18nT :keypath="paidKeypath(item.entry)" scope="global">
                     <template #who>{{ item.entry.actor_name }}</template>
-                    <template #card>{{ cardOf(item.entry) }}</template>
+                    <template #card>{{ wayOf(item.entry) }}</template>
+                    <template #bank>{{ wayOf(item.entry) }}</template>
                     <template #amount>{{ amount(Number(item.entry.details.amount ?? 0)) }}</template>
                     <template #invoices
                       ><template v-for="(part, j) in invoicesOf(item.entry)" :key="j"

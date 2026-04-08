@@ -67,6 +67,8 @@ type paymentsBody struct {
 // paymentBody is a payment as its page is sent it.
 type paymentBody struct {
 	listedPaymentBody
+	ClearedOn string `json:"cleared_on"`
+	Contact   string `json:"contact"`
 	CreatedAt string `json:"created_at"`
 	Paid      []struct {
 		Number string `json:"number"`
@@ -550,6 +552,23 @@ func TestTheBankPaymentsClearingThroughTheAPI(t *testing.T) {
 	bank("0002", models.PaymentPending, 50000, "")
 	clears := utils.BusinessDaysAfter(today, 4)
 
+	// Each one's page says the same, with whom the customer's emails go to,
+	// and the day one cleared.
+	for _, tt := range []struct {
+		n, failure, clearsOn, clearedOn string
+	}{
+		{"0001", "The bank account has insufficient funds to cover this payment.", "", ""},
+		{"0002", "", clears, ""},
+	} {
+		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/payments/" + payNumber(tt.n), cookie: sam})
+		expect(t, rec, http.StatusOK, "")
+		got := decode[paymentBody](t, rec)
+		if got.Failure != tt.failure || got.ClearsOn != tt.clearsOn || got.ClearedOn != tt.clearedOn ||
+			got.Contact != "Maya Brooks" || got.Bank != "TEST BANK" {
+			t.Errorf("%s: %s", tt.n, rec.Body)
+		}
+	}
+
 	rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/payments?show=pending", cookie: sam})
 	expect(t, rec, http.StatusOK, "")
 	got := decode[paymentsBody](t, rec)
@@ -570,5 +589,17 @@ func TestTheBankPaymentsClearingThroughTheAPI(t *testing.T) {
 		got.Items[1].ClearsOn != "" || got.Items[1].Failure != "The bank account has insufficient funds to cover this payment." ||
 		got.ClearingCount != 1 || got.ThisYear != 1 {
 		t.Errorf("all: %s", rec.Body)
+	}
+
+	// Once it has cleared, its page says the day it did, and no longer when
+	// it should.
+	if err := a.db.Model(&models.Payment{}).Where("number = ?", payNumber("0002")).
+		Updates(map[string]any{"status": models.PaymentSucceeded, "cleared_on": today}).Error; err != nil {
+		t.Fatal(err)
+	}
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/payments/" + payNumber("0002"), cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if page := decode[paymentBody](t, rec); page.ClearedOn != today || page.ClearsOn != "" || page.Status != "succeeded" {
+		t.Errorf("cleared: %s", rec.Body)
 	}
 }

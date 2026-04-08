@@ -2041,8 +2041,15 @@ export const en = {
       more: "More",
       receipt: "Receipt",
       money: "The money",
-      // Over the figure of a payment paid online: "Charged to Visa ••4242".
+      // Over the figure of a payment paid online: "Charged to Visa ••4242"; of a bank payment, the bank it is coming
+      // from while it clears, the one it was tried on once the bank returned it, or the one it was paid from.
       chargedTo: "Charged to {card}",
+      comingFrom: "Coming from {bank}",
+      triedOn: "Tried on {bank}",
+      paidFrom: "Paid from {bank}",
+      // A bank payment's fee row: "Processing fee · None on bank payments".
+      processingFee: "Processing fee",
+      noFeeBank: "None on bank payments",
       towardInvoices: "Toward invoices",
       fees: "Fees",
       noFees: "None",
@@ -2051,6 +2058,32 @@ export const en = {
       // What the business keeps of it, by its name: "Fjord Works keeps".
       keeps: "{business} keeps",
       keepsUnnamed: "Kept",
+      // What the business gets of a bank payment still clearing: "Fjord Works gets, once cleared".
+      gets: "{business} gets, once cleared",
+      getsUnnamed: "Once cleared",
+      // What one the bank returned moved: nothing.
+      moved: "Moved",
+      // What one the bank returned was for, and the column of what it tried to pay each invoice.
+      whatItWasFor: "What it was for",
+      tried: "Tried",
+      // The Refunds card of a bank payment still clearing.
+      refundableOnceCleared: "A payment can be refunded once it has cleared.",
+      // Over a bank payment still clearing: "Clearing. A bank payment takes about four business days; this one should
+      // clear about December 10, 2026. INV-2026-0431 shows it as clearing. If the bank returns it, the invoice is due
+      // again and Rosa Delgado is emailed.", the first word in bold.
+      clearingHead: "Clearing.",
+      clearingLine: "A bank payment takes about four business days; this one should clear about {day}.",
+      clearingInvoices:
+        "{invoices} shows it as clearing. If the bank returns it, the invoice is due again and {who} is emailed. | {invoices} show it as clearing. If the bank returns it, the invoices are due again and {who} is emailed.",
+      // Who is emailed, when the customer has no contact named.
+      theCustomer: "the customer",
+      // Over one the bank returned: "Returned. The bank said: The account has insufficient funds. INV-2026-0431 is due
+      // again, and Rosa Delgado was emailed.", the first word in bold.
+      returnedHead: "Returned.",
+      returnedWhy: "The bank said: {why}.",
+      returnedNoWhy: "The bank gave no reason.",
+      returnedInvoices:
+        "{invoices} is due again, and {who} was emailed. | {invoices} are due again, and {who} was emailed.",
       whatItPaid: "What it paid",
       invoice: "Invoice",
       for: "For",
@@ -2100,6 +2133,11 @@ export const en = {
       when: "When",
       how: "How",
       reference: "Reference",
+      // The day a bank payment cleared.
+      cleared: "Cleared",
+      // Where the receipt of a bank payment still clearing will go, and of one the bank returned.
+      receiptWhenCleared: "Sent when it clears",
+      noReceipt: "No receipt: nothing was paid",
       // The payment provider's own ID for a payment paid online, by the provider's name, with Copy.
       providers: {
         stripe: "Stripe",
@@ -2113,6 +2151,15 @@ export const en = {
       // of it went to an invoice.
       paidOnlineEntry: "{who} paid {invoices} with {card} in the portal",
       paidOnlineNothing: "{who} paid {amount} with {card} in the portal",
+      // A bank payment: "Rosa Delgado paid INV-2026-0431 from Ledyard Bank ••3307 in the portal", the day it should
+      // clear, at the head of the trail while it clears, and what the bank answered: "The bank returned it: The account
+      // has insufficient funds".
+      bankStartedEntry: "{who} paid {invoices} from {bank} in the portal",
+      bankStartedNothing: "{who} paid {amount} from {bank} in the portal",
+      expected: "Expected to clear",
+      clearedEntry: "Cleared: the bank confirmed it",
+      returnedEntry: "The bank returned it: {why}",
+      returnedEntryNoWhy: "The bank returned it",
       // A refund in its trail: "Sam Ortiz refunded $405.00: Booking widget dropped from the project".
       refundedEntry: "{who} refunded {amount}: {why}",
       // Where its receipt went, beside the receipt's number: "RCT-2026-0398, emailed to office@harborpine.example and

@@ -187,7 +187,9 @@ export interface Refund {
 // latest first, and the emails that carried its receipt, the first first. One paid online has the provider's own ID for
 // it, and the terms of the card fee it was charged, as they were then: a percent, and a fixed part in minor units; what
 // the provider said of it, the latest first, which its trail joins in; and its own page at the provider, where a dispute
-// is answered, while the server takes payments through that provider ("" otherwise).
+// is answered, while the server takes payments through that provider ("" otherwise). A bank payment that cleared has
+// the day it did (the business's, as 2026-12-31; "" for every other payment), and contact is who staff deal with at the
+// customer, by name, whom the page names as the one told if the bank returns a payment still clearing.
 export interface Payment extends Listed {
   provider_payment: string;
   fee_percent: number;
@@ -201,6 +203,8 @@ export interface Payment extends Listed {
   receipt_emails: ReceiptEmail[];
   events: ProviderEvent[];
   dashboard_url: string;
+  cleared_on: string;
+  contact: string;
 }
 
 // Choices are what recording a payment offers (choicesResponse): the customers it can come from, by name; the ways it

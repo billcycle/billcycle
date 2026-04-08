@@ -148,6 +148,8 @@ const payment: Payment = {
   receipt_emails: [],
   events: [],
   dashboard_url: "",
+  cleared_on: "",
+  contact: "",
 };
 
 const Blank = { template: "<p>page</p>" };

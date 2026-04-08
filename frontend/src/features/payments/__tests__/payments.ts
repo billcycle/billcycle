@@ -190,6 +190,8 @@ export function payment(more: Partial<Payment> = {}): Payment {
     receipt_emails: [],
     events: [],
     dashboard_url: "",
+    cleared_on: "",
+    contact: "Maya Brooks",
     ...more,
   };
 }
@@ -235,6 +237,67 @@ export function paidOnline(more: Partial<Payment> = {}): Payment {
     receipt_emails: [],
     events: [],
     dashboard_url: "",
+    cleared_on: "",
+    contact: "Dana Whitlock",
+    ...more,
+  };
+}
+
+// bankStartedEntry is the trail's entry for the bank payment below: Rosa Delgado started it in the portal, and the
+// server wrote down with it what it was, the bank, the day it should clear and the invoices it is for, as
+// services/payments does. invoices changes those.
+export function bankStartedEntry(
+  invoices: unknown = [{ number: "INV-2026-0431", amount: 65000, paid: false }],
+): TrailEntry {
+  return {
+    occurred_at: at(16, 38, 4),
+    actor_kind: "customer",
+    actor_name: "Rosa Delgado",
+    action: "payments.bank_started",
+    details: {
+      number: "PAY-2026-0412",
+      customer: "Osprey Charter Services",
+      amount: 65000,
+      fee: 0,
+      currency: "USD",
+      method: "bank_account",
+      bank: "Ledyard Bank",
+      last4: "3307",
+      clears_on: "2026-12-10",
+      invoices,
+    },
+  };
+}
+
+// clearingBank is Osprey Charter Services' bank payment of December 4, as the drawing's Bank, clearing has it: $650.00
+// towards INV-2026-0431 from Ledyard Bank ••3307, which Rosa Delgado started in the portal, and which should clear
+// about December 10, with what Stripe said of it.
+export function clearingBank(more: Partial<Payment> = {}): Payment {
+  return {
+    ...listedClearing,
+    provider_payment: "pi_3Qe7bk0412",
+    fee_percent: 0,
+    fee_fixed: 0,
+    created_at: at(16, 38, 4),
+    paid: [{ number: "INV-2026-0431", title: "Charter fuel, November", amount: 65000 }],
+    refunds: [],
+    refundable: 0,
+    refundable_fee: 0,
+    trail: [bankStartedEntry()],
+    receipt_emails: [],
+    events: [
+      {
+        event: "evt_processing",
+        provider: "stripe",
+        type: "payment_intent.processing",
+        status: "processed",
+        handled: false,
+        received_at: at(16, 39, 4),
+      },
+    ],
+    dashboard_url: "",
+    cleared_on: "",
+    contact: "Rosa Delgado",
     ...more,
   };
 }
