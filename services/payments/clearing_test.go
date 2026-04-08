@@ -512,7 +512,8 @@ func (w *world) toldAgain(t *testing.T, prov online, svc *payments.Service, res 
 // the payment succeeds, keeping its number and the day it started, and is
 // dated the day it cleared; what it brought each invoice moves from clearing
 // to paid, and an invoice it leaves owing nothing is paid on that day; the
-// receipt goes to every address the invoices go to, dated that day; and the
+// receipt goes to every address the invoices go to, saying it cleared that
+// day; and the
 // trail says it cleared, in the provider's name. The try succeeds. The
 // provider's word that it started, come late, changes nothing, and nor does
 // its word that it cleared, told again, or the page asking after it.
@@ -589,7 +590,8 @@ func TestABankPaymentClears(t *testing.T) {
 		}
 		want := map[string]any{
 			"customer": "Harbor Pine Dental", "first": "", "receipt": "RCT-2026-0001", "amount": "$3,337.30",
-			"paid": "Dec 14, 2026", "method": "TEST BANK ••6789", "numbers": []any{"INV-2026-0406", "INV-2026-0435"},
+			"paid": "Dec 8, 2026", "cleared": "Dec 14", "method": "TEST BANK ••6789",
+			"numbers": []any{"INV-2026-0406", "INV-2026-0435"},
 			"several": true, "invoice": "INV-2026-0406, INV-2026-0435", "left": "$957.50",
 			"link": w.links.URL(opens[i]),
 		}
@@ -1085,6 +1087,84 @@ func TestEveryStatementABankPaymentsAnswerSendsThatFails(t *testing.T) {
 			if !strings.HasPrefix(e.LastError, "BillCycle could not apply it: ") || !strings.Contains(e.LastError, tt.says) ||
 				!strings.Contains(e.LastError, testsupport.ErrInjected.Error()) {
 				t.Errorf("the event says %q, want %q", e.LastError, tt.says)
+			}
+		})
+	}
+}
+
+// A bank payment's receipt counts what was paid before it as of the moment
+// it cleared, when its money came in: a card that paid what was left of an
+// invoice while it cleared counts on the bank payment's receipt, which leaves
+// nothing to pay, and the card's receipt still says, as it did when it was
+// given, that the bank payment's share was left to pay.
+func TestTheReceiptOfABankPaymentThatCleared(t *testing.T) {
+	w := newWorld(t)
+	harbor, _, later := harborOwes(t, w)
+	prov := stand()
+	box := catching(prov)
+	svc := paying(t, w, prov)
+	_, res := w.started(t, prov, box, svc, harbor, 100000, later)
+	w.clock = now.Add(time.Hour)
+	out, err := svc.PayOnline(t.Context(), audit.Contact(harbor), harbor, payments.OnlineChoice{
+		Choice: payments.Choice{Invoices: []string{"INV-2026-0435"}, Method: models.MethodCard}, Token: card(cardPays),
+	})
+	if err != nil || out.Payment.Payment.Amount != 95750 {
+		t.Fatalf("PayOnline = %+v, %v", out, err)
+	}
+	// The card's own word that it succeeded comes with the bank's, and lands
+	// as nothing new.
+	w.answer(t, prov, box, svc, res, devpay.SimulateClear)
+	apply(t, svc, 2)
+	if got := w.reread(t, later); got.Status != models.InvoicePaid || got.PaidOn != "2026-12-14" {
+		t.Errorf("the invoice is %s on %q", got.Status, got.PaidOn)
+	}
+
+	for _, tt := range []struct {
+		number     string
+		paid, left int64
+	}{
+		{"PAY-2026-0001", 100000, 0},
+		{out.Payment.Payment.Number, 95750, 100000},
+	} {
+		if _, err := svc.Receipt(t.Context(), tt.number); err != nil {
+			t.Fatal(err)
+		}
+		drawn := w.paper.drawn[len(w.paper.drawn)-1]
+		if drawn.Payment.Number != tt.number || len(drawn.Lines) != 1 || drawn.Lines[0].Paid != tt.paid ||
+			drawn.Lines[0].Left != tt.left {
+			t.Errorf("the receipt of %s says %+v", tt.number, drawn.Lines)
+		}
+	}
+}
+
+// A bank payment still clearing has no receipt for staff to open until its
+// bank confirms it, and one its bank returned has none at all.
+func TestNoReceiptOfABankPaymentThatBroughtNothingIn(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		kind string
+		says string
+	}{
+		{"clearing", "", "PAY-2026-0001 is still clearing, so it has no receipt until the bank confirms it."},
+		{"returned", devpay.SimulateReturn, "The bank returned PAY-2026-0001, so it has no receipt."},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			harbor, sooner, _ := harborOwes(t, w)
+			prov := stand()
+			box := catching(prov)
+			svc := paying(t, w, prov)
+			_, res := w.started(t, prov, box, svc, harbor, 233730, sooner)
+			if tt.kind != "" {
+				w.answer(t, prov, box, svc, res, tt.kind)
+				apply(t, svc, 1)
+			}
+			_, err := svc.Receipt(t.Context(), "PAY-2026-0001")
+			if e, ok := apierr.As(err); !ok || e.Code != apierr.CodeConflict || e.Message != tt.says {
+				t.Errorf("got %v, want %q", err, tt.says)
+			}
+			if len(w.paper.drawn) != 0 {
+				t.Errorf("drew %+v", w.paper.drawn)
 			}
 		})
 	}

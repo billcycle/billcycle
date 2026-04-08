@@ -343,6 +343,38 @@ func TestTheReceipt(t *testing.T) {
 	}
 }
 
+// A bank payment's receipt, once it clears, says so, as the drawing's does:
+// its bank payment has cleared, the day it was paid with the day it cleared,
+// and that bank payments carry no fee.
+func TestTheReceiptOfABankPayment(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	params := maps.Clone(samples[TemplateReceipt])
+	params["paid"], params["cleared"], params["method"] = "Dec 8, 2026", "Dec 14", "Ledyard Bank ••3307"
+	got, err := r.Render("en", TemplateReceipt, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Your bank payment for invoice INV-2026-0042 has cleared.",
+		"Paid: Dec 8, 2026, cleared Dec 14\n", "Method: Ledyard Bank ••3307",
+		"View receipt:\n" + params["link"].(string) + "\n\nBank payments carry no fee.\n\nThank you,"} {
+		if !strings.Contains(got.Text, want) {
+			t.Fatalf("%q is not in %q", want, got.Text)
+		}
+	}
+	for _, want := range []string{"Dec 8, 2026, cleared Dec 14</td>", ">Bank payments carry no fee.</p>"} {
+		if !strings.Contains(got.HTML, want) {
+			t.Fatalf("%q is not in the HTML %q", want, got.HTML)
+		}
+	}
+	plain, err := r.Render("en", TemplateReceipt, samples[TemplateReceipt])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(plain.Text, "cleared") || strings.Contains(plain.HTML, "carry no fee") {
+		t.Errorf("a check's receipt says %q", plain.Text)
+	}
+}
+
 // A bank payment's start says it is on its way: the invoices it is for, what
 // it came to and the facts of it, and the day it should clear by, in the
 // drawing's words; a payment shared between invoices names each. It opens

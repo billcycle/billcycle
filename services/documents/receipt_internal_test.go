@@ -127,10 +127,10 @@ func TestReceiptsOfEachWay(t *testing.T) {
 	}
 }
 
-// A card's receipt says the card and the day it was charged, the fee on a
-// line of its own named by the terms it was charged by, what was charged in
-// all, and the payment provider's reference for it, as the drawing's
-// doc-receipt:card does.
+// A card's receipt says the card, that it was paid online, and the day it
+// was charged, the fee on a line of its own named by the terms it was charged
+// by, what was charged in all, and the payment provider's reference for it,
+// as the drawing's doc-receipt:card does.
 func TestCardReceipt(t *testing.T) {
 	card := func(rate int, fixed, fee int64, provider string) Receipt {
 		r := receipt()
@@ -145,7 +145,7 @@ func TestCardReceipt(t *testing.T) {
 		want [][]string
 	}{
 		{"a fee of a percent", card(3000, 0, 8775, "stripe"), [][]string{
-			{"Paid with", "Visa ••4242", "Charged Dec 6, 2026"},
+			{"Paid with", "Visa ••4242", "Paid online", "Charged Dec 6, 2026", "Invoice"},
 			{"Paid to invoices", "$2,925.00", "Card processing fee, 3%", "$87.75", "Total charged", "$3,012.75"},
 			{"Payment", "Paid with Visa ••4242 on December 6, 2026.", "Reference", "Stripe payment pi_3Qd1h7o4cp7304"},
 		}},
@@ -182,20 +182,48 @@ func TestCardReceipt(t *testing.T) {
 	}
 }
 
-// A bank account's receipt names the bank and what was paid from it.
+// A bank account's receipt names the bank, says it was paid online, the day
+// it started and the day it cleared, which is the receipt's date, and that
+// bank payments carry no fee, as the drawing's doc-receipt:bank does. One
+// drawn before it cleared, which BillCycle never gives, would say only the
+// day it started.
 func TestBankAccountReceipt(t *testing.T) {
-	r := receipt()
-	r.Payment.Method, r.Payment.Reference, r.Payment.BankName, r.Payment.Last4 = models.MethodBankAccount, "", "Ledyard Bank", "3307"
-	r.Payment.Provider, r.Payment.ProviderPayment = "stripe", "pi_3Q1yxw7eeqkmyj"
-	got := saidOn(receiptPages(t, r, stamped))
+	bank := func(cleared string) Receipt {
+		r := receipt()
+		r.Payment.Method, r.Payment.Reference, r.Payment.BankName, r.Payment.Last4 = models.MethodBankAccount, "",
+			"Ledyard Bank", "3307"
+		r.Payment.Provider, r.Payment.ProviderPayment = "stripe", "pi_3Q1yxw7eeqkmyj"
+		r.Payment.ReceivedOn, r.Payment.ClearedOn = "2026-12-02", cleared
+		return r
+	}
+	got := saidOn(receiptPages(t, bank("2026-12-06"), stamped))
 	for _, want := range [][]string{
-		{"Paid with", "Ledyard Bank ••3307", "Received Dec 6, 2026"},
-		{"Paid to invoices", "$2,925.00", "Fee", "None", "Total paid", "$2,925.00"},
-		{"Payment", "Paid from Ledyard Bank ••3307 on December 6,", "2026.", "Reference", "Stripe payment pi_3Q1yxw7eeqkmyj"},
+		{"Receipt", "RCT-2026-0415", "Date", "Dec 6, 2026", "Payment", "PAY-2026-0415"},
+		{"Paid with", "Ledyard Bank ••3307", "Paid online", "Started Dec 2, 2026", "Cleared Dec 6, 2026", "Invoice"},
+		{"Paid to invoices", "$2,925.00", "Fee", "None on bank payments", "Total paid", "$2,925.00"},
+		{"Reference", "Stripe payment pi_3Q1yxw7eeqkmyj"},
 	} {
 		if !follows(got, want...) {
 			t.Errorf("the receipt does not say %q in\n%q", want, got)
 		}
+	}
+	if all := strings.Join(got, " "); !strings.Contains(all, "Payment Paid from Ledyard Bank ••3307 on December 2, "+
+		"2026, and cleared by your bank on December 6, 2026. Bank payments carry no fee. Reference") {
+		t.Errorf("the receipt's note is not in %q", all)
+	}
+
+	got = saidOn(receiptPages(t, bank(""), stamped))
+	for _, want := range [][]string{
+		{"Date", "Dec 2, 2026"},
+		{"Paid with", "Ledyard Bank ••3307", "Paid online", "Started Dec 2, 2026", "Invoice"},
+	} {
+		if !follows(got, want...) {
+			t.Errorf("the receipt before it cleared does not say %q in\n%q", want, got)
+		}
+	}
+	if all := strings.Join(got, " "); !strings.Contains(all, "Paid from Ledyard Bank ••3307 on December 2, 2026. "+
+		"Reference") {
+		t.Errorf("the note before it cleared is not in %q", all)
 	}
 }
 

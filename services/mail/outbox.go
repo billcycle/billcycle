@@ -90,13 +90,15 @@ const (
 	// added the customer) and link (not kept).
 	TemplatePortalInvite = "portal_invite"
 	// TemplateReceipt is a payment's receipt, sent to the customer when it
-	// is recorded: params customer, first, receipt (its number), amount
-	// (what was paid in all), paid (the day it came in, as the business
-	// writes a day), method (how it came, as the receipt names it), numbers
-	// (the invoices it paid, by number), several (whether there are more
-	// than one), invoice (the one it paid, with what it was for, or the
-	// numbers of those it paid), left (what was left to pay of them once it
-	// had) and link (not kept).
+	// is recorded, or when a bank payment clears: params customer, first,
+	// receipt (its number), amount (what was paid in all), paid (the day it
+	// came in, or a bank payment started, as the business writes a day),
+	// cleared (the day a bank payment cleared, as "Dec 14"; absent for any
+	// other), method (how it came, as the receipt names it), numbers (the
+	// invoices it paid, by number), several (whether there are more than
+	// one), invoice (the one it paid, with what it was for, or the numbers
+	// of those it paid), left (what was left to pay of them once it had) and
+	// link (not kept).
 	TemplateReceipt = "receipt"
 	// TemplateBankStarted says a bank payment has started, which pays
 	// nothing until the bank confirms it, sent to the customer when it

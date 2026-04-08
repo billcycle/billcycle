@@ -27,13 +27,15 @@ import (
 // with its total, what this payment paid of it and what was left on it once
 // it had; what was paid in all; and how it was paid, with whom to ask.
 //
-// The drawing draws payments made through a payment provider: a card's
-// receipt names the card, the day it was charged and the fee on a line of
-// its own, with what was charged in all, and the provider's own reference
-// for the payment, so that it can be traced on both sides. A payment
-// recorded by hand is drawn in the same parts, saying what the drawing's
-// admin pages say of one: the way it came, the day it was received, and
-// that it carried no fee.
+// The drawing draws payments made through a payment provider, which say they
+// were paid online: a card's receipt names the card, the day it was charged
+// and the fee on a line of its own, with what was charged in all; a bank
+// account's names the bank, the day it started and the day it cleared, which
+// is the receipt's date, and says bank payments carry no fee; and each has
+// the provider's own reference for the payment, so that it can be traced on
+// both sides. A payment recorded by hand is drawn in the same parts, saying
+// what the drawing's admin pages say of one: the way it came, the day it was
+// received, and that it carried no fee.
 
 // Receipt is a payment as its receipt prints it: who it is from and to, as
 // they are today, in the customer's language; the payment, whose number the
@@ -109,12 +111,13 @@ func (s *receiptSheet) paginate(pp paper) []page {
 }
 
 // facts are the receipt's facts under its word: its number, the day the
-// money came in, and the payment's number.
+// money came in, which for a bank payment is the day it cleared, and the
+// payment's number.
 func (s *receiptSheet) facts() [][2]string {
 	p := s.r.Payment
 	return [][2]string{
 		{s.w.t("receipt.number"), s.num},
-		{s.w.t("receipt.date"), s.day(p.ReceivedOn)},
+		{s.w.t("receipt.date"), s.day(p.CameInOn())},
 		{s.w.t("receipt.payment"), p.Number},
 	}
 }
@@ -130,28 +133,38 @@ func (s *receiptSheet) how() string {
 // whose fee is its own line.
 func (s *receiptSheet) card() bool { return s.r.Payment.Method == models.MethodCard }
 
+// bank reports whether the payment came from a bank account, which started on
+// one day and cleared on another, and carried no fee.
+func (s *receiptSheet) bank() bool { return s.r.Payment.Method == models.MethodBankAccount }
+
 // parties are who paid, as the drawing names them (their name, their contact,
-// their town, their email), and what they paid with and when it came in, a
-// card's on the day it was charged, with the paid stamp at the right when
-// Settings stamps documents.
+// their town, their email), and what they paid with, whether online, and when
+// it came in: a card's on the day it was charged, a bank account's on the day
+// it started and the day it cleared, and any other's on the day it was
+// received; with the paid stamp at the right when Settings stamps documents.
 func (s *receiptSheet) parties() block {
 	body, bold := s.text(400, sizeText, inkText), s.text(700, sizeText, inkText)
-	c := s.r.Customer
+	c, p := s.r.Customer, s.r.Payment
 	who := column{line(c.Name, bold)}
 	for _, l := range nonEmpty(c.Contact, strings.Join(nonEmpty(c.City, c.Region), ", "), c.Email) {
 		who = append(who, line(l, body))
 	}
-	when := "receipt.received"
-	if s.card() {
-		when = "receipt.charged"
+	with := column{line(s.how(), bold)}
+	if p.Provider != "" {
+		with = append(with, line(s.w.t("receipt.online"), body))
 	}
-	boxes := []box{
-		s.labelled(s.w.t("receipt.from"), who),
-		s.labelled(s.w.t("receipt.with"), column{
-			line(s.how(), bold),
-			line(s.w.t(when, "date", s.day(s.r.Payment.ReceivedOn)), body),
-		}),
+	switch {
+	case s.card():
+		with = append(with, line(s.w.t("receipt.charged", "date", s.day(p.ReceivedOn)), body))
+	case s.bank():
+		with = append(with, line(s.w.t("receipt.started", "date", s.day(p.ReceivedOn)), body))
+		if p.ClearedOn != "" {
+			with = append(with, line(s.w.t("receipt.cleared", "date", s.day(p.ClearedOn)), body))
+		}
+	default:
+		with = append(with, line(s.w.t("receipt.received", "date", s.day(p.ReceivedOn)), body))
 	}
+	boxes := []box{s.labelled(s.w.t("receipt.from"), who), s.labelled(s.w.t("receipt.with"), with)}
 	if st, ok := s.stamp(models.InvoicePaid); ok {
 		boxes = append(boxes, stampBox(st))
 	}
@@ -182,14 +195,19 @@ func (s *receiptSheet) lines() lineTable {
 
 // totals are the receipt's sums: what went to invoices; the fee, a card's
 // named with the terms it was charged by, which a payment recorded by hand
-// never carries; and what was paid in all, or charged, for a card.
+// never carries, nor one from a bank account, as the drawing says of it; and
+// what was paid in all, or charged, for a card.
 func (s *receiptSheet) totals() block {
 	p := s.r.Payment
 	var paid int64
 	for _, l := range s.r.Lines {
 		paid += l.Paid
 	}
-	fee, total := s.mutedRow(s.w.t("receipt.fee"), s.w.t("receipt.noFee")), "receipt.totalPaid"
+	none := "receipt.noFee"
+	if s.bank() {
+		none = "receipt.noFeeBank"
+	}
+	fee, total := s.mutedRow(s.w.t("receipt.fee"), s.w.t(none)), "receipt.totalPaid"
 	if s.card() {
 		total = "receipt.totalCharged"
 		if p.Fee > 0 {
@@ -214,14 +232,19 @@ func (s *receiptSheet) feeName() string {
 	return s.w.t("receipt.cardFeePlain")
 }
 
-// notes are the receipt's notes: how and when it was paid; the payment
-// provider's reference for a payment made through one, or what staff wrote
-// with one they recorded, when the way it came does not say it already, as
-// a check's number is said; and whom to ask.
+// notes are the receipt's notes: how and when it was paid, and when a bank
+// payment cleared; the payment provider's reference for a payment made
+// through one, or what staff wrote with one they recorded, when the way it
+// came does not say it already, as a check's number is said; and whom to
+// ask.
 func (s *receiptSheet) notes() block {
 	p := s.r.Payment
-	notes := []note{{s.w.t("receipt.paymentNote"),
-		s.w.t("receipt.paidBy."+p.Method, "date", longDay(p.ReceivedOn), "how", s.how())}}
+	paid := s.w.t("receipt.paidBy."+p.Method, "date", longDay(p.ReceivedOn), "how", s.how())
+	if s.bank() && p.ClearedOn != "" {
+		paid = s.w.t("receipt.clearedFrom", "date", longDay(p.ReceivedOn), "how", s.how(),
+			"cleared", longDay(p.ClearedOn))
+	}
+	notes := []note{{s.w.t("receipt.paymentNote"), paid}}
 	switch {
 	case p.ProviderPayment != "":
 		notes = append(notes, note{s.w.t("receipt.reference"), s.providerReference()})
