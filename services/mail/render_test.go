@@ -53,6 +53,13 @@ var samples = map[string]map[string]any{
 		"method": "Ledyard Bank ••3307", "numbers": []string{"INV-2026-0441"}, "several": false,
 		"invoice": "INV-2026-0441 · Bread and pastry, December",
 	},
+	TemplateBankReturned: {
+		"customer": "Bluebird Bakery", "first": "Rosa", "payment": "PAY-2026-0416", "amount": "$1,250.00",
+		"started": "Dec 4, 2026", "method": "Ledyard Bank ••3307", "numbers": []string{"INV-2026-0441"},
+		"several": false, "invoice": "INV-2026-0441 · Bread and pastry, December",
+		"reason": "The account had too little money in it to cover the payment.", "paying": true,
+		"link": "https://billing.fjord.example/i/2f-eFwvFDqmxCAEIC3tpGYF4g",
+	},
 }
 
 // receiptSample is a receipt email's parameters: Harbor & Pine's check for
@@ -377,6 +384,74 @@ func TestABankPaymentStarted(t *testing.T) {
 		if !strings.Contains(several.Text, want) {
 			t.Fatalf("%q is not in %q", want, several.Text)
 		}
+	}
+}
+
+// A bank payment's return says the bank returned it, so that what it was for
+// is due again: the invoices, what it came to, the facts of it and the bank's
+// reason, and a button that opens the invoice, to pay it when it can be paid
+// online. A payment shared between invoices names each, and opens none; one
+// the bank gave no reason for says none.
+func TestABankPaymentReturned(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	link := "https://billing.fjord.example/i/2f-eFwvFDqmxCAEIC3tpGYF4g"
+	got, err := r.Render("en", TemplateBankReturned, samples[TemplateBankReturned])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Subject != "Your bank payment was returned" {
+		t.Fatalf("subject %q", got.Subject)
+	}
+	for _, want := range []string{"Payment returned.", "Hi Rosa,",
+		"Your bank returned your payment for invoice INV-2026-0441, so the invoice has not been paid and is due again.",
+		"$1,250.00", "View and pay invoice:\n" + link + "\n", "Payment: PAY-2026-0416", "Started: Dec 4, 2026",
+		"From: Ledyard Bank ••3307", "Invoice: INV-2026-0441 · Bread and pastry, December",
+		"Reason: The account had too little money in it to cover the payment.",
+		"If you think your bank should not have returned it, ask your bank first. If you have a question for us, " +
+			"reply to this email.",
+		"You get this because you are a billing contact for Bluebird Bakery, and a bank payment for it was started " +
+			"at billing.fjord.example."} {
+		if !strings.Contains(got.Text, want) {
+			t.Fatalf("%q is not in %q", want, got.Text)
+		}
+	}
+	for _, want := range []string{">Reason</td>", ">Invoice</td>", `href="` + link + `"`, ">View and pay invoice</a>"} {
+		if !strings.Contains(got.HTML, want) {
+			t.Fatalf("%q is not in the HTML %q", want, got.HTML)
+		}
+	}
+
+	params := maps.Clone(samples[TemplateBankReturned])
+	delete(params, "paying")
+	shown, err := r.Render("en", TemplateBankReturned, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(shown.Text, "View invoice:\n"+link+"\n") || !strings.Contains(shown.HTML, ">View invoice</a>") {
+		t.Fatalf("not paying online, it says %q", shown.Text)
+	}
+
+	params = maps.Clone(samples[TemplateBankReturned])
+	delete(params, "link")
+	params["first"], params["several"], params["reason"] = "", true, ""
+	params["numbers"], params["invoice"] = []any{"INV-2026-0441", "INV-2026-0442"}, "INV-2026-0441, INV-2026-0442"
+	several, err := r.Render("en", TemplateBankReturned, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Hello,", "Your bank returned your payment for invoices INV-2026-0441, " +
+		"INV-2026-0442, so the invoices have not been paid and are due again.", "Invoices: INV-2026-0441, INV-2026-0442\n\n"} {
+		if !strings.Contains(several.Text, want) {
+			t.Fatalf("%q is not in %q", want, several.Text)
+		}
+	}
+	for _, not := range []string{"Reason", "View"} {
+		if strings.Contains(several.Text, not) || strings.Contains(several.HTML, not) {
+			t.Fatalf("%q is in %q", not, several.Text)
+		}
+	}
+	if !strings.Contains(several.HTML, ">Invoices</td>") || strings.Contains(several.HTML, "<a ") {
+		t.Fatalf("the HTML of several is %q", several.HTML)
 	}
 }
 

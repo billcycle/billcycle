@@ -1,0 +1,24 @@
+{{define "subject"}}Your bank payment was returned{{end}}
+{{define "content"}}Payment returned.
+
+{{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}
+
+Your bank returned your payment for {{if .Params.several}}invoices{{else}}invoice{{end}} {{range $i, $n := .Params.numbers}}{{if $i}}, {{end}}{{$n}}{{end}}, so {{if .Params.several}}the invoices have{{else}}the invoice has{{end}} not been paid and {{if .Params.several}}are{{else}}is{{end}} due again.
+
+{{.Params.amount}}
+{{with index .Params "link"}}
+{{if index $.Params "paying"}}View and pay invoice:{{else}}View invoice:{{end}}
+{{.}}
+{{end}}
+Payment: {{.Params.payment}}
+Started: {{.Params.started}}
+From: {{.Params.method}}
+{{if .Params.several}}Invoices{{else}}Invoice{{end}}: {{.Params.invoice}}
+{{- if .Params.reason}}
+Reason: {{.Params.reason}}{{end}}
+
+If you think your bank should not have returned it, ask your bank first. If you have a question for us, reply to this email.
+
+Thank you,
+{{or .Business.Name "BillCycle"}}{{end}}
+{{define "why"}}You get this because you are a billing contact for {{.Params.customer}}, and a bank payment for it was started at {{.Host}}.{{end}}

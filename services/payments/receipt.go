@@ -143,7 +143,8 @@ func noLink() error {
 // invoices go to, each with a link of its own that opens it, and carrying
 // its PDF when Settings › Invoices & quotes says documents' emails do; each
 // is queued once for its link. invs are the invoices p paid, as they stood
-// before it, and shares how much went to each.
+// before it, and shares how much went to each. It says p was paid on the day
+// its money came in, which for a bank payment is the day it cleared.
 func (s *Service) mailReceipt(ctx context.Context, tx *gorm.DB, p models.Payment, c models.Customer,
 	invs []models.Invoice, shares []Apply,
 ) error {
@@ -166,7 +167,7 @@ func (s *Service) mailReceipt(ctx context.Context, tx *gorm.DB, p models.Payment
 			Template: mailer.TemplateReceipt, Language: c.Language, To: who, CustomerID: &c.ID,
 			Params: map[string]any{
 				"customer": c.Name, "first": utils.FirstName(c.Contact), "receipt": p.Receipt(),
-				"amount": utils.Money(p.Gross(), p.Currency), "paid": utils.WriteDay(v.General.DateFormat, p.ReceivedOn),
+				"amount": utils.Money(p.Gross(), p.Currency), "paid": utils.WriteDay(v.General.DateFormat, p.CameInOn()),
 				"method": s.receipts.Documents.Method(c.Language, p), "numbers": numbers,
 				"several": len(numbers) > 1, "invoice": invoice, "left": utils.Money(left, p.Currency),
 				"link": s.receipts.Links.URL(l),

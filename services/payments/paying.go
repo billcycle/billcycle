@@ -214,9 +214,11 @@ func describe(numbers []string) string {
 // settled and answers what it became.
 //
 // A payment that went through becomes a payment (collect); one the provider
-// is still working on waits; one the bank wants approved waits for that, and
-// is refused with what the browser approves it with; one the bank declined,
-// or that was called off, keeps why, and is refused.
+// is still working on waits, but for one from a bank account, which becomes
+// a payment at once, clearing (begin), and clears or comes back once the bank
+// answers (settleBank); one the bank wants approved waits for that, and is
+// refused with what the browser approves it with; one the bank declined, or
+// that was called off, keeps why, and is refused.
 func (s *Service) land(ctx context.Context, by audit.Actor, id uint64, res provider.Result) (*Outcome, error) {
 	var out *Outcome
 	var refusal error
@@ -258,6 +260,11 @@ func lockTry(ctx context.Context, tx *gorm.DB, id uint64) (models.PaymentTry, er
 func (s *Service) landIn(ctx context.Context, tx *gorm.DB, by audit.Actor, try models.PaymentTry,
 	res provider.Result,
 ) (out *Outcome, refusal, err error) {
+	// A bank payment still clearing is a payment already, whose try waits for
+	// the bank's answer: it clears or comes back (settleBank).
+	if try.Status == models.TryProcessing && try.PaymentID != nil {
+		return s.settleBank(ctx, tx, try, res)
+	}
 	if try.Settled() {
 		out, err := s.settled(ctx, tx, try)
 		if _, ok := apierr.As(err); ok {
@@ -321,9 +328,10 @@ func keep(ctx context.Context, tx *gorm.DB, try models.PaymentTry) error {
 }
 
 // settled is what a try that has had its outcome answers, read through tx:
-// the payment it became, or its refusal again.
+// the payment it became, or its refusal again, as for a bank payment that
+// came back, which is a payment that failed.
 func (s *Service) settled(ctx context.Context, tx *gorm.DB, try models.PaymentTry) (*Outcome, error) {
-	if try.PaymentID == nil {
+	if try.PaymentID == nil || try.Status == models.TryFailed || try.Status == models.TryCanceled {
 		return nil, declined(try)
 	}
 	var p models.Payment
@@ -345,6 +353,8 @@ func declined(try models.PaymentTry) error {
 	switch {
 	case said == "" && try.Status == models.TryCanceled:
 		said = "The payment was called off."
+	case said == "" && try.Method == models.MethodBankAccount:
+		said = "Your bank returned the payment."
 	case said == "":
 		said = "Your card was declined."
 	}
@@ -440,6 +450,11 @@ func (s *Service) made(ctx context.Context, tx *gorm.DB, try *models.PaymentTry,
 	}
 	if res.Bank != nil {
 		m.p.BankName, m.p.Last4 = utils.Truncate(res.Bank.Name, 100), utils.Truncate(res.Bank.Last4, 4)
+	}
+	// A bank payment heard of first once it has gone through, its start
+	// missed, cleared as it was made.
+	if status == models.PaymentSucceeded && try.Method == models.MethodBankAccount {
+		m.p.ClearedOn, m.p.ClearedAt = m.p.ReceivedOn, &m.now
 	}
 	if err := tx.WithContext(ctx).Create(&m.p).Error; err != nil {
 		return m, fmt.Errorf("record the payment: %w", err)

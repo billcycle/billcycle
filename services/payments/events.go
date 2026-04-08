@@ -338,7 +338,8 @@ func (s *Service) applyEvent(ctx context.Context, tx *gorm.DB, e *models.Payment
 // applyPayment lands res, a payment as the provider has it now, on the try
 // with id that asked for it, as the customer's return from their bank would
 // have: a payment that went through becomes one, with its receipt, and a
-// decline keeps why. A try landed already is left as it is. A payment
+// decline keeps why; a bank payment still clearing clears, with its receipt,
+// or comes back, as its bank answered. A try landed already is left as it is. A payment
 // BillCycle never asked for (id 0), such as one another system made through
 // the same account at the provider, is ignored.
 func (s *Service) applyPayment(ctx context.Context, tx *gorm.DB, e *models.PaymentEvent,

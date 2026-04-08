@@ -15,10 +15,12 @@ package payments_test
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
@@ -459,6 +461,630 @@ func TestEveryStatementABankPaymentsStartSendsThatFails(t *testing.T) {
 			})
 			if after := w.snapshot(t); after != before {
 				t.Errorf("a failed statement left something changed:\nbefore %+v\nafter  %+v", before, after)
+			}
+		})
+	}
+}
+
+// clearedAt is the moment the tests' bank payments clear, or come back: the
+// Monday after they started, 10:00 AM where the business is.
+var clearedAt = time.Date(2026, 12, 14, 15, 0, 0, 0, time.UTC)
+
+// started is a bank payment from c's account for amount of invs, which the
+// provider has started, landed by its event: the try, and what the stand-in
+// answered for it.
+func (w *world) started(t *testing.T, prov online, box *outbox, svc *payments.Service, c models.Customer,
+	amount int64, invs ...models.Invoice,
+) (models.PaymentTry, provider.Result) {
+	t.Helper()
+	try, res := w.byBank(t, prov, c, amount, invs...)
+	landings[1].land(t, w, prov, box, svc, c, try, res)
+	return try, res
+}
+
+// answer has the stand-in of prov clear bank payment res, or have its bank
+// return it, as kind says, at clearedAt, and takes in the event it sends,
+// which waits to be applied.
+func (w *world) answer(t *testing.T, prov online, box *outbox, svc *payments.Service, res provider.Result,
+	kind string,
+) {
+	t.Helper()
+	w.clock = clearedAt
+	if err := prov.Provider.Simulate(t.Context(), devpay.Simulation{Kind: kind, PaymentID: res.ID}); err != nil {
+		t.Fatal(err)
+	}
+	typ := "payment_intent.succeeded"
+	if kind == devpay.SimulateReturn {
+		typ = "payment_intent.payment_failed"
+	}
+	box.takeIn(t, prov, svc, typ)
+}
+
+// toldAgain tells svc of the payment res again, by an event of its own, and
+// has it applied: what a provider sends twice, or late.
+func (w *world) toldAgain(t *testing.T, prov online, svc *payments.Service, res provider.Result, id string) {
+	t.Helper()
+	tell(t, w, prov, provider.Event{ID: id, Type: "payment_intent.succeeded", Kind: provider.EventPayment, PaymentID: res.ID})
+	apply(t, svc, 1)
+}
+
+// A bank payment the bank confirms clears on the day the provider says so:
+// the payment succeeds, keeping its number and the day it started, and is
+// dated the day it cleared; what it brought each invoice moves from clearing
+// to paid, and an invoice it leaves owing nothing is paid on that day; the
+// receipt goes to every address the invoices go to, dated that day; and the
+// trail says it cleared, in the provider's name. The try succeeds. The
+// provider's word that it started, come late, changes nothing, and nor does
+// its word that it cleared, told again, or the page asking after it.
+func TestABankPaymentClears(t *testing.T) {
+	w := newWorld(t)
+	harbor, sooner, later := harborOwes(t, w)
+	prov := stand()
+	box := catching(prov)
+	svc := paying(t, w, prov)
+	try, res := w.byBank(t, prov, harbor, 233730+100000, sooner, later)
+	landings[0].land(t, w, prov, box, svc, harbor, try, res)
+	before := w.snapshot(t)
+	box.takeIn(t, prov, svc, "payment_intent.processing")
+	apply(t, svc, 1)
+	if after := w.snapshot(t); after != before {
+		t.Errorf("the provider's word that it started changed what was there:\nbefore %s\nafter  %s", before, after)
+	}
+	mailed := len(w.outbox(t))
+
+	w.answer(t, prov, box, svc, res, devpay.SimulateClear)
+	apply(t, svc, 1)
+
+	made := w.made(t)
+	if len(made) != 1 {
+		t.Fatalf("made %+v", made)
+	}
+	p := made[0]
+	if p.Number != "PAY-2026-0001" || p.Status != models.PaymentSucceeded || p.Amount != 333730 || p.Fee != 0 ||
+		p.ReceivedOn != "2026-12-08" || p.ClearedOn != "2026-12-14" || p.ClearedAt == nil ||
+		!p.ClearedAt.Equal(clearedAt) || !p.UpdatedAt.Equal(clearedAt) || payments.ClearsOn(p) != "" {
+		t.Errorf("made %+v", p)
+	}
+	if got := w.reread(t, sooner); got.Status != models.InvoicePaid || got.AmountPaid != 233730 ||
+		got.AmountClearing != 0 || got.PaidOn != "2026-12-14" || !got.UpdatedAt.Equal(clearedAt) {
+		t.Errorf("the sooner is %s on %q, paid %d, clearing %d", got.Status, got.PaidOn, got.AmountPaid, got.AmountClearing)
+	}
+	if got := w.reread(t, later); got.Status != models.InvoiceDue || got.AmountPaid != 100000 ||
+		got.AmountClearing != 0 || got.Payable() != 95750 || got.PaidOn != "" {
+		t.Errorf("the later is %s, paid %d, clearing %d", got.Status, got.AmountPaid, got.AmountClearing)
+	}
+	kept, _ := w.tryOf(t, try.Reference)
+	if kept.Status != models.TrySucceeded || kept.PaymentID == nil || *kept.PaymentID != p.ID ||
+		!kept.UpdatedAt.Equal(clearedAt) {
+		t.Errorf("the try is %+v", kept)
+	}
+	trail := w.trailOf(t, payments.ActionCleared)
+	if len(trail) != 1 || trail[0].ActorKind != models.ActorSystem || trail[0].ActorName != "Stand-in" ||
+		trail[0].SubjectKind != models.SubjectPayment || trail[0].SubjectID == nil || *trail[0].SubjectID != p.ID ||
+		!trail[0].OccurredAt.Equal(clearedAt) {
+		t.Fatalf("the trail says %+v", trail)
+	}
+	want := map[string]any{
+		"number": "PAY-2026-0001", "customer": "Harbor Pine Dental", "amount": float64(333730), "currency": "USD",
+		"method": "bank_account", "bank": "TEST BANK", "last4": "6789", "started_on": "2026-12-08",
+		"cleared_on": "2026-12-14",
+		"invoices": []any{
+			map[string]any{"number": "INV-2026-0406", "amount": float64(233730), "paid": true},
+			map[string]any{"number": "INV-2026-0435", "amount": float64(100000), "paid": false},
+		},
+	}
+	if got := detailsOf(t, trail[0]); !reflect.DeepEqual(got, want) {
+		t.Errorf("the trail says\n%v\nwant\n%v", got, want)
+	}
+	// The receipt goes now, to each address, dated the day it cleared.
+	mails := w.outbox(t)[mailed:]
+	opens := w.linksOf(t, p.ID)
+	if len(mails) != len(harbor.SendTo) || len(opens) != len(harbor.SendTo) {
+		t.Fatalf("%d emails and %d links, want one of each for each of %q", len(mails), len(opens), harbor.SendTo)
+	}
+	for i, m := range mails {
+		if m.Template != "receipt" || m.ToAddress != harbor.SendTo[i] || m.DocumentKind != models.LinkReceipt ||
+			m.DocumentID == nil || *m.DocumentID != p.ID {
+			t.Errorf("email %d is %+v", i, m.Email)
+		}
+		want := map[string]any{
+			"customer": "Harbor Pine Dental", "first": "", "receipt": "RCT-2026-0001", "amount": "$3,337.30",
+			"paid": "Dec 14, 2026", "method": "TEST BANK ••6789", "numbers": []any{"INV-2026-0406", "INV-2026-0435"},
+			"several": true, "invoice": "INV-2026-0406, INV-2026-0435", "left": "$957.50",
+			"link": w.links.URL(opens[i]),
+		}
+		if !reflect.DeepEqual(m.Params, want) {
+			t.Errorf("email %d says\n%v\nwant\n%v", i, m.Params, want)
+		}
+	}
+
+	// Told again, or asked after, it is what it became.
+	before = w.snapshot(t)
+	w.toldAgain(t, prov, svc, res, "evt_dev_again")
+	out, err := svc.Returned(t.Context(), audit.Contact(harbor), harbor, try.Reference)
+	if err != nil || out.Payment == nil || out.Payment.Payment.ID != p.ID ||
+		out.Payment.Payment.Status != models.PaymentSucceeded || out.Try.Status != models.TrySucceeded {
+		t.Fatalf("asked after it: %+v, %v", out, err)
+	}
+	if after := w.snapshot(t); after != before {
+		t.Errorf("told again, it changed:\nbefore %s\nafter  %s", before, after)
+	}
+}
+
+// A bank payment the bank returns pays nothing: it fails, keeping its number
+// and what it was for; what it brought each invoice comes off what is
+// clearing there, so that the invoice is owed it again and can be paid again;
+// the try keeps the bank's code and words, which the page asking after it is
+// told; each address the invoices go to is emailed why, with no link for
+// several invoices, as no one link opens them; and the trail says it came
+// back, in the provider's name. Told again, nothing more happens.
+func TestABankPaymentReturned(t *testing.T) {
+	w := newWorld(t)
+	harbor, sooner, later := harborOwes(t, w)
+	prov := stand()
+	box := catching(prov)
+	svc := paying(t, w, prov)
+	try, res := w.started(t, prov, box, svc, harbor, 233730+195750, sooner, later)
+	mailed := len(w.outbox(t))
+	w.answer(t, prov, box, svc, res, devpay.SimulateReturn)
+	apply(t, svc, 1)
+
+	const why = "The bank account has insufficient funds to cover this payment."
+	made := w.made(t)
+	if len(made) != 1 {
+		t.Fatalf("made %+v", made)
+	}
+	p := made[0]
+	if p.Number != "PAY-2026-0001" || p.Status != models.PaymentFailed || p.ReceivedOn != "2026-12-08" ||
+		p.ClearedOn != "" || p.ClearedAt != nil || !p.UpdatedAt.Equal(clearedAt) || payments.ClearsOn(p) != "" {
+		t.Errorf("made %+v", p)
+	}
+	var shares []models.PaymentAllocation
+	if err := w.db.Where("payment_id = ?", p.ID).Find(&shares).Error; err != nil || len(shares) != 2 {
+		t.Errorf("what it was for is %+v, %v", shares, err)
+	}
+	for _, inv := range []models.Invoice{sooner, later} {
+		got := w.reread(t, inv)
+		if got.Status != models.InvoiceDue || got.AmountPaid != 0 || got.AmountClearing != 0 ||
+			got.Payable() != inv.Total || !got.UpdatedAt.Equal(clearedAt) {
+			t.Errorf("%s is %s, paid %d, clearing %d", *inv.Number, got.Status, got.AmountPaid, got.AmountClearing)
+		}
+	}
+	kept, _ := w.tryOf(t, try.Reference)
+	if kept.Status != models.TryFailed || kept.PaymentID == nil || *kept.PaymentID != p.ID ||
+		kept.FailureCode != "insufficient_funds" || kept.FailureMessage != why || !kept.UpdatedAt.Equal(clearedAt) {
+		t.Errorf("the try is %+v", kept)
+	}
+	trail := w.trailOf(t, payments.ActionReturned)
+	if len(trail) != 1 || trail[0].ActorKind != models.ActorSystem || trail[0].ActorName != "Stand-in" ||
+		trail[0].SubjectKind != models.SubjectPayment || trail[0].SubjectID == nil || *trail[0].SubjectID != p.ID {
+		t.Fatalf("the trail says %+v", trail)
+	}
+	want := map[string]any{
+		"number": "PAY-2026-0001", "customer": "Harbor Pine Dental", "amount": float64(429480), "currency": "USD",
+		"method": "bank_account", "bank": "TEST BANK", "last4": "6789", "code": "insufficient_funds", "reason": why,
+		"invoices": []any{
+			map[string]any{"number": "INV-2026-0406", "amount": float64(233730)},
+			map[string]any{"number": "INV-2026-0435", "amount": float64(195750)},
+		},
+	}
+	if got := detailsOf(t, trail[0]); !reflect.DeepEqual(got, want) {
+		t.Errorf("the trail says\n%v\nwant\n%v", got, want)
+	}
+	if len(w.trailOf(t, payments.ActionCleared)) != 0 {
+		t.Error("the trail says it cleared")
+	}
+	mails := w.outbox(t)[mailed:]
+	if len(mails) != len(harbor.SendTo) {
+		t.Fatalf("%d emails, want one for each of %q", len(mails), harbor.SendTo)
+	}
+	for i, m := range mails {
+		if m.Template != "bank_returned" || m.ToAddress != harbor.SendTo[i] || m.DocumentKind != models.LinkReceipt ||
+			m.DocumentID == nil || *m.DocumentID != p.ID {
+			t.Errorf("email %d is %+v", i, m.Email)
+		}
+		want := map[string]any{
+			"customer": "Harbor Pine Dental", "first": "", "payment": "PAY-2026-0001", "amount": "$4,294.80",
+			"started": "Dec 8, 2026", "method": "TEST BANK ••6789", "numbers": []any{"INV-2026-0406", "INV-2026-0435"},
+			"several": true, "invoice": "INV-2026-0406, INV-2026-0435", "reason": why,
+		}
+		if !reflect.DeepEqual(m.Params, want) {
+			t.Errorf("email %d says\n%v\nwant\n%v", i, m.Params, want)
+		}
+	}
+
+	// The page asking after it is told the bank's words, and both invoices
+	// can be paid again.
+	_, err := svc.Returned(t.Context(), audit.Contact(harbor), harbor, try.Reference)
+	if e, ok := apierr.As(err); !ok || e.Code != apierr.CodePaymentFailed || e.Message != why+" Nothing was charged." ||
+		e.Details["code"] != "insufficient_funds" {
+		t.Errorf("asked after it: %v", err)
+	}
+	pay, err := svc.ToPay(t.Context(), harbor)
+	if err != nil || len(pay.Invoices) != 2 || pay.Owed != 429480 {
+		t.Errorf("the Pay page offers %+v, %v", pay, err)
+	}
+
+	before := w.snapshot(t)
+	w.toldAgain(t, prov, svc, res, "evt_dev_again")
+	if after := w.snapshot(t); after != before {
+		t.Errorf("told again, it changed:\nbefore %s\nafter  %s", before, after)
+	}
+}
+
+// A bank payment for one invoice that the bank returns is emailed with a
+// link of each address's own to that invoice, whose button offers to pay it
+// again while it can be paid online, and only shows it while it cannot.
+func TestABankPaymentForOneInvoiceReturned(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		site   string
+		paying bool
+	}{
+		{"paying online", "billing.example", true},
+		{"no longer paying online", "", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			harbor, sooner, _ := harborOwes(t, w)
+			harbor.SendTo = []string{"billing@harbor.example", "dana@harbor.example"}
+			if err := w.db.Save(&harbor).Error; err != nil {
+				t.Fatal(err)
+			}
+			prov := stand()
+			box := catching(prov)
+			svc := paying(t, w, prov)
+			if tt.site != "" {
+				svc = payments.New(w.db, w.rules, w.counts, w.receipts, payments.Options{
+					Online: prov, PayPage: payPage, Site: tt.site, Now: func() time.Time { return w.clock },
+				}, testsupport.Logger())
+			}
+			_, res := w.started(t, prov, box, svc, harbor, 233730, sooner)
+			mailed := len(w.outbox(t))
+			w.answer(t, prov, box, svc, res, devpay.SimulateReturn)
+			apply(t, svc, 1)
+
+			var opens []models.DocumentLink
+			if err := w.db.Where("kind = ? AND document_id = ?", models.LinkInvoice, sooner.ID).Order("id").
+				Find(&opens).Error; err != nil {
+				t.Fatal(err)
+			}
+			mails := w.outbox(t)[mailed:]
+			if len(mails) != 2 || len(opens) != 2 {
+				t.Fatalf("%d emails and %d links to the invoice", len(mails), len(opens))
+			}
+			for i, m := range mails {
+				if opens[i].Email != harbor.SendTo[i] || m.ToAddress != harbor.SendTo[i] ||
+					m.Params["link"] != w.links.URL(opens[i]) || m.Params["paying"] != tt.paying ||
+					m.Params["several"] != false || m.Params["invoice"] != "INV-2026-0406 · Work for INV-2026-0406" {
+					t.Errorf("email %d says %v, by link %+v", i, m.Params, opens[i])
+				}
+			}
+		})
+	}
+}
+
+// A bank payment called off at the provider while it cleared comes back as
+// one returned does, without a reason, and so does one the bank returned
+// without a word; the page asking after either is told what came of it.
+func TestABankPaymentThatCameBackWithoutAWord(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		status provider.Status
+		try    string
+		told   string
+	}{
+		{"called off", provider.Canceled, models.TryCanceled, "The payment was called off. Nothing was charged."},
+		{"returned", provider.Failed, models.TryFailed, "Your bank returned the payment. Nothing was charged."},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			harbor, sooner, _ := harborOwes(t, w)
+			prov := stand()
+			box := catching(prov)
+			svc := paying(t, w, prov)
+			try, res := w.started(t, prov, box, svc, harbor, 233730, sooner)
+			off := prov
+			off.read = &provider.Result{ID: res.ID, Reference: try.Reference, Status: tt.status, Amount: 233730,
+				Currency: "usd"}
+			w.clock = clearedAt
+			w.toldAgain(t, off, paying(t, w, off), res, "evt_dev_off")
+
+			if p := w.made(t)[0]; p.Status != models.PaymentFailed {
+				t.Errorf("the payment is %s", p.Status)
+			}
+			kept, _ := w.tryOf(t, try.Reference)
+			if kept.Status != tt.try || kept.FailureCode != "" || kept.FailureMessage != "" {
+				t.Errorf("the try is %+v", kept)
+			}
+			if got := w.reread(t, sooner); got.AmountClearing != 0 || got.Payable() != 233730 {
+				t.Errorf("the invoice is clearing %d", got.AmountClearing)
+			}
+			details := detailsOf(t, w.trailOf(t, payments.ActionReturned)[0])
+			if details["code"] != "" || details["reason"] != "" {
+				t.Errorf("the trail says %v", details)
+			}
+			for _, m := range w.outbox(t) {
+				if m.Template == "bank_returned" && m.Params["reason"] != "" {
+					t.Errorf("the email says %v", m.Params)
+				}
+			}
+			_, err := svc.Returned(t.Context(), audit.Contact(harbor), harbor, try.Reference)
+			if e, ok := apierr.As(err); !ok || e.Message != tt.told {
+				t.Errorf("asked after it: %v", err)
+			}
+		})
+	}
+}
+
+// A bank payment that brought no invoice anything, as every one it was for
+// was paid some other way before it started, clears, or comes back, with no
+// invoice to pay or owe again, and so with nothing to email: all of it is
+// unapplied, for staff to give back.
+func TestABankPaymentThatBroughtNothing(t *testing.T) {
+	for _, kind := range []string{devpay.SimulateClear, devpay.SimulateReturn} {
+		t.Run(kind, func(t *testing.T) {
+			w := newWorld(t)
+			harbor, sooner, _ := harborOwes(t, w)
+			prov := stand()
+			box := catching(prov)
+			svc := paying(t, w, prov)
+			try, res := w.byBank(t, prov, harbor, 233730, sooner)
+			w.record(t, check(harbor, sooner, sooner.Total))
+			landings[1].land(t, w, prov, box, svc, harbor, try, res)
+			mailed := len(w.outbox(t))
+			w.answer(t, prov, box, svc, res, kind)
+			apply(t, svc, 1)
+
+			p := w.made(t)[1]
+			want, action := models.PaymentSucceeded, payments.ActionCleared
+			if kind == devpay.SimulateReturn {
+				want, action = models.PaymentFailed, payments.ActionReturned
+			}
+			if p.Status != want {
+				t.Errorf("the payment is %s", p.Status)
+			}
+			if got := w.reread(t, sooner); got.Status != models.InvoicePaid || got.AmountPaid != sooner.Total ||
+				got.AmountClearing != 0 {
+				t.Errorf("the invoice is %s, paid %d, clearing %d", got.Status, got.AmountPaid, got.AmountClearing)
+			}
+			if details := detailsOf(t, w.trailOf(t, action)[0]); len(details["invoices"].([]any)) != 0 {
+				t.Errorf("the trail says %v", details)
+			}
+			if got := len(w.outbox(t)); got != mailed {
+				t.Errorf("%d emails went", got-mailed)
+			}
+		})
+	}
+}
+
+// A bank payment BillCycle first hears of once it has cleared, its start
+// missed, is made cleared: dated the day it came in, which is the day it
+// cleared, with the invoices paid that day and the receipt sent. The start,
+// told late, changes nothing.
+func TestABankPaymentHeardOfOnceItCleared(t *testing.T) {
+	w := newWorld(t)
+	harbor, sooner, _ := harborOwes(t, w)
+	prov := stand()
+	box := catching(prov)
+	svc := paying(t, w, prov)
+	try, res := w.byBank(t, prov, harbor, 233730, sooner)
+	w.answer(t, prov, box, svc, res, devpay.SimulateClear)
+	apply(t, svc, 1)
+
+	made := w.made(t)
+	if len(made) != 1 {
+		t.Fatalf("made %+v", made)
+	}
+	p := made[0]
+	if p.Status != models.PaymentSucceeded || p.ReceivedOn != "2026-12-14" || p.ClearedOn != "2026-12-14" ||
+		p.ClearedAt == nil || !p.ClearedAt.Equal(clearedAt) || p.BankName != "TEST BANK" {
+		t.Errorf("made %+v", p)
+	}
+	if got := w.reread(t, sooner); got.Status != models.InvoicePaid || got.PaidOn != "2026-12-14" ||
+		got.AmountClearing != 0 {
+		t.Errorf("the invoice is %s on %q, clearing %d", got.Status, got.PaidOn, got.AmountClearing)
+	}
+	if kept, _ := w.tryOf(t, try.Reference); kept.Status != models.TrySucceeded {
+		t.Errorf("the try is %s", kept.Status)
+	}
+	if len(w.trailOf(t, payments.ActionPaidOnline)) != 1 || len(w.trailOf(t, payments.ActionBankStarted)) != 0 ||
+		len(w.trailOf(t, payments.ActionCleared)) != 0 {
+		t.Error("the trail says otherwise")
+	}
+	before := w.snapshot(t)
+	box.takeIn(t, prov, svc, "payment_intent.processing")
+	apply(t, svc, 1)
+	if after := w.snapshot(t); after != before {
+		t.Errorf("the start, told late, changed:\nbefore %s\nafter  %s", before, after)
+	}
+}
+
+// Were an invoice ever to owe less, when a bank payment towards it clears,
+// than the payment was clearing towards it, the invoice is paid what it owes
+// and the rest stays on the payment, unapplied, as money that came for an
+// invoice paid meanwhile does: one that owes nothing is paid nothing, and is
+// left out of the receipt.
+func TestABankPaymentClearedForMoreThanIsOwed(t *testing.T) {
+	w := newWorld(t)
+	harbor, sooner, later := harborOwes(t, w)
+	prov := stand()
+	box := catching(prov)
+	svc := paying(t, w, prov)
+	_, res := w.started(t, prov, box, svc, harbor, 233730+195750, sooner, later)
+	// Something BillCycle does not know of pays all of the sooner, and part of
+	// the later, while the payment clears.
+	if err := w.db.Model(&sooner).Updates(map[string]any{
+		"status": models.InvoicePaid, "amount_paid": sooner.Total, "paid_on": "2026-12-10",
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := w.db.Model(&later).Update("amount_paid", 95750).Error; err != nil {
+		t.Fatal(err)
+	}
+	mailed := len(w.outbox(t))
+	w.answer(t, prov, box, svc, res, devpay.SimulateClear)
+	apply(t, svc, 1)
+
+	p := w.made(t)[0]
+	if got := w.reread(t, sooner); got.Status != models.InvoicePaid || got.AmountPaid != sooner.Total ||
+		got.AmountClearing != 0 || got.PaidOn != "2026-12-10" {
+		t.Errorf("the sooner is %s on %q, paid %d, clearing %d", got.Status, got.PaidOn, got.AmountPaid,
+			got.AmountClearing)
+	}
+	if got := w.reread(t, later); got.Status != models.InvoicePaid || got.AmountPaid != later.Total ||
+		got.AmountClearing != 0 || got.PaidOn != "2026-12-14" {
+		t.Errorf("the later is %s on %q, paid %d, clearing %d", got.Status, got.PaidOn, got.AmountPaid, got.AmountClearing)
+	}
+	var shares []models.PaymentAllocation
+	if err := w.db.Where("payment_id = ?", p.ID).Find(&shares).Error; err != nil || len(shares) != 1 ||
+		shares[0].InvoiceID != later.ID || shares[0].Amount != 100000 {
+		t.Errorf("what it paid is %+v, %v", shares, err)
+	}
+	details := detailsOf(t, w.trailOf(t, payments.ActionCleared)[0])
+	if details["unapplied"] != float64(233730+95750) || len(details["invoices"].([]any)) != 1 {
+		t.Errorf("the trail says %v", details)
+	}
+	for _, m := range w.outbox(t)[mailed:] {
+		if m.Params["invoice"] != "INV-2026-0435 · Work for INV-2026-0435" || m.Params["left"] != "$0.00" {
+			t.Errorf("the receipt says %v", m.Params)
+		}
+	}
+}
+
+// What the provider answers of a bank payment clearing that it can never
+// come to, such as wanting the customer to approve it, is BillCycle's
+// mistake: the event fails, saying so, to be tried again, and nothing
+// changes.
+func TestABankPaymentClearingAnsweredAsItCannotBe(t *testing.T) {
+	w := newWorld(t)
+	harbor, sooner, _ := harborOwes(t, w)
+	prov := stand()
+	box := catching(prov)
+	svc := paying(t, w, prov)
+	try, res := w.started(t, prov, box, svc, harbor, 233730, sooner)
+	odd := prov
+	odd.read = &provider.Result{ID: res.ID, Reference: try.Reference, Status: provider.RequiresAction,
+		Amount: 233730, Currency: "usd"}
+	before := w.snapshot(t)
+	tell(t, w, odd, provider.Event{ID: "evt_dev_odd", Type: "payment_intent.requires_action",
+		Kind: provider.EventPayment, PaymentID: res.ID})
+	apply(t, paying(t, w, odd), 1)
+	says := fmt.Sprintf("BillCycle could not apply it: try %d: the provider answered \"requires_action\" of a bank "+
+		"payment clearing, which it cannot come to", try.ID)
+	if e := w.eventOf(t, "payment_intent.requires_action"); e.Status != models.EventPending || e.LastError != says {
+		t.Errorf("the event is %+v, want it to say %q", e, says)
+	}
+	if after := w.snapshot(t); after != before {
+		t.Errorf("it changed what was there:\nbefore %s\nafter  %s", before, after)
+	}
+}
+
+// Each statement clearing a bank payment, or landing its return, sends,
+// failed in turn, fails the event, saying what was being done, to be tried
+// again, and changes nothing. A failed read of the payment fails the look
+// instead, as the event's failure is kept with the payment it is about, which
+// cannot then be read either.
+func TestEveryStatementABankPaymentsAnswerSendsThatFails(t *testing.T) {
+	q := func(table string, after int) testsupport.Fault {
+		return testsupport.Fault{Op: testsupport.Query, Table: table, After: after}
+	}
+	u := func(table string) testsupport.Fault { return testsupport.Fault{Op: testsupport.Update, Table: table} }
+	c := func(table string) testsupport.Fault { return testsupport.Fault{Op: testsupport.Create, Table: table} }
+	const cleared, returned, less = devpay.SimulateClear, devpay.SimulateReturn, "less"
+	for _, tt := range []struct {
+		name, kind string
+		fault      testsupport.Fault
+		// says is what the event's failure says, or look what the look
+		// fails with.
+		says, look string
+	}{
+		{"locking the payment", cleared, q("payments", 0), "", "find the payment event"},
+		{"finding the customer", cleared, q("customers", 1), "find the customer of PAY-2026-0001", ""},
+		{"reading what it brought", cleared, q("payment_allocations", 0), "read what PAY-2026-0001 brought", ""},
+		{"locking the invoices", cleared, q("invoices", 0), "find the invoices PAY-2026-0001 went to", ""},
+		{"marking it cleared", cleared, u("payments"), "mark PAY-2026-0001 cleared", ""},
+		{"finding the day it was paid", cleared, testsupport.Fault{Op: testsupport.Row, Table: "payment_allocations"},
+			"find the day INV-2026-0406 was paid", ""},
+		{"paying the invoice", cleared, u("invoices"), "mark INV-2026-0406 paid", ""},
+		{"telling the trail", cleared, c("activity"), "record payments.cleared", ""},
+		{"naming the invoices", cleared, q("invoice_lines", 0), "find what the invoices were for", ""},
+		{"making the receipt's link", cleared, c("document_links"), "make a link to receipt 1", ""},
+		{"queueing the receipt", cleared, c("emails"), "queue the receipt email", ""},
+		{"keeping what came of the try", cleared, u("payment_tries"), "keep what came of try 1", ""},
+		{"reading it back", cleared, q("payments", 1), "", "find the payment event"},
+		{"keeping what it paid", less, u("payment_allocations"), "keep what PAY-2026-0001 paid INV-2026-0435", ""},
+		{"letting go of what it paid nothing", less, testsupport.Fault{Op: testsupport.Delete, Table: "payment_allocations"},
+			"keep what PAY-2026-0001 paid INV-2026-0406", ""},
+		{"taking what clears off one owing nothing", less, u("invoices"), "take what is clearing off INV-2026-0406", ""},
+		{"finding whose it was", returned, q("customers", 1), "find the customer of PAY-2026-0001", ""},
+		{"reading what it was for", returned, q("payment_allocations", 0), "read what PAY-2026-0001 brought", ""},
+		{"marking it returned", returned, u("payments"), "mark PAY-2026-0001 returned", ""},
+		{"taking what clears off", returned, u("invoices"), "take what is clearing off INV-2026-0406", ""},
+		{"telling the trail it came back", returned, c("activity"), "record payments.returned", ""},
+		{"naming the invoice", returned, q("invoice_lines", 0), "find what the invoices were for", ""},
+		{"making the invoice's link", returned, c("document_links"), "make a link to invoice 1", ""},
+		{"queueing the email", returned, c("emails"), "queue the bank_returned email", ""},
+		{"keeping why the try failed", returned, u("payment_tries"), "keep what came of try 1", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			harbor, sooner, later := harborOwes(t, w)
+			// Untitled, the invoices are named by their first lines, which are
+			// read.
+			if err := w.db.Model(&models.Invoice{}).Where("id > 0").Update("title", "").Error; err != nil {
+				t.Fatal(err)
+			}
+			prov := stand()
+			box := catching(prov)
+			svc := paying(t, w, prov)
+			invs := []models.Invoice{sooner}
+			if tt.kind == less {
+				invs = append(invs, later)
+			}
+			_, res := w.started(t, prov, box, svc, harbor, 233730+195750*int64(len(invs)-1), invs...)
+			kind := tt.kind
+			if kind == less {
+				kind = devpay.SimulateClear
+				if err := w.db.Model(&sooner).Updates(map[string]any{
+					"status": models.InvoicePaid, "amount_paid": sooner.Total, "paid_on": "2026-12-10",
+				}).Error; err != nil {
+					t.Fatal(err)
+				}
+				if err := w.db.Model(&later).Update("amount_paid", 95750).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			w.answer(t, prov, box, svc, res, kind)
+			before := w.snapshot(t)
+			t.Run("failing", func(t *testing.T) {
+				testsupport.Fail(t, w.db, tt.fault)
+				pass, err := svc.ApplyEvents(t.Context())
+				if tt.look != "" {
+					if _, ok := apierr.As(err); ok || !errors.Is(err, testsupport.ErrInjected) ||
+						!strings.Contains(err.Error(), tt.look) {
+						t.Errorf("the look failed with %v, want %q", err, tt.look)
+					}
+					return
+				}
+				if err != nil || pass.Tried != 1 {
+					t.Fatalf("ApplyEvents = %+v, %v", pass, err)
+				}
+			})
+			if after := w.snapshot(t); after != before {
+				t.Errorf("a failed statement left something changed:\nbefore %+v\nafter  %+v", before, after)
+			}
+			if tt.look != "" {
+				return
+			}
+			var e struct{ LastError string }
+			if err := w.db.Raw("SELECT last_error FROM payment_events WHERE status = ?", models.EventPending).
+				Scan(&e).Error; err != nil {
+				t.Fatal(err)
+			}
+			if !strings.HasPrefix(e.LastError, "BillCycle could not apply it: ") || !strings.Contains(e.LastError, tt.says) ||
+				!strings.Contains(e.LastError, testsupport.ErrInjected.Error()) {
+				t.Errorf("the event says %q, want %q", e.LastError, tt.says)
 			}
 		})
 	}

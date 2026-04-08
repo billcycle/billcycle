@@ -1266,13 +1266,15 @@ export const en = {
       // A payment, by its number, what it came to and how it came: "Sam Ortiz recorded payment PAY-2026-0414,
       // $1,156.25 by Check 3134", or "Dana Whitlock made payment PAY-2026-0415 online, $950.00 by Visa ••4242"; a bank
       // payment started, which pays nothing until it clears: "Dana Whitlock started bank payment PAY-2026-0416,
-      // $950.00 by Ledyard Bank ••3307"; money given back from one: "Sam Ortiz refunded $50.00 of payment
-      // PAY-2026-0414", or "Stripe refunded …" for money given back in Stripe's own dashboard; and one the card holder's
-      // bank disputed, which the provider told of.
+      // $950.00 by Ledyard Bank ••3307", and the provider's word that it cleared, or that the bank returned it; money
+      // given back from one: "Sam Ortiz refunded $50.00 of payment PAY-2026-0414", or "Stripe refunded …" for money
+      // given back in Stripe's own dashboard; and one the card holder's bank disputed, which the provider told of.
       payments: {
         recorded: "{who} recorded payment {number}, {amount} by {how}",
         paid_online: "{who} made payment {number} online, {amount} by {how}",
         bank_started: "{who} started bank payment {number}, {amount} by {how}",
+        cleared: "{who} said bank payment {number} cleared, {amount} by {how}",
+        returned: "{who} said the bank returned payment {number}, {amount} by {how}",
         refunded: "{who} refunded {amount} of payment {number}",
         disputed: "{who} said the card holder's bank disputed payment {number}, {amount} by {how}",
       },
@@ -1858,11 +1860,13 @@ export const en = {
         "Reminder sent by {who}: {n} days overdue | Reminder sent by {who}: 1 day overdue | Reminder sent by {who}: {n} days overdue",
       // Whom it went to, by the first address: "billing@kestrel.example and 1 other".
       toMore: "{first} and {n} others | {first} and {n} other | {first} and {n} others",
-      // A payment towards it, by what went to it and how it came: "Paid $950.00 by Check 3134"; and a bank payment
-      // towards it that has started, which pays nothing until it clears: "Payment started $950.00 by Ledyard Bank
-      // ••3307".
+      // A payment towards it, by what went to it and how it came: "Paid $950.00 by Check 3134", which a bank payment
+      // says once it clears; a bank payment towards it that has started, which pays nothing until it clears:
+      // "Payment started $950.00 by Ledyard Bank ••3307"; and one the bank returned, which paid nothing: "Payment of
+      // $950.00 by Ledyard Bank ••3307 returned".
       payment: "Paid {amount} by {how}",
       bankStarted: "Payment started {amount} by {how}",
+      bankReturned: "Payment of {amount} by {how} returned",
       // Money given back from a payment, by what came off it: "Refunded $50.00 of PAY-2026-0414".
       refund: "Refunded {amount} of {payment}",
     },
@@ -2855,10 +2859,11 @@ export const en = {
       password_reset: "Password reset",
       receipt: "Receipt",
       bank_started: "Bank payment started",
+      bank_returned: "Bank payment returned",
     },
     // The Kind filter's reminders are both kinds, before the due date and after; its receipts are the receipts and the
-    // emails saying a bank payment started, whose receipt follows once it clears; its sign-in links are those asked for
-    // or sent by staff, and the portal's invitations.
+    // emails saying a bank payment started, whose receipt follows once it clears, or that the bank returned it; its
+    // sign-in links are those asked for or sent by staff, and the portal's invitations.
     kindsOffered: {
       invoice: "Invoices",
       reminders: "Reminders",
@@ -2902,6 +2907,7 @@ export const en = {
       password_reset: "A password reset could not be delivered.",
       receipt: "A receipt could not be delivered.",
       bank_started: "An email saying a bank payment started could not be delivered.",
+      bank_returned: "An email saying a bank payment was returned could not be delivered.",
     },
     failedKind: "An email could not be delivered.",
     failedMore: "The email to {address} on {day} failed, and BillCycle stopped trying.",
@@ -3276,12 +3282,15 @@ export const en = {
         reminded: "reminded {customer} to pay invoice {number}",
       },
       // A payment, by its number and whom it came from, as they are now; one paid online, or a bank payment started,
-      // is the customer's own doing.
+      // is the customer's own doing, and the provider's word that one cleared, or that the bank returned it, the
+      // provider's.
       payments: {
         recorded: "recorded payment {number} from {customer}",
         refunded: "refunded payment {number} to {customer}",
         paid_online: "made payment {number} online for {customer}",
         bank_started: "started bank payment {number} for {customer}",
+        cleared: "said bank payment {number} from {customer} cleared",
+        returned: "said bank payment {number} from {customer} was returned",
         disputed: "said payment {number} from {customer} was disputed",
       },
       // A product is named as it is now, and called a product where its name alone could read as something else:

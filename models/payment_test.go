@@ -34,6 +34,28 @@ func TestPaymentReceipt(t *testing.T) {
 	}
 }
 
+// A payment's money came in on the day it was received, but a bank
+// payment's on the day it cleared.
+func TestPaymentCameInOn(t *testing.T) {
+	tests := []struct {
+		name              string
+		received, cleared string
+		want              string
+	}{
+		{"a check", "2026-12-03", "", "2026-12-03"},
+		{"a bank payment clearing", "2026-12-08", "", "2026-12-08"},
+		{"a bank payment cleared", "2026-12-08", "2026-12-14", "2026-12-14"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := Payment{ReceivedOn: tt.received, ClearedOn: tt.cleared}
+			if got := p.CameInOn(); got != tt.want {
+				t.Errorf("CameInOn() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 // A try is landed once: when it is paid, declined or called off, or has
 // become a payment that clears, and not while it waits to be asked, for the
 // bank's approval, or for the provider's answer.

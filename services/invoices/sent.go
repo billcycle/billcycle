@@ -58,9 +58,13 @@ type PaidBy struct {
 
 // paymentActions are what an invoice's page lists of the entries about the
 // payments that paid it: each recorded by staff or made online by the
-// customer, a bank payment's start, and each refund of one, which may have
-// come off another invoice the payment paid, as the entry says.
-var paymentActions = []string{"payments.recorded", "payments.paid_online", "payments.bank_started", "payments.refunded"}
+// customer, a bank payment's start and the bank's answer, clearing it or
+// returning it, and each refund of one, which may have come off another
+// invoice the payment paid, as the entry says.
+var paymentActions = []string{
+	"payments.recorded", "payments.paid_online", "payments.bank_started", "payments.cleared", "payments.returned",
+	"payments.refunded",
+}
 
 // historyActions are what an invoice's page lists of the entries about it:
 // what changed where it stands, rather than each save of the draft.

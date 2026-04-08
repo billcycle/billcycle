@@ -116,6 +116,8 @@ var actions = map[string]string{
 	payments.ActionRefunded:    AreaPayments,
 	payments.ActionPaidOnline:  AreaPayments,
 	payments.ActionBankStarted: AreaPayments,
+	payments.ActionCleared:     AreaPayments,
+	payments.ActionReturned:    AreaPayments,
 	payments.ActionDisputed:    AreaPayments,
 
 	invoices.ActionDraftMade:    AreaInvoices,

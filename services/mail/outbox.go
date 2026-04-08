@@ -107,12 +107,20 @@ const (
 	// (the bank account it comes from, as the receipt names it), and
 	// numbers, several and invoice, as the receipt's.
 	TemplateBankStarted = "bank_started"
+	// TemplateBankReturned says a bank payment came back, which paid
+	// nothing, sent to the customer when the bank returns it: params
+	// customer, first, payment, amount, started, method, numbers, several
+	// and invoice, as the bank payment's start's, reason (why, in the bank's
+	// words, or empty), link (what opens the invoice it was for, not kept;
+	// absent for several), and paying (true when that invoice can be paid
+	// online, which its button then offers).
+	TemplateBankReturned = "bank_returned"
 )
 
 // templates are every template, for the renderer to parse at startup.
 var templates = []string{
 	TemplateTest, TemplatePasswordReset, TemplateInvoice, TemplateReminder, TemplateOverdue, TemplateSignInLink,
-	TemplatePortalInvite, TemplateReceipt, TemplateBankStarted,
+	TemplatePortalInvite, TemplateReceipt, TemplateBankStarted, TemplateBankReturned,
 }
 
 // secretParams are each template's params that open something, which are
@@ -126,6 +134,7 @@ var secretParams = map[string][]string{
 	TemplateSignInLink:    {"link"},
 	TemplatePortalInvite:  {"link"},
 	TemplateReceipt:       {"link"},
+	TemplateBankReturned:  {"link"},
 }
 
 // standIn is what a param that opened something says in an email shown
