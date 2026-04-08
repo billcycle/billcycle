@@ -10,7 +10,7 @@ import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 
 import type { ListedRefund, RefundPage } from "@/features/payments/api";
 
-import { kestrelRef, listedCheck, listedTransfer, paymentPage } from "./payments";
+import { kestrelRef, listedCheck, listedClearing, listedTransfer, paymentPage } from "./payments";
 
 const fetchMock = vi.fn<typeof fetch>();
 // The days are said as this year's, which leaves the year out, on the tests' today.
@@ -74,12 +74,14 @@ describe("Payments", () => {
     expect(action.text()).toBe("Record a payment");
     expect(action.attributes("href")).toBe("/payments/new");
     expect(action.find(".bi-cash-coin").exists()).toBe(true);
-    // All and Refunds, each counted, until payments through a provider bring the drawing's others.
-    expect(tabs().map((a) => a.text())).toEqual(["All 2", "Refunds 0"]);
+    // All, Clearing and Refunds, each counted, until autopay brings the drawing's Failed.
+    expect(tabs().map((a) => a.text())).toEqual(["All 2", "Clearing 0", "Refunds 0"]);
     expect(tabs()[0]!.attributes("aria-current")).toBe("page");
     expect(tabs()[0]!.attributes("href")).toBe("/payments");
     expect(tabs()[1]!.attributes("aria-current")).toBeUndefined();
-    expect(tabs()[1]!.attributes("href")).toBe("/payments?show=refunds");
+    expect(tabs()[1]!.attributes("href")).toBe("/payments?show=pending");
+    expect(tabs()[2]!.attributes("aria-current")).toBeUndefined();
+    expect(tabs()[2]!.attributes("href")).toBe("/payments?show=refunds");
     expect(kpi().get(".lbl").text()).toBe("Collected, last 30 days");
     expect(kpi().find(".lbl .bi-cash-coin").exists()).toBe(true);
     expect(kpi().get(".val").text()).toBe("$21,145.90");
@@ -88,6 +90,16 @@ describe("Payments", () => {
         .findAll(".sub")
         .map((s) => s.text()),
     ).toEqual(["9 payments"]);
+    // What is clearing, in the drawing's fourth place, the two between left for the figures that join later; it opens
+    // the Clearing tab.
+    const clearingTile = wrapper!.findAll(".bc-kpi")[1]!;
+    expect(clearingTile.get(".lbl").text()).toBe("Clearing");
+    expect(clearingTile.find(".lbl .bi-hourglass-split").exists()).toBe(true);
+    expect(clearingTile.get(".val").text()).toBe("$0.00");
+    expect(clearingTile.findAll(".sub").map((s) => s.text())).toEqual(["0 bank payments"]);
+    const opens = wrapper!.get("a.bc-kpi-link");
+    expect(opens.attributes("href")).toBe("/payments?show=pending");
+    expect(opens.element.parentElement!.className).toBe("col-sm-6 col-lg-3 offset-lg-6");
     // The filters: a search, the ways a payment comes, and the periods, this year chosen.
     expect(find().attributes("placeholder")).toBe("Find a customer or reference");
     expect(find().attributes("aria-label")).toBe("Find a customer or reference");
@@ -107,7 +119,7 @@ describe("Payments", () => {
     });
     expect(wrapper!.find(".bc-head .bc-acts").exists()).toBe(false);
     expect(wrapper!.get(".bc-sub").text()).toBe("1 payment this year · $21,145.90 in the last 30 days");
-    expect(tabs().map((a) => a.text())).toEqual(["All 1", "Refunds 0"]);
+    expect(tabs().map((a) => a.text())).toEqual(["All 1", "Clearing 0", "Refunds 0"]);
     expect(
       kpi()
         .findAll(".sub")
@@ -159,7 +171,8 @@ describe("Payments", () => {
     expect(asked(fetchMock).at(-1)).toBe("GET /admin/payments?method=check&limit=50&offset=0");
     expect(chosen(0)).toBe("check");
     expect(tabs()[0]!.attributes("href")).toBe("/payments?method=check");
-    expect(tabs()[1]!.attributes("href")).toBe("/payments?method=check&show=refunds");
+    expect(tabs()[1]!.attributes("href")).toBe("/payments?method=check&show=pending");
+    expect(tabs()[2]!.attributes("href")).toBe("/payments?method=check&show=refunds");
     await selects()[0]!.setValue("");
     await flushPromises();
     expect(router.currentRoute.value.query).toEqual({});
@@ -241,7 +254,7 @@ describe("Payments", () => {
     const none = paymentPage([], { this_year: 0, collected: [{ currency: "USD", amount: 0 }], collected_count: 0 });
     const router = await open("/payments", biller, { "GET /admin/payments": none });
     expect(wrapper!.get(".bc-sub").text()).toBe("0 payments this year · nothing in the last 30 days");
-    expect(tabs().map((a) => a.text())).toEqual(["All 0", "Refunds 0"]);
+    expect(tabs().map((a) => a.text())).toEqual(["All 0", "Clearing 0", "Refunds 0"]);
     expect(wrapper!.get("tbody").text()).toBe(
       "No payments this year. Checks, transfers and cash are recorded here as they come in.",
     );
@@ -283,7 +296,7 @@ describe("Payments", () => {
     });
     expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
     expect(wrapper!.find(".bc-sub").exists()).toBe(false);
-    expect(tabs().map((a) => a.text())).toEqual(["All", "Refunds"]);
+    expect(tabs().map((a) => a.text())).toEqual(["All", "Clearing", "Refunds"]);
     expect(kpi().get(".val").text()).toBe("");
     expect(
       kpi()
@@ -355,11 +368,11 @@ describe("Payments' Refunds tab", () => {
     expect(asked(fetchMock)).toEqual([`GET ${REFUNDS}`, `GET ${LIST}`]);
     // The head and the tabs are the page's, whichever tab is shown.
     expect(wrapper!.get(".bc-head .bc-sub").text()).toBe("14 payments this year · $21,145.90 in the last 30 days");
-    expect(tabs().map((a) => a.text())).toEqual(["All 1", "Refunds 2"]);
+    expect(tabs().map((a) => a.text())).toEqual(["All 1", "Clearing 0", "Refunds 2"]);
     expect(tabs()[0]!.attributes("aria-current")).toBeUndefined();
     expect(tabs()[0]!.attributes("href")).toBe("/payments");
-    expect(tabs()[1]!.attributes("aria-current")).toBe("page");
-    expect(tabs()[1]!.classes()).toContain("active");
+    expect(tabs()[2]!.attributes("aria-current")).toBe("page");
+    expect(tabs()[2]!.classes()).toContain("active");
     // The figures and the filters are about payments, so the tab has neither.
     expect(wrapper!.find(".bc-kpi").exists()).toBe(false);
     expect(wrapper!.find(".bc-filters").exists()).toBe(false);
@@ -428,7 +441,7 @@ describe("Payments' Refunds tab", () => {
   it("goes to the refunds and back to All, keeping the filters, and reads the refunds each time their tab is shown", async () => {
     const router = await open("/payments?method=check", biller, { "GET /admin/payments/refunds": twoRefunds() });
     expect(asked(fetchMock)).toEqual(["GET /admin/payments?method=check&limit=50&offset=0"]);
-    await tabs()[1]!.trigger("click");
+    await tabs()[2]!.trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.query).toEqual({ method: "check", show: "refunds" });
     expect(asked(fetchMock).at(-1)).toBe(`GET ${REFUNDS}`);
@@ -440,7 +453,7 @@ describe("Payments' Refunds tab", () => {
     expect(wrapper!.find(".bc-filters").exists()).toBe(true);
     expect(chosen(0)).toBe("check");
     const before = asked(fetchMock).length;
-    await tabs()[1]!.trigger("click");
+    await tabs()[2]!.trigger("click");
     await flushPromises();
     expect(asked(fetchMock).slice(before)).toEqual([`GET ${REFUNDS}`]);
   });
@@ -464,6 +477,114 @@ describe("Payments' Refunds tab", () => {
   it("says when the refunds could not be read", async () => {
     await open("/payments?show=refunds", biller, {
       "GET /admin/payments/refunds": () => json({ error: "internal error", code: "internal_error" }, 500),
+    });
+    expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
+    expect(wrapper!.find(".card").exists()).toBe(false);
+  });
+});
+
+const CLEARING = "/admin/payments?show=pending&limit=50&offset=0";
+// clearingPage is the bank payments clearing as the tab is sent them: Osprey's, unless items says otherwise, counted
+// with what they are for, as every page of payments is.
+const clearingPage = (items = [listedClearing], more = {}) =>
+  paymentPage(items, { clearing: [{ currency: "USD", amount: 65000 }], clearing_count: items.length, ...more });
+
+describe("Payments' Clearing tab", () => {
+  it("lists the bank payments clearing under how many there are and what they are for, as the drawing has it", async () => {
+    const router = await open("/payments?show=pending", viewer, {
+      "GET /admin/payments": paymentPage([listedCheck, listedClearing], {
+        clearing: [{ currency: "USD", amount: 65000 }],
+        clearing_count: 1,
+      }),
+      [`GET ${CLEARING}`]: clearingPage(),
+    });
+    expect(asked(fetchMock)).toEqual([`GET ${CLEARING}`, `GET ${LIST}`]);
+    expect(wrapper!.get(".bc-head .bc-sub").text()).toBe("14 payments this year · $21,145.90 in the last 30 days");
+    expect(tabs().map((a) => a.text())).toEqual(["All 2", "Clearing 1", "Refunds 0"]);
+    expect(tabs()[1]!.attributes("aria-current")).toBe("page");
+    expect(tabs()[1]!.classes()).toContain("active");
+    // The figures and the filters are about every payment, so the tab has neither.
+    expect(wrapper!.find(".bc-kpi").exists()).toBe(false);
+    expect(wrapper!.find(".bc-filters").exists()).toBe(false);
+    const alert = wrapper!.get(".alert-info");
+    expect(alert.attributes("role")).toBe("status");
+    expect(alert.find(".bi-hourglass-split").exists()).toBe(true);
+    expect(alert.get("b").text()).toBe("1 bank payment clearing, $650.00.");
+    expect(alert.text()).toBe(
+      "1 bank payment clearing, $650.00. A bank payment takes about four business days. Its invoice shows it as " +
+        "clearing until the bank confirms; if the bank returns it, the invoice is due again and the customer is emailed.",
+    );
+    const rows = wrapper!.findAll(".card tbody tr");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.findAll("td").at(-1)!.text()).toBe("PendingClears about Dec 10");
+    // A row opens the payment.
+    await rows[0]!.get("td:nth-child(5)").trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/payments/PAY-2026-0412");
+  });
+
+  it("says how many are clearing in the plural, and what they are for in each currency it is clearing in", async () => {
+    await open("/payments?show=pending", biller, {
+      [`GET ${CLEARING}`]: clearingPage([listedClearing, { ...listedClearing, number: "PAY-2026-0413" }], {
+        clearing: [
+          { currency: "CAD", amount: 0 },
+          { currency: "USD", amount: 130000 },
+        ],
+      }),
+    });
+    expect(wrapper!.get(".alert-info b").text()).toBe("2 bank payments clearing, $1,300.00.");
+  });
+
+  it("says that nothing is clearing, with no alert", async () => {
+    await open("/payments?show=pending", biller, { [`GET ${CLEARING}`]: clearingPage([], { clearing_count: 0 }) });
+    expect(wrapper!.find(".alert-info").exists()).toBe(false);
+    expect(wrapper!.get("tbody").text()).toBe(
+      "Nothing is clearing. A bank payment is listed here from the day it starts until its bank confirms it.",
+    );
+    expect(wrapper!.find(".pagination").exists()).toBe(false);
+  });
+
+  it("opens from the Clearing figure, which says what is clearing in each currency", async () => {
+    const router = await open("/payments", biller, {
+      "GET /admin/payments": paymentPage([listedCheck], {
+        clearing: [
+          { currency: "USD", amount: 65000 },
+          { currency: "CAD", amount: 5000 },
+        ],
+        clearing_count: 2,
+      }),
+      [`GET ${CLEARING}`]: clearingPage(),
+    });
+    const tile = wrapper!.get("a.bc-kpi-link");
+    expect(tile.get(".val").text()).toBe("$650.00");
+    expect(tile.findAll(".sub").map((s) => s.text())).toEqual(["2 bank payments", "+ CA$50.00"]);
+    expect(tabs()[1]!.text()).toBe("Clearing 2");
+    await tile.trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({ show: "pending" });
+    expect(asked(fetchMock).at(-1)).toBe(`GET ${CLEARING}`);
+    expect(wrapper!.find(".bc-kpi").exists()).toBe(false);
+  });
+
+  it("pages through many, and starts at the first page each time the tab is shown again", async () => {
+    const router = await open("/payments?show=pending", biller, {
+      [`GET ${CLEARING}`]: clearingPage([listedClearing], { total: 120 }),
+    });
+    expect(foot().text()).toBe("1–50 of 120");
+    await wrapper!.get('button[aria-label="Next page"]').trigger("click");
+    await flushPromises();
+    expect(asked(fetchMock).at(-1)).toBe("GET /admin/payments?show=pending&limit=50&offset=50");
+    await router.push("/payments");
+    await flushPromises();
+    const before = asked(fetchMock).length;
+    await router.push("/payments?show=pending");
+    await flushPromises();
+    expect(asked(fetchMock).slice(before)).toEqual([`GET ${CLEARING}`]);
+  });
+
+  it("says when the payments clearing could not be read", async () => {
+    await open("/payments?show=pending", biller, {
+      [`GET ${CLEARING}`]: () => json({ error: "internal error", code: "internal_error" }, 500),
     });
     expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
     expect(wrapper!.find(".card").exists()).toBe(false);

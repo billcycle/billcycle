@@ -20,19 +20,21 @@ import (
 	paysvc "github.com/billcycle/billcycle/services/payments"
 )
 
-// getPayments lists the payments, the latest received first. q is found in
+// getPayments lists the payments, the latest received first. show is pending
+// for the bank payments still clearing, however long ago each started, as
+// the Clearing tab lists them, or left out for every payment; q is found in
 // the number, the reference or the customer's name, or is the amount; method
 // is one way they came; when is this-year (the default), last-30-days,
 // last-quarter or any-time; customer is the address name of the customer
 // whose payments they are, as their page lists them. With the page come this
-// year's figures and the last 30 days', and how many refunds there have been,
-// whatever the filters but whose payments they are.
+// year's figures, the last 30 days', what is clearing, and how many refunds
+// there have been, whatever the filters but whose payments they are.
 func (h *Handler) getPayments(c *gin.Context) {
 	limit, offset := response.PageParams(c)
 	ctx := c.Request.Context()
 	customer := c.Query("customer")
 	list, total, err := h.payments.List(ctx, paysvc.ListOptions{
-		Query: c.Query("q"), Method: c.Query("method"), When: c.Query("when"), Customer: customer,
+		Show: c.Query("show"), Query: c.Query("q"), Method: c.Query("method"), When: c.Query("when"), Customer: customer,
 		Limit: limit, Offset: offset,
 	})
 	if err != nil {
@@ -46,11 +48,12 @@ func (h *Handler) getPayments(c *gin.Context) {
 	}
 	items := make([]listedResponse, 0, len(list))
 	for i := range list {
-		items = append(items, newListedResponse(&list[i].Payment, &list[i].Customer))
+		items = append(items, newListedResponse(&list[i].Payment, &list[i].Customer, list[i].Failure))
 	}
 	response.OK(c, paymentsResponse{
 		Page:     response.Page[listedResponse]{Items: items, Total: total, Limit: limit, Offset: offset},
 		ThisYear: figures.ThisYear, Paid: sums(figures.Paid), Collected: sums(figures.Collected),
-		CollectedCount: figures.CollectedCount, Refunds: figures.Refunds,
+		CollectedCount: figures.CollectedCount, Clearing: sums(figures.Clearing), ClearingCount: figures.ClearingCount,
+		Refunds: figures.Refunds,
 	})
 }

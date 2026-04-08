@@ -1941,6 +1941,8 @@ export const en = {
     record: "Record a payment",
     tabs: "Payments by status",
     all: "All",
+    // The bank payments the bank has yet to confirm, as a tab and as the figure that opens it.
+    clearing: "Clearing",
     refunds: "Refunds",
     // The Refunds tab: what this year's came to over every refund, the latest first: "$615.00 refunded this year".
     refundList: {
@@ -1958,6 +1960,17 @@ export const en = {
     // The figure over the list: what came in over the last 30 days, and in how many payments.
     collected: "Collected, last 30 days",
     collectedCount: "{n} payments | {n} payment | {n} payments",
+    // The Clearing figure: what the bank payments still clearing are for, and how many there are.
+    clearingCount: "{n} bank payments | {n} bank payment | {n} bank payments",
+    // The Clearing tab: how many are clearing and what they are for, then what clearing means for their invoices.
+    clearingList: {
+      title:
+        "{n} bank payments clearing, {amount}. | {n} bank payment clearing, {amount}. | {n} bank payments clearing, {amount}.",
+      line: "A bank payment takes about four business days. Its invoice shows it as clearing until the bank confirms; if the bank returns it, the invoice is due again and the customer is emailed.",
+      none: "Nothing is clearing. A bank payment is listed here from the day it starts until its bank confirms it.",
+    },
+    // Under a bank payment's status while it clears: the day it should clear about, "Clears about Dec 10".
+    clearsAbout: "Clears about {day}",
     find: "Find a customer or reference",
     method: "Method",
     anyMethod: "Any method",

@@ -42,6 +42,10 @@ const (
 	WhenAnyTime     = "any-time"
 )
 
+// ShowPending is the list of the bank payments still clearing, as the page's
+// Clearing tab has it: those the bank has yet to confirm or return.
+const ShowPending = "pending"
+
 // collected are the states of a payment whose money came in: one that
 // succeeded, one some or all of which went back again since, and one the
 // card holder's bank has disputed, whose money stays where it went until the
@@ -52,6 +56,9 @@ var collected = []string{
 
 // ListOptions say which payments a list is of.
 type ListOptions struct {
+	// Show is ShowPending for the payments still clearing, or "" for every
+	// payment.
+	Show string
 	// Query is found in the number, the reference or the customer's name, or
 	// is the amount when it reads as one.
 	Query string
@@ -65,10 +72,13 @@ type ListOptions struct {
 	Limit, Offset int
 }
 
-// Listed is a payment as a list shows it, with who it came from.
+// Listed is a payment as a list shows it, with who it came from, and for one
+// that failed, a bank payment the bank returned, why, in the provider's words
+// for it, when it gave any.
 type Listed struct {
 	Payment  models.Payment
 	Customer models.Customer
+	Failure  string
 }
 
 // List is a page of payments, the latest received first, and how many there
@@ -94,19 +104,30 @@ func (s *Service) List(ctx context.Context, o ListOptions) ([]Listed, int64, err
 	return out, total, nil
 }
 
-// filtered is the payments a list's period, method and search leave, as a
-// session: each statement made from it starts from these conditions rather
+// filtered is the payments a list's tab, period, method and search leave, as
+// a session: each statement made from it starts from these conditions rather
 // than from what another left.
 func (s *Service) filtered(ctx context.Context, o ListOptions) (*gorm.DB, error) {
 	q := s.db.WithContext(ctx).Model(&models.Payment{}).Joins("JOIN customers ON customers.id = payments.customer_id")
+	switch o.Show {
+	case "":
+	case ShowPending:
+		q = q.Where("payments.status = ?", models.PaymentPending)
+	default:
+		return nil, apierr.Validation("There is no tab %q: it is %s, or none for every payment.", o.Show,
+			ShowPending).WithDetails(map[string]any{"field": "show"})
+	}
 	from, err := s.since(o.When)
 	if err != nil {
 		return nil, err
 	}
-	if from[0] != "" {
+	// What is still clearing is listed however long ago it started, as the
+	// bank has yet to answer for any of it: the period narrows every other
+	// list.
+	if from[0] != "" && o.Show != ShowPending {
 		q = q.Where("payments.received_on >= ?", from[0])
 	}
-	if from[1] != "" {
+	if from[1] != "" && o.Show != ShowPending {
 		q = q.Where("payments.received_on <= ?", from[1])
 	}
 	if o.Method != "" {
@@ -205,7 +226,8 @@ func (s *Service) since(when string) ([2]string, error) {
 		WithDetails(map[string]any{"field": "when"})
 }
 
-// withCustomers is each payment with its customer.
+// withCustomers is each payment with its customer, and why each that failed
+// did.
 func (s *Service) withCustomers(ctx context.Context, ps []models.Payment) ([]Listed, error) {
 	out := make([]Listed, 0, len(ps))
 	if len(ps) == 0 {
@@ -223,8 +245,38 @@ func (s *Service) withCustomers(ctx context.Context, ps []models.Payment) ([]Lis
 	for _, c := range found {
 		byID[c.ID] = c
 	}
+	why, err := s.failures(ctx, ps)
+	if err != nil {
+		return nil, err
+	}
 	for _, p := range ps {
-		out = append(out, Listed{Payment: p, Customer: byID[p.CustomerID]})
+		out = append(out, Listed{Payment: p, Customer: byID[p.CustomerID], Failure: why[p.ID]})
+	}
+	return out, nil
+}
+
+// failures is why each payment of ps that failed did, by its ID, in the
+// provider's words for it: a bank payment the bank returned keeps them on the
+// try it was paid by, as a card declined does. A payment that did not fail,
+// and one whose bank gave no words, has none.
+func (s *Service) failures(ctx context.Context, ps []models.Payment) (map[uint64]string, error) {
+	ids := make([]uint64, 0, len(ps))
+	for _, p := range ps {
+		if p.Status == models.PaymentFailed {
+			ids = append(ids, p.ID)
+		}
+	}
+	out := make(map[uint64]string, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	var tries []models.PaymentTry
+	if err := s.db.WithContext(ctx).Select("payment_id", "failure_message").
+		Where("payment_id IN ? AND failure_message <> ''", ids).Find(&tries).Error; err != nil {
+		return nil, fmt.Errorf("find why the payments failed: %w", err)
+	}
+	for _, t := range tries {
+		out[*t.PaymentID] = t.FailureMessage
 	}
 	return out, nil
 }
@@ -237,16 +289,30 @@ type Sum struct {
 
 // Figures are what a list of payments says above it, whatever its filters
 // but whose payments they are: how many payments came in this year and what
-// they brought in, and what came in over the last 30 days, today among them,
-// and in how many payments. Amounts are what went to invoices: a processing
-// fee is the customer's on top, and never counted as collected.
+// they brought in, what came in over the last 30 days, today among them, and
+// in how many payments, and what is still clearing. Amounts are what went to
+// invoices: a processing fee is the customer's on top, and never counted as
+// collected.
+//
+// Money counts on the day it came in, which for a bank payment is the day it
+// cleared, not the day it started, as its receipt is dated and the invoices
+// it paid were paid; until then it is clearing, and counts as nothing
+// collected.
 type Figures struct {
+	// ThisYear is how many payments were received this year, by the day each
+	// started, as the list's This year has them, but for those the bank
+	// returned.
 	ThisYear int64
-	// Paid is what this year's payments brought in, in each currency.
+	// Paid is what came in this year, in each currency.
 	Paid      []Sum
 	Collected []Sum
 	// CollectedCount is how many payments the 30 days' sums are of.
 	CollectedCount int64
+	// Clearing is what the bank payments still clearing are for, in each
+	// currency, however long ago each started, and ClearingCount how many
+	// there are, as the Clearing tab counts them.
+	Clearing      []Sum
+	ClearingCount int64
 	// Refunds is how many refunds there have been of the payments, ever, as
 	// the Refunds tab counts them.
 	Refunds int64
@@ -256,7 +322,15 @@ type Figures struct {
 type counted struct {
 	Currency string
 	Amount   int64
-	Status   string
+}
+
+// added is what rows come to in each currency.
+func added(rows []counted) map[string]int64 {
+	out := map[string]int64{}
+	for _, r := range rows {
+		out[r.Currency] += r.Amount
+	}
+	return out
 }
 
 // Figures works out the figures, of the customer whose address name is
@@ -286,32 +360,32 @@ func (s *Service) Figures(ctx context.Context, customer string) (Figures, error)
 		}
 	}
 	year, _ := s.since(WhenThisYear)
+	if err := whose().Where("payments.status <> ? AND payments.received_on >= ? AND payments.received_on <= ?",
+		models.PaymentFailed, year[0], year[1]).Count(&out.ThisYear).Error; err != nil {
+		return Figures{}, fmt.Errorf("count this year's payments: %w", err)
+	}
 	var rows []counted
-	if err := whose().Select("payments.currency", "payments.amount", "payments.status").
-		Where("payments.status <> ? AND payments.received_on >= ? AND payments.received_on <= ?",
-			models.PaymentFailed, year[0], year[1]).Find(&rows).Error; err != nil {
-		return Figures{}, fmt.Errorf("find this year's payments: %w", err)
+	if err := whose().Select("payments.currency", "payments.amount").
+		Where("payments.status IN ? AND "+inOn+" >= ? AND "+inOn+" <= ?", collected, year[0], year[1]).
+		Find(&rows).Error; err != nil {
+		return Figures{}, fmt.Errorf("find what came in this year: %w", err)
 	}
-	paid := map[string]int64{}
-	for _, r := range rows {
-		if slices.Contains(collected, r.Status) {
-			paid[r.Currency] += r.Amount
-		}
-	}
-	out.ThisYear = int64(len(rows))
-	out.Paid = inOrder(paid, first)
+	out.Paid = inOrder(added(rows), first)
 	month, _ := s.since(WhenLast30Days)
 	rows = nil
-	if err := whose().Select("payments.currency", "payments.amount", "payments.status").
-		Where("payments.status IN ? AND payments.received_on >= ?", collected, month[0]).Find(&rows).Error; err != nil {
+	if err := whose().Select("payments.currency", "payments.amount").
+		Where("payments.status IN ? AND "+inOn+" >= ?", collected, month[0]).Find(&rows).Error; err != nil {
 		return Figures{}, fmt.Errorf("find the last 30 days' payments: %w", err)
 	}
-	sums := map[string]int64{}
-	for _, r := range rows {
-		sums[r.Currency] += r.Amount
-	}
 	out.CollectedCount = int64(len(rows))
-	out.Collected = inOrder(sums, first)
+	out.Collected = inOrder(added(rows), first)
+	rows = nil
+	if err := whose().Select("payments.currency", "payments.amount").
+		Where("payments.status = ?", models.PaymentPending).Find(&rows).Error; err != nil {
+		return Figures{}, fmt.Errorf("find the payments clearing: %w", err)
+	}
+	out.ClearingCount = int64(len(rows))
+	out.Clearing = inOrder(added(rows), first)
 	refunds := s.db.WithContext(ctx).Model(&models.Refund{}).Joins("JOIN payments ON payments.id = refunds.payment_id")
 	if customer != "" {
 		refunds = refunds.Joins("JOIN customers ON customers.id = payments.customer_id").
@@ -324,7 +398,8 @@ func (s *Service) Figures(ctx context.Context, customer string) (Figures, error)
 }
 
 // Received is a payment's money as figures add it up by the day: the day it
-// came in, and what went to invoices, in its currency.
+// came in, which for a bank payment is the day it cleared, and what went to
+// invoices, in its currency.
 type Received struct {
 	ReceivedOn string
 	Currency   string
@@ -333,12 +408,14 @@ type Received struct {
 
 // Received is the money that came in from from to to, both days as
 // 2006-01-02 and both included, a payment at a time, the earliest first: what
-// admin's home adds up by month and over the last 30 days.
+// admin's home adds up by month and over the last 30 days. A bank payment
+// still clearing has brought nothing in yet.
 func (s *Service) Received(ctx context.Context, from, to string) ([]Received, error) {
 	out := []Received{}
-	if err := s.db.WithContext(ctx).Model(&models.Payment{}).Select("received_on", "currency", "amount").
-		Where("status IN ? AND received_on >= ? AND received_on <= ?", collected, from, to).
-		Order("received_on").Order("id").Scan(&out).Error; err != nil {
+	if err := s.db.WithContext(ctx).Model(&models.Payment{}).
+		Select(inOn+" AS received_on, payments.currency, payments.amount").
+		Where("payments.status IN ? AND "+inOn+" >= ? AND "+inOn+" <= ?", collected, from, to).
+		Order(inOn).Order("payments.id").Scan(&out).Error; err != nil {
 		return nil, fmt.Errorf("find the money received: %w", err)
 	}
 	return out, nil

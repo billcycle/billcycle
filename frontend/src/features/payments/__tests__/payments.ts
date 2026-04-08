@@ -33,10 +33,13 @@ export const listedCheck: Listed = {
   recorded_by: "Sam Ortiz",
   provider: "",
   card: "",
+  bank: "",
   last4: "",
   currency: "USD",
   amount: 115625,
   fee: 0,
+  clears_on: "",
+  failure: "",
 };
 
 // listedTransfer is a bank transfer from Harbor & Pine Dental, in Canadian dollars and received last year, with the
@@ -52,10 +55,13 @@ export const listedTransfer: Listed = {
   recorded_by: "Lee Chen",
   provider: "",
   card: "",
+  bank: "",
   last4: "",
   currency: "CAD",
   amount: 30000,
   fee: 0,
+  clears_on: "",
+  failure: "",
 };
 
 // listedOnline is Harbor & Pine Dental's payment of December 1, as the list shows it: $950.00 and a $28.50 card fee,
@@ -71,15 +77,53 @@ export const listedOnline: Listed = {
   recorded_by: "",
   provider: "stripe",
   card: "visa",
+  bank: "",
   last4: "4242",
   currency: "USD",
   amount: 95000,
   fee: 2850,
+  clears_on: "",
+  failure: "",
+};
+
+// listedClearing is a bank payment from Osprey Charter Services, started on December 4 through Stripe from its account
+// at Ledyard Bank, which should clear about December 10, as the drawing's Clearing tab has it.
+export const listedClearing: Listed = {
+  number: "PAY-2026-0412",
+  receipt: "RCT-2026-0412",
+  status: "pending",
+  customer: ospreyRef,
+  received_on: "2026-12-04",
+  method: "bank_account",
+  reference: "",
+  recorded_by: "",
+  provider: "stripe",
+  card: "",
+  bank: "Ledyard Bank",
+  last4: "3307",
+  currency: "USD",
+  amount: 65000,
+  fee: 0,
+  clears_on: "2026-12-10",
+  failure: "",
+};
+
+// listedReturned is a bank payment from Harbor & Pine Dental that its bank returned, with the bank's reason.
+export const listedReturned: Listed = {
+  ...listedClearing,
+  number: "PAY-2026-0409",
+  receipt: "RCT-2026-0409",
+  status: "failed",
+  customer: harborRef,
+  received_on: "2026-12-02",
+  amount: 120000,
+  clears_on: "",
+  failure: "The bank account has insufficient funds to cover this payment.",
 };
 
 // paymentPage is a page of payments as the list sends it, counted as the server counts them, with what the page says
-// above them: 14 payments this year, bringing in $48,210.75, and $21,145.90 in the last 30 days in 9 of them, unless
-// more says otherwise.
+// above them: 14 payments this year, bringing in $48,210.75, $21,145.90 in the last 30 days in 9 of them, and nothing
+// clearing, unless more says otherwise.
 export function paymentPage(items: Listed[], more: Partial<PaymentPage> = {}): PaymentPage {
   return {
     items,
@@ -90,6 +134,8 @@ export function paymentPage(items: Listed[], more: Partial<PaymentPage> = {}): P
     paid: [{ currency: "USD", amount: 4821075 }],
     collected: [{ currency: "USD", amount: 2114590 }],
     collected_count: 9,
+    clearing: [{ currency: "USD", amount: 0 }],
+    clearing_count: 0,
     refunds: 0,
     ...more,
   };

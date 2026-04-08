@@ -120,7 +120,7 @@ func TestListingPayments(t *testing.T) {
 	}
 }
 
-// A method or a period there is not is refused, naming the filter.
+// A tab, a method or a period there is not is refused, naming the filter.
 func TestListRefuses(t *testing.T) {
 	w := newWorld(t)
 	for _, tt := range []struct {
@@ -128,6 +128,7 @@ func TestListRefuses(t *testing.T) {
 		field string
 		says  string
 	}{
+		{payments.ListOptions{Show: "failed"}, "show", `There is no tab "failed": it is pending, or none for every payment.`},
 		{payments.ListOptions{Method: "card"}, "method", `There is no method "card": it is check, transfer, cash, other.`},
 		{payments.ListOptions{When: "fortnight"}, "when",
 			`There is no period "fortnight": it is this-year, last-30-days, last-quarter, any-time.`},

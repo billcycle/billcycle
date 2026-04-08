@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1168,4 +1169,82 @@ func TestNoReceiptOfABankPaymentThatBroughtNothingIn(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The bank payments still clearing are listed on their own, as the Clearing
+// tab has them, however long ago each started, and counted with what they
+// are for; one the bank returned is listed with the rest, saying why. Their
+// money comes in on the day it clears: a payment started more than 30 days
+// ago is among the last 30 days' when it cleared within them, and among the
+// year's money of the year it cleared in.
+func TestWhatIsClearingIsListedAndCounted(t *testing.T) {
+	w := newWorld(t)
+	harbor, sooner, later := harborOwes(t, w)
+	prov := stand()
+	box := catching(prov)
+	svc := paying(t, w, prov)
+	_, cleared := w.started(t, prov, box, svc, harbor, 100000, sooner)
+	_, returned := w.started(t, prov, box, svc, harbor, 50000, later)
+	w.started(t, prov, box, svc, harbor, 20000, sooner)
+	w.answer(t, prov, box, svc, cleared, devpay.SimulateClear)
+	apply(t, svc, 1)
+	w.answer(t, prov, box, svc, returned, devpay.SimulateReturn)
+	apply(t, svc, 1)
+
+	list, total, err := svc.List(t.Context(), payments.ListOptions{Limit: 50})
+	if err != nil || total != 3 || !slices.Equal(numbers(list), []string{"PAY-2026-0003", "PAY-2026-0002", "PAY-2026-0001"}) {
+		t.Fatalf("listed %v of %d, %v", numbers(list), total, err)
+	}
+	for _, l := range list {
+		want := ""
+		if l.Payment.Number == "PAY-2026-0002" {
+			want = "The bank account has insufficient funds to cover this payment."
+		}
+		if l.Failure != want {
+			t.Errorf("%s is listed as failing for %q, want %q", l.Payment.Number, l.Failure, want)
+		}
+	}
+	clearing := func(t *testing.T) {
+		t.Helper()
+		list, total, err := svc.List(t.Context(), payments.ListOptions{Show: payments.ShowPending, Limit: 50})
+		if err != nil || total != 1 || !slices.Equal(numbers(list), []string{"PAY-2026-0003"}) {
+			t.Errorf("clearing: listed %v of %d, %v", numbers(list), total, err)
+		}
+	}
+	clearing(t)
+	usd := func(amount int64) []payments.Sum { return []payments.Sum{{Currency: "USD", Amount: amount}} }
+	f, err := svc.Figures(t.Context(), "")
+	if err != nil || f.ThisYear != 2 || !slices.Equal(f.Paid, usd(100000)) || f.CollectedCount != 1 ||
+		!slices.Equal(f.Collected, usd(100000)) || f.ClearingCount != 1 || !slices.Equal(f.Clearing, usd(20000)) {
+		t.Errorf("figures = %+v, %v", f, err)
+	}
+	got, err := svc.Received(t.Context(), "2026-12-01", "2026-12-31")
+	if want := []payments.Received{{ReceivedOn: "2026-12-14", Currency: "USD", Amount: 100000}}; err != nil ||
+		!slices.Equal(got, want) {
+		t.Errorf("received = %+v, %v; want %+v", got, err, want)
+	}
+
+	// In the new year, more than 30 days after they started but not after
+	// the one cleared: what is clearing is still listed, though it is no
+	// longer this year's, and what cleared is among the last 30 days' money,
+	// though not this year's.
+	w.clock = time.Date(2027, 1, 12, 15, 0, 0, 0, time.UTC)
+	clearing(t)
+	if list, _, err := svc.List(t.Context(), payments.ListOptions{Limit: 50}); err != nil || len(list) != 0 {
+		t.Errorf("this year's are %v, %v", numbers(list), err)
+	}
+	f, err = svc.Figures(t.Context(), "")
+	if err != nil || f.ThisYear != 0 || !slices.Equal(f.Paid, usd(0)) || f.CollectedCount != 1 ||
+		!slices.Equal(f.Collected, usd(100000)) || f.ClearingCount != 1 || !slices.Equal(f.Clearing, usd(20000)) {
+		t.Errorf("figures in the new year = %+v, %v", f, err)
+	}
+
+	// Why a payment failed cannot be read, so the list cannot be made.
+	t.Run("failing", func(t *testing.T) {
+		testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: "payment_tries"})
+		_, _, err := svc.List(t.Context(), payments.ListOptions{When: payments.WhenAnyTime, Limit: 50})
+		if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), "find why the payments failed") {
+			t.Errorf("listing = %v", err)
+		}
+	})
 }

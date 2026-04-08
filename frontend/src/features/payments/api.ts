@@ -25,8 +25,12 @@ export type PaymentStatus = "pending" | "succeeded" | "failed" | "refunded" | "p
 // Listed is a payment as the list shows it (listedResponse): its number, its receipt's, which shares it, and its status,
 // who it came from, the day it came in (the business's, as 2026-12-31), how it came and what staff wrote with it, who
 // recorded it, and what it paid towards invoices and the processing fee on top, in minor units of its currency. One
-// paid online names the payment provider it came through, and its card by brand and last four digits ("visa", "4242");
-// all three are "" for one recorded by hand.
+// paid online names the payment provider it came through, and its card by brand ("visa") or its bank by name ("TEST
+// BANK"), with the last four digits ("4242"); all are "" for one recorded by hand.
+//
+// A bank payment came in the day it started. While it clears, clears_on is the day it should clear about; one the bank
+// returned has failed, and failure is why, in the bank's words as the payment provider gave them. Both are "" for every
+// other payment.
 export interface Listed {
   number: string;
   receipt: string;
@@ -38,10 +42,13 @@ export interface Listed {
   recorded_by: string;
   provider: string;
   card: string;
+  bank: string;
   last4: string;
   currency: string;
   amount: number;
   fee: number;
+  clears_on: string;
+  failure: string;
 }
 
 // Sum is what payments come to in one currency, in its minor units.
@@ -51,8 +58,9 @@ export interface Sum {
 }
 
 // PaymentPage is a page of payments (paymentsResponse), with what the page says above them whatever its filters but
-// whose payments they are: how many came in this year and what they brought in (paid), and what came in over the last
-// 30 days and in how many payments, each sum in every currency, the customer's or the business's first.
+// whose payments they are: how many came in this year and what they brought in (paid), what came in over the last 30
+// days and in how many payments, and what the bank payments still clearing are for and how many there are, each sum in
+// every currency, the customer's or the business's first. A bank payment's money counts on the day it cleared.
 export interface PaymentPage {
   items: Listed[];
   total: number;
@@ -62,6 +70,8 @@ export interface PaymentPage {
   paid: Sum[];
   collected: Sum[];
   collected_count: number;
+  clearing: Sum[];
+  clearing_count: number;
   // How many refunds there have been of the payments, ever, which the Refunds tab counts.
   refunds: number;
 }
@@ -99,10 +109,12 @@ export interface RefundPage {
 export const periods = ["this-year", "last-30-days", "last-quarter", "any-time"] as const;
 export type When = (typeof periods)[number];
 
-// Filter is which payments to list: words found in the number, the reference or the customer's name (or an amount,
-// typed as one), one way they came, the period, and the slug of the customer whose they are, as their page lists them.
-// limit and offset are the page.
+// Filter is which payments to list: the bank payments still clearing (show "pending"), however long ago each started,
+// or every payment; words found in the number, the reference or the customer's name (or an amount, typed as one), one
+// way they came, the period, and the slug of the customer whose they are, as their page lists them. limit and offset
+// are the page.
 export interface Filter {
+  show?: "pending";
   q?: string;
   method?: Method;
   when?: When;

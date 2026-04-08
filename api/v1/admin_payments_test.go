@@ -24,6 +24,7 @@ import (
 
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/testsupport"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // listedPaymentBody is a payment as the list is sent it.
@@ -36,9 +37,13 @@ type listedPaymentBody struct {
 	Method     string    `json:"method"`
 	Reference  string    `json:"reference"`
 	RecordedBy string    `json:"recorded_by"`
+	Bank       string    `json:"bank"`
+	Last4      string    `json:"last4"`
 	Currency   string    `json:"currency"`
 	Amount     int64     `json:"amount"`
 	Fee        int64     `json:"fee"`
+	ClearsOn   string    `json:"clears_on"`
+	Failure    string    `json:"failure"`
 }
 
 // sumBody is what payments come to in one currency.
@@ -55,6 +60,8 @@ type paymentsBody struct {
 	Paid           []sumBody           `json:"paid"`
 	Collected      []sumBody           `json:"collected"`
 	CollectedCount int64               `json:"collected_count"`
+	Clearing       []sumBody           `json:"clearing"`
+	ClearingCount  int64               `json:"clearing_count"`
 }
 
 // paymentBody is a payment as its page is sent it.
@@ -353,8 +360,8 @@ func TestWhoRecordsAPayment(t *testing.T) {
 
 // What cannot be read or recorded is refused before anything is written: a
 // body that is not a payment, a payment the service refuses (naming the
-// field), a payment or a customer nobody has, and a period the list does not
-// know.
+// field), a payment or a customer nobody has, and a period, a way or a tab
+// the list does not know.
 func TestPaymentsRefuseWhatTheyCannotDo(t *testing.T) {
 	a := newAPI(t, "http://localhost:8080")
 	sam := billing(t, a)
@@ -401,6 +408,8 @@ func TestPaymentsRefuseWhatTheyCannotDo(t *testing.T) {
 			http.StatusUnprocessableEntity, "validation_failed", "when"},
 		{"a way the list does not know", request{method: http.MethodGet, path: "/api/v1/admin/payments?method=card"},
 			http.StatusUnprocessableEntity, "validation_failed", "method"},
+		{"a tab the list does not have", request{method: http.MethodGet, path: "/api/v1/admin/payments?show=failed"},
+			http.StatusUnprocessableEntity, "validation_failed", "show"},
 	}
 	counts := func() []int64 {
 		return []int64{a.rows(&models.Payment{}), a.rows(&models.PaymentAllocation{}), a.rows(&models.Activity{}),
@@ -497,5 +506,69 @@ func TestAPaymentsTrailEntryWithoutDetails(t *testing.T) {
 	expect(t, rec, http.StatusOK, "")
 	if got := decode[paymentBody](t, rec); len(got.Trail) != 1 || len(got.Trail[0].Details) != 0 {
 		t.Fatalf("the trail: %s", rec.Body)
+	}
+}
+
+// The bank payments still clearing are listed on their own, from the bank
+// and account they come from, with the day each should clear about, and the
+// figures say what is clearing whatever the tab; one the bank returned is
+// listed with all the rest, with the bank's reason.
+func TestTheBankPaymentsClearingThroughTheAPI(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	sent := sentDraft(t, a, sam)
+	var inv models.Invoice
+	if err := a.db.Where("number = ?", sent.Number).Take(&inv).Error; err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	today := now.Format(time.DateOnly)
+	// bank is a bank payment from Kestrel Law of amount of the invoice, in
+	// state status, and the try it was paid by, which kept why it failed.
+	bank := func(n, status string, amount int64, why string) {
+		p := models.Payment{
+			Number: payNumber(n), CustomerID: inv.CustomerID, Status: status, Method: models.MethodBankAccount,
+			Amount: amount, Currency: inv.Currency, ReceivedOn: today, Provider: "dev", ProviderPayment: "pi_dev_" + n,
+			BankName: "TEST BANK", Last4: "6789", CreatedAt: now, UpdatedAt: now,
+		}
+		if err := a.db.Create(&p).Error; err != nil {
+			t.Fatal(err)
+		}
+		try := models.PaymentTry{
+			Reference: "try-" + n, CustomerID: inv.CustomerID, Status: models.TryProcessing,
+			Method: models.MethodBankAccount, Amount: amount, Currency: inv.Currency, Provider: "dev",
+			ProviderPayment: p.ProviderPayment, FailureMessage: why, PaymentID: &p.ID, CreatedAt: now, UpdatedAt: now,
+		}
+		if why != "" {
+			try.Status = models.TryFailed
+		}
+		if err := a.db.Create(&try).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	bank("0001", models.PaymentFailed, 30000, "The bank account has insufficient funds to cover this payment.")
+	bank("0002", models.PaymentPending, 50000, "")
+	clears := utils.BusinessDaysAfter(today, 4)
+
+	rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/payments?show=pending", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	got := decode[paymentsBody](t, rec)
+	want := listedPaymentBody{
+		Number: payNumber("0002"), Receipt: strings.Replace(payNumber("0002"), "PAY", "RCT", 1), Status: "pending",
+		Customer: namedBody{Slug: "kestrel-law", Name: "Kestrel Law"}, ReceivedOn: today, Method: "bank_account",
+		Bank: "TEST BANK", Last4: "6789", Currency: "USD", Amount: 50000, ClearsOn: clears,
+	}
+	if got.Total != 1 || len(got.Items) != 1 || got.Items[0] != want || got.ClearingCount != 1 ||
+		!slices.Equal(got.Clearing, []sumBody{{Currency: "USD", Amount: 50000}}) || got.CollectedCount != 0 {
+		t.Errorf("clearing: %s", rec.Body)
+	}
+
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/payments", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	got = decode[paymentsBody](t, rec)
+	if got.Total != 2 || len(got.Items) != 2 || got.Items[0].ClearsOn != clears || got.Items[1].Status != "failed" ||
+		got.Items[1].ClearsOn != "" || got.Items[1].Failure != "The bank account has insufficient funds to cover this payment." ||
+		got.ClearingCount != 1 || got.ThisYear != 1 {
+		t.Errorf("all: %s", rec.Body)
 	}
 }
