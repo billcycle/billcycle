@@ -2186,6 +2186,12 @@ export const en = {
       fixIt: "Fix it",
       // In its trail: "Receipt RCT-2026-0398 emailed to office@harborpine.example and 2 others".
       receiptSent: "Receipt {receipt} emailed to {to}",
+      // In its trail too, the emails that told the customer a bank payment started, as the drawing has it, and that the
+      // bank returned it: "Emailed Rosa Delgado: received, pending until the bank clears it".
+      told: {
+        bank_started: "Emailed {who}: received, pending until the bank clears it",
+        bank_returned: "Emailed {who}: the bank returned the payment",
+      },
       // What the payment provider said of it, each event by its name, which leads to it on Payment events: "Stripe
       // confirmed it: payment_intent.succeeded" once the payment went through, "Stripe: payment_intent.processing", and
       // one BillCycle could not apply, which waits for staff: "Stripe: charge.dispute.created, which failed to process".

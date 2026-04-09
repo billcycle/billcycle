@@ -150,6 +150,7 @@ const payment: Payment = {
   dashboard_url: "",
   cleared_on: "",
   contact: "",
+  bank_emails: [],
 };
 
 const Blank = { template: "<p>page</p>" };

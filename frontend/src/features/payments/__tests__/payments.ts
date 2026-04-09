@@ -2,6 +2,7 @@
 // Payments for the tests of the payment pages, as the API sends them.
 
 import type {
+  BankEmail,
   Choices,
   CustomerRef,
   Listed,
@@ -192,6 +193,7 @@ export function payment(more: Partial<Payment> = {}): Payment {
     dashboard_url: "",
     cleared_on: "",
     contact: "Maya Brooks",
+    bank_emails: [],
     ...more,
   };
 }
@@ -239,6 +241,7 @@ export function paidOnline(more: Partial<Payment> = {}): Payment {
     dashboard_url: "",
     cleared_on: "",
     contact: "Dana Whitlock",
+    bank_emails: [],
     ...more,
   };
 }
@@ -298,7 +301,20 @@ export function clearingBank(more: Partial<Payment> = {}): Payment {
     dashboard_url: "",
     cleared_on: "",
     contact: "Rosa Delgado",
+    bank_emails: [bankEmail("bank_started", at(16, 40, 4))],
     ...more,
+  };
+}
+
+// bankEmail is an email that told Rosa Delgado of the bank payment above, by template: that it started, or that the bank
+// returned it, sent at sentAt, or waiting to go without one.
+export function bankEmail(template: BankEmail["template"], sentAt: string | null): BankEmail {
+  return {
+    template,
+    name: "Rosa Delgado",
+    to: "rosa@ospreycharter.example",
+    status: sentAt ? "sent" : "queued",
+    sent_at: sentAt,
   };
 }
 

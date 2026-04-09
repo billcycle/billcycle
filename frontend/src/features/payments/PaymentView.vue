@@ -15,6 +15,7 @@ import {
   getPayment,
   receiptPDF,
   refundReasons,
+  type BankEmail,
   type Payment,
   type ProviderEvent,
   type ReceiptEmail,
@@ -240,7 +241,8 @@ const receiptSaid = computed<ReceiptSaid>(() => {
 // them, each number kept whole where the line breaks, or, for one paid online, who paid them with which card, in blue
 // as the drawing has it; and who gave back how much of it, and why, in amber; an entry it has no words for yet is left
 // out. The receipt's emails join it once they have gone, at the time the last of them went, among the entries by time,
-// the latest first.
+// the latest first; and so, for a bank payment, do the emails that told the customer it started, as the drawing has
+// them, and that the bank returned it, each naming who they went to.
 const ACTIONS = [
   "payments.recorded",
   "payments.paid_online",
@@ -250,7 +252,11 @@ const ACTIONS = [
   "payments.refunded",
 ];
 const shown = (e: TrailEntry): boolean => ACTIONS.includes(e.action);
-type TrailItem = { at: string; entry: TrailEntry } | { at: string; to: string } | { at: string; event: ProviderEvent };
+type TrailItem =
+  | { at: string; entry: TrailEntry }
+  | { at: string; to: string }
+  | { at: string; event: ProviderEvent }
+  | { at: string; told: BankEmail["template"]; who: string };
 const items = computed<TrailItem[]>(() => {
   const list: TrailItem[] = (p.value?.trail ?? []).filter(shown).map((e) => ({ at: e.occurred_at, entry: e }));
   for (const e of p.value?.events ?? []) {
@@ -260,6 +266,15 @@ const items = computed<TrailItem[]>(() => {
   if (times.length) {
     const last = times.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
     list.push({ at: last, to: words.toWhom(gone.value.map((e) => e.to)) });
+  }
+  // The return is put first so that, should both go at once, as when mail was held up, the trail still reads latest
+  // first.
+  for (const told of ["bank_returned", "bank_started"] as const) {
+    const went = (p.value?.bank_emails ?? []).filter((e) => e.template === told && e.status === "sent" && e.sent_at);
+    if (went.length) {
+      const last = went.map((e) => e.sent_at!).reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
+      list.push({ at: last, told, who: words.toWhom(went.map((e) => e.name || e.to)) });
+    }
   }
   return list.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 });
@@ -677,6 +692,10 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
               <template v-for="(item, i) in items" :key="i">
                 <li v-if="'to' in item" class="ok">
                   {{ t("payments.view.receiptSent", { receipt: p.receipt, to: item.to })
+                  }}<span class="when">{{ startSentence(dayAndTime(item.at)) }}</span>
+                </li>
+                <li v-else-if="'told' in item">
+                  {{ t(`payments.view.told.${item.told}`, { who: item.who })
                   }}<span class="when">{{ startSentence(dayAndTime(item.at)) }}</span>
                 </li>
                 <li v-else-if="'event' in item" :class="eventLine(item.event).tone">

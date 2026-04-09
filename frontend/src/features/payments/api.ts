@@ -151,6 +151,17 @@ export interface ReceiptEmail {
   error: string;
 }
 
+// BankEmail is one email that told the customer of a bank payment (bankEmailResponse), as its trail says it: that it
+// started, or that the bank returned it, by its template; who it went to, by name and address; and whether it has gone,
+// and when.
+export interface BankEmail {
+  template: "bank_started" | "bank_returned";
+  name: string;
+  to: string;
+  status: "queued" | "sent" | "failed";
+  sent_at: string | null;
+}
+
 // ProviderEvent is one event the payment provider sent about a payment (providerEventResponse), as its trail says it:
 // the provider's ID for it, which Payment events opens it by, the provider, the event's name there, where it stands,
 // whether staff marked it handled, and when BillCycle took it in.
@@ -189,7 +200,8 @@ export interface Refund {
 // the provider said of it, the latest first, which its trail joins in; and its own page at the provider, where a dispute
 // is answered, while the server takes payments through that provider ("" otherwise). A bank payment that cleared has
 // the day it did (the business's, as 2026-12-31; "" for every other payment), and contact is who staff deal with at the
-// customer, by name, whom the page names as the one told if the bank returns a payment still clearing.
+// customer, by name, whom the page names as the one told if the bank returns a payment still clearing. bank_emails are
+// the emails that told the customer a bank payment started and that the bank returned it, the first first.
 export interface Payment extends Listed {
   provider_payment: string;
   fee_percent: number;
@@ -204,6 +216,7 @@ export interface Payment extends Listed {
   events: ProviderEvent[];
   dashboard_url: string;
   cleared_on: string;
+  bank_emails: BankEmail[];
   contact: string;
 }
 

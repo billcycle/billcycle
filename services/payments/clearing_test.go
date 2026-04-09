@@ -509,15 +509,25 @@ func (w *world) toldAgain(t *testing.T, prov online, svc *payments.Service, res 
 	apply(t, svc, 1)
 }
 
+// templatesOf is the template of each of mails, in order.
+func templatesOf(mails []models.Email) []string {
+	out := []string{}
+	for _, m := range mails {
+		out = append(out, m.Template)
+	}
+	return out
+}
+
 // A bank payment the bank confirms clears on the day the provider says so:
 // the payment succeeds, keeping its number and the day it started, and is
 // dated the day it cleared; what it brought each invoice moves from clearing
 // to paid, and an invoice it leaves owing nothing is paid on that day; the
 // receipt goes to every address the invoices go to, saying it cleared that
-// day; and the
-// trail says it cleared, in the provider's name. The try succeeds. The
-// provider's word that it started, come late, changes nothing, and nor does
-// its word that it cleared, told again, or the page asking after it.
+// day; and the trail says it cleared, in the provider's name. The try
+// succeeds. The provider's word that it started, come late, changes nothing,
+// and nor does its word that it cleared, told again, or the page asking after
+// it, which says whom the receipt went to apart from whom the email that it
+// started went to.
 func TestABankPaymentClears(t *testing.T) {
 	w := newWorld(t)
 	harbor, sooner, later := harborOwes(t, w)
@@ -608,6 +618,16 @@ func TestABankPaymentClears(t *testing.T) {
 	if err != nil || out.Payment == nil || out.Payment.Payment.ID != p.ID ||
 		out.Payment.Payment.Status != models.PaymentSucceeded || out.Try.Status != models.TrySucceeded {
 		t.Fatalf("asked after it: %+v, %v", out, err)
+	}
+	// Whom its receipt went to is said apart from whom the email that it
+	// started went to, which carried none of it.
+	receipts := slices.Repeat([]string{"receipt"}, len(harbor.SendTo))
+	if got := templatesOf(out.Payment.Emails); !slices.Equal(got, receipts) {
+		t.Errorf("the receipt went in %q, want %q", got, receipts)
+	}
+	started := slices.Repeat([]string{"bank_started"}, len(harbor.SendTo))
+	if got := templatesOf(out.Payment.Told); !slices.Equal(got, started) {
+		t.Errorf("told of it in %q, want %q", got, started)
 	}
 	if after := w.snapshot(t); after != before {
 		t.Errorf("told again, it changed:\nbefore %s\nafter  %s", before, after)
@@ -706,6 +726,17 @@ func TestABankPaymentReturned(t *testing.T) {
 	pay, err := svc.ToPay(t.Context(), harbor)
 	if err != nil || len(pay.Invoices) != 2 || pay.Owed != 429480 {
 		t.Errorf("the Pay page offers %+v, %v", pay, err)
+	}
+	// Its page tells of the emails that said it started and that it came
+	// back, the first first, and of no receipt.
+	found, err := svc.Get(t.Context(), p.Number)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := len(harbor.SendTo)
+	if got, want := templatesOf(found.Told), append(slices.Repeat([]string{"bank_started"}, n),
+		slices.Repeat([]string{"bank_returned"}, n)...); !slices.Equal(got, want) || len(found.Emails) != 0 {
+		t.Errorf("told of it in %q, want %q; the receipt went in %d", got, want, len(found.Emails))
 	}
 
 	before := w.snapshot(t)

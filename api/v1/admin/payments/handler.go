@@ -221,7 +221,9 @@ type sumResponse struct {
 // A bank payment that cleared has the day it did in ClearedOn, as YYYY-MM-DD
 // in the business's time; every other payment has "". Contact is who staff
 // deal with at the customer, by name, whom the page names as the one told
-// when the bank returns a payment still clearing.
+// when the bank returns a payment still clearing. BankEmails are the emails
+// that told the customer a bank payment started, and that the bank returned
+// it, the first first, which its trail says apart from its receipt's.
 type paymentResponse struct {
 	listedResponse
 	ProviderPayment string                  `json:"provider_payment"`
@@ -238,6 +240,19 @@ type paymentResponse struct {
 	DashboardURL    string                  `json:"dashboard_url"`
 	ClearedOn       string                  `json:"cleared_on"`
 	Contact         string                  `json:"contact"`
+	BankEmails      []bankEmailResponse     `json:"bank_emails"`
+}
+
+// bankEmailResponse is one email that told the customer of a bank payment,
+// as its trail says it: which it was, by its template, "bank_started" or
+// "bank_returned", who it went to, by name and address, and whether it has
+// gone and when.
+type bankEmailResponse struct {
+	Template string     `json:"template"`
+	Name     string     `json:"name"`
+	To       string     `json:"to"`
+	Status   string     `json:"status"`
+	SentAt   *time.Time `json:"sent_at"`
 }
 
 // providerEventResponse is one event the payment provider sent about a
@@ -309,12 +324,21 @@ func newPaymentResponse(f *paysvc.Found) paymentResponse {
 		ReceiptEmails: make([]receiptEmailResponse, 0, len(f.Emails)),
 		Events:        make([]providerEventResponse, 0, len(f.Events)),
 		DashboardURL:  f.DashboardURL, ClearedOn: f.Payment.ClearedOn, Contact: f.Customer.Contact,
+		BankEmails: make([]bankEmailResponse, 0, len(f.Told)),
 	}
 	for _, e := range f.Events {
 		out.Events = append(out.Events, providerEventResponse{
 			Event: e.EventID, Provider: e.Provider, Type: e.EventType, Status: e.Status, Handled: e.HandledAt != nil,
 			ReceivedAt: e.ReceivedAt.UTC(),
 		})
+	}
+	for _, e := range f.Told {
+		r := bankEmailResponse{Template: e.Template, Name: e.ToName, To: e.ToAddress, Status: e.Status}
+		if e.SentAt != nil {
+			at := e.SentAt.UTC()
+			r.SentAt = &at
+		}
+		out.BankEmails = append(out.BankEmails, r)
 	}
 	for _, e := range f.Emails {
 		r := receiptEmailResponse{ID: e.ID, To: e.ToAddress, Status: e.Status}

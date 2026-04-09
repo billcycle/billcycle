@@ -13,7 +13,16 @@ import { useBusinessStore } from "@/stores/business";
 import { useTitleStore } from "@/stores/title";
 import { useToastsStore } from "@/stores/toasts";
 
-import { at, bankStartedEntry, clearingBank, paidOnline, paidOnlineEntry, payment, recordedEntry } from "./payments";
+import {
+  at,
+  bankEmail,
+  bankStartedEntry,
+  clearingBank,
+  paidOnline,
+  paidOnlineEntry,
+  payment,
+  recordedEntry,
+} from "./payments";
 
 const fetchMock = vi.fn<typeof fetch>();
 // The days are said as this year's, which leaves the year out, on the tests' today.
@@ -828,13 +837,15 @@ describe("a bank payment", () => {
       ["Stripe", "pi_3Qe7bk0412"],
       ["Receipt", "Sent when it clears"],
     ]);
-    // Its trail: the day it should clear about, then what Stripe said, and who paid which invoice from which bank.
+    // Its trail: the day it should clear about, then who was emailed that it started, what Stripe said, and who paid
+    // which invoice from which bank, as the drawing has it.
     expect(trail()).toEqual([
       "Expected to clear | Dec 10",
+      "Emailed Rosa Delgado: received, pending until the bank clears it | Dec 4, 4:40 PM",
       "Stripe: payment_intent.processing | Dec 4, 4:39 PM",
       "Rosa Delgado paid INV-2026-0431 from Ledyard Bank ••3307 in the portal | Dec 4, 4:38 PM",
     ]);
-    expect(wrapper!.findAll(".bc-tl li").map((li) => li.classes())).toEqual([["accent"], [], ["accent"]]);
+    expect(wrapper!.findAll(".bc-tl li").map((li) => li.classes())).toEqual([["accent"], [], [], ["accent"]]);
   });
 
   it("names the invoices it is clearing towards as a sentence does, and the customer when no contact is named", async () => {
@@ -846,6 +857,7 @@ describe("a bank payment", () => {
       contact: "",
       trail: [bankStartedEntry([])],
       events: [],
+      bank_emails: [],
     });
     expect(said(wrapper!.get(".alert-info"))).toMatch(
       /INV-2026-0431 and INV-2026-0432 show it as clearing\. If the bank returns it, the invoices are due again and the customer is emailed\.$/,
@@ -869,6 +881,7 @@ describe("a bank payment", () => {
       failure: why,
       trail: [answered("payments.returned", { code: "insufficient_funds", reason: why }), bankStartedEntry()],
       events: [],
+      bank_emails: [bankEmail("bank_started", at(16, 40, 4)), bankEmail("bank_returned", at(9, 1, 7))],
     });
     expect(wrapper!.get("h1").text()).toBe("PAY-2026-0412Failed");
     expect(wrapper!.find(".alert-info").exists()).toBe(false);
@@ -891,12 +904,15 @@ describe("a bank payment", () => {
     expect(headings()).toEqual(["The money", "What it was for", "Details", "Its trail"]);
     expect(buttons()).toEqual([]);
     expect(details().at(-1)).toEqual(["Receipt", "No receipt: nothing was paid"]);
-    // Its trail: the bank's answer, and why, in red, with no day to expect it any more.
+    // Its trail: the bank's answer, and why, in red, with no day to expect it any more, and who was told of it and of
+    // the start; the emails are no receipt.
     expect(trail()).toEqual([
+      "Emailed Rosa Delgado: the bank returned the payment | Yesterday, 9:01 AM",
       "The bank returned it: The bank account has insufficient funds to cover this payment | Yesterday, 9:00 AM",
+      "Emailed Rosa Delgado: received, pending until the bank clears it | Dec 4, 4:40 PM",
       "Rosa Delgado paid INV-2026-0431 from Ledyard Bank ••3307 in the portal | Dec 4, 4:38 PM",
     ]);
-    expect(wrapper!.get(".bc-tl li").classes()).toEqual(["danger"]);
+    expect(wrapper!.findAll(".bc-tl li").map((li) => li.classes())).toEqual([[], ["danger"], [], ["accent"]]);
   });
 
   it("says the bank gave no reason when it gave none, and names the invoices due again", async () => {
@@ -909,6 +925,8 @@ describe("a bank payment", () => {
       ],
       trail: [answered("payments.returned")],
       events: [],
+      // The email that says so waits to go, and joins the trail once it has gone.
+      bank_emails: [bankEmail("bank_returned", null)],
     });
     expect(said(wrapper!.get(".alert-danger"))).toBe(
       "Returned. The bank gave no reason. INV-2026-0431 and INV-2026-0432 are due again, and Rosa Delgado was emailed.",
@@ -947,9 +965,39 @@ describe("a bank payment", () => {
     );
     expect(trail()).toEqual([
       "Cleared: the bank confirmed it | Yesterday, 9:00 AM",
+      "Emailed Rosa Delgado: received, pending until the bank clears it | Dec 4, 4:40 PM",
       "Rosa Delgado paid INV-2026-0431 from Ledyard Bank ••3307 in the portal | Dec 4, 4:38 PM",
     ]);
     expect(wrapper!.get(".bc-tl li").classes()).toEqual(["ok"]);
+  });
+
+  it("says in one line whom the email that it started went to, by name or address, once the last of them went", async () => {
+    await opened({
+      bank_emails: [
+        bankEmail("bank_started", at(16, 40, 4)),
+        { ...bankEmail("bank_started", at(16, 41, 4)), name: "", to: "ap@ospreycharter.example" },
+        // One that failed, or waits to go, told nobody.
+        { ...bankEmail("bank_started", null), status: "failed", to: "old@ospreycharter.example" },
+        bankEmail("bank_started", null),
+      ],
+    });
+    expect(trail().filter((line) => line.startsWith("Emailed"))).toEqual([
+      "Emailed Rosa Delgado and 1 other: received, pending until the bank clears it | Dec 4, 4:41 PM",
+    ]);
+  });
+
+  it("says the email that the bank returned it above the one that it started when both went at once", async () => {
+    await opened({
+      status: "failed",
+      clears_on: "",
+      trail: [answered("payments.returned"), bankStartedEntry()],
+      events: [],
+      bank_emails: [bankEmail("bank_started", at(9, 1, 7)), bankEmail("bank_returned", at(9, 1, 7))],
+    });
+    expect(trail().slice(0, 2)).toEqual([
+      "Emailed Rosa Delgado: the bank returned the payment | Yesterday, 9:01 AM",
+      "Emailed Rosa Delgado: received, pending until the bank clears it | Yesterday, 9:01 AM",
+    ]);
   });
 
   it("says what is gained once it clears without the business's name while its name is not known", async () => {
