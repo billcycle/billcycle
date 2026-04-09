@@ -6,6 +6,7 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import { answer, asked, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import { app } from "@/content/app";
+import { paymentPage } from "@/features/payments/__tests__/payments";
 import type { CustomerHit, Found, InvoiceHit, Opened, PaymentHit } from "@/features/search/api";
 import SearchDialog from "@/features/search/SearchDialog.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
@@ -102,6 +103,7 @@ const check: PaymentHit = {
   method: "check",
   reference: "3134",
   card: "",
+  bank: "",
   last4: "",
   received_on: "2026-12-06",
   invoices: ["INV-2026-0406"],
@@ -134,6 +136,8 @@ const found = (more: Partial<Found> = {}): Found => ({
   ...more,
 });
 const noneOverdue = { count: 0, totals: [], remind_after: [] };
+// Payments' list as the box asks it for what is clearing, with nothing clearing.
+const noneClearing = paymentPage([]);
 
 const Page = { template: "<p>page</p>" };
 const routes = [
@@ -168,7 +172,7 @@ const names: Record<string, string> = {
 let router: Router;
 async function open(me: Staff, answers: Answers = {}): Promise<void> {
   useAdminSessionStore().me = me;
-  answer(fetchMock, { "GET /admin/invoices/overdue": noneOverdue, ...answers });
+  answer(fetchMock, { "GET /admin/invoices/overdue": noneOverdue, "GET /admin/payments": noneClearing, ...answers });
   router = createRouter({
     history: createMemoryHistory(),
     routes: routes.map((r) => ({ ...r, name: names[r.path] })),
@@ -243,6 +247,7 @@ describe("the search box, with nothing typed", () => {
     expect(asked(fetchMock)).toEqual([
       "GET /admin/search/opened?r=invoice%3A34&r=customer%3Aharbor-pine-dental&r=invoice%3A40&r=customer%3Agone&r=customer%3Akestrel-law",
       "GET /admin/invoices/overdue",
+      "GET /admin/payments?show=pending&limit=1",
     ]);
 
     expect(headings()).toEqual(["Opened lately", "Create", "Go to"]);
@@ -332,6 +337,99 @@ describe("the search box, with nothing typed", () => {
     });
     expect(sub(0)).toBe("Harbor & Pine Dental · Visa ••4242 · Dec 1");
     expect(row(0).find(".bi-credit-card").exists()).toBe(true);
+  });
+
+  it("says a bank payment came from its bank account, and one still clearing since when, as the drawing does", async () => {
+    keep(["payment:PAY-2026-0412", "payment:PAY-2026-0409"]);
+    const clearing: PaymentHit = {
+      ...check,
+      number: "PAY-2026-0412",
+      status: "pending",
+      customer: { slug: "bluebird-bakery", name: "Bluebird Bakery" },
+      amount: 65000,
+      method: "bank_account",
+      reference: "",
+      bank: "Ledyard Bank",
+      last4: "3307",
+      received_on: "2026-12-04",
+      invoices: [],
+    };
+    const cleared: PaymentHit = {
+      ...clearing,
+      number: "PAY-2026-0409",
+      status: "succeeded",
+      received_on: "2026-11-30",
+    };
+    await open(biller, {
+      "GET /admin/search/opened": {
+        items: [
+          { kind: "payment", customer: null, invoice: null, payment: clearing },
+          { kind: "payment", customer: null, invoice: null, payment: cleared },
+        ],
+      },
+    });
+    expect([main(0), sub(0), side(0).text()]).toEqual([
+      "PAY-2026-0412 · $650.00",
+      "Bluebird Bakery · clearing since Dec 4",
+      "Pending",
+    ]);
+    expect(row(0).find(".bi-bank").exists()).toBe(true);
+    expect(row(0).attributes("href")).toBe("/payments/PAY-2026-0412");
+    expect([main(1), sub(1), side(1).text()]).toEqual([
+      "PAY-2026-0409 · $650.00",
+      "Bluebird Bakery · Ledyard Bank ••3307 · Nov 30",
+      "Succeeded",
+    ]);
+  });
+
+  it("goes to the bank payments clearing while any are, after the overdue invoices, as Payments counts them", async () => {
+    await open(biller, {
+      "GET /admin/invoices/overdue": { count: 1, totals: [{ currency: "USD", total: 440000 }], remind_after: [] },
+      "GET /admin/payments?show=pending&limit=1": paymentPage([], {
+        clearing: [
+          { currency: "USD", amount: 185000 },
+          { currency: "CAD", amount: 30000 },
+        ],
+        clearing_count: 3,
+      }),
+    });
+    expect(headings()).toEqual(["Create", "Go to"]);
+    const go = rows().length - 2;
+    expect([main(go), sub(go)]).toEqual(["Overdue invoices", "1 invoice · $4,400.00"]);
+    expect([
+      main(go + 1),
+      sub(go + 1),
+      row(go + 1)
+        .find(".bi-bank")
+        .exists(),
+    ]).toEqual(["Bank payments clearing", "3 payments · $1,850.00 and CA$300.00", true]);
+    expect(row(go + 1).attributes("href")).toBe("/payments?show=pending");
+    wrapper!.unmount();
+    wrapper = null;
+    document.body.innerHTML = "";
+
+    // One payment, in another currency than the business's, which is among the sums at nothing and is not said.
+    await open(biller, {
+      "GET /admin/payments": paymentPage([], {
+        clearing: [
+          { currency: "USD", amount: 0 },
+          { currency: "CAD", amount: 65000 },
+        ],
+        clearing_count: 1,
+      }),
+    });
+    expect(headings()).toEqual(["Create", "Go to"]);
+    expect([main(rows().length - 1), sub(rows().length - 1)]).toEqual([
+      "Bank payments clearing",
+      "1 payment · CA$650.00",
+    ]);
+    wrapper!.unmount();
+    wrapper = null;
+    document.body.innerHTML = "";
+
+    // What is clearing cannot be read, and the box does without it.
+    await open(biller, { "GET /admin/payments": () => json({ error: "No.", code: "internal" }, 500) });
+    expect(headings()).toEqual(["Create"]);
   });
 
   it("lists recording a payment last of what can be made, with the New menu's key, for a role that records them", async () => {

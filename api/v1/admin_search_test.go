@@ -19,6 +19,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/testsupport"
@@ -62,6 +63,7 @@ type paymentHitBody struct {
 	Method     string    `json:"method"`
 	Reference  string    `json:"reference"`
 	Card       string    `json:"card"`
+	Bank       string    `json:"bank"`
 	Last4      string    `json:"last4"`
 	ReceivedOn string    `json:"received_on"`
 	Invoices   []string  `json:"invoices"`
@@ -249,6 +251,33 @@ func TestSearchingThroughTheAPI(t *testing.T) {
 		}
 		if got.Payments.Total != 2 {
 			t.Errorf("payments = %+v, want both checks towards it", got.Payments)
+		}
+	})
+
+	// A bank payment Kestrel Law started, which its bank has yet to clear,
+	// written in as the provider's would be: it is found pending, from its
+	// bank account, by the bank's name and the last four digits.
+	t.Run("a bank payment clearing", func(t *testing.T) {
+		var p models.Payment
+		if err := a.db.Where("number = ?", check.Number).Take(&p).Error; err != nil {
+			t.Fatal(err)
+		}
+		now := time.Now().UTC()
+		if err := a.db.Create(&models.Payment{
+			Number: "PAY-2026-9001", CustomerID: p.CustomerID, Status: models.PaymentPending,
+			Method: models.MethodBankAccount, Amount: 65000, Currency: "USD", ReceivedOn: check.ReceivedOn,
+			CreatedAt: now, UpdatedAt: now, Provider: "stripe", BankName: "Ledyard Bank", Last4: "3307",
+		}).Error; err != nil {
+			t.Fatal(err)
+		}
+		got := a.searched(sam, "9001")
+		if len(got.Payments.Items) != 1 {
+			t.Fatalf("payments = %+v, want the bank payment", got.Payments)
+		}
+		if b := got.Payments.Items[0]; b.Number != "PAY-2026-9001" || b.Status != models.PaymentPending ||
+			b.Method != models.MethodBankAccount || b.Bank != "Ledyard Bank" || b.Last4 != "3307" || b.Card != "" ||
+			b.ReceivedOn != check.ReceivedOn || len(b.Invoices) != 0 {
+			t.Errorf("payment = %+v, want the bank payment clearing", b)
 		}
 	})
 }

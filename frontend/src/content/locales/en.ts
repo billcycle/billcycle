@@ -193,6 +193,9 @@ export const en = {
     overdue: "Overdue invoices",
     overdueSub: "{invoices} · {amounts}",
     invoiceCount: "{n} invoice | {n} invoices",
+    clearing: "Bank payments clearing",
+    clearingSub: "{payments} · {amounts}",
+    paymentCount: "{n} payment | {n} payments",
     // With something typed: each group, with how many there are in all after its name when it shows fewer, and a line
     // to the rest; then what can be done for the first customer found.
     customers: "Customers",
@@ -206,6 +209,8 @@ export const en = {
     // "PAY-2026-0414 · $1,156.25 for INV-2026-0401 and INV-2026-0402".
     payment: "{number} · {amount}",
     paymentFor: "{number} · {amount} for {invoices}",
+    // Under a bank payment still clearing, in place of how and when it came: "clearing since Dec 4".
+    clearingSince: "clearing since {day}",
     allInvoicesFor: "All {n} invoices for {name}",
     doSomething: "Do something",
     newInvoiceFor: "New invoice for {name}",
