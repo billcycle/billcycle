@@ -1071,9 +1071,10 @@ export const en = {
     // A part of the bar, pointed at: "31–60 days: $4,400.00".
     ageTitle: "{age}: {amount}",
     // Needs attention once anything has been billed: an invoice more than 30 days overdue, a scheduled send that could
-    // not be made, a payment disputed in the last three weeks ("disputed today", "disputed Dec 3"), a payment event
-    // that ran out of tries, an email that failed, each with the one button that deals with it, five of each kind and a
-    // line for the rest; and when there is nothing, what was looked at.
+    // not be made, a payment disputed in the last three weeks ("disputed today", "disputed Dec 3"), a bank payment
+    // clearing ("$650.00 from Ledyard Bank ••3307, started Dec 4"), a payment event that ran out of tries, an email that
+    // failed, each with the one button that deals with it, five of each kind and a line for the rest; and when there is
+    // nothing, what was looked at.
     attentionClear: "Nothing needs you today",
     attentionClearAll: "Nothing far overdue, every email delivered, and no payment event waiting.",
     attentionClearInvoices: "Nothing is far overdue.",
@@ -1086,6 +1087,11 @@ export const en = {
     disputed: "{customer} disputed a payment",
     disputedDetail: "{number} · {amount} · disputed {when}",
     moreDisputed: "{n} more payments disputed | {n} more payment disputed | {n} more payments disputed",
+    clearing: "Bank payment clearing for {customer}",
+    clearingDetail: "{amount} from {bank}, started {when}",
+    // The bank of a payment clearing, when the provider did not name it.
+    someBank: "a bank account",
+    moreClearing: "{n} more bank payments clearing | {n} more bank payment clearing | {n} more bank payments clearing",
     eventFailed: "A payment event failed to process",
     moreEvents: "{n} more payment events failed | {n} more payment event failed | {n} more payment events failed",
     emailFailed: "{kind} could not be delivered",
@@ -1093,6 +1099,7 @@ export const en = {
     open: "Open",
     fix: "Fix",
     replay: "Replay",
+    see: "See",
     seeAll: "See all",
     // The latest entries on Activity, for whoever may read it.
     activity: "Activity",

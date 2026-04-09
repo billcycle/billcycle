@@ -62,6 +62,37 @@ func ClearsOn(p models.Payment) string {
 	return utils.BusinessDaysAfter(p.ReceivedOn, BankDays)
 }
 
+// Clearing is a bank payment still clearing, as Home lists it for staff to
+// see coming: its number, whose it is, what is on its way, the bank account
+// it comes from, and the day it started.
+type Clearing struct {
+	Number    string
+	Slug      string
+	Customer  string
+	Currency  string
+	Amount    int64
+	Bank      string
+	Last4     string
+	StartedOn string
+}
+
+// Clearing lists the bank payments still clearing, the earliest started
+// first, as the one the bank should answer for next: every one the Clearing
+// tab lists, however long ago it started.
+func (s *Service) Clearing(ctx context.Context) ([]Clearing, error) {
+	out := []Clearing{}
+	if err := s.db.WithContext(ctx).Model(&models.Payment{}).
+		Select("payments.number, customers.slug, customers.name AS customer, payments.currency, payments.amount, "+
+			"payments.bank_name AS bank, payments.last4, payments.received_on AS started_on").
+		Joins("JOIN customers ON customers.id = payments.customer_id").
+		Where("payments.status = ?", models.PaymentPending).
+		Order("payments.received_on").Order("payments.id").
+		Scan(&out).Error; err != nil {
+		return nil, fmt.Errorf("find the bank payments clearing: %w", err)
+	}
+	return out, nil
+}
+
 // begin makes the payment of try, which the provider has started taking from
 // the customer's bank account, through tx: its number at once, pending until
 // the bank confirms the money, and dated the day it started, with what it

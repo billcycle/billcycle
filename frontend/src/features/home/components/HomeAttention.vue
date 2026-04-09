@@ -11,10 +11,11 @@ import { useEmailWords } from "@/features/emails/composables/useEmailWords";
 import type { Attention } from "@/features/home/api";
 import { getEvents } from "@/features/payment-events/api";
 import { useEventWords } from "@/features/payment-events/composables/useEventWords";
+import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useFailedEmailsStore } from "@/stores/failedEmails";
 import { useFailedEventsStore } from "@/stores/failedEvents";
-import { relativeDay } from "@/utils/dates";
+import { calendarDay, relativeDay } from "@/utils/dates";
 import { money } from "@/utils/money";
 
 // What needs somebody today, as the drawing lists it: a row for each thing with what it is, a line on it, and the one
@@ -22,13 +23,14 @@ import { money } from "@/utils/money";
 // the card holder's bank disputed in the last three weeks, the latest first, for a role that may give money back: the
 // Admins and Billing whom the drawing says a dispute's event tells; an invoice more than 30 days overdue, the longest
 // overdue first, with the reminders it has had; a scheduled send that could not be made, which the drawing does not
-// show, as the nearest of its failures; and, for a role that may read the records, a payment event that ran out of
-// tries, the latest first, whose Replay opens it beside Payment events (Open, for a role that may only read it), and an
-// email that failed which nobody has dealt with. Each kind lists five, then a row for the rest, leading to their list.
-// The drawing lists no dispute: its row opens the payment, whose trail leads to the dispute's event and on to the
-// provider, where a dispute is answered, and the rest of them lead to Payment events, searched for disputes, there
-// being no list of disputed payments. Failed charges, late fees, cancelled subscriptions and bank payments clearing join
-// as BillCycle comes to them.
+// show, as the nearest of its failures; a bank payment clearing, the earliest started first, as the drawing has it,
+// whose See leads to the payments clearing, so that nobody asks for money already on its way; and, for a role that may
+// read the records, a payment event that ran out of tries, the latest first, whose Replay opens it beside Payment events
+// (Open, for a role that may only read it), and an email that failed which nobody has dealt with. Each kind lists five,
+// then a row for the rest, leading to their list. The drawing lists no dispute: its row opens the payment, whose trail
+// leads to the dispute's event and on to the provider, where a dispute is answered, and the rest of them lead to Payment
+// events, searched for disputes, there being no list of disputed payments. Failed charges, late fees and cancelled
+// subscriptions join as BillCycle comes to them.
 //
 // The events and the emails are asked for here, as the home page's own answer carries only what every role may see;
 // what they count is the rail's count too. With nothing to show, the card says what was looked at.
@@ -37,6 +39,7 @@ const { t, locale } = useI18n();
 const session = useAdminSessionStore();
 const words = useEmailWords();
 const eventWords = useEventWords();
+const paymentWords = usePaymentWords();
 const failedEmails = useFailedEmailsStore();
 const failedEvents = useFailedEventsStore();
 
@@ -73,6 +76,7 @@ onMounted(async () => {
 const DISPUTED = { tone: "text-danger", icon: "shield-exclamation" };
 const OVERDUE = { tone: "text-danger", icon: "exclamation-octagon" };
 const NOT_SENT = { tone: "text-danger", icon: "send-exclamation" };
+const CLEARING = { tone: "text-primary", icon: "bank" };
 const EVENT = { tone: "text-danger", icon: "lightning-charge" };
 const EMAIL = { tone: "text-warning", icon: "envelope-exclamation" };
 
@@ -143,6 +147,25 @@ const rows = computed<Row[]>(() => {
       }),
     );
   }
+  // Every row of the payments clearing leads to them all, on Payments' Clearing tab, as the drawing's does.
+  const clearing: RouteLocationRaw = { name: "admin-payments", query: { show: "pending" } };
+  for (const c of a.clearing) {
+    out.push({
+      key: `clearing-${c.number}`,
+      ...CLEARING,
+      what: t("home.clearing", { customer: c.customer.name }),
+      detail: t("home.clearingDetail", {
+        amount: money(c.amount, c.currency, locale.value),
+        bank: c.bank ? paymentWords.bank(c.bank, c.last4) : t("home.someBank"),
+        when: calendarDay(c.started_on),
+      }),
+      label: t("home.see"),
+      to: clearing,
+    });
+  }
+  if (a.more_clearing > 0) {
+    out.push(rest("clearing", CLEARING, t("home.moreClearing", a.more_clearing), clearing));
+  }
   const failed = events.data.value;
   for (const e of failed?.items ?? []) {
     out.push({
@@ -197,6 +220,8 @@ const count = computed(() => {
     a.overdue.length +
     a.more_overdue +
     a.not_sent.length +
+    a.clearing.length +
+    a.more_clearing +
     (events.data.value?.counts.failed ?? 0) +
     (emails.data.value?.counts.failed ?? 0)
   );

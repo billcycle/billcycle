@@ -122,12 +122,14 @@ func (b *books) NotSent(context.Context) ([]invoices.NotSent, error) {
 	return b.notSent, nil
 }
 
-// till is the money that came in as home reads it, and the payments
-// disputed, with the read named by fail failing. from and to are the period
-// the money was read for, and since the moment the disputes were.
+// till is the money that came in as home reads it, the payments disputed,
+// and the bank payments clearing, with the read named by fail failing. from
+// and to are the period the money was read for, and since the moment the
+// disputes were.
 type till struct {
 	came     []payments.Received
 	disputed []payments.Disputed
+	clearing []payments.Clearing
 	fail     string
 	from, to string
 	since    time.Time
@@ -147,6 +149,13 @@ func (c *till) Disputed(_ context.Context, since time.Time) ([]payments.Disputed
 		return nil, errBroken
 	}
 	return c.disputed, nil
+}
+
+func (c *till) Clearing(context.Context) ([]payments.Clearing, error) {
+	if c.fail == "clearing" {
+		return nil, errBroken
+	}
+	return c.clearing, nil
 }
 
 // business is Fjord Works's General settings, Sending mail left to them.
@@ -208,6 +217,7 @@ func TestHome(t *testing.T) {
 			if got.Billed || !reflect.DeepEqual(got.Figures, Figures{Others: []Other{}}) ||
 				!reflect.DeepEqual(got.Attention, Attention{
 					Overdue: []FarOverdue{}, NotSent: []invoices.NotSent{}, Disputed: []payments.Disputed{},
+					Clearing: []payments.Clearing{},
 				}) {
 				t.Fatalf("the first day's figures are %+v and %+v", got.Figures, got.Attention)
 			}
@@ -268,6 +278,9 @@ func TestHomeOnANormalDay(t *testing.T) {
 	}, disputed: []payments.Disputed{{
 		Number: "PAY-2026-0002", Slug: "harbor-pine-dental", Customer: "Harbor & Pine Dental", Currency: "USD",
 		Amount: 82400, Provider: "stripe", DisputedAt: failedAt,
+	}}, clearing: []payments.Clearing{{
+		Number: "PAY-2026-0003", Slug: "osprey-outfitters", Customer: "Osprey Outfitters", Currency: "USD",
+		Amount: 65000, Bank: "Ledyard Bank", Last4: "3307", StartedOn: "2026-12-04",
 	}}}
 	got, err := New(current(business()), mailer{tested: true}, team{}, b, c, waiting).Home(t.Context())
 	if err != nil {
@@ -309,7 +322,9 @@ func TestHomeOnANormalDay(t *testing.T) {
 		{Owing: b.owing[2], Days: 55, Reminders: 1},
 		{Owing: b.owing[3], Days: 50},
 	}
-	if !reflect.DeepEqual(got.Attention, Attention{Overdue: late, NotSent: b.notSent, Disputed: c.disputed}) {
+	if !reflect.DeepEqual(got.Attention, Attention{
+		Overdue: late, NotSent: b.notSent, Disputed: c.disputed, Clearing: c.clearing,
+	}) {
 		t.Fatalf("needs attention\n%+v", got.Attention)
 	}
 	if !slices.Equal(b.asked, []uint64{1, 2, 3, 4}) {
@@ -377,6 +392,25 @@ func TestHomeListsFiveDisputed(t *testing.T) {
 	}
 }
 
+// Five bank payments clearing are listed, the earliest started first, as the
+// payments service gives them, and the rest are counted.
+func TestHomeListsFiveClearing(t *testing.T) {
+	c := &till{}
+	for n := range 7 {
+		c.clearing = append(c.clearing, payments.Clearing{
+			Number: fmt.Sprintf("PAY-2026-%04d", n+1), Currency: "USD", Amount: 10000, Bank: "Ledyard Bank",
+			Last4: "3307", StartedOn: fmt.Sprintf("2026-12-%02d", n+1),
+		})
+	}
+	got, err := New(current(business()), mailer{}, team{}, &books{today: "2026-12-09", sent: true}, c, waiting).Home(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := got.Attention; !reflect.DeepEqual(a.Clearing, c.clearing[:Listed]) || a.MoreClearing != 2 {
+		t.Fatalf("listed %+v and %d more", a.Clearing, a.MoreClearing)
+	}
+}
+
 // A question the page cannot answer is an error, not a step left undone or a
 // figure of nothing.
 func TestHomeWhenAQuestionCannotBeAnswered(t *testing.T) {
@@ -404,6 +438,7 @@ func TestHomeWhenAQuestionCannotBeAnswered(t *testing.T) {
 		}, nil, "read INV-2026-0001's due date"},
 		{"the money that came in", mailer{}, team{}, billed(""), &till{fail: "received"}, ""},
 		{"the payments disputed", mailer{}, team{}, billed(""), &till{fail: "disputed"}, ""},
+		{"the bank payments clearing", mailer{}, team{}, billed(""), &till{fail: "clearing"}, ""},
 		{"a day a payment came in that is no day", mailer{}, team{}, billed(""), &till{
 			came: []payments.Received{{ReceivedOn: "soon", Currency: "USD"}},
 		}, "read the day a payment came in"},

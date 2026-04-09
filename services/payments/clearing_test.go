@@ -1263,3 +1263,46 @@ func TestWhatIsClearingIsListedAndCounted(t *testing.T) {
 		}
 	})
 }
+
+// Home lists the bank payments still clearing, the earliest started first,
+// though it was the last to start here, each with whose it is, what is on its
+// way and the bank account it comes from: one the bank cleared or returned is
+// no longer among them. With none clearing, the list is empty rather than
+// missing.
+func TestTheBankPaymentsClearingAsHomeListsThem(t *testing.T) {
+	w := newWorld(t)
+	harbor, sooner, later := harborOwes(t, w)
+	prov := stand()
+	box := catching(prov)
+	svc := paying(t, w, prov)
+	if got, err := svc.Clearing(t.Context()); err != nil || got == nil || len(got) != 0 {
+		t.Fatalf("with nothing clearing: %+v, %v", got, err)
+	}
+	_, cleared := w.started(t, prov, box, svc, harbor, 100000, sooner)
+	_, returned := w.started(t, prov, box, svc, harbor, 50000, later)
+	w.started(t, prov, box, svc, harbor, 20000, later)
+	w.clock = time.Date(2026, 12, 5, 15, 0, 0, 0, time.UTC)
+	w.started(t, prov, box, svc, harbor, 30000, sooner)
+	w.answer(t, prov, box, svc, cleared, devpay.SimulateClear)
+	apply(t, svc, 1)
+	w.answer(t, prov, box, svc, returned, devpay.SimulateReturn)
+	apply(t, svc, 1)
+
+	clearing := func(number string, amount int64, started string) payments.Clearing {
+		return payments.Clearing{
+			Number: number, Slug: harbor.Slug, Customer: "Harbor Pine Dental", Currency: "USD", Amount: amount,
+			Bank: "TEST BANK", Last4: "6789", StartedOn: started,
+		}
+	}
+	want := []payments.Clearing{clearing("PAY-2026-0004", 30000, "2026-12-05"), clearing("PAY-2026-0003", 20000, "2026-12-08")}
+	if got, err := svc.Clearing(t.Context()); err != nil || !slices.Equal(got, want) {
+		t.Fatalf("clearing = %+v, %v; want %+v", got, err, want)
+	}
+
+	testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Row, Table: "payments"})
+	got, err := svc.Clearing(t.Context())
+	if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), "find the bank payments clearing") ||
+		got != nil {
+		t.Errorf("with the database failing: %+v, %v", got, err)
+	}
+}

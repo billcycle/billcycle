@@ -93,15 +93,30 @@ export interface Disputed {
   disputed_at: string;
 }
 
+// Clearing is a bank payment still clearing (clearingResponse): what is on its way, the bank and the last four digits
+// of the account it comes from, and the day it started.
+export interface Clearing {
+  number: string;
+  customer: Customer;
+  currency: string;
+  amount: number;
+  bank: string;
+  last4: string;
+  started_on: string;
+}
+
 // Attention is what needs somebody among the invoices and the payments (attentionResponse): the invoices far overdue,
 // the longest overdue first, five at most, with how many more there are; the scheduled sends that could not be made;
-// and the payments disputed over the last three weeks, the latest dispute first, five at most, with how many more.
+// the payments disputed over the last three weeks, the latest dispute first, five at most, with how many more; and the
+// bank payments clearing, the earliest started first, five at most, with how many more.
 export interface Attention {
   overdue: FarOverdue[];
   more_overdue: number;
   not_sent: NotSent[];
   disputed: Disputed[];
   more_disputed: number;
+  clearing: Clearing[];
+  more_clearing: number;
 }
 
 // Home is what the home page shows (homeResponse): the business's name, the currency its figures are in, its time
