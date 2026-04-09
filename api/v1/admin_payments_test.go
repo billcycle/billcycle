@@ -551,6 +551,17 @@ func TestTheBankPaymentsClearingThroughTheAPI(t *testing.T) {
 	bank("0001", models.PaymentFailed, 30000, "The bank account has insufficient funds to cover this payment.")
 	bank("0002", models.PaymentPending, 50000, "")
 	clears := utils.BusinessDaysAfter(today, 4)
+	if err := a.db.Model(&inv).Update("amount_clearing", 50000).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	// The invoice says what is clearing towards it, and still owes all of it.
+	rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/invoices", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if list := decode[invoicesBody](t, rec); len(list.Items) != 1 || list.Items[0].Clearing != 50000 ||
+		list.Items[0].Balance != inv.Total || list.Items[0].Status != "due" {
+		t.Errorf("invoices: %s", rec.Body)
+	}
 
 	// Each one's page says the same, with whom the customer's emails go to,
 	// and the day one cleared.
@@ -560,7 +571,7 @@ func TestTheBankPaymentsClearingThroughTheAPI(t *testing.T) {
 		{"0001", "The bank account has insufficient funds to cover this payment.", "", ""},
 		{"0002", "", clears, ""},
 	} {
-		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/payments/" + payNumber(tt.n), cookie: sam})
+		rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/payments/" + payNumber(tt.n), cookie: sam})
 		expect(t, rec, http.StatusOK, "")
 		got := decode[paymentBody](t, rec)
 		if got.Failure != tt.failure || got.ClearsOn != tt.clearsOn || got.ClearedOn != tt.clearedOn ||
@@ -569,7 +580,7 @@ func TestTheBankPaymentsClearingThroughTheAPI(t *testing.T) {
 		}
 	}
 
-	rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/payments?show=pending", cookie: sam})
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/payments?show=pending", cookie: sam})
 	expect(t, rec, http.StatusOK, "")
 	got := decode[paymentsBody](t, rec)
 	want := listedPaymentBody{

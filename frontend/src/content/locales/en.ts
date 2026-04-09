@@ -1548,6 +1548,8 @@ export const en = {
     notSent: "Not sent as scheduled",
     // Under an overdue invoice's due day: "12 days late".
     daysLate: "{n} days late | {n} day late | {n} days late",
+    // Under the due day of one a bank payment is clearing towards.
+    paymentClearing: "Payment clearing",
     none: "No invoices yet",
     noneMore: "Write one, and it is kept as a draft until it is sent.",
     noMatch: "Nothing here matches. Try other filters.",

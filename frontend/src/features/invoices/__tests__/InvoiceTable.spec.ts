@@ -220,6 +220,27 @@ describe("a list of invoices", () => {
     expect(cells(0)[2]).toBe("Dec 30");
   });
 
+  it("says under the due day that a payment is clearing towards it, in blue, unless it is late, its balance kept whole", async () => {
+    await open(
+      [
+        { ...listedSent, clearing: 20000 },
+        { ...listedOverdue, clearing: 50000 },
+      ],
+      biller,
+      undefined,
+      "2026-12-08",
+    );
+    expect(cells(0)[3]).toBe("Dec 30Payment clearing");
+    expect(wrapper!.findAll("tbody tr")[0]!.findAll("td")[3]!.get(".bc-cell-sub").classes()).toContain("text-primary");
+    expect(cells(0)[5]).toBe("$620.00");
+    expect(cells(0)[6]).toBe("Due");
+    expect(cells(1)[3]).toBe("Nov 1919 days late");
+    // On a customer's own list, it says so rather than how soon it is due.
+    wrapper!.unmount();
+    await open([{ ...listedSent, clearing: 20000 }], biller, false, "2026-12-08");
+    expect(cells(0)[2]).toBe("Dec 30Payment clearing");
+  });
+
   it("says when there is nothing to list, across every column", async () => {
     await open([]);
     expect(wrapper!.get("tbody td").text()).toBe("Nothing here matches.");

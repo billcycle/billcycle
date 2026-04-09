@@ -94,6 +94,7 @@ type invoicesBody struct {
 		Currency string    `json:"currency"`
 		Total    int64     `json:"total"`
 		Balance  int64     `json:"balance"`
+		Clearing int64     `json:"clearing"`
 	} `json:"items"`
 	Total  int64 `json:"total"`
 	Counts struct {
