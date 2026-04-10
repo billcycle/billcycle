@@ -138,6 +138,7 @@ export const choices: Choices = {
     date_format: "month_day_year",
   },
   paying: null,
+  bank_currency: "USD",
   customers: [harborRef, kestrelRef],
 };
 

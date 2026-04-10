@@ -63,7 +63,7 @@ func (w *world) tryOf(t *testing.T, ref string) (models.PaymentTry, map[uint64]i
 
 // A try is written down before the provider is asked: for all that is owed
 // or a part, shared out soonest due first, with the fee a card costs worked
-// out by the server.
+// out by the server, and none for a bank account.
 func TestStartingATry(t *testing.T) {
 	w := newWorld(t)
 	harbor := w.customer(t, "Harbor Pine Dental", "USD")
@@ -102,6 +102,13 @@ func TestStartingATry(t *testing.T) {
 			payments.Choice{Invoices: []string{"INV-2026-0435", "INV-2026-0406"}, Amount: 5000, Method: models.MethodCard},
 			5000, 180, map[uint64]int64{sooner.ID: 5000},
 		},
+		{
+			"a part, from a bank account",
+			payments.Choice{
+				Invoices: []string{"INV-2026-0435", "INV-2026-0406"}, Amount: 250000, Method: models.MethodBankAccount,
+			},
+			250000, 0, map[uint64]int64{sooner.ID: 223730, later.ID: 26270},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -114,10 +121,14 @@ func TestStartingATry(t *testing.T) {
 			}
 			kept, shares := w.tryOf(t, got.Reference)
 			// A card's try keeps the terms its fee was worked out by: 3%, in
-			// thousandths of one, and 30¢.
+			// thousandths of one, and 30¢; a bank account's, none.
+			method, rate, fixed := models.MethodCard, 3000, int64(30)
+			if tt.in.Method == models.MethodBankAccount {
+				method, rate, fixed = models.MethodBankAccount, 0, 0
+			}
 			want := models.PaymentTry{
 				ID: got.ID, Reference: got.Reference, CustomerID: harbor.ID, Status: models.TryStarted,
-				Method: models.MethodCard, Amount: tt.amount, Fee: tt.fee, FeeRate: 3000, FeeFixed: 30, Currency: "USD",
+				Method: method, Amount: tt.amount, Fee: tt.fee, FeeRate: rate, FeeFixed: fixed, Currency: "USD",
 				Provider: "dev", CreatedAt: now, UpdatedAt: now,
 			}
 			if !kept.CreatedAt.Equal(now) || !kept.UpdatedAt.Equal(now) {
@@ -169,8 +180,8 @@ func TestWhatAStartRefuses(t *testing.T) {
 			payments.Choice{Invoices: one, Method: models.MethodCard}, "method"},
 		{"bank accounts not offered", ready, func(p *settings.Payments) { p.OfferBankAccounts = false },
 			payments.Choice{Invoices: one, Method: models.MethodBankAccount}, "method"},
-		{"bank accounts offered, and not taken online yet", ready, nil,
-			payments.Choice{Invoices: one, Method: models.MethodBankAccount}, "method"},
+		{"a bank account, for an invoice in euros", ready, nil,
+			payments.Choice{Invoices: []string{"INV-2026-0410"}, Method: models.MethodBankAccount}, "method"},
 		{"a way paid by hand", ready, nil, payments.Choice{Invoices: one, Method: models.MethodCheck}, "method"},
 		{"no invoices", ready, nil, payments.Choice{Method: models.MethodCard}, "invoices"},
 		{"one twice", ready, nil,

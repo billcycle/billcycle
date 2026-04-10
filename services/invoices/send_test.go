@@ -573,10 +573,17 @@ func TestOutgoing(t *testing.T) {
 }
 
 // paysOnline answers how the tests' invoices can be paid online, as the
-// payment service does: now, or nil while nothing can be.
-type paysOnline struct{ now *models.SentPaying }
+// payment service does: now, or nil while nothing can be; it keeps the
+// currency it was last asked about.
+type paysOnline struct {
+	now   *models.SentPaying
+	asked string
+}
 
-func (p *paysOnline) Paying() *models.SentPaying { return p.now }
+func (p *paysOnline) Paying(currency string) *models.SentPaying {
+	p.asked = currency
+	return p.now
+}
 
 // An invoice sent while it can be paid online keeps how with what it said,
 // which no change afterwards changes, and one sent while it cannot be keeps
@@ -604,6 +611,11 @@ func TestAnInvoiceKeepsHowItCouldBePaidOnline(t *testing.T) {
 	first := w.send(t, w.make(t, redesign(c)), "billing@kestrel.example")
 	if got := kept(first.Invoice.ID); !reflect.DeepEqual(got, card) {
 		t.Errorf("kept %+v, want %+v", got, card)
+	}
+	// It was asked how an invoice in its own currency can be paid, as a bank
+	// account pays one currency alone.
+	if online.asked != first.Invoice.Currency || online.asked == "" {
+		t.Errorf("asked how an invoice in %q can be paid, want %q", online.asked, first.Invoice.Currency)
 	}
 	online.now = nil
 	second := w.send(t, w.make(t, redesign(c)), "billing@kestrel.example")

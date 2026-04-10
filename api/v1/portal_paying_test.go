@@ -522,7 +522,9 @@ func TestAnInvoiceSaysHowItCanBePaidOnline(t *testing.T) {
 	}
 
 	set(map[string]any{"card_fee": true, "card_fee_percent": 3, "card_fee_fixed": 0})
-	want := payingBody{Site: "localhost:8080", Methods: []string{models.MethodCard}, FeePercent: 3}
+	want := payingBody{
+		Site: "localhost:8080", Methods: []string{models.MethodCard, models.MethodBankAccount}, FeePercent: 3,
+	}
 	if got := previewed(); got == nil || !reflect.DeepEqual(*got, want) {
 		t.Fatalf("the editor previews %+v, want %+v", got, want)
 	}

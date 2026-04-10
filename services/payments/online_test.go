@@ -237,8 +237,7 @@ func TestWhatACustomerCanPayOnline(t *testing.T) {
 			{Number: *later.Number, Title: later.Title, DueOn: "2027-01-02", Owed: 195750},
 		},
 		Owed: 233730 - 10000 + 195750, Currency: "USD",
-		// Bank accounts are offered, and not taken online yet.
-		Methods:    []string{models.MethodCard},
+		Methods:    []string{models.MethodCard, models.MethodBankAccount},
 		FeePercent: 3, FeeFixed: 30, FeeWording: "Cards cost 3% + $0.30 more.", Least: 5000,
 		Provider: "stripe", Ready: true, PublishableKey: "pk_test_51Pharbor",
 	}
@@ -257,9 +256,22 @@ func TestWhatACustomerCanPayOnline(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := payments.ToPay{Invoices: []payments.Owing{}, Currency: "USD", Methods: []string{}}
+		want := payments.ToPay{Invoices: []payments.Owing{}, Currency: "USD", Methods: []string{models.MethodBankAccount}}
 		if !reflect.DeepEqual(*got, want) {
 			t.Errorf("ToPay =\n%+v, want\n%+v", *got, want)
+		}
+	})
+
+	t.Run("in euros, by card alone", func(t *testing.T) {
+		w.rules.v.Payments = settings.Payments{OfferCards: true, OfferBankAccounts: true}
+		got, err := w.svc.ToPay(t.Context(), w.customer(t, "Maison Brulée", "EUR"))
+		if err != nil || got.Currency != "EUR" || !reflect.DeepEqual(got.Methods, []string{models.MethodCard}) {
+			t.Errorf("ToPay = %+v, %v; want euros by card", got, err)
+		}
+		w.rules.v.Payments = settings.Payments{OfferBankAccounts: true}
+		if got, err := w.svc.ToPay(t.Context(), w.customer(t, "Maison Dorée", "EUR")); err != nil ||
+			!reflect.DeepEqual(got.Methods, []string{}) {
+			t.Errorf("with bank accounts alone offered, ToPay = %+v, %v; want no way", got, err)
 		}
 	})
 
@@ -276,38 +288,47 @@ func TestWhatACustomerCanPayOnline(t *testing.T) {
 }
 
 // How an invoice sent now can be paid online, which it keeps with what it
-// said: at the portal's address, by the ways offered that BillCycle takes
-// online, a card with its fee's terms; nothing while there is no provider,
-// or it takes no payments, the portal has no address, or no way it takes
-// is offered.
+// said: at the portal's address, by the ways offered for its currency, a
+// bank account only for US dollars, and a card with its fee's terms; nothing
+// while there is no provider, or it takes no payments, the portal has no
+// address, or no way is offered for it.
 func TestHowAnInvoiceCanBePaidOnline(t *testing.T) {
 	w := newWorld(t)
 	ready := online{name: "stripe", ready: true}
 	offer := settings.Payments{
 		OfferCards: true, OfferBankAccounts: true, CardFee: true, CardFeePercent: 2.9, CardFeeFixed: 30,
 	}
+	banks := settings.Payments{OfferBankAccounts: true}
 	for _, c := range []struct {
-		name   string
-		online payments.Online
-		site   string
-		pay    settings.Payments
-		want   *models.SentPaying
+		name     string
+		online   payments.Online
+		site     string
+		pay      settings.Payments
+		currency string
+		want     *models.SentPaying
 	}{
-		{"by card, with a fee", ready, "billing.example", offer, &models.SentPaying{
+		{"by card, with a fee, or from a bank account", ready, "billing.example", offer, "USD", &models.SentPaying{
+			Site:    "billing.example",
+			Methods: []string{models.MethodCard, models.MethodBankAccount}, FeeRate: 2900, FeeFixed: 30,
+		}},
+		{"in euros, by card alone", ready, "billing.example", offer, "EUR", &models.SentPaying{
 			Site: "billing.example", Methods: []string{models.MethodCard}, FeeRate: 2900, FeeFixed: 30,
 		}},
-		{"with no fee", ready, "billing.example", settings.Payments{OfferCards: true, CardFeePercent: 3},
+		{"with no fee", ready, "billing.example", settings.Payments{OfferCards: true, CardFeePercent: 3}, "USD",
 			&models.SentPaying{Site: "billing.example", Methods: []string{models.MethodCard}}},
-		{"no provider", nil, "billing.example", offer, nil},
-		{"a provider taking no payments", online{name: "stripe"}, "billing.example", offer, nil},
-		{"no address", ready, "", offer, nil},
-		{"no way taken online", ready, "billing.example", settings.Payments{OfferBankAccounts: true}, nil},
+		{"from a bank account alone", ready, "billing.example", banks, "USD",
+			&models.SentPaying{Site: "billing.example", Methods: []string{models.MethodBankAccount}}},
+		{"no provider", nil, "billing.example", offer, "USD", nil},
+		{"a provider taking no payments", online{name: "stripe"}, "billing.example", offer, "USD", nil},
+		{"no address", ready, "", offer, "USD", nil},
+		{"in euros, where bank accounts alone are offered", ready, "billing.example", banks, "EUR", nil},
+		{"nothing offered", ready, "billing.example", settings.Payments{}, "USD", nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w.rules.v.Payments = c.pay
 			svc := payments.New(w.db, w.rules, nil, payments.Receipts{},
 				payments.Options{Online: c.online, Site: c.site}, testsupport.Logger())
-			if got := svc.Paying(); !reflect.DeepEqual(got, c.want) {
+			if got := svc.Paying(c.currency); !reflect.DeepEqual(got, c.want) {
 				t.Errorf("Paying = %+v, want %+v", got, c.want)
 			}
 		})

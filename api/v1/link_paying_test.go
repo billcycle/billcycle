@@ -90,7 +90,8 @@ func TestPayingAnInvoiceByItsLink(t *testing.T) {
 
 	got := a.opened(token)
 	if p := got.Pay; p == nil || p.Provider != devpay.Name || p.PublishableKey != "" || p.Currency != "USD" ||
-		p.Owed != sent.Balance || !slices.Equal(p.Methods, []string{models.MethodCard}) || p.CardFee.Percent != 3 ||
+		p.Owed != sent.Balance || !slices.Equal(p.Methods, []string{models.MethodCard, models.MethodBankAccount}) ||
+		p.CardFee.Percent != 3 ||
 		p.Least != 0 || len(got.Payments) != 0 {
 		t.Fatalf("offered: %+v", got)
 	}

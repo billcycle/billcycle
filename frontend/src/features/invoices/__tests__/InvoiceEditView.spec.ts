@@ -896,6 +896,33 @@ describe("a draft", () => {
     );
   });
 
+  it("previews a draft in another currency than bank payments are taken in as payable by card alone", async () => {
+    const paying = {
+      site: "billing.fjordworks.example",
+      methods: ["card", "bank_account"],
+      fee_percent: 3,
+      fee_fixed: 0,
+    };
+    const note = () => wrapper!.get(".bc-sheet-notes > div").text();
+    await open("/invoices/drafts/4?view=preview", {
+      [WORK]: draftWorked,
+      "GET /admin/invoices/choices": { ...choices, paying },
+      "GET /admin/customers/harbor-pine-dental": { ...harbor, currency: "CAD" },
+    });
+    expect(note()).toBe(
+      "PayingPay online at billing.fjordworks.example: card (a 3% processing fee is added). " +
+        "Checks to Fjord Works LLC, at the address above.",
+    );
+    // With bank accounts alone offered, it says how to pay by check.
+    wrapper!.unmount();
+    await open("/invoices/drafts/4?view=preview", {
+      [WORK]: draftWorked,
+      "GET /admin/invoices/choices": { ...choices, paying: { ...paying, methods: ["bank_account"] } },
+      "GET /admin/customers/harbor-pine-dental": { ...harbor, currency: "CAD" },
+    });
+    expect(note()).toBe("PayingChecks to Fjord Works LLC, at the address above.");
+  });
+
   it("previews beside a kept draft the email sending sends, and what sending will do", async () => {
     await open("/invoices/drafts/4?view=preview", { [WORK]: draftWorked }, sender);
     const [mail, ready] = wrapper!.findAll(".col-xl-4 .card");

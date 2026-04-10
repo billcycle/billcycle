@@ -280,18 +280,22 @@ type countsResponse struct {
 // invoice sent now could be paid online, null while it could not be; and the
 // customers a draft can be to, those on the lists.
 type choicesResponse struct {
-	Today      string             `json:"today"`
-	TimeZone   string             `json:"time_zone"`
-	NextNumber string             `json:"next_number"`
-	Currency   string             `json:"currency"`
-	Terms      []int              `json:"terms"`
-	TermsDays  int                `json:"terms_days"`
-	TaxBy      string             `json:"tax_by"`
-	ShowRates  bool               `json:"show_rates"`
-	Note       string             `json:"note"`
-	Business   sheet.Business     `json:"business"`
-	Paying     *sheet.Paying      `json:"paying"`
-	Customers  []customerResponse `json:"customers"`
+	Today      string         `json:"today"`
+	TimeZone   string         `json:"time_zone"`
+	NextNumber string         `json:"next_number"`
+	Currency   string         `json:"currency"`
+	Terms      []int          `json:"terms"`
+	TermsDays  int            `json:"terms_days"`
+	TaxBy      string         `json:"tax_by"`
+	ShowRates  bool           `json:"show_rates"`
+	Note       string         `json:"note"`
+	Business   sheet.Business `json:"business"`
+	Paying     *sheet.Paying  `json:"paying"`
+	// BankCurrency is the one currency a bank account pays in: the editor's
+	// sheet leaves a bank account out of a draft's note on paying in any
+	// other, as the server does once it is sent.
+	BankCurrency string             `json:"bank_currency"`
+	Customers    []customerResponse `json:"customers"`
 }
 
 // emailRequest is the send window: the addresses the email goes to, its
