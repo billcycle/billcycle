@@ -150,7 +150,10 @@ func newTriedResponse(o *paysvc.Outcome) triedResponse {
 // was worked out by, a percent and a fixed amount in minor units, for the
 // page to name it as the receipt does; each invoice it paid; and the
 // addresses its receipt was emailed to, the first first, none when it went
-// to no invoice and so had no receipt to send.
+// to no invoice and so had no receipt to send, nor while it clears. One from
+// a bank account names the bank (Bank, with Last4), and while it clears, the
+// day it should clear about, as YYYY-MM-DD in the business's time ("" for
+// any other).
 type paidResponse struct {
 	Number     string                `json:"number"`
 	Receipt    string                `json:"receipt"`
@@ -159,6 +162,8 @@ type paidResponse struct {
 	Method     string                `json:"method"`
 	Card       string                `json:"card"`
 	Last4      string                `json:"last4"`
+	Bank       string                `json:"bank"`
+	ClearsOn   string                `json:"clears_on"`
 	Amount     int64                 `json:"amount"`
 	Fee        int64                 `json:"fee"`
 	FeePercent float64               `json:"fee_percent"`
@@ -182,7 +187,7 @@ func newPaidResponse(f *paysvc.Found) paidResponse {
 	p := f.Payment
 	out := paidResponse{
 		Number: p.Number, Receipt: p.Receipt(), Status: p.Status, PaidAt: p.CreatedAt, Method: p.Method,
-		Card: p.CardBrand, Last4: p.Last4, Amount: p.Amount, Fee: p.Fee,
+		Card: p.CardBrand, Last4: p.Last4, Bank: p.BankName, ClearsOn: paysvc.ClearsOn(p), Amount: p.Amount, Fee: p.Fee,
 		FeePercent: float64(p.FeeRate) / 1000, FeeFixed: p.FeeFixed, Currency: p.Currency,
 		Invoices: make([]paidInvoiceResponse, 0, len(f.Paid)), ReceiptTo: make([]string, 0, len(f.Emails)),
 	}

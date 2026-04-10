@@ -617,6 +617,16 @@ export const en = {
     receiptTo: "Receipt {receipt} is on its way to {to}.",
     download: "Download receipt",
     back: "Back to your account",
+    // A bank payment, which only starts here, and clears in some days.
+    onItsWay: "Payment on its way",
+    started: "Your bank payment has started.",
+    // Under what was paid from a bank account: "From Bar Harbor Bank ••3412 · December 6, 2026, 10:21 AM".
+    from: "From {bank} · {when}",
+    // Its fee's line: "Bank payment … No fee".
+    bankLine: "Bank payment",
+    // While it clears, by the invoices it went to: "… This one should clear by Thursday, December 10. …"
+    clears:
+      "A bank payment takes about four business days. This one should clear by {day}. Until then your invoice shows it as clearing, and nothing more is due. The receipt comes when it clears; if the bank turns it down, we email you. | A bank payment takes about four business days. This one should clear by {day}. Until then your invoices show it as clearing, and nothing more is due. The receipt comes when it clears; if the bank turns it down, we email you.",
   },
   // One invoice as the customer sees it: what is owed and by when, the invoice as it was sent, and the others open.
   portalInvoice: {

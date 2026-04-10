@@ -17,6 +17,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"gorm.io/gorm"
@@ -99,21 +100,25 @@ func (s *Service) PortalReceipt(ctx context.Context, c models.Customer, number s
 // PortalPayment is customer c's payment numbered number as the page after
 // paying shows it: what it paid, how, and where its receipt went. Only one
 // they paid online has that page, as only it was made there: one staff
-// recorded is on the portal's Payments page, with its receipt. Any other
-// number is not found, as PortalReceipt's is.
+// recorded is on the portal's Payments page, with its receipt. A bank
+// payment has it while it clears too, the page saying it is on its way; one
+// the bank returned paid nothing, and has none. Any other number is not
+// found, as PortalReceipt's is.
 func (s *Service) PortalPayment(ctx context.Context, c models.Customer, number string) (*Found, error) {
-	p, err := theirs(s.db.WithContext(ctx).Where("provider <> ?", ""), c, number)
+	p, err := theirs(s.db.WithContext(ctx).Where("provider <> ?", ""), c, number, models.PaymentPending)
 	if err != nil {
 		return nil, err
 	}
 	return s.with(ctx, s.db, p)
 }
 
-// theirs is customer c's payment numbered number whose money came in, found
-// through q, which may narrow it further; not found when there is none.
-func theirs(q *gorm.DB, c models.Customer, number string) (models.Payment, error) {
+// theirs is customer c's payment numbered number whose money came in, or
+// whose status is one of also, found through q, which may narrow it further;
+// not found when there is none.
+func theirs(q *gorm.DB, c models.Customer, number string, also ...string) (models.Payment, error) {
 	var p models.Payment
-	err := q.Where("number = ? AND customer_id = ? AND status IN ?", strings.TrimSpace(number), c.ID, collected).
+	statuses := append(slices.Clone(collected), also...)
+	err := q.Where("number = ? AND customer_id = ? AND status IN ?", strings.TrimSpace(number), c.ID, statuses).
 		Take(&p).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return p, apierr.NotFound("There is no payment %s.", number)

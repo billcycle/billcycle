@@ -634,6 +634,53 @@ func TestABankPaymentClears(t *testing.T) {
 	}
 }
 
+// The page after paying shows a bank payment while it clears, naming nobody
+// its receipt went to, as none has gone, and once it has cleared, naming
+// them; one the bank returned paid nothing, and is not found, as a declined
+// card's try never is.
+func TestThePageAfterPayingByBank(t *testing.T) {
+	for _, tt := range []struct {
+		name, answer, status string
+		receipts             int
+	}{
+		{"while it clears", "", models.PaymentPending, 0},
+		{"once it has cleared", devpay.SimulateClear, models.PaymentSucceeded, 1},
+		{"once the bank has returned it", devpay.SimulateReturn, "", 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			harbor, sooner, _ := harborOwes(t, w)
+			prov := stand()
+			box := catching(prov)
+			svc := paying(t, w, prov)
+			_, res := w.started(t, prov, box, svc, harbor, 233730, sooner)
+			if tt.answer != "" {
+				w.answer(t, prov, box, svc, res, tt.answer)
+				apply(t, svc, 1)
+			}
+			number := w.made(t)[0].Number
+			f, err := svc.PortalPayment(t.Context(), harbor, number)
+			if tt.status == "" {
+				if e, ok := apierr.As(err); !ok || e.Status != http.StatusNotFound {
+					t.Fatalf("got %+v, %v; want not found", f, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if f.Payment.Status != tt.status || len(f.Paid) != 1 || f.Paid[0].Invoice.ID != sooner.ID ||
+				len(f.Emails) != tt.receipts*len(harbor.SendTo) {
+				t.Errorf("found %s, paying %+v, its receipt in %d emails", f.Payment.Status, f.Paid, len(f.Emails))
+			}
+			// Its receipt waits until it clears.
+			if _, err := svc.PortalReceipt(t.Context(), harbor, number); (err == nil) != (tt.receipts > 0) {
+				t.Errorf("its receipt: %v", err)
+			}
+		})
+	}
+}
+
 // A bank payment the bank returns pays nothing: it fails, keeping its number
 // and what it was for; what it brought each invoice comes off what is
 // clearing there, so that the invoice is owed it again and can be paid again;
