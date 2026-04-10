@@ -484,13 +484,33 @@ export const en = {
     cvcWrong: "Your card's security code is incomplete.",
     zipWrong: "Your ZIP code is incomplete.",
   },
-  // Stripe's card field, under Stripe, round what Stripe draws itself.
-  stripeCard: {
-    opening: "Opening the card field…",
-    unreachable:
-      "The card field couldn't be loaded from Stripe. Check your connection, and that nothing in your browser blocks js.stripe.com, then try again.",
-    notReady: "The card field is still opening. Try again in a moment.",
-    unchecked: "Your card couldn't be checked. Try again.",
+  // The development stand-in's bank account field, which takes the numbers Stripe's has the customer sign in for.
+  devBankAccount: {
+    routing: "Routing number",
+    account: "Account number",
+    routingWrong: "Your routing number is incomplete or not right.",
+    accountWrong: "Your account number is incomplete or not right.",
+  },
+  // Stripe's fields, under Stripe, round what Stripe draws itself: each by the way it takes, a card or a US bank
+  // account.
+  stripeField: {
+    opening: {
+      card: "Opening the card field…",
+      bank_account: "Opening the bank account field…",
+    },
+    unreachable: {
+      card: "The card field couldn't be loaded from Stripe. Check your connection, and that nothing in your browser blocks js.stripe.com, then try again.",
+      bank_account:
+        "The bank account field couldn't be loaded from Stripe. Check your connection, and that nothing in your browser blocks js.stripe.com, then try again.",
+    },
+    notReady: {
+      card: "The card field is still opening. Try again in a moment.",
+      bank_account: "The bank account field is still opening. Try again in a moment.",
+    },
+    unchecked: {
+      card: "Your card couldn't be checked. Try again.",
+      bank_account: "Your bank account couldn't be checked. Try again.",
+    },
   },
   // Paying invoices online, from the portal.
   portalPay: {
@@ -520,6 +540,10 @@ export const en = {
     // "2.9% + $0.30"
     feeBoth: "{percent} + {fixed}",
     noFee: "No fee",
+    // Over the bank account's field: Stripe's has the customer sign in to their bank, and the development stand-in's
+    // takes the numbers.
+    bankSignIn: "Sign in to your bank through Stripe.",
+    bankTyped: "Type your routing and account numbers.",
     bankClears: "A bank payment takes about four business days to clear. The invoice shows it as clearing until then.",
     secure: "Card and bank details go straight to Stripe. {business} never sees them.",
     notSavedCard: "Paying doesn't save this card.",
@@ -566,6 +590,14 @@ export const en = {
       tryBankNoFee: "Try another card, or a bank account, which has no fee.",
       typeAgain: "Type them in again, or try another card.",
       approveAgain: "Pay again to approve it, or try another card.",
+      // A payment from a bank account that was not made, by the provider's answer: details it could not use, or
+      // anything else. Then what to try: the account again, or another, and a card where one is offered.
+      bankDetailsTitle: "Those bank details can't be used.",
+      bankTitle: "The payment from your bank account wasn't made.",
+      bankAgain: "Try your bank account again.",
+      bankAgainOrCard: "Try your bank account again, or pay by card.",
+      tryAccount: "Try another bank account.",
+      tryAccountOrCard: "Try another bank account, or pay by card.",
     },
   },
   // The customer's bank on a development server, whose payments the stand-in takes: the window a real bank opens over

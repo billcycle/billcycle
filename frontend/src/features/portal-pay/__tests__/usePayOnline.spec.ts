@@ -53,7 +53,7 @@ describe("paying online", () => {
       () => Promise.reject(new Error("not asked")),
     );
     let made!: (c: PayChoice) => void;
-    const going = p.pay(() => new Promise<PayChoice>((resolve) => (made = resolve)));
+    const going = p.pay("card", () => new Promise<PayChoice>((resolve) => (made = resolve)));
     expect(p.busy.value).toBe(true);
     expect(calls.pay).not.toHaveBeenCalled();
     made(choice);
@@ -68,7 +68,7 @@ describe("paying online", () => {
       () => Promise.resolve(done),
       () => Promise.resolve(done),
     );
-    await p.pay(() => Promise.resolve(null));
+    await p.pay("card", () => Promise.resolve(null));
     expect(calls.pay).not.toHaveBeenCalled();
     expect(hooks.paid).not.toHaveBeenCalled();
     expect([p.busy.value, p.problem.value]).toEqual([false, ""]);
@@ -79,9 +79,24 @@ describe("paying online", () => {
       () => Promise.resolve(done),
       () => Promise.resolve(done),
     );
-    await p.pay(() => Promise.reject(new Error("Stripe.js broke")));
+    await p.pay("card", () => Promise.reject(new Error("Stripe.js broke")));
     expect(calls.pay).not.toHaveBeenCalled();
-    expect([p.busy.value, p.problem.value]).toEqual([false, en.stripeCard.unchecked]);
+    expect([p.busy.value, p.problem.value]).toEqual([false, en.stripeField.unchecked.card]);
+  });
+
+  it("says a bank account couldn't be checked when its field fails outright, and keeps the way tried", async () => {
+    const { calls, p } = paying(
+      () => Promise.resolve(done),
+      () => Promise.resolve(done),
+    );
+    expect(p.method.value).toBe("card");
+    await p.pay("bank_account", () => Promise.reject(new Error("Stripe.js broke")));
+    expect(calls.pay).not.toHaveBeenCalled();
+    expect([p.busy.value, p.problem.value, p.method.value]).toEqual([
+      false,
+      en.stripeField.unchecked.bank_account,
+      "bank_account",
+    ]);
   });
 
   it("opens the bank's window with Stripe.js under Stripe, then asks after the payment", async () => {
@@ -91,7 +106,7 @@ describe("paying online", () => {
       () => Promise.reject(asked),
       () => Promise.resolve(done),
     );
-    await p.pay(() => Promise.resolve(choice));
+    await p.pay("card", () => Promise.resolve(choice));
     expect(stripeFor).toHaveBeenCalledWith("pk_test_1");
     expect(s.handleNextAction).toHaveBeenCalledWith({ clientSecret: "pi_1_secret_2" });
     expect(calls.askAfter).toHaveBeenCalledWith("PAY-REF-1");
@@ -109,7 +124,7 @@ describe("paying online", () => {
       () => Promise.reject(asked),
       () => Promise.reject(declinedNow),
     );
-    await p.pay(() => Promise.resolve(choice));
+    await p.pay("card", () => Promise.resolve(choice));
     expect(calls.askAfter).toHaveBeenCalledTimes(1);
     expect(p.declined.value).toBe("payment_intent_authentication_failure");
   });
@@ -120,9 +135,9 @@ describe("paying online", () => {
       () => Promise.reject(asked),
       () => Promise.resolve(done),
     );
-    await p.pay(() => Promise.resolve(choice));
+    await p.pay("card", () => Promise.resolve(choice));
     expect(calls.askAfter).not.toHaveBeenCalled();
-    expect([p.busy.value, p.problem.value, p.declined.value]).toEqual([false, en.stripeCard.unreachable, ""]);
+    expect([p.busy.value, p.problem.value, p.declined.value]).toEqual([false, en.stripeField.unreachable.card, ""]);
   });
 
   it("stops opening the bank's window after the most it is opened for, and says the payment was not approved", async () => {
@@ -132,7 +147,7 @@ describe("paying online", () => {
       () => Promise.reject(asked),
       () => Promise.reject(asked),
     );
-    await p.pay(() => Promise.resolve(choice));
+    await p.pay("card", () => Promise.resolve(choice));
     expect(s.handleNextAction).toHaveBeenCalledTimes(MOST_APPROVALS);
     expect(calls.askAfter).toHaveBeenCalledTimes(MOST_APPROVALS);
     expect(hooks.paid).not.toHaveBeenCalled();
@@ -145,7 +160,7 @@ describe("paying online", () => {
       () => Promise.resolve(done),
       "",
     );
-    await p.pay(() => Promise.resolve(choice));
+    await p.pay("card", () => Promise.resolve(choice));
     expect(stripeFor).not.toHaveBeenCalled();
     expect(calls.askAfter).not.toHaveBeenCalled();
     expect(p.waiting.value).toEqual({ secret: "pi_1_secret_2", reference: "PAY-REF-1" });

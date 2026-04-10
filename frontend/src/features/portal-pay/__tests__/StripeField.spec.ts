@@ -3,7 +3,8 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { fakeStripe, type FakeStripe } from "@/__tests__/stripe";
-import StripeCardField from "@/features/portal-pay/components/StripeCardField.vue";
+import type { PayMethod } from "@/features/portal-pay/api";
+import StripeField from "@/features/portal-pay/components/StripeField.vue";
 import { stripeFor, type ElementsOptions } from "@/features/portal-pay/stripe";
 
 vi.mock("@/features/portal-pay/stripe", () => ({ stripeFor: vi.fn() }));
@@ -52,9 +53,9 @@ afterEach(() => {
 });
 
 type Field = VueWrapper & { vm: { token: () => Promise<string | null>; ready: boolean } };
-async function field(amount = 442364, currency = "USD"): Promise<Field> {
-  wrapper = mount(StripeCardField, {
-    props: { publishableKey: "pk_test_51Pharbor", amount, currency },
+async function field(amount = 442364, currency = "USD", method: PayMethod = "card"): Promise<Field> {
+  wrapper = mount(StripeField, {
+    props: { method, publishableKey: "pk_test_51Pharbor", amount, currency },
     attachTo: document.body,
   });
   await flushPromises();
@@ -62,7 +63,7 @@ async function field(amount = 442364, currency = "USD"): Promise<Field> {
 }
 const opened = (): ElementsOptions => vi.mocked(fake.stripe.elements).mock.lastCall![0];
 
-describe("Stripe's card field", () => {
+describe("Stripe's fields", () => {
   it("says it is opening until Stripe.js has loaded", async () => {
     vi.mocked(stripeFor).mockReturnValue(new Promise(() => {}));
     const w = await field();
@@ -236,6 +237,49 @@ describe("Stripe's card field", () => {
     document.documentElement.setAttribute("data-bs-theme", "dark");
     await flushPromises();
     expect(fake.elements.update).not.toHaveBeenCalled();
+  });
+
+  it("opens a bank account's field for US bank accounts alone, checked by signing in to the bank", async () => {
+    const w = await field(429480, "USD", "bank_account");
+    expect(opened()).toMatchObject({
+      mode: "payment",
+      amount: 429480,
+      currency: "usd",
+      allowedPaymentMethodTypes: ["us_bank_account"],
+      paymentMethodOptions: { us_bank_account: { verification_method: "instant" } },
+      appearance: { theme: "stripe", labels: "above" },
+    });
+    expect(fake.bank.elements.create).toHaveBeenCalledWith("payment", {
+      layout: "tabs",
+      wallets: { applePay: "never", googlePay: "never", link: "never" },
+    });
+    expect(w.element.contains(vi.mocked(fake.bank.element.mount).mock.lastCall![0])).toBe(true);
+    expect(fake.element.mount).not.toHaveBeenCalled();
+    fake.bank.ready();
+    expect(await w.vm.token()).toBe("ctok_1HarborBank");
+    expect(fake.stripe.createConfirmationToken).toHaveBeenCalledWith({ elements: fake.bank.elements });
+  });
+
+  it("says a bank account's field is opening in its own words", async () => {
+    vi.mocked(stripeFor).mockReturnValue(new Promise(() => {}));
+    const w = await field(429480, "USD", "bank_account");
+    expect(w.get('[role="status"]').text()).toBe("Opening the bank account field…");
+  });
+
+  it("says what went wrong with a bank account's field in its own words", async () => {
+    vi.mocked(stripeFor).mockResolvedValueOnce(null);
+    const w = await field(429480, "USD", "bank_account");
+    expect(w.get(".alert-danger").text()).toContain("The bank account field couldn't be loaded from Stripe.");
+    await w.get(".alert-danger button").trigger("click");
+    await flushPromises();
+    expect(await w.vm.token()).toBeNull();
+    await flushPromises();
+    expect(w.get('[role="alert"]').text()).toBe("The bank account field is still opening. Try again in a moment.");
+    fake.bank.ready();
+    vi.mocked(fake.bank.elements.submit).mockResolvedValueOnce({ error: { type: "api_error" } });
+    expect(await w.vm.token()).toBeNull();
+    await flushPromises();
+    expect(w.get('[role="alert"]').text()).toBe("Your bank account couldn't be checked. Try again.");
   });
 
   it("opens nothing when it goes before Stripe.js has loaded", async () => {

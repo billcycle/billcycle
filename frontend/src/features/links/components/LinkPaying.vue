@@ -100,7 +100,7 @@ const bankOpen = ref(false);
 watch(paying.waiting, (w) => (bankOpen.value = !!w));
 watch(paying.declined, (code) => {
   if (code && code !== NOT_APPROVED) {
-    element.value?.refuse();
+    element.value?.refuse(paying.method.value);
   }
 });
 onMounted(() => {
@@ -108,7 +108,9 @@ onMounted(() => {
     void paying.returned(props.returning);
   }
 });
-const declinedSaid = computed(() => declined(paying.declined.value, bank.value, feeOn.value));
+const declinedSaid = computed(() =>
+  declined(paying.declined.value, paying.method.value, props.pay.methods, feeOn.value),
+);
 // Pay can be pressed once there is something to pay, by card, with the card field ready to take it.
 const canPay = computed(
   () => (element.value?.ready ?? false) && method.value === "card" && amount.value > 0 && !wrong.value,
@@ -118,7 +120,7 @@ function payNow(): void {
     return;
   }
   const [paid, how] = [amount.value, method.value];
-  void paying.pay(async () => {
+  void paying.pay(how, async () => {
     const token = await element.value?.token();
     return token ? { invoices: [props.number], amount: paid, method: how, token } : null;
   });
