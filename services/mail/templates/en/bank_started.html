@@ -1,0 +1,11 @@
+{{define "subject"}}Payment received: pending until your bank clears it{{end}}
+{{define "content"}}
+<h1 style="margin:22px 0 6px 0;font-size:20px;line-height:1.2;font-weight:700;">Payment on its way.</h1>
+<p style="margin:0 0 16px 0;">{{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}</p>
+<p style="margin:0 0 16px 0;">Your bank payment for {{if .Params.several}}invoices{{else}}invoice{{end}} {{range $i, $n := .Params.numbers}}{{if $i}}, {{end}}{{$n}}{{end}} has started.</p>
+<div style="margin:16px 0 4px 0;font-size:32px;line-height:1.6;font-weight:700;letter-spacing:-0.02em;font-variant-numeric:tabular-nums;">{{.Params.amount}}</div>
+{{if .Params.several}}{{template "facts" (facts "Payment" .Params.payment "Started" .Params.started "From" .Params.method "Invoices" .Params.invoice "Should clear by" .Params.clears)}}{{else}}{{template "facts" (facts "Payment" .Params.payment "Started" .Params.started "From" .Params.method "Invoice" .Params.invoice "Should clear by" .Params.clears)}}{{end}}
+<p style="margin:16px 0 0 0;">A bank payment takes about four business days. This one should clear by {{.Params.clears_long}}. Until then your {{if .Params.several}}invoices show{{else}}invoice shows{{end}} it as clearing, and nothing more is due. The receipt comes when it clears; if the bank turns it down, we email you.</p>
+<p style="margin:16px 0 0 0;">Thank you,<br>{{or .Business.Name "BillCycle"}}</p>
+{{end}}
+{{define "why"}}You get this because you are a billing contact for {{.Params.customer}}, and a bank payment for it was started at {{.Host}}.{{end}}

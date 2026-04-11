@@ -85,6 +85,16 @@ type homeBody struct {
 			DisputedAt time.Time `json:"disputed_at"`
 		} `json:"disputed"`
 		MoreDisputed int `json:"more_disputed"`
+		Clearing     []struct {
+			Number    string    `json:"number"`
+			Customer  namedBody `json:"customer"`
+			Currency  string    `json:"currency"`
+			Amount    int64     `json:"amount"`
+			Bank      string    `json:"bank"`
+			Last4     string    `json:"last4"`
+			StartedOn string    `json:"started_on"`
+		} `json:"clearing"`
+		MoreClearing int `json:"more_clearing"`
 	} `json:"attention"`
 }
 
@@ -148,8 +158,8 @@ func TestHome(t *testing.T) {
 // Once an invoice has gone, home adds up what is owed, what was billed this
 // year and what was collected in the business's currency, any other counted
 // apart, and lists what needs somebody: an invoice far overdue, with the
-// reminders it was sent, a scheduled send that could not be made, and a
-// payment disputed.
+// reminders it was sent, a scheduled send that could not be made, a payment
+// disputed, and a bank payment clearing.
 func TestHomeOnANormalDay(t *testing.T) {
 	a := newAPI(t, "http://localhost:8080")
 	sam := billing(t, a)
@@ -166,7 +176,8 @@ func TestHomeOnANormalDay(t *testing.T) {
 	h := home()
 	if f := h.Figures; h.Billed || h.Today != today.Format(time.DateOnly) || f.Outstanding != (countedBody{}) ||
 		len(f.ByMonth) != 12 || len(f.CollectedByMonth) != 12 || len(f.Aging) != 5 || f.Others == nil ||
-		h.Attention.Overdue == nil || h.Attention.NotSent == nil || h.Attention.Disputed == nil {
+		h.Attention.Overdue == nil || h.Attention.NotSent == nil || h.Attention.Disputed == nil ||
+		h.Attention.Clearing == nil {
 		t.Fatalf("before anything is sent: %+v", h)
 	}
 
@@ -226,6 +237,18 @@ func TestHomeOnANormalDay(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// A bank payment Kestrel Law started two days ago, which its bank has
+	// yet to clear, and which pays nothing until it does: it is written in
+	// as well, towards no invoice, so that the figures are as they were.
+	startedOn := today.AddDate(0, 0, -2).Format(time.DateOnly)
+	if err := a.db.Create(&models.Payment{
+		Number: "PAY-2026-9001", CustomerID: p.CustomerID, Status: models.PaymentPending,
+		Method: models.MethodBankAccount, Amount: 65000, Currency: "USD", ReceivedOn: startedOn,
+		CreatedAt: today, UpdatedAt: today, Provider: "stripe", BankName: "Ledyard Bank", Last4: "3307",
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+
 	h = home()
 	f := h.Figures
 	byMonth, collectedByMonth := make([]int64, 12), make([]int64, 12)
@@ -253,6 +276,11 @@ func TestHomeOnANormalDay(t *testing.T) {
 		d[0].Currency != "USD" || d[0].Amount != 5150 || d[0].Provider != "stripe" ||
 		!d[0].DisputedAt.Equal(disputedAt) || h.Attention.MoreDisputed != 0 {
 		t.Fatalf("disputed: %+v", h.Attention)
+	}
+	if c := h.Attention.Clearing; len(c) != 1 || c[0].Number != "PAY-2026-9001" || c[0].Customer != kestrel ||
+		c[0].Currency != "USD" || c[0].Amount != 65000 || c[0].Bank != "Ledyard Bank" || c[0].Last4 != "3307" ||
+		c[0].StartedOn != startedOn || h.Attention.MoreClearing != 0 {
+		t.Fatalf("clearing: %+v", h.Attention)
 	}
 }
 
@@ -286,6 +314,8 @@ func TestHomeWhenTheDatabaseFails(t *testing.T) {
 		// The payments disputed are found from the trail before the
 		// reminders are counted from it.
 		{"the payments disputed", testsupport.Fault{Op: testsupport.Row, Table: "activity"}},
+		// The bank payments clearing are read after the money that came in.
+		{"the bank payments clearing", testsupport.Fault{Op: testsupport.Row, Table: "payments", After: 1}},
 		{"the reminders sent", testsupport.Fault{Op: testsupport.Row, Table: "activity", After: 1}},
 	}
 	for _, tt := range tests {

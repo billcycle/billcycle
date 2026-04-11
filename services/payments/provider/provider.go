@@ -131,6 +131,14 @@ type Customer struct {
 	Reference string
 }
 
+// The ways a payment is made online, as a Request names them, in the words
+// BillCycle stores them in: a card, or a US bank account, which costs the
+// customer no fee and takes days to clear (Processing).
+const (
+	MethodCard        = "card"
+	MethodBankAccount = "bank_account"
+)
+
 // Request is a payment to make.
 type Request struct {
 	// Reference is BillCycle's own for the payment, written before the
@@ -146,8 +154,16 @@ type Request struct {
 	// holder's statement where the bank shows it.
 	Description string
 
-	// ConfirmationToken is a card the browser just gave, for a payment the
-	// customer is making now; PaymentMethod is a saved card. One of the two.
+	// Method is what the payment is made with, MethodCard or
+	// MethodBankAccount; "" is a card. The provider is asked for a payment of
+	// that kind, which must be the kind the confirmation token carries. A
+	// bank account is paid only with one the browser just gave, with the
+	// customer there: saved bank accounts are not taken yet.
+	Method string
+
+	// ConfirmationToken is a card or a bank account the browser just gave,
+	// for a payment the customer is making now; PaymentMethod is a saved
+	// card. One of the two.
 	ConfirmationToken string
 	PaymentMethod     string
 	// OffSession is a payment made with nobody there: autopay. One whose bank
@@ -185,6 +201,12 @@ const (
 // the portal.
 const CodeAuthenticationRequired = "authentication_required"
 
+// CodeBankNotVerified is the failure of a payment by bank whose account could
+// not be verified at once, through the bank's own sign-in, and would wait for
+// small deposits to be checked instead: a way of verifying BillCycle does not
+// take, so the payment is called off before anything moves.
+const CodeBankNotVerified = "bank_not_verified"
+
 // Result is a payment as the provider has it.
 type Result struct {
 	ID       string
@@ -202,8 +224,10 @@ type Result struct {
 	// PaymentMethod is the card it was paid with, or is being: saved with the
 	// customer when the request asked for that.
 	PaymentMethod string
-	// Card is what of that card is shown, when the provider said.
+	// Card is what of that card is shown, when the provider said; Bank is
+	// what of the bank account is, for a payment by bank.
 	Card *Card
+	Bank *Bank
 	// ChargeID is the charge that moved the money, once one has.
 	ChargeID string
 	// FailureCode and FailureMessage say why a payment failed: the provider's
@@ -255,6 +279,13 @@ type Card struct {
 	// for them.
 	Country    string
 	PostalCode string
+}
+
+// Bank is a bank account, as much of it as is ever shown: its bank's name, as
+// the provider gives it, and the last four digits of the account's number.
+type Bank struct {
+	Name  string
+	Last4 string
 }
 
 // RefundRequest is money to give back.

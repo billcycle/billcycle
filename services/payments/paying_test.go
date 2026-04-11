@@ -768,7 +768,7 @@ func TestWhatTheProviderIsAsked(t *testing.T) {
 			}
 			want := provider.Request{
 				Reference: out.Try.Reference, Amount: out.Try.Gross(), Currency: "USD", Description: tt.says,
-				ConfirmationToken: card(cardPays), ReturnURL: back,
+				Method: provider.MethodCard, ConfirmationToken: card(cardPays), ReturnURL: back,
 			}
 			if len(asked) != 1 || !reflect.DeepEqual(asked[0], want) {
 				t.Fatalf("asked %+v, want %+v", asked, want)

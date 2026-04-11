@@ -53,12 +53,13 @@ const toasts = useToastsStore();
 
 const LIMIT = 50;
 // The kinds of email BillCycle sends so far, as the Kind filter offers them, each with the templates it lists: the
-// reminders are those before the due date and after it, and the sign-in links include the portal's invitations, which
-// are one too.
+// reminders are those before the due date and after it, the receipts include the emails saying a bank payment started,
+// whose receipt follows once it clears, or that the bank returned it, and the sign-in links include the portal's
+// invitations, which are one too.
 const KINDS: Record<string, string[]> = {
   invoice: ["invoice"],
   reminders: ["reminder", "overdue"],
-  receipts: ["receipt"],
+  receipts: ["receipt", "bank_started", "bank_returned"],
   signin_links: ["signin_link", "portal_invite"],
   password_reset: ["password_reset"],
 };

@@ -615,6 +615,59 @@ describe("what happened with a customer", () => {
     expect(li.find("b").exists()).toBe(false);
   });
 
+  it("says a bank payment the customer started by its number, what it came to and its bank, in blue", () => {
+    const wrapper = mount(CustomerActivity, {
+      props: {
+        entries: [
+          entry(1, "payments.bank_started", {
+            actor_kind: "customer",
+            actor_name: "Dana Whitlock",
+            details: {
+              number: "PAY-2026-0416",
+              amount: 95000,
+              currency: "USD",
+              method: "bank_account",
+              bank: "Ledyard Bank",
+              last4: "3307",
+            },
+          }),
+        ],
+      },
+    });
+    const li = wrapper.get("li");
+    expect(li.text().replace(li.get(".when").text(), "").trim()).toBe(
+      "Dana Whitlock started bank payment PAY-2026-0416, $950.00 by Ledyard Bank ••3307",
+    );
+    expect(li.classes()).toEqual(["accent"]);
+  });
+
+  it("says in the provider's name that a bank payment cleared, in green, or that the bank returned it, in red", () => {
+    const bank = (action: string) =>
+      entry(1, action, {
+        actor_kind: "system",
+        actor_name: "Stripe",
+        details: {
+          number: "PAY-2026-0416",
+          amount: 95000,
+          currency: "USD",
+          method: "bank_account",
+          bank: "Ledyard Bank",
+          last4: "3307",
+        },
+      });
+    const wrapper = mount(CustomerActivity, {
+      props: { entries: [bank("payments.cleared"), bank("payments.returned")] },
+    });
+    const items = wrapper.findAll("li");
+    const said = (li: (typeof items)[number]): string => li.text().replace(li.find(".when").text(), "").trim();
+    expect(items.map(said)).toEqual([
+      "Stripe said bank payment PAY-2026-0416 cleared, $950.00 by Ledyard Bank ••3307",
+      "Stripe said the bank returned payment PAY-2026-0416, $950.00 by Ledyard Bank ••3307",
+    ]);
+    expect(items.map((li) => li.classes().join(" "))).toEqual(["ok", "danger"]);
+    expect(items[0]!.find("b").text()).toBe("Stripe");
+  });
+
   it("says money given back from a payment by how much and the payment's number, in amber", () => {
     const wrapper = mount(CustomerActivity, {
       props: {

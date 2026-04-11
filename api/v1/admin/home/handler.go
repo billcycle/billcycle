@@ -115,15 +115,18 @@ type customerResponse struct {
 
 // attentionResponse is what needs somebody among the invoices and the
 // payments: the invoices far overdue, the longest overdue first, with how many
-// more there are; the scheduled sends that could not be made; and the payments
+// more there are; the scheduled sends that could not be made; the payments
 // disputed over the last three weeks, the latest dispute first, with how many
-// more there are.
+// more there are; and the bank payments clearing, the earliest started first,
+// with how many more there are.
 type attentionResponse struct {
 	Overdue      []farOverdueResponse `json:"overdue"`
 	MoreOverdue  int                  `json:"more_overdue"`
 	NotSent      []notSentResponse    `json:"not_sent"`
 	Disputed     []disputedResponse   `json:"disputed"`
 	MoreDisputed int                  `json:"more_disputed"`
+	Clearing     []clearingResponse   `json:"clearing"`
+	MoreClearing int                  `json:"more_clearing"`
 }
 
 // farOverdueResponse is an invoice far overdue: how many days past its due
@@ -159,6 +162,19 @@ type disputedResponse struct {
 	DisputedAt time.Time        `json:"disputed_at"`
 }
 
+// clearingResponse is a bank payment still clearing: its number, whose it is,
+// what is on its way, the bank and the last four digits of the account it
+// comes from, and the day it started.
+type clearingResponse struct {
+	Number    string           `json:"number"`
+	Customer  customerResponse `json:"customer"`
+	Currency  string           `json:"currency"`
+	Amount    int64            `json:"amount"`
+	Bank      string           `json:"bank"`
+	Last4     string           `json:"last4"`
+	StartedOn string           `json:"started_on"`
+}
+
 func toResponse(h home.Home) homeResponse {
 	s, f := h.Setup, h.Figures
 	out := homeResponse{
@@ -179,6 +195,8 @@ func toResponse(h home.Home) homeResponse {
 			NotSent:      make([]notSentResponse, 0, len(h.Attention.NotSent)),
 			Disputed:     make([]disputedResponse, 0, len(h.Attention.Disputed)),
 			MoreDisputed: h.Attention.MoreDisputed,
+			Clearing:     make([]clearingResponse, 0, len(h.Attention.Clearing)),
+			MoreClearing: h.Attention.MoreClearing,
 		},
 	}
 	for _, a := range f.Aging {
@@ -203,6 +221,12 @@ func toResponse(h home.Home) homeResponse {
 		out.Attention.Disputed = append(out.Attention.Disputed, disputedResponse{
 			Number: d.Number, Customer: customerResponse{Slug: d.Slug, Name: d.Customer},
 			Currency: d.Currency, Amount: d.Amount, Provider: d.Provider, DisputedAt: d.DisputedAt.UTC(),
+		})
+	}
+	for _, c := range h.Attention.Clearing {
+		out.Attention.Clearing = append(out.Attention.Clearing, clearingResponse{
+			Number: c.Number, Customer: customerResponse{Slug: c.Slug, Name: c.Customer},
+			Currency: c.Currency, Amount: c.Amount, Bank: c.Bank, Last4: c.Last4, StartedOn: c.StartedOn,
 		})
 	}
 	return out

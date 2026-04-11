@@ -13,7 +13,16 @@ import { useBusinessStore } from "@/stores/business";
 import { useTitleStore } from "@/stores/title";
 import { useToastsStore } from "@/stores/toasts";
 
-import { at, paidOnline, paidOnlineEntry, payment, recordedEntry } from "./payments";
+import {
+  at,
+  bankEmail,
+  bankStartedEntry,
+  clearingBank,
+  paidOnline,
+  paidOnlineEntry,
+  payment,
+  recordedEntry,
+} from "./payments";
 
 const fetchMock = vi.fn<typeof fetch>();
 // The days are said as this year's, which leaves the year out, on the tests' today.
@@ -244,14 +253,20 @@ describe("a payment", () => {
     expect(details().map(([name]) => name)).toEqual(["Customer", "Method", "When", "How", "Receipt"]);
   });
 
-  it.each(["pending", "failed"] as const)(
-    "offers no receipt for a payment %s, whose money has not come in",
-    async (status) => {
-      await open("/payments/PAY-2026-0414", { [`GET ${PAYMENT}`]: payment({ status }) });
-      expect(wrapper!.find(".bc-acts").exists()).toBe(false);
-      expect(details().map(([name]) => name)).toEqual(["Customer", "Method", "When", "How"]);
-    },
-  );
+  it.each([
+    ["pending", "Sent when it clears"],
+    ["failed", "No receipt: nothing was paid"],
+  ] as const)("offers no receipt for a payment %s, whose money has not come in, and says why", async (status, why) => {
+    await open("/payments/PAY-2026-0414", { [`GET ${PAYMENT}`]: payment({ status }) });
+    expect(wrapper!.find(".bc-acts").exists()).toBe(false);
+    expect(details()).toEqual([
+      ["Customer", "Kestrel Law"],
+      ["Method", "Check 3134"],
+      ["When", "Dec 6, 2026"],
+      ["How", "Recorded by Sam Ortiz"],
+      ["Receipt", why],
+    ]);
+  });
 
   it("leaves out of its trail an entry it has no words for yet, and lists three invoices as a sentence does", async () => {
     await open("/payments/PAY-2026-0414", {
@@ -756,5 +771,238 @@ describe("a payment disputed", () => {
     await opened({ refunds: [gaveBack(40500, 8, { reason: "customer_asked", refunded_by: "Sam Ortiz" })] });
     expect(card("Refunds").findAll(".list-group-item")).toHaveLength(1);
     expect(card("Refunds").find("p").exists()).toBe(false);
+  });
+});
+
+describe("a bank payment", () => {
+  const BANK = "/admin/payments/PAY-2026-0412";
+  const opened = (more: Partial<Payment> = {}) =>
+    open("/payments/PAY-2026-0412", { [`GET ${BANK}`]: clearingBank(more) });
+  const said = (w: { text(): string }): string => w.text().replace(/\s+/g, " ").trim();
+  const headings = () => wrapper!.findAll(".card-header h2").map((h) => h.text());
+  // The trail's entry for the bank's answer, written down in the provider's name on December 7.
+  const answered = (action: string, details: Record<string, unknown> = {}): TrailEntry => ({
+    occurred_at: at(9, 0, 7),
+    actor_kind: "system",
+    actor_name: "Stripe",
+    action,
+    details: { number: "PAY-2026-0412", amount: 65000, currency: "USD", method: "bank_account", ...details },
+  });
+  beforeEach(() => {
+    useBusinessStore().facts = { name: "Fjord Works", email: "", phone: "", version: "" };
+    useAdminSessionStore().me = refunder;
+  });
+  afterEach(() => {
+    useAdminSessionStore().me = null;
+  });
+
+  it("is clearing, as the drawing's Bank, clearing has it", async () => {
+    await opened();
+    expect(wrapper!.get("h1").text()).toBe("PAY-2026-0412Pending");
+    expect(wrapper!.get("h1 .bc-badge").attributes("data-status")).toBe("pending");
+    expect(wrapper!.get(".bc-sub").text()).toBe("Osprey Charter Services · December 4, 2026 · Paid online");
+    // Over the page: how long clearing takes, the day it should clear about, the invoice that shows it as clearing,
+    // and who is emailed if the bank returns it.
+    const alert = wrapper!.get(".alert-info");
+    expect(alert.attributes("role")).toBe("status");
+    expect(alert.find(".bi-hourglass-split").exists()).toBe(true);
+    expect(alert.get("b").text()).toBe("Clearing.");
+    expect(said(alert)).toBe(
+      "Clearing. A bank payment takes about four business days; this one should clear about December 10, 2026. " +
+        "INV-2026-0431 shows it as clearing. If the bank returns it, the invoice is due again and Rosa Delgado is emailed.",
+    );
+    expect(alert.findAll(".text-nowrap").map((s) => s.text())).toEqual(["INV-2026-0431"]);
+    expect(wrapper!.find(".alert-danger").exists()).toBe(false);
+    // The money: the bank it is coming from, no fee, and what the business gets once it clears.
+    expect(money().get(".bc-label").text()).toBe("Coming from Ledyard Bank ••3307");
+    expect(money().get(".bc-figure").text()).toBe("$650.00");
+    expect(lines()).toEqual([
+      "Toward invoices$650.00",
+      "Processing feeNone on bank payments",
+      "Fjord Works gets, once cleared$650.00",
+    ]);
+    expect(
+      card("What it paid")
+        .findAll("th")
+        .map((th) => th.text()),
+    ).toEqual(["Invoice", "For", "Applied"]);
+    expect(said(card("Refunds").get("p"))).toBe("A payment can be refunded once it has cleared.");
+    // No receipt and no refund until it clears.
+    expect(buttons()).toEqual([]);
+    expect(details()).toEqual([
+      ["Customer", "Osprey Charter Services"],
+      ["Method", "Ledyard Bank ••3307"],
+      ["When", "Dec 4, 2026, 4:38 PM"],
+      ["How", "Paid online"],
+      ["Stripe", "pi_3Qe7bk0412"],
+      ["Receipt", "Sent when it clears"],
+    ]);
+    // Its trail: the day it should clear about, then who was emailed that it started, what Stripe said, and who paid
+    // which invoice from which bank, as the drawing has it.
+    expect(trail()).toEqual([
+      "Expected to clear | Dec 10",
+      "Emailed Rosa Delgado: received, pending until the bank clears it | Dec 4, 4:40 PM",
+      "Stripe: payment_intent.processing | Dec 4, 4:39 PM",
+      "Rosa Delgado paid INV-2026-0431 from Ledyard Bank ••3307 in the portal | Dec 4, 4:38 PM",
+    ]);
+    expect(wrapper!.findAll(".bc-tl li").map((li) => li.classes())).toEqual([["accent"], [], [], ["accent"]]);
+  });
+
+  it("names the invoices it is clearing towards as a sentence does, and the customer when no contact is named", async () => {
+    await opened({
+      paid: [
+        { number: "INV-2026-0431", title: "Charter fuel, November", amount: 40000 },
+        { number: "INV-2026-0432", title: "Charter fuel, December", amount: 25000 },
+      ],
+      contact: "",
+      trail: [bankStartedEntry([])],
+      events: [],
+      bank_emails: [],
+    });
+    expect(said(wrapper!.get(".alert-info"))).toMatch(
+      /INV-2026-0431 and INV-2026-0432 show it as clearing\. If the bank returns it, the invoices are due again and the customer is emailed\.$/,
+    );
+    // An entry that wrote down no invoice says what was paid.
+    expect(trail()[1]).toBe("Rosa Delgado paid $650.00 from Ledyard Bank ••3307 in the portal | Dec 4, 4:38 PM");
+  });
+
+  it("says only how long clearing takes while it is clearing towards no invoice", async () => {
+    await opened({ paid: [] });
+    expect(said(wrapper!.get(".alert-info"))).toBe(
+      "Clearing. A bank payment takes about four business days; this one should clear about December 10, 2026.",
+    );
+  });
+
+  it("is returned by the bank, said as a failed try is drawn", async () => {
+    const why = "The bank account has insufficient funds to cover this payment.";
+    await opened({
+      status: "failed",
+      clears_on: "",
+      failure: why,
+      trail: [answered("payments.returned", { code: "insufficient_funds", reason: why }), bankStartedEntry()],
+      events: [],
+      bank_emails: [bankEmail("bank_started", at(16, 40, 4)), bankEmail("bank_returned", at(9, 1, 7))],
+    });
+    expect(wrapper!.get("h1").text()).toBe("PAY-2026-0412Failed");
+    expect(wrapper!.find(".alert-info").exists()).toBe(false);
+    const alert = wrapper!.get(".alert-danger");
+    expect(alert.attributes("role")).toBe("note");
+    expect(alert.find(".bi-exclamation-octagon-fill").exists()).toBe(true);
+    expect(alert.get("b").text()).toBe("Returned.");
+    expect(said(alert)).toBe(
+      "Returned. The bank said: The bank account has insufficient funds to cover this payment. INV-2026-0431 is due " +
+        "again, and Rosa Delgado was emailed.",
+    );
+    // The money: tried on the bank, and moving nothing; what it was for; and nothing to refund.
+    expect(money().get(".bc-label").text()).toBe("Tried on Ledyard Bank ••3307");
+    expect(lines()).toEqual(["Toward invoices$650.00", "Processing feeNone on bank payments", "Moved$0.00"]);
+    expect(
+      card("What it was for")
+        .findAll("th")
+        .map((th) => th.text()),
+    ).toEqual(["Invoice", "For", "Tried"]);
+    expect(headings()).toEqual(["The money", "What it was for", "Details", "Its trail"]);
+    expect(buttons()).toEqual([]);
+    expect(details().at(-1)).toEqual(["Receipt", "No receipt: nothing was paid"]);
+    // Its trail: the bank's answer, and why, in red, with no day to expect it any more, and who was told of it and of
+    // the start; the emails are no receipt.
+    expect(trail()).toEqual([
+      "Emailed Rosa Delgado: the bank returned the payment | Yesterday, 9:01 AM",
+      "The bank returned it: The bank account has insufficient funds to cover this payment | Yesterday, 9:00 AM",
+      "Emailed Rosa Delgado: received, pending until the bank clears it | Dec 4, 4:40 PM",
+      "Rosa Delgado paid INV-2026-0431 from Ledyard Bank ••3307 in the portal | Dec 4, 4:38 PM",
+    ]);
+    expect(wrapper!.findAll(".bc-tl li").map((li) => li.classes())).toEqual([[], ["danger"], [], ["accent"]]);
+  });
+
+  it("says the bank gave no reason when it gave none, and names the invoices due again", async () => {
+    await opened({
+      status: "failed",
+      clears_on: "",
+      paid: [
+        { number: "INV-2026-0431", title: "Charter fuel, November", amount: 40000 },
+        { number: "INV-2026-0432", title: "Charter fuel, December", amount: 25000 },
+      ],
+      trail: [answered("payments.returned")],
+      events: [],
+      // The email that says so waits to go, and joins the trail once it has gone.
+      bank_emails: [bankEmail("bank_returned", null)],
+    });
+    expect(said(wrapper!.get(".alert-danger"))).toBe(
+      "Returned. The bank gave no reason. INV-2026-0431 and INV-2026-0432 are due again, and Rosa Delgado was emailed.",
+    );
+    expect(trail()).toEqual(["The bank returned it | Yesterday, 9:00 AM"]);
+  });
+
+  it("says the day it cleared, the bank it was paid from, and that the bank confirmed it", async () => {
+    await opened({
+      status: "succeeded",
+      clears_on: "",
+      cleared_on: "2026-12-07",
+      refundable: 65000,
+      trail: [answered("payments.cleared"), bankStartedEntry()],
+      events: [],
+    });
+    expect(wrapper!.find(".alert").exists()).toBe(false);
+    expect(money().get(".bc-label").text()).toBe("Paid from Ledyard Bank ••3307");
+    expect(lines()).toEqual([
+      "Toward invoices$650.00",
+      "Processing feeNone on bank payments",
+      "Fjord Works keeps$650.00",
+    ]);
+    expect(details()).toEqual([
+      ["Customer", "Osprey Charter Services"],
+      ["Method", "Ledyard Bank ••3307"],
+      ["When", "Dec 4, 2026, 4:38 PM"],
+      ["Cleared", "Dec 7, 2026"],
+      ["How", "Paid online"],
+      ["Stripe", "pi_3Qe7bk0412"],
+      ["Receipt", "RCT-2026-0412"],
+    ]);
+    expect(buttons()).toEqual(["Receipt", "Refund"]);
+    expect(said(card("Refunds").get("p"))).toBe(
+      "Nothing refunded. Refund all or part; Stripe keeps its own fee either way.",
+    );
+    expect(trail()).toEqual([
+      "Cleared: the bank confirmed it | Yesterday, 9:00 AM",
+      "Emailed Rosa Delgado: received, pending until the bank clears it | Dec 4, 4:40 PM",
+      "Rosa Delgado paid INV-2026-0431 from Ledyard Bank ••3307 in the portal | Dec 4, 4:38 PM",
+    ]);
+    expect(wrapper!.get(".bc-tl li").classes()).toEqual(["ok"]);
+  });
+
+  it("says in one line whom the email that it started went to, by name or address, once the last of them went", async () => {
+    await opened({
+      bank_emails: [
+        bankEmail("bank_started", at(16, 40, 4)),
+        { ...bankEmail("bank_started", at(16, 41, 4)), name: "", to: "ap@ospreycharter.example" },
+        // One that failed, or waits to go, told nobody.
+        { ...bankEmail("bank_started", null), status: "failed", to: "old@ospreycharter.example" },
+        bankEmail("bank_started", null),
+      ],
+    });
+    expect(trail().filter((line) => line.startsWith("Emailed"))).toEqual([
+      "Emailed Rosa Delgado and 1 other: received, pending until the bank clears it | Dec 4, 4:41 PM",
+    ]);
+  });
+
+  it("says the email that the bank returned it above the one that it started when both went at once", async () => {
+    await opened({
+      status: "failed",
+      clears_on: "",
+      trail: [answered("payments.returned"), bankStartedEntry()],
+      events: [],
+      bank_emails: [bankEmail("bank_started", at(9, 1, 7)), bankEmail("bank_returned", at(9, 1, 7))],
+    });
+    expect(trail().slice(0, 2)).toEqual([
+      "Emailed Rosa Delgado: the bank returned the payment | Yesterday, 9:01 AM",
+      "Emailed Rosa Delgado: received, pending until the bank clears it | Yesterday, 9:01 AM",
+    ]);
+  });
+
+  it("says what is gained once it clears without the business's name while its name is not known", async () => {
+    useBusinessStore().facts = null;
+    await opened();
+    expect(lines().at(-1)).toBe("Once cleared$650.00");
   });
 });

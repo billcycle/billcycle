@@ -64,6 +64,15 @@ func (w *world) owing(t *testing.T, c *models.Customer, title, due string, to []
 	return w.send(t, w.make(t, in), to...)
 }
 
+// clearing has a bank payment of amount towards s's invoice clearing, as its
+// start leaves it.
+func (w *world) clearing(t *testing.T, s *invoices.Sent, amount int64) {
+	t.Helper()
+	if err := w.db.Model(&s.Invoice).Update("amount_clearing", amount).Error; err != nil {
+		t.Fatal(err)
+	}
+}
+
 // reminders are the reminders queued, before the due date and after, the
 // first first.
 func (w *world) reminders(t *testing.T) []mailed {
@@ -222,7 +231,7 @@ func TestRemindersGoToEachAddress(t *testing.T) {
 
 // Only an open invoice, sent before today, to a customer on the lists, is
 // reminded, and only while neither it nor its customer is left out of
-// reminders.
+// reminders, and no bank payment towards it is clearing.
 func TestWhoIsLeftOutOfReminders(t *testing.T) {
 	w := reminding(t)
 	const due = "2026-12-11"
@@ -248,6 +257,7 @@ func TestWhoIsLeftOutOfReminders(t *testing.T) {
 	draft := redesign(w.customer(t, "Ivy Florist", "", ""))
 	draft.Title, draft.DueOn, draft.Lines = "A draft", due, draft.Lines[:1]
 	w.make(t, draft)
+	w.clearing(t, w.owing(t, w.customer(t, "Juniper Gym", "", ""), "A bank payment clearing", due, to), 100)
 
 	w.remindDue(t, 1)
 	if got := w.reminders(t); len(got) != 1 || got[0].Params["title"] != "In reminders" {

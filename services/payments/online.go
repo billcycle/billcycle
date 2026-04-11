@@ -99,7 +99,8 @@ func (s *Service) Paying() *models.SentPaying {
 // the money.
 type ToPay struct {
 	// Invoices are those due, the soonest due first, which is the order a
-	// payment fills them in; Owed is what they come to, in Currency, the
+	// payment fills them in, but for any a bank payment still clearing
+	// brings all it owes; Owed is what they come to, in Currency, the
 	// customer's.
 	Invoices []Owing
 	Owed     int64
@@ -128,7 +129,8 @@ type ToPay struct {
 }
 
 // Owing is an open invoice as paying online lists it: its number, what it is
-// for and when it is due, and what is still owed of it.
+// for and when it is due, and what can still be paid of it, which leaves out
+// what a bank payment still clearing brings it.
 type Owing struct {
 	Number, Title, DueOn string
 	Owed                 int64
@@ -173,7 +175,9 @@ func (s *Service) ToPay(ctx context.Context, c models.Customer) (*ToPay, error) 
 		return nil, fmt.Errorf("find the customer's open invoices: %w", err)
 	}
 	for _, inv := range open {
-		out.add(inv)
+		if inv.Payable() > 0 {
+			out.add(inv)
+		}
 	}
 	return out, nil
 }
@@ -200,8 +204,9 @@ func (s *Service) offer(currency string) *ToPay {
 	return out
 }
 
-// add lists inv among what is to pay, with what is still owed of it.
+// add lists inv among what is to pay, with what can still be paid of it:
+// what it owes less what a bank payment still clearing brings it.
 func (t *ToPay) add(inv models.Invoice) {
-	t.Invoices = append(t.Invoices, Owing{Number: numberOf(inv), Title: inv.Title, DueOn: inv.DueOn, Owed: inv.Balance()})
-	t.Owed += inv.Balance()
+	t.Invoices = append(t.Invoices, Owing{Number: numberOf(inv), Title: inv.Title, DueOn: inv.DueOn, Owed: inv.Payable()})
+	t.Owed += inv.Payable()
 }

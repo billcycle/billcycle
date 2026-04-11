@@ -100,9 +100,14 @@ type customerResponse struct {
 // came in, how it came and who recorded it, and what it paid towards
 // invoices and the processing fee on top, in minor units of Currency. One
 // paid online names the payment provider it came through, which says it
-// was paid online rather than recorded, and the card's brand and last four
-// digits, which name it ("Visa ••4242"); all three are empty for one
-// recorded by hand.
+// was paid online rather than recorded, and the card's brand or the bank's
+// name and the last four digits, which name it ("Visa ••4242", "Ledyard Bank
+// ••3307"); all are empty for one recorded by hand.
+//
+// A bank payment is received the day it started. While it clears, ClearsOn
+// is the day it should clear about, which the list says under its status;
+// one the bank returned has failed, and Failure is why, in the bank's words
+// as the provider gave them, which the list says there instead.
 type listedResponse struct {
 	Number     string           `json:"number"`
 	Receipt    string           `json:"receipt"`
@@ -114,25 +119,31 @@ type listedResponse struct {
 	RecordedBy string           `json:"recorded_by"`
 	Provider   string           `json:"provider"`
 	Card       string           `json:"card"`
+	Bank       string           `json:"bank"`
 	Last4      string           `json:"last4"`
 	Currency   string           `json:"currency"`
 	Amount     int64            `json:"amount"`
 	Fee        int64            `json:"fee"`
+	ClearsOn   string           `json:"clears_on"`
+	Failure    string           `json:"failure"`
 }
 
-func newListedResponse(p *models.Payment, c *models.Customer) listedResponse {
+func newListedResponse(p *models.Payment, c *models.Customer, failure string) listedResponse {
 	return listedResponse{
 		Number: p.Number, Receipt: p.Receipt(), Status: p.Status, Customer: customerResponse{Slug: c.Slug, Name: c.Name},
 		ReceivedOn: p.ReceivedOn, Method: p.Method, Reference: p.Reference, RecordedBy: p.RecordedBy,
-		Provider: p.Provider, Card: p.CardBrand, Last4: p.Last4, Currency: p.Currency, Amount: p.Amount, Fee: p.Fee,
+		Provider: p.Provider, Card: p.CardBrand, Bank: p.BankName, Last4: p.Last4, Currency: p.Currency,
+		Amount: p.Amount, Fee: p.Fee, ClearsOn: paysvc.ClearsOn(*p), Failure: failure,
 	}
 }
 
 // paymentsResponse is a page of payments, with what the page says above
 // them whatever its filters but whose payments they are: how many came in
-// this year and what they brought in, and what came in over the last 30 days
-// and in how many payments, each sum in every currency, the customer's or the
-// business's first.
+// this year and what they brought in, what came in over the last 30 days and
+// in how many payments, and what the bank payments still clearing are for and
+// how many there are, which the Clearing tab counts, each sum in every
+// currency, the customer's or the business's first. A bank payment's money
+// counts on the day it cleared.
 //
 // Refunds is how many refunds there have been of the payments, ever, which
 // the Refunds tab counts beside All.
@@ -142,6 +153,8 @@ type paymentsResponse struct {
 	Paid           []sumResponse `json:"paid"`
 	Collected      []sumResponse `json:"collected"`
 	CollectedCount int64         `json:"collected_count"`
+	Clearing       []sumResponse `json:"clearing"`
+	ClearingCount  int64         `json:"clearing_count"`
 	Refunds        int64         `json:"refunds"`
 }
 
@@ -204,6 +217,13 @@ type sumResponse struct {
 // joins in. DashboardURL is its own page at the provider, where a dispute is
 // answered, while the server takes payments through that provider, and ""
 // otherwise.
+//
+// A bank payment that cleared has the day it did in ClearedOn, as YYYY-MM-DD
+// in the business's time; every other payment has "". Contact is who staff
+// deal with at the customer, by name, whom the page names as the one told
+// when the bank returns a payment still clearing. BankEmails are the emails
+// that told the customer a bank payment started, and that the bank returned
+// it, the first first, which its trail says apart from its receipt's.
 type paymentResponse struct {
 	listedResponse
 	ProviderPayment string                  `json:"provider_payment"`
@@ -218,6 +238,21 @@ type paymentResponse struct {
 	ReceiptEmails   []receiptEmailResponse  `json:"receipt_emails"`
 	Events          []providerEventResponse `json:"events"`
 	DashboardURL    string                  `json:"dashboard_url"`
+	ClearedOn       string                  `json:"cleared_on"`
+	Contact         string                  `json:"contact"`
+	BankEmails      []bankEmailResponse     `json:"bank_emails"`
+}
+
+// bankEmailResponse is one email that told the customer of a bank payment,
+// as its trail says it: which it was, by its template, "bank_started" or
+// "bank_returned", who it went to, by name and address, and whether it has
+// gone and when.
+type bankEmailResponse struct {
+	Template string     `json:"template"`
+	Name     string     `json:"name"`
+	To       string     `json:"to"`
+	Status   string     `json:"status"`
+	SentAt   *time.Time `json:"sent_at"`
 }
 
 // providerEventResponse is one event the payment provider sent about a
@@ -283,18 +318,27 @@ type trailResponse struct {
 // session's), so that the same moment always reads the same.
 func newPaymentResponse(f *paysvc.Found) paymentResponse {
 	out := paymentResponse{
-		listedResponse: newListedResponse(&f.Payment, &f.Customer), ProviderPayment: f.Payment.ProviderPayment,
+		listedResponse: newListedResponse(&f.Payment, &f.Customer, f.Failure), ProviderPayment: f.Payment.ProviderPayment,
 		FeePercent: float64(f.Payment.FeeRate) / 1000, FeeFixed: f.Payment.FeeFixed, CreatedAt: f.Payment.CreatedAt.UTC(),
 		Refunds: make([]refundResponse, 0, len(f.Refunds)), Trail: make([]trailResponse, 0, len(f.Trail)),
 		ReceiptEmails: make([]receiptEmailResponse, 0, len(f.Emails)),
 		Events:        make([]providerEventResponse, 0, len(f.Events)),
-		DashboardURL:  f.DashboardURL,
+		DashboardURL:  f.DashboardURL, ClearedOn: f.Payment.ClearedOn, Contact: f.Customer.Contact,
+		BankEmails: make([]bankEmailResponse, 0, len(f.Told)),
 	}
 	for _, e := range f.Events {
 		out.Events = append(out.Events, providerEventResponse{
 			Event: e.EventID, Provider: e.Provider, Type: e.EventType, Status: e.Status, Handled: e.HandledAt != nil,
 			ReceivedAt: e.ReceivedAt.UTC(),
 		})
+	}
+	for _, e := range f.Told {
+		r := bankEmailResponse{Template: e.Template, Name: e.ToName, To: e.ToAddress, Status: e.Status}
+		if e.SentAt != nil {
+			at := e.SentAt.UTC()
+			r.SentAt = &at
+		}
+		out.BankEmails = append(out.BankEmails, r)
 	}
 	for _, e := range f.Emails {
 		r := receiptEmailResponse{ID: e.ID, To: e.ToAddress, Status: e.Status}
@@ -373,8 +417,9 @@ type openResponse struct {
 }
 
 // openInvoice is an open invoice as the page lists it to be paid: its number
-// and what it was for, the day it is due, its total and what is left to pay
-// of it, in minor units of its currency.
+// and what it was for, the day it is due, its total and what can still be
+// paid of it, in minor units of its currency. What can be paid leaves out
+// what a bank payment still clearing brings it.
 type openInvoice struct {
 	Number   string `json:"number"`
 	Title    string `json:"title"`

@@ -168,7 +168,10 @@ func (s *Service) remindedSince(ctx context.Context, from time.Time) (bool, erro
 //
 // An invoice is reminded while it is open, its customer is on the lists, and
 // neither it nor its customer is left out of reminders; and only from the day
-// after it was sent, so that a reminder never arrives with the invoice. Each
+// after it was sent, so that a reminder never arrives with the invoice. Nor
+// is one a bank payment towards it is clearing, as the drawing's Late fees
+// leaves out by default: the customer has paid what they mean to, and the
+// bank has yet to say whether it went through. Each
 // is its own transaction (remind). One that meets trouble, such as the
 // database, is left to the next run, and the others still go; the last such
 // trouble is returned.
@@ -188,7 +191,8 @@ func (s *Service) RemindDue(ctx context.Context) (int, error) {
 		Where("archived_at IS NULL AND reminders_off = ?", false)
 	var ids []uint64
 	if err := s.db.WithContext(ctx).Model(&models.Invoice{}).
-		Where("status = ? AND reminders_off = ? AND due_on IN ? AND sent_at < ?", models.InvoiceDue, false, days, today.UTC()).
+		Where("status = ? AND reminders_off = ? AND due_on IN ? AND sent_at < ? AND amount_clearing = ?",
+			models.InvoiceDue, false, days, today.UTC(), 0).
 		Where("customer_id IN (?)", listed).Order("due_on, id").Pluck("id", &ids).Error; err != nil {
 		return 0, fmt.Errorf("find the invoices to remind: %w", err)
 	}
@@ -234,7 +238,8 @@ func (s *Service) remind(ctx context.Context, id uint64, steps map[string]remind
 			return fmt.Errorf("find the invoice to remind: %w", err)
 		}
 		r, ok := steps[inv.DueOn]
-		if !ok || inv.Status != models.InvoiceDue || inv.RemindersOff || inv.SentAt == nil || !inv.SentAt.Before(today) {
+		if !ok || inv.Status != models.InvoiceDue || inv.RemindersOff || inv.SentAt == nil || !inv.SentAt.Before(today) ||
+			inv.AmountClearing > 0 {
 			return nil
 		}
 		var c models.Customer

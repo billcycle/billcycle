@@ -13,11 +13,11 @@ import { receipted } from "@/features/payments/receipt";
 import { calendarDay } from "@/utils/dates";
 
 // A list of payments, as the drawing's: each one's number, with how it came under it ("Recorded by Sam Ortiz", "Paid
-// online"); who it
-// came from; the day it came in; how it came; what it paid towards invoices; the processing fee on top, a dash when
-// there is none; and where it stands. On a phone the list keeps the payment, the amount and the status, and the line
-// under the number names the customer instead; the fee folds away first, as the drawing has it. A row opens the
-// payment's page; the number is the link to it, for the keyboard.
+// online"); who it came from; the day it came in; how it came; what it paid towards invoices; the processing fee on
+// top, a dash when there is none; and where it stands, with, under a bank payment still clearing, the day it should
+// clear about ("Clears about Dec 10"), and under one its bank returned, in red, why. On a phone the list keeps the
+// payment, the amount and the status, and the line under the number names the customer instead; the fee folds away
+// first, as the drawing has it. A row opens the payment's page; the number is the link to it, for the keyboard.
 //
 // A customer's own list (withCustomer false), on their page's Payments tab, has no customer column, and folds the
 // method away only on a phone and the fee below a laptop's width, as the drawing's tab has them; on a phone the line
@@ -96,6 +96,10 @@ function open(p: Listed, event: MouseEvent): void {
           </td>
           <td>
             <StatusBadge v-bind="words.badge(p.status)">{{ words.status(p.status) }}</StatusBadge>
+            <span v-if="p.clears_on" class="bc-cell-sub">{{
+              t("payments.clearsAbout", { day: calendarDay(p.clears_on) })
+            }}</span>
+            <span v-else-if="p.failure" class="bc-cell-sub text-danger">{{ p.failure }}</span>
           </td>
           <td v-if="!withCustomer" class="d-none d-md-table-cell">
             <a v-if="receipted(p.status)" :href="receiptPDF(p.number)" target="_blank" rel="noopener" class="small"

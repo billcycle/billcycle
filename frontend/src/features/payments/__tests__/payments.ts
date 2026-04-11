@@ -2,6 +2,7 @@
 // Payments for the tests of the payment pages, as the API sends them.
 
 import type {
+  BankEmail,
   Choices,
   CustomerRef,
   Listed,
@@ -33,10 +34,13 @@ export const listedCheck: Listed = {
   recorded_by: "Sam Ortiz",
   provider: "",
   card: "",
+  bank: "",
   last4: "",
   currency: "USD",
   amount: 115625,
   fee: 0,
+  clears_on: "",
+  failure: "",
 };
 
 // listedTransfer is a bank transfer from Harbor & Pine Dental, in Canadian dollars and received last year, with the
@@ -52,10 +56,13 @@ export const listedTransfer: Listed = {
   recorded_by: "Lee Chen",
   provider: "",
   card: "",
+  bank: "",
   last4: "",
   currency: "CAD",
   amount: 30000,
   fee: 0,
+  clears_on: "",
+  failure: "",
 };
 
 // listedOnline is Harbor & Pine Dental's payment of December 1, as the list shows it: $950.00 and a $28.50 card fee,
@@ -71,15 +78,53 @@ export const listedOnline: Listed = {
   recorded_by: "",
   provider: "stripe",
   card: "visa",
+  bank: "",
   last4: "4242",
   currency: "USD",
   amount: 95000,
   fee: 2850,
+  clears_on: "",
+  failure: "",
+};
+
+// listedClearing is a bank payment from Osprey Charter Services, started on December 4 through Stripe from its account
+// at Ledyard Bank, which should clear about December 10, as the drawing's Clearing tab has it.
+export const listedClearing: Listed = {
+  number: "PAY-2026-0412",
+  receipt: "RCT-2026-0412",
+  status: "pending",
+  customer: ospreyRef,
+  received_on: "2026-12-04",
+  method: "bank_account",
+  reference: "",
+  recorded_by: "",
+  provider: "stripe",
+  card: "",
+  bank: "Ledyard Bank",
+  last4: "3307",
+  currency: "USD",
+  amount: 65000,
+  fee: 0,
+  clears_on: "2026-12-10",
+  failure: "",
+};
+
+// listedReturned is a bank payment from Harbor & Pine Dental that its bank returned, with the bank's reason.
+export const listedReturned: Listed = {
+  ...listedClearing,
+  number: "PAY-2026-0409",
+  receipt: "RCT-2026-0409",
+  status: "failed",
+  customer: harborRef,
+  received_on: "2026-12-02",
+  amount: 120000,
+  clears_on: "",
+  failure: "The bank account has insufficient funds to cover this payment.",
 };
 
 // paymentPage is a page of payments as the list sends it, counted as the server counts them, with what the page says
-// above them: 14 payments this year, bringing in $48,210.75, and $21,145.90 in the last 30 days in 9 of them, unless
-// more says otherwise.
+// above them: 14 payments this year, bringing in $48,210.75, $21,145.90 in the last 30 days in 9 of them, and nothing
+// clearing, unless more says otherwise.
 export function paymentPage(items: Listed[], more: Partial<PaymentPage> = {}): PaymentPage {
   return {
     items,
@@ -90,6 +135,8 @@ export function paymentPage(items: Listed[], more: Partial<PaymentPage> = {}): P
     paid: [{ currency: "USD", amount: 4821075 }],
     collected: [{ currency: "USD", amount: 2114590 }],
     collected_count: 9,
+    clearing: [{ currency: "USD", amount: 0 }],
+    clearing_count: 0,
     refunds: 0,
     ...more,
   };
@@ -144,6 +191,9 @@ export function payment(more: Partial<Payment> = {}): Payment {
     receipt_emails: [],
     events: [],
     dashboard_url: "",
+    cleared_on: "",
+    contact: "Maya Brooks",
+    bank_emails: [],
     ...more,
   };
 }
@@ -189,7 +239,82 @@ export function paidOnline(more: Partial<Payment> = {}): Payment {
     receipt_emails: [],
     events: [],
     dashboard_url: "",
+    cleared_on: "",
+    contact: "Dana Whitlock",
+    bank_emails: [],
     ...more,
+  };
+}
+
+// bankStartedEntry is the trail's entry for the bank payment below: Rosa Delgado started it in the portal, and the
+// server wrote down with it what it was, the bank, the day it should clear and the invoices it is for, as
+// services/payments does. invoices changes those.
+export function bankStartedEntry(
+  invoices: unknown = [{ number: "INV-2026-0431", amount: 65000, paid: false }],
+): TrailEntry {
+  return {
+    occurred_at: at(16, 38, 4),
+    actor_kind: "customer",
+    actor_name: "Rosa Delgado",
+    action: "payments.bank_started",
+    details: {
+      number: "PAY-2026-0412",
+      customer: "Osprey Charter Services",
+      amount: 65000,
+      fee: 0,
+      currency: "USD",
+      method: "bank_account",
+      bank: "Ledyard Bank",
+      last4: "3307",
+      clears_on: "2026-12-10",
+      invoices,
+    },
+  };
+}
+
+// clearingBank is Osprey Charter Services' bank payment of December 4, as the drawing's Bank, clearing has it: $650.00
+// towards INV-2026-0431 from Ledyard Bank ••3307, which Rosa Delgado started in the portal, and which should clear
+// about December 10, with what Stripe said of it.
+export function clearingBank(more: Partial<Payment> = {}): Payment {
+  return {
+    ...listedClearing,
+    provider_payment: "pi_3Qe7bk0412",
+    fee_percent: 0,
+    fee_fixed: 0,
+    created_at: at(16, 38, 4),
+    paid: [{ number: "INV-2026-0431", title: "Charter fuel, November", amount: 65000 }],
+    refunds: [],
+    refundable: 0,
+    refundable_fee: 0,
+    trail: [bankStartedEntry()],
+    receipt_emails: [],
+    events: [
+      {
+        event: "evt_processing",
+        provider: "stripe",
+        type: "payment_intent.processing",
+        status: "processed",
+        handled: false,
+        received_at: at(16, 39, 4),
+      },
+    ],
+    dashboard_url: "",
+    cleared_on: "",
+    contact: "Rosa Delgado",
+    bank_emails: [bankEmail("bank_started", at(16, 40, 4))],
+    ...more,
+  };
+}
+
+// bankEmail is an email that told Rosa Delgado of the bank payment above, by template: that it started, or that the bank
+// returned it, sent at sentAt, or waiting to go without one.
+export function bankEmail(template: BankEmail["template"], sentAt: string | null): BankEmail {
+  return {
+    template,
+    name: "Rosa Delgado",
+    to: "rosa@ospreycharter.example",
+    status: sentAt ? "sent" : "queued",
+    sent_at: sentAt,
   };
 }
 

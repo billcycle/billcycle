@@ -13,6 +13,7 @@ import { useOpened } from "@/composables/useOpened";
 import { useViewAsCustomer } from "@/features/customers/composables/useViewAsCustomer";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
 import { partPaid, stamped } from "@/features/invoices/paid";
+import { getPayments, type Sum } from "@/features/payments/api";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import {
   opened,
@@ -36,8 +37,9 @@ import { money } from "@/utils/money";
 // from the top, with its list scrolling inside it. It opens empty each time, and closes when the page changes.
 //
 // With nothing typed it lists what was opened lately (the last four the browser kept, as each is now), what the person's
-// role may make (the New menu's, with its keys), and where somebody is needed: the overdue invoices, while any are. The
-// drawing's bank payments and failing autopay join with payments and subscriptions.
+// role may make (the New menu's, with its keys), and where somebody is needed: the overdue invoices, and the bank
+// payments clearing, as Payments' Clearing tab counts them, while any are. The drawing's failing autopay joins with
+// subscriptions.
 //
 // What is typed is searched a moment after typing stops, and what was found stays until what is found next arrives, so
 // the list does not flicker between keys. Customers come first, then invoices, then payments, three of each with a line
@@ -45,7 +47,7 @@ import { money } from "@/utils/money";
 // a role that may do it. Nothing found says so, with the drawing's hint, and the customer whose name is nearest what was
 // typed. An invoice says what is left to pay and when it is due, or, paid, what it came to and the day it was paid, as
 // the drawing's do; a payment, what it came to and the invoices it paid, which say why an invoice's number found it, and
-// who it came from, how and when.
+// who it came from, how and when, or, still clearing, since when, as the drawing's does.
 //
 // The field keeps the keyboard throughout, as a combobox: ↑ and ↓ choose among the results, going round at either end,
 // and ↵ opens the one chosen, which is the first until another is. A result the role may not open (a draft, for a role
@@ -72,6 +74,8 @@ const typed = ref("");
 const found = shallowRef<{ q: string; data: Found } | null>(null);
 const failure = ref("");
 const lately = shallowRef<Opened[]>([]);
+// The bank payments clearing: how many, and what they come to in each currency, nothing until the server has said.
+const clearing = shallowRef<{ count: number; sums: Sum[] } | null>(null);
 const q = computed(() => found.value?.q ?? "");
 
 // Each row of the list: a customer, an invoice, or a line that leads somewhere or does something, with an icon's tile.
@@ -159,22 +163,36 @@ const idle = computed<Group[]>(() => {
       })),
     });
   }
+  const go: Row[] = [];
   if (overdue.count > 0) {
     const invoices = t("search.invoiceCount", { n: count(overdue.count) }, overdue.count);
-    groups.push({
-      id: "go",
-      heading: t("search.goTo"),
-      rows: [
-        {
-          kind: "line",
-          id: `${listId}-g-overdue`,
-          to: { name: "admin-invoices", query: { status: "overdue", when: "any-time" } },
-          icon: "exclamation-octagon",
-          words: t("search.overdue"),
-          sub: t("search.overdueSub", { invoices, amounts: owed(overdue.totals) }),
-        },
-      ],
+    go.push({
+      kind: "line",
+      id: `${listId}-g-overdue`,
+      to: { name: "admin-invoices", query: { status: "overdue", when: "any-time" } },
+      icon: "exclamation-octagon",
+      words: t("search.overdue"),
+      sub: t("search.overdueSub", { invoices, amounts: owed(overdue.totals) }),
     });
+  }
+  const c = clearing.value;
+  if (c && c.count > 0) {
+    // The business's currency is among the sums at nothing; only what is coming is said.
+    const coming = c.sums.filter((s) => s.amount > 0).map((s) => ({ currency: s.currency, total: s.amount }));
+    go.push({
+      kind: "line",
+      id: `${listId}-g-clearing`,
+      to: { name: "admin-payments", query: { show: "pending" } },
+      icon: "bank",
+      words: t("search.clearing"),
+      sub: t("search.clearingSub", {
+        payments: t("search.paymentCount", { n: count(c.count) }, c.count),
+        amounts: owed(coming),
+      }),
+    });
+  }
+  if (go.length > 0) {
+    groups.push({ id: "go", heading: t("search.goTo"), rows: go });
   }
   return groups;
 });
@@ -315,10 +333,20 @@ function invoiceSub(inv: InvoiceHit): string {
 const listed = (numbers: string[]) => new Intl.ListFormat(locale.value, { type: "conjunction" }).formatToParts(numbers);
 
 // How a payment came, as its list says it, and its reference beside that when the words do not name it already (a bank
-// transfer's), since what was typed may be found in it.
+// transfer's), since what was typed may be found in it. A bank payment still clearing says only that, and since when,
+// as the drawing's does.
 function paymentHow(p: PaymentHit): string[] {
+  if (p.status === "pending") {
+    return [];
+  }
   const how = payWords.how(p);
   return p.reference && !how.includes(p.reference) ? [how, p.reference] : [how];
+}
+
+// The day a payment came in, or for one still clearing, since when it has been: "clearing since Dec 4".
+function paymentDay(p: PaymentHit): string {
+  const day = calendarDay(p.received_on);
+  return p.status === "pending" ? t("search.clearingSince", { day }) : day;
 }
 
 // Searching. Each search is numbered, so that one answered late, after a later one, is not shown over it, and calls off
@@ -374,6 +402,20 @@ async function readLately(): Promise<void> {
   }
 }
 
+// What is clearing is what Payments' Clearing tab counts, which its list answers with; one payment of it is asked for,
+// as only the count and the sums are shown here. A role that may not see the payments is not told.
+async function readClearing(): Promise<void> {
+  if (!session.can("customers.read")) {
+    return;
+  }
+  try {
+    const page = await getPayments({ show: "pending", limit: 1 });
+    clearing.value = { count: page.clearing_count, sums: page.clearing };
+  } catch {
+    // The rest of the box works without it.
+  }
+}
+
 // The keys the field keeps for the list. A key pressed while a word is being composed (an accent, a character of a
 // script typed in parts) is the composing's.
 const field = useTemplateRef<HTMLInputElement>("field");
@@ -409,8 +451,8 @@ function activate(row: Row): void {
 
 // The window itself. It opens and closes with open, and a page changed under it closes it. Closed without going
 // anywhere, it gives the focus back to what had it, as a menu does; a page opened from it takes the focus itself
-// (router/behaviour.ts). The rail's count of overdue invoices is asked again as it opens, so that Go to says what is
-// overdue today.
+// (router/behaviour.ts). The rail's count of overdue invoices is asked again as it opens, and what is clearing, so that
+// Go to says what is overdue and clearing today.
 const el = useTemplateRef<HTMLElement>("el");
 let modal: Modal | null = null;
 let before: Element | null = null;
@@ -419,6 +461,7 @@ function opening(): void {
   modal?.show();
   void readLately();
   void overdue.load();
+  void readClearing();
 }
 function shown(): void {
   field.value?.focus();
@@ -569,7 +612,7 @@ onBeforeUnmount(() => {
                     }}<template v-for="(how, n) in paymentHow(row.payment)" :key="n">
                       · <MarkedText :text="how" :typed="q"
                     /></template>
-                    · {{ calendarDay(row.payment.received_on) }}</template
+                    · {{ paymentDay(row.payment) }}</template
                   >
                   <template v-else-if="row.kind === 'line' && row.sub" #sub>{{ row.sub }}</template>
 

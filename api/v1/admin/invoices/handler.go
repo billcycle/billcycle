@@ -221,7 +221,10 @@ type listedResponse struct {
 	Total    int64            `json:"total"`
 	// Balance is what is left to pay, nothing on a draft, a paid or a void
 	// invoice; one due that payments have paid some of is part paid.
-	Balance   int64             `json:"balance"`
+	Balance int64 `json:"balance"`
+	// Clearing is what bank payments still clearing bring it, which the list
+	// says under its due day; it stays in Balance until the bank confirms it.
+	Clearing  int64             `json:"clearing"`
 	UpdatedAt time.Time         `json:"updated_at"`
 	Schedule  *scheduleResponse `json:"schedule"`
 }
@@ -237,8 +240,8 @@ func newListedResponse(l *invsvc.Listed, today string, local func(time.Time) str
 	return listedResponse{
 		ID: inv.ID, Number: number, Status: inv.Standing(today), Title: inv.Title,
 		Customer: customerResponse{Slug: l.Customer.Slug, Name: l.Customer.Name}, IssuedOn: inv.IssuedOn,
-		DueOn: inv.DueOn, Currency: inv.Currency, Total: inv.Total, Balance: inv.Balance(), UpdatedAt: inv.UpdatedAt,
-		Schedule: newScheduleResponse(l.Schedule, local),
+		DueOn: inv.DueOn, Currency: inv.Currency, Total: inv.Total, Balance: inv.Balance(), Clearing: inv.AmountClearing,
+		UpdatedAt: inv.UpdatedAt, Schedule: newScheduleResponse(l.Schedule, local),
 	}
 }
 

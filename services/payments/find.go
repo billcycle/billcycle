@@ -17,12 +17,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
+	mailer "github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/payments/provider"
 )
 
@@ -30,7 +32,10 @@ import (
 // from as they are now, what it paid, what went back of it, the first first,
 // what happened to it, the latest first, the emails that carried its receipt,
 // the first first, and what the payment provider said of it, the latest
-// first.
+// first. For a bank payment, Told is the emails that told the customer it
+// started and that the bank returned it, the first first. One that failed, a
+// bank payment the bank returned, has why in Failure, in the provider's
+// words, when it gave any.
 type Found struct {
 	Payment  models.Payment
 	Customer models.Customer
@@ -38,12 +43,14 @@ type Found struct {
 	Refunds  []Given
 	Trail    []models.Activity
 	Emails   []models.Email
+	Told     []models.Email
 	Events   []models.PaymentEvent
 	// DashboardURL is the payment's own page at the provider that took it,
 	// where staff answer a dispute, while this server takes payments through
 	// that provider; "" for one recorded by hand, and for a provider with no
 	// dashboard.
 	DashboardURL string
+	Failure      string
 }
 
 // Paid is how much of a payment went to one invoice.
@@ -93,9 +100,23 @@ func (s *Service) with(ctx context.Context, tx *gorm.DB, p models.Payment) (*Fou
 		Order("id DESC").Find(&out.Trail).Error; err != nil {
 		return nil, fmt.Errorf("read what happened to the payment: %w", err)
 	}
+	var filed []models.Email
 	if err := tx.WithContext(ctx).Where("document_kind = ? AND document_id = ?", models.LinkReceipt, p.ID).
-		Order("id").Find(&out.Emails).Error; err != nil {
+		Order("id").Find(&filed).Error; err != nil {
 		return nil, fmt.Errorf("read the emails of the payment's receipt: %w", err)
+	}
+	// The emails that told the customer a bank payment started, or that the
+	// bank returned it, are filed with its receipt, so that Emails leads to
+	// the payment, but carry none of it: whom they went to is not whom the
+	// receipt went to, which the payment's page, the portal's and the page
+	// paying by link each say.
+	out.Emails, out.Told = []models.Email{}, []models.Email{}
+	for _, e := range filed {
+		if e.Template == mailer.TemplateBankStarted || e.Template == mailer.TemplateBankReturned {
+			out.Told = append(out.Told, e)
+		} else {
+			out.Emails = append(out.Emails, e)
+		}
 	}
 	// The trail says each event by its name and where it stands, and leads to
 	// it on Payment events, so what the provider sent, which can be large, is
@@ -108,6 +129,11 @@ func (s *Service) with(ctx context.Context, tx *gorm.DB, p models.Payment) (*Fou
 	if s.online != nil && p.ProviderPayment != "" && s.online.Name() == p.Provider {
 		out.DashboardURL = s.online.DashboardURL(provider.LinkPayment, p.ProviderPayment)
 	}
+	why, err := failures(ctx, tx, []models.Payment{p})
+	if err != nil {
+		return nil, err
+	}
+	out.Failure = why[p.ID]
 	return out, nil
 }
 
@@ -143,8 +169,9 @@ func paidBy(ctx context.Context, tx *gorm.DB, p models.Payment) ([]Paid, error) 
 // between, and the number the payment would take.
 type Open struct {
 	Customer models.Customer
-	// Invoices are those due, the soonest due first, which is the order a
-	// payment fills them in; the first sent first of those due on one day.
+	// Invoices are those due that can be paid something, the soonest due
+	// first, which is the order a payment fills them in; the first sent
+	// first of those due on one day.
 	Invoices []models.Invoice
 	// Next is the number the next payment recorded takes, unless another is
 	// recorded first.
@@ -165,6 +192,9 @@ func (s *Service) Open(ctx context.Context, slug string) (*Open, error) {
 		Order("due_on").Order("id").Find(&out.Invoices).Error; err != nil {
 		return nil, fmt.Errorf("find the customer's open invoices: %w", err)
 	}
+	// An invoice a bank payment still clearing brings all it owes can be paid
+	// nothing more until the bank answers.
+	out.Invoices = slices.DeleteFunc(out.Invoices, func(inv models.Invoice) bool { return inv.Payable() == 0 })
 	if out.Next, err = s.counters.NextNumber(ctx, models.CounterPayment); err != nil {
 		return nil, err
 	}

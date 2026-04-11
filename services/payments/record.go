@@ -231,8 +231,9 @@ func lockedOpen(ctx context.Context, tx *gorm.DB, c models.Customer, shares []Ap
 }
 
 // fits refuses shares that the amount and the invoices cannot hold: the
-// whole amount goes to the invoices, and none of them is paid more than it
-// is owed.
+// whole amount goes to the invoices, and none of them is paid more than can
+// be paid of it, which leaves out what a bank payment still clearing brings
+// it.
 func fits(c models.Customer, amount int64, invs []models.Invoice, shares []Apply) error {
 	var applied int64
 	for i, inv := range invs {
@@ -240,7 +241,12 @@ func fits(c models.Customer, amount int64, invs []models.Invoice, shares []Apply
 			return invalid("invoices", "%s is in %s and %s in %s: a payment is in one currency.",
 				*invs[0].Number, invs[0].Currency, *inv.Number, inv.Currency)
 		}
-		if shares[i].Amount > inv.Balance() {
+		if shares[i].Amount > inv.Payable() && inv.AmountClearing > 0 {
+			return invalid("invoices", "%s is owed %s, and a bank payment of %s towards it is clearing, so no more "+
+				"than %s can go to it.", *inv.Number, utils.Money(inv.Balance(), inv.Currency),
+				utils.Money(inv.AmountClearing, inv.Currency), utils.Money(inv.Payable(), inv.Currency))
+		}
+		if shares[i].Amount > inv.Payable() {
 			return invalid("invoices", "%s is owed %s, so no more than that can go to it.",
 				*inv.Number, utils.Money(inv.Balance(), inv.Currency))
 		}
@@ -270,39 +276,56 @@ func pay(ctx context.Context, tx *gorm.DB, p models.Payment, invs []models.Invoi
 		if err := tx.WithContext(ctx).Create(&share).Error; err != nil {
 			return nil, fmt.Errorf("record what the payment paid: %w", err)
 		}
-		changes := map[string]any{"amount_paid": inv.AmountPaid + share.Amount, "updated_at": now}
-		full := inv.AmountPaid+share.Amount == inv.Total
-		if full {
-			day, err := paidInFullOn(ctx, tx, inv)
-			if err != nil {
-				return nil, err
-			}
-			changes["status"], changes["paid_on"] = models.InvoicePaid, day
-		}
-		if err := tx.WithContext(ctx).Model(&models.Invoice{}).Where("id = ?", inv.ID).Updates(changes).Error; err != nil {
-			return nil, fmt.Errorf("mark %s paid: %w", *inv.Number, err)
+		full, err := paidMore(ctx, tx, inv, share.Amount, map[string]any{"updated_at": now})
+		if err != nil {
+			return nil, err
 		}
 		out = append(out, map[string]any{"number": *inv.Number, "amount": share.Amount, "paid": full})
 	}
 	return out, nil
 }
 
+// paidMore raises what inv was paid by amount, through tx, with changes
+// besides, and marks it paid when that leaves it owing nothing, on the day
+// the last of its money came in. It reports whether it did.
+func paidMore(ctx context.Context, tx *gorm.DB, inv models.Invoice, amount int64, changes map[string]any,
+) (bool, error) {
+	changes["amount_paid"] = inv.AmountPaid + amount
+	full := inv.AmountPaid+amount == inv.Total
+	if full {
+		day, err := paidInFullOn(ctx, tx, inv)
+		if err != nil {
+			return false, err
+		}
+		changes["status"], changes["paid_on"] = models.InvoicePaid, day
+	}
+	if err := tx.WithContext(ctx).Model(&models.Invoice{}).Where("id = ?", inv.ID).Updates(changes).Error; err != nil {
+		return false, fmt.Errorf("mark %s paid: %w", *inv.Number, err)
+	}
+	return full, nil
+}
+
 // paidInFullOn is the day the last of inv's money came in, through tx: the
-// latest day any payment towards it was received, the one just recorded
-// among them. That is not always the one just recorded: a check that came
-// before another already recorded, but was entered after it, left the
-// invoice owing nothing only once the other had come in too.
+// latest day any payment towards it was received, or cleared for a bank
+// payment, the one just recorded among them. That is not always the one just
+// recorded: a check that came before another already recorded, but was
+// entered after it, left the invoice owing nothing only once the other had
+// come in too.
 func paidInFullOn(ctx context.Context, tx *gorm.DB, inv models.Invoice) (string, error) {
 	var day string
 	err := tx.WithContext(ctx).Model(&models.PaymentAllocation{}).
 		Joins("JOIN payments ON payments.id = payment_allocations.payment_id").
 		Where("payment_allocations.invoice_id = ? AND payments.status IN ?", inv.ID, collected).
-		Select("MAX(payments.received_on)").Scan(&day).Error
+		Select("MAX(" + inOn + ")").Scan(&day).Error
 	if err != nil {
 		return "", fmt.Errorf("find the day %s was paid: %w", *inv.Number, err)
 	}
 	return day, nil
 }
+
+// inOn is the day a payment's money came in, as SQL reads it from the row: the
+// day a bank payment cleared, and the day any other was received.
+const inOn = "CASE WHEN payments.cleared_on <> '' THEN payments.cleared_on ELSE payments.received_on END"
 
 // invalid is a refusal of the field named, which the page shows under it.
 func invalid(field, format string, args ...any) error {

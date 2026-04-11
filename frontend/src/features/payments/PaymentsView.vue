@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch, type Ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink, useRoute, useRouter, type LocationQuery } from "vue-router";
 
@@ -23,11 +23,14 @@ import { money } from "@/utils/money";
 // The filters are in the address (?method=check&when=any-time&q=3134), so that coming back from a payment finds the list
 // as it was left. Record a payment is for a role that may record them.
 //
+// Clearing (?show=pending) lists the bank payments the bank has yet to confirm, however long ago each started, under
+// the drawing's alert, which says how many there are, what they are for, and what clearing means for their invoices.
+// The tab counts them beside All, and so does the Clearing figure, in the drawing's fourth place, which opens it.
 // Refunds (?show=refunds) lists every refund, the latest given back first, under what this year's came to, as the
-// drawing's tab has it; the tab counts them all beside All, and the filters, which are about payments, stay in the
-// address for coming back to All. The drawing's Failed and Clearing tabs, its processing fee, provider and clearing
-// figures, the Provider filter and Export join with what they show: payments through a provider and exports. Until
-// then the figures leave the drawing's other three places empty.
+// drawing's tab has it; the tab counts them all. Like the drawing's, neither tab has the figures or the filters, which
+// are about every payment and stay in the address for coming back to All. The drawing's Failed tab, its processing fee
+// and provider figures, the Provider filter and Export join with what they show: autopay's tries, the fees the
+// providers keep, and exports. Until then the figures leave the drawing's second and third places empty.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -35,7 +38,10 @@ const session = useAdminSessionStore();
 const words = usePaymentWords();
 
 const LIMIT = 50;
-const showing = computed<"all" | "refunds">(() => (route.query.show === "refunds" ? "refunds" : "all"));
+// The tabs but All, by the show each is at in the address.
+const TABS = ["pending", "refunds"] as const;
+type Tab = (typeof TABS)[number];
+const showing = computed<Tab | "all">(() => TABS.find((tab) => tab === route.query.show) ?? "all");
 const method = computed<Method | "">(() =>
   methods.includes(route.query.method as Method) ? (route.query.method as Method) : "",
 );
@@ -95,27 +101,36 @@ watch([method, when, searched], () => {
 });
 watch(offset, () => void list.load());
 
-// The refunds are read when their tab is shown, from its first page each time it is.
+// The payments clearing and the refunds are each read when their tab is shown, from its first page each time it is:
+// at once when it is there already, or by going back to it, which reads it.
+const clearingOffset = ref(0);
+const clearingList = useLoad(() => getPayments({ show: "pending", limit: LIMIT, offset: clearingOffset.value }));
+const clearing = computed(() => clearingList.data.value);
 const refundOffset = ref(0);
 const refundList = useLoad(() => getRefunds({ limit: LIMIT, offset: refundOffset.value }));
 const refunds = computed(() => refundList.data.value);
+function firstPage(offset: Ref<number>, load: () => Promise<void>): void {
+  if (offset.value === 0) {
+    void load();
+  } else {
+    offset.value = 0;
+  }
+}
 watch(
   showing,
   (now) => {
-    if (now !== "refunds") {
-      return;
-    }
-    if (refundOffset.value === 0) {
-      void refundList.load();
-    } else {
-      refundOffset.value = 0;
+    if (now === "pending") {
+      firstPage(clearingOffset, clearingList.load);
+    } else if (now === "refunds") {
+      firstPage(refundOffset, refundList.load);
     }
   },
   { immediate: true },
 );
+watch(clearingOffset, () => void clearingList.load());
 watch(refundOffset, () => void refundList.load());
 // The tabs keep the filters in the address, so that All comes back to the list as it was left.
-const tabQuery = (show: "refunds" | undefined): LocationQuery => {
+const tabQuery = (show: Tab | undefined): LocationQuery => {
   const query: LocationQuery = { ...route.query };
   delete query.show;
   return show ? { ...query, show } : query;
@@ -152,6 +167,31 @@ const tile = computed(() => {
     extra: collected.value.slice(1).map((amount) => `+ ${amount}`),
   };
 });
+// What the bank payments clearing are for, in each currency, the business's first, as the tile and the tab's alert say
+// it.
+const clearingSums = computed(() => (page.value?.clearing ?? []).map((s) => money(s.amount, s.currency, locale.value)));
+const clearingTile = computed(() => {
+  const n = page.value?.clearing_count ?? 0;
+  return {
+    label: t("payments.clearing"),
+    icon: "hourglass-split",
+    value: clearingSums.value[0] ?? "",
+    sub: t("payments.clearingCount", { n: count(n) }, n),
+    extra: clearingSums.value.slice(1).map((amount) => `+ ${amount}`),
+    to: { query: tabQuery("pending") },
+  };
+});
+// The Clearing tab's alert says what its own page was sent with, so that it and the list under it agree, leaving out a
+// currency with nothing clearing in it.
+const clearingTitle = computed(() => {
+  const p = clearing.value;
+  const n = p?.clearing_count ?? 0;
+  const amount = (p?.clearing ?? [])
+    .filter((s) => s.amount > 0)
+    .map((s) => money(s.amount, s.currency, locale.value))
+    .join(" + ");
+  return t("payments.clearingList.title", { n: count(n), amount }, n);
+});
 
 const filtered = computed(() => Boolean(searched.value || method.value || when.value !== "this-year"));
 const matched = computed(() => {
@@ -187,6 +227,17 @@ const matched = computed(() => {
         }}</span>
       </RouterLink>
       <RouterLink
+        :to="{ query: tabQuery('pending') }"
+        class="nav-link"
+        :class="{ active: showing === 'pending' }"
+        :aria-current="showing === 'pending' ? 'page' : undefined"
+      >
+        {{ t("payments.clearing") }}
+        <span v-if="page" class="badge rounded-pill text-bg-secondary bg-opacity-25 text-body">{{
+          count(page.clearing_count)
+        }}</span>
+      </RouterLink>
+      <RouterLink
         :to="{ query: tabQuery('refunds') }"
         class="nav-link"
         :class="{ active: showing === 'refunds' }"
@@ -199,7 +250,31 @@ const matched = computed(() => {
       </RouterLink>
     </nav>
   </div>
-  <template v-if="showing === 'refunds'">
+  <template v-if="showing === 'pending'">
+    <div v-if="clearingList.error.value" class="alert alert-danger" role="alert">{{ clearingList.error.value }}</div>
+    <template v-if="clearing">
+      <div
+        v-if="clearing.clearing_count > 0"
+        class="alert alert-info d-flex gap-2 align-items-start mb-3"
+        role="status"
+      >
+        <i class="bi bi-hourglass-split flex-none mt-1" aria-hidden="true"></i>
+        <div class="flex-grow-1 min-w-0">
+          <b>{{ clearingTitle }}</b> {{ t("payments.clearingList.line") }}
+        </div>
+      </div>
+      <div class="card">
+        <PaymentTable :payments="clearing.items" :empty="t('payments.clearingList.none')" />
+        <BasePager
+          v-if="clearing.total > LIMIT"
+          v-model:offset="clearingOffset"
+          :total="clearing.total"
+          :limit="LIMIT"
+        />
+      </div>
+    </template>
+  </template>
+  <template v-else-if="showing === 'refunds'">
     <div v-if="refundList.error.value" class="alert alert-danger" role="alert">{{ refundList.error.value }}</div>
     <div v-if="refunds" class="card">
       <div class="card-header">
@@ -216,6 +291,9 @@ const matched = computed(() => {
     <div class="row g-3 mb-4">
       <div class="col-sm-6 col-lg-3">
         <KpiTile v-bind="tile" />
+      </div>
+      <div class="col-sm-6 col-lg-3 offset-lg-6">
+        <KpiTile v-bind="clearingTile" />
       </div>
     </div>
     <div class="bc-filters mb-3">

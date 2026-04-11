@@ -6,7 +6,7 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import type { Listed } from "@/features/payments/api";
 import PaymentTable from "@/features/payments/components/PaymentTable.vue";
 
-import { listedCheck, listedOnline, listedTransfer } from "./payments";
+import { listedCheck, listedClearing, listedOnline, listedReturned, listedTransfer } from "./payments";
 
 // The days are said as this year's, which leaves the year out, on the tests' today.
 beforeEach(() => vi.setSystemTime(new Date(2026, 11, 8, 12, 0)));
@@ -98,6 +98,26 @@ describe("a list of payments", () => {
     wrapper!.unmount();
     await open([listedOnline], "", false);
     expect(cells(0)[0]).toBe("PAY-2026-0398Dec 1 · Paid online");
+  });
+
+  it("names a bank payment by its bank, and says under its status when it should clear, or in red why it came back", async () => {
+    await open([listedClearing, listedReturned]);
+    expect(cells(0)).toEqual([
+      "PAY-2026-0412Paid onlineOsprey Charter Services",
+      "OCOsprey Charter Services",
+      "Dec 4",
+      "Ledyard Bank ••3307",
+      "$650.00",
+      "—",
+      "PendingClears about Dec 10",
+    ]);
+    expect(cells(1)[6]).toBe("FailedThe bank account has insufficient funds to cover this payment.");
+    const subs = wrapper!.findAll("tbody td:nth-child(7) .bc-cell-sub");
+    expect(subs.map((s) => s.classes().includes("text-danger"))).toEqual([false, true]);
+    // A payment of another year is cleared about a day of that year, which says its year.
+    wrapper!.unmount();
+    await open([{ ...listedClearing, received_on: "2026-12-30", clears_on: "2027-01-05" }]);
+    expect(cells(0)[6]).toBe("PendingClears about Jan 5, 2027");
   });
 
   it("says a processing fee in the payment's currency, and badges each status as it stands", async () => {

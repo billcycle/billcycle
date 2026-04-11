@@ -1,0 +1,12 @@
+{{define "subject"}}Your bank payment was returned{{end}}
+{{define "content"}}
+<h1 style="margin:22px 0 6px 0;font-size:20px;line-height:1.2;font-weight:700;">Payment returned.</h1>
+<p style="margin:0 0 16px 0;">{{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}</p>
+<p style="margin:0 0 16px 0;">Your bank returned your payment for {{if .Params.several}}invoices{{else}}invoice{{end}} {{range $i, $n := .Params.numbers}}{{if $i}}, {{end}}{{$n}}{{end}}, so {{if .Params.several}}the invoices have{{else}}the invoice has{{end}} not been paid and {{if .Params.several}}are{{else}}is{{end}} due again.</p>
+<div style="margin:16px 0 4px 0;font-size:32px;line-height:1.6;font-weight:700;letter-spacing:-0.02em;font-variant-numeric:tabular-nums;">{{.Params.amount}}</div>
+{{with index .Params "link"}}{{if index $.Params "paying"}}{{template "button" (btn . "View and pay invoice")}}{{else}}{{template "button" (btn . "View invoice")}}{{end}}{{end}}
+{{$invoice := "Invoice"}}{{if .Params.several}}{{$invoice = "Invoices"}}{{end}}{{if .Params.reason}}{{template "facts" (facts "Payment" .Params.payment "Started" .Params.started "From" .Params.method $invoice .Params.invoice "Reason" .Params.reason)}}{{else}}{{template "facts" (facts "Payment" .Params.payment "Started" .Params.started "From" .Params.method $invoice .Params.invoice)}}{{end}}
+<p style="margin:16px 0 16px 0;">If you think your bank should not have returned it, ask your bank first. If you have a question for us, reply to this email.</p>
+<p style="margin:0;">Thank you,<br>{{or .Business.Name "BillCycle"}}</p>
+{{end}}
+{{define "why"}}You get this because you are a billing contact for {{.Params.customer}}, and a bank payment for it was started at {{.Host}}.{{end}}

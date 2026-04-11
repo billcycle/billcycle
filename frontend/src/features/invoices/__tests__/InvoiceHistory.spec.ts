@@ -157,6 +157,45 @@ describe("what happened to an invoice", () => {
     expect(said([online])).toEqual([["Paid $500.00 by Mastercard ••5100", "Today, 9:30 AM", "ok"]]);
   });
 
+  it("says in blue that a bank payment towards it started, by what it brings and the bank it comes from", () => {
+    const started = entry(
+      "payments.bank_started",
+      {
+        number: "PAY-2026-0003",
+        currency: "USD",
+        amount: 50000,
+        method: "bank_account",
+        bank: "Ledyard Bank",
+        last4: "3307",
+        invoices: [{ number: "INV-2026-0004", amount: 50000 }],
+      },
+      8,
+    );
+    expect(said([started])).toEqual([["Payment started $500.00 by Ledyard Bank ••3307", "Today, 9:30 AM", "accent"]]);
+  });
+
+  it("says a bank payment that cleared paid it, in green, and one the bank returned came back, in red", () => {
+    const bank = (action: string, day: number) =>
+      entry(
+        action,
+        {
+          number: "PAY-2026-0003",
+          currency: "USD",
+          amount: 50000,
+          method: "bank_account",
+          bank: "Ledyard Bank",
+          last4: "3307",
+          invoices: [{ number: "INV-2026-0004", amount: 50000 }],
+          reason: "The account had too little money in it.",
+        },
+        day,
+      );
+    expect(said([bank("payments.returned", 8), bank("payments.cleared", 7)])).toEqual([
+      ["Payment of $500.00 by Ledyard Bank ••3307 returned", "Today, 9:30 AM", "danger"],
+      ["Paid $500.00 by Ledyard Bank ••3307", "Yesterday, 9:30 AM", "ok"],
+    ]);
+  });
+
   it("says nothing of a payment that lists no share of this invoice it can read", () => {
     const recorded = (invoices: unknown) =>
       entry("payments.recorded", { currency: "USD", method: "cash", reference: "", invoices });

@@ -129,10 +129,13 @@ const payment: Payment = {
   recorded_by: "Sam Ortiz",
   provider: "",
   card: "",
+  bank: "",
   last4: "",
   currency: "USD",
   amount: 50000,
   fee: 0,
+  clears_on: "",
+  failure: "",
   provider_payment: "",
   fee_percent: 0,
   fee_fixed: 0,
@@ -145,6 +148,9 @@ const payment: Payment = {
   receipt_emails: [],
   events: [],
   dashboard_url: "",
+  cleared_on: "",
+  contact: "",
+  bank_emails: [],
 };
 
 const Blank = { template: "<p>page</p>" };

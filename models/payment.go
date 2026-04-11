@@ -108,6 +108,16 @@ type Payment struct {
 	// settings say since. Both are 0 where no fee was charged.
 	FeeRate  int   `gorm:"column:fee_rate;not null;default:0"`
 	FeeFixed int64 `gorm:"column:fee_fixed;not null;default:0"`
+	// ClearedOn is the day a bank payment cleared, as YYYY-MM-DD in the
+	// business's time: the day its receipt is dated, and the day an invoice
+	// it finished paying was paid. ReceivedOn is the day it started. Every
+	// other payment, and a bank payment still clearing or returned, has "".
+	ClearedOn string `gorm:"column:cleared_on;size:10;not null;default:''"`
+	// ClearedAt is the moment a bank payment cleared, as ClearedOn is its
+	// day: when its money came in, which places it among the other payments
+	// of the invoices it paid when a receipt says what was left to pay of
+	// them. Every other payment has none.
+	ClearedAt *time.Time `gorm:"column:cleared_at"`
 }
 
 // TableName is the payments table.
@@ -116,6 +126,16 @@ func (Payment) TableName() string { return "payments" }
 // Gross is what the customer paid in all: what went to invoices, and the
 // processing fee on top.
 func (p *Payment) Gross() int64 { return p.Amount + p.Fee }
+
+// CameInOn is the day the payment's money came in, as YYYY-MM-DD: the day a
+// bank payment cleared, which is the day its receipt is dated, and the day
+// any other was received.
+func (p *Payment) CameInOn() string {
+	if p.ClearedOn != "" {
+		return p.ClearedOn
+	}
+	return p.ReceivedOn
+}
 
 // Receipt is the number of the payment's receipt, which shares the
 // payment's: RCT in place of the PAY it starts with, as Settings › Invoices

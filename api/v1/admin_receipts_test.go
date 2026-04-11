@@ -25,7 +25,8 @@ import (
 	"github.com/billcycle/billcycle/models"
 )
 
-// receiptEmailsBody is a payment's page as it says where the receipt went.
+// receiptEmailsBody is a payment's page as it says where the receipt went,
+// and who was told of a bank payment's start and its return.
 type receiptEmailsBody struct {
 	Receipt       string `json:"receipt"`
 	ReceiptEmails []struct {
@@ -35,6 +36,13 @@ type receiptEmailsBody struct {
 		SentAt *string `json:"sent_at"`
 		Error  string  `json:"error"`
 	} `json:"receipt_emails"`
+	BankEmails []struct {
+		Template string  `json:"template"`
+		Name     string  `json:"name"`
+		To       string  `json:"to"`
+		Status   string  `json:"status"`
+		SentAt   *string `json:"sent_at"`
+	} `json:"bank_emails"`
 }
 
 // receiptLinks are the links in every receipt email queued, the first first.
@@ -122,6 +130,38 @@ func TestReceiptsEmailedThroughTheAPI(t *testing.T) {
 	if got := page(map[string]any{"status": "sent", "sent_at": time.Now()}).ReceiptEmails; got[0].Status != "sent" ||
 		got[0].SentAt == nil {
 		t.Errorf("sent: %+v", got)
+	}
+	if got := page(map[string]any{}); got.BankEmails == nil || len(got.BankEmails) != 0 {
+		t.Errorf("a payment by check told of a bank's answer: %+v", got.BankEmails)
+	}
+
+	// The emails that tell of a bank payment's start and its return are
+	// filed with its receipt, and are told apart from it: written in beside
+	// the receipt's own here, as how a bank payment comes to send them is not
+	// what is tested.
+	var carried models.Email
+	if err := a.db.Take(&carried, id).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range []struct {
+		template, status string
+		sent             *time.Time
+	}{{"bank_started", "sent", &carried.CreatedAt}, {"bank_returned", "queued", nil}} {
+		told := carried
+		told.ID, told.Template, told.Status, told.SentAt, told.DedupeKey = 0, e.template, e.status, e.sent, nil
+		told.ToName = "Maya Brooks"
+		if err := a.db.Create(&told).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := page(map[string]any{})
+	if len(got.ReceiptEmails) != 1 || got.ReceiptEmails[0].ID != id {
+		t.Errorf("the receipt's emails are %+v, want its own alone", got.ReceiptEmails)
+	}
+	if b := got.BankEmails; len(b) != 2 || b[0].Template != "bank_started" || b[0].Name != "Maya Brooks" ||
+		b[0].To != "billing@kestrel.example" || b[0].Status != "sent" || b[0].SentAt == nil ||
+		b[1].Template != "bank_returned" || b[1].Status != "queued" || b[1].SentAt != nil {
+		t.Errorf("the bank's emails are %+v", b)
 	}
 
 	links := a.receiptLinks()

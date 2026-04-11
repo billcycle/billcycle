@@ -54,11 +54,19 @@ type Receipts struct {
 }
 
 // Receipt is the receipt of the payment numbered number, drawn as its PDF, as
-// staff open it from the payment's page.
+// staff open it from the payment's page. A bank payment still clearing has
+// none until its bank confirms it, and one its bank returned none at all, as
+// neither has brought any money in.
 func (s *Service) Receipt(ctx context.Context, number string) (*documents.File, error) {
 	p, err := s.numbered(ctx, number)
 	if err != nil {
 		return nil, err
+	}
+	switch p.Status {
+	case models.PaymentPending:
+		return nil, apierr.Conflict("%s is still clearing, so it has no receipt until the bank confirms it.", p.Number)
+	case models.PaymentFailed:
+		return nil, apierr.Conflict("The bank returned %s, so it has no receipt.", p.Number)
 	}
 	return s.drawReceipt(ctx, s.db, p)
 }
@@ -143,26 +151,19 @@ func noLink() error {
 // invoices go to, each with a link of its own that opens it, and carrying
 // its PDF when Settings › Invoices & quotes says documents' emails do; each
 // is queued once for its link. invs are the invoices p paid, as they stood
-// before it, and shares how much went to each.
+// before it, and shares how much went to each. A bank payment's says it
+// cleared, and on which day, beside the day it started, as the drawing's
+// does.
 func (s *Service) mailReceipt(ctx context.Context, tx *gorm.DB, p models.Payment, c models.Customer,
 	invs []models.Invoice, shares []Apply,
 ) error {
-	paid := make([]Paid, len(invs))
-	numbers := make([]string, len(invs))
 	var left int64
 	for i, inv := range invs {
-		paid[i], numbers[i] = Paid{Invoice: inv, Amount: shares[i].Amount}, numberOf(inv)
 		left += inv.Balance() - shares[i].Amount
 	}
-	titles, err := titlesOf(ctx, tx, paid)
+	numbers, invoice, err := naming(ctx, tx, invs)
 	if err != nil {
 		return err
-	}
-	// One invoice is named with what it was for, as the drawing's email
-	// names it; several by their numbers.
-	invoice := strings.Join(numbers, ", ")
-	if title := titles[invs[0].ID]; len(invs) == 1 && title != "" {
-		invoice += " · " + title
 	}
 	v := s.settings.Current()
 	for _, address := range c.SendTo {
@@ -171,15 +172,18 @@ func (s *Service) mailReceipt(ctx context.Context, tx *gorm.DB, p models.Payment
 		if err != nil {
 			return err
 		}
+		params := map[string]any{
+			"customer": c.Name, "first": utils.FirstName(c.Contact), "receipt": p.Receipt(),
+			"amount": utils.Money(p.Gross(), p.Currency), "paid": utils.WriteDay(v.General.DateFormat, p.ReceivedOn),
+			"method": s.receipts.Documents.Method(c.Language, p), "numbers": numbers,
+			"several": len(numbers) > 1, "invoice": invoice, "left": utils.Money(left, p.Currency),
+			"link": s.receipts.Links.URL(l),
+		}
+		if p.Method == models.MethodBankAccount && p.ClearedOn != "" {
+			params["cleared"] = utils.MonthDay(p.ClearedOn)
+		}
 		if err := s.receipts.Outbox.Queue(ctx, tx, mailer.Message{
-			Template: mailer.TemplateReceipt, Language: c.Language, To: who, CustomerID: &c.ID,
-			Params: map[string]any{
-				"customer": c.Name, "first": utils.FirstName(c.Contact), "receipt": p.Receipt(),
-				"amount": utils.Money(p.Gross(), p.Currency), "paid": utils.WriteDay(v.General.DateFormat, p.ReceivedOn),
-				"method": s.receipts.Documents.Method(c.Language, p), "numbers": numbers,
-				"several": len(numbers) > 1, "invoice": invoice, "left": utils.Money(left, p.Currency),
-				"link": s.receipts.Links.URL(l),
-			},
+			Template: mailer.TemplateReceipt, Language: c.Language, To: who, CustomerID: &c.ID, Params: params,
 			Document:  &mailer.Document{Kind: models.LinkReceipt, ID: p.ID, AttachPDF: v.Invoicing.AttachPDF},
 			DedupeKey: fmt.Sprintf("receipt:%d:link:%d", p.ID, l.ID),
 		}); err != nil {
@@ -232,14 +236,26 @@ func (s *Service) drawReceipt(ctx context.Context, tx *gorm.DB, p models.Payment
 }
 
 // paidUpTo is how much each of the invoices with ids had been paid once p
-// was, by p and the payments recorded before it, by invoice.
+// was, by p and the payments whose money came in before it, by invoice: a
+// bank payment's came in when it cleared, and any other's when it was
+// recorded, so that a card that paid what was left while a bank payment
+// cleared counts on the bank payment's receipt, and not the other way round.
+// A bank payment still clearing, or one the bank returned, paid nothing.
 func paidUpTo(ctx context.Context, tx *gorm.DB, p models.Payment, ids []uint64) (map[uint64]int64, error) {
 	var sums []struct {
 		InvoiceID uint64
 		Paid      int64
 	}
-	if err := tx.WithContext(ctx).Model(&models.PaymentAllocation{}).Select("invoice_id, SUM(amount) AS paid").
-		Where("invoice_id IN ? AND payment_id <= ?", ids, p.ID).Group("invoice_id").Scan(&sums).Error; err != nil {
+	at := p.CreatedAt
+	if p.ClearedAt != nil {
+		at = *p.ClearedAt
+	}
+	if err := tx.WithContext(ctx).Model(&models.PaymentAllocation{}).
+		Select("payment_allocations.invoice_id, SUM(payment_allocations.amount) AS paid").
+		Joins("JOIN payments ON payments.id = payment_allocations.payment_id").
+		Where("payment_allocations.invoice_id IN ? AND payments.status IN ?", ids, collected).
+		Where(cameIn+" < ? OR ("+cameIn+" = ? AND payments.id <= ?)", at, at, p.ID).
+		Group("payment_allocations.invoice_id").Scan(&sums).Error; err != nil {
 		return nil, fmt.Errorf("find what the invoices had been paid: %w", err)
 	}
 	out := make(map[uint64]int64, len(sums))
@@ -247,6 +263,30 @@ func paidUpTo(ctx context.Context, tx *gorm.DB, p models.Payment, ids []uint64) 
 		out[x.InvoiceID] = x.Paid
 	}
 	return out, nil
+}
+
+// cameIn is the moment a payment's money came in, as SQL reads it from the
+// row: when a bank payment cleared, and when any other was recorded.
+const cameIn = "COALESCE(payments.cleared_at, payments.created_at)"
+
+// naming is how an email about a payment names invs, the invoices it went
+// to, read through tx: their numbers, and in one line, one invoice with what
+// it was for, as the drawing's email names it, or several by their numbers.
+func naming(ctx context.Context, tx *gorm.DB, invs []models.Invoice) (numbers []string, line string, err error) {
+	numbers = make([]string, len(invs))
+	paid := make([]Paid, len(invs))
+	for i, inv := range invs {
+		numbers[i], paid[i] = numberOf(inv), Paid{Invoice: inv}
+	}
+	titles, err := titlesOf(ctx, tx, paid)
+	if err != nil {
+		return nil, "", err
+	}
+	line = strings.Join(numbers, ", ")
+	if title := titles[invs[0].ID]; len(invs) == 1 && title != "" {
+		line += " · " + title
+	}
+	return numbers, line, nil
 }
 
 // titlesOf is what each invoice paid was for, by invoice, as a statement says

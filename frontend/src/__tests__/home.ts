@@ -20,7 +20,15 @@ export function firstDay(): Pick<Home, "today" | "billed" | "figures" | "attenti
       aging: Array.from({ length: 5 }, none),
       others: [],
     },
-    attention: { overdue: [], more_overdue: 0, not_sent: [], disputed: [], more_disputed: 0 },
+    attention: {
+      overdue: [],
+      more_overdue: 0,
+      not_sent: [],
+      disputed: [],
+      more_disputed: 0,
+      clearing: [],
+      more_clearing: 0,
+    },
   };
 }
 
@@ -70,6 +78,18 @@ export const disputedPayment: Attention["disputed"][number] = {
   disputed_at: "2026-12-09T14:02:00Z",
 };
 
+// clearingPayment is $650.00 Bluebird Bakery started paying from their bank account on December 4, which their bank
+// has yet to clear, as the drawing has it.
+export const clearingPayment: Attention["clearing"][number] = {
+  number: "PAY-2026-0412",
+  customer: { slug: "bluebird-bakery", name: "Bluebird Bakery" },
+  currency: "USD",
+  amount: 65000,
+  bank: "Ledyard Bank",
+  last4: "3307",
+  started_on: "2026-12-04",
+};
+
 // normalDay is the home page's answer on a normal day, with what is given set over it.
 export function normalDay(more: Partial<Home> = {}): Home {
   return {
@@ -90,7 +110,15 @@ export function normalDay(more: Partial<Home> = {}): Home {
     today: "2026-12-09",
     billed: true,
     figures: figures(),
-    attention: { overdue: [farOverdue], more_overdue: 0, not_sent: [notSent], disputed: [], more_disputed: 0 },
+    attention: {
+      overdue: [farOverdue],
+      more_overdue: 0,
+      not_sent: [notSent],
+      disputed: [],
+      more_disputed: 0,
+      clearing: [],
+      more_clearing: 0,
+    },
     ...more,
   };
 }

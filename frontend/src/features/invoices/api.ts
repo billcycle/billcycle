@@ -30,8 +30,9 @@ export interface Schedule {
 
 // Listed is an invoice as the list shows it (listedResponse). number is "" on a draft, which has none until it is
 // sent. The days are the business's, as 2026-12-31; the total and the balance, what is left to pay (nothing on a draft,
-// a paid or a void invoice), are in minor units of the currency. A draft scheduled to be sent has its schedule; null on
-// any other.
+// a paid or a void invoice), are in minor units of the currency, and so is clearing, what bank payments still clearing
+// bring it, which stays in the balance until the bank confirms it. A draft scheduled to be sent has its schedule; null
+// on any other.
 export interface Listed {
   id: number;
   number: string;
@@ -43,6 +44,7 @@ export interface Listed {
   currency: string;
   total: number;
   balance: number;
+  clearing: number;
   updated_at: string;
   schedule: Schedule | null;
 }

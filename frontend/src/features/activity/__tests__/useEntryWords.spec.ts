@@ -686,6 +686,85 @@ describe("an entry in words", () => {
       "$950.00 by Visa ••4242 · To INV-2026-0005",
     ],
     [
+      "a bank payment started, by what it came to, the bank it comes from and the invoices it is towards",
+      entry(1, "payments.bank_started", {
+        customer: harbor,
+        details: {
+          number: "PAY-2026-0004",
+          customer: "Harbor & Pine Dental",
+          amount: 95_000,
+          currency: "USD",
+          method: "bank_account",
+          bank: "Ledyard Bank",
+          last4: "3307",
+          clears_on: "2026-12-14",
+          invoices: [{ number: "INV-2026-0006", amount: 95_000 }],
+        },
+      }),
+      "started bank payment PAY-2026-0004 for Harbor & Pine Dental",
+      "$950.00 by Ledyard Bank ••3307 · To INV-2026-0006",
+    ],
+    [
+      "a bank payment that cleared, which Stripe told of, by what it came to, its bank and the invoices it paid",
+      entry(1, "payments.cleared", {
+        customer: harbor,
+        details: {
+          number: "PAY-2026-0004",
+          customer: "Harbor & Pine Dental",
+          amount: 95_000,
+          currency: "USD",
+          method: "bank_account",
+          bank: "Ledyard Bank",
+          last4: "3307",
+          started_on: "2026-12-08",
+          cleared_on: "2026-12-14",
+          invoices: [{ number: "INV-2026-0006", amount: 95_000, paid: true }],
+        },
+      }),
+      "said bank payment PAY-2026-0004 from Harbor & Pine Dental cleared",
+      "$950.00 by Ledyard Bank ••3307 · To INV-2026-0006",
+    ],
+    [
+      "a bank payment the bank returned, which Stripe told of, by what it came to, its bank, its invoices and why",
+      entry(1, "payments.returned", {
+        customer: harbor,
+        details: {
+          number: "PAY-2026-0004",
+          customer: "Harbor & Pine Dental",
+          amount: 95_000,
+          currency: "USD",
+          method: "bank_account",
+          bank: "Ledyard Bank",
+          last4: "3307",
+          invoices: [{ number: "INV-2026-0006", amount: 95_000 }],
+          code: "insufficient_funds",
+          reason: "The account had too little money in it.",
+        },
+      }),
+      "said bank payment PAY-2026-0004 from Harbor & Pine Dental was returned",
+      "$950.00 by Ledyard Bank ••3307 · To INV-2026-0006 · Why: The account had too little money in it.",
+    ],
+    [
+      "a bank payment the bank returned without saying why",
+      entry(1, "payments.returned", {
+        customer: harbor,
+        details: {
+          number: "PAY-2026-0004",
+          customer: "Harbor & Pine Dental",
+          amount: 95_000,
+          currency: "USD",
+          method: "bank_account",
+          bank: "Ledyard Bank",
+          last4: "3307",
+          invoices: [{ number: "INV-2026-0006", amount: 95_000 }],
+          code: "",
+          reason: "",
+        },
+      }),
+      "said bank payment PAY-2026-0004 from Harbor & Pine Dental was returned",
+      "$950.00 by Ledyard Bank ••3307 · To INV-2026-0006",
+    ],
+    [
       "a payment the card holder's bank disputed, which Stripe told of, by what it came to and its card",
       entry(1, "payments.disputed", {
         customer: harbor,
@@ -981,6 +1060,9 @@ describe("the colour of an entry's dot", () => {
   it("colours a payment recorded green, as it does whatever adds, whatever it paid", () => {
     expect(entryTone(entry(1, "payments.recorded"))).toBe("ok");
     expect(entryTone(entry(1, "payments.paid_online"))).toBe("ok");
+    expect(entryTone(entry(1, "payments.bank_started"))).toBe("accent");
+    expect(entryTone(entry(1, "payments.cleared"))).toBe("ok");
+    expect(entryTone(entry(1, "payments.returned"))).toBe("danger");
     expect(entryTone(entry(1, "payments.refunded"))).toBe("warn");
     expect(entryTone(entry(1, "payments.disputed"))).toBe("danger");
     expect(entryTone(entry(1, "payments.recorded", { details: { amount: 0, invoices: [] } }))).toBe("ok");

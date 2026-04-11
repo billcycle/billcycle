@@ -3,7 +3,7 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
-import { disputedPayment, farOverdue, figures, firstDay, normalDay, notSent } from "@/__tests__/home";
+import { clearingPayment, disputedPayment, figures, firstDay, normalDay, notSent } from "@/__tests__/home";
 import { json, sam } from "@/__tests__/staff";
 import { bySystem, entry } from "@/features/activity/__tests__/entries";
 import type { Email, EmailPage } from "@/features/emails/api";
@@ -533,7 +533,7 @@ describe("admin's home, on a normal day", () => {
     const drafts = Array.from({ length: 6 }, (_, i) => ({ ...notSent, invoice_id: 20 + i }));
     const w = await open(
       normalDay({
-        attention: { overdue: [farOverdue], more_overdue: 2, not_sent: drafts, disputed: [], more_disputed: 0 },
+        attention: { ...normalDay().attention, more_overdue: 2, not_sent: drafts },
       }),
       reader,
       {
@@ -613,10 +613,61 @@ describe("admin's home, on a normal day", () => {
     });
   });
 
-  it("says what was looked at when nothing needs anybody", async () => {
-    const quiet = normalDay({
-      attention: { overdue: [], more_overdue: 0, not_sent: [], disputed: [], more_disputed: 0 },
+  describe("with bank payments clearing", () => {
+    // Days are said as this year's, so the clock is held at the normal day.
+    beforeEach(() => vi.setSystemTime(new Date(2026, 11, 9, 12, 0)));
+    afterEach(() => vi.useRealTimers());
+    const later: Attention["clearing"][number] = {
+      ...clearingPayment,
+      number: "PAY-2026-0415",
+      customer: { slug: "osprey-outfitters", name: "Osprey Outfitters" },
+      amount: 120000,
+      bank: "",
+      last4: "",
+      started_on: "2026-12-08",
+    };
+    const day = (more: Partial<Attention> = {}) =>
+      normalDay({ attention: { ...normalDay().attention, clearing: [clearingPayment, later], ...more } });
+
+    it("lists them after the sends not made, as the drawing words them, each leading to the payments clearing", async () => {
+      const w = await open(day(), reader, asked);
+      expect(card(w, "Needs attention").get(".badge").text()).toBe("6");
+      expect(attention(w).slice(1, 5)).toEqual([
+        [
+          "Wren Bakery's invoice was not sent as scheduled",
+          "Wren Bakery is archived, so nothing is sent to them.",
+          "Open /invoices/drafts/7",
+        ],
+        [
+          "Bank payment clearing for Bluebird Bakery",
+          "$650.00 from Ledyard Bank ••3307, started Dec 4",
+          "See /payments?show=pending",
+        ],
+        // A bank the provider did not name is a bank account.
+        [
+          "Bank payment clearing for Osprey Outfitters",
+          "$1,200.00 from a bank account, started Dec 8",
+          "See /payments?show=pending",
+        ],
+        [
+          "A payment event failed to process",
+          "Stripe · charge.dispute.created · Driftwood Marine Supply · $220.00",
+          "Open /payment-events/evt_1QdXr2Ke8bT4Lw2e",
+        ],
+      ]);
+      const icon = card(w, "Needs attention").findAll(".list-group-item > i")[2]!;
+      expect(icon.classes()).toEqual(["bi", "bi-bank", "flex-none", "mt-1", "text-primary"]);
     });
+
+    it("says how many more there are, leading to the payments clearing, and counts them", async () => {
+      const w = await open(day({ more_clearing: 4 }), reader, asked);
+      expect(card(w, "Needs attention").get(".badge").text()).toBe(String(1 + 1 + 2 + 4 + 1 + 1));
+      expect(attention(w)[4]).toEqual(["4 more bank payments clearing", "", "See all /payments?show=pending"]);
+    });
+  });
+
+  it("says what was looked at when nothing needs anybody", async () => {
+    const quiet = normalDay({ attention: firstDay().attention });
     const w = await open(quiet, reader, {
       ...asked,
       "/api/v1/admin/emails": failures([]),

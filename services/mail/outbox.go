@@ -90,20 +90,39 @@ const (
 	// added the customer) and link (not kept).
 	TemplatePortalInvite = "portal_invite"
 	// TemplateReceipt is a payment's receipt, sent to the customer when it
-	// is recorded: params customer, first, receipt (its number), amount
-	// (what was paid in all), paid (the day it came in, as the business
-	// writes a day), method (how it came, as the receipt names it), numbers
-	// (the invoices it paid, by number), several (whether there are more
-	// than one), invoice (the one it paid, with what it was for, or the
-	// numbers of those it paid), left (what was left to pay of them once it
-	// had) and link (not kept).
+	// is recorded, or when a bank payment clears: params customer, first,
+	// receipt (its number), amount (what was paid in all), paid (the day it
+	// came in, or a bank payment started, as the business writes a day),
+	// cleared (the day a bank payment cleared, as "Dec 14"; absent for any
+	// other), method (how it came, as the receipt names it), numbers (the
+	// invoices it paid, by number), several (whether there are more than
+	// one), invoice (the one it paid, with what it was for, or the numbers
+	// of those it paid), left (what was left to pay of them once it had) and
+	// link (not kept).
 	TemplateReceipt = "receipt"
+	// TemplateBankStarted says a bank payment has started, which pays
+	// nothing until the bank confirms it, sent to the customer when it
+	// starts; its receipt follows once it clears. Params customer, first,
+	// payment (its number), amount (what it brings in all), started (the day
+	// it started) and clears (the day it should clear by), each as the
+	// business writes a day, clears_long (as a letter writes it), method
+	// (the bank account it comes from, as the receipt names it), and
+	// numbers, several and invoice, as the receipt's.
+	TemplateBankStarted = "bank_started"
+	// TemplateBankReturned says a bank payment came back, which paid
+	// nothing, sent to the customer when the bank returns it: params
+	// customer, first, payment, amount, started, method, numbers, several
+	// and invoice, as the bank payment's start's, reason (why, in the bank's
+	// words, or empty), link (what opens the invoice it was for, not kept;
+	// absent for several), and paying (true when that invoice can be paid
+	// online, which its button then offers).
+	TemplateBankReturned = "bank_returned"
 )
 
 // templates are every template, for the renderer to parse at startup.
 var templates = []string{
 	TemplateTest, TemplatePasswordReset, TemplateInvoice, TemplateReminder, TemplateOverdue, TemplateSignInLink,
-	TemplatePortalInvite, TemplateReceipt,
+	TemplatePortalInvite, TemplateReceipt, TemplateBankStarted, TemplateBankReturned,
 }
 
 // secretParams are each template's params that open something, which are
@@ -117,6 +136,7 @@ var secretParams = map[string][]string{
 	TemplateSignInLink:    {"link"},
 	TemplatePortalInvite:  {"link"},
 	TemplateReceipt:       {"link"},
+	TemplateBankReturned:  {"link"},
 }
 
 // standIn is what a param that opened something says in an email shown

@@ -66,6 +66,9 @@ const (
 	prefixEvent    = "evt_dev_"
 	prefixCard     = "pm_dev_"
 	prefixToken    = "ctok_dev_" //nolint:gosec // the start of a development card form's token, not a credential
+	// prefixBankToken starts a development bank form's token, which a card's
+	// never does: a card's starts with its number.
+	prefixBankToken = "ctok_dev_bank_" //nolint:gosec // the start of a development bank form's token, not a credential
 )
 
 // Options configure the provider.

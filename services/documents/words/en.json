@@ -79,6 +79,9 @@
     "with": "Paid with",
     "received": "Received {date}",
     "charged": "Charged {date}",
+    "started": "Started {date}",
+    "cleared": "Cleared {date}",
+    "online": "Paid online",
     "invoice": "Invoice",
     "total": "Invoice total",
     "paidNow": "Paid now",
@@ -86,6 +89,7 @@
     "paidTo": "Paid to invoices",
     "fee": "Fee",
     "noFee": "None",
+    "noFeeBank": "None on bank payments",
     "cardFee": "Card processing fee, {terms}",
     "cardFeePlain": "Card processing fee",
     "totalPaid": "Total paid",
@@ -99,6 +103,7 @@
       "card": "Paid with {how} on {date}.",
       "bank_account": "Paid from {how} on {date}."
     },
+    "clearedFrom": "Paid from {how} on {date}, and cleared by your bank on {cleared}. Bank payments carry no fee.",
     "reference": "Reference",
     "provider": {
       "stripe": "Stripe payment {id}",

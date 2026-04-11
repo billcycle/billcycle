@@ -193,6 +193,9 @@ export const en = {
     overdue: "Overdue invoices",
     overdueSub: "{invoices} · {amounts}",
     invoiceCount: "{n} invoice | {n} invoices",
+    clearing: "Bank payments clearing",
+    clearingSub: "{payments} · {amounts}",
+    paymentCount: "{n} payment | {n} payments",
     // With something typed: each group, with how many there are in all after its name when it shows fewer, and a line
     // to the rest; then what can be done for the first customer found.
     customers: "Customers",
@@ -206,6 +209,8 @@ export const en = {
     // "PAY-2026-0414 · $1,156.25 for INV-2026-0401 and INV-2026-0402".
     payment: "{number} · {amount}",
     paymentFor: "{number} · {amount} for {invoices}",
+    // Under a bank payment still clearing, in place of how and when it came: "clearing since Dec 4".
+    clearingSince: "clearing since {day}",
     allInvoicesFor: "All {n} invoices for {name}",
     doSomething: "Do something",
     newInvoiceFor: "New invoice for {name}",
@@ -1071,9 +1076,10 @@ export const en = {
     // A part of the bar, pointed at: "31–60 days: $4,400.00".
     ageTitle: "{age}: {amount}",
     // Needs attention once anything has been billed: an invoice more than 30 days overdue, a scheduled send that could
-    // not be made, a payment disputed in the last three weeks ("disputed today", "disputed Dec 3"), a payment event
-    // that ran out of tries, an email that failed, each with the one button that deals with it, five of each kind and a
-    // line for the rest; and when there is nothing, what was looked at.
+    // not be made, a payment disputed in the last three weeks ("disputed today", "disputed Dec 3"), a bank payment
+    // clearing ("$650.00 from Ledyard Bank ••3307, started Dec 4"), a payment event that ran out of tries, an email that
+    // failed, each with the one button that deals with it, five of each kind and a line for the rest; and when there is
+    // nothing, what was looked at.
     attentionClear: "Nothing needs you today",
     attentionClearAll: "Nothing far overdue, every email delivered, and no payment event waiting.",
     attentionClearInvoices: "Nothing is far overdue.",
@@ -1086,6 +1092,11 @@ export const en = {
     disputed: "{customer} disputed a payment",
     disputedDetail: "{number} · {amount} · disputed {when}",
     moreDisputed: "{n} more payments disputed | {n} more payment disputed | {n} more payments disputed",
+    clearing: "Bank payment clearing for {customer}",
+    clearingDetail: "{amount} from {bank}, started {when}",
+    // The bank of a payment clearing, when the provider did not name it.
+    someBank: "a bank account",
+    moreClearing: "{n} more bank payments clearing | {n} more bank payment clearing | {n} more bank payments clearing",
     eventFailed: "A payment event failed to process",
     moreEvents: "{n} more payment events failed | {n} more payment event failed | {n} more payment events failed",
     emailFailed: "{kind} could not be delivered",
@@ -1093,6 +1104,7 @@ export const en = {
     open: "Open",
     fix: "Fix",
     replay: "Replay",
+    see: "See",
     seeAll: "See all",
     // The latest entries on Activity, for whoever may read it.
     activity: "Activity",
@@ -1264,12 +1276,17 @@ export const en = {
         viewed: "{who} viewed the portal as the customer",
       },
       // A payment, by its number, what it came to and how it came: "Sam Ortiz recorded payment PAY-2026-0414,
-      // $1,156.25 by Check 3134", or "Dana Whitlock made payment PAY-2026-0415 online, $950.00 by Visa ••4242"; money
+      // $1,156.25 by Check 3134", or "Dana Whitlock made payment PAY-2026-0415 online, $950.00 by Visa ••4242"; a bank
+      // payment started, which pays nothing until it clears: "Dana Whitlock started bank payment PAY-2026-0416,
+      // $950.00 by Ledyard Bank ••3307", and the provider's word that it cleared, or that the bank returned it; money
       // given back from one: "Sam Ortiz refunded $50.00 of payment PAY-2026-0414", or "Stripe refunded …" for money
       // given back in Stripe's own dashboard; and one the card holder's bank disputed, which the provider told of.
       payments: {
         recorded: "{who} recorded payment {number}, {amount} by {how}",
         paid_online: "{who} made payment {number} online, {amount} by {how}",
+        bank_started: "{who} started bank payment {number}, {amount} by {how}",
+        cleared: "{who} said bank payment {number} cleared, {amount} by {how}",
+        returned: "{who} said the bank returned payment {number}, {amount} by {how}",
         refunded: "{who} refunded {amount} of payment {number}",
         disputed: "{who} said the card holder's bank disputed payment {number}, {amount} by {how}",
       },
@@ -1543,6 +1560,8 @@ export const en = {
     notSent: "Not sent as scheduled",
     // Under an overdue invoice's due day: "12 days late".
     daysLate: "{n} days late | {n} day late | {n} days late",
+    // Under the due day of one a bank payment is clearing towards.
+    paymentClearing: "Payment clearing",
     none: "No invoices yet",
     noneMore: "Write one, and it is kept as a draft until it is sent.",
     noMatch: "Nothing here matches. Try other filters.",
@@ -1855,8 +1874,13 @@ export const en = {
         "Reminder sent by {who}: {n} days overdue | Reminder sent by {who}: 1 day overdue | Reminder sent by {who}: {n} days overdue",
       // Whom it went to, by the first address: "billing@kestrel.example and 1 other".
       toMore: "{first} and {n} others | {first} and {n} other | {first} and {n} others",
-      // A payment towards it, by what went to it and how it came: "Paid $950.00 by Check 3134".
+      // A payment towards it, by what went to it and how it came: "Paid $950.00 by Check 3134", which a bank payment
+      // says once it clears; a bank payment towards it that has started, which pays nothing until it clears:
+      // "Payment started $950.00 by Ledyard Bank ••3307"; and one the bank returned, which paid nothing: "Payment of
+      // $950.00 by Ledyard Bank ••3307 returned".
       payment: "Paid {amount} by {how}",
+      bankStarted: "Payment started {amount} by {how}",
+      bankReturned: "Payment of {amount} by {how} returned",
       // Money given back from a payment, by what came off it: "Refunded $50.00 of PAY-2026-0414".
       refund: "Refunded {amount} of {payment}",
     },
@@ -1931,6 +1955,8 @@ export const en = {
     record: "Record a payment",
     tabs: "Payments by status",
     all: "All",
+    // The bank payments the bank has yet to confirm, as a tab and as the figure that opens it.
+    clearing: "Clearing",
     refunds: "Refunds",
     // The Refunds tab: what this year's came to over every refund, the latest first: "$615.00 refunded this year".
     refundList: {
@@ -1948,6 +1974,17 @@ export const en = {
     // The figure over the list: what came in over the last 30 days, and in how many payments.
     collected: "Collected, last 30 days",
     collectedCount: "{n} payments | {n} payment | {n} payments",
+    // The Clearing figure: what the bank payments still clearing are for, and how many there are.
+    clearingCount: "{n} bank payments | {n} bank payment | {n} bank payments",
+    // The Clearing tab: how many are clearing and what they are for, then what clearing means for their invoices.
+    clearingList: {
+      title:
+        "{n} bank payments clearing, {amount}. | {n} bank payment clearing, {amount}. | {n} bank payments clearing, {amount}.",
+      line: "A bank payment takes about four business days. Its invoice shows it as clearing until the bank confirms; if the bank returns it, the invoice is due again and the customer is emailed.",
+      none: "Nothing is clearing. A bank payment is listed here from the day it starts until its bank confirms it.",
+    },
+    // Under a bank payment's status while it clears: the day it should clear about, "Clears about Dec 10".
+    clearsAbout: "Clears about {day}",
     find: "Find a customer or reference",
     method: "Method",
     anyMethod: "Any method",
@@ -2006,6 +2043,8 @@ export const en = {
       unionpay: "UnionPay",
     },
     cardEnding: "{name} ••{last4}",
+    // A bank account paid online from, by its bank and its last four digits: "Ledyard Bank ••3307".
+    bankEnding: "{name} ••{last4}",
     // Where a receipt goes, by the first address and how many more: "office@harborpine.example and 2 others".
     toWhom: "{first} | {first} and {n} other | {first} and {n} others",
     // One payment, on its own page.
@@ -2016,8 +2055,15 @@ export const en = {
       more: "More",
       receipt: "Receipt",
       money: "The money",
-      // Over the figure of a payment paid online: "Charged to Visa ••4242".
+      // Over the figure of a payment paid online: "Charged to Visa ••4242"; of a bank payment, the bank it is coming
+      // from while it clears, the one it was tried on once the bank returned it, or the one it was paid from.
       chargedTo: "Charged to {card}",
+      comingFrom: "Coming from {bank}",
+      triedOn: "Tried on {bank}",
+      paidFrom: "Paid from {bank}",
+      // A bank payment's fee row: "Processing fee · None on bank payments".
+      processingFee: "Processing fee",
+      noFeeBank: "None on bank payments",
       towardInvoices: "Toward invoices",
       fees: "Fees",
       noFees: "None",
@@ -2026,6 +2072,32 @@ export const en = {
       // What the business keeps of it, by its name: "Fjord Works keeps".
       keeps: "{business} keeps",
       keepsUnnamed: "Kept",
+      // What the business gets of a bank payment still clearing: "Fjord Works gets, once cleared".
+      gets: "{business} gets, once cleared",
+      getsUnnamed: "Once cleared",
+      // What one the bank returned moved: nothing.
+      moved: "Moved",
+      // What one the bank returned was for, and the column of what it tried to pay each invoice.
+      whatItWasFor: "What it was for",
+      tried: "Tried",
+      // The Refunds card of a bank payment still clearing.
+      refundableOnceCleared: "A payment can be refunded once it has cleared.",
+      // Over a bank payment still clearing: "Clearing. A bank payment takes about four business days; this one should
+      // clear about December 10, 2026. INV-2026-0431 shows it as clearing. If the bank returns it, the invoice is due
+      // again and Rosa Delgado is emailed.", the first word in bold.
+      clearingHead: "Clearing.",
+      clearingLine: "A bank payment takes about four business days; this one should clear about {day}.",
+      clearingInvoices:
+        "{invoices} shows it as clearing. If the bank returns it, the invoice is due again and {who} is emailed. | {invoices} show it as clearing. If the bank returns it, the invoices are due again and {who} is emailed.",
+      // Who is emailed, when the customer has no contact named.
+      theCustomer: "the customer",
+      // Over one the bank returned: "Returned. The bank said: The account has insufficient funds. INV-2026-0431 is due
+      // again, and Rosa Delgado was emailed.", the first word in bold.
+      returnedHead: "Returned.",
+      returnedWhy: "The bank said: {why}.",
+      returnedNoWhy: "The bank gave no reason.",
+      returnedInvoices:
+        "{invoices} is due again, and {who} was emailed. | {invoices} are due again, and {who} was emailed.",
       whatItPaid: "What it paid",
       invoice: "Invoice",
       for: "For",
@@ -2075,6 +2147,11 @@ export const en = {
       when: "When",
       how: "How",
       reference: "Reference",
+      // The day a bank payment cleared.
+      cleared: "Cleared",
+      // Where the receipt of a bank payment still clearing will go, and of one the bank returned.
+      receiptWhenCleared: "Sent when it clears",
+      noReceipt: "No receipt: nothing was paid",
       // The payment provider's own ID for a payment paid online, by the provider's name, with Copy.
       providers: {
         stripe: "Stripe",
@@ -2088,6 +2165,15 @@ export const en = {
       // of it went to an invoice.
       paidOnlineEntry: "{who} paid {invoices} with {card} in the portal",
       paidOnlineNothing: "{who} paid {amount} with {card} in the portal",
+      // A bank payment: "Rosa Delgado paid INV-2026-0431 from Ledyard Bank ••3307 in the portal", the day it should
+      // clear, at the head of the trail while it clears, and what the bank answered: "The bank returned it: The account
+      // has insufficient funds".
+      bankStartedEntry: "{who} paid {invoices} from {bank} in the portal",
+      bankStartedNothing: "{who} paid {amount} from {bank} in the portal",
+      expected: "Expected to clear",
+      clearedEntry: "Cleared: the bank confirmed it",
+      returnedEntry: "The bank returned it: {why}",
+      returnedEntryNoWhy: "The bank returned it",
       // A refund in its trail: "Sam Ortiz refunded $405.00: Booking widget dropped from the project".
       refundedEntry: "{who} refunded {amount}: {why}",
       // Where its receipt went, beside the receipt's number: "RCT-2026-0398, emailed to office@harborpine.example and
@@ -2100,6 +2186,12 @@ export const en = {
       fixIt: "Fix it",
       // In its trail: "Receipt RCT-2026-0398 emailed to office@harborpine.example and 2 others".
       receiptSent: "Receipt {receipt} emailed to {to}",
+      // In its trail too, the emails that told the customer a bank payment started, as the drawing has it, and that the
+      // bank returned it: "Emailed Rosa Delgado: received, pending until the bank clears it".
+      told: {
+        bank_started: "Emailed {who}: received, pending until the bank clears it",
+        bank_returned: "Emailed {who}: the bank returned the payment",
+      },
       // What the payment provider said of it, each event by its name, which leads to it on Payment events: "Stripe
       // confirmed it: payment_intent.succeeded" once the payment went through, "Stripe: payment_intent.processing", and
       // one BillCycle could not apply, which waits for staff: "Stripe: charge.dispute.created, which failed to process".
@@ -2846,9 +2938,12 @@ export const en = {
       portal_invite: "Portal invitation",
       password_reset: "Password reset",
       receipt: "Receipt",
+      bank_started: "Bank payment started",
+      bank_returned: "Bank payment returned",
     },
-    // The Kind filter's reminders are both kinds, before the due date and after; its sign-in links are those asked for or
-    // sent by staff, and the portal's invitations.
+    // The Kind filter's reminders are both kinds, before the due date and after; its receipts are the receipts and the
+    // emails saying a bank payment started, whose receipt follows once it clears, or that the bank returned it; its
+    // sign-in links are those asked for or sent by staff, and the portal's invitations.
     kindsOffered: {
       invoice: "Invoices",
       reminders: "Reminders",
@@ -2891,6 +2986,8 @@ export const en = {
       portal_invite: "A portal invitation could not be delivered.",
       password_reset: "A password reset could not be delivered.",
       receipt: "A receipt could not be delivered.",
+      bank_started: "An email saying a bank payment started could not be delivered.",
+      bank_returned: "An email saying a bank payment was returned could not be delivered.",
     },
     failedKind: "An email could not be delivered.",
     failedMore: "The email to {address} on {day} failed, and BillCycle stopped trying.",
@@ -3264,11 +3361,16 @@ export const en = {
         not_sent: "could not send an invoice for {customer} as scheduled",
         reminded: "reminded {customer} to pay invoice {number}",
       },
-      // A payment, by its number and whom it came from, as they are now; one paid online is the customer's own doing.
+      // A payment, by its number and whom it came from, as they are now; one paid online, or a bank payment started,
+      // is the customer's own doing, and the provider's word that one cleared, or that the bank returned it, the
+      // provider's.
       payments: {
         recorded: "recorded payment {number} from {customer}",
         refunded: "refunded payment {number} to {customer}",
         paid_online: "made payment {number} online for {customer}",
+        bank_started: "started bank payment {number} for {customer}",
+        cleared: "said bank payment {number} from {customer} cleared",
+        returned: "said bank payment {number} from {customer} was returned",
         disputed: "said payment {number} from {customer} was disputed",
       },
       // A product is named as it is now, and called a product where its name alone could read as something else:

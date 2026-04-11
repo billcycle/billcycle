@@ -42,8 +42,9 @@ const CollectedDays = 30
 const FarOverdueDays = 30
 
 // Listed is how many invoices far overdue home lists, the longest overdue
-// first, and how many payments disputed, the latest first; how many more
-// there are is said under them.
+// first, how many payments disputed, the latest first, and how many bank
+// payments clearing, the earliest started first; how many more there are is
+// said under them.
 const Listed = 5
 
 // DisputedDays is how many days after the day a dispute arrived, where the
@@ -80,11 +81,12 @@ type Invoices interface {
 	NotSent(ctx context.Context) ([]invoices.NotSent, error)
 }
 
-// Payments are the money that came in, and the payments disputed since a
-// moment (payments.Service).
+// Payments are the money that came in, the payments disputed since a moment,
+// and the bank payments clearing (payments.Service).
 type Payments interface {
 	Received(ctx context.Context, from, to string) ([]payments.Received, error)
 	Disputed(ctx context.Context, since time.Time) ([]payments.Disputed, error)
+	Clearing(ctx context.Context) ([]payments.Clearing, error)
 }
 
 // Online is who takes payments online (provider.Switch): its name, "stripe"
@@ -205,15 +207,20 @@ type Other struct {
 // Attention is what needs somebody, as far as the invoices and the payments
 // say: the invoices more than FarOverdueDays days past their due dates, the
 // longest overdue first, Listed of them and how many more; the scheduled
-// sends that could not be made; and the payments disputed over the last
+// sends that could not be made; the payments disputed over the last
 // DisputedDays days, the latest dispute first, Listed of them and how many
-// more.
+// more; and the bank payments clearing, the earliest started first, Listed of
+// them and how many more. Nothing is to be done about a payment clearing but
+// wait for its bank, which may return it: it is listed, as the drawing lists
+// it, so that nobody asks the customer for money already on its way.
 type Attention struct {
 	Overdue      []FarOverdue
 	MoreOverdue  int
 	NotSent      []invoices.NotSent
 	Disputed     []payments.Disputed
 	MoreDisputed int
+	Clearing     []payments.Clearing
+	MoreClearing int
 }
 
 // FarOverdue is an invoice far overdue: how many days past its due date it
@@ -250,9 +257,12 @@ func (s *Service) Home(ctx context.Context) (Home, error) {
 			Mail: !s.mail.Held(), From: v.From().Address, Tested: tested,
 			Team: signsIn,
 		},
-		Today:     s.invoices.Today(),
-		Figures:   Figures{Others: []Other{}},
-		Attention: Attention{Overdue: []FarOverdue{}, NotSent: []invoices.NotSent{}, Disputed: []payments.Disputed{}},
+		Today:   s.invoices.Today(),
+		Figures: Figures{Others: []Other{}},
+		Attention: Attention{
+			Overdue: []FarOverdue{}, NotSent: []invoices.NotSent{}, Disputed: []payments.Disputed{},
+			Clearing: []payments.Clearing{},
+		},
 	}
 	billed, err := s.invoices.AnySent(ctx)
 	if err != nil {
@@ -297,11 +307,12 @@ func (s *Service) billed(ctx context.Context, h Home) (Home, error) {
 	if err != nil {
 		return Home{}, err
 	}
-	if len(disputed) > Listed {
-		h.Attention.MoreDisputed = len(disputed) - Listed
-		disputed = disputed[:Listed]
+	h.Attention.Disputed, h.Attention.MoreDisputed = listed(disputed)
+	clearing, err := s.payments.Clearing(ctx)
+	if err != nil {
+		return Home{}, err
 	}
-	h.Attention.Disputed = disputed
+	h.Attention.Clearing, h.Attention.MoreClearing = listed(clearing)
 
 	others := map[string]*Other{}
 	other := func(currency string) *Other {
@@ -371,10 +382,7 @@ func (s *Service) billed(ctx context.Context, h Home) (Home, error) {
 	}
 	slices.SortFunc(h.Figures.Others, func(a, b Other) int { return cmp.Compare(a.Currency, b.Currency) })
 
-	if len(far) > Listed {
-		h.Attention.MoreOverdue = len(far) - Listed
-		far = far[:Listed]
-	}
+	far, h.Attention.MoreOverdue = listed(far)
 	ids := make([]uint64, 0, len(far))
 	for _, f := range far {
 		ids = append(ids, f.ID)
@@ -399,6 +407,15 @@ func zone(name string) *time.Location {
 		return time.UTC
 	}
 	return loc
+}
+
+// listed is the first Listed of all, which the page lists, and how many more
+// there are, which it counts.
+func listed[T any](all []T) ([]T, int) {
+	if len(all) > Listed {
+		return all[:Listed], len(all) - Listed
+	}
+	return all, 0
 }
 
 // add counts one more invoice or payment of total into sum.

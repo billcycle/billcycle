@@ -51,8 +51,10 @@ type authenticationRequest struct {
 }
 
 // simulationRequest is what is done to a payment at the stand-in: Kind
-// "refund" gives back Amount, or all that is left when it is 0, and Kind
-// "dispute" has the card holder's bank dispute all of it.
+// "refund" gives back Amount, or all that is left when it is 0; Kind
+// "dispute" has the card holder's bank dispute all of it; and Kinds "clear"
+// and "return" have the bank of a bank payment still clearing confirm it, or
+// send it back, which ignore Amount.
 type simulationRequest struct {
 	Kind   string `json:"kind"`
 	Amount int64  `json:"amount"`

@@ -19,12 +19,13 @@ import { calendarDay, daysApart, fromToday, wallTime } from "@/utils/dates";
 //
 // A draft is due nothing until it is sent, so its due day is a dash; its balance is its total, as the drawing has it.
 // An invoice sent owes what payments have left of it, and a balance of nothing is muted, as the drawing's paid rows
-// are. An overdue invoice says under its due day how late it is, and on a customer's own list one still to fall due
-// says how soon, as the drawing's customer page has it; a void one owes nothing, so its balance is a dash. Each is
-// badged with where it stands, one due that payments have paid some of as Part paid: a draft scheduled to be sent as
-// scheduled, with when it goes under the badge, and one that could not be sent as scheduled says so. A row opens
-// the invoice: a sent one on its own page, and a draft in the editor, for a role that may write one. The number is the
-// link to it, for the keyboard.
+// are. An overdue invoice says under its due day how late it is; one a bank payment is clearing towards says so there
+// in blue, keeping its status and its whole balance until the bank confirms it; and on a customer's own list one still
+// to fall due says how soon, as the drawing's customer page has it; a void one owes nothing, so its balance is a dash.
+// Each is badged with where it stands, one due that payments have paid some of as Part paid: a draft scheduled to be
+// sent as scheduled, with when it goes under the badge, and one that could not be sent as scheduled says so. A row
+// opens the invoice: a sent one on its own page, and a draft in the editor, for a role that may write one. The number
+// is the link to it, for the keyboard.
 //
 // The list of every invoice (choosing) has the drawing's boxes for choosing several, by their IDs (chosen), with one in
 // the head that chooses every one listed, or none once all are; it shows that some are when some are. A box is the box's
@@ -142,6 +143,9 @@ function chooseAll(): void {
             <span class="bc-num">{{ inv.status === "draft" ? t("invoices.nothing") : calendarDay(inv.due_on) }}</span>
             <span v-if="late(inv)" class="bc-cell-sub text-danger">{{
               t("invoices.daysLate", { n: late(inv) }, late(inv))
+            }}</span>
+            <span v-else-if="inv.clearing > 0" class="bc-cell-sub text-primary">{{
+              t("invoices.paymentClearing")
             }}</span>
             <span v-else-if="soon(inv)" class="bc-cell-sub">{{ soon(inv) }}</span>
           </td>

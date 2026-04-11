@@ -360,6 +360,25 @@ describe("Emails", () => {
     expect(kindsAsked()).toEqual([]);
   });
 
+  it("names the emails saying a bank payment started or was returned as such, and lists them with the receipts", async () => {
+    serve(
+      page([
+        email(10, { template: "bank_returned", subject: "Your bank payment was returned" }),
+        email(9, { template: "bank_started", subject: "Payment received: pending until your bank clears it" }),
+        email(8, { template: "receipt", subject: "Receipt for your payment" }),
+      ]),
+    );
+    const w = await open();
+    expect(rows(w).map((r) => r[2])).toEqual([
+      "Bank payment returned · Dec 2, 9:12 AM",
+      "Bank payment started · Dec 2, 9:12 AM",
+      "Receipt · Dec 2, 9:12 AM",
+    ]);
+    await w.get('select[aria-label="Kind"]').setValue("receipts");
+    await flushPromises();
+    expect(kindsAsked()).toEqual(["receipt", "bank_started", "bank_returned"]);
+  });
+
   it("names a portal invitation as one, and lists it with the sign-in links", async () => {
     serve(
       page([

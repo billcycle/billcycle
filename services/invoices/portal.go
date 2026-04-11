@@ -81,10 +81,12 @@ func received(ctx context.Context, tx *gorm.DB, id uint64) ([]PaidBy, error) {
 }
 
 // came is whether p's money came in: one still waiting for its money, or
-// that never had it, paid nothing yet.
-func came(p models.Payment) bool {
-	return p.Status != models.PaymentPending && p.Status != models.PaymentFailed
-}
+// that never had it, paid nothing yet (uncollected).
+func came(p models.Payment) bool { return !slices.Contains(uncollected, p.Status) }
+
+// uncollected are the states of a payment whose money has not come in: a bank
+// payment still clearing, and one the bank returned.
+var uncollected = []string{models.PaymentPending, models.PaymentFailed}
 
 // PaidInvoice is a paid invoice as the portal's Invoices page lists it: the
 // invoice, and the payments that paid it, the first first.

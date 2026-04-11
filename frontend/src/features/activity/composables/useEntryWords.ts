@@ -67,6 +67,9 @@ const TONES: Record<string, string> = {
   "invoices.not_sent": "danger",
   "payments.recorded": "ok",
   "payments.paid_online": "ok",
+  "payments.bank_started": "accent",
+  "payments.cleared": "ok",
+  "payments.returned": "danger",
   "payments.refunded": "warn",
   "payments.disputed": "danger",
   "portal.invited": "accent",
@@ -357,10 +360,14 @@ export function useEntryWords() {
           parts.push(t("activity.detail.sent", { to: text(d.email) }));
         }
         break;
-      // What a payment came to and how it came, by its card for one paid online, and the invoices it paid; and what a
+      // What a payment came to and how it came, by its card or its bank for one paid online, and the invoices it paid, a
+      // bank payment started or cleared towards, or one the bank returned was for, with the bank's reason; and what a
       // disputed one came to, and the card it was paid with.
       case "payments.recorded":
       case "payments.paid_online":
+      case "payments.bank_started":
+      case "payments.cleared":
+      case "payments.returned":
       case "payments.disputed": {
         if (whole(d.amount) && /^[A-Z]{3}$/.test(text(d.currency))) {
           parts.push(
@@ -370,6 +377,7 @@ export function useEntryWords() {
                 method: text(d.method),
                 reference: text(d.reference),
                 card: text(d.card),
+                bank: text(d.bank),
                 last4: text(d.last4),
               }),
             }),
@@ -380,6 +388,9 @@ export function useEntryWords() {
           .filter(Boolean);
         if (paid.length > 0) {
           parts.push(t("activity.detail.towards", { invoices: and(paid) }));
+        }
+        if (e.action === "payments.returned" && text(d.reason)) {
+          parts.push(t("activity.detail.why", { why: text(d.reason) }));
         }
         break;
       }

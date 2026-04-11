@@ -31,6 +31,7 @@ export const listedDraft: Listed = {
   currency: "USD",
   total: 103869,
   balance: 0,
+  clearing: 0,
   updated_at: "2026-12-07T16:00:00Z",
   schedule: null,
 };
@@ -47,6 +48,7 @@ export const listedSent: Listed = {
   currency: "USD",
   total: 62000,
   balance: 62000,
+  clearing: 0,
   updated_at: "2026-11-30T15:00:00Z",
   schedule: null,
 };
@@ -64,6 +66,7 @@ export const listedOverdue: Listed = {
   currency: "USD",
   total: 50000,
   balance: 50000,
+  clearing: 0,
   updated_at: "2026-10-20T15:00:00Z",
   schedule: null,
 };
@@ -80,6 +83,7 @@ export const listedVoid: Listed = {
   currency: "USD",
   total: 45000,
   balance: 0,
+  clearing: 0,
   updated_at: "2026-12-02T15:00:00Z",
   schedule: null,
 };

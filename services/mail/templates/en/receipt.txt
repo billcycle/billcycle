@@ -3,18 +3,21 @@
 
 {{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}
 
-Your payment for {{if .Params.several}}invoices{{else}}invoice{{end}} {{range $i, $n := .Params.numbers}}{{if $i}}, {{end}}{{$n}}{{end}} has been received.
+Your {{if index .Params "cleared"}}bank {{end}}payment for {{if .Params.several}}invoices{{else}}invoice{{end}} {{range $i, $n := .Params.numbers}}{{if $i}}, {{end}}{{$n}}{{end}} {{if index .Params "cleared"}}has cleared{{else}}has been received{{end}}.
 
 {{.Params.amount}}
 
 Receipt: {{.Params.receipt}}
-Paid: {{.Params.paid}}
+Paid: {{.Params.paid}}{{with index .Params "cleared"}}, cleared {{.}}{{end}}
 Method: {{.Params.method}}
 {{if .Params.several}}Invoices{{else}}Invoice{{end}}: {{.Params.invoice}}
 Left to pay: {{.Params.left}}
 
 View receipt:
 {{.Params.link}}
+{{- if index .Params "cleared"}}
+
+Bank payments carry no fee.{{end}}
 
 Thank you,
 {{or .Business.Name "BillCycle"}}{{end}}

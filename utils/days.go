@@ -51,6 +51,24 @@ func FullDay(day string) string { return dayAs("January 2, 2006", day) }
 // and without its year: "Nov 14".
 func MonthDay(day string) string { return dayAs("Jan 2", day) }
 
+// BusinessDaysAfter is the day n business days after day, both kept as
+// 2026-12-07: a business day is a Monday to a Friday, holidays included, as
+// the days a bank payment takes to clear are counted when the pages say when
+// it should ("about four business days"). What is not a day is left as it is.
+func BusinessDaysAfter(day string, n int) string {
+	d, err := time.Parse(time.DateOnly, day)
+	if err != nil {
+		return day
+	}
+	for n > 0 {
+		d = d.AddDate(0, 0, 1)
+		if w := d.Weekday(); w != time.Saturday && w != time.Sunday {
+			n--
+		}
+	}
+	return d.Format(time.DateOnly)
+}
+
 // dayAs is a day kept as 2026-12-22 written in layout. What is not a day is
 // left as it is.
 func dayAs(layout, day string) string {

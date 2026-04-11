@@ -21,12 +21,12 @@ import (
 )
 
 // ToPayInvoice is what can be paid online of inv alone, as the page its
-// emailed link opens offers it: ToPay, with inv the one open invoice while it
-// is owed anything, and none of its customer's others, which the link shows
-// nothing of.
+// emailed link opens offers it: ToPay, with inv the one open invoice while
+// anything can be paid of it, and none of its customer's others, which the
+// link shows nothing of.
 func (s *Service) ToPayInvoice(inv models.Invoice) *ToPay {
 	out := s.offer(inv.Currency)
-	if inv.Status == models.InvoiceDue && inv.Balance() > 0 {
+	if inv.Payable() > 0 {
 		out.add(inv)
 	}
 	return out

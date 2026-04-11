@@ -74,3 +74,30 @@ func TestLongDay(t *testing.T) {
 		})
 	}
 }
+
+// A bank payment's clearing day is counted in Mondays to Fridays, a holiday
+// counted as any other weekday.
+func TestBusinessDaysAfter(t *testing.T) {
+	tests := []struct {
+		name string
+		day  string
+		n    int
+		want string
+	}{
+		{"from a Friday", "2026-12-04", 4, "2026-12-10"},
+		{"from a Monday", "2026-12-07", 4, "2026-12-11"},
+		{"from a Thursday, over a weekend", "2026-12-10", 4, "2026-12-16"},
+		{"from a Saturday", "2026-12-12", 1, "2026-12-14"},
+		{"from a Sunday", "2026-12-13", 4, "2026-12-17"},
+		{"over the new year's holiday", "2026-12-31", 2, "2027-01-04"},
+		{"none", "2026-12-07", 0, "2026-12-07"},
+		{"not a day", "soon", 4, "soon"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := utils.BusinessDaysAfter(tt.day, tt.n); got != tt.want {
+				t.Errorf("BusinessDaysAfter(%q, %d) = %q, want %q", tt.day, tt.n, got, tt.want)
+			}
+		})
+	}
+}
