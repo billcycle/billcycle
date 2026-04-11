@@ -10,8 +10,9 @@ import { money } from "@/utils/money";
 
 // The invoices a customer has to pay, as the overview and the invoices page list them, the drawing's one table: each
 // invoice's number, what it is for (left out on a phone), when it is due and how long that is from today (in red once it
-// has passed), and what is left to pay of it. Each row opens the invoice; its number is the link to it, for the keyboard.
-// A list that a search has left empty says so (empty).
+// has passed), and what is left to pay of it. One a bank payment is clearing towards says so under its due day while
+// it is not late, in blue, as admin's list does, keeping its whole balance until the bank answers. Each row opens the
+// invoice; its number is the link to it, for the keyboard. A list that a search has left empty says so (empty).
 //
 // An invoice that can be paid online (payable) has Pay at the end of its row, which opens the Pay page with only that
 // invoice ticked; on a phone the column is left out, as the drawing has it, and the invoice's own page has Pay.
@@ -60,7 +61,10 @@ function open(inv: OpenInvoice, event: MouseEvent): void {
           <td class="d-none d-md-table-cell">{{ inv.title }}</td>
           <td>
             <span class="bc-num">{{ calendarDay(inv.due_on) }}</span>
-            <span class="bc-cell-sub" :class="{ 'text-danger': inv.due_on < today }">
+            <span v-if="inv.clearing > 0 && inv.due_on >= today" class="bc-cell-sub text-primary">
+              {{ t("portal.clearing") }}
+            </span>
+            <span v-else class="bc-cell-sub" :class="{ 'text-danger': inv.due_on < today }">
               {{ fromToday(inv.due_on, today) }}
             </span>
           </td>

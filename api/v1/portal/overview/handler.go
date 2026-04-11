@@ -38,7 +38,8 @@ type owedResponse struct {
 
 // openResponse is an open invoice as the overview lists it under To pay:
 // Total is what it came to, and Balance what is left to pay of it once
-// payments have paid some.
+// payments have paid some. Clearing is what of Balance bank payments still
+// clearing bring, which the invoice still owes until the bank answers.
 type openResponse struct {
 	Number   string `json:"number"`
 	Title    string `json:"title"`
@@ -47,6 +48,7 @@ type openResponse struct {
 	Currency string `json:"currency"`
 	Total    int64  `json:"total"`
 	Balance  int64  `json:"balance"`
+	Clearing int64  `json:"clearing"`
 }
 
 // stepResponse is the balance at the end of a day it moved.
@@ -95,7 +97,7 @@ func newOverviewResponse(a *invoices.Account) overviewResponse {
 	for _, inv := range a.Open {
 		out.Open = append(out.Open, openResponse{
 			Number: *inv.Number, Title: inv.Title, IssuedOn: inv.IssuedOn, DueOn: inv.DueOn, Currency: inv.Currency,
-			Total: inv.Total, Balance: inv.Balance(),
+			Total: inv.Total, Balance: inv.Balance(), Clearing: inv.AmountClearing,
 		})
 	}
 	for _, s := range a.History.Steps {

@@ -124,6 +124,22 @@ func TestPayingFromABankAccountInThePortal(t *testing.T) {
 		expect(t, a.do(request{method: http.MethodPost, path: devPayments + number + "/events", cookie: sam,
 			body: map[string]any{"kind": kind}}), http.StatusNoContent, "")
 	}
+	// clearing is what of the invoice the overview and its page say is
+	// clearing.
+	clearing := func(number string) (listed, shown int64) {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: "/api/v1/portal/overview", cookie: kestrel})
+		expect(t, rec, http.StatusOK, "")
+		listed = -1
+		for _, o := range decode[overviewBody](t, rec).Open {
+			if o.Number == number {
+				listed = o.Clearing
+			}
+		}
+		rec = a.do(request{method: http.MethodGet, path: "/api/v1/portal/invoices/" + number, cookie: kestrel})
+		expect(t, rec, http.StatusOK, "")
+		return listed, decode[portalInvoiceBody](t, rec).Clearing
+	}
 
 	tried := byBank("000123456789")
 	if tried.Status != models.TryProcessing || tried.Number != payNumber("0001") {
@@ -139,6 +155,9 @@ func TestPayingFromABankAccountInThePortal(t *testing.T) {
 		len(paid.Invoices) != 1 || paid.Invoices[0].Balance != sent.Balance || len(paid.ReceiptTo) != 0 {
 		t.Fatalf("while it clears: %s", rec.Body)
 	}
+	if listed, shown := clearing(sent.Number); listed != sent.Balance || shown != sent.Balance {
+		t.Fatalf("the invoice clearing is listed with %d clearing and shown with %d, want %d", listed, shown, sent.Balance)
+	}
 
 	answer(tried.Number, devpay.SimulateClear)
 	rec = page(tried.Number)
@@ -146,6 +165,10 @@ func TestPayingFromABankAccountInThePortal(t *testing.T) {
 	if paid := decode[paidBody](t, rec); paid.Status != models.PaymentSucceeded || paid.ClearsOn != "" ||
 		paid.Invoices[0].Balance != 0 || !reflect.DeepEqual(paid.ReceiptTo, []string{"billing@kestrel.example"}) {
 		t.Fatalf("once cleared: %s", rec.Body)
+	}
+	// Paid, it is no longer open, and its page says nothing is clearing.
+	if listed, shown := clearing(sent.Number); listed != -1 || shown != 0 {
+		t.Fatalf("once cleared, the invoice is listed with %d clearing and shown with %d", listed, shown)
 	}
 
 	// byBank pays the invoice sent last.

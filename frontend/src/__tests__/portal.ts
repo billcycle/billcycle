@@ -33,6 +33,7 @@ export const owing: PortalOverview = {
       currency: "USD",
       total: 233730,
       balance: 233730,
+      clearing: 0,
     },
     {
       number: "INV-2026-0435",
@@ -42,6 +43,7 @@ export const owing: PortalOverview = {
       currency: "USD",
       total: 195750,
       balance: 195750,
+      clearing: 0,
     },
   ],
   next_due: "2026-12-18",
@@ -74,6 +76,7 @@ export const late: PortalOverview = {
       currency: "USD",
       total: 17000,
       balance: 17000,
+      clearing: 0,
     },
     {
       number: "INV-2026-0371",
@@ -83,6 +86,7 @@ export const late: PortalOverview = {
       currency: "USD",
       total: 17000,
       balance: 17000,
+      clearing: 0,
     },
   ],
   next_due: "",

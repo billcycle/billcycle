@@ -47,9 +47,11 @@ type sheetBody struct {
 	Currency string `json:"currency"`
 	Total    int64  `json:"total"`
 	// AmountPaid is what payments have paid of Total, Balance what is left
-	// to pay, and PaidOn the day it was paid in full.
+	// to pay, Clearing what of it bank payments still clearing bring, and
+	// PaidOn the day it was paid in full.
 	AmountPaid int64  `json:"amount_paid"`
 	Balance    int64  `json:"balance"`
+	Clearing   int64  `json:"clearing"`
 	PaidOn     string `json:"paid_on"`
 	TermsDays  int    `json:"terms_days"`
 	Lines      []struct {

@@ -7,7 +7,8 @@ import type { CardFee, PayChoice, PayMethod, Tried } from "@/features/portal-pay
 
 // Opened is an invoice as its link shows it (openedResponse): what the sheet prints, as it was sent, and where it
 // stands on today, the business's day. Its lines name no product. amount_paid is what payments have paid of the total
-// and balance what is left to pay, nothing on a paid or void invoice; paid_on is the day it was paid in full, where the
+// and balance what is left to pay, nothing on a paid or void invoice; clearing is what of the balance bank payments
+// still clearing bring, which is owed until the bank answers; paid_on is the day it was paid in full, where the
 // business is, "" until it is.
 export interface Opened {
   number: string;
@@ -27,6 +28,7 @@ export interface Opened {
   total: number;
   amount_paid: number;
   balance: number;
+  clearing: number;
   paid_on: string;
   sent_as: SentAs;
 }
@@ -74,9 +76,11 @@ export interface Linked extends Opened {
 }
 
 // LinkTried is what came of paying by a link (triedResponse): as the portal's Pay page is told, with where the receipt
-// of the payment it became was emailed, none until it has one.
+// of the payment it became was emailed, none until it has one, and the day a bank payment should clear by, as
+// YYYY-MM-DD, "" for any other.
 export interface LinkTried extends Tried {
   receipt_to: string[];
+  clears_on: string;
 }
 
 const linkPath = (token: string): string => `/links/${encodeURIComponent(token)}`;

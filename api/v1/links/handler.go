@@ -150,8 +150,9 @@ func (r payRequest) choice(p *invsvc.Payer, from string) paysvc.OnlineChoice {
 // the payment's reference, which the page asks after it with again; its
 // status, "succeeded" once paid or "processing" while the provider is still
 // working on it; the number of the payment it became, "" until it has one;
-// and where that payment's receipt was emailed, for the page to say, none
-// until then.
+// where that payment's receipt was emailed, for the page to say, none until
+// then; and, for a payment from a bank account that is clearing, the day it
+// should clear by, "" for any other.
 //
 // A card the bank declined is a 402 payment_failed instead, whose details
 // carry the bank's code (code); and a payment the bank wants approved a 402
@@ -162,12 +163,14 @@ type triedResponse struct {
 	Status    string   `json:"status"`
 	Number    string   `json:"number"`
 	ReceiptTo []string `json:"receipt_to"`
+	ClearsOn  string   `json:"clears_on"`
 }
 
 func newTriedResponse(o *paysvc.Outcome) triedResponse {
 	out := triedResponse{Reference: o.Try.Reference, Status: o.Try.Status, ReceiptTo: []string{}}
 	if o.Payment != nil {
 		out.Number = o.Payment.Payment.Number
+		out.ClearsOn = paysvc.ClearsOn(o.Payment.Payment)
 		// A receipt sent again, to an address it went to before, names it
 		// once.
 		for _, e := range o.Payment.Emails {

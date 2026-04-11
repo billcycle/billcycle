@@ -192,9 +192,11 @@ func NewPaying(p *models.SentPaying) *Paying {
 // and where it stands on Today, the business's day: due, overdue, paid or
 // void. The amounts are in minor units of Currency: AmountPaid is what
 // payments have paid of Total, and Balance what is left to pay, nothing on a
-// paid or void invoice; PaidOn is the day it was paid in full, where the
-// business is, "" until it is. Its lines name no product, which is the
-// business's own word for what it sells.
+// paid or void invoice; Clearing is what of Balance bank payments still
+// clearing bring, which the invoice still owes until the bank answers; PaidOn
+// is the day it was paid in full, where the business is, "" until it is. Its
+// lines name no product, which is the business's own word for what it
+// sells.
 type Invoice struct {
 	Number     string `json:"number"`
 	Status     string `json:"status"`
@@ -213,6 +215,7 @@ type Invoice struct {
 	Total      int64  `json:"total"`
 	AmountPaid int64  `json:"amount_paid"`
 	Balance    int64  `json:"balance"`
+	Clearing   int64  `json:"clearing"`
 	PaidOn     string `json:"paid_on"`
 	SentAs     SentAs `json:"sent_as"`
 }
@@ -225,7 +228,7 @@ func NewInvoice(o *invsvc.Opened, today string) Invoice {
 		Number: *inv.Number, Status: inv.Standing(today), Today: today, Title: inv.Title, IssuedOn: inv.IssuedOn,
 		TermsDays: inv.TermsDays, DueOn: inv.DueOn, Currency: inv.Currency, Note: inv.Note, TermsText: inv.TermsText,
 		Lines: Lines(o.Lines, nil), Taxes: Taxes(o.Taxes), Subtotal: inv.Subtotal, TaxTotal: inv.TaxTotal,
-		Total: inv.Total, AmountPaid: inv.AmountPaid, Balance: inv.Balance(), PaidOn: inv.PaidOn,
-		SentAs: NewSentAs(inv.SentAs),
+		Total: inv.Total, AmountPaid: inv.AmountPaid, Balance: inv.Balance(), Clearing: inv.AmountClearing,
+		PaidOn: inv.PaidOn, SentAs: NewSentAs(inv.SentAs),
 	}
 }

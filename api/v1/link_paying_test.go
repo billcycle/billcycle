@@ -22,8 +22,10 @@ import (
 	"time"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/payments/devpay"
 	"github.com/billcycle/billcycle/testsupport"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // linkBody is an invoice as its link opens it, with the payments towards it
@@ -59,6 +61,7 @@ type linkBody struct {
 type linkTriedBody struct {
 	triedBody
 	ReceiptTo []string `json:"receipt_to"`
+	ClearsOn  string   `json:"clears_on"`
 }
 
 // opened is the invoice the link token opens.
@@ -136,6 +139,47 @@ func TestPayingAnInvoiceByItsLink(t *testing.T) {
 	// Paid, it is owed nothing more.
 	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/links/" + token + "/payments",
 		body: payingByLink(sent.Balance, cardPays)}), http.StatusUnprocessableEntity, "validation_failed")
+}
+
+// Whoever has an invoice's link pays it from a bank account: the payment is
+// made at once, with no fee, and clears days later, so the page is told the
+// day it should clear by, and no receipt; the invoice still owes all of it
+// until then, which it says is clearing, and nothing is left to pay online.
+// Once the bank clears it, the invoice is paid, by the bank account.
+func TestPayingByBankByALink(t *testing.T) {
+	a := standIn(t)
+	sam := billing(t, a)
+	a.intake()
+	sent := sentDraft(t, a, sam)
+	expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/payments", cookie: sam,
+		body: map[string]any{"card_fee": true, "card_fee_percent": 3}}), http.StatusOK, "")
+	token := tokenOf(t, a.emailed()[0])
+
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/links/" + token + "/payments",
+		body: map[string]any{
+			"amount": sent.Balance, "method": models.MethodBankAccount,
+			"token": devpay.BankToken("110000000", "000123456789"),
+		}})
+	expect(t, rec, http.StatusCreated, "")
+	tried := decode[linkTriedBody](t, rec)
+	today := time.Now().UTC().Format(time.DateOnly)
+	if tried.Status != models.TryProcessing || tried.Number != payNumber("0001") || len(tried.ReceiptTo) != 0 ||
+		tried.ClearsOn != utils.BusinessDaysAfter(today, payments.BankDays) {
+		t.Fatalf("paid: %s", rec.Body)
+	}
+	got := a.opened(token)
+	if got.Status != "due" || got.Balance != sent.Balance || got.Clearing != sent.Balance || got.Pay != nil ||
+		len(got.Payments) != 0 {
+		t.Fatalf("while it clears: %+v", got)
+	}
+
+	expect(t, a.do(request{method: http.MethodPost, path: devPayments + tried.Number + "/events", cookie: sam,
+		body: map[string]any{"kind": devpay.SimulateClear}}), http.StatusNoContent, "")
+	got = a.opened(token)
+	if got.Status != "paid" || got.Balance != 0 || got.Clearing != 0 || got.Pay != nil || len(got.Payments) != 1 ||
+		got.Payments[0].Method != models.MethodBankAccount || got.Payments[0].Amount != sent.Balance {
+		t.Fatalf("once cleared: %+v", got)
+	}
 }
 
 // A payment by a link the bank wants approved is asked after by the link once

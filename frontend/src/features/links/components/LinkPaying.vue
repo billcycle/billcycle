@@ -111,10 +111,8 @@ onMounted(() => {
 const declinedSaid = computed(() =>
   declined(paying.declined.value, paying.method.value, props.pay.methods, feeOn.value),
 );
-// Pay can be pressed once there is something to pay, by card, with the card field ready to take it.
-const canPay = computed(
-  () => (element.value?.ready ?? false) && method.value === "card" && amount.value > 0 && !wrong.value,
-);
+// Pay can be pressed once there is something to pay, with the field of the way chosen ready to take it.
+const canPay = computed(() => (element.value?.ready ?? false) && amount.value > 0 && !wrong.value);
 function payNow(): void {
   if (!canPay.value || paying.busy.value) {
     return;

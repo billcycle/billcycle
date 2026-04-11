@@ -65,6 +65,28 @@ describe("the invoices to pay", () => {
     expect(rows().map((r) => r[3])).toEqual(["$1,337.30", "$1,957.50"]);
   });
 
+  it("says in blue under its due day that a bank payment is clearing towards an invoice, keeping its whole balance", async () => {
+    const [first, second] = owing.open;
+    await open({
+      invoices: [
+        { ...first!, clearing: 233730 },
+        { ...second!, clearing: 50000 },
+      ],
+      today: owing.today,
+    });
+    expect(rows()).toEqual([
+      ["INV-2026-0406", "Workstation replacements", "Dec 18 / Payment clearing", "$2,337.30"],
+      ["INV-2026-0435", "Patient portal integration, November", "Jan 2, 2027 / Payment clearing", "$1,957.50"],
+    ]);
+    expect(wrapper!.findAll(".bc-cell-sub").map((s) => s.classes().includes("text-primary"))).toEqual([true, true]);
+  });
+
+  it("says how late a late invoice is, though a bank payment is clearing towards it", async () => {
+    await open({ invoices: [{ ...late.open[0]!, clearing: 17000 }], today: late.today });
+    expect(wrapper!.get(".bc-cell-sub").classes()).toContain("text-danger");
+    expect(wrapper!.get(".bc-cell-sub").text()).not.toBe("Payment clearing");
+  });
+
   it("marks in red how long ago a late invoice was due", async () => {
     await open({ invoices: late.open, today: late.today });
     expect(rows().map((r) => r[2])).toEqual(["Nov 14 / 3 weeks ago", "Nov 20 / 2 weeks ago"]);

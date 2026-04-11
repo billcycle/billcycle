@@ -22,7 +22,7 @@ import {
 } from "@/features/links/api";
 import LinkPaying from "@/features/links/components/LinkPaying.vue";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
-import { daysApart, localDay, longDay } from "@/utils/dates";
+import { daysApart, localDay, longDay, weekdayAndDay } from "@/utils/dates";
 import { feeTerms } from "@/utils/fees";
 
 // What View invoice in an email opens, at /i/{token}, without signing in, as the drawing's: under the bar, the invoice
@@ -37,6 +37,11 @@ import { feeTerms } from "@/utils/fees";
 // on the page; and Download receipt, of what paid it, with Download invoice. Nothing is left to pay, so the box no
 // longer says the link is safe to forward to whoever pays; the bar's Sign in still leads to the account. A part of it
 // paid on the page thanks whoever paid over what is still owed (not drawn).
+//
+// A bank payment takes days to clear, and the invoice keeps where it stands and its whole balance until the bank
+// answers: the box says how much is clearing and that nothing more is due, or what is still due beside it, which is all
+// that Pay offers. Made on the page, the payment is said to be on its way, with the day it should clear by, in the
+// words of the portal's page after paying (not drawn).
 //
 // A link that has run out (links last 90 days) is the drawing's expired page instead: which invoice it opened and when
 // it stopped, and Email me a new link, which sends a fresh one to the address this one was sent to, masked; a link staff
@@ -206,6 +211,23 @@ const receiptTo = computed(() =>
     ? t("links.receiptTo", { to: payWords.toWhom(paid.value.receipt_to) })
     : "",
 );
+// A bank payment made on the page, which is clearing: on its way, and the day it should clear by.
+const bankStarted = computed(() =>
+  paid.value?.clears_on && opened.value?.status !== "paid"
+    ? t("links.bankStarted.rest", { day: weekdayAndDay(paid.value.clears_on) })
+    : "",
+);
+// What a bank payment is clearing of it, and what is still due beside it.
+const clearing = computed(() => {
+  const o = opened.value;
+  if (!o || o.clearing <= 0 || o.status === "paid") {
+    return "";
+  }
+  const rest = Math.max(o.balance - o.clearing, 0);
+  return rest > 0
+    ? t("portal.clearingPart", { amount: amount(o.clearing), rest: amount(rest) })
+    : t("portal.clearingAll", { amount: amount(o.clearing) });
+});
 // A part paid on the page, which still owes the rest.
 const partPaid = computed(() => {
   const p = opened.value?.payments.find((x) => x.number === paid.value?.number);
@@ -280,12 +302,22 @@ const renewing = useAction(async () => {
                     <i class="bi bi-check-circle-fill flex-none mt-1" aria-hidden="true"></i>
                     <div class="flex-grow-1 min-w-0">{{ partPaid }}</div>
                   </div>
+                  <div v-if="bankStarted" class="alert alert-info small d-flex gap-2 align-items-start" role="status">
+                    <i class="bi bi-hourglass-split flex-none mt-1" aria-hidden="true"></i>
+                    <div class="flex-grow-1 min-w-0">
+                      <b>{{ t("links.bankStarted.title") }}</b> {{ bankStarted }}
+                    </div>
+                  </div>
                   <div class="bc-label">{{ label }}</div>
                   <div class="bc-figure">{{ amount(opened.balance) }}</div>
                   <p class="small mt-1" :class="late ? 'text-danger fw-semibold' : 'text-body-secondary'">{{ line }}</p>
+                  <p v-if="clearing" class="small text-body-secondary d-flex gap-2">
+                    <i class="bi bi-hourglass-split text-primary flex-none" aria-hidden="true"></i>
+                    <span>{{ clearing }}</span>
+                  </p>
                   <div class="d-grid gap-2">
                     <button v-if="opened.pay" type="button" class="btn btn-primary" @click="paying = true">
-                      {{ t("links.pay", { amount: amount(opened.balance) }) }}
+                      {{ t("links.pay", { amount: amount(opened.pay.owed) }) }}
                     </button>
                     <a :href="linkPDF(token)" class="btn btn-outline-secondary d-inline-flex align-items-center gap-2">
                       <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i>{{ t("links.pdf") }}

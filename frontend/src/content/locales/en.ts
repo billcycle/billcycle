@@ -79,6 +79,12 @@ export const en = {
     paidReceipt: "Download receipt",
     // A part of it paid on the page, which still owes the rest: "Thank you. $500.00 is paid by Visa ••4242."
     partPaid: "Thank you. {amount} is paid by {card}.",
+    // A bank payment made on the page, which takes days to clear, the first sentence in bold: "Payment on its way. Your
+    // bank payment has started, and should clear by Thursday, December 10. …"
+    bankStarted: {
+      title: "Payment on its way.",
+      rest: "Your bank payment has started, and should clear by {day}. The receipt comes when it clears; if the bank turns it down, we email you.",
+    },
     // Pay, in the box that says what is owed, and under it the ways it can be paid, each saying what it costs while a
     // card costs more: "Card (+3% fee) or US bank account (no fee)."
     pay: "Pay {amount}",
@@ -394,6 +400,13 @@ export const en = {
     for: "For",
     due: "Due",
     amount: "Amount",
+    // Under the due day of an invoice a bank payment is clearing towards, while it is not late.
+    clearing: "Payment clearing",
+    // What the box of an invoice a bank payment is clearing towards says of it, on the invoice's page and the page its
+    // link opens: "A bank payment of $2,337.30 is clearing. Until the bank answers, nothing more is due.", or, with
+    // more still to pay, "A bank payment of $1,000.00 is clearing. The rest, $1,337.30, is still due."
+    clearingAll: "A bank payment of {amount} is clearing. Until the bank answers, nothing more is due.",
+    clearingPart: "A bank payment of {amount} is clearing. The rest, {rest}, is still due.",
     // A customer not sent an invoice yet, on the overview and the invoices page.
     noInvoices: "No invoices yet",
     noInvoicesBody: "They show here as {business} sends them, and arrive by email too.",
