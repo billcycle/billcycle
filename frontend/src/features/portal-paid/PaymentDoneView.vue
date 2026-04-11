@@ -12,7 +12,7 @@ import { usePageTitle } from "@/composables/usePageTitle";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import { getPaid } from "@/features/portal-paid/api";
 import { receiptPDF } from "@/features/portal-payments/api";
-import { longDayAndTime } from "@/utils/dates";
+import { longDayAndTime, weekdayAndDay } from "@/utils/dates";
 import { feeTerms } from "@/utils/fees";
 import { money } from "@/utils/money";
 
@@ -21,10 +21,14 @@ import { money } from "@/utils/money";
 // a line for each invoice it paid, the fee's line and the total, as the Pay page's summary said them before paying;
 // where the receipt went; and Download receipt and Back to your account.
 //
+// A bank payment only starts here, and the page says so as the drawing's bank state has it: on its way, from which
+// bank, with no fee, and when it should clear, in an alert; no receipt goes until it clears, so Back to your account is
+// all it offers. Once it has cleared, it is received as a card's is, from its bank.
+//
 // A part payment, which the drawing does not draw here, says it went towards the invoices rather than that they are
-// paid. A payment that went to no invoice has no receipt to send, and says nothing of one. The bank's state, a payment
-// on its way that clears in some days, and PayPal's come with them. A payment the customer did not make online is the
-// not-found page, at the address asked for, as one of anybody else's is.
+// paid. A payment that went to no invoice has no receipt to send, and says nothing of one. PayPal's state comes with
+// PayPal. A payment the customer did not make online is the not-found page, at the address asked for, as one of
+// anybody else's is, and so is a bank payment the bank returned, which paid nothing.
 const { t, locale } = useI18n();
 const words = usePaymentWords();
 const route = useRoute();
@@ -58,7 +62,10 @@ watch(
   },
   { immediate: true },
 );
-usePageTitle(() => (p.value ? t("paymentDone.title") : ""));
+const byBank = computed(() => p.value?.method === "bank_account");
+const clearing = computed(() => byBank.value && p.value?.status === "pending");
+const title = computed(() => (clearing.value ? t("paymentDone.onItsWay") : t("paymentDone.title")));
+usePageTitle(() => (p.value ? title.value : ""));
 
 const say = (minor: number) => money(minor, p.value?.currency ?? "USD", locale.value);
 const paidInFull = computed(() => !!p.value && p.value.invoices.every((i) => i.balance === 0));
@@ -67,23 +74,39 @@ const sub = computed(() => {
   return paidInFull.value ? t("paymentDone.paid", n) : t("paymentDone.part", n);
 });
 const feeOn = computed(() => !!p.value && (p.value.fee_percent > 0 || p.value.fee_fixed > 0));
-const feeLine = computed(() =>
-  p.value && feeOn.value
+const feeLine = computed(() => {
+  if (byBank.value) {
+    return t("paymentDone.bankLine");
+  }
+  return p.value && feeOn.value
     ? t("portalPay.feeLine", { fee: feeTerms(p.value.fee_percent, p.value.fee_fixed, p.value.currency, locale.value) })
-    : t("portalPay.methods.card"),
-);
+    : t("portalPay.methods.card");
+});
+// How it was paid, and when: from the bank account, or charged to the card.
+const how = computed(() => {
+  const x = p.value!;
+  const when = longDayAndTime(x.paid_at);
+  return byBank.value
+    ? t("paymentDone.from", { bank: words.bank(x.bank, x.last4), when })
+    : t("paymentDone.charged", { card: words.card(x.card, x.last4), when });
+});
 </script>
 
 <template>
   <BarePage>
     <div v-if="p" class="card bc-bare-card wide">
       <div class="card-body">
-        <EntryHead icon="check-lg" tone="success" :title="t('paymentDone.title')" :sub="sub" />
+        <EntryHead
+          v-if="clearing"
+          icon="hourglass-split"
+          tone="primary"
+          :title="title"
+          :sub="t('paymentDone.started')"
+        />
+        <EntryHead v-else icon="check-lg" tone="success" :title="title" :sub="sub" />
         <div class="text-center mb-3">
           <div class="bc-figure">{{ say(p.amount + p.fee) }}</div>
-          <p class="small text-body-secondary mt-1 mb-0">
-            {{ t("paymentDone.charged", { card: words.card(p.card, p.last4), when: longDayAndTime(p.paid_at) }) }}
-          </p>
+          <p class="small text-body-secondary mt-1 mb-0">{{ how }}</p>
         </div>
         <div v-for="inv in p.invoices" :key="inv.number" class="bc-row-line">
           <span class="text-body-secondary">
@@ -106,6 +129,16 @@ const feeLine = computed(() =>
             ><b>{{ say(p.amount + p.fee) }}</b></span
           >
         </div>
+        <div
+          v-if="clearing && p.clears_on"
+          class="alert alert-info small d-flex gap-2 align-items-start mt-3 mb-0"
+          role="note"
+        >
+          <i class="bi bi-info-circle-fill flex-none mt-1" aria-hidden="true"></i>
+          <div class="flex-grow-1 min-w-0">
+            {{ t("paymentDone.clears", { day: weekdayAndDay(p.clears_on) }, p.invoices.length) }}
+          </div>
+        </div>
         <p v-if="p.receipt_to.length" class="small text-body-secondary d-flex gap-2 mt-3 mb-0">
           <i class="bi bi-envelope-check flex-none mt-1" aria-hidden="true"></i>
           <span class="text-break">{{
@@ -114,7 +147,7 @@ const feeLine = computed(() =>
         </p>
         <div class="d-grid gap-2 mt-4">
           <a
-            v-if="p.invoices.length"
+            v-if="p.invoices.length && !clearing"
             :href="receiptPDF(p.number)"
             class="btn btn-primary d-inline-flex align-items-center justify-content-center gap-2"
           >
@@ -123,7 +156,7 @@ const feeLine = computed(() =>
           <RouterLink
             :to="{ name: 'portal-home' }"
             class="btn"
-            :class="p.invoices.length ? 'btn-outline-secondary' : 'btn-primary'"
+            :class="p.invoices.length && !clearing ? 'btn-outline-secondary' : 'btn-primary'"
             >{{ t("paymentDone.back") }}</RouterLink
           >
         </div>

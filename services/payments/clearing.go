@@ -452,7 +452,7 @@ func (s *Service) mailReturned(ctx context.Context, tx *gorm.DB, p models.Paymen
 			if err != nil {
 				return err
 			}
-			params["link"], params["paying"] = s.receipts.Links.URL(l), s.Paying() != nil
+			params["link"], params["paying"] = s.receipts.Links.URL(l), s.Paying(p.Currency) != nil
 		}
 		if err := s.receipts.Outbox.Queue(ctx, tx, mailer.Message{
 			Template: mailer.TemplateBankReturned, Language: c.Language, To: who, CustomerID: &c.ID, Params: params,

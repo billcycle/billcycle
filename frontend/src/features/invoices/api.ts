@@ -204,7 +204,8 @@ export interface Business {
 // the next invoice sent takes; the currency a draft is in until it has a customer;
 // the terms offered, and those a draft starts with before it has a customer; how tax is charged, and whether the
 // sheet shows each line's rate; the note on every invoice; who invoices are from; how an invoice sent now could be paid
-// online, null while it could not be; and the customers a draft can be to, those on the lists.
+// online, null while it could not be, in the currency every way pays in, and the one currency a bank account pays in,
+// which the editor leaves a bank account out for any other; and the customers a draft can be to, those on the lists.
 export interface Choices {
   today: string;
   time_zone: string;
@@ -217,6 +218,7 @@ export interface Choices {
   note: string;
   business: Business;
   paying: SentPaying | null;
+  bank_currency: string;
   customers: CustomerRef[];
 }
 

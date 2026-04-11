@@ -168,6 +168,19 @@ export function dayInFull(day: string): string {
   );
 }
 
+// weekdayAndDay is a day the server sends as a date alone, as a sentence says when something should happen: "Thursday,
+// December 10", with the year when it is not this year's: "Monday, January 4, 2027". Like longDay, it is read as it is
+// written.
+export function weekdayAndDay(day: string, now = new Date()): string {
+  const [year, month, date] = day.split("-").map(Number);
+  return new Intl.DateTimeFormat(locale(), {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    year: year === now.getFullYear() ? undefined : "numeric",
+  }).format(new Date(year!, month! - 1, date!));
+}
+
 // wallTime is a day and a time the server sends as they read where the business is ("2026-12-09T08:00"), as the drawing
 // writes a time to come: "Wed, Dec 9, 8:00 AM", with the year when it is not this year's: "Fri, Jan 8, 2027, 8:00 AM".
 // Like calendarDay, it is read as it is written rather than moved into the browser's zone: a send set for eight in the

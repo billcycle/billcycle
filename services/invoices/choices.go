@@ -45,8 +45,11 @@ type Choices struct {
 	// Business is who an invoice is from (Settings › General).
 	Business settings.General
 	// Paying is how an invoice sent now could be paid online, which its
-	// note on paying says; nil while it could not be.
-	Paying *models.SentPaying
+	// note on paying says, in the currency every way pays in; nil while it
+	// could not be. BankCurrency is the one a bank account pays in, which
+	// the editor leaves a bank account out for any other.
+	Paying       *models.SentPaying
+	BankCurrency string
 }
 
 // Choices says what the editor offers and the sheet prints.
@@ -55,7 +58,8 @@ func (s *Service) Choices() Choices {
 	return Choices{
 		Today: s.Today(), Currency: v.General.Currency, Terms: slices.Clone(settings.PaymentTermsDays),
 		TermsDays: v.Invoicing.PaymentTerms, TaxBy: v.Taxes.By, ShowRates: v.Taxes.ShowRates,
-		Note: v.Invoicing.InvoiceNote, Business: v.General, Paying: s.payingNow(),
+		Note: v.Invoicing.InvoiceNote, Business: v.General, Paying: s.payingNow(models.BankCurrency),
+		BankCurrency: models.BankCurrency,
 	}
 }
 

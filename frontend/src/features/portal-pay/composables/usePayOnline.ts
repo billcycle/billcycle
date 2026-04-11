@@ -2,7 +2,7 @@
 import { ref } from "vue";
 
 import { errorMessage, isRefusal } from "@/api/http";
-import { answerForBank, type PayChoice, type Tried } from "@/features/portal-pay/api";
+import { answerForBank, type PayChoice, type PayMethod, type Tried } from "@/features/portal-pay/api";
 import { stripeFor } from "@/features/portal-pay/stripe";
 import { t } from "@/i18n";
 
@@ -48,6 +48,7 @@ export const MOST_APPROVALS = 3;
 //	            otherwise, and always under Stripe, whose Stripe.js opens the bank's own window here
 //	processing  the provider is still working on the payment, which the page says, as nothing more is needed
 //	problem     anything else that went wrong, in the server's words, or that Stripe.js could not be loaded
+//	method      the way the last payment tried was made, a card or a bank account, which what is said of it follows
 //
 // Each try starts by forgetting what came of the last.
 export function usePayOnline<T extends Tried>(hooks: PayOnlineHooks<T>, calls: PayCalls<T>) {
@@ -56,6 +57,7 @@ export function usePayOnline<T extends Tried>(hooks: PayOnlineHooks<T>, calls: P
   const waiting = ref<Waiting | null>(null);
   const processing = ref(false);
   const problem = ref("");
+  const method = ref<PayMethod>("card");
 
   const text = (v: unknown): string => (typeof v === "string" ? v : "");
 
@@ -102,7 +104,7 @@ export function usePayOnline<T extends Tried>(hooks: PayOnlineHooks<T>, calls: P
   async function bankWindow(key: string, secret: string): Promise<boolean> {
     const stripe = await stripeFor(key);
     if (!stripe) {
-      problem.value = t("stripeCard.unreachable");
+      problem.value = t("stripeField.unreachable.card");
       return false;
     }
     try {
@@ -144,16 +146,18 @@ export function usePayOnline<T extends Tried>(hooks: PayOnlineHooks<T>, calls: P
     }
   }
 
-  // pay pays what choose says is chosen, with the token the card field made of the card; choose answers null when the
-  // field could not make one, and has said why. Pay waits while the field checks the card, as it does while paying.
-  async function pay(choose: () => Promise<PayChoice | null>): Promise<void> {
+  // pay pays by way what choose says is chosen, with the token the field of that way made of the card or the account;
+  // choose answers null when the field could not make one, and has said why. Pay waits while the field checks what was
+  // typed, as it does while paying.
+  async function pay(way: PayMethod, choose: () => Promise<PayChoice | null>): Promise<void> {
     forget();
+    method.value = way;
     busy.value = true;
     let choice: PayChoice | null = null;
     try {
       choice = await choose();
     } catch {
-      problem.value = t("stripeCard.unchecked");
+      problem.value = t(`stripeField.unchecked.${way}`);
     }
     if (!choice) {
       busy.value = false;
@@ -188,5 +192,5 @@ export function usePayOnline<T extends Tried>(hooks: PayOnlineHooks<T>, calls: P
     });
   }
 
-  return { busy, declined, waiting, processing, problem, pay, returned, answer };
+  return { busy, declined, waiting, processing, problem, method, pay, returned, answer };
 }

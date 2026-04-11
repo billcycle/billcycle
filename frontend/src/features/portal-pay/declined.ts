@@ -3,6 +3,7 @@
 // opens alike.
 
 import { i18n } from "@/i18n";
+import type { PayMethod } from "@/features/portal-pay/api";
 import { NOT_APPROVED } from "@/features/portal-pay/composables/usePayOnline";
 
 // Declined is the declined alert's words: its title, said in bold, then what the bank said and what to try instead.
@@ -11,21 +12,39 @@ export interface Declined {
   rest: string;
 }
 
-// declined is what is said of a payment declined with code (usePayOnline's declined), null for none: the bank's words
-// for the code, or a declined card's for one these words do not know; then what to try instead, a bank account while one
-// is offered (bank), saying it costs nothing while a card costs a fee (feeOn), or else another card. A payment the
-// customer did not approve, or whose approval failed, is said as not approved; one closed unanswered is approved again,
-// and card details the provider could not use are typed again.
-export function declined(code: string, bank: boolean, feeOn: boolean): Declined | null {
+// declined is what is said of a payment by method declined with code (usePayOnline's declined), null for none, with
+// the ways offered (offered) and whether a card costs a fee (feeOn).
+//
+// A card's says the bank's words for the code, or a declined card's for one these words do not know; then what to try
+// instead, a bank account while one is offered, saying it costs nothing while a card costs a fee, or else another card.
+// A payment the customer did not approve, or whose approval failed, is said as not approved; one closed unanswered is
+// approved again, and card details the provider could not use are typed again.
+//
+// A bank account's says details the provider could not use as such, and anything else as a payment not made, as no
+// bank answers at once; then the account again, or another, or a card while one is offered.
+export function declined(code: string, method: PayMethod, offered: PayMethod[], feeOn: boolean): Declined | null {
   if (!code) {
     return null;
   }
   const { t, te } = i18n.global;
+  if (method === "bank_account") {
+    const card = offered.includes("card");
+    if (code === "card_details") {
+      return {
+        title: t("portalPay.declined.bankDetailsTitle"),
+        rest: `${t("portalPay.declined.said.card_details")} ${t(card ? "portalPay.declined.bankAgainOrCard" : "portalPay.declined.bankAgain")}`,
+      };
+    }
+    return {
+      title: t("portalPay.declined.bankTitle"),
+      rest: `${t("portalPay.declined.said.card_declined")} ${t(card ? "portalPay.declined.tryAccountOrCard" : "portalPay.declined.tryAccount")}`,
+    };
+  }
   const said = te(`portalPay.declined.said.${code}`)
     ? t(`portalPay.declined.said.${code}`)
     : t("portalPay.declined.said.card_declined");
   let title = t("portalPay.declined.title");
-  let next = bank
+  let next = offered.includes("bank_account")
     ? feeOn
       ? t("portalPay.declined.tryBankNoFee")
       : t("portalPay.declined.tryBank")

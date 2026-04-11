@@ -79,6 +79,12 @@ export const en = {
     paidReceipt: "Download receipt",
     // A part of it paid on the page, which still owes the rest: "Thank you. $500.00 is paid by Visa ••4242."
     partPaid: "Thank you. {amount} is paid by {card}.",
+    // A bank payment made on the page, which takes days to clear, the first sentence in bold: "Payment on its way. Your
+    // bank payment has started, and should clear by Thursday, December 10. …"
+    bankStarted: {
+      title: "Payment on its way.",
+      rest: "Your bank payment has started, and should clear by {day}. The receipt comes when it clears; if the bank turns it down, we email you.",
+    },
     // Pay, in the box that says what is owed, and under it the ways it can be paid, each saying what it costs while a
     // card costs more: "Card (+3% fee) or US bank account (no fee)."
     pay: "Pay {amount}",
@@ -394,6 +400,13 @@ export const en = {
     for: "For",
     due: "Due",
     amount: "Amount",
+    // Under the due day of an invoice a bank payment is clearing towards, while it is not late.
+    clearing: "Payment clearing",
+    // What the box of an invoice a bank payment is clearing towards says of it, on the invoice's page and the page its
+    // link opens: "A bank payment of $2,337.30 is clearing. Until the bank answers, nothing more is due.", or, with
+    // more still to pay, "A bank payment of $1,000.00 is clearing. The rest, $1,337.30, is still due."
+    clearingAll: "A bank payment of {amount} is clearing. Until the bank answers, nothing more is due.",
+    clearingPart: "A bank payment of {amount} is clearing. The rest, {rest}, is still due.",
     // A customer not sent an invoice yet, on the overview and the invoices page.
     noInvoices: "No invoices yet",
     noInvoicesBody: "They show here as {business} sends them, and arrive by email too.",
@@ -484,13 +497,33 @@ export const en = {
     cvcWrong: "Your card's security code is incomplete.",
     zipWrong: "Your ZIP code is incomplete.",
   },
-  // Stripe's card field, under Stripe, round what Stripe draws itself.
-  stripeCard: {
-    opening: "Opening the card field…",
-    unreachable:
-      "The card field couldn't be loaded from Stripe. Check your connection, and that nothing in your browser blocks js.stripe.com, then try again.",
-    notReady: "The card field is still opening. Try again in a moment.",
-    unchecked: "Your card couldn't be checked. Try again.",
+  // The development stand-in's bank account field, which takes the numbers Stripe's has the customer sign in for.
+  devBankAccount: {
+    routing: "Routing number",
+    account: "Account number",
+    routingWrong: "Your routing number is incomplete or not right.",
+    accountWrong: "Your account number is incomplete or not right.",
+  },
+  // Stripe's fields, under Stripe, round what Stripe draws itself: each by the way it takes, a card or a US bank
+  // account.
+  stripeField: {
+    opening: {
+      card: "Opening the card field…",
+      bank_account: "Opening the bank account field…",
+    },
+    unreachable: {
+      card: "The card field couldn't be loaded from Stripe. Check your connection, and that nothing in your browser blocks js.stripe.com, then try again.",
+      bank_account:
+        "The bank account field couldn't be loaded from Stripe. Check your connection, and that nothing in your browser blocks js.stripe.com, then try again.",
+    },
+    notReady: {
+      card: "The card field is still opening. Try again in a moment.",
+      bank_account: "The bank account field is still opening. Try again in a moment.",
+    },
+    unchecked: {
+      card: "Your card couldn't be checked. Try again.",
+      bank_account: "Your bank account couldn't be checked. Try again.",
+    },
   },
   // Paying invoices online, from the portal.
   portalPay: {
@@ -520,6 +553,10 @@ export const en = {
     // "2.9% + $0.30"
     feeBoth: "{percent} + {fixed}",
     noFee: "No fee",
+    // Over the bank account's field: Stripe's has the customer sign in to their bank, and the development stand-in's
+    // takes the numbers.
+    bankSignIn: "Sign in to your bank through Stripe.",
+    bankTyped: "Type your routing and account numbers.",
     bankClears: "A bank payment takes about four business days to clear. The invoice shows it as clearing until then.",
     secure: "Card and bank details go straight to Stripe. {business} never sees them.",
     notSavedCard: "Paying doesn't save this card.",
@@ -566,6 +603,14 @@ export const en = {
       tryBankNoFee: "Try another card, or a bank account, which has no fee.",
       typeAgain: "Type them in again, or try another card.",
       approveAgain: "Pay again to approve it, or try another card.",
+      // A payment from a bank account that was not made, by the provider's answer: details it could not use, or
+      // anything else. Then what to try: the account again, or another, and a card where one is offered.
+      bankDetailsTitle: "Those bank details can't be used.",
+      bankTitle: "The payment from your bank account wasn't made.",
+      bankAgain: "Try your bank account again.",
+      bankAgainOrCard: "Try your bank account again, or pay by card.",
+      tryAccount: "Try another bank account.",
+      tryAccountOrCard: "Try another bank account, or pay by card.",
     },
   },
   // The customer's bank on a development server, whose payments the stand-in takes: the window a real bank opens over
@@ -617,6 +662,16 @@ export const en = {
     receiptTo: "Receipt {receipt} is on its way to {to}.",
     download: "Download receipt",
     back: "Back to your account",
+    // A bank payment, which only starts here, and clears in some days.
+    onItsWay: "Payment on its way",
+    started: "Your bank payment has started.",
+    // Under what was paid from a bank account: "From Bar Harbor Bank ••3412 · December 6, 2026, 10:21 AM".
+    from: "From {bank} · {when}",
+    // Its fee's line: "Bank payment … No fee".
+    bankLine: "Bank payment",
+    // While it clears, by the invoices it went to: "… This one should clear by Thursday, December 10. …"
+    clears:
+      "A bank payment takes about four business days. This one should clear by {day}. Until then your invoice shows it as clearing, and nothing more is due. The receipt comes when it clears; if the bank turns it down, we email you. | A bank payment takes about four business days. This one should clear by {day}. Until then your invoices show it as clearing, and nothing more is due. The receipt comes when it clears; if the bank turns it down, we email you.",
   },
   // One invoice as the customer sees it: what is owed and by when, the invoice as it was sent, and the others open.
   portalInvoice: {

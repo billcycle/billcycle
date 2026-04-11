@@ -157,10 +157,10 @@ type Options struct {
 	Paying Paying
 }
 
-// Paying is how an invoice can be paid online now (the payments' service):
-// nil while it cannot be.
+// Paying is how an invoice in currency can be paid online now (the payments'
+// service): nil while it cannot be.
 type Paying interface {
-	Paying() *models.SentPaying
+	Paying(currency string) *models.SentPaying
 }
 
 // Service keeps the invoices.

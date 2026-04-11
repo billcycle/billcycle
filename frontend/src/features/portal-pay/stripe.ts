@@ -32,14 +32,16 @@ export interface Appearance {
   rules: Record<string, Record<string, string>>;
 }
 
-// ElementsOptions open the card field without a payment made first (Stripe's deferred intent): the server makes the
-// payment with what the field makes of the card, so the field is told only what is to be paid, in minor units of a
-// lowercase currency, and which ways to pay it offers.
+// ElementsOptions open a field without a payment made first (Stripe's deferred intent): the server makes the payment
+// with what the field makes of the card or the account, so the field is told only what is to be paid, in minor units
+// of a lowercase currency, which ways to pay it offers, and, for a US bank account, how the account is checked, which
+// must be as the server makes the payment: by signing in to the bank, at once.
 export interface ElementsOptions {
   mode: "payment";
   amount: number;
   currency: string;
   allowedPaymentMethodTypes: string[];
+  paymentMethodOptions?: { us_bank_account: { verification_method: "instant" } };
   appearance: Appearance;
   locale: string;
 }

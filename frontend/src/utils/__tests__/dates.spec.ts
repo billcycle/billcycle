@@ -25,6 +25,7 @@ import {
   wallMailDate,
   wallTime,
   weekday,
+  weekdayAndDay,
 } from "@/utils/dates";
 import { safeNext } from "@/utils/links";
 
@@ -59,6 +60,12 @@ describe("times as the pages write them", () => {
     expect(monthName("2026-12-09")).toBe("December");
     expect(monthName("2026-01-01", "short")).toBe("Jan");
     expect(monthName("2026-05-31", "short")).toBe("May");
+  });
+
+  it("say the day something should happen by its weekday, with its year when it is not this year's", () => {
+    const now = new Date(2026, 11, 6, 10, 21);
+    expect(weekdayAndDay("2026-12-10", now)).toBe("Thursday, December 10");
+    expect(weekdayAndDay("2027-01-04", now)).toBe("Monday, January 4, 2027");
   });
 
   it("write a day the server sends as a date alone in full, as the home page dates itself", () => {

@@ -228,7 +228,7 @@ func (s *Service) send(ctx context.Context, id uint64, job sendJob) (*Sent, erro
 		now := s.now()
 		inv.Number, inv.Status, inv.SendTo = &n.Text, models.InvoiceDue, e.to
 		inv.SentAt, inv.SentBy, inv.UpdatedAt = &now, job.sentBy, now
-		inv.SentAs = s.sentAs(s.settings.Current(), c)
+		inv.SentAs = s.sentAs(s.settings.Current(), c, inv.Currency)
 		if err := tx.WithContext(ctx).Save(inv).Error; err != nil {
 			return fmt.Errorf("keep the invoice as sent: %w", err)
 		}
@@ -437,21 +437,22 @@ func (s *Service) emailParams(inv models.Invoice, c models.Customer, format, lin
 	return params
 }
 
-// sentAs is what an invoice to c says beside its lines when it is sent, as the
-// settings v stand, and how it can be paid online now.
-func (s *Service) sentAs(v settings.Values, c models.Customer) *models.SentAs {
+// sentAs is what an invoice to c in currency says beside its lines when it is
+// sent, as the settings v stand, and how it can be paid online now.
+func (s *Service) sentAs(v settings.Values, c models.Customer, currency string) *models.SentAs {
 	return &models.SentAs{
-		Business: v.General.Sent(), Customer: c.Sent(),
-		ShowRates: v.Taxes.ShowRates, FootNote: v.Invoicing.InvoiceNote, Language: c.Language, Paying: s.payingNow(),
+		Business: v.General.Sent(), Customer: c.Sent(), ShowRates: v.Taxes.ShowRates,
+		FootNote: v.Invoicing.InvoiceNote, Language: c.Language, Paying: s.payingNow(currency),
 	}
 }
 
-// payingNow is how an invoice can be paid online now, nil while it cannot be.
-func (s *Service) payingNow() *models.SentPaying {
+// payingNow is how an invoice in currency can be paid online now, nil while
+// it cannot be.
+func (s *Service) payingNow(currency string) *models.SentPaying {
 	if s.paying == nil {
 		return nil
 	}
-	return s.paying.Paying()
+	return s.paying.Paying(currency)
 }
 
 // payable is how inv can be paid online now, as its emails offer it, nil
@@ -468,7 +469,7 @@ func (s *Service) payable(inv models.Invoice) *models.SentPaying {
 	if owed <= 0 {
 		return nil
 	}
-	return s.payingNow()
+	return s.payingNow(inv.Currency)
 }
 
 // payingWays are the ways an email's button lets inv be paid online

@@ -225,6 +225,8 @@ describe("paying invoices", () => {
 
 // Harbor & Pine on a development server: the stand-in takes the payments, by cards alone.
 const onStandIn: ToPay = { ...harbor, provider: "dev", publishable_key: "", methods: ["card"] };
+// And taking bank accounts too.
+const byBankToo: ToPay = { ...onStandIn, methods: ["card", "bank_account"] };
 const PAY = "POST /portal/payments";
 const RETURNS = "POST /portal/payments/ref-harbor-0415/returns";
 const BANK = "POST /dev/authentications";
@@ -250,6 +252,12 @@ async function typeCard(w: VueWrapper, number = "4242 4242 4242 4242"): Promise<
   await w.get('input[autocomplete="cc-exp"]').setValue("12 / 30");
   await w.get('input[autocomplete="cc-csc"]').setValue("123");
   await w.get('input[autocomplete="postal-code"]').setValue("04101");
+}
+// typeAccount types a bank account into the stand-in's field: Stripe's test bank's, an account that clears.
+async function typeAccount(w: VueWrapper, routing = "110000000", account = "000123456789"): Promise<void> {
+  const [r, a] = w.findAll(".bc-payel input.form-control");
+  await r!.setValue(routing);
+  await a!.setValue(account);
 }
 async function payNow(w: VueWrapper): Promise<void> {
   await payButton(w).trigger("click");
@@ -318,7 +326,7 @@ describe("paying", () => {
     expect(payButton(w).attributes("disabled")).toBeUndefined();
     await w.findAll('input[type="checkbox"]')[1]!.setValue(false);
     expect(fake.elements.update).toHaveBeenLastCalledWith({ amount: 240742, currency: "usd" });
-    // The bank account's tab keeps the card typed, and Pay waits for a card.
+    // The bank account's tab keeps the card typed, and Pay waits for the bank account's own field to draw itself.
     await tab(w, "US bank account").get("input").setValue();
     expect(fake.elements.update).toHaveBeenLastCalledWith({ amount: 233730, currency: "usd" });
     expect(payButton(w).attributes("disabled")).toBeDefined();
@@ -422,6 +430,128 @@ describe("paying", () => {
     expect(declinedAlert(w)).toBe(
       "Those card details can't be used. Nothing was charged. Type them in again, or try another card.",
     );
+  });
+
+  it("pays from a bank account, with no fee, and opens the page after paying, where it is on its way", async () => {
+    const clearing = { reference: "ref-harbor-0415", status: "processing", number: "PAY-2026-0415" };
+    const w = await open(byBankToo, { [PAY]: () => json(clearing, 201) });
+    await tab(w, "US bank account").get("input").setValue();
+    expect(said(w.get(".bc-payel"))).toContain(
+      "Type your routing and account numbers. Routing number Account number A bank payment takes about four business " +
+        "days to clear. The invoice shows it as clearing until then.",
+    );
+    expect(said(payButton(w))).toBe("Pay $4,294.80");
+    await typeAccount(w);
+    await payNow(w);
+    expect(sent(fetchMock, PAY)).toEqual({
+      invoices: ["INV-2026-0406", "INV-2026-0435"],
+      amount: 429480,
+      method: "bank_account",
+      token: "ctok_dev_bank_110000000_000123456789",
+    });
+    expect(router.currentRoute.value.fullPath).toBe("/paid/PAY-2026-0415");
+  });
+
+  it("sends nothing until the bank account's numbers are typed right", async () => {
+    const w = await open(byBankToo);
+    await tab(w, "US bank account").get("input").setValue();
+    await payNow(w);
+    expect(w.findAll(".invalid-feedback").map((f) => f.text())).toEqual([
+      "Your routing number is incomplete or not right.",
+      "Your account number is incomplete or not right.",
+    ]);
+    // Nine digits that are no routing number, and an account number too short to be one.
+    await typeAccount(w, "110000001", "123");
+    await payNow(w);
+    expect(w.findAll(".invalid-feedback").length).toBe(2);
+    await typeAccount(w, "110000000", "0001");
+    await payNow(w);
+    expect(w.findAll(".invalid-feedback").length).toBe(0);
+    expect(asked(fetchMock)).toEqual(["GET /portal/pay", PAY]);
+  });
+
+  it.each([
+    [
+      "details the provider could not use",
+      refusal(422, "card_details", "Those card details can't be used. Type them in again."),
+      byBankToo,
+      "Those bank details can't be used. Nothing was charged. Try your bank account again, or pay by card.",
+    ],
+    [
+      "details the provider could not use, with no card offered",
+      refusal(422, "card_details", "Those card details can't be used. Type them in again."),
+      { ...byBankToo, methods: ["bank_account"] } as ToPay,
+      "Those bank details can't be used. Nothing was charged. Try your bank account again.",
+    ],
+    [
+      "a payment the bank turned down",
+      declinedWith("insufficient_funds"),
+      byBankToo,
+      "The payment from your bank account wasn't made. Nothing was charged. Try another bank account, or pay by card.",
+    ],
+    [
+      "a payment the bank turned down, with no card offered",
+      declinedWith(""),
+      { ...byBankToo, methods: ["bank_account"] } as ToPay,
+      "The payment from your bank account wasn't made. Nothing was charged. Try another bank account.",
+    ],
+  ])(
+    "says plainly of a bank account %s, and marks its numbers until they change",
+    async (_, answered, toPay, words) => {
+      const w = await open(toPay, { [PAY]: answered });
+      await tab(w, "US bank account").get("input").setValue();
+      await typeAccount(w);
+      await payNow(w);
+      expect(declinedAlert(w)).toBe(words);
+      const numbers = w.findAll(".bc-payel input.form-control");
+      expect(numbers.map((n) => n.classes().includes("is-invalid"))).toEqual([true, true]);
+      await numbers[1]!.setValue("000123456780");
+      expect(numbers.map((n) => n.classes().includes("is-invalid"))).toEqual([false, false]);
+    },
+  );
+
+  it("says what came of the way the payment was made, not of a tab chosen since", async () => {
+    const w = await open(byBankToo, { [PAY]: declinedWith("insufficient_funds") });
+    await tab(w, "US bank account").get("input").setValue();
+    await typeAccount(w);
+    await payNow(w);
+    await tab(w, "Card").get("input").setValue();
+    expect(declinedAlert(w)).toBe(
+      "The payment from your bank account wasn't made. Nothing was charged. Try another bank account, or pay by card.",
+    );
+  });
+
+  it("pays from a bank account under Stripe with the token Stripe's bank account field makes", async () => {
+    const fake = fakeStripe();
+    vi.mocked(stripeFor).mockResolvedValue(fake.stripe);
+    const clearing = { reference: "ref-harbor-0415", status: "processing", number: "PAY-2026-0415" };
+    const w = await open(harbor, { [PAY]: () => json(clearing, 201) });
+    expect(fake.stripe.elements).toHaveBeenCalledTimes(1);
+    fake.ready();
+    await tab(w, "US bank account").get("input").setValue();
+    await flushPromises();
+    expect(said(w.get(".bc-payel"))).toContain("Sign in to your bank through Stripe.");
+    expect(vi.mocked(fake.stripe.elements).mock.lastCall![0]).toMatchObject({
+      amount: 429480,
+      currency: "usd",
+      allowedPaymentMethodTypes: ["us_bank_account"],
+      paymentMethodOptions: { us_bank_account: { verification_method: "instant" } },
+    });
+    // Pay waits for the bank account's field, though the card's is ready.
+    expect(payButton(w).attributes("disabled")).toBeDefined();
+    fake.bank.ready();
+    await flushPromises();
+    await payNow(w);
+    expect(sent(fetchMock, PAY)).toEqual({
+      invoices: ["INV-2026-0406", "INV-2026-0435"],
+      amount: 429480,
+      method: "bank_account",
+      token: "ctok_1HarborBank",
+    });
+    expect(router.currentRoute.value.fullPath).toBe("/paid/PAY-2026-0415");
+    // The card's field is kept, and the bank account's opened once.
+    expect(fake.element.destroy).not.toHaveBeenCalled();
+    expect(fake.stripe.elements).toHaveBeenCalledTimes(2);
   });
 
   it("opens the bank's window for a payment the bank wants approved, and pays once it is approved", async () => {

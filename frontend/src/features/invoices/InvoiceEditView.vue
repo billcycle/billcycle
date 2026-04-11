@@ -148,6 +148,16 @@ const leftOut = computed(() => chosen.value?.reminders === false);
 const currency = computed(
   () => chosen.value?.currency || draft.value?.currency || choices.data.value?.currency || "USD",
 );
+// How the sheet says the draft can be paid online, as it would once sent in its currency: a bank account pays only in
+// the one currency bank payments are taken in, and with no way left, the sheet says how to pay by check.
+const paying = computed(() => {
+  const ch = choices.data.value;
+  if (!ch?.paying || currency.value === ch.bank_currency) {
+    return ch?.paying ?? null;
+  }
+  const methods = ch.paying.methods.filter((m) => m !== "bank_account");
+  return methods.length > 0 ? { ...ch.paying, methods } : null;
+});
 const dueFollows = computed(() => (form.issuedOn ? addDays(form.issuedOn, form.termsDays) : ""));
 const dueShown = computed(() => form.dueOn || dueFollows.value);
 const termsFollow = computed(() => words.termsWords(form.termsDays));
@@ -1148,7 +1158,7 @@ watch(
             :customer="chosen"
             :show-rates="choices.data.value.show_rates"
             :foot-note="choices.data.value.note"
-            :paying="choices.data.value.paying"
+            :paying="paying"
           />
           <p v-else class="text-body-secondary text-center my-5">{{ t("invoices.previewWaits") }}</p>
         </div>

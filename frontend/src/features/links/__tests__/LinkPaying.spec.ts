@@ -108,8 +108,29 @@ describe("paying an invoice from its link", () => {
     const w = box();
     await tab(w, "US bank account").get("input").setValue(true);
     expect(lines(w)).toEqual(["Invoice $2,337.30", "Bank account No fee", "You pay $2,337.30"]);
-    // A bank account is not taken online yet, so Pay waits.
-    expect(payButton(w).attributes("disabled")).toBeDefined();
+    expect(payButton(w).text()).toBe("Pay $2,337.30");
+  });
+
+  it("pays from a bank account, and tells the page the payment is clearing", async () => {
+    const clearing = {
+      reference: "ref-harbor-0406",
+      status: "processing",
+      number: "PAY-2026-0415",
+      receipt_to: [],
+      clears_on: "2026-12-10",
+    };
+    const w = box(offer, { [PAY]: () => json(clearing, 201) });
+    await tab(w, "US bank account").get("input").setValue(true);
+    const [routing, account] = w.findAll(".bc-payel input.form-control");
+    await routing!.setValue("110000000");
+    await account!.setValue("000123456789");
+    await payNow(w);
+    expect(sent(fetchMock, PAY)).toEqual({
+      amount: 233730,
+      method: "bank_account",
+      token: "ctok_dev_bank_110000000_000123456789",
+    });
+    expect(w.emitted("paid")).toEqual([[clearing]]);
   });
 
   it("says nothing of a fee while a card costs nothing more", () => {

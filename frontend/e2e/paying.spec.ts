@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 
-import { inbox } from "./mail";
+import { emailTitled, inbox } from "./mail";
 import { ADDRESS, ADMIN } from "./server";
 
-// Paying online through the real server, with the development stand-in's test cards, numbered as Stripe's are. A
-// customer signed in to the portal pays an invoice on Pay, with the card fee on top: a card the bank declines says so,
-// a card whose bank wants the payment approved opens the bank's window, and approved, the page after paying says what
-// was paid, and where its receipt went. Whoever has an invoice's emailed link pays it there, without signing in, and
-// keeps its receipt. Staff see the payment named by its card, and give it back to the card: part with the card fee
-// kept, then the rest with the fee, after which the invoice is due again. One server serves every
-// test in both browsers (e2e/global-setup.ts), so each test's customer has an address no other test uses; every test
-// sets the same 3% card fee, which no other spec reads.
+// Paying online through the real server, with the development stand-in's test cards and bank accounts, numbered as
+// Stripe's are. A customer signed in to the portal pays an invoice on Pay, with the card fee on top: a card the bank
+// declines says so, a card whose bank wants the payment approved opens the bank's window, and approved, the page after
+// paying says what was paid, and where its receipt went. Whoever has an invoice's emailed link pays it there, without
+// signing in, and keeps its receipt. Staff see the payment named by its card, and give it back to the card: part with
+// the card fee kept, then the rest with the fee, after which the invoice is due again. A payment from a bank account
+// is on its way until the bank answers, which the development server says when asked: cleared, the receipt comes and
+// the invoice is paid; returned, the invoice is due again, and the customer is told. One server serves every test in
+// both browsers (e2e/global-setup.ts), so each test's customer has an address no other test uses; every test sets the
+// same 3% card fee, which no other spec reads.
 
 // mine is an address no other test uses, in either browser, on a retry included, and a name to go with it.
 function mine(who: string): { email: string; name: string } {
@@ -112,6 +114,23 @@ async function card(page: Page, number: string): Promise<void> {
   await page.getByLabel("ZIP code").fill("04101");
 }
 
+// bankAccount types a bank account at Stripe's test bank into the stand-in's bank account field: 000123456789 clears,
+// and 000222222227 is returned for want of money.
+async function bankAccount(page: Page, account: string): Promise<void> {
+  await page.locator("label.bc-paytab", { hasText: "US bank account" }).click();
+  await expect(page.getByText("Type your routing and account numbers.")).toBeVisible();
+  await page.getByLabel("Routing number").fill("110000000");
+  await page.getByLabel("Account number").fill(account);
+}
+
+// bankAnswers has the stand-in's bank answer for the payment numbered number, as a bank would days later: "clear" or
+// "return".
+async function bankAnswers(number: string, kind: "clear" | "return"): Promise<void> {
+  const api = await staff();
+  expect((await api.post(`/api/v1/admin/dev/payments/${number}/events`, { data: { kind } })).status()).toBe(204);
+  await api.dispose();
+}
+
 // pays pays all the customer owes on Pay by the card numbered number, which asks nothing more, and answers the
 // payment's number from the page after paying.
 async function pays(page: Page, number: string): Promise<string> {
@@ -204,7 +223,7 @@ test("whoever has an invoice's emailed link pays it by card without signing in, 
 
   await page.goto(link![0]);
   await expect(page.getByText("Opened from your email link")).toBeVisible();
-  await expect(page.getByText("Card (+3% fee).")).toBeVisible();
+  await expect(page.getByText("Card (+3% fee) or US bank account (no fee).")).toBeVisible();
   await page.getByRole("button", { name: "Pay $2,337.30" }).click();
   await expect(page.getByText(`Paying ${number}`)).toBeVisible();
   await expect(page.getByText("Card processing fee, 3%")).toBeVisible();
@@ -218,6 +237,91 @@ test("whoever has an invoice's emailed link pays it by card without signing in, 
   const download = page.waitForEvent("download");
   await page.getByRole("link", { name: "Download receipt" }).click();
   expect((await download).suggestedFilename()).toMatch(/^RCT-\d{4}-\d{4} .+\.pdf$/);
+});
+
+test("a customer pays an invoice from a bank account on Pay, which is on its way until the bank clears it", async ({
+  page,
+}) => {
+  const harbor = mine("bank");
+  const invoice = await owing(harbor, "Network refresh", 95_000);
+  await signIn(page, harbor.email);
+
+  // A bank account has no fee, and says it takes days to clear.
+  await page.goto("/pay");
+  await expect(page.getByRole("heading", { name: "Pay invoices" })).toBeVisible();
+  await bankAccount(page, "000123456789");
+  await expect(page.getByText("Bank account", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Pay $950.00" }).click();
+
+  // The page after paying says the payment is on its way, from which bank, and when it should clear; no receipt yet.
+  await expect(page).toHaveURL(/\/paid\/PAY-\d{4}-\d{4}$/);
+  const number = page.url().split("/paid/")[1]!;
+  await expect(page.getByRole("heading", { name: "Payment on its way" })).toBeVisible();
+  await expect(page.getByText("Your bank payment has started.")).toBeVisible();
+  await expect(page.getByText(/^From TEST BANK ••6789 · /)).toBeVisible();
+  await expect(page.getByRole("note")).toContainText("A bank payment takes about four business days.");
+  await expect(page.getByRole("link", { name: "Download receipt" })).toHaveCount(0);
+  await emailTitled(harbor.email, "Payment received: pending until your bank clears it");
+
+  // Until the bank answers, the invoice keeps all it owes, says the payment is clearing, and offers nothing to pay.
+  await page.goto("/invoices");
+  await expect(page.getByRole("row").filter({ hasText: invoice })).toContainText("Payment clearing");
+  await page.goto(`/invoices/${invoice}`);
+  await expect(
+    page.getByText("A bank payment of $950.00 is clearing. Until the bank answers, nothing more is due."),
+  ).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Pay / })).toHaveCount(0);
+
+  // Cleared, the receipt comes, the invoice is paid, and the page after paying says the payment was received.
+  await bankAnswers(number, "clear");
+  await emailTitled(harbor.email, "Receipt for your payment");
+  await page.goto("/invoices");
+  await expect(page.getByText("All paid up: thank you.")).toBeVisible();
+  await page.goto(`/paid/${number}`);
+  await expect(page.getByRole("heading", { name: "Payment received" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Download receipt" })).toBeVisible();
+});
+
+test("whoever has an invoice's link pays it from a bank account, which the bank returns, and the invoice is due again", async ({
+  page,
+}) => {
+  const who = mine("returned");
+  const number = await owing(who, "Firewall renewal", 60_000);
+  const emails = () => inbox(who.email).filter((m) => m.subject === "New invoice: Firewall renewal");
+  await expect
+    .poll(() => emails().length, { message: `the invoice's email to ${who.email}`, timeout: 15_000 })
+    .toBeGreaterThan(0);
+  const link = new RegExp(`${ADDRESS.replaceAll(".", "\\.")}/i/[A-Za-z0-9_-]+`).exec(emails().at(-1)!.text);
+  expect(link, "the invoice's link in the email").not.toBeNull();
+
+  await page.goto(link![0]);
+  await page.getByRole("button", { name: "Pay $600.00" }).click();
+  await expect(page.getByText(`Paying ${number}`)).toBeVisible();
+  await bankAccount(page, "000222222227");
+  await page.getByRole("button", { name: "Pay $600.00" }).click();
+
+  // The page says the payment is on its way, and all of the invoice is clearing.
+  await expect(page.getByText("Payment on its way.")).toBeVisible();
+  await expect(
+    page.getByText("A bank payment of $600.00 is clearing. Until the bank answers, nothing more is due."),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Pay / })).toHaveCount(0);
+
+  // The bank returns it: the customer is told, and the invoice owes all of it again, to pay as before. Staff find the
+  // payment clearing by the customer's name, which no other test's customer has.
+  const api = await staff();
+  const { items } = (await (
+    await api.get(`/api/v1/admin/payments?show=pending&q=${encodeURIComponent(who.name)}`)
+  ).json()) as {
+    items: { number: string }[];
+  };
+  await api.dispose();
+  expect(items).toHaveLength(1);
+  await bankAnswers(items[0]!.number, "return");
+  await emailTitled(who.email, "Your bank payment was returned");
+  await page.reload();
+  await expect(page.getByText("is clearing")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Pay $600.00" })).toBeVisible();
 });
 
 test("staff give a card payment back to the card, part with the card fee kept, then the rest with the fee", async ({

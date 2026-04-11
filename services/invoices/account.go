@@ -51,7 +51,8 @@ type Account struct {
 	// invoices dated this year that are not void come to, paid or not, in
 	// the same order, for admin's page of the customer.
 	Late, Billed []Owed
-	// Open are the open invoices, the soonest due first.
+	// Open are the open invoices, the soonest due first, with what of each
+	// bank payments still clearing bring.
 	Open []models.Invoice
 	// NextDue is the soonest due day of the open invoices that is today or
 	// still to come, and OverdueSince the longest gone by; each is "" when
@@ -96,7 +97,8 @@ type Step struct {
 func (s *Service) Account(ctx context.Context, c models.Customer) (*Account, error) {
 	var invs []models.Invoice
 	if err := s.db.WithContext(ctx).
-		Select("id", "number", "title", "status", "issued_on", "due_on", "currency", "total", "amount_paid", "voided_at").
+		Select("id", "number", "title", "status", "issued_on", "due_on", "currency", "total", "amount_paid",
+			"amount_clearing", "voided_at").
 		Where("customer_id = ? AND status <> ?", c.ID, models.InvoiceDraft).
 		Order("due_on").Order("id").Find(&invs).Error; err != nil {
 		return nil, fmt.Errorf("find the customer's invoices: %w", err)

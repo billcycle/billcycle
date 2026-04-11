@@ -28,6 +28,7 @@ import (
 	"github.com/billcycle/billcycle/services/payments/devpay"
 	"github.com/billcycle/billcycle/services/payments/stripe"
 	"github.com/billcycle/billcycle/testsupport"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // triedBody is what came of paying online.
@@ -46,6 +47,8 @@ type paidBody struct {
 	Method     string    `json:"method"`
 	Card       string    `json:"card"`
 	Last4      string    `json:"last4"`
+	Bank       string    `json:"bank"`
+	ClearsOn   string    `json:"clears_on"`
 	Amount     int64     `json:"amount"`
 	Fee        int64     `json:"fee"`
 	FeePercent float64   `json:"fee_percent"`
@@ -88,6 +91,92 @@ func paying(invoice, number string) map[string]any {
 
 // payNumber is the n'th payment number of the year.
 func payNumber(n string) string { return "PAY-" + time.Now().UTC().Format("2006") + "-" + n }
+
+// A signed-in customer pays an invoice from a US bank account: the payment
+// starts at once, numbered, with no fee, and the page after paying says it
+// is on its way, from which bank, and the day it should clear about, naming
+// nobody its receipt went to, as none has gone yet. Once the bank confirms
+// it, the page says where the receipt went. Another the bank returns paid
+// nothing, and has no page.
+func TestPayingFromABankAccountInThePortal(t *testing.T) {
+	a := standIn(t)
+	sam := billing(t, a)
+	a.intake()
+	kestrel := a.kestrelSignedIn()
+	sent := sentDraft(t, a, sam)
+	expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/payments", cookie: sam,
+		body: map[string]any{"card_fee": true, "card_fee_percent": 3}}), http.StatusOK, "")
+	byBank := func(account string) triedBody {
+		t.Helper()
+		rec := a.do(request{method: http.MethodPost, path: "/api/v1/portal/payments", cookie: kestrel,
+			body: map[string]any{
+				"invoices": []string{sent.Number}, "amount": 0, "method": models.MethodBankAccount,
+				"token": devpay.BankToken("110000000", account),
+			}})
+		expect(t, rec, http.StatusCreated, "")
+		return decode[triedBody](t, rec)
+	}
+	page := func(number string) *httptest.ResponseRecorder {
+		return a.do(request{method: http.MethodGet, path: "/api/v1/portal/payments/" + number, cookie: kestrel})
+	}
+	answer := func(number, kind string) {
+		t.Helper()
+		expect(t, a.do(request{method: http.MethodPost, path: devPayments + number + "/events", cookie: sam,
+			body: map[string]any{"kind": kind}}), http.StatusNoContent, "")
+	}
+	// clearing is what of the invoice the overview and its page say is
+	// clearing.
+	clearing := func(number string) (listed, shown int64) {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: "/api/v1/portal/overview", cookie: kestrel})
+		expect(t, rec, http.StatusOK, "")
+		listed = -1
+		for _, o := range decode[overviewBody](t, rec).Open {
+			if o.Number == number {
+				listed = o.Clearing
+			}
+		}
+		rec = a.do(request{method: http.MethodGet, path: "/api/v1/portal/invoices/" + number, cookie: kestrel})
+		expect(t, rec, http.StatusOK, "")
+		return listed, decode[portalInvoiceBody](t, rec).Clearing
+	}
+
+	tried := byBank("000123456789")
+	if tried.Status != models.TryProcessing || tried.Number != payNumber("0001") {
+		t.Fatalf("paid: %+v", tried)
+	}
+	rec := page(tried.Number)
+	expect(t, rec, http.StatusOK, "")
+	paid := decode[paidBody](t, rec)
+	today := time.Now().UTC().Format(time.DateOnly)
+	if paid.Status != models.PaymentPending || paid.Method != models.MethodBankAccount || paid.Bank != "TEST BANK" ||
+		paid.Last4 != "6789" || paid.Card != "" || paid.Amount != sent.Balance || paid.Fee != 0 ||
+		paid.FeePercent != 0 || paid.ClearsOn != utils.BusinessDaysAfter(today, payments.BankDays) ||
+		len(paid.Invoices) != 1 || paid.Invoices[0].Balance != sent.Balance || len(paid.ReceiptTo) != 0 {
+		t.Fatalf("while it clears: %s", rec.Body)
+	}
+	if listed, shown := clearing(sent.Number); listed != sent.Balance || shown != sent.Balance {
+		t.Fatalf("the invoice clearing is listed with %d clearing and shown with %d, want %d", listed, shown, sent.Balance)
+	}
+
+	answer(tried.Number, devpay.SimulateClear)
+	rec = page(tried.Number)
+	expect(t, rec, http.StatusOK, "")
+	if paid := decode[paidBody](t, rec); paid.Status != models.PaymentSucceeded || paid.ClearsOn != "" ||
+		paid.Invoices[0].Balance != 0 || !reflect.DeepEqual(paid.ReceiptTo, []string{"billing@kestrel.example"}) {
+		t.Fatalf("once cleared: %s", rec.Body)
+	}
+	// Paid, it is no longer open, and its page says nothing is clearing.
+	if listed, shown := clearing(sent.Number); listed != -1 || shown != 0 {
+		t.Fatalf("once cleared, the invoice is listed with %d clearing and shown with %d", listed, shown)
+	}
+
+	// byBank pays the invoice sent last.
+	sent = sentDraft(t, a, sam)
+	returned := byBank("000222222227")
+	answer(returned.Number, devpay.SimulateReturn)
+	expect(t, page(returned.Number), http.StatusNotFound, "not_found")
+}
 
 // A signed-in customer pays an invoice online by card: the payment is made,
 // numbered, with the fee Settings › Payments sets on top, worked out by the
@@ -522,7 +611,9 @@ func TestAnInvoiceSaysHowItCanBePaidOnline(t *testing.T) {
 	}
 
 	set(map[string]any{"card_fee": true, "card_fee_percent": 3, "card_fee_fixed": 0})
-	want := payingBody{Site: "localhost:8080", Methods: []string{models.MethodCard}, FeePercent: 3}
+	want := payingBody{
+		Site: "localhost:8080", Methods: []string{models.MethodCard, models.MethodBankAccount}, FeePercent: 3,
+	}
 	if got := previewed(); got == nil || !reflect.DeepEqual(*got, want) {
 		t.Fatalf("the editor previews %+v, want %+v", got, want)
 	}

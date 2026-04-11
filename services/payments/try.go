@@ -48,12 +48,12 @@ type Choice struct {
 // What is chosen is checked as the Pay page checks it: open invoices of c's,
 // in one currency; all that they owe, or a part no less than Settings ›
 // Payments' least and no more than they owe, where it allows parts; and a
-// way to pay that it offers, and BillCycle takes. What they owe leaves out
-// what bank payments still clearing bring the invoices (models.Invoice.
-// Payable), and an invoice they bring all of is refused. The amount is shared
-// out among the invoices soonest due first, each up to what can be paid of
-// it, as the page's summary showed it. Nothing is written when anything is refused,
-// nor while no provider takes payments.
+// way to pay that it offers for their currency, a bank account only for US
+// dollars. What they owe leaves out what bank payments still clearing bring
+// the invoices (models.Invoice.Payable), and an invoice they bring all of is
+// refused. The amount is shared out among the invoices soonest due first,
+// each up to what can be paid of it, as the page's summary showed it. Nothing
+// is written when anything is refused, nor while no provider takes payments.
 func (s *Service) Start(ctx context.Context, c models.Customer, in Choice) (models.PaymentTry, error) {
 	try, _, err := s.start(ctx, c, in)
 	return try, err
@@ -69,7 +69,7 @@ func (s *Service) start(ctx context.Context, c models.Customer, in Choice) (mode
 	}
 	pay := s.settings.Current().Payments
 	method := strings.TrimSpace(in.Method)
-	if !offered(pay, method) {
+	if !offers(pay, method) {
 		return try, nil, invalid("method", "Choose a way to pay that is offered.")
 	}
 	asked, err := chosen(in.Invoices)
@@ -98,6 +98,9 @@ func (s *Service) start(ctx context.Context, c models.Customer, in Choice) (mode
 					*open[i].Number)
 			}
 			owed += open[i].Payable()
+		}
+		if !offered(pay, method, open[0].Currency) {
+			return invalid("method", "A bank account can pay only invoices in US dollars.")
 		}
 		amount, err := partOf(in.Amount, owed, int64(pay.PartPaymentLeast), pay.PartPayments, open[0].Currency)
 		if err != nil {

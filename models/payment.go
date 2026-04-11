@@ -51,6 +51,10 @@ const (
 	MethodBankAccount = "bank_account"
 )
 
+// BankCurrency is the one currency a bank account pays online: the provider
+// takes payments from US bank accounts in US dollars only.
+const BankCurrency = "USD"
+
 // MethodsByHand are the methods staff record, in the order they are offered.
 var MethodsByHand = []string{MethodCheck, MethodTransfer, MethodCash, MethodOther}
 

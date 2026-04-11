@@ -3,27 +3,34 @@
 import { onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
+import type { PayMethod } from "@/features/portal-pay/api";
 import {
   stripeFor,
   type Appearance,
+  type ElementsOptions,
   type PaymentElement,
   type Stripe,
   type StripeElements,
 } from "@/features/portal-pay/stripe";
 
-// The card field under Stripe: Stripe's Payment Element, which draws the card's number, expiry, security code, country
-// and postcode in frames of Stripe's, so that they go from the customer's browser to Stripe and never reach BillCycle.
-// It is opened without a payment made first (Stripe's deferred intent): the page pays with the confirmation token it
-// makes of the card (token()), which the server makes the payment with, so the field is told only what is to be paid,
-// which a bank's approval shows.
+// A way to pay under Stripe (method): Stripe's Payment Element, which draws a card's number, expiry, security code,
+// country and postcode, or has the customer sign in to their bank and choose a US bank account, in frames of Stripe's,
+// so that the details go from the customer's browser to Stripe and never reach BillCycle. It is opened without a
+// payment made first (Stripe's deferred intent): the page pays with the confirmation token it makes of the card or the
+// account (token()), which the server makes the payment with, so the field is told only what is to be paid, which a
+// bank's approval of a card payment shows.
 //
-// It offers cards alone: the ways to pay are the page's own tabs over it (PayElement), and the server takes nothing
-// else online yet. Apple Pay and Google Pay are left out, as they need the business's address registered with Stripe,
-// and Link, which is a way to pay of its own.
+// Each field offers its one way: the ways to pay are the page's own tabs over it (PayElement), each with a field of
+// its own, and the server makes a payment for the one way its token was made for. A bank account is taken only once
+// the customer has signed in to their bank through Stripe, as the server asks for it (verified at once): one checked by
+// small deposits would wait days for the customer to type their amounts in, which nothing in BillCycle asks them to
+// do, so Stripe leaves typing the account's numbers out. Apple Pay and Google Pay are left out, as they need the
+// business's address registered with Stripe, and Link, which is a way to pay of its own.
 //
 // It is drawn in the page's colours, read from the palette where it is, as Stripe's frames cannot read the page's
 // styles, and drawn again when the colour mode changes.
 const props = defineProps<{
+  method: PayMethod;
   publishableKey: string;
   // What is to be paid, in minor units of currency, the fee included.
   amount: number;
@@ -35,7 +42,7 @@ const { t, locale } = useI18n();
 // could not be loaded.
 const state = ref<"opening" | "open" | "unavailable">("opening");
 const ready = ref(false);
-// What went wrong making a token, other than what Stripe marks beside the card itself.
+// What went wrong making a token, other than what Stripe marks beside the card or the account itself.
 const said = ref("");
 const host = useTemplateRef<HTMLDivElement>("host");
 let stripe: Stripe | null = null;
@@ -131,17 +138,22 @@ async function open(): Promise<void> {
   }
   state.value = "open";
   stripe = loaded;
-  elements = loaded.elements({
+  const options: ElementsOptions = {
     mode: "payment",
     // Stripe wants something to be paid; until there is, Pay is off, and the field is told once there is.
     amount: Math.max(props.amount, 1),
     currency: props.currency.toLowerCase(),
-    allowedPaymentMethodTypes: ["card"],
+    allowedPaymentMethodTypes: [props.method === "card" ? "card" : "us_bank_account"],
     appearance: appearance(),
     locale: locale.value,
-  });
-  // Tabs, as the page's own over it are, which Stripe leaves out for a field offering one way: the card's form alone,
-  // under the page's Card tab, rather than in a box of its own headed Card again.
+  };
+  if (props.method === "bank_account") {
+    // As the server makes the payment, which Stripe checks against what the field was opened with.
+    options.paymentMethodOptions = { us_bank_account: { verification_method: "instant" } };
+  }
+  elements = loaded.elements(options);
+  // Tabs, as the page's own over it are, which Stripe leaves out for a field offering one way: the card's form or the
+  // bank's alone, under the page's tab for it, rather than in a box of its own headed with the way again.
   element = elements.create("payment", {
     layout: "tabs",
     wallets: { applePay: "never", googlePay: "never", link: "never" },
@@ -169,25 +181,25 @@ watch(
   },
 );
 
-// token is the confirmation token Stripe makes of the card as typed, which the page pays with; or null when there is
-// none to give, and why has been said: by Stripe, beside the card, for what is typed wrong, and under the field for
-// anything else.
+// token is the confirmation token Stripe makes of the card as typed, or of the account chosen, which the page pays
+// with; or null when there is none to give, and why has been said: by Stripe, in the field, for what is typed wrong or
+// left out, and under the field for anything else.
 async function token(): Promise<string | null> {
   said.value = "";
   if (!stripe || !elements || !ready.value) {
-    said.value = t("stripeCard.notReady");
+    said.value = t(`stripeField.notReady.${props.method}`);
     return null;
   }
   const submitted = await elements.submit();
   if (submitted.error) {
     if (submitted.error.type !== "validation_error") {
-      said.value = submitted.error.message || t("stripeCard.unchecked");
+      said.value = submitted.error.message || t(`stripeField.unchecked.${props.method}`);
     }
     return null;
   }
   const made = await stripe.createConfirmationToken({ elements });
   if (!made.confirmationToken) {
-    said.value = made.error?.message || t("stripeCard.unchecked");
+    said.value = made.error?.message || t(`stripeField.unchecked.${props.method}`);
     return null;
   }
   return made.confirmationToken.id;
@@ -209,7 +221,7 @@ defineExpose({ token, ready });
       class="d-flex align-items-center gap-2 small text-body-secondary py-2"
       role="status"
     >
-      <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>{{ t("stripeCard.opening") }}
+      <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>{{ t(`stripeField.opening.${method}`) }}
     </div>
     <div
       v-else-if="state === 'unavailable'"
@@ -217,7 +229,7 @@ defineExpose({ token, ready });
       role="alert"
     >
       <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
-      <div class="flex-grow-1 min-w-0">{{ t("stripeCard.unreachable") }}</div>
+      <div class="flex-grow-1 min-w-0">{{ t(`stripeField.unreachable.${method}`) }}</div>
       <button type="button" class="btn btn-sm btn-outline-danger flex-none" @click="open">
         {{ t("portal.tryAgain") }}
       </button>

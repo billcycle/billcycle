@@ -17,6 +17,7 @@ afterEach(() => {
   wrapper = null;
   fetchMock.mockReset();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 const PAID = "/portal/payments/PAY-2026-0415";
@@ -31,6 +32,8 @@ const harbor = (more: Partial<Paid> = {}): Paid => ({
   method: "card",
   card: "visa",
   last4: "4242",
+  bank: "",
+  clears_on: "",
   amount: 429480,
   fee: 12884,
   fee_percent: 3,
@@ -43,6 +46,26 @@ const harbor = (more: Partial<Paid> = {}): Paid => ({
   receipt_to: ["office@harborpine.example"],
   ...more,
 });
+
+// byBank is the drawing's payment from a bank account, started at the same time, with no fee, and clearing: its
+// invoices still owe all of it, it should clear on Thursday, December 10, and no receipt has gone.
+const byBank = (more: Partial<Paid> = {}): Paid =>
+  harbor({
+    status: "pending",
+    method: "bank_account",
+    card: "",
+    last4: "3412",
+    bank: "Bar Harbor Bank",
+    clears_on: "2026-12-10",
+    fee: 0,
+    fee_percent: 0,
+    invoices: [
+      { number: "INV-2026-0406", title: "Workstation replacements", amount: 233730, balance: 233730 },
+      { number: "INV-2026-0435", title: "Patient portal integration, November", amount: 195750, balance: 195750 },
+    ],
+    receipt_to: [],
+    ...more,
+  });
 
 async function open(answers: Answers, at = "/paid/PAY-2026-0415"): Promise<Router> {
   answer(fetchMock, answers);
@@ -121,6 +144,68 @@ describe("the page after paying", () => {
     expect(wrapper!.get(".bc-entry-icon + h1 + p").text()).toBe(sub);
     expect(lines().at(-2)).toEqual(fee);
     expect(wrapper!.get("p.d-flex").text()).toBe(receipt);
+  });
+
+  it("says a bank payment is on its way, from which bank, with no fee, and when it should clear", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 11, 6, 10, 22));
+    await open({ [`GET ${PAID}`]: byBank() });
+    expect(useTitleStore().own).toBe("Payment on its way");
+    expect(wrapper!.get("h1").text()).toBe("Payment on its way");
+    expect(wrapper!.get(".bc-entry-icon").classes()).toContain("bg-primary-subtle");
+    expect(wrapper!.find(".bc-entry-icon .bi-hourglass-split").exists()).toBe(true);
+    expect(wrapper!.get(".bc-entry-icon + h1 + p").text()).toBe("Your bank payment has started.");
+    expect(wrapper!.get(".bc-figure").text()).toBe("$4,294.80");
+    expect(wrapper!.get(".bc-figure + p").text()).toBe("From Bar Harbor Bank ••3412 · December 6, 2026, 10:21 AM");
+    expect(lines()).toEqual([
+      ["INV-2026-0406 · Workstation replacements", "$2,337.30"],
+      ["INV-2026-0435 · Patient portal integration, November", "$1,957.50"],
+      ["Bank payment", "No fee"],
+      ["Total", "$4,294.80"],
+    ]);
+    const alert = wrapper!.get(".alert-info");
+    expect(alert.attributes("role")).toBe("note");
+    expect(alert.text()).toBe(
+      "A bank payment takes about four business days. This one should clear by Thursday, December 10. Until then " +
+        "your invoices show it as clearing, and nothing more is due. The receipt comes when it clears; if the bank " +
+        "turns it down, we email you.",
+    );
+    // No receipt has gone, so there is none to name or download.
+    expect(wrapper!.find("p.d-flex").exists()).toBe(false);
+    expect(buttons()).toEqual([["Back to your account", "/", true]]);
+  });
+
+  it("says a bank payment towards one invoice shows on it as clearing", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 11, 6, 10, 22));
+    await open({
+      [`GET ${PAID}`]: byBank({
+        amount: 233730,
+        invoices: [{ number: "INV-2026-0406", title: "Workstation replacements", amount: 233730, balance: 233730 }],
+      }),
+    });
+    expect(wrapper!.get(".alert-info").text()).toContain("Until then your invoice shows it as clearing");
+  });
+
+  it("says a bank payment that cleared was received from its bank, and offers its receipt", async () => {
+    await open({
+      [`GET ${PAID}`]: byBank({
+        status: "succeeded",
+        clears_on: "",
+        invoices: [
+          { number: "INV-2026-0406", title: "Workstation replacements", amount: 233730, balance: 0 },
+          { number: "INV-2026-0435", title: "Patient portal integration, November", amount: 195750, balance: 0 },
+        ],
+        receipt_to: ["office@harborpine.example"],
+      }),
+    });
+    expect(wrapper!.get("h1").text()).toBe("Payment received");
+    expect(wrapper!.get(".bc-entry-icon + h1 + p").text()).toBe("Thank you. Your invoices are paid.");
+    expect(wrapper!.get(".bc-figure + p").text()).toBe("From Bar Harbor Bank ••3412 · December 6, 2026, 10:21 AM");
+    expect(lines().at(-2)).toEqual(["Bank payment", "No fee"]);
+    expect(wrapper!.find(".alert-info").exists()).toBe(false);
+    expect(wrapper!.get("p.d-flex").text()).toBe("Receipt RCT-2026-0415 is on its way to office@harborpine.example.");
+    expect(buttons().map(([text]) => text)).toEqual(["Download receipt", "Back to your account"]);
   });
 
   it("names a card of a brand it does not know as the provider gives it", async () => {

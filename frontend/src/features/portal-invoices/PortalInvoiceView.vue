@@ -30,6 +30,10 @@ import { cardFee, feeTerms } from "@/utils/fees";
 // payment, as the drawing has it, how it was paid and its receipt too, with Download receipt first, and by several,
 // each payment as part paid lists them, their receipts being on Payments.
 //
+// While a bank payment is clearing towards it, it keeps where it stands and its whole balance until the bank answers,
+// and the box says how much is clearing and that nothing more is due, or what is still due beside it, which is all
+// that Pay offers.
+//
 // Once it can be paid online, Pay, saying what is owed of it, opens the Pay page with only this invoice ticked. Owed and
 // not paid yet, the box says what it comes to by each way offered, while a card costs more; part paid, the least part
 // that may be paid, while parts may be. Paid by card, it says the card fee charged and what was charged in all, as the
@@ -108,9 +112,11 @@ const sub = computed(() => {
 // several.
 const single = computed(() => (paid.value && inv.value?.payments.length === 1 ? inv.value.payments[0]! : null));
 
-// Whether this invoice can be paid online now, which offers Pay, and what the ways to pay cost.
+// Whether this invoice can be paid online now, which offers Pay, and what the ways to pay cost; and what can be paid of
+// it, which leaves out what bank payments are clearing.
 const payable = computed(() => !!inv.value && inv.value.balance > 0 && account.payableInvoice(inv.value.number));
 const offer = computed(() => account.offer);
+const toPay = computed(() => (inv.value ? Math.max(inv.value.balance - inv.value.clearing, 0) : 0));
 
 // What paying what is owed comes to by each way offered, while a card costs more than a bank account: "By card, with
 // the 3% fee … $2,407.42", "By bank account, no fee … $2,337.30". With no fee, every way comes to what is owed, which
@@ -121,14 +127,14 @@ const ways = computed((): [string, string][] => {
   if (!payable.value || !o || !o.methods.includes("card")) {
     return [];
   }
-  const fee = cardFee(o.card_fee.percent, o.card_fee.fixed, i.balance);
+  const fee = cardFee(o.card_fee.percent, o.card_fee.fixed, toPay.value);
   if (fee === 0) {
     return [];
   }
   const terms = feeTerms(o.card_fee.percent, o.card_fee.fixed, i.currency, locale.value);
-  const out: [string, string][] = [[t("portalInvoice.byCard", { fee: terms }), amount(i.balance + fee, i.currency)]];
+  const out: [string, string][] = [[t("portalInvoice.byCard", { fee: terms }), amount(toPay.value + fee, i.currency)]];
   if (o.methods.includes("bank_account")) {
-    out.push([t("portalInvoice.byBank"), amount(i.balance, i.currency)]);
+    out.push([t("portalInvoice.byBank"), amount(toPay.value, i.currency)]);
   }
   return out;
 });
@@ -165,7 +171,18 @@ const facts = computed((): [string, string][] => {
   ]);
 });
 
-// The line under the box, part paid: the least part that may be paid, while parts may be paid online.
+// The lines under the box: what a bank payment is clearing, and what is still due beside it; and, part paid, the least
+// part that may be paid, while parts may be paid online.
+const clearing = computed(() => {
+  const i = inv.value;
+  if (!i || i.clearing <= 0 || paid.value) {
+    return "";
+  }
+  const clearing = amount(i.clearing, i.currency);
+  return toPay.value > 0
+    ? t("portal.clearingPart", { amount: clearing, rest: amount(toPay.value, i.currency) })
+    : t("portal.clearingAll", { amount: clearing });
+});
 const least = computed(() =>
   part.value && payable.value && offer.value && offer.value.least > 0
     ? t("portalInvoice.partLeast", { amount: amount(offer.value.least, inv.value!.currency) })
@@ -272,7 +289,7 @@ const amount = (minor: number, currency: string): string => words.amount(minor, 
                   v-if="payable"
                   :to="{ name: 'portal-pay', query: { invoice: inv.number } }"
                   class="btn btn-primary"
-                  >{{ t("portalInvoice.pay", { amount: amount(inv.balance, inv.currency) }) }}</RouterLink
+                  >{{ t("portalInvoice.pay", { amount: amount(toPay, inv.currency) }) }}</RouterLink
                 >
                 <a
                   v-if="single"
@@ -290,9 +307,12 @@ const amount = (minor: number, currency: string): string => words.amount(minor, 
               </div>
             </div>
           </div>
-          <template v-if="least">
+          <template v-if="clearing || least">
             <hr class="my-3" />
-            <p class="small text-body-secondary mb-0">
+            <p v-if="clearing" class="small text-body-secondary mb-0">
+              <i class="bi bi-hourglass-split text-primary me-1" aria-hidden="true"></i>{{ clearing }}
+            </p>
+            <p v-if="least" class="small text-body-secondary mb-0" :class="{ 'mt-1': clearing }">
               <i class="bi bi-info-circle me-1" aria-hidden="true"></i>{{ least }}
             </p>
           </template>

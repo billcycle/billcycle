@@ -138,6 +138,7 @@ export const choices: Choices = {
     date_format: "month_day_year",
   },
   paying: null,
+  bank_currency: "USD",
   customers: [harborRef, kestrelRef],
 };
 
@@ -383,6 +384,7 @@ export function openedInvoice(more: Partial<Opened> = {}): Opened {
     total: s.total,
     amount_paid: s.amount_paid,
     balance: s.balance,
+    clearing: 0,
     paid_on: s.paid_on,
     sent_as: s.sent_as,
     ...more,

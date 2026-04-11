@@ -27,12 +27,13 @@ import { currencySymbol, money, parseMoney } from "@/utils/money";
 // A part payment goes to the invoice due first, as the server shares it, so the summary's lines are the shares it
 // will make. The fee is worked out as the server works it out (utils/fees.ts).
 //
-// The saved card and PayPal rows wait for saved methods and PayPal, so the ways to pay are the card field's own two,
-// drawn as Stripe's Payment Element draws them (PayElement): Stripe's own card field under Stripe, told the total, and
+// The saved card and PayPal rows wait for saved methods and PayPal, so the ways to pay are a card and a US bank account,
+// drawn as Stripe's Payment Element draws them (PayElement): Stripe's own fields under Stripe, told the total, and
 // BillCycle's under the development stand-in.
 //
-// Pay pays what the summary says (usePayOnline), and the page after paying follows. A card the bank declines is said
-// plainly inside How you pay, with the number marked, as the drawing's declined state has it. A payment the bank wants
+// Pay pays what the summary says (usePayOnline), and the page after paying follows: a bank payment's says it is on its
+// way, as it takes days to clear. A card the bank declines is said plainly inside How you pay, with the number marked,
+// as the drawing's declined state has it, and so are bank details the provider could not use. A payment the bank wants
 // approved opens the bank's window over the page (Stripe's, or under the stand-in DevBankWindow), and is asked after
 // once it is answered; a bank whose approval is a page of its own sends the customer back here with ?paying= and the
 // payment's reference, which is asked after as the page opens.
@@ -86,7 +87,7 @@ const bankOpen = ref(false);
 watch(paying.waiting, (w) => (bankOpen.value = !!w));
 watch(paying.declined, (code) => {
   if (code && code !== NOT_APPROVED) {
-    element.value?.refuse();
+    element.value?.refuse(paying.method.value);
   }
 });
 onMounted(async () => {
@@ -147,14 +148,13 @@ const total = computed(() => amount.value + fee.value);
 const bankSaves = computed(
   () => method.value === "card" && fee.value > 0 && !!pay.value?.methods.includes("bank_account"),
 );
-// Pay can be pressed once there is something to pay, by card, with the card field ready to take it; never by staff
+// Pay can be pressed once there is something to pay, with the field of the way chosen ready to take it; never by staff
 // viewing as the customer.
 const canPay = computed(
   () =>
     !!pay.value &&
     !viewing.value &&
     (element.value?.ready ?? false) &&
-    method.value === "card" &&
     ticked.value.length > 0 &&
     amount.value > 0 &&
     !partWrong.value,
@@ -165,14 +165,14 @@ function payNow(): void {
   }
   const invoices = ticked.value.map((i) => i.number);
   const [paid, how] = [amount.value, method.value];
-  void paying.pay(async () => {
+  void paying.pay(how, async () => {
     const token = await element.value?.token();
     return token ? { invoices, amount: paid, method: how, token } : null;
   });
 }
 // The declined alert, its first sentence in bold: what the bank said, and what to try instead.
 const declinedSaid = computed(() =>
-  declined(paying.declined.value, !!pay.value?.methods.includes("bank_account"), feeOn.value),
+  declined(paying.declined.value, paying.method.value, pay.value?.methods ?? [], feeOn.value),
 );
 const sub = computed(() => {
   const p = pay.value;

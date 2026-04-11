@@ -19,6 +19,7 @@ afterEach(() => {
   wrapper = null;
   fetchMock.mockReset();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 const LINK = "/links/4-Hq2Lk7";
@@ -278,6 +279,78 @@ describe("an invoice opened from its email", () => {
     );
     expect(box().get(".bc-figure").text()).toBe("$538.69");
     expect(box().get(".d-grid > .btn-primary").text()).toBe("Pay $538.69");
+  });
+
+  it("says what a bank payment is clearing of it, and that nothing more is due, offering no Pay", async () => {
+    await open({ [`GET ${LINK}`]: linked({ clearing: 103869 }) });
+    expect(box().get(".bc-label").text()).toBe("Amount due");
+    expect(box().get(".bc-figure").text()).toBe("$1,038.69");
+    expect(box().get("p.d-flex").text()).toBe(
+      "A bank payment of $1,038.69 is clearing. Until the bank answers, nothing more is due.",
+    );
+    expect(box().get("p.d-flex i").classes()).toContain("bi-hourglass-split");
+    expect(
+      box()
+        .findAll(".d-grid > .btn")
+        .map((b) => b.text()),
+    ).toEqual(["Download PDF"]);
+    expect(box().find(".alert").exists()).toBe(false);
+  });
+
+  it("offers Pay for what a bank payment clearing leaves of it", async () => {
+    await open({ [`GET ${LINK}`]: linked({ clearing: 50000, pay: { ...offer, owed: 53869 } }) });
+    expect(box().get("p.d-flex").text()).toBe(
+      "A bank payment of $500.00 is clearing. The rest, $538.69, is still due.",
+    );
+    expect(box().get(".d-grid > .btn-primary").text()).toBe("Pay $538.69");
+  });
+
+  it("says a bank payment made on the page is on its way, and the day it should clear by", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 11, 6, 10, 22));
+    let reads = 0;
+    await open({
+      [`GET ${LINK}`]: () => {
+        reads++;
+        return json(
+          reads === 1 ? linked({ pay: { ...offer, methods: ["card", "bank_account"] } }) : linked({ clearing: 103869 }),
+        );
+      },
+      [`POST ${LINK}/payments`]: () =>
+        json(
+          {
+            reference: "ref-harbor-0004",
+            status: "processing",
+            number: "PAY-2026-0415",
+            receipt_to: [],
+            clears_on: "2026-12-10",
+          },
+          201,
+        ),
+    });
+    await box().get(".d-grid > .btn-primary").trigger("click");
+    await box().findAll(".bc-paytab input")[1]!.setValue(true);
+    const [routing, account] = box().findAll(".bc-payel input.form-control");
+    await routing!.setValue("110000000");
+    await account!.setValue("000123456789");
+    await box().get("button.btn-primary").trigger("click");
+    await flushPromises();
+    expect(sent(fetchMock, `POST ${LINK}/payments`)).toEqual({
+      amount: 103869,
+      method: "bank_account",
+      token: "ctok_dev_bank_110000000_000123456789",
+    });
+    const alert = box().get(".alert-info");
+    expect(alert.attributes("role")).toBe("status");
+    expect(alert.text()).toBe(
+      "Payment on its way. Your bank payment has started, and should clear by Thursday, December 10. The receipt " +
+        "comes when it clears; if the bank turns it down, we email you.",
+    );
+    expect(alert.get("b").text()).toBe("Payment on its way.");
+    expect(box().get("p.d-flex").text()).toBe(
+      "A bank payment of $1,038.69 is clearing. Until the bank answers, nothing more is due.",
+    );
+    expect(box().find(".alert-success").exists()).toBe(false);
   });
 
   it("names how a paid invoice was paid by its one card when opened later, with its receipt", async () => {

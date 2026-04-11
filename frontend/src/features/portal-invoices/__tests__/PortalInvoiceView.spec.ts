@@ -76,6 +76,7 @@ const open2 = {
   currency: "USD",
   total: 103869,
   balance: 103869,
+  clearing: 0,
 };
 
 async function open(
@@ -398,6 +399,60 @@ describe("paying an invoice in the portal online", () => {
       wrapper!.unmount();
     }
     wrapper = null;
+  });
+
+  it("says what a bank payment is clearing of it, and that nothing more is due, offering no Pay", async () => {
+    const offer = payable({ owed: 195750, invoices: [{ number: "INV-2026-0435", owed: 195750 }] });
+    await open({ [`GET ${INVOICE}`]: website({ clearing: 103869 }) }, undefined, undefined, offer);
+    // It keeps where it stands and its whole balance until the bank answers.
+    expect(box().get(".bc-label").text()).toBe("Amount due");
+    expect(box().get(".bc-figure-plain").text()).toBe("$1,038.69");
+    expect(buttons().map(([text]) => text)).toEqual(["Download PDF"]);
+    expect(box().find(".col-md-5").exists()).toBe(false);
+    expect(box().get("hr + p").text()).toBe(
+      "A bank payment of $1,038.69 is clearing. Until the bank answers, nothing more is due.",
+    );
+    expect(box().get("hr + p i").classes()).toContain("bi-hourglass-split");
+  });
+
+  it("offers Pay for what a bank payment clearing leaves of it, and says both", async () => {
+    const offer = payable({
+      least: 5000,
+      invoices: [
+        { number: "INV-2026-0004", owed: 53869 },
+        { number: "INV-2026-0435", owed: 195750 },
+      ],
+    });
+    const part = website({
+      amount_paid: 20000,
+      balance: 83869,
+      clearing: 30000,
+      payments: [paidBy(398, "2026-12-03", "check", "2901", 20000)],
+    });
+    await open({ [`GET ${INVOICE}`]: part }, undefined, undefined, offer);
+    expect(buttons()[0]).toEqual(["Pay $538.69", "/pay?invoice=INV-2026-0004", true]);
+    expect(
+      box()
+        .findAll("hr ~ p")
+        .map((p) => p.text()),
+    ).toEqual([
+      "A bank payment of $300.00 is clearing. The rest, $538.69, is still due.",
+      "Pay the rest at once, or in parts of at least $50.00.",
+    ]);
+  });
+
+  it("says what paying comes to by each way of what a bank payment clearing leaves", async () => {
+    const offer = payable({ invoices: [{ number: "INV-2026-0004", owed: 53869 }] });
+    await open({ [`GET ${INVOICE}`]: website({ clearing: 50000 }) }, undefined, undefined, offer);
+    expect(facts()).toEqual([
+      ["By card, with the 3% fee", "$554.85"],
+      ["By bank account, no fee", "$538.69"],
+    ]);
+  });
+
+  it("says nothing of a bank payment once the invoice is paid", async () => {
+    await open({ [`GET ${INVOICE}`]: paidInFull(paidBy(415, "2026-12-06", "bank_account", "", 103869)) });
+    expect(box().find("hr").exists()).toBe(false);
   });
 
   it("offers Pay for what is left of one part paid, and says the least part that may be paid", async () => {

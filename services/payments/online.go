@@ -18,7 +18,6 @@ import (
 	"fmt"
 	"math"
 	"net/http"
-	"slices"
 	"time"
 
 	"github.com/billcycle/billcycle/models"
@@ -47,45 +46,44 @@ type Online interface {
 	DashboardURL(kind, id string) string
 }
 
-// onlineMethods are the ways to pay online that BillCycle takes so far: a
-// card. A US bank account joins it with bank payments, which take days to
-// clear, and need the provider's payment events to say when one has; until
-// then Settings › Payments may offer bank accounts, and the Pay page does
-// not.
-var onlineMethods = []string{models.MethodCard}
+// onlineMethods are the ways to pay online, a card first, as every page lists
+// them.
+var onlineMethods = []string{models.MethodCard, models.MethodBankAccount}
 
-// offered reports whether p, Settings › Payments, offers method online, and
-// BillCycle takes it.
-func offered(p settings.Payments, method string) bool {
-	if !slices.Contains(onlineMethods, method) {
-		return false
-	}
+// offers reports whether p, Settings › Payments, offers method online at all.
+func offers(p settings.Payments, method string) bool {
 	return (method == models.MethodCard && p.OfferCards) || (method == models.MethodBankAccount && p.OfferBankAccounts)
 }
 
-// offeredMethods are the ways Settings › Payments offers that BillCycle takes
-// online, a card first, as every page lists them.
-func offeredMethods(p settings.Payments) []string {
+// offered reports whether p offers method online for what is owed in
+// currency: a bank account pays only what is owed in models.BankCurrency.
+func offered(p settings.Payments, method, currency string) bool {
+	return offers(p, method) && (method != models.MethodBankAccount || currency == models.BankCurrency)
+}
+
+// offeredMethods are the ways p offers online for what is owed in currency,
+// in the order of onlineMethods.
+func offeredMethods(p settings.Payments, currency string) []string {
 	var out []string
-	for _, m := range []string{models.MethodCard, models.MethodBankAccount} {
-		if offered(p, m) {
+	for _, m := range onlineMethods {
+		if offered(p, m, currency) {
 			out = append(out, m)
 		}
 	}
 	return out
 }
 
-// Paying is how an invoice sent now can be paid online, as its note on paying
-// says (invoices.Paying): at the portal's address, by the ways offered, a
-// card with the fee Settings › Payments sets. It is nil while the provider
-// takes no payments, no way BillCycle takes online is offered, or the
+// Paying is how an invoice in currency sent now can be paid online, as its
+// note on paying says (invoices.Paying): at the portal's address, by the ways
+// offered for it, a card with the fee Settings › Payments sets. It is nil
+// while the provider takes no payments, no way is offered for it, or the
 // portal has no address to name.
-func (s *Service) Paying() *models.SentPaying {
+func (s *Service) Paying(currency string) *models.SentPaying {
 	if s.online == nil || !s.online.Ready() || s.site == "" {
 		return nil
 	}
 	pay := s.settings.Current().Payments
-	methods := offeredMethods(pay)
+	methods := offeredMethods(pay, currency)
 	if len(methods) == 0 {
 		return nil
 	}
@@ -105,8 +103,8 @@ type ToPay struct {
 	Invoices []Owing
 	Owed     int64
 	Currency string
-	// Methods are the ways Settings › Payments offers that BillCycle takes
-	// online (onlineMethods), models.MethodCard and then
+	// Methods are the ways Settings › Payments offers online for what is
+	// owed in Currency (offered), models.MethodCard and then
 	// models.MethodBankAccount; none when it offers neither.
 	Methods []string
 	// FeePercent and FeeFixed are what a payment by card costs the customer
@@ -186,7 +184,7 @@ func (s *Service) ToPay(ctx context.Context, c models.Customer) (*ToPay, error) 
 // the provider stand now, with nothing yet to pay.
 func (s *Service) offer(currency string) *ToPay {
 	pay := s.settings.Current().Payments
-	out := &ToPay{Currency: currency, Invoices: []Owing{}, Methods: offeredMethods(pay)}
+	out := &ToPay{Currency: currency, Invoices: []Owing{}, Methods: offeredMethods(pay, currency)}
 	if out.Methods == nil {
 		out.Methods = []string{}
 	}
