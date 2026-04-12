@@ -128,6 +128,15 @@ type Customer struct {
 	// customer's form. Until they visit, the customer is invited, not yet
 	// signed in.
 	PortalInvitedAt *time.Time `gorm:"column:portal_invited_at"`
+
+	// PaymentProvider and ProviderCustomer are the customer as a payment
+	// provider keeps them, by the provider's name and its ID for them
+	// (Stripe's cus_…): made the first time they save a card or a bank
+	// account, which the provider keeps with them, and both "" until then.
+	// One from another provider, or one the provider no longer knows, is
+	// made again.
+	PaymentProvider  string `gorm:"column:payment_provider;size:16;not null;default:''"`
+	ProviderCustomer string `gorm:"column:provider_customer;size:255;not null;default:''"`
 }
 
 // TableName is the customers table.

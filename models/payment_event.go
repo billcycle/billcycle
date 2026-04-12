@@ -73,6 +73,10 @@ type PaymentEvent struct {
 	// staff can find it by.
 	ProviderPayment string `gorm:"column:provider_payment;size:255;not null;default:'';index:idx_payment_events_provider_payment"`
 	ProviderCharge  string `gorm:"column:provider_charge;size:255;not null;default:''"`
+	// ProviderMethod is the saved card or bank account it names, by the
+	// provider's ID for it, for an event about one: a card its network
+	// updated, or one taken off its customer.
+	ProviderMethod string `gorm:"column:provider_method;size:255;not null;default:''"`
 	// CustomerID, PaymentID and TryID are what it is about in BillCycle, as
 	// far as is known: found when it is taken in, and again by each try, so
 	// that an event that failed still says whose it is.
