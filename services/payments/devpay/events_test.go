@@ -105,7 +105,7 @@ func TestEventsListsAWindow(t *testing.T) {
 	c.advance(time.Hour)
 	second := paid(t, p, "pay_2", 1499)
 	cus := customer(t, p)
-	if _, err := p.SaveCard(ctx, provider.SetupRequest{Customer: cus, ConfirmationToken: token(visa)}); err != nil {
+	if _, err := p.SaveMethod(ctx, provider.SetupRequest{Customer: cus, ConfirmationToken: token(visa)}); err != nil {
 		t.Fatal(err)
 	}
 	if got := s.events(t, p); len(got) != 2 || got[0].PaymentID != second.ID {

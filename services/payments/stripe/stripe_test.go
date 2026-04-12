@@ -334,10 +334,10 @@ func TestStripeUnreachable(t *testing.T) {
 			return err
 		},
 		"saving a card": func() error {
-			_, err := p.SaveCard(ctx, provider.SetupRequest{Reference: "set_1", Customer: "cus_1", ConfirmationToken: "ctoken_1"})
+			_, err := p.SaveMethod(ctx, provider.SetupRequest{Reference: "set_1", Customer: "cus_1", ConfirmationToken: "ctoken_1"})
 			return err
 		},
-		"removing a card": func() error { return p.RemoveCard(ctx, "pm_1") },
+		"removing a card": func() error { return p.RemoveMethod(ctx, "pm_1") },
 		"refunding": func() error {
 			_, err := p.Refund(ctx, provider.RefundRequest{Reference: "ref_1", PaymentID: "pi_1"})
 			return err

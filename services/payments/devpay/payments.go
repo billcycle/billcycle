@@ -124,12 +124,18 @@ func (p *Provider) Pay(ctx context.Context, req provider.Request) (provider.Resu
 	in.secret = in.id + "_secret_" + randomHex(12)
 
 	switch {
-	case req.Method == provider.MethodBankAccount:
+	case req.Method == provider.MethodBankAccount && req.ConfirmationToken != "":
 		b, err := readBankToken(req.ConfirmationToken)
 		if err != nil {
 			return provider.Result{}, err
 		}
 		in.bank, in.status = &b, provider.Processing
+	case req.Method == provider.MethodBankAccount:
+		b, err := p.savedBank(req.PaymentMethod, req.Customer)
+		if err != nil {
+			return provider.Result{}, err
+		}
+		in.bank, in.cardID, in.status = &b, req.PaymentMethod, provider.Processing
 	case req.ConfirmationToken != "":
 		c, err := readToken(req.ConfirmationToken, now)
 		if err != nil {
@@ -204,8 +210,8 @@ func checkRequest(req provider.Request) error {
 		return fmt.Errorf("%w: a saved card is charged to its customer", errInvalid)
 	case req.Method != "" && req.Method != provider.MethodCard && req.Method != provider.MethodBankAccount:
 		return fmt.Errorf("%w: %q is no way to pay", errInvalid, req.Method)
-	case req.Method == provider.MethodBankAccount && (req.ConfirmationToken == "" || req.SaveCard):
-		return fmt.Errorf("%w: a bank account is paid with one the form just gave, and not saved", errInvalid)
+	case req.Method == provider.MethodBankAccount && req.SaveCard:
+		return fmt.Errorf("%w: a bank account is not saved by paying from it", errInvalid)
 	}
 	if req.Customer != "" {
 		return knownCustomer(req.Customer)

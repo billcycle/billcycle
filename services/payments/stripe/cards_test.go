@@ -36,7 +36,7 @@ func setupIntent(id, status string, fields map[string]any) map[string]any {
 	return si
 }
 
-func TestSaveCard(t *testing.T) {
+func TestSaveMethod(t *testing.T) {
 	req := provider.SetupRequest{
 		Reference: "set_1", Customer: "cus_1", ConfirmationToken: "ctoken_1",
 		ReturnURL: "https://billing.example.test/portal/methods", CustomerReference: "kestrel-law",
@@ -62,7 +62,7 @@ func TestSaveCard(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			p, f := newProvider(t, "")
 			f.on(http.MethodPost, "/v1/setup_intents", tt.answer)
-			got, err := p.SaveCard(context.Background(), req)
+			got, err := p.SaveMethod(context.Background(), req)
 			if err != nil {
 				t.Fatalf("SaveCard: %v", err)
 			}
@@ -85,13 +85,13 @@ func TestSaveCard(t *testing.T) {
 		p, f := newProvider(t, "")
 		f.on(http.MethodPost, "/v1/setup_intents", stripeError(http.StatusBadRequest, "invalid_request_error", "",
 			"This ConfirmationToken has expired.", map[string]any{"param": "confirmation_token"}))
-		_, err := p.SaveCard(context.Background(), req)
+		_, err := p.SaveMethod(context.Background(), req)
 		wantErr(t, err, provider.ErrCardDetails)
 	})
 	t.Run("Stripe failing", func(t *testing.T) {
 		p, f := newProvider(t, "")
 		f.on(http.MethodPost, "/v1/setup_intents", stripeError(http.StatusServiceUnavailable, "api_error", "", "down", nil))
-		_, err := p.SaveCard(context.Background(), req)
+		_, err := p.SaveMethod(context.Background(), req)
 		wantErr(t, err, provider.ErrUnavailable)
 	})
 	bad := map[string]func(*provider.SetupRequest){
@@ -100,17 +100,72 @@ func TestSaveCard(t *testing.T) {
 		"a token that isn't":    func(r *provider.SetupRequest) { r.ConfirmationToken = "ctoken_1&usage=on_session" },
 		"no customer":           func(r *provider.SetupRequest) { r.Customer = "" },
 		"a customer that isn't": func(r *provider.SetupRequest) { r.Customer = "cus_1/x" },
+		"a method that isn't":   func(r *provider.SetupRequest) { r.Method = "paypal" },
 	}
 	for name, change := range bad {
 		t.Run(name, func(t *testing.T) {
 			p, f := newProvider(t, "")
 			r := req
 			change(&r)
-			if _, err := p.SaveCard(context.Background(), r); err == nil || f.requests() != 0 {
+			if _, err := p.SaveMethod(context.Background(), r); err == nil || f.requests() != 0 {
 				t.Fatalf("SaveCard = %v after %d requests", err, f.requests())
 			}
 		})
 	}
+}
+
+// A bank account is saved only verified at once, by the customer signing in
+// to their bank in Stripe's field; one Stripe would verify by small deposits
+// is called off as it comes back, and answered as not saved.
+func TestSaveBankAccount(t *testing.T) {
+	req := provider.SetupRequest{
+		Reference: "set_2", Customer: "cus_1", Method: provider.MethodBankAccount, ConfirmationToken: "ctoken_2",
+		CustomerReference: "kestrel-law",
+	}
+	waiting := setupIntent("seti_2", "requires_action", map[string]any{
+		"payment_method": bankAccount(),
+		"next_action": map[string]any{"type": "verify_with_microdeposits", "verify_with_microdeposits": map[string]any{
+			"arrival_date": 1765584000, "microdeposit_type": "descriptor_code"}},
+	})
+	t.Run("saved", func(t *testing.T) {
+		p, f := newProvider(t, "")
+		f.on(http.MethodPost, "/v1/setup_intents", answer(setupIntent("seti_2", "succeeded",
+			map[string]any{"payment_method": bankAccount()})))
+		got, err := p.SaveMethod(context.Background(), req)
+		want := provider.Setup{ID: "seti_2", Status: provider.Succeeded, Customer: "cus_1", CustomerReference: "kestrel-law",
+			PaymentMethod: "pm_bank", Bank: testBank}
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("SaveMethod = %+v, %v\nwant         %+v", got, err, want)
+		}
+		wantForm(t, f.last(http.MethodPost, "/v1/setup_intents").form, map[string]string{
+			"confirm": "true", "confirmation_token": "ctoken_2", "customer": "cus_1", "usage": "off_session",
+			"allowed_payment_method_types[0]":                              "us_bank_account",
+			"payment_method_options[us_bank_account][verification_method]": "instant",
+		}, []string{"allowed_payment_method_types[1]", "return_url"})
+	})
+	t.Run("waiting for small deposits", func(t *testing.T) {
+		p, f := newProvider(t, "")
+		f.on(http.MethodPost, "/v1/setup_intents", answer(waiting))
+		f.on(http.MethodPost, "/v1/setup_intents/seti_2/cancel", answer(setupIntent("seti_2", "canceled", nil)))
+		got, err := p.SaveMethod(context.Background(), req)
+		want := provider.Setup{ID: "seti_2", Status: provider.Failed, Customer: "cus_1", CustomerReference: "kestrel-law",
+			PaymentMethod: "pm_bank", Bank: testBank, FailureCode: provider.CodeBankNotVerified,
+			FailureMessage: "Your bank account could not be verified at once."}
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("SaveMethod = %+v, %v\nwant         %+v", got, err, want)
+		}
+		if f.last(http.MethodPost, "/v1/setup_intents/seti_2/cancel").form == nil {
+			t.Fatal("the setup was not called off")
+		}
+	})
+	t.Run("not called off", func(t *testing.T) {
+		p, f := newProvider(t, "")
+		f.on(http.MethodPost, "/v1/setup_intents", answer(waiting))
+		f.on(http.MethodPost, "/v1/setup_intents/seti_2/cancel", stripeError(http.StatusServiceUnavailable, "api_error", "",
+			"down", nil))
+		_, err := p.SaveMethod(context.Background(), req)
+		wantErr(t, err, provider.ErrUnavailable)
+	})
 }
 
 func TestSetup(t *testing.T) {
@@ -174,7 +229,7 @@ func TestCard(t *testing.T) {
 	}
 }
 
-func TestRemoveCard(t *testing.T) {
+func TestRemoveMethod(t *testing.T) {
 	notAttached := stripeError(http.StatusBadRequest, "invalid_request_error", "",
 		"The payment method you provided is not attached to a customer so detachment is impossible.", nil)
 	tests := []struct {
@@ -200,14 +255,14 @@ func TestRemoveCard(t *testing.T) {
 			if tt.read != nil {
 				f.on(http.MethodGet, "/v1/payment_methods/pm_1", tt.read)
 			}
-			if err := p.RemoveCard(context.Background(), "pm_1"); (err == nil) != tt.ok {
+			if err := p.RemoveMethod(context.Background(), "pm_1"); (err == nil) != tt.ok {
 				t.Fatalf("RemoveCard = %v, want ok %v", err, tt.ok)
 			}
 		})
 	}
 	t.Run("not an ID", func(t *testing.T) {
 		p, f := newProvider(t, "")
-		if err := p.RemoveCard(context.Background(), "pm_1/x"); err != nil || f.requests() != 0 {
+		if err := p.RemoveMethod(context.Background(), "pm_1/x"); err != nil || f.requests() != 0 {
 			t.Fatalf("RemoveCard = %v after %d requests", err, f.requests())
 		}
 	})

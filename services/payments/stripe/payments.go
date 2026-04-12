@@ -107,9 +107,8 @@ func payParams(req provider.Request) (*sdk.PaymentIntentCreateParams, error) {
 		return nil, fmt.Errorf("pay %s: a card typed in just now is paid with somebody there: %w", req.Reference, errBadRequest)
 	case req.Method != "" && req.Method != provider.MethodCard && req.Method != provider.MethodBankAccount:
 		return nil, fmt.Errorf("pay %s: a method of %q: %w", req.Reference, req.Method, errBadRequest)
-	case req.Method == provider.MethodBankAccount && (req.ConfirmationToken == "" || req.SaveCard):
-		return nil, fmt.Errorf("pay %s: a bank account is paid with one the browser just gave, and not saved: %w",
-			req.Reference, errBadRequest)
+	case req.Method == provider.MethodBankAccount && req.SaveCard:
+		return nil, fmt.Errorf("pay %s: a bank account is not saved by paying from it: %w", req.Reference, errBadRequest)
 	}
 	types := cardOnly
 	if req.Method == provider.MethodBankAccount {

@@ -46,8 +46,8 @@ func (c *counting) Payment(context.Context, string) (provider.Result, error) {
 	return provider.Result{ID: "pi_1"}, nil
 }
 func (c *counting) CancelPayment(context.Context, string) error { c.call("CancelPayment"); return nil }
-func (c *counting) SaveCard(context.Context, provider.SetupRequest) (provider.Setup, error) {
-	c.call("SaveCard")
+func (c *counting) SaveMethod(context.Context, provider.SetupRequest) (provider.Setup, error) {
+	c.call("SaveMethod")
 	return provider.Setup{ID: "seti_1"}, nil
 }
 func (c *counting) Setup(context.Context, string) (provider.Setup, error) {
@@ -58,7 +58,7 @@ func (c *counting) Card(context.Context, string) (provider.Card, error) {
 	c.call("Card")
 	return provider.Card{Last4: "4242"}, nil
 }
-func (c *counting) RemoveCard(context.Context, string) error { c.call("RemoveCard"); return nil }
+func (c *counting) RemoveMethod(context.Context, string) error { c.call("RemoveMethod"); return nil }
 func (c *counting) Refund(context.Context, provider.RefundRequest) (provider.Refund, error) {
 	c.call("Refund")
 	return provider.Refund{ID: "re_1"}, nil
@@ -101,13 +101,13 @@ func switchCalls(ctx context.Context) []struct {
 		}},
 		{"Payment", func(sw *provider.Switch) error { _, err := sw.Payment(ctx, "pi_1"); return err }},
 		{"CancelPayment", func(sw *provider.Switch) error { return sw.CancelPayment(ctx, "pi_1") }},
-		{"SaveCard", func(sw *provider.Switch) error {
-			_, err := sw.SaveCard(ctx, provider.SetupRequest{Customer: "cus_1", ConfirmationToken: "ctok_1"})
+		{"SaveMethod", func(sw *provider.Switch) error {
+			_, err := sw.SaveMethod(ctx, provider.SetupRequest{Customer: "cus_1", ConfirmationToken: "ctok_1"})
 			return err
 		}},
 		{"Setup", func(sw *provider.Switch) error { _, err := sw.Setup(ctx, "seti_1"); return err }},
 		{"Card", func(sw *provider.Switch) error { _, err := sw.Card(ctx, "pm_1"); return err }},
-		{"RemoveCard", func(sw *provider.Switch) error { return sw.RemoveCard(ctx, "pm_1") }},
+		{"RemoveMethod", func(sw *provider.Switch) error { return sw.RemoveMethod(ctx, "pm_1") }},
 		{"Refund", func(sw *provider.Switch) error {
 			_, err := sw.Refund(ctx, provider.RefundRequest{PaymentID: "pi_1"})
 			return err

@@ -131,6 +131,43 @@ func readBankToken(token string) (bank, error) {
 	return bank{routing: routing, account: account}, nil
 }
 
+// bankID makes a saved bank account's ID:
+//
+//	pm_dev_bank_<account number>_<random>
+//
+// The account's number, which says what paying from it does, is in the ID
+// itself, as a saved card's details are in its, so an account saved before
+// the server restarted can still be shown and paid from. Nothing about a
+// development account is secret.
+func bankID(b bank) string { return prefixBank + b.account + "_" + randomHex(8) }
+
+// readBankID reads a saved bank account's ID back.
+func readBankID(id string) (bank, error) {
+	unknown := fmt.Errorf("bank account %q: %w", id, provider.ErrNotFound)
+	rest, ok := strings.CutPrefix(id, prefixBank)
+	if !ok {
+		return bank{}, unknown
+	}
+	account, random, ok := strings.Cut(rest, "_")
+	if !ok || len(account) < 4 || len(account) > 17 || !digits(account) || random == "" {
+		return bank{}, unknown
+	}
+	return bank{routing: testRouting, account: account}, nil
+}
+
+// savedBank reads a saved bank account for a payment by customer, with p.mu
+// held, as savedCard reads a card.
+func (p *Provider) savedBank(id, customer string) (bank, error) {
+	b, err := readBankID(id)
+	if err != nil {
+		return bank{}, err
+	}
+	if err := p.stillSaved(id, customer); err != nil {
+		return bank{}, err
+	}
+	return b, nil
+}
+
 // BankToken is the confirmation token BillCycle's development bank form makes
 // for an account, for whatever pays the way the form does with no browser:
 // the tests.
