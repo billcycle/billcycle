@@ -73,6 +73,10 @@ type Options struct {
 	// own approval page sends the customer back to; "" means none, and the
 	// provider opens every approval over the page.
 	PayPage string
+	// MethodsPage is the portal's Payment methods, PUBLIC_URL's
+	// /payment-methods, which a bank's own approval page sends the customer
+	// back to after saving a card; "" means none, as PayPage.
+	MethodsPage string
 	// Site is the portal's address as a customer types it, PUBLIC_URL
 	// without its scheme ("billing.fjord.example"), which an invoice's note
 	// on paying names; "" means none, and no invoice says it can be paid
@@ -89,16 +93,17 @@ type Options struct {
 
 // Service keeps the payments.
 type Service struct {
-	db       *gorm.DB
-	settings Settings
-	counters Counters
-	receipts Receipts
-	online   Online
-	payPage  string
-	site     string
-	limits   *ratelimit.Memory
-	now      func() time.Time
-	log      *slog.Logger
+	db          *gorm.DB
+	settings    Settings
+	counters    Counters
+	receipts    Receipts
+	online      Online
+	payPage     string
+	methodsPage string
+	site        string
+	limits      *ratelimit.Memory
+	now         func() time.Time
+	log         *slog.Logger
 	// events nudges the worker that applies payment events (NudgeEvents).
 	events chan struct{}
 	runs   Runs
@@ -115,9 +120,9 @@ func New(gdb *gorm.DB, st Settings, cs Counters, rc Receipts, opts Options, log 
 		limits = ratelimit.NewMemory(now)
 	}
 	return &Service{
-		db: gdb, settings: st, counters: cs, receipts: rc, online: opts.Online, payPage: opts.PayPage, site: opts.Site,
-		limits: limits, now: now, log: log.With("component", "payments"), events: make(chan struct{}, 1),
-		runs: opts.Runs,
+		db: gdb, settings: st, counters: cs, receipts: rc, online: opts.Online, payPage: opts.PayPage,
+		methodsPage: opts.MethodsPage, site: opts.Site, limits: limits, now: now,
+		log: log.With("component", "payments"), events: make(chan struct{}, 1), runs: opts.Runs,
 	}
 }
 

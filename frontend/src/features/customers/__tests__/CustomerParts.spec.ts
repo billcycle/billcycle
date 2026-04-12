@@ -668,6 +668,32 @@ describe("what happened with a customer", () => {
     expect(items[0]!.find("b").text()).toBe("Stripe");
   });
 
+  it("says a payment method saved, in green, and one removed, in amber, by what it is, in the provider's name too", () => {
+    const wrapper = mount(CustomerActivity, {
+      props: {
+        entries: [
+          entry(1, "payments.method_saved", {
+            actor_kind: "customer",
+            actor_name: "Maya Brooks",
+            details: { method: "card", card: "visa", bank: "", last4: "4242" },
+          }),
+          entry(2, "payments.method_removed", {
+            actor_kind: "system",
+            actor_name: "Stripe",
+            details: { method: "bank_account", card: "", bank: "TEST BANK", last4: "6789" },
+          }),
+        ],
+      },
+    });
+    const items = wrapper.findAll("li");
+    const said = (li: (typeof items)[number]): string => li.text().replace(li.find(".when").text(), "").trim();
+    expect(items.map(said)).toEqual([
+      "Maya Brooks saved Visa ••4242 to pay with",
+      "Stripe removed the saved TEST BANK ••6789",
+    ]);
+    expect(items.map((li) => li.classes().join(" "))).toEqual(["ok", "warn"]);
+  });
+
   it("says money given back from a payment by how much and the payment's number, in amber", () => {
     const wrapper = mount(CustomerActivity, {
       props: {

@@ -826,6 +826,45 @@ describe("an entry in words", () => {
       "refunded payment  to ",
       "",
     ],
+    [
+      "a card saved to pay with in place of another, by what each is",
+      entry(1, "payments.method_saved", {
+        customer: harbor,
+        details: {
+          method: "card",
+          card: "visa",
+          bank: "",
+          last4: "4242",
+          replaces: { method: "card", card: "mastercard", bank: "", last4: "4444" },
+        },
+      }),
+      "saved a payment method for Harbor & Pine Dental",
+      "Visa ••4242 · In place of Mastercard ••4444",
+    ],
+    [
+      "a saved card taken off for another, by what each is",
+      entry(1, "payments.method_removed", {
+        customer: harbor,
+        details: {
+          method: "card",
+          card: "mastercard",
+          bank: "",
+          last4: "4444",
+          replaced_by: { method: "bank_account", card: "", bank: "TEST BANK", last4: "6789" },
+        },
+      }),
+      "removed a payment method Harbor & Pine Dental had saved",
+      "Mastercard ••4444 · Replaced by TEST BANK ••6789",
+    ],
+    [
+      "a saved bank account removed, by its bank",
+      entry(1, "payments.method_removed", {
+        customer: harbor,
+        details: { method: "bank_account", card: "", bank: "TEST BANK", last4: "6789", replaced_by: "nothing" },
+      }),
+      "removed a payment method Harbor & Pine Dental had saved",
+      "TEST BANK ••6789",
+    ],
     ["an action with no words yet", entry(1, "invoices.paid"), "did invoices.paid", ""],
     ["an action that is not a name", entry(1, "staff"), "did staff", ""],
   ])("says %s", (_, e, what, detail) => {
@@ -1065,6 +1104,8 @@ describe("the colour of an entry's dot", () => {
     expect(entryTone(entry(1, "payments.returned"))).toBe("danger");
     expect(entryTone(entry(1, "payments.refunded"))).toBe("warn");
     expect(entryTone(entry(1, "payments.disputed"))).toBe("danger");
+    expect(entryTone(entry(1, "payments.method_saved"))).toBe("ok");
+    expect(entryTone(entry(1, "payments.method_removed"))).toBe("warn");
     expect(entryTone(entry(1, "payments.recorded", { details: { amount: 0, invoices: [] } }))).toBe("ok");
   });
 });

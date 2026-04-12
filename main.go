@@ -429,7 +429,8 @@ func runContext(ctx context.Context) error {
 	paymentService := payments.New(gdb, store, counterService, payments.Receipts{
 		Documents: documentService, Links: linkService, Outbox: outbox,
 	}, payments.Options{
-		Online: online, PayPage: cfg.App.PublicURL + "/pay", Site: cfg.App.PublicSite(), Limits: limits, Runs: runs,
+		Online: online, PayPage: cfg.App.PublicURL + "/pay", MethodsPage: cfg.App.PublicURL + "/payment-methods",
+		Site: cfg.App.PublicSite(), Limits: limits, Runs: runs,
 	}, log)
 	// The stand-in sends its events to the payments, as Stripe sends its own
 	// to the webhook address: signed, and taken in as any provider's are.

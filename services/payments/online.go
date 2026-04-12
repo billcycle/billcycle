@@ -27,16 +27,22 @@ import (
 
 // Online is the payment provider as paying online needs it: which it is,
 // whether it takes payments now, and what the customer's browser opens its
-// card field with; asking it for a payment, and reading one back; giving the
-// money of one back, and reading what a refund or a dispute names; and
-// checking and reading the events it sends, and listing those it made, for
-// the catch-up; and the address of an event's page in its dashboard, for
-// Payment events (provider.Switch).
+// card field with; asking it for a payment, and reading one back; keeping a
+// customer's cards and bank accounts with a customer of its own, and reading
+// a saved card back; giving the money of one back, and reading what a refund
+// or a dispute names; and checking and reading the events it sends, and
+// listing those it made, for the catch-up; and the address of an event's
+// page in its dashboard, for Payment events (provider.Switch).
 type Online interface {
 	Name() string
 	Ready() bool
 	PublishableKey() string
 	Pay(ctx context.Context, req provider.Request) (provider.Result, error)
+	SaveCustomer(ctx context.Context, c provider.Customer) (string, error)
+	SaveMethod(ctx context.Context, req provider.SetupRequest) (provider.Setup, error)
+	Setup(ctx context.Context, id string) (provider.Setup, error)
+	Card(ctx context.Context, paymentMethodID string) (provider.Card, error)
+	RemoveMethod(ctx context.Context, paymentMethodID string) error
 	Payment(ctx context.Context, id string) (provider.Result, error)
 	Refund(ctx context.Context, req provider.RefundRequest) (provider.Refund, error)
 	Charge(ctx context.Context, id string) (provider.Charge, error)

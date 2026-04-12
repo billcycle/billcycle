@@ -60,10 +60,11 @@ var eventWaits = [EventTries - 1]time.Duration{5 * time.Minute, 25 * time.Minute
 var errLost = errors.New("another instance is trying the event")
 
 // usedKinds are the kinds of event BillCycle acts on: a payment that changed,
-// money given back, and a dispute. A saved card its network updated is
-// stored and ignored until cards can be saved.
+// money given back, a dispute, a saved card its network updated, and a saved
+// card or bank account taken off its customer.
 var usedKinds = map[provider.EventKind]bool{
 	provider.EventPayment: true, provider.EventRefunded: true, provider.EventDisputed: true,
+	provider.EventCardChanged: true, provider.EventMethodRemoved: true,
 }
 
 // Runs keeps how the payments' workers fared at each run, for Settings ›
@@ -197,10 +198,11 @@ func (s *Service) hold(ctx context.Context, e models.PaymentEvent, now time.Time
 // fetched is what the provider says now of what an event names, read before
 // the transaction that applies it, so that no transaction waits on the
 // provider: the payment, for an event about one, or one a refund or a
-// dispute names that BillCycle has not landed yet; and the charge, for a
-// refund or a dispute.
+// dispute names that BillCycle has not landed yet; the charge, for a refund
+// or a dispute; and the card, for one its network updated.
 type fetched struct {
 	payment *provider.Result
+	card    *provider.Card
 	// try is the ID of the try that asked for payment; 0 for one BillCycle
 	// never asked for. It is found before the transaction that applies the
 	// event (tryFor), which locks the try before it reads anything else
@@ -292,6 +294,23 @@ func (s *Service) fetch(ctx context.Context, e models.PaymentEvent) (fetched, er
 		}
 		f.payment = &res
 		return f, nil
+	case kind == provider.EventCardChanged:
+		// Only a card BillCycle lists is read back: an event about any other,
+		// a card saved by other software on the same account, say, is
+		// ignored without asking the provider anything.
+		if listed, err := s.listsCard(ctx, e); err != nil || !listed {
+			return f, err
+		}
+		card, err := s.online.Card(ctx, e.ProviderMethod)
+		if err != nil {
+			return f, fmt.Errorf("read card %s back: %w", e.ProviderMethod, err)
+		}
+		f.card = &card
+		return f, nil
+	case kind == provider.EventMethodRemoved:
+		// Taken off is all there is to it: nothing of the method is read
+		// back, as nothing of it is shown once it is gone.
+		return f, nil
 	}
 	ch, err := s.online.Charge(ctx, e.ProviderCharge)
 	if err != nil {
@@ -331,6 +350,13 @@ func (s *Service) applyEvent(ctx context.Context, tx *gorm.DB, e *models.Payment
 		return s.applyRefunds(ctx, tx, e, f)
 	case provider.EventDisputed:
 		return s.applyDispute(ctx, tx, e, f)
+	case provider.EventCardChanged:
+		if f.card == nil {
+			return models.EventIgnored, nil
+		}
+		return s.applyCardChanged(ctx, tx, e, *f.card)
+	case provider.EventMethodRemoved:
+		return s.applyMethodRemoved(ctx, tx, e)
 	}
 	return models.EventIgnored, nil
 }

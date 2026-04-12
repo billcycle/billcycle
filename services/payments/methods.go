@@ -1,0 +1,517 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package payments
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/db"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/payments/provider"
+	"github.com/billcycle/billcycle/utils"
+)
+
+// The actions a saved card or bank account is logged under, each about its
+// customer: saved by the customer in the portal, and removed by them, by
+// staff, or at the payment provider.
+const (
+	ActionMethodSaved   = "payments.method_saved"
+	ActionMethodRemoved = "payments.method_removed"
+)
+
+// MethodChoice is a card or a bank account a customer saves: what the
+// payment provider's field made of it, and the saved one it takes the place
+// of, when it replaces one.
+type MethodChoice struct {
+	// Method is models.MethodCard or models.MethodBankAccount.
+	Method string
+	// Token is the confirmation token the provider's field made of it: the
+	// card or the account itself never reaches BillCycle.
+	Token string
+	// Replaces is the ID of the customer's saved method this one takes the
+	// place of, removed once this one is saved; 0 for none.
+	Replaces uint64
+	// From is the address the card came from, which a card the bank declined
+	// to save counts against, as one declined when paying does
+	// (tooManyDeclined).
+	From string
+}
+
+// Methods are the cards and bank accounts customer customerID saved, kept by
+// the payment provider in force, the newest first. Those kept by another,
+// from before the server moved to this one, cannot pay through it, and are
+// not listed.
+func (s *Service) Methods(ctx context.Context, customerID uint64) ([]models.PaymentMethod, error) {
+	out := []models.PaymentMethod{}
+	if s.online == nil {
+		return out, nil
+	}
+	if err := s.db.WithContext(ctx).Where("customer_id = ? AND provider = ?", customerID, s.online.Name()).
+		Order("created_at DESC").Order("id DESC").Find(&out).Error; err != nil {
+		return nil, fmt.Errorf("list the saved payment methods: %w", err)
+	}
+	return out, nil
+}
+
+// Method is customer customerID's saved card or bank account with id, as
+// Methods lists it. Anybody else's is not found, as one that does not exist.
+func (s *Service) Method(ctx context.Context, customerID, id uint64) (models.PaymentMethod, error) {
+	var m models.PaymentMethod
+	if s.online == nil {
+		return m, noSuchMethod()
+	}
+	err := s.db.WithContext(ctx).Where("id = ? AND customer_id = ? AND provider = ?", id, customerID, s.online.Name()).
+		Take(&m).Error
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return m, noSuchMethod()
+	case err != nil:
+		return m, fmt.Errorf("find saved payment method %d: %w", id, err)
+	}
+	return m, nil
+}
+
+func noSuchMethod() error { return apierr.NotFound("There is no such card or bank account saved.") }
+
+// SaveMethod saves the card or bank account customer c gave the payment
+// provider's field, as by, their contact in the portal: kept by the provider
+// with c's customer there, made the first time, and listed with what of it
+// is shown. Nothing is charged.
+//
+// Only a way to pay Settings › Payments offers is saved, and a bank account
+// only for a customer billed in US dollars, which is all one pays. A card
+// whose bank wants it approved is refused with what the browser approves it
+// with (apierr.PaymentRequiresAction), and saved once it has been
+// (SetupReturned). One the bank declined is refused, and counted against
+// the network it came from and the customer, as a card declined when paying
+// is, so that saving cannot be used to try card numbers where paying cannot.
+func (s *Service) SaveMethod(ctx context.Context, by audit.Actor, c models.Customer, in MethodChoice,
+) (*models.PaymentMethod, error) {
+	method := strings.TrimSpace(in.Method)
+	token := strings.TrimSpace(in.Token)
+	switch {
+	case method != models.MethodCard && method != models.MethodBankAccount:
+		return nil, invalid("method", "Choose a card or a bank account.")
+	case token == "" && method == models.MethodCard:
+		return nil, invalid("token", "Type the card's details.")
+	case token == "":
+		return nil, invalid("token", "Choose the bank account.")
+	case s.online == nil || !s.online.Ready():
+		return nil, apierr.Unavailable("Cards and bank accounts can't be saved just now. Try again later.")
+	}
+	pay := s.settings.Current().Payments
+	switch {
+	case !offers(pay, method):
+		return nil, invalid("method", "Choose a way to pay that is offered.")
+	case !offered(pay, method, c.Currency):
+		return nil, invalid("method", "A bank account can pay only invoices in US dollars.")
+	}
+	if err := s.tooManyDeclined(in.From, c); err != nil {
+		return nil, err
+	}
+	replaced, err := s.replaced(ctx, c, in.Replaces)
+	if err != nil {
+		return nil, err
+	}
+	customer, err := s.providerCustomer(ctx, &c)
+	if err != nil {
+		return nil, err
+	}
+	setup, err := s.online.SaveMethod(ctx, provider.SetupRequest{
+		Reference: utils.NewToken(), Customer: customer, Method: method, ConfirmationToken: token,
+		ReturnURL: s.methodsReturn(in.Replaces), CustomerReference: c.Slug,
+	})
+	if err != nil {
+		if errors.Is(err, provider.ErrCardDetails) {
+			s.countDeclined(in.From, c)
+		}
+		return nil, fromSaving(err)
+	}
+	return s.methodSaved(ctx, by, c, setup, replaced, in.From)
+}
+
+// SetupReturned saves the card customer c's bank was asked to approve, once
+// the browser is back from approving it, as SaveMethod saves one that needed
+// nothing: the provider's setup is read back, and what it says now is what
+// is done. A setup's ID is no proof of whose it is, but the customer it was
+// saved to is: anybody else's answers as one that does not exist. One saved
+// already, the browser coming back twice, answers what it was saved as.
+func (s *Service) SetupReturned(ctx context.Context, by audit.Actor, c models.Customer, setupID string,
+	replaces uint64,
+) (*models.PaymentMethod, error) {
+	setupID = strings.TrimSpace(setupID)
+	notFound := apierr.NotFound("There is no such card being saved.")
+	switch {
+	case setupID == "" || len(setupID) > 255:
+		return nil, notFound
+	case s.online == nil || !s.online.Ready():
+		return nil, apierr.Unavailable("Cards and bank accounts can't be saved just now. Try again later.")
+	}
+	setup, err := s.online.Setup(ctx, setupID)
+	switch {
+	case errors.Is(err, provider.ErrNotFound):
+		return nil, notFound
+	case err != nil:
+		return nil, fromSaving(err)
+	}
+	if c.PaymentProvider != s.online.Name() || c.ProviderCustomer == "" || setup.Customer != c.ProviderCustomer ||
+		setup.CustomerReference != c.Slug {
+		return nil, notFound
+	}
+	replaced, err := s.replaced(ctx, c, replaces)
+	if err != nil {
+		return nil, err
+	}
+	return s.methodSaved(ctx, by, c, setup, replaced, "")
+}
+
+// replaced is customer c's saved method with id, which one being saved takes
+// the place of; nil for 0, or for one removed since the page that replaces
+// it was opened, when the new one is simply added.
+func (s *Service) replaced(ctx context.Context, c models.Customer, id uint64) (*models.PaymentMethod, error) {
+	if id == 0 {
+		return nil, nil
+	}
+	m, err := s.Method(ctx, c.ID, id)
+	if e, ok := apierr.As(err); ok && e.Code == apierr.CodeNotFound {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &m, nil
+}
+
+// methodsReturn is where a bank's own approval page sends the customer back
+// to, for the few cards whose approval is a page of the bank's rather than a
+// window over this one: the portal's Payment methods, told which saved
+// method the card replaces, if it does, as Stripe adds which setup it was.
+// "" when the service was given no such page.
+func (s *Service) methodsReturn(replaces uint64) string {
+	if s.methodsPage == "" || replaces == 0 {
+		return s.methodsPage
+	}
+	return s.methodsPage + "?replacing=" + url.QueryEscape(strconv.FormatUint(replaces, 10))
+}
+
+// providerCustomer is customer c's customer at the payment provider in force,
+// which keeps their saved cards and bank accounts: made, and kept on c, the
+// first time they save one, and brought up to date with c's name and email
+// each time after. One made at another provider, from before the server moved
+// to this one, is made again here; so is one the provider no longer knows,
+// its test data cleared, say.
+func (s *Service) providerCustomer(ctx context.Context, c *models.Customer) (string, error) {
+	name := s.online.Name()
+	who := provider.Customer{Email: c.Email, Name: c.Name, Reference: c.Slug}
+	if c.PaymentProvider == name && c.ProviderCustomer != "" {
+		who.ID = c.ProviderCustomer
+		id, err := s.online.SaveCustomer(ctx, who)
+		if err == nil {
+			return id, nil
+		}
+		if !errors.Is(err, provider.ErrNotFound) {
+			return "", fromSaving(err)
+		}
+		s.log.Warn("the payment provider no longer knows the customer; a new one is made there", "customer", c.Slug)
+		who.ID = ""
+	}
+	id, err := s.online.SaveCustomer(ctx, who)
+	if err != nil {
+		return "", fromSaving(err)
+	}
+	id = utils.Truncate(id, 255)
+	if err := s.db.WithContext(ctx).Model(&models.Customer{}).Where("id = ?", c.ID).
+		Updates(map[string]any{"payment_provider": name, "provider_customer": id}).Error; err != nil {
+		return "", fmt.Errorf("keep the customer's ID at the payment provider: %w", err)
+	}
+	c.PaymentProvider, c.ProviderCustomer = name, id
+	return id, nil
+}
+
+// methodSaved lists the card or bank account the provider saved for customer
+// c (setup), as by saved it, in the place of replaced when it replaces one,
+// or refuses it with what still stands in the way: the bank's approval, or
+// its answer. A card or an account declined counts against from and c, as
+// in SaveMethod.
+//
+// A method is listed once, however many times its setup is landed: the
+// unique index on the provider's ID for it refuses it listed again, by the
+// browser coming back twice or by two requests at the same moment, and the
+// one listed is answered. The one replaced is taken off the provider's
+// customer once the new one is listed; failing that only leaves a method
+// there that BillCycle no longer lists or charges, so it is logged and no
+// more.
+func (s *Service) methodSaved(ctx context.Context, by audit.Actor, c models.Customer, setup provider.Setup,
+	replaced *models.PaymentMethod, from string,
+) (*models.PaymentMethod, error) {
+	switch setup.Status {
+	case provider.Succeeded:
+	case provider.RequiresAction:
+		return nil, apierr.PaymentRequiresAction("Your bank wants you to approve this card.").
+			WithDetails(map[string]any{"client_secret": setup.ClientSecret, "setup": setup.ID})
+	case provider.Processing:
+		return nil, apierr.Unavailable("Your bank is still checking the card. Look again in a minute.")
+	default:
+		s.countDeclined(from, c)
+		return nil, notSaved(setup)
+	}
+	if setup.PaymentMethod == "" {
+		return nil, fmt.Errorf("setup %s: saved, the provider says, but naming nothing saved", setup.ID)
+	}
+	m := models.PaymentMethod{
+		CustomerID: c.ID, Provider: s.online.Name(), ProviderMethod: utils.Truncate(setup.PaymentMethod, 191),
+		ProviderCustomer: utils.Truncate(setup.Customer, 255), Kind: models.MethodCard,
+		SavedBy: utils.Truncate(by.Name, 255), CreatedAt: s.now(),
+	}
+	switch {
+	case setup.Bank != nil:
+		m.Kind, m.BankName, m.Last4 = models.MethodBankAccount, utils.Truncate(setup.Bank.Name, 100),
+			utils.Truncate(setup.Bank.Last4, 4)
+	case setup.Card != nil:
+		m.CardBrand, m.Last4 = utils.Truncate(setup.Card.Brand, 32), utils.Truncate(setup.Card.Last4, 4)
+		m.ExpMonth, m.ExpYear = setup.Card.ExpMonth, setup.Card.ExpYear
+	}
+	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
+		return s.listMethod(ctx, tx, by, &m, replaced)
+	})
+	listed := db.IsDuplicateKey(err)
+	if listed {
+		var have models.PaymentMethod
+		err = s.db.WithContext(ctx).Where("provider = ? AND provider_method = ?", m.Provider, m.ProviderMethod).
+			Take(&have).Error
+		m = have
+	}
+	if err != nil {
+		return nil, fmt.Errorf("list the saved payment method: %w", err)
+	}
+	if replaced != nil && !listed {
+		s.detach(ctx, *replaced)
+	}
+	return &m, nil
+}
+
+// listMethod lists m through tx, with its trail, and takes replaced off the
+// list. One listed already is refused by the unique index on the provider's
+// ID for it, with nothing written (db.IsDuplicateKey).
+func (s *Service) listMethod(ctx context.Context, tx *gorm.DB, by audit.Actor, m *models.PaymentMethod,
+	replaced *models.PaymentMethod,
+) error {
+	if err := tx.WithContext(ctx).Create(m).Error; err != nil {
+		return err
+	}
+	details := methodDetails(*m)
+	if replaced != nil {
+		details["replaces"] = methodDetails(*replaced)
+	}
+	if err := audit.Record(ctx, tx, m.CreatedAt, audit.Event{
+		Actor: by, Action: ActionMethodSaved, About: audit.Customer(m.CustomerID), Details: details,
+	}); err != nil {
+		return err
+	}
+	if replaced == nil {
+		return nil
+	}
+	return s.unlist(ctx, tx, by, *replaced, m.CreatedAt, m)
+}
+
+// RemoveMethod takes customer c's saved card or bank account with id off
+// their list, and off their customer at the payment provider, so that it is
+// never charged again, as by removed it: their contact in the portal, or
+// staff. The provider is asked first, as a method it still kept would still
+// be chargeable there; one it no longer knows is removed all the same. One
+// removed already is not found, as one never saved; two removals at the same
+// moment take it off once, with one entry on its trail.
+func (s *Service) RemoveMethod(ctx context.Context, by audit.Actor, c models.Customer, id uint64) error {
+	m, err := s.Method(ctx, c.ID, id)
+	if err != nil {
+		return err
+	}
+	if err := s.online.RemoveMethod(ctx, m.ProviderMethod); err != nil && !errors.Is(err, provider.ErrNotFound) {
+		return fromSaving(err)
+	}
+	return db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
+		return s.unlist(ctx, tx, by, m, s.now(), nil)
+	})
+}
+
+// unlist takes m off its customer's list through tx, with its trail, as by
+// removed it, or replaced it with replacedBy; nil is removed and no more. One
+// gone already, taken off by another request since it was read, is nothing
+// more to do.
+func (s *Service) unlist(ctx context.Context, tx *gorm.DB, by audit.Actor, m models.PaymentMethod, now time.Time,
+	replacedBy *models.PaymentMethod,
+) error {
+	res := tx.WithContext(ctx).Where("id = ?", m.ID).Delete(&models.PaymentMethod{})
+	if res.Error != nil {
+		return fmt.Errorf("take saved payment method %d off the list: %w", m.ID, res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return nil
+	}
+	details := methodDetails(m)
+	if replacedBy != nil {
+		details["replaced_by"] = methodDetails(*replacedBy)
+	}
+	return audit.Record(ctx, tx, now, audit.Event{
+		Actor: by, Action: ActionMethodRemoved, About: audit.Customer(m.CustomerID), Details: details,
+	})
+}
+
+// detach takes m, replaced by another, off its customer at the provider, once
+// the new one is listed. Failing only leaves it there, never listed or
+// charged by BillCycle, so it is logged and no more.
+func (s *Service) detach(ctx context.Context, m models.PaymentMethod) {
+	if err := s.online.RemoveMethod(ctx, m.ProviderMethod); err != nil && !errors.Is(err, provider.ErrNotFound) {
+		s.log.Warn("could not take a replaced card or bank account off the payment provider's customer",
+			"method", m.ID, "error", err)
+	}
+}
+
+// methodDetails is what Activity says of a saved method: what it is and what
+// of it is shown, as a payment's details say what paid it.
+func methodDetails(m models.PaymentMethod) map[string]any {
+	return map[string]any{"method": m.Kind, "card": m.CardBrand, "bank": m.BankName, "last4": m.Last4}
+}
+
+// notSaved is the refusal of a card or a bank account the provider would not
+// save, in the words it gave, as a decline when paying is said (declined),
+// with the provider's code, which the page's own words go by.
+func notSaved(setup provider.Setup) error {
+	said := strings.TrimSpace(setup.FailureMessage)
+	switch {
+	case said == "" && setup.Bank != nil:
+		said = "Your bank account could not be saved."
+	case said == "":
+		said = "Your card was declined."
+	}
+	return apierr.PaymentFailed("%s Nothing was saved.", said).WithDetails(map[string]any{"code": setup.FailureCode})
+}
+
+// fromSaving is what a customer is told of an error from the payment provider
+// while a card or a bank account is saved or removed, as fromProvider says
+// one while paying; but a record the provider has lost is the customer's
+// there, or the setup's, and is tried again.
+func fromSaving(err error) error {
+	switch {
+	case errors.Is(err, provider.ErrNotFound):
+		return apierr.Conflict("The payment provider has no record of that. Try again.").Wrap(err)
+	case errors.Is(err, provider.ErrCardDetails):
+		return apierr.CardDetails("Those details can't be used. Give them again.").Wrap(err)
+	}
+	return fromProvider(err)
+}
+
+// CardFeesThisYear is what customer c paid in card fees this year, in their
+// currency, as Payment methods tells them beside the way to pay none: the
+// fees of their card payments received this year whose money came in.
+func (s *Service) CardFeesThisYear(ctx context.Context, c models.Customer) (int64, error) {
+	year, _ := s.since(WhenThisYear)
+	var fees []int64
+	if err := s.db.WithContext(ctx).Model(&models.Payment{}).
+		Where("customer_id = ? AND method = ? AND status IN ? AND received_on >= ? AND received_on <= ?",
+			c.ID, models.MethodCard, collected, year[0], year[1]).Pluck("fee", &fees).Error; err != nil {
+		return 0, fmt.Errorf("add up the customer's card fees: %w", err)
+	}
+	var sum int64
+	for _, f := range fees {
+		sum += f
+	}
+	return sum, nil
+}
+
+// aboutMethod fills in whose saved card or bank account e names, and what of
+// it is shown, through tx, as about does for a payment: so that the row of an
+// event about a method says whose it is, which once it is taken off its
+// customer nothing else could. One BillCycle does not list says nothing.
+func (s *Service) aboutMethod(ctx context.Context, tx *gorm.DB, e *models.PaymentEvent) error {
+	if e.ProviderMethod == "" {
+		return nil
+	}
+	var m models.PaymentMethod
+	if err := tx.WithContext(ctx).Where("provider = ? AND provider_method = ?", e.Provider, e.ProviderMethod).
+		Limit(1).Find(&m).Error; err != nil {
+		return fmt.Errorf("find the saved payment method event %s is about: %w", e.EventID, err)
+	}
+	if m.ID != 0 {
+		e.CustomerID = &m.CustomerID
+		e.CardBrand, e.BankName, e.Last4 = m.CardBrand, m.BankName, m.Last4
+	}
+	return nil
+}
+
+// listsCard reports whether the saved card e names is listed, read before e
+// is applied, so that a card BillCycle does not list is never read back.
+func (s *Service) listsCard(ctx context.Context, e models.PaymentEvent) (bool, error) {
+	var n int64
+	if err := s.db.WithContext(ctx).Model(&models.PaymentMethod{}).
+		Where("provider = ? AND provider_method = ? AND kind = ?", e.Provider, e.ProviderMethod, models.MethodCard).
+		Count(&n).Error; err != nil {
+		return false, fmt.Errorf("look for saved card %s: %w", e.ProviderMethod, err)
+	}
+	return n > 0, nil
+}
+
+// applyCardChanged brings what is shown of a saved card up to date through
+// tx, as its network changed it (card): a new expiry date, or the number of
+// the card that replaced it. A card removed since it was read back is
+// nothing to it, and the event is ignored.
+func (s *Service) applyCardChanged(ctx context.Context, tx *gorm.DB, e *models.PaymentEvent, card provider.Card,
+) (string, error) {
+	res := tx.WithContext(ctx).Model(&models.PaymentMethod{}).
+		Where("provider = ? AND provider_method = ? AND kind = ?", e.Provider, e.ProviderMethod, models.MethodCard).
+		Updates(map[string]any{
+			"card_brand": utils.Truncate(card.Brand, 32), "last4": utils.Truncate(card.Last4, 4),
+			"exp_month": card.ExpMonth, "exp_year": card.ExpYear,
+		})
+	if res.Error != nil {
+		return "", fmt.Errorf("bring saved card %s up to date: %w", e.ProviderMethod, res.Error)
+	}
+	if res.RowsAffected == 0 {
+		return models.EventIgnored, nil
+	}
+	e.CardBrand, e.Last4 = utils.Truncate(card.Brand, 32), utils.Truncate(card.Last4, 4)
+	return models.EventProcessed, nil
+}
+
+// applyMethodRemoved takes a saved card or bank account the provider says was
+// taken off its customer off the list too, through tx, as the provider
+// removed it: somebody did, in its dashboard. One BillCycle removed itself is
+// gone already, and the event that tells of that is ignored.
+func (s *Service) applyMethodRemoved(ctx context.Context, tx *gorm.DB, e *models.PaymentEvent) (string, error) {
+	var m models.PaymentMethod
+	if err := tx.WithContext(ctx).Where("provider = ? AND provider_method = ?", e.Provider, e.ProviderMethod).
+		Limit(1).Find(&m).Error; err != nil {
+		return "", fmt.Errorf("find saved payment method %s: %w", e.ProviderMethod, err)
+	}
+	if m.ID == 0 {
+		return models.EventIgnored, nil
+	}
+	by := audit.Actor{Kind: models.ActorSystem, Name: providerName(m.Provider)}
+	if err := s.unlist(ctx, tx, by, m, s.now(), nil); err != nil {
+		return "", err
+	}
+	e.CustomerID = &m.CustomerID
+	e.CardBrand, e.BankName, e.Last4 = m.CardBrand, m.BankName, m.Last4
+	return models.EventProcessed, nil
+}

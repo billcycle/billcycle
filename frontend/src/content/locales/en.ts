@@ -1344,6 +1344,9 @@ export const en = {
         returned: "{who} said the bank returned payment {number}, {amount} by {how}",
         refunded: "{who} refunded {amount} of payment {number}",
         disputed: "{who} said the card holder's bank disputed payment {number}, {amount} by {how}",
+        // A card or a bank account saved to pay with, and one taken off: "Maya Brooks saved Visa ••4242 to pay with".
+        method_saved: "{who} saved {how} to pay with",
+        method_removed: "{who} removed the saved {how}",
       },
       // An action these words do not know yet, by its name.
       other: "{who}: {action}",
@@ -3427,6 +3430,10 @@ export const en = {
         cleared: "said bank payment {number} from {customer} cleared",
         returned: "said bank payment {number} from {customer} was returned",
         disputed: "said payment {number} from {customer} was disputed",
+        // A card or a bank account the customer saved to pay with, and one taken off: by them, by staff, or by the
+        // provider for one removed in its own dashboard. The quiet line says which it is.
+        method_saved: "saved a payment method for {customer}",
+        method_removed: "removed a payment method {customer} had saved",
       },
       // A product is named as it is now, and called a product where its name alone could read as something else:
       // "added the product IT support".
@@ -3496,6 +3503,10 @@ export const en = {
       // What went back of a payment, the invoices it came off and why: "$50.00 · From INV-2026-0402 · Why: Customer
       // asked".
       from: "From {invoices}",
+      // A saved card or bank account, and the one it took the place of, or that took its place: "Visa ••4242 · In
+      // place of Mastercard ••4444".
+      inPlaceOf: "In place of {how}",
+      replacedBy: "Replaced by {how}",
     },
     // The kinds of document numbered, as a raise names them.
     numberKinds: {
