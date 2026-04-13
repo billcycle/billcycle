@@ -100,14 +100,17 @@ func newPaymentsResponse(p *paysvc.Paying) paymentsResponse {
 
 // payRequest is a payment made online, as the Pay page sends it: the numbers
 // of the open invoices chosen, what is paid towards them (0 for all they
-// owe), the way it is paid, and the confirmation token the provider's card
-// field made of the card, which never reaches BillCycle itself. What it
+// owe), the way it is paid, and the confirmation token the provider's field
+// made of the card or the bank account, which never reaches BillCycle
+// itself; or, in place of the token, the ID of the saved card or bank
+// account it is paid with, whose way it pays whatever method says. What it
 // costs, a fee included, is the server's to work out, and never sent.
 type payRequest struct {
 	Invoices []string `json:"invoices"`
 	Amount   int64    `json:"amount"`
 	Method   string   `json:"method"`
 	Token    string   `json:"token"`
+	Saved    uint64   `json:"saved"`
 }
 
 // choice is what r pays, sent from the address from, which a card declined
@@ -115,7 +118,7 @@ type payRequest struct {
 func (r payRequest) choice(from string) paysvc.OnlineChoice {
 	return paysvc.OnlineChoice{
 		Choice: paysvc.Choice{Invoices: r.Invoices, Amount: r.Amount, Method: r.Method},
-		Token:  r.Token, From: from,
+		Token:  r.Token, Saved: r.Saved, From: from,
 	}
 }
 

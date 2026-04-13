@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/billcycle/billcycle/models"
@@ -130,6 +131,11 @@ type ToPay struct {
 	Provider       string
 	Ready          bool
 	PublishableKey string
+	// Saved are the customer's saved cards and bank accounts that can pay
+	// now, the newest first: those of a way Methods offers. They are never
+	// offered for an invoice's link (ToPayInvoice), which anybody it was
+	// forwarded to opens.
+	Saved []models.PaymentMethod
 }
 
 // Owing is an open invoice as paying online lists it: its number, what it is
@@ -165,14 +171,20 @@ func FeeTerms(p settings.Payments) (rate int, fixed int64) {
 	return int(math.Round(p.CardFeePercent * 1000)), int64(p.CardFeeFixed)
 }
 
-// ToPay is what customer c can pay online (ToPay). It is read whether or not
-// a provider takes payments now, for the page to say which.
+// ToPay is what customer c can pay online (ToPay), and the saved cards and
+// bank accounts they can pay it with. It is read whether or not a provider
+// takes payments now, for the page to say which.
 func (s *Service) ToPay(ctx context.Context, c models.Customer) (*ToPay, error) {
-	currency := c.Currency
-	if currency == "" {
-		currency = s.settings.Current().General.Currency
+	out := s.offer(s.currencyOf(c))
+	saved, err := s.Methods(ctx, c.ID)
+	if err != nil {
+		return nil, err
 	}
-	out := s.offer(currency)
+	for _, m := range saved {
+		if slices.Contains(out.Methods, m.Kind) {
+			out.Saved = append(out.Saved, m)
+		}
+	}
 	var open []models.Invoice
 	if err := s.db.WithContext(ctx).Where("customer_id = ? AND status = ?", c.ID, models.InvoiceDue).
 		Order("due_on").Order("id").Find(&open).Error; err != nil {
@@ -186,11 +198,23 @@ func (s *Service) ToPay(ctx context.Context, c models.Customer) (*ToPay, error) 
 	return out, nil
 }
 
+// currencyOf is the currency customer c is billed in: their own, or the
+// business's for one not billed yet.
+func (s *Service) currencyOf(c models.Customer) string {
+	if c.Currency != "" {
+		return c.Currency
+	}
+	return s.settings.Current().General.Currency
+}
+
 // offer is what paying online in currency offers as Settings › Payments and
 // the provider stand now, with nothing yet to pay.
 func (s *Service) offer(currency string) *ToPay {
 	pay := s.settings.Current().Payments
-	out := &ToPay{Currency: currency, Invoices: []Owing{}, Methods: offeredMethods(pay, currency)}
+	out := &ToPay{
+		Currency: currency, Invoices: []Owing{}, Methods: offeredMethods(pay, currency),
+		Saved: []models.PaymentMethod{},
+	}
 	if out.Methods == nil {
 		out.Methods = []string{}
 	}

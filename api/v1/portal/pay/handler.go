@@ -17,6 +17,8 @@
 package pay
 
 import (
+	"time"
+
 	paysvc "github.com/billcycle/billcycle/services/payments"
 )
 
@@ -37,7 +39,8 @@ func NewHandler(s *paysvc.Service) *Handler {
 // from, soonest due first, which is the order a part payment fills them in;
 // the ways they may pay; what a card costs them more, a percent and a fixed
 // amount, both 0 when nothing, and the words the business put beside it, ""
-// for BillCycle's own; and the least they may pay, 0 when they pay all of it.
+// for BillCycle's own; the least they may pay, 0 when they pay all of it; and
+// the saved cards and bank accounts they may pay with, the newest first.
 type payResponse struct {
 	Ready          bool              `json:"ready"`
 	Provider       string            `json:"provider"`
@@ -48,6 +51,7 @@ type payResponse struct {
 	Methods        []string          `json:"methods"`
 	CardFee        feeResponse       `json:"card_fee"`
 	Least          int64             `json:"least"`
+	Saved          []savedResponse   `json:"saved"`
 }
 
 // invoiceResponse is an open invoice as the Pay page lists it, with what is
@@ -68,15 +72,37 @@ type feeResponse struct {
 	Wording string  `json:"wording"`
 }
 
+// savedResponse is a saved card or bank account as the Pay page offers it:
+// its ID, which pays with it; the way it pays, "card" or "bank_account"; the
+// card's brand and expiry, or the account's bank; the last four digits; and
+// when it was saved.
+type savedResponse struct {
+	ID       uint64    `json:"id"`
+	Method   string    `json:"method"`
+	Brand    string    `json:"brand"`
+	Bank     string    `json:"bank"`
+	Last4    string    `json:"last4"`
+	ExpMonth int       `json:"exp_month"`
+	ExpYear  int       `json:"exp_year"`
+	SavedAt  time.Time `json:"saved_at"`
+}
+
 func newPayResponse(p *paysvc.ToPay) payResponse {
 	out := payResponse{
 		Ready: p.Ready, Provider: p.Provider, PublishableKey: p.PublishableKey, Currency: p.Currency, Owed: p.Owed,
 		Invoices: make([]invoiceResponse, 0, len(p.Invoices)), Methods: p.Methods,
 		CardFee: feeResponse{Percent: p.FeePercent, Fixed: p.FeeFixed, Wording: p.FeeWording}, Least: p.Least,
+		Saved: make([]savedResponse, 0, len(p.Saved)),
 	}
 	for _, inv := range p.Invoices {
 		out.Invoices = append(out.Invoices, invoiceResponse{
 			Number: inv.Number, Title: inv.Title, DueOn: inv.DueOn, Owed: inv.Owed,
+		})
+	}
+	for _, m := range p.Saved {
+		out.Saved = append(out.Saved, savedResponse{
+			ID: m.ID, Method: m.Kind, Brand: m.CardBrand, Bank: m.BankName, Last4: m.Last4, ExpMonth: m.ExpMonth,
+			ExpYear: m.ExpYear, SavedAt: m.CreatedAt,
 		})
 	}
 	return out

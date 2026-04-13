@@ -787,6 +787,63 @@ func TestCardFeesThisYear(t *testing.T) {
 	}
 }
 
+// Payment methods shows a customer their saved cards and bank accounts, the
+// newest first, whether or not Settings still offers their way; what saving
+// another takes, as paying online is offered to them; and what they paid in
+// card fees this year. The Pay page offers only the saved ones whose way is
+// offered. With no provider, nothing is saved, and nothing can be.
+func TestWhatPaymentMethodsShows(t *testing.T) {
+	w := newWorld(t)
+	harbor, _, later := harborOwes(t, w)
+	prov := stand()
+	svc := paying(t, w, prov)
+	visa := w.save(t, svc, harbor, models.MethodCard, card(cardPays))
+	w.clock = now.Add(time.Hour)
+	acct := w.save(t, svc, harbor, models.MethodBankAccount, account(accountClears))
+	harbor = w.customerNow(t, harbor)
+	out, err := svc.PayOnline(t.Context(), audit.Contact(harbor), harbor, payments.OnlineChoice{
+		Choice: payments.Choice{Invoices: []string{"INV-2026-0406"}}, Saved: visa.ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := svc.Saving(t.Context(), harbor)
+	switch {
+	case err != nil:
+		t.Fatal(err)
+	case len(got.Saved) != 2 || got.Saved[0].ID != acct.ID || got.Saved[1].ID != visa.ID:
+		t.Errorf("saved %+v", got.Saved)
+	case got.CardFees != out.Payment.Payment.Fee || got.CardFees == 0:
+		t.Errorf("card fees %d, want %d", got.CardFees, out.Payment.Payment.Fee)
+	case !got.Offer.Ready || got.Offer.Provider != devpay.Name || got.Offer.Currency != "USD" ||
+		!slices.Equal(got.Offer.Methods, []string{models.MethodCard, models.MethodBankAccount}) ||
+		got.Offer.FeePercent != 3 || got.Offer.FeeFixed != 30:
+		t.Errorf("saving another takes %+v", got.Offer)
+	}
+	toPay, err := svc.ToPay(t.Context(), harbor)
+	if err != nil || len(toPay.Saved) != 2 || toPay.Saved[0].ID != acct.ID {
+		t.Fatalf("Pay offers %+v, %v", toPay, err)
+	}
+
+	w.rules.v.Payments.OfferBankAccounts = false
+	if got, err := svc.Saving(t.Context(), harbor); err != nil || len(got.Saved) != 2 ||
+		!slices.Equal(got.Offer.Methods, []string{models.MethodCard}) {
+		t.Errorf("with bank accounts no longer offered, the page shows %+v, %v", got, err)
+	}
+	if toPay, err := svc.ToPay(t.Context(), harbor); err != nil || len(toPay.Saved) != 1 || toPay.Saved[0].ID != visa.ID {
+		t.Errorf("with bank accounts no longer offered, Pay offers %+v, %v", toPay, err)
+	}
+	if inv := svc.ToPayInvoice(w.reread(t, later)); inv.Saved == nil || len(inv.Saved) != 0 {
+		t.Errorf("an invoice's link offers %+v", inv.Saved)
+	}
+
+	none, err := w.svc.Saving(t.Context(), harbor)
+	if err != nil || none.Offer.Ready || none.Saved == nil || len(none.Saved) != 0 || none.CardFees != out.Payment.Payment.Fee {
+		t.Errorf("with no provider, the page shows %+v, %v", none, err)
+	}
+}
+
 // A customer pays with a card or a bank account they saved, chosen by its ID,
 // which decides the way they pay whatever the choice says: the provider is
 // asked to charge it for the customer it is kept with, with no token for a
@@ -1032,6 +1089,14 @@ func TestEverySavedMethodStatementThatFails(t *testing.T) {
 			_, err := a.svc.CardFeesThisYear(t.Context(), a.harbor)
 			return err
 		},
+		"show the page": func(a a) error {
+			_, err := a.svc.Saving(t.Context(), a.harbor)
+			return err
+		},
+		"show Pay": func(a a) error {
+			_, err := a.svc.ToPay(t.Context(), a.harbor)
+			return err
+		},
 		"pay": func(a a) error {
 			_, err := a.svc.PayOnline(t.Context(), audit.Contact(a.harbor), a.harbor, payments.OnlineChoice{
 				Choice: payments.Choice{Invoices: []string{"INV-2026-0406"}}, Saved: a.visa.ID,
@@ -1082,6 +1147,10 @@ func TestEverySavedMethodStatementThatFails(t *testing.T) {
 			"record payments.method_removed"},
 		{"the card fees", []testsupport.Fault{{Op: testsupport.Query, Table: "payments"}}, "fees",
 			"add up the customer's card fees"},
+		{"the page: the saved methods", methods(testsupport.Query, 0), "show the page", "list the saved payment methods"},
+		{"the page: the card fees", []testsupport.Fault{{Op: testsupport.Query, Table: "payments"}}, "show the page",
+			"add up the customer's card fees"},
+		{"Pay: the saved methods", methods(testsupport.Query, 0), "show Pay", "list the saved payment methods"},
 		{"paying with one: finding it", methods(testsupport.Query, 0), "pay", "find saved payment method"},
 		{"an event about one: whose it is", methods(testsupport.Query, 0), "take an event in",
 			"find the saved payment method event evt_dev_gone is about"},

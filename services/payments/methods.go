@@ -94,6 +94,35 @@ func (s *Service) Method(ctx context.Context, customerID, id uint64) (models.Pay
 
 func noSuchMethod() error { return apierr.NotFound("There is no such card or bank account saved.") }
 
+// Saving is what the portal's Payment methods page shows a customer.
+type Saving struct {
+	// Offer is what saving another takes, as paying online is offered to
+	// them (ToPay), with nothing to pay: the ways Settings › Payments offers
+	// in their currency, the provider and whether it takes them now, and what
+	// a card costs them more.
+	Offer *ToPay
+	// Saved are their saved cards and bank accounts, the newest first, each
+	// way Settings offers or not: one no longer offered is still theirs to
+	// remove.
+	Saved []models.PaymentMethod
+	// CardFees is what they paid in card fees this year (CardFeesThisYear),
+	// which the page sets beside the way to pay none.
+	CardFees int64
+}
+
+// Saving is what customer c's Payment methods page shows.
+func (s *Service) Saving(ctx context.Context, c models.Customer) (*Saving, error) {
+	saved, err := s.Methods(ctx, c.ID)
+	if err != nil {
+		return nil, err
+	}
+	fees, err := s.CardFeesThisYear(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	return &Saving{Offer: s.offer(s.currencyOf(c)), Saved: saved, CardFees: fees}, nil
+}
+
 // SaveMethod saves the card or bank account customer c gave the payment
 // provider's field, as by, their contact in the portal: kept by the provider
 // with c's customer there, made the first time, and listed with what of it

@@ -305,7 +305,7 @@ func TestWhatACustomerCanPayOnline(t *testing.T) {
 		Owed: 233730 - 10000 + 195750, Currency: "USD",
 		Methods:    []string{models.MethodCard, models.MethodBankAccount},
 		FeePercent: 3, FeeFixed: 30, FeeWording: "Cards cost 3% + $0.30 more.", Least: 5000,
-		Provider: "stripe", Ready: true, PublishableKey: "pk_test_51Pharbor",
+		Provider: "stripe", Ready: true, PublishableKey: "pk_test_51Pharbor", Saved: []models.PaymentMethod{},
 	}
 	if !reflect.DeepEqual(*got, want) {
 		t.Errorf("ToPay =\n%+v, want\n%+v", *got, want)
@@ -322,7 +322,10 @@ func TestWhatACustomerCanPayOnline(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := payments.ToPay{Invoices: []payments.Owing{}, Currency: "USD", Methods: []string{models.MethodBankAccount}}
+		want := payments.ToPay{
+			Invoices: []payments.Owing{}, Currency: "USD", Methods: []string{models.MethodBankAccount},
+			Saved: []models.PaymentMethod{},
+		}
 		if !reflect.DeepEqual(*got, want) {
 			t.Errorf("ToPay =\n%+v, want\n%+v", *got, want)
 		}
