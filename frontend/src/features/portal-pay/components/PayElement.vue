@@ -15,24 +15,29 @@ import { useBusinessStore } from "@/stores/business";
 // the provider. A bank account's says how it is given, and that it takes days to clear. Under Stripe each field is
 // Stripe's own (StripeField), told what is to be paid (amount, in minor units of currency), and opened the first time
 // its way is chosen; it is kept while another tab is chosen, so that a card typed into it is still there on coming
-// back. Under the development stand-in each is BillCycle's (DevCardField, DevBankField).
+// back. Under the development stand-in each is BillCycle's (DevCardField, DevBankField). On Payment methods it saves the
+// card or the account rather than paying (saving), and Stripe's fields are opened to save, with nothing to pay.
 //
 // ready is whether the field of the way chosen can make a token: the stand-in's at once, Stripe's once Stripe has
 // drawn it. token() is the confirmation token that field makes, null when it cannot make one, and the field has said
 // why. refuse(way) marks what was paid with by way as refused, as a card the bank declined is, in the stand-in's
 // fields: Stripe's cannot be marked from the page, and the declined alert over them says it.
 const method = defineModel<PayMethod>("method", { required: true });
-const props = defineProps<{
-  methods: PayMethod[];
-  fee: string;
-  provider: string;
-  // Stripe's publishable key, "" under the stand-in.
-  publishableKey: string;
-  amount: number;
-  currency: string;
-  // The id of the heading that names the ways, which the tabs are a group under.
-  labelledby: string;
-}>();
+const props = withDefaults(
+  defineProps<{
+    methods: PayMethod[];
+    fee: string;
+    provider: string;
+    // Stripe's publishable key, "" under the stand-in.
+    publishableKey: string;
+    amount: number;
+    currency: string;
+    // The id of the heading that names the ways, which the tabs are a group under.
+    labelledby: string;
+    saving?: boolean;
+  }>(),
+  { saving: false },
+);
 const { t } = useI18n();
 const business = useBusinessStore();
 const devCard = useTemplateRef<InstanceType<typeof DevCardField>>("devCard");
@@ -91,6 +96,7 @@ defineExpose({ ready, token, refuse });
       :publishable-key="publishableKey"
       :amount="amount"
       :currency="currency"
+      :saving="saving"
     />
     <p v-if="method === 'bank_account'" class="small text-body-secondary mt-3 mb-2">
       {{ dev ? t("portalPay.bankTyped") : t("portalPay.bankSignIn") }}
@@ -105,6 +111,7 @@ defineExpose({ ready, token, refuse });
       :publishable-key="publishableKey"
       :amount="amount"
       :currency="currency"
+      :saving="saving"
     />
     <p v-if="method === 'bank_account'" class="small text-body-secondary mb-0">
       <i class="bi bi-info-circle" aria-hidden="true"></i> {{ t("portalPay.bankClears") }}

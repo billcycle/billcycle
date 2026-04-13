@@ -23,6 +23,20 @@ export interface CardFee {
   wording: string;
 }
 
+// SavedMethod is a card or bank account the customer saved, as the portal shows it (methodResponse, savedResponse):
+// its ID, which pays with it and removes it; the way it pays; the card's brand in the payment provider's word and its
+// expiry, or the account's bank, "" when the provider did not say; its last four digits; and when it was saved.
+export interface SavedMethod {
+  id: number;
+  method: PayMethod;
+  brand: string;
+  bank: string;
+  last4: string;
+  exp_month: number;
+  exp_year: number;
+  saved_at: string;
+}
+
 // ToPay is what the Pay page starts from (payResponse): whether the payment provider takes payments now, which it is,
 // and what its card field opens with ("" for the development stand-in's own); what the customer owes, in their
 // currency, and the open invoices it comes from, soonest due first, the order a part payment fills them in; the ways

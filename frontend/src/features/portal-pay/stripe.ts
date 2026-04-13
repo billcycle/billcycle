@@ -35,10 +35,12 @@ export interface Appearance {
 // ElementsOptions open a field without a payment made first (Stripe's deferred intent): the server makes the payment
 // with what the field makes of the card or the account, so the field is told only what is to be paid, in minor units
 // of a lowercase currency, which ways to pay it offers, and, for a US bank account, how the account is checked, which
-// must be as the server makes the payment: by signing in to the bank, at once.
+// must be as the server makes the payment: by signing in to the bank, at once. A field a card or an account is saved
+// with is opened in setup mode, with nothing to pay, as the server saves it with a setup of its own; it is told the
+// currency still, which the ways it offers depend on.
 export interface ElementsOptions {
-  mode: "payment";
-  amount: number;
+  mode: "payment" | "setup";
+  amount?: number;
   currency: string;
   allowedPaymentMethodTypes: string[];
   paymentMethodOptions?: { us_bank_account: { verification_method: "instant" } };

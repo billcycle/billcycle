@@ -27,15 +27,23 @@ import {
 // do, so Stripe leaves typing the account's numbers out. Apple Pay and Google Pay are left out, as they need the
 // business's address registered with Stripe, and Link, which is a way to pay of its own.
 //
+// A field that saves the card or the account (saving) is opened with nothing to pay, as Payment methods saves one: the
+// token it makes is what the server saves it with, and Stripe's field then says itself that the business may charge
+// it later.
+//
 // It is drawn in the page's colours, read from the palette where it is, as Stripe's frames cannot read the page's
 // styles, and drawn again when the colour mode changes.
-const props = defineProps<{
-  method: PayMethod;
-  publishableKey: string;
-  // What is to be paid, in minor units of currency, the fee included.
-  amount: number;
-  currency: string;
-}>();
+const props = withDefaults(
+  defineProps<{
+    method: PayMethod;
+    publishableKey: string;
+    // What is to be paid, in minor units of currency, the fee included; nothing when saving.
+    amount: number;
+    currency: string;
+    saving?: boolean;
+  }>(),
+  { saving: false },
+);
 const { t, locale } = useI18n();
 
 // opening: Stripe.js is loading. open: Stripe draws the field, ready once it has. unavailable: Stripe.js or the field
@@ -138,17 +146,25 @@ async function open(): Promise<void> {
   }
   state.value = "open";
   stripe = loaded;
-  const options: ElementsOptions = {
-    mode: "payment",
-    // Stripe wants something to be paid; until there is, Pay is off, and the field is told once there is.
-    amount: Math.max(props.amount, 1),
-    currency: props.currency.toLowerCase(),
-    allowedPaymentMethodTypes: [props.method === "card" ? "card" : "us_bank_account"],
-    appearance: appearance(),
-    locale: locale.value,
-  };
+  const options: ElementsOptions = props.saving
+    ? {
+        mode: "setup",
+        currency: props.currency.toLowerCase(),
+        allowedPaymentMethodTypes: [props.method === "card" ? "card" : "us_bank_account"],
+        appearance: appearance(),
+        locale: locale.value,
+      }
+    : {
+        mode: "payment",
+        // Stripe wants something to be paid; until there is, Pay is off, and the field is told once there is.
+        amount: Math.max(props.amount, 1),
+        currency: props.currency.toLowerCase(),
+        allowedPaymentMethodTypes: [props.method === "card" ? "card" : "us_bank_account"],
+        appearance: appearance(),
+        locale: locale.value,
+      };
   if (props.method === "bank_account") {
-    // As the server makes the payment, which Stripe checks against what the field was opened with.
+    // As the server makes the payment or saves the account, which Stripe checks against what the field was opened with.
     options.paymentMethodOptions = { us_bank_account: { verification_method: "instant" } };
   }
   elements = loaded.elements(options);
@@ -171,11 +187,12 @@ async function open(): Promise<void> {
   modes.observe(document.documentElement, { attributes: true, attributeFilter: ["data-bs-theme"] });
 }
 
-// What is to be paid changes with what is ticked, the part typed and the way chosen, and a bank's approval says it.
+// What is to be paid changes with what is ticked, the part typed and the way chosen, and a bank's approval says it. A
+// field that saves has nothing to pay.
 watch(
   () => [props.amount, props.currency] as const,
   ([amount, currency]) => {
-    if (elements && amount > 0) {
+    if (elements && amount > 0 && !props.saving) {
       elements.update({ amount, currency: currency.toLowerCase() });
     }
   },

@@ -1,0 +1,71 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<script setup lang="ts">
+import { computed } from "vue";
+import { useI18n } from "vue-i18n";
+
+import BaseChip from "@/components/BaseChip.vue";
+import BrandMark from "@/features/payments/components/BrandMark.vue";
+import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
+import type { SavedMethod } from "@/features/portal-pay/api";
+import { expired, expiry, wayOf } from "@/features/portal-pay/saved";
+import { shortDay } from "@/utils/dates";
+
+// A saved card or bank account on Payment methods, as the drawing's row has it: its mark and its name ("Visa ••4242"),
+// a card's expiry and when it was saved under them, or that it is a US bank account; then Replace, while another can
+// be saved (replaceable), and Remove, which spins while it removes (removing). A card that has run out is chipped
+// Expired, as no page offers to pay with it any more. off turns both buttons off: while staff view the portal, or
+// while one is being removed.
+const props = defineProps<{ method: SavedMethod; replaceable: boolean; off: boolean; removing: boolean }>();
+const emit = defineEmits<{ replace: []; remove: [] }>();
+const { t } = useI18n();
+const words = usePaymentWords();
+const way = computed(() => wayOf(props.method));
+const name = computed(() => words.how(way.value));
+const gone = computed(() => expired(props.method));
+const line = computed(() => {
+  const day = shortDay(props.method.saved_at);
+  if (props.method.method === "bank_account") {
+    return t("portalMethods.bankLine", { day });
+  }
+  const until = expiry(props.method);
+  if (!until) {
+    return t("portalMethods.savedLine", { day });
+  }
+  return t(gone.value ? "portalMethods.expiredLine" : "portalMethods.cardLine", { expiry: until, day });
+});
+</script>
+
+<template>
+  <div class="bc-method flex-wrap">
+    <BrandMark :way="way" />
+    <div class="grow">
+      <div class="fw-semibold d-flex flex-wrap align-items-center gap-2">
+        {{ name }}
+        <BaseChip v-if="gone" tone="danger" icon="exclamation-circle">{{ t("portalMethods.expired") }}</BaseChip>
+      </div>
+      <div class="small text-body-secondary">{{ line }}</div>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+      <button
+        v-if="replaceable"
+        type="button"
+        class="btn btn-outline-secondary btn-sm"
+        :disabled="off"
+        :aria-label="t('portalMethods.replaceTitle', { method: name })"
+        @click="emit('replace')"
+      >
+        {{ t("portalMethods.replace") }}
+      </button>
+      <button
+        type="button"
+        class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-2"
+        :disabled="off"
+        :aria-label="t('portalMethods.removeThis', { method: name })"
+        @click="emit('remove')"
+      >
+        <span v-if="removing" class="spinner-border spinner-border-sm" aria-hidden="true"></span
+        >{{ t("portalMethods.remove") }}
+      </button>
+    </div>
+  </div>
+</template>
