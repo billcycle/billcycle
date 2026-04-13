@@ -1,17 +1,20 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
 import { computed, onMounted, ref, useId, useTemplateRef, watch } from "vue";
-import { useI18n } from "vue-i18n";
+import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 
 import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
 import { useLoad } from "@/composables/useLoad";
-import { askAfter, getPay, payOnline, type PayMethod } from "@/features/portal-pay/api";
+import BrandMark from "@/features/payments/components/BrandMark.vue";
+import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
+import { askAfter, getPay, payOnline, type PayMethod, type SavedMethod } from "@/features/portal-pay/api";
 import DevBankWindow from "@/features/portal-pay/components/DevBankWindow.vue";
 import PayElement from "@/features/portal-pay/components/PayElement.vue";
 import { NOT_APPROVED, usePayOnline } from "@/features/portal-pay/composables/usePayOnline";
 import { declined } from "@/features/portal-pay/declined";
+import { expired, expiry, wayOf } from "@/features/portal-pay/saved";
 import { useBusinessStore } from "@/stores/business";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { calendarDay } from "@/utils/dates";
@@ -27,9 +30,11 @@ import { currencySymbol, money, parseMoney } from "@/utils/money";
 // A part payment goes to the invoice due first, as the server shares it, so the summary's lines are the shares it
 // will make. The fee is worked out as the server works it out (utils/fees.ts).
 //
-// The saved card and PayPal rows wait for saved methods and PayPal, so the ways to pay are a card and a US bank account,
-// drawn as Stripe's Payment Element draws them (PayElement): Stripe's own fields under Stripe, told the total, and
-// BillCycle's under the development stand-in.
+// The cards and bank accounts the customer saved come first, each a way to pay of its own, the newest chosen to start,
+// as the drawing's saved state has it; a card that has run out is left out. Then Another card or bank account, which
+// opens the ways as Stripe's Payment Element draws them (PayElement): Stripe's own fields under Stripe, told the total,
+// and BillCycle's under the development stand-in. With nothing saved, the field is all there is. PayPal's row waits for
+// PayPal. Paying saves nothing, as the line under the field says, with the way to Payment methods, where one is saved.
 //
 // Pay pays what the summary says (usePayOnline), and the page after paying follows: a bank payment's says it is on its
 // way, as it takes days to clear. A card the bank declines is said plainly inside How you pay, with the number marked,
@@ -50,23 +55,30 @@ const ids = { all: useId(), part: useId(), partBox: useId(), partHelp: useId(), 
 
 const load = useLoad(() => getPay());
 const pay = computed(() => load.data.value);
+const words = usePaymentWords();
 const sum = (amounts: number[]) => amounts.reduce((n, a) => n + a, 0);
 const say = (minor: number) => money(minor, pay.value?.currency ?? "USD", locale.value);
 const symbol = computed(() => currencySymbol(pay.value?.currency ?? "USD", locale.value));
 
-// ---- what is chosen: the invoices ticked, all of it or a part, and how
+// ---- what is chosen: the invoices ticked, all of it or a part, and how: a card or bank account saved (using, its ID),
+// or another typed into the field (using 0), by the way of the field's tab chosen (tab)
 const chosen = ref<string[]>([]);
 const whole = ref(true);
 const part = ref("");
-const method = ref<PayMethod>("card");
-// Every invoice starts ticked, or only the one the page was opened for, and the first way offered chosen, once what is
-// owed is first read: on opening, or on trying again after a read that failed. An invoice asked for that is not owed
-// any more (paid since, say) ticks them all.
+const tab = ref<PayMethod>("card");
+const using = ref(0);
+const usable = computed(() => (pay.value?.saved ?? []).filter((m) => !expired(m)));
+const savedChosen = computed(() => usable.value.find((m) => m.id === using.value) ?? null);
+const method = computed<PayMethod>(() => savedChosen.value?.method ?? tab.value);
+// Every invoice starts ticked, or only the one the page was opened for, the newest saved card or bank account chosen,
+// and the first way offered on the field's tabs, once what is owed is first read: on opening, or on trying again after
+// a read that failed. An invoice asked for that is not owed any more (paid since, say) ticks them all.
 const only = typeof route.query.invoice === "string" ? route.query.invoice : "";
 watch(pay, (p, before) => {
   if (p && !before) {
     chosen.value = p.invoices.some((i) => i.number === only) ? [only] : p.invoices.map((i) => i.number);
-    method.value = p.methods[0] ?? "card";
+    tab.value = p.methods[0] ?? "card";
+    using.value = usable.value[0]?.id ?? 0;
   }
 });
 const element = useTemplateRef<InstanceType<typeof PayElement>>("element");
@@ -85,8 +97,10 @@ const paying = usePayOnline(
 );
 const bankOpen = ref(false);
 watch(paying.waiting, (w) => (bankOpen.value = !!w));
+// What was typed into the field is marked as refused, unless it was a saved one that was.
+let paidSaved = false;
 watch(paying.declined, (code) => {
-  if (code && code !== NOT_APPROVED) {
+  if (code && code !== NOT_APPROVED && !paidSaved) {
     element.value?.refuse(paying.method.value);
   }
 });
@@ -148,13 +162,13 @@ const total = computed(() => amount.value + fee.value);
 const bankSaves = computed(
   () => method.value === "card" && fee.value > 0 && !!pay.value?.methods.includes("bank_account"),
 );
-// Pay can be pressed once there is something to pay, with the field of the way chosen ready to take it; never by staff
-// viewing as the customer.
+// Pay can be pressed once there is something to pay, with a saved one chosen, or the field of the way chosen ready to
+// take one; never by staff viewing as the customer.
 const canPay = computed(
   () =>
     !!pay.value &&
     !viewing.value &&
-    (element.value?.ready ?? false) &&
+    (savedChosen.value !== null || (element.value?.ready ?? false)) &&
     ticked.value.length > 0 &&
     amount.value > 0 &&
     !partWrong.value,
@@ -164,12 +178,47 @@ function payNow(): void {
     return;
   }
   const invoices = ticked.value.map((i) => i.number);
-  const [paid, how] = [amount.value, method.value];
+  const [paid, how, saved] = [amount.value, method.value, savedChosen.value];
+  paidSaved = saved !== null;
   void paying.pay(how, async () => {
+    if (saved) {
+      return { invoices, amount: paid, method: how, token: "", saved: saved.id };
+    }
     const token = await element.value?.token();
     return token ? { invoices, amount: paid, method: how, token } : null;
   });
 }
+// A saved one as its row says it: "Visa ••4242", and under it "Expires 04/28 · saved".
+const savedName = (m: SavedMethod) => words.how(wayOf(m));
+const savedLine = (m: SavedMethod) =>
+  m.method === "card" && expiry(m) ? t("portalPay.savedCard", { expiry: expiry(m) }) : t("portalPay.savedBank");
+// The row of the field, under the saved ones: what may be typed into it, and what it costs.
+const anotherTitle = computed(() => {
+  const ways = pay.value?.methods ?? [];
+  return ways.length > 1 ? t("portalPay.another.both") : t(`portalPay.another.${ways[0] ?? "card"}`);
+});
+const anotherSub = computed(() => {
+  if (!feeOn.value || !pay.value?.methods.includes("card")) {
+    return t("portalPay.noFee");
+  }
+  return pay.value.methods.includes("bank_account")
+    ? t("portalPay.anotherFee", { fee: feeSaid.value })
+    : t("portalPay.anotherCardFee", { fee: feeSaid.value });
+});
+// The note under Pay: what a saved one is charged, then how long a bank payment takes to clear, or what a bank account
+// would save.
+const payNote = computed(() => {
+  const said: string[] = [];
+  if (savedChosen.value) {
+    said.push(t("portalPay.chargedTo", { method: savedName(savedChosen.value) }));
+  }
+  if (method.value === "bank_account") {
+    said.push(t("portalPay.bankClearsInvoices"));
+  } else if (bankSaves.value) {
+    said.push(t("portalPay.bankSaves", { amount: say(fee.value) }));
+  }
+  return said.join(" ");
+});
 // The declined alert, its first sentence in bold: what the bank said, and what to try instead.
 const declinedSaid = computed(() =>
   declined(paying.declined.value, paying.method.value, pay.value?.methods ?? [], feeOn.value),
@@ -284,9 +333,50 @@ const sub = computed(() => {
                   <b>{{ declinedSaid.title }}</b> {{ declinedSaid.rest }}
                 </div>
               </div>
+              <div v-if="usable.length > 0" class="d-grid gap-2" role="radiogroup" :aria-labelledby="ids.how">
+                <label v-for="m in usable" :key="m.id" class="bc-method" :class="{ on: using === m.id }">
+                  <input
+                    v-model="using"
+                    class="form-check-input flex-none m-0"
+                    type="radio"
+                    :value="m.id"
+                    :aria-label="savedName(m)"
+                  />
+                  <BrandMark :way="wayOf(m)" />
+                  <span class="grow">
+                    <span class="d-block fw-semibold">{{ savedName(m) }}</span>
+                    <span class="d-block small text-body-secondary">{{ savedLine(m) }}</span>
+                  </span>
+                  <span class="small text-body-secondary text-nowrap">
+                    {{
+                      m.method === "card"
+                        ? feeOn
+                          ? t("portalPay.feeTag", { fee: feeSaid })
+                          : ""
+                        : t("portalPay.noFee")
+                    }}
+                  </span>
+                </label>
+                <label class="bc-method" :class="{ on: using === 0 }">
+                  <input
+                    v-model="using"
+                    class="form-check-input flex-none m-0"
+                    type="radio"
+                    :value="0"
+                    :aria-label="anotherTitle"
+                  />
+                  <span class="bc-brand" aria-hidden="true"><i class="bi bi-plus-lg"></i></span>
+                  <span class="grow">
+                    <span class="d-block fw-semibold">{{ anotherTitle }}</span>
+                    <span class="d-block small text-body-secondary">{{ anotherSub }}</span>
+                  </span>
+                </label>
+              </div>
               <PayElement
+                v-show="!savedChosen"
                 ref="element"
-                v-model:method="method"
+                v-model:method="tab"
+                :class="{ 'mt-3': usable.length > 0 }"
                 :methods="pay.methods"
                 :fee="feeOn ? feeSaid : ''"
                 :provider="pay.provider"
@@ -295,9 +385,17 @@ const sub = computed(() => {
                 :currency="pay.currency"
                 :labelledby="ids.how"
               />
-              <p class="small text-body-secondary d-flex gap-2 mt-3 mb-0">
+              <p v-if="!savedChosen" class="small text-body-secondary d-flex gap-2 mt-3 mb-0">
                 <i class="bi bi-info-circle flex-none mt-1" aria-hidden="true"></i>
-                <span>{{ method === "card" ? t("portalPay.notSavedCard") : t("portalPay.notSavedBank") }}</span>
+                <I18nT
+                  :keypath="tab === 'card' ? 'portalPay.notSavedCard' : 'portalPay.notSavedBank'"
+                  tag="span"
+                  scope="global"
+                >
+                  <template #methods>
+                    <RouterLink :to="{ name: 'portal-methods' }">{{ t("portal.methods") }}</RouterLink>
+                  </template>
+                </I18nT>
               </p>
             </div>
           </div>
@@ -366,12 +464,11 @@ const sub = computed(() => {
               </template>
               <template v-else>{{ t("portalPay.pay", { amount: say(total) }) }}</template>
             </button>
-            <p v-if="method === 'bank_account'" class="small text-body-secondary mt-3 mb-0">
-              {{ t("portalPay.bankClearsInvoices") }}
-            </p>
-            <p v-else-if="bankSaves" class="small text-body-secondary mt-3 mb-0">
-              {{ t("portalPay.bankSaves", { amount: say(fee) }) }}
-            </p>
+            <p v-if="payNote" class="small text-body-secondary mt-3 mb-0">{{ payNote }}</p>
+            <div v-if="savedChosen" class="bc-secure">
+              <i class="bi bi-lock-fill" aria-hidden="true"></i>
+              {{ t(`portalPay.paidThrough.${savedChosen.method}`, { business: business.facts?.name ?? "" }) }}
+            </div>
           </div>
         </div>
       </div>

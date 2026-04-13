@@ -40,7 +40,8 @@ export interface SavedMethod {
 // ToPay is what the Pay page starts from (payResponse): whether the payment provider takes payments now, which it is,
 // and what its card field opens with ("" for the development stand-in's own); what the customer owes, in their
 // currency, and the open invoices it comes from, soonest due first, the order a part payment fills them in; the ways
-// they may pay; the card fee; and the least they may pay, 0 when they pay all of it.
+// they may pay; the card fee; the least they may pay, 0 when they pay all of it; and the cards and bank accounts they
+// saved that can pay it, the newest first.
 export interface ToPay {
   ready: boolean;
   provider: string;
@@ -51,6 +52,7 @@ export interface ToPay {
   methods: PayMethod[];
   card_fee: CardFee;
   least: number;
+  saved: SavedMethod[];
 }
 
 // getPay reads what the signed-in customer can pay online.
@@ -59,13 +61,15 @@ export function getPay(signal?: AbortSignal): Promise<ToPay> {
 }
 
 // PayChoice is what the Pay page sends to pay (payRequest): the numbers of the invoices ticked, what is paid towards
-// them in minor units, as the page showed it, the way, and the confirmation token the card field made of the card.
-// What it costs in all, the fee included, is the server's to work out, as the page did.
+// them in minor units, as the page showed it, the way, and the confirmation token the card field made of the card; or,
+// paying with a card or bank account the customer saved, its ID (saved), and no token. What it costs in all, the fee
+// included, is the server's to work out, as the page did.
 export interface PayChoice {
   invoices: string[];
   amount: number;
   method: PayMethod;
   token: string;
+  saved?: number;
 }
 
 // Tried is what came of paying (triedResponse): the payment's reference, which the page asks after it with again;

@@ -7,7 +7,7 @@ import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { viewed } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import { fakeStripe } from "@/__tests__/stripe";
-import type { ToPay } from "@/features/portal-pay/api";
+import type { SavedMethod, ToPay } from "@/features/portal-pay/api";
 import PortalPayView from "@/features/portal-pay/PortalPayView.vue";
 import { stripeFor } from "@/features/portal-pay/stripe";
 import { useBusinessStore } from "@/stores/business";
@@ -45,6 +45,7 @@ const harbor: ToPay = {
   methods: ["card", "bank_account"],
   card_fee: { percent: 3, fixed: 0, wording: "" },
   least: 5000,
+  saved: [],
 };
 
 const Page = { template: "<p>page</p>" };
@@ -57,6 +58,7 @@ async function open(toPay: ToPay | (() => Response) = harbor, more: Answers = {}
     routes: [
       { path: "/pay", name: "portal-pay", component: PortalPayView },
       { path: "/invoices", name: "portal-invoices", component: Page },
+      { path: "/payment-methods", name: "portal-methods", component: Page },
       { path: "/paid/:number", name: "portal-paid", component: Page },
     ],
   });
@@ -648,5 +650,114 @@ describe("paying", () => {
     await open(onStandIn, { [RETURNS]: paid }, "/pay?paying=ref-harbor-0415");
     expect(asked(fetchMock)).toContain(RETURNS);
     expect(router.currentRoute.value.fullPath).toBe("/paid/PAY-2026-0415");
+  });
+});
+
+// What Harbor & Pine saved: a Visa, the newest, a bank account, and an American Express that ran out in October.
+const visa: SavedMethod = {
+  id: 9,
+  method: "card",
+  brand: "visa",
+  bank: "",
+  last4: "4242",
+  exp_month: 4,
+  exp_year: 2028,
+  saved_at: "2026-12-03T15:04:00Z",
+};
+const ledyard: SavedMethod = {
+  id: 8,
+  method: "bank_account",
+  brand: "",
+  bank: "Ledyard Bank",
+  last4: "3307",
+  exp_month: 0,
+  exp_year: 0,
+  saved_at: "2026-11-20T15:04:00Z",
+};
+const amex: SavedMethod = { ...visa, id: 4, brand: "amex", last4: "0005", exp_month: 10, exp_year: 2026 };
+const saving: ToPay = { ...byBankToo, saved: [visa, ledyard, amex] };
+const ways = (w: VueWrapper) => w.findAll(".bc-method").map((r) => said(r));
+const way = (w: VueWrapper, name: string) => w.findAll(".bc-method").find((r) => said(r).startsWith(name))!;
+
+describe("paying with a card or bank account saved", () => {
+  it("offers those saved first, the newest chosen, and then another, typed into the field", async () => {
+    const w = await open({ ...saving, provider: "stripe", publishable_key: "pk_test_51Pharbor" });
+    // The American Express ran out in October, and is not offered.
+    expect(ways(w)).toEqual([
+      "VISA Visa ••4242 Expires 04/28 · saved +3% fee",
+      "Ledyard Bank ••3307 US bank account · saved No fee",
+      "Another card or bank account A card adds the 3% fee; a bank account has none",
+    ]);
+    expect(way(w, "VISA").classes()).toContain("on");
+    expect(w.get<HTMLElement>(".bc-payel").element.style.display).toBe("none");
+    expect(w.text()).not.toContain("Paying doesn't save");
+    expect(summary(w)).toEqual([
+      "INV-2026-0406 $2,337.30",
+      "INV-2026-0435 $1,957.50",
+      "Card processing fee, 3% $128.84",
+      "Total $4,423.64",
+    ]);
+    expect(said(w.get(".col-lg-5 p.small"))).toBe(
+      "Charged to Visa ••4242 now. A bank account has no fee: it would save you $128.84 here.",
+    );
+    expect(said(w.get(".col-lg-5 .bc-secure"))).toBe("Paid through Stripe. Fjord Works never sees your card number.");
+    // Pay needs no field to be ready for one saved.
+    expect(payButton(w).attributes("disabled")).toBeUndefined();
+
+    await way(w, "Ledyard").get("input").setValue();
+    expect(figure(w)).toBe("$4,294.80");
+    expect(said(w.get(".col-lg-5 p.small"))).toBe(
+      "Charged to Ledyard Bank ••3307 now. A bank payment takes about four business days to clear. Your invoices show it as clearing until then.",
+    );
+    expect(said(w.get(".col-lg-5 .bc-secure"))).toBe(
+      "Paid through Stripe. Fjord Works never sees your account number.",
+    );
+
+    await way(w, "Another").get("input").setValue();
+    expect(w.get<HTMLElement>(".bc-payel").element.style.display).toBe("");
+    expect(w.find(".col-lg-5 .bc-secure").exists()).toBe(false);
+    expect(payButton(w).attributes("disabled")).toBeDefined();
+    const line = w.findAll(".col-lg-7 p.small").at(-1)!;
+    expect(said(line)).toBe("Paying doesn't save this card. To keep one for next time, add it in Payment methods .");
+    expect(line.get("a").attributes("href")).toBe("/payment-methods");
+  });
+
+  it("pays with the one saved chosen, and no token", async () => {
+    const w = await open({ ...saving, saved: [ledyard] }, { [PAY]: paid });
+    await payNow(w);
+    expect(sent(fetchMock, PAY)).toEqual({
+      invoices: ["INV-2026-0406", "INV-2026-0435"],
+      amount: 429480,
+      method: "bank_account",
+      token: "",
+      saved: 8,
+    });
+    expect(router.currentRoute.value.fullPath).toBe("/paid/PAY-2026-0415");
+  });
+
+  it("says a saved card the bank declined, leaving what is typed into the field unmarked", async () => {
+    const w = await open(saving, { [PAY]: declinedWith("insufficient_funds") });
+    await way(w, "Another").get("input").setValue();
+    await typeCard(w);
+    await way(w, "VISA").get("input").setValue();
+    await payNow(w);
+    expect(sent(fetchMock, PAY)).toMatchObject({ method: "card", token: "", saved: 9 });
+    expect(declinedAlert(w)).toBe(
+      "Your card was declined. Your bank said there isn't enough money on it, and nothing was charged. Try another card, or a bank account, which has no fee.",
+    );
+    expect(w.get('input[autocomplete="cc-number"]').classes()).not.toContain("is-invalid");
+  });
+
+  it("names the field's row by the ways offered, and the fee a card costs", async () => {
+    for (const [toPay, row] of [
+      [{ ...saving, methods: ["card"] }, "Another card A card adds the 3% fee"],
+      [{ ...saving, methods: ["bank_account"] }, "Another bank account No fee"],
+      [{ ...saving, card_fee: { percent: 0, fixed: 0, wording: "" } }, "Another card or bank account No fee"],
+    ] as [ToPay, string][]) {
+      const w = await open(toPay);
+      expect(ways(w).at(-1)).toBe(row);
+      w.unmount();
+    }
+    wrapper = null;
   });
 });

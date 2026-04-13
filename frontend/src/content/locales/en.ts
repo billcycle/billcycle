@@ -560,8 +560,29 @@ export const en = {
     bankTyped: "Type your routing and account numbers.",
     bankClears: "A bank payment takes about four business days to clear. The invoice shows it as clearing until then.",
     secure: "Card and bank details go straight to Stripe. {business} never sees them.",
-    notSavedCard: "Paying doesn't save this card.",
-    notSavedBank: "Paying doesn't save this bank account.",
+    // Under the field, with Payment methods a link: "Paying doesn't save this card. To keep one for next time, add it in
+    // Payment methods."
+    notSavedCard: "Paying doesn't save this card. To keep one for next time, add it in {methods}.",
+    notSavedBank: "Paying doesn't save this bank account. To keep one for next time, add it in {methods}.",
+    // A card or bank account the customer saved, as a way to pay, under its name: "Expires 04/28 · saved".
+    savedCard: "Expires {expiry} · saved",
+    savedBank: "US bank account · saved",
+    // The way to pay with one not saved, typed into the field, and what it costs: "A card adds the 3% fee; a bank
+    // account has none".
+    another: {
+      both: "Another card or bank account",
+      card: "Another card",
+      bank_account: "Another bank account",
+    },
+    anotherFee: "A card adds the {fee} fee; a bank account has none",
+    anotherCardFee: "A card adds the {fee} fee",
+    // Before the rest of the summary's note, paying with one saved: "Charged to Visa ••4242 now."
+    chargedTo: "Charged to {method} now.",
+    // Under the summary, paying with one saved, as no field says where its details went.
+    paidThrough: {
+      card: "Paid through Stripe. {business} never sees your card number.",
+      bank_account: "Paid through Stripe. {business} never sees your account number.",
+    },
     summary: "Summary",
     youPay: "You pay",
     // "Card processing fee, 3%"
