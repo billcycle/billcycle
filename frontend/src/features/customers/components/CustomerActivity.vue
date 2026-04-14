@@ -58,8 +58,12 @@ function when(e: Entry): string {
 }
 
 // keypath is the words for the entry's action, or the words for one these words do not know yet. An invoice's are
-// the ones that name what it is for when it has a title and they can.
+// the ones that name what it is for when it has a title and they can; a payment staff charged to the customer's saved
+// card or bank account, with their agreement, has words of its own, however it then went.
 function keypath(e: Entry): string {
+  if ((e.action === "payments.paid_online" || e.action === "payments.bank_started") && e.details.charged === true) {
+    return "customers.entries.payments.charged";
+  }
   const [area, verb] = e.action.split(".");
   let key = "";
   if (area === "customers") {

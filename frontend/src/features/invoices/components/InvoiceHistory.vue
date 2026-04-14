@@ -32,7 +32,15 @@ const TONES: Record<string, string> = {
 };
 
 // The words under invoices.history that name no action of an invoice's own.
-const NOT_ACTIONS = new Set(["toMore", "payment", "bankStarted", "bankReturned", "refund"]);
+const NOT_ACTIONS = new Set([
+  "toMore",
+  "payment",
+  "charged",
+  "bankStarted",
+  "bankStartedCharged",
+  "bankReturned",
+  "refund",
+]);
 
 // What an entry's details hold is whatever its action recorded, so each is read for the type it should be.
 const text = (v: unknown): string => (typeof v === "string" ? v : "");
@@ -63,7 +71,8 @@ function share(e: HistoryEntry): string | null {
 
 // paid is what a payment says of the invoice: how much of it went here, and how it came, by its card or its bank for
 // one paid online, in the words key gives, a bank payment's start saying it started and its return that it came back
-// (the share it brought, which it no longer does); refunded, how much of a refund
+// (the share it brought, which it no longer does), and one staff charged to the customer's saved card or bank account
+// saying who charged it; refunded, how much of a refund
 // came off it, and of which payment. One that lists no share of this invoice says nothing: a refund of a payment that
 // paid several can come off the others alone.
 function paid(e: HistoryEntry, key: string): string {
@@ -75,7 +84,7 @@ function paid(e: HistoryEntry, key: string): string {
     bank: text(e.details.bank),
     last4: text(e.details.last4),
   });
-  return amount ? t(key, { amount, how }) : "";
+  return amount ? t(key, { amount, how, who: e.actor_name }) : "";
 }
 function refunded(e: HistoryEntry): string {
   const amount = share(e);
@@ -84,11 +93,15 @@ function refunded(e: HistoryEntry): string {
 
 // said is what the card says of an entry, or "" for one it leaves out.
 function said(e: HistoryEntry): string {
+  const charged = e.details.charged === true;
+  if (e.action === "payments.paid_online" && charged) {
+    return paid(e, "invoices.history.charged");
+  }
   if (e.action === "payments.recorded" || e.action === "payments.paid_online" || e.action === "payments.cleared") {
     return paid(e, "invoices.history.payment");
   }
   if (e.action === "payments.bank_started") {
-    return paid(e, "invoices.history.bankStarted");
+    return paid(e, charged ? "invoices.history.bankStartedCharged" : "invoices.history.bankStarted");
   }
   if (e.action === "payments.returned") {
     return paid(e, "invoices.history.bankReturned");

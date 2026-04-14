@@ -3,6 +3,7 @@
 
 import { apiURL, call } from "@/api/http";
 import type { EventStatus } from "@/features/payment-events/api";
+import type { CardFee, PayMethod, SavedMethod } from "@/features/portal-pay/api";
 
 // CustomerRef is who a payment came from, by the slug their page is at (customerResponse).
 export interface CustomerRef {
@@ -339,4 +340,58 @@ export interface Refunding {
 // shows it.
 export function refundPayment(number: string, refunding: Refunding): Promise<Payment> {
   return call<Payment>("POST", `${paymentPath(number)}/refunds`, refunding);
+}
+
+// KeptMethod is a card or bank account a customer saved, as staff see it (savedResponse): what the portal shows of it,
+// and who at the customer saved it, in the portal.
+export interface KeptMethod extends SavedMethod {
+  saved_by: string;
+}
+
+// Kept is a customer's saved cards and bank accounts as staff see them (keptResponse), the newest first; the payment
+// provider that keeps them, and whether it takes payments now; the customer's currency, the ways Settings › Payments
+// offers in it, and the card fee a charge to a card adds, a percent and a fixed amount in minor units, both 0 for none;
+// and who at the customer agrees to a charge: their contact, or the customer's name when they name none.
+export interface Kept {
+  saved: KeptMethod[];
+  provider: string;
+  ready: boolean;
+  currency: string;
+  methods: PayMethod[];
+  card_fee: Pick<CardFee, "percent" | "fixed">;
+  contact: string;
+}
+
+// getKept reads the saved cards and bank accounts of the customer whose slug is given.
+export function getKept(customer: string, signal?: AbortSignal): Promise<Kept> {
+  return call<Kept>("GET", `/admin/payments/methods/${encodeURIComponent(customer)}`, undefined, signal);
+}
+
+// Charging is a charge to a customer's saved card or bank account (chargeRequest): the invoice, all of whose balance it
+// pays, the saved method's ID, and whether staff ticked that the customer agreed to it.
+export interface Charging {
+  invoice: string;
+  method: number;
+  agreed: boolean;
+}
+
+// Charged is what a charge made (chargedResponse): the payment, as its page shows it, paid or a bank payment clearing;
+// or, for a card the payment provider is still working on, none yet (status processing), until its event says the card
+// went through.
+export interface Charged {
+  reference: string;
+  status: string;
+  payment: Payment | null;
+}
+
+// charge charges a saved card or bank account for an invoice, and answers what it made. A card the bank declined is
+// refused with payment_failed, whose details carry the provider's code.
+export function charge(charging: Charging): Promise<Charged> {
+  return call<Charged>("POST", "/admin/payments/charges", charging);
+}
+
+// removeKept takes the saved card or bank account with id off the customer whose slug is given, and off their customer
+// at the payment provider.
+export function removeKept(customer: string, id: number): Promise<void> {
+  return call<void>("DELETE", `/admin/payments/methods/${encodeURIComponent(customer)}/${id}`);
 }

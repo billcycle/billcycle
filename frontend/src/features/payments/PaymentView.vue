@@ -125,7 +125,11 @@ const how = computed(() => {
   if (!p.value) {
     return "";
   }
-  return online.value ? t("payments.view.paidOnline") : t("payments.recordedBy", { who: p.value.recorded_by });
+  // One staff charged to the customer's saved card or bank account names who charged it.
+  if (online.value) {
+    return p.value.recorded_by ? t("payments.chargedBy", { who: p.value.recorded_by }) : t("payments.view.paidOnline");
+  }
+  return t("payments.recordedBy", { who: p.value.recorded_by });
 });
 const label = computed(() => {
   if (!p.value) {
@@ -301,8 +305,13 @@ const wayOf = (e: TrailEntry): string =>
     bank: String(e.details.bank ?? ""),
     last4: String(e.details.last4 ?? ""),
   });
-// The words of one paid online by who paid it: what they paid, with which card, or from which bank.
+// The words of one paid online by who paid it: what they paid, with which card, or from which bank; or of one staff
+// charged: what they charged, and for what.
 function paidKeypath(e: TrailEntry): string {
+  // Staff charged the customer's saved card or bank account with it, with their agreement.
+  if (e.details.charged === true) {
+    return invoicesOf(e).length ? "payments.view.chargedEntry" : "payments.view.chargedNothing";
+  }
   const started = e.action === "payments.bank_started";
   if (invoicesOf(e).length) {
     return started ? "payments.view.bankStartedEntry" : "payments.view.paidOnlineEntry";

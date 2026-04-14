@@ -8,13 +8,14 @@ import { json, sam } from "@/__tests__/staff";
 import { app } from "@/content/app";
 import type { Email, HistoryEntry, Sent } from "@/features/invoices/api";
 import InvoiceView from "@/features/invoices/InvoiceView.vue";
-import type { Payment } from "@/features/payments/api";
+import type { Charged, Payment } from "@/features/payments/api";
+import { bankKept, chargedVisa, kept, visaKept } from "@/features/payments/__tests__/payments";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useTitleStore } from "@/stores/title";
 import { useToastsStore } from "@/stores/toasts";
 import { leaveFor } from "@/utils/leave";
 
-import { harborRef, paidBy, sentInvoice } from "./invoices";
+import { harborRef, kestrelRef, paidBy, sentInvoice } from "./invoices";
 
 // Opening the portal is a new page, which a test cannot make: it is watched instead.
 vi.mock("@/utils/leave", () => ({ leaveFor: vi.fn() }));
@@ -1039,5 +1040,224 @@ describe("money given back from an invoice", () => {
       invoice: "INV-2026-0004",
     });
     await hidden;
+  });
+});
+
+describe("charging a saved card or bank account for an invoice", () => {
+  // A member of Billing, who records payments and charges saved cards.
+  const charger: Staff = { ...recorder, permissions: [...recorder.permissions, "payments.charge"] };
+  const KEPT = "GET /admin/payments/methods/harbor-pine-dental";
+  const CHARGE = "POST /admin/payments/charges";
+  const chargeAt = () => windows().findIndex((w) => w.get(".modal-title").text().startsWith("Charge"));
+  // The card's line on the Payments card and its trail in History, once Sam Ortiz has charged the Visa for all of it.
+  const chargedBy = paidBy({
+    method: "card",
+    reference: "",
+    provider: "stripe",
+    card: "visa",
+    last4: "4242",
+    fee: 3116,
+  });
+  const chargedEntry: HistoryEntry = {
+    ...recordedEntry([{ number: "INV-2026-0004", amount: 103869 }], {
+      method: "card",
+      reference: "",
+      card: "visa",
+      last4: "4242",
+      charged: true,
+    }),
+    action: "payments.paid_online",
+  };
+  const chargedInFull: Sent = { ...paidInFull, payments: [chargedBy], history: [chargedEntry, ...due.history] };
+
+  it("offers the customer's saved card under Record a payment, and charges it with their agreement", async () => {
+    await open("/invoices/INV-2026-0004", { [KEPT]: kept() }, charger);
+    // As the drawing has it: between Record a payment and the reminder, by the card's name.
+    expect(owedButtons().map((b) => b.text())).toEqual(["Record a payment", "Charge Visa ••4242", "Send a reminder"]);
+    const charge = owedButtons()[1]!;
+    expect(charge.classes()).toEqual(expect.arrayContaining(["btn-outline-secondary", "d-inline-flex"]));
+    expect(charge.find(".bi-credit-card").exists()).toBe(true);
+    expect(paymentsCard().get("p").text()).toBe("No payments yet. Record one, or charge the saved card.");
+
+    const at = chargeAt();
+    const shown = once("shown.bs.modal", at);
+    await charge.trigger("click");
+    await shown;
+    const dialog = windows()[at]!;
+    expect(dialog.get(".modal-title").text()).toBe("Charge Visa ••4242");
+    expect(dialog.findAll(".bc-row-line").map((l) => l.text())).toEqual([
+      "Invoice balance$1,038.69",
+      "Card processing fee, 3%$31.16",
+      "Charged now$1,069.85",
+    ]);
+    expect(dialog.text()).toContain("Dana Whitlock agreed to this charge, by phone or in writing");
+    // What the server answers once it is charged: the payment, and the invoice paid by it.
+    const made: Charged = {
+      reference: "try-0001",
+      status: "succeeded",
+      payment: chargedVisa({ number: "PAY-2026-0001", amount: 103869, fee: 3116 }),
+    };
+    answer(fetchMock, {
+      [`GET ${INVOICE}`]: chargedInFull,
+      "GET /admin/invoices/overdue": { count: 0 },
+      [CHARGE]: () => json(made, 201),
+    });
+    await dialog.get<HTMLInputElement>('input[type="checkbox"]').setValue(true);
+    const hidden = once("hidden.bs.modal", at);
+    await dialog.get("form").trigger("submit");
+    await flushPromises();
+    expect(sent(fetchMock, CHARGE)).toEqual({ invoice: "INV-2026-0004", method: 7, agreed: true });
+    await hidden;
+    await flushPromises();
+    expect(toasts()).toEqual(["PAY-2026-0001 charged: $1,069.85 to Visa ••4242."]);
+    // Paid, nothing more is charged, so the saved cards are not read again.
+    expect(asked(fetchMock)).toEqual([`GET ${INVOICE}`, KEPT, CHARGE, "GET /admin/invoices/overdue", `GET ${INVOICE}`]);
+    expect(wrapper!.get(".alert-success").text()).toBe(
+      "Charged by Sam Ortiz on December 8, 2026: $1,038.69 and a $31.16 card fee, to Visa ••4242.",
+    );
+    expect(wrapper!.get(".alert-success b").text()).toBe("Charged by Sam Ortiz");
+    expect(paymentsCard().get("li .small").text()).toBe("Dec 8, 2026 · Visa ••4242 · charged by Sam Ortiz");
+    expect(history()[0]).toBe("Paid $1,038.69 by Visa ••4242, charged by Sam Ortiz | Today, 12:00 PM");
+    expect(chargeAt()).toBe(-1);
+  });
+
+  it("says a bank payment charged has started, and a card the provider is still working on", async () => {
+    await open("/invoices/INV-2026-0004", { [KEPT]: kept({ saved: [bankKept] }) }, charger);
+    const charge = owedButtons()[1]!;
+    expect(charge.text()).toBe("Charge Ledyard Bank ••3307");
+    expect(charge.find(".bi-bank").exists()).toBe(true);
+    expect(paymentsCard().get("p").text()).toBe("No payments yet. Record one, or charge the saved bank account.");
+    const started: Charged = {
+      reference: "try-0002",
+      status: "processing",
+      payment: chargedVisa({
+        number: "PAY-2026-0002",
+        status: "pending",
+        method: "bank_account",
+        card: "",
+        bank: "Ledyard Bank",
+        last4: "3307",
+        amount: 103869,
+        fee: 0,
+      }),
+    };
+    answer(fetchMock, {
+      [`GET ${INVOICE}`]: { ...due, clearing: 103869 },
+      "GET /admin/invoices/overdue": { count: 0 },
+      [KEPT]: kept({ saved: [bankKept] }),
+      [CHARGE]: () => json(started, 201),
+    });
+    const at = chargeAt();
+    let shown = once("shown.bs.modal", at);
+    await charge.trigger("click");
+    await shown;
+    let dialog = windows()[at]!;
+    await dialog.get<HTMLInputElement>('input[type="checkbox"]').setValue(true);
+    let hidden = once("hidden.bs.modal", at);
+    await dialog.get("form").trigger("submit");
+    await hidden;
+    await flushPromises();
+    expect(toasts()).toEqual([
+      "PAY-2026-0002 started: $1,038.69 from Ledyard Bank ••3307, clearing in a few business days.",
+    ]);
+    // All it owes is clearing, so nothing more is charged until the bank answers.
+    expect(owedButtons().map((b) => b.text())).toEqual(["Record a payment", "Send a reminder"]);
+    wrapper!.unmount();
+    useToastsStore().items.splice(0);
+
+    await open("/invoices/INV-2026-0004", { [KEPT]: kept() }, charger);
+    answer(fetchMock, {
+      [`GET ${INVOICE}`]: due,
+      "GET /admin/invoices/overdue": { count: 0 },
+      [KEPT]: kept(),
+      [CHARGE]: () => json({ reference: "try-0003", status: "processing", payment: null }, 201),
+    });
+    shown = once("shown.bs.modal", chargeAt());
+    await owedButtons()[1]!.trigger("click");
+    await shown;
+    dialog = windows()[chargeAt()]!;
+    await dialog.get<HTMLInputElement>('input[type="checkbox"]').setValue(true);
+    hidden = once("hidden.bs.modal", chargeAt());
+    await dialog.get("form").trigger("submit");
+    await hidden;
+    await flushPromises();
+    expect(toasts()).toEqual([
+      "The charge to Visa ••4242 is still going through. The invoice shows the payment once it does.",
+    ]);
+  });
+
+  it("names the kinds saved when there are several to choose from", async () => {
+    await open("/invoices/INV-2026-0004", { [KEPT]: kept({ saved: [visaKept, bankKept] }) }, charger);
+    expect(owedButtons()[1]!.text()).toBe("Charge a saved card or bank account");
+    expect(owedButtons()[1]!.find(".bi-credit-card").exists()).toBe(true);
+    expect(paymentsCard().get("p").text()).toBe("No payments yet. Record one, or charge a saved card or bank account.");
+    // The Payments card's offer opens the same window.
+    const at = chargeAt();
+    const shown = once("shown.bs.modal", at);
+    await paymentsCard().findAll("p button")[1]!.trigger("click");
+    await shown;
+    expect(windows()[at]!.get(".modal-title").text()).toBe("Charge a saved card or bank account");
+    expect(windows()[at]!.findAll('input[type="radio"]')).toHaveLength(2);
+  });
+
+  it("charges what the invoice still asks for, less what bank payments still clearing bring it", async () => {
+    await open(
+      "/invoices/INV-2026-0004",
+      { [`GET ${INVOICE}`]: sentInvoice({ clearing: 50000 }), [KEPT]: kept() },
+      charger,
+    );
+    const at = chargeAt();
+    const shown = once("shown.bs.modal", at);
+    await owedButtons()[1]!.trigger("click");
+    await shown;
+    expect(
+      windows()
+        [at]!.findAll(".bc-row-line")
+        .map((l) => l.text()),
+    ).toEqual(["Invoice balance$538.69", "Card processing fee, 3%$16.16", "Charged now$554.85"]);
+  });
+
+  it.each([
+    ["nothing is saved", kept({ saved: [] })],
+    ["the payment provider takes no payments", kept({ ready: false })],
+    ["the card has expired", kept({ saved: [{ ...visaKept, exp_month: 11, exp_year: 2026 }] })],
+    ["Settings › Payments no longer offers bank accounts", kept({ saved: [bankKept], methods: ["card"] })],
+    ["the saved cards could not be read", () => json({ error: "Something went wrong.", code: "internal" }, 500)],
+  ])("offers nothing to charge when %s", async (_, answered) => {
+    await open("/invoices/INV-2026-0004", { [KEPT]: answered }, charger);
+    expect(owedButtons().map((b) => b.text())).toEqual(["Record a payment", "Send a reminder"]);
+    expect(paymentsCard().get("p").text()).toBe("No payments yet. Record one, or send a reminder.");
+    expect(chargeAt()).toBe(-1);
+    expect(wrapper!.find(".alert-danger").exists()).toBe(false);
+  });
+
+  it("reads no saved cards for a role that may not charge them, nor for an invoice owed nothing", async () => {
+    await open("/invoices/INV-2026-0004", {}, recorder);
+    expect(asked(fetchMock)).toEqual([`GET ${INVOICE}`]);
+    wrapper!.unmount();
+    fetchMock.mockClear();
+    await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: paidInFull }, charger);
+    expect(asked(fetchMock)).toEqual([`GET ${INVOICE}`]);
+    wrapper!.unmount();
+    fetchMock.mockClear();
+    await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: voided }, charger);
+    expect(asked(fetchMock)).toEqual([`GET ${INVOICE}`]);
+  });
+
+  it("lets go of what it read of one customer's saved cards once another invoice is opened", async () => {
+    let give: (r: Response) => void = () => {};
+    const late = new Promise<Response>((resolve) => (give = resolve));
+    const router = await open("/invoices/INV-2026-0004", { [KEPT]: () => late as unknown as Response }, charger);
+    answer(fetchMock, {
+      "GET /admin/invoices/INV-2026-0005": sentInvoice({ number: "INV-2026-0005", customer: kestrelRef }),
+      "GET /admin/payments/methods/kestrel-law": kept({ saved: [] }),
+      "GET /admin/invoices/overdue": { count: 0 },
+    });
+    await router.push("/invoices/INV-2026-0005");
+    await flushPromises();
+    give(json(kept()));
+    await flushPromises();
+    expect(wrapper!.get("h1").text()).toContain("INV-2026-0005");
+    expect(owedButtons().map((b) => b.text())).toEqual(["Record a payment", "Send a reminder"]);
   });
 });

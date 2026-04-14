@@ -17,6 +17,8 @@ import {
   at,
   bankEmail,
   bankStartedEntry,
+  chargedEntry,
+  chargedVisa,
   clearingBank,
   paidOnline,
   paidOnlineEntry,
@@ -471,6 +473,17 @@ describe("a payment paid online", () => {
   it("says in its trail what was paid when none of it went to an invoice", async () => {
     await opened(paidOnline({ trail: [paidOnlineEntry([])] }));
     expect(trail()).toEqual(["Dana Whitlock paid $950.00 with Visa ••4242 in the portal | Dec 1, 6:01 AM"]);
+  });
+
+  it("says who charged one to the customer's saved card, and in its trail what they charged it for", async () => {
+    await opened(chargedVisa());
+    expect(wrapper!.get(".bc-sub").text()).toBe("Harbor & Pine Dental · December 8, 2026 · Charged by Sam Ortiz");
+    expect(details()).toContainEqual(["How", "Charged by Sam Ortiz"]);
+    expect(trail()).toEqual(["Sam Ortiz charged Visa ••4242 for INV-2026-0406 | Today, 11:20 AM"]);
+    wrapper!.unmount();
+    // What was charged, when none of it went to an invoice.
+    await opened(chargedVisa({ trail: [{ ...chargedEntry(), details: { ...chargedEntry().details, invoices: [] } }] }));
+    expect(trail()).toEqual(["Sam Ortiz charged Visa ••4242 $2,337.30 | Today, 11:20 AM"]);
   });
 });
 

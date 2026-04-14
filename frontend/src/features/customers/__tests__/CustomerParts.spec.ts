@@ -615,6 +615,28 @@ describe("what happened with a customer", () => {
     expect(li.find("b").exists()).toBe(false);
   });
 
+  it("says who charged a payment to the customer's saved card or bank account, with their agreement", () => {
+    const charged = (action: string, how: Record<string, unknown>) =>
+      entry(1, action, {
+        details: { number: "PAY-2026-0417", amount: 95000, currency: "USD", charged: true, ...how },
+      });
+    const wrapper = mount(CustomerActivity, {
+      props: {
+        entries: [
+          charged("payments.paid_online", { method: "card", card: "visa", last4: "4242" }),
+          charged("payments.bank_started", { method: "bank_account", bank: "Ledyard Bank", last4: "3307" }),
+        ],
+      },
+    });
+    const items = wrapper.findAll("li");
+    expect(items.map((li) => li.text().replace(li.get(".when").text(), "").trim())).toEqual([
+      "Sam Ortiz charged payment PAY-2026-0417, $950.00 by Visa ••4242",
+      "Sam Ortiz charged payment PAY-2026-0417, $950.00 by Ledyard Bank ••3307",
+    ]);
+    // How it went is as it was paid: through, in green, or on its way from the bank, in blue.
+    expect(items.map((li) => li.classes().join(" "))).toEqual(["ok", "accent"]);
+  });
+
   it("says a bank payment the customer started by its number, what it came to and its bank, in blue", () => {
     const wrapper = mount(CustomerActivity, {
       props: {

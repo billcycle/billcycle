@@ -705,6 +705,45 @@ describe("an entry in words", () => {
       "$950.00 by Ledyard Bank ••3307 · To INV-2026-0006",
     ],
     [
+      "a payment staff charged to the customer's saved card, with their agreement",
+      entry(1, "payments.paid_online", {
+        customer: harbor,
+        details: {
+          number: "PAY-2026-0005",
+          customer: "Harbor & Pine Dental",
+          amount: 233_730,
+          fee: 7_012,
+          currency: "USD",
+          method: "card",
+          card: "visa",
+          last4: "4242",
+          charged: true,
+          invoices: [{ number: "INV-2026-0007", amount: 233_730, paid: true }],
+        },
+      }),
+      "charged payment PAY-2026-0005 to Harbor & Pine Dental",
+      "$2,337.30 by Visa ••4242 · To INV-2026-0007",
+    ],
+    [
+      "a bank payment staff charged to the customer's saved bank account, however it then went",
+      entry(1, "payments.bank_started", {
+        customer: harbor,
+        details: {
+          number: "PAY-2026-0006",
+          customer: "Harbor & Pine Dental",
+          amount: 95_000,
+          currency: "USD",
+          method: "bank_account",
+          bank: "Ledyard Bank",
+          last4: "3307",
+          charged: true,
+          invoices: [{ number: "INV-2026-0008", amount: 95_000 }],
+        },
+      }),
+      "charged payment PAY-2026-0006 to Harbor & Pine Dental",
+      "$950.00 by Ledyard Bank ••3307 · To INV-2026-0008",
+    ],
+    [
       "a bank payment that cleared, which Stripe told of, by what it came to, its bank and the invoices it paid",
       entry(1, "payments.cleared", {
         customer: harbor,

@@ -409,10 +409,13 @@ type sentResponse struct {
 	SentAs     sheet.SentAs     `json:"sent_as"`
 	StaffLink  string           `json:"staff_link"`
 	// AmountPaid is what payments have paid of Total, and Balance what is
-	// left to pay, nothing on a paid or void invoice; PaidOn is the day it
-	// was paid in full, where the business is, "" until it is.
+	// left to pay, nothing on a paid or void invoice; Clearing is what bank
+	// payments still clearing bring it, which stays in Balance until the
+	// bank confirms it, and is not asked for again meanwhile; PaidOn is the
+	// day it was paid in full, where the business is, "" until it is.
 	AmountPaid int64  `json:"amount_paid"`
 	Balance    int64  `json:"balance"`
+	Clearing   int64  `json:"clearing"`
 	PaidOn     string `json:"paid_on"`
 	// Payments are the payments towards it, the first first, each with how
 	// much of it went here; ReceiptTo is every address the customer's
@@ -472,7 +475,8 @@ func newSentResponse(s *invsvc.Sent, today string) sentResponse {
 		TermsText: inv.TermsText, Lines: sheet.Lines(s.Lines, nil), Taxes: sheet.Taxes(s.Taxes),
 		Subtotal: inv.Subtotal, TaxTotal: inv.TaxTotal, Total: inv.Total, SentAt: inv.SentAt, SentBy: inv.SentBy,
 		VoidedAt: inv.VoidedAt, VoidedBy: inv.VoidedBy, VoidReason: inv.VoidReason, SentAs: sheet.NewSentAs(inv.SentAs),
-		StaffLink: s.StaffLink, AmountPaid: inv.AmountPaid, Balance: inv.Balance(), PaidOn: inv.PaidOn,
+		StaffLink: s.StaffLink, AmountPaid: inv.AmountPaid, Balance: inv.Balance(),
+		Clearing: inv.AmountClearing, PaidOn: inv.PaidOn,
 		Payments: make([]paidByResponse, 0, len(s.Payments)), ReceiptTo: s.Customer.SendTo, HandMethods: s.HandMethods,
 		History: make([]historyResponse, 0, len(s.History)),
 	}

@@ -94,6 +94,7 @@ type sentBody struct {
 	VoidedAt   *string      `json:"voided_at"`
 	VoidReason string       `json:"void_reason"`
 	StaffLink  string       `json:"staff_link"`
+	Clearing   int64        `json:"clearing"`
 	Payments   []paidByBody `json:"payments"`
 	History    []struct {
 		ActorKind string         `json:"actor_kind"`

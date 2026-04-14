@@ -563,6 +563,15 @@ describe("a customer's payments", () => {
     expect(row.get(".small").text()).toBe("Dec 1, 2026 · PAY-2026-0398 · paid online");
   });
 
+  it("says who charged a payment to the customer's saved card", async () => {
+    await open("/customers/harbor-pine-dental", admin, {
+      [`GET ${LATEST}`]: paymentPage([{ ...listedOnline, recorded_by: "Sam Ortiz" }], { limit: 3 }),
+      [`GET ${PAYMENTS}`]: theirs,
+    });
+    const row = wrapper!.get(".col-xl-8").findAll(".card").at(-1)!.get(".list-group-item");
+    expect(row.get(".small").text()).toBe("Dec 1, 2026 · PAY-2026-0398 · charged by Sam Ortiz");
+  });
+
   it("leaves the latest out while there are none, and says when they could not be read", async () => {
     await open("/customers/harbor-pine-dental");
     expect(

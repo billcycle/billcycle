@@ -11,13 +11,14 @@ import { dayAndYear } from "@/utils/dates";
 
 // The payments towards an invoice, the first first, as the drawing's Payments card lists them: each with its way's
 // mark, how much of it went to this invoice, with the card fee on top of one paid online that paid this invoice alone
-// ("$950.00 + $28.50 card fee"), the day it came in, how it came and who recorded it, or that it was paid online, and
-// where it stands.
+// ("$950.00 + $28.50 card fee"), the day it came in, how it came and who recorded it, that it was paid online, or who
+// charged the customer's saved card or bank account with it, and where it stands.
 // How much is the link to the payment's own page; a screen reader hears its number too. With none yet it says so, and
-// on an invoice still owed, for a role that may record one (recording), offers to record one, as the drawing does: or
-// to send a reminder, which is the button above it.
-defineProps<{ payments: PaidBy[]; currency: string; recording: boolean }>();
-const emit = defineEmits<{ record: [] }>();
+// on an invoice still owed, for a role that may record one (recording), offers to record one, as the drawing does: and
+// to charge the customer's saved card or bank account, named by charging, when there is one to charge, which every role
+// that may record may; or to send a reminder, which is the button above it.
+defineProps<{ payments: PaidBy[]; currency: string; recording: boolean; charging: string }>();
+const emit = defineEmits<{ record: []; charge: [] }>();
 const { t } = useI18n();
 const words = usePaymentWords();
 </script>
@@ -41,11 +42,14 @@ const words = usePaymentWords();
         >
         <div class="small text-body-secondary">
           {{
-            t(p.provider ? "invoices.view.paymentLineOnline" : "invoices.view.paymentLine", {
-              date: dayAndYear(p.received_on),
-              how: words.how(p),
-              who: p.recorded_by,
-            })
+            t(
+              p.provider
+                ? p.recorded_by
+                  ? "invoices.view.paymentLineCharged"
+                  : "invoices.view.paymentLineOnline"
+                : "invoices.view.paymentLine",
+              { date: dayAndYear(p.received_on), how: words.how(p), who: p.recorded_by },
+            )
           }}
         </div>
       </div>
@@ -54,7 +58,7 @@ const words = usePaymentWords();
   </ul>
   <I18nT
     v-else-if="recording"
-    keypath="invoices.view.noPaymentsRecord"
+    :keypath="charging ? 'invoices.view.noPaymentsCharge' : 'invoices.view.noPaymentsRecord'"
     tag="p"
     class="text-body-secondary small m-0 p-3"
     scope="global"
@@ -62,6 +66,11 @@ const words = usePaymentWords();
     <template #record
       ><button type="button" class="btn btn-link btn-sm p-0 border-0 align-baseline" @click="emit('record')">
         {{ t("invoices.view.recordOne") }}
+      </button></template
+    >
+    <template #charge
+      ><button type="button" class="btn btn-link btn-sm p-0 border-0 align-baseline" @click="emit('charge')">
+        {{ charging }}
       </button></template
     >
   </I18nT>

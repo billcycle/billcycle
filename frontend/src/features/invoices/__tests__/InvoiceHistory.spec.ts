@@ -157,6 +157,28 @@ describe("what happened to an invoice", () => {
     expect(said([online])).toEqual([["Paid $500.00 by Mastercard ••5100", "Today, 9:30 AM", "ok"]]);
   });
 
+  it("says who charged a payment to the customer's saved card or bank account", () => {
+    const charged = (action: string, how: Record<string, unknown>) =>
+      entry(
+        action,
+        {
+          number: "PAY-2026-0005",
+          currency: "USD",
+          amount: 50000,
+          charged: true,
+          invoices: [{ number: "INV-2026-0004", amount: 50000 }],
+          ...how,
+        },
+        8,
+      );
+    expect(said([charged("payments.paid_online", { method: "card", card: "visa", last4: "4242" })])).toEqual([
+      ["Paid $500.00 by Visa ••4242, charged by Sam Ortiz", "Today, 9:30 AM", "ok"],
+    ]);
+    expect(
+      said([charged("payments.bank_started", { method: "bank_account", bank: "Ledyard Bank", last4: "3307" })]),
+    ).toEqual([["Payment started $500.00 by Ledyard Bank ••3307, charged by Sam Ortiz", "Today, 9:30 AM", "accent"]]);
+  });
+
   it("says in blue that a bank payment towards it started, by what it brings and the bank it comes from", () => {
     const started = entry(
       "payments.bank_started",
