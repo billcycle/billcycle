@@ -11,9 +11,10 @@ import { ADDRESS, ADMIN } from "./server";
 // signing in, and keeps its receipt. Staff see the payment named by its card, and give it back to the card: part with
 // the card fee kept, then the rest with the fee, after which the invoice is due again. A payment from a bank account
 // is on its way until the bank answers, which the development server says when asked: cleared, the receipt comes and
-// the invoice is paid; returned, the invoice is due again, and the customer is told. One server serves every test in
-// both browsers (e2e/global-setup.ts), so each test's customer has an address no other test uses; every test sets the
-// same 3% card fee, which no other spec reads.
+// the invoice is paid; returned, the invoice is due again, and the customer is told. A card or bank account saved in
+// Payment methods pays on Pay with nothing typed; a card is replaced through the bank's window, and removed. One
+// server serves every test in both browsers (e2e/global-setup.ts), so each test's customer has an address no other test
+// uses; every test sets the same 3% card fee, which no other spec reads.
 
 // mine is an address no other test uses, in either browser, on a retry included, and a name to go with it.
 function mine(who: string): { email: string; name: string } {
@@ -32,6 +33,9 @@ async function staff(): Promise<APIRequestContext> {
   return api;
 }
 
+// The customer owing added for each address, by slug, so that owingMore can send them another invoice.
+const customers = new Map<string, string>();
+
 // owing adds a customer whose contact is at email, sends them an invoice dated today for one line of cents, due in 30
 // days, and charges cards 3% on top, as Settings › Payments sets it. It answers the invoice's number.
 async function owing(who: { email: string; name: string }, title: string, cents: number): Promise<string> {
@@ -41,11 +45,38 @@ async function owing(who: { email: string; name: string }, title: string, cents:
   });
   expect(added.status()).toBe(201);
   const { slug } = (await added.json()) as { slug: string };
+  customers.set(who.email, slug);
+  const number = await invoice(api, slug, who.email, title, cents);
+  const fee = await api.patch("/api/v1/admin/settings/payments", {
+    data: { card_fee: true, card_fee_percent: 3, card_fee_fixed: 0 },
+  });
+  expect(fee.status()).toBe(200);
+  await api.dispose();
+  return number;
+}
+
+// owingMore sends the customer owing added for who another invoice, as owing sent the first.
+async function owingMore(who: { email: string }, title: string, cents: number): Promise<string> {
+  const api = await staff();
+  const number = await invoice(api, customers.get(who.email)!, who.email, title, cents);
+  await api.dispose();
+  return number;
+}
+
+// invoice sends the customer slug an invoice dated today for one line of cents, due in 30 days, to email. It answers
+// the invoice's number.
+async function invoice(
+  api: APIRequestContext,
+  slug: string,
+  email: string,
+  title: string,
+  cents: number,
+): Promise<string> {
   const { today } = (await (await api.get("/api/v1/admin/invoices/choices")).json()) as { today: string };
   const made = await api.post("/api/v1/admin/invoices", {
     data: {
       customer: slug,
-      send_to: [who.email],
+      send_to: [email],
       title,
       issued_on: today,
       terms_days: 30,
@@ -70,15 +101,10 @@ async function owing(who: { email: string; name: string }, title: string, cents:
   expect(made.status()).toBe(201);
   const { id } = (await made.json()) as { id: number };
   const sent = await api.post(`/api/v1/admin/invoices/drafts/${id}/send`, {
-    data: { to: [who.email], subject: `New invoice: ${title}`, message: "Here is this month's invoice." },
+    data: { to: [email], subject: `New invoice: ${title}`, message: "Here is this month's invoice." },
   });
   expect(sent.status()).toBe(200);
   const { number } = (await sent.json()) as { number: string };
-  const fee = await api.patch("/api/v1/admin/settings/payments", {
-    data: { card_fee: true, card_fee_percent: 3, card_fee_fixed: 0 },
-  });
-  expect(fee.status()).toBe(200);
-  await api.dispose();
   return number;
 }
 
@@ -377,4 +403,98 @@ test("staff give a card payment back to the card, part with the card fee kept, t
   // The invoice owes all of it again.
   await page.goto(`/admin/invoices/${invoice}`);
   await expect(page.locator(".bc-head")).toContainText("Due");
+});
+
+test("a customer saves a card in Payment methods, pays with it, replaces it through the bank's window and removes it", async ({
+  page,
+}) => {
+  const harbor = mine("saves");
+  await owing(harbor, "Managed backups", 95_000);
+  await signIn(page, harbor.email);
+
+  // Payment methods is among the account's own places, and has nothing saved yet.
+  await page.getByRole("navigation", { name: "Your account" }).getByRole("link", { name: "Payment methods" }).click();
+  await expect(page).toHaveURL("/payment-methods");
+  await expect(page.getByRole("heading", { name: "Payment methods", level: 1 })).toBeVisible();
+  await expect(page.getByText("Nothing saved yet")).toBeVisible();
+
+  // A card is saved in a window of its own, and nothing is charged.
+  await page.getByRole("button", { name: "Add a card" }).click();
+  const adding = page.getByRole("dialog", { name: "Add a card" });
+  await expect(adding).toBeVisible();
+  await expect(adding).toContainText("Nothing is charged now.");
+  await card(page, "4242 4242 4242 4242");
+  await adding.getByRole("button", { name: "Save card" }).click();
+  await expect(adding).toBeHidden();
+  await expect(page.getByText("Visa ••4242 is saved.")).toBeVisible();
+  const saved = page.locator(".bc-method");
+  await expect(saved).toHaveCount(1);
+  await expect(saved).toContainText("Expires 12/30 · saved");
+
+  // Pay offers it first, chosen, and pays with it, with nothing typed.
+  await page.goto("/pay");
+  const visa = page.locator("label.bc-method", { hasText: "Visa ••4242" });
+  await expect(visa.getByRole("radio")).toBeChecked();
+  await expect(page.getByText("Charged to Visa ••4242 now.")).toBeVisible();
+  await page.getByRole("button", { name: "Pay $978.50" }).click();
+  await expect(page).toHaveURL(/\/paid\/PAY-\d{4}-\d{4}$/);
+  await expect(page.getByText(/^Charged to Visa ••4242 · /)).toBeVisible();
+
+  // The card fee paid points to a bank account, which has none.
+  await page.goto("/payment-methods");
+  await expect(page.getByText("Skip the card fee with a bank account")).toBeVisible();
+  await expect(page.getByText("You have paid $28.50 in card fees this year, 3% of each card payment.")).toBeVisible();
+
+  // Replaced with a card whose bank wants it approved: the bank's window opens, and approved, the new card takes the
+  // old one's place.
+  await page.getByRole("button", { name: "Replace Visa ••4242" }).click();
+  const replacing = page.getByRole("dialog", { name: "Replace Visa ••4242" });
+  await expect(replacing).toContainText("Once the new one is saved, Visa ••4242 is removed.");
+  await card(page, "4000 0025 0000 3155");
+  await replacing.getByRole("button", { name: "Save card" }).click();
+  const bank = page.getByRole("dialog", { name: "Approve this card" });
+  await expect(bank).toBeVisible();
+  await expect(replacing).toBeHidden();
+  await bank.getByRole("button", { name: "Approve" }).click();
+  await expect(bank).toBeHidden();
+  await expect(page.getByText("Visa ••3155 is saved, in place of Visa ••4242.")).toBeVisible();
+  await expect(saved).toHaveCount(1);
+  await expect(saved).toContainText("Visa ••3155");
+
+  // Removed, it is gone, and nothing is saved: the next invoice is paid with a card typed on Pay.
+  await page.getByRole("button", { name: "Remove Visa ••3155" }).click();
+  await expect(page.getByText("Visa ••3155 is removed.")).toBeVisible();
+  await expect(page.getByText("Nothing saved yet")).toBeVisible();
+  await owingMore(harbor, "Managed backups, January", 95_000);
+  await page.goto("/pay");
+  await expect(page.locator("label.bc-method")).toHaveCount(0);
+  await expect(page.getByLabel("Card number")).toBeVisible();
+});
+
+test("a customer saves a bank account in Payment methods, and pays from it on Pay", async ({ page }) => {
+  const harbor = mine("savesbank");
+  await owing(harbor, "Network care", 95_000);
+  await signIn(page, harbor.email);
+
+  await page.goto("/payment-methods");
+  await page.getByRole("button", { name: "Add a bank account" }).click();
+  const adding = page.getByRole("dialog", { name: "Add a bank account" });
+  await expect(adding).toBeVisible();
+  await page.getByLabel("Routing number").fill("110000000");
+  await page.getByLabel("Account number").fill("000123456789");
+  await adding.getByRole("button", { name: "Save bank account" }).click();
+  await expect(adding).toBeHidden();
+  await expect(page.getByText("TEST BANK ••6789 is saved.")).toBeVisible();
+  await expect(page.locator(".bc-method")).toContainText("US bank account · saved");
+
+  // Pay offers it, chosen, with no fee, and the payment is on its way until the bank clears it.
+  await page.goto("/pay");
+  await expect(page.locator("label.bc-method", { hasText: "TEST BANK ••6789" }).getByRole("radio")).toBeChecked();
+  await page.getByRole("button", { name: "Pay $950.00" }).click();
+  await expect(page).toHaveURL(/\/paid\/PAY-\d{4}-\d{4}$/);
+  const number = page.url().split("/paid/")[1]!;
+  await expect(page.getByRole("heading", { name: "Payment on its way" })).toBeVisible();
+  await expect(page.getByText(/^From TEST BANK ••6789 · /)).toBeVisible();
+  await bankAnswers(number, "clear");
+  await emailTitled(harbor.email, "Receipt for your payment");
 });
