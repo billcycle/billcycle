@@ -13,7 +13,9 @@
 
 // Package payments is admin's Payments: every payment that came in, one
 // payment's page, and recording a payment that came some other way than
-// through a payment provider, shared between the customer's open invoices.
+// through a payment provider, shared between the customer's open invoices;
+// and the cards and bank accounts customers saved, which staff charge for an
+// invoice with the customer's agreement, and may remove.
 package payments
 
 import (
@@ -87,6 +89,42 @@ type refundRequest struct {
 
 func (r refundRequest) input() paysvc.RefundInput {
 	return paysvc.RefundInput{Amount: r.Amount, Fee: r.Fee, Reason: r.Reason, Note: r.Note, Invoice: r.Invoice}
+}
+
+// chargeRequest is a charge to a customer's saved card or bank account, as
+// an invoice's window makes it: the invoice, by its number, all of whose
+// balance it pays; the card or bank account, by its ID; and whether staff
+// ticked that the customer agreed to it. What it comes to, the card fee
+// included, is the server's to work out, and never sent.
+type chargeRequest struct {
+	Invoice string `json:"invoice"`
+	Method  uint64 `json:"method"`
+	Agreed  bool   `json:"agreed"`
+}
+
+func (r chargeRequest) choice() paysvc.ChargeChoice {
+	return paysvc.ChargeChoice{Method: r.Method, Agreed: r.Agreed}
+}
+
+// chargedResponse is what a charge made: the try's reference and status,
+// and the payment, as its page shows it. A card the provider is still
+// working on has made none yet (Payment null, Status processing): the
+// payment is made when the provider's event says the card went through, and
+// the invoice shows it then. A bank account's payment is made at once,
+// clearing until the bank confirms it.
+type chargedResponse struct {
+	Reference string           `json:"reference"`
+	Status    string           `json:"status"`
+	Payment   *paymentResponse `json:"payment"`
+}
+
+func newChargedResponse(o *paysvc.Outcome) chargedResponse {
+	out := chargedResponse{Reference: o.Try.Reference, Status: o.Try.Status}
+	if o.Payment != nil {
+		p := newPaymentResponse(o.Payment)
+		out.Payment = &p
+	}
+	return out
 }
 
 // customerResponse is who a payment came from, by the slug their page is at.
@@ -414,6 +452,65 @@ type openResponse struct {
 	Next     string           `json:"next"`
 	Today    string           `json:"today"`
 	SendTo   []string         `json:"send_to"`
+}
+
+// keptResponse is a customer's saved cards and bank accounts as staff see
+// them, the newest first; the payment provider that keeps them, and whether
+// it takes payments now; the customer's currency, the ways Settings ›
+// Payments offers in it, and the card fee a charge to a card adds, a percent
+// to two decimal places and a fixed amount in minor units, both 0 when there
+// is none; and Contact, who at the customer agrees to a charge, by name: their
+// contact, or the customer's name when they name none.
+type keptResponse struct {
+	Saved    []savedResponse `json:"saved"`
+	Provider string          `json:"provider"`
+	Ready    bool            `json:"ready"`
+	Currency string          `json:"currency"`
+	Methods  []string        `json:"methods"`
+	CardFee  feeResponse     `json:"card_fee"`
+	Contact  string          `json:"contact"`
+}
+
+// feeResponse is the card fee: a percent of what is charged, and a fixed
+// amount in minor units.
+type feeResponse struct {
+	Percent float64 `json:"percent"`
+	Fixed   int64   `json:"fixed"`
+}
+
+// savedResponse is a saved card or bank account as staff see it: its ID,
+// which charges and removes it; the way it pays, "card" or "bank_account";
+// the card's brand and expiry, or the account's bank, "" when the provider
+// did not say; the last four digits; and when it was saved, and by whom at
+// the customer, in the portal.
+type savedResponse struct {
+	ID       uint64    `json:"id"`
+	Method   string    `json:"method"`
+	Brand    string    `json:"brand"`
+	Bank     string    `json:"bank"`
+	Last4    string    `json:"last4"`
+	ExpMonth int       `json:"exp_month"`
+	ExpYear  int       `json:"exp_year"`
+	SavedAt  time.Time `json:"saved_at"`
+	SavedBy  string    `json:"saved_by"`
+}
+
+func newKeptResponse(k *paysvc.Kept) keptResponse {
+	out := keptResponse{
+		Saved: make([]savedResponse, 0, len(k.Saved)), Provider: k.Offer.Provider, Ready: k.Offer.Ready,
+		Currency: k.Offer.Currency, Methods: k.Offer.Methods,
+		CardFee: feeResponse{Percent: k.Offer.FeePercent, Fixed: k.Offer.FeeFixed}, Contact: k.Customer.Contact,
+	}
+	if out.Contact == "" {
+		out.Contact = k.Customer.Name
+	}
+	for _, m := range k.Saved {
+		out.Saved = append(out.Saved, savedResponse{
+			ID: m.ID, Method: m.Kind, Brand: m.CardBrand, Bank: m.BankName, Last4: m.Last4, ExpMonth: m.ExpMonth,
+			ExpYear: m.ExpYear, SavedAt: m.CreatedAt, SavedBy: m.SavedBy,
+		})
+	}
+	return out
 }
 
 // openInvoice is an open invoice as the page lists it to be paid: its number
