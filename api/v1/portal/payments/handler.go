@@ -59,10 +59,11 @@ type paymentsResponse struct {
 // number, which opens its receipt, and the receipt's; the day it came in; how
 // it came, with what staff wrote with it, which its receipt prints too, or
 // the card it was paid online with, by brand and last four digits; what
-// went to invoices and the processing fee on top; whether staff recorded it,
-// which the list says, rather than the customer paying it online; and the
-// invoices it paid. Who recorded it is staff's business: the list says the
-// business did.
+// went to invoices and the processing fee on top; whether staff recorded it
+// by hand, which the list says, rather than it coming through the payment
+// provider, as one the customer paid online does, and one staff charged to
+// their saved card with their agreement; and the invoices it paid. Who
+// recorded it is staff's business: the list says the business did.
 type paymentResponse struct {
 	Number     string   `json:"number"`
 	Receipt    string   `json:"receipt"`
@@ -91,7 +92,7 @@ func newPaymentsResponse(p *paysvc.Paying) paymentsResponse {
 		out.Payments = append(out.Payments, paymentResponse{
 			Number: x.Payment.Number, Receipt: x.Payment.Receipt(), ReceivedOn: x.Payment.ReceivedOn,
 			Method: x.Payment.Method, Reference: x.Payment.Reference, Card: x.Payment.CardBrand, Last4: x.Payment.Last4,
-			Amount: x.Payment.Amount, Fee: x.Payment.Fee, Currency: x.Payment.Currency, ByHand: x.Payment.RecordedBy != "",
+			Amount: x.Payment.Amount, Fee: x.Payment.Fee, Currency: x.Payment.Currency, ByHand: x.Payment.Provider == "",
 			Invoices: x.Invoices,
 		})
 	}

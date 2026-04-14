@@ -83,8 +83,9 @@ type Payment struct {
 	// ReceivedOn is the day the money came in, as YYYY-MM-DD in the
 	// business's time.
 	ReceivedOn string `gorm:"column:received_on;size:10;not null;index:idx_payments_received_on"`
-	// RecordedBy is who recorded it, by name; empty for a payment that came
-	// through a payment provider.
+	// RecordedBy is who recorded it, by name, or who charged the customer's
+	// saved card or bank account with it through the payment provider, with
+	// their agreement; empty for a payment the customer made online.
 	RecordedBy string    `gorm:"column:recorded_by;size:255;not null"`
 	CreatedAt  time.Time `gorm:"column:created_at;not null"`
 	// UpdatedAt is when it last changed, by the service's clock rather than
@@ -223,6 +224,14 @@ type PaymentTry struct {
 	// UpdatedAt is when it last changed, by the service's clock rather than
 	// GORM's.
 	UpdatedAt time.Time `gorm:"column:updated_at;not null;autoUpdateTime:false"`
+	// ChargedBy is the member of staff who charged the customer's saved card
+	// or bank account with the try, with the customer's agreement, by name,
+	// and ChargedByID their key; "" and nil for a try the customer made. The
+	// payment the try becomes is theirs, and so is its trail, whatever lands
+	// it: the provider's answer to the charge, or its event when that comes
+	// first.
+	ChargedBy   string  `gorm:"column:charged_by;size:255;not null;default:''"`
+	ChargedByID *uint64 `gorm:"column:charged_by_id"`
 }
 
 // TableName is the payment_tries table.
