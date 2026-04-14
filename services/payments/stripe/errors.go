@@ -45,7 +45,7 @@ func redact(s string) string {
 // provider package's sentinels when one fits, and keeps what Stripe said,
 // redacted, for the log. op says what was being done.
 //
-// A declined card is not an error and never gets here: Pay and SaveCard
+// A declined card is not an error and never gets here: Pay and SaveMethod
 // answer it as a result (declined), since a customer's card being refused is
 // an answer about the card, not a failure of anything.
 func wrap(op string, err error) error {

@@ -72,6 +72,8 @@ const TONES: Record<string, string> = {
   "payments.returned": "danger",
   "payments.refunded": "warn",
   "payments.disputed": "danger",
+  "payments.method_saved": "ok",
+  "payments.method_removed": "warn",
   "portal.invited": "accent",
   "portal.link_sent": "accent",
   "portal.viewed": "warn",
@@ -96,6 +98,8 @@ const objects = (v: unknown): Record<string, unknown>[] =>
   Array.isArray(v)
     ? v.filter((x): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x))
     : [];
+const object = (v: unknown): Record<string, unknown> | null =>
+  typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 
 // useEntryWords says what Activity shows of an entry, from what its action recorded: what was done, written to follow
 // the name of whoever did it ("changed the time zone and date format"); the quiet line under it; the area it is in;
@@ -408,6 +412,27 @@ export function useEntryWords() {
         const why = text(d.note) || known(`payments.refund.reasons.${text(d.reason)}`, "");
         if (why) {
           parts.push(t("activity.detail.why", { why }));
+        }
+        break;
+      }
+      // A saved card or bank account, and the one it took the place of, or that took its place.
+      case "payments.method_saved":
+      case "payments.method_removed": {
+        const way = (w: Record<string, unknown>): string =>
+          payment.how({
+            method: text(w.method),
+            reference: "",
+            card: text(w.card),
+            bank: text(w.bank),
+            last4: text(w.last4),
+          });
+        parts.push(way(d));
+        const replaces = object(d.replaces);
+        const replacedBy = object(d.replaced_by);
+        if (replaces) {
+          parts.push(t("activity.detail.inPlaceOf", { how: way(replaces) }));
+        } else if (replacedBy) {
+          parts.push(t("activity.detail.replacedBy", { how: way(replacedBy) }));
         }
         break;
       }

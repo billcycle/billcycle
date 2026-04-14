@@ -127,7 +127,8 @@ func (s *Service) keepEvent(ctx context.Context, name string, ev provider.Event,
 		Provider: name, EventID: ev.ID, EventType: ev.Type, Kind: string(ev.Kind), OccurredAt: at,
 		ReceivedAt: now, CaughtUp: caughtUp, Payload: string(raw), Status: models.EventPending,
 		NextAttemptAt: &now, ProviderPayment: utils.Truncate(ev.PaymentID, 255),
-		ProviderCharge: utils.Truncate(ev.ChargeID, 255), CreatedAt: now, UpdatedAt: now,
+		ProviderCharge: utils.Truncate(ev.ChargeID, 255), ProviderMethod: utils.Truncate(ev.PaymentMethodID, 255),
+		CreatedAt: now, UpdatedAt: now,
 	}
 	if !usedKinds[ev.Kind] {
 		e.Status, e.NextAttemptAt, e.ProcessedAt = models.EventIgnored, nil, &now
@@ -156,7 +157,7 @@ func (s *Service) keepEvent(ctx context.Context, name string, ev provider.Event,
 // try at applying it fills it in again.
 func (s *Service) about(ctx context.Context, tx *gorm.DB, e *models.PaymentEvent) error {
 	if e.ProviderPayment == "" {
-		return nil
+		return s.aboutMethod(ctx, tx, e)
 	}
 	var try models.PaymentTry
 	err := tx.WithContext(ctx).Where("provider = ? AND provider_payment = ?", e.Provider, e.ProviderPayment).

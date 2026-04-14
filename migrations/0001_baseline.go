@@ -93,6 +93,9 @@ func baselineTables() []any {
 		// by a worker, and each try at applying one (services/payments).
 		&models.PaymentEvent{},
 		&models.PaymentEventTry{},
+		// The cards and bank accounts customers saved, to pay with again
+		// (services/payments).
+		&models.PaymentMethod{},
 	}
 }
 

@@ -310,6 +310,26 @@
   color: var(--bs-body-color);
 }
 
+// A way to pay, or a card or bank account saved, as a row: its mark, its name with a line under it, and what can be done
+// with it. One chosen among others (on) is drawn in the accent.
+.bc-method {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--bs-border-color);
+  border-radius: $border-radius;
+  background: var(--bc-surface);
+}
+.bc-method.on {
+  border-color: var(--bc-accent);
+  box-shadow: 0 0 0 1px var(--bc-accent);
+}
+.bc-method .grow {
+  flex: 1;
+  min-width: 0;
+}
+
 // The tile of a customer or a business: the mark's tile, with initials in it.
 .bc-org {
   display: inline-grid;

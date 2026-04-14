@@ -39,6 +39,24 @@ export const NOT_APPROVED = "not_approved";
 // and again.
 export const MOST_APPROVALS = 3;
 
+// bankWindow opens the bank's window under Stripe (handleNextAction) for the payment, or the card being saved, that
+// waits with secret, over the page, and settles once it has been answered, approved or not: the server is asked after
+// it, and says what came of it in its own words, so Stripe's answer here is not read. A window Stripe cannot open (the
+// payment no longer waits) is asked after the same way. It is false when Stripe.js could not be loaded, for the page
+// to say.
+export async function bankWindow(key: string, secret: string): Promise<boolean> {
+  const stripe = await stripeFor(key);
+  if (!stripe) {
+    return false;
+  }
+  try {
+    await stripe.handleNextAction({ clientSecret: secret });
+  } catch {
+    // Asked after all the same.
+  }
+  return true;
+}
+
 // usePayOnline is paying online as a page does it, through calls, and what came of it:
 //
 //	busy        the card is being checked, or a payment made or asked after, and Pay says so and waits
@@ -97,24 +115,6 @@ export function usePayOnline<T extends Tried>(hooks: PayOnlineHooks<T>, calls: P
       : null;
   }
 
-  // bankWindow opens the bank's window under Stripe (handleNextAction), over the page, and settles once it has been
-  // answered, approved or not: the server is asked after the payment, and says what came of it in its own words, so
-  // Stripe's answer here is not read. A window Stripe cannot open (the payment no longer waits) is asked after the same
-  // way. It is false when Stripe.js could not be loaded, which the page says.
-  async function bankWindow(key: string, secret: string): Promise<boolean> {
-    const stripe = await stripeFor(key);
-    if (!stripe) {
-      problem.value = t("stripeField.unreachable.card");
-      return false;
-    }
-    try {
-      await stripe.handleNextAction({ clientSecret: secret });
-    } catch {
-      // Asked after all the same.
-    }
-    return true;
-  }
-
   // run asks, and while the answer is a payment the bank wants approved under Stripe, opens the bank's window and asks
   // after the payment again, up to MOST_APPROVALS windows.
   async function run(ask: () => Promise<T>): Promise<void> {
@@ -136,6 +136,7 @@ export function usePayOnline<T extends Tried>(hooks: PayOnlineHooks<T>, calls: P
             return;
           }
           if (!(await bankWindow(key, w.secret))) {
+            problem.value = t("stripeField.unreachable.card");
             return;
           }
           ask = () => calls.askAfter(w.reference);

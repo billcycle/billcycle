@@ -55,6 +55,7 @@ async function open(at: string, me: PortalSession | null = dana): Promise<Router
           { path: "invoices", name: "portal-invoices", component: Page },
           { path: "invoices/:number", name: "portal-invoice", component: Page },
           { path: "payments", name: "portal-payments", component: Page },
+          { path: "payment-methods", name: "portal-methods", component: Page },
           { path: "account", name: "portal-account", component: Page },
           { path: "signing-in", name: "portal-security", component: Page },
           { path: "emails", name: "portal-emails", component: Page },
@@ -115,7 +116,7 @@ describe("the portal's frame", () => {
     expect(payments.attributes("aria-current")).toBe("page");
   });
 
-  it("has the account's own places under a rule, and in the account menu before Sign out", async () => {
+  it("has the account's own places under a rule, Payment methods first, and in the account menu before Sign out", async () => {
     const router = await open("/");
     const nav = wrapper!.get('nav[aria-label="Your account"]');
     expect(nav.findAll("a, hr").map((e) => (e.element.tagName === "HR" ? "—" : e.text()))).toEqual([
@@ -123,11 +124,14 @@ describe("the portal's frame", () => {
       "Invoices22 to pay",
       "Payments",
       "—",
+      "Payment methods",
       "Company details",
       "Signing in",
       "Emails",
     ]);
-    const [account, security, emails] = nav.findAll("a").slice(3);
+    const [methods, account, security, emails] = nav.findAll("a").slice(3);
+    expect(methods!.attributes("href")).toBe("/payment-methods");
+    expect(methods!.find(".bi-credit-card").exists()).toBe(true);
     expect(account!.attributes("href")).toBe("/account");
     expect(account!.find(".bi-building").exists()).toBe(true);
     expect(security!.attributes("href")).toBe("/signing-in");
@@ -138,6 +142,7 @@ describe("the portal's frame", () => {
     expect(menu.findAll("li").map((li) => (li.find("hr").exists() ? "—" : li.text()))).toEqual([
       "Dana Whitlock Harbor & Pine Dental",
       "—",
+      "Payment methods",
       "Company details",
       "Signing in",
       "Emails",
@@ -145,10 +150,13 @@ describe("the portal's frame", () => {
       "Sign out",
     ]);
     expect(menu.findAll("a.dropdown-item").map((a) => [a.attributes("href"), a.get(".bi").classes().at(-1)])).toEqual([
+      ["/payment-methods", "bi-credit-card"],
       ["/account", "bi-building"],
       ["/signing-in", "bi-shield-lock"],
       ["/emails", "bi-envelope"],
     ]);
+    await router.push("/payment-methods");
+    expect(methods!.attributes("aria-current")).toBe("page");
     await router.push("/account");
     expect(account!.attributes("aria-current")).toBe("page");
     await router.push("/signing-in");

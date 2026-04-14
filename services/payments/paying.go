@@ -38,12 +38,16 @@ const ActionPaidOnline = "payments.paid_online"
 
 // OnlineChoice is a payment online as the customer makes it: what they
 // chose, and what the payment provider's card field made of the card they
-// gave.
+// gave, or which of their saved cards and bank accounts they pay with.
 type OnlineChoice struct {
 	Choice
 	// Token is the confirmation token the provider's card field made of the
 	// card: the card itself never reaches BillCycle.
 	Token string
+	// Saved is the ID of the customer's saved card or bank account they pay
+	// with in place of one the field gave (Token); 0 for none. What it is
+	// decides the way they pay, whatever the choice says.
+	Saved uint64
 	// ReturnTo is the page a bank's own approval page sends the customer
 	// back to, "" for the portal's Pay page: the page they paid on, which
 	// the server says, never the browser (returnTo).
@@ -78,7 +82,15 @@ type Outcome struct {
 // card is refused before anything is tried (tooManyDeclined).
 func (s *Service) PayOnline(ctx context.Context, by audit.Actor, c models.Customer, in OnlineChoice) (*Outcome, error) {
 	token := strings.TrimSpace(in.Token)
-	if token == "" {
+	var saved *models.PaymentMethod
+	switch {
+	case in.Saved != 0:
+		m, err := s.Method(ctx, c.ID, in.Saved)
+		if err != nil {
+			return nil, err
+		}
+		saved, in.Method = &m, m.Kind
+	case token == "":
 		return nil, invalid("token", "Type the card's details.")
 	}
 	if err := s.tooManyDeclined(in.From, c); err != nil {
@@ -88,15 +100,27 @@ func (s *Service) PayOnline(ctx context.Context, by audit.Actor, c models.Custom
 	if err != nil {
 		return nil, err
 	}
-	res, err := s.online.Pay(ctx, provider.Request{
+	req := provider.Request{
 		Reference: try.Reference, Amount: try.Gross(), Currency: try.Currency, Description: describe(numbers),
 		Method: try.Method, ConfirmationToken: token, ReturnURL: s.returnTo(in.ReturnTo, try.Reference),
-	})
+	}
+	if saved != nil {
+		// Paid for the provider's customer it is saved to, with the customer
+		// there to approve it if their bank asks.
+		req.ConfirmationToken, req.Customer, req.PaymentMethod = "", saved.ProviderCustomer, saved.ProviderMethod
+	}
+	res, err := s.online.Pay(ctx, req)
 	if err != nil {
 		if errors.Is(err, provider.ErrCardDetails) {
 			s.countDeclined(in.From, c)
 		}
-		return nil, s.unanswered(ctx, try, err)
+		refusal := s.unanswered(ctx, try, err)
+		if saved != nil && errors.Is(err, provider.ErrNotFound) {
+			// Taken off its customer at the provider, whose event will take it
+			// off the list too.
+			return nil, apierr.Conflict("That card or bank account is no longer saved. Pay another way.").Wrap(err)
+		}
+		return nil, refusal
 	}
 	out, err := s.land(ctx, by, try.ID, res)
 	if e, ok := apierr.As(err); ok && e.Code == apierr.CodePaymentFailed {

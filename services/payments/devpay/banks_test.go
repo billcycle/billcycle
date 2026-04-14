@@ -16,6 +16,7 @@ package devpay_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -162,8 +163,136 @@ func TestABankPaymentFromBeforeARestart(t *testing.T) {
 	}
 }
 
-// A bank account is paid only with one the form just gave, from the test
-// bank, and never saved; only a bank payment clearing is cleared.
+// A bank account the bank form gave is saved at once, as one Stripe verifies
+// by its owner signing in to their bank is, and is paid from, with nobody
+// there or not, as the account it is behaves: the payment clears or comes
+// back when the development dashboard says. Taken off its customer, it tells
+// BillCycle so, and pays no more.
+func TestSaveABankAccount(t *testing.T) {
+	ctx := context.Background()
+	p, s, _ := newProvider(t)
+	cus := customer(t, p)
+	saved, err := p.SaveMethod(ctx, provider.SetupRequest{
+		Reference: "setup_1", Customer: cus, Method: provider.MethodBankAccount,
+		ConfirmationToken: devpay.BankToken(testRouting, shortOfMoney), CustomerReference: "kestrel-law",
+	})
+	bank := provider.Bank{Name: "TEST BANK", Last4: "2227"}
+	if err != nil || saved.Status != provider.Succeeded || !strings.HasPrefix(saved.PaymentMethod, "pm_dev_bank_") ||
+		saved.Card != nil || saved.Bank == nil || *saved.Bank != bank || saved.ClientSecret != "" {
+		t.Fatalf("SaveMethod = %+v, %v", saved, err)
+	}
+	if read, err := p.Setup(ctx, saved.ID); err != nil || read.Bank == nil || read.PaymentMethod != saved.PaymentMethod {
+		t.Errorf("Setup = %+v, %v", read, err)
+	}
+
+	for _, offSession := range []bool{false, true} {
+		r, err := p.Pay(ctx, provider.Request{
+			Reference: fmt.Sprintf("pay_%t", offSession), Customer: cus, Amount: 1499, Currency: "usd",
+			Method: provider.MethodBankAccount, PaymentMethod: saved.PaymentMethod, OffSession: offSession,
+		})
+		if err != nil || r.Status != provider.Processing || r.Bank == nil || *r.Bank != bank ||
+			r.PaymentMethod != saved.PaymentMethod {
+			t.Fatalf("Pay with nobody there %t = %+v, %v", offSession, r, err)
+		}
+		if err := p.Simulate(ctx, devpay.Simulation{Kind: devpay.SimulateClear, PaymentID: r.ID}); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := p.Payment(ctx, r.ID); err != nil || got.Status != provider.Failed ||
+			got.FailureCode != "insufficient_funds" {
+			t.Errorf("Payment = %+v, %v; want it returned for want of money", got, err)
+		}
+	}
+	// A saved account is a bank account, and a saved card a card: neither
+	// pays as the other.
+	if _, err := p.Pay(ctx, provider.Request{
+		Reference: "pay_card", Customer: cus, Amount: 1499, Currency: "usd", PaymentMethod: saved.PaymentMethod,
+	}); !errors.Is(err, provider.ErrNotFound) {
+		t.Errorf("paying from it as a card = %v, want ErrNotFound", err)
+	}
+
+	if err := p.RemoveMethod(ctx, saved.PaymentMethod); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.RemoveMethod(ctx, saved.PaymentMethod); err != nil {
+		t.Errorf("removing it again = %v, want nothing to do", err)
+	}
+	if _, err := p.Pay(ctx, provider.Request{
+		Reference: "pay_removed", Customer: cus, Amount: 1499, Currency: "usd", Method: provider.MethodBankAccount,
+		PaymentMethod: saved.PaymentMethod,
+	}); !errors.Is(err, provider.ErrNotFound) {
+		t.Errorf("paying from a removed account = %v, want ErrNotFound", err)
+	}
+	var removed []provider.Event
+	for _, e := range s.events(t, p) {
+		if e.Kind == provider.EventMethodRemoved {
+			removed = append(removed, e)
+		}
+	}
+	if len(removed) != 1 || removed[0].Type != "payment_method.detached" ||
+		removed[0].PaymentMethodID != saved.PaymentMethod || removed[0].CustomerID != cus {
+		t.Errorf("removed events = %+v, want one naming the account and its customer", removed)
+	}
+}
+
+// A bank account saved before the server restarted is still paid from: its
+// ID says which account it is, as a saved card's does.
+func TestABankAccountSavedBeforeARestart(t *testing.T) {
+	ctx := context.Background()
+	before, _, _ := newProvider(t)
+	saved, err := before.SaveMethod(ctx, provider.SetupRequest{
+		Reference: "setup_1", Customer: customer(t, before), Method: provider.MethodBankAccount,
+		ConfirmationToken: devpay.BankToken(testRouting, clears),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _, _ := newProvider(t)
+	r, err := p.Pay(ctx, provider.Request{
+		Reference: "pay_1", Customer: customer(t, p), Amount: 1499, Currency: "usd", Method: provider.MethodBankAccount,
+		PaymentMethod: saved.PaymentMethod, OffSession: true,
+	})
+	if err != nil || r.Status != provider.Processing || r.Bank == nil || r.Bank.Last4 != "6789" {
+		t.Fatalf("Pay = %+v, %v", r, err)
+	}
+}
+
+// A bank account is saved only from the test bank, to a customer, from a
+// token the bank form made.
+func TestSaveABankAccountRefused(t *testing.T) {
+	ctx := context.Background()
+	p, _, _ := newProvider(t)
+	cus := customer(t, p)
+	tests := []struct {
+		name string
+		req  provider.SetupRequest
+		want error
+	}{
+		{"another bank", provider.SetupRequest{Customer: cus, Method: provider.MethodBankAccount,
+			ConfirmationToken: devpay.BankToken("021000021", clears)}, provider.ErrCardDetails},
+		{"a card's token", provider.SetupRequest{Customer: cus, Method: provider.MethodBankAccount,
+			ConfirmationToken: token(visa)}, provider.ErrCardDetails},
+		{"a bank's token as a card's", provider.SetupRequest{Customer: cus,
+			ConfirmationToken: devpay.BankToken(testRouting, clears)}, provider.ErrCardDetails},
+		{"no way to pay", provider.SetupRequest{Customer: cus, Method: "paypal",
+			ConfirmationToken: devpay.BankToken(testRouting, clears)}, nil},
+		{"to nobody", provider.SetupRequest{Method: provider.MethodBankAccount,
+			ConfirmationToken: devpay.BankToken(testRouting, clears)}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := p.SaveMethod(ctx, tt.req)
+			if err == nil || (tt.want != nil && !errors.Is(err, tt.want)) {
+				t.Errorf("SaveMethod = %v, want %v", err, tt.want)
+			}
+		})
+	}
+	if err := p.RemoveMethod(ctx, "pm_dev_bank_12"); !errors.Is(err, provider.ErrNotFound) {
+		t.Errorf("removing an account that isn't one = %v, want ErrNotFound", err)
+	}
+}
+
+// A bank account the form just gave is paid from the test bank only, and
+// never saved by paying from it; only a bank payment clearing is cleared.
 func TestBankPaymentsRefused(t *testing.T) {
 	ctx := context.Background()
 	p, _, _ := newProvider(t)
@@ -197,7 +326,9 @@ func TestBankPaymentsRefused(t *testing.T) {
 		{"a card's token", func(r *provider.Request) { r.ConfirmationToken = token(visa) }, provider.ErrCardDetails},
 		{"a bank's token as a card's", func(r *provider.Request) { r.Method = provider.MethodCard }, provider.ErrCardDetails},
 		{"saved for later", func(r *provider.Request) { r.SaveCard = true }, nil},
-		{"a saved account", func(r *provider.Request) { r.ConfirmationToken, r.PaymentMethod = "", "pm_dev_bank" }, nil},
+		{"a saved account that isn't one", func(r *provider.Request) {
+			r.ConfirmationToken, r.PaymentMethod = "", "pm_dev_bank"
+		}, provider.ErrNotFound},
 		{"no way to pay", func(r *provider.Request) { r.Method = "paypal" }, nil},
 	}
 	for _, tt := range tests {

@@ -1,0 +1,199 @@
+// SPDX-License-Identifier: Apache-2.0
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { json } from "@/__tests__/staff";
+import { en } from "@/content/locales/en";
+import { useSaveMethod } from "@/features/portal-methods/composables/useSaveMethod";
+import type { SavedMethod } from "@/features/portal-pay/api";
+import { MOST_APPROVALS, NOT_APPROVED } from "@/features/portal-pay/composables/usePayOnline";
+import { stripeFor, type Stripe } from "@/features/portal-pay/stripe";
+
+vi.mock("@/features/portal-pay/stripe", () => ({ stripeFor: vi.fn() }));
+
+const fetchMock = vi.fn<typeof fetch>();
+beforeEach(() => vi.stubGlobal("fetch", fetchMock));
+afterEach(() => {
+  fetchMock.mockReset();
+  vi.mocked(stripeFor).mockReset();
+  vi.unstubAllGlobals();
+});
+
+const SAVE = "POST /portal/payment-methods";
+const SETUP = "POST /portal/payment-methods/setups/seti_1";
+const BANK = "POST /dev/authentications";
+const visa: SavedMethod = {
+  id: 9,
+  method: "card",
+  brand: "visa",
+  bank: "",
+  last4: "4242",
+  exp_month: 4,
+  exp_year: 2028,
+  saved_at: "2026-12-12T15:04:00Z",
+};
+// approval is the server asking for the card to be approved by its bank.
+const approval = () =>
+  json(
+    {
+      error: "Your bank wants you to approve this card.",
+      code: "payment_requires_action",
+      details: { client_secret: "seti_1_secret_2", setup: "seti_1" },
+    },
+    402,
+  );
+const declinedWith = (code: string) =>
+  json({ error: "Your card was declined. Nothing was saved.", code: "payment_failed", details: { code } }, 402);
+
+// saving is the composable over a server answering answers, under Stripe's key key ("" for the stand-in).
+function saving(answers: Answers, key = "pk_test_1") {
+  answer(fetchMock, answers);
+  const hooks = { saved: vi.fn(), changed: vi.fn(), away: vi.fn(), back: vi.fn() };
+  return { hooks, s: useSaveMethod(hooks, () => key) };
+}
+
+// stripe is Stripe.js as far as the bank's window goes.
+function stripe(handleNextAction: Stripe["handleNextAction"]): Stripe {
+  return { handleNextAction: vi.fn(handleNextAction) } as unknown as Stripe;
+}
+
+describe("saving a card or bank account", () => {
+  it("takes an answer for the bank with nothing waiting as nothing, and asks nobody", async () => {
+    const { hooks, s } = saving({});
+    await s.answer(true);
+    await s.answer(null);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(hooks.back).not.toHaveBeenCalled();
+    expect([s.busy.value, s.declined.value, s.problem.value]).toEqual([false, "", ""]);
+  });
+
+  it("waits while the field makes its token, then saves it in the place of the one it replaces", async () => {
+    const { hooks, s } = saving({ [SAVE]: () => json(visa, 201) });
+    let made!: (token: string) => void;
+    const going = s.save("card", 7, () => new Promise<string>((resolve) => (made = resolve)));
+    expect(s.busy.value).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+    made("ctok_1");
+    await going;
+    expect(sent(fetchMock, SAVE)).toEqual({ method: "card", token: "ctok_1", replaces: 7 });
+    expect(hooks.saved).toHaveBeenCalledWith(visa, 7);
+    expect([s.busy.value, hooks.away.mock.calls.length, hooks.back.mock.calls.length]).toEqual([false, 0, 0]);
+  });
+
+  it("saves nothing when the field made no token, and says a field that failed outright", async () => {
+    const { hooks, s } = saving({});
+    await s.save("card", 0, () => Promise.resolve(null));
+    expect([s.busy.value, s.problem.value]).toEqual([false, ""]);
+    await s.save("bank_account", 0, () => Promise.reject(new Error("Stripe.js broke")));
+    expect([s.busy.value, s.problem.value, s.method.value]).toEqual([
+      false,
+      en.stripeField.unchecked.bank_account,
+      "bank_account",
+    ]);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(hooks.saved).not.toHaveBeenCalled();
+  });
+
+  it("says what the bank declined, and details the provider could not use, bringing the page's window back", async () => {
+    const { hooks, s: first } = saving({ [SAVE]: () => declinedWith("") });
+    await first.save("card", 0, () => Promise.resolve("ctok_1"));
+    expect(first.declined.value).toBe("card_declined");
+    expect(hooks.back).toHaveBeenCalledTimes(1);
+    const { s } = saving({
+      [SAVE]: () => json({ error: "Those details can't be used.", code: "card_details", details: {} }, 422),
+    });
+    await s.save("card", 0, () => Promise.resolve("ctok_1"));
+    expect(s.declined.value).toBe("card_details");
+    // The next try starts afresh.
+    answer(fetchMock, { [SAVE]: () => json(visa, 201) });
+    await s.save("card", 0, () => Promise.resolve("ctok_2"));
+    expect([s.declined.value, s.problem.value]).toEqual(["", ""]);
+  });
+
+  it("says in the server's words what else went wrong, and reads again what has changed", async () => {
+    let { hooks, s } = saving({
+      [SAVE]: () => json({ error: "Cards and bank accounts can't be saved just now.", code: "unavailable" }, 503),
+    });
+    await s.save("card", 0, () => Promise.resolve("ctok_1"));
+    expect([s.problem.value, hooks.changed.mock.calls.length]).toEqual([
+      "Cards and bank accounts can't be saved just now.",
+      0,
+    ]);
+    ({ hooks, s } = saving({
+      [SAVE]: () => json({ error: "Choose a way to pay that is offered.", code: "validation_failed" }, 422),
+    }));
+    await s.save("bank_account", 0, () => Promise.resolve("ctok_1"));
+    expect(s.problem.value).toBe("Choose a way to pay that is offered.");
+    expect(hooks.changed).toHaveBeenCalledTimes(1);
+    expect(hooks.back).toHaveBeenCalledTimes(1);
+  });
+
+  it("puts the page's window away and opens the bank's with Stripe.js under Stripe, then asks after the setup", async () => {
+    const s0 = stripe(() => Promise.resolve({}));
+    vi.mocked(stripeFor).mockResolvedValue(s0);
+    const { hooks, s } = saving({ [SAVE]: approval, [SETUP]: visa });
+    await s.save("card", 3, () => Promise.resolve("ctok_1"));
+    expect(hooks.away).toHaveBeenCalledTimes(1);
+    expect(stripeFor).toHaveBeenCalledWith("pk_test_1");
+    expect(s0.handleNextAction).toHaveBeenCalledWith({ clientSecret: "seti_1_secret_2" });
+    expect(sent(fetchMock, SETUP)).toEqual({ replaces: 3 });
+    expect(hooks.saved).toHaveBeenCalledWith(visa, 3);
+    // The window was Stripe's, and the page opens none of its own.
+    expect(s.waiting.value).toBeNull();
+    expect(hooks.back).not.toHaveBeenCalled();
+  });
+
+  it("says Stripe.js could not be loaded for the bank's window, and asks after nothing", async () => {
+    vi.mocked(stripeFor).mockResolvedValue(null);
+    const { hooks, s } = saving({ [SAVE]: approval });
+    await s.save("card", 0, () => Promise.resolve("ctok_1"));
+    expect(asked(fetchMock)).toEqual([SAVE]);
+    expect([s.busy.value, s.problem.value]).toEqual([false, en.stripeField.unreachable.card]);
+    expect(hooks.back).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops opening the bank's window after the most it is opened for, and says the card was not approved", async () => {
+    const s0 = stripe(() => Promise.resolve({}));
+    vi.mocked(stripeFor).mockResolvedValue(s0);
+    const { hooks, s } = saving({ [SAVE]: approval, [SETUP]: approval });
+    await s.save("card", 0, () => Promise.resolve("ctok_1"));
+    expect(s0.handleNextAction).toHaveBeenCalledTimes(MOST_APPROVALS);
+    expect(asked(fetchMock).filter((a) => a === SETUP)).toHaveLength(MOST_APPROVALS);
+    expect(hooks.saved).not.toHaveBeenCalled();
+    expect([s.busy.value, s.declined.value]).toEqual([false, NOT_APPROVED]);
+    expect(hooks.back).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the bank's window to the page under the stand-in, and asks after the setup once it is answered", async () => {
+    const { hooks, s } = saving(
+      { [SAVE]: approval, [BANK]: () => new Response(null, { status: 204 }), [SETUP]: visa },
+      "",
+    );
+    await s.save("card", 5, () => Promise.resolve("ctok_dev_4000002500003155_12_2030"));
+    expect(stripeFor).not.toHaveBeenCalled();
+    expect(s.waiting.value).toEqual({ secret: "seti_1_secret_2", reference: "seti_1" });
+    expect(hooks.away).toHaveBeenCalledTimes(1);
+    await s.answer(true);
+    expect(sent(fetchMock, BANK)).toEqual({ client_secret: "seti_1_secret_2", approve: true });
+    expect(sent(fetchMock, SETUP)).toEqual({ replaces: 5 });
+    expect(hooks.saved).toHaveBeenCalledWith(visa, 5);
+    expect(s.waiting.value).toBeNull();
+  });
+
+  it("says a card whose bank's window was closed unanswered was not approved, and asks nothing", async () => {
+    const { hooks, s } = saving({ [SAVE]: approval }, "");
+    await s.save("card", 0, () => Promise.resolve("ctok_1"));
+    await s.answer(null);
+    expect(asked(fetchMock)).toEqual([SAVE]);
+    expect([s.declined.value, s.waiting.value]).toEqual([NOT_APPROVED, null]);
+    expect(hooks.back).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks after a card the customer is back from approving on their bank's own page", async () => {
+    const { hooks, s } = saving({ [SETUP]: visa });
+    await s.returned("seti_1", 7);
+    expect(sent(fetchMock, SETUP)).toEqual({ replaces: 7 });
+    expect(hooks.saved).toHaveBeenCalledWith(visa, 7);
+    expect(s.method.value).toBe("card");
+  });
+});

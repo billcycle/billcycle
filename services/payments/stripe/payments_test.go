@@ -84,6 +84,10 @@ func TestPay(t *testing.T) {
 		Reference: "pay_1", Customer: "cus_1", Amount: 1499, Currency: "USD", Description: "INV-2026-0418",
 		Method: provider.MethodBankAccount, ConfirmationToken: "ctoken_1", ReturnURL: "https://billing.example.test/pay",
 	}
+	savedBank := bank
+	savedBank.ConfirmationToken, savedBank.PaymentMethod = "", "pm_bank"
+	chargedBank := savedBank
+	chargedBank.OffSession, chargedBank.ReturnURL = true, ""
 
 	tests := []struct {
 		name   string
@@ -174,6 +178,30 @@ func TestPay(t *testing.T) {
 				Reference: "pay_1", PaymentMethod: "pm_bank", Bank: testBank},
 		},
 		{
+			name:   "a saved bank account, with the customer there",
+			req:    savedBank,
+			answer: answer(intent("pi_8", "processing", map[string]any{"payment_method": bankAccount(), "client_secret": nil})),
+			sent: map[string]string{
+				"payment_method": "pm_bank", "customer": "cus_1", "confirm": "true",
+				"allowed_payment_method_types[0]":                              "us_bank_account",
+				"payment_method_options[us_bank_account][verification_method]": "instant",
+			},
+			absent: []string{"confirmation_token", "off_session", "setup_future_usage"},
+			want: provider.Result{ID: "pi_8", Status: provider.Processing, Amount: 1499, Currency: "usd", Customer: "cus_1",
+				Reference: "pay_1", PaymentMethod: "pm_bank", Bank: testBank},
+		},
+		{
+			name:   "a saved bank account, nobody there",
+			req:    chargedBank,
+			answer: answer(intent("pi_9", "processing", map[string]any{"payment_method": bankAccount(), "client_secret": nil})),
+			sent: map[string]string{
+				"payment_method": "pm_bank", "off_session": "true", "allowed_payment_method_types[0]": "us_bank_account",
+			},
+			absent: []string{"confirmation_token", "use_stripe_sdk", "return_url"},
+			want: provider.Result{ID: "pi_9", Status: provider.Processing, Amount: 1499, Currency: "usd", Customer: "cus_1",
+				Reference: "pay_1", PaymentMethod: "pm_bank", Bank: testBank},
+		},
+		{
 			name:   "not answered for good",
 			req:    token,
 			answer: answer(intent("pi_6", "processing", map[string]any{"latest_charge": charge1})),
@@ -241,13 +269,7 @@ func TestPayFailures(t *testing.T) {
 			r.ConfirmationToken, r.PaymentMethod, r.OffSession = "", "pm_1/x", true
 		},
 		"a method that isn't one": func(r *provider.Request) { r.Method = "paypal" },
-		"a saved bank account": func(r *provider.Request) {
-			r.Method, r.ConfirmationToken, r.PaymentMethod = provider.MethodBankAccount, "", "pm_bank"
-		},
-		"a saved bank account, nobody there": func(r *provider.Request) {
-			r.Method, r.ConfirmationToken, r.PaymentMethod, r.OffSession = provider.MethodBankAccount, "", "pm_bank", true
-		},
-		"a bank account to save": func(r *provider.Request) { r.Method, r.SaveCard = provider.MethodBankAccount, true },
+		"a bank account to save":  func(r *provider.Request) { r.Method, r.SaveCard = provider.MethodBankAccount, true },
 	}
 	for name, change := range bad {
 		t.Run(name, func(t *testing.T) {

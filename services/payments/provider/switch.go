@@ -109,16 +109,16 @@ func (s *Switch) CancelPayment(ctx context.Context, id string) error {
 	return p.CancelPayment(ctx, id)
 }
 
-// SaveCard saves a card.
-func (s *Switch) SaveCard(ctx context.Context, req SetupRequest) (Setup, error) {
+// SaveMethod saves a card or a bank account.
+func (s *Switch) SaveMethod(ctx context.Context, req SetupRequest) (Setup, error) {
 	p, err := s.get()
 	if err != nil {
 		return Setup{}, err
 	}
-	return p.SaveCard(ctx, req)
+	return p.SaveMethod(ctx, req)
 }
 
-// Setup reads a card being saved.
+// Setup reads a card or a bank account being saved.
 func (s *Switch) Setup(ctx context.Context, id string) (Setup, error) {
 	p, err := s.get()
 	if err != nil {
@@ -136,13 +136,13 @@ func (s *Switch) Card(ctx context.Context, paymentMethodID string) (Card, error)
 	return p.Card(ctx, paymentMethodID)
 }
 
-// RemoveCard takes a saved card off its customer.
-func (s *Switch) RemoveCard(ctx context.Context, paymentMethodID string) error {
+// RemoveMethod takes a saved card or bank account off its customer.
+func (s *Switch) RemoveMethod(ctx context.Context, paymentMethodID string) error {
 	p, err := s.get()
 	if err != nil {
 		return err
 	}
-	return p.RemoveCard(ctx, paymentMethodID)
+	return p.RemoveMethod(ctx, paymentMethodID)
 }
 
 // Refund gives money back.

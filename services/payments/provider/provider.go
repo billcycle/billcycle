@@ -60,15 +60,17 @@ type Provider interface {
 	// never can: one waiting for an approval nobody will give now.
 	CancelPayment(ctx context.Context, id string) error
 
-	// SaveCard saves a card the browser gave, for later payments.
-	SaveCard(ctx context.Context, req SetupRequest) (Setup, error)
-	// Setup reads a card being saved back, after the bank's approval.
+	// SaveMethod saves a card or a bank account the browser gave, for later
+	// payments.
+	SaveMethod(ctx context.Context, req SetupRequest) (Setup, error)
+	// Setup reads a card or a bank account being saved back, after the
+	// bank's approval.
 	Setup(ctx context.Context, id string) (Setup, error)
 	// Card reads a saved card, for what of it is shown.
 	Card(ctx context.Context, paymentMethodID string) (Card, error)
-	// RemoveCard takes a saved card off its customer: one the customer
-	// removed, or replaced with another.
-	RemoveCard(ctx context.Context, paymentMethodID string) error
+	// RemoveMethod takes a saved card or bank account off its customer: one
+	// the customer removed, or replaced with another.
+	RemoveMethod(ctx context.Context, paymentMethodID string) error
 
 	// Refund gives back an amount of a payment, or all that is left of it
 	// when the amount is 0.
@@ -156,14 +158,13 @@ type Request struct {
 
 	// Method is what the payment is made with, MethodCard or
 	// MethodBankAccount; "" is a card. The provider is asked for a payment of
-	// that kind, which must be the kind the confirmation token carries. A
-	// bank account is paid only with one the browser just gave, with the
-	// customer there: saved bank accounts are not taken yet.
+	// that kind, which must be the kind the confirmation token, or the saved
+	// method, is.
 	Method string
 
 	// ConfirmationToken is a card or a bank account the browser just gave,
 	// for a payment the customer is making now; PaymentMethod is a saved
-	// card. One of the two.
+	// card or bank account. One of the two.
 	ConfirmationToken string
 	PaymentMethod     string
 	// OffSession is a payment made with nobody there: autopay. One whose bank
@@ -172,7 +173,7 @@ type Request struct {
 	// coming.
 	OffSession bool
 	// SaveCard keeps the card the browser gave for later payments, with the
-	// customer.
+	// customer. A bank account is never saved by paying with it.
 	SaveCard bool
 	// ReturnURL is where a bank's own page sends the customer back to, for
 	// the few cards whose approval is a page of the bank's rather than a
@@ -237,12 +238,15 @@ type Result struct {
 	FailureMessage string
 }
 
-// SetupRequest is a card to save.
+// SetupRequest is a card or a bank account to save.
 type SetupRequest struct {
 	// Reference makes a request sent again the same one.
 	Reference string
-	// Customer is the provider's customer the card is saved to.
-	Customer          string
+	// Customer is the provider's customer it is saved to.
+	Customer string
+	// Method is what is saved, MethodCard or MethodBankAccount; "" is a
+	// card. It must be the kind the confirmation token carries.
+	Method            string
 	ConfirmationToken string
 	ReturnURL         string
 	// CustomerReference is BillCycle's customer, by their slug, kept in the
@@ -250,7 +254,7 @@ type SetupRequest struct {
 	CustomerReference string
 }
 
-// Setup is a card being saved, as the provider has it.
+// Setup is a card or a bank account being saved, as the provider has it.
 type Setup struct {
 	ID     string
 	Status Status
@@ -259,9 +263,12 @@ type Setup struct {
 	// CustomerReference is BillCycle's customer, from the metadata.
 	CustomerReference string
 	// ClientSecret is as Result's: for the customer's own browser only.
-	ClientSecret   string
-	PaymentMethod  string
+	ClientSecret  string
+	PaymentMethod string
+	// Card is what of a card saved is shown, and Bank what of a bank
+	// account is.
 	Card           *Card
+	Bank           *Bank
 	FailureCode    string
 	FailureMessage string
 }
@@ -335,6 +342,10 @@ const (
 	// EventDisputed is a chargeback: the card holder's bank taking the money
 	// back.
 	EventDisputed EventKind = "disputed"
+	// EventMethodRemoved is a saved card or bank account taken off its
+	// customer at the provider: by BillCycle, or by somebody in the
+	// provider's dashboard.
+	EventMethodRemoved EventKind = "method_removed"
 )
 
 // Event is a provider's event, reduced to what it names.
@@ -346,8 +357,9 @@ type Event struct {
 	OccurredAt time.Time
 
 	// Which of these are set depends on the kind: a payment's ID for
-	// EventPayment, a card's for EventCardChanged, and a charge's for a
-	// refund or a dispute (with its payment's, when the event says).
+	// EventPayment, a saved card's or bank account's for EventCardChanged
+	// and EventMethodRemoved, and a charge's for a refund or a dispute (with
+	// its payment's, when the event says).
 	PaymentID       string
 	PaymentMethodID string
 	ChargeID        string

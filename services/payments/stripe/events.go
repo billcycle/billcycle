@@ -51,6 +51,7 @@ var eventKinds = map[string]provider.EventKind{
 	"payment_method.updated":               provider.EventCardChanged,
 	"charge.refunded":                      provider.EventRefunded,
 	"charge.dispute.created":               provider.EventDisputed,
+	"payment_method.detached":              provider.EventMethodRemoved,
 }
 
 // EventTypes is the events the webhook endpoint at Stripe must send, sorted:
@@ -141,7 +142,7 @@ func (p *Provider) ParseEvent(body []byte) (provider.Event, error) {
 	switch out.Kind {
 	case provider.EventPayment:
 		out.PaymentID = obj.ID
-	case provider.EventCardChanged:
+	case provider.EventCardChanged, provider.EventMethodRemoved:
 		out.PaymentMethodID = obj.ID
 	case provider.EventRefunded:
 		out.ChargeID, out.PaymentID = obj.ID, string(obj.PaymentIntent)

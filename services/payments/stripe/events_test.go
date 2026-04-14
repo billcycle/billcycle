@@ -95,6 +95,9 @@ func TestParseEvent(t *testing.T) {
 		{"a card updated", "payment_method.updated",
 			map[string]any{"id": "pm_1", "object": "payment_method", "customer": nil},
 			provider.Event{Kind: provider.EventCardChanged, PaymentMethodID: "pm_1"}},
+		{"a saved method taken off its customer", "payment_method.detached",
+			map[string]any{"id": "pm_bank", "object": "payment_method", "customer": nil},
+			provider.Event{Kind: provider.EventMethodRemoved, PaymentMethodID: "pm_bank"}},
 		{"refunded", "charge.refunded",
 			map[string]any{"id": "ch_1", "object": "charge", "customer": "cus_1", "payment_intent": "pi_1"},
 			provider.Event{Kind: provider.EventRefunded, ChargeID: "ch_1", PaymentID: "pi_1", CustomerID: "cus_1"}},
@@ -132,7 +135,7 @@ func TestEventTypes(t *testing.T) {
 		"charge.dispute.created", "charge.refunded",
 		"payment_intent.canceled", "payment_intent.payment_failed", "payment_intent.processing",
 		"payment_intent.requires_action", "payment_intent.succeeded",
-		"payment_method.automatically_updated", "payment_method.updated",
+		"payment_method.automatically_updated", "payment_method.detached", "payment_method.updated",
 	}
 	if got := stripe.EventTypes(); !slices.Equal(got, want) {
 		t.Fatalf("EventTypes = %v", got)

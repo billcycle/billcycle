@@ -119,6 +119,10 @@ var actions = map[string]string{
 	payments.ActionCleared:     AreaPayments,
 	payments.ActionReturned:    AreaPayments,
 	payments.ActionDisputed:    AreaPayments,
+	// A card or a bank account a customer saved to pay with, and one taken
+	// off, are kept with the payments they make.
+	payments.ActionMethodSaved:   AreaPayments,
+	payments.ActionMethodRemoved: AreaPayments,
 
 	invoices.ActionDraftMade:    AreaInvoices,
 	invoices.ActionDraftChanged: AreaInvoices,

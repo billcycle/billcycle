@@ -65,7 +65,10 @@ const (
 	prefixRefund   = "re_dev_"
 	prefixEvent    = "evt_dev_"
 	prefixCard     = "pm_dev_"
-	prefixToken    = "ctok_dev_" //nolint:gosec // the start of a development card form's token, not a credential
+	// prefixBank starts a saved bank account's ID, which a card's never
+	// does: a card's has its brand there.
+	prefixBank  = "pm_dev_bank_"
+	prefixToken = "ctok_dev_" //nolint:gosec // the start of a development card form's token, not a credential
 	// prefixBankToken starts a development bank form's token, which a card's
 	// never does: a card's starts with its number.
 	prefixBankToken = "ctok_dev_bank_" //nolint:gosec // the start of a development bank form's token, not a credential
@@ -110,10 +113,10 @@ type Provider struct {
 	// reference the same payment or setup, as Stripe's idempotency keys do.
 	paymentsByRef map[string]string
 	setupsByRef   map[string]string
-	// owners is the customer each card saved since the server started is
-	// saved to, and removed the cards taken off their customer since. A card
-	// saved before the server started is in neither, and is taken to be
-	// whoever's it is said to be.
+	// owners is the customer each card or bank account saved since the
+	// server started is saved to, and removed those taken off their customer
+	// since. One saved before the server started is in neither, and is taken
+	// to be whoever's it is said to be.
 	owners  map[string]string
 	removed map[string]bool
 }

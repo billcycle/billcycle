@@ -1,0 +1,342 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<script setup lang="ts">
+import { computed, onMounted, ref, useId, useTemplateRef, watch } from "vue";
+import { useI18n } from "vue-i18n";
+import { useRoute, useRouter } from "vue-router";
+
+import { errorMessage, isRefusal } from "@/api/http";
+import BaseModal from "@/components/BaseModal.vue";
+import EmptyState from "@/components/EmptyState.vue";
+import PageHead from "@/components/PageHead.vue";
+import { useLoad } from "@/composables/useLoad";
+import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
+import { getMethods, removeMethod } from "@/features/portal-methods/api";
+import MethodNotes from "@/features/portal-methods/components/MethodNotes.vue";
+import SavedMethodRow from "@/features/portal-methods/components/SavedMethodRow.vue";
+import { useSaveMethod } from "@/features/portal-methods/composables/useSaveMethod";
+import { notSaved } from "@/features/portal-methods/declined";
+import type { PayMethod, SavedMethod } from "@/features/portal-pay/api";
+import DevBankWindow from "@/features/portal-pay/components/DevBankWindow.vue";
+import PayElement from "@/features/portal-pay/components/PayElement.vue";
+import { NOT_APPROVED } from "@/features/portal-pay/composables/usePayOnline";
+import { wayOf } from "@/features/portal-pay/saved";
+import { useBusinessStore } from "@/stores/business";
+import { usePortalSessionStore } from "@/stores/portalSession";
+import { useToastsStore } from "@/stores/toasts";
+import { feeTerms } from "@/utils/fees";
+import { money } from "@/utils/money";
+
+// The cards and bank accounts the customer saved, as the drawing's portal-methods has them: the Saved card, each one
+// with Replace and Remove, and the buttons that add a card or a bank account, as Settings › Payments offers them; the
+// nudge to a bank account, while one can be saved, none is, and card fees were paid this year; and Good to know.
+// Autopay and PayPal are not built yet, and with them wait the drawing's Autopay chip and its switch, the words agreed
+// to for it, PayPal's button, and the card that expires before autopay next charges it.
+//
+// Add a card and Add a bank account open the window one is saved in, with the ways as Stripe's Payment Element draws
+// them (PayElement, opened to save): Stripe's own fields under Stripe, and BillCycle's under the development stand-in.
+// Replace opens it to save one in the place of another, which is removed once the new one is saved. Nothing is
+// charged. A card the bank wants approved opens the bank's window (Stripe's, or the stand-in's DevBankWindow), with
+// the page's own put away while it is open, as Bootstrap's hold on the keyboard would keep the customer from answering
+// their bank; a bank whose approval is a page of its own sends the customer back here with Stripe's setup_intent, which
+// is asked after as the page opens. One not saved is said in the window, which comes back to say it.
+//
+// Remove removes at once, and says so, as only the customer saves one again. Staff viewing the portal as the
+// customer's contact sees it see the page as the customer would, with every button off, as the strip over the page
+// says, and the server would refuse the change.
+const { t, locale } = useI18n();
+const route = useRoute();
+const router = useRouter();
+const business = useBusinessStore();
+const session = usePortalSessionStore();
+const toasts = useToastsStore();
+const words = usePaymentWords();
+const viewing = computed(() => session.me?.viewing != null);
+const ids = { ways: useId() };
+
+const load = useLoad(() => getMethods());
+const data = computed(() => load.data.value);
+const bizName = computed(() => business.facts?.name ?? "");
+const name = (m: SavedMethod) => words.how(wayOf(m));
+
+// The ways one can be saved now: those Settings › Payments offers, while the payment provider takes them.
+const offered = computed<PayMethod[]>(() => (data.value?.ready ? data.value.methods : []));
+const feeOn = computed(() => {
+  const f = data.value?.card_fee;
+  return !!f && (f.percent > 0 || f.fixed > 0);
+});
+// The card fee as the tabs and the nudge say it: "3%", "2.9% + $0.30".
+const feeSaid = computed(() => {
+  const d = data.value!;
+  return feeTerms(d.card_fee.percent, d.card_fee.fixed, d.currency, locale.value);
+});
+const nudge = computed(() => {
+  const d = data.value;
+  return (
+    !!d &&
+    feeOn.value &&
+    d.card_fees > 0 &&
+    offered.value.includes("bank_account") &&
+    !d.saved.some((m) => m.method === "bank_account")
+  );
+});
+
+// ---- the window one is saved in
+// adding is what the window is open for: the saved method the one saved takes the place of, 0 for none; null while it
+// is closed, when the field in it is gone with what was typed.
+const adding = ref<{ replaces: number } | null>(null);
+const replacing = computed(() => data.value?.saved.find((m) => m.id === adding.value?.replaces) ?? null);
+const tab = ref<PayMethod>("card");
+const dialog = ref(false);
+const bankOpen = ref(false);
+// The window is away while the bank's is over the page, and comes back unless the card is saved.
+let away = false;
+const element = useTemplateRef<InstanceType<typeof PayElement>>("element");
+
+const saving = useSaveMethod(
+  {
+    saved: async (m, replaces) => {
+      const old = data.value?.saved.find((s) => s.id === replaces);
+      const open = dialog.value;
+      away = false;
+      dialog.value = false;
+      if (!open) {
+        adding.value = null;
+      }
+      toasts.success(
+        old
+          ? t("portalMethods.replacedToast", { method: name(m), old: name(old) })
+          : t("portalMethods.savedToast", { method: name(m) }),
+      );
+      await load.load();
+    },
+    changed: () => load.load(),
+    away: () => {
+      away = true;
+      dialog.value = false;
+    },
+    back: () => {
+      if (adding.value) {
+        away = false;
+        dialog.value = true;
+      }
+    },
+  },
+  () => (data.value?.provider === "stripe" ? data.value.publishable_key : ""),
+);
+watch(saving.waiting, (w) => (bankOpen.value = !!w));
+watch(saving.declined, (code) => {
+  if (code && code !== NOT_APPROVED) {
+    element.value?.refuse(saving.method.value);
+  }
+});
+
+// add opens the window to save by way, in the place of the saved method with ID replaces, 0 for none.
+function add(way: PayMethod, replaces = 0): void {
+  if (viewing.value) {
+    return;
+  }
+  saving.forget();
+  tab.value = offered.value.includes(way) ? way : (offered.value[0] ?? "card");
+  adding.value = { replaces };
+  dialog.value = true;
+}
+
+// A window closed by the customer forgets what it was open for; one put away for the bank's keeps it.
+function closed(): void {
+  if (!away) {
+    adding.value = null;
+    saving.forget();
+  }
+}
+
+const canSave = computed(() => !viewing.value && (element.value?.ready ?? false));
+function saveNow(): void {
+  const open = adding.value;
+  if (!open || !canSave.value || saving.busy.value) {
+    return;
+  }
+  void saving.save(tab.value, open.replaces, async () => (await element.value?.token()) ?? null);
+}
+const title = computed(() => {
+  if (replacing.value) {
+    return t("portalMethods.replaceTitle", { method: name(replacing.value) });
+  }
+  return tab.value === "card" ? t("portalMethods.addCard") : t("portalMethods.addBank");
+});
+// The declined alert in the window, its first sentence in bold.
+const notSavedSaid = computed(() => notSaved(saving.declined.value, saving.method.value));
+
+// ---- removing
+// removing is the ID of the saved method being removed, 0 for none.
+const removing = ref(0);
+async function remove(m: SavedMethod): Promise<void> {
+  if (viewing.value || removing.value) {
+    return;
+  }
+  removing.value = m.id;
+  try {
+    await removeMethod(m.id);
+    toasts.success(t("portalMethods.removedToast", { method: name(m) }));
+  } catch (e) {
+    // One removed already, from another tab say, is gone all the same, and the list read again shows it.
+    if (!isRefusal(e, "not_found")) {
+      toasts.error(errorMessage(e));
+    }
+  }
+  await load.load();
+  removing.value = 0;
+}
+
+// A card approved on the bank's own page comes back with Stripe's setup_intent, and the saved method it replaces, if
+// it does (replacing), which the page asks after once it has read what is saved.
+onMounted(async () => {
+  const setup = route.query.setup_intent;
+  const replaces = Number(route.query.replacing) || 0;
+  if (typeof setup === "string" && setup) {
+    await router.replace({ query: {} });
+  }
+  await load.load();
+  if (typeof setup === "string" && setup) {
+    adding.value = { replaces };
+    void saving.returned(setup, replaces);
+  }
+});
+</script>
+
+<template>
+  <PageHead :title="t('portalMethods.title')" :sub="t('portalMethods.lead')" />
+  <div v-if="load.error.value && !data" class="alert alert-danger d-flex gap-2 align-items-start" role="alert">
+    <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
+    <div class="flex-grow-1 min-w-0">{{ load.error.value }}</div>
+    <button type="button" class="btn btn-sm btn-outline-danger flex-none" @click="load.load()">
+      {{ t("portal.tryAgain") }}
+    </button>
+  </div>
+  <div v-if="data" class="vstack gap-4">
+    <div class="card">
+      <div class="card-header">
+        <div class="min-w-0">
+          <h2>{{ t("portalMethods.saved") }}</h2>
+          <p class="bc-sub">{{ t("portalMethods.savedSub", { business: bizName }) }}</p>
+        </div>
+      </div>
+      <div class="card-body">
+        <div v-if="data.saved.length > 0" class="d-grid gap-2">
+          <SavedMethodRow
+            v-for="m in data.saved"
+            :key="m.id"
+            :method="m"
+            :replaceable="offered.length > 0"
+            :off="viewing || removing !== 0"
+            :removing="removing === m.id"
+            @replace="add(m.method, m.id)"
+            @remove="remove(m)"
+          />
+        </div>
+        <EmptyState v-else :title="t('portalMethods.nothing')" :level="3">{{
+          t("portalMethods.nothingSub")
+        }}</EmptyState>
+        <div v-if="offered.length > 0" class="d-flex flex-wrap gap-2 mt-3">
+          <button
+            v-if="offered.includes('card')"
+            type="button"
+            class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
+            :disabled="viewing"
+            @click="add('card')"
+          >
+            <i class="bi bi-credit-card" aria-hidden="true"></i>{{ t("portalMethods.addCard") }}
+          </button>
+          <button
+            v-if="offered.includes('bank_account')"
+            type="button"
+            class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
+            :disabled="viewing"
+            @click="add('bank_account')"
+          >
+            <i class="bi bi-bank" aria-hidden="true"></i>{{ t("portalMethods.addBank") }}
+          </button>
+        </div>
+        <p v-else class="small text-body-secondary mt-3 mb-0">
+          {{ t("portalMethods.notOnline", { business: bizName }) }}
+        </p>
+      </div>
+    </div>
+    <div v-if="nudge" class="card">
+      <div class="card-body d-flex align-items-start gap-3">
+        <span class="bc-org"><i class="bi bi-bank" aria-hidden="true"></i></span>
+        <div class="flex-grow-1 min-w-0">
+          <div class="fw-semibold">{{ t("portalMethods.skipFee") }}</div>
+          <p class="small text-body-secondary mb-0">
+            {{ t("portalMethods.skipFeeSays", { fees: money(data.card_fees, data.currency, locale), fee: feeSaid }) }}
+            <button
+              type="button"
+              class="btn btn-link btn-sm p-0 align-baseline"
+              :disabled="viewing"
+              @click="add('bank_account')"
+            >
+              {{ t("portalMethods.addOne") }}
+            </button>
+          </p>
+        </div>
+      </div>
+    </div>
+    <MethodNotes :business="bizName" :bank="offered.includes('bank_account')" />
+  </div>
+  <BaseModal v-model:open="dialog" :title="title" @submit="saveNow" @closed="closed">
+    <template v-if="adding && data">
+      <p v-if="replacing" class="small text-body-secondary">
+        {{ t("portalMethods.replaceSays", { method: name(replacing) }) }}
+      </p>
+      <div v-if="notSavedSaid" class="alert alert-danger d-flex gap-2 align-items-start mb-3" role="alert">
+        <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
+        <div class="flex-grow-1 min-w-0">
+          <b>{{ notSavedSaid.title }}</b> {{ notSavedSaid.rest }}
+        </div>
+      </div>
+      <span :id="ids.ways" class="visually-hidden">{{ t("portalMethods.ways") }}</span>
+      <PayElement
+        ref="element"
+        v-model:method="tab"
+        :methods="offered"
+        :fee="feeOn ? feeSaid : ''"
+        :provider="data.provider"
+        :publishable-key="data.publishable_key"
+        :amount="0"
+        :currency="data.currency"
+        :labelledby="ids.ways"
+        saving
+      />
+      <p class="small text-body-secondary mt-3 mb-0">{{ t(`portalMethods.nothingCharged.${tab}`) }}</p>
+      <div
+        v-if="saving.problem.value"
+        class="alert alert-danger small d-flex gap-2 align-items-start mt-3 mb-0"
+        role="alert"
+      >
+        <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
+        <div class="flex-grow-1 min-w-0">{{ saving.problem.value }}</div>
+      </div>
+    </template>
+    <template #footer>
+      <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">
+        {{ t("portalMethods.cancel") }}
+      </button>
+      <button
+        type="submit"
+        class="btn btn-primary d-inline-flex align-items-center gap-2"
+        :disabled="!canSave || saving.busy.value"
+      >
+        <template v-if="saving.busy.value">
+          <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>{{ t("portalMethods.savingNow") }}
+        </template>
+        <template v-else>{{ tab === "card" ? t("portalMethods.saveCard") : t("portalMethods.saveBank") }}</template>
+      </button>
+    </template>
+  </BaseModal>
+  <DevBankWindow
+    v-if="data?.provider === 'dev'"
+    v-model:open="bankOpen"
+    saving
+    :business="bizName"
+    @answer="saving.answer"
+  />
+</template>

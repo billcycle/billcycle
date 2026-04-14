@@ -117,6 +117,23 @@ type online struct {
 	// dashboard is where the provider's dashboard shows what kind and id
 	// name, which the stand-in has none of, where a test says.
 	dashboard func(kind, id string) string
+	// saveErr, setupErr and removeErr are what saving a card or a bank
+	// account, reading one being saved back, and taking a saved one off its
+	// customer fail with, where a test says, and saved what saving one
+	// answers in place of the stand-in; setups, when a test gives one, keeps
+	// what the provider was asked to save.
+	saveErr, setupErr, removeErr error
+	saved                        *provider.Setup
+	setups                       *[]provider.SetupRequest
+	// customerErr is what saving the customer c fails with, where a test
+	// says: nil goes on to the stand-in.
+	customerErr func(c provider.Customer) error
+	// cardErr is what reading a saved card back fails with, where a test
+	// says. cardRead is done as a saved card is read back, and removing as a
+	// saved method is taken off its customer, before either is: what happens
+	// meanwhile.
+	cardErr            error
+	cardRead, removing func()
 }
 
 func (o online) Name() string           { return o.name }
@@ -190,6 +207,55 @@ func (o online) DashboardURL(kind, id string) string {
 	return o.Provider.DashboardURL(kind, id)
 }
 
+func (o online) SaveCustomer(ctx context.Context, c provider.Customer) (string, error) {
+	if o.customerErr != nil {
+		if err := o.customerErr(c); err != nil {
+			return "", err
+		}
+	}
+	return o.Provider.SaveCustomer(ctx, c)
+}
+
+func (o online) SaveMethod(ctx context.Context, req provider.SetupRequest) (provider.Setup, error) {
+	if o.setups != nil {
+		*o.setups = append(*o.setups, req)
+	}
+	switch {
+	case o.saveErr != nil:
+		return provider.Setup{}, o.saveErr
+	case o.saved != nil:
+		return *o.saved, nil
+	}
+	return o.Provider.SaveMethod(ctx, req)
+}
+
+func (o online) Setup(ctx context.Context, id string) (provider.Setup, error) {
+	if o.setupErr != nil {
+		return provider.Setup{}, o.setupErr
+	}
+	return o.Provider.Setup(ctx, id)
+}
+
+func (o online) RemoveMethod(ctx context.Context, id string) error {
+	if o.removing != nil {
+		o.removing()
+	}
+	if o.removeErr != nil {
+		return o.removeErr
+	}
+	return o.Provider.RemoveMethod(ctx, id)
+}
+
+func (o online) Card(ctx context.Context, id string) (provider.Card, error) {
+	if o.cardRead != nil {
+		o.cardRead()
+	}
+	if o.cardErr != nil {
+		return provider.Card{}, o.cardErr
+	}
+	return o.Provider.Card(ctx, id)
+}
+
 // stand is the development stand-in, ready, on the tests' clock.
 func stand() online {
 	return online{
@@ -239,7 +305,7 @@ func TestWhatACustomerCanPayOnline(t *testing.T) {
 		Owed: 233730 - 10000 + 195750, Currency: "USD",
 		Methods:    []string{models.MethodCard, models.MethodBankAccount},
 		FeePercent: 3, FeeFixed: 30, FeeWording: "Cards cost 3% + $0.30 more.", Least: 5000,
-		Provider: "stripe", Ready: true, PublishableKey: "pk_test_51Pharbor",
+		Provider: "stripe", Ready: true, PublishableKey: "pk_test_51Pharbor", Saved: []models.PaymentMethod{},
 	}
 	if !reflect.DeepEqual(*got, want) {
 		t.Errorf("ToPay =\n%+v, want\n%+v", *got, want)
@@ -256,7 +322,10 @@ func TestWhatACustomerCanPayOnline(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := payments.ToPay{Invoices: []payments.Owing{}, Currency: "USD", Methods: []string{models.MethodBankAccount}}
+		want := payments.ToPay{
+			Invoices: []payments.Owing{}, Currency: "USD", Methods: []string{models.MethodBankAccount},
+			Saved: []models.PaymentMethod{},
+		}
 		if !reflect.DeepEqual(*got, want) {
 			t.Errorf("ToPay =\n%+v, want\n%+v", *got, want)
 		}

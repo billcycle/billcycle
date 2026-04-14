@@ -145,7 +145,7 @@ func flush(t *testing.T, p *devpay.Provider) {
 func saved(t *testing.T, p *devpay.Provider, cus, tok string) string {
 	t.Helper()
 	ctx := context.Background()
-	s, err := p.SaveCard(ctx, provider.SetupRequest{Reference: "setup-" + tok, Customer: cus, ConfirmationToken: tok})
+	s, err := p.SaveMethod(ctx, provider.SetupRequest{Reference: "setup-" + tok, Customer: cus, ConfirmationToken: tok})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -412,7 +412,7 @@ func TestPayIsTheSamePaymentForTheSameReference(t *testing.T) {
 	}
 }
 
-func TestSaveCard(t *testing.T) {
+func TestSaveMethod(t *testing.T) {
 	tests := []struct {
 		name, number string
 		status       provider.Status
@@ -430,7 +430,7 @@ func TestSaveCard(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			p, s, _ := newProvider(t)
 			cus := customer(t, p)
-			got, err := p.SaveCard(context.Background(), provider.SetupRequest{
+			got, err := p.SaveMethod(context.Background(), provider.SetupRequest{
 				Reference: "setup_1", Customer: cus, ConfirmationToken: token(tt.number), CustomerReference: "cus_ABC",
 			})
 			if err != nil {
@@ -451,7 +451,7 @@ func TestSaveCard(t *testing.T) {
 			if err != nil || read.Status != got.Status || read.PaymentMethod != got.PaymentMethod {
 				t.Errorf("Setup = %+v, %v", read, err)
 			}
-			again, err := p.SaveCard(context.Background(), provider.SetupRequest{
+			again, err := p.SaveMethod(context.Background(), provider.SetupRequest{
 				Reference: "setup_1", Customer: cus, ConfirmationToken: token(tt.number),
 			})
 			if err != nil || again.ID != got.ID {
@@ -471,13 +471,13 @@ func TestSaveCardRefuses(t *testing.T) {
 	p, _, _ := newProvider(t)
 	cus := customer(t, p)
 	ctx := context.Background()
-	if _, err := p.SaveCard(ctx, provider.SetupRequest{ConfirmationToken: token(visa)}); err == nil {
+	if _, err := p.SaveMethod(ctx, provider.SetupRequest{ConfirmationToken: token(visa)}); err == nil {
 		t.Error("saved a card to nobody")
 	}
-	if _, err := p.SaveCard(ctx, provider.SetupRequest{Customer: "cus_QxStripe0123", ConfirmationToken: token(visa)}); !errors.Is(err, provider.ErrNotFound) {
+	if _, err := p.SaveMethod(ctx, provider.SetupRequest{Customer: "cus_QxStripe0123", ConfirmationToken: token(visa)}); !errors.Is(err, provider.ErrNotFound) {
 		t.Errorf("another provider's customer = %v, want ErrNotFound", err)
 	}
-	if _, err := p.SaveCard(ctx, provider.SetupRequest{Customer: cus, ConfirmationToken: token("4242424242424241")}); !errors.Is(err, provider.ErrCardDetails) {
+	if _, err := p.SaveMethod(ctx, provider.SetupRequest{Customer: cus, ConfirmationToken: token("4242424242424241")}); !errors.Is(err, provider.ErrCardDetails) {
 		t.Errorf("a bad number = %v, want ErrCardDetails", err)
 	}
 	if _, err := p.Setup(ctx, "seti_dev_nothing"); !errors.Is(err, provider.ErrNotFound) {
@@ -537,7 +537,7 @@ func TestAuthenticate(t *testing.T) {
 		p, _, _ := newProvider(t)
 		cus := customer(t, p)
 		for _, approve := range []bool{true, false} {
-			setup, _ := p.SaveCard(ctx, provider.SetupRequest{Customer: cus, ConfirmationToken: token(approvesAlways)})
+			setup, _ := p.SaveMethod(ctx, provider.SetupRequest{Customer: cus, ConfirmationToken: token(approvesAlways)})
 			if err := p.Authenticate(ctx, setup.ClientSecret, approve); err != nil {
 				t.Fatal(err)
 			}
@@ -591,15 +591,15 @@ func TestACardReadsFromItsIDAfterARestart(t *testing.T) {
 	}
 }
 
-func TestRemoveCard(t *testing.T) {
+func TestRemoveMethod(t *testing.T) {
 	p, _, _ := newProvider(t)
 	ctx := context.Background()
 	cus := customer(t, p)
 	pm := saved(t, p, cus, token(visa))
-	if err := p.RemoveCard(ctx, pm); err != nil {
+	if err := p.RemoveMethod(ctx, pm); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.RemoveCard(ctx, pm); err != nil {
+	if err := p.RemoveMethod(ctx, pm); err != nil {
 		t.Errorf("removing it again = %v, want nothing to do", err)
 	}
 	if _, err := p.Pay(ctx, provider.Request{
@@ -610,7 +610,7 @@ func TestRemoveCard(t *testing.T) {
 	if _, err := p.Card(ctx, pm); err != nil {
 		t.Errorf("a removed card still reads, as at Stripe: %v", err)
 	}
-	if err := p.RemoveCard(ctx, "pm_1NxStripe"); !errors.Is(err, provider.ErrNotFound) {
+	if err := p.RemoveMethod(ctx, "pm_1NxStripe"); !errors.Is(err, provider.ErrNotFound) {
 		t.Errorf("removing another provider's card = %v, want ErrNotFound", err)
 	}
 }
@@ -737,7 +737,7 @@ func TestWhileItIsDownNothingBillCycleAsksIsAnswered(t *testing.T) {
 		}},
 		{"CancelPayment", func() error { return p.CancelPayment(ctx, waiting.ID) }},
 		{"SaveCard", func() error {
-			_, err := p.SaveCard(ctx, provider.SetupRequest{Reference: "setup_2", Customer: cus, ConfirmationToken: token(visa)})
+			_, err := p.SaveMethod(ctx, provider.SetupRequest{Reference: "setup_2", Customer: cus, ConfirmationToken: token(visa)})
 			return err
 		}},
 		{"Setup", func() error {
@@ -748,7 +748,7 @@ func TestWhileItIsDownNothingBillCycleAsksIsAnswered(t *testing.T) {
 			_, err := p.Card(ctx, card)
 			return err
 		}},
-		{"RemoveCard", func() error { return p.RemoveCard(ctx, card) }},
+		{"RemoveMethod", func() error { return p.RemoveMethod(ctx, card) }},
 		{"Refund", func() error {
 			_, err := p.Refund(ctx, provider.RefundRequest{Reference: "ref_1", PaymentID: r.ID})
 			return err

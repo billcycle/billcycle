@@ -19,10 +19,10 @@ import { leaveFor } from "@/utils/leave";
 // business and the colour mode. Below 992px it is one column: the card, the places as a row that scrolls, then the
 // page.
 //
-// The places are those built: Overview, and Invoices with how many there are to pay, which is the place an invoice's own
-// page is in; then under a rule the account's own, Company details and Signing in, which the account menu has too,
-// between who is signed in and Sign out, as the drawing's open menu has them. Emails joins both with its page. The
-// foot's Language waits for a second language to choose.
+// The places are those built: Overview, Invoices with how many there are to pay, which is the place an invoice's own
+// page is in, and Payments; then under a rule the account's own, Payment methods, Company details, Signing in and
+// Emails, which the account menu has too, between who is signed in and Sign out, as the drawing's open menu has them.
+// The foot's Language waits for a second language to choose.
 //
 // Staff viewing the portal as the contact sees it (View as customer, in admin) see the drawing's amber strip over the
 // bar, saying so, with Stop viewing, which ends the view and goes back to the customer in admin; Sign out does the same
@@ -127,6 +127,12 @@ function signOut(): void {
             </li>
             <li><hr class="dropdown-divider" /></li>
             <li>
+              <RouterLink :to="{ name: 'portal-methods' }" class="dropdown-item d-flex align-items-center gap-2">
+                <i class="bi bi-credit-card" aria-hidden="true"></i
+                ><span class="flex-grow-1">{{ t("portal.methods") }}</span>
+              </RouterLink>
+            </li>
+            <li>
               <RouterLink :to="{ name: 'portal-account' }" class="dropdown-item d-flex align-items-center gap-2">
                 <i class="bi bi-building" aria-hidden="true"></i
                 ><span class="flex-grow-1">{{ t("portal.account") }}</span>
@@ -173,6 +179,9 @@ function signOut(): void {
             <i class="bi bi-clock-history" aria-hidden="true"></i><span>{{ t("portal.payments") }}</span>
           </RouterLink>
           <hr />
+          <RouterLink :to="{ name: 'portal-methods' }">
+            <i class="bi bi-credit-card" aria-hidden="true"></i><span>{{ t("portal.methods") }}</span>
+          </RouterLink>
           <RouterLink :to="{ name: 'portal-account' }">
             <i class="bi bi-building" aria-hidden="true"></i><span>{{ t("portal.account") }}</span>
           </RouterLink>

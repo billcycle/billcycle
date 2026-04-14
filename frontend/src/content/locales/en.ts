@@ -369,6 +369,7 @@ export const en = {
     overview: "Overview",
     invoices: "Invoices",
     payments: "Payments",
+    methods: "Payment methods",
     account: "Company details",
     security: "Signing in",
     emails: "Emails",
@@ -559,8 +560,29 @@ export const en = {
     bankTyped: "Type your routing and account numbers.",
     bankClears: "A bank payment takes about four business days to clear. The invoice shows it as clearing until then.",
     secure: "Card and bank details go straight to Stripe. {business} never sees them.",
-    notSavedCard: "Paying doesn't save this card.",
-    notSavedBank: "Paying doesn't save this bank account.",
+    // Under the field, with Payment methods a link: "Paying doesn't save this card. To keep one for next time, add it in
+    // Payment methods."
+    notSavedCard: "Paying doesn't save this card. To keep one for next time, add it in {methods}.",
+    notSavedBank: "Paying doesn't save this bank account. To keep one for next time, add it in {methods}.",
+    // A card or bank account the customer saved, as a way to pay, under its name: "Expires 04/28 · saved".
+    savedCard: "Expires {expiry} · saved",
+    savedBank: "US bank account · saved",
+    // The way to pay with one not saved, typed into the field, and what it costs: "A card adds the 3% fee; a bank
+    // account has none".
+    another: {
+      both: "Another card or bank account",
+      card: "Another card",
+      bank_account: "Another bank account",
+    },
+    anotherFee: "A card adds the {fee} fee; a bank account has none",
+    anotherCardFee: "A card adds the {fee} fee",
+    // Before the rest of the summary's note, paying with one saved: "Charged to Visa ••4242 now."
+    chargedTo: "Charged to {method} now.",
+    // Under the summary, paying with one saved, as no field says where its details went.
+    paidThrough: {
+      card: "Paid through Stripe. {business} never sees your card number.",
+      bank_account: "Paid through Stripe. {business} never sees your account number.",
+    },
     summary: "Summary",
     youPay: "You pay",
     // "Card processing fee, 3%"
@@ -622,6 +644,85 @@ export const en = {
     note: "This stands in for your bank's own window on a development server. No real money moves.",
     approve: "Approve",
     refuse: "Refuse",
+    // The same window over Payment methods, for a card being saved: "Fjord Works asks to keep your card on file. …"
+    titleSaving: "Approve this card",
+    asksSaving: "{business} asks to keep your card on file. Nothing is charged now.",
+  },
+  // The cards and bank accounts the customer saved, to pay with again: kept by the payment provider, and shown by their
+  // brand or bank and last four digits.
+  portalMethods: {
+    title: "Payment methods",
+    lead: "The cards and bank accounts you pay with.",
+    saved: "Saved",
+    savedSub: "Cards and bank accounts are kept by Stripe. {business} sees only the brand and last four digits.",
+    // Under a saved card's name, "Expires 04/28 · saved Dec 12"; an expired card's, and a bank account's.
+    cardLine: "Expires {expiry} · saved {day}",
+    expiredLine: "Expired {expiry} · saved {day}",
+    bankLine: "US bank account · saved {day}",
+    expired: "Expired",
+    replace: "Replace",
+    remove: "Remove",
+    // Replace and Remove as a screen reader hears them, beside each of several: "Remove Visa ••4242".
+    removeThis: "Remove {method}",
+    savedLine: "Saved {day}",
+    addCard: "Add a card",
+    addBank: "Add a bank account",
+    nothing: "Nothing saved yet",
+    nothingSub:
+      "Each invoice waits for you to pay it. Save a card or bank account, and pay with it next time without typing it in again.",
+    notOnline: "{business} doesn't take cards or bank accounts online yet, so none can be saved.",
+    // While card fees were paid this year and no bank account is saved, with Add one a link: "You have paid $128.84 in
+    // card fees this year, 3% of each card payment. A bank account has no fee."
+    skipFee: "Skip the card fee with a bank account",
+    skipFeeSays: "You have paid {fees} in card fees this year, {fee} of each card payment. A bank account has no fee.",
+    addOne: "Add one",
+    goodToKnow: "Good to know",
+    notes: {
+      secure:
+        "Card and bank details go straight to Stripe, which keeps what you save. {business} never sees a full card number.",
+      where: "A card or bank account is saved here. Paying an invoice doesn't save what you pay with.",
+      bank: "A bank account is checked once with your bank, and then has no fee.",
+      remove: "Removing a method stops it being charged.",
+    },
+    // The window one is saved in, and in which one takes the place of another: "Replace Visa ••4242".
+    replaceTitle: "Replace {method}",
+    replaceSays: "Once the new one is saved, {method} is removed.",
+    ways: "What to save",
+    saveCard: "Save card",
+    saveBank: "Save bank account",
+    // The save button, while it saves.
+    savingNow: "Saving…",
+    cancel: "Cancel",
+    nothingCharged: {
+      card: "Nothing is charged now. Stripe checks the card with your bank.",
+      bank_account: "Nothing is charged now. Stripe checks the account with your bank.",
+    },
+    // What is said once it is done: "Visa ••4242 is saved."
+    savedToast: "{method} is saved.",
+    replacedToast: "{method} is saved, in place of {old}.",
+    removedToast: "{method} is removed.",
+    // A card or bank account not saved, said plainly in the window, the first sentence in bold: "Your card was declined.
+    // Nothing was saved. Try another card." What the bank said is by the payment provider's code, and a code these
+    // words do not know is said as a plain decline.
+    declined: {
+      title: "Your card was declined.",
+      notApprovedTitle: "The card wasn't approved.",
+      cardDetailsTitle: "Those card details can't be used.",
+      bankTitle: "Your bank account wasn't saved.",
+      bankDetailsTitle: "Those bank details can't be used.",
+      said: {
+        card_declined: "Nothing was saved.",
+        expired_card: "Your bank said it has expired, and nothing was saved.",
+        incorrect_cvc: "Your bank said the security code is wrong, and nothing was saved.",
+        payment_intent_authentication_failure: "Your bank didn't approve it, and nothing was saved.",
+        setup_intent_authentication_failure: "Your bank didn't approve it, and nothing was saved.",
+        bank_not_verified: "Your bank couldn't confirm the account at once, and nothing was saved.",
+      },
+      tryCard: "Try another card.",
+      typeAgain: "Type them in again, or try another card.",
+      approveAgain: "Save it again to approve it, or try another card.",
+      tryAccount: "Try again, or another bank account.",
+    },
   },
   // Every payment the customer has made, with its receipt, and what they paid this year.
   portalPayments: {
@@ -1344,6 +1445,9 @@ export const en = {
         returned: "{who} said the bank returned payment {number}, {amount} by {how}",
         refunded: "{who} refunded {amount} of payment {number}",
         disputed: "{who} said the card holder's bank disputed payment {number}, {amount} by {how}",
+        // A card or a bank account saved to pay with, and one taken off: "Maya Brooks saved Visa ••4242 to pay with".
+        method_saved: "{who} saved {how} to pay with",
+        method_removed: "{who} removed the saved {how}",
       },
       // An action these words do not know yet, by its name.
       other: "{who}: {action}",
@@ -3427,6 +3531,10 @@ export const en = {
         cleared: "said bank payment {number} from {customer} cleared",
         returned: "said bank payment {number} from {customer} was returned",
         disputed: "said payment {number} from {customer} was disputed",
+        // A card or a bank account the customer saved to pay with, and one taken off: by them, by staff, or by the
+        // provider for one removed in its own dashboard. The quiet line says which it is.
+        method_saved: "saved a payment method for {customer}",
+        method_removed: "removed a payment method {customer} had saved",
       },
       // A product is named as it is now, and called a product where its name alone could read as something else:
       // "added the product IT support".
@@ -3496,6 +3604,10 @@ export const en = {
       // What went back of a payment, the invoices it came off and why: "$50.00 · From INV-2026-0402 · Why: Customer
       // asked".
       from: "From {invoices}",
+      // A saved card or bank account, and the one it took the place of, or that took its place: "Visa ••4242 · In
+      // place of Mastercard ••4444".
+      inPlaceOf: "In place of {how}",
+      replacedBy: "Replaced by {how}",
     },
     // The kinds of document numbered, as a raise names them.
     numberKinds: {

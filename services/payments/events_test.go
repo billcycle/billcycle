@@ -962,16 +962,16 @@ func TestAnEventNotUsedIsIgnoredAgain(t *testing.T) {
 	prov := stand()
 	prov.verify = func(http.Header, []byte) error { return nil }
 	prov.parse = func([]byte) (provider.Event, error) {
-		return provider.Event{ID: "evt_dev_card", Type: "payment_method.updated", Kind: provider.EventCardChanged}, nil
+		return provider.Event{ID: "evt_dev_customer", Type: "customer.updated"}, nil
 	}
 	if err := paying(t, w, prov).Receive(t.Context(), devpay.Name, nil, strings.NewReader("{}")); err != nil {
 		t.Fatal(err)
 	}
-	e := w.eventOf(t, "payment_method.updated")
+	e := w.eventOf(t, "customer.updated")
 	w.waitAgain(t, e)
 	asked := online{name: devpay.Name, ready: true, readErr: errors.New("asked to read")}
 	apply(t, paying(t, w, asked), 1)
-	if e := w.eventOf(t, "payment_method.updated"); e.Status != models.EventIgnored || e.LastError != "" {
+	if e := w.eventOf(t, "customer.updated"); e.Status != models.EventIgnored || e.LastError != "" {
 		t.Errorf("the event came to %+v", e)
 	}
 }

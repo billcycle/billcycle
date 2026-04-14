@@ -234,14 +234,16 @@ func readCardID(id string) (card, error) {
 	return card{brand: parts[0], last4: parts[1], expMonth: m, expYear: y}, nil
 }
 
-// setup is a card being saved.
+// setup is a card or a bank account being saved.
 type setup struct {
 	id, secret        string
 	status            provider.Status
 	customer          string
 	customerReference string
 	card              card
-	// cardID is the saved card, once the card is saved.
+	// bank is the bank account being saved, and nil for a card.
+	bank *bank
+	// cardID is the saved card or bank account, once it is saved.
 	cardID         string
 	failureCode    string
 	failureMessage string
@@ -254,9 +256,13 @@ func (s *setup) view() provider.Setup {
 		Customer:          s.customer,
 		CustomerReference: s.customerReference,
 		PaymentMethod:     s.cardID,
-		Card:              s.card.shown(),
 		FailureCode:       s.failureCode,
 		FailureMessage:    s.failureMessage,
+	}
+	if s.bank != nil {
+		out.Bank = s.bank.shown()
+	} else {
+		out.Card = s.card.shown()
 	}
 	if s.status == provider.RequiresAction {
 		out.ClientSecret = s.secret
@@ -264,15 +270,21 @@ func (s *setup) view() provider.Setup {
 	return out
 }
 
-// SaveCard saves a card BillCycle's card form gave to a customer. A card
-// whose bank wants to approve it waits for Authenticate; one that is declined
-// is a result, not an error.
-func (p *Provider) SaveCard(ctx context.Context, req provider.SetupRequest) (provider.Setup, error) {
+// SaveMethod saves a card BillCycle's card form gave, or a bank account its
+// bank form gave, to a customer. A card whose bank wants to approve it waits
+// for Authenticate; one that is declined is a result, not an error. A bank
+// account is saved at once, as one Stripe verifies by the customer signing in
+// to their bank is: whether it pays is the bank's to say when it is paid
+// from.
+func (p *Provider) SaveMethod(ctx context.Context, req provider.SetupRequest) (provider.Setup, error) {
 	if err := p.reachable(); err != nil {
 		return provider.Setup{}, err
 	}
-	if req.Customer == "" {
-		return provider.Setup{}, fmt.Errorf("%w: a card is saved to a customer", errInvalid)
+	switch {
+	case req.Customer == "":
+		return provider.Setup{}, fmt.Errorf("%w: a card or a bank account is saved to a customer", errInvalid)
+	case req.Method != "" && req.Method != provider.MethodCard && req.Method != provider.MethodBankAccount:
+		return provider.Setup{}, fmt.Errorf("%w: %q is no way to pay", errInvalid, req.Method)
 	}
 	if err := knownCustomer(req.Customer); err != nil {
 		return provider.Setup{}, err
@@ -283,24 +295,29 @@ func (p *Provider) SaveCard(ctx context.Context, req provider.SetupRequest) (pro
 		return p.setups[id].view(), nil
 	}
 	now := p.now()
-	c, err := readToken(req.ConfirmationToken, now)
-	if err != nil {
-		return provider.Setup{}, err
-	}
-	s := &setup{
-		id:                newID(prefixSetup),
-		customer:          req.Customer,
-		customerReference: req.CustomerReference,
-		card:              c,
-	}
+	s := &setup{id: newID(prefixSetup), customer: req.Customer, customerReference: req.CustomerReference}
 	s.secret = s.id + "_secret_" + randomHex(12)
-	switch c.behaviour() {
-	case declined:
-		s.status, s.failureCode, s.failureMessage = provider.Failed, codeDeclined, messageDeclined
-	case approvesOnce, approvesAlways:
-		s.status = provider.RequiresAction
-	default:
+	if req.Method == provider.MethodBankAccount {
+		b, err := readBankToken(req.ConfirmationToken)
+		if err != nil {
+			return provider.Setup{}, err
+		}
+		s.bank = &b
 		p.saveSetup(s)
+	} else {
+		c, err := readToken(req.ConfirmationToken, now)
+		if err != nil {
+			return provider.Setup{}, err
+		}
+		s.card = c
+		switch c.behaviour() {
+		case declined:
+			s.status, s.failureCode, s.failureMessage = provider.Failed, codeDeclined, messageDeclined
+		case approvesOnce, approvesAlways:
+			s.status = provider.RequiresAction
+		default:
+			p.saveSetup(s)
+		}
 	}
 	p.setups[s.id] = s
 	if req.Reference != "" {
@@ -310,14 +327,19 @@ func (p *Provider) SaveCard(ctx context.Context, req provider.SetupRequest) (pro
 	return s.view(), nil
 }
 
-// saveSetup saves a setup's card to its customer, with p.mu held.
+// saveSetup saves a setup's card or bank account to its customer, with p.mu
+// held.
 func (p *Provider) saveSetup(s *setup) {
 	s.status = provider.Succeeded
-	s.cardID = cardID(s.card)
+	if s.bank != nil {
+		s.cardID = bankID(*s.bank)
+	} else {
+		s.cardID = cardID(s.card)
+	}
 	p.owners[s.cardID] = s.customer
 }
 
-// Setup reads a card being saved back.
+// Setup reads a card or a bank account being saved back.
 func (p *Provider) Setup(_ context.Context, id string) (provider.Setup, error) {
 	if err := p.reachable(); err != nil {
 		return provider.Setup{}, err
@@ -345,40 +367,59 @@ func (p *Provider) Card(_ context.Context, paymentMethodID string) (provider.Car
 	return *c.shown(), nil
 }
 
-// RemoveCard takes a saved card off its customer, so it is never charged
-// again. Taking one off twice does nothing the second time: BillCycle removes
-// a card replaced by another as best it can, and has nothing to do about a
-// card already gone.
-func (p *Provider) RemoveCard(_ context.Context, paymentMethodID string) error {
+// RemoveMethod takes a saved card or bank account off its customer, so it
+// is never charged again, and tells BillCycle so with the event Stripe sends,
+// payment_method.detached. Taking one off twice does nothing the second time:
+// BillCycle removes a card replaced by another as best it can, and has
+// nothing to do about one already gone.
+//
+// Called from outside BillCycle, by the development dashboard or a test, it
+// is a method removed in the provider's own dashboard.
+func (p *Provider) RemoveMethod(ctx context.Context, paymentMethodID string) error {
 	if err := p.reachable(); err != nil {
 		return err
 	}
 	if _, err := readCardID(paymentMethodID); err != nil {
-		return err
+		if _, berr := readBankID(paymentMethodID); berr != nil {
+			return err
+		}
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.removed[paymentMethodID] {
+		return nil
+	}
+	customer := p.owners[paymentMethodID]
 	delete(p.owners, paymentMethodID)
 	p.removed[paymentMethodID] = true
+	p.queueEvent(ctx, "payment_method.detached", p.now(), event{PaymentMethod: paymentMethodID, Customer: customer})
 	return nil
 }
 
-// savedCard reads a saved card for a payment by customer, with p.mu held. A
-// card removed since the server started is refused as unknown, and one saved
-// to somebody else as a mistake; one saved before the server started is
-// taken at its word.
+// savedCard reads a saved card for a payment by customer, with p.mu held.
 func (p *Provider) savedCard(id, customer string) (card, error) {
 	c, err := readCardID(id)
 	if err != nil {
 		return card{}, err
 	}
-	if p.removed[id] {
-		return card{}, fmt.Errorf("card %s was removed from its customer: %w", id, provider.ErrNotFound)
-	}
-	if owner, ok := p.owners[id]; ok && owner != customer {
-		return card{}, fmt.Errorf("%w: card %s is saved to another customer", errInvalid, id)
+	if err := p.stillSaved(id, customer); err != nil {
+		return card{}, err
 	}
 	return c, nil
+}
+
+// stillSaved refuses a saved card or bank account removed since the server
+// started as unknown, and one saved to somebody other than customer as a
+// mistake, with p.mu held; one saved before the server started is taken at
+// its word.
+func (p *Provider) stillSaved(id, customer string) error {
+	if p.removed[id] {
+		return fmt.Errorf("%s was removed from its customer: %w", id, provider.ErrNotFound)
+	}
+	if owner, ok := p.owners[id]; ok && owner != customer {
+		return fmt.Errorf("%w: %s is saved to another customer", errInvalid, id)
+	}
+	return nil
 }
 
 // matchSecret finds the payment or setup a client secret is for, with p.mu
