@@ -82,6 +82,13 @@
   flex-basis: 200px;
 }
 
+// ---- a card or bank account a customer saved, on their page's Payment methods tab
+// Its name and the line under it take what the row leaves, down to 200px, below which Remove wraps under them rather
+// than squeezing the line, as drawn.
+.bc-saved-line {
+  flex-basis: 200px;
+}
+
 // ---- a note staff keep about a customer
 // Written in a box of several lines, it keeps its lines as typed, and a long address in it wraps rather than widening
 // the card.

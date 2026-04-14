@@ -1307,6 +1307,7 @@ export const en = {
     overview: "Overview",
     invoices: "Invoices",
     payments: "Payments",
+    paymentMethods: "Payment methods",
     notes: "Notes",
     newInvoice: "New invoice",
     recordPayment: "Record a payment",
@@ -1342,6 +1343,27 @@ export const en = {
     paymentsYear: "No payments this year | {n} payment this year | {n} payments this year",
     noPayments: "No payments yet",
     noPaymentsMore: "Payments from {name} are listed here, with what each paid.",
+    // The Payment methods tab: what the customer saved in the portal, each by its name, a card with its expiry, who
+    // saved it and the payment provider that keeps it: "Expires 08/28 · saved by Dana Whitlock in the portal · kept by
+    // Stripe". Staff never add one; a role that may charge them may remove one.
+    methods: {
+      sub: "Only the customer adds a card or bank account, in the portal. Paying an invoice never saves one.",
+      cardLine: "Expires {expiry} · saved by {who} in the portal · kept by {provider}",
+      expiredLine: "Expired {expiry} · saved by {who} in the portal · kept by {provider}",
+      bankLine: "US bank account · saved by {who} in the portal · kept by {provider}",
+      savedLine: "Saved by {who} in the portal · kept by {provider}",
+      expired: "Expired",
+      none: "Nothing saved yet.",
+      remove: "Remove",
+      // Remove as a screen reader hears it, beside each of several: "Remove Visa ••4242".
+      removeThis: "Remove {method}",
+      removed: "{method} is removed.",
+      // The payment provider, by its name in a sentence.
+      providers: {
+        stripe: "Stripe",
+        dev: "the stand-in",
+      },
+    },
     // In the line under the name: "customer since Dec 2026".
     since: "customer since {date}",
     // Their portal as their contact sees it, read-only, under a strip that says so.
