@@ -460,9 +460,9 @@ main:focus {
   --bs-btn-disabled-color: #0e1017;
   --bs-btn-disabled-border-color: rgba(14, 16, 23, 0.4);
 }
-// The eye is a box 1em square, as the drawing's is. As a font's glyph its <i> stands as tall as a line of text, and on a
-// phone, where the eye has a row of its own above the words, the strip would stand 7px taller than drawn. As a flex box
-// its glyph becomes a block exactly one line of the icon font tall.
+// The eye is a box exactly 1em square, as the drawing's is: on a phone it has a row of its own above the words, and the
+// strip stands as tall as it. With line-height 1 alone its line would still reach a quarter pixel below the glyph, as
+// the words' own line does; as a flex box its glyph becomes a block exactly one line of the icon font tall.
 .bc-imp > .bi {
   display: flex;
 }
