@@ -122,6 +122,13 @@ main:focus {
   background: transparent;
   color: var(--bc-rail-fg);
 }
+// The places stand 2px apart, as the drawing's do. Its rail lays them out itself; here they sit in a nav of their own,
+// which screen readers are told the name of, and which lays them out as the rail would.
+.bc-rail-in > nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
 .bc-rail-logo {
   display: inline-flex;
   align-self: flex-start;
