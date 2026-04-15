@@ -24,6 +24,7 @@ import (
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/utils"
 )
 
@@ -55,13 +56,17 @@ type Choice struct {
 // each up to what can be paid of it, as the page's summary showed it. Nothing
 // is written when anything is refused, nor while no provider takes payments.
 func (s *Service) Start(ctx context.Context, c models.Customer, in Choice) (models.PaymentTry, error) {
-	try, _, err := s.start(ctx, c, in)
+	try, _, err := s.start(ctx, c, in, nil)
 	return try, err
 }
 
 // start is Start, which also says the numbers of the invoices the try is
-// for, the soonest due first: what the provider is told it is for.
-func (s *Service) start(ctx context.Context, c models.Customer, in Choice) (models.PaymentTry, []string, error) {
+// for, the soonest due first: what the provider is told it is for. staff is
+// the member of staff who charges the customer's saved card or bank account
+// with it, which the try keeps (models.PaymentTry.ChargedBy); nil for a try
+// the customer makes.
+func (s *Service) start(ctx context.Context, c models.Customer, in Choice, staff *audit.Actor,
+) (models.PaymentTry, []string, error) {
 	var try models.PaymentTry
 	var numbers []string
 	if s.online == nil || !s.online.Ready() {
@@ -117,6 +122,9 @@ func (s *Service) start(ctx context.Context, c models.Customer, in Choice) (mode
 			Reference: utils.NewToken(), CustomerID: c.ID, Status: models.TryStarted, Method: method,
 			Amount: amount, Fee: fee, FeeRate: rate, FeeFixed: fixed, Currency: open[0].Currency,
 			Provider: s.online.Name(), CreatedAt: now, UpdatedAt: now,
+		}
+		if staff != nil {
+			try.ChargedBy, try.ChargedByID = utils.Truncate(staff.Name, 255), staff.ID
 		}
 		if err := tx.WithContext(ctx).Create(&try).Error; err != nil {
 			return fmt.Errorf("write the try down: %w", err)

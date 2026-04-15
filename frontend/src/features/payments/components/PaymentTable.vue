@@ -30,9 +30,14 @@ const { t } = useI18n();
 const words = usePaymentWords();
 const router = useRouter();
 
-// How each came, under its number: paid online, or recorded by whom.
+// How each came, under its number: paid online, charged by whom to the customer's saved card or bank account, or
+// recorded by whom.
 const came = (p: Listed): string =>
-  p.provider ? t("payments.paidOnline") : t("payments.recordedBy", { who: p.recorded_by });
+  p.provider
+    ? p.recorded_by
+      ? t("payments.chargedBy", { who: p.recorded_by })
+      : t("payments.paidOnline")
+    : t("payments.recordedBy", { who: p.recorded_by });
 
 // The widths the method and the fee fold away below.
 const methodCell = computed(() => (props.withCustomer ? "d-none d-lg-table-cell" : "d-none d-md-table-cell"));

@@ -3,8 +3,11 @@
 
 import type {
   BankEmail,
+  Charged,
   Choices,
   CustomerRef,
+  Kept,
+  KeptMethod,
   Listed,
   Open,
   OpenInvoice,
@@ -358,3 +361,89 @@ export function openFor(more: Partial<Open> = {}): Open {
     ...more,
   };
 }
+
+// visaKept is the Visa ••4242 Dana Whitlock saved in Harbor & Pine Dental's portal, good until the end of August 2028,
+// as staff see it; bankKept is their Ledyard Bank ••3307.
+export const visaKept: KeptMethod = {
+  id: 7,
+  method: "card",
+  brand: "visa",
+  bank: "",
+  last4: "4242",
+  exp_month: 8,
+  exp_year: 2028,
+  saved_at: at(10, 4, 2),
+  saved_by: "Dana Whitlock",
+};
+export const bankKept: KeptMethod = {
+  id: 9,
+  method: "bank_account",
+  brand: "",
+  bank: "Ledyard Bank",
+  last4: "3307",
+  exp_month: 0,
+  exp_year: 0,
+  saved_at: at(10, 6, 2),
+  saved_by: "Dana Whitlock",
+};
+
+// kept is what staff are sent of Harbor & Pine Dental's saved cards and bank accounts: their Visa, kept by Stripe, which
+// takes payments; in US dollars, in which Settings › Payments offers cards and bank accounts, a card with a 3% fee; and
+// Dana Whitlock to agree to a charge.
+export function kept(more: Partial<Kept> = {}): Kept {
+  return {
+    saved: [visaKept],
+    provider: "stripe",
+    ready: true,
+    currency: "USD",
+    methods: ["card", "bank_account"],
+    card_fee: { percent: 3, fixed: 0 },
+    contact: "Dana Whitlock",
+    ...more,
+  };
+}
+
+// chargedEntry is the trail's entry for the charge below: Sam Ortiz charged Harbor & Pine Dental's Visa for
+// INV-2026-0406 with their agreement, which the server wrote down as a payment made online, charged.
+export function chargedEntry(): TrailEntry {
+  return {
+    occurred_at: at(11, 20, 8),
+    actor_kind: "staff",
+    actor_name: "Sam Ortiz",
+    action: "payments.paid_online",
+    details: {
+      number: "PAY-2026-0415",
+      customer: "Harbor & Pine Dental",
+      amount: 233730,
+      fee: 7012,
+      currency: "USD",
+      method: "card",
+      card: "visa",
+      last4: "4242",
+      charged: true,
+      invoices: [{ number: "INV-2026-0406", amount: 233730, paid: true }],
+    },
+  };
+}
+
+// chargedVisa is the payment charging that Visa for INV-2026-0406 made: its $2,337.30 and a 3% card fee of $70.12 on
+// top, charged by Sam Ortiz, as its page shows it.
+export function chargedVisa(more: Partial<Payment> = {}): Payment {
+  return paidOnline({
+    number: "PAY-2026-0415",
+    received_on: "2026-12-08",
+    recorded_by: "Sam Ortiz",
+    amount: 233730,
+    fee: 7012,
+    provider_payment: "pi_3Qf2c8charge0415",
+    created_at: at(11, 20, 8),
+    paid: [{ number: "INV-2026-0406", title: "Workstation replacements", amount: 233730 }],
+    refundable: 233730 + 7012,
+    refundable_fee: 7012,
+    trail: [chargedEntry()],
+    ...more,
+  });
+}
+
+// charged is the charge's answer, with that payment.
+export const charged: Charged = { reference: "try-0415", status: "succeeded", payment: chargedVisa() };

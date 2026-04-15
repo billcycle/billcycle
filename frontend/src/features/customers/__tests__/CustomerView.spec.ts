@@ -8,7 +8,14 @@ import { json, sam } from "@/__tests__/staff";
 import { app } from "@/content/app";
 import CustomerView from "@/features/customers/CustomerView.vue";
 import { invoicePage, listedDraft } from "@/features/invoices/__tests__/invoices";
-import { listedCheck, listedOnline, paymentPage } from "@/features/payments/__tests__/payments";
+import {
+  bankKept,
+  kept,
+  listedCheck,
+  listedOnline,
+  paymentPage,
+  visaKept,
+} from "@/features/payments/__tests__/payments";
 import type { Listed } from "@/features/payments/api";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useTitleStore } from "@/stores/title";
@@ -50,6 +57,8 @@ const YEAR = "/admin/invoices?customer=harbor-pine-dental&limit=1";
 // Their payments, whenever they came in, a page at a time; and the latest three, for the Overview.
 const PAYMENTS = "/admin/payments?customer=harbor-pine-dental&when=any-time&limit=20&offset=0";
 const LATEST = "/admin/payments?customer=harbor-pine-dental&when=any-time&limit=3";
+// The cards and bank accounts they saved, which the Payment methods tab lists and counts.
+const KEPT = "GET /admin/payments/methods/harbor-pine-dental";
 // No payments at all, which is any customer's unless a test says otherwise.
 const noPayments = paymentPage([], {
   this_year: 0,
@@ -69,6 +78,7 @@ const answers = (more: Answers = {}): Answers => ({
   [`GET ${INVOICES}`]: invoicePage([listedDraft], { limit: 20 }),
   [`GET ${YEAR}`]: invoicePage([listedDraft], { limit: 1 }),
   "GET /admin/payments": noPayments,
+  [KEPT]: kept(),
   ...more,
 });
 
@@ -83,6 +93,7 @@ async function open(at: string, me: Staff = admin, more: Answers = {}): Promise<
       { path: "/customers/:slug", name: "admin-customer", component: CustomerView },
       { path: "/customers/:slug/invoices", name: "admin-customer-invoices", component: CustomerView },
       { path: "/customers/:slug/payments", name: "admin-customer-payments", component: CustomerView },
+      { path: "/customers/:slug/payment-methods", name: "admin-customer-methods", component: CustomerView },
       { path: "/payments/new", name: "admin-payment-new", component: Blank },
       { path: "/payments/:number", name: "admin-payment", component: Blank },
       { path: "/customers/:slug/notes", name: "admin-customer-notes", component: CustomerView },
@@ -111,11 +122,12 @@ describe("a customer's page", () => {
     expect(useTitleStore().own).toBe("Harbor & Pine Dental");
     expect(wrapper!.find(".bc-head .bc-acts a").attributes("href")).toBe("/customers/harbor-pine-dental/edit");
     const tabs = wrapper!.findAll(".bc-tabs a");
-    expect(tabs.map((a) => a.text())).toEqual(["Overview", "Invoices 1", "Payments 0", "Notes"]);
+    expect(tabs.map((a) => a.text())).toEqual(["Overview", "Invoices 1", "Payments 0", "Payment methods 1", "Notes"]);
     expect(tabs[0]!.attributes("aria-current")).toBe("page");
     expect(tabs[1]!.attributes("href")).toBe("/customers/harbor-pine-dental/invoices");
     expect(tabs[2]!.attributes("href")).toBe("/customers/harbor-pine-dental/payments");
-    expect(tabs[3]!.attributes("href")).toBe("/customers/harbor-pine-dental/notes");
+    expect(tabs[3]!.attributes("href")).toBe("/customers/harbor-pine-dental/payment-methods");
+    expect(tabs[4]!.attributes("href")).toBe("/customers/harbor-pine-dental/notes");
     // The year's invoices are counted for the Invoices tab alone.
     expect(asked(fetchMock)).not.toContain(`GET ${YEAR}`);
     // Where they stand down the wide column: the balance, then the invoices open.
@@ -143,6 +155,7 @@ describe("a customer's page", () => {
       `GET ${HARBOR}`,
       `GET ${HARBOR}/account`,
       `GET ${LATEST}`,
+      KEPT,
       `GET ${INVOICES}`,
       `GET ${PAYMENTS}`,
     ]);
@@ -171,7 +184,7 @@ describe("a customer's page", () => {
 
   it("has the notes beside everything that happened on its Notes tab, and says a new note there", async () => {
     await open("/customers/harbor-pine-dental/notes");
-    expect(wrapper!.findAll(".bc-tabs a")[3]!.attributes("aria-current")).toBe("page");
+    expect(wrapper!.findAll(".bc-tabs a")[4]!.attributes("aria-current")).toBe("page");
     expect(wrapper!.find(".col-xl-6 h2").text()).toBe("Notes");
     expect(wrapper!.findAll(".bc-tl li")).toHaveLength(6);
     // The whole trail about them is on the Activity page, from the first entry.
@@ -563,6 +576,15 @@ describe("a customer's payments", () => {
     expect(row.get(".small").text()).toBe("Dec 1, 2026 · PAY-2026-0398 · paid online");
   });
 
+  it("says who charged a payment to the customer's saved card", async () => {
+    await open("/customers/harbor-pine-dental", admin, {
+      [`GET ${LATEST}`]: paymentPage([{ ...listedOnline, recorded_by: "Sam Ortiz" }], { limit: 3 }),
+      [`GET ${PAYMENTS}`]: theirs,
+    });
+    const row = wrapper!.get(".col-xl-8").findAll(".card").at(-1)!.get(".list-group-item");
+    expect(row.get(".small").text()).toBe("Dec 1, 2026 · PAY-2026-0398 · charged by Sam Ortiz");
+  });
+
   it("leaves the latest out while there are none, and says when they could not be read", async () => {
     await open("/customers/harbor-pine-dental");
     expect(
@@ -679,5 +701,116 @@ describe("a customer's payments", () => {
       "GET /admin/payments?customer=juniper-ridge-veterinary&when=any-time&limit=3",
       "GET /admin/payments?customer=juniper-ridge-veterinary&when=any-time&limit=20&offset=0",
     ]);
+  });
+});
+
+describe("a customer's payment methods", () => {
+  const METHODS = "/customers/harbor-pine-dental/payment-methods";
+  // A member of Billing, who charges saved cards, and so may remove them.
+  const charger: Staff = { ...admin, role: "billing", permissions: ["customers.read", "payments.charge"] };
+  const rows = () => wrapper!.findAll(".card li");
+
+  it("lists what they saved in the portal, who saved it and who keeps it, as the drawing has it", async () => {
+    const expiredVisa = { ...visaKept, id: 6, last4: "1881", exp_month: 3, exp_year: 2026 };
+    const devCard = { ...visaKept, id: 5, brand: "mastercard", last4: "4444", exp_month: 0, exp_year: 0 };
+    await open(METHODS, charger, { [KEPT]: kept({ saved: [visaKept, bankKept, expiredVisa, devCard] }) });
+    const tabs = wrapper!.findAll(".bc-tabs a");
+    expect(tabs[3]!.text()).toBe("Payment methods 4");
+    expect(tabs[3]!.attributes("aria-current")).toBe("page");
+    expect(wrapper!.get(".card h2").text()).toBe("Payment methods");
+    expect(wrapper!.get(".card .bc-sub").text()).toBe(
+      "Only the customer adds a card or bank account, in the portal. Paying an invoice never saves one.",
+    );
+    expect(rows().map((r) => r.get(".fw-semibold").text())).toEqual([
+      "Visa ••4242",
+      "Ledyard Bank ••3307",
+      "Visa ••1881",
+      "Mastercard ••4444",
+    ]);
+    expect(rows().map((r) => r.get(".small").text())).toEqual([
+      "Expires 08/28 · saved by Dana Whitlock in the portal · kept by Stripe",
+      "US bank account · saved by Dana Whitlock in the portal · kept by Stripe",
+      "Expired 03/26 · saved by Dana Whitlock in the portal · kept by Stripe",
+      "Saved by Dana Whitlock in the portal · kept by Stripe",
+    ]);
+    expect(rows()[0]!.get(".bc-brand").text()).toBe("VISA");
+    // A card that has run out is chipped so, as nothing charges it any more.
+    expect(rows().map((r) => r.find(".badge").exists())).toEqual([false, false, true, false]);
+    expect(rows()[2]!.get(".badge").text()).toBe("Expired");
+    expect(rows()[2]!.get(".badge").classes()).toContain("text-danger-emphasis");
+    expect(rows().map((r) => r.get("button").attributes("aria-label"))).toEqual([
+      "Remove Visa ••4242",
+      "Remove Ledyard Bank ••3307",
+      "Remove Visa ••1881",
+      "Remove Mastercard ••4444",
+    ]);
+  });
+
+  it("names the payment provider that keeps them by its name in a sentence, or as it is called", async () => {
+    await open(METHODS, charger, { [KEPT]: kept({ provider: "dev" }) });
+    expect(rows()[0]!.get(".small").text()).toBe(
+      "Expires 08/28 · saved by Dana Whitlock in the portal · kept by the stand-in",
+    );
+    wrapper!.unmount();
+    await open(METHODS, charger, { [KEPT]: kept({ provider: "paypal" }) });
+    expect(rows()[0]!.get(".small").text()).toBe(
+      "Expires 08/28 · saved by Dana Whitlock in the portal · kept by paypal",
+    );
+  });
+
+  it("removes one for a role that may charge them, says so, and reads them again", async () => {
+    await open(METHODS, charger, { [KEPT]: kept({ saved: [visaKept, bankKept] }) });
+    answer(fetchMock, {
+      ...answers(),
+      [KEPT]: kept({ saved: [bankKept] }),
+      "DELETE /admin/payments/methods/harbor-pine-dental/7": () => new Response(null, { status: 204 }),
+    });
+    fetchMock.mockClear();
+    await rows()[0]!.get("button").trigger("click");
+    await flushPromises();
+    expect(asked(fetchMock)).toEqual(["DELETE /admin/payments/methods/harbor-pine-dental/7", KEPT]);
+    expect(useToastsStore().items.map((t) => t.message)).toEqual(["Visa ••4242 is removed."]);
+    expect(rows().map((r) => r.get(".fw-semibold").text())).toEqual(["Ledyard Bank ••3307"]);
+    expect(wrapper!.findAll(".bc-tabs a")[3]!.text()).toBe("Payment methods 1");
+  });
+
+  it("turns every Remove off while one is removed, spinning it, and says when it could not be", async () => {
+    let release: (r: Response) => void = () => {};
+    await open(METHODS, charger, {
+      [KEPT]: kept({ saved: [visaKept, bankKept] }),
+      "DELETE /admin/payments/methods/harbor-pine-dental/9": () =>
+        new Promise<Response>((resolve) => (release = resolve)) as unknown as Response,
+    });
+    await rows()[1]!.get("button").trigger("click");
+    await flushPromises();
+    expect(rows().map((r) => r.get("button").element.disabled)).toEqual([true, true]);
+    expect(rows()[1]!.find(".spinner-border").exists()).toBe(true);
+    expect(rows()[0]!.find(".spinner-border").exists()).toBe(false);
+    release(json({ error: "That card or bank account is no longer saved.", code: "not_found" }, 404));
+    await flushPromises();
+    expect(wrapper!.get(".card .alert-danger").text()).toBe("That card or bank account is no longer saved.");
+    expect(rows().map((r) => r.get("button").element.disabled)).toEqual([false, false]);
+    expect(useToastsStore().items).toEqual([]);
+  });
+
+  it("lists them without Remove for a role that may not charge them, and says when nothing is saved", async () => {
+    await open(METHODS, admin);
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0]!.find("button").exists()).toBe(false);
+    wrapper!.unmount();
+    await open(METHODS, charger, { [KEPT]: kept({ saved: [] }) });
+    expect(wrapper!.findAll(".bc-tabs a")[3]!.text()).toBe("Payment methods 0");
+    expect(rows()).toHaveLength(0);
+    expect(wrapper!.get(".card p.text-body-secondary").text()).toBe("Nothing saved yet.");
+  });
+
+  it("says when they could not be read", async () => {
+    await open(METHODS, charger, {
+      [KEPT]: () => json({ error: "Something went wrong.", code: "internal" }, 500),
+    });
+    expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong.");
+    expect(wrapper!.find(".card h2").exists()).toBe(false);
+    // The tab is there, uncounted.
+    expect(wrapper!.findAll(".bc-tabs a")[3]!.text()).toBe("Payment methods");
   });
 });

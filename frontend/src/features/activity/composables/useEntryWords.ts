@@ -147,10 +147,14 @@ export function useEntryWords() {
   };
 
   // keypath is the words for the entry's action, which is an area's name and a verb ("staff.signed_in"). The first
-  // Admin, whom setup makes, has words of its own: they added themselves.
+  // Admin, whom setup makes, has words of its own: they added themselves. So does a payment staff charged to the
+  // customer's saved card or bank account, with their agreement, however it then went.
   function keypath(e: Entry): string {
     if (e.action === "staff.added" && e.details.via === "setup") {
       return "activity.entries.setup";
+    }
+    if ((e.action === "payments.paid_online" || e.action === "payments.bank_started") && e.details.charged === true) {
+      return "activity.entries.payments.charged";
     }
     const key = `activity.entries.${e.action}`;
     return /^[a-z_]+\.[a-z_]+$/.test(e.action) && te(key) ? key : "activity.entries.other";

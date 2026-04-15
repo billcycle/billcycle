@@ -1307,6 +1307,7 @@ export const en = {
     overview: "Overview",
     invoices: "Invoices",
     payments: "Payments",
+    paymentMethods: "Payment methods",
     notes: "Notes",
     newInvoice: "New invoice",
     recordPayment: "Record a payment",
@@ -1336,11 +1337,33 @@ export const en = {
     paymentLine: "{day} · {number} · {how}",
     recordedBy: "recorded by {who}",
     paidOnline: "paid online",
+    chargedBy: "charged by {who}",
     // The Payments tab: "$11,400.00 paid this year" and "12 payments" over every payment from them, the latest first.
     paidThisYear: "{amount} paid this year",
     paymentsYear: "No payments this year | {n} payment this year | {n} payments this year",
     noPayments: "No payments yet",
     noPaymentsMore: "Payments from {name} are listed here, with what each paid.",
+    // The Payment methods tab: what the customer saved in the portal, each by its name, a card with its expiry, who
+    // saved it and the payment provider that keeps it: "Expires 08/28 · saved by Dana Whitlock in the portal · kept by
+    // Stripe". Staff never add one; a role that may charge them may remove one.
+    methods: {
+      sub: "Only the customer adds a card or bank account, in the portal. Paying an invoice never saves one.",
+      cardLine: "Expires {expiry} · saved by {who} in the portal · kept by {provider}",
+      expiredLine: "Expired {expiry} · saved by {who} in the portal · kept by {provider}",
+      bankLine: "US bank account · saved by {who} in the portal · kept by {provider}",
+      savedLine: "Saved by {who} in the portal · kept by {provider}",
+      expired: "Expired",
+      none: "Nothing saved yet.",
+      remove: "Remove",
+      // Remove as a screen reader hears it, beside each of several: "Remove Visa ••4242".
+      removeThis: "Remove {method}",
+      removed: "{method} is removed.",
+      // The payment provider, by its name in a sentence.
+      providers: {
+        stripe: "Stripe",
+        dev: "the stand-in",
+      },
+    },
     // In the line under the name: "customer since Dec 2026".
     since: "customer since {date}",
     // Their portal as their contact sees it, read-only, under a strip that says so.
@@ -1441,6 +1464,9 @@ export const en = {
         recorded: "{who} recorded payment {number}, {amount} by {how}",
         paid_online: "{who} made payment {number} online, {amount} by {how}",
         bank_started: "{who} started bank payment {number}, {amount} by {how}",
+        // One staff charged to the customer's saved card or bank account, with their agreement: "Sam Ortiz charged
+        // payment PAY-2026-0412, $2,337.30 by Visa ••4242".
+        charged: "{who} charged payment {number}, {amount} by {how}",
         cleared: "{who} said bank payment {number} cleared, {amount} by {how}",
         returned: "{who} said the bank returned payment {number}, {amount} by {how}",
         refunded: "{who} refunded {amount} of payment {number}",
@@ -1993,6 +2019,9 @@ export const en = {
       paidAlert: "{paid} on {date}: {amount}, recorded by {who}.",
       paidBy: "Paid by {how}",
       paidOnline: "Paid online",
+      // Over one paid by a charge to the customer's saved card: "Charged by Sam Ortiz on December 12, 2026: $2,337.30
+      // and a $70.12 card fee, to Visa ••4242."
+      chargedBy: "Charged by {who}",
       paidAlertOnline: "{paid} on {date}: {amount}, to {card}.",
       paidAlertOnlineFee: "{paid} on {date}: {amount} and a {fee} card fee, to {card}.",
       paidAlertSeveral: "{paid} on {date}, by {n} payments.",
@@ -2003,15 +2032,35 @@ export const en = {
       downloadReceipt: "Download receipt",
       refund: "Refund",
       record: "Record a payment",
+      // Under Record a payment, for a role that may charge them: the customer's one saved card or bank account by its
+      // name, "Charge Visa ••4242"; or, with several, the kinds there are.
+      chargeWith: "Charge {method}",
+      chargeSaved: {
+        card: "Charge a saved card",
+        bank_account: "Charge a saved bank account",
+        both: "Charge a saved card or bank account",
+      },
       // The payments towards it, each with what went to it, the day it came in, how and who recorded it, or that it was
       // paid online: "Dec 11, 2026 · Visa ••4242 · paid online", under "$950.00 + $28.50 card fee" when it paid this
       // invoice alone.
       payments: "Payments",
       noPayments: "No payments yet.",
       noPaymentsRecord: "No payments yet. {record}, or send a reminder.",
+      // With a saved card or bank account to charge: "No payments yet. Record one, or charge the saved card."
+      noPaymentsCharge: "No payments yet. {record}, or {charge}.",
       recordOne: "Record one",
+      chargeOne: {
+        card: "charge the saved card",
+        bank_account: "charge the saved bank account",
+      },
+      chargeSome: {
+        card: "charge a saved card",
+        bank_account: "charge a saved bank account",
+        both: "charge a saved card or bank account",
+      },
       paymentLine: "{date} · {how} · recorded by {who}",
       paymentLineOnline: "{date} · {how} · paid online",
+      paymentLineCharged: "{date} · {how} · charged by {who}",
       plusFee: "{amount} + {fee} card fee",
     },
     // What happened to an invoice, as its History card says it, the latest first.
@@ -2039,6 +2088,10 @@ export const en = {
       // $950.00 by Ledyard Bank ••3307 returned".
       payment: "Paid {amount} by {how}",
       bankStarted: "Payment started {amount} by {how}",
+      // One staff charged to the customer's saved card or bank account: "Paid $2,337.30 by Visa ••4242, charged by Sam
+      // Ortiz".
+      charged: "Paid {amount} by {how}, charged by {who}",
+      bankStartedCharged: "Payment started {amount} by {how}, charged by {who}",
       bankReturned: "Payment of {amount} by {how} returned",
       // Money given back from a payment, by what came off it: "Refunded $50.00 of PAY-2026-0414".
       refund: "Refunded {amount} of {payment}",
@@ -2163,6 +2216,8 @@ export const en = {
     status: "Status",
     recordedBy: "Recorded by {who}",
     paidOnline: "Paid online",
+    // A customer's saved card or bank account staff charged, with the customer's agreement: "Charged by Sam Ortiz".
+    chargedBy: "Charged by {who}",
     nothing: "—",
     // A payment's receipt, as a customer's list links it, its number heard after the word.
     receipt: "Receipt",
@@ -2324,6 +2379,10 @@ export const en = {
       // of it went to an invoice.
       paidOnlineEntry: "{who} paid {invoices} with {card} in the portal",
       paidOnlineNothing: "{who} paid {amount} with {card} in the portal",
+      // One staff charged to the customer's saved card or bank account: "Sam Ortiz charged Visa ••4242 for
+      // INV-2026-0406", or what was charged, when none of it went to an invoice.
+      chargedEntry: "{who} charged {card} for {invoices}",
+      chargedNothing: "{who} charged {card} {amount}",
       // A bank payment: "Rosa Delgado paid INV-2026-0431 from Ledyard Bank ••3307 in the portal", the day it should
       // clear, at the head of the trail while it clears, and what the bank answered: "The bank returned it: The account
       // has insufficient funds".
@@ -2478,6 +2537,63 @@ export const en = {
       refund: "Refund",
       // Once given back: "$50.00 of PAY-2026-0414 refunded."
       done: "{amount} of {number} refunded.",
+    },
+    // Charging a customer's saved card or bank account for all that an invoice still owes, in a window over the
+    // invoice, with the customer's agreement: "Charge Visa ••4242", or with several saved, the kinds there are.
+    charge: {
+      title: "Charge {method}",
+      titleSome: {
+        card: "Charge a saved card",
+        bank_account: "Charge a saved bank account",
+        both: "Charge a saved card or bank account",
+      },
+      // Why it may be charged, and only so: "Harbor & Pine Dental saved this card in the portal. It is charged for this
+      // invoice only with their agreement."
+      saved: {
+        card: "{customer} saved this card in the portal. It is charged for this invoice only with their agreement.",
+        bank_account:
+          "{customer} saved this bank account in the portal. It is charged for this invoice only with their agreement.",
+        some: "{customer} saved these in the portal. One is charged for this invoice only with their agreement.",
+      },
+      // With several saved, one is chosen under "Charge", each by its name, a card with its expiry: "Visa ••4242 ·
+      // expires 08/28".
+      which: "Charge",
+      expires: "{method} · expires {date}",
+      balance: "Invoice balance",
+      now: "Charged now",
+      // A bank account's payment takes days to clear, as the invoice then shows it.
+      clears:
+        "A bank payment takes a few business days to clear. The invoice shows it clearing until the bank confirms it.",
+      agreed: "{contact} agreed to this charge, by phone or in writing",
+      // Why the tick matters, by the payment provider that would be asked to charge.
+      agreedHelp: {
+        stripe: "Stripe treats a charge the customer did not agree to as unauthorized, and it can be disputed.",
+        other: "A charge the customer did not agree to is unauthorized, and it can be disputed.",
+      },
+      // A charge the bank declined, the first sentence in bold: "The card was declined. The bank said there isn't enough
+      // money in it, and nothing was charged." What the bank said is by the payment provider's code, and a code these
+      // words do not know is said as a plain decline. A bank that wants the payment approved wants the customer there to
+      // approve it, which a charge cannot be: they pay the invoice themselves.
+      declined: {
+        card: "The card was declined.",
+        bank_account: "The bank declined this payment.",
+        said: {
+          card_declined: "Nothing was charged.",
+          insufficient_funds: "The bank said there isn't enough money in it, and nothing was charged.",
+          expired_card: "The bank said the card has expired, and nothing was charged.",
+          authentication_required:
+            "The bank wants {contact} to approve this payment themselves, and nothing was charged. They can pay the invoice in the portal.",
+        },
+      },
+      cancel: "Cancel",
+      chargeAmount: "Charge {amount}",
+      charging: "Charging…",
+      // Once it is done, over the invoice: "PAY-2026-0412 charged: $2,407.42 to Visa ••4242."; a bank payment started:
+      // "PAY-2026-0412 started: $2,337.30 from Ledyard Bank ••3307, clearing in a few business days."; or a card the
+      // payment provider is still working on.
+      charged: "{number} charged: {amount} to {method}.",
+      started: "{number} started: {amount} from {method}, clearing in a few business days.",
+      processing: "The charge to {method} is still going through. The invoice shows the payment once it does.",
     },
   },
 
@@ -3528,6 +3644,8 @@ export const en = {
         refunded: "refunded payment {number} to {customer}",
         paid_online: "made payment {number} online for {customer}",
         bank_started: "started bank payment {number} for {customer}",
+        // A customer's saved card or bank account staff charged, with their agreement.
+        charged: "charged payment {number} to {customer}",
         cleared: "said bank payment {number} from {customer} cleared",
         returned: "said bank payment {number} from {customer} was returned",
         disputed: "said payment {number} from {customer} was disputed",

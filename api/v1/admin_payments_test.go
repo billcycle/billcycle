@@ -562,6 +562,11 @@ func TestTheBankPaymentsClearingThroughTheAPI(t *testing.T) {
 		list.Items[0].Balance != inv.Total || list.Items[0].Status != "due" {
 		t.Errorf("invoices: %s", rec.Body)
 	}
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/invoices/" + sent.Number, cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[sentBody](t, rec); got.Clearing != 50000 || got.Balance != inv.Total {
+		t.Errorf("its page: %s", rec.Body)
+	}
 
 	// Each one's page says the same, with whom the customer's emails go to,
 	// and the day one cleared.

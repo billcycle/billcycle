@@ -148,6 +148,9 @@ release notes from pull request labels, not here.
 * [FEATURE] The portal's Pay page offers the cards and bank accounts the customer saved first, the newest chosen, to pay with nothing typed. A card that has run out is not offered. Paying still saves nothing, and the page says where to save one.
 * [ENHANCEMENT] Activity and a customer's page say when a card or bank account was saved or removed, and which one it replaced.
 * [ENHANCEMENT] Stripe's events keep saved cards up to date: a card its bank renews shows its new expiry, and a card or bank account removed in Stripe's dashboard is removed from Payment methods.
+* [FEATURE] Staff charge a card or US bank account the customer saved for all an invoice still owes, from the invoice's page, once the customer has agreed to it. With several saved, one is chosen; a card carries the card fee, and a card the bank declines is said plainly, with nothing charged. Admins and Billing may charge them.
+* [ENHANCEMENT] A payment staff charged says who charged it, on the invoice, the payment's page, Payments, the customer's page and Activity.
+* [ENHANCEMENT] A customer's page has a Payment methods tab listing the cards and bank accounts they saved, with each card's expiry and who saved it. Admins and Billing may remove one, which takes it off at Stripe too.
 
 ## 0.1.0 / 2026-12-07
 

@@ -332,6 +332,9 @@ export interface Sent {
   staff_link: string;
   amount_paid: number;
   balance: number;
+  // What bank payments still clearing bring it, which stays in the balance until the bank confirms it, and is not asked
+  // for again meanwhile.
+  clearing: number;
   paid_on: string;
   payments: PaidBy[];
   // Every address the customer's invoices go to now, where a payment's receipt is emailed.

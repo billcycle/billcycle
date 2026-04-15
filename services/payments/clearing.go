@@ -31,9 +31,11 @@ import (
 	"github.com/billcycle/billcycle/utils"
 )
 
-// ActionBankStarted is a bank payment a customer started online: about the
-// payment and concerning its customer, as a payment by card is. Its money is
-// on its way, and pays nothing until the bank confirms it.
+// ActionBankStarted is a bank payment a customer started online, or staff
+// charged to their saved bank account with their agreement, which its
+// details say ("charged"): about the payment and concerning its customer, as
+// a payment by card is. Its money is on its way, and pays nothing until the
+// bank confirms it.
 const ActionBankStarted = "payments.bank_started"
 
 // ActionCleared is a bank payment the bank confirmed, which the provider told

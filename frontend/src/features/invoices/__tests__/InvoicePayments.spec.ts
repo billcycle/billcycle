@@ -16,8 +16,9 @@ afterEach(() => {
 
 const Page = { template: "<p>page</p>" };
 
-// open draws the card's list as the invoice's page does, where each payment has a page of its own.
-async function open(payments: PaidBy[], recording = false, currency = "USD"): Promise<void> {
+// open draws the card's list as the invoice's page does, where each payment has a page of its own; charging is the
+// saved card or bank account it offers to charge, "" for none.
+async function open(payments: PaidBy[], recording = false, currency = "USD", charging = ""): Promise<void> {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -26,7 +27,10 @@ async function open(payments: PaidBy[], recording = false, currency = "USD"): Pr
     ],
   });
   await router.push("/");
-  wrapper = mount(InvoicePayments, { props: { payments, currency, recording }, global: { plugins: [router] } });
+  wrapper = mount(InvoicePayments, {
+    props: { payments, currency, recording, charging },
+    global: { plugins: [router] },
+  });
   await flushPromises();
 }
 
@@ -66,6 +70,35 @@ describe("the payments towards an invoice", () => {
     expect(wrapper!.find("button").exists()).toBe(false);
   });
 
+  it("says one paid online was, and who charged one to the customer's saved card", async () => {
+    await open([
+      paidBy({
+        method: "card",
+        reference: "",
+        recorded_by: "",
+        provider: "stripe",
+        card: "visa",
+        last4: "4242",
+        fee: 2850,
+      }),
+      paidBy({
+        number: "PAY-2026-0002",
+        method: "card",
+        reference: "",
+        received_on: "2026-12-12",
+        provider: "stripe",
+        card: "visa",
+        last4: "4242",
+        amount: 233730,
+        fee: 7012,
+      }),
+    ]);
+    const [online, charged] = items();
+    expect(online!.get(".small").text()).toBe("Dec 8, 2026 · Visa ••4242 · paid online");
+    expect(charged!.get("a").text()).toBe("$2,337.30 + $70.12 card fee · PAY-2026-0002");
+    expect(charged!.get(".small").text()).toBe("Dec 12, 2026 · Visa ••4242 · charged by Sam Ortiz");
+  });
+
   it("writes what went to the invoice in the invoice's currency, and badges a payment by where it stands", async () => {
     await open([paidBy({ amount: 30000, status: "pending" })], true, "EUR");
     expect(items()[0]!.get("a").text()).toBe("€300.00 · PAY-2026-0001");
@@ -82,6 +115,21 @@ describe("the payments towards an invoice", () => {
     expect(record.text()).toBe("Record one");
     expect(record.attributes("type")).toBe("button");
     await record.trigger("click");
+    expect(wrapper!.emitted("record")).toEqual([[]]);
+  });
+
+  it("offers to charge the customer's saved card too, when there is one to charge", async () => {
+    await open([], true, "USD", "charge the saved card");
+    const said = wrapper!.get("p");
+    expect(said.text()).toBe("No payments yet. Record one, or charge the saved card.");
+    const [record, charge] = said.findAll("button");
+    expect(record!.text()).toBe("Record one");
+    expect(charge!.text()).toBe("charge the saved card");
+    expect(charge!.attributes("type")).toBe("button");
+    await charge!.trigger("click");
+    expect(wrapper!.emitted("charge")).toEqual([[]]);
+    expect(wrapper!.emitted("record")).toBeUndefined();
+    await record!.trigger("click");
     expect(wrapper!.emitted("record")).toEqual([[]]);
   });
 

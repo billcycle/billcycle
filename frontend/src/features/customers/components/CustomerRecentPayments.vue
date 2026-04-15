@@ -16,6 +16,14 @@ import { dayAndYear } from "@/utils/dates";
 defineProps<{ slug: string; payments: Listed[] }>();
 const { t } = useI18n();
 const words = usePaymentWords();
+
+// How one came: paid online, charged by whom to the customer's saved card or bank account, or recorded by whom.
+const came = (p: Listed): string =>
+  p.provider
+    ? p.recorded_by
+      ? t("customers.chargedBy", { who: p.recorded_by })
+      : t("customers.paidOnline")
+    : t("customers.recordedBy", { who: p.recorded_by });
 </script>
 
 <template>
@@ -47,7 +55,7 @@ const words = usePaymentWords();
             t("customers.paymentLine", {
               day: dayAndYear(p.received_on),
               number: p.number,
-              how: p.provider ? t("customers.paidOnline") : t("customers.recordedBy", { who: p.recorded_by }),
+              how: came(p),
             })
           }}</span>
         </span>

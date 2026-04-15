@@ -32,8 +32,9 @@ import (
 )
 
 // ActionPaidOnline is a payment a customer made online, through the payment
-// provider: about the payment and concerning its customer, as a payment
-// recorded by staff is.
+// provider, or staff charged to their saved card with their agreement, which
+// its details say ("charged"): about the payment and concerning its
+// customer, as a payment recorded by staff is.
 const ActionPaidOnline = "payments.paid_online"
 
 // OnlineChoice is a payment online as the customer makes it: what they
@@ -96,7 +97,7 @@ func (s *Service) PayOnline(ctx context.Context, by audit.Actor, c models.Custom
 	if err := s.tooManyDeclined(in.From, c); err != nil {
 		return nil, err
 	}
-	try, numbers, err := s.start(ctx, c, in.Choice)
+	try, numbers, err := s.start(ctx, c, in.Choice, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -280,10 +281,14 @@ func lockTry(ctx context.Context, tx *gorm.DB, id uint64) (models.PaymentTry, er
 // caller has locked (lockTry): the payment event worker lands a try in the
 // transaction that applies the event. What the provider said is kept whether or not the
 // customer is refused for it, so a refusal is not an error of the
-// transaction's: it is answered beside it.
+// transaction's: it is answered beside it. A try staff charged is landed as
+// theirs, whoever lands it (chargedBy).
 func (s *Service) landIn(ctx context.Context, tx *gorm.DB, by audit.Actor, try models.PaymentTry,
 	res provider.Result,
 ) (out *Outcome, refusal, err error) {
+	if staff, ok := chargedBy(try); ok {
+		by = staff
+	}
 	// A bank payment still clearing is a payment already, whose try waits for
 	// the bank's answer: it clears or comes back (settleBank).
 	if try.Status == models.TryProcessing && try.PaymentID != nil {
@@ -427,19 +432,21 @@ func (s *Service) collect(ctx context.Context, tx *gorm.DB, by audit.Actor, try 
 
 // making is a payment online as it is made of a try (made): whose it is, the
 // payment as written, the invoices it goes to, locked, with what each takes,
-// and when it was made.
+// when it was made, and whether staff charged it.
 type making struct {
-	c      models.Customer
-	p      models.Payment
-	invs   []models.Invoice
-	shares []Apply
-	now    time.Time
+	c       models.Customer
+	p       models.Payment
+	invs    []models.Invoice
+	shares  []Apply
+	now     time.Time
+	charged bool
 }
 
 // made writes the payment of try with status, through tx, as the provider
-// took it or started taking it: its number, the day, and what it was paid
-// with, as the provider names it; and finds the invoices it goes to, locked,
-// with what each takes (lockedFor), which its caller writes.
+// took it or started taking it: its number, the day, what it was paid with,
+// as the provider names it, and who charged it, for a try staff charged; and
+// finds the invoices it goes to, locked, with what each takes (lockedFor),
+// which its caller writes.
 //
 // What the payment is, and what it carried as a fee, is the try's, which the
 // server worked out, and never what the provider says it took; a difference
@@ -467,8 +474,10 @@ func (s *Service) made(ctx context.Context, tx *gorm.DB, try *models.PaymentTry,
 	m.p = models.Payment{
 		Number: n.Text, CustomerID: m.c.ID, Status: status, Method: try.Method, Amount: try.Amount,
 		Fee: try.Fee, FeeRate: try.FeeRate, FeeFixed: try.FeeFixed, Currency: try.Currency, ReceivedOn: s.Today(),
-		Provider: try.Provider, ProviderPayment: try.ProviderPayment, CreatedAt: m.now, UpdatedAt: m.now,
+		Provider: try.Provider, ProviderPayment: try.ProviderPayment, RecordedBy: try.ChargedBy,
+		CreatedAt: m.now, UpdatedAt: m.now,
 	}
+	m.charged = try.ChargedBy != ""
 	if res.Card != nil {
 		m.p.CardBrand, m.p.Last4 = utils.Truncate(res.Card.Brand, 32), utils.Truncate(res.Card.Last4, 4)
 	}
@@ -488,9 +497,10 @@ func (s *Service) made(ctx context.Context, tx *gorm.DB, try *models.PaymentTry,
 
 // detailsOf is what the trail says of the payment m made, given what it
 // says of each invoice: the payment, whose it is, its money and what it was
-// paid with, and what of it went to no invoice. Money that went to none is
-// logged loudly too: it stays on the payment, unapplied, for staff to give
-// back until account credit can hold it.
+// paid with, whether staff charged it rather than the customer paying it,
+// and what of it went to no invoice. Money that went to none is logged
+// loudly too: it stays on the payment, unapplied, for staff to give back
+// until account credit can hold it.
 func (s *Service) detailsOf(m making, invoices []map[string]any) map[string]any {
 	var applied int64
 	for _, a := range m.shares {
@@ -499,6 +509,9 @@ func (s *Service) detailsOf(m making, invoices []map[string]any) map[string]any 
 	out := map[string]any{
 		"number": m.p.Number, "customer": m.c.Name, "amount": m.p.Amount, "currency": m.p.Currency,
 		"method": m.p.Method, "last4": m.p.Last4, "invoices": invoices,
+	}
+	if m.charged {
+		out["charged"] = true
 	}
 	if applied < m.p.Amount {
 		out["unapplied"] = m.p.Amount - applied

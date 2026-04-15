@@ -100,6 +100,11 @@ describe("a list of payments", () => {
     expect(cells(0)[0]).toBe("PAY-2026-0398Dec 1 · Paid online");
   });
 
+  it("says who charged a payment to the customer's saved card", async () => {
+    await open([{ ...listedOnline, recorded_by: "Sam Ortiz" }]);
+    expect(cells(0)[0]).toBe("PAY-2026-0398Charged by Sam OrtizHarbor & Pine Dental");
+  });
+
   it("names a bank payment by its bank, and says under its status when it should clear, or in red why it came back", async () => {
     await open([listedClearing, listedReturned]);
     expect(cells(0)).toEqual([

@@ -306,6 +306,7 @@ export function sentInvoice(more: Partial<Sent> = {}): Sent {
     staff_link: "https://billing.fjordworks.example/i/4-Hq2Lk7",
     amount_paid: 0,
     balance: draft.total,
+    clearing: 0,
     paid_on: "",
     payments: [],
     receipt_to: ["office@harborpine.example", "dana@harborpine.example", "frontdesk@harborpine.example"],

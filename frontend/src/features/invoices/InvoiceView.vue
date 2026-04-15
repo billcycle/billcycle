@@ -29,10 +29,12 @@ import VoidModal from "@/features/invoices/components/VoidModal.vue";
 import { useViewAsCustomer } from "@/features/customers/composables/useViewAsCustomer";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
 import { partPaid, stamped } from "@/features/invoices/paid";
-import { type Payment, receiptPDF } from "@/features/payments/api";
+import { type Charged, getKept, type Kept, type KeptMethod, type Payment, receiptPDF } from "@/features/payments/api";
+import ChargeModal from "@/features/payments/components/ChargeModal.vue";
 import RecordPaymentModal from "@/features/payments/components/RecordPaymentModal.vue";
 import RefundModal from "@/features/payments/components/RefundModal.vue";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
+import { expired, wayOf } from "@/features/portal-pay/saved";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useOverdueStore } from "@/stores/overdue";
 import { useToastsStore } from "@/stores/toasts";
@@ -58,7 +60,8 @@ import { calendarDay, daysApart, fromToday, localDay, longDay } from "@/utils/da
 // what it came to and when it was paid. A paid invoice is not sent again (there is nothing to ask for), and one any
 // payment's money is still on is not voided: the server refuses it until that money has been refunded, so More is not
 // offered. Its box offers the receipt of the payment that paid the last of it, to download, and Refund, for a role that
-// may give money back, when one payment paid it. Charging a saved card and autopay join as each is built.
+// may give money back, when one payment paid it. Under Record a payment, the customer's saved card or bank account is
+// offered to charge, with their agreement, for a role that may (charging). Autopay joins when it is built.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -74,6 +77,7 @@ const canVoid = computed(() => session.can("invoices.void"));
 const canViewAs = computed(() => session.can("customers.view_as"));
 const canRecord = computed(() => session.can("payments.record"));
 const mayRefund = computed(() => session.can("payments.refund"));
+const canCharge = computed(() => session.can("payments.charge"));
 const viewing = useViewAsCustomer();
 
 // One read is among what the search box lists as opened lately, by its ID, as the drafts the editor opens are.
@@ -209,6 +213,72 @@ async function recorded(p: Payment): Promise<void> {
   await invoice.load();
 }
 
+// ---- charging a saved card or bank account
+// For a role that may charge them, the customer's saved cards and bank accounts are read with an open invoice. Those
+// Settings › Payments offers, a card not expired, are offered under Record a payment while the payment provider takes
+// payments, by name when there is one ("Charge Visa ••4242"), and charged in a window over the invoice for what it
+// still asks for: its balance, less what bank payments still clearing bring it, which is not asked for again. Not read,
+// nothing is offered, and a payment can be recorded all the same. A read overtaken by another, for another invoice, is
+// let go.
+const kept = ref<Kept | null>(null);
+let reads = 0;
+watch(
+  () => (canCharge.value && open.value && inv.value ? inv.value.customer.slug : ""),
+  async (slug) => {
+    const read = ++reads;
+    kept.value = null;
+    if (!slug) {
+      return;
+    }
+    try {
+      const got = await getKept(slug);
+      if (read === reads) {
+        kept.value = got;
+      }
+    } catch {
+      // Nothing is offered: the invoice is there to record a payment towards.
+    }
+  },
+  { immediate: true },
+);
+const payable = computed(() => Math.max((inv.value?.balance ?? 0) - (inv.value?.clearing ?? 0), 0));
+const chargeable = computed<KeptMethod[]>(() => {
+  const k = kept.value;
+  return k?.ready && payable.value > 0 ? k.saved.filter((m) => k.methods.includes(m.method) && !expired(m)) : [];
+});
+const onlyChargeable = computed(() => (chargeable.value.length === 1 ? chargeable.value[0]! : null));
+const chargeKinds = computed(() => {
+  const card = chargeable.value.some((m) => m.method === "card");
+  const bank = chargeable.value.some((m) => m.method === "bank_account");
+  return card && bank ? "both" : card ? "card" : "bank_account";
+});
+const chargeButton = computed(() =>
+  onlyChargeable.value
+    ? t("invoices.view.chargeWith", { method: payWords.how(wayOf(onlyChargeable.value)) })
+    : t(`invoices.view.chargeSaved.${chargeKinds.value}`),
+);
+// The Payments card's offer while nothing has paid it: "charge the saved card", or with several, "charge a saved card".
+const chargeLink = computed(() =>
+  chargeable.value.length === 0
+    ? ""
+    : onlyChargeable.value
+      ? t(`invoices.view.chargeOne.${onlyChargeable.value.method}`)
+      : t(`invoices.view.chargeSome.${chargeKinds.value}`),
+);
+const charging = ref(false);
+async function charged(c: Charged, m: KeptMethod): Promise<void> {
+  const method = payWords.how(wayOf(m));
+  const p = c.payment;
+  if (!p) {
+    toasts.success(t("payments.charge.processing", { method }));
+  } else {
+    const said = { number: p.number, amount: payWords.amount(p.amount + p.fee, p.currency), method };
+    toasts.success(t(p.status === "pending" ? "payments.charge.started" : "payments.charge.charged", said));
+  }
+  void overdue.load();
+  await invoice.load();
+}
+
 // ---- giving money back
 // An invoice paid in full by one payment offers Refund beside its receipt, as the drawing's paid box does: it comes off
 // this invoice first, and no more than was paid of it goes back from here, with the card fee the payment carried when
@@ -242,7 +312,8 @@ const paidAlert = computed(() => {
   if (only?.provider) {
     return {
       keypath: only.fee > 0 ? "invoices.view.paidAlertOnlineFee" : "invoices.view.paidAlertOnline",
-      paid: t("invoices.view.paidOnline"),
+      // Charged by staff, with the customer's agreement, it says by whom.
+      paid: only.recorded_by ? t("invoices.view.chargedBy", { who: only.recorded_by }) : t("invoices.view.paidOnline"),
       date,
       amount: amount(only.amount),
       fee: amount(only.fee),
@@ -418,6 +489,19 @@ function wasVoided(s: Sent): void {
                 <i class="bi bi-cash-coin" aria-hidden="true"></i>{{ t("invoices.view.record") }}
               </button>
               <button
+                v-if="chargeable.length > 0"
+                type="button"
+                class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
+                @click="charging = true"
+              >
+                <i
+                  class="bi"
+                  :class="chargeKinds === 'bank_account' ? 'bi-bank' : 'bi-credit-card'"
+                  aria-hidden="true"
+                ></i
+                >{{ chargeButton }}
+              </button>
+              <button
                 v-if="canSend"
                 type="button"
                 class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
@@ -494,7 +578,9 @@ function wasVoided(s: Sent): void {
             :payments="inv.payments"
             :currency="inv.currency"
             :recording="canRecord && open"
+            :charging="chargeLink"
             @record="recording = true"
+            @charge="charging = true"
           />
         </div>
         <div class="card">
@@ -531,6 +617,17 @@ function wasVoided(s: Sent): void {
       :receipt-to="inv.receipt_to"
       :methods="inv.hand_methods"
       @recorded="recorded"
+    />
+    <ChargeModal
+      v-if="kept && chargeable.length > 0"
+      v-model:open="charging"
+      :number="inv.number"
+      :customer="inv.customer.name"
+      :payable="payable"
+      :currency="inv.currency"
+      :kept="kept"
+      :methods="chargeable"
+      @charged="charged"
     />
     <RefundModal
       v-if="mayRefund && refundable"
