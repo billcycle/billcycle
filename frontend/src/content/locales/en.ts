@@ -2316,6 +2316,10 @@ export const en = {
       invoice: "Invoice",
       for: "For",
       applied: "Applied",
+      // What of it went to no invoice, a line under them: "Account credit · Comes off their next invoice · $75.00".
+      credit: "Account credit",
+      creditKept: "Comes off their next invoice",
+      creditOnceCleared: "Kept for their next invoice once it clears",
       refunds: "Refunds",
       byHandRefunds:
         "A check, a transfer or cash is given back outside BillCycle: record it here as a refund to keep the balance right.",
@@ -2373,8 +2377,12 @@ export const en = {
       },
       copy: "Copy",
       trail: "Its trail",
-      // What happened to it, the latest first: "Sam Ortiz recorded Check 3134 for INV-2026-0401 and INV-2026-0402".
+      // What happened to it, the latest first: "Sam Ortiz recorded Check 3134 for INV-2026-0401 and INV-2026-0402", with
+      // what the invoices did not take, kept as account credit, or all of it kept so when it went to none.
       recorded: "{who} recorded {how} for {invoices}",
+      recordedCredit: "{who} recorded {how} for {invoices}, and kept {credit} as account credit",
+      recordedAsCredit: "{who} recorded {how}, kept as account credit",
+      recordedNothing: "{who} recorded {how}",
       // One paid online: "Dana Whitlock paid INV-2026-0401 with Visa ••4242 in the portal", or what was paid, when none
       // of it went to an invoice.
       paidOnlineEntry: "{who} paid {invoices} with {card} in the portal",
@@ -2441,7 +2449,7 @@ export const en = {
       openSub:
         "{customer}: {n} invoices, {owed} owed | {customer}: {n} invoice, {owed} owed | {customer}: {n} invoices, {owed} owed",
       nothingOpen: "Nothing to pay",
-      nothingOpenMore: "{customer} has no open invoices. A payment is recorded against what is owed.",
+      nothingOpenMore: "{customer} has no open invoices. What they pay is kept as account credit for their next one.",
       chooseFirst: "Choose a customer",
       chooseFirstMore: "Their open invoices show here, oldest first, ready to share the payment between them.",
       include: "Include",
@@ -2458,6 +2466,10 @@ export const en = {
       daysLate: "{n} days late | {n} day late | {n} days late",
       filled: "Filled oldest first. Change any amount, or untick an invoice.",
       clearAll: "Clear all",
+      // What the amount brings beyond what the invoices take: "Keep $75.00 as account credit".
+      leftOver: "What is left over",
+      keepCredit: "Keep {amount} as account credit",
+      keepCreditHelp: "It comes off their next invoice on its own.",
       stillOwed: "What is still owed",
       // A payment smaller than what is owed: "$1,499.00 is still owed after this. …"
       stillOwedBody: "{amount} is still owed after this. Reminders carry on for what is left.",
@@ -2465,12 +2477,12 @@ export const en = {
         "{amount} is still owed after this. Reminders carry on for what is left, and an overdue invoice stays overdue until it is paid in full.",
       // What the amount and the shares do not agree on, said before the payment can be recorded.
       overApplied: "That applies {applied}, more than the {amount} received.",
-      underApplied: "{left} of the {amount} received goes to no invoice. Apply all of it.",
       overOwed: "{number} is owed {owed}, so no more than that can go to it.",
       summary: "Summary",
       received: "Received",
       // A line of the summary for each invoice: "To INV-2026-0281".
       to: "To {number}",
+      credit: "Account credit",
       owedAfter: "Owed after this",
       // The button, with the amount: "Record $1,000.00".
       recordAmount: "Record {amount}",
@@ -3719,6 +3731,8 @@ export const en = {
       // and INV-2026-0002".
       paidBy: "{amount} by {how}",
       towards: "To {invoices}",
+      // What of a payment went to no invoice: "$75.00 kept as account credit".
+      keptAsCredit: "{amount} kept as account credit",
       // What went back of a payment, the invoices it came off and why: "$50.00 · From INV-2026-0402 · Why: Customer
       // asked".
       from: "From {invoices}",

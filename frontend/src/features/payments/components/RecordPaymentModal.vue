@@ -99,6 +99,7 @@ async function submit(): Promise<void> {
       method: form.method,
       reference: form.reference,
       invoices: [{ number: props.number, amount: share }],
+      left_over: "",
       email_receipt: form.emailReceipt && props.receiptTo.length > 0,
     });
     if (open.value) {

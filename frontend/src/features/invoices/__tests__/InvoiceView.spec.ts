@@ -142,6 +142,7 @@ const payment: Payment = {
   fee_fixed: 0,
   created_at: "2026-12-08T17:00:00Z",
   paid: [{ number: "INV-2026-0004", title: "Website care, December", amount: 50000 }],
+  credit: 0,
   refunds: [],
   refundable: 50000,
   refundable_fee: 0,
@@ -581,6 +582,7 @@ describe("payments towards an invoice", () => {
       method: "check",
       reference: "3134",
       invoices: [{ number: "INV-2026-0004", amount: 50000 }],
+      left_over: "",
       email_receipt: true,
     });
     await hidden;

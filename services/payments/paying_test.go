@@ -30,6 +30,7 @@ import (
 	"github.com/billcycle/billcycle/services/payments/devpay"
 	"github.com/billcycle/billcycle/services/payments/provider"
 	"github.com/billcycle/billcycle/testsupport"
+	"github.com/billcycle/billcycle/utils"
 )
 
 // The development stand-in's test cards, as Stripe's are numbered: one that
@@ -320,19 +321,20 @@ func TestAPaymentStillProcessing(t *testing.T) {
 
 // Money for an invoice paid some other way while the customer's bank
 // approved the payment goes to the invoices still owing; what none of them
-// takes stays on the payment, unapplied, said on the trail and logged. With
-// none of them owing, the payment is made all the same, as the money was
-// taken, and no receipt names invoices it did not pay.
+// takes stays on the payment as the customer's account credit, said on the
+// trail, logged, and in the receipt. With none of them owing, the payment is
+// made all the same, as the money was taken, and its receipt names no
+// invoice: all of it is kept as account credit.
 func TestPayingWhatWasPaidMeanwhile(t *testing.T) {
 	tests := []struct {
 		name      string
 		meanwhile []string
 		unapplied int64
 		paidLater int64
-		receipts  int
+		invoice   any
 	}{
-		{"the sooner paid by check", []string{"INV-2026-0406"}, 233730, 195750, 1},
-		{"both paid by check", []string{"INV-2026-0406", "INV-2026-0435"}, 233730 + 195750, 195750, 0},
+		{"the sooner paid by check", []string{"INV-2026-0406"}, 233730, 195750, "INV-2026-0435 · Work for INV-2026-0435"},
+		{"both paid by check", []string{"INV-2026-0406", "INV-2026-0435"}, 233730 + 195750, 195750, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -373,12 +375,16 @@ func TestPayingWhatWasPaidMeanwhile(t *testing.T) {
 			}
 			receipts := 0
 			for _, m := range w.outbox(t) {
-				if m.Params["receipt"] == p.Receipt() {
-					receipts++
+				if m.Params["receipt"] != p.Receipt() {
+					continue
+				}
+				receipts++
+				if m.Params["invoice"] != tt.invoice || m.Params["credit"] != utils.Money(tt.unapplied, "USD") {
+					t.Errorf("the receipt says %v", m.Params)
 				}
 			}
-			if receipts != tt.receipts {
-				t.Errorf("%d receipts emailed for the payment online, want %d", receipts, tt.receipts)
+			if receipts != 1 {
+				t.Errorf("%d receipts emailed for the payment online, want 1", receipts)
 			}
 		})
 	}

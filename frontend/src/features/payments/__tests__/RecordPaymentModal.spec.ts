@@ -188,6 +188,7 @@ describe("the record a payment window", () => {
       method: "cash",
       reference: "Front desk",
       invoices: [{ number: "INV-2026-0281", amount: 100000 }],
+      left_over: "",
       email_receipt: true,
     });
     expect(w.emitted("recorded")).toBeUndefined();

@@ -34,8 +34,9 @@ import { startSentence } from "@/utils/words";
 
 // One payment, at /payments/{number}, as the drawing's: its number and where it stands, who it came from, the day and
 // how it came. On the left the money (how it came, the figure, what went to invoices, the fees and what the business
-// keeps), what it paid (each invoice and how much went to it, each a link to the invoice), and refunds; on the right
-// its details and its trail, the latest first. On a phone the cards stack, the money first.
+// keeps), what it paid (each invoice and how much went to it, each a link to the invoice, and anything kept as the
+// customer's account credit, as the drawing's notes say, once a bank payment clears), and refunds; on the right its
+// details and its trail, the latest first. On a phone the cards stack, the money first.
 //
 // A payment recorded by hand has no fees, and is given back outside BillCycle, which the Refunds card says until any of
 // it has gone back. The head's Refund, for those who may give money back, opens the refund window while some of it can
@@ -121,6 +122,10 @@ const online = computed(() => !!p.value?.provider);
 const bank = computed(() => p.value?.method === "bank_account");
 const clearing = computed(() => p.value?.status === "pending");
 const returned = computed(() => p.value?.status === "failed");
+// What of it went to invoices as it came in, and what the invoices did not take, which was kept as account credit: the
+// money's lines, which add up to what the business keeps whatever has gone back since.
+const towardInvoices = computed(() => (p.value?.paid ?? []).reduce((sum, x) => sum + x.amount, 0));
+const keptAsCredit = computed(() => Math.max((p.value?.amount ?? 0) - towardInvoices.value, 0));
 const how = computed(() => {
   if (!p.value) {
     return "";
@@ -318,6 +323,15 @@ function paidKeypath(e: TrailEntry): string {
   }
   return started ? "payments.view.bankStartedNothing" : "payments.view.paidOnlineNothing";
 }
+// The words of one staff recorded: how it came and the invoices it went to, with what was kept as account credit beside
+// them, or that all of it was; an entry that wrote down neither says only how it came.
+function recordedKeypath(e: TrailEntry): string {
+  const credit = Number(e.details.credit ?? 0) > 0;
+  if (!invoicesOf(e).length) {
+    return credit ? "payments.view.recordedAsCredit" : "payments.view.recordedNothing";
+  }
+  return credit ? "payments.view.recordedCredit" : "payments.view.recorded";
+}
 // listParts is numbers as a sentence lists them, "INV-2026-0401 and INV-2026-0402", each number marked so that it is
 // kept whole where the line breaks.
 function listParts(numbers: string[]): { value: string; number: boolean }[] {
@@ -465,7 +479,13 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
               <div class="bc-row-line">
                 <span class="text-body-secondary">{{ t("payments.view.towardInvoices") }}</span><span
                   class="text-end bc-money"
-                  >{{ amount(p.amount) }}</span
+                  >{{ amount(towardInvoices) }}</span
+                >
+              </div>
+              <div v-if="keptAsCredit > 0 && !returned" class="bc-row-line">
+                <span class="text-body-secondary">{{ t("payments.view.credit") }}</span><span
+                  class="text-end bc-money"
+                  >{{ amount(keptAsCredit) }}</span
                 >
               </div>
               <div v-if="p.fee > 0" class="bc-row-line">
@@ -522,6 +542,18 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
                   </td>
                   <td class="d-none d-md-table-cell">{{ x.title }}</td>
                   <td class="bc-money">{{ amount(x.amount) }}</td>
+                </tr>
+                <tr v-if="!returned && p.credit > 0">
+                  <td>
+                    <span class="fw-semibold text-nowrap">{{ t("payments.view.credit") }}</span>
+                    <span class="bc-cell-sub d-md-none">{{
+                      clearing ? t("payments.view.creditOnceCleared") : t("payments.view.creditKept")
+                    }}</span>
+                  </td>
+                  <td class="d-none d-md-table-cell">
+                    {{ clearing ? t("payments.view.creditOnceCleared") : t("payments.view.creditKept") }}
+                  </td>
+                  <td class="bc-money">{{ amount(p.credit) }}</td>
                 </tr>
               </tbody>
             </table>
@@ -759,11 +791,12 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
                   ><span class="when">{{ startSentence(dayAndTime(item.at)) }}</span>
                 </li>
                 <li v-else class="ok">
-                  <I18nT keypath="payments.view.recorded" scope="global">
+                  <I18nT :keypath="recordedKeypath(item.entry)" scope="global">
                     <template #who
                       ><b>{{ item.entry.actor_name }}</b></template
                     >
                     <template #how>{{ label }}</template>
+                    <template #credit>{{ amount(Number(item.entry.details.credit ?? 0)) }}</template>
                     <template #invoices
                       ><template v-for="(part, j) in invoicesOf(item.entry)" :key="j"
                         ><span v-if="part.number" class="text-nowrap">{{ part.value }}</span

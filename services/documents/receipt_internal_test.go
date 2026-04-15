@@ -92,6 +92,43 @@ func TestReceipt(t *testing.T) {
 	}
 }
 
+// A payment that came to more than its invoices took says what of it was
+// kept as account credit, among the totals and in a note of its own, and one
+// that went to no invoice at all has no table of invoices, nor a line of what
+// went to them, and says all of it was.
+func TestReceiptsOfAccountCredit(t *testing.T) {
+	r := receipt()
+	r.Payment.Amount = 300000
+	got := saidOn(receiptPages(t, r, stamped))
+	for _, want := range [][]string{
+		{"Paid to invoices", "$2,925.00", "Kept as account credit", "$75.00", "Fee", "None", "Total paid", "$3,000.00"},
+		// The note's two lines, as the column it is in breaks it.
+		{"Payment", "Paid by check on December 6, 2026.", "Account credit",
+			"$75.00 of this payment is kept as credit on your", "account, and comes off your next invoice on its own.",
+			"Questions"},
+	} {
+		if !follows(got, want...) {
+			t.Errorf("the receipt does not say %q in\n%q", want, got)
+		}
+	}
+
+	r.Payment.Amount, r.Lines = 50000, nil
+	got = saidOn(receiptPages(t, r, stamped))
+	for _, want := range [][]string{
+		{"Paid with", "Check 10482", "Received Dec 6, 2026", "Kept as account credit", "$500.00", "Fee", "None",
+			"Total paid", "$500.00"},
+		{"Account credit", "All of this payment is kept as credit on your account,",
+			"and comes off your next invoice on its own."},
+	} {
+		if !follows(got, want...) {
+			t.Errorf("the receipt of no invoice does not say %q in\n%q", want, got)
+		}
+	}
+	if slices.Contains(got, "Paid to invoices") || slices.Contains(got, "Invoice total") {
+		t.Errorf("the receipt of no invoice has a table of them: %q", got)
+	}
+}
+
 // Each way a payment comes by hand says itself, and what staff wrote with it
 // when its name does not say that already.
 func TestReceiptsOfEachWay(t *testing.T) {

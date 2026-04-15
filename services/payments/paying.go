@@ -399,7 +399,9 @@ func declined(try models.PaymentTry) error {
 // Each invoice is paid what the try was for of it, up to what can still be
 // paid of it now (lockedFor): one paid some other way since the customer
 // chose it, or voided, takes less or nothing, and what no invoice takes
-// stays on the payment, unapplied, and is logged (made, detailsOf).
+// stays on the payment as the customer's account credit, and is logged
+// (made, detailsOf). The receipt says so, and goes even when no invoice took
+// any of it.
 func (s *Service) collect(ctx context.Context, tx *gorm.DB, by audit.Actor, try *models.PaymentTry,
 	res provider.Result,
 ) (*Found, error) {
@@ -418,10 +420,8 @@ func (s *Service) collect(ctx context.Context, tx *gorm.DB, by audit.Actor, try 
 	}); err != nil {
 		return nil, err
 	}
-	if len(m.invs) > 0 {
-		if err := s.mailReceipt(ctx, tx, m.p, m.c, m.invs, m.shares); err != nil {
-			return nil, err
-		}
+	if err := s.mailReceipt(ctx, tx, m.p, m.c, m.invs, m.shares); err != nil {
+		return nil, err
 	}
 	try.Status, try.PaymentID = models.TrySucceeded, &m.p.ID
 	if err := keep(ctx, tx, *try); err != nil {

@@ -26,6 +26,7 @@ import (
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/payments/devpay"
 	"github.com/billcycle/billcycle/services/payments/provider"
@@ -899,9 +900,9 @@ func TestABankPaymentThatCameBackWithoutAWord(t *testing.T) {
 }
 
 // A bank payment that brought no invoice anything, as every one it was for
-// was paid some other way before it started, clears, or comes back, with no
-// invoice to pay or owe again, and so with nothing to email: all of it is
-// unapplied, for staff to give back.
+// was paid some other way before it started, clears with all of it kept as
+// the customer's account credit, which its receipt says, or comes back, with
+// no invoice to owe again, and so with nothing to email.
 func TestABankPaymentThatBroughtNothing(t *testing.T) {
 	for _, kind := range []string{devpay.SimulateClear, devpay.SimulateReturn} {
 		t.Run(kind, func(t *testing.T) {
@@ -932,8 +933,13 @@ func TestABankPaymentThatBroughtNothing(t *testing.T) {
 			if details := detailsOf(t, w.trailOf(t, action)[0]); len(details["invoices"].([]any)) != 0 {
 				t.Errorf("the trail says %v", details)
 			}
-			if got := len(w.outbox(t)); got != mailed {
-				t.Errorf("%d emails went", got-mailed)
+			went := w.outbox(t)[mailed:]
+			switch {
+			case kind == devpay.SimulateReturn && len(went) != 0:
+				t.Errorf("%d emails went", len(went))
+			case kind == devpay.SimulateClear && (len(went) != 1 || went[0].Template != mail.TemplateReceipt ||
+				went[0].Params["credit"] != "$2,337.30" || went[0].Params["invoice"] != nil):
+				t.Errorf("the emails that went: %+v", went)
 			}
 		})
 	}

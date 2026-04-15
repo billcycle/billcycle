@@ -151,9 +151,10 @@ func noLink() error {
 // invoices go to, each with a link of its own that opens it, and carrying
 // its PDF when Settings › Invoices & quotes says documents' emails do; each
 // is queued once for its link. invs are the invoices p paid, as they stood
-// before it, and shares how much went to each. A bank payment's says it
-// cleared, and on which day, beside the day it started, as the drawing's
-// does.
+// before it, and shares how much went to each; what of p went to none is
+// kept as the customer's account credit, which the email says. A bank
+// payment's says it cleared, and on which day, beside the day it started, as
+// the drawing's does.
 func (s *Service) mailReceipt(ctx context.Context, tx *gorm.DB, p models.Payment, c models.Customer,
 	invs []models.Invoice, shares []Apply,
 ) error {
@@ -161,9 +162,12 @@ func (s *Service) mailReceipt(ctx context.Context, tx *gorm.DB, p models.Payment
 	for i, inv := range invs {
 		left += inv.Balance() - shares[i].Amount
 	}
-	numbers, invoice, err := naming(ctx, tx, invs)
-	if err != nil {
-		return err
+	numbers, invoice := []string{}, ""
+	if len(invs) > 0 {
+		var err error
+		if numbers, invoice, err = naming(ctx, tx, invs); err != nil {
+			return err
+		}
 	}
 	v := s.settings.Current()
 	for _, address := range c.SendTo {
@@ -176,8 +180,13 @@ func (s *Service) mailReceipt(ctx context.Context, tx *gorm.DB, p models.Payment
 			"customer": c.Name, "first": utils.FirstName(c.Contact), "receipt": p.Receipt(),
 			"amount": utils.Money(p.Gross(), p.Currency), "paid": utils.WriteDay(v.General.DateFormat, p.ReceivedOn),
 			"method": s.receipts.Documents.Method(c.Language, p), "numbers": numbers,
-			"several": len(numbers) > 1, "invoice": invoice, "left": utils.Money(left, p.Currency),
-			"link": s.receipts.Links.URL(l),
+			"several": len(numbers) > 1, "link": s.receipts.Links.URL(l),
+		}
+		if len(invs) > 0 {
+			params["invoice"], params["left"] = invoice, utils.Money(left, p.Currency)
+		}
+		if credit := p.Amount - sumOf(shares); credit > 0 {
+			params["credit"] = utils.Money(credit, p.Currency)
 		}
 		if p.Method == models.MethodBankAccount && p.ClearedOn != "" {
 			params["cleared"] = utils.MonthDay(p.ClearedOn)

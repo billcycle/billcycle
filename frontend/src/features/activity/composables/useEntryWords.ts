@@ -397,6 +397,13 @@ export function useEntryWords() {
         if (paid.length > 0) {
           parts.push(t("activity.detail.towards", { invoices: and(paid) }));
         }
+        // What the invoices did not take, kept as account credit: staff say so as they record a payment, and one paid
+        // online, or a bank payment that cleared, keeps what an invoice paid meanwhile could no longer take.
+        const kept = e.action === "payments.recorded" ? d.credit : d.unapplied;
+        const credited = ["payments.recorded", "payments.paid_online", "payments.cleared"].includes(e.action);
+        if (credited && whole(kept) && Number(kept) > 0 && /^[A-Z]{3}$/.test(text(d.currency))) {
+          parts.push(t("activity.detail.keptAsCredit", { amount: money(kept, text(d.currency), locale.value) }));
+        }
         if (e.action === "payments.returned" && text(d.reason)) {
           parts.push(t("activity.detail.why", { why: text(d.reason) }));
         }

@@ -132,6 +132,7 @@ describe("a payment", () => {
       ["Receipt", "RCT-2026-0414"],
     ]);
     expect(card("Details").get("dd a").attributes("href")).toBe("/customers/kestrel-law");
+    expect(wrapper!.text()).not.toContain("Account credit");
     // Its receipt, which shares its number, opens as a PDF from the head and from the details.
     const receipt = "/api/v1/admin/payments/PAY-2026-0414/receipt";
     const head = wrapper!.get(".bc-acts a.btn");
@@ -305,7 +306,7 @@ describe("a payment", () => {
     });
     expect(trail()).toEqual([
       "Sam Ortiz recorded Check 3134 for INV-2026-0401 | Today, 9:12 AM",
-      "Sam Ortiz recorded Check 3134 for | Today, 9:00 AM",
+      "Sam Ortiz recorded Check 3134 | Today, 9:00 AM",
     ]);
   });
 
@@ -349,6 +350,90 @@ describe("a payment", () => {
 function clipboard(writeText: () => Promise<void>): void {
   Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
 }
+
+describe("a payment that came to more than its invoices took", () => {
+  const rowsOf = (title: string) =>
+    card(title)
+      .findAll("tbody tr")
+      .map((tr) => tr.findAll("td").map((td) => td.text()));
+
+  it("says what was kept as account credit among the money, under what it paid and in its trail", async () => {
+    useBusinessStore().facts = { name: "Fjord Works", email: "", phone: "", version: "" };
+    const entry = recordedEntry();
+    entry.details = { ...entry.details, amount: 123125, credit: 7500 };
+    await open(undefined, {
+      [`GET ${PAYMENT}`]: payment({ amount: 123125, credit: 7500, refundable: 123125, trail: [entry] }),
+    });
+    expect(trail()).toEqual([
+      "Sam Ortiz recorded Check 3134 for INV-2026-0401 and INV-2026-0402, and kept $75.00 as account credit | Today, 9:12 AM",
+    ]);
+    expect(lines()).toEqual([
+      "Toward invoices$1,156.25",
+      "Account credit$75.00",
+      "FeesNone",
+      "Fjord Works keeps$1,231.25",
+    ]);
+    // On a phone, where For is hidden, what becomes of it is said under its name.
+    expect(rowsOf("What it paid")).toEqual([
+      ["INV-2026-0401", "Contract review, October", "$620.00"],
+      ["INV-2026-0402", "Contract review, November", "$536.25"],
+      ["Account creditComes off their next invoice", "Comes off their next invoice", "$75.00"],
+    ]);
+  });
+
+  it("says what is left of the credit under what it paid once some has gone back, the money as it came in", async () => {
+    await open(undefined, {
+      [`GET ${PAYMENT}`]: payment({
+        status: "part_refunded",
+        amount: 123125,
+        credit: 2500,
+        refundable: 118125,
+        refunds: [{ ...gaveBack(5000, 7), invoices: [] }],
+      }),
+    });
+    expect(lines()).toEqual([
+      "Toward invoices$1,156.25",
+      "Account credit$75.00",
+      "FeesNone",
+      "Refunded, Dec 7-$50.00",
+      "Kept$1,181.25",
+    ]);
+    expect(rowsOf("What it paid").at(-1)).toEqual([
+      "Account creditComes off their next invoice",
+      "Comes off their next invoice",
+      "$25.00",
+    ]);
+  });
+
+  it("is all account credit when it went to no invoice", async () => {
+    const entry = recordedEntry({}, []);
+    entry.details = { ...entry.details, amount: 50000, credit: 50000 };
+    await open(undefined, {
+      [`GET ${PAYMENT}`]: payment({ amount: 50000, credit: 50000, refundable: 50000, paid: [], trail: [entry] }),
+    });
+    expect(lines()).toEqual(["Toward invoices$0.00", "Account credit$500.00", "FeesNone", "Kept$500.00"]);
+    expect(rowsOf("What it paid")).toEqual([
+      ["Account creditComes off their next invoice", "Comes off their next invoice", "$500.00"],
+    ]);
+    expect(trail()).toEqual(["Sam Ortiz recorded Check 3134, kept as account credit | Today, 9:12 AM"]);
+  });
+
+  it("keeps it for the next invoice once a bank payment clears, and keeps none of one the bank returned", async () => {
+    await open("/payments/PAY-2026-0412", {
+      "GET /admin/payments/PAY-2026-0412": clearingBank({ amount: 70000, credit: 5000 }),
+    });
+    expect(rowsOf("What it paid").at(-1)).toEqual([
+      "Account creditKept for their next invoice once it clears",
+      "Kept for their next invoice once it clears",
+      "$50.00",
+    ]);
+    wrapper!.unmount();
+    await open("/payments/PAY-2026-0412", {
+      "GET /admin/payments/PAY-2026-0412": clearingBank({ amount: 70000, credit: 5000, status: "failed" }),
+    });
+    expect(wrapper!.text()).not.toContain("Account credit");
+  });
+});
 
 describe("a payment paid online", () => {
   const ONLINE = "/admin/payments/PAY-2026-0398";

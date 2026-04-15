@@ -209,6 +209,8 @@ export interface Payment extends Listed {
   fee_fixed: number;
   created_at: string;
   paid: Paid[];
+  // What of it went to no invoice, kept as the customer's account credit once it is in hand.
+  credit: number;
   refunds: Refund[];
   refundable: number;
   refundable_fee: number;
@@ -262,8 +264,8 @@ export interface Apply {
 
 // Recording is a payment as it is recorded (paymentRequest): the slug of the customer it came from, how much in minor
 // units of their currency, the day it came in ("" is today), how it came, what staff write with it, and what it pays;
-// and whether its receipt is emailed to every address the customer's invoices go to. The shares come to the amount:
-// what would be left over has nowhere to go.
+// what is done with what of it goes to no invoice, "credit" keeping it as the customer's account credit, which must be
+// said when anything does; and whether its receipt is emailed to every address the customer's invoices go to.
 export interface Recording {
   customer: string;
   amount: number;
@@ -271,6 +273,7 @@ export interface Recording {
   method: Method;
   reference: string;
   invoices: Apply[];
+  left_over: "" | "credit";
   email_receipt: boolean;
 }
 

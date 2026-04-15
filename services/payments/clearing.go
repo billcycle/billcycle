@@ -282,7 +282,8 @@ func heldBy(ctx context.Context, tx *gorm.DB, p models.Payment) ([]held, error) 
 // still owes: it owes all of that, as nothing else can pay what is clearing,
 // but were it ever to owe less, the rest stays on the payment as the
 // customer's account credit, and is logged, as money that came for an
-// invoice paid meanwhile does.
+// invoice paid meanwhile does. The receipt says so, and goes even when no
+// invoice took any of it.
 func (s *Service) clear(ctx context.Context, tx *gorm.DB, try *models.PaymentTry, p models.Payment) error {
 	var c models.Customer
 	if err := tx.WithContext(ctx).Take(&c, p.CustomerID).Error; err != nil {
@@ -342,10 +343,8 @@ func (s *Service) clear(ctx context.Context, tx *gorm.DB, try *models.PaymentTry
 	}); err != nil {
 		return err
 	}
-	if len(invs) > 0 {
-		if err := s.mailReceipt(ctx, tx, p, c, invs, shares); err != nil {
-			return err
-		}
+	if err := s.mailReceipt(ctx, tx, p, c, invs, shares); err != nil {
+		return err
 	}
 	try.Status, try.UpdatedAt = models.TrySucceeded, now
 	return keep(ctx, tx, *try)

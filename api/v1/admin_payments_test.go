@@ -67,6 +67,7 @@ type paymentsBody struct {
 // paymentBody is a payment as its page is sent it.
 type paymentBody struct {
 	listedPaymentBody
+	Credit    int64  `json:"credit"`
 	ClearedOn string `json:"cleared_on"`
 	Contact   string `json:"contact"`
 	CreatedAt string `json:"created_at"`
@@ -400,6 +401,9 @@ func TestPaymentsRefuseWhatTheyCannotDo(t *testing.T) {
 			"invoices"},
 		{"a payment that goes nowhere", request{method: http.MethodPost, path: "/api/v1/admin/payments",
 			body: checkBody(100)}, http.StatusUnprocessableEntity, "validation_failed", "invoices"},
+		{"a payment that leaves some over, unsaid", request{method: http.MethodPost, path: "/api/v1/admin/payments",
+			body: checkBody(sent.Total+100, sent.Number, sent.Total)}, http.StatusUnprocessableEntity, "validation_failed",
+			"left_over"},
 		{"a payment nobody has", request{method: http.MethodGet, path: "/api/v1/admin/payments/PAY-1999-0042"},
 			http.StatusNotFound, "not_found", ""},
 		{"the receipt of a payment nobody has", request{method: http.MethodGet,
@@ -442,6 +446,33 @@ func TestPaymentsRefuseWhatTheyCannotDo(t *testing.T) {
 	expect(t, rec, http.StatusConflict, "conflict")
 	if !strings.Contains(rec.Body.String(), "refund the payment first") {
 		t.Fatalf("void refused with %s", rec.Body)
+	}
+}
+
+// A check that comes to more than the invoice it pays keeps the rest as the
+// customer's account credit, and one for no invoice keeps all of it, when the
+// request says to; the payment's page says how much.
+func TestKeepingAccountCreditThroughTheAPI(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	sent := sentDraft(t, a, sam)
+
+	body := checkBody(sent.Total+7500, sent.Number, sent.Total)
+	body["left_over"] = "credit"
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/payments", cookie: sam, body: body})
+	expect(t, rec, http.StatusCreated, "")
+	if made := decode[paymentBody](t, rec); made.Credit != 7500 || len(made.Paid) != 1 ||
+		made.Trail[0].Details["credit"] != float64(7500) {
+		t.Fatalf("recorded: %s", rec.Body)
+	}
+
+	all := checkBody(5000)
+	all["left_over"] = "credit"
+	rec = a.do(request{method: http.MethodPost, path: "/api/v1/admin/payments", cookie: sam, body: all})
+	expect(t, rec, http.StatusCreated, "")
+	if made := decode[paymentBody](t, rec); made.Credit != 5000 || made.Amount != 5000 || len(made.Paid) != 0 ||
+		made.Currency != "USD" {
+		t.Fatalf("recorded for no invoice: %s", rec.Body)
 	}
 }
 

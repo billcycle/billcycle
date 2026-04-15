@@ -52,6 +52,9 @@ type paymentRequest struct {
 	// Invoices are what it pays: each open invoice by its number, and how
 	// much goes to it.
 	Invoices []applyRequest `json:"invoices"`
+	// LeftOver is what is done with what of the amount goes to no invoice:
+	// "credit" keeps it as the customer's account credit.
+	LeftOver string `json:"left_over"`
 	// EmailReceipt emails its receipt to every address the customer's
 	// invoices go to, as it is recorded.
 	EmailReceipt bool `json:"email_receipt"`
@@ -66,7 +69,7 @@ type applyRequest struct {
 func (r paymentRequest) input() paysvc.Input {
 	in := paysvc.Input{
 		Customer: r.Customer, Amount: r.Amount, ReceivedOn: r.ReceivedOn, Method: r.Method, Reference: r.Reference,
-		Invoices: make([]paysvc.Apply, 0, len(r.Invoices)), EmailReceipt: r.EmailReceipt,
+		Invoices: make([]paysvc.Apply, 0, len(r.Invoices)), LeftOver: r.LeftOver, EmailReceipt: r.EmailReceipt,
 	}
 	for _, a := range r.Invoices {
 		in.Invoices = append(in.Invoices, paysvc.Apply{Number: a.Number, Amount: a.Amount})
@@ -264,21 +267,24 @@ type sumResponse struct {
 // it, the first first, which its trail says apart from its receipt's.
 type paymentResponse struct {
 	listedResponse
-	ProviderPayment string                  `json:"provider_payment"`
-	FeePercent      float64                 `json:"fee_percent"`
-	FeeFixed        int64                   `json:"fee_fixed"`
-	CreatedAt       time.Time               `json:"created_at"`
-	Paid            []paidResponse          `json:"paid"`
-	Refunds         []refundResponse        `json:"refunds"`
-	Refundable      int64                   `json:"refundable"`
-	RefundableFee   int64                   `json:"refundable_fee"`
-	Trail           []trailResponse         `json:"trail"`
-	ReceiptEmails   []receiptEmailResponse  `json:"receipt_emails"`
-	Events          []providerEventResponse `json:"events"`
-	DashboardURL    string                  `json:"dashboard_url"`
-	ClearedOn       string                  `json:"cleared_on"`
-	Contact         string                  `json:"contact"`
-	BankEmails      []bankEmailResponse     `json:"bank_emails"`
+	ProviderPayment string         `json:"provider_payment"`
+	FeePercent      float64        `json:"fee_percent"`
+	FeeFixed        int64          `json:"fee_fixed"`
+	CreatedAt       time.Time      `json:"created_at"`
+	Paid            []paidResponse `json:"paid"`
+	// Credit is what of the payment went to no invoice, and is kept as the
+	// customer's account credit, once the payment is in hand.
+	Credit        int64                   `json:"credit"`
+	Refunds       []refundResponse        `json:"refunds"`
+	Refundable    int64                   `json:"refundable"`
+	RefundableFee int64                   `json:"refundable_fee"`
+	Trail         []trailResponse         `json:"trail"`
+	ReceiptEmails []receiptEmailResponse  `json:"receipt_emails"`
+	Events        []providerEventResponse `json:"events"`
+	DashboardURL  string                  `json:"dashboard_url"`
+	ClearedOn     string                  `json:"cleared_on"`
+	Contact       string                  `json:"contact"`
+	BankEmails    []bankEmailResponse     `json:"bank_emails"`
 }
 
 // bankEmailResponse is one email that told the customer of a bank payment,
@@ -362,7 +368,7 @@ func newPaymentResponse(f *paysvc.Found) paymentResponse {
 		ReceiptEmails: make([]receiptEmailResponse, 0, len(f.Emails)),
 		Events:        make([]providerEventResponse, 0, len(f.Events)),
 		DashboardURL:  f.DashboardURL, ClearedOn: f.Payment.ClearedOn, Contact: f.Customer.Contact,
-		BankEmails: make([]bankEmailResponse, 0, len(f.Told)),
+		BankEmails: make([]bankEmailResponse, 0, len(f.Told)), Credit: f.Payment.Unapplied,
 	}
 	for _, e := range f.Events {
 		out.Events = append(out.Events, providerEventResponse{
