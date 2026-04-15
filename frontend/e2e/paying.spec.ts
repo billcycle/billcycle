@@ -12,9 +12,10 @@ import { ADDRESS, ADMIN } from "./server";
 // the card fee kept, then the rest with the fee, after which the invoice is due again. A payment from a bank account
 // is on its way until the bank answers, which the development server says when asked: cleared, the receipt comes and
 // the invoice is paid; returned, the invoice is due again, and the customer is told. A card or bank account saved in
-// Payment methods pays on Pay with nothing typed; a card is replaced through the bank's window, and removed. One
-// server serves every test in both browsers (e2e/global-setup.ts), so each test's customer has an address no other test
-// uses; every test sets the same 3% card fee, which no other spec reads.
+// Payment methods pays on Pay with nothing typed; a card is replaced through the bank's window, and removed. Staff
+// charge a saved card for an invoice from its page, with the customer's agreement, and remove one from the customer's
+// page. One server serves every test in both browsers (e2e/global-setup.ts), so each test's customer has an address no
+// other test uses; every test sets the same 3% card fee, which no other spec reads.
 
 // mine is an address no other test uses, in either browser, on a retry included, and a name to go with it.
 function mine(who: string): { email: string; name: string } {
@@ -497,4 +498,84 @@ test("a customer saves a bank account in Payment methods, and pays from it on Pa
   await expect(page.getByText(/^From TEST BANK ••6789 · /)).toBeVisible();
   await bankAnswers(number, "clear");
   await emailTitled(harbor.email, "Receipt for your payment");
+});
+
+test("staff charge a saved card for an invoice with the customer's agreement, after the bank declines another, and remove that one", async ({
+  page,
+}) => {
+  const harbor = mine("charged");
+  const invoice = await owing(harbor, "Managed IT, February", 95_000);
+  await signIn(page, harbor.email);
+
+  // The customer saves two cards in Payment methods: one that pays, then one whose bank has nothing in it to pay with.
+  await page.goto("/payment-methods");
+  for (const [number, name] of [
+    ["4242 4242 4242 4242", "Visa ••4242"],
+    ["4000 0000 0000 9995", "Visa ••9995"],
+  ] as const) {
+    await page.getByRole("button", { name: "Add a card" }).click();
+    const adding = page.getByRole("dialog", { name: "Add a card" });
+    await expect(adding).toBeVisible();
+    await card(page, number);
+    await adding.getByRole("button", { name: "Save card" }).click();
+    await expect(adding).toBeHidden();
+    await expect(page.getByText(`${name} is saved.`)).toBeVisible();
+  }
+  await expect(page.locator(".bc-method")).toHaveCount(2);
+
+  // Staff sign in on the invoice's page, which offers to charge a saved card beside Record a payment.
+  await page.goto(`/admin/invoices/${invoice}`);
+  await page.getByLabel("Username").fill(ADMIN.username);
+  await page.getByLabel("Password", { exact: true }).fill(ADMIN.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText(invoice);
+  await page.getByRole("button", { name: "Charge a saved card", exact: true }).click();
+
+  // The window says why the cards may be charged, offers both, the newest chosen, with what is charged now, the card
+  // fee on top, and waits for the tick that the customer agreed.
+  const charging = page.getByRole("dialog", { name: "Charge a saved card" });
+  await expect(charging).toBeVisible();
+  await expect(charging).toContainText("One is charged for this invoice only with their agreement.");
+  await expect(charging.getByLabel("Visa ••9995 · expires 12/30")).toBeChecked();
+  await expect(charging.getByLabel("Visa ••4242 · expires 12/30")).not.toBeChecked();
+  await expect(charging).toContainText("Card processing fee, 3%$28.50");
+  const charge = charging.getByRole("button", { name: "Charge $978.50" });
+  await expect(charge).toBeDisabled();
+  await charging.getByLabel("Dana Whitlock agreed to this charge, by phone or in writing").check();
+
+  // The one chosen is declined for want of money, which is said plainly, and nothing is charged.
+  await charge.click();
+  const said = charging.getByRole("alert");
+  await expect(said).toHaveText(
+    "The card was declined. The bank said there isn't enough money in it, and nothing was charged.",
+  );
+
+  // The other chosen, what the bank said goes, and it is charged: the window closes, says so, and the invoice is paid,
+  // charged by whoever charged it.
+  await charging.getByLabel("Visa ••4242 · expires 12/30").check();
+  await expect(said).toHaveCount(0);
+  await charge.click();
+  await expect(charging).toBeHidden();
+  await expect(page.getByText(/^PAY-\d{4}-\d{4} charged: \$978\.50 to Visa ••4242\.$/)).toBeVisible();
+  await expect(page.locator(".bc-head")).toContainText("Paid");
+  await expect(page.locator(".alert-success")).toContainText(
+    new RegExp(`Charged by ${ADMIN.name} on .+: \\$950\\.00 and a \\$28\\.50 card fee, to Visa ••4242\\.`),
+  );
+  await emailTitled(harbor.email, "Receipt for your payment");
+
+  // The customer's page lists both under Payment methods, who saved each and who keeps it; the one declined is
+  // removed, there and in the portal.
+  await page.goto(`/admin/customers/${customers.get(harbor.email)}/payment-methods`);
+  const methods = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Payment methods" }) });
+  await expect(methods.locator(".list-group-item")).toHaveCount(2);
+  await expect(methods.locator(".list-group-item").first()).toContainText(
+    "Visa ••9995Expires 12/30 · saved by Dana Whitlock in the portal · kept by the stand-in",
+  );
+  await methods.getByRole("button", { name: "Remove Visa ••9995" }).click();
+  await expect(page.getByText("Visa ••9995 is removed.")).toBeVisible();
+  await expect(methods.locator(".list-group-item")).toHaveCount(1);
+  await expect(methods).toContainText("Visa ••4242");
+  await page.goto("/payment-methods");
+  await expect(page.locator(".bc-method")).toHaveCount(1);
+  await expect(page.locator(".bc-method")).toContainText("Visa ••4242");
 });
