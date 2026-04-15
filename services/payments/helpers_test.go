@@ -99,6 +99,9 @@ func newWorld(t *testing.T) *world {
 	if err := migrations.Run(gdb); err != nil {
 		t.Fatal(err)
 	}
+	// Whatever a test did, what of each payment went to no invoice is still
+	// what its shares and its refunds leave of it.
+	t.Cleanup(func() { unappliedAddsUp(t, gdb) })
 	docs, err := documents.New()
 	if err != nil {
 		t.Fatal(err)
@@ -118,6 +121,56 @@ func newWorld(t *testing.T) *world {
 	w.receipts = payments.Receipts{Documents: w.paper, Links: w.links, Outbox: mail.NewOutbox(keys, renderer, clock)}
 	w.svc = payments.New(gdb, w.rules, w.counts, w.receipts, payments.Options{Now: clock}, testsupport.Logger())
 	return w
+}
+
+// unappliedAddsUp fails t for each payment whose Unapplied is not what of
+// it went to no invoice: its amount, less what it paid each invoice, less
+// what its refunds took off no invoice. It sums in Go, as the engines give
+// sums in types of their own.
+func unappliedAddsUp(t *testing.T, gdb *gorm.DB) {
+	t.Helper()
+	var ps []models.Payment
+	var shares []models.PaymentAllocation
+	var refunds []models.Refund
+	var cameOff []struct {
+		PaymentID uint64
+		Amount    int64
+	}
+	if err := gdb.Find(&ps).Error; err != nil {
+		t.Error(err)
+		return
+	}
+	if err := gdb.Find(&shares).Error; err != nil {
+		t.Error(err)
+		return
+	}
+	if err := gdb.Find(&refunds).Error; err != nil {
+		t.Error(err)
+		return
+	}
+	if err := gdb.Model(&models.RefundAllocation{}).Select("refunds.payment_id, refund_allocations.amount").
+		Joins("JOIN refunds ON refunds.id = refund_allocations.refund_id").Scan(&cameOff).Error; err != nil {
+		t.Error(err)
+		return
+	}
+	left := map[uint64]int64{}
+	for _, p := range ps {
+		left[p.ID] = p.Amount
+	}
+	for _, a := range shares {
+		left[a.PaymentID] -= a.Amount
+	}
+	for _, r := range refunds {
+		left[r.PaymentID] -= r.Amount - r.Fee
+	}
+	for _, x := range cameOff {
+		left[x.PaymentID] += x.Amount
+	}
+	for _, p := range ps {
+		if p.Unapplied != left[p.ID] {
+			t.Errorf("%s keeps %d unapplied, but its shares and refunds leave %d", p.Number, p.Unapplied, left[p.ID])
+		}
+	}
 }
 
 // mailed is an email in the outbox as a test reads it, with what its template

@@ -457,7 +457,7 @@ func TestARefundOrADisputeOfAPaymentStillClearing(t *testing.T) {
 				Number: "PAY-2026-0050", CustomerID: harbor.ID, Status: models.PaymentPending,
 				Method: models.MethodBankAccount, Amount: 99900, Currency: "USD", ReceivedOn: "2026-12-07",
 				Provider: devpay.Name, ProviderPayment: "pi_dev_clearing", BankName: "STRIPE TEST BANK", Last4: "6789",
-				CreatedAt: now, UpdatedAt: now,
+				Unapplied: 99900, CreatedAt: now, UpdatedAt: now,
 			}
 			if err := w.db.Create(&clearing).Error; err != nil {
 				t.Fatal(err)
@@ -510,12 +510,16 @@ func TestARefundOfMoreThanIsLeft(t *testing.T) {
 	w := newWorld(t)
 	prov := stand()
 	box := catching(prov)
-	svc, _, _, p := paidOnline(t, w, prov)
+	svc, _, sooner, p := paidOnline(t, w, prov)
 	byHand := models.Refund{
 		PaymentID: p.ID, Amount: 200000, Reason: models.RefundCustomerAsked, RefundedOn: "2026-12-08",
 		RefundedBy: "Sam Ortiz", CreatedAt: now,
 	}
 	if err := w.db.Create(&byHand).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := w.db.Create(&models.RefundAllocation{RefundID: byHand.ID, InvoiceID: sooner.ID, Amount: 200000}).
+		Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := prov.Provider.Simulate(t.Context(), devpay.Simulation{

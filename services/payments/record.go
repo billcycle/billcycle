@@ -206,6 +206,15 @@ func sharesOf(list []Apply) ([]Apply, error) {
 	return out, nil
 }
 
+// sumOf is what shares come to.
+func sumOf(shares []Apply) int64 {
+	var out int64
+	for _, a := range shares {
+		out += a.Amount
+	}
+	return out
+}
+
 // lockedOpen is the invoices the shares go to, in their order, each one of
 // customer c's open invoices, locked for the rest of tx: a payment recorded
 // at the same moment waits to see what this one leaves owed.

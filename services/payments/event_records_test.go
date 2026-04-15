@@ -48,7 +48,7 @@ func eventsKept(t *testing.T, w *world) models.Payment {
 	p := models.Payment{
 		Number: "PAY-2026-0001", CustomerID: harbor.ID, Status: models.PaymentSucceeded, Method: models.MethodCard,
 		Amount: 22000, Currency: "USD", ReceivedOn: "2026-12-08", Provider: devpay.Name, ProviderPayment: "pi_dev_e1",
-		CardBrand: "visa", Last4: "4242", CreatedAt: now, UpdatedAt: now,
+		CardBrand: "visa", Last4: "4242", Unapplied: 22000, CreatedAt: now, UpdatedAt: now,
 	}
 	if err := w.db.Create(&p).Error; err != nil {
 		t.Fatal(err)
@@ -355,7 +355,7 @@ func disputedWhileClearing(t *testing.T, w *world) (*payments.Service, models.Pa
 		Number: "PAY-2026-0050", CustomerID: harbor.ID, Status: models.PaymentPending,
 		Method: models.MethodBankAccount, Amount: 99900, Currency: "USD", ReceivedOn: "2026-12-07",
 		Provider: devpay.Name, ProviderPayment: "pi_dev_clearing", BankName: "STRIPE TEST BANK", Last4: "6789",
-		CreatedAt: now, UpdatedAt: now,
+		Unapplied: 99900, CreatedAt: now, UpdatedAt: now,
 	}
 	if err := w.db.Create(&clearing).Error; err != nil {
 		t.Fatal(err)

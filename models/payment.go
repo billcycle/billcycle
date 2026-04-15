@@ -123,6 +123,13 @@ type Payment struct {
 	// of the invoices it paid when a receipt says what was left to pay of
 	// them. Every other payment has none.
 	ClearedAt *time.Time `gorm:"column:cleared_at"`
+	// Unapplied is what of the payment went to no invoice, in minor units:
+	// what was received over what the invoices it was for owed, or what an
+	// invoice paid some other way meanwhile could no longer take. Once its
+	// money is in hand it is the customer's account credit, which comes off
+	// their next invoice; it falls as that credit is applied, and as refunds
+	// give it back.
+	Unapplied int64 `gorm:"column:unapplied;not null;default:0"`
 }
 
 // TableName is the payments table.

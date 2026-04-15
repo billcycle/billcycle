@@ -107,7 +107,8 @@ func (s *Service) Clearing(ctx context.Context) ([]Clearing, error) {
 //
 // Each invoice takes what the try was for of it, up to what can be paid of it
 // now, and what none takes stays on the payment, unapplied, and is logged, as
-// collect's does. A bank payment carries no fee.
+// collect's does; it is the customer's account credit once the payment
+// clears. A bank payment carries no fee.
 func (s *Service) begin(ctx context.Context, tx *gorm.DB, by audit.Actor, try *models.PaymentTry,
 	res provider.Result,
 ) (*Found, error) {
@@ -279,8 +280,9 @@ func heldBy(ctx context.Context, tx *gorm.DB, p models.Payment) ([]held, error) 
 //
 // What an invoice is paid is what was clearing towards it, up to what it
 // still owes: it owes all of that, as nothing else can pay what is clearing,
-// but were it ever to owe less, the rest stays on the payment, unapplied,
-// and is logged, as money that came for an invoice paid meanwhile does.
+// but were it ever to owe less, the rest stays on the payment as the
+// customer's account credit, and is logged, as money that came for an
+// invoice paid meanwhile does.
 func (s *Service) clear(ctx context.Context, tx *gorm.DB, try *models.PaymentTry, p models.Payment) error {
 	var c models.Customer
 	if err := tx.WithContext(ctx).Take(&c, p.CustomerID).Error; err != nil {
@@ -329,6 +331,10 @@ func (s *Service) clear(ctx context.Context, tx *gorm.DB, try *models.PaymentTry
 	}
 	if applied < p.Amount {
 		details["unapplied"] = p.Amount - applied
+		if err := tx.WithContext(ctx).Model(&models.Payment{}).Where("id = ?", p.ID).
+			Update("unapplied", p.Amount-applied).Error; err != nil {
+			return fmt.Errorf("keep what of %s went to no invoice: %w", p.Number, err)
+		}
 	}
 	if err := audit.Record(ctx, tx, now, audit.Event{
 		Actor:  audit.Actor{Kind: models.ActorSystem, Name: providerName(p.Provider)},

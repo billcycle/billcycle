@@ -205,7 +205,8 @@ func (s *Service) Refund(ctx context.Context, by audit.Actor, number string, in 
 // keepRefund records refund r of p through tx, as by gave it: the refund,
 // how much of it came off each of the parts, in order (takeOff), the payment
 // refunded, or part refunded while some of all that could go back before it,
-// left, is left still, and the trail's entry.
+// left, is left still, less what came off what no invoice took, and the
+// trail's entry.
 func (s *Service) keepRefund(ctx context.Context, tx *gorm.DB, by audit.Actor, p models.Payment, r models.Refund,
 	parts []part, left int64,
 ) error {
@@ -227,8 +228,10 @@ func (s *Service) keepRefund(ctx context.Context, tx *gorm.DB, by audit.Actor, p
 	case r.Amount == left:
 		status = models.PaymentRefunded
 	}
+	// What came off what no invoice took is no longer on the payment: it is
+	// account credit given back.
 	if err := tx.WithContext(ctx).Model(&models.Payment{}).Where("id = ?", p.ID).
-		Updates(map[string]any{"status": status, "updated_at": now}).Error; err != nil {
+		Updates(map[string]any{"status": status, "unapplied": p.Unapplied - unapplied, "updated_at": now}).Error; err != nil {
 		return fmt.Errorf("mark %s refunded: %w", p.Number, err)
 	}
 	var c models.Customer
