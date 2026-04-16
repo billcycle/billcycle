@@ -61,8 +61,9 @@ export const harborListed: Listed = {
   ...harbor,
   owed: [{ currency: "USD", total: 360750 }],
   overdue: [{ currency: "USD", total: 120000 }],
+  credit: 0,
 };
-export const juniperListed: Listed = { ...juniper, owed: [], overdue: [] };
+export const juniperListed: Listed = { ...juniper, owed: [], overdue: [], credit: 0 };
 
 // harborAccount is where harbor stands on December 8: two invoices open, the older late, and the year's balance.
 export const harborAccount: Account = {

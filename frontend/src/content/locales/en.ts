@@ -893,7 +893,7 @@ export const en = {
       "You are billed and pay in it, at prices {business} sets in it; nothing is converted. Choose before your first invoice; after that it stays.",
     currencyChooseNoName:
       "You are billed and pay in it, at prices set in it; nothing is converted. Choose before your first invoice; after that it stays.",
-    currencyFixed: "You have been billed in it since your first invoice, so it stays.",
+    currencyFixed: "Your invoices and payments are in it, so it stays.",
     currencyChosen: "You are billed in {currency} from now on.",
   },
   // The portal's Signing in: the link emailed, which always works; a password beside it, added, changed and taken away;
@@ -1287,8 +1287,9 @@ export const en = {
     newest: "Newest first",
     customer: "Customer",
     balance: "Balance",
-    // Under a customer's balance: "$250.00 overdue".
+    // Under a customer's balance: "$250.00 overdue", and in green, the account credit they have: "$75.00 credit".
     overdueLine: "{amount} overdue",
+    creditLine: "{amount} credit",
     // The Owing tab's foot: "9 customers owe", over the total.
     footOwe: "{n} customers owe | {n} customer owes | {n} customers owe",
     none: "No customers yet",
@@ -1308,6 +1309,7 @@ export const en = {
     invoices: "Invoices",
     payments: "Payments",
     paymentMethods: "Payment methods",
+    creditTab: "Credit",
     notes: "Notes",
     newInvoice: "New invoice",
     recordPayment: "Record a payment",
@@ -1343,6 +1345,19 @@ export const en = {
     paymentsYear: "No payments this year | {n} payment this year | {n} payments this year",
     noPayments: "No payments yet",
     noPaymentsMore: "Payments from {name} are listed here, with what each paid.",
+    // The Credit tab: the customer's account credit, each payment that holds some, with the day it came in and how
+    // much of it is left, and what they come to; or, while they have none, where credit comes from. Credit notes join
+    // what it comes from once they are built.
+    accountCredit: {
+      title: "Credit",
+      sub: "It comes off their next invoice on its own, or can be applied to an open one from its page.",
+      payment: "Payment",
+      received: "Received",
+      credit: "Credit",
+      total: "Account credit",
+      none: "No account credit",
+      noneMore: "{name} has no credit. Credit comes from an overpayment, and comes off the next invoice on its own.",
+    },
     // The Payment methods tab: what the customer saved in the portal, each by its name, a card with its expiry, who
     // saved it and the payment provider that keeps it: "Expires 08/28 · saved by Dana Whitlock in the portal · kept by
     // Stripe". Staff never add one; a role that may charge them may remove one.
@@ -1535,7 +1550,10 @@ export const en = {
     currencyOneNoName: "Everyone is billed in {currency}, as {settings} has it.",
     settingsGeneral: "Settings › General",
     currencyChoose:
-      "Their invoices are in it. The customer can choose another in the portal until their first invoice; nothing is converted.",
+      "Their invoices and payments are in it. The customer can choose another in the portal until their first invoice or payment; nothing is converted.",
+    // Once anything is billed or paid in it: "Fixed: Harbor & Pine Dental has invoices in it. Nothing is ever converted."
+    currencyFixedInvoices: "Fixed: {name} has invoices in it. Nothing is ever converted.",
+    currencyFixedPayments: "Fixed: {name} has payments in it. Nothing is ever converted.",
     languageHelp: "Their documents, emails and portal are written in it.",
     // The form's sales tax: what the address pays as it is typed, or exempt, with the certificate.
     taxFromAddress: "From the customer’s address",

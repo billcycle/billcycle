@@ -530,6 +530,16 @@ func TestApplyingAccountCreditThroughTheAPI(t *testing.T) {
 	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/payments", cookie: sam, body: all})
 	expect(t, rec, http.StatusCreated, "")
 	made := decode[paymentBody](t, rec)
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/customers", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if listed := decode[balancesBody](t, rec); len(listed.Items) != 1 || listed.Items[0].Credit != 5000 {
+		t.Errorf("the customers list: %s", rec.Body)
+	}
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/customers/kestrel-law", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[customerBody](t, rec); got.Fixed != "invoices" {
+		t.Errorf("the customer's currency is fixed by %q", got.Fixed)
+	}
 
 	credit := func(cookie *http.Cookie) creditBody {
 		t.Helper()

@@ -29,12 +29,14 @@ type owedBody struct {
 }
 
 // balancesBody is the customers list as the balances read it: each
-// customer's slug with what they owe, the tabs' counts and the totals.
+// customer's slug with what they owe and their account credit, the tabs'
+// counts and the totals.
 type balancesBody struct {
 	Items []struct {
 		Slug    string     `json:"slug"`
 		Owed    []owedBody `json:"owed"`
 		Overdue []owedBody `json:"overdue"`
+		Credit  int64      `json:"credit"`
 	} `json:"items"`
 	Total  int64 `json:"total"`
 	Counts struct {

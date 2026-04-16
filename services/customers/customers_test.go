@@ -15,6 +15,7 @@ package customers_test
 
 import (
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -23,6 +24,7 @@ import (
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/customers"
+	"github.com/billcycle/billcycle/testsupport"
 )
 
 // A new customer needs only a name and an email. The rest starts from the
@@ -495,6 +497,70 @@ func TestChangeKeepsACurrencyChosenBefore(t *testing.T) {
 	got, err := w.svc.Change(t.Context(), sam, c.Slug, in)
 	if err != nil || got.Currency != "CAD" {
 		t.Fatalf("Change = %+v, %v, want it in CAD still", got, err)
+	}
+}
+
+// Staff cannot change the currency a customer is billed in once anything
+// fixes it, as the customer cannot in the portal: an invoice sent them, void
+// or not, or a payment they made, whatever became of it. The form saved with
+// the same currency still saves what else changed; and a failure to find out
+// is an error that says what was being done, and changes nothing.
+func TestChangeKeepsACurrencyOnceFixed(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		fix  func(*world, *models.Customer)
+	}{
+		{"by an invoice", func(w *world, c *models.Customer) {
+			w.invoiced(t, c, models.InvoiceVoid, "2026-12-06", "USD", 0)
+		}},
+		{"by a payment", func(w *world, c *models.Customer) { w.held(t, c, models.PaymentFailed, "USD", 0) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWorld(t, choosing())
+			c := w.add(t, harbor())
+			tc.fix(w, c)
+			in := harbor()
+			in.Currency = "CAD"
+			_, err := w.svc.Change(t.Context(), sam, c.Slug, in)
+			if e, field := refusal(t, err); e.Code != apierr.CodeValidation || field != "currency" ||
+				e.Message != "Harbor & Pine Dental has invoices or payments in USD, so it stays: nothing is ever converted." {
+				t.Errorf("= %s %q under %q", e.Code, e.Message, field)
+			}
+			in.Currency, in.Phone = "USD", "207-555-0148"
+			if got, err := w.svc.Change(t.Context(), sam, c.Slug, in); err != nil || got.Currency != "USD" ||
+				got.Phone != "207-555-0148" {
+				t.Errorf("the same currency: %+v, %v", got, err)
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name  string
+		fault testsupport.Fault
+		says  string
+	}{
+		{"whether they were billed", testsupport.Fault{Op: testsupport.Query, Table: "invoices"}, "find whether the customer was billed"},
+		{"whether they have paid", testsupport.Fault{Op: testsupport.Query, Table: "payments"}, "find whether the customer has paid"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWorld(t, choosing())
+			c := w.add(t, harbor())
+			before := w.snapshot(t)
+			in := harbor()
+			in.Currency = "CAD"
+			// The fault holds for the subtest alone, so that what is there
+			// afterwards can be read.
+			t.Run("failing", func(t *testing.T) {
+				testsupport.Fail(t, w.db, tc.fault)
+				if _, err := w.svc.Change(t.Context(), sam, c.Slug, in); !errors.Is(err, testsupport.ErrInjected) ||
+					!strings.Contains(err.Error(), tc.says) {
+					t.Errorf("= %v, want the failure, saying %q", err, tc.says)
+				}
+			})
+			if after := w.snapshot(t); after != before {
+				t.Errorf("the failure changed what was there:\nbefore %s\nafter  %s", before, after)
+			}
+		})
 	}
 }
 

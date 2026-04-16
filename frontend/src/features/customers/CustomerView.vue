@@ -14,6 +14,7 @@ import { usePageTitle } from "@/composables/usePageTitle";
 import { getAccount, getActivity, getCustomer, restoreCustomer } from "@/features/customers/api";
 import CustomerActivity from "@/features/customers/components/CustomerActivity.vue";
 import CustomerBalance from "@/features/customers/components/CustomerBalance.vue";
+import CustomerCredit from "@/features/customers/components/CustomerCredit.vue";
 import CustomerDetails from "@/features/customers/components/CustomerDetails.vue";
 import CustomerInvoices from "@/features/customers/components/CustomerInvoices.vue";
 import CustomerMethods from "@/features/customers/components/CustomerMethods.vue";
@@ -24,7 +25,7 @@ import CustomerRecentPayments from "@/features/customers/components/CustomerRece
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
 import { useViewAsCustomer } from "@/features/customers/composables/useViewAsCustomer";
 import { getInvoices } from "@/features/invoices/api";
-import { getKept, getPayments } from "@/features/payments/api";
+import { getCredit, getKept, getPayments } from "@/features/payments/api";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
 import { monthAndYear, shortDay } from "@/utils/dates";
@@ -33,10 +34,11 @@ import { monthAndYear, shortDay } from "@/utils/dates";
 // they stand, their details and what happened lately; Invoices (/customers/{slug}/invoices), with how many they have,
 // every invoice written to them, under what they were billed this year and what is open; Payments
 // (/customers/{slug}/payments), with how many they have made, every payment from them, under what this year's brought
-// in; Payment methods (/customers/{slug}/payment-methods), with how many they have saved, the cards and bank accounts
-// they saved in the portal, which a role that may charge them may remove; Notes (/customers/{slug}/notes), what staff
-// wrote about them beside everything that happened. New invoice, in the head, starts one to them. A customer nobody
-// has is the not-found page, at the address asked for.
+// in; Credit (/customers/{slug}/credit), their account credit and the payments that hold it, read each time it is
+// opened, as an invoice's page may have spent some since; Payment methods (/customers/{slug}/payment-methods), with how
+// many they have saved, the cards and bank accounts they saved in the portal, which a role that may charge them may
+// remove; Notes (/customers/{slug}/notes), what staff wrote about them beside everything that happened. New invoice, in
+// the head, starts one to them. A customer nobody has is the not-found page, at the address asked for.
 //
 // The Overview is the drawing's: their balance, the invoices open and their latest payments down its wide column, and
 // the details and the activity down its narrow one. The open invoices and the payments are left out while there are
@@ -57,6 +59,7 @@ const slug = computed(() => String(route.params.slug ?? ""));
 const TABS: Record<string, string> = {
   "admin-customer-invoices": "invoices",
   "admin-customer-payments": "payments",
+  "admin-customer-credit": "credit",
   "admin-customer-methods": "methods",
   "admin-customer-notes": "notes",
 };
@@ -128,11 +131,16 @@ const latest = useLoad(() => getPayments({ customer: slug.value, when: "any-time
 watch(paymentsFrom, () => void payments.load());
 // The cards and bank accounts they saved, for the Payment methods tab and its count.
 const kept = useLoad(() => getKept(slug.value));
+// Their account credit, for the Credit tab, which has no count.
+const credit = useLoad(() => getCredit(slug.value));
 watch(
   [slug, tab],
   ([now, on], before) => {
     if (now && on === "invoices" && (before?.[0] !== now || year.data.value === null)) {
       void year.load();
+    }
+    if (now && on === "credit") {
+      void credit.load();
     }
   },
   { immediate: true },
@@ -192,6 +200,11 @@ const tabs = computed(() => [
     label: t("customers.payments"),
     to: { name: "admin-customer-payments", params: { slug: slug.value } },
     count: payments.data.value?.total,
+  },
+  {
+    id: "credit",
+    label: t("customers.creditTab"),
+    to: { name: "admin-customer-credit", params: { slug: slug.value } },
   },
   {
     id: "methods",
@@ -315,6 +328,11 @@ function noted(): void {
         :page="payments.data.value"
         :limit="PAYMENTS"
       />
+    </template>
+
+    <template v-else-if="tab === 'credit'">
+      <div v-if="credit.error.value" class="alert alert-danger" role="alert">{{ credit.error.value }}</div>
+      <CustomerCredit v-if="credit.data.value" :name="c.name" :credit="credit.data.value" />
     </template>
 
     <template v-else-if="tab === 'methods'">

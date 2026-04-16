@@ -151,7 +151,7 @@ func (s *Service) ChooseReminders(ctx context.Context, by audit.Actor, slug stri
 // ChooseCurrency bills the customer whose address name is slug in currency,
 // as their contact, by, chooses it: one of the currencies offered, when
 // Settings › General lets customers choose, and only before their first
-// invoice, as nothing already billed is converted.
+// invoice or payment, as nothing already billed or paid is converted.
 func (s *Service) ChooseCurrency(ctx context.Context, by audit.Actor, slug, currency string) (*models.Customer, error) {
 	return s.changeOwn(ctx, by, slug, func(tx *gorm.DB, c *models.Customer) error {
 		g := s.settings.Current().General
@@ -164,31 +164,53 @@ func (s *Service) ChooseCurrency(ctx context.Context, by audit.Actor, slug, curr
 		case !slices.Contains(g.Offered(), cur):
 			return invalid("currency", "%q is not one of the currencies offered.", strings.TrimSpace(currency))
 		}
-		was, err := billed(ctx, tx, c.ID)
+		by, err := fixed(ctx, tx, c.ID)
 		if err != nil {
 			return err
 		}
-		if was {
-			return apierr.Conflict("You have been billed in %s since your first invoice, so it stays.", c.Currency)
+		if by != "" {
+			return apierr.Conflict("Your invoices and payments are in %s, so it stays.", c.Currency)
 		}
 		c.Currency = cur
 		return nil
 	})
 }
 
-// Billed reports whether the customer with id has been sent an invoice, void
-// or not, after which the currency they are billed in stays.
-func (s *Service) Billed(ctx context.Context, id uint64) (bool, error) {
-	return billed(ctx, s.db, id)
+// What fixes the currency a customer is billed in, for good: nothing
+// already billed or paid is converted.
+const (
+	// FixedByInvoices is a customer who has been sent an invoice, void or
+	// not.
+	FixedByInvoices = "invoices"
+	// FixedByPayments is a customer who has paid, though never sent an
+	// invoice: a payment recorded by hand that went to no invoice. What a
+	// payment brings beyond its invoices is account credit, in the currency
+	// it came in, which a change would leave where nothing could use it.
+	FixedByPayments = "payments"
+)
+
+// Fixed is what fixes the currency the customer with id is billed in:
+// FixedByInvoices, FixedByPayments, or "" while it can still be changed.
+func (s *Service) Fixed(ctx context.Context, id uint64) (string, error) {
+	return fixed(ctx, s.db, id)
 }
 
-func billed(ctx context.Context, q *gorm.DB, id uint64) (bool, error) {
+func fixed(ctx context.Context, q *gorm.DB, id uint64) (string, error) {
 	var n int64
 	if err := q.WithContext(ctx).Model(&models.Invoice{}).Where("customer_id = ? AND number IS NOT NULL", id).
 		Count(&n).Error; err != nil {
-		return false, fmt.Errorf("find whether the customer was billed: %w", err)
+		return "", fmt.Errorf("find whether the customer was billed: %w", err)
 	}
-	return n > 0, nil
+	if n > 0 {
+		return FixedByInvoices, nil
+	}
+	if err := q.WithContext(ctx).Model(&models.Payment{}).Where("customer_id = ?", id).Count(&n).Error; err != nil {
+		return "", fmt.Errorf("find whether the customer has paid: %w", err)
+	}
+	if n > 0 {
+		return FixedByPayments, nil
+	}
+	return "", nil
 }
 
 // changeOwn makes edit to the customer whose address name is slug, as their

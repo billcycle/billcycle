@@ -49,12 +49,6 @@ const (
 	CreditAtSend  = "sent"
 )
 
-// spendable are the states of a payment whose money is in hand and was not
-// all given back: what of it went to no invoice is the customer's account
-// credit. A payment still clearing brings none until it clears, nor one the
-// bank returned, one refunded in full, or one disputed.
-var spendable = []string{models.PaymentSucceeded, models.PaymentPartRefunded}
-
 // Credit is a customer's account credit: how much they have, in the currency
 // they are billed in, and the payments it is held on, the oldest first, the
 // order it is spent in.
@@ -120,7 +114,8 @@ func creditOf(ctx context.Context, tx *gorm.DB, c models.Customer, lock bool) (*
 		q = db.LockForUpdate(q)
 	}
 	out := &Credit{Currency: c.Currency, On: []models.Payment{}}
-	if err := q.Where("customer_id = ? AND currency = ? AND status IN ? AND unapplied > 0", c.ID, c.Currency, spendable).
+	if err := q.Where("customer_id = ? AND currency = ? AND status IN ? AND unapplied > 0", c.ID, c.Currency,
+		models.HoldingCredit).
 		Order("received_on").Order("id").Find(&out.On).Error; err != nil {
 		return nil, fmt.Errorf("find %s's account credit: %w", c.Name, err)
 	}

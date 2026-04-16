@@ -133,6 +133,10 @@ type customerResponse struct {
 	// Tax is what they pay today, on their own page only: left out of a
 	// list, and of the answer to a change, which the page reads again.
 	Tax *taxResponse `json:"tax,omitempty"`
+	// Fixed is what fixes the currency they are billed in, invoices or
+	// payments (customers.Fixed), on their own page only, as Tax is; left
+	// out too while nothing does.
+	Fixed string `json:"fixed,omitempty"`
 	// Since is the day they became a customer, as 2006-01-02, in the
 	// business's time zone.
 	Since   string `json:"since"`
@@ -216,15 +220,19 @@ type customersResponse struct {
 
 // listedResponse is a customer as the list shows them, with what they owe
 // in each currency they owe it in, their own first, and how much of that is
-// overdue; each is empty when there is none.
+// overdue, each empty when there is none; and the account credit they have,
+// in their own currency, in minor units.
 type listedResponse struct {
 	customerResponse
 	Owed    []owedResponse `json:"owed"`
 	Overdue []owedResponse `json:"overdue"`
+	Credit  int64          `json:"credit"`
 }
 
 func newListedResponse(c *models.Customer, b custsvc.Balance) listedResponse {
-	return listedResponse{customerResponse: newCustomerResponse(c), Owed: owedOf(b.Owed), Overdue: owedOf(b.Overdue)}
+	return listedResponse{
+		customerResponse: newCustomerResponse(c), Owed: owedOf(b.Owed), Overdue: owedOf(b.Overdue), Credit: b.Credit,
+	}
 }
 
 // countsResponse is how many customers are on the lists, the All tab's; how

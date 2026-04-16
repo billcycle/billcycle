@@ -289,6 +289,17 @@ const currencies = computed(() => {
   return codes;
 });
 const currencyFixed = computed(() => !o.value?.choose);
+// What keeps a customer's own currency, when customers choose, in words: the invoices or payments in it that their read
+// says fix it, or "" while nothing does. The field then shows it as it is, as the drawing has it, since nothing billed or
+// paid is converted.
+const currencyKept = computed(() => {
+  const by = editing.value ? c.value?.fixed : undefined;
+  if (!by) {
+    return "";
+  }
+  const key = by === "payments" ? "customers.currencyFixedPayments" : "customers.currencyFixedInvoices";
+  return t(key, { name: c.value!.name });
+});
 const languages = computed(() => {
   const codes = [...(o.value?.languages ?? [])];
   if (form.language && !codes.includes(form.language)) {
@@ -726,7 +737,7 @@ const linking = useAction(async () => {
                   v-model="form.currency"
                   class="form-select"
                   :class="{ 'is-invalid': fieldError('currency') }"
-                  :disabled="currencyFixed"
+                  :disabled="currencyFixed || currencyKept !== ''"
                   :aria-describedby="ids.currencyHelp"
                 >
                   <option v-for="code in currencies" :key="code" :value="code">{{ words.currency(code) }}</option>
@@ -747,6 +758,7 @@ const linking = useAction(async () => {
                       <template v-else>{{ t("customers.settingsGeneral") }}</template>
                     </template>
                   </I18nT>
+                  <template v-else-if="currencyKept">{{ currencyKept }}</template>
                   <template v-else>{{ t("customers.currencyChoose") }}</template>
                 </div>
               </div>

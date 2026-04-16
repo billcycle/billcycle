@@ -34,6 +34,12 @@ const (
 	PaymentDisputed     = "disputed"
 )
 
+// HoldingCredit are the states of a payment whose money is in hand and was
+// not all given back: what of it went to no invoice (Unapplied) is the
+// customer's account credit. A payment still clearing brings none until it
+// clears, nor one the bank returned, one refunded in full, or one disputed.
+var HoldingCredit = []string{PaymentSucceeded, PaymentPartRefunded}
+
 // The ways a payment comes. Staff record a check, a bank transfer, cash or
 // some other way (the methods by hand); a card or a bank account is paid
 // online, through a payment provider.

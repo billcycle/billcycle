@@ -47,6 +47,7 @@ type customerBody struct {
 	ArchivedAt *string  `json:"archived_at"`
 	CreatedAt  string   `json:"created_at"`
 	Reminders  bool     `json:"reminders"`
+	Fixed      string   `json:"fixed"`
 	Portal     struct {
 		Standing string  `json:"standing"`
 		At       *string `json:"at"`
@@ -198,7 +199,8 @@ func TestCustomersThroughTheAPI(t *testing.T) {
 	}
 	rec = a.do(request{method: http.MethodGet, path: path, cookie: sam})
 	expect(t, rec, http.StatusOK, "")
-	if got := decode[customerBody](t, rec); got.Name != "Harbor & Pine Dental" || got.TaxID != "47-2918360" {
+	if got := decode[customerBody](t, rec); got.Name != "Harbor & Pine Dental" || got.TaxID != "47-2918360" ||
+		got.Fixed != "" {
 		t.Fatalf("read %s", rec.Body)
 	}
 
@@ -477,6 +479,10 @@ func TestCustomersWhenTheDatabaseFails(t *testing.T) {
 		{"reading where one stands: the invoices", request{method: http.MethodGet, path: path + "/account"},
 			testsupport.Fault{Op: testsupport.Query, Table: "invoices"}},
 		{"reading one", request{method: http.MethodGet, path: path}, customers},
+		{"reading whether one was billed", request{method: http.MethodGet, path: path},
+			testsupport.Fault{Op: testsupport.Query, Table: "invoices"}},
+		{"reading whether one has paid", request{method: http.MethodGet, path: path},
+			testsupport.Fault{Op: testsupport.Query, Table: "payments"}},
 		{"asking who has a name", request{method: http.MethodPost, path: "/api/v1/admin/customers/checks",
 			body: map[string]string{"name": "Harbor & Pine Dental"}}, customers},
 		{"asking who else has a name", request{method: http.MethodPost, path: "/api/v1/admin/customers/checks",

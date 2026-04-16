@@ -44,6 +44,7 @@
     "period": "Period",
     "between": "{from} to {to}",
     "balanceDue": "Balance due",
+    "credit": "Account credit",
     "for": "Statement for",
     "open": "Open invoices",
     "invoicesNone": "None",

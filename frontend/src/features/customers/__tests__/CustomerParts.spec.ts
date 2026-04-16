@@ -128,6 +128,21 @@ describe("a list of customers", () => {
     expect(cells[2]!.find(".text-body-secondary").exists()).toBe(true);
   });
 
+  it("says the account credit each has in green under their balance, in their currency, owing or not", () => {
+    const owing: Listed = { ...harborListed, credit: 7500 };
+    const owingNothing: Listed = { ...juniperListed, slug: "maple", currency: "CAD", credit: 5000 };
+    const wrapper = mount(CustomerTable, {
+      props: { customers: [owing, owingNothing, juniperListed], empty: "" },
+      global: { plugins: [makeRouter()] },
+    });
+    const cells = wrapper.findAll("tbody tr").map((r) => r.findAll("td")[2]!);
+    expect(cells[0]!.findAll("span").map((x) => x.text())).toEqual(["$3,607.50", "$1,200.00 overdue", "$75.00 credit"]);
+    expect(cells[0]!.find(".bc-cell-sub.text-success").text()).toBe("$75.00 credit");
+    expect(cells[1]!.findAll("span").map((x) => x.text())).toEqual(["CA$0.00", "CA$50.00 credit"]);
+    expect(cells[1]!.find(".text-body-secondary").text()).toBe("CA$0.00");
+    expect(cells[2]!.find(".text-success").exists()).toBe(false);
+  });
+
   it("adds up at its foot how many it holds and what they owe, under the balances, when it is given one", () => {
     const wrapper = mount(CustomerTable, {
       props: {

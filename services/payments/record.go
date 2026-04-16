@@ -116,6 +116,15 @@ func (s *Service) Record(ctx context.Context, by audit.Actor, in Input) (*Found,
 		if err != nil {
 			return err
 		}
+		// The customer is read again, locked, after their invoices, as a
+		// failed email sent again locks them after its invoice. A change of
+		// the currency they are billed in then waits for the payment, and
+		// is refused once it is in, or the payment waits for the change and
+		// keeps its credit in the new one: never in one they are no longer
+		// billed in.
+		if err := db.LockForUpdate(tx.WithContext(ctx)).Take(&c, c.ID).Error; err != nil {
+			return fmt.Errorf("lock the customer: %w", err)
+		}
 		currency, err := fits(c, p.Amount, in.LeftOver, invs, shares)
 		if err != nil {
 			return err

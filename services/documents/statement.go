@@ -171,6 +171,18 @@ func (s *statementSheet) closing() int64 {
 	return owed
 }
 
+// owing is what the statement's facts and totals end in, by its name: the
+// balance due; or, for a customer whose payments came to more than they were
+// billed, the account credit that leaves them, said as what it is rather than
+// as less than nothing due.
+func (s *statementSheet) owing() (string, string) {
+	owed := s.closing()
+	if owed < 0 {
+		return s.w.t("statement.credit"), s.amount(-owed)
+	}
+	return s.w.t("statement.balanceDue"), s.amount(owed)
+}
+
 // late are the open invoices past their due day, the one late longest first.
 func (s *statementSheet) late() []OpenInvoice {
 	var out []OpenInvoice
@@ -186,10 +198,11 @@ func (s *statementSheet) late() []OpenInvoice {
 // facts are the statement's facts under its word: the day it was drawn, its
 // period, and what is owed.
 func (s *statementSheet) facts() [][2]string {
+	label, amount := s.owing()
 	return [][2]string{
 		{s.w.t("statement.date"), s.day(s.st.Today)},
 		{s.w.t("statement.period"), s.w.t("statement.between", "from", s.short(s.st.From), "to", s.short(s.st.Today))},
-		{s.w.t("statement.balanceDue"), s.amount(s.closing())},
+		{label, amount},
 	}
 }
 
@@ -268,7 +281,8 @@ func (s *statementSheet) lines() lineTable {
 }
 
 // totals are the statement's sums: the opening balance, what the period
-// charged, what was paid in it, and what is owed.
+// charged, what was paid in it, and what is owed, or the credit left
+// (owing).
 func (s *statementSheet) totals() block {
 	var charges, paid int64
 	for _, l := range s.st.Lines {
@@ -278,11 +292,12 @@ func (s *statementSheet) totals() block {
 			charges += l.Amount
 		}
 	}
+	label, amount := s.owing()
 	return s.sums([]totalRow{
 		s.mutedRow(s.w.t("statement.openingOn", "date", s.short(s.st.From)), s.amount(s.st.Opening)),
 		s.mutedRow(s.w.t("statement.invoicesAndFees"), s.amount(charges)),
 		s.mutedRow(s.w.t("statement.paymentsTotal"), s.amount(-paid)),
-		s.dueRow(s.w.t("statement.balanceDue"), s.amount(s.closing())),
+		s.dueRow(label, amount),
 	})
 }
 
