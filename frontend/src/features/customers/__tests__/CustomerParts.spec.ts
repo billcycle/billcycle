@@ -733,6 +733,31 @@ describe("what happened with a customer", () => {
     expect(li.classes()).toEqual(["warn"]);
   });
 
+  it("says account credit applied to an invoice by how much and the invoice's number, in green, by whoever applied it", () => {
+    const wrapper = mount(CustomerActivity, {
+      props: {
+        entries: [
+          entry(2, "payments.credit_applied", {
+            actor_kind: "system",
+            actor_name: "BillCycle",
+            details: { number: "INV-2026-0432", amount: 12000, currency: "USD", how: "sent" },
+          }),
+          entry(1, "payments.credit_applied", {
+            details: { number: "INV-2026-0431", amount: 5000, currency: "USD", how: "staff" },
+          }),
+        ],
+      },
+    });
+    const items = wrapper.findAll("li");
+    const said = (li: (typeof items)[number]): string =>
+      li.text().replace(li.get(".when").text(), "").replace(/\s+/g, " ").trim();
+    expect(items.map(said)).toEqual([
+      "BillCycle applied $120.00 of account credit to invoice INV-2026-0432",
+      "Sam Ortiz applied $50.00 of account credit to invoice INV-2026-0431",
+    ]);
+    expect(items.map((li) => li.classes().join(" "))).toEqual(["ok", "ok"]);
+  });
+
   it("says a change that names no fields, and a note entry without its note, with what it has", () => {
     const wrapper = mount(CustomerActivity, {
       props: { entries: [entry(2, "customers.note_added", { details: { note: 12 } }), entry(1, "customers.changed")] },

@@ -124,11 +124,15 @@ export interface Filter {
   offset?: number;
 }
 
-// Paid is how much of a payment went to one invoice, and what the invoice was for (paidResponse).
+// Paid is how much of a payment went to one invoice, and what the invoice was for (paidResponse): as the payment came
+// in, or, from the account credit it left (from_credit), on the day applied_on, as applied_by, by name, applied it.
 export interface Paid {
   number: string;
   title: string;
   amount: number;
+  from_credit: boolean;
+  applied_on: string;
+  applied_by: string;
 }
 
 // TrailEntry is one thing that happened to a payment (trailResponse): who did what, and when, with what the words for
@@ -391,6 +395,44 @@ export interface Charged {
 // refused with payment_failed, whose details carry the provider's code.
 export function charge(charging: Charging): Promise<Charged> {
   return call<Charged>("POST", "/admin/payments/charges", charging);
+}
+
+// Credit is a customer's account credit (creditResponse): how much, in minor units of the currency they are billed in,
+// and the payments it is held on, the first received first, which is the order it is spent in, each with the day it
+// came and how much of the credit it holds.
+export interface Credit {
+  amount: number;
+  currency: string;
+  from: { number: string; received_on: string; amount: number }[];
+}
+
+// getCredit reads the account credit of the customer whose slug is given.
+export function getCredit(customer: string, signal?: AbortSignal): Promise<Credit> {
+  return call<Credit>("GET", `/admin/payments/credit/${encodeURIComponent(customer)}`, undefined, signal);
+}
+
+// Applying is account credit applied to an invoice (creditRequest): its number, and how much, in minor units of its
+// currency.
+export interface Applying {
+  invoice: string;
+  amount: number;
+}
+
+// Applied is an invoice as account credit applied to it left it (appliedResponse): where it stands, what it was paid
+// and of that what credit paid, what is left, and the day it was paid in full, "" while it is not.
+export interface Applied {
+  number: string;
+  status: "due" | "overdue" | "paid";
+  amount_paid: number;
+  amount_credit: number;
+  balance: number;
+  paid_on: string;
+}
+
+// applyCredit applies some of a customer's account credit to an invoice of theirs, and answers the invoice as it left
+// it.
+export function applyCredit(applying: Applying): Promise<Applied> {
+  return call<Applied>("POST", "/admin/payments/credit", applying);
 }
 
 // removeKept takes the saved card or bank account with id off the customer whose slug is given, and off their customer

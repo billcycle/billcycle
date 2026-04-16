@@ -37,7 +37,16 @@ const refunded = payment({
       note: "",
       refunded_on: "2026-12-08",
       refunded_by: "Sam Ortiz",
-      invoices: [{ number: "INV-2026-0402", title: "Contract review, November", amount: 5000 }],
+      invoices: [
+        {
+          number: "INV-2026-0402",
+          title: "Contract review, November",
+          amount: 5000,
+          from_credit: false,
+          applied_on: "",
+          applied_by: "",
+        },
+      ],
     },
   ],
 });

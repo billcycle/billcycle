@@ -29,7 +29,18 @@ import VoidModal from "@/features/invoices/components/VoidModal.vue";
 import { useViewAsCustomer } from "@/features/customers/composables/useViewAsCustomer";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
 import { partPaid, stamped } from "@/features/invoices/paid";
-import { type Charged, getKept, type Kept, type KeptMethod, type Payment, receiptPDF } from "@/features/payments/api";
+import {
+  type Applied,
+  type Charged,
+  type Credit,
+  getCredit,
+  getKept,
+  type Kept,
+  type KeptMethod,
+  type Payment,
+  receiptPDF,
+} from "@/features/payments/api";
+import ApplyCreditModal from "@/features/payments/components/ApplyCreditModal.vue";
 import ChargeModal from "@/features/payments/components/ChargeModal.vue";
 import RecordPaymentModal from "@/features/payments/components/RecordPaymentModal.vue";
 import RefundModal from "@/features/payments/components/RefundModal.vue";
@@ -62,6 +73,9 @@ import { calendarDay, daysApart, fromToday, localDay, longDay } from "@/utils/da
 // offered. Its box offers the receipt of the payment that paid the last of it, to download, and Refund, for a role that
 // may give money back, when one payment paid it. Under Record a payment, the customer's saved card or bank account is
 // offered to charge, with their agreement, for a role that may (charging). Autopay joins when it is built.
+//
+// The customer's account credit, what their payments left over, is on a card of its own while the invoice is owed, as
+// the drawing's, and is applied to it in a window over it for a role that may record payments.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -116,8 +130,9 @@ usePageTitle(() => inv.value?.number ?? "");
 
 const voided = computed(() => inv.value?.status === "void");
 const paid = computed(() => inv.value?.status === "paid");
-// The payment that paid the last of it, the latest of those that paid it.
-const lastPayment = computed(() => inv.value?.payments.at(-1) ?? null);
+// The payment that paid the last of it as it came in, the latest of those that did, whose receipt says so: what account
+// credit paid later is on no receipt.
+const lastPayment = computed(() => inv.value?.payments.filter((p) => !p.from_credit).at(-1) ?? null);
 // Open is owed: due, or overdue.
 const open = computed(() => inv.value?.status === "due" || inv.value?.status === "overdue");
 const amount = (minor: number): string => words.amount(minor, inv.value?.currency ?? "USD");
@@ -141,6 +156,9 @@ const dueLine = computed(() => {
   if (x.status === "paid") {
     const date = x.paid_on ? calendarDay(x.paid_on) : "";
     const only = x.payments.length === 1 ? x.payments[0]! : null;
+    if (only?.from_credit) {
+      return t("invoices.view.paidLineCredit", { date });
+    }
     return only
       ? t("invoices.view.paidLine", { date, how: payWords.how(only) })
       : t("invoices.view.paidLineSeveral", { date, n: x.payments.length }, x.payments.length);
@@ -279,16 +297,64 @@ async function charged(c: Charged, m: KeptMethod): Promise<void> {
   await invoice.load();
 }
 
+// ---- account credit
+// The customer's account credit is read with an open invoice, and shown on its own card when they have some in the
+// invoice's currency (nothing is ever converted), with the payments it came from; a role that may record payments
+// applies it to the invoice, while the invoice can still be paid something, in a window over it, and the invoice and the
+// credit are then read again. Not read, nothing is shown: the invoice is there to be paid otherwise. A read overtaken by
+// another is let go.
+const credit = ref<Credit | null>(null);
+const crediting = ref(false);
+let creditReads = 0;
+const creditOf = computed(() => (open.value && inv.value ? inv.value.customer.slug : ""));
+async function readCredit(): Promise<void> {
+  const read = ++creditReads;
+  const slug = creditOf.value;
+  let got: Credit | null = null;
+  if (slug) {
+    try {
+      got = await getCredit(slug);
+    } catch {
+      got = null;
+    }
+  }
+  if (read === creditReads) {
+    credit.value = got;
+  }
+}
+watch(
+  creditOf,
+  () => {
+    credit.value = null;
+    void readCredit();
+  },
+  { immediate: true },
+);
+const hasCredit = computed(
+  () => !!credit.value && credit.value.amount > 0 && credit.value.currency === inv.value?.currency,
+);
+const creditFrom = computed(() =>
+  new Intl.ListFormat(locale.value, { type: "conjunction" }).format((credit.value?.from ?? []).map((p) => p.number)),
+);
+const mayApply = computed(() => canRecord.value && hasCredit.value && payable.value > 0);
+async function applied(a: Applied, applied: number): Promise<void> {
+  toasts.success(t("payments.credit.applied", { amount: amount(applied), number: a.number }));
+  void overdue.load();
+  await invoice.load();
+  await readCredit();
+}
+
 // ---- giving money back
 // An invoice paid in full by one payment offers Refund beside its receipt, as the drawing's paid box does: it comes off
 // this invoice first, and no more than was paid of it goes back from here, with the card fee the payment carried when
 // it paid this invoice alone, none of which can have gone back while the invoice is paid. One paid by several is
-// refunded from each payment's page, which says what comes off which.
+// refunded from each payment's page, which says what comes off which, and so is one account credit paid, whose payment
+// came on another day, for another reason.
 const refunding = ref(false);
 const refundable = computed(() => {
   const x = inv.value;
   const only = x?.status === "paid" && x.payments.length === 1 ? x.payments[0]! : null;
-  return only && (only.status === "succeeded" || only.status === "part_refunded") ? only : null;
+  return only && !only.from_credit && (only.status === "succeeded" || only.status === "part_refunded") ? only : null;
 });
 async function refunded(p: Payment): Promise<void> {
   const back = p.refunds.at(-1);
@@ -309,6 +375,18 @@ const paidAlert = computed(() => {
   }
   const date = x.paid_on ? longDay(x.paid_on) : "";
   const only = x.payments.length === 1 ? x.payments[0]! : null;
+  if (only?.from_credit) {
+    return {
+      keypath: "invoices.view.paidAlertCredit",
+      paid: t("invoices.view.paidFromCredit"),
+      date,
+      amount: amount(only.amount),
+      fee: "",
+      who: only.applied_by,
+      card: "",
+      n: 1,
+    };
+  }
   if (only?.provider) {
     return {
       keypath: only.fee > 0 ? "invoices.view.paidAlertOnlineFee" : "invoices.view.paidAlertOnline",
@@ -568,6 +646,29 @@ function wasVoided(s: Sent): void {
             </template>
           </div>
         </div>
+        <div v-if="hasCredit && credit" class="card">
+          <div class="card-header">
+            <div class="min-w-0">
+              <h2>{{ t("invoices.view.credit") }}</h2>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="d-flex align-items-center justify-content-between">
+              <span>{{ t("invoices.view.accountCredit") }}</span><b class="bc-money">{{ amount(credit.amount) }}</b>
+            </div>
+            <p class="small text-body-secondary mt-2" :class="mayApply ? 'mb-3' : 'mb-0'">
+              {{ t("invoices.view.creditFrom", { from: creditFrom }) }}
+            </p>
+            <button
+              v-if="mayApply"
+              type="button"
+              class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-2"
+              @click="crediting = true"
+            >
+              <i class="bi bi-wallet2" aria-hidden="true"></i>{{ t("invoices.view.applyCredit") }}
+            </button>
+          </div>
+        </div>
         <div class="card">
           <div class="card-header">
             <div class="min-w-0">
@@ -628,6 +729,18 @@ function wasVoided(s: Sent): void {
       :kept="kept"
       :methods="chargeable"
       @charged="charged"
+    />
+    <ApplyCreditModal
+      v-if="mayApply && credit"
+      v-model:open="crediting"
+      :number="inv.number"
+      :customer="inv.customer.name"
+      :credit="credit"
+      :balance="inv.balance"
+      :clearing="inv.clearing"
+      :payable="payable"
+      :currency="inv.currency"
+      @applied="applied"
     />
     <RefundModal
       v-if="mayRefund && refundable"

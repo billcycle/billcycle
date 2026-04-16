@@ -336,6 +336,32 @@ func TestTotals(t *testing.T) {
 	if total != 2 || balance != 2 {
 		t.Errorf("the totals have %d hairlines and %d rules", total, balance)
 	}
+
+	// What payments paid as they came in and what account credit paid are
+	// each a line of their own, as the drawing's sheet has them; one with
+	// nothing is left out.
+	tests := []struct {
+		name         string
+		paid, credit int64
+		want         []string
+	}{
+		{"paid in part, and by credit", 100000, 30000,
+			[]string{"Total", "$2,337.30", "Paid", "-$700.00", "Credit applied", "-$300.00", "Balance due", "$1,337.30"}},
+		{"by credit alone", 30000, 30000,
+			[]string{"Total", "$2,337.30", "Credit applied", "-$300.00", "Balance due", "$2,037.30"}},
+		{"by payments alone", 30000, 0, []string{"Total", "$2,337.30", "Paid", "-$300.00", "Balance due", "$2,037.30"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			inv := sample(models.InvoiceDue)
+			inv.Invoice.AmountPaid, inv.Invoice.AmountCredit = tt.paid, tt.credit
+			got := said(laidOut(t, inv, stamped)[0])
+			i := slices.Index(got, "Total")
+			if i < 0 || len(got) < i+len(tt.want) || !slices.Equal(got[i:i+len(tt.want)], tt.want) {
+				t.Errorf("the totals say %q", got[i:])
+			}
+		})
+	}
 }
 
 func TestBorder(t *testing.T) {

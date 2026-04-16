@@ -177,8 +177,9 @@ func (s *sheet) taxCell(l models.InvoiceLine) string {
 
 // totals are the invoice's sums: the subtotal; a line for each tax, on what
 // it was charged on; the total, over a hairline and 8 pixels; what payments
-// have paid of it, when they have; and the balance due, or on a void or paid
-// invoice the balance, which is nothing.
+// have paid of it as they came in, when they have, and what the customer's
+// account credit paid, when it has, each on a line of its own; and the
+// balance due, or on a void or paid invoice the balance, which is nothing.
 func (s *sheet) totals() block {
 	rows := []totalRow{s.mutedRow(s.w.t("sheet.subtotal"), s.amount(s.inv.Invoice.Subtotal))}
 	for _, x := range s.inv.Taxes {
@@ -191,8 +192,11 @@ func (s *sheet) totals() block {
 		label: s.w.t("sheet.total"), value: s.amount(s.inv.Invoice.Total),
 		words: s.text(700, sizeText, inkText), figs: s.figures(700, sizeText, inkText), rule: 1, ruleInk: inkBorder, pad: 8,
 	})
-	if paid := s.inv.Invoice.AmountPaid; paid > 0 {
+	if paid := s.inv.Invoice.AmountPaid - s.inv.Invoice.AmountCredit; paid > 0 {
 		rows = append(rows, s.mutedRow(s.w.t("sheet.paid"), s.amount(-paid)))
+	}
+	if credit := s.inv.Invoice.AmountCredit; credit > 0 {
+		rows = append(rows, s.mutedRow(s.w.t("sheet.credit"), s.amount(-credit)))
 	}
 	due := s.dueRow(s.w.t("sheet.balanceDue"), s.amount(s.inv.Invoice.Total-s.inv.Invoice.AmountPaid))
 	if s.voided() || s.paid() {

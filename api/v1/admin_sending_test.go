@@ -46,15 +46,17 @@ type sheetBody struct {
 	DueOn    string `json:"due_on"`
 	Currency string `json:"currency"`
 	Total    int64  `json:"total"`
-	// AmountPaid is what payments have paid of Total, Balance what is left
-	// to pay, Clearing what of it bank payments still clearing bring, and
-	// PaidOn the day it was paid in full.
-	AmountPaid int64  `json:"amount_paid"`
-	Balance    int64  `json:"balance"`
-	Clearing   int64  `json:"clearing"`
-	PaidOn     string `json:"paid_on"`
-	TermsDays  int    `json:"terms_days"`
-	Lines      []struct {
+	// AmountPaid is what payments have paid of Total, AmountCredit what of
+	// it account credit paid, Balance what is left to pay, Clearing what of
+	// it bank payments still clearing bring, and PaidOn the day it was paid
+	// in full.
+	AmountPaid   int64  `json:"amount_paid"`
+	AmountCredit int64  `json:"amount_credit"`
+	Balance      int64  `json:"balance"`
+	Clearing     int64  `json:"clearing"`
+	PaidOn       string `json:"paid_on"`
+	TermsDays    int    `json:"terms_days"`
+	Lines        []struct {
 		Product     string `json:"product"`
 		Description string `json:"description"`
 		Amount      int64  `json:"amount"`
@@ -114,6 +116,9 @@ type paidByBody struct {
 	ReceivedOn string `json:"received_on"`
 	RecordedBy string `json:"recorded_by"`
 	Amount     int64  `json:"amount"`
+	FromCredit bool   `json:"from_credit"`
+	AppliedOn  string `json:"applied_on"`
+	AppliedBy  string `json:"applied_by"`
 }
 
 // historyOf is what each entry in a page's History records, in its order.

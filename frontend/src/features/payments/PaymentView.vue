@@ -123,8 +123,10 @@ const bank = computed(() => p.value?.method === "bank_account");
 const clearing = computed(() => p.value?.status === "pending");
 const returned = computed(() => p.value?.status === "failed");
 // What of it went to invoices as it came in, and what the invoices did not take, which was kept as account credit: the
-// money's lines, which add up to what the business keeps whatever has gone back since.
-const towardInvoices = computed(() => (p.value?.paid ?? []).reduce((sum, x) => sum + x.amount, 0));
+// money's lines, which add up to what the business keeps whatever has gone back since. What of that credit paid
+// invoices later is listed under What it paid, apart.
+const asItCame = computed(() => (p.value?.paid ?? []).filter((x) => !x.from_credit));
+const towardInvoices = computed(() => asItCame.value.reduce((sum, x) => sum + x.amount, 0));
 const keptAsCredit = computed(() => Math.max((p.value?.amount ?? 0) - towardInvoices.value, 0));
 const how = computed(() => {
   if (!p.value) {
@@ -194,7 +196,9 @@ const keeps = computed(() => {
 });
 // The invoices a bank payment is for, as its alert names them, and who is emailed if the bank returns it: the
 // customer's contact, by name, or the customer.
-const forInvoices = computed(() => listParts((p.value?.paid ?? []).map((x) => x.number)));
+const forInvoices = computed(() => listParts(asItCame.value.map((x) => x.number)));
+// How many invoices it paid, each once, however it paid them, for a refund to say what it comes off.
+const invoicesPaid = computed(() => new Set((p.value?.paid ?? []).map((x) => x.number)).size);
 const told = computed(() => p.value?.contact || t("payments.view.theCustomer"));
 // The bank's reason for returning one, as the alert's sentence ends it; "" when the bank gave none.
 const reasonOf = (said: string): string => said.trim().replace(/[.!]+$/, "");
@@ -532,13 +536,16 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="x in p.paid" :key="x.number">
+                <tr v-for="(x, i) in p.paid" :key="`${x.number}:${i}`">
                   <td>
                     <RouterLink
                       :to="{ name: 'admin-invoice', params: { number: x.number } }"
                       class="fw-semibold text-reset text-decoration-none text-nowrap"
                       >{{ x.number }}</RouterLink
                     >
+                    <span v-if="x.from_credit" class="bc-cell-sub">{{
+                      t("payments.view.creditApplied", { day: calendarDay(x.applied_on), who: x.applied_by })
+                    }}</span>
                   </td>
                   <td class="d-none d-md-table-cell">{{ x.title }}</td>
                   <td class="bc-money">{{ amount(x.amount) }}</td>
@@ -823,7 +830,7 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
       :received-on="p.received_on"
       :way="p"
       :provider="p.provider"
-      :invoices="p.paid.length"
+      :invoices="invoicesPaid"
       @refunded="given"
     />
   </template>

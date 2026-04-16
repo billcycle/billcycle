@@ -20,6 +20,7 @@
     "balanceDue": "Balance due",
     "balance": "Balance",
     "paid": "Paid",
+    "credit": "Credit applied",
     "paidInFull": "Paid in full on {date}. Thank you.",
     "paying": "Paying",
     "void": "Void",

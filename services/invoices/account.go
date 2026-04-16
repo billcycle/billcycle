@@ -105,11 +105,13 @@ func (s *Service) Account(ctx context.Context, c models.Customer) (*Account, err
 	}
 	// A payment counts on the day its money came in: a bank payment's, the day
 	// it cleared, not the day it started, as it paid nothing until then, and
-	// one still clearing, or returned, paid nothing at all.
+	// one still clearing, or returned, paid nothing at all. Account credit
+	// counts on the day it was applied.
 	var paid []share
 	if err := s.db.WithContext(ctx).Model(&models.PaymentAllocation{}).
-		Select("payment_allocations.invoice_id, payment_allocations.amount, CASE WHEN payments.cleared_on <> '' "+
-			"THEN payments.cleared_on ELSE payments.received_on END AS received_on").
+		Select("payment_allocations.invoice_id, payment_allocations.amount, CASE WHEN payment_allocations.applied_on "+
+			"<> '' THEN payment_allocations.applied_on WHEN payments.cleared_on <> '' THEN payments.cleared_on "+
+			"ELSE payments.received_on END AS received_on").
 		Joins("JOIN payments ON payments.id = payment_allocations.payment_id").
 		Where("payments.customer_id = ? AND payments.status NOT IN ?", c.ID, uncollected).Scan(&paid).Error; err != nil {
 		return nil, fmt.Errorf("find what the customer paid: %w", err)

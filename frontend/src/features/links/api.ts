@@ -6,8 +6,9 @@ import type { Line, SentAs, Standing, Tax } from "@/features/invoices/api";
 import type { CardFee, PayChoice, PayMethod, Tried } from "@/features/portal-pay/api";
 
 // Opened is an invoice as its link shows it (openedResponse): what the sheet prints, as it was sent, and where it
-// stands on today, the business's day. Its lines name no product. amount_paid is what payments have paid of the total
-// and balance what is left to pay, nothing on a paid or void invoice; clearing is what of the balance bank payments
+// stands on today, the business's day. Its lines name no product. amount_paid is what payments have paid of the total,
+// amount_credit what of that the customer's account credit paid, and balance what is left to pay, nothing on a paid or
+// void invoice; clearing is what of the balance bank payments
 // still clearing bring, which is owed until the bank answers; paid_on is the day it was paid in full, where the
 // business is, "" until it is.
 export interface Opened {
@@ -27,6 +28,7 @@ export interface Opened {
   tax_total: number;
   total: number;
   amount_paid: number;
+  amount_credit: number;
   balance: number;
   clearing: number;
   paid_on: string;

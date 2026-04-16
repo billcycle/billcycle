@@ -418,6 +418,40 @@ describe("a payment that came to more than its invoices took", () => {
     expect(trail()).toEqual(["Sam Ortiz recorded Check 3134, kept as account credit | Today, 9:12 AM"]);
   });
 
+  it("lists what its credit paid later under what it paid, when and by whom, the money as it came in", async () => {
+    await open(undefined, {
+      [`GET ${PAYMENT}`]: payment({
+        amount: 123125,
+        credit: 2500,
+        refundable: 123125,
+        paid: [
+          ...payment().paid,
+          {
+            number: "INV-2026-0410",
+            title: "Contract review, December",
+            amount: 5000,
+            from_credit: true,
+            applied_on: "2026-12-07",
+            applied_by: "Lee Chen",
+          },
+        ],
+      }),
+    });
+    // What came in went to two invoices and $75.00 of credit, whatever the credit paid since.
+    expect(lines()).toEqual(["Toward invoices$1,156.25", "Account credit$75.00", "FeesNone", "Kept$1,231.25"]);
+    expect(rowsOf("What it paid")).toEqual([
+      ["INV-2026-0401", "Contract review, October", "$620.00"],
+      ["INV-2026-0402", "Contract review, November", "$536.25"],
+      ["INV-2026-0410From account credit, Dec 7, by Lee Chen", "Contract review, December", "$50.00"],
+      ["Account creditComes off their next invoice", "Comes off their next invoice", "$25.00"],
+    ]);
+    expect(
+      card("What it paid")
+        .findAll("tbody a")
+        .map((a) => a.attributes("href")),
+    ).toEqual(["/invoices/INV-2026-0401", "/invoices/INV-2026-0402", "/invoices/INV-2026-0410"]);
+  });
+
   it("keeps it for the next invoice once a bank payment clears, and keeps none of one the bank returned", async () => {
     await open("/payments/PAY-2026-0412", {
       "GET /admin/payments/PAY-2026-0412": clearingBank({ amount: 70000, credit: 5000 }),
@@ -582,7 +616,16 @@ const gaveBack = (amount: number, day: number, more: Partial<Refund> = {}): Refu
   note: "",
   refunded_on: `2026-12-${String(day).padStart(2, "0")}`,
   refunded_by: "Lee Chen",
-  invoices: [{ number: "INV-2026-0402", title: "Contract review, November", amount }],
+  invoices: [
+    {
+      number: "INV-2026-0402",
+      title: "Contract review, November",
+      amount,
+      from_credit: false,
+      applied_on: "",
+      applied_by: "",
+    },
+  ],
   ...more,
 });
 // refundedEntry is a refund in the trail, as services/payments writes it down.
@@ -651,6 +694,27 @@ describe("money given back from a payment", () => {
     wrapper = null;
     await open(undefined, { [`GET ${PAYMENT}`]: payment({ status: "pending", refundable: 0 }) });
     expect(wrapper!.find(".bc-acts").exists()).toBe(false);
+  });
+
+  it("says a refund makes the one invoice it paid due again, though it paid it as it came and from its credit", async () => {
+    useAdminSessionStore().me = refunder;
+    const [first] = payment().paid;
+    await open(undefined, {
+      [`GET ${PAYMENT}`]: payment({
+        amount: 100000,
+        refundable: 100000,
+        paid: [
+          { ...first!, amount: 60000 },
+          { ...first!, amount: 40000, from_credit: true, applied_on: "2026-12-07", applied_by: "Sam Ortiz" },
+        ],
+      }),
+    });
+    const shown = once("shown.bs.modal");
+    await wrapper!.get(".bc-acts button").trigger("click");
+    await shown;
+    expect(refundWindow().get(".modal-body p.small").text()).toContain(
+      "The invoice becomes due again unless you also void it.",
+    );
   });
 
   it("says what went back over the page, in its money, in Refunds and in its trail", async () => {
@@ -752,7 +816,16 @@ describe("money given back from a payment paid online", () => {
       reason: "other",
       note: "Booking widget dropped from the project",
       refunded_by: "Sam Ortiz",
-      invoices: [{ number: "INV-2026-0407", title: "Managed IT & website care", amount: 40500 }],
+      invoices: [
+        {
+          number: "INV-2026-0407",
+          title: "Managed IT & website care",
+          amount: 40500,
+          from_credit: false,
+          applied_on: "",
+          applied_by: "",
+        },
+      ],
       ...more,
     });
 
@@ -949,8 +1022,22 @@ describe("a bank payment", () => {
   it("names the invoices it is clearing towards as a sentence does, and the customer when no contact is named", async () => {
     await opened({
       paid: [
-        { number: "INV-2026-0431", title: "Charter fuel, November", amount: 40000 },
-        { number: "INV-2026-0432", title: "Charter fuel, December", amount: 25000 },
+        {
+          number: "INV-2026-0431",
+          title: "Charter fuel, November",
+          amount: 40000,
+          from_credit: false,
+          applied_on: "",
+          applied_by: "",
+        },
+        {
+          number: "INV-2026-0432",
+          title: "Charter fuel, December",
+          amount: 25000,
+          from_credit: false,
+          applied_on: "",
+          applied_by: "",
+        },
       ],
       contact: "",
       trail: [bankStartedEntry([])],
@@ -1018,8 +1105,22 @@ describe("a bank payment", () => {
       status: "failed",
       clears_on: "",
       paid: [
-        { number: "INV-2026-0431", title: "Charter fuel, November", amount: 40000 },
-        { number: "INV-2026-0432", title: "Charter fuel, December", amount: 25000 },
+        {
+          number: "INV-2026-0431",
+          title: "Charter fuel, November",
+          amount: 40000,
+          from_credit: false,
+          applied_on: "",
+          applied_by: "",
+        },
+        {
+          number: "INV-2026-0432",
+          title: "Charter fuel, December",
+          amount: 25000,
+          from_credit: false,
+          applied_on: "",
+          applied_by: "",
+        },
       ],
       trail: [answered("payments.returned")],
       events: [],

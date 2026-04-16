@@ -216,6 +216,51 @@ func TestASentInvoiceOncePaid(t *testing.T) {
 	}
 }
 
+// Account credit that pays an invoice lowers the customer's balance on the
+// day it was applied, not the day its money came in, as it paid no invoice
+// until then; the invoice's page lists what it paid as credit, with that day
+// and who applied it, and its history says it was applied, and nothing of
+// the payment that brought the credit, which paid it nothing as it came.
+func TestAnInvoicePaidFromAccountCredit(t *testing.T) {
+	w := newWorld(t)
+	harbor := w.customer(t, "Harbor & Pine Dental", "Portland", "ME")
+	w.kept(t, harbor, 1, "2026-10-01", "2026-10-31", 100000)
+	svc := payments.New(w.db, w.rules, w.counters, payments.Receipts{},
+		payments.Options{Now: func() time.Time { return w.clock }}, testsupport.Logger())
+	f, err := svc.Record(t.Context(), sam, payments.Input{
+		Customer: harbor.Slug, Amount: 30000, ReceivedOn: "2026-11-15", Method: models.MethodCheck, Reference: "3134",
+		LeftOver: payments.LeftCredit,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.ApplyCredit(t.Context(), sam, "INV-2026-0001", 30000); err != nil {
+		t.Fatal(err)
+	}
+
+	a, err := w.svc.Account(t.Context(), *harbor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []invoices.Step{{On: "2026-10-01", Balance: 100000}, {On: "2026-12-08", Balance: 70000}}
+	if !reflect.DeepEqual(a.History.Steps, want) {
+		t.Errorf("history:\n got %+v\nwant %+v", a.History.Steps, want)
+	}
+
+	s, err := w.svc.Sent(t.Context(), "INV-2026-0001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Payments) != 1 || s.Payments[0].Payment.Number != f.Payment.Number || s.Payments[0].Amount != 30000 ||
+		!s.Payments[0].Credit || s.Payments[0].AppliedOn != "2026-12-08" || s.Payments[0].AppliedBy != "Sam Ortiz" {
+		t.Errorf("payments = %+v", s.Payments)
+	}
+	if len(s.History) != 2 || s.History[0].Action != payments.ActionCreditApplied ||
+		s.History[1].Action != payments.ActionRecorded {
+		t.Errorf("history = %+v, want credit applied, then the payment's own entry", s.History)
+	}
+}
+
 // A paid invoice's PDF says the day it was paid in full: the day the money
 // came in, not the day it was entered. One still owed says none.
 func TestThePDFOfAPaidInvoice(t *testing.T) {

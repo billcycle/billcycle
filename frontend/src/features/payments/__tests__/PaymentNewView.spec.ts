@@ -46,7 +46,16 @@ const recorded = payment({
   method: "transfer",
   reference: "Wire 88213",
   amount: 100000,
-  paid: [{ number: "INV-2026-0281", title: "Charter software, September", amount: 100000 }],
+  paid: [
+    {
+      number: "INV-2026-0281",
+      title: "Charter software, September",
+      amount: 100000,
+      from_credit: false,
+      applied_on: "",
+      applied_by: "",
+    },
+  ],
 });
 const refused = (error: string, field?: string) => () =>
   json({ error, code: "validation", details: field ? { field } : {} }, 422);

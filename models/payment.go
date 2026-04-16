@@ -169,6 +169,16 @@ type PaymentAllocation struct {
 	InvoiceID uint64 `gorm:"column:invoice_id;not null;index:idx_payment_allocations_invoice_id"`
 	// Amount is in minor units of the payment's currency.
 	Amount int64 `gorm:"column:amount;not null"`
+	// FromCredit marks a share of the payment's account credit, applied to
+	// an invoice after the payment was made, by AppliedBy, by name, at
+	// AppliedAt, on AppliedOn (YYYY-MM-DD in the business's time): the day
+	// it paid that invoice, as the sheet's "Credit applied" says, and the
+	// moment that places it among the invoice's other payments. The shares
+	// a payment made as it came in have none of them.
+	FromCredit bool       `gorm:"column:from_credit;not null;default:false"`
+	AppliedOn  string     `gorm:"column:applied_on;size:10;not null;default:''"`
+	AppliedAt  *time.Time `gorm:"column:applied_at"`
+	AppliedBy  string     `gorm:"column:applied_by;size:255;not null;default:''"`
 }
 
 // TableName is the payment_allocations table.

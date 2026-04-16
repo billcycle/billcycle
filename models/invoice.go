@@ -121,6 +121,10 @@ type Invoice struct {
 	// AmountPaid once the bank confirms them. A payment the bank returns
 	// takes its share back off, and the invoice is owed it again.
 	AmountClearing int64 `gorm:"column:amount_clearing;not null;default:0"`
+	// AmountCredit is what of AmountPaid the customer's account credit paid,
+	// less what refunds of the payments it came from took back off it: the
+	// sheet prints it as "Credit applied", apart from what was paid.
+	AmountCredit int64 `gorm:"column:amount_credit;not null;default:0"`
 }
 
 // TableName is the invoices table.

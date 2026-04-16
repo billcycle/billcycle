@@ -348,16 +348,17 @@ func paidMore(ctx context.Context, tx *gorm.DB, inv models.Invoice, amount int64
 
 // paidInFullOn is the day the last of inv's money came in, through tx: the
 // latest day any payment towards it was received, or cleared for a bank
-// payment, the one just recorded among them. That is not always the one just
-// recorded: a check that came before another already recorded, but was
-// entered after it, left the invoice owing nothing only once the other had
-// come in too.
+// payment, or any account credit was applied to it, the one just recorded
+// among them. That is not always the one just recorded: a check that came
+// before another already recorded, but was entered after it, left the
+// invoice owing nothing only once the other had come in too.
 func paidInFullOn(ctx context.Context, tx *gorm.DB, inv models.Invoice) (string, error) {
 	var day string
 	err := tx.WithContext(ctx).Model(&models.PaymentAllocation{}).
 		Joins("JOIN payments ON payments.id = payment_allocations.payment_id").
 		Where("payment_allocations.invoice_id = ? AND payments.status IN ?", inv.ID, collected).
-		Select("MAX(" + inOn + ")").Scan(&day).Error
+		Select("MAX(CASE WHEN payment_allocations.applied_on <> '' THEN payment_allocations.applied_on ELSE " +
+			inOn + " END)").Scan(&day).Error
 	if err != nil {
 		return "", fmt.Errorf("find the day %s was paid: %w", *inv.Number, err)
 	}

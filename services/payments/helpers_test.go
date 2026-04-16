@@ -100,8 +100,9 @@ func newWorld(t *testing.T) *world {
 		t.Fatal(err)
 	}
 	// Whatever a test did, what of each payment went to no invoice is still
-	// what its shares and its refunds leave of it.
-	t.Cleanup(func() { unappliedAddsUp(t, gdb) })
+	// what its shares and its refunds leave of it, and what credit paid of
+	// each invoice what its shares of credit and its refunds leave of them.
+	t.Cleanup(func() { unappliedAddsUp(t, gdb); creditAddsUp(t, gdb) })
 	docs, err := documents.New()
 	if err != nil {
 		t.Fatal(err)
@@ -169,6 +170,57 @@ func unappliedAddsUp(t *testing.T, gdb *gorm.DB) {
 	for _, p := range ps {
 		if p.Unapplied != left[p.ID] {
 			t.Errorf("%s keeps %d unapplied, but its shares and refunds leave %d", p.Number, p.Unapplied, left[p.ID])
+		}
+	}
+}
+
+// creditAddsUp fails t for each invoice whose AmountCredit is not what
+// account credit paid of it: for each payment that paid it, its shares of
+// credit, less what its refunds took off the invoice beyond what it paid the
+// invoice as it came in, which they came off first.
+func creditAddsUp(t *testing.T, gdb *gorm.DB) {
+	t.Helper()
+	var invs []models.Invoice
+	var shares []models.PaymentAllocation
+	var cameOff []struct {
+		PaymentID uint64
+		InvoiceID uint64
+		Amount    int64
+	}
+	if err := gdb.Find(&invs).Error; err != nil {
+		t.Error(err)
+		return
+	}
+	if err := gdb.Find(&shares).Error; err != nil {
+		t.Error(err)
+		return
+	}
+	if err := gdb.Model(&models.RefundAllocation{}).
+		Select("refunds.payment_id, refund_allocations.invoice_id, refund_allocations.amount").
+		Joins("JOIN refunds ON refunds.id = refund_allocations.refund_id").Scan(&cameOff).Error; err != nil {
+		t.Error(err)
+		return
+	}
+	type key struct{ invoice, payment uint64 }
+	direct, credit, back := map[key]int64{}, map[key]int64{}, map[key]int64{}
+	for _, a := range shares {
+		if a.FromCredit {
+			credit[key{a.InvoiceID, a.PaymentID}] += a.Amount
+		} else {
+			direct[key{a.InvoiceID, a.PaymentID}] += a.Amount
+		}
+	}
+	for _, x := range cameOff {
+		back[key{x.InvoiceID, x.PaymentID}] += x.Amount
+	}
+	want := map[uint64]int64{}
+	for k, c := range credit {
+		want[k.invoice] += c - max(back[k]-direct[k], 0)
+	}
+	for _, inv := range invs {
+		if inv.AmountCredit != want[inv.ID] {
+			t.Errorf("invoice %d says credit paid %d of it, but its shares and refunds say %d", inv.ID, inv.AmountCredit,
+				want[inv.ID])
 		}
 	}
 }

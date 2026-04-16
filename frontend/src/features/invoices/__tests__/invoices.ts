@@ -305,6 +305,7 @@ export function sentInvoice(more: Partial<Sent> = {}): Sent {
     },
     staff_link: "https://billing.fjordworks.example/i/4-Hq2Lk7",
     amount_paid: 0,
+    amount_credit: 0,
     balance: draft.total,
     clearing: 0,
     paid_on: "",
@@ -360,6 +361,9 @@ export function paidBy(more: Partial<PaidBy> = {}): PaidBy {
     last4: "",
     amount: draft.total,
     fee: 0,
+    from_credit: false,
+    applied_on: "",
+    applied_by: "",
     ...more,
   };
 }
@@ -384,6 +388,7 @@ export function openedInvoice(more: Partial<Opened> = {}): Opened {
     tax_total: s.tax_total,
     total: s.total,
     amount_paid: s.amount_paid,
+    amount_credit: s.amount_credit,
     balance: s.balance,
     clearing: 0,
     paid_on: s.paid_on,

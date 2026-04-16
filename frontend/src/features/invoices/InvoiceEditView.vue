@@ -736,6 +736,7 @@ const sheet = computed<SheetInvoice | null>(() => {
     subtotal: w.subtotal,
     total: w.total,
     amount_paid: 0,
+    amount_credit: 0,
     balance: w.total,
     paid_on: "",
   };
