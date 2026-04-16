@@ -348,7 +348,8 @@ func (r scheduleRequest) input() invsvc.ScheduleInput {
 // writes, the number it has, or for a draft the one sending would give it, if
 // nothing else is sent first, whether it carries the PDF, and the ways its
 // button lets the invoice be paid online ("card", "bank_account"), none while
-// it only shows it.
+// it only shows it. Credit is, for a draft, what of the customer's account
+// credit comes off it as it is sent, as things stand, in minor units.
 type emailResponse struct {
 	To        []string `json:"to"`
 	Subject   string   `json:"subject"`
@@ -356,6 +357,7 @@ type emailResponse struct {
 	Number    string   `json:"number"`
 	AttachPDF bool     `json:"attach_pdf"`
 	Paying    []string `json:"paying"`
+	Credit    int64    `json:"credit"`
 }
 
 func newEmailResponse(o invsvc.Outgoing) emailResponse {
@@ -365,6 +367,7 @@ func newEmailResponse(o invsvc.Outgoing) emailResponse {
 	}
 	return emailResponse{
 		To: o.To, Subject: o.Subject, Message: o.Message, Number: o.Number, AttachPDF: o.AttachPDF, Paying: paying,
+		Credit: o.Credit,
 	}
 }
 

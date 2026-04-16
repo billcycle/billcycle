@@ -162,10 +162,11 @@ func newAPIWith(t *testing.T, cfg config.Config, stripe connect.Options) *api {
 		payments.Options{Online: online, PayPage: cfg.App.PublicURL + "/pay", Site: cfg.App.PublicSite()}, log)
 
 	// The invoices, which keep how the payments said they could be paid
-	// online when each was sent.
+	// online when each was sent, and take the customer's account credit,
+	// which the payments hold, as each is sent.
 	bills := invoices.New(gdb, store, taxEngine, invoices.Sending{
 		Counters: counts, Links: linked, Documents: drawer(t), Outbox: outbox, Words: renderer, Customers: people,
-	}, invoices.Options{Paying: pays}, log)
+	}, invoices.Options{Paying: pays, Credit: pays}, log)
 
 	r := gin.New()
 	r.Use(middlewares.RequestID(log))

@@ -89,6 +89,7 @@ const email: Email = {
   number: "INV-2026-0004",
   attach_pdf: true,
   paying: [],
+  credit: 0,
 };
 
 const answers = (more: Answers = {}): Answers => ({
@@ -980,6 +981,46 @@ describe("a draft", () => {
     const [mail, ready] = wrapper!.findAll(".col-xl-4 .card");
     expect(mail!.get(".btn-primary + p").text()).toBe("The button opens this invoice only, to pay by card.");
     expect(ready!.findAll("li").map((li) => li.text())).toContain("Card payments on");
+  });
+
+  it("says in the email what account credit takes off the draft as it is sent, and checks it", async () => {
+    await open("/invoices/drafts/4?view=preview", {
+      [WORK]: draftWorked,
+      [`GET ${DRAFT}/email`]: { ...email, credit: 5000, paying: ["card"] },
+    });
+    const [mail, ready] = wrapper!.findAll(".col-xl-4 .card");
+    // What is left to pay, when it is due, and under that what the credit paid, as the email has them.
+    expect(mail!.get(".fs-5").text()).toBe("$988.69");
+    expect(mail!.get(".fs-5 + p").text()).toBe("Due December 22, 2026");
+    expect(mail!.get(".fs-5 + p").classes()).toContain("mb-0");
+    expect(mail!.get(".fs-5 + p + p").text()).toBe("$50.00 of your account credit came off it.");
+    expect(mail!.get(".btn-primary").text()).toBe("View and pay invoice");
+    expect(ready!.findAll("li").map((li) => li.text())).toEqual([
+      "Due December 22, 2026, net 15",
+      "In English and US dollars, as set for Harbor & Pine Dental",
+      "Card payments on",
+      "$50.00 of account credit comes off it when it is sent",
+      "Takes the number INV-2026-0004",
+    ]);
+  });
+
+  it("says in the email that account credit pays all of the draft as it is sent, which leaves nothing to pay", async () => {
+    await open("/invoices/drafts/4?view=preview", {
+      [WORK]: draftWorked,
+      [`GET ${DRAFT}/email`]: { ...email, credit: 103869 },
+    });
+    const [mail, ready] = wrapper!.findAll(".col-xl-4 .card");
+    expect(mail!.get(".fs-5").text()).toBe("$1,038.69");
+    expect(mail!.get(".fs-5 + p").text()).toBe("Paid from your account credit");
+    expect(mail!.get(".fs-5 + p").classes()).toContain("mb-3");
+    expect(mail!.text()).not.toContain("came off it");
+    expect(mail!.get(".btn-primary").text()).toBe("View invoice");
+    expect(ready!.findAll("li").map((li) => li.text())).toEqual([
+      "Due December 22, 2026, net 15",
+      "In English and US dollars, as set for Harbor & Pine Dental",
+      "Paid in full from account credit when it is sent",
+      "Takes the number INV-2026-0004",
+    ]);
   });
 
   it("says a draft due on receipt so, and has no Send beside the checks for a role that may not send", async () => {

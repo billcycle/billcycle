@@ -33,6 +33,7 @@ type offeredBody struct {
 	Message string   `json:"message"`
 	Number  string   `json:"number"`
 	Paying  []string `json:"paying"`
+	Credit  int64    `json:"credit"`
 }
 
 // sheetBody is what a sent invoice prints, as both its page and its link

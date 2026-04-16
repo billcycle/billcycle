@@ -65,6 +65,7 @@ const email: Email = {
   number: "INV-2026-0004",
   attach_pdf: true,
   paying: [],
+  credit: 0,
 };
 const voided: Sent = sentInvoice({
   status: "void",

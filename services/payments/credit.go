@@ -79,6 +79,37 @@ func (s *Service) CreditOf(ctx context.Context, c models.Customer) (*Credit, err
 	return creditOf(ctx, s.db, c, false)
 }
 
+// Spendable is how much account credit customer c has, in the currency they
+// are billed in: what would come off an invoice of theirs sent now, up to
+// what it comes to.
+func (s *Service) Spendable(ctx context.Context, c models.Customer) (int64, error) {
+	credit, err := s.CreditOf(ctx, c)
+	if err != nil {
+		return 0, err
+	}
+	return credit.Amount, nil
+}
+
+// CreditSent applies what it can of customer c's account credit to inv, an
+// invoice of theirs just sent, through tx, the send's transaction, as by
+// sent it: as much as inv owes, so that an invoice is never sent asking for
+// money the customer has paid already. None is applied to an invoice in a
+// currency the credit is not in. It is how much was applied.
+func (s *Service) CreditSent(ctx context.Context, tx *gorm.DB, by audit.Actor, inv models.Invoice, c models.Customer) (int64, error) {
+	credit, err := creditOf(ctx, tx, c, true)
+	if err != nil {
+		return 0, err
+	}
+	amount := min(credit.Amount, inv.Payable())
+	if amount <= 0 || inv.Currency != credit.Currency {
+		return 0, nil
+	}
+	if err := s.useCredit(ctx, tx, by, inv, c, credit, amount, CreditAtSend); err != nil {
+		return 0, err
+	}
+	return amount, nil
+}
+
 // creditOf is customer c's account credit, read through tx, the payments it
 // is held on locked for the rest of tx when lock says, so that what is
 // spent of it is what is there. Only payments in the currency c is billed in

@@ -446,11 +446,13 @@ func runContext(ctx context.Context) error {
 	// counts, and queues its email, with its links, in the outbox; sending
 	// a failed one again may change where the customer's invoices go. A
 	// sent one is drawn as its PDF by the documents above, and keeps how
-	// the payments above said it could be paid online when it was sent.
+	// the payments above said it could be paid online when it was sent; the
+	// customer's account credit, which the payments hold, comes off it as
+	// it is sent.
 	invoiceService := invoices.New(gdb, store, taxService, invoices.Sending{
 		Counters: counterService, Links: linkService, Documents: documentService, Outbox: outbox, Words: renderer,
 		Customers: customerService,
-	}, invoices.Options{Runs: runs, Paying: paymentService}, log)
+	}, invoices.Options{Runs: runs, Paying: paymentService, Credit: paymentService}, log)
 
 	// An invoice's email and a receipt's carry their PDFs, which the mail
 	// worker, built before the invoices and the payments, asks them to draw

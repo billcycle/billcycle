@@ -736,6 +736,64 @@ func TestTheInvoiceEmail(t *testing.T) {
 	}
 }
 
+// An invoice that account credit paid some of as it was sent says what is
+// left to pay, when it is due, and what the credit paid under that; one the
+// credit paid all of says so in place of when it is due, with what it came
+// to, and offers only to view it.
+func TestTheInvoiceEmailAfterAccountCredit(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	for _, c := range []struct {
+		name       string
+		params     map[string]any
+		html, text []string
+		neither    []string
+	}{
+		{
+			name:   "some of it",
+			params: map[string]any{"amount": "$738.69", "credit": "$300.00"},
+			html: []string{
+				"$738.69</div>", `<p style="margin:0;">Due Wednesday, December 23</p>`,
+				`<p style="margin:4px 0 0 0;">$300.00 of your account credit came off it.</p>`,
+			},
+			text:    []string{"$738.69\nDue Wednesday, December 23\n$300.00 of your account credit came off it.\n\nView invoice:"},
+			neither: []string{"Paid from your account credit"},
+		},
+		{
+			name:   "all of it",
+			params: map[string]any{"amount": "$1,038.69", "credit": "$1,038.69", "by_credit": true},
+			html: []string{
+				"$1,038.69</div>", `<p style="margin:0;">Paid from your account credit</p>`, ">View invoice</a>",
+			},
+			text:    []string{"$1,038.69\nPaid from your account credit\n\nView invoice:", "Amount: $1,038.69"},
+			neither: []string{"Due Wednesday", "came off it"},
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			params := invoiceSample()
+			maps.Copy(params, c.params)
+			got, err := r.Render("en", TemplateInvoice, params)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range c.html {
+				if !strings.Contains(got.HTML, want) {
+					t.Errorf("the HTML has no %q:\n%s", want, got.HTML)
+				}
+			}
+			for _, want := range c.text {
+				if !strings.Contains(got.Text, want) {
+					t.Errorf("the text has no %q:\n%s", want, got.Text)
+				}
+			}
+			for _, not := range c.neither {
+				if strings.Contains(got.HTML, not) || strings.Contains(got.Text, not) {
+					t.Errorf("it says %q:\n%s\n%s", not, got.HTML, got.Text)
+				}
+			}
+		})
+	}
+}
+
 // The reminder before the due date says how long is left, the day it is due
 // and what it comes to, with the button that opens it and the reassurance
 // for whoever has paid; tomorrow and today, which only a reminder sent by

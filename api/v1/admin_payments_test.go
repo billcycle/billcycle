@@ -576,6 +576,26 @@ func TestApplyingAccountCreditThroughTheAPI(t *testing.T) {
 	if got := credit(sam); got.Amount != 2000 || len(got.From) != 1 || got.From[0].Amount != 2000 {
 		t.Errorf("credit left: %+v", got)
 	}
+
+	// What is left comes off the next invoice as it is sent, as the email
+	// the send window offers says beforehand.
+	d := decode[draftBody](t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/invoices", cookie: sam,
+		body: redesignBody("kestrel-law")}))
+	draft := fmt.Sprintf("/api/v1/admin/invoices/drafts/%d", d.ID)
+	rec = a.do(request{method: http.MethodGet, path: draft + "/email", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[offeredBody](t, rec); got.Credit != 2000 {
+		t.Errorf("the email offered: %s", rec.Body)
+	}
+	rec = a.do(request{method: http.MethodPost, path: draft + "/send", cookie: sam, body: sendBody("billing@kestrel.example")})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[sentBody](t, rec); got.AmountCredit != 2000 || got.AmountPaid != 2000 ||
+		got.Balance != got.Total-2000 || historyOf(got)[0] != "payments.credit_applied" {
+		t.Errorf("sent: %s", rec.Body)
+	}
+	if got := credit(sam); got.Amount != 0 || len(got.From) != 0 {
+		t.Errorf("credit left after the send: %+v", got)
+	}
 }
 
 // A database that fails is a 500 that says nothing of why, from each of the

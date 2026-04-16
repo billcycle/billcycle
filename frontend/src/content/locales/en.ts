@@ -1910,8 +1910,11 @@ export const en = {
     emailFrom: "From",
     emailTo: "To",
     emailSubject: "Subject",
-    // Under the amount in the email: "Due December 22, 2026".
+    // Under the amount in the email: "Due December 22, 2026". Account credit that comes off the invoice as it is sent is
+    // said under that, and the amount is what it leaves to pay; credit that pays all of it is said in its place.
     mailDue: "Due {date}",
+    mailCredit: "{amount} of your account credit came off it.",
+    mailPaidByCredit: "Paid from your account credit",
     viewInvoice: "View invoice",
     // While the invoice can be paid online, the email's button pays it, and the words under it name the ways: "The
     // button opens this invoice only, to pay by card or bank account."
@@ -1924,6 +1927,10 @@ export const en = {
     // "In English and US dollars, as set for Kestrel Law".
     readyLanguage: "In {language} and {currency}, as set for {name}",
     readyNumber: "Takes the number {number}",
+    // What of the customer's account credit comes off it when it is sent, as things stand: "$50.00 of account credit
+    // comes off it when it is sent"; or that it pays all of it.
+    readyCredit: "{amount} of account credit comes off it when it is sent",
+    readyCreditAll: "Paid in full from account credit when it is sent",
     // While it can be paid online: "Card and bank account payments on".
     readyPaying: "{ways} payments on",
     // The last of several ways that are all on: "card and bank account".

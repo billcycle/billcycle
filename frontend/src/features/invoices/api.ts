@@ -234,6 +234,9 @@ export interface Email {
   attach_pdf: boolean;
   // The ways its button lets the invoice be paid online ("card", "bank_account"), none while it only shows it.
   paying: string[];
+  // For a draft, what of the customer's account credit comes off it as it is sent, as things stand, which the email
+  // says: in minor units, and 0 for a sent invoice.
+  credit: number;
 }
 
 // Outgoing is the send window as it is sent (emailRequest), with whether the email carries the invoice's PDF. A draft's

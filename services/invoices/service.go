@@ -155,6 +155,23 @@ type Options struct {
 	// keeps with what it said, and a statement says of today; nil means it
 	// cannot be.
 	Paying Paying
+	// Credit is the customers' account credit, which comes off an invoice
+	// on its own as it is sent; nil means none does.
+	Credit Credit
+}
+
+// Credit is the customers' account credit (the payments' service), which is
+// money of theirs: an invoice sent takes what it can of it, in the send's
+// transaction, so that it never asks for what was paid already, and its email
+// and Preview say what is left to pay.
+type Credit interface {
+	// Spendable is how much account credit c has, in the currency they are
+	// billed in.
+	Spendable(ctx context.Context, c models.Customer) (int64, error)
+	// CreditSent applies what it can of c's account credit to inv, an
+	// invoice of theirs just sent, through tx, as by sent it, and says how
+	// much it applied.
+	CreditSent(ctx context.Context, tx *gorm.DB, by audit.Actor, inv models.Invoice, c models.Customer) (int64, error)
 }
 
 // Paying is how an invoice in currency can be paid online now (the payments'
@@ -172,6 +189,7 @@ type Service struct {
 	now      func() time.Time
 	runs     Runs
 	paying   Paying
+	credit   Credit
 	log      *slog.Logger
 }
 
@@ -183,7 +201,7 @@ func New(gdb *gorm.DB, st Settings, tx Taxes, send Sending, opts Options, log *s
 	}
 	return &Service{
 		db: gdb, settings: st, taxes: tx, sending: send, now: now, runs: opts.Runs, paying: opts.Paying,
-		log: log.With("component", "invoices"),
+		credit: opts.Credit, log: log.With("component", "invoices"),
 	}
 }
 
