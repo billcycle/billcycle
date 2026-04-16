@@ -2,8 +2,9 @@
 <h1 style="margin:22px 0 6px 0;font-size:20px;line-height:1.2;font-weight:700;">New invoice from {{or .Business.Name "BillCycle"}}</h1>
 {{range paragraphs .Params.message}}<p style="margin:0 0 16px 0;">{{range $i, $line := .}}{{if $i}}<br>{{end}}{{$line}}{{end}}</p>
 {{end}}<div style="margin:16px 0 4px 0;font-size:32px;line-height:1.6;font-weight:700;letter-spacing:-0.02em;font-variant-numeric:tabular-nums;">{{.Params.amount}}</div>
-<p style="margin:0;">Due {{.Params.due_long}}</p>
-{{if index .Params "paying"}}{{template "button" (btn .Params.link "View and pay invoice")}}{{else}}{{template "button" (btn .Params.link "View invoice")}}{{end}}
+<p style="margin:0;">{{if index .Params "by_credit"}}Paid from your account credit{{else}}Due {{.Params.due_long}}{{end}}</p>
+{{if not (index .Params "by_credit")}}{{with index .Params "credit"}}<p style="margin:4px 0 0 0;">{{.}} of your account credit came off it.</p>
+{{end}}{{end}}{{if index .Params "paying"}}{{template "button" (btn .Params.link "View and pay invoice")}}{{else}}{{template "button" (btn .Params.link "View invoice")}}{{end}}
 {{template "facts" (facts "Invoice" .Params.number "Issued" .Params.issued "Due" .Params.due "Amount" .Params.amount)}}
 <p style="margin:16px 0 16px 0;">{{with index .Params "paying"}}{{template "ways" .}} {{end}}The link opens this invoice only, so it is safe to pass on to whoever pays.</p>
 <p style="margin:0;">Thank you,<br>{{or .Business.Name "BillCycle"}}</p>

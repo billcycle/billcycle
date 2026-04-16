@@ -156,6 +156,7 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 	}{
 		{"record: finding the customer", q("customers", 0), record, "find the customer"},
 		{"record: finding the invoices", q("invoices", 0), record, "find the invoices it pays"},
+		{"record: locking the customer", q("customers", 1), record, "lock the customer"},
 		{"record: the number", q("counters", 0), record, "read the payment count"},
 		{"record: the payment", testsupport.Fault{Op: testsupport.Create, Table: "payments"}, record, "record the payment"},
 		{"record: what it paid", testsupport.Fault{Op: testsupport.Create, Table: "payment_allocations"}, record,
@@ -165,7 +166,7 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		{"record: the invoice", testsupport.Fault{Op: testsupport.Update, Table: "invoices"}, record, "mark INV-2026-0900 paid"},
 		{"record: the trail", testsupport.Fault{Op: testsupport.Create, Table: "activity"}, record, "record payments.recorded"},
 		{"record: reading back the payment", q("payments", 0), record, "read back the payment"},
-		{"record: reading back the customer", q("customers", 1), record, "find the payment's customer"},
+		{"record: reading back the customer", q("customers", 2), record, "find the payment's customer"},
 		{"record: reading back what it paid", q("payment_allocations", 0), record, "read what the payment paid"},
 		{"record: reading back the invoices", q("invoices", 1), record, "find the invoices the payment paid"},
 		{"record: reading back the trail", q("activity", 0), record, "read what happened to the payment"},

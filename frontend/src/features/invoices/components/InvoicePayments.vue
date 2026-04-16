@@ -12,7 +12,9 @@ import { dayAndYear } from "@/utils/dates";
 // The payments towards an invoice, the first first, as the drawing's Payments card lists them: each with its way's
 // mark, how much of it went to this invoice, with the card fee on top of one paid online that paid this invoice alone
 // ("$950.00 + $28.50 card fee"), the day it came in, how it came and who recorded it, that it was paid online, or who
-// charged the customer's saved card or bank account with it, and where it stands.
+// charged the customer's saved card or bank account with it, and where it stands. What of a payment's account credit
+// paid it is listed apart, on the day it was applied, by whom: a payment can pay an invoice both as it came in and,
+// later, from what it left over, so each is keyed by its place.
 // How much is the link to the payment's own page; a screen reader hears its number too. With none yet it says so, and
 // on an invoice still owed, for a role that may record one (recording), offers to record one, as the drawing does: and
 // to charge the customer's saved card or bank account, named by charging, when there is one to charge, which every role
@@ -25,7 +27,7 @@ const words = usePaymentWords();
 
 <template>
   <ul v-if="payments.length > 0" class="list-group list-group-flush">
-    <li v-for="p in payments" :key="p.number" class="list-group-item d-flex align-items-center gap-3">
+    <li v-for="(p, i) in payments" :key="`${p.number}:${i}`" class="list-group-item d-flex align-items-center gap-3">
       <BrandMark :way="p" />
       <div class="flex-grow-1 min-w-0">
         <RouterLink
@@ -42,14 +44,20 @@ const words = usePaymentWords();
         >
         <div class="small text-body-secondary">
           {{
-            t(
-              p.provider
-                ? p.recorded_by
-                  ? "invoices.view.paymentLineCharged"
-                  : "invoices.view.paymentLineOnline"
-                : "invoices.view.paymentLine",
-              { date: dayAndYear(p.received_on), how: words.how(p), who: p.recorded_by },
-            )
+            p.from_credit
+              ? t("invoices.view.paymentLineCredit", {
+                  date: dayAndYear(p.applied_on),
+                  payment: p.number,
+                  who: p.applied_by,
+                })
+              : t(
+                  p.provider
+                    ? p.recorded_by
+                      ? "invoices.view.paymentLineCharged"
+                      : "invoices.view.paymentLineOnline"
+                    : "invoices.view.paymentLine",
+                  { date: dayAndYear(p.received_on), how: words.how(p), who: p.recorded_by },
+                )
           }}
         </div>
       </div>

@@ -17,6 +17,7 @@ import (
 	"bytes"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -67,13 +68,17 @@ type paymentsBody struct {
 // paymentBody is a payment as its page is sent it.
 type paymentBody struct {
 	listedPaymentBody
+	Credit    int64  `json:"credit"`
 	ClearedOn string `json:"cleared_on"`
 	Contact   string `json:"contact"`
 	CreatedAt string `json:"created_at"`
 	Paid      []struct {
-		Number string `json:"number"`
-		Title  string `json:"title"`
-		Amount int64  `json:"amount"`
+		Number     string `json:"number"`
+		Title      string `json:"title"`
+		Amount     int64  `json:"amount"`
+		FromCredit bool   `json:"from_credit"`
+		AppliedOn  string `json:"applied_on"`
+		AppliedBy  string `json:"applied_by"`
 	} `json:"paid"`
 	Trail []struct {
 		ActorKind string         `json:"actor_kind"`
@@ -400,6 +405,20 @@ func TestPaymentsRefuseWhatTheyCannotDo(t *testing.T) {
 			"invoices"},
 		{"a payment that goes nowhere", request{method: http.MethodPost, path: "/api/v1/admin/payments",
 			body: checkBody(100)}, http.StatusUnprocessableEntity, "validation_failed", "invoices"},
+		{"a payment that leaves some over, unsaid", request{method: http.MethodPost, path: "/api/v1/admin/payments",
+			body: checkBody(sent.Total+100, sent.Number, sent.Total)}, http.StatusUnprocessableEntity, "validation_failed",
+			"left_over"},
+		{"credit that is not a request", request{method: http.MethodPost, path: "/api/v1/admin/payments/credit",
+			body: "credit"}, http.StatusUnprocessableEntity, "validation_failed", ""},
+		{"credit of nothing", request{method: http.MethodPost, path: "/api/v1/admin/payments/credit",
+			body: map[string]any{"invoice": sent.Number, "amount": 0}}, http.StatusUnprocessableEntity,
+			"validation_failed", "amount"},
+		{"credit to an invoice nobody has", request{method: http.MethodPost, path: "/api/v1/admin/payments/credit",
+			body: map[string]any{"invoice": "INV-1999-0042", "amount": 100}}, http.StatusNotFound, "not_found", ""},
+		{"credit the customer does not have", request{method: http.MethodPost, path: "/api/v1/admin/payments/credit",
+			body: map[string]any{"invoice": sent.Number, "amount": 100}}, http.StatusConflict, "conflict", ""},
+		{"the credit of nobody", request{method: http.MethodGet, path: "/api/v1/admin/payments/credit/nobody"},
+			http.StatusNotFound, "not_found", ""},
 		{"a payment nobody has", request{method: http.MethodGet, path: "/api/v1/admin/payments/PAY-1999-0042"},
 			http.StatusNotFound, "not_found", ""},
 		{"the receipt of a payment nobody has", request{method: http.MethodGet,
@@ -442,6 +461,150 @@ func TestPaymentsRefuseWhatTheyCannotDo(t *testing.T) {
 	expect(t, rec, http.StatusConflict, "conflict")
 	if !strings.Contains(rec.Body.String(), "refund the payment first") {
 		t.Fatalf("void refused with %s", rec.Body)
+	}
+}
+
+// A check that comes to more than the invoice it pays keeps the rest as the
+// customer's account credit, and one for no invoice keeps all of it, when the
+// request says to; the payment's page says how much.
+func TestKeepingAccountCreditThroughTheAPI(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	sent := sentDraft(t, a, sam)
+
+	body := checkBody(sent.Total+7500, sent.Number, sent.Total)
+	body["left_over"] = "credit"
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/payments", cookie: sam, body: body})
+	expect(t, rec, http.StatusCreated, "")
+	if made := decode[paymentBody](t, rec); made.Credit != 7500 || len(made.Paid) != 1 ||
+		made.Trail[0].Details["credit"] != float64(7500) {
+		t.Fatalf("recorded: %s", rec.Body)
+	}
+
+	all := checkBody(5000)
+	all["left_over"] = "credit"
+	rec = a.do(request{method: http.MethodPost, path: "/api/v1/admin/payments", cookie: sam, body: all})
+	expect(t, rec, http.StatusCreated, "")
+	if made := decode[paymentBody](t, rec); made.Credit != 5000 || made.Amount != 5000 || len(made.Paid) != 0 ||
+		made.Currency != "USD" {
+		t.Fatalf("recorded for no invoice: %s", rec.Body)
+	}
+}
+
+// creditBody is a customer's account credit as staff are sent it.
+type creditBody struct {
+	Amount   int64  `json:"amount"`
+	Currency string `json:"currency"`
+	From     []struct {
+		Number     string `json:"number"`
+		ReceivedOn string `json:"received_on"`
+		Amount     int64  `json:"amount"`
+	} `json:"from"`
+}
+
+// appliedBody is an invoice as account credit applied to it left it.
+type appliedBody struct {
+	Number       string `json:"number"`
+	Status       string `json:"status"`
+	AmountPaid   int64  `json:"amount_paid"`
+	AmountCredit int64  `json:"amount_credit"`
+	Balance      int64  `json:"balance"`
+	PaidOn       string `json:"paid_on"`
+}
+
+// A customer's account credit is read by their slug, with the payments it
+// is held on, and applied to an invoice of theirs by those who record
+// payments: the invoice is paid that much more, and says how much of it
+// credit paid; its page lists the share as credit, with the day and who
+// applied it, and its history says so; the payment's page lists the share
+// too, and holds that much less credit. More than there is is refused under
+// the amount. A Viewer sees the credit, but applies none.
+func TestApplyingAccountCreditThroughTheAPI(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	a.member("kpark", "Kim Park", models.RoleViewer, kimPassword)
+	kim := a.signIn("kpark", kimPassword, computerUA)
+	sent := sentDraft(t, a, sam)
+	all := checkBody(5000)
+	all["left_over"] = "credit"
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/payments", cookie: sam, body: all})
+	expect(t, rec, http.StatusCreated, "")
+	made := decode[paymentBody](t, rec)
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/customers", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if listed := decode[balancesBody](t, rec); len(listed.Items) != 1 || listed.Items[0].Credit != 5000 {
+		t.Errorf("the customers list: %s", rec.Body)
+	}
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/customers/kestrel-law", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[customerBody](t, rec); got.Fixed != "invoices" {
+		t.Errorf("the customer's currency is fixed by %q", got.Fixed)
+	}
+
+	credit := func(cookie *http.Cookie) creditBody {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/payments/credit/kestrel-law", cookie: cookie})
+		expect(t, rec, http.StatusOK, "")
+		return decode[creditBody](t, rec)
+	}
+	if got := credit(kim); got.Amount != 5000 || got.Currency != "USD" || len(got.From) != 1 ||
+		got.From[0].Number != made.Number || got.From[0].Amount != 5000 || got.From[0].ReceivedOn != made.ReceivedOn {
+		t.Fatalf("credit: %+v", got)
+	}
+	apply := func(cookie *http.Cookie, amount int64) *httptest.ResponseRecorder {
+		return a.do(request{method: http.MethodPost, path: "/api/v1/admin/payments/credit", cookie: cookie,
+			body: map[string]any{"invoice": sent.Number, "amount": amount}})
+	}
+	expect(t, apply(kim, 1000), http.StatusForbidden, "forbidden")
+	rec = apply(sam, 5001)
+	expect(t, rec, http.StatusUnprocessableEntity, "validation_failed")
+	if got := decode[errorBody](t, rec); got.Details["field"] != "amount" ||
+		got.Error != "Kestrel Law has $50.00 of credit, so no more than that can be applied." {
+		t.Errorf("refused: %s", rec.Body)
+	}
+
+	rec = apply(sam, 3000)
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[appliedBody](t, rec); got.Number != sent.Number || got.Status != "due" || got.AmountPaid != 3000 ||
+		got.AmountCredit != 3000 || got.Balance != sent.Total-3000 || got.PaidOn != "" {
+		t.Errorf("applied: %s", rec.Body)
+	}
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/invoices/" + sent.Number, cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	page := decode[sentBody](t, rec)
+	if page.AmountCredit != 3000 || len(page.Payments) != 1 || page.Payments[0].Number != made.Number ||
+		page.Payments[0].Amount != 3000 || !page.Payments[0].FromCredit || page.Payments[0].AppliedBy != "Sam Ortiz" ||
+		page.Payments[0].AppliedOn != made.ReceivedOn || historyOf(page)[0] != "payments.credit_applied" {
+		t.Errorf("the invoice's page: %s", rec.Body)
+	}
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/payments/" + made.Number, cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[paymentBody](t, rec); got.Credit != 2000 || len(got.Paid) != 1 || got.Paid[0].Number != sent.Number ||
+		!got.Paid[0].FromCredit || got.Paid[0].AppliedOn != made.ReceivedOn || got.Paid[0].AppliedBy != "Sam Ortiz" {
+		t.Errorf("the payment's page: %s", rec.Body)
+	}
+	if got := credit(sam); got.Amount != 2000 || len(got.From) != 1 || got.From[0].Amount != 2000 {
+		t.Errorf("credit left: %+v", got)
+	}
+
+	// What is left comes off the next invoice as it is sent, as the email
+	// the send window offers says beforehand.
+	d := decode[draftBody](t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/invoices", cookie: sam,
+		body: redesignBody("kestrel-law")}))
+	draft := fmt.Sprintf("/api/v1/admin/invoices/drafts/%d", d.ID)
+	rec = a.do(request{method: http.MethodGet, path: draft + "/email", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[offeredBody](t, rec); got.Credit != 2000 {
+		t.Errorf("the email offered: %s", rec.Body)
+	}
+	rec = a.do(request{method: http.MethodPost, path: draft + "/send", cookie: sam, body: sendBody("billing@kestrel.example")})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[sentBody](t, rec); got.AmountCredit != 2000 || got.AmountPaid != 2000 ||
+		got.Balance != got.Total-2000 || historyOf(got)[0] != "payments.credit_applied" {
+		t.Errorf("sent: %s", rec.Body)
+	}
+	if got := credit(sam); got.Amount != 0 || len(got.From) != 0 {
+		t.Errorf("credit left after the send: %+v", got)
 	}
 }
 

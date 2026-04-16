@@ -64,7 +64,9 @@ type SendInput struct {
 // message its template writes, the number it has, or for a draft the one
 // sending would give it, whether it carries the PDF, as Settings › Invoices
 // & quotes says, and the ways its button lets the invoice be paid online
-// (payable), none while it only shows it.
+// (payable), none while it only shows it. For a draft, Credit is what of the
+// customer's account credit comes off it as it is sent, as things stand,
+// which the email says, and which can leave nothing to pay online.
 type Outgoing struct {
 	To        []string
 	Subject   string
@@ -72,6 +74,7 @@ type Outgoing struct {
 	Number    string
 	AttachPDF bool
 	Paying    []string
+	Credit    int64
 }
 
 // Outgoing is the email the draft with id would be sent with now: for a
@@ -86,14 +89,21 @@ func (s *Service) Outgoing(ctx context.Context, id uint64) (Outgoing, error) {
 	if err != nil {
 		return Outgoing{}, err
 	}
+	credit, err := s.creditFor(ctx, d.Invoice, d.Customer)
+	if err != nil {
+		return Outgoing{}, err
+	}
+	sent := sentWith(d.Invoice, credit)
 	if send := d.Schedule; send != nil {
 		e := email{to: send.SendTo, subject: send.Subject, message: send.Message}.renumbered(send.WrittenFor, number)
 		return Outgoing{
 			To: e.to, Subject: e.subject, Message: e.message, Number: number, AttachPDF: send.AttachPDF,
-			Paying: s.payingWays(d.Invoice),
+			Paying: s.payingWays(sent), Credit: credit,
 		}, nil
 	}
-	return s.outgoing(d.Invoice, d.Customer, number)
+	out, err := s.outgoing(sent, d.Customer, number)
+	out.Credit = credit
+	return out, err
 }
 
 // OutgoingSent is the email the sent invoice numbered number would be sent
@@ -235,12 +245,6 @@ func (s *Service) send(ctx context.Context, id uint64, job sendJob) (*Sent, erro
 		if err := tx.WithContext(ctx).Where("invoice_id = ?", inv.ID).Delete(&models.ScheduledSend{}).Error; err != nil {
 			return fmt.Errorf("clear the invoice's scheduled send: %w", err)
 		}
-		if _, err := s.deliver(ctx, tx, inv, c, e); err != nil {
-			return err
-		}
-		if _, err := s.sending.Links.Make(ctx, tx, models.LinkInvoice, inv.ID, "", ""); err != nil {
-			return err
-		}
 		ds := details(*inv)
 		ds["number"], ds["to"] = n.Text, e.to
 		if job.scheduled != nil {
@@ -251,6 +255,18 @@ func (s *Service) send(ctx context.Context, id uint64, job sendJob) (*Sent, erro
 		}); err != nil {
 			return err
 		}
+		// The customer's account credit comes off it once it is sent, which
+		// its history says after the send, and before its email is written,
+		// which says what is left to pay.
+		if err := s.creditSent(ctx, tx, job.by, inv, c); err != nil {
+			return err
+		}
+		if _, err := s.deliver(ctx, tx, inv, c, e); err != nil {
+			return err
+		}
+		if _, err := s.sending.Links.Make(ctx, tx, models.LinkInvoice, inv.ID, "", ""); err != nil {
+			return err
+		}
 		out, err = s.sent(ctx, tx, inv)
 		return err
 	})
@@ -258,6 +274,47 @@ func (s *Service) send(ctx context.Context, id uint64, job sendJob) (*Sent, erro
 		return nil, err
 	}
 	return out, nil
+}
+
+// creditSent applies what it can of c's account credit to inv, just sent,
+// through tx, as by sent it, and reads inv again when any was.
+func (s *Service) creditSent(ctx context.Context, tx *gorm.DB, by audit.Actor, inv *models.Invoice, c models.Customer) error {
+	if s.credit == nil {
+		return nil
+	}
+	applied, err := s.credit.CreditSent(ctx, tx, by, *inv, c)
+	if err != nil || applied == 0 {
+		return err
+	}
+	if err := tx.WithContext(ctx).Take(inv, inv.ID).Error; err != nil {
+		return fmt.Errorf("read the invoice again once credit paid some: %w", err)
+	}
+	return nil
+}
+
+// creditFor is what of c's account credit would come off draft inv if it
+// were sent now: as much as it comes to, when it is in the currency c is
+// billed in.
+func (s *Service) creditFor(ctx context.Context, inv models.Invoice, c models.Customer) (int64, error) {
+	if s.credit == nil || inv.Currency != c.Currency {
+		return 0, nil
+	}
+	have, err := s.credit.Spendable(ctx, c)
+	if err != nil {
+		return 0, err
+	}
+	return min(have, inv.Total), nil
+}
+
+// sentWith is draft inv as it would be once sent with credit of its
+// customer's account credit come off it: due, or paid when that is all of
+// it. Nothing is kept.
+func sentWith(inv models.Invoice, credit int64) models.Invoice {
+	inv.Status, inv.AmountPaid, inv.AmountCredit = models.InvoiceDue, credit, credit
+	if credit > 0 && credit >= inv.Total {
+		inv.Status = models.InvoicePaid
+	}
+	return inv
 }
 
 // SendAgain emails the invoice numbered number again, to the addresses in,
@@ -418,9 +475,12 @@ func invoiceMessage(inv models.Invoice, c models.Customer, who mail.Address, par
 
 // emailParams are what the invoice email, and the reminders after it, say of
 // inv, sent to c, which link opens. The amount is what is left to pay of it:
-// its total, until a payment has paid some. While it can be paid online
-// (payable), paying says how (payingParams), and the button offers to pay
-// it; an email queued before it could be has no paying, and only shows it.
+// its total, until a payment has paid some. Credit is what account credit
+// paid of it, said under that, when any did; when it paid all of it, as it
+// can as the invoice is sent, by_credit says so, and the amount is what the
+// invoice came to. While it can be paid online (payable), paying says how
+// (payingParams), and the button offers to pay it; an email queued before it
+// could be has no paying, and only shows it.
 func (s *Service) emailParams(inv models.Invoice, c models.Customer, format, link string) map[string]any {
 	number := ""
 	if inv.Number != nil {
@@ -430,6 +490,12 @@ func (s *Service) emailParams(inv models.Invoice, c models.Customer, format, lin
 		"customer": c.Name, "first": utils.FirstName(c.Contact), "number": number, "title": inv.Title,
 		"issued": utils.WriteDay(format, inv.IssuedOn), "due": utils.WriteDay(format, inv.DueOn),
 		"due_long": utils.LongDay(inv.DueOn), "amount": utils.Money(inv.Total-inv.AmountPaid, inv.Currency), "link": link,
+	}
+	if inv.AmountCredit > 0 {
+		params["credit"] = utils.Money(inv.AmountCredit, inv.Currency)
+		if inv.AmountCredit >= inv.Total {
+			params["amount"], params["by_credit"] = utils.Money(inv.Total, inv.Currency), true
+		}
 	}
 	if p := s.payable(inv); p != nil {
 		params["paying"] = payingParams(p, inv.Currency)
@@ -457,16 +523,13 @@ func (s *Service) payingNow(currency string) *models.SentPaying {
 
 // payable is how inv can be paid online now, as its emails offer it, nil
 // while it cannot be: while nothing is offered online (payingNow), or while
-// nothing of it is owed. A draft is owed its total, as it will be once it is
-// sent, which is when its email goes; a paid or a void invoice, nothing. It
-// is what the page its link opens offers now that counts, not what the
-// invoice said when it was sent (SentAs.Paying), as the button leads there.
+// nothing of it is owed. A draft's email is written for the draft as it will
+// be once it is sent (sentWith), owed what account credit leaves of it; a
+// paid or a void invoice is owed nothing. It is what the page its link opens
+// offers now that counts, not what the invoice said when it was sent
+// (SentAs.Paying), as the button leads there.
 func (s *Service) payable(inv models.Invoice) *models.SentPaying {
-	owed := inv.Balance()
-	if inv.IsDraft() {
-		owed = inv.Total
-	}
-	if owed <= 0 {
+	if inv.Balance() <= 0 {
 		return nil
 	}
 	return s.payingNow(inv.Currency)

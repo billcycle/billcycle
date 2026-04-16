@@ -190,17 +190,20 @@ type Owed struct {
 }
 
 // Balance is what a customer owes, in each currency they owe it in, their
-// own first, and how much of that is overdue. A customer is billed in one
-// currency, but one who chooses may have changed theirs since an invoice was
-// sent, and nothing is converted.
+// own first, and how much of that is overdue; and Credit, the account credit
+// they have in their own currency, which comes off their next invoice. A
+// customer is billed in one currency, but one who chooses may have changed
+// theirs since an invoice was sent, and nothing is converted.
 type Balance struct {
 	Owed, Overdue []Owed
+	Credit        int64
 }
 
-// Balances reads what each customer of cs owes. One who owes nothing is not
-// in the answer. Each open invoice is read and added up here, rather than by
-// the database, whose sums are a different type on each engine; a page of
-// customers never owes on so many that it matters.
+// Balances reads what each customer of cs owes, and the account credit each
+// has. One who owes nothing and has no credit is not in the answer. Each
+// open invoice, and each payment holding credit, is read and added up here,
+// rather than by the database, whose sums are a different type on each
+// engine; a page of customers never owes on so many that it matters.
 func (s *Service) Balances(ctx context.Context, cs []models.Customer) (map[uint64]Balance, error) {
 	out := map[uint64]Balance{}
 	if len(cs) == 0 {
@@ -216,8 +219,9 @@ func (s *Service) Balances(ctx context.Context, cs []models.Customer) (map[uint6
 		Total      int64
 		DueOn      string
 	}
+	ids := slices.Collect(maps.Keys(own))
 	if err := s.db.WithContext(ctx).Model(&models.Invoice{}).Select("customer_id", "currency", leftToPay, "due_on").
-		Where("status = ? AND customer_id IN ?", models.InvoiceDue, slices.Collect(maps.Keys(own))).
+		Where("status = ? AND customer_id IN ?", models.InvoiceDue, ids).
 		Scan(&rows).Error; err != nil {
 		return nil, fmt.Errorf("find what the customers owe: %w", err)
 	}
@@ -231,6 +235,29 @@ func (s *Service) Balances(ctx context.Context, cs []models.Customer) (map[uint6
 	}
 	for id, sums := range owing {
 		out[id] = Balance{Owed: inOrder(sums, own[id]), Overdue: inOrder(late[id], own[id])}
+	}
+	var held []struct {
+		CustomerID uint64
+		Currency   string
+		Unapplied  int64
+	}
+	if err := s.db.WithContext(ctx).Model(&models.Payment{}).Select("customer_id", "currency", "unapplied").
+		Where("customer_id IN ? AND status IN ? AND unapplied > 0", ids, models.HoldingCredit).
+		Scan(&held).Error; err != nil {
+		return nil, fmt.Errorf("find the customers' account credit: %w", err)
+	}
+	for _, h := range held {
+		// Credit in a currency the customer is no longer billed in comes
+		// off none of their invoices, as nothing is converted.
+		if h.Currency != own[h.CustomerID] {
+			continue
+		}
+		b, ok := out[h.CustomerID]
+		if !ok {
+			b = Balance{Owed: []Owed{}, Overdue: []Owed{}}
+		}
+		b.Credit += h.Unapplied
+		out[h.CustomerID] = b
 	}
 	return out, nil
 }

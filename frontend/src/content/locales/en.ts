@@ -893,7 +893,7 @@ export const en = {
       "You are billed and pay in it, at prices {business} sets in it; nothing is converted. Choose before your first invoice; after that it stays.",
     currencyChooseNoName:
       "You are billed and pay in it, at prices set in it; nothing is converted. Choose before your first invoice; after that it stays.",
-    currencyFixed: "You have been billed in it since your first invoice, so it stays.",
+    currencyFixed: "Your invoices and payments are in it, so it stays.",
     currencyChosen: "You are billed in {currency} from now on.",
   },
   // The portal's Signing in: the link emailed, which always works; a password beside it, added, changed and taken away;
@@ -1287,8 +1287,9 @@ export const en = {
     newest: "Newest first",
     customer: "Customer",
     balance: "Balance",
-    // Under a customer's balance: "$250.00 overdue".
+    // Under a customer's balance: "$250.00 overdue", and in green, the account credit they have: "$75.00 credit".
     overdueLine: "{amount} overdue",
+    creditLine: "{amount} credit",
     // The Owing tab's foot: "9 customers owe", over the total.
     footOwe: "{n} customers owe | {n} customer owes | {n} customers owe",
     none: "No customers yet",
@@ -1308,6 +1309,7 @@ export const en = {
     invoices: "Invoices",
     payments: "Payments",
     paymentMethods: "Payment methods",
+    creditTab: "Credit",
     notes: "Notes",
     newInvoice: "New invoice",
     recordPayment: "Record a payment",
@@ -1343,6 +1345,19 @@ export const en = {
     paymentsYear: "No payments this year | {n} payment this year | {n} payments this year",
     noPayments: "No payments yet",
     noPaymentsMore: "Payments from {name} are listed here, with what each paid.",
+    // The Credit tab: the customer's account credit, each payment that holds some, with the day it came in and how
+    // much of it is left, and what they come to; or, while they have none, where credit comes from. Credit notes join
+    // what it comes from once they are built.
+    accountCredit: {
+      title: "Credit",
+      sub: "It comes off their next invoice on its own, or can be applied to an open one from its page.",
+      payment: "Payment",
+      received: "Received",
+      credit: "Credit",
+      total: "Account credit",
+      none: "No account credit",
+      noneMore: "{name} has no credit. Credit comes from an overpayment, and comes off the next invoice on its own.",
+    },
     // The Payment methods tab: what the customer saved in the portal, each by its name, a card with its expiry, who
     // saved it and the payment provider that keeps it: "Expires 08/28 · saved by Dana Whitlock in the portal · kept by
     // Stripe". Staff never add one; a role that may charge them may remove one.
@@ -1474,6 +1489,9 @@ export const en = {
         // A card or a bank account saved to pay with, and one taken off: "Maya Brooks saved Visa ••4242 to pay with".
         method_saved: "{who} saved {how} to pay with",
         method_removed: "{who} removed the saved {how}",
+        // Account credit applied to an invoice, by staff or as it was sent: "Sam Ortiz applied $120.00 of account
+        // credit to invoice INV-2026-0432".
+        credit_applied: "{who} applied {amount} of account credit to invoice {number}",
       },
       // An action these words do not know yet, by its name.
       other: "{who}: {action}",
@@ -1532,7 +1550,10 @@ export const en = {
     currencyOneNoName: "Everyone is billed in {currency}, as {settings} has it.",
     settingsGeneral: "Settings › General",
     currencyChoose:
-      "Their invoices are in it. The customer can choose another in the portal until their first invoice; nothing is converted.",
+      "Their invoices and payments are in it. The customer can choose another in the portal until their first invoice or payment; nothing is converted.",
+    // Once anything is billed or paid in it: "Fixed: Harbor & Pine Dental has invoices in it. Nothing is ever converted."
+    currencyFixedInvoices: "Fixed: {name} has invoices in it. Nothing is ever converted.",
+    currencyFixedPayments: "Fixed: {name} has payments in it. Nothing is ever converted.",
     languageHelp: "Their documents, emails and portal are written in it.",
     // The form's sales tax: what the address pays as it is typed, or exempt, with the certificate.
     taxFromAddress: "From the customer’s address",
@@ -1907,8 +1928,11 @@ export const en = {
     emailFrom: "From",
     emailTo: "To",
     emailSubject: "Subject",
-    // Under the amount in the email: "Due December 22, 2026".
+    // Under the amount in the email: "Due December 22, 2026". Account credit that comes off the invoice as it is sent is
+    // said under that, and the amount is what it leaves to pay; credit that pays all of it is said in its place.
     mailDue: "Due {date}",
+    mailCredit: "{amount} of your account credit came off it.",
+    mailPaidByCredit: "Paid from your account credit",
     viewInvoice: "View invoice",
     // While the invoice can be paid online, the email's button pays it, and the words under it name the ways: "The
     // button opens this invoice only, to pay by card or bank account."
@@ -1921,6 +1945,10 @@ export const en = {
     // "In English and US dollars, as set for Kestrel Law".
     readyLanguage: "In {language} and {currency}, as set for {name}",
     readyNumber: "Takes the number {number}",
+    // What of the customer's account credit comes off it when it is sent, as things stand: "$50.00 of account credit
+    // comes off it when it is sent"; or that it pays all of it.
+    readyCredit: "{amount} of account credit comes off it when it is sent",
+    readyCreditAll: "Paid in full from account credit when it is sent",
     // While it can be paid online: "Card and bank account payments on".
     readyPaying: "{ways} payments on",
     // The last of several ways that are all on: "card and bank account".
@@ -2013,6 +2041,8 @@ export const en = {
       paidInFull: "Paid in full",
       paidLine: "Paid {date} by {how}",
       paidLineSeveral: "Paid {date}, by {n} payments",
+      // Paid by the customer's account credit alone: "Paid Dec 9 from account credit".
+      paidLineCredit: "Paid {date} from account credit",
       // Over an invoice paid in full: "Paid by Check 3134 on December 6, 2026: $2,337.30, recorded by Sam Ortiz."; or,
       // paid online, "Paid online on December 11, 2026: $950.00 and a $28.50 card fee, to Visa ••4242.", the fee said
       // only when the payment paid this invoice alone.
@@ -2025,6 +2055,16 @@ export const en = {
       paidAlertOnline: "{paid} on {date}: {amount}, to {card}.",
       paidAlertOnlineFee: "{paid} on {date}: {amount} and a {fee} card fee, to {card}.",
       paidAlertSeveral: "{paid} on {date}, by {n} payments.",
+      // Over one the customer's account credit paid: "Paid from account credit on December 9, 2026: $120.00, applied by
+      // Sam Ortiz."
+      paidFromCredit: "Paid from account credit",
+      paidAlertCredit: "{paid} on {date}: {amount}, applied by {who}.",
+      // The customer's account credit, on its own card while the invoice is owed: how much, and the payments it came
+      // from ("From PAY-2026-0012."), with Apply for a role that may record payments.
+      credit: "Credit",
+      accountCredit: "Account credit",
+      creditFrom: "From {from}.",
+      applyCredit: "Apply to this invoice",
       paidWord: "Paid in full",
       // Under a part-paid invoice's figure, what payments have paid of it: "$500.00 of $2,337.30 paid".
       partLine: "{paid} of {total} paid",
@@ -2061,6 +2101,9 @@ export const en = {
       paymentLine: "{date} · {how} · recorded by {who}",
       paymentLineOnline: "{date} · {how} · paid online",
       paymentLineCharged: "{date} · {how} · charged by {who}",
+      // What of a payment's account credit paid it, on the day it was applied: "Dec 9, 2026 · Account credit from
+      // PAY-2026-0012 · applied by Sam Ortiz".
+      paymentLineCredit: "{date} · Account credit from {payment} · applied by {who}",
       plusFee: "{amount} + {fee} card fee",
     },
     // What happened to an invoice, as its History card says it, the latest first.
@@ -2095,6 +2138,10 @@ export const en = {
       bankReturned: "Payment of {amount} by {how} returned",
       // Money given back from a payment, by what came off it: "Refunded $50.00 of PAY-2026-0414".
       refund: "Refunded {amount} of {payment}",
+      // The customer's account credit applied to it, by what it paid: "Paid $120.00 from account credit, applied by
+      // Sam Ortiz", or, as the invoice was sent, "Paid $120.00 from account credit as it was sent".
+      creditApplied: "Paid {amount} from account credit, applied by {who}",
+      creditAtSend: "Paid {amount} from account credit as it was sent",
     },
     // Sent by BillCycle at the time somebody scheduled it for: "Sent to billing@kestrel.example, as Sam Ortiz scheduled it".
     sentAsScheduled: "Sent to {to}, as {name} scheduled it",
@@ -2133,6 +2180,8 @@ export const en = {
       balance: "Balance",
       // What payments paid of it, under the total, and the note that takes the place of how to pay once it is paid.
       paid: "Paid",
+      // What the customer's account credit paid of it, on a line of its own under what payments paid.
+      credit: "Credit applied",
       paidInFull: "Paid in full on {date}. Thank you.",
       paidInFullUndated: "Paid in full. Thank you.",
       paying: "Paying",
@@ -2316,6 +2365,13 @@ export const en = {
       invoice: "Invoice",
       for: "For",
       applied: "Applied",
+      // What of it went to no invoice, a line under them: "Account credit · Comes off their next invoice · $75.00".
+      credit: "Account credit",
+      creditKept: "Comes off their next invoice",
+      creditOnceCleared: "Kept for their next invoice once it clears",
+      // What of that credit paid an invoice later, under the invoice's number: "From account credit, Dec 9, by Sam
+      // Ortiz".
+      creditApplied: "From account credit, {day}, by {who}",
       refunds: "Refunds",
       byHandRefunds:
         "A check, a transfer or cash is given back outside BillCycle: record it here as a refund to keep the balance right.",
@@ -2373,8 +2429,12 @@ export const en = {
       },
       copy: "Copy",
       trail: "Its trail",
-      // What happened to it, the latest first: "Sam Ortiz recorded Check 3134 for INV-2026-0401 and INV-2026-0402".
+      // What happened to it, the latest first: "Sam Ortiz recorded Check 3134 for INV-2026-0401 and INV-2026-0402", with
+      // what the invoices did not take, kept as account credit, or all of it kept so when it went to none.
       recorded: "{who} recorded {how} for {invoices}",
+      recordedCredit: "{who} recorded {how} for {invoices}, and kept {credit} as account credit",
+      recordedAsCredit: "{who} recorded {how}, kept as account credit",
+      recordedNothing: "{who} recorded {how}",
       // One paid online: "Dana Whitlock paid INV-2026-0401 with Visa ••4242 in the portal", or what was paid, when none
       // of it went to an invoice.
       paidOnlineEntry: "{who} paid {invoices} with {card} in the portal",
@@ -2441,7 +2501,7 @@ export const en = {
       openSub:
         "{customer}: {n} invoices, {owed} owed | {customer}: {n} invoice, {owed} owed | {customer}: {n} invoices, {owed} owed",
       nothingOpen: "Nothing to pay",
-      nothingOpenMore: "{customer} has no open invoices. A payment is recorded against what is owed.",
+      nothingOpenMore: "{customer} has no open invoices. What they pay is kept as account credit for their next one.",
       chooseFirst: "Choose a customer",
       chooseFirstMore: "Their open invoices show here, oldest first, ready to share the payment between them.",
       include: "Include",
@@ -2458,6 +2518,10 @@ export const en = {
       daysLate: "{n} days late | {n} day late | {n} days late",
       filled: "Filled oldest first. Change any amount, or untick an invoice.",
       clearAll: "Clear all",
+      // What the amount brings beyond what the invoices take: "Keep $75.00 as account credit".
+      leftOver: "What is left over",
+      keepCredit: "Keep {amount} as account credit",
+      keepCreditHelp: "It comes off their next invoice on its own.",
       stillOwed: "What is still owed",
       // A payment smaller than what is owed: "$1,499.00 is still owed after this. …"
       stillOwedBody: "{amount} is still owed after this. Reminders carry on for what is left.",
@@ -2465,12 +2529,12 @@ export const en = {
         "{amount} is still owed after this. Reminders carry on for what is left, and an overdue invoice stays overdue until it is paid in full.",
       // What the amount and the shares do not agree on, said before the payment can be recorded.
       overApplied: "That applies {applied}, more than the {amount} received.",
-      underApplied: "{left} of the {amount} received goes to no invoice. Apply all of it.",
       overOwed: "{number} is owed {owed}, so no more than that can go to it.",
       summary: "Summary",
       received: "Received",
       // A line of the summary for each invoice: "To INV-2026-0281".
       to: "To {number}",
+      credit: "Account credit",
       owedAfter: "Owed after this",
       // The button, with the amount: "Record $1,000.00".
       recordAmount: "Record {amount}",
@@ -2594,6 +2658,27 @@ export const en = {
       charged: "{number} charged: {amount} to {method}.",
       started: "{number} started: {amount} from {method}, clearing in a few business days.",
       processing: "The charge to {method} is still going through. The invoice shows the payment once it does.",
+    },
+    // Applying a customer's account credit to an invoice of theirs, in the drawing's window over it: what they have, and
+    // the payments it came from ("Summit Peak HOA has $150.00 of credit from PAY-2026-0012."); how much, the most there
+    // is or the invoice can take to start with; and what is left of each after.
+    credit: {
+      title: "Apply account credit",
+      has: "{customer} has {amount} of credit from {from}.",
+      applyTo: "Apply to {number}",
+      help: "Balance {balance}. What is left stays as credit for the next invoice.",
+      // While a bank payment towards it is clearing, which it does not take the place of: "Balance $120.00, $50.00 of
+      // it clearing. …".
+      helpClearing: "Balance {balance}, {clearing} of it clearing. What is left stays as credit for the next invoice.",
+      tooMuch: "No more than {amount} can be applied.",
+      leftAfter: "Credit left after",
+      balanceAfter: "Invoice balance after",
+      cancel: "Cancel",
+      apply: "Apply",
+      applyAmount: "Apply {amount}",
+      applying: "Applying…",
+      // Once it is done, over the invoice: "$120.00 of account credit applied to INV-2026-0432."
+      applied: "{amount} of account credit applied to {number}.",
     },
   },
 
@@ -3653,6 +3738,8 @@ export const en = {
         // provider for one removed in its own dashboard. The quiet line says which it is.
         method_saved: "saved a payment method for {customer}",
         method_removed: "removed a payment method {customer} had saved",
+        // A customer's account credit applied to an invoice of theirs, by its number.
+        credit_applied: "applied account credit to invoice {number} for {customer}",
       },
       // A product is named as it is now, and called a product where its name alone could read as something else:
       // "added the product IT support".
@@ -3719,6 +3806,13 @@ export const en = {
       // and INV-2026-0002".
       paidBy: "{amount} by {how}",
       towards: "To {invoices}",
+      // What of a payment went to no invoice: "$75.00 kept as account credit".
+      keptAsCredit: "{amount} kept as account credit",
+      // Account credit applied to an invoice: how much, the payments it came from (as from), what of the customer's
+      // credit is left, and whether it came off as the invoice was sent: "$120.00 · From PAY-2026-0012 · $30.00 of
+      // credit left".
+      creditLeft: "{amount} of credit left",
+      atSend: "Applied as the invoice was sent",
       // What went back of a payment, the invoices it came off and why: "$50.00 · From INV-2026-0402 · Why: Customer
       // asked".
       from: "From {invoices}",

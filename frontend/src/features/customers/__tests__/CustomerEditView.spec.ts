@@ -175,7 +175,7 @@ describe("the form for a new customer", () => {
     expect(field("Currency").element.disabled).toBe(false);
     expect(options("Currency")).toEqual(["US dollar (USD)", "Canadian dollar (CAD)", "Euro (EUR)"]);
     expect(under("Currency")).toBe(
-      "Their invoices are in it. The customer can choose another in the portal until their first invoice; nothing is converted.",
+      "Their invoices and payments are in it. The customer can choose another in the portal until their first invoice or payment; nothing is converted.",
     );
     await field("Company name").setValue("Maple Leaf Cafe");
     await field("Email").setValue("hello@mapleleaf.example");
@@ -437,6 +437,33 @@ describe("the form for a customer being changed", () => {
     expect(body.send_to).toEqual([]);
     expect(body.terms_days).toBe(10);
     expect("currency" in body).toBe(false);
+  });
+
+  it("shows a customer's currency as it is once invoices or payments fix it, saying which, as the drawing has it", async () => {
+    const chosen = { ...choices, choose: true, currencies: ["USD", "CAD"] };
+    await open("/customers/harbor-pine-dental/edit", staff, {
+      "GET /admin/customers/choices": chosen,
+      [`GET ${HARBOR}`]: { ...harbor, fixed: "invoices" },
+    });
+    expect(field("Currency").element.disabled).toBe(true);
+    expect(field("Currency").element.value).toBe("USD");
+    expect(under("Currency")).toBe("Fixed: Harbor & Pine Dental has invoices in it. Nothing is ever converted.");
+
+    wrapper!.unmount();
+    await open("/customers/harbor-pine-dental/edit", staff, {
+      "GET /admin/customers/choices": chosen,
+      [`GET ${HARBOR}`]: { ...harbor, fixed: "payments" },
+    });
+    expect(field("Currency").element.disabled).toBe(true);
+    expect(under("Currency")).toBe("Fixed: Harbor & Pine Dental has payments in it. Nothing is ever converted.");
+
+    // Until then it is staff's to choose.
+    wrapper!.unmount();
+    await open("/customers/harbor-pine-dental/edit", staff, {
+      "GET /admin/customers/choices": chosen,
+      [`GET ${HARBOR}`]: harbor,
+    });
+    expect(field("Currency").element.disabled).toBe(false);
   });
 
   it("offers a customer's own currency and language even when the settings no longer do", async () => {

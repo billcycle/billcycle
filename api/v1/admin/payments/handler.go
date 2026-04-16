@@ -14,8 +14,9 @@
 // Package payments is admin's Payments: every payment that came in, one
 // payment's page, and recording a payment that came some other way than
 // through a payment provider, shared between the customer's open invoices;
-// and the cards and bank accounts customers saved, which staff charge for an
-// invoice with the customer's agreement, and may remove.
+// the cards and bank accounts customers saved, which staff charge for an
+// invoice with the customer's agreement, and may remove; and customers'
+// account credit, which staff apply to their invoices.
 package payments
 
 import (
@@ -52,6 +53,9 @@ type paymentRequest struct {
 	// Invoices are what it pays: each open invoice by its number, and how
 	// much goes to it.
 	Invoices []applyRequest `json:"invoices"`
+	// LeftOver is what is done with what of the amount goes to no invoice:
+	// "credit" keeps it as the customer's account credit.
+	LeftOver string `json:"left_over"`
 	// EmailReceipt emails its receipt to every address the customer's
 	// invoices go to, as it is recorded.
 	EmailReceipt bool `json:"email_receipt"`
@@ -66,7 +70,7 @@ type applyRequest struct {
 func (r paymentRequest) input() paysvc.Input {
 	in := paysvc.Input{
 		Customer: r.Customer, Amount: r.Amount, ReceivedOn: r.ReceivedOn, Method: r.Method, Reference: r.Reference,
-		Invoices: make([]paysvc.Apply, 0, len(r.Invoices)), EmailReceipt: r.EmailReceipt,
+		Invoices: make([]paysvc.Apply, 0, len(r.Invoices)), LeftOver: r.LeftOver, EmailReceipt: r.EmailReceipt,
 	}
 	for _, a := range r.Invoices {
 		in.Invoices = append(in.Invoices, paysvc.Apply{Number: a.Number, Amount: a.Amount})
@@ -264,21 +268,24 @@ type sumResponse struct {
 // it, the first first, which its trail says apart from its receipt's.
 type paymentResponse struct {
 	listedResponse
-	ProviderPayment string                  `json:"provider_payment"`
-	FeePercent      float64                 `json:"fee_percent"`
-	FeeFixed        int64                   `json:"fee_fixed"`
-	CreatedAt       time.Time               `json:"created_at"`
-	Paid            []paidResponse          `json:"paid"`
-	Refunds         []refundResponse        `json:"refunds"`
-	Refundable      int64                   `json:"refundable"`
-	RefundableFee   int64                   `json:"refundable_fee"`
-	Trail           []trailResponse         `json:"trail"`
-	ReceiptEmails   []receiptEmailResponse  `json:"receipt_emails"`
-	Events          []providerEventResponse `json:"events"`
-	DashboardURL    string                  `json:"dashboard_url"`
-	ClearedOn       string                  `json:"cleared_on"`
-	Contact         string                  `json:"contact"`
-	BankEmails      []bankEmailResponse     `json:"bank_emails"`
+	ProviderPayment string         `json:"provider_payment"`
+	FeePercent      float64        `json:"fee_percent"`
+	FeeFixed        int64          `json:"fee_fixed"`
+	CreatedAt       time.Time      `json:"created_at"`
+	Paid            []paidResponse `json:"paid"`
+	// Credit is what of the payment went to no invoice, and is kept as the
+	// customer's account credit, once the payment is in hand.
+	Credit        int64                   `json:"credit"`
+	Refunds       []refundResponse        `json:"refunds"`
+	Refundable    int64                   `json:"refundable"`
+	RefundableFee int64                   `json:"refundable_fee"`
+	Trail         []trailResponse         `json:"trail"`
+	ReceiptEmails []receiptEmailResponse  `json:"receipt_emails"`
+	Events        []providerEventResponse `json:"events"`
+	DashboardURL  string                  `json:"dashboard_url"`
+	ClearedOn     string                  `json:"cleared_on"`
+	Contact       string                  `json:"contact"`
+	BankEmails    []bankEmailResponse     `json:"bank_emails"`
 }
 
 // bankEmailResponse is one email that told the customer of a bank payment,
@@ -333,11 +340,15 @@ type receiptEmailResponse struct {
 }
 
 // paidResponse is how much of a payment went to one invoice, and what the
-// invoice was for.
+// invoice was for: as the payment came in, or, from the account credit it
+// left (FromCredit), on the day AppliedOn, as AppliedBy, by name, applied it.
 type paidResponse struct {
-	Number string `json:"number"`
-	Title  string `json:"title"`
-	Amount int64  `json:"amount"`
+	Number     string `json:"number"`
+	Title      string `json:"title"`
+	Amount     int64  `json:"amount"`
+	FromCredit bool   `json:"from_credit"`
+	AppliedOn  string `json:"applied_on"`
+	AppliedBy  string `json:"applied_by"`
 }
 
 // trailResponse is one thing that happened to a payment: who did what, and
@@ -362,7 +373,7 @@ func newPaymentResponse(f *paysvc.Found) paymentResponse {
 		ReceiptEmails: make([]receiptEmailResponse, 0, len(f.Emails)),
 		Events:        make([]providerEventResponse, 0, len(f.Events)),
 		DashboardURL:  f.DashboardURL, ClearedOn: f.Payment.ClearedOn, Contact: f.Customer.Contact,
-		BankEmails: make([]bankEmailResponse, 0, len(f.Told)),
+		BankEmails: make([]bankEmailResponse, 0, len(f.Told)), Credit: f.Payment.Unapplied,
 	}
 	for _, e := range f.Events {
 		out.Events = append(out.Events, providerEventResponse{
@@ -425,9 +436,64 @@ func newPaidResponses(in []paysvc.Paid) []paidResponse {
 		if p.Invoice.Number != nil {
 			number = *p.Invoice.Number
 		}
-		out = append(out, paidResponse{Number: number, Title: p.Invoice.Title, Amount: p.Amount})
+		out = append(out, paidResponse{
+			Number: number, Title: p.Invoice.Title, Amount: p.Amount, FromCredit: p.Credit, AppliedOn: p.AppliedOn,
+			AppliedBy: p.AppliedBy,
+		})
 	}
 	return out
+}
+
+// creditRequest is account credit applied to an invoice from its page: the
+// invoice's number, and how much, in minor units of its currency.
+type creditRequest struct {
+	Invoice string `json:"invoice"`
+	Amount  int64  `json:"amount"`
+}
+
+// creditResponse is a customer's account credit: how much, in minor units of
+// the currency they are billed in, and the payments it is held on, the first
+// received first, which is the order it is spent in.
+type creditResponse struct {
+	Amount   int64                `json:"amount"`
+	Currency string               `json:"currency"`
+	From     []creditFromResponse `json:"from"`
+}
+
+// creditFromResponse is a payment that holds account credit: its number, the
+// day it was received, and how much of the credit it holds.
+type creditFromResponse struct {
+	Number     string `json:"number"`
+	ReceivedOn string `json:"received_on"`
+	Amount     int64  `json:"amount"`
+}
+
+func newCreditResponse(c *paysvc.Credit) creditResponse {
+	out := creditResponse{Amount: c.Amount, Currency: c.Currency, From: make([]creditFromResponse, 0, len(c.On))}
+	for _, p := range c.On {
+		out.From = append(out.From, creditFromResponse{Number: p.Number, ReceivedOn: p.ReceivedOn, Amount: p.Unapplied})
+	}
+	return out
+}
+
+// appliedResponse is an invoice as account credit applied to it left it, on
+// today, the business's day: where it stands, what it was paid, and of that
+// what credit paid, what is left to pay, and the day it was paid in full, ""
+// while it is not.
+type appliedResponse struct {
+	Number       string `json:"number"`
+	Status       string `json:"status"`
+	AmountPaid   int64  `json:"amount_paid"`
+	AmountCredit int64  `json:"amount_credit"`
+	Balance      int64  `json:"balance"`
+	PaidOn       string `json:"paid_on"`
+}
+
+func newAppliedResponse(inv *models.Invoice, today string) appliedResponse {
+	return appliedResponse{
+		Number: *inv.Number, Status: inv.Standing(today), AmountPaid: inv.AmountPaid, AmountCredit: inv.AmountCredit,
+		Balance: inv.Balance(), PaidOn: inv.PaidOn,
+	}
 }
 
 // choicesResponse is what recording a payment offers: the customers it can

@@ -129,9 +129,11 @@ func theirs(q *gorm.DB, c models.Customer, number string, also ...string) (model
 	return p, nil
 }
 
-// invoicesPaid is the numbers of the invoices each of ps paid, by payment, in
-// the order each was shared between them, read through tx in one statement
-// for the lot. A payment pays only invoices that were sent, and so numbered.
+// invoicesPaid is the numbers of the invoices each of ps paid as it came in,
+// by payment, in the order each was shared between them, read through tx in
+// one statement for the lot, as its receipt names them: what its account
+// credit paid later is not. A payment pays only invoices that were sent, and
+// so numbered.
 func invoicesPaid(ctx context.Context, tx *gorm.DB, ps []models.Payment) (map[uint64][]string, error) {
 	out := make(map[uint64][]string, len(ps))
 	if len(ps) == 0 {
@@ -148,7 +150,8 @@ func invoicesPaid(ctx context.Context, tx *gorm.DB, ps []models.Payment) (map[ui
 	if err := tx.WithContext(ctx).Model(&models.PaymentAllocation{}).
 		Select("payment_allocations.payment_id, invoices.number").
 		Joins("JOIN invoices ON invoices.id = payment_allocations.invoice_id").
-		Where("payment_allocations.payment_id IN ? AND invoices.number IS NOT NULL", ids).
+		Where("payment_allocations.payment_id IN ? AND payment_allocations.from_credit = ? AND "+
+			"invoices.number IS NOT NULL", ids, false).
 		Order("payment_allocations.id").Scan(&rows).Error; err != nil {
 		return nil, fmt.Errorf("find the invoices the payments paid: %w", err)
 	}

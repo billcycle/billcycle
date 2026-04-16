@@ -8,7 +8,8 @@ Here is invoice {{.Params.number}}{{if .Params.title}}, for {{.Params.title}}{{e
 {{range .}}{{.}}
 {{end}}{{end}}
 {{.Params.amount}}
-Due {{.Params.due_long}}
+{{if index .Params "by_credit"}}Paid from your account credit{{else}}Due {{.Params.due_long}}{{with index .Params "credit"}}
+{{.}} of your account credit came off it.{{end}}{{end}}
 
 {{if index .Params "paying"}}View and pay invoice:{{else}}View invoice:{{end}}
 {{.Params.link}}

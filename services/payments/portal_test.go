@@ -39,7 +39,7 @@ func (w *world) unpaid(t *testing.T, c models.Customer, number, status string) {
 	t.Helper()
 	p := models.Payment{
 		Number: number, CustomerID: c.ID, Status: status, Method: "card", Amount: 99900,
-		Currency: c.Currency, ReceivedOn: "2026-12-07", CreatedAt: now, UpdatedAt: now,
+		Currency: c.Currency, ReceivedOn: "2026-12-07", Unapplied: 99900, CreatedAt: now, UpdatedAt: now,
 	}
 	if err := w.db.Create(&p).Error; err != nil {
 		t.Fatal(err)

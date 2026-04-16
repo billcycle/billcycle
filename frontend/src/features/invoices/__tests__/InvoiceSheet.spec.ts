@@ -24,6 +24,7 @@ const invoice: SheetInvoice = {
   subtotal: draft.subtotal,
   total: draft.total,
   amount_paid: 0,
+  amount_credit: 0,
   balance: draft.total,
   paid_on: "",
 };
@@ -250,6 +251,29 @@ describe("an invoice as the customer reads it", () => {
     expect(w.get(".bc-sheet-stamp .bc-stamp").text()).toBe("Part paid");
     expect(w.get(".bc-sheet-stamp .bc-stamp").attributes("data-status")).toBe("due");
     expect(texts(w, ".bc-sheet-notes > div")[0]).toBe("PayingChecks to Fjord Works LLC, at the address above.");
+  });
+
+  it("puts what account credit paid on a line of its own, under what payments paid as they came in", () => {
+    const w = sheet({
+      invoice: { ...invoice, status: "due", amount_paid: 50000, amount_credit: 12000, balance: 53869 },
+    });
+    expect(texts(w, ".bc-totals dt").slice(2)).toEqual(["Total", "Paid", "Credit applied", "Balance due"]);
+    expect(texts(w, ".bc-totals dd").slice(2)).toEqual(["$1,038.69", "-$380.00", "-$120.00", "$538.69"]);
+    expect(w.findAll(".bc-totals dt")[4]!.classes()).toEqual([]);
+
+    // Paid by credit alone, it says nothing was paid otherwise.
+    const credit = sheet({
+      invoice: {
+        ...invoice,
+        status: "paid",
+        amount_paid: 103869,
+        amount_credit: 103869,
+        balance: 0,
+        paid_on: "2026-12-08",
+      },
+    });
+    expect(texts(credit, ".bc-totals dt").slice(2)).toEqual(["Total", "Credit applied", "Balance"]);
+    expect(texts(credit, ".bc-totals dd").slice(2)).toEqual(["$1,038.69", "-$1,038.69", "$0.00"]);
   });
 
   it("stamps one late Overdue however much of it is paid, since that it is late matters most", () => {

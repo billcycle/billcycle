@@ -158,6 +158,10 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 			_, err := w.svc.Balances(t.Context(), []models.Customer{*c})
 			return err
 		}, "find what the customers owe"},
+		{"balances: their credit", testsupport.Fault{Op: testsupport.Row, Table: "payments"}, func(w *world, c, _ *models.Customer, _ *models.CustomerNote) error {
+			_, err := w.svc.Balances(t.Context(), []models.Customer{*c})
+			return err
+		}, "find the customers' account credit"},
 		{"owed", testsupport.Fault{Op: testsupport.Row, Table: "invoices"}, func(w *world, _, _ *models.Customer, _ *models.CustomerNote) error {
 			_, err := w.svc.Owed(t.Context(), customers.ListOptions{})
 			return err

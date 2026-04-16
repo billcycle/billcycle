@@ -48,6 +48,24 @@ func (w *world) invoiced(t *testing.T, c *models.Customer, status, due, currency
 	}
 }
 
+// held gives c a payment in status and currency, of which unapplied went to
+// no invoice.
+func (w *world) held(t *testing.T, c *models.Customer, status, currency string, unapplied int64) {
+	t.Helper()
+	var n int64
+	if err := w.db.Model(&models.Payment{}).Count(&n).Error; err != nil {
+		t.Fatal(err)
+	}
+	p := models.Payment{
+		Number: fmt.Sprintf("PAY-2026-%04d", n+1), CustomerID: c.ID, Status: status, Method: models.MethodTransfer,
+		Amount: unapplied, Currency: currency, ReceivedOn: "2026-11-20", RecordedBy: "Sam Ortiz", Unapplied: unapplied,
+		CreatedAt: now, UpdatedAt: now,
+	}
+	if err := w.db.Create(&p).Error; err != nil {
+		t.Fatal(err)
+	}
+}
+
 // owing sets up five customers, one archived, who owe as the tests below
 // say. It is the evening of December 6 in New York, where the business is,
 // and already the 7th in UTC.
@@ -118,10 +136,19 @@ func TestListByWhatIsOwed(t *testing.T) {
 }
 
 // Each customer's balance is what their open invoices come to, in each
-// currency, their own first, with what of it is late; one who owes nothing
-// is left out, as are drafts and void invoices.
+// currency, their own first, with what of it is late, and the account credit
+// their payments hold in their own currency; one who owes nothing and has no
+// credit is left out, as are drafts and void invoices, and payments still
+// clearing, refunded or disputed.
 func TestBalances(t *testing.T) {
 	w, by := owing(t)
+	w.held(t, by["Alder"], models.PaymentSucceeded, "USD", 2500)
+	w.held(t, by["Alder"], models.PaymentPartRefunded, "USD", 1000)
+	w.held(t, by["Cedar"], models.PaymentSucceeded, "USD", 3000)
+	w.held(t, by["Birchwood"], models.PaymentSucceeded, "CAD", 700)
+	for _, status := range []string{models.PaymentPending, models.PaymentRefunded, models.PaymentDisputed, models.PaymentFailed} {
+		w.held(t, by["Elm"], status, "USD", 900)
+	}
 	var all []models.Customer
 	for _, c := range by {
 		all = append(all, *c)
@@ -132,8 +159,9 @@ func TestBalances(t *testing.T) {
 	}
 	usd := func(n int64) customers.Owed { return customers.Owed{Currency: "USD", Total: n} }
 	want := map[uint64]customers.Balance{
-		by["Alder"].ID:     {Owed: []customers.Owed{usd(17500)}, Overdue: []customers.Owed{usd(5000)}},
+		by["Alder"].ID:     {Owed: []customers.Owed{usd(17500)}, Overdue: []customers.Owed{usd(5000)}, Credit: 3500},
 		by["Birchwood"].ID: {Owed: []customers.Owed{usd(30000), {Currency: "CAD", Total: 2000}}, Overdue: []customers.Owed{}},
+		by["Cedar"].ID:     {Owed: []customers.Owed{}, Overdue: []customers.Owed{}, Credit: 3000},
 		by["Old"].ID:       {Owed: []customers.Owed{usd(4000)}, Overdue: []customers.Owed{usd(4000)}},
 	}
 	if !reflect.DeepEqual(got, want) {

@@ -46,6 +46,9 @@ export interface Customer {
   portal: PortalUse;
   // What they pay today, as their address and Settings › Taxes have it: on a customer read alone, not in a list.
   tax?: Tax;
+  // What fixes the currency they are billed in, once anything does: invoices sent them, or failing those a payment
+  // they made, whose credit is in it. On a customer read alone, as tax is; left out while nothing does.
+  fixed?: "invoices" | "payments";
 }
 
 // PortalStanding is how far a customer's contact has come into the portal: they have used it, they were sent a way in
@@ -99,6 +102,8 @@ export interface Owed {
 export interface Listed extends Customer {
   owed: Owed[];
   overdue: Owed[];
+  // The account credit they have, in minor units of their own currency.
+  credit: number;
 }
 
 // Counts are how many customers each tab of the list holds, whatever the search: those on the lists, those of them who

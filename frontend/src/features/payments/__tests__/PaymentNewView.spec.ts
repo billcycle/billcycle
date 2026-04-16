@@ -46,7 +46,16 @@ const recorded = payment({
   method: "transfer",
   reference: "Wire 88213",
   amount: 100000,
-  paid: [{ number: "INV-2026-0281", title: "Charter software, September", amount: 100000 }],
+  paid: [
+    {
+      number: "INV-2026-0281",
+      title: "Charter software, September",
+      amount: 100000,
+      from_credit: false,
+      applied_on: "",
+      applied_by: "",
+    },
+  ],
 });
 const refused = (error: string, field?: string) => () =>
   json({ error, code: "validation", details: field ? { field } : {} }, 422);
@@ -240,17 +249,47 @@ describe("recording a payment", () => {
     expect(recordButton().element.disabled).toBe(false);
   });
 
-  it("says what goes to no invoice when more came in than is owed, and records nothing until all of it goes somewhere", async () => {
-    await open();
+  it("keeps what more came in than is owed as account credit, as the drawing's What is left over says, and records it so", async () => {
+    await open("/payments/new", { [RECORD]: () => json(recorded, 201) });
     await choose("osprey-charter");
     await amount().setValue("3000");
     expect(shares()).toEqual(["1000.00", "1499.00"]);
-    expect(problem().text()).toBe("$501.00 of the $3,000.00 received goes to no invoice. Apply all of it.");
+    expect(problem().exists()).toBe(false);
+    expect(headings()).toEqual(["The payment", "Open invoices", "What is left over", "Summary"]);
+    const keep = field<HTMLInputElement>("Keep $501.00 as account credit");
+    expect(keep.attributes("type")).toBe("radio");
+    expect(keep.element.checked).toBe(true);
+    expect(wrapper!.get(`[id="${keep.attributes("aria-describedby")}"]`).text()).toBe(
+      "It comes off their next invoice on its own.",
+    );
+    expect(summary()).toEqual([
+      "Received$3,000.00",
+      "To INV-2026-0281$1,000.00",
+      "To INV-2026-0402$1,499.00",
+      "Account credit$501.00",
+      "Owed after this$0.00",
+    ]);
     expect(recordButton().text()).toBe("Record $3,000.00");
-    expect(recordButton().element.disabled).toBe(true);
-    // Enter in a field sends nothing either.
+    expect(recordButton().element.disabled).toBe(false);
     await submit();
-    expect(asked(fetchMock)).not.toContain(RECORD);
+    expect(sent(fetchMock, RECORD)).toMatchObject({
+      amount: 300000,
+      invoices: [
+        { number: "INV-2026-0281", amount: 100000 },
+        { number: "INV-2026-0402", amount: 149900 },
+      ],
+      left_over: "credit",
+    });
+  });
+
+  it("says a refusal of what is left over under it", async () => {
+    await open("/payments/new", { [RECORD]: refused("Keep what is left over as account credit.", "left_over") });
+    await choose("osprey-charter");
+    await amount().setValue("3000");
+    await submit();
+    expect(card("What is left over").get('[role="alert"]').text()).toBe("Keep what is left over as account credit.");
+    expect(field<HTMLInputElement>("Keep $501.00 as account credit").classes()).toContain("is-invalid");
+    expect(card("Summary").find('[role="alert"]').exists()).toBe(false);
   });
 
   it("shares nothing out until it has an amount above nothing that it can read", async () => {
@@ -320,8 +359,8 @@ describe("recording a payment", () => {
     await shareFields()[0]!.setValue("250");
     expect(ticks()).toEqual([true, false]);
     expect(shares()).toEqual(["250", "0.00"]);
-    expect(problem().text()).toBe("$750.00 of the $1,000.00 received goes to no invoice. Apply all of it.");
-    expect(recordButton().element.disabled).toBe(true);
+    expect(problem().exists()).toBe(false);
+    expect(card("What is left over").text()).toContain("Keep $750.00 as account credit");
     await shareFields()[1]!.setValue("750");
     expect(ticks()).toEqual([true, true]);
     expect(problem().exists()).toBe(false);
@@ -332,10 +371,11 @@ describe("recording a payment", () => {
       "To INV-2026-0402$750.00",
       "Owed after this$1,499.00",
     ]);
-    // A share typed as nothing leaves its invoice unticked.
+    expect(headings()).not.toContain("What is left over");
+    // A share typed as nothing leaves its invoice unticked, and what it had is kept as credit.
     await shareFields()[0]!.setValue("");
     expect(ticks()).toEqual([false, true]);
-    expect(problem().text()).toBe("$250.00 of the $1,000.00 received goes to no invoice. Apply all of it.");
+    expect(summary()).toContain("Account credit$250.00");
     // A new amount fills the invoices afresh, the oldest first.
     await amount().setValue("1500");
     expect(shares()).toEqual(["1000.00", "500.00"]);
@@ -353,7 +393,8 @@ describe("recording a payment", () => {
     await shareFields()[0]!.setValue("2.5.0");
     expect(shareFields()[0]!.classes()).toContain("is-invalid");
     expect(ticks()).toEqual([true, false]);
-    expect(problem().text()).toBe("$1,000.00 of the $1,000.00 received goes to no invoice. Apply all of it.");
+    expect(problem().exists()).toBe(false);
+    expect(recordButton().element.disabled).toBe(true);
     // It waits for that share even once the rest come to the amount.
     await shareFields()[1]!.setValue("1000");
     expect(problem().exists()).toBe(false);
@@ -380,16 +421,17 @@ describe("recording a payment", () => {
     await card("Open invoices").get(".btn-link").trigger("click");
     expect(ticks()).toEqual([false, false]);
     expect(shares()).toEqual(["0.00", "0.00"]);
-    expect(summary()).toEqual(["Received$1,000.00", "Owed after this$2,499.00"]);
-    expect(problem().text()).toBe("$1,000.00 of the $1,000.00 received goes to no invoice. Apply all of it.");
-    expect(recordButton().element.disabled).toBe(true);
+    // All of it is then kept as account credit.
+    expect(summary()).toEqual(["Received$1,000.00", "Account credit$1,000.00", "Owed after this$2,499.00"]);
+    expect(problem().exists()).toBe(false);
+    expect(recordButton().element.disabled).toBe(false);
     await amount().setValue("1500");
     expect(shares()).toEqual(["0.00", "0.00"]);
     // Ticking one puts it back with what the amount has for it.
     await boxes()[1]!.setValue(true);
     expect(ticks()).toEqual([false, true]);
     expect(shares()).toEqual(["0.00", "1499.00"]);
-    expect(problem().text()).toBe("$1.00 of the $1,500.00 received goes to no invoice. Apply all of it.");
+    expect(summary()).toContain("Account credit$1.00");
   });
 
   it("records the payment, says so, asks for the rail's count again, and opens the payment's page", async () => {
@@ -407,6 +449,7 @@ describe("recording a payment", () => {
       method: "transfer",
       reference: "Wire 88213",
       invoices: [{ number: "INV-2026-0281", amount: 100000 }],
+      left_over: "",
       email_receipt: true,
     });
     expect(toasts()).toEqual(["PAY-2026-0415 recorded: $1,000.00 from Osprey Charter Services."]);
@@ -542,19 +585,20 @@ describe("recording a payment", () => {
     expect(card("Open invoices").get(".bc-empty-title").text()).toBe("Choose a customer");
   });
 
-  it("says when a customer has nothing to pay, and waits again once no customer is chosen", async () => {
+  it("says when a customer has nothing to pay, keeps what they pay as credit, and waits again once no customer is chosen", async () => {
     await open("/payments/new", { [OPEN]: openFor({ invoices: [] }) });
     await choose("osprey-charter");
     const invoices = card("Open invoices");
     expect(invoices.get(".bc-empty-title").text()).toBe("Nothing to pay");
     expect(invoices.get(".bc-empty p").text()).toBe(
-      "Osprey Charter Services has no open invoices. A payment is recorded against what is owed.",
+      "Osprey Charter Services has no open invoices. What they pay is kept as account credit for their next one.",
     );
     expect(invoices.find(".card-header .bc-sub").exists()).toBe(false);
     expect(invoices.find("table").exists()).toBe(false);
     await amount().setValue("100");
-    expect(recordButton().element.disabled).toBe(true);
-    expect(headings()).toEqual(["The payment", "Open invoices", "Summary"]);
+    expect(recordButton().element.disabled).toBe(false);
+    expect(headings()).toEqual(["The payment", "Open invoices", "What is left over", "Summary"]);
+    expect(summary()).toEqual(["Received$100.00", "Account credit$100.00", "Owed after this$0.00"]);
     await choose("");
     expect(asked(fetchMock)).toEqual([CHOICES, OPEN]);
     expect(card("Open invoices").get(".bc-empty-title").text()).toBe("Choose a customer");

@@ -59,6 +59,14 @@ func refunded(t *testing.T) *world {
 	if err := w.db.Create(&older).Error; err != nil {
 		t.Fatal(err)
 	}
+	var share models.PaymentAllocation
+	if err := w.db.Where("payment_id = ?", last.ID).Take(&share).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := w.db.Create(&models.RefundAllocation{RefundID: older.ID, InvoiceID: share.InvoiceID, Amount: 1000}).
+		Error; err != nil {
+		t.Fatal(err)
+	}
 	return w
 }
 

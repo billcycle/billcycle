@@ -55,12 +55,21 @@ type Input struct {
 	Method    string
 	Reference string
 	// Invoices are the open invoices it pays, and how much goes to each,
-	// which come to the amount between them.
+	// which come to no more than the amount between them; none, when all of
+	// it is kept as account credit.
 	Invoices []Apply
+	// LeftOver is what is done with what of the amount goes to no invoice,
+	// which must be said when anything does: LeftCredit keeps it as the
+	// customer's account credit.
+	LeftOver string
 	// EmailReceipt sends its receipt to every address the customer's
 	// invoices go to, as it is recorded.
 	EmailReceipt bool
 }
+
+// LeftCredit keeps what of a payment went to no invoice as the customer's
+// account credit, which comes off their next invoice.
+const LeftCredit = "credit"
 
 // Apply is how much of a payment goes to one invoice, by its number.
 type Apply struct {
@@ -74,11 +83,12 @@ type Apply struct {
 // takes the next number of its own count; nothing is recorded, and no number
 // is used, when anything about it is refused.
 //
-// The whole of it must go to invoices, and no invoice may be paid more than
-// it is owed: what would be left over has nowhere to go. Its receipt is
-// emailed in the same transaction when in says, so that a payment recorded
-// is never without the receipt it was recorded with, nor a receipt sent for
-// one that was not.
+// No invoice may be paid more than it is owed. What the invoices do not take
+// is kept as the customer's account credit, when in says to, and the
+// payment is then in the customer's currency when it pays no invoice. Its
+// receipt is emailed in the same transaction when in says, so that a
+// payment recorded is never without the receipt it was recorded with, nor a
+// receipt sent for one that was not.
 func (s *Service) Record(ctx context.Context, by audit.Actor, in Input) (*Found, error) {
 	p, err := s.payment(in)
 	if err != nil {
@@ -88,6 +98,9 @@ func (s *Service) Record(ctx context.Context, by audit.Actor, in Input) (*Found,
 	shares, err := sharesOf(in.Invoices)
 	if err != nil {
 		return nil, err
+	}
+	if in.LeftOver != "" && in.LeftOver != LeftCredit {
+		return nil, invalid("left_over", "Keep what is left over as account credit.")
 	}
 	var out *Found
 	err = db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
@@ -103,7 +116,17 @@ func (s *Service) Record(ctx context.Context, by audit.Actor, in Input) (*Found,
 		if err != nil {
 			return err
 		}
-		if err := fits(c, p.Amount, invs, shares); err != nil {
+		// The customer is read again, locked, after their invoices, as a
+		// failed email sent again locks them after its invoice. A change of
+		// the currency they are billed in then waits for the payment, and
+		// is refused once it is in, or the payment waits for the change and
+		// keeps its credit in the new one: never in one they are no longer
+		// billed in.
+		if err := db.LockForUpdate(tx.WithContext(ctx)).Take(&c, c.ID).Error; err != nil {
+			return fmt.Errorf("lock the customer: %w", err)
+		}
+		currency, err := fits(c, p.Amount, in.LeftOver, invs, shares)
+		if err != nil {
 			return err
 		}
 		n, err := s.counters.Issue(ctx, tx, models.CounterPayment)
@@ -111,7 +134,8 @@ func (s *Service) Record(ctx context.Context, by audit.Actor, in Input) (*Found,
 			return err
 		}
 		now := s.now()
-		p.Number, p.CustomerID, p.Currency, p.CreatedAt, p.UpdatedAt = n.Text, c.ID, invs[0].Currency, now, now
+		p.Number, p.CustomerID, p.Currency, p.CreatedAt, p.UpdatedAt = n.Text, c.ID, currency, now, now
+		p.Unapplied = p.Amount - sumOf(shares)
 		if err := tx.WithContext(ctx).Create(&p).Error; err != nil {
 			return fmt.Errorf("record the payment: %w", err)
 		}
@@ -119,12 +143,15 @@ func (s *Service) Record(ctx context.Context, by audit.Actor, in Input) (*Found,
 		if err != nil {
 			return err
 		}
+		details := map[string]any{
+			"number": p.Number, "customer": c.Name, "amount": p.Amount, "currency": p.Currency,
+			"method": p.Method, "reference": p.Reference, "received_on": p.ReceivedOn, "invoices": paid,
+		}
+		if p.Unapplied > 0 {
+			details["credit"] = p.Unapplied
+		}
 		if err := audit.Record(ctx, tx, now, audit.Event{
-			Actor: by, Action: ActionRecorded, About: audit.Payment(p.ID, c.ID),
-			Details: map[string]any{
-				"number": p.Number, "customer": c.Name, "amount": p.Amount, "currency": p.Currency,
-				"method": p.Method, "reference": p.Reference, "received_on": p.ReceivedOn, "invoices": paid,
-			},
+			Actor: by, Action: ActionRecorded, About: audit.Payment(p.ID, c.ID), Details: details,
 		}); err != nil {
 			return err
 		}
@@ -189,9 +216,6 @@ func (s *Service) payment(in Input) (models.Payment, error) {
 // sharesOf is how much goes to each invoice, by its number, in the order
 // given: each invoice once, and each given more than nothing.
 func sharesOf(list []Apply) ([]Apply, error) {
-	if len(list) == 0 {
-		return nil, invalid("invoices", "Choose the invoices it pays.")
-	}
 	out := make([]Apply, 0, len(list))
 	for _, a := range list {
 		a.Number = strings.TrimSpace(a.Number)
@@ -206,10 +230,22 @@ func sharesOf(list []Apply) ([]Apply, error) {
 	return out, nil
 }
 
+// sumOf is what shares come to.
+func sumOf(shares []Apply) int64 {
+	var out int64
+	for _, a := range shares {
+		out += a.Amount
+	}
+	return out
+}
+
 // lockedOpen is the invoices the shares go to, in their order, each one of
 // customer c's open invoices, locked for the rest of tx: a payment recorded
 // at the same moment waits to see what this one leaves owed.
 func lockedOpen(ctx context.Context, tx *gorm.DB, c models.Customer, shares []Apply) ([]models.Invoice, error) {
+	if len(shares) == 0 {
+		return nil, nil
+	}
 	numbers := make([]string, len(shares))
 	for i, a := range shares {
 		numbers[i] = a.Number
@@ -230,38 +266,52 @@ func lockedOpen(ctx context.Context, tx *gorm.DB, c models.Customer, shares []Ap
 	return out, nil
 }
 
-// fits refuses shares that the amount and the invoices cannot hold: the
-// whole amount goes to the invoices, and none of them is paid more than can
-// be paid of it, which leaves out what a bank payment still clearing brings
-// it.
-func fits(c models.Customer, amount int64, invs []models.Invoice, shares []Apply) error {
+// fits refuses shares that the amount and the invoices cannot hold, and
+// is the currency the payment is in: its invoices', or with none, customer
+// c's. None of the invoices is paid more than can be paid of it, which
+// leaves out what a bank payment still clearing brings it, and they take no
+// more than the amount between them. What they leave of it goes to no
+// invoice, which is refused unless leftOver keeps it as c's account credit,
+// and then only in the currency c is billed in, which is what their credit
+// is counted in.
+func fits(c models.Customer, amount int64, leftOver string, invs []models.Invoice, shares []Apply) (string, error) {
+	currency := c.Currency
+	if len(invs) > 0 {
+		currency = invs[0].Currency
+	}
 	var applied int64
 	for i, inv := range invs {
-		if inv.Currency != invs[0].Currency {
-			return invalid("invoices", "%s is in %s and %s in %s: a payment is in one currency.",
+		if inv.Currency != currency {
+			return "", invalid("invoices", "%s is in %s and %s in %s: a payment is in one currency.",
 				*invs[0].Number, invs[0].Currency, *inv.Number, inv.Currency)
 		}
 		if shares[i].Amount > inv.Payable() && inv.AmountClearing > 0 {
-			return invalid("invoices", "%s is owed %s, and a bank payment of %s towards it is clearing, so no more "+
+			return "", invalid("invoices", "%s is owed %s, and a bank payment of %s towards it is clearing, so no more "+
 				"than %s can go to it.", *inv.Number, utils.Money(inv.Balance(), inv.Currency),
 				utils.Money(inv.AmountClearing, inv.Currency), utils.Money(inv.Payable(), inv.Currency))
 		}
 		if shares[i].Amount > inv.Payable() {
-			return invalid("invoices", "%s is owed %s, so no more than that can go to it.",
+			return "", invalid("invoices", "%s is owed %s, so no more than that can go to it.",
 				*inv.Number, utils.Money(inv.Balance(), inv.Currency))
 		}
 		applied += shares[i].Amount
 	}
-	currency := invs[0].Currency
 	switch {
 	case applied > amount:
-		return invalid("invoices", "That applies %s, more than the %s received.",
+		return "", invalid("invoices", "That applies %s, more than the %s received.",
 			utils.Money(applied, currency), utils.Money(amount, currency))
-	case applied < amount:
-		return invalid("invoices", "Apply all of the %s received to %s's invoices: %s of it goes to none.",
-			utils.Money(amount, currency), c.Name, utils.Money(amount-applied, currency))
+	case applied == amount:
+		return currency, nil
+	case leftOver != LeftCredit && len(invs) == 0:
+		return "", invalid("invoices", "Choose the invoices it pays, or keep it as account credit.")
+	case leftOver != LeftCredit:
+		return "", invalid("left_over", "%s of the %s received goes to no invoice: keep it as account credit, or "+
+			"apply it to %s's invoices.", utils.Money(amount-applied, currency), utils.Money(amount, currency), c.Name)
+	case currency != c.Currency:
+		return "", invalid("left_over", "%s is billed in %s now, so what is left of a payment in %s cannot be kept "+
+			"as their account credit. Apply all of it to the invoices.", c.Name, c.Currency, currency)
 	}
-	return nil
+	return currency, nil
 }
 
 // pay writes what payment p paid, through tx: a share of it for each
@@ -307,16 +357,17 @@ func paidMore(ctx context.Context, tx *gorm.DB, inv models.Invoice, amount int64
 
 // paidInFullOn is the day the last of inv's money came in, through tx: the
 // latest day any payment towards it was received, or cleared for a bank
-// payment, the one just recorded among them. That is not always the one just
-// recorded: a check that came before another already recorded, but was
-// entered after it, left the invoice owing nothing only once the other had
-// come in too.
+// payment, or any account credit was applied to it, the one just recorded
+// among them. That is not always the one just recorded: a check that came
+// before another already recorded, but was entered after it, left the
+// invoice owing nothing only once the other had come in too.
 func paidInFullOn(ctx context.Context, tx *gorm.DB, inv models.Invoice) (string, error) {
 	var day string
 	err := tx.WithContext(ctx).Model(&models.PaymentAllocation{}).
 		Joins("JOIN payments ON payments.id = payment_allocations.payment_id").
 		Where("payment_allocations.invoice_id = ? AND payments.status IN ?", inv.ID, collected).
-		Select("MAX(" + inOn + ")").Scan(&day).Error
+		Select("MAX(CASE WHEN payment_allocations.applied_on <> '' THEN payment_allocations.applied_on ELSE " +
+			inOn + " END)").Scan(&day).Error
 	if err != nil {
 		return "", fmt.Errorf("find the day %s was paid: %w", *inv.Number, err)
 	}

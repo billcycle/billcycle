@@ -8,7 +8,7 @@ import { json, sam } from "@/__tests__/staff";
 import { app } from "@/content/app";
 import type { Email, HistoryEntry, Sent } from "@/features/invoices/api";
 import InvoiceView from "@/features/invoices/InvoiceView.vue";
-import type { Charged, Payment } from "@/features/payments/api";
+import type { Charged, Credit, Payment } from "@/features/payments/api";
 import { bankKept, chargedVisa, kept, visaKept } from "@/features/payments/__tests__/payments";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useTitleStore } from "@/stores/title";
@@ -55,6 +55,8 @@ const viewer: Staff = { ...sam, role: "viewer", permissions: ["customers.read"] 
 const recorder: Staff = { ...biller, permissions: [...biller.permissions, "payments.record"] };
 
 const INVOICE = "/admin/invoices/INV-2026-0004";
+// The customer's account credit, read with an open invoice; unanswered, there is none to show.
+const CREDIT = "GET /admin/payments/credit/harbor-pine-dental";
 const due = sentInvoice();
 const email: Email = {
   to: ["billing@harborpine.example", "dana@harborpine.example"],
@@ -63,6 +65,7 @@ const email: Email = {
   number: "INV-2026-0004",
   attach_pdf: true,
   paying: [],
+  credit: 0,
 };
 const voided: Sent = sentInvoice({
   status: "void",
@@ -141,7 +144,17 @@ const payment: Payment = {
   fee_percent: 0,
   fee_fixed: 0,
   created_at: "2026-12-08T17:00:00Z",
-  paid: [{ number: "INV-2026-0004", title: "Website care, December", amount: 50000 }],
+  paid: [
+    {
+      number: "INV-2026-0004",
+      title: "Website care, December",
+      amount: 50000,
+      from_credit: false,
+      applied_on: "",
+      applied_by: "",
+    },
+  ],
+  credit: 0,
   refunds: [],
   refundable: 50000,
   refundable_fee: 0,
@@ -212,7 +225,7 @@ const labelled = (w: DOMWrapper<Element>, label: string) =>
 describe("an invoice sent", () => {
   it("is the sheet the customer sees, with what is owed, the link and what has happened, as the drawing has it", async () => {
     await open();
-    expect(asked(fetchMock)).toEqual([`GET ${INVOICE}`]);
+    expect(asked(fetchMock)).toEqual([`GET ${INVOICE}`, CREDIT]);
     expect(useTitleStore().own).toBe("INV-2026-0004");
     expect(wrapper!.get("h1").text()).toBe("INV-2026-0004Due");
     expect(wrapper!.get("h1 .bc-badge").attributes("data-status")).toBe("due");
@@ -581,6 +594,7 @@ describe("payments towards an invoice", () => {
       method: "check",
       reference: "3134",
       invoices: [{ number: "INV-2026-0004", amount: 50000 }],
+      left_over: "",
       email_receipt: true,
     });
     await hidden;
@@ -589,6 +603,7 @@ describe("payments towards an invoice", () => {
     // The rail's count is asked for again, since a payment can settle an overdue invoice, and the invoice is read again.
     expect(asked(fetchMock)).toEqual([
       `GET ${INVOICE}`,
+      CREDIT,
       "POST /admin/payments",
       "GET /admin/invoices/overdue",
       `GET ${INVOICE}`,
@@ -928,7 +943,16 @@ describe("money given back from an invoice", () => {
           note: "",
           refunded_on: "2026-12-08",
           refunded_by: "Sam Ortiz",
-          invoices: [{ number: "INV-2026-0004", title: "Website care, December", amount: 20000 }],
+          invoices: [
+            {
+              number: "INV-2026-0004",
+              title: "Website care, December",
+              amount: 20000,
+              from_credit: false,
+              applied_on: "",
+              applied_by: "",
+            },
+          ],
         },
       ],
     };
@@ -985,11 +1009,13 @@ describe("money given back from an invoice", () => {
     await flushPromises();
     expect(toasts()).toEqual(["$200.00 of PAY-2026-0001 refunded."]);
     // The rail's count is asked for again, since the invoice can be overdue once more, and the invoice is read again.
+    // Owed again, the customer's account credit is read for it.
     expect(asked(fetchMock)).toEqual([
       `GET ${INVOICE}`,
       "POST /admin/payments/PAY-2026-0001/refunds",
       "GET /admin/invoices/overdue",
       `GET ${INVOICE}`,
+      CREDIT,
     ]);
     expect(wrapper!.get("h1").text()).toBe("INV-2026-0004Part paid");
     expect(summary().get(".bc-figure").text()).toBe("$200.00");
@@ -1111,7 +1137,14 @@ describe("charging a saved card or bank account for an invoice", () => {
     await flushPromises();
     expect(toasts()).toEqual(["PAY-2026-0001 charged: $1,069.85 to Visa ••4242."]);
     // Paid, nothing more is charged, so the saved cards are not read again.
-    expect(asked(fetchMock)).toEqual([`GET ${INVOICE}`, KEPT, CHARGE, "GET /admin/invoices/overdue", `GET ${INVOICE}`]);
+    expect(asked(fetchMock)).toEqual([
+      `GET ${INVOICE}`,
+      KEPT,
+      CREDIT,
+      CHARGE,
+      "GET /admin/invoices/overdue",
+      `GET ${INVOICE}`,
+    ]);
     expect(wrapper!.get(".alert-success").text()).toBe(
       "Charged by Sam Ortiz on December 8, 2026: $1,038.69 and a $31.16 card fee, to Visa ••4242.",
     );
@@ -1233,7 +1266,7 @@ describe("charging a saved card or bank account for an invoice", () => {
 
   it("reads no saved cards for a role that may not charge them, nor for an invoice owed nothing", async () => {
     await open("/invoices/INV-2026-0004", {}, recorder);
-    expect(asked(fetchMock)).toEqual([`GET ${INVOICE}`]);
+    expect(asked(fetchMock)).toEqual([`GET ${INVOICE}`, CREDIT]);
     wrapper!.unmount();
     fetchMock.mockClear();
     await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: paidInFull }, charger);
@@ -1259,5 +1292,159 @@ describe("charging a saved card or bank account for an invoice", () => {
     await flushPromises();
     expect(wrapper!.get("h1").text()).toContain("INV-2026-0005");
     expect(owedButtons().map((b) => b.text())).toEqual(["Record a payment", "Send a reminder"]);
+  });
+});
+
+describe("account credit on an invoice", () => {
+  const APPLY = "POST /admin/payments/credit";
+  // Harbor & Pine Dental's account credit: $150.00, left over from one payment.
+  const held: Credit = {
+    amount: 15000,
+    currency: "USD",
+    from: [{ number: "PAY-2026-0012", received_on: "2026-11-14", amount: 15000 }],
+  };
+  const creditCard = () =>
+    wrapper!.findAll(".card").find((c) => c.find(".card-header h2").exists() && c.get("h2").text() === "Credit");
+  const creditAt = () => windows().findIndex((w) => w.get(".modal-title").text() === "Apply account credit");
+  // What credit paid of the invoice, as its Payments card and History then list it.
+  const fromCredit = paidBy({
+    number: "PAY-2026-0012",
+    received_on: "2026-11-14",
+    amount: 15000,
+    from_credit: true,
+    applied_on: "2026-12-08",
+    applied_by: "Sam Ortiz",
+  });
+  const creditEntry: HistoryEntry = {
+    occurred_at: "2026-12-08T17:05:00Z",
+    actor_kind: "staff",
+    actor_name: "Sam Ortiz",
+    action: "payments.credit_applied",
+    details: {
+      number: "INV-2026-0004",
+      customer: "Harbor & Pine Dental",
+      amount: 15000,
+      currency: "USD",
+      from: [{ number: "PAY-2026-0012", amount: 15000 }],
+      paid: false,
+      left: 0,
+      how: "staff",
+    },
+  };
+  const partCredited: Sent = sentInvoice({
+    amount_paid: 15000,
+    amount_credit: 15000,
+    balance: 88869,
+    payments: [fromCredit],
+    history: [creditEntry, ...due.history],
+  });
+
+  it("shows the customer's credit on its own card, as drawn, and applies it in a window over the invoice", async () => {
+    await open("/invoices/INV-2026-0004", { [CREDIT]: held }, recorder);
+    // Between what is owed and the payments, as the drawing has it.
+    expect(wrapper!.findAll(".card-header h2").map((h) => h.text())).toEqual(["Credit", "Payments", "History"]);
+    const card = creditCard()!;
+    expect(card.get(".card-body > div").text()).toBe("Account credit$150.00");
+    expect(card.get(".card-body > div b").classes()).toContain("bc-money");
+    expect(card.get("p").text()).toBe("From PAY-2026-0012.");
+    const apply = card.get("button");
+    expect(apply.text()).toBe("Apply to this invoice");
+
+    const shown = once("shown.bs.modal", creditAt());
+    await apply.trigger("click");
+    await shown;
+    const at = creditAt();
+    const dialog = windows()[at]!;
+    expect(dialog.get(".modal-body p").text()).toBe("Harbor & Pine Dental has $150.00 of credit from PAY-2026-0012.");
+    expect(dialog.get<HTMLInputElement>(".modal-body input").element.value).toBe("150.00");
+    answer(fetchMock, {
+      [`GET ${INVOICE}`]: partCredited,
+      "GET /admin/invoices/overdue": { count: 0 },
+      [CREDIT]: { amount: 0, currency: "USD", from: [] },
+      [APPLY]: {
+        number: "INV-2026-0004",
+        status: "due",
+        amount_paid: 15000,
+        amount_credit: 15000,
+        balance: 88869,
+        paid_on: "",
+      },
+    });
+    const hidden = once("hidden.bs.modal", at);
+    await dialog.get("form").trigger("submit");
+    await flushPromises();
+    expect(sent(fetchMock, APPLY)).toEqual({ invoice: "INV-2026-0004", amount: 15000 });
+    await hidden;
+    await flushPromises();
+    expect(toasts()).toEqual(["$150.00 of account credit applied to INV-2026-0004."]);
+    // The rail's count, the invoice and the credit are read again.
+    expect(asked(fetchMock)).toEqual([
+      `GET ${INVOICE}`,
+      CREDIT,
+      APPLY,
+      "GET /admin/invoices/overdue",
+      `GET ${INVOICE}`,
+      CREDIT,
+    ]);
+    // With none left, the card is gone; the sheet says what credit paid, the Payments card lists it, on the day it was
+    // applied and by whom, and History says so.
+    expect(creditCard()).toBeUndefined();
+    expect(wrapper!.findAll(".bc-totals dt").map((d) => d.text())).toEqual([
+      "Subtotal",
+      "Maine sales tax 5.5% on $558.00",
+      "Total",
+      "Credit applied",
+      "Balance due",
+    ]);
+    expect(paymentsCard().get("li .small").text()).toBe(
+      "Dec 8, 2026 · Account credit from PAY-2026-0012 · applied by Sam Ortiz",
+    );
+    expect(paymentsCard().get("li a").text()).toBe("$150.00 · PAY-2026-0012");
+    expect(history()[0]).toBe("Paid $150.00 from account credit, applied by Sam Ortiz | Today, 12:05 PM");
+  });
+
+  it("shows the credit without Apply to a role that may not record payments, and none in another currency", async () => {
+    await open("/invoices/INV-2026-0004", { [CREDIT]: held }, biller);
+    expect(creditCard()!.get("p").text()).toBe("From PAY-2026-0012.");
+    expect(creditCard()!.find("button").exists()).toBe(false);
+    wrapper!.unmount();
+    fetchMock.mockClear();
+    await open("/invoices/INV-2026-0004", { [CREDIT]: { ...held, currency: "EUR" } }, recorder);
+    expect(asked(fetchMock)).toEqual([`GET ${INVOICE}`, CREDIT]);
+    expect(creditCard()).toBeUndefined();
+    wrapper!.unmount();
+    fetchMock.mockClear();
+    // Nothing is owed on one paid or void, so no credit is read for it.
+    await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: paidInFull, [CREDIT]: held }, recorder);
+    expect(asked(fetchMock)).toEqual([`GET ${INVOICE}`]);
+    expect(creditCard()).toBeUndefined();
+  });
+
+  it("offers no Apply while what is left is a bank payment still clearing", async () => {
+    await open(
+      "/invoices/INV-2026-0004",
+      { [`GET ${INVOICE}`]: sentInvoice({ clearing: 103869 }), [CREDIT]: held },
+      recorder,
+    );
+    expect(creditCard()!.find("button").exists()).toBe(false);
+  });
+
+  it("says an invoice credit paid in full was paid from it, and offers no receipt or refund from it", async () => {
+    const creditPaid = sentInvoice({
+      status: "paid",
+      amount_paid: 103869,
+      amount_credit: 103869,
+      balance: 0,
+      paid_on: "2026-12-08",
+      payments: [{ ...fromCredit, amount: 103869 }],
+    });
+    const refunder: Staff = { ...recorder, permissions: [...recorder.permissions, "payments.refund"] };
+    await open("/invoices/INV-2026-0004", { [`GET ${INVOICE}`]: creditPaid }, refunder);
+    expect(wrapper!.get(".alert-success").text()).toBe(
+      "Paid from account credit on December 8, 2026: $1,038.69, applied by Sam Ortiz.",
+    );
+    expect(summary().get("p").text()).toBe("Paid Dec 8 from account credit");
+    // Its payment's receipt says nothing of this invoice, and that payment is refunded from its own page.
+    expect(summary().find(".d-grid").exists()).toBe(false);
   });
 });

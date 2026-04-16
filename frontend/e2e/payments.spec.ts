@@ -6,10 +6,11 @@ import { ADDRESS, ADMIN } from "./server";
 
 // Payments recorded by hand, as staff record them: a check shared between a customer's open invoices on Record a
 // payment, paying the oldest in full and part of the next, with its receipt emailed to the customer and opened from
-// the email; a transfer recorded on an invoice's own page, which pays it; and a check given back, part from its
-// invoice's page and the rest from its own. One server serves every test in both browsers (e2e/global-setup.ts), so
-// each test's customer is its own: named for the browser, the worker and the try, and called what no other spec's
-// customer is, as another spec's test can run in the same worker.
+// the email; a transfer recorded on an invoice's own page, which pays it; a check given back, part from its invoice's
+// page and the rest from its own; and a check for more than it was put to, the rest kept as account credit, which
+// staff apply to an open invoice and the next invoice takes as it is sent. One server serves every test in both
+// browsers (e2e/global-setup.ts), so each test's customer is its own: named for the browser, the worker and the try,
+// and called what no other spec's customer is, as another spec's test can run in the same worker.
 
 async function signIn(page: Page): Promise<void> {
   await page.getByLabel("Username").fill(ADMIN.username);
@@ -52,16 +53,16 @@ async function customer(
   return { slug: ((await added.json()) as { slug: string }).slug, name, email };
 }
 
-// sent drafts an invoice of one line to the customer, dated issued on terms days' terms, for cents, sends it to their
-// email, and answers the number sending gave it.
-async function sent(
+// drafted drafts an invoice of one line to the customer, dated issued on terms days' terms, for cents, and answers its
+// id.
+async function drafted(
   api: APIRequestContext,
   to: { slug: string; email: string },
   title: string,
   issued: string,
   terms: number,
   cents: number,
-): Promise<string> {
+): Promise<number> {
   const made = await api.post("/api/v1/admin/invoices", {
     data: {
       customer: to.slug,
@@ -88,7 +89,19 @@ async function sent(
     },
   });
   expect(made.status()).toBe(201);
-  const { id } = (await made.json()) as { id: number };
+  return ((await made.json()) as { id: number }).id;
+}
+
+// sent drafts an invoice as drafted does, sends it to the customer's email, and answers the number sending gave it.
+async function sent(
+  api: APIRequestContext,
+  to: { slug: string; email: string },
+  title: string,
+  issued: string,
+  terms: number,
+  cents: number,
+): Promise<string> {
+  const id = await drafted(api, to, title, issued, terms, cents);
   const sending = await api.post(`/api/v1/admin/invoices/drafts/${id}/send`, {
     data: { to: [to.email], subject: `New invoice: ${title}`, message: "Here it is." },
   });
@@ -324,4 +337,89 @@ test("a check given back from its invoice's page and its own owes the invoice ag
   await expect(page.locator(".bc-head")).toContainText("Due");
   await expect(box.locator(".bc-figure")).toHaveText("$600.00");
   await expect(page.getByRole("button", { name: "More" })).toBeVisible();
+});
+
+test("a check for more than it is put to keeps the rest as credit, applied to one invoice and taken by the next", async ({
+  page,
+}) => {
+  const api = await asAdmin();
+  const puffin = await customer(api, "Puffin Kayak Tours");
+  const { today } = (await (await api.get("/api/v1/admin/invoices/choices")).json()) as { today: string };
+  const build = await sent(api, puffin, "Kayak booking site", today, 30, 40_000);
+  const care = await sent(api, puffin, "Site care, December", today, 30, 15_000);
+  const hosting = await drafted(api, puffin, "Hosting, January", today, 30, 12_000);
+  await api.dispose();
+
+  // A check for $700.00 is put to the booking site alone, the care invoice left out of it: what the one invoice does
+  // not take is kept as account credit, the only choice the page offers for it.
+  await page.goto(`/admin/payments/new?customer=${puffin.slug}`);
+  await signIn(page);
+  await page.getByLabel("Amount received").fill("700.00");
+  await page.getByLabel(`Include ${care}`).uncheck();
+  await expect(page.getByLabel(`Apply to ${build}`)).toHaveValue("400.00");
+  await expect(page.getByLabel("Keep $300.00 as account credit")).toBeChecked();
+  await page.getByLabel("How").selectOption({ label: "Check" });
+  await page.getByRole("button", { name: "Record $700.00" }).click();
+
+  // Its page says what went to the invoice and what was kept.
+  await expect(page).toHaveURL(/\/admin\/payments\/PAY-\d{4}-\d{4,}$/);
+  const number = decodeURIComponent(page.url().split("/").pop()!);
+  await expect(page.locator(".bc-row-line").filter({ hasText: "Toward invoices" })).toContainText("$400.00");
+  await expect(page.locator(".bc-row-line").filter({ hasText: "Account credit" })).toContainText("$300.00");
+
+  // The customers list says it in green under what they owe, and their Credit tab lists the check that holds it.
+  await page.goto("/admin/customers");
+  await page.getByRole("searchbox", { name: "Find a customer, contact or email" }).fill(puffin.name);
+  await expect(page.getByRole("row").filter({ hasText: puffin.name }).locator(".text-success")).toHaveText(
+    "$300.00 credit",
+  );
+  await page.goto(`/admin/customers/${puffin.slug}/credit`);
+  const held = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Credit", exact: true }) });
+  await expect(held.getByRole("row").filter({ hasText: number })).toContainText("$300.00");
+  await expect(held.locator("tfoot")).toHaveText("Account credit$300.00");
+
+  // On the care invoice's page, its Credit card applies it: all the invoice owes, which pays it.
+  await page.goto(`/admin/invoices/${care}`);
+  const card = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Credit", exact: true }) });
+  await expect(card).toContainText("$300.00");
+  await expect(card).toContainText(`From ${number}.`);
+  await card.getByRole("button", { name: "Apply to this invoice" }).click();
+  const dialog = page.getByRole("dialog", { name: "Apply account credit" });
+  await expect(dialog).toContainText(`${puffin.name} has $300.00 of credit from ${number}.`);
+  await expect(dialog.getByLabel(`Apply to ${care}`)).toHaveValue("150.00");
+  await dialog.getByRole("button", { name: "Apply $150.00" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(
+    page.locator(".toast").filter({ hasText: `$150.00 of account credit applied to ${care}.` }),
+  ).toBeVisible();
+  await expect(page.locator(".bc-head")).toContainText("Paid");
+  const history = page.locator(".card").filter({ has: page.getByRole("heading", { name: "History" }) });
+  await expect(history).toContainText(`Paid $150.00 from account credit, applied by ${ADMIN.name}`);
+
+  // The hosting draft takes what is left as it is sent, which pays it in full; its preview says so before it goes, and
+  // so does the email, which asks for nothing.
+  await page.goto(`/admin/invoices/drafts/${hosting}?view=preview`);
+  const ready = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Ready to send" }) });
+  await expect(ready).toContainText("Paid in full from account credit when it is sent");
+  const mail = page.locator(".card").filter({ has: page.getByRole("heading", { name: "The email" }) });
+  await expect(mail).toContainText("Paid from your account credit");
+  await page.locator(".bc-head").getByRole("button", { name: "Send", exact: true }).click();
+  // Another test may send an invoice while the window is open, which moves the number on: the window then writes the
+  // new one in, and it is sent again.
+  await expect(async () => {
+    const answered = page.waitForResponse(
+      (r) => r.request().method() === "POST" && r.url().endsWith(`/api/v1/admin/invoices/drafts/${hosting}/send`),
+    );
+    await page.getByRole("dialog").getByRole("button", { name: "Send invoice" }).click();
+    expect((await answered).status()).toBe(200);
+  }).toPass({ timeout: 20_000 });
+  await expect(page).toHaveURL(/\/admin\/invoices\/[^/]+$/);
+  await expect(page.locator(".bc-head")).toContainText("Paid");
+  await expect(history).toContainText("Paid $120.00 from account credit as it was sent");
+  const email = await emailTitled(puffin.email, "New invoice: Hosting, January");
+  expect(email.text).toContain("Paid from your account credit");
+
+  // $30.00 is left for the invoice after.
+  await page.goto(`/admin/customers/${puffin.slug}/credit`);
+  await expect(held.locator("tfoot")).toHaveText("Account credit$30.00");
 });

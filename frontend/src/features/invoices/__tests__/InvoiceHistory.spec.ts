@@ -218,6 +218,31 @@ describe("what happened to an invoice", () => {
     ]);
   });
 
+  it("says in green what account credit paid of it, and who applied it or that it came off as it was sent", () => {
+    const credit = (how: string, day: number, amount: unknown = 30000) =>
+      entry(
+        "payments.credit_applied",
+        {
+          number: "INV-2026-0004",
+          customer: "Harbor & Pine Dental",
+          amount,
+          currency: "USD",
+          from: [{ number: "PAY-2026-0002", amount: 30000 }],
+          paid: false,
+          left: 2000,
+          how,
+        },
+        day,
+        how === "sent" ? { actor_kind: "system", actor_name: "BillCycle" } : {},
+      );
+    expect(said([credit("staff", 8), credit("sent", 7), credit("staff", 6, "30000")])).toEqual([
+      ["Paid $300.00 from account credit, applied by Sam Ortiz", "Today, 9:30 AM", "ok"],
+      ["Paid $300.00 from account credit as it was sent", "Yesterday, 9:30 AM", "ok"],
+    ]);
+    // Its words are no action of an invoice's own.
+    expect(said([entry("invoices.creditApplied"), entry("invoices.creditAtSend")])).toEqual([]);
+  });
+
   it("says nothing of a payment that lists no share of this invoice it can read", () => {
     const recorded = (invoices: unknown) =>
       entry("payments.recorded", { currency: "USD", method: "cash", reference: "", invoices });

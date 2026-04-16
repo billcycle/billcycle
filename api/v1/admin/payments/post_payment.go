@@ -22,9 +22,10 @@ import (
 
 // postPayment records a payment that came some other way than through a
 // payment provider, shared between the customer's open invoices as the
-// request says, and answers it as its page shows it. A payment whose whole
-// amount does not go to the invoices, or that pays one more than it is
-// owed, is refused, naming the field.
+// request says, and answers it as its page shows it, what the invoices do
+// not take kept as the customer's account credit when the request says to.
+// A payment that leaves something over without saying so, or that pays an
+// invoice more than it is owed, is refused, naming the field.
 func (h *Handler) postPayment(c *gin.Context) {
 	var req paymentRequest
 	if !response.Bind(c, &req) {

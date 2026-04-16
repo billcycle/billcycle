@@ -34,6 +34,12 @@ const (
 	PaymentDisputed     = "disputed"
 )
 
+// HoldingCredit are the states of a payment whose money is in hand and was
+// not all given back: what of it went to no invoice (Unapplied) is the
+// customer's account credit. A payment still clearing brings none until it
+// clears, nor one the bank returned, one refunded in full, or one disputed.
+var HoldingCredit = []string{PaymentSucceeded, PaymentPartRefunded}
+
 // The ways a payment comes. Staff record a check, a bank transfer, cash or
 // some other way (the methods by hand); a card or a bank account is paid
 // online, through a payment provider.
@@ -123,6 +129,13 @@ type Payment struct {
 	// of the invoices it paid when a receipt says what was left to pay of
 	// them. Every other payment has none.
 	ClearedAt *time.Time `gorm:"column:cleared_at"`
+	// Unapplied is what of the payment went to no invoice, in minor units:
+	// what was received over what the invoices it was for owed, or what an
+	// invoice paid some other way meanwhile could no longer take. Once its
+	// money is in hand it is the customer's account credit, which comes off
+	// their next invoice; it falls as that credit is applied, and as refunds
+	// give it back.
+	Unapplied int64 `gorm:"column:unapplied;not null;default:0"`
 }
 
 // TableName is the payments table.
@@ -162,6 +175,16 @@ type PaymentAllocation struct {
 	InvoiceID uint64 `gorm:"column:invoice_id;not null;index:idx_payment_allocations_invoice_id"`
 	// Amount is in minor units of the payment's currency.
 	Amount int64 `gorm:"column:amount;not null"`
+	// FromCredit marks a share of the payment's account credit, applied to
+	// an invoice after the payment was made, by AppliedBy, by name, at
+	// AppliedAt, on AppliedOn (YYYY-MM-DD in the business's time): the day
+	// it paid that invoice, as the sheet's "Credit applied" says, and the
+	// moment that places it among the invoice's other payments. The shares
+	// a payment made as it came in have none of them.
+	FromCredit bool       `gorm:"column:from_credit;not null;default:false"`
+	AppliedOn  string     `gorm:"column:applied_on;size:10;not null;default:''"`
+	AppliedAt  *time.Time `gorm:"column:applied_at"`
+	AppliedBy  string     `gorm:"column:applied_by;size:255;not null;default:''"`
 }
 
 // TableName is the payment_allocations table.

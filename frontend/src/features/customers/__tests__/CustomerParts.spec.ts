@@ -128,6 +128,21 @@ describe("a list of customers", () => {
     expect(cells[2]!.find(".text-body-secondary").exists()).toBe(true);
   });
 
+  it("says the account credit each has in green under their balance, in their currency, owing or not", () => {
+    const owing: Listed = { ...harborListed, credit: 7500 };
+    const owingNothing: Listed = { ...juniperListed, slug: "maple", currency: "CAD", credit: 5000 };
+    const wrapper = mount(CustomerTable, {
+      props: { customers: [owing, owingNothing, juniperListed], empty: "" },
+      global: { plugins: [makeRouter()] },
+    });
+    const cells = wrapper.findAll("tbody tr").map((r) => r.findAll("td")[2]!);
+    expect(cells[0]!.findAll("span").map((x) => x.text())).toEqual(["$3,607.50", "$1,200.00 overdue", "$75.00 credit"]);
+    expect(cells[0]!.find(".bc-cell-sub.text-success").text()).toBe("$75.00 credit");
+    expect(cells[1]!.findAll("span").map((x) => x.text())).toEqual(["CA$0.00", "CA$50.00 credit"]);
+    expect(cells[1]!.find(".text-body-secondary").text()).toBe("CA$0.00");
+    expect(cells[2]!.find(".text-success").exists()).toBe(false);
+  });
+
   it("adds up at its foot how many it holds and what they owe, under the balances, when it is given one", () => {
     const wrapper = mount(CustomerTable, {
       props: {
@@ -731,6 +746,31 @@ describe("what happened with a customer", () => {
       "Sam Ortiz refunded $50.00 of payment PAY-2026-0414",
     );
     expect(li.classes()).toEqual(["warn"]);
+  });
+
+  it("says account credit applied to an invoice by how much and the invoice's number, in green, by whoever applied it", () => {
+    const wrapper = mount(CustomerActivity, {
+      props: {
+        entries: [
+          entry(2, "payments.credit_applied", {
+            actor_kind: "system",
+            actor_name: "BillCycle",
+            details: { number: "INV-2026-0432", amount: 12000, currency: "USD", how: "sent" },
+          }),
+          entry(1, "payments.credit_applied", {
+            details: { number: "INV-2026-0431", amount: 5000, currency: "USD", how: "staff" },
+          }),
+        ],
+      },
+    });
+    const items = wrapper.findAll("li");
+    const said = (li: (typeof items)[number]): string =>
+      li.text().replace(li.get(".when").text(), "").replace(/\s+/g, " ").trim();
+    expect(items.map(said)).toEqual([
+      "BillCycle applied $120.00 of account credit to invoice INV-2026-0432",
+      "Sam Ortiz applied $50.00 of account credit to invoice INV-2026-0431",
+    ]);
+    expect(items.map((li) => li.classes().join(" "))).toEqual(["ok", "ok"]);
   });
 
   it("says a change that names no fields, and a note entry without its note, with what it has", () => {

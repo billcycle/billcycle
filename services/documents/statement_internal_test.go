@@ -199,6 +199,30 @@ func TestStatementRefunds(t *testing.T) {
 	}
 }
 
+// A customer whose payments came to more than they were billed has account
+// credit, which the statement ends in, by its name, rather than in less than
+// nothing due; the balance after each line still runs below zero, as it is
+// what they owe.
+func TestAStatementInCredit(t *testing.T) {
+	st := statement()
+	st.Lines = append(st.Lines, StatementLine{Day: "2026-12-05", Number: "PAY-2026-0412", Amount: -640000,
+		Payment: true, Method: models.MethodTransfer})
+	st.Open = nil
+	got := saidOn(statementPages(t, st, stamped))
+	for _, want := range [][]string{
+		{"Period", "Nov 1 to Dec 6", "Account credit", "$205.20"},
+		{"Dec 5", "Payment, thank you", "Bank transfer", "$6,400.00", "-$205.20"},
+		{"Invoices and fees", "$6,194.80", "Payments", "-$6,400.00", "Account credit", "$205.20"},
+	} {
+		if !follows(got, want...) {
+			t.Errorf("the statement in credit does not say %q in\n%q", want, got)
+		}
+	}
+	if slices.Contains(got, "Balance due") {
+		t.Errorf("the statement in credit says a balance is due:\n%q", got)
+	}
+}
+
 func TestStatementNumber(t *testing.T) {
 	for name, want := range map[string]string{
 		"Harbor & Pine Dental":     "HP-2026-12",

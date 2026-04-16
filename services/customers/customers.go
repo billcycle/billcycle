@@ -103,6 +103,8 @@ func (s *Service) Add(ctx context.Context, by audit.Actor, in Input) (*models.Cu
 
 // Change saves the form over the customer whose address name is slug. The
 // trail names the fields that changed, and nothing is written when none did.
+// The currency they are billed in stays once anything fixes it (Fixed), as it
+// does when they choose it in the portal.
 func (s *Service) Change(ctx context.Context, by audit.Actor, slug string, in Input) (*models.Customer, error) {
 	var c *models.Customer
 	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
@@ -118,6 +120,16 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, slug string, in In
 		fields := changed(&before, c)
 		if len(fields) == 0 {
 			return nil
+		}
+		if c.Currency != before.Currency {
+			by, err := fixed(ctx, tx, c.ID)
+			if err != nil {
+				return err
+			}
+			if by != "" {
+				return invalid("currency", "%s has invoices or payments in %s, so it stays: nothing is ever converted.",
+					before.Name, before.Currency)
+			}
 		}
 		if c.NameKey != before.NameKey || c.EmailKey != before.EmailKey {
 			found, err := clashes(ctx, tx, c.NameKey, c.EmailKey, c.ID)

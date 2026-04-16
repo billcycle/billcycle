@@ -53,10 +53,15 @@ type Found struct {
 	Failure      string
 }
 
-// Paid is how much of a payment went to one invoice.
+// Paid is how much of a payment went to one invoice: as it came in, or, for
+// a share of the account credit it left (Credit), on the day AppliedOn, as
+// AppliedBy, by name, applied it.
 type Paid struct {
-	Invoice models.Invoice
-	Amount  int64
+	Invoice   models.Invoice
+	Amount    int64
+	Credit    bool
+	AppliedOn string
+	AppliedBy string
 }
 
 // Get is the payment numbered number.
@@ -138,7 +143,8 @@ func (s *Service) with(ctx context.Context, tx *gorm.DB, p models.Payment) (*Fou
 }
 
 // paidBy is what p paid, read through tx: each invoice it went to, in the
-// order it was shared between them, and how much went to it.
+// order it was shared between them, and how much went to it, the shares of
+// the account credit it left after them, in the order they were applied.
 func paidBy(ctx context.Context, tx *gorm.DB, p models.Payment) ([]Paid, error) {
 	var shares []models.PaymentAllocation
 	if err := tx.WithContext(ctx).Where("payment_id = ?", p.ID).Order("id").Find(&shares).Error; err != nil {
@@ -160,7 +166,9 @@ func paidBy(ctx context.Context, tx *gorm.DB, p models.Payment) ([]Paid, error) 
 	}
 	out := make([]Paid, 0, len(shares))
 	for _, a := range shares {
-		out = append(out, Paid{Invoice: byID[a.InvoiceID], Amount: a.Amount})
+		out = append(out, Paid{
+			Invoice: byID[a.InvoiceID], Amount: a.Amount, Credit: a.FromCredit, AppliedOn: a.AppliedOn, AppliedBy: a.AppliedBy,
+		})
 	}
 	return out, nil
 }

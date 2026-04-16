@@ -399,7 +399,9 @@ func declined(try models.PaymentTry) error {
 // Each invoice is paid what the try was for of it, up to what can still be
 // paid of it now (lockedFor): one paid some other way since the customer
 // chose it, or voided, takes less or nothing, and what no invoice takes
-// stays on the payment, unapplied, and is logged (made, detailsOf).
+// stays on the payment as the customer's account credit, and is logged
+// (made, detailsOf). The receipt says so, and goes even when no invoice took
+// any of it.
 func (s *Service) collect(ctx context.Context, tx *gorm.DB, by audit.Actor, try *models.PaymentTry,
 	res provider.Result,
 ) (*Found, error) {
@@ -418,10 +420,8 @@ func (s *Service) collect(ctx context.Context, tx *gorm.DB, by audit.Actor, try 
 	}); err != nil {
 		return nil, err
 	}
-	if len(m.invs) > 0 {
-		if err := s.mailReceipt(ctx, tx, m.p, m.c, m.invs, m.shares); err != nil {
-			return nil, err
-		}
+	if err := s.mailReceipt(ctx, tx, m.p, m.c, m.invs, m.shares); err != nil {
+		return nil, err
 	}
 	try.Status, try.PaymentID = models.TrySucceeded, &m.p.ID
 	if err := keep(ctx, tx, *try); err != nil {
@@ -475,7 +475,7 @@ func (s *Service) made(ctx context.Context, tx *gorm.DB, try *models.PaymentTry,
 		Number: n.Text, CustomerID: m.c.ID, Status: status, Method: try.Method, Amount: try.Amount,
 		Fee: try.Fee, FeeRate: try.FeeRate, FeeFixed: try.FeeFixed, Currency: try.Currency, ReceivedOn: s.Today(),
 		Provider: try.Provider, ProviderPayment: try.ProviderPayment, RecordedBy: try.ChargedBy,
-		CreatedAt: m.now, UpdatedAt: m.now,
+		Unapplied: try.Amount - sumOf(m.shares), CreatedAt: m.now, UpdatedAt: m.now,
 	}
 	m.charged = try.ChargedBy != ""
 	if res.Card != nil {
@@ -498,14 +498,11 @@ func (s *Service) made(ctx context.Context, tx *gorm.DB, try *models.PaymentTry,
 // detailsOf is what the trail says of the payment m made, given what it
 // says of each invoice: the payment, whose it is, its money and what it was
 // paid with, whether staff charged it rather than the customer paying it,
-// and what of it went to no invoice. Money that went to none is logged
-// loudly too: it stays on the payment, unapplied, for staff to give back
-// until account credit can hold it.
+// and what of it went to no invoice, which stays on the payment as the
+// customer's account credit (models.Payment.Unapplied). Money that went to
+// none is logged too, as it means an invoice was paid twice over.
 func (s *Service) detailsOf(m making, invoices []map[string]any) map[string]any {
-	var applied int64
-	for _, a := range m.shares {
-		applied += a.Amount
-	}
+	applied := sumOf(m.shares)
 	out := map[string]any{
 		"number": m.p.Number, "customer": m.c.Name, "amount": m.p.Amount, "currency": m.p.Currency,
 		"method": m.p.Method, "last4": m.p.Last4, "invoices": invoices,
@@ -515,8 +512,8 @@ func (s *Service) detailsOf(m making, invoices []map[string]any) map[string]any 
 	}
 	if applied < m.p.Amount {
 		out["unapplied"] = m.p.Amount - applied
-		s.log.Error("money paid online went to no invoice", "payment", m.p.Number, "unapplied", m.p.Amount-applied,
-			"currency", m.p.Currency)
+		s.log.Warn("money paid online went to no invoice, and is kept as account credit", "payment", m.p.Number,
+			"unapplied", m.p.Amount-applied, "currency", m.p.Currency)
 	}
 	return out
 }

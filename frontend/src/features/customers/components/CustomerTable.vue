@@ -13,9 +13,10 @@ import { money } from "@/utils/money";
 // A list of customers: each one's tile and name, with who to deal with there and where they are under it; how far
 // their contact has come into the portal, as the drawing marks it: a green dot and when they last visited, Invited with
 // the day under it, or Never signed in, muted; and their balance, with what of it is overdue in red under it, or
-// nothing owed, muted, in their currency. The portal column is left out below the widest screens, as drawn, and the
-// balance stays beside the name on a phone. Each row opens the customer's page; its name is the link to it, for the
-// keyboard. The subscription and autopay join as the subscriptions do. A list with none in it says why (empty).
+// nothing owed, muted, in their currency, and the account credit they have in green under that. The portal column is
+// left out below the widest screens, as drawn, and the balance stays beside the name on a phone. Each row opens the
+// customer's page; its name is the link to it, for the keyboard. The subscription and autopay join as the
+// subscriptions do. A list with none in it says why (empty).
 //
 // foot, on the Owing tab, is the drawing's total row: how many customers the list holds, every page of it, and what
 // they owe, in each currency.
@@ -83,6 +84,9 @@ function open(c: Listed, event: MouseEvent): void {
             <span v-else class="text-body-secondary">{{ amount({ currency: c.currency, total: 0 }) }}</span>
             <span v-for="o in c.overdue" :key="`overdue-${o.currency}`" class="bc-cell-sub text-danger">{{
               t("customers.overdueLine", { amount: amount(o) })
+            }}</span>
+            <span v-if="c.credit > 0" class="bc-cell-sub text-success">{{
+              t("customers.creditLine", { amount: amount({ currency: c.currency, total: c.credit }) })
             }}</span>
           </td>
         </tr>

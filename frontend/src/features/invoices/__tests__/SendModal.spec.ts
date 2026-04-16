@@ -22,6 +22,7 @@ const email: Email = {
   number: "INV-2026-0004",
   attach_pdf: true,
   paying: [],
+  credit: 0,
 };
 const refused = (message: string, field?: string) =>
   new ApiError(422, message, "validation", field === undefined ? {} : { field });

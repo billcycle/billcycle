@@ -420,11 +420,7 @@ describe("language and currency", () => {
     const w = await open(
       choosing,
       {
-        "PUT /portal/account/currency": refused(
-          "You have been billed in USD since your first invoice, so it stays.",
-          "",
-          409,
-        ),
+        "PUT /portal/account/currency": refused("Your invoices and payments are in USD, so it stays.", "", 409),
       },
       "",
     );
@@ -437,16 +433,16 @@ describe("language and currency", () => {
     expect(currency.element.value).toBe("USD");
     expect(currency.classes()).toContain("is-invalid");
     expect(w.get("#pa-currency ~ .invalid-feedback").text()).toBe(
-      "You have been billed in USD since your first invoice, so it stays.",
+      "Your invoices and payments are in USD, so it stays.",
     );
   });
 
-  it("keeps the currency once they have been billed", async () => {
+  it("keeps the currency once they have been billed or have paid", async () => {
     const w = await open({ ...harbor, choose: true, billed: true, currencies: ["USD", "CAD"] });
     const currency = w.get<HTMLSelectElement>("#pa-currency");
     expect(currency.attributes("disabled")).toBeDefined();
     expect(currency.findAll("option").map((o) => o.text())).toEqual(["US dollar (USD)"]);
-    expect(w.get("#pa-currency-help").text()).toBe("You have been billed in it since your first invoice, so it stays.");
+    expect(w.get("#pa-currency-help").text()).toBe("Your invoices and payments are in it, so it stays.");
   });
 
   it("keeps every control off for staff viewing the portal as the contact sees it", async () => {

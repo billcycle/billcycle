@@ -665,6 +665,61 @@ describe("an entry in words", () => {
       "recorded payment PAY-2026-0002 from Kestrel Law",
       "$450.00 by Bank transfer · To INV-2026-0001",
     ],
+    [
+      "a payment recorded for more than its invoices took, by what was kept as account credit",
+      entry(1, "payments.recorded", {
+        customer: harbor,
+        details: {
+          number: "PAY-2026-0005",
+          customer: "Harbor & Pine Dental",
+          amount: 300_000,
+          currency: "USD",
+          method: "check",
+          reference: "10482",
+          invoices: [{ number: "INV-2026-0003", amount: 292_500, paid: true }],
+          credit: 7_500,
+        },
+      }),
+      "recorded payment PAY-2026-0005 from Harbor & Pine Dental",
+      "$3,000.00 by Check 10482 · To INV-2026-0003 · $75.00 kept as account credit",
+    ],
+    [
+      "a payment recorded for no invoice, all of it kept as account credit",
+      entry(1, "payments.recorded", {
+        customer: harbor,
+        details: {
+          number: "PAY-2026-0006",
+          customer: "Harbor & Pine Dental",
+          amount: 50_000,
+          currency: "USD",
+          method: "transfer",
+          reference: "",
+          invoices: [],
+          credit: 50_000,
+        },
+      }),
+      "recorded payment PAY-2026-0006 from Harbor & Pine Dental",
+      "$500.00 by Bank transfer · $500.00 kept as account credit",
+    ],
+    [
+      "a payment made online for invoices paid meanwhile, by what went to none, kept as account credit",
+      entry(1, "payments.paid_online", {
+        customer: harbor,
+        details: {
+          number: "PAY-2026-0007",
+          customer: "Harbor & Pine Dental",
+          amount: 95_000,
+          currency: "USD",
+          method: "card",
+          card: "visa",
+          last4: "4242",
+          invoices: [],
+          unapplied: 95_000,
+        },
+      }),
+      "made payment PAY-2026-0007 online for Harbor & Pine Dental",
+      "$950.00 by Visa ••4242 · $950.00 kept as account credit",
+    ],
     ["a payment that records nothing more", entry(1, "payments.recorded"), "recorded payment  from ", ""],
     [
       "a payment made online, by what it came to, the card it was paid with and the invoices it paid",
@@ -863,6 +918,58 @@ describe("an entry in words", () => {
       "a refund that records nothing more",
       entry(1, "payments.refunded", { details: { reason: "lost" } }),
       "refunded payment  to ",
+      "",
+    ],
+    [
+      "account credit applied to an invoice, by how much, the payments it came from and what of it is left",
+      entry(1, "payments.credit_applied", {
+        customer: harbor,
+        invoice: { id: 4, number: "INV-2026-0004", status: "due" },
+        details: {
+          number: "INV-2026-0004",
+          customer: "Harbor & Pine Dental",
+          amount: 70_000,
+          currency: "USD",
+          from: [
+            { number: "PAY-2026-0002", amount: 50_000 },
+            { number: "PAY-2026-0001", amount: 20_000 },
+          ],
+          paid: false,
+          left: 5_500,
+          how: "staff",
+        },
+      }),
+      "applied account credit to invoice INV-2026-0004 for Harbor & Pine Dental",
+      "$700.00 · From PAY-2026-0002 and PAY-2026-0001 · $55.00 of credit left",
+    ],
+    [
+      "account credit applied as an invoice was sent, the last of it",
+      entry(1, "payments.credit_applied", {
+        ...bySystem,
+        details: {
+          number: "INV-2026-0005",
+          customer: "Kestrel Law",
+          amount: 3_000,
+          currency: "USD",
+          from: [{ number: "PAY-2026-0003", amount: 3_000 }, { amount: 1 }],
+          paid: true,
+          left: 0,
+          how: "sent",
+        },
+      }),
+      "applied account credit to invoice INV-2026-0005 for Kestrel Law",
+      "$30.00 · From PAY-2026-0003 · $0.00 of credit left · Applied as the invoice was sent",
+    ],
+    [
+      "account credit applied that records no currency it can write money in",
+      entry(1, "payments.credit_applied", { details: { amount: 3_000, currency: "dollars", left: 0, how: "sent" } }),
+      "applied account credit to invoice  for ",
+      "",
+    ],
+    [
+      "account credit applied that records nothing but its currency",
+      entry(1, "payments.credit_applied", { details: { currency: "USD", amount: "3000", from: "PAY-2026-0003" } }),
+      "applied account credit to invoice  for ",
       "",
     ],
     [
@@ -1070,6 +1177,20 @@ describe("where an entry leads", () => {
     expect(words(["customers.read"], false).target(about)).toEqual(customer);
   });
 
+  it("leads account credit applied to an invoice to the invoice it paid, never to a payment by the invoice's number", () => {
+    const about = entry(1, "payments.credit_applied", {
+      customer: harbor,
+      invoice: { id: 4, number: "INV-2026-0004", status: "due" },
+      details: { number: "INV-2026-0004" },
+    });
+    expect(words().target(about)).toEqual({ name: "admin-invoice", params: { number: "INV-2026-0004" } });
+    // Without the invoice, it leads to the customer it came from, and without the invoice page, there too.
+    const customer = { name: "admin-customer", params: { slug: "harbor-pine-dental" } };
+    expect(words().target({ ...about, invoice: null })).toEqual(customer);
+    expect(words(["customers.read"], false).target(about)).toEqual(customer);
+    expect(words(["records.read"]).target(about)).toBeNull();
+  });
+
   it("leads an entry about a product to its window over the price list, for somebody who may see it", () => {
     const about = entry(1, "products.changed", { product: care });
     expect(words().target(about)).toEqual({ name: "admin-product", params: { slug: "web-care" } });
@@ -1145,6 +1266,7 @@ describe("the colour of an entry's dot", () => {
     expect(entryTone(entry(1, "payments.disputed"))).toBe("danger");
     expect(entryTone(entry(1, "payments.method_saved"))).toBe("ok");
     expect(entryTone(entry(1, "payments.method_removed"))).toBe("warn");
+    expect(entryTone(entry(1, "payments.credit_applied"))).toBe("ok");
     expect(entryTone(entry(1, "payments.recorded", { details: { amount: 0, invoices: [] } }))).toBe("ok");
   });
 });

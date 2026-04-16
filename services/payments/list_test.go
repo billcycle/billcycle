@@ -148,7 +148,7 @@ func TestFigures(t *testing.T) {
 	w := ledger(t)
 	failed := models.Payment{
 		Number: "PAY-2026-0099", CustomerID: 1, Status: models.PaymentFailed, Method: "card", Amount: 99900,
-		Currency: "USD", ReceivedOn: "2026-12-07", CreatedAt: now, UpdatedAt: now,
+		Currency: "USD", ReceivedOn: "2026-12-07", Unapplied: 99900, CreatedAt: now, UpdatedAt: now,
 	}
 	if err := w.db.Create(&failed).Error; err != nil {
 		t.Fatal(err)
@@ -208,11 +208,11 @@ func TestReceived(t *testing.T) {
 	w := ledger(t)
 	failed := models.Payment{
 		Number: "PAY-2026-0099", CustomerID: 1, Status: models.PaymentFailed, Method: "card", Amount: 99900,
-		Currency: "USD", ReceivedOn: "2026-12-02", CreatedAt: now, UpdatedAt: now,
+		Currency: "USD", ReceivedOn: "2026-12-02", Unapplied: 99900, CreatedAt: now, UpdatedAt: now,
 	}
 	disputed := models.Payment{
 		Number: "PAY-2026-0098", CustomerID: 1, Status: models.PaymentDisputed, Method: "card", Amount: 22000,
-		Currency: "USD", ReceivedOn: "2026-12-03", CreatedAt: now, UpdatedAt: now,
+		Currency: "USD", ReceivedOn: "2026-12-03", Unapplied: 22000, CreatedAt: now, UpdatedAt: now,
 	}
 	if err := w.db.Create([]*models.Payment{&failed, &disputed}).Error; err != nil {
 		t.Fatal(err)

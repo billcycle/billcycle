@@ -11,7 +11,8 @@ import { startSentence } from "@/utils/words";
 // whoever opened their link, sent again, a fresh link asked for, reminded (in amber once it is overdue), a bank payment
 // started (in blue: how much it brings, and from which bank), paid (in green: how much of a payment went to it, and how
 // the payment came), which a bank payment is once it clears, a bank payment returned (in red), refunded (in amber: how
-// much came off it, of which payment), and voided (in red), each with when under it. One BillCycle sent later says who scheduled it, and a
+// much came off it, of which payment), paid from the customer's account credit (in green: how much, and who applied it,
+// or that it came off as the invoice was sent), and voided (in red), each with when under it. One BillCycle sent later says who scheduled it, and a
 // reminder somebody sent says who did. A change to it while it was a draft, and its sending scheduled or called off,
 // are left out: the invoice as sent is what the page is about, and Activity keeps every change.
 const props = defineProps<{ entries: HistoryEntry[]; number: string; currency: string }>();
@@ -29,6 +30,7 @@ const TONES: Record<string, string> = {
   "payments.cleared": "ok",
   "payments.returned": "danger",
   "payments.refunded": "warn",
+  "payments.credit_applied": "ok",
 };
 
 // The words under invoices.history that name no action of an invoice's own.
@@ -40,6 +42,8 @@ const NOT_ACTIONS = new Set([
   "bankStartedCharged",
   "bankReturned",
   "refund",
+  "creditApplied",
+  "creditAtSend",
 ]);
 
 // What an entry's details hold is whatever its action recorded, so each is read for the type it should be.
@@ -91,6 +95,18 @@ function refunded(e: HistoryEntry): string {
   return amount ? t("invoices.history.refund", { amount, payment: text(e.details.number) }) : "";
 }
 
+// credited is what account credit applied to the invoice says: how much it paid, and who applied it, or that it came
+// off as the invoice was sent.
+function credited(e: HistoryEntry): string {
+  if (typeof e.details.amount !== "number") {
+    return "";
+  }
+  const amount = payWords.amount(e.details.amount, text(e.details.currency) || props.currency);
+  return e.details.how === "sent"
+    ? t("invoices.history.creditAtSend", { amount })
+    : t("invoices.history.creditApplied", { amount, who: e.actor_name });
+}
+
 // said is what the card says of an entry, or "" for one it leaves out.
 function said(e: HistoryEntry): string {
   const charged = e.details.charged === true;
@@ -108,6 +124,9 @@ function said(e: HistoryEntry): string {
   }
   if (e.action === "payments.refunded") {
     return refunded(e);
+  }
+  if (e.action === "payments.credit_applied") {
+    return credited(e);
   }
   const verb = e.action.startsWith("invoices.") ? e.action.slice("invoices.".length) : "";
   const key = `invoices.history.${verb}`;

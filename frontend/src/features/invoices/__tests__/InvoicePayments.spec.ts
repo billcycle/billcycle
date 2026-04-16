@@ -99,6 +99,21 @@ describe("the payments towards an invoice", () => {
     expect(charged!.get(".small").text()).toBe("Dec 12, 2026 · Visa ••4242 · charged by Sam Ortiz");
   });
 
+  it("lists what a payment's account credit paid apart, on the day it was applied and by whom", async () => {
+    // One payment paid the invoice in part as it came in, and later, from what it left over, some more.
+    await open([
+      paidBy({ amount: 20000 }),
+      paidBy({ amount: 10000, from_credit: true, applied_on: "2026-12-10", applied_by: "Lee Chen" }),
+    ]);
+    expect(items()).toHaveLength(2);
+    const [came, credit] = items();
+    expect(came!.get(".small").text()).toBe("Dec 8, 2026 · Check 3134 · recorded by Sam Ortiz");
+    expect(credit!.get("a").text()).toBe("$100.00 · PAY-2026-0001");
+    expect(credit!.get("a").attributes("href")).toBe("/payments/PAY-2026-0001");
+    expect(credit!.get(".small").text()).toBe("Dec 10, 2026 · Account credit from PAY-2026-0001 · applied by Lee Chen");
+    expect(credit!.get(".bc-badge").text()).toBe("Succeeded");
+  });
+
   it("writes what went to the invoice in the invoice's currency, and badges a payment by where it stands", async () => {
     await open([paidBy({ amount: 30000, status: "pending" })], true, "EUR");
     expect(items()[0]!.get("a").text()).toBe("€300.00 · PAY-2026-0001");

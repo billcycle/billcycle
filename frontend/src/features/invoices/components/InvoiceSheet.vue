@@ -26,8 +26,9 @@ import { either } from "@/utils/ways";
 //
 // A sent invoice is stamped beside the parties with where it stands: due, overdue and paid in the brand kit's stamps,
 // one due that payments have paid some of as Part paid in due's, and void in the plain frame. Under the total is what
-// payments have paid of it, once they have, and then what is left: the balance due, or the balance once nothing is
-// left. A paid invoice says when it was paid in place of how to pay, and a void one that nothing is owed. A draft is
+// payments have paid of it as they came in, once they have, and what the customer's account credit paid, once it has,
+// each on a line of its own as the drawing's sheet has them, and then what is left: the balance due, or the balance
+// once nothing is left. A paid invoice says when it was paid in place of how to pay, and a void one that nothing is owed. A draft is
 // not stamped: it is not the customer's yet. The customer is who it is to, as a customer kept, or as a sent invoice
 // kept them when it was sent.
 const props = defineProps<{
@@ -201,9 +202,13 @@ const payingNote = computed(() => {
       </template>
       <dt class="total">{{ t("invoices.sheet.total") }}</dt>
       <dd class="total">{{ amount(inv.total) }}</dd>
-      <template v-if="inv.amount_paid > 0">
+      <template v-if="inv.amount_paid > inv.amount_credit">
         <dt>{{ t("invoices.sheet.paid") }}</dt>
-        <dd>{{ amount(-inv.amount_paid) }}</dd>
+        <dd>{{ amount(inv.amount_credit - inv.amount_paid) }}</dd>
+      </template>
+      <template v-if="inv.amount_credit > 0">
+        <dt>{{ t("invoices.sheet.credit") }}</dt>
+        <dd>{{ amount(-inv.amount_credit) }}</dd>
       </template>
       <dt class="due">{{ inv.balance > 0 ? t("invoices.sheet.balanceDue") : t("invoices.sheet.balance") }}</dt>
       <dd class="due">{{ amount(inv.balance) }}</dd>

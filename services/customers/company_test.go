@@ -343,25 +343,36 @@ func TestChooseCurrency(t *testing.T) {
 	}
 
 	// Sent an invoice, void or not, they are billed in it from then on.
-	if billed, err := w.svc.Billed(t.Context(), c.ID); err != nil || billed {
-		t.Errorf("before any invoice, Billed = %v, %v", billed, err)
+	if by, err := w.svc.Fixed(t.Context(), c.ID); err != nil || by != "" {
+		t.Errorf("before any invoice, Fixed = %q, %v", by, err)
 	}
-	number := "INV-2026-0001"
-	if err := w.db.Create(&models.Invoice{
-		CustomerID: c.ID, Status: models.InvoiceVoid, Number: &number, IssuedOn: "2026-12-06", DueOn: "2026-12-06",
-		Currency: "CAD", SendTo: []string{c.Email}, CreatedAt: now, UpdatedAt: now,
-	}).Error; err != nil {
+	w.invoiced(t, c, models.InvoiceVoid, "2026-12-06", "CAD", 0)
+	if by, err := w.svc.Fixed(t.Context(), c.ID); err != nil || by != customers.FixedByInvoices {
+		t.Errorf("after an invoice, Fixed = %q, %v", by, err)
+	}
+	stays := func(w *world, c *models.Customer, after string) {
+		t.Helper()
+		if _, err := w.svc.ChooseCurrency(t.Context(), audit.Contact(*c), c.Slug, "USD"); err == nil {
+			t.Errorf("changed the currency after %s", after)
+		} else if e, _ := refusal(t, err); e.Code != apierr.CodeConflict ||
+			e.Message != "Your invoices and payments are in CAD, so it stays." {
+			t.Errorf("after %s: %s %q", after, e.Code, e.Message)
+		}
+	}
+	stays(w, c, "the first invoice")
+
+	// So are they once they have paid, though never sent an invoice: what a
+	// payment that went to no invoice brought is credit in its currency.
+	w = newWorld(t, choosing())
+	c = w.dana(t)
+	if _, err := w.svc.ChooseCurrency(t.Context(), audit.Contact(*c), c.Slug, "CAD"); err != nil {
 		t.Fatal(err)
 	}
-	if billed, err := w.svc.Billed(t.Context(), c.ID); err != nil || !billed {
-		t.Errorf("after an invoice, Billed = %v, %v", billed, err)
+	w.held(t, c, models.PaymentSucceeded, "CAD", 5000)
+	if by, err := w.svc.Fixed(t.Context(), c.ID); err != nil || by != customers.FixedByPayments {
+		t.Errorf("after a payment, Fixed = %q, %v", by, err)
 	}
-	if _, err := w.svc.ChooseCurrency(t.Context(), who, c.Slug, "USD"); err == nil {
-		t.Error("changed the currency after the first invoice")
-	} else if e, _ := refusal(t, err); e.Code != apierr.CodeConflict ||
-		e.Message != "You have been billed in CAD since your first invoice, so it stays." {
-		t.Errorf("after the first invoice: %s %q", e.Code, e.Message)
-	}
+	stays(w, c, "a payment")
 }
 
 // Each statement a change in the portal sends, failed, is an error that says
@@ -378,8 +389,8 @@ func TestAPortalChangeWhenTheDatabaseFails(t *testing.T) {
 		_, err := w.svc.ChooseCurrency(t.Context(), audit.Contact(*c), c.Slug, "CAD")
 		return err
 	}
-	billed := func(w *world, c *models.Customer) error {
-		_, err := w.svc.Billed(t.Context(), c.ID)
+	fixedBy := func(w *world, c *models.Customer) error {
+		_, err := w.svc.Fixed(t.Context(), c.ID)
 		return err
 	}
 	for _, tc := range []struct {
@@ -393,7 +404,9 @@ func TestAPortalChangeWhenTheDatabaseFails(t *testing.T) {
 		{"the customer", testsupport.Fault{Op: testsupport.Update, Table: "customers"}, rename, "change the customer"},
 		{"the trail", testsupport.Fault{Op: testsupport.Create, Table: "activity"}, rename, "record customers.changed"},
 		{"whether they were billed, choosing", testsupport.Fault{Op: testsupport.Query, Table: "invoices"}, choose, "find whether the customer was billed"},
-		{"whether they were billed", testsupport.Fault{Op: testsupport.Query, Table: "invoices"}, billed, "find whether the customer was billed"},
+		{"whether they have paid, choosing", testsupport.Fault{Op: testsupport.Query, Table: "payments"}, choose, "find whether the customer has paid"},
+		{"whether they were billed", testsupport.Fault{Op: testsupport.Query, Table: "invoices"}, fixedBy, "find whether the customer was billed"},
+		{"whether they have paid", testsupport.Fault{Op: testsupport.Query, Table: "payments"}, fixedBy, "find whether the customer has paid"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := newWorld(t, choosing())

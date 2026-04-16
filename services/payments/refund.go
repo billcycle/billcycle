@@ -205,7 +205,8 @@ func (s *Service) Refund(ctx context.Context, by audit.Actor, number string, in 
 // keepRefund records refund r of p through tx, as by gave it: the refund,
 // how much of it came off each of the parts, in order (takeOff), the payment
 // refunded, or part refunded while some of all that could go back before it,
-// left, is left still, and the trail's entry.
+// left, is left still, less what came off what no invoice took, and the
+// trail's entry.
 func (s *Service) keepRefund(ctx context.Context, tx *gorm.DB, by audit.Actor, p models.Payment, r models.Refund,
 	parts []part, left int64,
 ) error {
@@ -227,8 +228,10 @@ func (s *Service) keepRefund(ctx context.Context, tx *gorm.DB, by audit.Actor, p
 	case r.Amount == left:
 		status = models.PaymentRefunded
 	}
+	// What came off what no invoice took is no longer on the payment: it is
+	// account credit given back.
 	if err := tx.WithContext(ctx).Model(&models.Payment{}).Where("id = ?", p.ID).
-		Updates(map[string]any{"status": status, "updated_at": now}).Error; err != nil {
+		Updates(map[string]any{"status": status, "unapplied": p.Unapplied - unapplied, "updated_at": now}).Error; err != nil {
 		return fmt.Errorf("mark %s refunded: %w", p.Number, err)
 	}
 	var c models.Customer
@@ -433,17 +436,23 @@ func canGoBack(p models.Payment) error {
 // the rest of tx, and how much of what p paid each can still give back, by
 // its key: what p paid it, less what went back from it already. A payment
 // recorded against one of them at the same moment waits to see what this
-// leaves owed.
-func roomsOf(ctx context.Context, tx *gorm.DB, p models.Payment) ([]models.Invoice, map[uint64]int64, error) {
+// leaves owed. An invoice p paid both as it came in and later from the
+// account credit it left is listed once, where p last paid it.
+func roomsOf(ctx context.Context, tx *gorm.DB, p models.Payment) ([]models.Invoice, map[uint64]room, error) {
 	var shares []models.PaymentAllocation
 	if err := tx.WithContext(ctx).Where("payment_id = ?", p.ID).Order("id").Find(&shares).Error; err != nil {
 		return nil, nil, fmt.Errorf("read what the payment paid: %w", err)
 	}
-	rooms := make(map[uint64]int64, len(shares))
-	ids := make([]uint64, len(shares))
-	for i, a := range shares {
-		rooms[a.InvoiceID] += a.Amount
-		ids[i] = a.InvoiceID
+	rooms := make(map[uint64]room, len(shares))
+	ids := make([]uint64, 0, len(shares))
+	for _, a := range shares {
+		r := rooms[a.InvoiceID]
+		r.left += a.Amount
+		if !a.FromCredit {
+			r.direct += a.Amount
+		}
+		rooms[a.InvoiceID] = r
+		ids = append(slices.DeleteFunc(ids, func(id uint64) bool { return id == a.InvoiceID }), a.InvoiceID)
 	}
 	var back []models.RefundAllocation
 	if err := tx.WithContext(ctx).Model(&models.RefundAllocation{}).Select("refund_allocations.*").
@@ -451,8 +460,11 @@ func roomsOf(ctx context.Context, tx *gorm.DB, p models.Payment) ([]models.Invoi
 		Where("refunds.payment_id = ?", p.ID).Find(&back).Error; err != nil {
 		return nil, nil, fmt.Errorf("read what went back of the payment: %w", err)
 	}
+	// What went back came off what p paid as it came in first.
 	for _, b := range back {
-		rooms[b.InvoiceID] -= b.Amount
+		r := rooms[b.InvoiceID]
+		r.left, r.direct = r.left-b.Amount, max(r.direct-b.Amount, 0)
+		rooms[b.InvoiceID] = r
 	}
 	var found []models.Invoice
 	if err := db.LockForUpdate(tx.WithContext(ctx)).Where("id IN ?", ids).Find(&found).Error; err != nil {
@@ -467,12 +479,18 @@ func roomsOf(ctx context.Context, tx *gorm.DB, p models.Payment) ([]models.Invoi
 	return invs, rooms, nil
 }
 
+// room is how much of what a payment paid an invoice can still go back
+// (left), and how much of that it paid as it came in (direct), rather than
+// from the account credit it left, later; a refund comes off that first.
+type room struct{ left, direct int64 }
+
 // part is somewhere a refund comes off: an invoice the payment paid, or, with
 // none, what of the payment no invoice took; with how much of it can still go
-// back (room).
+// back (room), and of that, what the payment paid as it came in (direct).
 type part struct {
-	inv  *models.Invoice
-	room int64
+	inv    *models.Invoice
+	room   int64
+	direct int64
 }
 
 // partsOf is where a refund of p comes off, in order, as Refund says: the
@@ -480,7 +498,7 @@ type part struct {
 // what no invoice took of p's amountLeft, what can still go back of what it
 // paid; then the invoices it paid, invs in the order it paid them, the last
 // paid first. The room of each invoice is its own in rooms.
-func partsOf(p models.Payment, invs []models.Invoice, rooms map[uint64]int64, amountLeft int64,
+func partsOf(p models.Payment, invs []models.Invoice, rooms map[uint64]room, amountLeft int64,
 	first string) ([]part, error) {
 	order := slices.Clone(invs)
 	slices.Reverse(order)
@@ -491,16 +509,16 @@ func partsOf(p models.Payment, invs []models.Invoice, rooms map[uint64]int64, am
 			return nil, invalid("invoice", "%s paid nothing towards %s.", p.Number, first)
 		}
 		chosen := order[at]
-		out = append(out, part{inv: &chosen, room: rooms[chosen.ID]})
+		out = append(out, part{inv: &chosen, room: rooms[chosen.ID].left, direct: rooms[chosen.ID].direct})
 		order = slices.Delete(order, at, at+1)
 	}
 	unapplied := amountLeft
-	for _, room := range rooms {
-		unapplied -= room
+	for _, r := range rooms {
+		unapplied -= r.left
 	}
 	out = append(out, part{room: max(unapplied, 0)})
 	for i := range order {
-		out = append(out, part{inv: &order[i], room: rooms[order[i].ID]})
+		out = append(out, part{inv: &order[i], room: rooms[order[i].ID].left, direct: rooms[order[i].ID].direct})
 	}
 	return out, nil
 }
@@ -508,9 +526,10 @@ func partsOf(p models.Payment, invs []models.Invoice, rooms map[uint64]int64, am
 // takeOff takes refund r, but for its card fee, off the parts in order,
 // through tx, each by as much as its room allows until all of it is taken: it
 // records how much came off each invoice, and each is owed that much again,
-// one that was paid due again. It is what the trail says of each invoice (its
-// number, how much came off it, and whether that made it due again), and how
-// much came off what no invoice took.
+// one that was paid due again, what came off beyond what the payment paid it
+// as it came in coming off the credit it applied to it. It is what the trail
+// says of each invoice (its number, how much came off it, and whether that
+// made it due again), and how much came off what no invoice took.
 func takeOff(ctx context.Context, tx *gorm.DB, r models.Refund, parts []part,
 	now time.Time) ([]map[string]any, int64, error) {
 	out := []map[string]any{}
@@ -535,6 +554,9 @@ func takeOff(ctx context.Context, tx *gorm.DB, r models.Refund, parts []part,
 			return nil, 0, fmt.Errorf("record what the refund came off: %w", err)
 		}
 		changes := map[string]any{"amount_paid": inv.AmountPaid - amount, "updated_at": now}
+		if credit := amount - min(amount, pt.direct); credit > 0 {
+			changes["amount_credit"] = max(inv.AmountCredit-credit, 0)
+		}
 		due := inv.Status == models.InvoicePaid
 		if due {
 			changes["status"], changes["paid_on"] = models.InvoiceDue, ""

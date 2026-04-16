@@ -50,17 +50,23 @@ type Sent struct {
 	HandMethods []string
 }
 
-// PaidBy is a payment towards an invoice, and how much of it went there.
+// PaidBy is a payment towards an invoice, and how much of it went there: as
+// it came in, or, from the account credit it left (Credit), on the day
+// AppliedOn, as AppliedBy, by name, applied it.
 type PaidBy struct {
-	Payment models.Payment
-	Amount  int64
+	Payment   models.Payment
+	Amount    int64
+	Credit    bool
+	AppliedOn string
+	AppliedBy string
 }
 
 // paymentActions are what an invoice's page lists of the entries about the
 // payments that paid it: each recorded by staff or made online by the
 // customer, a bank payment's start and the bank's answer, clearing it or
 // returning it, and each refund of one, which may have come off another
-// invoice the payment paid, as the entry says.
+// invoice the payment paid, as the entry says. Account credit applied to it
+// is an entry about the invoice itself.
 var paymentActions = []string{
 	"payments.recorded", "payments.paid_online", "payments.bank_started", "payments.cleared", "payments.returned",
 	"payments.refunded",
@@ -70,6 +76,7 @@ var paymentActions = []string{
 // what changed where it stands, rather than each save of the draft.
 var historyActions = []string{
 	ActionDraftMade, ActionSent, ActionSentAgain, ActionReminded, ActionViewed, ActionLinkRenewed, ActionVoided,
+	"payments.credit_applied",
 }
 
 // Sent is the sent invoice numbered number.
@@ -184,7 +191,10 @@ func paidByEach(ctx context.Context, tx *gorm.DB, ids []uint64) (map[uint64][]Pa
 		k := share{a.InvoiceID, a.PaymentID}
 		off := min(gone[k], a.Amount)
 		gone[k] -= off
-		out[a.InvoiceID] = append(out[a.InvoiceID], PaidBy{Payment: byID[a.PaymentID], Amount: a.Amount - off})
+		out[a.InvoiceID] = append(out[a.InvoiceID], PaidBy{
+			Payment: byID[a.PaymentID], Amount: a.Amount - off, Credit: a.FromCredit, AppliedOn: a.AppliedOn,
+			AppliedBy: a.AppliedBy,
+		})
 	}
 	return out, nil
 }

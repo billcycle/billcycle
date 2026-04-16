@@ -191,8 +191,10 @@ func NewPaying(p *models.SentPaying) *Paying {
 // sent it, the page its link opens and the portal's: what the sheet prints,
 // and where it stands on Today, the business's day: due, overdue, paid or
 // void. The amounts are in minor units of Currency: AmountPaid is what
-// payments have paid of Total, and Balance what is left to pay, nothing on a
-// paid or void invoice; Clearing is what of Balance bank payments still
+// payments have paid of Total, of which AmountCredit is what the customer's
+// account credit paid, which the sheet prints apart, and Balance what is
+// left to pay, nothing on a paid or void invoice; Clearing is what of
+// Balance bank payments still
 // clearing bring, which the invoice still owes until the bank answers; PaidOn
 // is the day it was paid in full, where the business is, "" until it is. Its
 // lines name no product, which is the business's own word for what it
@@ -214,10 +216,12 @@ type Invoice struct {
 	TaxTotal   int64  `json:"tax_total"`
 	Total      int64  `json:"total"`
 	AmountPaid int64  `json:"amount_paid"`
-	Balance    int64  `json:"balance"`
-	Clearing   int64  `json:"clearing"`
-	PaidOn     string `json:"paid_on"`
-	SentAs     SentAs `json:"sent_as"`
+	// AmountCredit is the part of AmountPaid account credit paid.
+	AmountCredit int64  `json:"amount_credit"`
+	Balance      int64  `json:"balance"`
+	Clearing     int64  `json:"clearing"`
+	PaidOn       string `json:"paid_on"`
+	SentAs       SentAs `json:"sent_as"`
 }
 
 // NewInvoice is o, a sent invoice, as its customer is shown it on today, the
@@ -228,7 +232,7 @@ func NewInvoice(o *invsvc.Opened, today string) Invoice {
 		Number: *inv.Number, Status: inv.Standing(today), Today: today, Title: inv.Title, IssuedOn: inv.IssuedOn,
 		TermsDays: inv.TermsDays, DueOn: inv.DueOn, Currency: inv.Currency, Note: inv.Note, TermsText: inv.TermsText,
 		Lines: Lines(o.Lines, nil), Taxes: Taxes(o.Taxes), Subtotal: inv.Subtotal, TaxTotal: inv.TaxTotal,
-		Total: inv.Total, AmountPaid: inv.AmountPaid, Balance: inv.Balance(), Clearing: inv.AmountClearing,
-		PaidOn: inv.PaidOn, SentAs: NewSentAs(inv.SentAs),
+		Total: inv.Total, AmountPaid: inv.AmountPaid, AmountCredit: inv.AmountCredit, Balance: inv.Balance(),
+		Clearing: inv.AmountClearing, PaidOn: inv.PaidOn, SentAs: NewSentAs(inv.SentAs),
 	}
 }

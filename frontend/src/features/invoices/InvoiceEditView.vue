@@ -646,6 +646,19 @@ const paragraphs = computed(() =>
     .map((p) => p.trim())
     .filter(Boolean),
 );
+// What of the customer's account credit comes off the draft as it is sent, as things stand, and the amount the email
+// says under the message: what that leaves to pay, with what the credit paid under when it is due; or, when the credit
+// pays all of it, what it comes to, with that it was paid so in place of when it is due.
+const credit = computed(() => email.value?.credit ?? 0);
+const creditPays = computed(() => credit.value > 0 && credit.value >= (worked.value?.total ?? 0));
+const mailAmount = computed(() =>
+  creditPays.value ? total.value : money((worked.value?.total ?? 0) - credit.value, currency.value, locale.value),
+);
+const mailCredit = computed(() =>
+  credit.value > 0 && !creditPays.value
+    ? t("invoices.mailCredit", { amount: money(credit.value, currency.value, locale.value) })
+    : "",
+);
 // The email's button, and the words under it: while the invoice can be paid online, it pays it, by the ways named.
 const paysBy = computed(() => wayNames(email.value?.paying ?? []));
 const button = computed(() => (paysBy.value.length > 0 ? t("invoices.viewAndPay") : t("invoices.viewInvoice")));
@@ -653,21 +666,27 @@ const buttonNote = computed(() =>
   paysBy.value.length > 0 ? t("invoices.buttonOpensToPay", { ways: either(paysBy.value) }) : t("invoices.buttonOpens"),
 );
 // What sending will do, as the drawing's checks say it: when it is due and on what terms, the language and currency it
-// is written in, the ways it can be paid online while it can be, and the number it takes.
+// is written in, the ways it can be paid online while it can be, what of the customer's account credit comes off it,
+// and the number it takes.
 const checks = computed(() => {
   const c = chosen.value;
   if (!c || !email.value) {
     return [];
   }
   const due = longDay(dueShown.value);
-  const money = te(`currencies.${currency.value}`) ? t(`currencies.${currency.value}`, 2) : currency.value;
+  const named = te(`currencies.${currency.value}`) ? t(`currencies.${currency.value}`, 2) : currency.value;
   const number = email.value.number;
   return [
     form.termsDays === 0
       ? t("invoices.readyDueNow", { date: due })
       : t("invoices.readyDue", { date: due, n: form.termsDays }),
-    t("invoices.readyLanguage", { language: customerWords.language(c.language), currency: money, name: c.name }),
+    t("invoices.readyLanguage", { language: customerWords.language(c.language), currency: named, name: c.name }),
     ...(paysBy.value.length > 0 ? [t("invoices.readyPaying", { ways: upperFirst(every(paysBy.value)) })] : []),
+    ...(creditPays.value
+      ? [t("invoices.readyCreditAll")]
+      : credit.value > 0
+        ? [t("invoices.readyCredit", { amount: money(credit.value, currency.value, locale.value) })]
+        : []),
     waiting.value
       ? t("invoices.readySends", { when: wallTime(waiting.value.local), number })
       : t("invoices.readyNumber", { number }),
@@ -736,6 +755,7 @@ const sheet = computed<SheetInvoice | null>(() => {
     subtotal: w.subtotal,
     total: w.total,
     amount_paid: 0,
+    amount_credit: 0,
     balance: w.total,
     paid_on: "",
   };
@@ -1190,8 +1210,11 @@ watch(
               </dl>
               <div class="border rounded-3 p-3 mt-3 small">
                 <p v-for="(p, i) in paragraphs" :key="i" class="bc-mail-para mb-2">{{ p }}</p>
-                <p class="fs-5 fw-bold lh-sm mt-3 mb-0">{{ total }}</p>
-                <p class="mb-3">{{ t("invoices.mailDue", { date: longDay(dueShown) }) }}</p>
+                <p class="fs-5 fw-bold lh-sm mt-3 mb-0">{{ mailAmount }}</p>
+                <p :class="mailCredit ? 'mb-0' : 'mb-3'">
+                  {{ creditPays ? t("invoices.mailPaidByCredit") : t("invoices.mailDue", { date: longDay(dueShown) }) }}
+                </p>
+                <p v-if="mailCredit" class="mb-3">{{ mailCredit }}</p>
                 <span class="btn btn-sm btn-primary pe-none" aria-hidden="true">{{ button }}</span>
                 <p class="mt-3 mb-0 text-body-secondary">{{ buttonNote }}</p>
               </div>

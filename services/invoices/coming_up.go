@@ -261,7 +261,8 @@ func (s *Service) comingEmail(ctx context.Context, c Coming, l Listed) (ComingEm
 // make, as Coming up lists it within the time given from now, written as the
 // send would write it now: the subject and message it was scheduled with,
 // written for the number the draft would be given now, over the draft's
-// totals worked out again by the rules as they stand, with the PDF drawn so
+// totals worked out again by the rules as they stand, less what of the
+// customer's account credit would come off it now, with the PDF drawn so
 // when it carries one. Nothing is kept or numbered.
 //
 // A draft that is not scheduled to go within that time is not found, and one
@@ -308,8 +309,12 @@ func (s *Service) ComingInvoice(ctx context.Context, id uint64, within time.Dura
 	}
 	v := s.settings.Current()
 	totals(&inv, worked)
-	inv.Number, inv.Status, inv.SendTo, inv.SentAt, inv.SentAs = &number, models.InvoiceDue, send.SendTo, &send.SendAt,
-		s.sentAs(v, c, inv.Currency)
+	credit, err := s.creditFor(ctx, inv, c)
+	if err != nil {
+		return ComingEmail{}, err
+	}
+	inv = sentWith(inv, credit)
+	inv.Number, inv.SendTo, inv.SentAt, inv.SentAs = &number, send.SendTo, &send.SendAt, s.sentAs(v, c, inv.Currency)
 	e := email{to: send.SendTo, subject: send.Subject, message: send.Message, attach: send.AttachPDF}.
 		renumbered(send.WrittenFor, number)
 	params := s.emailParams(inv, c, v.General.DateFormat, "")

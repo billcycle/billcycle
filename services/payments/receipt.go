@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"net/mail"
+	"slices"
 	"strings"
 
 	"gorm.io/gorm"
@@ -151,9 +152,10 @@ func noLink() error {
 // invoices go to, each with a link of its own that opens it, and carrying
 // its PDF when Settings › Invoices & quotes says documents' emails do; each
 // is queued once for its link. invs are the invoices p paid, as they stood
-// before it, and shares how much went to each. A bank payment's says it
-// cleared, and on which day, beside the day it started, as the drawing's
-// does.
+// before it, and shares how much went to each; what of p went to none is
+// kept as the customer's account credit, which the email says. A bank
+// payment's says it cleared, and on which day, beside the day it started, as
+// the drawing's does.
 func (s *Service) mailReceipt(ctx context.Context, tx *gorm.DB, p models.Payment, c models.Customer,
 	invs []models.Invoice, shares []Apply,
 ) error {
@@ -161,9 +163,12 @@ func (s *Service) mailReceipt(ctx context.Context, tx *gorm.DB, p models.Payment
 	for i, inv := range invs {
 		left += inv.Balance() - shares[i].Amount
 	}
-	numbers, invoice, err := naming(ctx, tx, invs)
-	if err != nil {
-		return err
+	numbers, invoice := []string{}, ""
+	if len(invs) > 0 {
+		var err error
+		if numbers, invoice, err = naming(ctx, tx, invs); err != nil {
+			return err
+		}
 	}
 	v := s.settings.Current()
 	for _, address := range c.SendTo {
@@ -176,8 +181,13 @@ func (s *Service) mailReceipt(ctx context.Context, tx *gorm.DB, p models.Payment
 			"customer": c.Name, "first": utils.FirstName(c.Contact), "receipt": p.Receipt(),
 			"amount": utils.Money(p.Gross(), p.Currency), "paid": utils.WriteDay(v.General.DateFormat, p.ReceivedOn),
 			"method": s.receipts.Documents.Method(c.Language, p), "numbers": numbers,
-			"several": len(numbers) > 1, "invoice": invoice, "left": utils.Money(left, p.Currency),
-			"link": s.receipts.Links.URL(l),
+			"several": len(numbers) > 1, "link": s.receipts.Links.URL(l),
+		}
+		if len(invs) > 0 {
+			params["invoice"], params["left"] = invoice, utils.Money(left, p.Currency)
+		}
+		if credit := p.Amount - sumOf(shares); credit > 0 {
+			params["credit"] = utils.Money(credit, p.Currency)
 		}
 		if p.Method == models.MethodBankAccount && p.ClearedOn != "" {
 			params["cleared"] = utils.MonthDay(p.ClearedOn)
@@ -200,16 +210,19 @@ func (s *Service) mailReceipt(ctx context.Context, tx *gorm.DB, p models.Payment
 //
 // What was left is what the invoice was owed less what p and the payments
 // recorded before it paid, so that a receipt drawn again says what it said
-// when it was given, whatever was paid since.
+// when it was given, whatever was paid since; and for that reason, too, the
+// account credit p left, which it says was kept, is kept on it, whatever
+// invoices the credit paid since.
 func (s *Service) drawReceipt(ctx context.Context, tx *gorm.DB, p models.Payment) (*documents.File, error) {
 	var c models.Customer
 	if err := tx.WithContext(ctx).Take(&c, p.CustomerID).Error; err != nil {
 		return nil, fmt.Errorf("find the payment's customer: %w", err)
 	}
-	paid, err := paidBy(ctx, tx, p)
+	all, err := paidBy(ctx, tx, p)
 	if err != nil {
 		return nil, err
 	}
+	paid := slices.DeleteFunc(all, func(x Paid) bool { return x.Credit })
 	ids := make([]uint64, len(paid))
 	for i, x := range paid {
 		ids[i] = x.Invoice.ID
@@ -240,7 +253,8 @@ func (s *Service) drawReceipt(ctx context.Context, tx *gorm.DB, p models.Payment
 // bank payment's came in when it cleared, and any other's when it was
 // recorded, so that a card that paid what was left while a bank payment
 // cleared counts on the bank payment's receipt, and not the other way round.
-// A bank payment still clearing, or one the bank returned, paid nothing.
+// Account credit paid an invoice when it was applied. A bank payment still
+// clearing, or one the bank returned, paid nothing.
 func paidUpTo(ctx context.Context, tx *gorm.DB, p models.Payment, ids []uint64) (map[uint64]int64, error) {
 	var sums []struct {
 		InvoiceID uint64
@@ -265,9 +279,11 @@ func paidUpTo(ctx context.Context, tx *gorm.DB, p models.Payment, ids []uint64) 
 	return out, nil
 }
 
-// cameIn is the moment a payment's money came in, as SQL reads it from the
-// row: when a bank payment cleared, and when any other was recorded.
-const cameIn = "COALESCE(payments.cleared_at, payments.created_at)"
+// cameIn is the moment a share of a payment paid its invoice, as SQL reads it
+// from the share and its payment's row: when account credit was applied, and
+// otherwise when the payment's money came in, when a bank payment cleared, and
+// when any other was recorded.
+const cameIn = "COALESCE(payment_allocations.applied_at, payments.cleared_at, payments.created_at)"
 
 // naming is how an email about a payment names invs, the invoices it went
 // to, read through tx: their numbers, and in one line, one invoice with what

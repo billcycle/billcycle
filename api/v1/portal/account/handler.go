@@ -77,7 +77,7 @@ type currencyRequest struct {
 // to; and the language and currency they are written to and billed in.
 // Currencies are those the page offers, the business's one or those offered
 // when customers choose (Choose), and Billed whether they have been sent an
-// invoice, after which their currency stays.
+// invoice or have paid, after which their currency stays.
 type accountResponse struct {
 	Name         string    `json:"name"`
 	AddressLine1 string    `json:"address_line1"`
@@ -102,7 +102,7 @@ type accountResponse struct {
 // answer is customer c's company, as every one of the account's endpoints
 // answers.
 func (h *Handler) answer(gc *gin.Context, c *models.Customer) {
-	billed, err := h.customers.Billed(gc.Request.Context(), c.ID)
+	fixed, err := h.customers.Fixed(gc.Request.Context(), c.ID)
 	if err != nil {
 		response.Fail(gc, err)
 		return
@@ -112,6 +112,6 @@ func (h *Handler) answer(gc *gin.Context, c *models.Customer) {
 		Name: c.Name, AddressLine1: c.AddressLine1, AddressLine2: c.AddressLine2, City: c.City, Region: c.Region,
 		Postcode: c.Postcode, Country: c.Country, TaxID: c.TaxID, Phone: c.Phone, Contact: c.Contact, Email: c.Email,
 		SendTo: append([]string{}, c.SendTo...), Language: c.Language, Currency: c.Currency,
-		Currencies: choices.Currencies, Choose: choices.Choose, Billed: billed, UpdatedAt: c.UpdatedAt,
+		Currencies: choices.Currencies, Choose: choices.Choose, Billed: fixed != "", UpdatedAt: c.UpdatedAt,
 	})
 }

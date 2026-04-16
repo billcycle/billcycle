@@ -3,15 +3,20 @@
 
 {{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}
 
-Your {{if index .Params "cleared"}}bank {{end}}payment for {{if .Params.several}}invoices{{else}}invoice{{end}} {{range $i, $n := .Params.numbers}}{{if $i}}, {{end}}{{$n}}{{end}} {{if index .Params "cleared"}}has cleared{{else}}has been received{{end}}.
+Your {{if index .Params "cleared"}}bank {{end}}payment{{if .Params.numbers}} for {{if .Params.several}}invoices{{else}}invoice{{end}} {{range $i, $n := .Params.numbers}}{{if $i}}, {{end}}{{$n}}{{end}}{{end}} {{if index .Params "cleared"}}has cleared{{else}}has been received{{end}}.
 
 {{.Params.amount}}
 
 Receipt: {{.Params.receipt}}
 Paid: {{.Params.paid}}{{with index .Params "cleared"}}, cleared {{.}}{{end}}
 Method: {{.Params.method}}
-{{if .Params.several}}Invoices{{else}}Invoice{{end}}: {{.Params.invoice}}
-Left to pay: {{.Params.left}}
+{{- with index .Params "invoice"}}
+{{if $.Params.several}}Invoices{{else}}Invoice{{end}}: {{.}}
+Left to pay: {{$.Params.left}}{{end}}
+{{- with index .Params "credit"}}
+Account credit: {{.}}
+
+{{if index $.Params "invoice"}}{{.}} of it is kept as credit on your account{{else}}It is kept as credit on your account{{end}}, and comes off your next invoice on its own.{{end}}
 
 View receipt:
 {{.Params.link}}

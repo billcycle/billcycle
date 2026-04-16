@@ -348,7 +348,8 @@ func (r scheduleRequest) input() invsvc.ScheduleInput {
 // writes, the number it has, or for a draft the one sending would give it, if
 // nothing else is sent first, whether it carries the PDF, and the ways its
 // button lets the invoice be paid online ("card", "bank_account"), none while
-// it only shows it.
+// it only shows it. Credit is, for a draft, what of the customer's account
+// credit comes off it as it is sent, as things stand, in minor units.
 type emailResponse struct {
 	To        []string `json:"to"`
 	Subject   string   `json:"subject"`
@@ -356,6 +357,7 @@ type emailResponse struct {
 	Number    string   `json:"number"`
 	AttachPDF bool     `json:"attach_pdf"`
 	Paying    []string `json:"paying"`
+	Credit    int64    `json:"credit"`
 }
 
 func newEmailResponse(o invsvc.Outgoing) emailResponse {
@@ -365,6 +367,7 @@ func newEmailResponse(o invsvc.Outgoing) emailResponse {
 	}
 	return emailResponse{
 		To: o.To, Subject: o.Subject, Message: o.Message, Number: o.Number, AttachPDF: o.AttachPDF, Paying: paying,
+		Credit: o.Credit,
 	}
 }
 
@@ -408,15 +411,17 @@ type sentResponse struct {
 	VoidReason string           `json:"void_reason"`
 	SentAs     sheet.SentAs     `json:"sent_as"`
 	StaffLink  string           `json:"staff_link"`
-	// AmountPaid is what payments have paid of Total, and Balance what is
-	// left to pay, nothing on a paid or void invoice; Clearing is what bank
+	// AmountPaid is what payments have paid of Total, of which AmountCredit
+	// is what the customer's account credit paid, and Balance what is left
+	// to pay, nothing on a paid or void invoice; Clearing is what bank
 	// payments still clearing bring it, which stays in Balance until the
 	// bank confirms it, and is not asked for again meanwhile; PaidOn is the
 	// day it was paid in full, where the business is, "" until it is.
-	AmountPaid int64  `json:"amount_paid"`
-	Balance    int64  `json:"balance"`
-	Clearing   int64  `json:"clearing"`
-	PaidOn     string `json:"paid_on"`
+	AmountPaid   int64  `json:"amount_paid"`
+	AmountCredit int64  `json:"amount_credit"`
+	Balance      int64  `json:"balance"`
+	Clearing     int64  `json:"clearing"`
+	PaidOn       string `json:"paid_on"`
 	// Payments are the payments towards it, the first first, each with how
 	// much of it went here; ReceiptTo is every address the customer's
 	// invoices go to now, where a payment's receipt is emailed; and
@@ -437,7 +442,12 @@ type sentResponse struct {
 // Fee is the card fee charged on top, for a payment that paid this invoice
 // alone, which the card adds to its amount ("$950.00 + $28.50 card fee"). One
 // that paid others too charged its fee for all of them together, and no
-// share of it is this invoice's, so it says none here.
+// share of it is this invoice's, so it says none here; nor does account
+// credit, which paid the invoice later, from what the payment left over.
+//
+// FromCredit says that Amount came from the account credit the payment
+// left, applied on the day AppliedOn, as AppliedBy, by name, applied it,
+// rather than as the payment came in.
 type paidByResponse struct {
 	Number     string `json:"number"`
 	Status     string `json:"status"`
@@ -450,6 +460,9 @@ type paidByResponse struct {
 	Last4      string `json:"last4"`
 	Amount     int64  `json:"amount"`
 	Fee        int64  `json:"fee"`
+	FromCredit bool   `json:"from_credit"`
+	AppliedOn  string `json:"applied_on"`
+	AppliedBy  string `json:"applied_by"`
 }
 
 // historyResponse is one thing that happened to an invoice, as its History
@@ -475,7 +488,7 @@ func newSentResponse(s *invsvc.Sent, today string) sentResponse {
 		TermsText: inv.TermsText, Lines: sheet.Lines(s.Lines, nil), Taxes: sheet.Taxes(s.Taxes),
 		Subtotal: inv.Subtotal, TaxTotal: inv.TaxTotal, Total: inv.Total, SentAt: inv.SentAt, SentBy: inv.SentBy,
 		VoidedAt: inv.VoidedAt, VoidedBy: inv.VoidedBy, VoidReason: inv.VoidReason, SentAs: sheet.NewSentAs(inv.SentAs),
-		StaffLink: s.StaffLink, AmountPaid: inv.AmountPaid, Balance: inv.Balance(),
+		StaffLink: s.StaffLink, AmountPaid: inv.AmountPaid, AmountCredit: inv.AmountCredit, Balance: inv.Balance(),
 		Clearing: inv.AmountClearing, PaidOn: inv.PaidOn,
 		Payments: make([]paidByResponse, 0, len(s.Payments)), ReceiptTo: s.Customer.SendTo, HandMethods: s.HandMethods,
 		History: make([]historyResponse, 0, len(s.History)),
@@ -484,9 +497,10 @@ func newSentResponse(s *invsvc.Sent, today string) sentResponse {
 		paid := paidByResponse{
 			Number: p.Payment.Number, Status: p.Payment.Status, Method: p.Payment.Method, Reference: p.Payment.Reference,
 			ReceivedOn: p.Payment.ReceivedOn, RecordedBy: p.Payment.RecordedBy, Provider: p.Payment.Provider,
-			Card: p.Payment.CardBrand, Last4: p.Payment.Last4, Amount: p.Amount,
+			Card: p.Payment.CardBrand, Last4: p.Payment.Last4, Amount: p.Amount, FromCredit: p.Credit,
+			AppliedOn: p.AppliedOn, AppliedBy: p.AppliedBy,
 		}
-		if p.Amount == p.Payment.Amount {
+		if p.Amount == p.Payment.Amount && !p.Credit {
 			paid.Fee = p.Payment.Fee
 		}
 		out.Payments = append(out.Payments, paid)

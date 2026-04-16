@@ -375,6 +375,51 @@ func TestTheReceiptOfABankPayment(t *testing.T) {
 	}
 }
 
+// A receipt for a payment that came to more than its invoices owed says what
+// of it was kept as account credit, among its facts and in a sentence of its
+// own; one for a payment that went to no invoice at all names none, and says
+// all of it was.
+func TestTheReceiptOfAccountCredit(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	params := maps.Clone(samples[TemplateReceipt])
+	params["amount"], params["credit"] = "$1,113.69", "$75.00"
+	got, err := r.Render("en", TemplateReceipt, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	said := "of it is kept as credit on your account, and comes off your next invoice on its own."
+	if want := "Left to pay: $0.00\nAccount credit: $75.00\n\n$75.00 " + said + "\n\nView receipt:"; !strings.Contains(got.Text, want) {
+		t.Fatalf("%q is not in %q", want, got.Text)
+	}
+	for _, want := range []string{">Left to pay</td>", ">Account credit</td>", ">$75.00 " + said + "</p>"} {
+		if !strings.Contains(got.HTML, want) {
+			t.Fatalf("%q is not in the HTML %q", want, got.HTML)
+		}
+	}
+
+	all := maps.Clone(samples[TemplateReceipt])
+	delete(all, "invoice")
+	delete(all, "left")
+	all["numbers"], all["amount"], all["credit"] = []any{}, "$500.00", "$500.00"
+	got, err = r.Render("en", TemplateReceipt, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Your payment has been received.",
+		"Method: Check 10482\nAccount credit: $500.00\n\nIt is kept as credit on your account, and comes off your " +
+			"next invoice on its own.\n\nView receipt:"} {
+		if !strings.Contains(got.Text, want) {
+			t.Fatalf("%q is not in %q", want, got.Text)
+		}
+	}
+	if strings.Contains(got.Text, "Invoice:") || strings.Contains(got.Text, "Left to pay") ||
+		strings.Contains(got.HTML, ">Invoice</td>") || strings.Contains(got.HTML, "Left to pay") ||
+		!strings.Contains(got.HTML, ">Account credit</td>") ||
+		!strings.Contains(got.HTML, ">It is kept as credit on your account, and comes off your next invoice on its own.</p>") {
+		t.Errorf("the receipt of a payment for no invoice says %q", got.Text)
+	}
+}
+
 // A bank payment's start says it is on its way: the invoices it is for, what
 // it came to and the facts of it, and the day it should clear by, in the
 // drawing's words; a payment shared between invoices names each. It opens
@@ -688,6 +733,64 @@ func TestTheInvoiceEmail(t *testing.T) {
 		if !strings.Contains(got.Text, want) {
 			t.Errorf("the text has no %q:\n%s", want, got.Text)
 		}
+	}
+}
+
+// An invoice that account credit paid some of as it was sent says what is
+// left to pay, when it is due, and what the credit paid under that; one the
+// credit paid all of says so in place of when it is due, with what it came
+// to, and offers only to view it.
+func TestTheInvoiceEmailAfterAccountCredit(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	for _, c := range []struct {
+		name       string
+		params     map[string]any
+		html, text []string
+		neither    []string
+	}{
+		{
+			name:   "some of it",
+			params: map[string]any{"amount": "$738.69", "credit": "$300.00"},
+			html: []string{
+				"$738.69</div>", `<p style="margin:0;">Due Wednesday, December 23</p>`,
+				`<p style="margin:4px 0 0 0;">$300.00 of your account credit came off it.</p>`,
+			},
+			text:    []string{"$738.69\nDue Wednesday, December 23\n$300.00 of your account credit came off it.\n\nView invoice:"},
+			neither: []string{"Paid from your account credit"},
+		},
+		{
+			name:   "all of it",
+			params: map[string]any{"amount": "$1,038.69", "credit": "$1,038.69", "by_credit": true},
+			html: []string{
+				"$1,038.69</div>", `<p style="margin:0;">Paid from your account credit</p>`, ">View invoice</a>",
+			},
+			text:    []string{"$1,038.69\nPaid from your account credit\n\nView invoice:", "Amount: $1,038.69"},
+			neither: []string{"Due Wednesday", "came off it"},
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			params := invoiceSample()
+			maps.Copy(params, c.params)
+			got, err := r.Render("en", TemplateInvoice, params)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range c.html {
+				if !strings.Contains(got.HTML, want) {
+					t.Errorf("the HTML has no %q:\n%s", want, got.HTML)
+				}
+			}
+			for _, want := range c.text {
+				if !strings.Contains(got.Text, want) {
+					t.Errorf("the text has no %q:\n%s", want, got.Text)
+				}
+			}
+			for _, not := range c.neither {
+				if strings.Contains(got.HTML, not) || strings.Contains(got.Text, not) {
+					t.Errorf("it says %q:\n%s\n%s", not, got.HTML, got.Text)
+				}
+			}
+		})
 	}
 }
 

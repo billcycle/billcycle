@@ -119,6 +119,9 @@ var actions = map[string]string{
 	payments.ActionCleared:     AreaPayments,
 	payments.ActionReturned:    AreaPayments,
 	payments.ActionDisputed:    AreaPayments,
+	// Account credit applied is an entry about the invoice it paid, but it
+	// is money that came in, so it is among the payments.
+	payments.ActionCreditApplied: AreaPayments,
 	// A card or a bank account a customer saved to pay with, and one taken
 	// off, are kept with the payments they make.
 	payments.ActionMethodSaved:   AreaPayments,

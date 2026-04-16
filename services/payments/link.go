@@ -34,12 +34,13 @@ func (s *Service) ToPayInvoice(inv models.Invoice) *ToPay {
 
 // InvoiceReceipt is the receipt of customer c's payment numbered number,
 // drawn as its PDF, as the page the link to the invoice with id offers it:
-// only one whose money came in that paid that invoice. Any other is not
-// found, whoever's it is, so that the link tells nothing of the customer's
-// other payments.
+// only one whose money came in that paid that invoice as it came in. Any
+// other is not found, whoever's it is, so that the link tells nothing of the
+// customer's other payments; one whose account credit paid the invoice later
+// has a receipt that says nothing of it.
 func (s *Service) InvoiceReceipt(ctx context.Context, c models.Customer, invoice uint64, number string) (*documents.File, error) {
 	towards := s.db.WithContext(ctx).Model(&models.PaymentAllocation{}).Select("payment_id").
-		Where("invoice_id = ?", invoice)
+		Where("invoice_id = ? AND from_credit = ?", invoice, false)
 	p, err := theirs(s.db.WithContext(ctx).Where("id IN (?)", towards), c, number)
 	if err != nil {
 		return nil, err

@@ -74,6 +74,7 @@ const TONES: Record<string, string> = {
   "payments.disputed": "danger",
   "payments.method_saved": "ok",
   "payments.method_removed": "warn",
+  "payments.credit_applied": "ok",
   "portal.invited": "accent",
   "portal.link_sent": "accent",
   "portal.viewed": "warn",
@@ -397,6 +398,13 @@ export function useEntryWords() {
         if (paid.length > 0) {
           parts.push(t("activity.detail.towards", { invoices: and(paid) }));
         }
+        // What the invoices did not take, kept as account credit: staff say so as they record a payment, and one paid
+        // online, or a bank payment that cleared, keeps what an invoice paid meanwhile could no longer take.
+        const kept = e.action === "payments.recorded" ? d.credit : d.unapplied;
+        const credited = ["payments.recorded", "payments.paid_online", "payments.cleared"].includes(e.action);
+        if (credited && whole(kept) && Number(kept) > 0 && /^[A-Z]{3}$/.test(text(d.currency))) {
+          parts.push(t("activity.detail.keptAsCredit", { amount: money(kept, text(d.currency), locale.value) }));
+        }
         if (e.action === "payments.returned" && text(d.reason)) {
           parts.push(t("activity.detail.why", { why: text(d.reason) }));
         }
@@ -440,6 +448,30 @@ export function useEntryWords() {
         }
         break;
       }
+      // Account credit applied to an invoice: how much, the payments it came from, what of the customer's credit is
+      // left, and whether it came off as the invoice was sent.
+      case "payments.credit_applied": {
+        const currency = text(d.currency);
+        if (!/^[A-Z]{3}$/.test(currency)) {
+          break;
+        }
+        if (whole(d.amount)) {
+          parts.push(money(d.amount, currency, locale.value));
+        }
+        const from = objects(d.from)
+          .map((p) => text(p.number))
+          .filter(Boolean);
+        if (from.length > 0) {
+          parts.push(t("activity.detail.from", { invoices: and(from) }));
+        }
+        if (whole(d.left)) {
+          parts.push(t("activity.detail.creditLeft", { amount: money(d.left, currency, locale.value) }));
+        }
+        if (d.how === "sent") {
+          parts.push(t("activity.detail.atSend"));
+        }
+        break;
+      }
       case "counters.raised": {
         const [first, last] = [text(d.first_skipped), text(d.last_skipped)];
         if (first && last) {
@@ -470,7 +502,10 @@ export function useEntryWords() {
     if (!session.can("customers.read")) {
       return null;
     }
-    if (e.action.startsWith("payments.") && text(e.details.number) && router.hasRoute("admin-payment")) {
+    // A payment's entry leads to the payment, by the number it names. Account credit applied to an invoice is about the
+    // invoice, and the number it names is the invoice's, so it leads where an invoice's entry does.
+    const payment = e.action.startsWith("payments.") && e.action !== "payments.credit_applied";
+    if (payment && text(e.details.number) && router.hasRoute("admin-payment")) {
       return { name: "admin-payment", params: { number: text(e.details.number) } };
     }
     if (e.invoice?.number && router.hasRoute("admin-invoice")) {

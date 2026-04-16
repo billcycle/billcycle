@@ -234,6 +234,9 @@ export interface Email {
   attach_pdf: boolean;
   // The ways its button lets the invoice be paid online ("card", "bank_account"), none while it only shows it.
   paying: string[];
+  // For a draft, what of the customer's account credit comes off it as it is sent, as things stand, which the email
+  // says: in minor units, and 0 for a sent invoice.
+  credit: number;
 }
 
 // Outgoing is the send window as it is sent (emailRequest), with whether the email carries the invoice's PDF. A draft's
@@ -331,6 +334,8 @@ export interface Sent {
   sent_as: SentAs;
   staff_link: string;
   amount_paid: number;
+  // What of amount_paid the customer's account credit paid, which the sheet prints apart as Credit applied.
+  amount_credit: number;
   balance: number;
   // What bank payments still clearing bring it, which stays in the balance until the bank confirms it, and is not asked
   // for again meanwhile.
@@ -348,7 +353,9 @@ export interface Sent {
 // and status, how it came, the day it came in where the business is and who recorded it, and amount, how much of it
 // went to this invoice, in minor units of the invoice's currency. One paid online names the provider it came through
 // and its card, by brand and last four digits; fee is the card fee on top of one that paid this invoice alone, and 0
-// for one that paid others with it, whose fee was for them all.
+// for one that paid others with it, whose fee was for them all. from_credit marks what of the account credit the
+// payment left paid the invoice later, on the day applied_on, as applied_by, by name, applied it; such a share carries
+// no fee.
 export interface PaidBy {
   number: string;
   status: string;
@@ -361,6 +368,9 @@ export interface PaidBy {
   last4: string;
   amount: number;
   fee: number;
+  from_credit: boolean;
+  applied_on: string;
+  applied_by: string;
 }
 
 // Voiding is the void window as it is sent (voidRequest): why, kept with the invoice, and its number typed to be sure.
