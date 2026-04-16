@@ -151,6 +151,12 @@ release notes from pull request labels, not here.
 * [FEATURE] Staff charge a card or US bank account the customer saved for all an invoice still owes, from the invoice's page, once the customer has agreed to it. With several saved, one is chosen; a card carries the card fee, and a card the bank declines is said plainly, with nothing charged. Admins and Billing may charge them.
 * [ENHANCEMENT] A payment staff charged says who charged it, on the invoice, the payment's page, Payments, the customer's page and Activity.
 * [ENHANCEMENT] A customer's page has a Payment methods tab listing the cards and bank accounts they saved, with each card's expiry and who saved it. Admins and Billing may remove one, which takes it off at Stripe too.
+* [FEATURE] What a payment brings beyond what its invoices owe is kept as the customer's account credit: Record a payment keeps what is left over, or all of a payment recorded for no invoice, and a payment made online for invoices paid meanwhile keeps what they no longer owe. The payment's page and its receipt say how much was kept.
+* [FEATURE] An invoice's page shows the customer's account credit while the invoice is owed, and Apply to this invoice applies it, all the invoice owes or less. The invoice's history and Payments card, and the payment's page, say what credit paid, when and who applied it, and Activity records it.
+* [FEATURE] Sending an invoice takes the customer's account credit off it, from the oldest payment first: the email says how much came off and asks for what is left, or says the invoice is paid. Preview's email and Ready to send say so before it goes, and a send scheduled for later takes the credit there is when it goes.
+* [ENHANCEMENT] The customers list says each customer's account credit in green under what they owe, and a customer's page has a Credit tab listing the payments that hold it.
+* [ENHANCEMENT] A statement for a customer in credit ends in their account credit, rather than a balance due below nothing.
+* [BUGFIX] Staff could change a customer's currency after their first invoice. Their form now shows it fixed, as the portal does, and it also stays once they have paid.
 
 ## 0.1.0 / 2026-12-07
 
