@@ -89,10 +89,12 @@ func came(p models.Payment) bool { return !slices.Contains(uncollected, p.Status
 var uncollected = []string{models.PaymentPending, models.PaymentFailed}
 
 // PaidInvoice is a paid invoice as the portal's Invoices page lists it: the
-// invoice, and the payments that paid it, the first first.
+// invoice, and the payments that paid it, the first first, each with how
+// much of it went there and whether it was the customer's account credit,
+// held on the payment, that paid (PaidBy).
 type PaidInvoice struct {
 	Invoice  models.Invoice
-	Payments []models.Payment
+	Payments []PaidBy
 }
 
 // PortalPaid is customer c's paid invoices, as the portal's Invoices page
@@ -122,10 +124,10 @@ func (s *Service) PortalPaid(ctx context.Context, c models.Customer) ([]PaidInvo
 	}
 	out := make([]PaidInvoice, len(invs))
 	for i, inv := range invs {
-		out[i] = PaidInvoice{Invoice: inv, Payments: []models.Payment{}}
+		out[i] = PaidInvoice{Invoice: inv, Payments: []PaidBy{}}
 		for _, p := range each[inv.ID] {
 			if p.Amount > 0 && came(p.Payment) {
-				out[i].Payments = append(out[i].Payments, p.Payment)
+				out[i].Payments = append(out[i].Payments, p)
 			}
 		}
 	}

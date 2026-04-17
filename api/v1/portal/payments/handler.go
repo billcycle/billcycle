@@ -48,11 +48,42 @@ type sumResponse struct {
 
 // paymentsResponse is the portal's Payments page: what the customer paid this
 // year, fees in, in each currency, their own first, and in how many payments,
-// then every payment, the latest first.
+// then every payment, the latest first; and their account credit, which the
+// Credit card above the payments shows, null when they have none.
 type paymentsResponse struct {
 	PaidThisYear []sumResponse     `json:"paid_this_year"`
 	ThisYear     int64             `json:"this_year"`
 	Payments     []paymentResponse `json:"payments"`
+	Credit       *creditResponse   `json:"credit"`
+}
+
+// creditResponse is the customer's account credit: how much, in minor units
+// of the currency it is in; the payments it was left over from, the oldest
+// first, by their receipts, as the list of payments names them; and the
+// invoice it can be used on, null when none can take any now.
+type creditResponse struct {
+	Amount   int64                `json:"amount"`
+	Currency string               `json:"currency"`
+	From     []creditFromResponse `json:"from"`
+	UseOn    *useOnResponse       `json:"use_on"`
+}
+
+// creditFromResponse is a payment some of the credit was left over from: its
+// receipt's number and the day it came in, as YYYY-MM-DD.
+type creditFromResponse struct {
+	Receipt    string `json:"receipt"`
+	ReceivedOn string `json:"received_on"`
+}
+
+// useOnResponse is the invoice account credit can be used on, the one owed
+// that is due first: its number, the day it is due, as YYYY-MM-DD, and what
+// can be paid of it now, in minor units, which leaves out what a bank
+// payment still clearing brings it. Using the credit there takes all of
+// that, or all of the credit when it is less.
+type useOnResponse struct {
+	Number  string `json:"number"`
+	DueOn   string `json:"due_on"`
+	Payable int64  `json:"payable"`
 }
 
 // paymentResponse is a payment as the customer it came from sees it: its
@@ -96,7 +127,38 @@ func newPaymentsResponse(p *paysvc.Paying) paymentsResponse {
 			Invoices: x.Invoices,
 		})
 	}
+	if p.Credit != nil && p.Credit.Amount > 0 {
+		credit := &creditResponse{
+			Amount: p.Credit.Amount, Currency: p.Credit.Currency,
+			From: make([]creditFromResponse, 0, len(p.Credit.On)),
+		}
+		for _, x := range p.Credit.On {
+			credit.From = append(credit.From, creditFromResponse{Receipt: x.Receipt(), ReceivedOn: x.ReceivedOn})
+		}
+		// An invoice owed was sent, and so numbered.
+		if inv := p.UseOn; inv != nil {
+			credit.UseOn = &useOnResponse{Number: *inv.Number, DueOn: inv.DueOn, Payable: inv.Payable()}
+		}
+		out.Credit = credit
+	}
 	return out
+}
+
+// creditRequest is account credit used from the portal: the number of the
+// invoice it goes to. How much is the server's to work out, as the page
+// offers no choice of it.
+type creditRequest struct {
+	Invoice string `json:"invoice"`
+}
+
+// usedResponse is what using account credit on an invoice came to: the
+// invoice's number, how much of the credit went to it, and what is still
+// owed of it, 0 once it is paid in full, in minor units of its currency.
+type usedResponse struct {
+	Number   string `json:"number"`
+	Used     int64  `json:"used"`
+	Balance  int64  `json:"balance"`
+	Currency string `json:"currency"`
 }
 
 // payRequest is a payment made online, as the Pay page sends it: the numbers

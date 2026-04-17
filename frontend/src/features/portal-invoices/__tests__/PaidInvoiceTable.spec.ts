@@ -30,6 +30,7 @@ const paid: PaidInvoice[] = [
     reference: "",
     card: "visa",
     last4: "4242",
+    credit: false,
   },
   {
     number: "INV-2026-0368",
@@ -42,6 +43,7 @@ const paid: PaidInvoice[] = [
     reference: "3134",
     card: "",
     last4: "",
+    credit: false,
   },
   {
     number: "INV-2026-0323",
@@ -54,6 +56,7 @@ const paid: PaidInvoice[] = [
     reference: "3101",
     card: "",
     last4: "",
+    credit: false,
   },
   {
     number: "INV-2025-0391",
@@ -66,6 +69,7 @@ const paid: PaidInvoice[] = [
     reference: "",
     card: "",
     last4: "",
+    credit: false,
   },
   {
     number: "INV-2025-0300",
@@ -78,6 +82,7 @@ const paid: PaidInvoice[] = [
     reference: "",
     card: "",
     last4: "",
+    credit: false,
   },
 ];
 
@@ -127,6 +132,13 @@ describe("the paid invoices", () => {
     expect(links[1]!.find(".bi-file-earmark-pdf").exists()).toBe(true);
     expect(links[1]!.get(".visually-hidden").text()).toBe("INV-2026-0407");
     expect(wrapper!.get("thead th:last-child .visually-hidden").text()).toBe("PDF");
+  });
+
+  it("says account credit paid one that credit alone paid, not the payment it was left over from", async () => {
+    await open([{ ...paid[1]!, credit: true }]);
+    expect(rows()).toEqual([
+      ["INV-2026-0368", "Managed IT & website care", "Nov 1 / Account credit", "$950.00", "PDF INV-2026-0368"],
+    ]);
   });
 
   it("leaves out what an invoice is for and its PDF on a phone, as the drawing folds it", async () => {

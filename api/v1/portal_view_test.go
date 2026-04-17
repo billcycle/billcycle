@@ -123,6 +123,7 @@ func TestViewingThePortalAsTheCustomer(t *testing.T) {
 		{http.MethodPost, "/payments", map[string]any{"invoices": []string{"INV-2026-0001"}, "method": "card",
 			"token": "ctok_dev_4242424242424242_12_2030"}},
 		{http.MethodPost, "/payments/a-reference/returns", nil},
+		{http.MethodPost, "/payments/credit", map[string]any{"invoice": "INV-2026-0001"}},
 	} {
 		t.Run(w.method+" "+w.path, func(t *testing.T) {
 			expect(t, a.do(request{method: w.method, path: "/api/v1/portal" + w.path, cookie: view, body: w.body}),

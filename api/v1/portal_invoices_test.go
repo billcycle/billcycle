@@ -35,6 +35,8 @@ type portalInvoiceBody struct {
 		Method     string `json:"method"`
 		Reference  string `json:"reference"`
 		Amount     int64  `json:"amount"`
+		Credit     bool   `json:"credit"`
+		AppliedOn  string `json:"applied_on"`
 	} `json:"payments"`
 }
 
@@ -165,6 +167,7 @@ type portalPaidBody struct {
 		Reference string `json:"reference"`
 		Card      string `json:"card"`
 		Last4     string `json:"last4"`
+		Credit    bool   `json:"credit"`
 	} `json:"paid"`
 }
 
@@ -206,5 +209,36 @@ func TestThePortalsPaidInvoices(t *testing.T) {
 	expect(t, rec, http.StatusOK, "")
 	if !strings.Contains(rec.Body.String(), `"paid":[]`) {
 		t.Errorf("nothing paid: %s", rec.Body)
+	}
+}
+
+// An invoice paid from the customer's account credit says so in the portal:
+// its page lists what credit paid as credit, with the day it was applied,
+// and the paid list says credit paid it, rather than the check the credit
+// was left over from, which paid it nothing as it came.
+func TestThePortalTellsAccountCreditApartThroughTheAPI(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	kestrel := a.kestrelSignedIn()
+	sent := sentDraft(t, a, sam)
+	kept := checkBody(sent.Total)
+	kept["left_over"] = "credit"
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/payments", cookie: sam, body: kept}),
+		http.StatusCreated, "")
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/payments/credit", cookie: sam,
+		body: map[string]any{"invoice": sent.Number, "amount": sent.Total}}), http.StatusOK, "")
+
+	today := time.Now().UTC().Format(time.DateOnly)
+	rec := a.do(request{method: http.MethodGet, path: "/api/v1/portal/invoices/" + sent.Number, cookie: kestrel})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[portalInvoiceBody](t, rec); got.Status != "paid" || len(got.Payments) != 1 ||
+		!got.Payments[0].Credit || got.Payments[0].AppliedOn != today || got.Payments[0].Amount != sent.Total {
+		t.Errorf("the invoice's page: %s", rec.Body)
+	}
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/portal/invoices", cookie: kestrel})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[portalPaidBody](t, rec); len(got.Paid) != 1 || got.Paid[0].Number != sent.Number ||
+		got.Paid[0].Payments != 1 || !got.Paid[0].Credit {
+		t.Errorf("the paid list: %s", rec.Body)
 	}
 }

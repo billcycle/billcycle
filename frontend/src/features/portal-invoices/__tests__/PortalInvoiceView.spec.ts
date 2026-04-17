@@ -48,9 +48,21 @@ const paidBy = (n: number, day: string, method: string, reference: string, amoun
   card: "",
   last4: "",
   amount,
+  credit: false,
+  applied_on: "",
   fee: 0,
   fee_percent: 0,
   fee_fixed: 0,
+});
+
+// fromCredit is what of the customer's account credit, left over from a card payment numbered n, went to the invoice
+// on the day applied: the card is no part of how this invoice was paid.
+const fromCredit = (n: number, applied: string, amount: number): PaidToward => ({
+  ...paidBy(n, "2026-11-15", "card", "", amount),
+  card: "visa",
+  last4: "4242",
+  credit: true,
+  applied_on: applied,
 });
 
 // paidInFull is the invoice paid in full on Dec 6 by the payments given.
@@ -281,6 +293,26 @@ describe("an invoice in the portal", () => {
       ["Paid Dec 6, Bank transfer", "$538.69"],
     ]);
     expect(buttons().map(([text]) => text)).toEqual(["Download PDF"]);
+  });
+
+  it("says account credit paid it in full, on the day it was applied, with no receipt of its own", async () => {
+    await open({ [`GET ${INVOICE}`]: paidInFull(fromCredit(412, "2026-12-06", 103869)) });
+    expect(box().get("p").text()).toBe("December 6, 2026, from account credit");
+    expect(facts()).toEqual([["Paid with", "Account credit"]]);
+    expect(buttons().map(([text]) => text)).toEqual(["Download PDF"]);
+  });
+
+  it("lists what account credit paid among the payments, by the day it was applied", async () => {
+    await open({
+      [`GET ${INVOICE}`]: paidInFull(
+        paidBy(398, "2026-12-03", "check", "2901", 50000),
+        fromCredit(412, "2026-12-06", 53869),
+      ),
+    });
+    expect(facts()).toEqual([
+      ["Paid Dec 3, Check 2901", "$500.00"],
+      ["Paid Dec 6, from account credit", "$538.69"],
+    ]);
   });
 
   it("lists each payment so far of one part paid", async () => {

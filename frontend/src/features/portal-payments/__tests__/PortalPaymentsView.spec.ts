@@ -2,13 +2,15 @@
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { answer, type Answers } from "@/__tests__/answer";
-import { dana } from "@/__tests__/portal";
+import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { dana, owing, viewed } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
-import type { Paying, TheirPayment } from "@/features/portal-payments/api";
+import type { Paying, TheirCredit, TheirPayment } from "@/features/portal-payments/api";
 import PortalPaymentsView from "@/features/portal-payments/PortalPaymentsView.vue";
 import { useBusinessStore } from "@/stores/business";
+import { usePortalAccountStore } from "@/stores/portalAccount";
 import { usePortalSessionStore } from "@/stores/portalSession";
+import { useToastsStore } from "@/stores/toasts";
 
 const fetchMock = vi.fn<typeof fetch>();
 const openMock = vi.fn();
@@ -69,6 +71,7 @@ const harbor: Paying = {
   paid_this_year: [{ currency: "USD", amount: 245000 }],
   this_year: 2,
   payments: [check, transfer, online],
+  credit: null,
 };
 
 // open shows Payments for Dana, the server answering as answers say and the page read as paying is, from a business
@@ -197,7 +200,12 @@ describe("Payments", () => {
   });
 
   it("says a customer who has paid nothing yet will see their payments here", async () => {
-    const w = await open({ paid_this_year: [{ currency: "USD", amount: 0 }], this_year: 0, payments: [] });
+    const w = await open({
+      paid_this_year: [{ currency: "USD", amount: 0 }],
+      this_year: 0,
+      payments: [],
+      credit: null,
+    });
     expect(w.get(".bc-kpi .val").text()).toBe("$0.00");
     expect(w.get(".bc-kpi .sub").text()).toBe("0 payments");
     expect(w.findAll("tbody tr").map((tr) => tr.text())).toEqual([
@@ -221,5 +229,150 @@ describe("Payments", () => {
   it("has no figure while the server has given none", async () => {
     const w = await open({ ...harbor, paid_this_year: [] });
     expect(w.get(".bc-kpi .val").text()).toBe("");
+  });
+});
+
+// credit is Harbor & Pine Dental's account credit, as the drawing has Summit Peak HOA's: $150.00, left over from the
+// check of Dec 2, which would pay INV-2026-0432, due Dec 16, in full and leave $30.00.
+const credit: TheirCredit = {
+  amount: 15000,
+  currency: "USD",
+  from: [{ receipt: "RCT-2026-0412", received_on: "2026-12-02" }],
+  use_on: { number: "INV-2026-0432", due_on: "2026-12-16", payable: 12000 },
+};
+const withCredit = (more: Partial<TheirCredit> = {}): Paying => ({ ...harbor, credit: { ...credit, ...more } });
+
+const card = (w: VueWrapper) => w.get(".vstack > .card");
+const toasts = () => useToastsStore().items.map((t) => [t.kind, t.message]);
+const USE = "POST /portal/payments/credit";
+
+describe("account credit", () => {
+  it("shows Dana's credit above the payments: how much, where it came from, and what using it would do", async () => {
+    const w = await open(withCredit());
+    // The figure over the payments stays first, as it is on every page; the Credit card comes before the list.
+    expect(w.find(".bc-kpi").exists()).toBe(true);
+    expect(w.findAll(".vstack > .card h2").map((h) => h.text())).toEqual(["Credit", "Payments"]);
+    expect(card(w).get(".col-md-5 .bc-label").text()).toBe("Account credit");
+    expect(card(w).get(".col-md-5 .bc-figure-plain").text()).toBe("$150.00");
+    expect(card(w).get(".col-md-5 p").text()).toBe("Left over from your payment RCT-2026-0412, December 2, 2026.");
+    expect(card(w).get(".col-md-7 p").text()).toBe(
+      "Use it on INV-2026-0432, due December 16, 2026: $120.00 of it pays that in full, and $30.00 stays for a later " +
+        "invoice. Or keep it all for later.",
+    );
+    const button = card(w).get(".col-md-7 button");
+    expect(button.text()).toBe("Use it on INV-2026-0432");
+    expect(button.classes()).toContain("btn-primary");
+    expect(button.attributes("disabled")).toBeUndefined();
+  });
+
+  it("says credit pays an invoice in full exactly, or what part of one it pays", async () => {
+    for (const [payable, says] of [
+      [15000, "Use it on INV-2026-0432, due December 16, 2026: it pays that in full. Or keep it for later."],
+      [
+        20000,
+        "Use it on INV-2026-0432, due December 16, 2026: it pays $150.00 of the $200.00 owed. Or keep it for later.",
+      ],
+    ] as const) {
+      const w = await open(withCredit({ use_on: { ...credit.use_on!, payable } }));
+      expect(card(w).get(".col-md-7 p").text()).toBe(says);
+      w.unmount();
+    }
+    wrapper = null;
+  });
+
+  it("names each payment the credit was left over from when there are several", async () => {
+    const w = await open(
+      withCredit({
+        from: [
+          { receipt: "RCT-2026-0398", received_on: "2026-11-14" },
+          { receipt: "RCT-2026-0412", received_on: "2026-12-02" },
+        ],
+      }),
+    );
+    expect(card(w).get(".col-md-5 p").text()).toBe("Left over from your payments RCT-2026-0398 and RCT-2026-0412.");
+  });
+
+  it("says credit no invoice can take now comes off the next one, and offers nothing to use it on", async () => {
+    const w = await open(withCredit({ use_on: null }));
+    expect(card(w).get(".col-md-7 p").text()).toBe("It comes off your next invoice on its own.");
+    expect(card(w).get(".col-md-7 p").classes()).toContain("mb-0");
+    expect(card(w).find("button").exists()).toBe(false);
+  });
+
+  it("uses the credit on the invoice, says it paid that in full, and reads the page and the account card again", async () => {
+    const w = await open(withCredit(), {
+      [USE]: { number: "INV-2026-0432", used: 12000, balance: 0, currency: "USD" },
+      "GET /portal/overview": owing,
+      "GET /portal/pay": () => json({ error: "not ready", code: "conflict" }, 409),
+    });
+    answer(fetchMock, {
+      [USE]: { number: "INV-2026-0432", used: 12000, balance: 0, currency: "USD" },
+      "GET /portal/payments": withCredit({ amount: 3000, use_on: null }),
+      "GET /portal/overview": owing,
+      "GET /portal/pay": () => json({ error: "not ready", code: "conflict" }, 409),
+    });
+    await card(w).get("button").trigger("click");
+    await flushPromises();
+    expect(sent(fetchMock, USE)).toEqual({ invoice: "INV-2026-0432" });
+    expect(toasts()).toEqual([["success", "INV-2026-0432 is paid in full from your account credit."]]);
+    expect(asked(fetchMock).slice(1).sort()).toEqual([
+      "GET /portal/overview",
+      "GET /portal/pay",
+      "GET /portal/payments",
+      USE,
+    ]);
+    expect(usePortalAccountStore().overview).toEqual(owing);
+    expect(card(w).get(".bc-figure-plain").text()).toBe("$30.00");
+    expect(card(w).find("button").exists()).toBe(false);
+  });
+
+  it("says how much of the credit went to an invoice it paid part of", async () => {
+    const w = await open(withCredit({ use_on: { ...credit.use_on!, payable: 20000 } }), {
+      [USE]: { number: "INV-2026-0432", used: 15000, balance: 5000, currency: "USD" },
+      "GET /portal/overview": owing,
+      "GET /portal/pay": () => json({ error: "not ready", code: "conflict" }, 409),
+    });
+    await card(w).get("button").trigger("click");
+    await flushPromises();
+    expect(toasts()).toEqual([["success", "$150.00 of your account credit went to INV-2026-0432."]]);
+  });
+
+  it("says why credit could not be used, and reads the page again, as what it showed may have changed", async () => {
+    const w = await open(withCredit(), {
+      [USE]: () =>
+        json({ error: "INV-2026-0432 is paid, so your credit stays for a later invoice.", code: "conflict" }, 409),
+      "GET /portal/overview": owing,
+      "GET /portal/pay": () => json({ error: "not ready", code: "conflict" }, 409),
+    });
+    await card(w).get("button").trigger("click");
+    await flushPromises();
+    expect(toasts()).toEqual([["danger", "INV-2026-0432 is paid, so your credit stays for a later invoice."]]);
+    expect(asked(fetchMock).filter((a) => a === "GET /portal/payments")).toHaveLength(2);
+  });
+
+  it("uses it once, however often the button is pressed while it does", async () => {
+    let answerUse: (r: Response) => void = () => {};
+    const w = await open(withCredit(), {
+      [USE]: () => new Promise<Response>((done) => (answerUse = done)) as unknown as Response,
+      "GET /portal/overview": owing,
+      "GET /portal/pay": () => json({ error: "not ready", code: "conflict" }, 409),
+    });
+    const button = card(w).get("button");
+    await button.trigger("click");
+    expect(button.attributes("disabled")).toBeDefined();
+    await button.trigger("click");
+    answerUse(json({ number: "INV-2026-0432", used: 12000, balance: 0, currency: "USD" }));
+    await flushPromises();
+    expect(asked(fetchMock).filter((a) => a === USE)).toHaveLength(1);
+  });
+
+  it("leaves the button off for staff viewing the portal as Dana, as the server would refuse it", async () => {
+    const w = await open(withCredit());
+    usePortalSessionStore().me = viewed;
+    await flushPromises();
+    const button = card(w).get("button");
+    expect(button.attributes("disabled")).toBeDefined();
+    await button.trigger("click");
+    expect(asked(fetchMock)).toEqual(["GET /portal/payments"]);
   });
 });

@@ -30,6 +30,9 @@ import { cardFee, feeTerms } from "@/utils/fees";
 // payment, as the drawing has it, how it was paid and its receipt too, with Download receipt first, and by several,
 // each payment as part paid lists them, their receipts being on Payments.
 //
+// What the customer's account credit paid is told as credit, on the day it was applied: the payment it was left over
+// from paid this invoice nothing as it came, and its receipt does not name it, so credit offers no receipt here.
+//
 // While a bank payment is clearing towards it, it keeps where it stands and its whole balance until the bank answers,
 // and the box says how much is clearing and that nothing more is due, or what is still due beside it, which is all
 // that Pay offers.
@@ -145,6 +148,9 @@ const ways = computed((): [string, string][] => {
 const facts = computed((): [string, string][] => {
   const i = inv.value!;
   const one = single.value;
+  if (one?.credit) {
+    return [[t("portalInvoice.paidWith"), t("portalInvoice.accountCredit")]];
+  }
   if (one?.method === "card") {
     const out: [string, string][] = [[t("portalInvoice.chargedTo"), payWords.how(one)]];
     if (one.fee > 0) {
@@ -166,7 +172,9 @@ const facts = computed((): [string, string][] => {
     return ways.value;
   }
   return i.payments.map((p) => [
-    t("portalInvoice.paidOn", { day: calendarDay(p.received_on), how: payWords.how(p) }),
+    p.credit
+      ? t("portalInvoice.paidFromCredit", { day: calendarDay(p.applied_on) })
+      : t("portalInvoice.paidOn", { day: calendarDay(p.received_on), how: payWords.how(p) }),
     amount(p.amount, i.currency),
   ]);
 });
@@ -196,7 +204,8 @@ const line = computed(() => {
       return "";
     }
     const day = longDay(i.paid_on);
-    const how = single.value ? `portalInvoice.paidBy.${single.value.method}` : "";
+    const one = single.value;
+    const how = one ? `portalInvoice.paidBy.${one.credit ? "credit" : one.method}` : "";
     return how && te(how) ? t(how, { day }) : day;
   }
   const day = longDay(i.due_on);
@@ -292,7 +301,7 @@ const amount = (minor: number, currency: string): string => words.amount(minor, 
                   >{{ t("portalInvoice.pay", { amount: amount(toPay, inv.currency) }) }}</RouterLink
                 >
                 <a
-                  v-if="single"
+                  v-if="single && !single.credit"
                   :href="receiptPDF(single.number)"
                   class="btn btn-primary d-inline-flex align-items-center justify-content-center gap-2"
                 >

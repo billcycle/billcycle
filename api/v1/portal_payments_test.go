@@ -15,7 +15,9 @@ package v1_test
 
 import (
 	"bytes"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -43,6 +45,19 @@ type portalPaymentsBody struct {
 		ByHand     bool     `json:"by_hand"`
 		Invoices   []string `json:"invoices"`
 	} `json:"payments"`
+	Credit *struct {
+		Amount   int64  `json:"amount"`
+		Currency string `json:"currency"`
+		From     []struct {
+			Receipt    string `json:"receipt"`
+			ReceivedOn string `json:"received_on"`
+		} `json:"from"`
+		UseOn *struct {
+			Number  string `json:"number"`
+			DueOn   string `json:"due_on"`
+			Payable int64  `json:"payable"`
+		} `json:"use_on"`
+	} `json:"credit"`
 }
 
 // paidByCheck is Kestrel Law's sent invoice, paid in full by check 3134,
@@ -101,7 +116,7 @@ func TestThePortalsPayments(t *testing.T) {
 	expect(t, rec, http.StatusOK, "")
 	none := decode[portalPaymentsBody](t, rec)
 	if none.ThisYear != 0 || len(none.PaidThisYear) != 1 || none.PaidThisYear[0].Amount != 0 ||
-		!strings.Contains(rec.Body.String(), `"payments":[]`) {
+		!strings.Contains(rec.Body.String(), `"payments":[]`) || !strings.Contains(rec.Body.String(), `"credit":null`) {
 		t.Errorf("nothing paid: %s", rec.Body)
 	}
 }
@@ -146,4 +161,70 @@ func TestThePortalsPaymentsWhenTheDatabaseFails(t *testing.T) {
 	for _, path := range []string{"/api/v1/portal/payments", "/api/v1/portal/payments/" + number + "/receipt"} {
 		failed(t, a.do(request{method: http.MethodGet, path: path, cookie: cookie}))
 	}
+}
+
+// A customer's account credit is on their Payments page, with the payments
+// it was left over from, by their receipts, and the invoice owed it can be
+// used on; using it there pays as much of the invoice as it can, which the
+// invoice's page then says, and leaves the page with none. Using credit they
+// no longer have is refused, as is using it on an invoice not theirs; only a
+// customer signed in uses any.
+func TestUsingAccountCreditInThePortal(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	kestrel := a.kestrelSignedIn()
+	harbor := a.harborPineSignedIn(sam)
+	sent := sentDraft(t, a, sam)
+	kept := checkBody(5000)
+	kept["left_over"] = "credit"
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/payments", cookie: sam, body: kept}),
+		http.StatusCreated, "")
+	today := time.Now().UTC().Format(time.DateOnly)
+
+	rec := a.do(request{method: http.MethodGet, path: "/api/v1/portal/payments", cookie: kestrel})
+	expect(t, rec, http.StatusOK, "")
+	got := decode[portalPaymentsBody](t, rec)
+	if c := got.Credit; c == nil || c.Amount != 5000 || c.Currency != "USD" || len(c.From) != 1 ||
+		c.From[0].Receipt != "RCT-"+today[:4]+"-0001" || c.From[0].ReceivedOn != today || c.UseOn == nil ||
+		c.UseOn.Number != sent.Number || c.UseOn.DueOn != sent.DueOn || c.UseOn.Payable != sent.Total {
+		t.Fatalf("the credit: %s", rec.Body)
+	}
+
+	use := func(cookie *http.Cookie, invoice string) *httptest.ResponseRecorder {
+		return a.do(request{method: http.MethodPost, path: "/api/v1/portal/payments/credit", cookie: cookie,
+			body: map[string]any{"invoice": invoice}})
+	}
+	expect(t, use(nil, sent.Number), http.StatusUnauthorized, "unauthorized")
+	expect(t, use(harbor, sent.Number), http.StatusNotFound, "not_found")
+	rec = use(kestrel, sent.Number)
+	expect(t, rec, http.StatusOK, "")
+	if !strings.Contains(rec.Body.String(), fmt.Sprintf(`{"number":%q,"used":5000,"balance":%d,"currency":"USD"}`,
+		sent.Number, sent.Total-5000)) {
+		t.Errorf("used: %s", rec.Body)
+	}
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/portal/invoices/" + sent.Number, cookie: kestrel})
+	expect(t, rec, http.StatusOK, "")
+	if inv := decode[portalInvoiceBody](t, rec); inv.Balance != sent.Total-5000 || inv.AmountCredit != 5000 ||
+		len(inv.Payments) != 1 || !inv.Payments[0].Credit {
+		t.Errorf("the invoice's page: %s", rec.Body)
+	}
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/portal/payments", cookie: kestrel})
+	expect(t, rec, http.StatusOK, "")
+	if !strings.Contains(rec.Body.String(), `"credit":null`) {
+		t.Errorf("credit once used: %s", rec.Body)
+	}
+
+	rec = use(kestrel, sent.Number)
+	expect(t, rec, http.StatusConflict, "conflict")
+	if e := decode[errorBody](t, rec); e.Error != "You have no account credit to use on "+sent.Number+"." {
+		t.Errorf("again: %s", rec.Body)
+	}
+	rec = use(kestrel, "")
+	expect(t, rec, http.StatusUnprocessableEntity, "validation_failed")
+	if e := decode[errorBody](t, rec); e.Details["field"] != "invoice" {
+		t.Errorf("no invoice: %s", rec.Body)
+	}
+
+	testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Query, Table: "invoices"})
+	failed(t, use(kestrel, sent.Number))
 }

@@ -14,8 +14,9 @@ import { ADDRESS, ADMIN } from "./server";
 // the invoice is paid; returned, the invoice is due again, and the customer is told. A card or bank account saved in
 // Payment methods pays on Pay with nothing typed; a card is replaced through the bank's window, and removed. Staff
 // charge a saved card for an invoice from its page, with the customer's agreement, and remove one from the customer's
-// page. One server serves every test in both browsers (e2e/global-setup.ts), so each test's customer has an address no
-// other test uses; every test sets the same 3% card fee, which no other spec reads.
+// page. A customer with account credit uses it on an invoice from Payments, whose page then says credit paid it. One
+// server serves every test in both browsers (e2e/global-setup.ts), so each test's customer has an address no other test
+// uses; every test sets the same 3% card fee, which no other spec reads.
 
 // mine is an address no other test uses, in either browser, on a retry included, and a name to go with it.
 function mine(who: string): { email: string; name: string } {
@@ -578,4 +579,65 @@ test("staff charge a saved card for an invoice with the customer's agreement, af
   await page.goto("/payment-methods");
   await expect(page.locator(".bc-method")).toHaveCount(1);
   await expect(page.locator(".bc-method")).toContainText("Visa ••4242");
+});
+
+test("a customer uses their account credit on an invoice from Payments, whose page then says credit paid it", async ({
+  page,
+}) => {
+  const who = mine("credit");
+  const number = await owing(who, "Website care, December", 12_000);
+  // A check of $150.00 comes for no invoice, and staff keep all of it as the customer's account credit.
+  const api = await staff();
+  const kept = await api.post("/api/v1/admin/payments", {
+    data: {
+      customer: customers.get(who.email),
+      amount: 15_000,
+      method: "check",
+      reference: "2901",
+      invoices: [],
+      left_over: "credit",
+    },
+  });
+  expect(kept.status()).toBe(201);
+  const { number: check } = (await kept.json()) as { number: string };
+
+  // Payments has the Credit card above the payments, offering the credit on the invoice, which it pays in full with
+  // some left over; using it says so, and what is left comes off the next invoice.
+  await signIn(page, who.email);
+  await page.goto("/payments");
+  const card = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Credit", exact: true }) });
+  await expect(card).toContainText("Account credit$150.00");
+  await expect(card).toContainText(`Left over from your payment ${check.replace(/^PAY/, "RCT")}, `);
+  await expect(card).toContainText(`Use it on ${number}, due `);
+  await expect(card).toContainText(
+    ": $120.00 of it pays that in full, and $30.00 stays for a later invoice. Or keep it all for later.",
+  );
+  await card.getByRole("button", { name: `Use it on ${number}` }).click();
+  await expect(
+    page.locator(".toast").filter({ hasText: `${number} is paid in full from your account credit.` }),
+  ).toBeVisible();
+  await expect(card).toContainText("Account credit$30.00");
+  await expect(card).toContainText("It comes off your next invoice on its own.");
+  await expect(card.getByRole("button")).toHaveCount(0);
+
+  // The invoice's page says credit paid it, with no receipt of its own, and so does the list of paid invoices.
+  await page.goto(`/invoices/${number}`);
+  const box = page.locator(".vstack > .card").first();
+  await expect(box).toContainText(", from account credit");
+  await expect(box.locator(".bc-row-line")).toHaveText(["Paid withAccount credit"]);
+  await expect(box.getByRole("link", { name: "Download receipt" })).toHaveCount(0);
+  await page.goto("/invoices");
+  await expect(page.getByRole("row").filter({ hasText: number })).toContainText("Account credit");
+
+  // Staff see the contact applied it.
+  const read = await api.get(`/api/v1/admin/invoices/${number}`);
+  const { payments } = (await read.json()) as { payments: { from_credit: boolean; applied_by: string }[] };
+  expect(payments).toEqual([expect.objectContaining({ from_credit: true, applied_by: "Dana Whitlock" })]);
+
+  // What is left comes off the next invoice as it is sent, which leaves Payments with no Credit card.
+  await owingMore(who, "Hosting, January", 5_000);
+  await api.dispose();
+  await page.goto("/payments");
+  await expect(page.getByRole("heading", { name: "Payments", exact: true, level: 2 })).toBeVisible();
+  await expect(card).toHaveCount(0);
 });
