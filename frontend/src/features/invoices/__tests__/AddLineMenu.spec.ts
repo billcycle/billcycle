@@ -116,6 +116,62 @@ describe("Add a line", () => {
     expect(items().map((b) => b.text())).toEqual(["Website care$500.00 / month"]);
   });
 
+  it("opens each time as it first did, with nothing searched for and the whole price list, calling off a search still to be made", async () => {
+    open();
+    await show();
+    vi.useFakeTimers();
+    await wrapper!.get("input[type=search]").setValue("care");
+    await items()[0]!.trigger("click");
+    expect(wrapper!.emitted("product")).toEqual([[workstation]]);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(asked(fetchMock)).toEqual(["GET /admin/products?limit=100"]);
+    await show();
+    expect(wrapper!.get<HTMLInputElement>("input[type=search]").element.value).toBe("");
+    expect(items().map((b) => b.text())).toEqual([
+      "Desktop workstationHW-7020 · $620.00 each · taxed",
+      "Website care$500.00 / month",
+    ]);
+    expect(asked(fetchMock)).toHaveLength(1);
+  });
+
+  it("lets go of a search answered once it has closed, and of one that failed", async () => {
+    open();
+    await show();
+    vi.useFakeTimers();
+    let late: (r: Response) => void = () => {};
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => (late = resolve)));
+    await wrapper!.get("input[type=search]").setValue("care");
+    await vi.advanceTimersByTimeAsync(200);
+    expect(asked(fetchMock).at(-1)).toBe("GET /admin/products?q=care&limit=100");
+    await toggle().trigger("click");
+    expect(toggle().attributes("aria-expanded")).toBe("false");
+    late(json(priceList([care])));
+    await flushPromises();
+    await show();
+    expect(items()).toHaveLength(2);
+
+    answer(fetchMock, { "GET /admin/products": () => json({ error: "internal error", code: "internal_error" }, 500) });
+    await wrapper!.get("input[type=search]").setValue("desk");
+    await vi.advanceTimersByTimeAsync(200);
+    await flushPromises();
+    expect(wrapper!.find(".bc-admin-addmenu-list .text-danger").exists()).toBe(true);
+    await toggle().trigger("click");
+    await show();
+    expect(wrapper!.find(".bc-admin-addmenu-list .text-danger").exists()).toBe(false);
+    expect(items()).toHaveLength(2);
+  });
+
+  it("asks again as it opens for a price list it never read whole", async () => {
+    open();
+    fetchMock.mockImplementationOnce(() => new Promise<Response>(() => {}));
+    await show();
+    expect(items()).toHaveLength(0);
+    await toggle().trigger("click");
+    await show();
+    expect(asked(fetchMock)).toEqual(["GET /admin/products?limit=100", "GET /admin/products?limit=100"]);
+    expect(items()).toHaveLength(2);
+  });
+
   it("goes down from the search to the first choice with the down arrow", async () => {
     open();
     await show();

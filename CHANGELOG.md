@@ -161,6 +161,7 @@ release notes from pull request labels, not here.
 * [ENHANCEMENT] An invoice in the portal says what account credit paid of it, on the day it was applied, rather than naming the payment the credit was left over from and offering that payment's receipt; the paid invoices list says Account credit for one credit alone paid.
 * [FEATURE] Record a payment can mark what a payment brings beyond what its invoices owe to give back, rather than keep it as account credit. Payments' Refunds tab lists it until a refund takes it, and the payment's page says how much waits, with Refund, which opens the refund window at that amount, and Keep as account credit, for a mark made by mistake. The receipt says it is to be given back.
 * [ENHANCEMENT] Stripe's card and bank fields are drawn in the interface's own typeface, Inter, on every computer, rather than only on one that has Inter installed.
+* [BUGFIX] The invoice editor's Add a line menu opens each time with nothing searched for and the whole price list, as it first does. It kept the last search, and a search still to be made when a line was chosen could change the list as the menu opened again, moving its choices as one was clicked.
 
 ## 0.1.0 / 2026-12-07
 

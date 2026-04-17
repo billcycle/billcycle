@@ -107,18 +107,25 @@ test("staff draft an invoice with a product, a line and a discount, taxed as the
   ).toBeVisible();
   await page.getByRole("textbox", { name: "Title" }).fill(title);
 
-  // The product fills the first line, with its price, taxed.
+  // The product fills the first line, with its price, taxed. It is found by its SKU, and chosen once the list shows only
+  // what matches, which it does a moment after the search is typed in.
+  const search = page.getByRole("searchbox", { name: "Find a product or service" });
+  const offered = page.locator(".bc-admin-addmenu-list .dropdown-item");
   await page.getByRole("button", { name: "Add a line" }).click();
-  await page.getByRole("searchbox", { name: "Find a product or service" }).fill(sku);
-  await page.locator(".bc-admin-addmenu-list .dropdown-item").filter({ hasText: product }).click();
+  await search.fill(sku);
+  await expect(offered.filter({ hasNotText: sku })).toHaveCount(0);
+  await offered.filter({ hasText: product }).click();
   const items = page.getByRole("textbox", { name: "Item" });
   await expect(items).toHaveCount(1);
   await expect(items.first()).toHaveValue(product);
   await expect(page.getByRole("textbox", { name: "Rate" }).first()).toHaveValue("620.00");
   await expect(page.getByRole("combobox", { name: "Tax", exact: true }).first()).toHaveValue("true");
 
-  // A line typed by hand, not taxed.
+  // A line typed by hand, not taxed. The menu opens again as it first did, with nothing searched for and the whole price
+  // list, the product among it.
   await page.getByRole("button", { name: "Add a line" }).click();
+  await expect(search).toHaveValue("");
+  await expect(offered.filter({ hasText: product })).toBeVisible();
   await page.getByRole("button", { name: "Blank line" }).click();
   await expect(items).toHaveCount(2);
   await items.nth(1).fill("Installation");
