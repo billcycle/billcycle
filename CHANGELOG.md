@@ -157,6 +157,8 @@ release notes from pull request labels, not here.
 * [ENHANCEMENT] The customers list says each customer's account credit in green under what they owe, and a customer's page has a Credit tab listing the payments that hold it.
 * [ENHANCEMENT] A statement for a customer in credit ends in their account credit, rather than a balance due below nothing.
 * [BUGFIX] Staff could change a customer's currency after their first invoice. Their form now shows it fixed, as the portal does, and it also stays once they have paid.
+* [FEATURE] The portal's Payments page shows a customer's account credit above their payments, with the payments it was left over from, and offers it on the invoice they owe that is due first: one button uses as much as pays it, and the rest stays for a later invoice.
+* [ENHANCEMENT] An invoice in the portal says what account credit paid of it, on the day it was applied, rather than naming the payment the credit was left over from and offering that payment's receipt; the paid invoices list says Account credit for one credit alone paid.
 
 ## 0.1.0 / 2026-12-07
 
