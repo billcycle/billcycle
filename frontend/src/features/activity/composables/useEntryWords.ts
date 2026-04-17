@@ -75,6 +75,7 @@ const TONES: Record<string, string> = {
   "payments.method_saved": "ok",
   "payments.method_removed": "warn",
   "payments.credit_applied": "ok",
+  "payments.kept_as_credit": "ok",
   "portal.invited": "accent",
   "portal.link_sent": "accent",
   "portal.viewed": "warn",
@@ -458,6 +459,12 @@ export function useEntryWords() {
         }
         break;
       }
+      // Money marked to give back kept as account credit after all: how much.
+      case "payments.kept_as_credit":
+        if (whole(d.amount) && /^[A-Z]{3}$/.test(text(d.currency))) {
+          parts.push(money(d.amount, text(d.currency), locale.value));
+        }
+        break;
       // Account credit applied to an invoice: how much, the payments it came from, what of the customer's credit is
       // left, and whether it came off as the invoice was sent.
       case "payments.credit_applied": {

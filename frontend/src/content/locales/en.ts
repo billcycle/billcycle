@@ -1520,6 +1520,9 @@ export const en = {
         // Account credit applied to an invoice, by staff or as it was sent: "Sam Ortiz applied $120.00 of account
         // credit to invoice INV-2026-0432".
         credit_applied: "{who} applied {amount} of account credit to invoice {number}",
+        // Money marked to give back kept as account credit after all: "Sam Ortiz kept $75.00 of payment PAY-2026-0415
+        // as account credit".
+        kept_as_credit: "{who} kept {amount} of payment {number} as account credit",
       },
       // An action these words do not know yet, by its name.
       other: "{who}: {action}",
@@ -2407,6 +2410,14 @@ export const en = {
       creditOnceCleared: "Kept for their next invoice once it clears",
       giveBack: "To give back",
       giveBackListed: "Listed under Refunds until it is returned",
+      // Over the page while some of it is marked to give back: "$75.00 to give back. It is listed under Refunds until it
+      // is returned: give it back by check or transfer, then record the refund here." with what can be done about it.
+      toGiveBack:
+        "{amount} It is listed under Refunds until it is returned: give it back by check or transfer, then record the refund here.",
+      toGiveBackAmount: "{amount} to give back.",
+      refundIt: "Refund {amount}",
+      keepAsCredit: "Keep as account credit",
+      keptAsCredit: "{amount} is kept as {customer}’s account credit.",
       // What of that credit paid an invoice later, under the invoice's number: "From account credit, Dec 9, by Sam
       // Ortiz".
       creditApplied: "From account credit, {day}, by {who}",
@@ -2495,6 +2506,8 @@ export const en = {
       returnedEntryNoWhy: "The bank returned it",
       // A refund in its trail: "Sam Ortiz refunded $405.00: Booking widget dropped from the project".
       refundedEntry: "{who} refunded {amount}: {why}",
+      // Money marked to give back kept as account credit after all: "Sam Ortiz kept $75.00 as account credit".
+      keptEntry: "{who} kept {amount} as account credit",
       // Where its receipt went, beside the receipt's number: "RCT-2026-0398, emailed to office@harborpine.example and
       // 2 others", while it waits to go, or why it did not.
       receiptEmailed: "{receipt}, emailed to {to}",
@@ -3785,6 +3798,8 @@ export const en = {
         method_removed: "removed a payment method {customer} had saved",
         // A customer's account credit applied to an invoice of theirs, by its number.
         credit_applied: "applied account credit to invoice {number} for {customer}",
+        // Money marked to give back kept as the customer's account credit after all.
+        kept_as_credit: "kept money to give back from payment {number} as credit for {customer}",
       },
       // A product is named as it is now, and called a product where its name alone could read as something else:
       // "added the product IT support".

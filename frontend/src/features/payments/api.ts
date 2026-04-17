@@ -374,6 +374,12 @@ export function refundPayment(number: string, refunding: Refunding): Promise<Pay
   return call<Payment>("POST", `${paymentPath(number)}/refunds`, refunding);
 }
 
+// keepAsCredit keeps what of the payment numbered number is marked to give back as its customer's account credit after
+// all, and answers the payment as its page then shows it.
+export function keepAsCredit(number: string): Promise<Payment> {
+  return call<Payment>("POST", `${paymentPath(number)}/credit`);
+}
+
 // KeptMethod is a card or bank account a customer saved, as staff see it (savedResponse): what the portal shows of it,
 // and who at the customer saved it, in the portal.
 export interface KeptMethod extends SavedMethod {

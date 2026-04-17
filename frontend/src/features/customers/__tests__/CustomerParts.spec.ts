@@ -773,6 +773,23 @@ describe("what happened with a customer", () => {
     expect(items.map((li) => li.classes().join(" "))).toEqual(["ok", "ok"]);
   });
 
+  it("says money marked to give back kept as account credit by how much and the payment's number, in green", () => {
+    const wrapper = mount(CustomerActivity, {
+      props: {
+        entries: [
+          entry(1, "payments.kept_as_credit", {
+            details: { number: "PAY-2026-0415", customer: "Harbor & Pine Dental", amount: 7500, currency: "USD" },
+          }),
+        ],
+      },
+    });
+    const li = wrapper.get("li");
+    expect(li.text().replace(li.get(".when").text(), "").replace(/\s+/g, " ").trim()).toBe(
+      "Sam Ortiz kept $75.00 of payment PAY-2026-0415 as account credit",
+    );
+    expect(li.classes()).toEqual(["ok"]);
+  });
+
   it("says a change that names no fields, and a note entry without its note, with what it has", () => {
     const wrapper = mount(CustomerActivity, {
       props: { entries: [entry(2, "customers.note_added", { details: { note: 12 } }), entry(1, "customers.changed")] },

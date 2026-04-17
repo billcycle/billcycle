@@ -855,6 +855,152 @@ describe("money given back from a payment", () => {
   });
 });
 
+describe("money marked to give back", () => {
+  afterEach(() => {
+    useAdminSessionStore().me = null;
+    useToastsStore().items = [];
+  });
+
+  // Check 3134 came to $75.00 more than its two invoices took, marked to give back as it was recorded.
+  const marked = (more: Partial<Payment> = {}): Payment =>
+    payment({ amount: 123125, give_back: 7500, left_over: "give_back", refundable: 123125, ...more });
+  const KEEP = "POST /admin/payments/PAY-2026-0414/credit";
+  const REFUNDS = "POST /admin/payments/PAY-2026-0414/refunds";
+  const both: Staff = {
+    ...sam,
+    role: "billing",
+    permissions: ["customers.read", "payments.record", "payments.refund"],
+  };
+  const waiting = () => wrapper!.get(".alert-warning");
+  const acts = () =>
+    waiting()
+      .findAll("button")
+      .map((b) => b.text());
+
+  it("says over the page how much waits to go back, where it is listed, and offers what each role may do", async () => {
+    useAdminSessionStore().me = both;
+    await open(undefined, { [`GET ${PAYMENT}`]: marked() });
+    expect(waiting().get("b").text()).toBe("$75.00 to give back.");
+    expect(waiting().get(".flex-grow-1").text()).toBe(
+      "$75.00 to give back. It is listed under Refunds until it is returned: give it back by check or transfer, " +
+        "then record the refund here.",
+    );
+    expect(acts()).toEqual(["Refund $75.00", "Keep as account credit"]);
+    expect(waiting().classes()).toContain("bc-alert-acts");
+    wrapper!.unmount();
+    wrapper = null;
+
+    // A role that may give money back but records none, and one that records but gives none back.
+    useAdminSessionStore().me = refunder;
+    await open(undefined, { [`GET ${PAYMENT}`]: marked() });
+    expect(acts()).toEqual(["Refund $75.00"]);
+    wrapper!.unmount();
+    wrapper = null;
+    useAdminSessionStore().me = { ...both, permissions: ["customers.read", "payments.record"] };
+    await open(undefined, { [`GET ${PAYMENT}`]: marked() });
+    expect(acts()).toEqual(["Keep as account credit"]);
+    wrapper!.unmount();
+    wrapper = null;
+
+    // A role that may do neither is told, with nothing to press.
+    useAdminSessionStore().me = sam;
+    await open(undefined, { [`GET ${PAYMENT}`]: marked() });
+    expect(acts()).toEqual([]);
+    expect(waiting().classes()).not.toContain("bc-alert-acts");
+    wrapper!.unmount();
+    wrapper = null;
+
+    // Once none waits, nothing is said.
+    useAdminSessionStore().me = both;
+    await open(undefined, { [`GET ${PAYMENT}`]: marked({ give_back: 0, credit: 7500, left_over: "credit" }) });
+    expect(wrapper!.find(".alert-warning").exists()).toBe(false);
+  });
+
+  it("opens the refund window at what is marked, from what no invoice took, and the head's Refund at all of it", async () => {
+    useAdminSessionStore().me = both;
+    const back = marked({
+      status: "part_refunded",
+      give_back: 0,
+      refundable: 115625,
+      refunds: [{ ...gaveBack(7500, 8), invoices: [] }],
+    });
+    await open(undefined, { [`GET ${PAYMENT}`]: marked(), [REFUNDS]: () => json(back, 201) });
+    const shown = once("shown.bs.modal");
+    await waiting().get("button").trigger("click");
+    await shown;
+    expect(refundWindow().get('.modal-footer button[type="submit"]').text()).toBe("Refund $75.00");
+    // What no invoice took goes back first, so neither invoice is due again.
+    expect(refundWindow().get(".modal-body p.small").text()).toBe(
+      "BillCycle sends nothing back itself: return the money by check or transfer, and this records that it went.",
+    );
+    const hidden = once("hidden.bs.modal");
+    await refundWindow().get("form").trigger("submit");
+    await flushPromises();
+    await hidden;
+    expect(sent(fetchMock, REFUNDS)).toEqual({
+      amount: 7500,
+      fee: false,
+      reason: "customer_asked",
+      note: "",
+      invoice: "",
+    });
+    expect(toasts()).toEqual(["$75.00 of PAY-2026-0414 refunded."]);
+    expect(wrapper!.find(".alert-warning").exists()).toBe(false);
+
+    const again = once("shown.bs.modal");
+    await wrapper!.get(".bc-acts button").trigger("click");
+    await again;
+    expect(refundWindow().get('.modal-footer button[type="submit"]').text()).toBe("Refund $1,156.25");
+  });
+
+  it("keeps it as account credit after all, says so, and is the payment as the server answers it", async () => {
+    useAdminSessionStore().me = both;
+    const keptEntry: TrailEntry = {
+      occurred_at: at(11, 30),
+      actor_kind: "staff",
+      actor_name: "Lee Chen",
+      action: "payments.kept_as_credit",
+      details: { number: "PAY-2026-0414", customer: "Kestrel Law", amount: 7500, currency: "USD" },
+    };
+    const kept = marked({ give_back: 0, credit: 7500, left_over: "credit", trail: [keptEntry, recordedEntry()] });
+    await open(undefined, { [`GET ${PAYMENT}`]: marked(), [KEEP]: () => json(kept) });
+    const keep = waiting().findAll("button")[1]!;
+    await keep.trigger("click");
+    expect(keep.element.disabled).toBe(true);
+    await flushPromises();
+    expect(asked(fetchMock)).toEqual([`GET ${PAYMENT}`, KEEP]);
+    expect(toasts()).toEqual(["$75.00 is kept as Kestrel Law’s account credit."]);
+    expect(wrapper!.find(".alert-warning").exists()).toBe(false);
+    expect(lines()).toEqual(["Toward invoices$1,156.25", "Account credit$75.00", "FeesNone", "Kept$1,231.25"]);
+    expect(trail()[0]).toBe("Lee Chen kept $75.00 as account credit | Today, 11:30 AM");
+    expect(wrapper!.get(".bc-tl li").classes()).toEqual(["ok"]);
+  });
+
+  it("says why it could not be kept as account credit, and leaves the page as it was", async () => {
+    useAdminSessionStore().me = both;
+    await open(undefined, {
+      [`GET ${PAYMENT}`]: marked(),
+      [KEEP]: () =>
+        json(
+          {
+            error:
+              "PAY-2026-0414 is in USD, and Kestrel Law is billed in CAD now, so it cannot be their account credit: " +
+              "give it back.",
+            code: "conflict",
+          },
+          409,
+        ),
+    });
+    await waiting().findAll("button")[1]!.trigger("click");
+    await flushPromises();
+    expect(toasts()).toEqual([
+      "PAY-2026-0414 is in USD, and Kestrel Law is billed in CAD now, so it cannot be their account credit: give it back.",
+    ]);
+    expect(acts()).toEqual(["Refund $75.00", "Keep as account credit"]);
+    expect(waiting().findAll("button")[1]!.element.disabled).toBe(false);
+  });
+});
+
 describe("money given back from a payment paid online", () => {
   const ONLINE = "/admin/payments/PAY-2026-0398";
   const opened = (more = paidOnline()) => open("/payments/PAY-2026-0398", { [`GET ${ONLINE}`]: more });

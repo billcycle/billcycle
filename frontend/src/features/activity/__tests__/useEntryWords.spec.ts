@@ -991,6 +991,27 @@ describe("an entry in words", () => {
       "",
     ],
     [
+      "money marked to give back kept as account credit after all, by how much",
+      entry(1, "payments.kept_as_credit", {
+        customer: harbor,
+        details: { number: "PAY-2026-0002", customer: "Harbor & Pine Dental", amount: 7_500, currency: "USD" },
+      }),
+      "kept money to give back from payment PAY-2026-0002 as credit for Harbor & Pine Dental",
+      "$75.00",
+    ],
+    [
+      "money kept as account credit that records no currency it can write money in",
+      entry(1, "payments.kept_as_credit", { details: { amount: 7_500, currency: "dollars" } }),
+      "kept money to give back from payment  as credit for ",
+      "",
+    ],
+    [
+      "money kept as account credit that records no amount it can write",
+      entry(1, "payments.kept_as_credit", { details: { amount: "75.00", currency: "USD" } }),
+      "kept money to give back from payment  as credit for ",
+      "",
+    ],
+    [
       "a card saved to pay with in place of another, by what each is",
       entry(1, "payments.method_saved", {
         customer: harbor,
@@ -1188,6 +1209,10 @@ describe("where an entry leads", () => {
       name: "admin-payment",
       params: { number: "PAY-2026-0001" },
     });
+    expect(words().target({ ...about, action: "payments.kept_as_credit" })).toEqual({
+      name: "admin-payment",
+      params: { number: "PAY-2026-0001" },
+    });
     expect(words(["records.read"]).target(about)).toBeNull();
     // An entry that records no number, or where there is no payment page, leads to the customer it came from.
     const customer = { name: "admin-customer", params: { slug: "harbor-pine-dental" } };
@@ -1285,6 +1310,7 @@ describe("the colour of an entry's dot", () => {
     expect(entryTone(entry(1, "payments.method_saved"))).toBe("ok");
     expect(entryTone(entry(1, "payments.method_removed"))).toBe("warn");
     expect(entryTone(entry(1, "payments.credit_applied"))).toBe("ok");
+    expect(entryTone(entry(1, "payments.kept_as_credit"))).toBe("ok");
     expect(entryTone(entry(1, "payments.recorded", { details: { amount: 0, invoices: [] } }))).toBe("ok");
   });
 });

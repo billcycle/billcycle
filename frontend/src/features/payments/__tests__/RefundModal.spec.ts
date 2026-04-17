@@ -100,7 +100,9 @@ const over = {
   refundableFee: 0,
   invoices: 2,
 };
-async function open(answers: Answers = { [REFUND]: refunded }, more: Partial<typeof over & { invoice: string }> = {}) {
+// More is what the window is given besides, on another page or opened at an amount.
+type More = Partial<typeof over & { invoice: string; unapplied: number; start: number }>;
+async function open(answers: Answers = { [REFUND]: refunded }, more: More = {}) {
   answer(fetchMock, answers);
   wrapper = mount(RefundModal, { props: { open: false, ...over, ...more }, attachTo: document.body });
   const shown = once(win().element, "shown.bs.modal");
@@ -241,6 +243,41 @@ describe("the refund window", () => {
     expect(win().get(".modal-body p.small").text()).toContain("The invoice becomes due again unless you also void it.");
   });
 
+  it("opens at the amount it is asked to, and makes no invoice due again for what no invoice took", async () => {
+    // $75.00 of check 3134 went to no invoice, and the payment's page opens the window at it.
+    const said = () => win().get(".modal-body p.small").text();
+    const byHand =
+      "BillCycle sends nothing back itself: return the money by check or transfer, and this records that it went.";
+    await open(undefined, { unapplied: 7500, start: 7500 });
+    expect(all().element.checked).toBe(false);
+    expect(part().element.checked).toBe(true);
+    expect(amount().element.value).toBe("75.00");
+    expect(refundButton().text()).toBe("Refund $75.00");
+    expect(said()).toBe(byHand);
+    // A cent more comes off the invoices it paid, and so does all of it.
+    await amount().setValue("75.01");
+    expect(said()).toBe(`${byHand} It comes off the invoices it paid, the last first, which become due again for it.`);
+    await amount().setValue("75");
+    expect(said()).toBe(byHand);
+    await all().setValue(true);
+    expect(said()).toContain("which become due again for it.");
+    await part().setValue(true);
+    await submit();
+    expect(sent(fetchMock, REFUND)).toEqual({
+      amount: 7500,
+      fee: false,
+      reason: "customer_asked",
+      note: "",
+      invoice: "",
+    });
+  });
+
+  it("opens at all of it when the amount it is asked to is all that can go back", async () => {
+    await open(undefined, { refundable: 7500, unapplied: 7500, start: 7500 });
+    expect(all().element.checked).toBe(true);
+    expect(refundButton().text()).toBe("Refund $75.00");
+  });
+
   it("says under each field what the server refused in it until it is changed, and anything else under them", async () => {
     const w = await open({ [REFUND]: refused("No more than $1,106.25 of PAY-2026-0414 can go back.", "amount") });
     // All of it has no field to put the refusal under, so it is said under the choice.
@@ -374,7 +411,7 @@ describe("the refund window over a payment made online", () => {
     invoices: 1,
     invoice: "INV-2026-0407",
   };
-  async function openCard(more: Partial<typeof card> = {}) {
+  async function openCard(more: Partial<typeof card & { unapplied: number; start: number }> = {}) {
     answer(fetchMock, { [CARD_REFUND]: refunded });
     wrapper = mount(RefundModal, { props: { open: false, ...card, ...more }, attachTo: document.body });
     const shown = once(win().element, "shown.bs.modal");
@@ -429,6 +466,28 @@ describe("the refund window over a payment made online", () => {
     expect(refundButton().text()).toBe("Refund $500.00");
     await submit();
     expect(sent(fetchMock, CARD_REFUND)).toMatchObject({ amount: 50000, fee: true });
+  });
+
+  it("on the payment's own page, counts the card fee's share before any invoice is due again", async () => {
+    // $50.00 of it went to no invoice. Giving $51.50 back gives $1.50 of the card fee with it, the same share of the fee
+    // as of all that can go back, and $50.00 of what was paid, which all comes off what no invoice took.
+    const said = () => win().get(".modal-body p.small").text();
+    const toCard = "The money goes back to Visa ••4242 in 5 to 10 days.";
+    await openCard({ invoice: "", unapplied: 5000, start: 5000 });
+    expect(part().element.checked).toBe(true);
+    expect(amount().element.value).toBe("50.00");
+    expect(said()).toBe(toCard);
+    await amount().setValue("51.50");
+    expect(said()).toBe(toCard);
+    // A cent more reaches the invoice.
+    await amount().setValue("51.51");
+    expect(said()).toBe(`${toCard} The invoice becomes due again unless you also void it.`);
+    // Keeping the card fee, every cent past what no invoice took comes off the invoice.
+    await fee().setValue(false);
+    await amount().setValue("50.01");
+    expect(said()).toBe(`${toCard} The invoice becomes due again unless you also void it.`);
+    await amount().setValue("50");
+    expect(said()).toBe(toCard);
   });
 
   it("gives back the card fee with nothing to ask once it is all that is left, and makes no invoice due", async () => {
