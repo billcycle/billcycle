@@ -102,6 +102,18 @@ describe("Stripe's fields", () => {
           ".Error": { fontSize: "13px" },
         },
       },
+      fonts: [
+        {
+          family: "Inter",
+          src: expect.stringMatching(/^url\(http:\/\/[^)]+inter-latin-400-normal[^)]*\.woff2\)$/),
+          weight: "400",
+        },
+        {
+          family: "Inter",
+          src: expect.stringMatching(/^url\(http:\/\/[^)]+inter-latin-600-normal[^)]*\.woff2\)$/),
+          weight: "600",
+        },
+      ],
     });
     expect(fake.elements.create).toHaveBeenCalledWith("payment", {
       layout: "tabs",
