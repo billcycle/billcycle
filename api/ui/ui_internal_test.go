@@ -263,6 +263,24 @@ func TestCaching(t *testing.T) {
 	}
 }
 
+// The fonts may be read from another origin, as Stripe's frames read Inter to
+// draw its fields in, and nothing else may.
+func TestOnlyFontsMayBeReadFromElsewhere(t *testing.T) {
+	for path, want := range map[string]string{
+		"/assets/fonts/x.woff2":  "*",
+		"/assets/js/abc123.js":   "",
+		"/assets/css/abc123.css": "",
+		"/robots.txt":            "",
+		"/":                      "",
+	} {
+		t.Run(path, func(t *testing.T) {
+			if got := serve(t, path).Header().Get("Access-Control-Allow-Origin"); got != want {
+				t.Errorf("Access-Control-Allow-Origin = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
 func TestAPIPathsDoNotFallThrough(t *testing.T) {
 	for _, path := range []string{"/api/v1/systems", "/api/v2/x", "/health", "/metrics", "/swagger"} {
 		t.Run(path, func(t *testing.T) {

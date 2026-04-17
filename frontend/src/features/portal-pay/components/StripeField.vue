@@ -1,5 +1,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
+import inter400 from "@fontsource/inter/files/inter-latin-400-normal.woff2?url";
+import inter600 from "@fontsource/inter/files/inter-latin-600-normal.woff2?url";
 import { onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
@@ -8,6 +10,7 @@ import {
   stripeFor,
   type Appearance,
   type ElementsOptions,
+  type FontSource,
   type PaymentElement,
   type Stripe,
   type StripeElements,
@@ -122,6 +125,17 @@ function appearance(): Appearance {
   };
 }
 
+// fonts are the page's own Inter, in the weights the field draws in (what is typed at 400, the labels at 600), as the
+// files the page's styles load (styles/_fonts.scss). A frame of Stripe's cannot use a typeface the page has loaded, so
+// without them the field drew in Inter only on a computer with Inter installed, and in another face everywhere else.
+// The server lets other origins read these files (api/ui).
+function fonts(): FontSource[] {
+  return [
+    { family: "Inter", src: `url(${new URL(inter400, window.location.href).href})`, weight: "400" },
+    { family: "Inter", src: `url(${new URL(inter600, window.location.href).href})`, weight: "600" },
+  ];
+}
+
 function drop(): void {
   modes?.disconnect();
   modes = null;
@@ -152,6 +166,7 @@ async function open(): Promise<void> {
         currency: props.currency.toLowerCase(),
         allowedPaymentMethodTypes: [props.method === "card" ? "card" : "us_bank_account"],
         appearance: appearance(),
+        fonts: fonts(),
         locale: locale.value,
       }
     : {
@@ -161,6 +176,7 @@ async function open(): Promise<void> {
         currency: props.currency.toLowerCase(),
         allowedPaymentMethodTypes: [props.method === "card" ? "card" : "us_bank_account"],
         appearance: appearance(),
+        fonts: fonts(),
         locale: locale.value,
       };
   if (props.method === "bank_account") {

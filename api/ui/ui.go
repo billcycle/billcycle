@@ -248,6 +248,15 @@ func serveFileWithStatus(c *gin.Context, sub fs.FS, name string, status int) {
 	// and a stale copy points a browser at a bundle that no longer exists.
 	if strings.HasPrefix(name, "assets/") {
 		c.Header("Cache-Control", "public, max-age=31536000, immutable")
+		// A typeface may be read by a page of any origin. Stripe's card and
+		// bank fields draw in frames of Stripe's, which cannot use the fonts
+		// the page has loaded and fetch the interface's own Inter from here
+		// instead, and a browser fetches a font across origins only when the
+		// answer allows it. The fonts are the open ones the interface ships,
+		// so reading them from elsewhere tells nothing.
+		if strings.EqualFold(path.Ext(name), ".woff2") {
+			c.Header("Access-Control-Allow-Origin", "*")
+		}
 	} else {
 		c.Header("Cache-Control", "no-store")
 	}
