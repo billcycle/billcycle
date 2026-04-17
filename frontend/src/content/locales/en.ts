@@ -470,10 +470,11 @@ export const en = {
       "{n} invoices this year · {amount} | {n} invoice this year · {amount} | {n} invoices this year · {amount}",
     paidIn: "{n} invoices in {year} · {amount} | {n} invoice in {year} · {amount} | {n} invoices in {year} · {amount}",
     paidAny: "{n} invoices · {amount} | {n} invoice · {amount} | {n} invoices · {amount}",
-    // The column of the day each was paid, with how under it: by the payment's way, or, for one that took more than
-    // one payment, how many: "2 payments".
+    // The column of the day each was paid, with how under it: by the payment's way, or account credit, or, for one that
+    // took more than one payment, how many: "2 payments".
     paidOn: "Paid",
     inPayments: "{n} payments",
+    fromCredit: "Account credit",
     // The link at the end of each row that saves its PDF, heard with the invoice's number ("PDF INV-2026-0407"), under a
     // column heard as PDF.
     pdf: "PDF",
@@ -795,15 +796,18 @@ export const en = {
     due: "Due {day}, {when}",
     wasDue: "Was due {day}, {n} days ago | Was due {day}, {n} day ago | Was due {day}, {n} days ago",
     pdf: "Download PDF",
-    // Paid in full by one payment, under the day it was paid, how: "December 1, 2026, by check"; a way not named here
-    // leaves the day alone. Beside it, how it was paid and the receipt, which the button saves.
+    // Paid in full by one payment, under the day it was paid, how: "December 1, 2026, by check", or "December 12, 2026,
+    // from account credit"; a way not named here leaves the day alone. Beside it, how it was paid and the receipt, which
+    // the button saves; account credit has no receipt of its own.
     paidBy: {
       check: "{day}, by check",
       transfer: "{day}, by bank transfer",
       cash: "{day}, in cash",
       card: "{day}, by card",
+      credit: "{day}, from account credit",
     },
     paidWith: "Paid with",
+    accountCredit: "Account credit",
     receipt: "Receipt",
     downloadReceipt: "Download receipt",
     // Paid by card, how it was charged, as the receipt says it: "Charged to … Visa ••4242", "Card fee, 3% … $28.50",
@@ -811,8 +815,10 @@ export const en = {
     chargedTo: "Charged to",
     cardFee: "Card fee, {terms}",
     chargedInAll: "Charged in all",
-    // Each payment so far, when more than one paid it or some is left: "Paid Nov 20, Check 2901".
+    // Each payment so far, when more than one paid it or some is left: "Paid Nov 20, Check 2901", or, for what account
+    // credit paid, the day it was applied: "Paid Dec 12, from account credit".
     paidOn: "Paid {day}, {how}",
+    paidFromCredit: "Paid {day}, from account credit",
     // Pay, saying what is owed of it: "Pay $2,337.30".
     pay: "Pay {amount}",
     // Owed and not paid yet, what it comes to by each way, while a card costs more: "By card, with the 3% fee".

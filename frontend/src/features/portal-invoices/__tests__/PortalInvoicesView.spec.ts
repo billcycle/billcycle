@@ -27,6 +27,7 @@ const harbor: PaidInvoice[] = [
     reference: "",
     card: "visa",
     last4: "4242",
+    credit: false,
   },
   {
     number: "INV-2026-0368",
@@ -39,6 +40,7 @@ const harbor: PaidInvoice[] = [
     reference: "3134",
     card: "",
     last4: "",
+    credit: false,
   },
   {
     number: "INV-2025-0391",
@@ -51,6 +53,7 @@ const harbor: PaidInvoice[] = [
     reference: "",
     card: "",
     last4: "",
+    credit: false,
   },
 ];
 

@@ -9,8 +9,10 @@ import type { Opened } from "@/features/links/api";
 // PaidToward is a payment towards an invoice as the customer it came from sees it (paidResponse): its number, which
 // opens its receipt, and the receipt's; the day it came in, as YYYY-MM-DD; how it came, with what staff wrote with it,
 // or the card it was paid online with, by brand and last four digits; and how much of it went to the invoice, in minor
-// units of the invoice's currency. fee is the card fee charged on top of a payment that paid this invoice alone, with
-// its terms, a percent and a fixed amount; all 0 for one that paid others too, whose fee was for them all.
+// units of the invoice's currency. credit is whether it was the customer's account credit, held on the payment, that
+// paid this much, on applied_on (YYYY-MM-DD, "" for any other), rather than the payment as it came in. fee is the card
+// fee charged on top of a payment that paid this invoice alone, with its terms, a percent and a fixed amount; all 0 for
+// one that paid others too, whose fee was for them all, and for credit.
 export interface PaidToward {
   number: string;
   receipt: string;
@@ -20,6 +22,8 @@ export interface PaidToward {
   card: string;
   last4: string;
   amount: number;
+  credit: boolean;
+  applied_on: string;
   fee: number;
   fee_percent: number;
   fee_fixed: number;
@@ -36,7 +40,8 @@ export interface PortalInvoice extends Opened {
 // PaidInvoice is a paid invoice as the Invoices page lists it under Paid (paidInvoiceResponse): its number, which opens
 // it, and title; the day the last of it came in, as YYYY-MM-DD; its total, in minor units of its currency; and how it
 // was paid: in how many payments, and how the first came, with what staff wrote with it, or the card it was paid online
-// with, by brand and last four digits, which the list says when it was the only one.
+// with, by brand and last four digits, or that it was account credit (credit), which the list says when it was the
+// only one.
 export interface PaidInvoice {
   number: string;
   title: string;
@@ -48,6 +53,7 @@ export interface PaidInvoice {
   reference: string;
   card: string;
   last4: string;
+  credit: boolean;
 }
 
 // TheirInvoices is the customer's invoices as the Invoices page lists them beside the ones to pay (invoicesResponse):

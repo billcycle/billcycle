@@ -53,11 +53,18 @@ type invoiceResponse struct {
 // digits; and how much of it went to this invoice. Who recorded it is
 // staff's business.
 //
+// Credit is whether it was the customer's account credit, held on the
+// payment, that paid this much, on AppliedOn (YYYY-MM-DD, "" for any other),
+// rather than the payment as it came in: the page names it as credit, as
+// the payment's receipt is of what it paid as it came, and does not name
+// this invoice.
+//
 // Fee is the card fee charged on top, for a payment that paid this invoice
 // alone, with its terms: a percent, to two places, and a fixed amount in
 // minor units ("Card fee, 3%"). One that paid others too charged its fee for
 // all of them together, and no share of it is this invoice's, so it says
-// none here, as the invoice's page in admin does.
+// none here, as the invoice's page in admin does; nor does credit, whose
+// payment's fee was for what it paid as it came.
 type paidResponse struct {
 	Number     string  `json:"number"`
 	Receipt    string  `json:"receipt"`
@@ -67,6 +74,8 @@ type paidResponse struct {
 	Card       string  `json:"card"`
 	Last4      string  `json:"last4"`
 	Amount     int64   `json:"amount"`
+	Credit     bool    `json:"credit"`
+	AppliedOn  string  `json:"applied_on"`
 	Fee        int64   `json:"fee"`
 	FeePercent float64 `json:"fee_percent"`
 	FeeFixed   int64   `json:"fee_fixed"`
@@ -83,9 +92,9 @@ func newInvoiceResponse(p *invsvc.PortalInvoice, today string) invoiceResponse {
 		paid := paidResponse{
 			Number: x.Payment.Number, Receipt: x.Payment.Receipt(), ReceivedOn: x.Payment.ReceivedOn,
 			Method: x.Payment.Method, Reference: x.Payment.Reference, Card: x.Payment.CardBrand, Last4: x.Payment.Last4,
-			Amount: x.Amount,
+			Amount: x.Amount, Credit: x.Credit, AppliedOn: x.AppliedOn,
 		}
-		if x.Amount == x.Payment.Amount && x.Payment.Fee > 0 {
+		if !x.Credit && x.Amount == x.Payment.Amount && x.Payment.Fee > 0 {
 			paid.Fee = x.Payment.Fee
 			paid.FeePercent, paid.FeeFixed = float64(x.Payment.FeeRate)/1000, x.Payment.FeeFixed
 		}
@@ -104,8 +113,9 @@ type invoicesResponse struct {
 // number, which opens it, and title; the day the last of it came in, as
 // YYYY-MM-DD where the business is; its total, in minor units of its
 // currency; and how it was paid: in how many payments, and how the first of
-// them came, as the invoice's page names a payment (paidResponse), which the
-// card says when it was the only one.
+// them came, as the invoice's page names a payment (paidResponse), or that
+// it was account credit (Credit), which the card says when it was the only
+// one.
 type paidInvoiceResponse struct {
 	Number    string `json:"number"`
 	Title     string `json:"title"`
@@ -117,6 +127,7 @@ type paidInvoiceResponse struct {
 	Reference string `json:"reference"`
 	Card      string `json:"card"`
 	Last4     string `json:"last4"`
+	Credit    bool   `json:"credit"`
 }
 
 // newInvoicesResponse is the customer's paid invoices as their page lists
@@ -129,8 +140,9 @@ func newInvoicesResponse(paid []invsvc.PaidInvoice) invoicesResponse {
 			Currency: p.Invoice.Currency, Payments: len(p.Payments),
 		}
 		if len(p.Payments) > 0 {
-			first := p.Payments[0]
+			first := p.Payments[0].Payment
 			row.Method, row.Reference, row.Card, row.Last4 = first.Method, first.Reference, first.CardBrand, first.Last4
+			row.Credit = p.Payments[0].Credit
 		}
 		out.Paid = append(out.Paid, row)
 	}

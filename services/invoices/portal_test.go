@@ -23,6 +23,7 @@ import (
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/testsupport"
 )
 
@@ -234,7 +235,7 @@ func TestPortalPaid(t *testing.T) {
 	for i, p := range got {
 		numbers := make([]string, len(p.Payments))
 		for j, x := range p.Payments {
-			numbers[j] = x.Number
+			numbers[j] = x.Payment.Number
 		}
 		rows[i] = row{*p.Invoice.Number, p.Invoice.PaidOn, p.Invoice.Total, strings.Join(numbers, " ")}
 	}
@@ -249,7 +250,7 @@ func TestPortalPaid(t *testing.T) {
 	if !slices.Equal(rows, want) {
 		t.Errorf("paid:\n got %+v\nwant %+v", rows, want)
 	}
-	if p := got[0].Payments[0]; p.Method != models.MethodCheck || p.Reference != "3134" || got[0].Invoice.Title !=
+	if p := got[0].Payments[0].Payment; p.Method != models.MethodCheck || p.Reference != "3134" || got[0].Invoice.Title !=
 		"Invoice INV-2026-0009" || got[0].Invoice.Currency != "USD" {
 		t.Errorf("the first is %+v, paid by %+v", got[0].Invoice, p)
 	}
@@ -259,6 +260,61 @@ func TestPortalPaid(t *testing.T) {
 	none := w.customer(t, "Maple Street Bakery", "Montpelier", "VT")
 	if paid, err := w.svc.PortalPaid(t.Context(), *none); err != nil || paid == nil || len(paid) != 0 {
 		t.Errorf("nothing paid = %v, %v", paid, err)
+	}
+}
+
+// What the customer's account credit paid of an invoice is told apart in the
+// portal, with the day it was applied, as the payment it was held on paid
+// the invoice nothing as it came: on the invoice's page, among the payments
+// towards it, and in the paid list, as the first that paid it.
+func TestThePortalTellsAccountCreditApart(t *testing.T) {
+	w := newWorld(t)
+	harbor := w.customer(t, "Harbor & Pine Dental", "Portland", "ME")
+	w.kept(t, harbor, 1, "2026-10-01", "2026-10-31", 100000)
+	w.kept(t, harbor, 2, "2026-11-01", "2026-12-01", 30000)
+	svc := payments.New(w.db, w.rules, w.counters, payments.Receipts{},
+		payments.Options{Now: func() time.Time { return w.clock }}, testsupport.Logger())
+	kept, err := svc.Record(t.Context(), sam, payments.Input{
+		Customer: harbor.Slug, Amount: 60000, ReceivedOn: "2026-11-15", Method: models.MethodCheck, Reference: "3134",
+		LeftOver: payments.LeftCredit,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range []payments.Apply{share("INV-2026-0001", 30000), share("INV-2026-0002", 30000)} {
+		if _, err := svc.ApplyCredit(t.Context(), sam, a.Number, a.Amount); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rest := w.pay(t, harbor, "2026-12-01", share("INV-2026-0001", 70000))
+
+	got, err := w.svc.PortalInvoice(t.Context(), *harbor, "INV-2026-0001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type paid struct {
+		number    string
+		amount    int64
+		credit    bool
+		appliedOn string
+	}
+	var list []paid
+	for _, p := range got.Payments {
+		list = append(list, paid{p.Payment.Number, p.Amount, p.Credit, p.AppliedOn})
+	}
+	want := []paid{{kept.Payment.Number, 30000, true, today}, {rest.Payment.Number, 70000, false, ""}}
+	if !slices.Equal(list, want) {
+		t.Errorf("payments %+v, want %+v", list, want)
+	}
+
+	all, err := w.svc.PortalPaid(t.Context(), *harbor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 2 || *all[0].Invoice.Number != "INV-2026-0002" || len(all[0].Payments) != 1 ||
+		!all[0].Payments[0].Credit || all[0].Payments[0].Payment.Number != kept.Payment.Number ||
+		len(all[1].Payments) != 2 || !all[1].Payments[0].Credit || all[1].Payments[1].Credit {
+		t.Errorf("paid = %+v", all)
 	}
 }
 

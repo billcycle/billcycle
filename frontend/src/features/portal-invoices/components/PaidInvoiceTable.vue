@@ -12,8 +12,8 @@ import { money } from "@/utils/money";
 // for, the day it was paid with how under it, what it came to, and a link that saves its PDF. On a phone the list keeps
 // the number, the day and the amount, as the drawing folds it: the invoice's own page has what it is for and its PDF.
 //
-// How it was paid is the payment's way, as the Payments page names it ("Visa ••4242", "Check 3134"), or how many
-// payments it took when it took more than one, which its page lists. Each row opens the invoice; its number is the link
+// How it was paid is the payment's way, as the Payments page names it ("Visa ••4242", "Check 3134"), or account credit,
+// or how many payments it took when it took more than one, which its page lists. Each row opens the invoice; its number is the link
 // to it, for the keyboard. A list with nothing in it says so (empty).
 defineProps<{ invoices: PaidInvoice[]; empty: string }>();
 const { t, locale } = useI18n();
@@ -34,7 +34,10 @@ function how(inv: PaidInvoice): string {
   if (inv.payments > 1) {
     return t("portalInvoices.inPayments", { n: inv.payments });
   }
-  return inv.payments === 1 ? words.how(inv) : "";
+  if (inv.payments !== 1) {
+    return "";
+  }
+  return inv.credit ? t("portalInvoices.fromCredit") : words.how(inv);
 }
 </script>
 
