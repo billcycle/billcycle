@@ -147,20 +147,30 @@ func tidy(in Input) (draft, error) {
 	if in.Reminders != nil {
 		inv.RemindersOff = !*in.Reminders
 	}
-	if len(in.Lines) > maxLines {
-		return draft{}, invalid("lines", "An invoice can have %d lines at most.", maxLines)
-	}
-	for i, typed := range in.Lines {
-		l, keep, err := tidyLine(i+1, typed)
-		if err != nil {
-			return draft{}, err
-		}
-		if keep {
-			l.LineNo = len(d.lines) + 1
-			d.lines = append(d.lines, l)
-		}
+	if d.lines, err = tidyLines(in.Lines); err != nil {
+		return draft{}, err
 	}
 	return d, nil
+}
+
+// tidyLines checks the lines typed and returns them as they will be kept,
+// numbered from 1, leaving out those with nothing typed on them.
+func tidyLines(in []LineInput) ([]line, error) {
+	if len(in) > maxLines {
+		return nil, invalid("lines", "An invoice can have %d lines at most.", maxLines)
+	}
+	var out []line
+	for i, typed := range in {
+		l, keep, err := tidyLine(i+1, typed)
+		if err != nil {
+			return nil, err
+		}
+		if keep {
+			l.LineNo = len(out) + 1
+			out = append(out, l)
+		}
+	}
+	return out, nil
 }
 
 // tidyLine is the nth line typed as it will be kept, or false when nothing
