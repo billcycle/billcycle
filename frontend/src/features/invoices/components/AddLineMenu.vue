@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
 import Dropdown from "bootstrap/js/dist/dropdown";
-import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from "vue";
 import { useI18n } from "vue-i18n";
 
 import { errorMessage } from "@/api/http";
@@ -13,8 +13,11 @@ import { money } from "@/utils/money";
 // product brings its name, its description, its price and whether it is taxed into the line it makes.
 //
 // The products offered are those priced in the draft's currency, since a price in another would be read as this one.
-// They are asked for when the menu first opens, and again a moment after the search changes. The drawing's Time from
-// a project joins with the projects.
+// They are asked for when the menu first opens, and again a moment after the search is typed in. Each opening starts
+// as the drawing shows the menu, with nothing searched for and the whole price list as last read: closing the menu
+// lets go of what was searched for, and calls off a search still to be made, whose answer would otherwise come in as
+// the menu opens again and move its choices under the pointer. The drawing's Time from a project joins with the
+// projects.
 const props = defineProps<{ currency: string }>();
 const emit = defineEmits<{ product: [p: Product]; discount: []; blank: [] }>();
 const { t, te, locale } = useI18n();
@@ -24,6 +27,8 @@ const search = useTemplateRef<HTMLInputElement>("search");
 const q = ref("");
 const found = ref<Product[] | null>(null);
 const error = ref("");
+// The whole price list, as last read with nothing searched for, which each opening starts from.
+let all: Product[] | null = null;
 let asking: AbortController | null = null;
 let typing: ReturnType<typeof setTimeout> | undefined;
 
@@ -31,11 +36,15 @@ async function ask(): Promise<void> {
   asking?.abort();
   const mine = new AbortController();
   asking = mine;
+  const wanted = q.value.trim();
   try {
-    const page = await getProducts({ q: q.value.trim(), limit: 100 }, mine.signal);
+    const page = await getProducts({ q: wanted, limit: 100 }, mine.signal);
     if (asking === mine) {
       found.value = page.items;
       error.value = "";
+      if (wanted === "") {
+        all = page.items;
+      }
     }
   } catch (e) {
     if (asking === mine && !mine.signal.aborted) {
@@ -43,10 +52,13 @@ async function ask(): Promise<void> {
     }
   }
 }
-watch(q, () => {
+
+// A search is made a moment after the typing stops. It follows what is typed rather than the search's value, so
+// that clearing the search as the menu closes asks for nothing.
+function typed(): void {
   clearTimeout(typing);
   typing = setTimeout(() => void ask(), 200);
-});
+}
 
 const shown = computed(() => (found.value ?? []).filter((p) => p.currency === props.currency));
 const currencyWords = computed(() =>
@@ -70,16 +82,31 @@ function about(p: Product): string {
     .join(" · ");
 }
 
-// Opening the menu puts the focus in its search, and the first opening asks for the products.
+// Opening the menu puts the focus in its search, and asks for the price list when there is none to show yet.
 function opened(): void {
   search.value?.focus();
   if (found.value === null) {
     void ask();
   }
 }
-onMounted(() => toggle.value?.addEventListener("shown.bs.dropdown", opened));
+
+// Closing it puts it back as the next opening starts. A price list never read whole, its asking called off by a search
+// or by the closing, is asked for again then.
+function closed(): void {
+  clearTimeout(typing);
+  asking?.abort();
+  asking = null;
+  q.value = "";
+  found.value = all;
+  error.value = "";
+}
+onMounted(() => {
+  toggle.value?.addEventListener("shown.bs.dropdown", opened);
+  toggle.value?.addEventListener("hidden.bs.dropdown", closed);
+});
 onBeforeUnmount(() => {
   toggle.value?.removeEventListener("shown.bs.dropdown", opened);
+  toggle.value?.removeEventListener("hidden.bs.dropdown", closed);
   clearTimeout(typing);
   asking?.abort();
 });
@@ -122,6 +149,7 @@ function choose(what: () => void): void {
               :placeholder="t('invoices.findProduct')"
               :aria-label="t('invoices.findProduct')"
               autocomplete="off"
+              @input="typed"
               @keydown.down.prevent="down"
             />
           </div>
