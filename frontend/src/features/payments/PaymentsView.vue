@@ -8,7 +8,8 @@ import BasePager from "@/components/BasePager.vue";
 import KpiTile from "@/components/KpiTile.vue";
 import PageHead from "@/components/PageHead.vue";
 import { useLoad } from "@/composables/useLoad";
-import { getPayments, getRefunds, methods, periods, type Method, type When } from "@/features/payments/api";
+import { getPayments, getRefunds, methods, periods, type Method, type Sum, type When } from "@/features/payments/api";
+import GiveBackTable from "@/features/payments/components/GiveBackTable.vue";
 import PaymentTable from "@/features/payments/components/PaymentTable.vue";
 import RefundTable from "@/features/payments/components/RefundTable.vue";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
@@ -27,10 +28,14 @@ import { money } from "@/utils/money";
 // the drawing's alert, which says how many there are, what they are for, and what clearing means for their invoices.
 // The tab counts them beside All, and so does the Clearing figure, in the drawing's fourth place, which opens it.
 // Refunds (?show=refunds) lists every refund, the latest given back first, under what this year's came to, as the
-// drawing's tab has it; the tab counts them all. Like the drawing's, neither tab has the figures or the filters, which
-// are about every payment and stay in the address for coming back to All. The drawing's Failed tab, its processing fee
-// and provider figures, the Provider filter and Export join with what they show: autopay's tries, the fees the
-// providers keep, and exports. Until then the figures leave the drawing's second and third places empty.
+// drawing's tab has it. Over them, in a card of its own, is the money marked to give back as payments were recorded,
+// which the drawing's Record a payment says is listed under Refunds until it is returned: what it comes to, and each
+// payment it is part of, the one waiting longest first, every one of them on every page of refunds, as each is
+// something still to do. The tab counts them all, refunds and money to give back. Like the drawing's, neither tab has
+// the figures or the filters, which are about every payment and stay in the address for coming back to All. The
+// drawing's Failed tab, its processing fee and provider figures, the Provider filter and Export join with what they
+// show: autopay's tries, the fees the providers keep, and exports. Until then the figures leave the drawing's second
+// and third places empty.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -135,11 +140,11 @@ const tabQuery = (show: Tab | undefined): LocationQuery => {
   delete query.show;
   return show ? { ...query, show } : query;
 };
+const sums = (list: Sum[]): string => list.map((s) => money(s.amount, s.currency, locale.value)).join(" + ");
 const refundedThisYear = computed(() =>
-  t("payments.refundList.thisYear", {
-    amount: (refunds.value?.this_year ?? []).map((s) => money(s.amount, s.currency, locale.value)).join(" + "),
-  }),
+  t("payments.refundList.thisYear", { amount: sums(refunds.value?.this_year ?? []) }),
 );
+const toGiveBack = computed(() => t("payments.giveBackList.title", { amount: sums(refunds.value?.give_back ?? []) }));
 
 const count = (n: number): string => new Intl.NumberFormat(locale.value).format(n);
 // What came in over the last 30 days, in each currency, the business's first, which is there even at nothing:
@@ -276,6 +281,15 @@ const matched = computed(() => {
   </template>
   <template v-else-if="showing === 'refunds'">
     <div v-if="refundList.error.value" class="alert alert-danger" role="alert">{{ refundList.error.value }}</div>
+    <div v-if="refunds?.to_give_back.length" class="card mb-4">
+      <div class="card-header">
+        <div class="min-w-0">
+          <h2>{{ toGiveBack }}</h2>
+          <p class="bc-sub">{{ t("payments.giveBackList.line") }}</p>
+        </div>
+      </div>
+      <GiveBackTable :marked="refunds.to_give_back" />
+    </div>
     <div v-if="refunds" class="card">
       <div class="card-header">
         <div class="min-w-0">

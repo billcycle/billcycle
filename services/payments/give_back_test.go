@@ -14,6 +14,7 @@
 package payments_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/billcycle/billcycle/models"
@@ -105,4 +106,63 @@ func TestMoneyToGiveBackIsNoCredit(t *testing.T) {
 	if credit, err := w.svc.CreditOf(t.Context(), c); err != nil || credit.Amount != 0 {
 		t.Errorf("Copperline's credit after = %+v, %v", credit, err)
 	}
+}
+
+// Money marked to give back is listed under Refunds, the payment waiting
+// longest first, with what it all comes to in each currency, and counted with
+// the refunds, everybody's or one customer's, until a refund takes all of it:
+// a payment of which some is still to give back stays listed with what is
+// left of it.
+func TestMoneyToGiveBackIsListedUnderRefunds(t *testing.T) {
+	w := newWorld(t)
+	c := w.copperline(t)
+	later := w.toGiveBack(t, c, 5000, "2026-12-05")
+	first := w.toGiveBack(t, c, 2000, "2026-12-01")
+	w.credited(t, c, 3000, "2026-12-02")
+	euro := w.customer(t, "Maison Verte", "EUR")
+
+	listed := func(want ...int64) {
+		t.Helper()
+		page, err := w.svc.Refunds(t.Context(), 10, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := make([]int64, 0, len(page.ToGiveBack))
+		var sum int64
+		for _, l := range page.ToGiveBack {
+			if l.Customer.ID != c.ID {
+				t.Errorf("%s is listed as %s's", l.Payment.Number, l.Customer.Name)
+			}
+			got = append(got, l.Payment.GiveBack)
+			sum += l.Payment.GiveBack
+		}
+		if !slices.Equal(got, want) || !slices.Equal(page.GiveBack, []payments.Sum{{Currency: "USD", Amount: sum}}) {
+			t.Errorf("listed %v, coming to %+v; want %v", got, page.GiveBack, want)
+		}
+	}
+	counted := func(everybody, theirs int64) {
+		t.Helper()
+		for customer, want := range map[string]int64{"": everybody, c.Slug: theirs, euro.Slug: 0} {
+			if f, err := w.svc.Figures(t.Context(), customer); err != nil || f.Refunds != want {
+				t.Errorf("%q counts %d refunds, %v; want %d", customer, f.Refunds, err, want)
+			}
+		}
+	}
+	listed(2000, 5000)
+	counted(2, 2)
+
+	refund := func(p models.Payment, amount int64) {
+		t.Helper()
+		if _, err := w.svc.Refund(t.Context(), sam, p.Number, payments.RefundInput{
+			Amount: amount, Reason: models.RefundCustomerAsked,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refund(later, 1000)
+	listed(2000, 4000)
+	counted(3, 3)
+	refund(first, 2000)
+	listed(4000)
+	counted(3, 3)
 }

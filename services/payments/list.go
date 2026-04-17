@@ -313,8 +313,9 @@ type Figures struct {
 	// there are, as the Clearing tab counts them.
 	Clearing      []Sum
 	ClearingCount int64
-	// Refunds is how many refunds there have been of the payments, ever, as
-	// the Refunds tab counts them.
+	// Refunds is how many refunds there have been of the payments, ever, and
+	// how many of the payments have money marked to give back, as the
+	// Refunds tab counts what it lists.
 	Refunds int64
 }
 
@@ -394,6 +395,11 @@ func (s *Service) Figures(ctx context.Context, customer string) (Figures, error)
 	if err := refunds.Count(&out.Refunds).Error; err != nil {
 		return Figures{}, fmt.Errorf("count the payments' refunds: %w", err)
 	}
+	var marked int64
+	if err := whose().Scopes(toGiveBack).Count(&marked).Error; err != nil {
+		return Figures{}, fmt.Errorf("count the money to give back: %w", err)
+	}
+	out.Refunds += marked
 	return out, nil
 }
 

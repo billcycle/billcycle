@@ -188,6 +188,7 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		{"figures: the last 30 days", q("payments", 2), figures, "find the last 30 days' payments"},
 		{"figures: what is clearing", q("payments", 3), figures, "find the payments clearing"},
 		{"figures: the refunds", q("refunds", 0), theirs, "count the payments' refunds"},
+		{"figures: the money to give back", q("payments", 4), figures, "count the money to give back"},
 		{"received", testsupport.Fault{Op: testsupport.Row, Table: "payments"}, received, "find the money received"},
 		{"get: the payment", q("payments", 0), get, "find the payment"},
 		{"get: the receipt's emails", q("emails", 0), get, "read the emails of the payment's receipt"},

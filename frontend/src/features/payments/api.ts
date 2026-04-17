@@ -95,14 +95,31 @@ export interface ListedRefund {
   refunded_by: string;
 }
 
+// ToGiveBack is money marked to give back as Payments' Refunds tab lists it until a refund takes it (giveBackResponse):
+// the number of the payment it is part of, whose it is, the day that payment came in and how, who recorded it, by
+// name, and how much is to give back, in minor units of its currency.
+export interface ToGiveBack {
+  payment: string;
+  customer: CustomerRef;
+  received_on: string;
+  method: Method;
+  reference: string;
+  recorded_by: string;
+  currency: string;
+  amount: number;
+}
+
 // RefundPage is a page of refunds, the latest given back first (refundsResponse), with what this year's came to in
-// each currency, the business's first, which is there even at nothing.
+// each currency, the business's first, which is there even at nothing; and every payment with money marked to give
+// back, the one waiting longest first, with what that comes to in each currency, the business's first.
 export interface RefundPage {
   items: ListedRefund[];
   total: number;
   limit: number;
   offset: number;
   this_year: Sum[];
+  to_give_back: ToGiveBack[];
+  give_back: Sum[];
 }
 
 // The periods the list covers, by the day each payment came in, in the order the When filter offers them; this-year is

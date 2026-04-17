@@ -2260,6 +2260,13 @@ export const en = {
       byHand: "By hand",
       none: "Nothing refunded yet. Money given back from a payment is listed here.",
     },
+    // The money marked to give back, over the refunds until a refund takes it: "$75.00 to give back".
+    giveBackList: {
+      title: "{amount} to give back",
+      line: "Left over from payments, and marked to give back when they were recorded. Each is listed here until it is refunded from its payment.",
+      // Under the payment's number: who marked it, as they recorded the payment.
+      by: "Marked by {who}",
+    },
     // The figure over the list: what came in over the last 30 days, and in how many payments.
     collected: "Collected, last 30 days",
     collectedCount: "{n} payments | {n} payment | {n} payments",

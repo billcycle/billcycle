@@ -182,6 +182,82 @@ func TestRefundsThroughTheAPI(t *testing.T) {
 	}
 }
 
+// givingBackBody is Payments' Refunds tab as staff are sent it, but for the
+// refunds themselves: the money marked to give back, and what it comes to.
+type givingBackBody struct {
+	Total      int64 `json:"total"`
+	ToGiveBack []struct {
+		Payment  string `json:"payment"`
+		Customer struct {
+			Slug string `json:"slug"`
+			Name string `json:"name"`
+		} `json:"customer"`
+		ReceivedOn string `json:"received_on"`
+		Method     string `json:"method"`
+		Reference  string `json:"reference"`
+		RecordedBy string `json:"recorded_by"`
+		Currency   string `json:"currency"`
+		Amount     int64  `json:"amount"`
+	} `json:"to_give_back"`
+	GiveBack []struct {
+		Currency string `json:"currency"`
+		Amount   int64  `json:"amount"`
+	} `json:"give_back"`
+}
+
+// Money marked to give back is listed on Payments' Refunds tab, and counted
+// beside All, until a refund of the payment takes it, when the refund is
+// listed in its place.
+func TestMoneyToGiveBackOnTheRefundsTab(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	sent := sentDraft(t, a, sam)
+	today := time.Now().UTC().Format(time.DateOnly)
+	number := "PAY-" + today[:4] + "-0001"
+	body := checkBody(sent.Total+7500, sent.Number, sent.Total)
+	body["left_over"] = "give_back"
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/payments", cookie: sam, body: body}),
+		http.StatusCreated, "")
+
+	tab := func() givingBackBody {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/payments/refunds", cookie: sam})
+		expect(t, rec, http.StatusOK, "")
+		return decode[givingBackBody](t, rec)
+	}
+	counted := func() int64 {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/payments", cookie: sam})
+		expect(t, rec, http.StatusOK, "")
+		return decode[struct {
+			Refunds int64 `json:"refunds"`
+		}](t, rec).Refunds
+	}
+	got := tab()
+	if got.Total != 0 || len(got.ToGiveBack) != 1 || len(got.GiveBack) != 1 || got.GiveBack[0].Currency != "USD" ||
+		got.GiveBack[0].Amount != 7500 {
+		t.Fatalf("the tab: %+v", got)
+	}
+	if g := got.ToGiveBack[0]; g.Payment != number || g.Customer.Slug != "kestrel-law" || g.ReceivedOn != today ||
+		g.Method != "check" || g.Reference != "3134" || g.RecordedBy != "Sam Ortiz" || g.Currency != "USD" ||
+		g.Amount != 7500 {
+		t.Errorf("the money to give back: %+v", g)
+	}
+	if n := counted(); n != 1 {
+		t.Errorf("the tab counts %d", n)
+	}
+
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/payments/" + number + "/refunds", cookie: sam,
+		body: map[string]any{"amount": 7500, "reason": "customer_asked"}}), http.StatusCreated, "")
+	got = tab()
+	if got.Total != 1 || got.ToGiveBack == nil || len(got.ToGiveBack) != 0 || got.GiveBack[0].Amount != 0 {
+		t.Errorf("the tab once given back: %+v", got)
+	}
+	if n := counted(); n != 1 {
+		t.Errorf("the tab counts %d once given back", n)
+	}
+}
+
 // Billing and Admins give money back; a Viewer and Staff may not, and
 // nobody signed in may not; and what the service refuses is refused before
 // anything is written, naming the field.

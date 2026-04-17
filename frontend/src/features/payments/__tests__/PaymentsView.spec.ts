@@ -8,7 +8,7 @@ import { json, sam } from "@/__tests__/staff";
 import PaymentsView from "@/features/payments/PaymentsView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 
-import type { ListedRefund, RefundPage } from "@/features/payments/api";
+import type { ListedRefund, RefundPage, ToGiveBack } from "@/features/payments/api";
 
 import { kestrelRef, listedCheck, listedClearing, listedTransfer, paymentPage } from "./payments";
 
@@ -355,9 +355,24 @@ const twoRefunds = (more: Partial<RefundPage> = {}): RefundPage => ({
   limit: 50,
   offset: 0,
   this_year: [{ currency: "USD", amount: 61500 }],
+  to_give_back: [],
+  give_back: [{ currency: "USD", amount: 0 }],
   ...more,
 });
 const REFUNDS = "/admin/payments/refunds?limit=50&offset=0";
+// toGiveBack is money marked to give back: the drawing's $75.00 left over from Copperline Logistics's check on December
+// 6, unless more says otherwise.
+const toGiveBack = (more: Partial<ToGiveBack> = {}): ToGiveBack => ({
+  payment: "PAY-2026-0415",
+  customer: { slug: "copperline-logistics", name: "Copperline Logistics" },
+  received_on: "2026-12-06",
+  method: "check",
+  reference: "10482",
+  recorded_by: "Sam Ortiz",
+  currency: "USD",
+  amount: 7500,
+  ...more,
+});
 
 describe("Payments' Refunds tab", () => {
   it("lists every refund under what this year's came to, the latest first, as the drawing has it", async () => {
@@ -401,6 +416,54 @@ describe("Payments' Refunds tab", () => {
     await rows[1]!.get("td:nth-child(4)").trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe("/payments/PAY-2026-0222");
+  });
+
+  it("lists the money marked to give back over the refunds, the one waiting longest first, on a card of its own", async () => {
+    const router = await open("/payments?show=refunds", viewer, {
+      "GET /admin/payments": paymentPage([listedCheck], { refunds: 4 }),
+      "GET /admin/payments/refunds": twoRefunds({
+        to_give_back: [
+          toGiveBack(),
+          toGiveBack({
+            payment: "PAY-2026-0417",
+            customer: kestrelRef,
+            received_on: "2026-12-07",
+            reference: "",
+            method: "transfer",
+            recorded_by: "Lee Chen",
+            amount: 2000,
+          }),
+        ],
+        give_back: [{ currency: "USD", amount: 9500 }],
+      }),
+    });
+    expect(tabs().map((a) => a.text())).toEqual(["All 1", "Clearing 0", "Refunds 4"]);
+    const cards = wrapper!.findAll(".card");
+    expect(cards).toHaveLength(2);
+    const marked = cards[0]!;
+    expect(marked.get(".card-header h2").text()).toBe("$95.00 to give back");
+    expect(marked.get(".card-header .bc-sub").text()).toBe(
+      "Left over from payments, and marked to give back when they were recorded. Each is listed here until it is refunded from its payment.",
+    );
+    expect(marked.findAll("th").map((th) => th.text())).toEqual(["Payment", "Customer", "Date", "Method", "Amount"]);
+    const rows = marked.findAll("tbody tr");
+    // Each row: the payment, who marked it, and on a phone whose it is; whose, the day it came in, how, and how much.
+    expect(rows.map((tr) => tr.findAll("td").map((td) => td.text()))).toEqual([
+      [
+        "PAY-2026-0415Marked by Sam OrtizCopperline Logistics",
+        "CLCopperline Logistics",
+        "Dec 6",
+        "Check 10482",
+        "$75.00",
+      ],
+      ["PAY-2026-0417Marked by Lee ChenKestrel Law", "KLKestrel Law", "Dec 7", "Bank transfer", "$20.00"],
+    ]);
+    expect(rows[0]!.get("a").attributes("href")).toBe("/payments/PAY-2026-0415");
+    expect(cards[1]!.get(".card-header h2").text()).toBe("$615.00 refunded this year");
+    // A row opens the payment, where the refund is given; a click on its link is the link's.
+    await rows[1]!.get("td:nth-child(3)").trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/payments/PAY-2026-0417");
   });
 
   it("says a refund of a payment paid online went back to its card", async () => {
