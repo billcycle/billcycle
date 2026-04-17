@@ -159,10 +159,17 @@ func TestEveryRefundListStatementThatFails(t *testing.T) {
 		{"the payments", q("payments", 0), "find the refunds' payments"},
 		{"the customers", q("customers", 0), "find the payments' customers"},
 		{"this year's", testsupport.Fault{Op: testsupport.Row, Table: "refunds"}, "find this year's refunds"},
+		{"the money to give back", q("payments", 1), "find the money to give back"},
+		{"whose it is", q("customers", 1), "find the payments' customers"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w := refunded(t)
+			var c models.Customer
+			if err := w.db.Where("slug = ?", "copperline-logistics").Take(&c).Error; err != nil {
+				t.Fatal(err)
+			}
+			w.toGiveBack(t, c, 2500, "2026-12-07")
 			testsupport.Fail(t, w.db, tt.fault)
 			_, err := w.svc.Refunds(t.Context(), 50, 0)
 			if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), tt.says) {

@@ -100,9 +100,10 @@ func newWorld(t *testing.T) *world {
 		t.Fatal(err)
 	}
 	// Whatever a test did, what of each payment went to no invoice is still
-	// what its shares and its refunds leave of it, and what credit paid of
-	// each invoice what its shares of credit and its refunds leave of them.
-	t.Cleanup(func() { unappliedAddsUp(t, gdb); creditAddsUp(t, gdb) })
+	// what its shares and its refunds leave of it, what credit paid of each
+	// invoice what its shares of credit and its refunds leave of them, and
+	// what is marked to give back part of what went to no invoice.
+	t.Cleanup(func() { unappliedAddsUp(t, gdb); creditAddsUp(t, gdb); giveBackHolds(t, gdb) })
 	docs, err := documents.New()
 	if err != nil {
 		t.Fatal(err)
@@ -221,6 +222,24 @@ func creditAddsUp(t *testing.T, gdb *gorm.DB) {
 		if inv.AmountCredit != want[inv.ID] {
 			t.Errorf("invoice %d says credit paid %d of it, but its shares and refunds say %d", inv.ID, inv.AmountCredit,
 				want[inv.ID])
+		}
+	}
+}
+
+// giveBackHolds fails t for each payment that marks to give back more than
+// went to no invoice of it, or less than nothing, or that marks any without
+// staff having said to give back what was left over.
+func giveBackHolds(t *testing.T, gdb *gorm.DB) {
+	t.Helper()
+	var ps []models.Payment
+	if err := gdb.Find(&ps).Error; err != nil {
+		t.Error(err)
+		return
+	}
+	for _, p := range ps {
+		if p.GiveBack < 0 || p.GiveBack > p.Unapplied || (p.GiveBack > 0 && p.LeftOver != models.LeftGiveBack) {
+			t.Errorf("%s marks %d to give back of the %d no invoice took, as %q", p.Number, p.GiveBack, p.Unapplied,
+				p.LeftOver)
 		}
 	}
 }

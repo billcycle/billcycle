@@ -17,6 +17,8 @@ import (
 	"context"
 	"fmt"
 
+	"gorm.io/gorm"
+
 	"github.com/billcycle/billcycle/models"
 )
 
@@ -30,15 +32,22 @@ type RefundListed struct {
 
 // RefundPage is a page of refunds, how many there are in all, and what this
 // year's came to in each currency, the business's first and there even at
-// nothing, as the tab's card says it over them.
+// nothing, as the tab's card says it over them. ToGiveBack are the payments
+// with money marked to give back that no refund has taken yet, the one
+// waiting longest first, which the tab lists over the refunds, and GiveBack
+// what that money comes to in each currency, the business's first.
 type RefundPage struct {
-	Items    []RefundListed
-	Total    int64
-	ThisYear []Sum
+	Items      []RefundListed
+	Total      int64
+	ThisYear   []Sum
+	ToGiveBack []Listed
+	GiveBack   []Sum
 }
 
 // Refunds is a page of every refund, the latest given back first, and the
-// last recorded first of those given back on the same day.
+// last recorded first of those given back on the same day, with every
+// payment that has money marked to give back, however many there are: each
+// is something staff are still to do.
 func (s *Service) Refunds(ctx context.Context, limit, offset int) (*RefundPage, error) {
 	out := &RefundPage{Items: []RefundListed{}}
 	if err := s.db.WithContext(ctx).Model(&models.Refund{}).Count(&out.Total).Error; err != nil {
@@ -89,6 +98,26 @@ func (s *Service) Refunds(ctx context.Context, limit, offset int) (*RefundPage, 
 	for _, r := range rows {
 		sums[r.Currency] += r.Amount
 	}
-	out.ThisYear = inOrder(sums, s.settings.Current().General.Currency)
+	first := s.settings.Current().General.Currency
+	out.ThisYear = inOrder(sums, first)
+	var marked []models.Payment
+	if err := s.db.WithContext(ctx).Scopes(toGiveBack).Order("received_on").Order("id").Find(&marked).Error; err != nil {
+		return nil, fmt.Errorf("find the money to give back: %w", err)
+	}
+	listed, err := s.withCustomers(ctx, marked)
+	if err != nil {
+		return nil, err
+	}
+	back := map[string]int64{}
+	for _, l := range listed {
+		back[l.Payment.Currency] += l.Payment.GiveBack
+	}
+	out.ToGiveBack, out.GiveBack = listed, inOrder(back, first)
 	return out, nil
+}
+
+// toGiveBack narrows a query of payments to those with money marked to give
+// back that no refund has taken yet, while their money is in hand.
+func toGiveBack(q *gorm.DB) *gorm.DB {
+	return q.Where("payments.give_back > 0 AND payments.status IN ?", models.HoldingCredit)
 }

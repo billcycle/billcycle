@@ -4,7 +4,7 @@ import { computed, ref, watch } from "vue";
 import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 
-import { isRefusal } from "@/api/http";
+import { errorMessage, isRefusal } from "@/api/http";
 import PageHead from "@/components/PageHead.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import { useLoad } from "@/composables/useLoad";
@@ -13,6 +13,7 @@ import { usePageTitle } from "@/composables/usePageTitle";
 import { useEventWords } from "@/features/payment-events/composables/useEventWords";
 import {
   getPayment,
+  keepAsCredit,
   receiptPDF,
   refundReasons,
   type BankEmail,
@@ -35,8 +36,9 @@ import { startSentence } from "@/utils/words";
 // One payment, at /payments/{number}, as the drawing's: its number and where it stands, who it came from, the day and
 // how it came. On the left the money (how it came, the figure, what went to invoices, the fees and what the business
 // keeps), what it paid (each invoice and how much went to it, each a link to the invoice, and anything kept as the
-// customer's account credit, as the drawing's notes say, once a bank payment clears), and refunds; on the right its
-// details and its trail, the latest first. On a phone the cards stack, the money first.
+// customer's account credit, as the drawing's notes say, once a bank payment clears, or marked to give back, until a
+// refund takes it), and refunds; on the right its details and its trail, the latest first. On a phone the cards stack,
+// the money first.
 //
 // A payment recorded by hand has no fees, and is given back outside BillCycle, which the Refunds card says until any of
 // it has gone back. The head's Refund, for those who may give money back, opens the refund window while some of it can
@@ -122,12 +124,14 @@ const online = computed(() => !!p.value?.provider);
 const bank = computed(() => p.value?.method === "bank_account");
 const clearing = computed(() => p.value?.status === "pending");
 const returned = computed(() => p.value?.status === "failed");
-// What of it went to invoices as it came in, and what the invoices did not take, which was kept as account credit: the
-// money's lines, which add up to what the business keeps whatever has gone back since. What of that credit paid
-// invoices later is listed under What it paid, apart.
+// What of it went to invoices as it came in, and what the invoices did not take, which was kept as account credit, or
+// marked to give back when staff said so as they recorded it: the money's lines, which add up to what the business
+// keeps whatever has gone back since. What of that credit paid invoices later is listed under What it paid, apart, and
+// so is what is still to give back.
 const asItCame = computed(() => (p.value?.paid ?? []).filter((x) => !x.from_credit));
 const towardInvoices = computed(() => asItCame.value.reduce((sum, x) => sum + x.amount, 0));
 const keptAsCredit = computed(() => Math.max((p.value?.amount ?? 0) - towardInvoices.value, 0));
+const markedToGiveBack = computed(() => p.value?.left_over === "give_back");
 const how = computed(() => {
   if (!p.value) {
     return "";
@@ -226,10 +230,42 @@ const answered = computed(() => {
   return te(key) ? t(key) : "";
 });
 const refunding = ref(false);
+// The amount the refund window starts at: all of what can go back from the head's Refund, or the money marked to give
+// back from the alert that says it is waiting.
+const refundStart = ref(0);
+function refund(start: number): void {
+  refundStart.value = start;
+  refunding.value = true;
+}
 function given(read: Payment): void {
   const back = read.refunds.at(-1);
   toasts.success(t("payments.refund.done", { amount: amount(back?.amount ?? 0), number: read.number }));
   payment.data.value = read;
+}
+
+// Money marked to give back as the payment was recorded, which no refund has taken yet: an alert over the page says how
+// much, that it is listed under Refunds, and what to do, with Refund it, which opens the refund window at that amount,
+// for those who may give money back, and Keep as account credit, for those who record payments, which keeps it as the
+// customer's credit after all, as when it was marked by mistake.
+const giveBack = computed(() => (returned.value ? 0 : (p.value?.give_back ?? 0)));
+const canKeep = computed(() => session.can("payments.record"));
+const keeping = ref(false);
+async function keep(): Promise<void> {
+  const number = p.value?.number;
+  if (keeping.value || !number) {
+    return;
+  }
+  keeping.value = true;
+  const kept = giveBack.value;
+  try {
+    const read = await keepAsCredit(number);
+    toasts.success(t("payments.view.keptAsCredit", { amount: amount(kept), customer: read.customer.name }));
+    payment.data.value = read;
+  } catch (e) {
+    toasts.error(errorMessage(e));
+  } finally {
+    keeping.value = false;
+  }
 }
 
 // Where the receipt went: an email that failed, which nobody has dealt with, first; else the addresses it is on its way
@@ -252,10 +288,11 @@ const receiptSaid = computed<ReceiptSaid>(() => {
 
 // The trail says who recorded the payment, in bold, how it came and the invoices it went to, as the entry recorded
 // them, each number kept whole where the line breaks, or, for one paid online, who paid them with which card, in blue
-// as the drawing has it; and who gave back how much of it, and why, in amber; an entry it has no words for yet is left
-// out. The receipt's emails join it once they have gone, at the time the last of them went, among the entries by time,
-// the latest first; and so, for a bank payment, do the emails that told the customer it started, as the drawing has
-// them, and that the bank returned it, each naming who they went to.
+// as the drawing has it; who gave back how much of it, and why, in amber; and who kept money marked to give back as
+// account credit after all, in green; an entry it has no words for yet is left out. The receipt's emails join it once
+// they have gone, at the time the last of them went, among the entries by time, the latest first; and so, for a bank
+// payment, do the emails that told the customer it started, as the drawing has them, and that the bank returned it,
+// each naming who they went to.
 const ACTIONS = [
   "payments.recorded",
   "payments.paid_online",
@@ -263,6 +300,7 @@ const ACTIONS = [
   "payments.cleared",
   "payments.returned",
   "payments.refunded",
+  "payments.kept_as_credit",
 ];
 const shown = (e: TrailEntry): boolean => ACTIONS.includes(e.action);
 type TrailItem =
@@ -328,13 +366,15 @@ function paidKeypath(e: TrailEntry): string {
   return started ? "payments.view.bankStartedNothing" : "payments.view.paidOnlineNothing";
 }
 // The words of one staff recorded: how it came and the invoices it went to, with what was kept as account credit beside
-// them, or that all of it was; an entry that wrote down neither says only how it came.
+// them, or marked to give back, or that all of it was; an entry that wrote down neither says only how it came.
 function recordedKeypath(e: TrailEntry): string {
-  const credit = Number(e.details.credit ?? 0) > 0;
+  const back = Number(e.details.give_back ?? 0) > 0;
+  const credit = back || Number(e.details.credit ?? 0) > 0;
+  const kept = back ? "GiveBack" : "Credit";
   if (!invoicesOf(e).length) {
-    return credit ? "payments.view.recordedAsCredit" : "payments.view.recordedNothing";
+    return credit ? `payments.view.recordedAs${kept}` : "payments.view.recordedNothing";
   }
-  return credit ? "payments.view.recordedCredit" : "payments.view.recorded";
+  return credit ? `payments.view.recorded${kept}` : "payments.view.recorded";
 }
 // listParts is numbers as a sentence lists them, "INV-2026-0401 and INV-2026-0402", each number marked so that it is
 // kept whole where the line breaks.
@@ -388,7 +428,7 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
           v-if="canRefund"
           type="button"
           class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
-          @click="refunding = true"
+          @click="refund(0)"
         >
           <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>{{ t("payments.view.refund") }}
         </button>
@@ -452,6 +492,27 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
         </I18nT>
       </div>
     </div>
+    <div
+      v-if="giveBack > 0"
+      class="alert alert-warning d-flex gap-2 align-items-start"
+      :class="{ 'bc-alert-acts': canRefund || canKeep }"
+      role="status"
+    >
+      <i class="bi bi-arrow-counterclockwise flex-none mt-1" aria-hidden="true"></i>
+      <I18nT keypath="payments.view.toGiveBack" tag="div" class="flex-grow-1 min-w-0" scope="global">
+        <template #amount
+          ><b>{{ t("payments.view.toGiveBackAmount", { amount: amount(giveBack) }) }}</b></template
+        >
+      </I18nT>
+      <div v-if="canRefund || canKeep" class="flex-none d-flex flex-wrap gap-2 bc-alert-act">
+        <button v-if="canRefund" type="button" class="btn btn-sm btn-outline-secondary" @click="refund(giveBack)">
+          {{ t("payments.view.refundIt", { amount: amount(giveBack) }) }}
+        </button>
+        <button v-if="canKeep" type="button" class="btn btn-sm btn-outline-secondary" :disabled="keeping" @click="keep">
+          {{ t("payments.view.keepAsCredit") }}
+        </button>
+      </div>
+    </div>
     <div v-if="last" class="alert alert-secondary d-flex gap-2 align-items-start" role="status">
       <i class="bi bi-info-circle flex-none mt-1" aria-hidden="true"></i>
       <I18nT
@@ -487,10 +548,9 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
                 >
               </div>
               <div v-if="keptAsCredit > 0 && !returned" class="bc-row-line">
-                <span class="text-body-secondary">{{ t("payments.view.credit") }}</span><span
-                  class="text-end bc-money"
-                  >{{ amount(keptAsCredit) }}</span
-                >
+                <span class="text-body-secondary">{{
+                  markedToGiveBack ? t("payments.view.giveBack") : t("payments.view.credit")
+                }}</span><span class="text-end bc-money">{{ amount(keptAsCredit) }}</span>
               </div>
               <div v-if="p.fee > 0" class="bc-row-line">
                 <span class="text-body-secondary">{{ feeLine }}</span><span class="text-end bc-money">{{
@@ -561,6 +621,14 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
                     {{ clearing ? t("payments.view.creditOnceCleared") : t("payments.view.creditKept") }}
                   </td>
                   <td class="bc-money">{{ amount(p.credit) }}</td>
+                </tr>
+                <tr v-if="!returned && p.give_back > 0">
+                  <td>
+                    <span class="fw-semibold text-nowrap">{{ t("payments.view.giveBack") }}</span>
+                    <span class="bc-cell-sub d-md-none">{{ t("payments.view.giveBackListed") }}</span>
+                  </td>
+                  <td class="d-none d-md-table-cell">{{ t("payments.view.giveBackListed") }}</td>
+                  <td class="bc-money">{{ amount(p.give_back) }}</td>
                 </tr>
               </tbody>
             </table>
@@ -767,6 +835,14 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
                     <template #why>{{ entryWhy(item.entry) }}</template> </I18nT
                   ><span class="when">{{ startSentence(dayAndTime(item.at)) }}</span>
                 </li>
+                <li v-else-if="item.entry.action === 'payments.kept_as_credit'" class="ok">
+                  <I18nT keypath="payments.view.keptEntry" scope="global">
+                    <template #who
+                      ><b>{{ item.entry.actor_name }}</b></template
+                    >
+                    <template #amount>{{ amount(Number(item.entry.details.amount ?? 0)) }}</template> </I18nT
+                  ><span class="when">{{ startSentence(dayAndTime(item.at)) }}</span>
+                </li>
                 <li v-else-if="item.entry.action === 'payments.cleared'" class="ok">
                   {{ t("payments.view.clearedEntry")
                   }}<span class="when">{{ startSentence(dayAndTime(item.at)) }}</span>
@@ -803,7 +879,9 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
                       ><b>{{ item.entry.actor_name }}</b></template
                     >
                     <template #how>{{ label }}</template>
-                    <template #credit>{{ amount(Number(item.entry.details.credit ?? 0)) }}</template>
+                    <template #credit>{{
+                      amount(Number(item.entry.details.give_back ?? item.entry.details.credit ?? 0))
+                    }}</template>
                     <template #invoices
                       ><template v-for="(part, j) in invoicesOf(item.entry)" :key="j"
                         ><span v-if="part.number" class="text-nowrap">{{ part.value }}</span
@@ -831,6 +909,8 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
       :way="p"
       :provider="p.provider"
       :invoices="invoicesPaid"
+      :unapplied="p.credit + p.give_back"
+      :start="refundStart"
       @refunded="given"
     />
   </template>

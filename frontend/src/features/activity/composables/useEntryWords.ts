@@ -75,6 +75,7 @@ const TONES: Record<string, string> = {
   "payments.method_saved": "ok",
   "payments.method_removed": "warn",
   "payments.credit_applied": "ok",
+  "payments.kept_as_credit": "ok",
   "portal.invited": "accent",
   "portal.link_sent": "accent",
   "portal.viewed": "warn",
@@ -398,12 +399,22 @@ export function useEntryWords() {
         if (paid.length > 0) {
           parts.push(t("activity.detail.towards", { invoices: and(paid) }));
         }
-        // What the invoices did not take, kept as account credit: staff say so as they record a payment, and one paid
-        // online, or a bank payment that cleared, keeps what an invoice paid meanwhile could no longer take.
+        // What the invoices did not take, kept as account credit: staff say so as they record a payment, or mark it to
+        // give back, and one paid online, or a bank payment that cleared, keeps what an invoice paid meanwhile could no
+        // longer take.
         const kept = e.action === "payments.recorded" ? d.credit : d.unapplied;
         const credited = ["payments.recorded", "payments.paid_online", "payments.cleared"].includes(e.action);
         if (credited && whole(kept) && Number(kept) > 0 && /^[A-Z]{3}$/.test(text(d.currency))) {
           parts.push(t("activity.detail.keptAsCredit", { amount: money(kept, text(d.currency), locale.value) }));
+        }
+        const back = d.give_back;
+        if (
+          e.action === "payments.recorded" &&
+          whole(back) &&
+          Number(back) > 0 &&
+          /^[A-Z]{3}$/.test(text(d.currency))
+        ) {
+          parts.push(t("activity.detail.markedToGiveBack", { amount: money(back, text(d.currency), locale.value) }));
         }
         if (e.action === "payments.returned" && text(d.reason)) {
           parts.push(t("activity.detail.why", { why: text(d.reason) }));
@@ -448,6 +459,12 @@ export function useEntryWords() {
         }
         break;
       }
+      // Money marked to give back kept as account credit after all: how much.
+      case "payments.kept_as_credit":
+        if (whole(d.amount) && /^[A-Z]{3}$/.test(text(d.currency))) {
+          parts.push(money(d.amount, text(d.currency), locale.value));
+        }
+        break;
       // Account credit applied to an invoice: how much, the payments it came from, what of the customer's credit is
       // left, and whether it came off as the invoice was sent.
       case "payments.credit_applied": {

@@ -702,6 +702,24 @@ describe("an entry in words", () => {
       "$500.00 by Bank transfer · $500.00 kept as account credit",
     ],
     [
+      "a payment recorded for more than its invoice, what was left over marked to give back",
+      entry(1, "payments.recorded", {
+        customer: harbor,
+        details: {
+          number: "PAY-2026-0008",
+          customer: "Harbor & Pine Dental",
+          amount: 300_000,
+          currency: "USD",
+          method: "check",
+          reference: "10482",
+          invoices: [{ number: "INV-2026-0003", amount: 292_500, paid: true }],
+          give_back: 7_500,
+        },
+      }),
+      "recorded payment PAY-2026-0008 from Harbor & Pine Dental",
+      "$3,000.00 by Check 10482 · To INV-2026-0003 · $75.00 marked to give back",
+    ],
+    [
       "a payment made online for invoices paid meanwhile, by what went to none, kept as account credit",
       entry(1, "payments.paid_online", {
         customer: harbor,
@@ -973,6 +991,27 @@ describe("an entry in words", () => {
       "",
     ],
     [
+      "money marked to give back kept as account credit after all, by how much",
+      entry(1, "payments.kept_as_credit", {
+        customer: harbor,
+        details: { number: "PAY-2026-0002", customer: "Harbor & Pine Dental", amount: 7_500, currency: "USD" },
+      }),
+      "kept money to give back from payment PAY-2026-0002 as credit for Harbor & Pine Dental",
+      "$75.00",
+    ],
+    [
+      "money kept as account credit that records no currency it can write money in",
+      entry(1, "payments.kept_as_credit", { details: { amount: 7_500, currency: "dollars" } }),
+      "kept money to give back from payment  as credit for ",
+      "",
+    ],
+    [
+      "money kept as account credit that records no amount it can write",
+      entry(1, "payments.kept_as_credit", { details: { amount: "75.00", currency: "USD" } }),
+      "kept money to give back from payment  as credit for ",
+      "",
+    ],
+    [
       "a card saved to pay with in place of another, by what each is",
       entry(1, "payments.method_saved", {
         customer: harbor,
@@ -1170,6 +1209,10 @@ describe("where an entry leads", () => {
       name: "admin-payment",
       params: { number: "PAY-2026-0001" },
     });
+    expect(words().target({ ...about, action: "payments.kept_as_credit" })).toEqual({
+      name: "admin-payment",
+      params: { number: "PAY-2026-0001" },
+    });
     expect(words(["records.read"]).target(about)).toBeNull();
     // An entry that records no number, or where there is no payment page, leads to the customer it came from.
     const customer = { name: "admin-customer", params: { slug: "harbor-pine-dental" } };
@@ -1267,6 +1310,7 @@ describe("the colour of an entry's dot", () => {
     expect(entryTone(entry(1, "payments.method_saved"))).toBe("ok");
     expect(entryTone(entry(1, "payments.method_removed"))).toBe("warn");
     expect(entryTone(entry(1, "payments.credit_applied"))).toBe("ok");
+    expect(entryTone(entry(1, "payments.kept_as_credit"))).toBe("ok");
     expect(entryTone(entry(1, "payments.recorded", { details: { amount: 0, invoices: [] } }))).toBe("ok");
   });
 });

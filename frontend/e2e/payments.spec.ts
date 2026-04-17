@@ -5,12 +5,13 @@ import { emailTitled } from "./mail";
 import { ADDRESS, ADMIN } from "./server";
 
 // Payments recorded by hand, as staff record them: a check shared between a customer's open invoices on Record a
-// payment, paying the oldest in full and part of the next, with its receipt emailed to the customer and opened from
-// the email; a transfer recorded on an invoice's own page, which pays it; a check given back, part from its invoice's
-// page and the rest from its own; and a check for more than it was put to, the rest kept as account credit, which
-// staff apply to an open invoice and the next invoice takes as it is sent. One server serves every test in both
-// browsers (e2e/global-setup.ts), so each test's customer is its own: named for the browser, the worker and the try,
-// and called what no other spec's customer is, as another spec's test can run in the same worker.
+// payment, paying the oldest in full and part of the next, with its receipt emailed to the customer and opened from the
+// email; a transfer recorded on an invoice's own page, which pays it; a check given back, part from its invoice's page
+// and the rest from its own; a check for more than it was put to, the rest kept as account credit, which staff apply to
+// an open invoice and the next invoice takes as it is sent; and a check for more than was owed, the rest marked to give
+// back, listed under Refunds until it is refunded, and another kept as credit after all. One server serves every test
+// in both browsers (e2e/global-setup.ts), so each test's customer is its own: named for the browser, the worker and the
+// try, and called what no other spec's customer is, as another spec's test can run in the same worker.
 
 async function signIn(page: Page): Promise<void> {
   await page.getByLabel("Username").fill(ADMIN.username);
@@ -351,7 +352,7 @@ test("a check for more than it is put to keeps the rest as credit, applied to on
   await api.dispose();
 
   // A check for $700.00 is put to the booking site alone, the care invoice left out of it: what the one invoice does
-  // not take is kept as account credit, the only choice the page offers for it.
+  // not take is kept as account credit, the choice the page starts with.
   await page.goto(`/admin/payments/new?customer=${puffin.slug}`);
   await signIn(page);
   await page.getByLabel("Amount received").fill("700.00");
@@ -422,4 +423,88 @@ test("a check for more than it is put to keeps the rest as credit, applied to on
   // $30.00 is left for the invoice after.
   await page.goto(`/admin/customers/${puffin.slug}/credit`);
   await expect(held.locator("tfoot")).toHaveText("Account credit$30.00");
+});
+
+test("a check for more than was owed marks the rest to give back, listed under Refunds until it is refunded", async ({
+  page,
+}) => {
+  const api = await asAdmin();
+  const tern = await customer(api, "Tern Island Ferries");
+  const { today } = (await (await api.get("/api/v1/admin/invoices/choices")).json()) as { today: string };
+  const timetable = await sent(api, tern, "Ferry timetable pages", today, 30, 50_000);
+
+  // A second check, $40.00 that no invoice was owed, marked to give back as it was recorded.
+  const recorded = await api.post("/api/v1/admin/payments", {
+    data: {
+      customer: tern.slug,
+      amount: 4_000,
+      received_on: today,
+      method: "check",
+      reference: "7781",
+      invoices: [],
+      left_over: "give_back",
+      email_receipt: false,
+    },
+  });
+  expect(recorded.status()).toBe(201);
+  const second = ((await recorded.json()) as { number: string }).number;
+  await api.dispose();
+
+  // A check for $575.00 pays the $500.00 invoice, and the $75.00 the invoice does not take is marked to give back.
+  await page.goto(`/admin/payments/new?customer=${tern.slug}`);
+  await signIn(page);
+  await page.getByLabel("Amount received").fill("575.00");
+  await expect(page.getByLabel(`Apply to ${timetable}`)).toHaveValue("500.00");
+  await expect(page.getByLabel("Keep $75.00 as account credit")).toBeChecked();
+  await page.getByLabel("Mark $75.00 to give back").check();
+  await page.getByLabel("How").selectOption({ label: "Check" });
+  await page.getByRole("button", { name: "Record $575.00" }).click();
+
+  // Its page says so among the money, and over the page, with what to do about it.
+  await expect(page).toHaveURL(/\/admin\/payments\/PAY-\d{4}-\d{4,}$/);
+  const number = decodeURIComponent(page.url().split("/").pop()!);
+  await expect(page.locator(".bc-row-line").filter({ hasText: "To give back" })).toContainText("$75.00");
+  const waiting = page.locator(".alert-warning");
+  await expect(waiting).toContainText("$75.00 to give back. It is listed under Refunds until it is returned");
+
+  // Refunds lists both checks under what is to give back, and a row opens its payment.
+  await page.goto("/admin/payments?show=refunds");
+  const toGiveBack = page.locator(".card").filter({ has: page.getByRole("heading", { name: /to give back$/ }) });
+  await expect(toGiveBack.getByRole("row").filter({ hasText: number })).toContainText("$75.00");
+  await expect(toGiveBack.getByRole("row").filter({ hasText: second })).toContainText("$40.00");
+  await toGiveBack.getByRole("row").filter({ hasText: number }).getByRole("link", { name: number }).click();
+  await expect(page).toHaveURL(new RegExp(`/admin/payments/${literally(number)}$`));
+
+  // Refund $75.00 opens the refund window at that much, which comes off what no invoice took: the invoice stays paid.
+  await waiting.getByRole("button", { name: "Refund $75.00" }).click();
+  const dialog = page.getByRole("dialog", { name: "Refund a payment" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel("Part of it")).toBeChecked();
+  await expect(dialog.getByLabel("Amount")).toHaveValue("75.00");
+  await expect(dialog).not.toContainText("due again");
+  await dialog.getByRole("button", { name: "Refund $75.00" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Part refunded");
+  await expect(waiting).toHaveCount(0);
+  await page.goto(`/admin/invoices/${timetable}`);
+  await expect(page.locator(".bc-head")).toContainText("Paid");
+
+  // The second check is kept as account credit after all, which the customer's Credit tab then lists.
+  await page.goto(`/admin/payments/${second}`);
+  await waiting.getByRole("button", { name: "Keep as account credit" }).click();
+  await expect(
+    page.locator(".toast").filter({ hasText: `$40.00 is kept as ${tern.name}’s account credit.` }),
+  ).toBeVisible();
+  await expect(waiting).toHaveCount(0);
+  await expect(page.locator(".bc-row-line").filter({ hasText: "Account credit" })).toContainText("$40.00");
+  await expect(page.locator(".bc-tl")).toContainText(`${ADMIN.name} kept $40.00 as account credit`);
+
+  // Neither waits under Refunds now, once the tab has been read.
+  await page.goto("/admin/payments?show=refunds");
+  await expect(page.getByRole("heading", { name: /refunded this year$/ })).toBeVisible();
+  await expect(toGiveBack.getByRole("row").filter({ hasText: number })).toHaveCount(0);
+  await expect(toGiveBack.getByRole("row").filter({ hasText: second })).toHaveCount(0);
+  await page.goto(`/admin/customers/${tern.slug}/credit`);
+  const held = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Credit", exact: true }) });
+  await expect(held.locator("tfoot")).toHaveText("Account credit$40.00");
 });

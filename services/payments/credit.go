@@ -35,7 +35,9 @@ import (
 // first, each giving a share of itself to the invoice it pays, marked as
 // credit and dated the day it was applied. An invoice paid so is paid as by
 // any payment, and the sheet prints what credit paid of it apart
-// (models.Invoice.AmountCredit).
+// (models.Invoice.AmountCredit). What of a payment staff marked to give back
+// as they recorded it (models.Payment.GiveBack) is not credit: it waits for a
+// refund to take it.
 
 // ActionCreditApplied is the trail's word for account credit applied to an
 // invoice: by staff, from the invoice's page; by the customer, from the
@@ -109,20 +111,21 @@ func (s *Service) CreditSent(ctx context.Context, tx *gorm.DB, by audit.Actor, i
 // creditOf is customer c's account credit, read through tx, the payments it
 // is held on locked for the rest of tx when lock says, so that what is
 // spent of it is what is there. Only payments in the currency c is billed in
-// count: nothing is ever converted.
+// count: nothing is ever converted. What of each is marked to give back is
+// left out.
 func creditOf(ctx context.Context, tx *gorm.DB, c models.Customer, lock bool) (*Credit, error) {
 	q := tx.WithContext(ctx)
 	if lock {
 		q = db.LockForUpdate(q)
 	}
 	out := &Credit{Currency: c.Currency, On: []models.Payment{}}
-	if err := q.Where("customer_id = ? AND currency = ? AND status IN ? AND unapplied > 0", c.ID, c.Currency,
-		models.HoldingCredit).
+	if err := q.Where("customer_id = ? AND currency = ? AND status IN ? AND unapplied > give_back", c.ID,
+		c.Currency, models.HoldingCredit).
 		Order("received_on").Order("id").Find(&out.On).Error; err != nil {
 		return nil, fmt.Errorf("find %s's account credit: %w", c.Name, err)
 	}
 	for _, p := range out.On {
-		out.Amount += p.Unapplied
+		out.Amount += p.Credit()
 	}
 	return out, nil
 }
@@ -263,7 +266,7 @@ func (s *Service) useCredit(ctx context.Context, tx *gorm.DB, by audit.Actor, in
 		if rest == 0 {
 			break
 		}
-		take := min(rest, p.Unapplied)
+		take := min(rest, p.Credit())
 		share := models.PaymentAllocation{
 			PaymentID: p.ID, InvoiceID: inv.ID, Amount: take, FromCredit: true, AppliedOn: today, AppliedAt: &now,
 			AppliedBy: utils.Truncate(by.Name, 255),

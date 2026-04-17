@@ -155,6 +155,8 @@ const payment: Payment = {
     },
   ],
   credit: 0,
+  give_back: 0,
+  left_over: "",
   refunds: [],
   refundable: 50000,
   refundable_fee: 0,

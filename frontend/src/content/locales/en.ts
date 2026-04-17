@@ -1520,6 +1520,9 @@ export const en = {
         // Account credit applied to an invoice, by staff or as it was sent: "Sam Ortiz applied $120.00 of account
         // credit to invoice INV-2026-0432".
         credit_applied: "{who} applied {amount} of account credit to invoice {number}",
+        // Money marked to give back kept as account credit after all: "Sam Ortiz kept $75.00 of payment PAY-2026-0415
+        // as account credit".
+        kept_as_credit: "{who} kept {amount} of payment {number} as account credit",
       },
       // An action these words do not know yet, by its name.
       other: "{who}: {action}",
@@ -2260,6 +2263,13 @@ export const en = {
       byHand: "By hand",
       none: "Nothing refunded yet. Money given back from a payment is listed here.",
     },
+    // The money marked to give back, over the refunds until a refund takes it: "$75.00 to give back".
+    giveBackList: {
+      title: "{amount} to give back",
+      line: "Left over from payments, and marked to give back when they were recorded. Each is listed here until it is refunded from its payment.",
+      // Under the payment's number: who marked it, as they recorded the payment.
+      by: "Marked by {who}",
+    },
     // The figure over the list: what came in over the last 30 days, and in how many payments.
     collected: "Collected, last 30 days",
     collectedCount: "{n} payments | {n} payment | {n} payments",
@@ -2393,10 +2403,21 @@ export const en = {
       invoice: "Invoice",
       for: "For",
       applied: "Applied",
-      // What of it went to no invoice, a line under them: "Account credit · Comes off their next invoice · $75.00".
+      // What of it went to no invoice, a line under them: "Account credit · Comes off their next invoice · $75.00", or
+      // "To give back · Listed under Refunds until it is returned · $75.00".
       credit: "Account credit",
       creditKept: "Comes off their next invoice",
       creditOnceCleared: "Kept for their next invoice once it clears",
+      giveBack: "To give back",
+      giveBackListed: "Listed under Refunds until it is returned",
+      // Over the page while some of it is marked to give back: "$75.00 to give back. It is listed under Refunds until it
+      // is returned: give it back by check or transfer, then record the refund here." with what can be done about it.
+      toGiveBack:
+        "{amount} It is listed under Refunds until it is returned: give it back by check or transfer, then record the refund here.",
+      toGiveBackAmount: "{amount} to give back.",
+      refundIt: "Refund {amount}",
+      keepAsCredit: "Keep as account credit",
+      keptAsCredit: "{amount} is kept as {customer}’s account credit.",
       // What of that credit paid an invoice later, under the invoice's number: "From account credit, Dec 9, by Sam
       // Ortiz".
       creditApplied: "From account credit, {day}, by {who}",
@@ -2462,6 +2483,9 @@ export const en = {
       recorded: "{who} recorded {how} for {invoices}",
       recordedCredit: "{who} recorded {how} for {invoices}, and kept {credit} as account credit",
       recordedAsCredit: "{who} recorded {how}, kept as account credit",
+      // What the invoices did not take marked to give back, or all of it when it went to none.
+      recordedGiveBack: "{who} recorded {how} for {invoices}, and marked {credit} to give back",
+      recordedAsGiveBack: "{who} recorded {how}, marked to give back",
       recordedNothing: "{who} recorded {how}",
       // One paid online: "Dana Whitlock paid INV-2026-0401 with Visa ••4242 in the portal", or what was paid, when none
       // of it went to an invoice.
@@ -2482,6 +2506,8 @@ export const en = {
       returnedEntryNoWhy: "The bank returned it",
       // A refund in its trail: "Sam Ortiz refunded $405.00: Booking widget dropped from the project".
       refundedEntry: "{who} refunded {amount}: {why}",
+      // Money marked to give back kept as account credit after all: "Sam Ortiz kept $75.00 as account credit".
+      keptEntry: "{who} kept {amount} as account credit",
       // Where its receipt went, beside the receipt's number: "RCT-2026-0398, emailed to office@harborpine.example and
       // 2 others", while it waits to go, or why it did not.
       receiptEmailed: "{receipt}, emailed to {to}",
@@ -2546,10 +2572,13 @@ export const en = {
       daysLate: "{n} days late | {n} day late | {n} days late",
       filled: "Filled oldest first. Change any amount, or untick an invoice.",
       clearAll: "Clear all",
-      // What the amount brings beyond what the invoices take: "Keep $75.00 as account credit".
+      // What the amount brings beyond what the invoices take: "Keep $75.00 as account credit", or "Mark $75.00 to give
+      // back".
       leftOver: "What is left over",
       keepCredit: "Keep {amount} as account credit",
       keepCreditHelp: "It comes off their next invoice on its own.",
+      markGiveBack: "Mark {amount} to give back",
+      markGiveBackHelp: "Listed under Refunds until it is returned.",
       stillOwed: "What is still owed",
       // A payment smaller than what is owed: "$1,499.00 is still owed after this. …"
       stillOwedBody: "{amount} is still owed after this. Reminders carry on for what is left.",
@@ -2563,6 +2592,7 @@ export const en = {
       // A line of the summary for each invoice: "To INV-2026-0281".
       to: "To {number}",
       credit: "Account credit",
+      giveBack: "To give back",
       owedAfter: "Owed after this",
       // The button, with the amount: "Record $1,000.00".
       recordAmount: "Record {amount}",
@@ -3768,6 +3798,8 @@ export const en = {
         method_removed: "removed a payment method {customer} had saved",
         // A customer's account credit applied to an invoice of theirs, by its number.
         credit_applied: "applied account credit to invoice {number} for {customer}",
+        // Money marked to give back kept as the customer's account credit after all.
+        kept_as_credit: "kept money to give back from payment {number} as credit for {customer}",
       },
       // A product is named as it is now, and called a product where its name alone could read as something else:
       // "added the product IT support".
@@ -3836,6 +3868,7 @@ export const en = {
       towards: "To {invoices}",
       // What of a payment went to no invoice: "$75.00 kept as account credit".
       keptAsCredit: "{amount} kept as account credit",
+      markedToGiveBack: "{amount} marked to give back",
       // Account credit applied to an invoice: how much, the payments it came from (as from), what of the customer's
       // credit is left, and whether it came off as the invoice was sent: "$120.00 · From PAY-2026-0012 · $30.00 of
       // credit left".

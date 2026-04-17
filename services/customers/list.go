@@ -236,13 +236,17 @@ func (s *Service) Balances(ctx context.Context, cs []models.Customer) (map[uint6
 	for id, sums := range owing {
 		out[id] = Balance{Owed: inOrder(sums, own[id]), Overdue: inOrder(late[id], own[id])}
 	}
+	// What of a payment is marked to give back is not credit: it waits for a
+	// refund to take it.
 	var held []struct {
 		CustomerID uint64
 		Currency   string
 		Unapplied  int64
+		GiveBack   int64
 	}
-	if err := s.db.WithContext(ctx).Model(&models.Payment{}).Select("customer_id", "currency", "unapplied").
-		Where("customer_id IN ? AND status IN ? AND unapplied > 0", ids, models.HoldingCredit).
+	if err := s.db.WithContext(ctx).Model(&models.Payment{}).
+		Select("customer_id", "currency", "unapplied", "give_back").
+		Where("customer_id IN ? AND status IN ? AND unapplied > give_back", ids, models.HoldingCredit).
 		Scan(&held).Error; err != nil {
 		return nil, fmt.Errorf("find the customers' account credit: %w", err)
 	}
@@ -256,7 +260,7 @@ func (s *Service) Balances(ctx context.Context, cs []models.Customer) (map[uint6
 		if !ok {
 			b = Balance{Owed: []Owed{}, Overdue: []Owed{}}
 		}
-		b.Credit += h.Unapplied
+		b.Credit += h.Unapplied - h.GiveBack
 		out[h.CustomerID] = b
 	}
 	return out, nil

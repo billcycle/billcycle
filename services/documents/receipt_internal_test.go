@@ -129,6 +129,39 @@ func TestReceiptsOfAccountCredit(t *testing.T) {
 	}
 }
 
+// What of a payment staff marked to give back as they recorded it is said
+// as that, in the totals and the note, in place of account credit; and so is
+// all of a payment that went to no invoice.
+func TestReceiptsOfMoneyToGiveBack(t *testing.T) {
+	r := receipt()
+	r.Payment.Amount, r.Payment.LeftOver = 300000, models.LeftGiveBack
+	got := saidOn(receiptPages(t, r, stamped))
+	for _, want := range [][]string{
+		{"Paid to invoices", "$2,925.00", "To be given back", "$75.00", "Fee", "None", "Total paid", "$3,000.00"},
+		{"Payment", "Paid by check on December 6, 2026.", "Refund", "$75.00 of this payment is more than was owed, and is",
+			"to be given back to you.", "Questions"},
+	} {
+		if !follows(got, want...) {
+			t.Errorf("the receipt does not say %q in\n%q", want, got)
+		}
+	}
+	if slices.Contains(got, "Kept as account credit") || slices.Contains(got, "Account credit") {
+		t.Errorf("the receipt of money to give back says it is credit: %q", got)
+	}
+
+	r.Payment.Amount, r.Lines = 50000, nil
+	got = saidOn(receiptPages(t, r, stamped))
+	for _, want := range [][]string{
+		{"Paid with", "Check 10482", "Received Dec 6, 2026", "To be given back", "$500.00", "Fee", "None",
+			"Total paid", "$500.00"},
+		{"Refund", "All of this payment is to be given back to you.", "Questions"},
+	} {
+		if !follows(got, want...) {
+			t.Errorf("the receipt of no invoice does not say %q in\n%q", want, got)
+		}
+	}
+}
+
 // Each way a payment comes by hand says itself, and what staff wrote with it
 // when its name does not say that already.
 func TestReceiptsOfEachWay(t *testing.T) {

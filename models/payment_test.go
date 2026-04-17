@@ -109,3 +109,26 @@ func TestGross(t *testing.T) {
 		})
 	}
 }
+
+// A payment's account credit is what went to no invoice of it, less what of
+// that is marked to give back.
+func TestPaymentCredit(t *testing.T) {
+	tests := []struct {
+		name                string
+		unapplied, giveBack int64
+		want                int64
+	}{
+		{"none left over", 0, 0, 0},
+		{"kept as credit", 7500, 0, 7500},
+		{"marked to give back", 7500, 7500, 0},
+		{"part of it marked", 7500, 2500, 5000},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := Payment{Unapplied: tt.unapplied, GiveBack: tt.giveBack}
+			if got := p.Credit(); got != tt.want {
+				t.Errorf("Credit() = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}

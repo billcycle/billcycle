@@ -420,6 +420,47 @@ func TestTheReceiptOfAccountCredit(t *testing.T) {
 	}
 }
 
+// A receipt for a payment whose left over staff marked to give back says
+// that, among its facts and in a sentence of its own, in place of account
+// credit; one for a payment that went to no invoice at all says all of it is.
+func TestTheReceiptOfMoneyToGiveBack(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	params := maps.Clone(samples[TemplateReceipt])
+	params["amount"], params["give_back"] = "$1,113.69", "$75.00"
+	got, err := r.Render("en", TemplateReceipt, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	said := "of it is more than was owed, and is to be given back to you."
+	if want := "Left to pay: $0.00\nTo be given back: $75.00\n\n$75.00 " + said + "\n\nView receipt:"; !strings.Contains(got.Text, want) {
+		t.Fatalf("%q is not in %q", want, got.Text)
+	}
+	for _, want := range []string{">Left to pay</td>", ">To be given back</td>", ">$75.00 " + said + "</p>"} {
+		if !strings.Contains(got.HTML, want) {
+			t.Fatalf("%q is not in the HTML %q", want, got.HTML)
+		}
+	}
+	if strings.Contains(got.Text, "credit") || strings.Contains(got.HTML, "credit") {
+		t.Errorf("the receipt of money to give back speaks of credit: %q", got.Text)
+	}
+
+	all := maps.Clone(samples[TemplateReceipt])
+	delete(all, "invoice")
+	delete(all, "left")
+	all["numbers"], all["amount"], all["give_back"] = []any{}, "$500.00", "$500.00"
+	got, err = r.Render("en", TemplateReceipt, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "Method: Check 10482\nTo be given back: $500.00\n\nIt is to be given back to you.\n\nView receipt:"; !strings.Contains(got.Text, want) {
+		t.Fatalf("%q is not in %q", want, got.Text)
+	}
+	if !strings.Contains(got.HTML, ">To be given back</td>") || !strings.Contains(got.HTML, ">It is to be given back to you.</p>") ||
+		strings.Contains(got.HTML, "Left to pay") {
+		t.Errorf("the receipt of a payment for no invoice says %q", got.HTML)
+	}
+}
+
 // A bank payment's start says it is on its way: the invoices it is for, what
 // it came to and the facts of it, and the day it should clear by, in the
 // drawing's words; a payment shared between invoices names each. It opens

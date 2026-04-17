@@ -95,14 +95,31 @@ export interface ListedRefund {
   refunded_by: string;
 }
 
+// ToGiveBack is money marked to give back as Payments' Refunds tab lists it until a refund takes it (giveBackResponse):
+// the number of the payment it is part of, whose it is, the day that payment came in and how, who recorded it, by
+// name, and how much is to give back, in minor units of its currency.
+export interface ToGiveBack {
+  payment: string;
+  customer: CustomerRef;
+  received_on: string;
+  method: Method;
+  reference: string;
+  recorded_by: string;
+  currency: string;
+  amount: number;
+}
+
 // RefundPage is a page of refunds, the latest given back first (refundsResponse), with what this year's came to in
-// each currency, the business's first, which is there even at nothing.
+// each currency, the business's first, which is there even at nothing; and every payment with money marked to give
+// back, the one waiting longest first, with what that comes to in each currency, the business's first.
 export interface RefundPage {
   items: ListedRefund[];
   total: number;
   limit: number;
   offset: number;
   this_year: Sum[];
+  to_give_back: ToGiveBack[];
+  give_back: Sum[];
 }
 
 // The periods the list covers, by the day each payment came in, in the order the When filter offers them; this-year is
@@ -213,8 +230,12 @@ export interface Payment extends Listed {
   fee_fixed: number;
   created_at: string;
   paid: Paid[];
-  // What of it went to no invoice, kept as the customer's account credit once it is in hand.
+  // What of it went to no invoice, kept as the customer's account credit once it is in hand; what of it is marked to give
+  // back, which no refund has taken yet; and what staff said becomes of what went to no invoice as they recorded it,
+  // "" for a payment made online, whose left over is always kept as credit.
   credit: number;
+  give_back: number;
+  left_over: LeftOver;
   refunds: Refund[];
   refundable: number;
   refundable_fee: number;
@@ -266,10 +287,14 @@ export interface Apply {
   amount: number;
 }
 
+// LeftOver is what becomes of what of a payment goes to no invoice: "credit" keeps it as the customer's account credit,
+// and "give_back" marks it to give back; "" says nothing, for a payment the invoices take all of.
+export type LeftOver = "" | "credit" | "give_back";
+
 // Recording is a payment as it is recorded (paymentRequest): the slug of the customer it came from, how much in minor
 // units of their currency, the day it came in ("" is today), how it came, what staff write with it, and what it pays;
-// what is done with what of it goes to no invoice, "credit" keeping it as the customer's account credit, which must be
-// said when anything does; and whether its receipt is emailed to every address the customer's invoices go to.
+// what is done with what of it goes to no invoice, which must be said when anything does; and whether its receipt is
+// emailed to every address the customer's invoices go to.
 export interface Recording {
   customer: string;
   amount: number;
@@ -277,7 +302,7 @@ export interface Recording {
   method: Method;
   reference: string;
   invoices: Apply[];
-  left_over: "" | "credit";
+  left_over: LeftOver;
   email_receipt: boolean;
 }
 
@@ -347,6 +372,12 @@ export interface Refunding {
 // shows it.
 export function refundPayment(number: string, refunding: Refunding): Promise<Payment> {
   return call<Payment>("POST", `${paymentPath(number)}/refunds`, refunding);
+}
+
+// keepAsCredit keeps what of the payment numbered number is marked to give back as its customer's account credit after
+// all, and answers the payment as its page then shows it.
+export function keepAsCredit(number: string): Promise<Payment> {
+  return call<Payment>("POST", `${paymentPath(number)}/credit`);
 }
 
 // KeptMethod is a card or bank account a customer saved, as staff see it (savedResponse): what the portal shows of it,

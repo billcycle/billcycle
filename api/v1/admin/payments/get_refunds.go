@@ -20,7 +20,8 @@ import (
 )
 
 // getRefunds lists every refund, the latest given back first, a page at a
-// time, with what this year's came to, as Payments' Refunds tab shows them.
+// time, with what this year's came to, as Payments' Refunds tab shows them,
+// and the money marked to give back that no refund has taken yet.
 func (h *Handler) getRefunds(c *gin.Context) {
 	limit, offset := response.PageParams(c)
 	page, err := h.payments.Refunds(c.Request.Context(), limit, offset)
@@ -38,8 +39,17 @@ func (h *Handler) getRefunds(c *gin.Context) {
 			RefundedOn: r.Refund.RefundedOn, RefundedBy: r.Refund.RefundedBy,
 		})
 	}
+	back := make([]giveBackResponse, 0, len(page.ToGiveBack))
+	for i := range page.ToGiveBack {
+		p, c := &page.ToGiveBack[i].Payment, &page.ToGiveBack[i].Customer
+		back = append(back, giveBackResponse{
+			Payment: p.Number, Customer: customerResponse{Slug: c.Slug, Name: c.Name}, ReceivedOn: p.ReceivedOn,
+			Method: p.Method, Reference: p.Reference, RecordedBy: p.RecordedBy, Currency: p.Currency,
+			Amount: p.GiveBack,
+		})
+	}
 	response.OK(c, refundsResponse{
 		Page:     response.Page[listedRefundResponse]{Items: items, Total: page.Total, Limit: limit, Offset: offset},
-		ThisYear: sums(page.ThisYear),
+		ThisYear: sums(page.ThisYear), ToGiveBack: back, GiveBack: sums(page.GiveBack),
 	})
 }

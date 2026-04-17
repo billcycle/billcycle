@@ -126,6 +126,8 @@ var actions = map[string]string{
 	// off, are kept with the payments they make.
 	payments.ActionMethodSaved:   AreaPayments,
 	payments.ActionMethodRemoved: AreaPayments,
+	// Money marked to give back kept as account credit after all.
+	payments.ActionKeptAsCredit: AreaPayments,
 
 	invoices.ActionDraftMade:    AreaInvoices,
 	invoices.ActionDraftChanged: AreaInvoices,

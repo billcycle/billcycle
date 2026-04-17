@@ -54,7 +54,8 @@ type paymentRequest struct {
 	// much goes to it.
 	Invoices []applyRequest `json:"invoices"`
 	// LeftOver is what is done with what of the amount goes to no invoice:
-	// "credit" keeps it as the customer's account credit.
+	// "credit" keeps it as the customer's account credit, and "give_back"
+	// marks it to give back.
 	LeftOver string `json:"left_over"`
 	// EmailReceipt emails its receipt to every address the customer's
 	// invoices go to, as it is recorded.
@@ -187,8 +188,9 @@ func newListedResponse(p *models.Payment, c *models.Customer, failure string) li
 // currency, the customer's or the business's first. A bank payment's money
 // counts on the day it cleared.
 //
-// Refunds is how many refunds there have been of the payments, ever, which
-// the Refunds tab counts beside All.
+// Refunds is how many refunds there have been of the payments, ever, and how
+// many of the payments have money marked to give back, which the Refunds tab
+// counts beside All.
 type paymentsResponse struct {
 	response.Page[listedResponse]
 	ThisYear       int64         `json:"this_year"`
@@ -201,10 +203,29 @@ type paymentsResponse struct {
 }
 
 // refundsResponse is a page of refunds, with what this year's came to in
+// each currency, the business's first; and every payment with money marked to
+// give back, the one waiting longest first, with what that money comes to in
 // each currency, the business's first.
 type refundsResponse struct {
 	response.Page[listedRefundResponse]
-	ThisYear []sumResponse `json:"this_year"`
+	ThisYear   []sumResponse      `json:"this_year"`
+	ToGiveBack []giveBackResponse `json:"to_give_back"`
+	GiveBack   []sumResponse      `json:"give_back"`
+}
+
+// giveBackResponse is money marked to give back as the Refunds tab lists it
+// until a refund takes it: the number of the payment it is part of, whose it
+// is, the day that payment came in and how, who recorded it, by name, and how
+// much is to give back, in minor units of its currency.
+type giveBackResponse struct {
+	Payment    string           `json:"payment"`
+	Customer   customerResponse `json:"customer"`
+	ReceivedOn string           `json:"received_on"`
+	Method     string           `json:"method"`
+	Reference  string           `json:"reference"`
+	RecordedBy string           `json:"recorded_by"`
+	Currency   string           `json:"currency"`
+	Amount     int64            `json:"amount"`
 }
 
 // listedRefundResponse is a refund as the Refunds tab lists it: the number of
@@ -274,8 +295,14 @@ type paymentResponse struct {
 	CreatedAt       time.Time      `json:"created_at"`
 	Paid            []paidResponse `json:"paid"`
 	// Credit is what of the payment went to no invoice, and is kept as the
-	// customer's account credit, once the payment is in hand.
+	// customer's account credit, once the payment is in hand; GiveBack is
+	// what of it is marked to give back, which no refund has taken yet; and
+	// LeftOver is what staff said becomes of what went to no invoice as they
+	// recorded it, "give_back" or "credit", or "" for a payment made online,
+	// whose left over is always kept as credit.
 	Credit        int64                   `json:"credit"`
+	GiveBack      int64                   `json:"give_back"`
+	LeftOver      string                  `json:"left_over"`
 	Refunds       []refundResponse        `json:"refunds"`
 	Refundable    int64                   `json:"refundable"`
 	RefundableFee int64                   `json:"refundable_fee"`
@@ -373,7 +400,8 @@ func newPaymentResponse(f *paysvc.Found) paymentResponse {
 		ReceiptEmails: make([]receiptEmailResponse, 0, len(f.Emails)),
 		Events:        make([]providerEventResponse, 0, len(f.Events)),
 		DashboardURL:  f.DashboardURL, ClearedOn: f.Payment.ClearedOn, Contact: f.Customer.Contact,
-		BankEmails: make([]bankEmailResponse, 0, len(f.Told)), Credit: f.Payment.Unapplied,
+		BankEmails: make([]bankEmailResponse, 0, len(f.Told)), Credit: f.Payment.Credit(),
+		GiveBack: f.Payment.GiveBack, LeftOver: f.Payment.LeftOver,
 	}
 	for _, e := range f.Events {
 		out.Events = append(out.Events, providerEventResponse{
@@ -471,7 +499,7 @@ type creditFromResponse struct {
 func newCreditResponse(c *paysvc.Credit) creditResponse {
 	out := creditResponse{Amount: c.Amount, Currency: c.Currency, From: make([]creditFromResponse, 0, len(c.On))}
 	for _, p := range c.On {
-		out.From = append(out.From, creditFromResponse{Number: p.Number, ReceivedOn: p.ReceivedOn, Amount: p.Unapplied})
+		out.From = append(out.From, creditFromResponse{Number: p.Number, ReceivedOn: p.ReceivedOn, Amount: p.Credit()})
 	}
 	return out
 }

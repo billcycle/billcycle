@@ -186,8 +186,14 @@ func (s *Service) mailReceipt(ctx context.Context, tx *gorm.DB, p models.Payment
 		if len(invs) > 0 {
 			params["invoice"], params["left"] = invoice, utils.Money(left, p.Currency)
 		}
+		// What the invoices did not take is kept as credit, or is to be
+		// given back, as staff said when they recorded the payment.
 		if credit := p.Amount - sumOf(shares); credit > 0 {
-			params["credit"] = utils.Money(credit, p.Currency)
+			kept := "credit"
+			if p.LeftOver == LeftGiveBack {
+				kept = "give_back"
+			}
+			params[kept] = utils.Money(credit, p.Currency)
 		}
 		if p.Method == models.MethodBankAccount && p.ClearedOn != "" {
 			params["cleared"] = utils.MonthDay(p.ClearedOn)

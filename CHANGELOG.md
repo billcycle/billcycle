@@ -159,6 +159,7 @@ release notes from pull request labels, not here.
 * [BUGFIX] Staff could change a customer's currency after their first invoice. Their form now shows it fixed, as the portal does, and it also stays once they have paid.
 * [FEATURE] The portal's Payments page shows a customer's account credit above their payments, with the payments it was left over from, and offers it on the invoice they owe that is due first: one button uses as much as pays it, and the rest stays for a later invoice.
 * [ENHANCEMENT] An invoice in the portal says what account credit paid of it, on the day it was applied, rather than naming the payment the credit was left over from and offering that payment's receipt; the paid invoices list says Account credit for one credit alone paid.
+* [FEATURE] Record a payment can mark what a payment brings beyond what its invoices owe to give back, rather than keep it as account credit. Payments' Refunds tab lists it until a refund takes it, and the payment's page says how much waits, with Refund, which opens the refund window at that amount, and Keep as account credit, for a mark made by mistake. The receipt says it is to be given back.
 
 ## 0.1.0 / 2026-12-07
 

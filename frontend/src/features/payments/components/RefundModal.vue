@@ -16,8 +16,11 @@ import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
 // why, from the drawing's four reasons (the customer asked, unless another is chosen), with a note, which Other needs;
 // and what happens next. A payment made online goes back to its card, which the window names; one recorded by hand is
 // given back outside BillCycle, which the window says, so that nobody waits for money it never sends. The invoice it is
-// asked for from (invoice), on that invoice's page, is the one it comes off first, and is due again; a payment that paid
-// several says what comes off which. The button says how much goes back, in red, and waits for an amount it can read.
+// asked for from (invoice), on that invoice's page, is the one it comes off first, and is due again; on the payment's
+// own page what no invoice took of it goes back first, and an invoice is due again only once the refund reaches past
+// that; a payment that paid several says what comes off which. Opened at an amount (start), as for the money marked to
+// give back, the window starts with part of it, that much. The button says how much goes back, in red, and waits for an
+// amount it can read.
 // What the server refuses is said under the field it names until that field is changed. Once given back, the window
 // closes, and only then says so (refunded), with the payment as its page then shows it.
 const open = defineModel<boolean>("open", { required: true });
@@ -37,6 +40,10 @@ const props = defineProps<{
   // How many invoices it paid, and the number of the one it is asked for from, "" on the payment's own page.
   invoices: number;
   invoice?: string;
+  // What of it no invoice took, which goes back first from the payment's own page, and the amount the window starts
+  // at, nothing for all of what can go back; both in minor units of currency.
+  unapplied?: number;
+  start?: number;
 }>();
 const emit = defineEmits<{ refunded: [payment: Payment] }>();
 const { t, te, locale } = useI18n();
@@ -73,8 +80,20 @@ const keeps = computed(() => {
   const key = `payments.refund.keeps.${props.provider}`;
   return te(key) ? t(key) : "";
 });
-// Whether any of it comes off an invoice, which is then due again: not when the card fee is all that is left.
-const dueAgain = computed(() => props.refundable > props.refundableFee);
+// Whether any of it comes off an invoice, which is then due again: not when the card fee is all that is left, nor, on
+// the payment's own page, while it comes to no more than what no invoice took, less the share of the card fee it gives
+// back, worked out as the server does.
+const dueAgain = computed(() => {
+  if (props.refundable <= props.refundableFee) {
+    return false;
+  }
+  if (props.invoice) {
+    return true;
+  }
+  const back = typed.value ?? most.value;
+  const fee = withFee.value ? Math.round((back * props.refundableFee) / most.value) : 0;
+  return back - fee > (props.unapplied ?? 0);
+});
 
 const held = (field: string): string =>
   field === "amount" || field === "fee"
@@ -94,14 +113,16 @@ const shownAt = (field: string): boolean => FIELDS.has(field) || (field === "fee
 const fieldError = (field: string): string => (standing.value?.field === field ? standing.value.message : "");
 const formError = computed(() => (standing.value && !shownAt(standing.value.field) ? standing.value.message : ""));
 
-// Each time it opens, the window starts afresh: all of what can go back, the card fee too, because the customer asked,
-// with no note.
+// Each time it opens, the window starts afresh: all of what can go back, or part of it, the amount it is opened at, the
+// card fee too, because the customer asked, with no note.
 watch(open, (now) => {
   if (now) {
+    const start = props.start ?? 0;
+    const part = start > 0 && start < props.refundable;
     Object.assign(form, {
-      all: true,
+      all: !part,
       fee: true,
-      amount: moneyTyped(props.refundable, props.currency, locale.value),
+      amount: moneyTyped(part ? start : props.refundable, props.currency, locale.value),
       reason: "customer_asked",
       note: "",
     });
