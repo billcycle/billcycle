@@ -748,6 +748,28 @@ export const en = {
     // Under what was paid in all, the card fee in it: "with $28.50 card fee".
     withFee: "with {fee} card fee",
     none: "No payments yet. Each one you make shows here, with its receipt.",
+    // The Credit card above the payments: the account credit the customer has, where it came from, and what using it
+    // on the invoice it can go on would do, which the button does.
+    credit: "Credit",
+    creditLabel: "Account credit",
+    // Under the figure, the payment it was left over from, by its receipt and the day it came in, or each payment's
+    // receipt when there are several: "Left over from your payment RCT-2026-0412, December 2, 2026."
+    creditFromOne: "Left over from your payment {receipt}, {day}.",
+    creditFromSeveral: "Left over from your payments {receipts}.",
+    // What using it would do: pay the invoice in full with some left for a later one, as the drawing words it, pay it
+    // in full exactly, or pay part of it: "Use it on INV-2026-0432, due December 16, 2026: it pays $100.00 of the
+    // $120.00 owed. Or keep it for later."
+    creditPaysWithRest:
+      "Use it on {number}, due {day}: {pays} of it pays that in full, and {rest} stays for a later invoice. Or keep it all for later.",
+    creditPaysAll: "Use it on {number}, due {day}: it pays that in full. Or keep it for later.",
+    creditPaysPart: "Use it on {number}, due {day}: it pays {pays} of the {owed} owed. Or keep it for later.",
+    // With no invoice that can take any now.
+    creditNext: "It comes off your next invoice on its own.",
+    useOn: "Use it on {number}",
+    // Once used: "INV-2026-0432 is paid in full from your account credit.", or "$100.00 of your account credit went to
+    // INV-2026-0432."
+    creditUsedAll: "{number} is paid in full from your account credit.",
+    creditUsedPart: "{amount} of your account credit went to {number}.",
   },
   // The page after paying online, at /paid/{number}: what was paid, how, and where the receipt went.
   paymentDone: {

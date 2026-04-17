@@ -197,6 +197,7 @@ const paying: Paying = {
     { ...paidBy("PAY-2026-0357", "2026-11-01", "card", "", 2850), card: "visa", last4: "4242" },
     paidBy("PAY-2026-0316", "2026-10-01", "cash", ""),
   ],
+  credit: null,
 };
 
 describe("the overview's Recent payments", () => {

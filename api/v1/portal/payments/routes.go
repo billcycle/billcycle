@@ -16,12 +16,13 @@ package payments
 import "github.com/gin-gonic/gin"
 
 // RegisterRoutes adds a customer's payments, which need them signed in, and
-// paying online, which needs them acting for themselves: staff viewing the
-// portal as the customer pay nothing.
+// paying online and using their account credit, which need them acting for
+// themselves: staff viewing the portal as the customer pay nothing.
 func RegisterRoutes(customer, acting *gin.RouterGroup, h *Handler) {
 	customer.GET("/payments", h.getPayments)
 	customer.GET("/payments/:number", h.getPayment)
 	customer.GET("/payments/:number/receipt", h.getPaymentReceipt)
 	acting.POST("/payments", h.postPayments)
+	acting.POST("/payments/credit", h.postCredit)
 	acting.POST("/payments/:reference/returns", h.postPaymentReturns)
 }

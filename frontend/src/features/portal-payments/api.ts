@@ -29,16 +29,59 @@ export interface TheirPayment {
   invoices: string[];
 }
 
+// CreditFrom is a payment some of the customer's account credit was left over from (creditFromResponse): its receipt's
+// number, as the list of payments names it, and the day it came in, as YYYY-MM-DD.
+export interface CreditFrom {
+  receipt: string;
+  received_on: string;
+}
+
+// CreditUseOn is the invoice the customer's account credit can be used on, the one owed that is due first
+// (useOnResponse): its number, the day it is due, as YYYY-MM-DD, and what can be paid of it now, in minor units, which
+// leaves out what a bank payment still clearing brings it. Using the credit there takes all of that, or all of the
+// credit when it is less.
+export interface CreditUseOn {
+  number: string;
+  due_on: string;
+  payable: number;
+}
+
+// TheirCredit is the customer's account credit (creditResponse): how much, in minor units of its currency; the payments
+// it was left over from, the oldest first; and the invoice it can be used on, null when none can take any now.
+export interface TheirCredit {
+  amount: number;
+  currency: string;
+  from: CreditFrom[];
+  use_on: CreditUseOn | null;
+}
+
 // Paying is the Payments page (paymentsResponse): what the customer paid this year, fees in, in each currency, their
-// own first, and in how many payments; then every payment whose money came in, the latest first.
+// own first, and in how many payments; then every payment whose money came in, the latest first; and their account
+// credit, null when they have none.
 export interface Paying {
   paid_this_year: PaidSum[];
   this_year: number;
   payments: TheirPayment[];
+  credit: TheirCredit | null;
 }
 
 export function getPayments(signal?: AbortSignal): Promise<Paying> {
   return call<Paying>("GET", "/portal/payments", undefined, signal);
+}
+
+// CreditUsed is what using account credit on an invoice came to (usedResponse): the invoice's number, how much of the
+// credit went to it, and what is still owed of it, 0 once it is paid in full, in minor units of its currency.
+export interface CreditUsed {
+  number: string;
+  used: number;
+  balance: number;
+  currency: string;
+}
+
+// spendCredit uses the customer's account credit on their invoice numbered invoice: as much of it as pays what can be
+// paid of the invoice now. How much is the server's to work out.
+export function spendCredit(invoice: string): Promise<CreditUsed> {
+  return call<CreditUsed>("POST", "/portal/payments/credit", { invoice });
 }
 
 const receiptPath = (number: string): string => `/portal/payments/${encodeURIComponent(number)}/receipt`;

@@ -37,7 +37,8 @@ type Theirs struct {
 
 // Paying is what the portal's Payments page shows a customer of their own:
 // what they paid this year, in each currency, their own first, and in how
-// many payments, and every payment whose money came in, the latest first.
+// many payments; every payment whose money came in, the latest first; and
+// their account credit, with the invoice it can be used on.
 //
 // What they paid is what they paid in all, a processing fee included, as the
 // customer sees it go: admin's figures leave the fee out, as the business's
@@ -46,6 +47,15 @@ type Paying struct {
 	PaidThisYear []Sum
 	ThisYear     int64
 	Payments     []Theirs
+	// Credit is the customer's account credit, with the payments it is held
+	// on, the oldest first.
+	Credit *Credit
+	// UseOn is the invoice the credit can be used on, as the page offers it:
+	// of theirs owed in the credit's currency, the one due first, as the
+	// portal lists them, that can still be paid something now, which one a
+	// bank payment clearing pays all of cannot. It is nil with no credit, or
+	// with no invoice that can take any.
+	UseOn *models.Invoice
 }
 
 // Portal is customer c's payments, as the portal's Payments page shows them
@@ -82,7 +92,32 @@ func (s *Service) Portal(ctx context.Context, c models.Customer) (*Paying, error
 		first = s.settings.Current().General.Currency
 	}
 	out.PaidThisYear = inOrder(sums, first)
+	if out.Credit, err = s.CreditOf(ctx, c); err != nil {
+		return nil, err
+	}
+	if out.Credit.Amount > 0 {
+		if out.UseOn, err = s.useOn(ctx, c, out.Credit.Currency); err != nil {
+			return nil, err
+		}
+	}
 	return out, nil
+}
+
+// useOn is customer c's invoice their account credit, in currency, can be
+// used on, as Paying says (UseOn), or nil when there is none.
+func (s *Service) useOn(ctx context.Context, c models.Customer, currency string) (*models.Invoice, error) {
+	var owed []models.Invoice
+	if err := s.db.WithContext(ctx).
+		Where("customer_id = ? AND status = ? AND currency = ?", c.ID, models.InvoiceDue, currency).
+		Order("due_on").Order("id").Find(&owed).Error; err != nil {
+		return nil, fmt.Errorf("find an invoice to use the credit on: %w", err)
+	}
+	for i := range owed {
+		if owed[i].Payable() > 0 {
+			return &owed[i], nil
+		}
+	}
+	return nil, nil
 }
 
 // PortalReceipt is the receipt of the payment numbered number, drawn as its

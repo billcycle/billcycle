@@ -38,15 +38,17 @@ import (
 // (models.Invoice.AmountCredit).
 
 // ActionCreditApplied is the trail's word for account credit applied to an
-// invoice: by staff, from the invoice's page, or on its own, as the invoice
-// was sent.
+// invoice: by staff, from the invoice's page; by the customer, from the
+// portal; or on its own, as the invoice was sent.
 const ActionCreditApplied = "payments.credit_applied"
 
 // How account credit came to be applied, as the trail's entry says it: by
-// staff (CreditByStaff), or as the invoice was sent (CreditAtSend).
+// staff (CreditByStaff), by the customer's contact in the portal
+// (CreditByCustomer), or as the invoice was sent (CreditAtSend).
 const (
-	CreditByStaff = "staff"
-	CreditAtSend  = "sent"
+	CreditByStaff    = "staff"
+	CreditByCustomer = "customer"
+	CreditAtSend     = "sent"
 )
 
 // Credit is a customer's account credit: how much they have, in the currency
@@ -185,14 +187,72 @@ func (s *Service) ApplyCredit(ctx context.Context, by audit.Actor, number string
 	return &out, nil
 }
 
+// UseCredit applies customer c's account credit to their invoice numbered
+// number, as by, their contact, uses it from the portal: as much of it as
+// pays what can be paid of the invoice now, which leaves out what a bank
+// payment still clearing brings it, the rest staying for a later invoice.
+// The customer chooses no amount, as the portal offers none: what the
+// button says is what it does. Only an invoice of theirs takes it, and only
+// while it is owed; any other number is not found, whoever's it is, as the
+// portal's invoice pages say, so that a customer learns nothing of anybody
+// else's invoices. It is the invoice as it stands after, and how much of the
+// credit went to it.
+func (s *Service) UseCredit(ctx context.Context, by audit.Actor, c models.Customer, number string,
+) (*models.Invoice, int64, error) {
+	number = strings.TrimSpace(number)
+	if number == "" {
+		return nil, 0, invalid("invoice", "Choose the invoice to use your credit on.")
+	}
+	var out models.Invoice
+	var used int64
+	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
+		var inv models.Invoice
+		err := db.LockForUpdate(tx.WithContext(ctx)).
+			Where("number = ? AND customer_id = ? AND status <> ?", number, c.ID, models.InvoiceVoid).Take(&inv).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return apierr.NotFound("There is no invoice %s.", number)
+		}
+		if err != nil {
+			return fmt.Errorf("find the invoice: %w", err)
+		}
+		if inv.Status != models.InvoiceDue {
+			return apierr.Conflict("%s is paid, so your credit stays for a later invoice.", number)
+		}
+		credit, err := creditOf(ctx, tx, c, true)
+		if err != nil {
+			return err
+		}
+		used = min(credit.Amount, inv.Payable())
+		switch {
+		case credit.Amount == 0 || inv.Currency != credit.Currency:
+			return apierr.Conflict("You have no account credit to use on %s.", number)
+		case used == 0:
+			return apierr.Conflict("A bank payment towards %s is clearing, so nothing more can be paid of it now.",
+				number)
+		}
+		if err := s.useCredit(ctx, tx, by, inv, c, credit, used, CreditByCustomer); err != nil {
+			return err
+		}
+		if err := tx.WithContext(ctx).Take(&out, inv.ID).Error; err != nil {
+			return fmt.Errorf("read back the invoice: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	s.log.Info("account credit used", "invoice", number, "amount", used, "customer", c.Name)
+	return &out, used, nil
+}
+
 // useCredit spends amount of customer c's credit on inv, through tx, as by
-// applies it, how saying whether staff applied it or it came off as inv was
-// sent: from the payments it is held on, the oldest first, each giving inv a
-// share of itself, marked as credit, dated today and now and named for
-// whoever applied it, and holding that much less; inv paid that much more,
-// paid in full when that leaves it owing nothing, and what credit paid of it
-// raised as much; and the trail's entry, about inv, which says what credit
-// was left after.
+// applies it, how saying whether staff or the customer applied it, or it
+// came off as inv was sent: from the payments it is held on, the oldest
+// first, each giving inv a share of itself, marked as credit, dated today and
+// now and named for whoever applied it, and holding that much less; inv paid
+// that much more, paid in full when that leaves it owing nothing, and what
+// credit paid of it raised as much; and the trail's entry, about inv, which
+// says what credit was left after.
 func (s *Service) useCredit(ctx context.Context, tx *gorm.DB, by audit.Actor, inv models.Invoice, c models.Customer,
 	credit *Credit, amount int64, how string,
 ) error {
