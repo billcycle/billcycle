@@ -418,6 +418,59 @@ describe("a payment that came to more than its invoices took", () => {
     expect(trail()).toEqual(["Sam Ortiz recorded Check 3134, kept as account credit | Today, 9:12 AM"]);
   });
 
+  it("says what was marked to give back among the money, under what it paid while it waits, and in its trail", async () => {
+    useBusinessStore().facts = { name: "Fjord Works", email: "", phone: "", version: "" };
+    const entry = recordedEntry();
+    entry.details = { ...entry.details, amount: 123125, give_back: 7500 };
+    await open(undefined, {
+      [`GET ${PAYMENT}`]: payment({
+        amount: 123125,
+        give_back: 7500,
+        left_over: "give_back",
+        refundable: 123125,
+        trail: [entry],
+      }),
+    });
+    expect(trail()).toEqual([
+      "Sam Ortiz recorded Check 3134 for INV-2026-0401 and INV-2026-0402, and marked $75.00 to give back | Today, 9:12 AM",
+    ]);
+    expect(lines()).toEqual([
+      "Toward invoices$1,156.25",
+      "To give back$75.00",
+      "FeesNone",
+      "Fjord Works keeps$1,231.25",
+    ]);
+    expect(rowsOf("What it paid")).toEqual([
+      ["INV-2026-0401", "Contract review, October", "$620.00"],
+      ["INV-2026-0402", "Contract review, November", "$536.25"],
+      ["To give backListed under Refunds until it is returned", "Listed under Refunds until it is returned", "$75.00"],
+    ]);
+  });
+
+  it("is all to give back when it went to no invoice, and says so once it has gone back", async () => {
+    const entry = recordedEntry({}, []);
+    entry.details = { ...entry.details, amount: 50000, give_back: 50000 };
+    await open(undefined, {
+      [`GET ${PAYMENT}`]: payment({
+        status: "refunded",
+        amount: 50000,
+        left_over: "give_back",
+        paid: [],
+        refunds: [{ ...gaveBack(50000, 7), invoices: [] }],
+        trail: [entry],
+      }),
+    });
+    expect(lines()).toEqual([
+      "Toward invoices$0.00",
+      "To give back$500.00",
+      "FeesNone",
+      "Refunded, Dec 7-$500.00",
+      "Kept$0.00",
+    ]);
+    expect(rowsOf("What it paid")).toEqual([]);
+    expect(trail()).toEqual(["Sam Ortiz recorded Check 3134, marked to give back | Today, 9:12 AM"]);
+  });
+
   it("lists what its credit paid later under what it paid, when and by whom, the money as it came in", async () => {
     await open(undefined, {
       [`GET ${PAYMENT}`]: payment({

@@ -193,7 +193,7 @@ func TestRecordingRefuses(t *testing.T) {
 		{"a reference too long", func(in *payments.Input) { in.Reference = strings.Repeat("r", 201) }, "reference",
 			"That is too long: 200 characters at most."},
 		{"no invoices", func(in *payments.Input) { in.Invoices = nil }, "invoices",
-			"Choose the invoices it pays, or keep it as account credit."},
+			"Choose the invoices it pays, keep it as account credit, or mark it to give back."},
 		{"an invoice twice", func(in *payments.Input) {
 			in.Invoices = []payments.Apply{{Number: "INV-2026-0358", Amount: 100}, {Number: "INV-2026-0358", Amount: 100}}
 		}, "invoices", "INV-2026-0358 is listed twice."},
@@ -218,15 +218,15 @@ func TestRecordingRefuses(t *testing.T) {
 		{"more applied than received", func(in *payments.Input) { in.Invoices = both(147500, 100) }, "invoices",
 			"That applies $1,476.00, more than the $1,475.00 received."},
 		{"less applied than received", func(in *payments.Input) { in.Amount = 300000 }, "left_over",
-			"$1,525.00 of the $3,000.00 received goes to no invoice: keep it as account credit, or apply it to " +
-				"Copperline Logistics's invoices."},
+			"$1,525.00 of the $3,000.00 received goes to no invoice: keep it as account credit, mark it to give " +
+				"back, or apply it to Copperline Logistics's invoices."},
 		{"something else done with what is left", func(in *payments.Input) { in.Amount, in.LeftOver = 300000, "refund" },
-			"left_over", "Keep what is left over as account credit."},
+			"left_over", "Keep what is left over as account credit, or mark it to give back."},
 		{"credit in a currency they are not billed in", func(in *payments.Input) {
 			in.Amount, in.LeftOver = 21000, payments.LeftCredit
 			in.Invoices = []payments.Apply{{Number: *mixed.Number, Amount: 20000}}
 		}, "left_over", "Copperline Logistics is billed in USD now, so what is left of a payment in EUR cannot be " +
-			"kept as their account credit. Apply all of it to the invoices."},
+			"kept as their account credit. Apply all of it to the invoices, or mark what is left to give back."},
 		{"two currencies", func(in *payments.Input) {
 			in.Amount, in.Invoices = 21000, []payments.Apply{{Number: *open.Number, Amount: 1000}, {Number: *mixed.Number, Amount: 20000}}
 		}, "invoices", "INV-2026-0358 is in USD and INV-2026-0420 in EUR: a payment is in one currency."},
@@ -307,5 +307,68 @@ func TestKeepingWhatIsLeftOverAsCredit(t *testing.T) {
 	}
 	if len(went) != 1 || !reflect.DeepEqual(went[0].Params, want) {
 		t.Errorf("the receipt says %+v,\nwant %v", went, want)
+	}
+}
+
+// What a payment brings beyond what its invoices are given is marked to give
+// back when staff say so: the payment keeps it apart from account credit,
+// which it is not, and the trail and the receipt say it. A payment for no
+// invoice at all can be all to give back, and one for invoices in a currency
+// the customer is no longer billed in can leave something to give back, as
+// it is not credit. A payment its invoices take all of marks nothing.
+func TestMarkingWhatIsLeftOverToGiveBack(t *testing.T) {
+	w := newWorld(t)
+	c := w.copperline(t)
+	w.invoice(t, c, "INV-2026-0358", 147500, "2026-11-14")
+	w.invoice(t, c, "INV-2026-0402", 145000, "2026-12-15")
+
+	f := w.record(t, emailed(payments.Input{
+		Customer: c.Slug, Amount: 300000, ReceivedOn: "2026-12-06", Method: models.MethodCheck, Reference: "Check 10482",
+		Invoices: []payments.Apply{{Number: "INV-2026-0358", Amount: 147500}, {Number: "INV-2026-0402", Amount: 145000}},
+		LeftOver: payments.LeftGiveBack,
+	}))
+	if p := f.Payment; p.Unapplied != 7500 || p.GiveBack != 7500 || p.LeftOver != models.LeftGiveBack || p.Credit() != 0 {
+		t.Fatalf("payment = %+v", p)
+	}
+	var details map[string]any
+	if err := json.Unmarshal([]byte(f.Trail[0].Details), &details); err != nil || details["give_back"] != float64(7500) ||
+		details["credit"] != nil {
+		t.Errorf("the trail says %v, %v", details, err)
+	}
+	mails := w.outbox(t)
+	if len(mails) != 2 || mails[0].Params["give_back"] != "$75.00" || mails[0].Params["credit"] != nil {
+		t.Fatalf("emails %+v", mails)
+	}
+	if credit, err := w.svc.CreditOf(t.Context(), c); err != nil || credit.Amount != 0 || len(credit.On) != 0 {
+		t.Errorf("Copperline's credit is %+v, %v", credit, err)
+	}
+
+	all := w.record(t, payments.Input{
+		Customer: c.Slug, Amount: 50000, ReceivedOn: "2026-12-07", Method: models.MethodTransfer,
+		LeftOver: payments.LeftGiveBack,
+	})
+	if p := all.Payment; p.GiveBack != 50000 || p.Unapplied != 50000 || p.Currency != "USD" || len(all.Paid) != 0 {
+		t.Fatalf("the payment for no invoice = %+v, paid %+v", p, all.Paid)
+	}
+
+	mixed := w.invoice(t, c, "INV-2026-0420", 20000, "2026-12-30")
+	if err := w.db.Model(&mixed).Update("currency", "EUR").Error; err != nil {
+		t.Fatal(err)
+	}
+	euros := w.record(t, payments.Input{
+		Customer: c.Slug, Amount: 21000, ReceivedOn: "2026-12-07", Method: models.MethodTransfer,
+		Invoices: []payments.Apply{{Number: "INV-2026-0420", Amount: 20000}}, LeftOver: payments.LeftGiveBack,
+	})
+	if p := euros.Payment; p.Currency != "EUR" || p.GiveBack != 1000 || p.LeftOver != models.LeftGiveBack {
+		t.Fatalf("the payment in euros = %+v", p)
+	}
+
+	exact := w.invoice(t, c, "INV-2026-0430", 10000, "2026-12-30")
+	paid := w.record(t, payments.Input{
+		Customer: c.Slug, Amount: 10000, ReceivedOn: "2026-12-07", Method: models.MethodCash,
+		Invoices: []payments.Apply{{Number: *exact.Number, Amount: 10000}}, LeftOver: payments.LeftGiveBack,
+	})
+	if p := paid.Payment; p.GiveBack != 0 || p.Unapplied != 0 || p.LeftOver != "" {
+		t.Errorf("a payment its invoice took all of = %+v", p)
 	}
 }

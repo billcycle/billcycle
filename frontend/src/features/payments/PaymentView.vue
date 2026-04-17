@@ -35,8 +35,9 @@ import { startSentence } from "@/utils/words";
 // One payment, at /payments/{number}, as the drawing's: its number and where it stands, who it came from, the day and
 // how it came. On the left the money (how it came, the figure, what went to invoices, the fees and what the business
 // keeps), what it paid (each invoice and how much went to it, each a link to the invoice, and anything kept as the
-// customer's account credit, as the drawing's notes say, once a bank payment clears), and refunds; on the right its
-// details and its trail, the latest first. On a phone the cards stack, the money first.
+// customer's account credit, as the drawing's notes say, once a bank payment clears, or marked to give back, until a
+// refund takes it), and refunds; on the right its details and its trail, the latest first. On a phone the cards stack,
+// the money first.
 //
 // A payment recorded by hand has no fees, and is given back outside BillCycle, which the Refunds card says until any of
 // it has gone back. The head's Refund, for those who may give money back, opens the refund window while some of it can
@@ -122,12 +123,14 @@ const online = computed(() => !!p.value?.provider);
 const bank = computed(() => p.value?.method === "bank_account");
 const clearing = computed(() => p.value?.status === "pending");
 const returned = computed(() => p.value?.status === "failed");
-// What of it went to invoices as it came in, and what the invoices did not take, which was kept as account credit: the
-// money's lines, which add up to what the business keeps whatever has gone back since. What of that credit paid
-// invoices later is listed under What it paid, apart.
+// What of it went to invoices as it came in, and what the invoices did not take, which was kept as account credit, or
+// marked to give back when staff said so as they recorded it: the money's lines, which add up to what the business
+// keeps whatever has gone back since. What of that credit paid invoices later is listed under What it paid, apart, and
+// so is what is still to give back.
 const asItCame = computed(() => (p.value?.paid ?? []).filter((x) => !x.from_credit));
 const towardInvoices = computed(() => asItCame.value.reduce((sum, x) => sum + x.amount, 0));
 const keptAsCredit = computed(() => Math.max((p.value?.amount ?? 0) - towardInvoices.value, 0));
+const markedToGiveBack = computed(() => p.value?.left_over === "give_back");
 const how = computed(() => {
   if (!p.value) {
     return "";
@@ -328,13 +331,15 @@ function paidKeypath(e: TrailEntry): string {
   return started ? "payments.view.bankStartedNothing" : "payments.view.paidOnlineNothing";
 }
 // The words of one staff recorded: how it came and the invoices it went to, with what was kept as account credit beside
-// them, or that all of it was; an entry that wrote down neither says only how it came.
+// them, or marked to give back, or that all of it was; an entry that wrote down neither says only how it came.
 function recordedKeypath(e: TrailEntry): string {
-  const credit = Number(e.details.credit ?? 0) > 0;
+  const back = Number(e.details.give_back ?? 0) > 0;
+  const credit = back || Number(e.details.credit ?? 0) > 0;
+  const kept = back ? "GiveBack" : "Credit";
   if (!invoicesOf(e).length) {
-    return credit ? "payments.view.recordedAsCredit" : "payments.view.recordedNothing";
+    return credit ? `payments.view.recordedAs${kept}` : "payments.view.recordedNothing";
   }
-  return credit ? "payments.view.recordedCredit" : "payments.view.recorded";
+  return credit ? `payments.view.recorded${kept}` : "payments.view.recorded";
 }
 // listParts is numbers as a sentence lists them, "INV-2026-0401 and INV-2026-0402", each number marked so that it is
 // kept whole where the line breaks.
@@ -487,10 +492,9 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
                 >
               </div>
               <div v-if="keptAsCredit > 0 && !returned" class="bc-row-line">
-                <span class="text-body-secondary">{{ t("payments.view.credit") }}</span><span
-                  class="text-end bc-money"
-                  >{{ amount(keptAsCredit) }}</span
-                >
+                <span class="text-body-secondary">{{
+                  markedToGiveBack ? t("payments.view.giveBack") : t("payments.view.credit")
+                }}</span><span class="text-end bc-money">{{ amount(keptAsCredit) }}</span>
               </div>
               <div v-if="p.fee > 0" class="bc-row-line">
                 <span class="text-body-secondary">{{ feeLine }}</span><span class="text-end bc-money">{{
@@ -561,6 +565,14 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
                     {{ clearing ? t("payments.view.creditOnceCleared") : t("payments.view.creditKept") }}
                   </td>
                   <td class="bc-money">{{ amount(p.credit) }}</td>
+                </tr>
+                <tr v-if="!returned && p.give_back > 0">
+                  <td>
+                    <span class="fw-semibold text-nowrap">{{ t("payments.view.giveBack") }}</span>
+                    <span class="bc-cell-sub d-md-none">{{ t("payments.view.giveBackListed") }}</span>
+                  </td>
+                  <td class="d-none d-md-table-cell">{{ t("payments.view.giveBackListed") }}</td>
+                  <td class="bc-money">{{ amount(p.give_back) }}</td>
                 </tr>
               </tbody>
             </table>
@@ -803,7 +815,9 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
                       ><b>{{ item.entry.actor_name }}</b></template
                     >
                     <template #how>{{ label }}</template>
-                    <template #credit>{{ amount(Number(item.entry.details.credit ?? 0)) }}</template>
+                    <template #credit>{{
+                      amount(Number(item.entry.details.give_back ?? item.entry.details.credit ?? 0))
+                    }}</template>
                     <template #invoices
                       ><template v-for="(part, j) in invoicesOf(item.entry)" :key="j"
                         ><span v-if="part.number" class="text-nowrap">{{ part.value }}</span

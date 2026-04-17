@@ -213,8 +213,12 @@ export interface Payment extends Listed {
   fee_fixed: number;
   created_at: string;
   paid: Paid[];
-  // What of it went to no invoice, kept as the customer's account credit once it is in hand.
+  // What of it went to no invoice, kept as the customer's account credit once it is in hand; what of it is marked to give
+  // back, which no refund has taken yet; and what staff said becomes of what went to no invoice as they recorded it,
+  // "" for a payment made online, whose left over is always kept as credit.
   credit: number;
+  give_back: number;
+  left_over: LeftOver;
   refunds: Refund[];
   refundable: number;
   refundable_fee: number;
@@ -266,10 +270,14 @@ export interface Apply {
   amount: number;
 }
 
+// LeftOver is what becomes of what of a payment goes to no invoice: "credit" keeps it as the customer's account credit,
+// and "give_back" marks it to give back; "" says nothing, for a payment the invoices take all of.
+export type LeftOver = "" | "credit" | "give_back";
+
 // Recording is a payment as it is recorded (paymentRequest): the slug of the customer it came from, how much in minor
 // units of their currency, the day it came in ("" is today), how it came, what staff write with it, and what it pays;
-// what is done with what of it goes to no invoice, "credit" keeping it as the customer's account credit, which must be
-// said when anything does; and whether its receipt is emailed to every address the customer's invoices go to.
+// what is done with what of it goes to no invoice, which must be said when anything does; and whether its receipt is
+// emailed to every address the customer's invoices go to.
 export interface Recording {
   customer: string;
   amount: number;
@@ -277,7 +285,7 @@ export interface Recording {
   method: Method;
   reference: string;
   invoices: Apply[];
-  left_over: "" | "credit";
+  left_over: LeftOver;
   email_receipt: boolean;
 }
 

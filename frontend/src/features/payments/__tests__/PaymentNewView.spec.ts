@@ -282,6 +282,40 @@ describe("recording a payment", () => {
     });
   });
 
+  it("marks what more came in than is owed to give back when that is chosen, as the drawing's second choice says, and records it so", async () => {
+    await open("/payments/new", { [RECORD]: () => json(recorded, 201) });
+    await choose("osprey-charter");
+    await amount().setValue("3000");
+    const back = field<HTMLInputElement>("Mark $501.00 to give back");
+    expect(back.attributes("type")).toBe("radio");
+    expect(back.element.checked).toBe(false);
+    expect(wrapper!.get(`[id="${back.attributes("aria-describedby")}"]`).text()).toBe(
+      "Listed under Refunds until it is returned.",
+    );
+    await back.setValue(true);
+    expect(field<HTMLInputElement>("Keep $501.00 as account credit").element.checked).toBe(false);
+    expect(summary()).toEqual([
+      "Received$3,000.00",
+      "To INV-2026-0281$1,000.00",
+      "To INV-2026-0402$1,499.00",
+      "To give back$501.00",
+      "Owed after this$0.00",
+    ]);
+    await submit();
+    expect(sent(fetchMock, RECORD)).toMatchObject({ amount: 300000, left_over: "give_back" });
+  });
+
+  it("says nothing of what is left over once the invoices take all of it, whatever was chosen for it", async () => {
+    await open("/payments/new", { [RECORD]: () => json(recorded, 201) });
+    await choose("osprey-charter");
+    await amount().setValue("3000");
+    await field<HTMLInputElement>("Mark $501.00 to give back").setValue(true);
+    await amount().setValue("2499");
+    expect(headings()).not.toContain("What is left over");
+    await submit();
+    expect(sent(fetchMock, RECORD)).toMatchObject({ amount: 249900, left_over: "" });
+  });
+
   it("says a refusal of what is left over under it", async () => {
     await open("/payments/new", { [RECORD]: refused("Keep what is left over as account credit.", "left_over") });
     await choose("osprey-charter");
@@ -289,6 +323,7 @@ describe("recording a payment", () => {
     await submit();
     expect(card("What is left over").get('[role="alert"]').text()).toBe("Keep what is left over as account credit.");
     expect(field<HTMLInputElement>("Keep $501.00 as account credit").classes()).toContain("is-invalid");
+    expect(field<HTMLInputElement>("Mark $501.00 to give back").classes()).toContain("is-invalid");
     expect(card("Summary").find('[role="alert"]').exists()).toBe(false);
   });
 

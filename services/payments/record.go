@@ -56,20 +56,25 @@ type Input struct {
 	Reference string
 	// Invoices are the open invoices it pays, and how much goes to each,
 	// which come to no more than the amount between them; none, when all of
-	// it is kept as account credit.
+	// it is kept as account credit, or given back.
 	Invoices []Apply
 	// LeftOver is what is done with what of the amount goes to no invoice,
 	// which must be said when anything does: LeftCredit keeps it as the
-	// customer's account credit.
+	// customer's account credit, and LeftGiveBack marks it to give back.
 	LeftOver string
 	// EmailReceipt sends its receipt to every address the customer's
 	// invoices go to, as it is recorded.
 	EmailReceipt bool
 }
 
-// LeftCredit keeps what of a payment went to no invoice as the customer's
-// account credit, which comes off their next invoice.
-const LeftCredit = "credit"
+// What staff may say becomes of what of a payment goes to no invoice:
+// LeftCredit keeps it as the customer's account credit, which comes off
+// their next invoice, and LeftGiveBack marks it to give back, which lists it
+// under Refunds until a refund takes it.
+const (
+	LeftCredit   = models.LeftCredit
+	LeftGiveBack = models.LeftGiveBack
+)
 
 // Apply is how much of a payment goes to one invoice, by its number.
 type Apply struct {
@@ -84,8 +89,9 @@ type Apply struct {
 // is used, when anything about it is refused.
 //
 // No invoice may be paid more than it is owed. What the invoices do not take
-// is kept as the customer's account credit, when in says to, and the
-// payment is then in the customer's currency when it pays no invoice. Its
+// is kept as the customer's account credit, or marked to give back, as in
+// says, and the payment is then in the customer's currency when it pays no
+// invoice. Its
 // receipt is emailed in the same transaction when in says, so that a
 // payment recorded is never without the receipt it was recorded with, nor a
 // receipt sent for one that was not.
@@ -99,8 +105,8 @@ func (s *Service) Record(ctx context.Context, by audit.Actor, in Input) (*Found,
 	if err != nil {
 		return nil, err
 	}
-	if in.LeftOver != "" && in.LeftOver != LeftCredit {
-		return nil, invalid("left_over", "Keep what is left over as account credit.")
+	if in.LeftOver != "" && in.LeftOver != LeftCredit && in.LeftOver != LeftGiveBack {
+		return nil, invalid("left_over", "Keep what is left over as account credit, or mark it to give back.")
 	}
 	var out *Found
 	err = db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
@@ -136,6 +142,12 @@ func (s *Service) Record(ctx context.Context, by audit.Actor, in Input) (*Found,
 		now := s.now()
 		p.Number, p.CustomerID, p.Currency, p.CreatedAt, p.UpdatedAt = n.Text, c.ID, currency, now, now
 		p.Unapplied = p.Amount - sumOf(shares)
+		if p.Unapplied > 0 {
+			p.LeftOver = in.LeftOver
+		}
+		if p.LeftOver == LeftGiveBack {
+			p.GiveBack = p.Unapplied
+		}
 		if err := tx.WithContext(ctx).Create(&p).Error; err != nil {
 			return fmt.Errorf("record the payment: %w", err)
 		}
@@ -147,7 +159,10 @@ func (s *Service) Record(ctx context.Context, by audit.Actor, in Input) (*Found,
 			"number": p.Number, "customer": c.Name, "amount": p.Amount, "currency": p.Currency,
 			"method": p.Method, "reference": p.Reference, "received_on": p.ReceivedOn, "invoices": paid,
 		}
-		if p.Unapplied > 0 {
+		switch {
+		case p.GiveBack > 0:
+			details["give_back"] = p.GiveBack
+		case p.Unapplied > 0:
 			details["credit"] = p.Unapplied
 		}
 		if err := audit.Record(ctx, tx, now, audit.Event{
@@ -271,9 +286,9 @@ func lockedOpen(ctx context.Context, tx *gorm.DB, c models.Customer, shares []Ap
 // c's. None of the invoices is paid more than can be paid of it, which
 // leaves out what a bank payment still clearing brings it, and they take no
 // more than the amount between them. What they leave of it goes to no
-// invoice, which is refused unless leftOver keeps it as c's account credit,
-// and then only in the currency c is billed in, which is what their credit
-// is counted in.
+// invoice, which is refused unless leftOver says what becomes of it: kept as
+// c's account credit, only in the currency c is billed in, which is what
+// their credit is counted in, or marked to give back, in any.
 func fits(c models.Customer, amount int64, leftOver string, invs []models.Invoice, shares []Apply) (string, error) {
 	currency := c.Currency
 	if len(invs) > 0 {
@@ -302,14 +317,17 @@ func fits(c models.Customer, amount int64, leftOver string, invs []models.Invoic
 			utils.Money(applied, currency), utils.Money(amount, currency))
 	case applied == amount:
 		return currency, nil
-	case leftOver != LeftCredit && len(invs) == 0:
-		return "", invalid("invoices", "Choose the invoices it pays, or keep it as account credit.")
-	case leftOver != LeftCredit:
-		return "", invalid("left_over", "%s of the %s received goes to no invoice: keep it as account credit, or "+
-			"apply it to %s's invoices.", utils.Money(amount-applied, currency), utils.Money(amount, currency), c.Name)
-	case currency != c.Currency:
+	case leftOver == "" && len(invs) == 0:
+		return "", invalid("invoices", "Choose the invoices it pays, keep it as account credit, or mark it to give "+
+			"back.")
+	case leftOver == "":
+		return "", invalid("left_over", "%s of the %s received goes to no invoice: keep it as account credit, mark "+
+			"it to give back, or apply it to %s's invoices.", utils.Money(amount-applied, currency),
+			utils.Money(amount, currency), c.Name)
+	case leftOver == LeftCredit && currency != c.Currency:
 		return "", invalid("left_over", "%s is billed in %s now, so what is left of a payment in %s cannot be kept "+
-			"as their account credit. Apply all of it to the invoices.", c.Name, c.Currency, currency)
+			"as their account credit. Apply all of it to the invoices, or mark what is left to give back.", c.Name,
+			c.Currency, currency)
 	}
 	return currency, nil
 }

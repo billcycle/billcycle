@@ -2393,10 +2393,13 @@ export const en = {
       invoice: "Invoice",
       for: "For",
       applied: "Applied",
-      // What of it went to no invoice, a line under them: "Account credit · Comes off their next invoice · $75.00".
+      // What of it went to no invoice, a line under them: "Account credit · Comes off their next invoice · $75.00", or
+      // "To give back · Listed under Refunds until it is returned · $75.00".
       credit: "Account credit",
       creditKept: "Comes off their next invoice",
       creditOnceCleared: "Kept for their next invoice once it clears",
+      giveBack: "To give back",
+      giveBackListed: "Listed under Refunds until it is returned",
       // What of that credit paid an invoice later, under the invoice's number: "From account credit, Dec 9, by Sam
       // Ortiz".
       creditApplied: "From account credit, {day}, by {who}",
@@ -2462,6 +2465,9 @@ export const en = {
       recorded: "{who} recorded {how} for {invoices}",
       recordedCredit: "{who} recorded {how} for {invoices}, and kept {credit} as account credit",
       recordedAsCredit: "{who} recorded {how}, kept as account credit",
+      // What the invoices did not take marked to give back, or all of it when it went to none.
+      recordedGiveBack: "{who} recorded {how} for {invoices}, and marked {credit} to give back",
+      recordedAsGiveBack: "{who} recorded {how}, marked to give back",
       recordedNothing: "{who} recorded {how}",
       // One paid online: "Dana Whitlock paid INV-2026-0401 with Visa ••4242 in the portal", or what was paid, when none
       // of it went to an invoice.
@@ -2546,10 +2552,13 @@ export const en = {
       daysLate: "{n} days late | {n} day late | {n} days late",
       filled: "Filled oldest first. Change any amount, or untick an invoice.",
       clearAll: "Clear all",
-      // What the amount brings beyond what the invoices take: "Keep $75.00 as account credit".
+      // What the amount brings beyond what the invoices take: "Keep $75.00 as account credit", or "Mark $75.00 to give
+      // back".
       leftOver: "What is left over",
       keepCredit: "Keep {amount} as account credit",
       keepCreditHelp: "It comes off their next invoice on its own.",
+      markGiveBack: "Mark {amount} to give back",
+      markGiveBackHelp: "Listed under Refunds until it is returned.",
       stillOwed: "What is still owed",
       // A payment smaller than what is owed: "$1,499.00 is still owed after this. …"
       stillOwedBody: "{amount} is still owed after this. Reminders carry on for what is left.",
@@ -2563,6 +2572,7 @@ export const en = {
       // A line of the summary for each invoice: "To INV-2026-0281".
       to: "To {number}",
       credit: "Account credit",
+      giveBack: "To give back",
       owedAfter: "Owed after this",
       // The button, with the amount: "Record $1,000.00".
       recordAmount: "Record {amount}",
@@ -3836,6 +3846,7 @@ export const en = {
       towards: "To {invoices}",
       // What of a payment went to no invoice: "$75.00 kept as account credit".
       keptAsCredit: "{amount} kept as account credit",
+      markedToGiveBack: "{amount} marked to give back",
       // Account credit applied to an invoice: how much, the payments it came from (as from), what of the customer's
       // credit is left, and whether it came off as the invoice was sent: "$120.00 · From PAY-2026-0012 · $30.00 of
       // credit left".

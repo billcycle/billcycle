@@ -8,7 +8,7 @@ import { errorMessage, refusedField } from "@/api/http";
 import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
 import { useLoad } from "@/composables/useLoad";
-import { getChoices, getOpen, recordPayment, type Method, type Open } from "@/features/payments/api";
+import { getChoices, getOpen, recordPayment, type LeftOver, type Method, type Open } from "@/features/payments/api";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import { useOverdueStore } from "@/stores/overdue";
 import { useToastsStore } from "@/stores/toasts";
@@ -24,10 +24,11 @@ import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
 // amount has nothing left for it, for the person to make the sums agree. Clear all leaves them all out. On a phone the
 // due day and what is owed are hidden, and the line under each number says what it owes in place of what it is for.
 // What a payment smaller than what is owed leaves owed is said under them, and what it brings beyond what the invoices
-// take is kept as the customer's account credit, under What is left over, as the drawing's first choice there has it.
-// A customer with nothing open can be paid into credit alone. The summary says what it comes to, what goes to each
-// invoice, what is kept as account credit and what is owed after it, with the button that records it and the number it
-// takes.
+// take is kept as the customer's account credit, or marked to give back, under What is left over, as the drawing's two
+// choices there have it, credit unless the other is chosen. Money marked to give back is no credit: it is listed under
+// Payments' Refunds until a refund takes it. A customer with nothing open can be paid into credit alone, or have all of
+// it marked to give back. The summary says what it comes to, what goes to each invoice, what is kept as account credit
+// or to give back and what is owed after it, with the button that records it and the number it takes.
 //
 // Shares that come to more than the amount, or give an invoice more than it owes, do not add up: the summary says so,
 // and the button waits until they do. Over the button, a switch, on unless turned off, emails the receipt to every
@@ -35,8 +36,7 @@ import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
 // switch, and no receipt emailed. A customer given in the address (?customer=kestrel-law), as the customer page and the
 // search box open it, is chosen to begin with. Once recorded, the payment's page takes this one's place.
 //
-// The drawing's Deposit slip waits for custom fields, and its second choice for what is left over, marking it to give
-// back, for the list of money to give back that it names.
+// The drawing's Deposit slip waits for custom fields.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -53,6 +53,8 @@ const ids = {
   receipt: useId(),
   credit: useId(),
   creditHelp: useId(),
+  giveBack: useId(),
+  giveBackHelp: useId(),
 };
 
 const choices = useLoad(() => getChoices());
@@ -62,6 +64,7 @@ const form = reactive({
   receivedOn: "",
   method: "check" as Method,
   reference: "",
+  leftOver: "credit" as Exclude<LeftOver, "">,
   emailReceipt: true,
 });
 // Row is one open invoice as the page lists it: whether the person left it out (dropped), and its share as typed.
@@ -106,7 +109,7 @@ const ticked = (r: Row): boolean => {
 };
 const owed = computed(() => rows.value.reduce((sum, r) => sum + r.balance, 0));
 const applied = computed(() => rows.value.reduce((sum, r) => sum + (shareOf(r) ?? 0), 0));
-// What the amount brings beyond what the invoices take, which is kept as account credit.
+// What the amount brings beyond what the invoices take, which is kept as account credit, or marked to give back.
 const leftOver = computed(() => Math.max((typedAmount.value ?? 0) - applied.value, 0));
 const shared = computed(() => rows.value.filter((r) => (shareOf(r) ?? 0) > 0));
 const typedOf = (minor: number): string => moneyTyped(minor, currency.value, locale.value);
@@ -236,7 +239,7 @@ async function submit(): Promise<void> {
       method: form.method,
       reference: form.reference,
       invoices: shared.value.map((r) => ({ number: r.number, amount: shareOf(r) ?? 0 })),
-      left_over: leftOver.value > 0 ? "credit" : "",
+      left_over: leftOver.value > 0 ? form.leftOver : "",
       email_receipt: form.emailReceipt && open.value.send_to.length > 0,
     });
     toasts.success(
@@ -473,20 +476,39 @@ async function submit(): Promise<void> {
           </div>
         </div>
         <div class="card-body">
-          <div class="form-check">
-            <input
-              :id="ids.credit"
-              class="form-check-input"
-              type="radio"
-              name="left-over"
-              checked
-              :class="{ 'is-invalid': fieldError('left_over') }"
-              :aria-describedby="ids.creditHelp"
-            />
-            <label class="form-check-label" :for="ids.credit">{{
-              t("payments.new.keepCredit", { amount: amount(leftOver) })
-            }}</label>
-            <div :id="ids.creditHelp" class="form-text mt-0">{{ t("payments.new.keepCreditHelp") }}</div>
+          <div class="d-grid gap-3">
+            <div class="form-check">
+              <input
+                :id="ids.credit"
+                v-model="form.leftOver"
+                class="form-check-input"
+                type="radio"
+                name="left-over"
+                value="credit"
+                :class="{ 'is-invalid': fieldError('left_over') }"
+                :aria-describedby="ids.creditHelp"
+              />
+              <label class="form-check-label" :for="ids.credit">{{
+                t("payments.new.keepCredit", { amount: amount(leftOver) })
+              }}</label>
+              <div :id="ids.creditHelp" class="form-text mt-0">{{ t("payments.new.keepCreditHelp") }}</div>
+            </div>
+            <div class="form-check">
+              <input
+                :id="ids.giveBack"
+                v-model="form.leftOver"
+                class="form-check-input"
+                type="radio"
+                name="left-over"
+                value="give_back"
+                :class="{ 'is-invalid': fieldError('left_over') }"
+                :aria-describedby="ids.giveBackHelp"
+              />
+              <label class="form-check-label" :for="ids.giveBack">{{
+                t("payments.new.markGiveBack", { amount: amount(leftOver) })
+              }}</label>
+              <div :id="ids.giveBackHelp" class="form-text mt-0">{{ t("payments.new.markGiveBackHelp") }}</div>
+            </div>
           </div>
           <div v-if="fieldError('left_over')" class="text-danger small mt-2" role="alert">
             {{ fieldError("left_over") }}
@@ -534,9 +556,9 @@ async function submit(): Promise<void> {
               >
             </div>
             <div v-if="leftOver > 0" class="bc-row-line">
-              <span class="text-body-secondary">{{ t("payments.new.credit") }}</span><span class="text-end bc-money">{{
-                amount(leftOver)
-              }}</span>
+              <span class="text-body-secondary">{{
+                form.leftOver === "give_back" ? t("payments.new.giveBack") : t("payments.new.credit")
+              }}</span><span class="text-end bc-money">{{ amount(leftOver) }}</span>
             </div>
             <div class="bc-row-line">
               <b class="text-body">{{ t("payments.new.owedAfter") }}</b><b class="text-end bc-money">{{

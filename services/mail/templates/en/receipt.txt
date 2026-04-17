@@ -17,6 +17,10 @@ Left to pay: {{$.Params.left}}{{end}}
 Account credit: {{.}}
 
 {{if index $.Params "invoice"}}{{.}} of it is kept as credit on your account{{else}}It is kept as credit on your account{{end}}, and comes off your next invoice on its own.{{end}}
+{{- with index .Params "give_back"}}
+To be given back: {{.}}
+
+{{if index $.Params "invoice"}}{{.}} of it is more than was owed, and is to be given back to you.{{else}}It is to be given back to you.{{end}}{{end}}
 
 View receipt:
 {{.Params.link}}

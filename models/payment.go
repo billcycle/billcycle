@@ -40,6 +40,14 @@ const (
 // clears, nor one the bank returned, one refunded in full, or one disputed.
 var HoldingCredit = []string{PaymentSucceeded, PaymentPartRefunded}
 
+// What becomes of what of a payment went to no invoice, as staff say when
+// they record it (Payment.LeftOver): kept as the customer's account credit,
+// which comes off their next invoice, or given back to them.
+const (
+	LeftCredit   = "credit"
+	LeftGiveBack = "give_back"
+)
+
 // The ways a payment comes. Staff record a check, a bank transfer, cash or
 // some other way (the methods by hand); a card or a bank account is paid
 // online, through a payment provider.
@@ -136,6 +144,18 @@ type Payment struct {
 	// their next invoice; it falls as that credit is applied, and as refunds
 	// give it back.
 	Unapplied int64 `gorm:"column:unapplied;not null;default:0"`
+	// GiveBack is what of Unapplied is marked to give back, in minor units:
+	// money that goes back to the customer rather than staying as their
+	// account credit, as staff said when they recorded the payment. It is
+	// listed under Payments' Refunds until a refund takes it, which takes it
+	// first of what no invoice took, and it is never account credit.
+	GiveBack int64 `gorm:"column:give_back;not null;default:0"`
+	// LeftOver is what staff said becomes of what of the payment went to no
+	// invoice, as they recorded it: LeftGiveBack gives it back, and anything
+	// else keeps it as account credit, as what is left of a payment made
+	// online always is. Its receipt says so, whatever has become of the
+	// money since.
+	LeftOver string `gorm:"column:left_over;size:16;not null;default:''"`
 }
 
 // TableName is the payments table.
@@ -144,6 +164,11 @@ func (Payment) TableName() string { return "payments" }
 // Gross is what the customer paid in all: what went to invoices, and the
 // processing fee on top.
 func (p *Payment) Gross() int64 { return p.Amount + p.Fee }
+
+// Credit is what of the payment is its customer's account credit once its
+// money is in hand: what went to no invoice, less what of that is marked to
+// give back.
+func (p *Payment) Credit() int64 { return p.Unapplied - p.GiveBack }
 
 // CameInOn is the day the payment's money came in, as YYYY-MM-DD: the day a
 // bank payment cleared, which is the day its receipt is dated, and the day

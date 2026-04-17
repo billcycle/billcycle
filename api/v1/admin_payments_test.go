@@ -69,6 +69,8 @@ type paymentsBody struct {
 type paymentBody struct {
 	listedPaymentBody
 	Credit    int64  `json:"credit"`
+	GiveBack  int64  `json:"give_back"`
+	LeftOver  string `json:"left_over"`
 	ClearedOn string `json:"cleared_on"`
 	Contact   string `json:"contact"`
 	CreatedAt string `json:"created_at"`
@@ -488,6 +490,41 @@ func TestKeepingAccountCreditThroughTheAPI(t *testing.T) {
 	if made := decode[paymentBody](t, rec); made.Credit != 5000 || made.Amount != 5000 || len(made.Paid) != 0 ||
 		made.Currency != "USD" {
 		t.Fatalf("recorded for no invoice: %s", rec.Body)
+	}
+}
+
+// A check that comes to more than the invoice it pays can mark the rest to
+// give back, when the request says to, which is then no account credit: the
+// payment's page says how much is to give back, and the customers list gives
+// the customer none.
+func TestMarkingMoneyToGiveBackThroughTheAPI(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	sent := sentDraft(t, a, sam)
+
+	body := checkBody(sent.Total+7500, sent.Number, sent.Total)
+	body["left_over"] = "give_back"
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/payments", cookie: sam, body: body})
+	expect(t, rec, http.StatusCreated, "")
+	made := decode[paymentBody](t, rec)
+	if made.Credit != 0 || made.GiveBack != 7500 || made.LeftOver != "give_back" ||
+		made.Trail[0].Details["give_back"] != float64(7500) {
+		t.Fatalf("recorded: %s", rec.Body)
+	}
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/payments/" + made.Number, cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[paymentBody](t, rec); got.Credit != 0 || got.GiveBack != 7500 || got.LeftOver != "give_back" {
+		t.Errorf("the payment's page: %s", rec.Body)
+	}
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/customers", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if listed := decode[balancesBody](t, rec); len(listed.Items) != 1 || listed.Items[0].Credit != 0 {
+		t.Errorf("the customers list: %s", rec.Body)
+	}
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/payments/credit/kestrel-law", cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[creditBody](t, rec); got.Amount != 0 || len(got.From) != 0 {
+		t.Errorf("the customer's credit: %s", rec.Body)
 	}
 }
 

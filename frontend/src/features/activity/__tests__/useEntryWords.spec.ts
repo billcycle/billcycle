@@ -702,6 +702,24 @@ describe("an entry in words", () => {
       "$500.00 by Bank transfer · $500.00 kept as account credit",
     ],
     [
+      "a payment recorded for more than its invoice, what was left over marked to give back",
+      entry(1, "payments.recorded", {
+        customer: harbor,
+        details: {
+          number: "PAY-2026-0008",
+          customer: "Harbor & Pine Dental",
+          amount: 300_000,
+          currency: "USD",
+          method: "check",
+          reference: "10482",
+          invoices: [{ number: "INV-2026-0003", amount: 292_500, paid: true }],
+          give_back: 7_500,
+        },
+      }),
+      "recorded payment PAY-2026-0008 from Harbor & Pine Dental",
+      "$3,000.00 by Check 10482 · To INV-2026-0003 · $75.00 marked to give back",
+    ],
+    [
       "a payment made online for invoices paid meanwhile, by what went to none, kept as account credit",
       entry(1, "payments.paid_online", {
         customer: harbor,

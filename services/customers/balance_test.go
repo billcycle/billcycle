@@ -50,7 +50,7 @@ func (w *world) invoiced(t *testing.T, c *models.Customer, status, due, currency
 
 // held gives c a payment in status and currency, of which unapplied went to
 // no invoice.
-func (w *world) held(t *testing.T, c *models.Customer, status, currency string, unapplied int64) {
+func (w *world) held(t *testing.T, c *models.Customer, status, currency string, unapplied int64) models.Payment {
 	t.Helper()
 	var n int64
 	if err := w.db.Model(&models.Payment{}).Count(&n).Error; err != nil {
@@ -62,6 +62,17 @@ func (w *world) held(t *testing.T, c *models.Customer, status, currency string, 
 		CreatedAt: now, UpdatedAt: now,
 	}
 	if err := w.db.Create(&p).Error; err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// marked gives c a payment for no invoice, all of it marked to give back.
+func (w *world) marked(t *testing.T, c *models.Customer, amount int64) {
+	t.Helper()
+	p := w.held(t, c, models.PaymentSucceeded, "USD", amount)
+	if err := w.db.Model(&p).Updates(map[string]any{"give_back": amount, "left_over": models.LeftGiveBack}).
+		Error; err != nil {
 		t.Fatal(err)
 	}
 }
@@ -139,12 +150,14 @@ func TestListByWhatIsOwed(t *testing.T) {
 // currency, their own first, with what of it is late, and the account credit
 // their payments hold in their own currency; one who owes nothing and has no
 // credit is left out, as are drafts and void invoices, and payments still
-// clearing, refunded or disputed.
+// clearing, refunded or disputed. Money marked to give back is no credit.
 func TestBalances(t *testing.T) {
 	w, by := owing(t)
 	w.held(t, by["Alder"], models.PaymentSucceeded, "USD", 2500)
 	w.held(t, by["Alder"], models.PaymentPartRefunded, "USD", 1000)
 	w.held(t, by["Cedar"], models.PaymentSucceeded, "USD", 3000)
+	w.marked(t, by["Cedar"], 4000)
+	w.marked(t, by["Elm"], 600)
 	w.held(t, by["Birchwood"], models.PaymentSucceeded, "CAD", 700)
 	for _, status := range []string{models.PaymentPending, models.PaymentRefunded, models.PaymentDisputed, models.PaymentFailed} {
 		w.held(t, by["Elm"], status, "USD", 900)

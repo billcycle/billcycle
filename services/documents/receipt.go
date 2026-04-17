@@ -25,8 +25,9 @@ import (
 // the receipt's number, the day the money came in and the payment's number;
 // who paid and with what, stamped paid; each invoice the payment went to,
 // with its total, what this payment paid of it and what was left on it once
-// it had; what was kept as account credit, when the invoices took less than
-// all of it; what was paid in all; and how it was paid, with whom to ask.
+// it had; what was kept as account credit, or is to be given back, when the
+// invoices took less than all of it; what was paid in all; and how it was
+// paid, with whom to ask.
 //
 // The drawing draws payments made through a payment provider, which say they
 // were paid online: a card's receipt names the card, the day it was charged
@@ -175,7 +176,7 @@ func (s *receiptSheet) parties() block {
 // lines is the receipt's table: each invoice the payment went to, with what
 // it was for under its number, its total, what this payment paid of it, and
 // what was left to pay of it then. A payment that went to no invoice, all of
-// it kept as account credit, has none.
+// it kept as account credit or to be given back, has none.
 func (s *receiptSheet) lines() lineTable {
 	if len(s.r.Lines) == 0 {
 		return lineTable{}
@@ -199,8 +200,9 @@ func (s *receiptSheet) lines() lineTable {
 }
 
 // credit is what of the payment the invoices it went to did not take, which
-// was kept as the customer's account credit: what it came to, less what its
-// lines say it paid them.
+// was kept as the customer's account credit, or is to be given back (back):
+// what it came to, less what its lines say it paid them. What has become of
+// it since does not change it.
 func (s *receiptSheet) credit() int64 {
 	kept := s.r.Payment.Amount
 	for _, l := range s.r.Lines {
@@ -209,8 +211,14 @@ func (s *receiptSheet) credit() int64 {
 	return max(kept, 0)
 }
 
+// back says whether what the invoices did not take of the payment is to be
+// given back, as staff said when they recorded it, rather than kept as
+// account credit.
+func (s *receiptSheet) back() bool { return s.r.Payment.LeftOver == models.LeftGiveBack }
+
 // totals are the receipt's sums: what went to invoices, when any did; what
-// was kept as account credit, when anything was; the fee, a card's named with
+// was kept as account credit, or is to be given back, when anything was; the
+// fee, a card's named with
 // the terms it was charged by, which a payment recorded by hand never
 // carries, nor one from a bank account, as the drawing says of it; and what
 // was paid in all, or charged, for a card.
@@ -236,7 +244,11 @@ func (s *receiptSheet) totals() block {
 		rows = append(rows, s.mutedRow(s.w.t("receipt.paidTo"), s.amount(paid)))
 	}
 	if kept := s.credit(); kept > 0 {
-		rows = append(rows, s.mutedRow(s.w.t("receipt.credit"), s.amount(kept)))
+		said := "receipt.credit"
+		if s.back() {
+			said = "receipt.giveBack"
+		}
+		rows = append(rows, s.mutedRow(s.w.t(said), s.amount(kept)))
 	}
 	return s.sums(append(rows, fee, s.dueRow(s.w.t(total), s.amount(p.Gross()))))
 }
@@ -253,7 +265,8 @@ func (s *receiptSheet) feeName() string {
 }
 
 // notes are the receipt's notes: how and when it was paid, and when a bank
-// payment cleared; what was kept as account credit, and what becomes of it;
+// payment cleared; what was kept as account credit, or is to be given back,
+// and what becomes of it;
 // the payment provider's reference for a payment made through one, or what
 // staff wrote with one they recorded, when the way it came does not say it
 // already, as a check's number is said; and whom to ask.
@@ -266,11 +279,16 @@ func (s *receiptSheet) notes() block {
 	}
 	notes := []note{{s.w.t("receipt.paymentNote"), paid}}
 	if kept := s.credit(); kept > 0 {
-		said := "receipt.creditPart"
-		if len(s.r.Lines) == 0 {
+		head, said := "receipt.creditNote", "receipt.creditPart"
+		switch {
+		case s.back() && len(s.r.Lines) == 0:
+			head, said = "receipt.giveBackNote", "receipt.giveBackAll"
+		case s.back():
+			head, said = "receipt.giveBackNote", "receipt.giveBackPart"
+		case len(s.r.Lines) == 0:
 			said = "receipt.creditAll"
 		}
-		notes = append(notes, note{s.w.t("receipt.creditNote"), s.w.t(said, "amount", s.amount(kept))})
+		notes = append(notes, note{s.w.t(head), s.w.t(said, "amount", s.amount(kept))})
 	}
 	switch {
 	case p.ProviderPayment != "":

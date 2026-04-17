@@ -106,7 +106,8 @@ func left(p models.Payment, rs []models.Refund) (amount, fee int64) {
 // then shows it.
 //
 // What no invoice took of the payment goes back first, as it paid for
-// nothing; then the invoices the payment paid, the last it paid first, each
+// nothing, and of that what staff marked to give back first of all; then the
+// invoices the payment paid, the last it paid first, each
 // by no more than the payment paid it less what went back from it already;
 // the invoice the refund was asked for from, on its page, comes before all of
 // it. Each invoice is owed that much again, and one that was paid is due
@@ -205,8 +206,8 @@ func (s *Service) Refund(ctx context.Context, by audit.Actor, number string, in 
 // keepRefund records refund r of p through tx, as by gave it: the refund,
 // how much of it came off each of the parts, in order (takeOff), the payment
 // refunded, or part refunded while some of all that could go back before it,
-// left, is left still, less what came off what no invoice took, and the
-// trail's entry.
+// left, is left still, less what came off what no invoice took, of which what
+// was marked to give back went first, and the trail's entry.
 func (s *Service) keepRefund(ctx context.Context, tx *gorm.DB, by audit.Actor, p models.Payment, r models.Refund,
 	parts []part, left int64,
 ) error {
@@ -229,9 +230,13 @@ func (s *Service) keepRefund(ctx context.Context, tx *gorm.DB, by audit.Actor, p
 		status = models.PaymentRefunded
 	}
 	// What came off what no invoice took is no longer on the payment: it is
-	// account credit given back.
+	// money marked to give back, given back, and after that account credit.
+	marked := min(unapplied, p.GiveBack)
 	if err := tx.WithContext(ctx).Model(&models.Payment{}).Where("id = ?", p.ID).
-		Updates(map[string]any{"status": status, "unapplied": p.Unapplied - unapplied, "updated_at": now}).Error; err != nil {
+		Updates(map[string]any{
+			"status": status, "unapplied": p.Unapplied - unapplied, "give_back": p.GiveBack - marked,
+			"updated_at": now,
+		}).Error; err != nil {
 		return fmt.Errorf("mark %s refunded: %w", p.Number, err)
 	}
 	var c models.Customer
@@ -244,6 +249,9 @@ func (s *Service) keepRefund(ctx context.Context, tx *gorm.DB, by audit.Actor, p
 	}
 	if unapplied > 0 {
 		details["unapplied"] = unapplied
+	}
+	if marked > 0 {
+		details["give_back"] = marked
 	}
 	if p.Provider != "" {
 		details["card"], details["last4"] = p.CardBrand, p.Last4

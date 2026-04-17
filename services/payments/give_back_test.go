@@ -1,0 +1,108 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package payments_test
+
+import (
+	"testing"
+
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/payments"
+)
+
+// toGiveBack records a payment of amount from c, received on day, of which
+// what the invoices in shares do not take is marked to give back.
+func (w *world) toGiveBack(t *testing.T, c models.Customer, amount int64, day string,
+	shares ...payments.Apply) models.Payment {
+	t.Helper()
+	return w.record(t, payments.Input{
+		Customer: c.Slug, Amount: amount, ReceivedOn: day, Method: models.MethodCheck, Reference: "3134",
+		Invoices: shares, LeftOver: payments.LeftGiveBack,
+	}).Payment
+}
+
+// What of a payment is marked to give back is what a refund of it takes
+// first: a refund of less leaves the rest marked, and one of more takes all
+// of it, then the invoices the payment paid. The trail says how much of a
+// refund was money marked to give back.
+func TestARefundTakesWhatIsMarkedToGiveBackFirst(t *testing.T) {
+	w := newWorld(t)
+	c := w.copperline(t)
+	inv := w.invoice(t, c, "INV-2026-0358", 10000, "2026-11-14")
+	p := w.toGiveBack(t, c, 15000, "2026-12-03", payments.Apply{Number: "INV-2026-0358", Amount: 10000})
+
+	refund := func(amount int64) *payments.Found {
+		t.Helper()
+		got, err := w.svc.Refund(t.Context(), sam, p.Number, payments.RefundInput{
+			Amount: amount, Reason: models.RefundCustomerAsked,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	got := refund(2000)
+	if g := got.Payment; g.GiveBack != 3000 || g.Unapplied != 3000 || g.Status != models.PaymentPartRefunded {
+		t.Errorf("after $20.00 went back the payment = %+v", g)
+	}
+	if off := got.Refunds[0].Off; len(off) != 0 {
+		t.Errorf("the first refund came off %+v", off)
+	}
+	if _, said := w.lastSaid(t); said["give_back"] != float64(2000) || said["unapplied"] != float64(2000) {
+		t.Errorf("the trail says %v", said)
+	}
+	if after := w.reread(t, inv); after.Status != models.InvoicePaid {
+		t.Errorf("after the first refund the invoice = %+v", after)
+	}
+
+	got = refund(5000)
+	if g := got.Payment; g.GiveBack != 0 || g.Unapplied != 0 {
+		t.Errorf("after $50.00 more went back the payment = %+v", g)
+	}
+	if off := got.Refunds[1].Off; len(off) != 1 || off[0].Invoice.ID != inv.ID || off[0].Amount != 2000 {
+		t.Errorf("the second refund came off %+v", off)
+	}
+	if _, said := w.lastSaid(t); said["give_back"] != float64(3000) || said["unapplied"] != float64(3000) {
+		t.Errorf("the trail says %v", said)
+	}
+	if after := w.reread(t, inv); after.Status != models.InvoiceDue || after.Balance() != 2000 {
+		t.Errorf("after the second refund the invoice = %+v", after)
+	}
+}
+
+// Money marked to give back is never account credit: it is left out of what
+// the customer has, and none of it is spent on an invoice.
+func TestMoneyToGiveBackIsNoCredit(t *testing.T) {
+	w := newWorld(t)
+	c := w.copperline(t)
+	w.toGiveBack(t, c, 5000, "2026-12-01")
+	kept := w.credited(t, c, 3000, "2026-12-02")
+	credit, err := w.svc.CreditOf(t.Context(), c)
+	if err != nil || credit.Amount != 3000 || len(credit.On) != 1 || credit.On[0].ID != kept.ID {
+		t.Fatalf("Copperline's credit = %+v, %v", credit, err)
+	}
+
+	inv := w.invoice(t, c, "INV-2026-0402", 10000, "2026-12-15")
+	if _, err := w.svc.ApplyCredit(t.Context(), sam, "INV-2026-0402", 5000); err == nil {
+		t.Error("more credit than there is was applied")
+	}
+	if got := w.applied(t, "INV-2026-0402", 3000); got.AmountPaid != 3000 || got.AmountCredit != 3000 {
+		t.Errorf("the invoice = %+v", got)
+	}
+	if shares := w.sharesOf(t, inv); len(shares) != 1 || shares[0].PaymentID != kept.ID {
+		t.Errorf("the credit came from %+v", shares)
+	}
+	if credit, err := w.svc.CreditOf(t.Context(), c); err != nil || credit.Amount != 0 {
+		t.Errorf("Copperline's credit after = %+v, %v", credit, err)
+	}
+}
