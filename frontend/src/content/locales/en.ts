@@ -3693,6 +3693,7 @@ export const en = {
       settings: "in settings",
       invoices: "about invoices",
       payments: "about payments",
+      subscriptions: "about subscriptions",
       customers: "about customers",
       portal: "in the portal",
       products: "about products",
@@ -3711,6 +3712,7 @@ export const en = {
       settings: "Settings",
       invoices: "Invoices",
       payments: "Payments",
+      subscriptions: "Subscriptions",
       customers: "Customers",
       portal: "Portal",
       products: "Products",
@@ -3800,6 +3802,12 @@ export const en = {
         credit_applied: "applied account credit to invoice {number} for {customer}",
         // Money marked to give back kept as the customer's account credit after all.
         kept_as_credit: "kept money to give back from payment {number} as credit for {customer}",
+      },
+      // A subscription is named as it is now, which is how its page names it: "made the subscription Managed IT for
+      // Harbor & Pine Dental".
+      subscriptions: {
+        made: "made the subscription {subscription} for {customer}",
+        changed: "changed the subscription {subscription} for {customer}",
       },
       // A product is named as it is now, and called a product where its name alone could read as something else:
       // "added the product IT support".

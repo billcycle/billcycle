@@ -101,6 +101,12 @@ func Payment(id, customerID uint64) Subject {
 	return Subject{Kind: models.SubjectPayment, ID: id, CustomerID: customerID}
 }
 
+// Subscription is a subscription as the subject of an entry, which concerns
+// the customer it bills.
+func Subscription(id, customerID uint64) Subject {
+	return Subject{Kind: models.SubjectSubscription, ID: id, CustomerID: customerID}
+}
+
 type requestKey struct{}
 
 // request is where a request came from, as the entries recorded during it are

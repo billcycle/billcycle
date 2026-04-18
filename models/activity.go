@@ -72,8 +72,9 @@ func (Activity) TableName() string { return "activity" }
 
 // The kinds of thing an activity entry can be about.
 const (
-	SubjectCustomer = "customer"
-	SubjectProduct  = "product"
-	SubjectInvoice  = "invoice"
-	SubjectPayment  = "payment"
+	SubjectCustomer     = "customer"
+	SubjectProduct      = "product"
+	SubjectInvoice      = "invoice"
+	SubjectPayment      = "payment"
+	SubjectSubscription = "subscription"
 )

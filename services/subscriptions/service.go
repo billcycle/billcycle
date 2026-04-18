@@ -1,0 +1,97 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Package subscriptions keeps the subscriptions: an invoice made again and
+// again on a schedule, from the same lines, for one customer, in their
+// currency, sent by itself as it is made or kept as a draft for staff to
+// check and send.
+//
+// A subscription's lines are checked as an invoice's are (services/invoices),
+// so that each invoice made from them is one saving it would take, and keep
+// no tax: each invoice takes its customer's rates on the day it is made. Its
+// schedule is kept with the day of its next run, which each run moves on, so
+// that a change to the schedule takes effect from the next run and invoices
+// already made stay as they are.
+//
+// Who may do what is the route groups' to say (api/v1/routes.go); the
+// service takes who did it, for the trail.
+package subscriptions
+
+import (
+	"context"
+	"log/slog"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/db"
+	"github.com/billcycle/billcycle/services/invoices"
+	"github.com/billcycle/billcycle/services/settings"
+)
+
+// The actions the trail records, each about the subscription and concerning
+// its customer, whose page lists them, and the subscription's History.
+const (
+	ActionMade    = "subscriptions.made"
+	ActionChanged = "subscriptions.changed"
+)
+
+// Settings is where the service reads where the business is, whose time zone
+// says what day it is.
+type Settings interface {
+	Current() settings.Values
+}
+
+// Lines checks the lines a subscription bills as an invoice's are, and works
+// out what they come to before tax (services/invoices).
+type Lines interface {
+	CheckLines(ctx context.Context, in []invoices.LineInput) (invoices.Checked, error)
+}
+
+// Options configure the service.
+type Options struct {
+	// Now is the clock; nil means db.Now, the time in UTC.
+	Now func() time.Time
+}
+
+// Service keeps the subscriptions.
+type Service struct {
+	db       *gorm.DB
+	settings Settings
+	lines    Lines
+	now      func() time.Time
+	log      *slog.Logger
+}
+
+// New returns the service.
+func New(gdb *gorm.DB, st Settings, lines Lines, opts Options, log *slog.Logger) *Service {
+	now := opts.Now
+	if now == nil {
+		now = db.Now
+	}
+	return &Service{db: gdb, settings: st, lines: lines, now: now, log: log.With("component", "subscriptions")}
+}
+
+// Today is the date it is now where the business is, as 2006-01-02: the
+// earliest a subscription can start.
+func (s *Service) Today() string { return s.now().In(s.zone()).Format(time.DateOnly) }
+
+// zone is where the business is, as Settings › General says, whose day the
+// runs keep; UTC when it names no zone this server knows.
+func (s *Service) zone() *time.Location {
+	loc, err := time.LoadLocation(s.settings.Current().General.TimeZone)
+	if err != nil {
+		return time.UTC
+	}
+	return loc
+}
