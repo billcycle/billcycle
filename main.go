@@ -70,6 +70,7 @@ import (
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
 	"github.com/billcycle/billcycle/services/status"
+	"github.com/billcycle/billcycle/services/subscriptions"
 	"github.com/billcycle/billcycle/services/taxes"
 
 	// The time zones, in the binary. The image is built on scratch, which has
@@ -463,6 +464,10 @@ func runContext(ctx context.Context) error {
 	// Activity reads.
 	activityService := activity.New(gdb)
 
+	// The subscriptions, whose lines are checked as an invoice's are, so that
+	// each invoice a run makes from them is one saving it would take.
+	subscriptionService := subscriptions.New(gdb, store, invoiceService, subscriptions.Options{}, log)
+
 	// What admin's search box finds, among the customers, the invoices and the
 	// payments.
 	searchService := search.New(customerService, invoiceService, paymentService)
@@ -473,26 +478,27 @@ func runContext(ctx context.Context) error {
 	homeService := home.New(store, mailService, staffService, invoiceService, paymentService, online)
 
 	deps := api.Deps{
-		Config:    cfg,
-		Log:       log,
-		Metrics:   reg,
-		DB:        gdb,
-		Staff:     staffService,
-		Settings:  store,
-		Mail:      mailService,
-		Status:    serverStatus,
-		Home:      homeService,
-		Customers: customerService,
-		Activity:  activityService,
-		Taxes:     taxService,
-		Products:  productService,
-		Counters:  counterService,
-		Invoices:  invoiceService,
-		Payments:  paymentService,
-		Portal:    portalService,
-		Search:    searchService,
-		Connect:   stripeKeys,
-		DevPay:    standIn,
+		Config:        cfg,
+		Log:           log,
+		Metrics:       reg,
+		DB:            gdb,
+		Staff:         staffService,
+		Settings:      store,
+		Mail:          mailService,
+		Status:        serverStatus,
+		Home:          homeService,
+		Customers:     customerService,
+		Activity:      activityService,
+		Taxes:         taxService,
+		Products:      productService,
+		Counters:      counterService,
+		Invoices:      invoiceService,
+		Payments:      paymentService,
+		Portal:        portalService,
+		Search:        searchService,
+		Connect:       stripeKeys,
+		DevPay:        standIn,
+		Subscriptions: subscriptionService,
 	}
 
 	r := newEngine(cfg, log, reg)
