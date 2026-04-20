@@ -162,6 +162,7 @@ release notes from pull request labels, not here.
 * [FEATURE] Record a payment can mark what a payment brings beyond what its invoices owe to give back, rather than keep it as account credit. Payments' Refunds tab lists it until a refund takes it, and the payment's page says how much waits, with Refund, which opens the refund window at that amount, and Keep as account credit, for a mark made by mistake. The receipt says it is to be given back.
 * [ENHANCEMENT] Stripe's card and bank fields are drawn in the interface's own typeface, Inter, on every computer, rather than only on one that has Inter installed.
 * [BUGFIX] The invoice editor's Add a line menu opens each time with nothing searched for and the whole price list, as it first does. It kept the last search, and a search still to be made when a line was chosen could change the list as the menu opened again, moving its choices as one was clicked.
+* [FEATURE] Subscriptions bill a customer again and again from the same lines: every so many days, weeks, months or years, on a day of the month, from the day they start until they are ended, until a day or for so many invoices, each invoice emailed on the day or made as a draft to check. Setting one up works out its next three invoices as it is filled in; its page says what happens next, its details and its history; and the list shows what each bills, how often and when it runs next, under the monthly recurring and the next run. The bar's New menu sets one up, and S does it while the menu is open.
 
 ## 0.1.0 / 2026-12-07
 

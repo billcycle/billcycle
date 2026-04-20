@@ -1050,6 +1050,50 @@ describe("an entry in words", () => {
       "removed a payment method Harbor & Pine Dental had saved",
       "TEST BANK ••6789",
     ],
+    [
+      "a subscription made, by what it bills and how often",
+      entry(1, "subscriptions.made", {
+        customer: harbor,
+        subscription: { id: 7, name: "Website care" },
+        details: { name: "Website care", amount: 95_000, currency: "USD", every_count: 1, every_unit: "months" },
+      }),
+      "made the subscription Website care for Harbor & Pine Dental",
+      "$950.00 a month",
+    ],
+    [
+      "a subscription changed, by what it billed before, named as it was when it is no more",
+      entry(1, "subscriptions.changed", {
+        customer: harbor,
+        details: {
+          name: "Managed hosting",
+          amount: 120_000,
+          amount_before: 90_000,
+          currency: "USD",
+          every_count: 3,
+          every_unit: "months",
+        },
+      }),
+      "changed the subscription Managed hosting for Harbor & Pine Dental",
+      "Was $900.00, now $1,200.00 a quarter",
+    ],
+    [
+      "a subscription changed that records no schedule it can say",
+      entry(1, "subscriptions.changed", {
+        customer: harbor,
+        details: { name: "Backups", amount: 12_000, currency: "EUR", every_count: 2, every_unit: "fortnights" },
+      }),
+      "changed the subscription Backups for Harbor & Pine Dental",
+      "",
+    ],
+    [
+      "a subscription made that records no amount it can write",
+      entry(1, "subscriptions.made", {
+        customer: harbor,
+        details: { name: "Backups", amount: "120.00", currency: "EUR", every_count: 2, every_unit: "weeks" },
+      }),
+      "made the subscription Backups for Harbor & Pine Dental",
+      "",
+    ],
     ["an action with no words yet", entry(1, "invoices.paid"), "did invoices.paid", ""],
     ["an action that is not a name", entry(1, "staff"), "did staff", ""],
   ])("says %s", (_, e, what, detail) => {
@@ -1298,7 +1342,46 @@ describe("where an entry leads", () => {
   });
 });
 
+describe("where a subscription's entry leads", () => {
+  it("leads to the subscription's page where there is one, and otherwise to its customer", () => {
+    const about = entry(1, "subscriptions.changed", {
+      customer: harbor,
+      subscription: { id: 7, name: "Website care" },
+    });
+    const customer = { name: "admin-customer", params: { slug: "harbor-pine-dental" } };
+    expect(words().target(about)).toEqual(customer);
+    useAdminSessionStore().me = { ...sam, permissions: ["customers.read"] };
+    const Blank = { template: "<p>page</p>" };
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: "/subscriptions/:id", name: "admin-subscription", component: Blank },
+        { path: "/customers/:slug", name: "admin-customer", component: Blank },
+      ],
+    });
+    let got: ReturnType<typeof useEntryWords> | null = null;
+    createApp(
+      defineComponent({
+        setup() {
+          got = useEntryWords();
+          return () => h("div");
+        },
+      }),
+    )
+      .use(i18n)
+      .use(router)
+      .mount(document.createElement("div"));
+    expect(got!.target(about)).toEqual({ name: "admin-subscription", params: { id: "7" } });
+    expect(got!.target({ ...about, subscription: null })).toEqual(customer);
+  });
+});
+
 describe("the colour of an entry's dot", () => {
+  it("colours a subscription made green, and one changed not at all", () => {
+    expect(entryTone(entry(1, "subscriptions.made"))).toBe("ok");
+    expect(entryTone(entry(1, "subscriptions.changed"))).toBe("");
+  });
+
   it("colours a payment recorded green, as it does whatever adds, whatever it paid", () => {
     expect(entryTone(entry(1, "payments.recorded"))).toBe("ok");
     expect(entryTone(entry(1, "payments.paid_online"))).toBe("ok");

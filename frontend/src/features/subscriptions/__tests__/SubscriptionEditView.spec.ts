@@ -1,0 +1,643 @@
+// SPDX-License-Identifier: Apache-2.0
+import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter, type Router } from "vue-router";
+
+import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { json, sam } from "@/__tests__/staff";
+import { harbor } from "@/features/customers/__tests__/customers";
+import type { Customer } from "@/features/customers/api";
+import { choices, product } from "@/features/invoices/__tests__/invoices";
+import AddLineMenu from "@/features/invoices/components/AddLineMenu.vue";
+import type { Run, SubscriptionForm, Worked } from "@/features/subscriptions/api";
+import SubscriptionEditView from "@/features/subscriptions/SubscriptionEditView.vue";
+import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
+import { useTitleStore } from "@/stores/title";
+import { useToastsStore } from "@/stores/toasts";
+
+import { subscription } from "./subscriptions";
+
+const fetchMock = vi.fn<typeof fetch>();
+// The days are said as this year's, which leaves the year out, on the tests' today.
+beforeEach(() => {
+  vi.stubGlobal("fetch", fetchMock);
+  vi.setSystemTime(new Date(2026, 11, 8, 12, 0));
+});
+let wrapper: VueWrapper | null = null;
+afterEach(() => {
+  wrapper?.unmount();
+  wrapper = null;
+  fetchMock.mockReset();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+const sender: Staff = { ...sam, role: "billing", permissions: ["customers.read", "documents.write", "invoices.send"] };
+
+// Kestrel Law, on Net 30, whose invoices go to one address.
+const kestrel: Customer = {
+  ...harbor,
+  slug: "kestrel-law",
+  name: "Kestrel Law",
+  contact: "Maya Brooks",
+  email: "billing@kestrel.example",
+  send_to: ["billing@kestrel.example"],
+  terms_days: 30,
+};
+
+const WORK = "POST /admin/subscriptions/work-out";
+const ONE = "/admin/subscriptions/7";
+// Three runs a month apart from January 1, due on Net 30.
+const RUNS: Run[] = [
+  { on: "2027-01-01", due_on: "2027-01-31" },
+  { on: "2027-02-01", due_on: "2027-03-03" },
+  { on: "2027-03-01", due_on: "2027-03-31" },
+];
+const worked = (lines: number[], next: Run[] = RUNS): Worked => ({
+  lines,
+  amount: lines.reduce((sum, n) => sum + n, 0),
+  next,
+});
+const refused = (error: string, field?: string) => () =>
+  json({ error, code: "validation", details: field ? { field } : {} }, 422);
+
+const answers = (more: Answers = {}): Answers => ({
+  "GET /admin/invoices/choices": choices,
+  "GET /admin/customers/harbor-pine-dental": harbor,
+  "GET /admin/customers/kestrel-law": kestrel,
+  "GET /admin/products": { items: [product()], total: 1, limit: 100, offset: 0 },
+  [WORK]: worked([]),
+  "POST /admin/subscriptions": subscription(),
+  [`GET ${ONE}`]: subscription(),
+  [`PUT ${ONE}`]: subscription(),
+  ...more,
+});
+
+const Blank = { template: "<p>page</p>" };
+async function open(at: string, more: Answers = {}, me: Staff = sender): Promise<Router> {
+  useAdminSessionStore().me = me;
+  answer(fetchMock, answers(more));
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/subscriptions", name: "admin-subscriptions", component: Blank },
+      { path: "/subscriptions/new", name: "admin-subscription-new", component: SubscriptionEditView },
+      { path: "/subscriptions/:id(\\d+)", name: "admin-subscription", component: Blank },
+      { path: "/subscriptions/:id(\\d+)/edit", name: "admin-subscription-edit", component: SubscriptionEditView },
+      { path: "/customers/:slug", name: "admin-customer", component: Blank },
+      { path: "/:pathMatch(.*)*", name: "admin-not-found", component: { template: "<p>Page not found</p>" } },
+    ],
+  });
+  await router.push(at);
+  wrapper = mount({ template: "<RouterView />" }, { global: { plugins: [router] }, attachTo: document.body });
+  await settle();
+  return router;
+}
+
+// settle lets what the page asks for come back, after ms: the runs' first asking goes at once, the rest a moment after
+// typing stops.
+async function settle(ms = 0): Promise<void> {
+  await flushPromises();
+  await new Promise((resolve) => setTimeout(resolve, ms));
+  await flushPromises();
+}
+
+// labelled is the control a label names, with the column it is in.
+function labelled(label: string): { control: DOMWrapper<HTMLElement>; col: DOMWrapper<HTMLElement> } {
+  for (const l of wrapper!.findAll("label")) {
+    const words = l
+      .text()
+      .replace(/\s*\*$/, "")
+      .trim();
+    const control = wrapper!.find<HTMLElement>(`[id="${l.attributes("for")}"]`);
+    if (words === label && control.exists()) {
+      return { control, col: new DOMWrapper(l.element.closest<HTMLElement>(".col-12, .col-md-6, .form-check")!) };
+    }
+  }
+  throw new Error(`no field called ${label}`);
+}
+const field = (label: string) => labelled(label).control;
+const value = (label: string) => (field(label).element as HTMLInputElement).value;
+const named = (aria: string) => wrapper!.get<HTMLInputElement>(`[aria-label="${aria}"]`);
+const help = (label: string) => wrapper!.get(`[id="${field(label).attributes("aria-describedby")}"]`).text();
+const feedback = (label: string) => labelled(label).col.find(".invalid-feedback");
+const tableRows = () => wrapper!.findAll("table.bc-lines-edit tbody tr");
+const amounts = () => tableRows().map((tr) => tr.get("td.bc-money").text());
+const eachInvoice = () => wrapper!.get(".bc-admin-totals .bc-row-line").text();
+const card = (title: string) => wrapper!.findAll(".card").find((c) => c.find(".card-header h2").text() === title);
+const runs = () =>
+  card("The next three")!
+    .findAll("li")
+    .map((li) => [
+      li.get(".bc-org").text(),
+      li.get(".fw-semibold").text(),
+      li.get(".small").text(),
+      li.get(".bc-money").text(),
+    ]);
+const waits = () => card("The next three")!.get(".card-body p").text();
+// What is said under the Ends choices.
+const endsFeedback = () =>
+  new DOMWrapper(wrapper!.get("[role=radiogroup]").element.parentElement!).find(".invalid-feedback");
+const works = () => asked(fetchMock).filter((a) => a === WORK);
+const lastWork = () => sent(fetchMock, WORK) as SubscriptionForm;
+const save = () => wrapper!.findAll(".bc-head .bc-acts button").find((b) => /^Save/.test(b.text()))!;
+const toasts = () => useToastsStore().items.map((t) => t.message);
+async function typeLine(row: number, description: string, price: string): Promise<void> {
+  const tr = tableRows()[row]!;
+  await tr.get('[data-part="description"]').setValue(description);
+  await tr.get('input[aria-label="Rate"]').setValue(price);
+}
+
+describe("a new subscription", () => {
+  it("starts on the first of next month, every month on the day it starts, on new customers' terms, as drawn", async () => {
+    await open("/subscriptions/new");
+    expect(wrapper!.get("h1").text()).toBe("New subscription");
+    expect(wrapper!.find("h1 .bc-badge").exists()).toBe(false);
+    expect(wrapper!.get(".bc-head .bc-sub").text()).toBe("It issues an invoice on a schedule.");
+    expect(useTitleStore().own).toBe("New subscription");
+    expect(useTitleStore().crumb).toBe("New");
+    const acts = wrapper!.findAll(".bc-head .bc-acts > *");
+    expect(acts.map((a) => a.text())).toEqual(["Cancel", "Save and schedule"]);
+    expect(acts[0]!.attributes("href")).toBe("/subscriptions");
+
+    expect(
+      field("Customer")
+        .findAll("option")
+        .map((o) => o.text()),
+    ).toEqual(["Choose a customer", "Harbor & Pine Dental", "Kestrel Law"]);
+    expect(value("Customer")).toBe("");
+    expect(field("Customer").attributes("disabled")).toBeUndefined();
+    expect(field("Name").attributes("placeholder")).toBe("What it bills for, such as Website care");
+    expect(help("Name")).toBe("Shown on each invoice and in the portal.");
+
+    const lines = card("What each invoice bills")!;
+    expect(lines.get(".bc-sub").text()).toBe("{month} and {year} are filled in on each run, as January 2027.");
+    expect(tableRows()).toHaveLength(1);
+    expect(eachInvoice()).toBe("Each invoice$0.00");
+    // Only Add a line, as drawn: Add a discount is in its menu.
+    expect(lines.find(".bc-admin-strip .btn-link").exists()).toBe(false);
+
+    expect(value("Every")).toBe("1");
+    expect(named("Unit").element.value).toBe("months");
+    expect(
+      named("Unit")
+        .findAll("option")
+        .map((o) => o.text()),
+    ).toEqual(["days", "weeks", "months", "years"]);
+    expect(named("Day of the month").element.value).toBe("1");
+    expect(value("Starts")).toBe("2027-01-01");
+    expect(field("Starts").attributes("min")).toBe("2026-12-08");
+    expect(
+      field("Payment terms")
+        .findAll("option")
+        .map((o) => o.text()),
+    ).toEqual(["Due on receipt", "Net 7", "Net 15", "Net 30", "Net 45", "Net 60"]);
+    expect(value("Payment terms")).toBe("30");
+    expect((field("Never; it runs until it is ended").element as HTMLInputElement).checked).toBe(true);
+
+    const sendItself = field("Send by itself").element as HTMLInputElement;
+    expect(sendItself.checked).toBe(true);
+    expect(help("Send by itself")).toBe(
+      "Issued and emailed on the day. Off: made as a draft, for you to check and send.",
+    );
+    const chargeItself = field("Charge by itself").element as HTMLInputElement;
+    expect([chargeItself.checked, chargeItself.disabled]).toEqual([false, true]);
+    expect(help("Charge by itself")).toBe(
+      "Choose a customer first. It can be on only when autopay is on for the customer.",
+    );
+
+    // The runs are worked out at once, from the schedule as it starts, with no line ready to be.
+    expect(works()).toHaveLength(1);
+    expect(lastWork()).toEqual({
+      customer: "",
+      name: "",
+      send_itself: false,
+      lines: [],
+      every_count: 1,
+      every_unit: "months",
+      on_day: 1,
+      starts_on: "2027-01-01",
+      terms_days: 30,
+      ends: "never",
+      ends_on: "",
+      ends_after: 0,
+    });
+    expect(card("The next three")!.get(".bc-sub").text()).toBe("Worked out from the schedule as set");
+    expect(runs()).toEqual([
+      ["1", "January 1, 2027", "Issued and emailed", "$0.00"],
+      ["1", "February 1, 2027", "Issued and emailed", "$0.00"],
+      ["1", "March 1, 2027", "Issued and emailed", "$0.00"],
+    ]);
+    expect(card("What it makes")!.get("p").text()).toBe(
+      "Each run issues an invoice with these lines, numbered in the year’s sequence, and emails it with a link that opens that invoice only.",
+    );
+    expect(card("When changes apply")).toBeUndefined();
+  });
+
+  it("takes the customer's terms, and says who each invoice is emailed to, or that each is made as a draft", async () => {
+    await open("/subscriptions/new", { [WORK]: worked([], [{ on: "2027-01-01", due_on: "2027-01-16" }]) });
+    await field("Customer").setValue("harbor-pine-dental");
+    await settle(300);
+    expect(value("Payment terms")).toBe("15");
+    expect(help("Send by itself")).toBe(
+      "Issued and emailed to its 2 recipients on the day. Off: made as a draft, for you to check and send.",
+    );
+    expect(help("Charge by itself")).toBe(
+      "Autopay is off for Harbor & Pine Dental. It can be on only when autopay is on for the customer.",
+    );
+    // The terms are among what the runs are worked out from: the due days follow them.
+    expect(lastWork().terms_days).toBe(15);
+    expect(runs()).toEqual([["1", "January 1, 2027", "Emailed to Dana Whitfield, due Jan 16, 2027", "$0.00"]]);
+
+    await field("Customer").setValue("kestrel-law");
+    await settle(300);
+    expect(value("Payment terms")).toBe("30");
+    expect(help("Send by itself")).toBe(
+      "Issued and emailed to billing@kestrel.example on the day. Off: made as a draft, for you to check and send.",
+    );
+
+    await field("Send by itself").setValue(false);
+    await settle();
+    expect(runs()[0]![2]).toBe("Made as a draft, due Jan 16, 2027");
+    expect(card("What it makes")!.get("p").text()).toBe(
+      "Each run makes a draft invoice with these lines, for you to check and send. It is numbered in the year’s sequence when it is sent.",
+    );
+    // Whether it sends itself changes none of its runs, so nothing more is asked.
+    const asking = works().length;
+    await field("Customer").setValue("");
+    await settle(300);
+    expect(runs()[0]![2]).toBe("Made as a draft, for you to check and send");
+    await field("Send by itself").setValue(true);
+    expect(runs()[0]![2]).toBe("Issued and emailed");
+    expect(help("Charge by itself")).toBe(
+      "Choose a customer first. It can be on only when autopay is on for the customer.",
+    );
+    expect(works()).toHaveLength(asking);
+  });
+
+  it("starts with the customer its address names, and says when they could not be read", async () => {
+    await open("/subscriptions/new?customer=kestrel-law");
+    expect(value("Customer")).toBe("kestrel-law");
+    expect(value("Payment terms")).toBe("30");
+    wrapper!.unmount();
+    await open("/subscriptions/new?customer=nobody");
+    expect(value("Customer")).toBe("");
+    wrapper!.unmount();
+    await open("/subscriptions/new", {
+      "GET /admin/customers/kestrel-law": () => json({ error: "internal error", code: "internal_error" }, 500),
+    });
+    await field("Customer").setValue("kestrel-law");
+    await settle();
+    expect(feedback("Customer").text()).toBe("Something went wrong on the server. Try again in a moment.");
+  });
+
+  it("works out what each invoice bills and its runs as the lines and the schedule are typed", async () => {
+    await open("/subscriptions/new", { [WORK]: worked([95_000]) });
+    await typeLine(0, "Website care, {month} {year}", "950");
+    await settle(300);
+    expect(lastWork().lines).toEqual([
+      {
+        kind: "item",
+        product: "",
+        description: "Website care, {month} {year}",
+        details: "",
+        quantity: 1000,
+        unit_price: 95_000,
+        taxable: false,
+        discount_percent: 0,
+        discount_amount: 0,
+      },
+    ]);
+    expect(amounts()).toEqual(["$950.00"]);
+    expect(eachInvoice()).toBe("Each invoice$950.00");
+    expect(runs()[0]![3]).toBe("$950.00");
+
+    // A schedule in weeks runs on no day of the month.
+    await named("Unit").setValue("weeks");
+    expect(wrapper!.find('[aria-label="Day of the month"]').exists()).toBe(false);
+    await settle(300);
+    expect([lastWork().every_unit, lastWork().on_day]).toEqual(["weeks", 0]);
+
+    // A number emptied to be typed again leaves the runs waiting, and asks nothing until it is typed.
+    const asking = works().length;
+    await field("Every").setValue("");
+    await settle(300);
+    expect(waits()).toBe("Its runs are worked out once it has a start and a schedule.");
+    expect(works()).toHaveLength(asking);
+    // The lines are still worked out, by the schedule as it last was.
+    await typeLine(0, "Website care", "950");
+    await settle(300);
+    expect([lastWork().every_count, lastWork().lines[0]!.description]).toEqual([1, "Website care"]);
+    await field("Every").setValue("2");
+    await settle(300);
+    expect(lastWork().every_count).toBe(2);
+    expect(runs()).toHaveLength(3);
+  });
+
+  it("runs on the day it starts until a day of the month is typed, and after on the day typed", async () => {
+    await open("/subscriptions/new");
+    await field("Starts").setValue("2027-01-20");
+    await settle(300);
+    expect(named("Day of the month").element.value).toBe("20");
+    expect(lastWork().on_day).toBe(20);
+    expect(card("What each invoice bills")!.get(".bc-sub").text()).toContain("as January 2027.");
+
+    const day = named("Day of the month");
+    await day.setValue("");
+    // Emptied to type another, the field stays empty while it is typed in, and the day still follows the start.
+    expect(day.element.value).toBe("");
+    await day.setValue("5");
+    await settle(300);
+    expect(lastWork().on_day).toBe(5);
+    await field("Starts").setValue("2027-02-10");
+    await settle(300);
+    expect([lastWork().starts_on, lastWork().on_day]).toEqual(["2027-02-10", 5]);
+    // Typed back to the start's own day, it follows the start again.
+    await day.setValue("10");
+    await day.trigger("blur");
+    await field("Starts").setValue("2027-02-12");
+    await settle(300);
+    expect(day.element.value).toBe("12");
+    expect(lastWork().on_day).toBe(12);
+    // A start left empty leaves the runs waiting, and the example is this month's.
+    await field("Starts").setValue("");
+    await settle(300);
+    expect(waits()).toBe("Its runs are worked out once it has a start and a schedule.");
+    expect(card("What each invoice bills")!.get(".bc-sub").text()).toContain("as December 2026.");
+  });
+
+  it("ends on a day, or after so many invoices, chosen by typing either, and says when it runs no more", async () => {
+    await open("/subscriptions/new");
+    await field("After").setValue(true);
+    await settle(300);
+    // After, with no number yet, waits for one.
+    expect(waits()).toBe("Its runs are worked out once it has a start and a schedule.");
+    answer(fetchMock, answers({ [WORK]: worked([], RUNS.slice(0, 2)) }));
+    await named("Number of invoices").setValue("2");
+    await settle(300);
+    expect([lastWork().ends, lastWork().ends_after, lastWork().ends_on]).toEqual(["after", 2, ""]);
+    expect(runs()).toHaveLength(2);
+
+    answer(fetchMock, answers({ [WORK]: worked([], []) }));
+    await named("End date").setValue("2026-12-31");
+    await settle(300);
+    expect((field("On").element as HTMLInputElement).checked).toBe(true);
+    expect([lastWork().ends, lastWork().ends_on, lastWork().ends_after]).toEqual(["on", "2026-12-31", 0]);
+    expect(waits()).toBe("It ends before it runs again.");
+    await field("Never; it runs until it is ended").setValue(true);
+    await settle(300);
+    expect(lastWork().ends).toBe("never");
+  });
+
+  it("adds a product, a discount and an empty line from Add a line", async () => {
+    await open("/subscriptions/new");
+    const menu = wrapper!.getComponent(AddLineMenu);
+    // A product fills in the empty line it starts with, and then takes a line of its own.
+    menu.vm.$emit("product", product());
+    await settle();
+    expect(tableRows().map((tr) => (tr.get('[data-part="description"]').element as HTMLInputElement).value)).toEqual([
+      "Desktop workstation",
+    ]);
+    menu.vm.$emit("product", product({ slug: "web-care", name: "Website care" }));
+    menu.vm.$emit("discount");
+    menu.vm.$emit("blank");
+    await settle(300);
+    expect(tableRows().map((tr) => (tr.get('[data-part="description"]').element as HTMLInputElement).value)).toEqual([
+      "Desktop workstation",
+      "Website care",
+      "Discount",
+      "",
+    ]);
+  });
+
+  it("says under each field what the server refused, until it is changed", async () => {
+    await open("/subscriptions/new", { [WORK]: refused("A subscription runs every 1 to 99 months.", "every_count") });
+    await field("Every").setValue("0");
+    await settle(300);
+    expect(labelled("Every").col.get(".invalid-feedback").text()).toBe("A subscription runs every 1 to 99 months.");
+    expect(field("Every").classes()).toContain("is-invalid");
+
+    answer(fetchMock, answers({ [WORK]: () => json({ error: "internal error", code: "internal_error" }, 500) }));
+    await field("Every").setValue("1");
+    await settle(300);
+    expect(labelled("Every").col.find(".invalid-feedback").exists()).toBe(false);
+    expect(wrapper!.get(".bc-admin-totals [role=alert]").text()).toBe(
+      "Something went wrong on the server. Try again in a moment.",
+    );
+
+    const refusals: [string, string, () => DOMWrapper<Element>][] = [
+      ["customer", "Choose who the subscription bills.", () => feedback("Customer")],
+      ["name", "Say what it bills for, as each invoice will.", () => feedback("Name")],
+      ["starts_on", "A subscription starts today or later.", () => feedback("Starts")],
+      ["ends_after", "It ends after 1 to 999 invoices.", endsFeedback],
+      ["lines", "Add what each invoice bills.", () => wrapper!.find(".bc-admin-totals [role=alert]")],
+    ];
+    for (const [name, words, under] of refusals) {
+      answer(fetchMock, answers({ "POST /admin/subscriptions": refused(words, name) }));
+      await save().trigger("click");
+      await settle();
+      expect(under().text()).toBe(words);
+    }
+    // One refused for no field is said over the form.
+    answer(fetchMock, answers({ "POST /admin/subscriptions": refused("Something is not right.") }));
+    await save().trigger("click");
+    await settle();
+    expect(wrapper!.get(".alert-danger").text()).toBe("Something is not right.");
+    // A refusal of a line's price is said under it, and goes once the line changes.
+    answer(
+      fetchMock,
+      answers({ "POST /admin/subscriptions": refused("A price is not below nothing.", "lines.0.unit_price") }),
+    );
+    await save().trigger("click");
+    await settle();
+    expect(tableRows()[0]!.text()).toContain("A price is not below nothing.");
+    await typeLine(0, "Website care", "950");
+    expect(tableRows()[0]!.text()).not.toContain("A price is not below nothing.");
+  });
+
+  it("waits for a price that cannot be read, said under it already, before saving", async () => {
+    await open("/subscriptions/new");
+    await typeLine(0, "Website care", "nine fifty");
+    await save().trigger("click");
+    await settle();
+    expect(asked(fetchMock)).not.toContain("POST /admin/subscriptions");
+  });
+
+  it("saves and schedules it, and goes to its page", async () => {
+    const router = await open("/subscriptions/new?customer=harbor-pine-dental", { [WORK]: worked([95_000]) });
+    await field("Name").setValue("Website care");
+    await typeLine(0, "Website care, {month} {year}", "950");
+    await named("Unit").setValue("years");
+    await save().trigger("click");
+    await settle();
+    expect(sent(fetchMock, "POST /admin/subscriptions")).toEqual({
+      customer: "harbor-pine-dental",
+      name: "Website care",
+      lines: [
+        {
+          kind: "item",
+          product: "",
+          description: "Website care, {month} {year}",
+          details: "",
+          quantity: 1000,
+          unit_price: 95_000,
+          taxable: false,
+          discount_percent: 0,
+          discount_amount: 0,
+        },
+      ],
+      every_count: 1,
+      every_unit: "years",
+      on_day: 1,
+      starts_on: "2027-01-01",
+      terms_days: 15,
+      ends: "never",
+      ends_on: "",
+      ends_after: 0,
+      send_itself: true,
+    });
+    expect(toasts()).toContain("Subscription scheduled");
+    expect(router.currentRoute.value.fullPath).toBe("/subscriptions/7");
+  });
+
+  it("says when the choices could not be read", async () => {
+    await open("/subscriptions/new", {
+      "GET /admin/invoices/choices": () => json({ error: "internal error", code: "internal_error" }, 500),
+    });
+    expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
+    expect(wrapper!.find("form").exists()).toBe(false);
+    expect(save().attributes("disabled")).toBeDefined();
+  });
+});
+
+describe("changing a subscription", () => {
+  it("opens it as it was kept, with when changes apply, and saves the changes", async () => {
+    const router = await open("/subscriptions/7/edit", { [WORK]: worked([95_000]) });
+    expect(wrapper!.get("h1").text()).toBe("Website careScheduled");
+    expect(wrapper!.get(".bc-head .bc-sub").text()).toBe("Harbor & Pine Dental · $950.00 a month");
+    expect(wrapper!.get(".bc-head .bc-sub a").attributes("href")).toBe("/customers/harbor-pine-dental");
+    expect(useTitleStore().own).toBe("Website care");
+    expect(useTitleStore().crumb).toBe("Harbor & Pine Dental");
+    const acts = wrapper!.findAll(".bc-head .bc-acts > *");
+    expect(acts.map((a) => a.text())).toEqual(["Cancel", "Save changes"]);
+    expect(acts[0]!.attributes("href")).toBe("/subscriptions/7");
+
+    expect(value("Customer")).toBe("harbor-pine-dental");
+    expect(field("Customer").attributes("disabled")).toBeUndefined();
+    expect(value("Name")).toBe("Website care");
+    expect(amounts()).toEqual(["$950.00"]);
+    expect(value("Every")).toBe("1");
+    expect(named("Day of the month").element.value).toBe("1");
+    expect(value("Starts")).toBe("2027-01-01");
+    expect(value("Payment terms")).toBe("15");
+    expect(card("What it makes")).toBeUndefined();
+    expect(card("When changes apply")!.get("p").text()).toBe(
+      "Changes apply from the next run, Jan 1, 2027. Invoices already issued stay as they are.",
+    );
+
+    await field("Name").setValue("Website care and hosting");
+    await save().trigger("click");
+    await settle();
+    expect(sent(fetchMock, `PUT ${ONE}`)).toMatchObject({
+      customer: "harbor-pine-dental",
+      name: "Website care and hosting",
+      every_count: 1,
+      every_unit: "months",
+      on_day: 1,
+      starts_on: "2027-01-01",
+      terms_days: 15,
+      ends: "never",
+      send_itself: true,
+    });
+    expect(toasts()).toContain("Subscription saved");
+    expect(router.currentRoute.value.fullPath).toBe("/subscriptions/7");
+  });
+
+  it("keeps a day typed apart from its start, and a kept end, as they were kept", async () => {
+    await open("/subscriptions/7/edit", {
+      [`GET ${ONE}`]: subscription({ on_day: 15, ends: "after", ends_after: 12, lines: [] }),
+    });
+    expect(named("Day of the month").element.value).toBe("15");
+    expect((field("After").element as HTMLInputElement).checked).toBe(true);
+    expect(named("Number of invoices").element.value).toBe("12");
+    // Kept with no lines, it has an empty one to type on.
+    expect(tableRows()).toHaveLength(1);
+    wrapper!.unmount();
+    await open("/subscriptions/7/edit", {
+      [`GET ${ONE}`]: subscription({ ends: "on", ends_on: "2027-12-31", every_unit: "days", on_day: 0 }),
+    });
+    expect(named("End date").element.value).toBe("2027-12-31");
+    expect(wrapper!.find('[aria-label="Day of the month"]').exists()).toBe(false);
+  });
+
+  it("keeps the customer and the start of one that has run, and works its runs out from its next", async () => {
+    await open("/subscriptions/7/edit", {
+      [`GET ${ONE}`]: subscription({
+        status: "active",
+        customer: { slug: "gone-co", name: "Gone Co" },
+        starts_on: "2026-09-01",
+        next_run_on: "2027-01-01",
+      }),
+      "GET /admin/customers/gone-co": { ...harbor, slug: "gone-co", name: "Gone Co" },
+    });
+    // An archived customer is offered no more, but the field still says who it bills.
+    expect(
+      field("Customer")
+        .findAll("option")
+        .map((o) => o.text()),
+    ).toEqual(["Choose a customer", "Gone Co", "Harbor & Pine Dental", "Kestrel Law"]);
+    expect(field("Customer").attributes("disabled")).toBeDefined();
+    expect(help("Customer")).toBe("It bills the same customer for good once it has made an invoice.");
+    expect(value("Started")).toBe("Sep 1, 2026");
+    expect(field("Started").attributes("readonly")).toBeDefined();
+    await field("Every").setValue("2");
+    await settle(300);
+    expect(lastWork().starts_on).toBe("2027-01-01");
+  });
+
+  it("shows one that has ended as it ended, with nothing to save", async () => {
+    await open("/subscriptions/7/edit", {
+      [`GET ${ONE}`]: subscription({ status: "ended", next_run_on: null, next: [] }),
+    });
+    expect(wrapper!.get(".alert-secondary").text()).toBe("This subscription has ended, and is kept as it ended.");
+    expect(wrapper!.get("fieldset").attributes("disabled")).toBeDefined();
+    expect(save()).toBeUndefined();
+    expect(card("When changes apply")).toBeUndefined();
+  });
+
+  it("says the server's refusal of a change over the form", async () => {
+    await open("/subscriptions/7/edit", {
+      [`PUT ${ONE}`]: () =>
+        json({ error: "This subscription has ended, and is kept as it ended.", code: "conflict" }, 409),
+    });
+    await save().trigger("click");
+    await settle();
+    expect(wrapper!.get(".alert-danger").text()).toBe("This subscription has ended, and is kept as it ended.");
+  });
+
+  it("is the not-found page for one nobody has, and says when one could not be read", async () => {
+    const router = await open("/subscriptions/99/edit", {
+      "GET /admin/subscriptions/99": () => json({ error: "There is no subscription 99.", code: "not_found" }, 404),
+    });
+    expect(wrapper!.text()).toBe("Page not found");
+    expect(router.currentRoute.value.fullPath).toBe("/subscriptions/99/edit");
+    wrapper!.unmount();
+    await open("/subscriptions/7/edit", {
+      [`GET ${ONE}`]: () => json({ error: "internal error", code: "internal_error" }, 500),
+    });
+    expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
+    expect(wrapper!.find("form").exists()).toBe(false);
+  });
+
+  it("reads another when the address names it, and starts afresh for a new one", async () => {
+    const router = await open("/subscriptions/7/edit");
+    answer(fetchMock, answers({ "GET /admin/subscriptions/8": subscription({ id: 8, name: "Managed hosting" }) }));
+    await router.push("/subscriptions/8/edit");
+    await settle();
+    expect(value("Name")).toBe("Managed hosting");
+    await router.push("/subscriptions/new");
+    await settle();
+    expect(value("Name")).toBe("");
+    expect(wrapper!.get("h1").text()).toBe("New subscription");
+  });
+});

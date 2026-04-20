@@ -112,6 +112,12 @@
   min-width: 260px;
 }
 
+// ---- a subscription's schedule
+// "Every [1] [months]" and "after [12] invoices": the number takes only the room a number needs.
+.bc-admin-every .form-control {
+  max-width: 76px;
+}
+
 // The "Add a line" menu. Its second lines wrap rather than widen it past a phone's screen, and a long price list
 // scrolls inside it rather than running off the page.
 .bc-admin-addmenu {

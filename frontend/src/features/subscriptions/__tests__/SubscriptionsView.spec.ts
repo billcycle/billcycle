@@ -1,0 +1,324 @@
+// SPDX-License-Identifier: Apache-2.0
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter, type Router } from "vue-router";
+
+import { answer, asked, type Answers } from "@/__tests__/answer";
+import { json, sam } from "@/__tests__/staff";
+import SubscriptionsView from "@/features/subscriptions/SubscriptionsView.vue";
+import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
+
+import { listed, subscriptionList } from "./subscriptions";
+
+const fetchMock = vi.fn<typeof fetch>();
+// The days are said as this year's, which leaves the year out, on the tests' today.
+beforeEach(() => {
+  vi.stubGlobal("fetch", fetchMock);
+  vi.setSystemTime(new Date(2026, 11, 8, 12, 0));
+});
+let wrapper: VueWrapper | null = null;
+afterEach(() => {
+  wrapper?.unmount();
+  wrapper = null;
+  fetchMock.mockReset();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+// The roles, by what they may do with subscriptions: a sender makes them, and a viewer reads them.
+const sender: Staff = { ...sam, role: "billing", permissions: ["customers.read", "documents.write", "invoices.send"] };
+const viewer: Staff = { ...sam, role: "viewer", permissions: ["customers.read"] };
+
+const LIST = "/admin/subscriptions?limit=50&offset=0";
+// Five subscriptions, the next to run first: two active, one in euros; one scheduled; one paused; and one ended.
+const kestrel = listed(8, {
+  status: "active",
+  customer: { slug: "kestrel-law", name: "Kestrel Law" },
+  name: "Managed hosting",
+  every_count: 3,
+  on_day: 15,
+  next_run_on: "2026-12-15",
+  amount: 120_000,
+  monthly: 40_000,
+});
+const alpine = listed(9, {
+  status: "active",
+  customer: { slug: "alpine-hosting", name: "Alpine Hosting GmbH" },
+  name: "Backups",
+  currency: "EUR",
+  every_count: 2,
+  every_unit: "weeks",
+  on_day: 0,
+  next_run_on: "2026-12-22",
+  amount: 12_000,
+  monthly: 26_000,
+});
+const harbor = listed(7);
+const juniper = listed(10, {
+  status: "paused",
+  customer: { slug: "juniper-ridge-veterinary", name: "Juniper Ridge Veterinary" },
+  name: "Monthly retainer",
+  on_day: 5,
+  next_run_on: "2027-02-05",
+  amount: 30_000,
+  monthly: 30_000,
+});
+const ended = listed(11, {
+  status: "ended",
+  name: "Old retainer",
+  every_unit: "years",
+  next_run_on: null,
+  ends_on: "2026-11-30",
+});
+const five = subscriptionList([kestrel, alpine, harbor, juniper, ended], {
+  figures: {
+    currency: "USD",
+    monthly: 40_000,
+    active: 2,
+    others: [{ currency: "EUR", amount: 26_000 }],
+    next: { on: "2026-12-15", count: 1, amounts: [{ currency: "USD", amount: 120_000 }] },
+  },
+});
+
+const Blank = { template: "<p>page</p>" };
+async function open(at = "/subscriptions", me: Staff = sender, answers: Answers = {}): Promise<Router> {
+  useAdminSessionStore().me = me;
+  answer(fetchMock, { "GET /admin/subscriptions": five, ...answers });
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/subscriptions", name: "admin-subscriptions", component: SubscriptionsView },
+      { path: "/subscriptions/new", name: "admin-subscription-new", component: Blank },
+      { path: "/subscriptions/:id", name: "admin-subscription", component: Blank },
+    ],
+  });
+  await router.push(at);
+  wrapper = mount({ template: "<RouterView />" }, { global: { plugins: [router] } });
+  await flushPromises();
+  return router;
+}
+
+const tabs = () => wrapper!.findAll(".bc-tabs a");
+const sort = () => wrapper!.get<HTMLSelectElement>(".bc-filters select");
+const find = () => wrapper!.get<HTMLInputElement>(".bc-filters input");
+const tiles = () =>
+  wrapper!
+    .findAll(".bc-kpi")
+    .map((k) => [k.get(".lbl").text(), k.get(".val").text(), ...k.findAll(".sub").map((s) => s.text())]);
+const rows = () => wrapper!.findAll("tbody tr").map((tr) => tr.findAll("td").map((td) => td.text()));
+// The foot of the list: how many a search matched, or the pager of a list too long for one page.
+const foot = () => wrapper!.find(".card > .border-top");
+
+describe("Subscriptions", () => {
+  it("lists every subscription, the next to run first, under monthly recurring and the next run, as drawn", async () => {
+    await open();
+    expect(asked(fetchMock)).toEqual([`GET ${LIST}`]);
+    expect(wrapper!.get("h1").text()).toBe("Subscriptions");
+    expect(wrapper!.get(".bc-sub").text()).toBe("$400.00 + €260.00 a month from 2 active");
+    const make = wrapper!.get(".bc-head .bc-acts a");
+    expect([make.text(), make.attributes("href")]).toEqual(["New subscription", "/subscriptions/new"]);
+    expect(make.find(".bi-plus-lg").exists()).toBe(true);
+
+    expect(tabs().map((a) => a.text())).toEqual(["All 5", "Active 2", "Scheduled 1", "Paused 1", "Ended 1"]);
+    expect(tabs()[0]!.attributes("aria-current")).toBe("page");
+    expect(tabs().map((a) => a.attributes("href"))).toEqual([
+      "/subscriptions",
+      "/subscriptions?status=active",
+      "/subscriptions?status=scheduled",
+      "/subscriptions?status=paused",
+      "/subscriptions?status=ended",
+    ]);
+    // Monthly recurring in the business's currency, with the euros apart under it, and the next day any runs.
+    expect(tiles()).toEqual([
+      ["Monthly recurring", "$400.00", "2 active", "+ €260.00"],
+      ["Next run", "Dec 15", "1 invoice · $1,200.00"],
+    ]);
+    expect(wrapper!.findAll(".bc-kpi .lbl i").map((i) => i.classes())).toEqual([
+      ["bi", "bi-arrow-repeat"],
+      ["bi", "bi-calendar-event"],
+    ]);
+    expect(find().attributes("placeholder")).toBe("Find a customer or a service");
+    expect(
+      sort()
+        .findAll("option")
+        .map((o) => o.text()),
+    ).toEqual(["Next run first", "Largest first", "Customer A to Z"]);
+    expect(sort().element.value).toBe("next");
+
+    expect(wrapper!.findAll("thead th").map((th) => th.text())).toEqual([
+      "Customer",
+      "Bills",
+      "Amount",
+      "Next run",
+      "Status",
+    ]);
+    expect(rows()).toEqual([
+      [
+        "KLKestrel LawManaged hosting · next Dec 15",
+        "Managed hostingEvery quarter, on the 15th",
+        "$1,200.00a quarter",
+        "Dec 15in 7 days",
+        "Active",
+      ],
+      [
+        "AHAlpine Hosting GmbHBackups · next Dec 22",
+        "BackupsEvery 2 weeks",
+        "€120.00every 2 weeks",
+        "Dec 22in 2 weeks",
+        "Active",
+      ],
+      [
+        "HPHarbor & Pine DentalWebsite care · next Jan 1, 2027",
+        "Website careEvery month, on the 1st",
+        "$950.00a month",
+        "Jan 1, 2027in 3 weeks",
+        "Scheduled",
+      ],
+      [
+        "JRJuniper Ridge VeterinaryMonthly retainer · next Feb 5, 2027",
+        "Monthly retainerEvery month, on the 5th",
+        "$300.00a month",
+        "Feb 5, 2027when it resumes",
+        "Paused",
+      ],
+      ["HPHarbor & Pine DentalOld retainer", "Old retainerEvery year, on the 1st", "$950.00a year", "—", "Ended"],
+    ]);
+    // Green while it runs, blue until its first run, amber while paused, and muted once ended.
+    expect(wrapper!.findAll("tbody .bc-badge").map((b) => b.attributes("data-tone"))).toEqual([
+      "ok",
+      "ok",
+      "accent",
+      "warn",
+      undefined,
+    ]);
+    expect(wrapper!.get("tbody tr td a").attributes("href")).toBe("/subscriptions/8");
+    // No search, so no line saying how many it matched.
+    expect(foot().exists()).toBe(false);
+  });
+
+  it("has no New subscription for a role that may not send invoices", async () => {
+    await open("/subscriptions", viewer);
+    expect(wrapper!.find(".bc-head .bc-acts a").exists()).toBe(false);
+    expect(rows()).toHaveLength(5);
+  });
+
+  it("opens a subscription from anywhere on its row", async () => {
+    const router = await open();
+    await wrapper!.findAll("tbody tr")[2]!.findAll("td")[3]!.trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/subscriptions/7");
+  });
+
+  it("lists a tab's own, keeping the search, and sorts as chosen, the next to run first unless one is", async () => {
+    const router = await open("/subscriptions?status=active&q=hosting", sender, {
+      "GET /admin/subscriptions": subscriptionList([kestrel, alpine], {
+        counts: { all: 3, active: 2, scheduled: 1, paused: 0, ended: 0 },
+      }),
+    });
+    expect(asked(fetchMock)).toEqual(["GET /admin/subscriptions?status=active&q=hosting&limit=50&offset=0"]);
+    expect(tabs()[1]!.attributes("aria-current")).toBe("page");
+    expect(tabs()[0]!.attributes("aria-current")).toBeUndefined();
+    expect(tabs()[0]!.attributes("href")).toBe("/subscriptions?q=hosting");
+    expect(tabs()[3]!.attributes("href")).toBe("/subscriptions?q=hosting&status=paused");
+    expect(find().element.value).toBe("hosting");
+    expect(foot().text()).toBe("2 subscriptions with “hosting”");
+
+    await sort().setValue("largest");
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({ status: "active", q: "hosting", sort: "largest" });
+    expect(asked(fetchMock).at(-1)).toBe(
+      "GET /admin/subscriptions?status=active&q=hosting&sort=largest&limit=50&offset=0",
+    );
+    expect(sort().element.value).toBe("largest");
+    await sort().setValue("next");
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({ status: "active", q: "hosting" });
+    // A status or an order it does not know is every one, the next to run first.
+    await router.push("/subscriptions?status=cancelled&sort=oldest");
+    await flushPromises();
+    expect(asked(fetchMock).at(-1)).toBe(`GET ${LIST}`);
+    expect(tabs()[0]!.attributes("aria-current")).toBe("page");
+    expect(sort().element.value).toBe("next");
+  });
+
+  it("puts the words typed in the address a moment after typing stops, and back in the box from the address", async () => {
+    const router = await open();
+    vi.useFakeTimers();
+    await find().setValue(" care ");
+    await vi.advanceTimersByTimeAsync(249);
+    expect(router.currentRoute.value.query.q).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({ q: "care" });
+    expect(asked(fetchMock).at(-1)).toBe("GET /admin/subscriptions?q=care&limit=50&offset=0");
+    // The box keeps what was typed, spaces and all, rather than the words the address took from it.
+    expect(find().element.value).toBe(" care ");
+    await find().setValue("");
+    await vi.advanceTimersByTimeAsync(250);
+    await flushPromises();
+    expect(router.currentRoute.value.query).toEqual({});
+    await router.push("/subscriptions?q=backups");
+    await flushPromises();
+    expect(find().element.value).toBe("backups");
+  });
+
+  it("says what a subscription is while there is none, with a way to make one for a role that may", async () => {
+    const none = subscriptionList([]);
+    await open("/subscriptions", sender, { "GET /admin/subscriptions": none });
+    expect(wrapper!.find(".bc-tabs").exists()).toBe(false);
+    expect(wrapper!.find(".bc-kpi").exists()).toBe(false);
+    expect(wrapper!.find(".bc-sub").exists()).toBe(false);
+    expect(wrapper!.find(".bc-head .bc-acts").exists()).toBe(false);
+    expect(wrapper!.get(".bc-empty-title").text()).toBe("No subscriptions yet");
+    expect(wrapper!.get(".bc-empty p").text()).toBe("A subscription issues an invoice on a schedule.");
+    const make = wrapper!.get(".bc-empty a");
+    expect([make.text(), make.attributes("href")]).toEqual(["New subscription", "/subscriptions/new"]);
+    wrapper!.unmount();
+    await open("/subscriptions", viewer, { "GET /admin/subscriptions": none });
+    expect(wrapper!.get(".bc-empty-title").text()).toBe("No subscriptions yet");
+    expect(wrapper!.find(".bc-empty a").exists()).toBe(false);
+  });
+
+  it("says nothing matched a search, and that none is to come while nothing runs next", async () => {
+    await open("/subscriptions?q=nothing", sender, {
+      "GET /admin/subscriptions": subscriptionList([], {
+        counts: { all: 0, active: 0, scheduled: 0, paused: 0, ended: 0 },
+        figures: { currency: "USD", monthly: 0, active: 0, others: [], next: null },
+      }),
+    });
+    // A search that matched nothing is not a business without subscriptions.
+    expect(wrapper!.find(".bc-empty").exists()).toBe(false);
+    expect(wrapper!.get("tbody").text()).toBe("No subscriptions match.");
+    expect(tiles()).toEqual([
+      ["Monthly recurring", "$0.00", "0 active"],
+      ["Next run", "—", "None to come"],
+    ]);
+    expect(foot().text()).toBe("0 subscriptions with “nothing”");
+  });
+
+  it("pages through a long list, and starts a new tab at its first page, read once", async () => {
+    const router = await open("/subscriptions", sender, {
+      "GET /admin/subscriptions": subscriptionList([kestrel], { total: 120 }),
+    });
+    // The pager says which of them are shown.
+    expect(foot().text()).toBe("1–50 of 120");
+    await wrapper!.get('button[aria-label="Next page"]').trigger("click");
+    await flushPromises();
+    expect(asked(fetchMock).at(-1)).toBe("GET /admin/subscriptions?limit=50&offset=50");
+    const before = asked(fetchMock).length;
+    await router.push("/subscriptions?status=paused");
+    await flushPromises();
+    expect(asked(fetchMock).slice(before)).toEqual(["GET /admin/subscriptions?status=paused&limit=50&offset=0"]);
+  });
+
+  it("says when the list could not be read", async () => {
+    await open("/subscriptions", sender, {
+      "GET /admin/subscriptions": () => json({ error: "internal error", code: "internal_error" }, 500),
+    });
+    expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
+    expect(wrapper!.find(".bc-sub").exists()).toBe(false);
+    expect(tabs().map((a) => a.text())).toEqual(["All", "Active", "Scheduled", "Paused", "Ended"]);
+    expect(wrapper!.find(".bc-kpi").exists()).toBe(false);
+    expect(wrapper!.find("table").exists()).toBe(false);
+  });
+});

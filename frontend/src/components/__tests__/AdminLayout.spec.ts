@@ -63,6 +63,24 @@ async function open(at: string, me: Staff, search?: Component): Promise<Router> 
           { path: "products", name: "admin-products", component: Page, meta: { title: "products.title" } },
           { path: "products/:slug", name: "admin-product", component: Page, meta: { title: "products.title" } },
           { path: "invoices", name: "admin-invoices", component: Page, meta: { title: "invoices.title" } },
+          {
+            path: "subscriptions",
+            name: "admin-subscriptions",
+            component: Page,
+            meta: { title: "subscriptions.title" },
+          },
+          {
+            path: "subscriptions/new",
+            name: "admin-subscription-new",
+            component: Page,
+            meta: { title: "subscriptions.newTitle" },
+          },
+          {
+            path: "subscriptions/:id",
+            name: "admin-subscription",
+            component: Page,
+            meta: { title: "subscriptions.title" },
+          },
           { path: "payments", name: "admin-payments", component: Page, meta: { title: "payments.title" } },
           {
             path: "payments/new",
@@ -175,6 +193,19 @@ describe("admin's bar", () => {
     await button.trigger("keydown", { key: "i" });
     await flushPromises();
     expect(router.currentRoute.value.name).toBe("admin-invoice-new");
+  });
+
+  it("has Subscription after Invoice in the New menu for the roles that send invoices, which S makes", async () => {
+    const router = await open("/", { ...biller, permissions: [...biller.permissions, "invoices.send"] });
+    const button = wrapper!.find(".bc-top .btn-primary");
+    const items = wrapper!.findAll(".bc-new-menu a.dropdown-item");
+    expect(items.map((a) => a.text())).toEqual(["InvoiceI", "SubscriptionS", "CustomerC"]);
+    expect(items[1]!.attributes("href")).toBe("/subscriptions/new");
+    expect(items[1]!.find(".bi-arrow-repeat").exists()).toBe(true);
+    await button.trigger("click");
+    await button.trigger("keydown", { key: "s" });
+    await flushPromises();
+    expect(router.currentRoute.value.name).toBe("admin-subscription-new");
   });
 
   it("has Payment under a rule in the New menu for the roles that record payments, which P makes", async () => {
@@ -361,7 +392,7 @@ describe("admin's rail", () => {
   it("has Invoices after Customers for every role that may see customers, marked with a draft open", async () => {
     const router = await open("/invoices/drafts/4", viewer);
     const billing = wrapper!.findAll(".bc-admin-rail .bc-rail-link").map((a) => a.text());
-    expect(billing.slice(1, 4)).toEqual(["Customers", "Invoices", "Payments"]);
+    expect(billing.slice(1, 5)).toEqual(["Customers", "Invoices", "Subscriptions", "Payments"]);
     expect(link("Invoices")!.attributes("href")).toBe("/invoices");
     expect(link("Invoices")!.find(".bi-receipt").exists()).toBe(true);
     expect(link("Invoices")!.attributes("aria-current")).toBe("page");
@@ -373,7 +404,21 @@ describe("admin's rail", () => {
     expect(link("Invoices")!.attributes("aria-current")).toBeUndefined();
   });
 
-  it("has Payments after Invoices for every role that may see customers, marked with a payment open", async () => {
+  it("has Subscriptions after Invoices for every role that may see customers, marked with one open", async () => {
+    const router = await open("/subscriptions/7", viewer);
+    expect(link("Subscriptions")!.attributes("href")).toBe("/subscriptions");
+    expect(link("Subscriptions")!.find(".bi-arrow-repeat").exists()).toBe(true);
+    expect(link("Subscriptions")!.attributes("aria-current")).toBe("page");
+    expect(link("Invoices")!.attributes("aria-current")).toBeUndefined();
+    await router.push("/subscriptions/new");
+    await flushPromises();
+    expect(link("Subscriptions")!.attributes("aria-current")).toBe("page");
+    await router.push("/invoices");
+    await flushPromises();
+    expect(link("Subscriptions")!.attributes("aria-current")).toBeUndefined();
+  });
+
+  it("has Payments after Subscriptions for every role that may see customers, marked with a payment open", async () => {
     const router = await open("/payments/PAY-2026-0001", viewer);
     expect(link("Payments")!.attributes("href")).toBe("/payments");
     expect(link("Payments")!.find(".bi-credit-card").exists()).toBe(true);

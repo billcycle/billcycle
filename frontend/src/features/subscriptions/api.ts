@@ -1,0 +1,187 @@
+// SPDX-License-Identifier: Apache-2.0
+// The calls Subscriptions makes, with what they answer (api/v1/admin/subscriptions).
+
+import { call } from "@/api/http";
+import type { CustomerRef, Line } from "@/features/invoices/api";
+
+// Status is where a subscription stands: scheduled until its first run, active while it runs, paused, or ended, which
+// it stays.
+export type Status = "scheduled" | "active" | "paused" | "ended";
+
+// The tabs' statuses, in the drawing's order.
+export const statuses: Status[] = ["active", "scheduled", "paused", "ended"];
+
+// Unit is what a schedule counts in: every so many days, weeks, months or years.
+export type Unit = "days" | "weeks" | "months" | "years";
+
+export const units: Unit[] = ["days", "weeks", "months", "years"];
+
+// Ends is how a subscription ends: never, on a day, or after so many invoices.
+export type Ends = "never" | "on" | "after";
+
+// Sort is the order the list is in: the next to run first, the largest first, or by customer.
+export type Sort = "next" | "largest" | "customer";
+
+export const sorts: Sort[] = ["next", "largest", "customer"];
+
+// Run is a run to come (runResponse): the day it makes its invoice, and the day that invoice is due.
+export interface Run {
+  on: string;
+  due_on: string;
+}
+
+// Subscription is one as the editor opens it and its page shows it (subscriptionResponse). Amounts are in minor units
+// of currency, the customer's: amount is what each invoice bills before tax, and monthly its share of monthly
+// recurring. next_run_on is null once it runs no more, and next is its next three runs from it. today is the business's
+// day.
+export interface Subscription {
+  id: number;
+  status: Status;
+  customer: CustomerRef;
+  name: string;
+  currency: string;
+  every_count: number;
+  every_unit: Unit;
+  on_day: number;
+  starts_on: string;
+  next_run_on: string | null;
+  ends: Ends;
+  ends_on: string | null;
+  ends_after: number | null;
+  terms_days: number;
+  send_itself: boolean;
+  lines: (Line & { amount: number })[];
+  amount: number;
+  monthly: number;
+  next: Run[];
+  today: string;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+// HistoryEntry is one thing that happened to a subscription (historyResponse): who did what, and when, with what the
+// action's words need.
+export interface HistoryEntry {
+  occurred_at: string;
+  actor_kind: "staff" | "customer" | "system";
+  actor_name: string;
+  action: string;
+  details: Record<string, unknown>;
+}
+
+// SubscriptionPage is a subscription as its page shows it, with its history, the latest first (pageResponse).
+export interface SubscriptionPage extends Subscription {
+  history: HistoryEntry[];
+}
+
+// SubscriptionForm is the editor as it is sent: every field, each time (subscriptionRequest). ends_on is read when ends
+// is "on", and ends_after when it is "after". A subscription being worked out may have no customer yet.
+export interface SubscriptionForm {
+  customer: string;
+  name: string;
+  lines: Line[];
+  every_count: number;
+  every_unit: Unit;
+  on_day: number;
+  starts_on: string;
+  terms_days: number;
+  ends: Ends;
+  ends_on: string;
+  ends_after: number;
+  send_itself: boolean;
+}
+
+// Worked is the editor worked out without saving it (workedResponse): what each line comes to, what each invoice bills
+// before tax, and the next three runs of a subscription starting on the day typed.
+export interface Worked {
+  lines: number[];
+  amount: number;
+  next: Run[];
+}
+
+// Listed is a subscription as the list shows it (listedResponse), with whether each invoice is emailed on the day, as a
+// customer's page says.
+export interface Listed {
+  id: number;
+  status: Status;
+  customer: CustomerRef;
+  name: string;
+  currency: string;
+  every_count: number;
+  every_unit: Unit;
+  on_day: number;
+  next_run_on: string | null;
+  ends_on: string | null;
+  amount: number;
+  monthly: number;
+  send_itself: boolean;
+}
+
+// Sum is an amount in a currency, in its minor units.
+export interface Sum {
+  currency: string;
+  amount: number;
+}
+
+// Figures are what the list's figures say, whatever its filters (figuresResponse): monthly recurring in the business's
+// currency, from how many active subscriptions in any currency, and in each other currency apart, never converted; and
+// the next day any subscription runs, with how many run that day and what they bill in each currency, null while none
+// is to.
+export interface Figures {
+  currency: string;
+  monthly: number;
+  active: number;
+  others: Sum[];
+  next: { on: string; count: number; amounts: Sum[] } | null;
+}
+
+// SubscriptionList is a page of subscriptions, with the tabs' counts, which follow the customer and the search, the
+// figures, and the business's day (subscriptionsResponse).
+export interface SubscriptionList {
+  items: Listed[];
+  total: number;
+  limit: number;
+  offset: number;
+  counts: { all: number; active: number; scheduled: number; paused: number; ended: number };
+  figures: Figures;
+  today: string;
+}
+
+// Filter is the list's filters, each left out for every subscription.
+export interface Filter {
+  status?: Status;
+  customer?: string;
+  q?: string;
+  sort?: Sort;
+  limit?: number;
+  offset?: number;
+}
+
+export function getSubscriptions(filter: Filter = {}, signal?: AbortSignal): Promise<SubscriptionList> {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(filter)) {
+    if (value !== undefined && value !== "") {
+      query.set(key, String(value));
+    }
+  }
+  const qs = query.toString();
+  return call<SubscriptionList>("GET", `/admin/subscriptions${qs ? `?${qs}` : ""}`, undefined, signal);
+}
+
+export function getSubscription(id: number, signal?: AbortSignal): Promise<SubscriptionPage> {
+  return call<SubscriptionPage>("GET", `/admin/subscriptions/${id}`, undefined, signal);
+}
+
+// workOut works the editor out as it stands, saving nothing.
+export function workOut(form: SubscriptionForm, signal?: AbortSignal): Promise<Worked> {
+  return call<Worked>("POST", "/admin/subscriptions/work-out", form, signal);
+}
+
+export function createSubscription(form: SubscriptionForm): Promise<Subscription> {
+  return call<Subscription>("POST", "/admin/subscriptions", form);
+}
+
+export function saveSubscription(id: number, form: SubscriptionForm): Promise<Subscription> {
+  return call<Subscription>("PUT", `/admin/subscriptions/${id}`, form);
+}

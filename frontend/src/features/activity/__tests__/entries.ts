@@ -16,6 +16,7 @@ const AREAS: Record<string, Area> = {
   products: "products",
   invoices: "invoices",
   payments: "payments",
+  subscriptions: "subscriptions",
 };
 
 // entry is an entry by Sam Ortiz, an Admin, at 2:05 PM on Dec 7 from 198.51.100.17, with what more says.
@@ -33,6 +34,7 @@ export function entry(id: number, action: string, more: Partial<Entry> = {}): En
     customer: null,
     product: null,
     invoice: null,
+    subscription: null,
     ip_address: "198.51.100.17",
     ...more,
   };
