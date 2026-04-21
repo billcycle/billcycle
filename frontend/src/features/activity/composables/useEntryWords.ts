@@ -10,7 +10,7 @@ import { useSubscriptionWords } from "@/features/subscriptions/composables/useSu
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { writeDate } from "@/utils/dateFormats";
-import { calendarDay, timeOfDay, wallTime } from "@/utils/dates";
+import { calendarDay, monthName, timeOfDay, wallTime } from "@/utils/dates";
 import { seconds } from "@/utils/durations";
 import { money } from "@/utils/money";
 import { upperFirst } from "@/utils/words";
@@ -44,7 +44,8 @@ const TEAM = new Set([
 ]);
 
 // The colour of an entry's dot where entries are a timeline (a customer's Activity card, the home page's): green for
-// one that adds, brings back or turns on, a payment recorded or made online, or a subscription made; amber for one that
+// one that adds, brings back or turns on, a payment recorded or made online, a subscription made, or the morning's
+// runs, as drawn; amber for one that
 // takes away, turns off or calls off a send, money given back, somebody seeing a customer's portal who is not the
 // customer, or a reminder after the due date; blue for a sign-in, an invoice sent or scheduled to be, or a way into the
 // portal sent to the contact; and red for an invoice voided, which cannot be undone, or a send that could not be made.
@@ -55,6 +56,8 @@ const TONES: Record<string, string> = {
   "customers.archived": "warn",
   "products.added": "ok",
   "subscriptions.made": "ok",
+  "subscriptions.ran": "ok",
+  "subscriptions.ended": "warn",
   "products.restored": "ok",
   "products.archived": "warn",
   "staff.added": "ok",
@@ -96,6 +99,8 @@ export function entryTone(e: { action: string; details: Record<string, unknown> 
 // What an entry's details hold is whatever its action recorded, so each is read for the type it should be, and taken
 // as missing when it is not.
 const text = (v: unknown): string => (typeof v === "string" ? v : "");
+// isDay is whether text is a day as the server writes one: "2026-12-01".
+const isDay = (s: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(s);
 const count = (v: unknown): number => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : 0);
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x) => typeof x === "string") : []);
 const whole = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
@@ -162,6 +167,9 @@ export function useEntryWords() {
     if ((e.action === "payments.paid_online" || e.action === "payments.bank_started") && e.details.charged === true) {
       return "activity.entries.payments.charged";
     }
+    if (e.action === "subscriptions.ran" && !isDay(text(e.details.on))) {
+      return "activity.entries.subscriptions.ranUndated";
+    }
     const key = `activity.entries.${e.action}`;
     return /^[a-z_]+\.[a-z_]+$/.test(e.action) && te(key) ? key : "activity.entries.other";
   }
@@ -206,6 +214,7 @@ export function useEntryWords() {
       rate: rate(e.details.rate),
       kind: known(`activity.numberKinds.${text(e.details.kind)}`, text(e.details.kind)),
       number: text(e.details.number),
+      month: isDay(text(e.details.on)) ? monthName(text(e.details.on)) : "",
       action: e.action,
     });
   }
@@ -289,13 +298,18 @@ export function useEntryWords() {
         break;
       }
       // What the invoice is for, and what it comes to, or what it came to before the change and after; once sent, to
-      // whom, and who scheduled it when BillCycle sent it later; once voided, why.
+      // whom, and who scheduled it when BillCycle sent it later; once voided, why. One a subscription's run made says
+      // which subscription, by its name then.
       case "invoices.draft_made":
       case "invoices.draft_changed":
       case "invoices.draft_deleted":
       case "invoices.sent":
       case "invoices.voided": {
-        if (text(d.title)) {
+        if (text(d.subscription)) {
+          parts.push(t("activity.detail.fromSubscription", { name: text(d.subscription) }));
+        }
+        // A run's invoice is titled by its subscription, which the line before names already.
+        if (text(d.title) && text(d.title) !== text(d.subscription)) {
           parts.push(t("activity.detail.title", { title: text(d.title) }));
         }
         const sums = totals(e);
@@ -513,6 +527,21 @@ export function useEntryWords() {
             ? t("activity.detail.price", { before: money(d.amount_before, currency, locale.value), after: now })
             : now,
         );
+        break;
+      }
+      // The morning's runs: how many invoices they made, and of them how many were emailed and kept as drafts.
+      case "subscriptions.ran": {
+        if (!whole(d.invoices)) {
+          break;
+        }
+        const said = [t("activity.detail.ranInvoices", count(d.invoices))];
+        if (count(d.sent) > 0) {
+          said.push(t("activity.detail.ranEmailed", { n: count(d.sent) }));
+        }
+        if (count(d.drafts) > 0) {
+          said.push(t("activity.detail.ranDrafts", count(d.drafts)));
+        }
+        parts.push(said.join(", "));
         break;
       }
       case "counters.raised": {

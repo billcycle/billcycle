@@ -466,7 +466,7 @@ func runContext(ctx context.Context) error {
 
 	// The subscriptions, whose lines are checked as an invoice's are, so that
 	// each invoice a run makes from them is one saving it would take.
-	subscriptionService := subscriptions.New(gdb, store, invoiceService, subscriptions.Options{}, log)
+	subscriptionService := subscriptions.New(gdb, store, invoiceService, subscriptions.Options{Runs: runs}, log)
 
 	// What admin's search box finds, among the customers, the invoices and the
 	// payments.
@@ -525,6 +525,7 @@ func runContext(ctx context.Context) error {
 	workers.Go(func() { invoiceService.RunReminders(workCtx) })
 	workers.Go(func() { paymentService.RunEvents(workCtx) })
 	workers.Go(func() { paymentService.RunCatchUp(workCtx) })
+	workers.Go(func() { subscriptionService.Run(workCtx) })
 
 	return serve(ctx, newServer(cfg, r), cfg, log)
 }

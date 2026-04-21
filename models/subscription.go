@@ -91,6 +91,9 @@ type Subscription struct {
 	// UpdatedAt is when somebody last changed it, by the service's clock
 	// rather than GORM's.
 	UpdatedAt time.Time `gorm:"column:updated_at;not null;autoUpdateTime:false"`
+	// Runs is how many invoices its runs have made, which a subscription
+	// that ends after so many counts down from; a skipped run is none.
+	Runs int `gorm:"column:runs;not null;default:0"`
 }
 
 // TableName is the subscriptions table.

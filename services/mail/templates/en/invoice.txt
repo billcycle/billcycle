@@ -1,5 +1,6 @@
 {{define "subject"}}{{.Params.subject}}{{end}}
 {{define "default_subject"}}{{if .Params.title}}New invoice: {{.Params.title}}{{else}}New invoice {{.Params.number}} from {{or .Business.Name "BillCycle"}}{{end}}{{end}}
+{{define "run_subject"}}Your {{.Params.month}} invoice{{end}}
 {{define "default_message"}}{{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}
 
 Here is invoice {{.Params.number}}{{if .Params.title}}, for {{.Params.title}}{{end}}.{{end}}

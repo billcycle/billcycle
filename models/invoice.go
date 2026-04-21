@@ -125,6 +125,13 @@ type Invoice struct {
 	// less what refunds of the payments it came from took back off it: the
 	// sheet prints it as "Credit applied", apart from what was paid.
 	AmountCredit int64 `gorm:"column:amount_credit;not null;default:0"`
+	// SubscriptionID is the subscription whose run made the invoice, and
+	// RunOn the day of that run, as 2006-01-02, whose month and year its
+	// words name; both nil for an invoice made by hand. A run makes one
+	// invoice, which the index they share keeps true, two servers at once
+	// included.
+	SubscriptionID *uint64 `gorm:"column:subscription_id;uniqueIndex:idx_invoices_subscription_run"`
+	RunOn          *string `gorm:"column:run_on;size:10;uniqueIndex:idx_invoices_subscription_run"`
 }
 
 // TableName is the invoices table.

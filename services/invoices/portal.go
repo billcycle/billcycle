@@ -160,3 +160,23 @@ func (s *Service) theirs(ctx context.Context, c models.Customer, number string) 
 	}
 	return inv, nil
 }
+
+// PaidWith is the payment that paid each of the invoices with ids, as a list
+// of them says how each was paid: the latest whose money came in and still
+// pays it, or the account credit that did (PaidBy.Credit). An invoice nothing
+// pays is not among them.
+func (s *Service) PaidWith(ctx context.Context, ids []uint64) (map[uint64]PaidBy, error) {
+	each, err := paidByEach(ctx, s.db, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[uint64]PaidBy, len(each))
+	for id, paid := range each {
+		for _, p := range paid {
+			if p.Amount > 0 && came(p.Payment) {
+				out[id] = p
+			}
+		}
+	}
+	return out, nil
+}

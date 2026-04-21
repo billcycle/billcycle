@@ -35,6 +35,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/db"
+	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/settings"
 )
@@ -44,6 +45,12 @@ import (
 const (
 	ActionMade    = "subscriptions.made"
 	ActionChanged = "subscriptions.changed"
+	// ActionEnded is a subscription's end: by its run, after its last
+	// invoice, or by a change that leaves it no run to come.
+	ActionEnded = "subscriptions.ended"
+	// ActionRan is a pass of the runs that made invoices, about no
+	// subscription in particular: how many it made, sent and kept as drafts.
+	ActionRan = "subscriptions.ran"
 )
 
 // Settings is where the service reads where the business is, whose time zone
@@ -52,34 +59,53 @@ type Settings interface {
 	Current() settings.Values
 }
 
-// Lines checks the lines a subscription bills as an invoice's are, and works
-// out what they come to before tax (services/invoices).
-type Lines interface {
+// Invoices are the invoices as subscriptions use them (services/invoices):
+// a subscription's lines are checked as an invoice's are, with what they come
+// to before tax; a run makes its invoice, in the run's transaction; the
+// invoices a run made to be sent at once are sent; and a subscription's page
+// says how each invoice it issued was paid.
+type Invoices interface {
 	CheckLines(ctx context.Context, in []invoices.LineInput) (invoices.Checked, error)
+	MakeRun(ctx context.Context, tx *gorm.DB, c models.Customer, run invoices.Run) (*models.Invoice, error)
+	SendDue(ctx context.Context) (int, error)
+	PaidWith(ctx context.Context, ids []uint64) (map[uint64]invoices.PaidBy, error)
+}
+
+// Runs records how each pass of the worker went, for Settings › Server
+// (services/jobs).
+type Runs interface {
+	Counted(ctx context.Context, name string, n int)
+	Failed(ctx context.Context, name string, problem error)
+	Last(ctx context.Context, name string) (models.JobRun, bool, error)
 }
 
 // Options configure the service.
 type Options struct {
 	// Now is the clock; nil means db.Now, the time in UTC.
 	Now func() time.Time
+	// Runs keeps how the runs went; nil keeps nothing.
+	Runs Runs
 }
 
 // Service keeps the subscriptions.
 type Service struct {
 	db       *gorm.DB
 	settings Settings
-	lines    Lines
+	invoices Invoices
+	runs     Runs
 	now      func() time.Time
 	log      *slog.Logger
 }
 
 // New returns the service.
-func New(gdb *gorm.DB, st Settings, lines Lines, opts Options, log *slog.Logger) *Service {
+func New(gdb *gorm.DB, st Settings, inv Invoices, opts Options, log *slog.Logger) *Service {
 	now := opts.Now
 	if now == nil {
 		now = db.Now
 	}
-	return &Service{db: gdb, settings: st, lines: lines, now: now, log: log.With("component", "subscriptions")}
+	return &Service{
+		db: gdb, settings: st, invoices: inv, runs: opts.Runs, now: now, log: log.With("component", "subscriptions"),
+	}
 }
 
 // Today is the date it is now where the business is, as 2006-01-02: the

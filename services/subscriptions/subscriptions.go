@@ -51,7 +51,7 @@ func Next(sub models.Subscription, n int) []Run {
 		return []Run{}
 	}
 	out := []Run{}
-	for _, d := range EveryOf(sub).Runs(day(*sub.NextRunOn), endOf(sub, 0), n) {
+	for _, d := range EveryOf(sub).Runs(day(*sub.NextRunOn), endOf(sub, sub.Runs), n) {
 		out = append(out, Run{On: d.Format(time.DateOnly), DueOn: d.AddDate(0, 0, sub.TermsDays).Format(time.DateOnly)})
 	}
 	return out
@@ -70,18 +70,19 @@ type Worked struct {
 const shown = 3
 
 // WorkOut works out a subscription as it is typed, without saving it. The
-// runs to come are those of a subscription starting on the day typed.
+// runs to come are those of a subscription starting on the day typed, which
+// for one that has run is its next, having made in.Made invoices.
 func (s *Service) WorkOut(ctx context.Context, in Input) (Worked, error) {
 	p, err := tidy(in)
 	if err != nil {
 		return Worked{}, err
 	}
-	checked, err := s.lines.CheckLines(ctx, p.lines)
+	checked, err := s.invoices.CheckLines(ctx, p.lines)
 	if err != nil {
 		return Worked{}, err
 	}
 	sub := p.sub
-	sub.NextRunOn = &sub.StartsOn
+	sub.NextRunOn, sub.Runs = &sub.StartsOn, max(in.Made, 0)
 	out := Worked{Amount: checked.Subtotal, Lines: make([]int64, 0, len(checked.Lines)), Next: Next(sub, shown)}
 	for _, l := range checked.Lines {
 		out.Lines = append(out.Lines, l.Amount)
@@ -154,7 +155,7 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Inpu
 		sub := p.sub
 		sub.ID, sub.Status, sub.CreatedBy, sub.CreatedAt, sub.UpdatedAt =
 			before.ID, before.Status, before.CreatedBy, before.CreatedAt, before.UpdatedAt
-		sub.CustomerID, sub.Currency = c.ID, c.Currency
+		sub.CustomerID, sub.Currency, sub.Runs = c.ID, c.Currency, before.Runs
 		if before.Status == models.SubscriptionScheduled {
 			if sub.StartsOn != before.StartsOn && sub.StartsOn < s.Today() {
 				return invalid("starts_on", "A subscription starts today or later.")
@@ -165,6 +166,13 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Inpu
 				return invalid("customer", "It bills the same customer for good once it has made an invoice.")
 			}
 			sub.StartsOn, sub.NextRunOn = before.StartsOn, before.NextRunOn
+		}
+		// An end that leaves it no run to come ends it now: a day before its
+		// next run, or no more invoices than it has made. One that has not
+		// started always has its first, as tidy keeps its end after its start.
+		ended := len(Next(sub, 1)) == 0
+		if ended {
+			sub.Status, sub.NextRunOn = models.SubscriptionEnded, nil
 		}
 		sub.Amount, sub.Monthly = checked.Subtotal, EveryOf(sub).Monthly(checked.Subtotal)
 		if same(*before, beforeLines, sub, checked) {
@@ -186,8 +194,17 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Inpu
 		if sub.Amount != before.Amount {
 			ds["amount_before"] = before.Amount
 		}
-		return audit.Record(ctx, tx, now, audit.Event{
+		if err := audit.Record(ctx, tx, now, audit.Event{
 			Actor: by, Action: ActionChanged, Details: ds, About: audit.Subscription(sub.ID, c.ID),
+		}); err != nil {
+			return err
+		}
+		if !ended {
+			return nil
+		}
+		return audit.Record(ctx, tx, now, audit.Event{
+			Actor: by, Action: ActionEnded, Details: map[string]any{"name": sub.Name, "runs": sub.Runs},
+			About: audit.Subscription(sub.ID, c.ID),
 		})
 	})
 	if err != nil {
@@ -236,7 +253,7 @@ func (s *Service) ready(ctx context.Context, in Input) (plan, invoices.Checked, 
 	if err != nil {
 		return plan{}, invoices.Checked{}, nil, err
 	}
-	checked, err := s.lines.CheckLines(ctx, p.lines)
+	checked, err := s.invoices.CheckLines(ctx, p.lines)
 	if err != nil {
 		return plan{}, invoices.Checked{}, nil, err
 	}
