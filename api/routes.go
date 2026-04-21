@@ -52,6 +52,7 @@ import (
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
 	"github.com/billcycle/billcycle/services/status"
+	"github.com/billcycle/billcycle/services/subscriptions"
 	"github.com/billcycle/billcycle/services/taxes"
 )
 
@@ -75,6 +76,9 @@ type Deps struct {
 	Payments  *payments.Service
 	Portal    *portal.Service
 	Search    *search.Service
+	// Subscriptions keeps the subscriptions, and what each invoice they
+	// make bills.
+	Subscriptions *subscriptions.Service
 	// Connect tries Stripe's keys, and puts them in force.
 	Connect *connect.Service
 	// DevPay is the development stand-in for the payment provider, nil but
@@ -91,25 +95,26 @@ func RegisterAPI(r *gin.Engine, d Deps) {
 	}
 
 	v1.RegisterRoutes(r.Group("/api/v1"), v1.Deps{
-		Config:    d.Config,
-		Log:       d.Log,
-		DB:        d.DB,
-		Staff:     d.Staff,
-		Settings:  d.Settings,
-		Mail:      d.Mail,
-		Status:    d.Status,
-		Home:      d.Home,
-		Customers: d.Customers,
-		Activity:  d.Activity,
-		Taxes:     d.Taxes,
-		Products:  d.Products,
-		Counters:  d.Counters,
-		Invoices:  d.Invoices,
-		Payments:  d.Payments,
-		Portal:    d.Portal,
-		Search:    d.Search,
-		Connect:   d.Connect,
-		DevPay:    d.DevPay,
+		Config:        d.Config,
+		Log:           d.Log,
+		DB:            d.DB,
+		Staff:         d.Staff,
+		Settings:      d.Settings,
+		Mail:          d.Mail,
+		Status:        d.Status,
+		Home:          d.Home,
+		Customers:     d.Customers,
+		Activity:      d.Activity,
+		Taxes:         d.Taxes,
+		Products:      d.Products,
+		Counters:      d.Counters,
+		Invoices:      d.Invoices,
+		Payments:      d.Payments,
+		Portal:        d.Portal,
+		Search:        d.Search,
+		Connect:       d.Connect,
+		Subscriptions: d.Subscriptions,
+		DevPay:        d.DevPay,
 	})
 }
 

@@ -38,6 +38,10 @@ type activityEntryBody struct {
 		Slug string `json:"slug"`
 		Name string `json:"name"`
 	} `json:"customer"`
+	Subscription *struct {
+		ID   uint64 `json:"id"`
+		Name string `json:"name"`
+	} `json:"subscription"`
 	IPAddress string `json:"ip_address"`
 }
 

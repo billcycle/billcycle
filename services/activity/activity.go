@@ -37,6 +37,7 @@ import (
 	"github.com/billcycle/billcycle/services/products"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
+	"github.com/billcycle/billcycle/services/subscriptions"
 	"github.com/billcycle/billcycle/services/taxes"
 )
 
@@ -53,6 +54,9 @@ const (
 	AreaInvoices = "invoices"
 	// AreaPayments is the money that came in from customers.
 	AreaPayments = "payments"
+	// AreaSubscriptions is the subscriptions: setting them up and changing
+	// them.
+	AreaSubscriptions = "subscriptions"
 	// AreaCustomers is the customers, and the notes staff keep about them.
 	AreaCustomers = "customers"
 	// AreaPortal is staff looking at the portal as a customer's contact sees
@@ -66,7 +70,9 @@ const (
 )
 
 // areas are the areas in the order the page offers them.
-var areas = []string{AreaSignIns, AreaSettings, AreaInvoices, AreaPayments, AreaCustomers, AreaPortal, AreaProducts}
+var areas = []string{
+	AreaSignIns, AreaSettings, AreaInvoices, AreaPayments, AreaSubscriptions, AreaCustomers, AreaPortal, AreaProducts,
+}
 
 // actions are every action the trail records, by the area it is in. An
 // action added anywhere in services/ without a line here fails
@@ -143,6 +149,9 @@ var actions = map[string]string{
 	invoices.ActionUnscheduled: AreaInvoices,
 	invoices.ActionNotSent:     AreaInvoices,
 	invoices.ActionReminded:    AreaInvoices,
+
+	subscriptions.ActionMade:    AreaSubscriptions,
+	subscriptions.ActionChanged: AreaSubscriptions,
 
 	customers.ActionAdded:        AreaCustomers,
 	customers.ActionChanged:      AreaCustomers,

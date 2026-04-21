@@ -1,0 +1,391 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package subscriptions
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/db"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/invoices"
+)
+
+// One is a subscription as it is kept: the subscription, its lines in order,
+// who it bills, and the slugs of the products its lines were filled in from,
+// by their IDs.
+type One struct {
+	Subscription models.Subscription
+	Lines        []models.SubscriptionLine
+	Customer     models.Customer
+	Products     map[uint64]string
+}
+
+// Run is a run to come: its day, and the day the invoice it makes is due.
+type Run struct {
+	On, DueOn string
+}
+
+// Next are sub's next n runs, from its next run, stopping at its end; none
+// once it has no next run.
+func Next(sub models.Subscription, n int) []Run {
+	if sub.NextRunOn == nil {
+		return []Run{}
+	}
+	out := []Run{}
+	for _, d := range EveryOf(sub).Runs(day(*sub.NextRunOn), endOf(sub, 0), n) {
+		out = append(out, Run{On: d.Format(time.DateOnly), DueOn: d.AddDate(0, 0, sub.TermsDays).Format(time.DateOnly)})
+	}
+	return out
+}
+
+// Worked is a subscription as the editor has it, worked out without being
+// saved: what each line comes to, what they come to before tax, which is
+// what each invoice bills before its tax, and its next three runs.
+type Worked struct {
+	Lines  []int64
+	Amount int64
+	Next   []Run
+}
+
+// shown is how many runs to come the editor and a subscription's page show.
+const shown = 3
+
+// WorkOut works out a subscription as it is typed, without saving it. The
+// runs to come are those of a subscription starting on the day typed.
+func (s *Service) WorkOut(ctx context.Context, in Input) (Worked, error) {
+	p, err := tidy(in)
+	if err != nil {
+		return Worked{}, err
+	}
+	checked, err := s.lines.CheckLines(ctx, p.lines)
+	if err != nil {
+		return Worked{}, err
+	}
+	sub := p.sub
+	sub.NextRunOn = &sub.StartsOn
+	out := Worked{Amount: checked.Subtotal, Lines: make([]int64, 0, len(checked.Lines)), Next: Next(sub, shown)}
+	for _, l := range checked.Lines {
+		out.Lines = append(out.Lines, l.Amount)
+	}
+	return out, nil
+}
+
+// Make saves a new subscription for a customer on the lists, in their
+// currency. It is scheduled until its first run, on the day it starts, which
+// is today or later.
+func (s *Service) Make(ctx context.Context, by audit.Actor, in Input) (*One, error) {
+	p, checked, c, err := s.ready(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	if p.sub.StartsOn < s.Today() {
+		return nil, invalid("starts_on", "A subscription starts today or later.")
+	}
+	now := s.now()
+	sub := p.sub
+	sub.CustomerID, sub.Status, sub.Currency = c.ID, models.SubscriptionScheduled, c.Currency
+	sub.NextRunOn = &sub.StartsOn
+	sub.Amount, sub.Monthly = checked.Subtotal, EveryOf(sub).Monthly(checked.Subtotal)
+	sub.CreatedBy, sub.CreatedAt, sub.UpdatedAt = by.Name, now, now
+	var out *One
+	err = db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
+		made := sub
+		if err := tx.WithContext(ctx).Create(&made).Error; err != nil {
+			return fmt.Errorf("make the subscription: %w", err)
+		}
+		var err error
+		if out, err = writeLines(ctx, tx, made, checked, c); err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, now, audit.Event{
+			Actor: by, Action: ActionMade, Details: details(made), About: audit.Subscription(made.ID, c.ID),
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	s.log.Info("subscription made", "subscription", out.Subscription.ID, "customer", c.Slug, "by", by.Name)
+	return out, nil
+}
+
+// Change saves the editor over the subscription with id. Nothing is written
+// when nothing changed. Until it has made an invoice, its customer and the
+// day it starts can be changed too; after, they stay, and a change takes
+// effect from its next run. An ended one is kept as it ended.
+func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Input) (*One, error) {
+	p, checked, c, err := s.ready(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	var out *One
+	err = db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
+		// Locked, so that two saves at once each replace all of its lines in
+		// turn, rather than leaving some of each.
+		before, err := locked(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if before.Status == models.SubscriptionEnded {
+			return apierr.Conflict("This subscription has ended, and is kept as it ended.")
+		}
+		beforeLines, err := linesOf(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		sub := p.sub
+		sub.ID, sub.Status, sub.CreatedBy, sub.CreatedAt, sub.UpdatedAt =
+			before.ID, before.Status, before.CreatedBy, before.CreatedAt, before.UpdatedAt
+		sub.CustomerID, sub.Currency = c.ID, c.Currency
+		if before.Status == models.SubscriptionScheduled {
+			if sub.StartsOn != before.StartsOn && sub.StartsOn < s.Today() {
+				return invalid("starts_on", "A subscription starts today or later.")
+			}
+			sub.NextRunOn = &sub.StartsOn
+		} else {
+			if c.ID != before.CustomerID {
+				return invalid("customer", "It bills the same customer for good once it has made an invoice.")
+			}
+			sub.StartsOn, sub.NextRunOn = before.StartsOn, before.NextRunOn
+		}
+		sub.Amount, sub.Monthly = checked.Subtotal, EveryOf(sub).Monthly(checked.Subtotal)
+		if same(*before, beforeLines, sub, checked) {
+			out, err = s.read(ctx, tx, before)
+			return err
+		}
+		now := s.now()
+		sub.UpdatedAt = now
+		if err := tx.WithContext(ctx).Save(&sub).Error; err != nil {
+			return fmt.Errorf("save the subscription: %w", err)
+		}
+		if err := tx.WithContext(ctx).Where("subscription_id = ?", id).Delete(&models.SubscriptionLine{}).Error; err != nil {
+			return fmt.Errorf("clear the subscription's lines: %w", err)
+		}
+		if out, err = writeLines(ctx, tx, sub, checked, c); err != nil {
+			return err
+		}
+		ds := details(sub)
+		if sub.Amount != before.Amount {
+			ds["amount_before"] = before.Amount
+		}
+		return audit.Record(ctx, tx, now, audit.Event{
+			Actor: by, Action: ActionChanged, Details: ds, About: audit.Subscription(sub.ID, c.ID),
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Get is the subscription with id.
+func (s *Service) Get(ctx context.Context, id uint64) (*One, error) {
+	var sub models.Subscription
+	if err := s.db.WithContext(ctx).Take(&sub, id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, noSubscription(id)
+		}
+		return nil, fmt.Errorf("find the subscription: %w", err)
+	}
+	return s.read(ctx, s.db, &sub)
+}
+
+// History is what happened with the subscription with id, newest first: the
+// most recent limit entries about it.
+func (s *Service) History(ctx context.Context, id uint64, limit int) ([]models.Activity, error) {
+	var out []models.Activity
+	if err := s.db.WithContext(ctx).Where("subject_kind = ? AND subject_id = ?", models.SubjectSubscription, id).
+		Order("occurred_at DESC").Order("id DESC").Limit(limit).Find(&out).Error; err != nil {
+		return nil, fmt.Errorf("read the subscription's history: %w", err)
+	}
+	return out, nil
+}
+
+// ready is a subscription as it will be kept, its lines checked, and its
+// customer, who must be on the lists.
+func (s *Service) ready(ctx context.Context, in Input) (plan, invoices.Checked, *models.Customer, error) {
+	p, err := tidy(in)
+	if err != nil {
+		return plan{}, invoices.Checked{}, nil, err
+	}
+	if p.customer == "" {
+		return plan{}, invoices.Checked{}, nil, invalid("customer", "Choose who the subscription bills.")
+	}
+	if p.sub.Name == "" {
+		return plan{}, invoices.Checked{}, nil, invalid("name", "Say what it bills for, as each invoice will.")
+	}
+	c, err := customerOf(ctx, s.db, p.customer)
+	if err != nil {
+		return plan{}, invoices.Checked{}, nil, err
+	}
+	checked, err := s.lines.CheckLines(ctx, p.lines)
+	if err != nil {
+		return plan{}, invoices.Checked{}, nil, err
+	}
+	if len(checked.Lines) == 0 {
+		return plan{}, invoices.Checked{}, nil, invalid("lines", "Add what each invoice bills.")
+	}
+	return p, checked, c, nil
+}
+
+// details are what the trail keeps of a subscription: what it bills for,
+// what each invoice comes to before tax, and how often. Which one it is, the
+// entry is about.
+func details(sub models.Subscription) map[string]any {
+	return map[string]any{
+		"name": sub.Name, "amount": sub.Amount, "currency": sub.Currency, "every_count": sub.EveryCount,
+		"every_unit": sub.EveryUnit,
+	}
+}
+
+// noSubscription is the refusal of an id that names no subscription.
+func noSubscription(id uint64) error {
+	return apierr.NotFound("There is no subscription %d.", id)
+}
+
+// customerOf is the customer whose slug it is, on the lists: an archived one
+// is billed by nobody until they are brought back.
+func customerOf(ctx context.Context, tx *gorm.DB, slug string) (*models.Customer, error) {
+	var c models.Customer
+	if err := tx.WithContext(ctx).Where("slug = ?", slug).Take(&c).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, invalid("customer", "There is no customer %q.", slug)
+		}
+		return nil, fmt.Errorf("find the customer: %w", err)
+	}
+	if c.ArchivedAt != nil {
+		return nil, invalid("customer", "%s is archived: bring them back to bill them.", c.Name)
+	}
+	return &c, nil
+}
+
+// locked is the subscription with id, its row locked for the rest of tx.
+func locked(ctx context.Context, tx *gorm.DB, id uint64) (*models.Subscription, error) {
+	var sub models.Subscription
+	if err := db.LockForUpdate(tx.WithContext(ctx)).Take(&sub, id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, noSubscription(id)
+		}
+		return nil, fmt.Errorf("find the subscription: %w", err)
+	}
+	return &sub, nil
+}
+
+// linesOf are the lines of the subscription with id, in order.
+func linesOf(ctx context.Context, tx *gorm.DB, id uint64) ([]models.SubscriptionLine, error) {
+	var out []models.SubscriptionLine
+	if err := tx.WithContext(ctx).Where("subscription_id = ?", id).Order("line_no").Find(&out).Error; err != nil {
+		return nil, fmt.Errorf("read the subscription's lines: %w", err)
+	}
+	return out, nil
+}
+
+// linesFor are checked's lines as sub keeps them.
+func linesFor(sub models.Subscription, checked invoices.Checked) []models.SubscriptionLine {
+	out := make([]models.SubscriptionLine, 0, len(checked.Lines))
+	for _, l := range checked.Lines {
+		out = append(out, models.SubscriptionLine{
+			SubscriptionID: sub.ID, LineNo: l.LineNo, Kind: l.Kind, ProductID: l.ProductID, Description: l.Description,
+			Details: l.Details, Quantity: l.Quantity, UnitPrice: l.UnitPrice, Taxable: l.Taxable,
+			DiscountPercent: l.DiscountPercent, DiscountAmount: l.DiscountAmount, Amount: l.Amount,
+		})
+	}
+	return out
+}
+
+// writeLines writes sub's lines, and returns it as One.
+func writeLines(ctx context.Context, tx *gorm.DB, sub models.Subscription, checked invoices.Checked,
+	c *models.Customer,
+) (*One, error) {
+	out := &One{Subscription: sub, Lines: linesFor(sub, checked), Customer: *c, Products: map[uint64]string{}}
+	for i, l := range out.Lines {
+		if l.ProductID != nil {
+			out.Products[*l.ProductID] = checked.Products[i]
+		}
+	}
+	if err := tx.WithContext(ctx).Create(&out.Lines).Error; err != nil {
+		return nil, fmt.Errorf("write the subscription's lines: %w", err)
+	}
+	return out, nil
+}
+
+// read is sub with its lines, its customer and its products.
+func (s *Service) read(ctx context.Context, tx *gorm.DB, sub *models.Subscription) (*One, error) {
+	out := &One{Subscription: *sub, Products: map[uint64]string{}}
+	var err error
+	if out.Lines, err = linesOf(ctx, tx, sub.ID); err != nil {
+		return nil, err
+	}
+	if err := tx.WithContext(ctx).Take(&out.Customer, sub.CustomerID).Error; err != nil {
+		return nil, fmt.Errorf("find the subscription's customer: %w", err)
+	}
+	var ids []uint64
+	for _, l := range out.Lines {
+		if l.ProductID != nil && !slices.Contains(ids, *l.ProductID) {
+			ids = append(ids, *l.ProductID)
+		}
+	}
+	if len(ids) > 0 {
+		var found []models.Product
+		if err := tx.WithContext(ctx).Select("id", "slug").Where("id IN ?", ids).Find(&found).Error; err != nil {
+			return nil, fmt.Errorf("find the subscription's products: %w", err)
+		}
+		for _, p := range found {
+			out.Products[p.ID] = p.Slug
+		}
+	}
+	return out, nil
+}
+
+// same reports whether sub, with checked's lines, would be as before is, with
+// beforeLines, which is then left alone.
+func same(before models.Subscription, beforeLines []models.SubscriptionLine, sub models.Subscription,
+	checked invoices.Checked,
+) bool {
+	b, a := before, sub
+	b.UpdatedAt, a.UpdatedAt = time.Time{}, time.Time{}
+	if !sameDay(b.NextRunOn, a.NextRunOn) || !sameDay(b.EndsOn, a.EndsOn) || !sameCount(b.EndsAfter, a.EndsAfter) {
+		return false
+	}
+	b.NextRunOn, a.NextRunOn, b.EndsOn, a.EndsOn, b.EndsAfter, a.EndsAfter = nil, nil, nil, nil, nil, nil
+	if b != a {
+		return false
+	}
+	after := linesFor(sub, checked)
+	if len(beforeLines) != len(after) {
+		return false
+	}
+	for i := range after {
+		bl, al := beforeLines[i], after[i]
+		if !sameID(bl.ProductID, al.ProductID) {
+			return false
+		}
+		bl.ID, bl.ProductID, al.ProductID = 0, nil, nil
+		if bl != al {
+			return false
+		}
+	}
+	return true
+}
+
+func sameDay(a, b *string) bool { return (a == nil) == (b == nil) && (a == nil || *a == *b) }
+func sameCount(a, b *int) bool  { return (a == nil) == (b == nil) && (a == nil || *a == *b) }
+func sameID(a, b *uint64) bool  { return (a == nil) == (b == nil) && (a == nil || *a == *b) }

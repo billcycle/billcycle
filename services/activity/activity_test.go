@@ -35,6 +35,7 @@ import (
 	"github.com/billcycle/billcycle/services/products"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
+	"github.com/billcycle/billcycle/services/subscriptions"
 	"github.com/billcycle/billcycle/testsupport"
 )
 
@@ -298,6 +299,38 @@ func TestListLeadsToTheInvoice(t *testing.T) {
 	}
 }
 
+// An entry about a subscription leads to it as it is named now, and to
+// nothing once it is gone.
+func TestListLeadsToTheSubscription(t *testing.T) {
+	tr := newTrail(t)
+	sub := models.Subscription{CustomerID: tr.harbor.ID, Name: "Website care", Status: models.SubscriptionActive,
+		Currency: "USD", EveryCount: 1, EveryUnit: models.EveryMonths, OnDay: 1, StartsOn: "2026-12-01",
+		CreatedBy: "Sam Ortiz", CreatedAt: day, UpdatedAt: day}
+	if err := tr.db.Create(&sub).Error; err != nil {
+		t.Fatal(err)
+	}
+	sam := audit.Staff(tr.sam.ID, tr.sam.Name)
+	for i, about := range []audit.Subject{audit.Subscription(sub.ID, tr.harbor.ID), audit.Subscription(9999, tr.harbor.ID)} {
+		if err := audit.Record(t.Context(), tr.db, day.AddDate(0, 0, 10+i), audit.Event{
+			Actor: sam, Action: subscriptions.ActionMade, Details: map[string]any{"name": "Care"}, About: about,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entries, _, err := tr.svc.List(t.Context(), activity.ListOptions{Area: activity.AreaSubscriptions, Limit: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range entries {
+		got = append(got, fmt.Sprintf("%d %q %s", e.SubscriptionID, e.SubscriptionName, e.CustomerSlug))
+	}
+	want := []string{`0 "" harbor-pine-dental`, fmt.Sprintf(`%d "Website care" harbor-pine-dental`, sub.ID)}
+	if !slices.Equal(got, want) {
+		t.Errorf("listed %q, want %q", got, want)
+	}
+}
+
 // One entry is read as the list reads it, with who acted and whom it
 // concerns as they are now; an entry there is not is not found.
 func TestGetOpensOneEntry(t *testing.T) {
@@ -330,7 +363,7 @@ func TestListRefusesAnAreaThereIsNot(t *testing.T) {
 	_, _, err := tr.svc.List(t.Context(), activity.ListOptions{Area: "billing", Limit: 50})
 	var e *apierr.Error
 	if !errors.As(err, &e) || e.Status != 422 || e.Details["field"] != "area" ||
-		!strings.Contains(e.Message, "sign_ins, settings, invoices, payments, customers, portal, products") {
+		!strings.Contains(e.Message, "sign_ins, settings, invoices, payments, subscriptions, customers, portal, products") {
 		t.Fatalf("List = %v, want it refused, naming the area filter and the areas", err)
 	}
 }
@@ -344,8 +377,9 @@ func TestChoicesOfferOnlyWhatFindsSomething(t *testing.T) {
 		if err := tr.db.Model(&tr.sam).Update("name", "Sam Ortiz-Lee").Error; err != nil {
 			t.Fatal(err)
 		}
-		// The price list's area, the invoices', the payments' and the
-		// portal's, which the trail every other test reads has no entry in.
+		// The price list's area, the invoices', the payments', the
+		// subscriptions' and the portal's, which the trail every other test
+		// reads has no entry in.
 		for _, e := range []audit.Event{
 			{Actor: audit.Staff(tr.alex.ID, tr.alex.Name), Action: portal.ActionViewed,
 				Details: map[string]any{"name": "Harbor & Pine Dental"}, About: audit.Customer(tr.harbor.ID)},
@@ -356,6 +390,9 @@ func TestChoicesOfferOnlyWhatFindsSomething(t *testing.T) {
 			{Actor: audit.Staff(tr.sam.ID, tr.sam.Name), Action: payments.ActionRecorded,
 				Details: map[string]any{"number": "PAY-2026-0001", "amount": 42000, "currency": "USD"},
 				About:   audit.Payment(1, tr.harbor.ID)},
+			{Actor: audit.Staff(tr.sam.ID, tr.sam.Name), Action: subscriptions.ActionMade,
+				Details: map[string]any{"name": "Website care", "amount": 90000, "currency": "USD"},
+				About:   audit.Subscription(1, tr.harbor.ID)},
 		} {
 			if err := audit.Record(t.Context(), tr.db, day, e); err != nil {
 				t.Fatal(err)

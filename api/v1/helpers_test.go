@@ -51,6 +51,7 @@ import (
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
 	"github.com/billcycle/billcycle/services/status"
+	"github.com/billcycle/billcycle/services/subscriptions"
 	"github.com/billcycle/billcycle/services/taxes"
 	"github.com/billcycle/billcycle/testsupport"
 )
@@ -174,14 +175,15 @@ func newAPIWith(t *testing.T, cfg config.Config, stripe connect.Options) *api {
 		Config: cfg, Log: log, DB: gdb, Staff: svc, Settings: store, Mail: mailer, Status: report,
 		Home: home.New(store, mailer, svc, bills, pays, online), Customers: people,
 		Activity: activity.New(gdb), Taxes: taxEngine,
-		Products: products.New(gdb, store, products.Options{}, log),
-		Counters: counts,
-		Invoices: bills,
-		Payments: pays,
-		Portal:   customerSignIn,
-		Search:   search.New(people, bills, pays),
-		Connect:  connect.New(online, cfg.App.PublicURL, stripe, log),
-		DevPay:   bank,
+		Products:      products.New(gdb, store, products.Options{}, log),
+		Counters:      counts,
+		Invoices:      bills,
+		Payments:      pays,
+		Portal:        customerSignIn,
+		Search:        search.New(people, bills, pays),
+		Connect:       connect.New(online, cfg.App.PublicURL, stripe, log),
+		DevPay:        bank,
+		Subscriptions: subscriptions.New(gdb, store, bills, subscriptions.Options{}, log),
 	})
 	return &api{t: t, r: r, db: gdb, settings: store, keys: keys, runs: runs, staff: svc, online: online, bank: bank}
 }

@@ -119,6 +119,16 @@ export const adminRoutes: RouteRecordRaw[] = [
         },
       },
       {
+        path: "customers/:slug/subscriptions",
+        name: "admin-customer-subscriptions",
+        component: () => import("@/features/customers/CustomerView.vue"),
+        meta: {
+          title: "customers.title",
+          permission: "customers.read",
+          crumbs: [{ title: "customers.title", name: "admin-customers" }],
+        },
+      },
+      {
         path: "customers/:slug/payments",
         name: "admin-customer-payments",
         component: () => import("@/features/customers/CustomerView.vue"),
@@ -207,6 +217,45 @@ export const adminRoutes: RouteRecordRaw[] = [
           title: "invoices.title",
           permission: "customers.read",
           crumbs: [{ title: "invoices.title", name: "admin-invoices" }],
+        },
+      },
+      // Subscriptions: the list; one subscription's page at subscriptions/{id}, as it has no number of its own; and the
+      // editor, which sets a new one up at subscriptions/new and changes one at subscriptions/{id}/edit. Reading is for
+      // everybody who sees the customers; setting one up, for the roles that send invoices, which a subscription does.
+      {
+        path: "subscriptions",
+        name: "admin-subscriptions",
+        component: () => import("@/features/subscriptions/SubscriptionsView.vue"),
+        meta: { title: "subscriptions.title", permission: "customers.read" },
+      },
+      {
+        path: "subscriptions/new",
+        name: "admin-subscription-new",
+        component: () => import("@/features/subscriptions/SubscriptionEditView.vue"),
+        meta: {
+          title: "subscriptions.newTitle",
+          permission: "invoices.send",
+          crumbs: [{ title: "subscriptions.title", name: "admin-subscriptions" }],
+        },
+      },
+      {
+        path: "subscriptions/:id(\\d+)",
+        name: "admin-subscription",
+        component: () => import("@/features/subscriptions/SubscriptionView.vue"),
+        meta: {
+          title: "subscriptions.title",
+          permission: "customers.read",
+          crumbs: [{ title: "subscriptions.title", name: "admin-subscriptions" }],
+        },
+      },
+      {
+        path: "subscriptions/:id(\\d+)/edit",
+        name: "admin-subscription-edit",
+        component: () => import("@/features/subscriptions/SubscriptionEditView.vue"),
+        meta: {
+          title: "subscriptions.title",
+          permission: "invoices.send",
+          crumbs: [{ title: "subscriptions.title", name: "admin-subscriptions" }],
         },
       },
       // Payments: the money that came in, recording a check, a transfer or cash at payments/new, and one payment at its

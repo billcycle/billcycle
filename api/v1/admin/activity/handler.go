@@ -62,6 +62,9 @@ type entryResponse struct {
 	// lead to: a draft to its editor, a sent one to its page. Null for none,
 	// and for one deleted since.
 	Invoice *invoiceResponse `json:"invoice"`
+	// Subscription is the subscription it is about, as it is now, for the
+	// page to lead to; null for none.
+	Subscription *subscriptionResponse `json:"subscription"`
 	// IPAddress is the address the request came from; empty for what
 	// BillCycle did by itself.
 	IPAddress string `json:"ip_address"`
@@ -85,6 +88,13 @@ type invoiceResponse struct {
 	Status string `json:"status"`
 }
 
+// subscriptionResponse is a subscription an entry is about, by its ID and
+// its name.
+type subscriptionResponse struct {
+	ID   uint64 `json:"id"`
+	Name string `json:"name"`
+}
+
 func newEntryResponse(e *activitysvc.Entry) entryResponse {
 	// The details are written as a JSON object (services/audit), and sent
 	// as they are; an entry whose details are not one has none to give.
@@ -105,6 +115,9 @@ func newEntryResponse(e *activitysvc.Entry) entryResponse {
 	}
 	if e.InvoiceID != 0 {
 		out.Invoice = &invoiceResponse{ID: e.InvoiceID, Number: e.InvoiceNumber, Status: e.InvoiceStatus}
+	}
+	if e.SubscriptionID != 0 {
+		out.Subscription = &subscriptionResponse{ID: e.SubscriptionID, Name: e.SubscriptionName}
 	}
 	return out
 }

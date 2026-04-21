@@ -96,6 +96,10 @@ func baselineTables() []any {
 		// The cards and bank accounts customers saved, to pay with again
 		// (services/payments).
 		&models.PaymentMethod{},
+		// Invoices made on a schedule, and the lines each bills
+		// (services/subscriptions).
+		&models.Subscription{},
+		&models.SubscriptionLine{},
 	}
 }
 

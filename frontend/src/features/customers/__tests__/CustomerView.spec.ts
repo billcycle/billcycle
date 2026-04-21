@@ -17,6 +17,7 @@ import {
   visaKept,
 } from "@/features/payments/__tests__/payments";
 import type { Listed } from "@/features/payments/api";
+import { listed, subscriptionList } from "@/features/subscriptions/__tests__/subscriptions";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useTitleStore } from "@/stores/title";
 import { useToastsStore } from "@/stores/toasts";
@@ -57,6 +58,8 @@ const YEAR = "/admin/invoices?customer=harbor-pine-dental&limit=1";
 // Their payments, whenever they came in, a page at a time; and the latest three, for the Overview.
 const PAYMENTS = "/admin/payments?customer=harbor-pine-dental&when=any-time&limit=20&offset=0";
 const LATEST = "/admin/payments?customer=harbor-pine-dental&when=any-time&limit=3";
+// Their subscriptions, which the Subscriptions tab lists and counts.
+const SUBSCRIPTIONS = "GET /admin/subscriptions?customer=harbor-pine-dental&limit=50";
 // The cards and bank accounts they saved, which the Payment methods tab lists and counts.
 const KEPT = "GET /admin/payments/methods/harbor-pine-dental";
 // No payments at all, which is any customer's unless a test says otherwise.
@@ -78,6 +81,7 @@ const answers = (more: Answers = {}): Answers => ({
   [`GET ${INVOICES}`]: invoicePage([listedDraft], { limit: 20 }),
   [`GET ${YEAR}`]: invoicePage([listedDraft], { limit: 1 }),
   "GET /admin/payments": noPayments,
+  "GET /admin/subscriptions": subscriptionList([]),
   [KEPT]: kept(),
   ...more,
 });
@@ -92,6 +96,10 @@ async function open(at: string, me: Staff = admin, more: Answers = {}): Promise<
       { path: "/customers", name: "admin-customers", component: Blank },
       { path: "/customers/:slug", name: "admin-customer", component: CustomerView },
       { path: "/customers/:slug/invoices", name: "admin-customer-invoices", component: CustomerView },
+      { path: "/customers/:slug/subscriptions", name: "admin-customer-subscriptions", component: CustomerView },
+      { path: "/subscriptions/new", name: "admin-subscription-new", component: Blank },
+      { path: "/subscriptions/:id", name: "admin-subscription", component: Blank },
+      { path: "/subscriptions/:id/edit", name: "admin-subscription-edit", component: Blank },
       { path: "/customers/:slug/payments", name: "admin-customer-payments", component: CustomerView },
       { path: "/customers/:slug/credit", name: "admin-customer-credit", component: CustomerView },
       { path: "/customers/:slug/payment-methods", name: "admin-customer-methods", component: CustomerView },
@@ -127,6 +135,7 @@ describe("a customer's page", () => {
     expect(tabs.map((a) => a.text())).toEqual([
       "Overview",
       "Invoices 1",
+      "Subscriptions 0",
       "Payments 0",
       "Credit",
       "Payment methods 1",
@@ -134,10 +143,11 @@ describe("a customer's page", () => {
     ]);
     expect(tabs[0]!.attributes("aria-current")).toBe("page");
     expect(tabs[1]!.attributes("href")).toBe("/customers/harbor-pine-dental/invoices");
-    expect(tabs[2]!.attributes("href")).toBe("/customers/harbor-pine-dental/payments");
-    expect(tabs[3]!.attributes("href")).toBe("/customers/harbor-pine-dental/credit");
-    expect(tabs[4]!.attributes("href")).toBe("/customers/harbor-pine-dental/payment-methods");
-    expect(tabs[5]!.attributes("href")).toBe("/customers/harbor-pine-dental/notes");
+    expect(tabs[2]!.attributes("href")).toBe("/customers/harbor-pine-dental/subscriptions");
+    expect(tabs[3]!.attributes("href")).toBe("/customers/harbor-pine-dental/payments");
+    expect(tabs[4]!.attributes("href")).toBe("/customers/harbor-pine-dental/credit");
+    expect(tabs[5]!.attributes("href")).toBe("/customers/harbor-pine-dental/payment-methods");
+    expect(tabs[6]!.attributes("href")).toBe("/customers/harbor-pine-dental/notes");
     // The year's invoices are counted for the Invoices tab alone.
     expect(asked(fetchMock)).not.toContain(`GET ${YEAR}`);
     // Where they stand down the wide column: the balance, then the invoices open.
@@ -165,6 +175,7 @@ describe("a customer's page", () => {
       `GET ${HARBOR}`,
       `GET ${HARBOR}/account`,
       `GET ${LATEST}`,
+      SUBSCRIPTIONS,
       KEPT,
       `GET ${INVOICES}`,
       `GET ${PAYMENTS}`,
@@ -194,7 +205,7 @@ describe("a customer's page", () => {
 
   it("has the notes beside everything that happened on its Notes tab, and says a new note there", async () => {
     await open("/customers/harbor-pine-dental/notes");
-    expect(wrapper!.findAll(".bc-tabs a")[5]!.attributes("aria-current")).toBe("page");
+    expect(wrapper!.findAll(".bc-tabs a")[6]!.attributes("aria-current")).toBe("page");
     expect(wrapper!.find(".col-xl-6 h2").text()).toBe("Notes");
     expect(wrapper!.findAll(".bc-tl li")).toHaveLength(6);
     // The whole trail about them is on the Activity page, from the first entry.
@@ -573,7 +584,7 @@ describe("a customer's payments", () => {
         "Succeeded",
       ],
     ]);
-    expect(wrapper!.findAll(".bc-tabs a")[2]!.text()).toBe("Payments 2");
+    expect(wrapper!.findAll(".bc-tabs a")[3]!.text()).toBe("Payments 2");
   });
 
   it("marks a payment made online by its card, and says it was paid online", async () => {
@@ -633,7 +644,7 @@ describe("a customer's payments", () => {
 
   it("has every payment from them on its Payments tab, under what this year's brought in", async () => {
     await open("/customers/harbor-pine-dental/payments", recorder, { [`GET ${PAYMENTS}`]: theirs });
-    expect(wrapper!.findAll(".bc-tabs a")[2]!.attributes("aria-current")).toBe("page");
+    expect(wrapper!.findAll(".bc-tabs a")[3]!.attributes("aria-current")).toBe("page");
     const card = wrapper!.get(".card");
     expect(card.get("h2").text()).toBe("$4,500.00 paid this year");
     expect(card.get(".bc-sub").text()).toBe("2 payments this year");
@@ -699,7 +710,7 @@ describe("a customer's payments", () => {
       },
       "GET /admin/customers/juniper-ridge-veterinary/activity?limit=20": { items: [] },
     });
-    expect(wrapper!.findAll(".bc-tabs a")[2]!.text()).toBe("Payments 45");
+    expect(wrapper!.findAll(".bc-tabs a")[3]!.text()).toBe("Payments 45");
     await wrapper!.get('.card button[aria-label="Next page"]').trigger("click");
     await flushPromises();
     expect(asked(fetchMock)).toContain(
@@ -714,6 +725,124 @@ describe("a customer's payments", () => {
   });
 });
 
+describe("a customer's subscriptions", () => {
+  const TAB = "/customers/harbor-pine-dental/subscriptions";
+  // A member of Billing, who sends invoices, and so makes and changes subscriptions.
+  const sender: Staff = { ...admin, role: "billing", permissions: ["customers.read", "invoices.send"] };
+  const three = subscriptionList([
+    listed(7),
+    listed(8, {
+      status: "paused",
+      name: "Backups",
+      every_count: 2,
+      every_unit: "weeks",
+      on_day: 0,
+      next_run_on: "2027-02-05",
+      send_itself: false,
+    }),
+    listed(9, { status: "ended", name: "Old retainer", next_run_on: null }),
+  ]);
+  const items = () => wrapper!.findAll(".card-body > .d-flex");
+
+  it("lists each of theirs, with what it bills, how often and when next, and how each invoice goes", async () => {
+    await open(TAB, sender, { [SUBSCRIPTIONS]: three });
+    const tab = wrapper!.findAll(".bc-tabs a")[2]!;
+    expect([tab.text(), tab.attributes("aria-current")]).toEqual(["Subscriptions 3", "page"]);
+    const card = wrapper!.get(".card");
+    expect(card.get(".card-header h2").text()).toBe("Subscriptions");
+    const make = card.get(".card-header .bc-acts a");
+    expect([make.text(), make.attributes("href")]).toEqual([
+      "New subscription",
+      "/subscriptions/new?customer=harbor-pine-dental",
+    ]);
+    expect(
+      items().map((i) => [
+        i.get(".fw-semibold").text(),
+        i.get(".bc-badge").text(),
+        i.get(".small.text-body-secondary").text(),
+        i.find(".small.mt-2").exists() ? i.get(".small.mt-2").text() : "",
+        i.findAll("a").map((a) => [a.text(), a.attributes("href"), a.attributes("aria-label")]),
+      ]),
+    ).toEqual([
+      [
+        "Website care",
+        "Scheduled",
+        "$950.00 a month, on the 1st · next January 1, 2027",
+        "Each invoice emailed to billing@harborpine.example and 1 other",
+        [
+          ["Open", "/subscriptions/7", "Open: Website care"],
+          ["Edit", "/subscriptions/7/edit", "Edit: Website care"],
+        ],
+      ],
+      [
+        "Backups",
+        "Paused",
+        "$950.00 every 2 weeks · next February 5, 2027",
+        "Each invoice made as a draft, for you to check and send",
+        [
+          ["Open", "/subscriptions/8", "Open: Backups"],
+          ["Edit", "/subscriptions/8/edit", "Edit: Backups"],
+        ],
+      ],
+      [
+        "Old retainer",
+        "Ended",
+        "$950.00 a month, on the 1st · no more runs",
+        "",
+        [["Open", "/subscriptions/9", "Open: Old retainer"]],
+      ],
+    ]);
+    expect(items()[0]!.get(".small.mt-2 i").classes()).toContain("bi-check-circle-fill");
+  });
+
+  it("names who each invoice goes to by the one address, or the customer when there is none", async () => {
+    await open(TAB, sender, {
+      [SUBSCRIPTIONS]: subscriptionList([listed(7)]),
+      [`GET ${HARBOR}`]: { ...harbor, send_to: ["dana@harborpine.example"] },
+    });
+    expect(items()[0]!.get(".small.mt-2").text()).toBe("Each invoice emailed to dana@harborpine.example");
+    wrapper!.unmount();
+    await open(TAB, sender, {
+      [SUBSCRIPTIONS]: subscriptionList([listed(7)]),
+      [`GET ${HARBOR}`]: { ...harbor, send_to: [] },
+    });
+    expect(items()[0]!.get(".small.mt-2").text()).toBe("Each invoice emailed to Harbor & Pine Dental");
+  });
+
+  it("has no New subscription or Edit for a role that may not send invoices, nor New subscription for an archived customer", async () => {
+    await open(TAB, viewer, { [SUBSCRIPTIONS]: three });
+    expect(wrapper!.find(".card-header .bc-acts").exists()).toBe(false);
+    expect(items().map((i) => i.findAll("a").map((a) => a.text()))).toEqual([["Open"], ["Open"], ["Open"]]);
+    wrapper!.unmount();
+    await open(TAB, sender, {
+      [SUBSCRIPTIONS]: three,
+      [`GET ${HARBOR}`]: { ...harbor, archived_at: "2026-12-01T10:00:00Z" },
+    });
+    expect(wrapper!.find(".card-header .bc-acts").exists()).toBe(false);
+    expect(
+      items()[0]!
+        .findAll("a")
+        .map((a) => a.text()),
+    ).toEqual(["Open", "Edit"]);
+  });
+
+  it("says when they have none, and when theirs could not be read", async () => {
+    await open(TAB, sender);
+    expect(wrapper!.findAll(".bc-tabs a")[2]!.text()).toBe("Subscriptions 0");
+    expect(wrapper!.get(".bc-empty-title").text()).toBe("No subscriptions");
+    expect(wrapper!.get(".bc-empty p").text()).toBe(
+      "Harbor & Pine Dental has no subscription. A subscription issues an invoice to them on a schedule.",
+    );
+    wrapper!.unmount();
+    await open(TAB, sender, {
+      [SUBSCRIPTIONS]: () => json({ error: "internal error", code: "internal_error" }, 500),
+    });
+    expect(wrapper!.findAll(".bc-tabs a")[2]!.text()).toBe("Subscriptions");
+    expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
+    expect(wrapper!.find(".card").exists()).toBe(false);
+  });
+});
+
 describe("a customer's payment methods", () => {
   const METHODS = "/customers/harbor-pine-dental/payment-methods";
   // A member of Billing, who charges saved cards, and so may remove them.
@@ -725,8 +854,8 @@ describe("a customer's payment methods", () => {
     const devCard = { ...visaKept, id: 5, brand: "mastercard", last4: "4444", exp_month: 0, exp_year: 0 };
     await open(METHODS, charger, { [KEPT]: kept({ saved: [visaKept, bankKept, expiredVisa, devCard] }) });
     const tabs = wrapper!.findAll(".bc-tabs a");
-    expect(tabs[4]!.text()).toBe("Payment methods 4");
-    expect(tabs[4]!.attributes("aria-current")).toBe("page");
+    expect(tabs[5]!.text()).toBe("Payment methods 4");
+    expect(tabs[5]!.attributes("aria-current")).toBe("page");
     expect(wrapper!.get(".card h2").text()).toBe("Payment methods");
     expect(wrapper!.get(".card .bc-sub").text()).toBe(
       "Only the customer adds a card or bank account, in the portal. Paying an invoice never saves one.",
@@ -781,7 +910,7 @@ describe("a customer's payment methods", () => {
     expect(asked(fetchMock)).toEqual(["DELETE /admin/payments/methods/harbor-pine-dental/7", KEPT]);
     expect(useToastsStore().items.map((t) => t.message)).toEqual(["Visa ••4242 is removed."]);
     expect(rows().map((r) => r.get(".fw-semibold").text())).toEqual(["Ledyard Bank ••3307"]);
-    expect(wrapper!.findAll(".bc-tabs a")[4]!.text()).toBe("Payment methods 1");
+    expect(wrapper!.findAll(".bc-tabs a")[5]!.text()).toBe("Payment methods 1");
   });
 
   it("turns every Remove off while one is removed, spinning it, and says when it could not be", async () => {
@@ -809,7 +938,7 @@ describe("a customer's payment methods", () => {
     expect(rows()[0]!.find("button").exists()).toBe(false);
     wrapper!.unmount();
     await open(METHODS, charger, { [KEPT]: kept({ saved: [] }) });
-    expect(wrapper!.findAll(".bc-tabs a")[4]!.text()).toBe("Payment methods 0");
+    expect(wrapper!.findAll(".bc-tabs a")[5]!.text()).toBe("Payment methods 0");
     expect(rows()).toHaveLength(0);
     expect(wrapper!.get(".card p.text-body-secondary").text()).toBe("Nothing saved yet.");
   });
@@ -821,7 +950,7 @@ describe("a customer's payment methods", () => {
     expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong.");
     expect(wrapper!.find(".card h2").exists()).toBe(false);
     // The tab is there, uncounted.
-    expect(wrapper!.findAll(".bc-tabs a")[4]!.text()).toBe("Payment methods");
+    expect(wrapper!.findAll(".bc-tabs a")[5]!.text()).toBe("Payment methods");
   });
 });
 
@@ -840,8 +969,8 @@ describe("a customer's account credit", () => {
   it("lists each payment that holds some, the oldest first, with what they come to, read as the tab opens", async () => {
     const router = await open("/customers/harbor-pine-dental/credit", admin, { [CREDIT]: held });
     const tabs = wrapper!.findAll(".bc-tabs a");
-    expect(tabs[3]!.text()).toBe("Credit");
-    expect(tabs[3]!.attributes("aria-current")).toBe("page");
+    expect(tabs[4]!.text()).toBe("Credit");
+    expect(tabs[4]!.attributes("aria-current")).toBe("page");
     expect(wrapper!.get(".card h2").text()).toBe("Credit");
     expect(wrapper!.get(".card .bc-sub").text()).toBe(
       "It comes off their next invoice on its own, or can be applied to an open one from its page.",

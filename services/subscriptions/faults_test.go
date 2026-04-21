@@ -1,0 +1,173 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package subscriptions_test
+
+import (
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/subscriptions"
+	"github.com/billcycle/billcycle/testsupport"
+)
+
+// snapshot is every subscription, its lines and how many entries the trail
+// has, for a test to tell whether anything changed.
+func (w *world) snapshot(t *testing.T) string {
+	t.Helper()
+	var subs []models.Subscription
+	var lines []models.SubscriptionLine
+	if err := w.db.Order("id").Find(&subs).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := w.db.Order("id").Find(&lines).Error; err != nil {
+		t.Fatal(err)
+	}
+	for i := range subs {
+		subs[i].CreatedAt, subs[i].UpdatedAt = subs[i].CreatedAt.UTC(), subs[i].UpdatedAt.UTC()
+	}
+	return said(t, map[string]any{"subscriptions": subs, "lines": lines, "entries": w.entries(t)})
+}
+
+// Each statement the service sends, failed in turn, is an error that says
+// what was being done, and leaves the subscriptions and the trail as they
+// were: a save is all written or none of it.
+func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
+	type call func(t *testing.T, w *world, one *subscriptions.One) error
+	q := func(table string, after int) testsupport.Fault {
+		return testsupport.Fault{Op: testsupport.Query, Table: table, After: after}
+	}
+	row := func(table string, after int) testsupport.Fault {
+		return testsupport.Fault{Op: testsupport.Row, Table: table, After: after}
+	}
+	op := func(o testsupport.Op, table string) testsupport.Fault { return testsupport.Fault{Op: o, Table: table} }
+	workOut := func(t *testing.T, w *world, one *subscriptions.One) error {
+		_, err := w.svc.WorkOut(t.Context(), care(&one.Customer))
+		return err
+	}
+	makeOne := func(t *testing.T, w *world, one *subscriptions.One) error {
+		_, err := w.svc.Make(t.Context(), sam, care(&one.Customer))
+		return err
+	}
+	change := func(t *testing.T, w *world, one *subscriptions.One) error {
+		in := care(&one.Customer)
+		in.Name = "Website care"
+		_, err := w.svc.Change(t.Context(), sam, one.Subscription.ID, in)
+		return err
+	}
+	same := func(t *testing.T, w *world, one *subscriptions.One) error {
+		_, err := w.svc.Change(t.Context(), sam, one.Subscription.ID, care(&one.Customer))
+		return err
+	}
+	get := func(t *testing.T, w *world, one *subscriptions.One) error {
+		_, err := w.svc.Get(t.Context(), one.Subscription.ID)
+		return err
+	}
+	history := func(t *testing.T, w *world, one *subscriptions.One) error {
+		_, err := w.svc.History(t.Context(), one.Subscription.ID, 10)
+		return err
+	}
+	list := func(t *testing.T, w *world, _ *subscriptions.One) error {
+		_, _, err := w.svc.List(t.Context(), subscriptions.ListOptions{Limit: 10})
+		return err
+	}
+	counts := func(t *testing.T, w *world, _ *subscriptions.One) error {
+		_, err := w.svc.Counts(t.Context(), subscriptions.ListOptions{})
+		return err
+	}
+	figures := func(t *testing.T, w *world, _ *subscriptions.One) error {
+		_, err := w.svc.Figures(t.Context())
+		return err
+	}
+	tests := []struct {
+		name  string
+		fault testsupport.Fault
+		do    call
+		says  string
+	}{
+		{"work out: the products", q("products", 0), workOut, "find the products"},
+
+		{"make: the customer", q("customers", 0), makeOne, "find the customer"},
+		{"make: the products", q("products", 0), makeOne, "find the products"},
+		{"make: the subscription", op(testsupport.Create, "subscriptions"), makeOne, "make the subscription"},
+		{"make: its lines", op(testsupport.Create, "subscription_lines"), makeOne, "write the subscription's lines"},
+		{"make: the trail", op(testsupport.Create, "activity"), makeOne, "record subscriptions.made"},
+
+		{"change: the customer", q("customers", 0), change, "find the customer"},
+		{"change: the products", q("products", 0), change, "find the products"},
+		{"change: the subscription", q("subscriptions", 0), change, "find the subscription"},
+		{"change: its lines as they were", q("subscription_lines", 0), change, "read the subscription's lines"},
+		{"change: saving it", op(testsupport.Update, "subscriptions"), change, "save the subscription"},
+		{"change: clearing its lines", op(testsupport.Delete, "subscription_lines"), change, "clear the subscription's lines"},
+		{"change: its lines", op(testsupport.Create, "subscription_lines"), change, "write the subscription's lines"},
+		{"change: the trail", op(testsupport.Create, "activity"), change, "record subscriptions.changed"},
+		{"change to nothing: reading its lines back", q("subscription_lines", 1), same, "read the subscription's lines"},
+		{"change to nothing: reading its customer back", q("customers", 1), same, "find the subscription's customer"},
+		{"change to nothing: reading its products back", q("products", 1), same, "find the subscription's products"},
+
+		{"get: the subscription", q("subscriptions", 0), get, "find the subscription"},
+		{"get: its lines", q("subscription_lines", 0), get, "read the subscription's lines"},
+		{"get: its customer", q("customers", 0), get, "find the subscription's customer"},
+		{"get: its products", q("products", 0), get, "find the subscription's products"},
+		{"history", q("activity", 0), history, "read the subscription's history"},
+
+		{"list: counting", q("subscriptions", 0), list, "count the subscriptions"},
+		{"list: the page", q("subscriptions", 1), list, "list the subscriptions"},
+		{"list: the customers", q("customers", 0), list, "find the subscriptions' customers"},
+		{"counts", row("subscriptions", 0), counts, "count the subscriptions"},
+		{"figures: monthly recurring", row("subscriptions", 0), figures, "add up monthly recurring"},
+		{"figures: the next run", q("subscriptions", 0), figures, "find the next run"},
+		{"figures: what it bills", row("subscriptions", 1), figures, "add up the next run"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.product(t, "web-care", "Website care", 90000)
+			one := w.make(t, care(w.customer(t, "Harbor & Pine Dental")))
+			w.set(t, one.Subscription, "status", models.SubscriptionActive)
+			before := w.snapshot(t)
+			w.clock = now.Add(time.Hour)
+
+			// The fault holds for the subtest alone, so that what is there
+			// afterwards can be read.
+			t.Run("failing", func(t *testing.T) {
+				testsupport.Fail(t, w.db, tt.fault)
+				err := tt.do(t, w, one)
+				if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), tt.says) {
+					t.Fatalf("got %v, want the failure, saying %q", err, tt.says)
+				}
+				if _, ok := apierr.As(err); ok {
+					t.Errorf("the failure %v reads as the client's fault", err)
+				}
+			})
+			if after := w.snapshot(t); after != before {
+				t.Errorf("the failure changed what was there:\nbefore %s\nafter  %s", before, after)
+			}
+		})
+	}
+}
+
+// The service keeps UTC's clock and day when it is given no clock, or a time
+// zone this server does not know.
+func TestTheDefaults(t *testing.T) {
+	w := newWorld(t)
+	w.rules.v.General.TimeZone = "Mars/Olympus_Mons"
+	svc := subscriptions.New(w.db, w.rules, nil, subscriptions.Options{}, testsupport.Logger())
+	if got, want := svc.Today(), time.Now().UTC().Format(time.DateOnly); got != want {
+		t.Errorf("today %s, want %s", got, want)
+	}
+}

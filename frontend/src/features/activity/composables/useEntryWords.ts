@@ -5,6 +5,8 @@ import { useRouter, type RouteLocationRaw } from "vue-router";
 import type { Entry } from "@/features/activity/api";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
+import { units, type Unit } from "@/features/subscriptions/api";
+import { useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { writeDate } from "@/utils/dateFormats";
@@ -42,16 +44,17 @@ const TEAM = new Set([
 ]);
 
 // The colour of an entry's dot where entries are a timeline (a customer's Activity card, the home page's): green for
-// one that adds, brings back or turns on, or a payment recorded or made online; amber for one that takes away, turns
-// off or calls off a send, money given back, somebody seeing a customer's portal who is not the customer, or a
-// reminder after the due date; blue for a sign-in, an invoice sent or scheduled to be, or a way into the portal sent
-// to the contact; and red for an invoice voided, which cannot be undone, or a send that could not be made. Anything
-// else has no colour.
+// one that adds, brings back or turns on, a payment recorded or made online, or a subscription made; amber for one that
+// takes away, turns off or calls off a send, money given back, somebody seeing a customer's portal who is not the
+// customer, or a reminder after the due date; blue for a sign-in, an invoice sent or scheduled to be, or a way into the
+// portal sent to the contact; and red for an invoice voided, which cannot be undone, or a send that could not be made.
+// Anything else has no colour.
 const TONES: Record<string, string> = {
   "customers.added": "ok",
   "customers.restored": "ok",
   "customers.archived": "warn",
   "products.added": "ok",
+  "subscriptions.made": "ok",
   "products.restored": "ok",
   "products.archived": "warn",
   "staff.added": "ok",
@@ -117,6 +120,7 @@ export function useEntryWords() {
   const tax = useTaxWords();
   const customer = useCustomerWords();
   const payment = usePaymentWords();
+  const subscription = useSubscriptionWords();
 
   const known = (key: string, otherwise: string): string => (te(key) ? t(key) : otherwise);
   const and = (words: string[]): string => new Intl.ListFormat(locale.value, { type: "conjunction" }).format(words);
@@ -193,6 +197,7 @@ export function useEntryWords() {
       name: text(e.details.name),
       customer: e.customer?.name || text(e.details.name) || text(e.details.customer),
       product: e.product?.name || text(e.details.name),
+      subscription: e.subscription?.name || text(e.details.name),
       fields: fields(e),
       settings: settings(e),
       before: taxes ? rate(e.details.before) : role(e.details.before),
@@ -489,6 +494,27 @@ export function useEntryWords() {
         }
         break;
       }
+      // What each invoice of a subscription bills and how often, and what it billed before, for a change that changed
+      // it: "Was $900.00, now $950.00 a month".
+      case "subscriptions.made":
+      case "subscriptions.changed": {
+        const currency = text(d.currency);
+        const unit = text(d.every_unit) as Unit;
+        if (!whole(d.amount) || !/^[A-Z]{3}$/.test(currency) || !whole(d.every_count) || !units.includes(unit)) {
+          break;
+        }
+        const now = subscription.amountPer(d.amount, currency, {
+          every_count: d.every_count,
+          every_unit: unit,
+          on_day: 0,
+        });
+        parts.push(
+          whole(d.amount_before)
+            ? t("activity.detail.price", { before: money(d.amount_before, currency, locale.value), after: now })
+            : now,
+        );
+        break;
+      }
       case "counters.raised": {
         const [first, last] = [text(d.first_skipped), text(d.last_skipped)];
         if (first && last) {
@@ -512,9 +538,9 @@ export function useEntryWords() {
   const area = (name: string): string => known(`activity.areas.${name}`, name);
 
   // target is the page an entry leads to, when what it is about has one: a payment recorded or refunded, its page; an
-  // invoice sent, its page; a draft's editor, for the roles that write invoices; a customer's page; or a product's,
-  // which opens in its window over the price list. An entry about a draft deleted leads to the customer's page. Any
-  // other entry opens beside the list.
+  // invoice sent, its page; a draft's editor, for the roles that write invoices; a subscription's page; a customer's
+  // page; or a product's, which opens in its window over the price list. An entry about a draft deleted leads to the
+  // customer's page. Any other entry opens beside the list.
   function target(e: Entry): RouteLocationRaw | null {
     if (!session.can("customers.read")) {
       return null;
@@ -530,6 +556,9 @@ export function useEntryWords() {
     }
     if (e.invoice?.status === "draft" && session.can("documents.write") && router.hasRoute("admin-invoice-draft")) {
       return { name: "admin-invoice-draft", params: { id: String(e.invoice.id) } };
+    }
+    if (e.subscription && router.hasRoute("admin-subscription")) {
+      return { name: "admin-subscription", params: { id: String(e.subscription.id) } };
     }
     if (e.customer) {
       return { name: "admin-customer", params: { slug: e.customer.slug } };

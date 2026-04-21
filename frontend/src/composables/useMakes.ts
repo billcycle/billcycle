@@ -8,7 +8,7 @@ import { useAdminSessionStore } from "@/stores/adminSession";
 // while the bar's New menu is open, which the search box shows beside it too. Apart is set on the first of the things
 // the drawing's New menu lists under a rule, after what is made from nothing: a payment is recorded, not written.
 export interface Make {
-  id: "invoice" | "customer" | "payment";
+  id: "invoice" | "subscription" | "customer" | "payment";
   icon: string;
   to: RouteLocationRaw;
   key: string;
@@ -24,6 +24,9 @@ export function useMakes(): ComputedRef<Make[]> {
     const makes: Make[] = [];
     if (session.can("documents.write")) {
       makes.push({ id: "invoice", icon: "receipt", to: { name: "admin-invoice-new" }, key: "I" });
+    }
+    if (session.can("invoices.send")) {
+      makes.push({ id: "subscription", icon: "arrow-repeat", to: { name: "admin-subscription-new" }, key: "S" });
     }
     if (session.can("customers.edit")) {
       makes.push({ id: "customer", icon: "person-plus", to: { name: "admin-customer-new" }, key: "C" });

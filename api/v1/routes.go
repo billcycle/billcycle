@@ -40,6 +40,7 @@ import (
 	"github.com/billcycle/billcycle/api/v1/admin/session"
 	adminsettings "github.com/billcycle/billcycle/api/v1/admin/settings"
 	"github.com/billcycle/billcycle/api/v1/admin/setup"
+	adminsubscriptions "github.com/billcycle/billcycle/api/v1/admin/subscriptions"
 	admintaxes "github.com/billcycle/billcycle/api/v1/admin/taxes"
 	"github.com/billcycle/billcycle/api/v1/admin/team"
 	"github.com/billcycle/billcycle/api/v1/business"
@@ -73,6 +74,7 @@ import (
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/staff"
 	"github.com/billcycle/billcycle/services/status"
+	"github.com/billcycle/billcycle/services/subscriptions"
 	"github.com/billcycle/billcycle/services/taxes"
 )
 
@@ -117,6 +119,9 @@ type Deps struct {
 	// Search is what admin's search box finds among the customers and the
 	// invoices.
 	Search *search.Service
+	// Subscriptions keeps the subscriptions: what each invoice they make
+	// bills, and how often.
+	Subscriptions *subscriptions.Service
 	// Connect tries Stripe's keys before Settings › Payments saves them, and
 	// puts them in force once it has.
 	Connect *connect.Service
@@ -200,6 +205,8 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	adminpayments.RegisterRoutes(can(staff.SeeCustomers), can(staff.RecordPayments), can(staff.Refund),
 		can(staff.ChargeSaved), adminpayments.NewHandler(d.Payments))
 	adminsearch.RegisterRoutes(can(staff.SeeCustomers), adminsearch.NewHandler(d.Search))
+	adminsubscriptions.RegisterRoutes(can(staff.SeeCustomers), can(staff.SendInvoices),
+		adminsubscriptions.NewHandler(d.Subscriptions))
 	links.RegisterRoutes(site, links.NewHandler(d.Invoices, d.Payments))
 	portalsession.RegisterRoutes(visitor, customer, portalsession.NewHandler(d.Portal, cookies))
 	portaloverview.RegisterRoutes(customer, portaloverview.NewHandler(d.Invoices))

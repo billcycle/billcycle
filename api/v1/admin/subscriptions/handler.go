@@ -1,0 +1,343 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Package subscriptions is admin's Subscriptions: the list, with its tabs and
+// figures; a subscription's page; and the editor a subscription is made and
+// changed in, which works out what it bills and its next runs as it is typed.
+//
+// A subscription is addressed by its ID (/admin/subscriptions/12): it has no
+// number of its own, as the invoices it makes have theirs.
+package subscriptions
+
+import (
+	"encoding/json"
+	"time"
+
+	"github.com/billcycle/billcycle/api/v1/sheet"
+	"github.com/billcycle/billcycle/middlewares/response"
+	"github.com/billcycle/billcycle/models"
+	invsvc "github.com/billcycle/billcycle/services/invoices"
+	subsvc "github.com/billcycle/billcycle/services/subscriptions"
+)
+
+// Handler serves the subscriptions.
+type Handler struct {
+	subscriptions *subsvc.Service
+}
+
+// NewHandler returns the handler.
+func NewHandler(s *subsvc.Service) *Handler {
+	return &Handler{subscriptions: s}
+}
+
+// shownRuns is how many runs to come the editor and a subscription's page
+// show: the next three, as drawn.
+const shownRuns = 3
+
+// historyLimit is how much of a subscription's history its page shows, the
+// latest first; the rest is on Activity.
+const historyLimit = 50
+
+// subscriptionRequest is the editor, every field each time it is sent: a
+// field left out is emptied. The field names are those a refusal names in
+// its details (lines.2.unit_price for the third line's price), for the
+// editor to say what is wrong under the field.
+type subscriptionRequest struct {
+	// Customer is the slug of who it bills.
+	Customer string        `json:"customer"`
+	Name     string        `json:"name"`
+	Lines    []lineRequest `json:"lines"`
+	// EveryCount and EveryUnit are how often it runs: every so many days,
+	// weeks, months or years. OnDay is the day of the month it runs on, for
+	// months and years.
+	EveryCount int    `json:"every_count"`
+	EveryUnit  string `json:"every_unit"`
+	OnDay      int    `json:"on_day"`
+	// StartsOn is the day of its first run, as 2026-12-31.
+	StartsOn  string `json:"starts_on"`
+	TermsDays int    `json:"terms_days"`
+	// Ends is never, on, with the day in EndsOn, or after, with how many
+	// invoices in EndsAfter.
+	Ends       string `json:"ends"`
+	EndsOn     string `json:"ends_on"`
+	EndsAfter  int    `json:"ends_after"`
+	SendItself bool   `json:"send_itself"`
+}
+
+// lineRequest is one line of what each invoice bills, as on an invoice.
+type lineRequest struct {
+	// Kind is item or discount; empty is an item.
+	Kind string `json:"kind"`
+	// Product is the slug of the product the line was filled in from.
+	Product         string `json:"product"`
+	Description     string `json:"description"`
+	Details         string `json:"details"`
+	Quantity        int64  `json:"quantity"`
+	UnitPrice       int64  `json:"unit_price"`
+	Taxable         bool   `json:"taxable"`
+	DiscountPercent int    `json:"discount_percent"`
+	DiscountAmount  int64  `json:"discount_amount"`
+}
+
+func (r subscriptionRequest) input() subsvc.Input {
+	in := subsvc.Input{
+		Customer: r.Customer, Name: r.Name, Lines: make([]invsvc.LineInput, 0, len(r.Lines)),
+		EveryCount: r.EveryCount, EveryUnit: r.EveryUnit, OnDay: r.OnDay, StartsOn: r.StartsOn, TermsDays: r.TermsDays,
+		Ends: r.Ends, EndsOnDay: r.EndsOn, EndsAfterRuns: r.EndsAfter, SendItself: r.SendItself,
+	}
+	for _, l := range r.Lines {
+		in.Lines = append(in.Lines, invsvc.LineInput{
+			Kind: l.Kind, Product: l.Product, Description: l.Description, Details: l.Details, Quantity: l.Quantity,
+			UnitPrice: l.UnitPrice, Taxable: l.Taxable, DiscountPercent: l.DiscountPercent,
+			DiscountAmount: l.DiscountAmount,
+		})
+	}
+	return in
+}
+
+// customerResponse is who a subscription bills, by the slug their page is
+// at.
+type customerResponse struct {
+	Slug string `json:"slug"`
+	Name string `json:"name"`
+}
+
+// runResponse is a run to come: the day it makes its invoice, and the day
+// that invoice is due.
+type runResponse struct {
+	On    string `json:"on"`
+	DueOn string `json:"due_on"`
+}
+
+func runsOf(runs []subsvc.Run) []runResponse {
+	out := make([]runResponse, 0, len(runs))
+	for _, r := range runs {
+		out = append(out, runResponse{On: r.On, DueOn: r.DueOn})
+	}
+	return out
+}
+
+// subscriptionResponse is a subscription as the editor opens it and its page
+// shows it. Amounts are in minor units of Currency, the customer's: Amount
+// is what each invoice bills before tax, which each invoice works out from
+// the customer's rates on the day it is made, and Monthly is its share of
+// monthly recurring. NextRunOn is null once it runs no more, and Next is its
+// next three runs from it. Ends is never, on or after, with EndsOn or
+// EndsAfter. Today is the business's day, which the page counts the days to
+// a run from.
+type subscriptionResponse struct {
+	ID         uint64           `json:"id"`
+	Status     string           `json:"status"`
+	Customer   customerResponse `json:"customer"`
+	Name       string           `json:"name"`
+	Currency   string           `json:"currency"`
+	EveryCount int              `json:"every_count"`
+	EveryUnit  string           `json:"every_unit"`
+	OnDay      int              `json:"on_day"`
+	StartsOn   string           `json:"starts_on"`
+	NextRunOn  *string          `json:"next_run_on"`
+	Ends       string           `json:"ends"`
+	EndsOn     *string          `json:"ends_on"`
+	EndsAfter  *int             `json:"ends_after"`
+	TermsDays  int              `json:"terms_days"`
+	SendItself bool             `json:"send_itself"`
+	Lines      []sheet.Line     `json:"lines"`
+	Amount     int64            `json:"amount"`
+	Monthly    int64            `json:"monthly"`
+	Next       []runResponse    `json:"next"`
+	Today      string           `json:"today"`
+	CreatedBy  string           `json:"created_by"`
+	CreatedAt  time.Time        `json:"created_at"`
+	UpdatedAt  time.Time        `json:"updated_at"`
+}
+
+// endsOf is how sub ends, as the editor's Ends offers it.
+func endsOf(sub models.Subscription) string {
+	switch {
+	case sub.EndsOn != nil:
+		return subsvc.EndsOn
+	case sub.EndsAfter != nil:
+		return subsvc.EndsAfter
+	default:
+		return subsvc.EndsNever
+	}
+}
+
+// newSubscriptionResponse is one as the editor and its page have it, on
+// today, the business's day.
+func newSubscriptionResponse(one *subsvc.One, today string) subscriptionResponse {
+	sub := one.Subscription
+	return subscriptionResponse{
+		ID: sub.ID, Status: sub.Status, Customer: customerResponse{Slug: one.Customer.Slug, Name: one.Customer.Name},
+		Name: sub.Name, Currency: sub.Currency, EveryCount: sub.EveryCount, EveryUnit: sub.EveryUnit, OnDay: sub.OnDay,
+		StartsOn: sub.StartsOn, NextRunOn: sub.NextRunOn, Ends: endsOf(sub), EndsOn: sub.EndsOn, EndsAfter: sub.EndsAfter,
+		TermsDays: sub.TermsDays, SendItself: sub.SendItself, Lines: linesOf(one), Amount: sub.Amount,
+		Monthly: sub.Monthly, Next: runsOf(subsvc.Next(sub, shownRuns)), Today: today, CreatedBy: sub.CreatedBy,
+		CreatedAt: sub.CreatedAt, UpdatedAt: sub.UpdatedAt,
+	}
+}
+
+// linesOf are one's lines as the editor's are, each naming the product it
+// was filled in from by its slug.
+func linesOf(one *subsvc.One) []sheet.Line {
+	out := make([]sheet.Line, 0, len(one.Lines))
+	for _, l := range one.Lines {
+		product := ""
+		if l.ProductID != nil {
+			product = one.Products[*l.ProductID]
+		}
+		out = append(out, sheet.Line{
+			Kind: l.Kind, Product: product, Description: l.Description, Details: l.Details, Quantity: l.Quantity,
+			UnitPrice: l.UnitPrice, Taxable: l.Taxable, DiscountPercent: l.DiscountPercent,
+			DiscountAmount: l.DiscountAmount, Amount: l.Amount,
+		})
+	}
+	return out
+}
+
+// pageResponse is a subscription as its page shows it: the subscription, and
+// its history, the latest first.
+type pageResponse struct {
+	subscriptionResponse
+	History []historyResponse `json:"history"`
+}
+
+// historyResponse is one thing that happened to a subscription, as its
+// History card says it: who did what, and when. Details are what the
+// action's words need, by the names the action gave them.
+type historyResponse struct {
+	OccurredAt time.Time       `json:"occurred_at"`
+	ActorKind  string          `json:"actor_kind"`
+	ActorName  string          `json:"actor_name"`
+	Action     string          `json:"action"`
+	Details    json.RawMessage `json:"details"`
+}
+
+func historyOf(entries []models.Activity) []historyResponse {
+	out := make([]historyResponse, 0, len(entries))
+	for _, a := range entries {
+		// The details are written as a JSON object (services/audit), and
+		// sent as they are; an entry whose details are not one has none to
+		// give.
+		details := json.RawMessage(a.Details)
+		if !json.Valid(details) {
+			details = json.RawMessage("{}")
+		}
+		out = append(out, historyResponse{
+			OccurredAt: a.OccurredAt, ActorKind: a.ActorKind, ActorName: a.ActorName, Action: a.Action, Details: details,
+		})
+	}
+	return out
+}
+
+// workedResponse is the editor as it stands, worked out without saving it:
+// what each line comes to, a discount's below zero; what each invoice bills
+// before tax; and the next three runs of a subscription starting on the day
+// typed.
+type workedResponse struct {
+	Lines  []int64       `json:"lines"`
+	Amount int64         `json:"amount"`
+	Next   []runResponse `json:"next"`
+}
+
+// listedResponse is a subscription as the list shows it: who it bills, what
+// for and how often, what each invoice bills before tax and its share of
+// monthly recurring, its next run, null once it runs no more, and whether
+// each invoice is emailed on the day, as a customer's page says.
+type listedResponse struct {
+	ID         uint64           `json:"id"`
+	Status     string           `json:"status"`
+	Customer   customerResponse `json:"customer"`
+	Name       string           `json:"name"`
+	Currency   string           `json:"currency"`
+	EveryCount int              `json:"every_count"`
+	EveryUnit  string           `json:"every_unit"`
+	OnDay      int              `json:"on_day"`
+	NextRunOn  *string          `json:"next_run_on"`
+	EndsOn     *string          `json:"ends_on"`
+	Amount     int64            `json:"amount"`
+	Monthly    int64            `json:"monthly"`
+	SendItself bool             `json:"send_itself"`
+}
+
+func newListedResponse(l *subsvc.Listed) listedResponse {
+	sub := l.Subscription
+	return listedResponse{
+		ID: sub.ID, Status: sub.Status, Customer: customerResponse{Slug: l.Customer.Slug, Name: l.Customer.Name},
+		Name: sub.Name, Currency: sub.Currency, EveryCount: sub.EveryCount, EveryUnit: sub.EveryUnit, OnDay: sub.OnDay,
+		NextRunOn: sub.NextRunOn, EndsOn: sub.EndsOn, Amount: sub.Amount, Monthly: sub.Monthly,
+		SendItself: sub.SendItself,
+	}
+}
+
+// subscriptionsResponse is a page of subscriptions, with what the page needs
+// beside them: how many each tab holds with the same customer and search;
+// the figures, whatever the filters; and Today, the business's day, which a
+// run is counted to.
+type subscriptionsResponse struct {
+	response.Page[listedResponse]
+	Counts  countsResponse  `json:"counts"`
+	Figures figuresResponse `json:"figures"`
+	Today   string          `json:"today"`
+}
+
+type countsResponse struct {
+	All       int64 `json:"all"`
+	Active    int64 `json:"active"`
+	Scheduled int64 `json:"scheduled"`
+	Paused    int64 `json:"paused"`
+	Ended     int64 `json:"ended"`
+}
+
+// figuresResponse is what the list's figures say: monthly recurring in the
+// business's currency, from how many active subscriptions in any currency,
+// and in each other currency apart, never converted; and the next day any
+// subscription runs, null while none is to.
+type figuresResponse struct {
+	Currency string           `json:"currency"`
+	Monthly  int64            `json:"monthly"`
+	Active   int64            `json:"active"`
+	Others   []sumResponse    `json:"others"`
+	Next     *nextRunResponse `json:"next"`
+}
+
+// sumResponse is an amount in a currency, in its minor units.
+type sumResponse struct {
+	Currency string `json:"currency"`
+	Amount   int64  `json:"amount"`
+}
+
+// nextRunResponse is the next day subscriptions run: how many run that day,
+// and what their invoices bill before tax, in each currency, the business's
+// first.
+type nextRunResponse struct {
+	On      string        `json:"on"`
+	Count   int64         `json:"count"`
+	Amounts []sumResponse `json:"amounts"`
+}
+
+func sumsOf(sums []subsvc.Sum) []sumResponse {
+	out := make([]sumResponse, 0, len(sums))
+	for _, s := range sums {
+		out = append(out, sumResponse{Currency: s.Currency, Amount: s.Amount})
+	}
+	return out
+}
+
+func newFiguresResponse(f subsvc.Figures) figuresResponse {
+	out := figuresResponse{Currency: f.Currency, Monthly: f.Monthly, Active: f.Active, Others: sumsOf(f.Others)}
+	if f.Next != nil {
+		out.Next = &nextRunResponse{On: f.Next.On, Count: f.Next.Count, Amounts: sumsOf(f.Next.Amounts)}
+	}
+	return out
+}
