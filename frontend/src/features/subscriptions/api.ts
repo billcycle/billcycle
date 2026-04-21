@@ -32,8 +32,8 @@ export interface Run {
 
 // Subscription is one as the editor opens it and its page shows it (subscriptionResponse). Amounts are in minor units
 // of currency, the customer's: amount is what each invoice bills before tax, and monthly its share of monthly
-// recurring. next_run_on is null once it runs no more, and next is its next three runs from it. today is the business's
-// day.
+// recurring. next_run_on is null once it runs no more, and next is its next three runs from it; runs is how many
+// invoices it has made, which an end after so many counts down from. today is the business's day.
 export interface Subscription {
   id: number;
   status: Status;
@@ -50,6 +50,7 @@ export interface Subscription {
   ends_after: number | null;
   terms_days: number;
   send_itself: boolean;
+  runs: number;
   lines: (Line & { amount: number })[];
   amount: number;
   monthly: number;
@@ -70,13 +71,51 @@ export interface HistoryEntry {
   details: Record<string, unknown>;
 }
 
-// SubscriptionPage is a subscription as its page shows it, with its history, the latest first (pageResponse).
+// Waits is why a subscription's next run waits rather than running on its day: its customer was archived, or pays in
+// another currency now than its amounts are in; empty when nothing holds it.
+export type Waits = "" | "archived" | "currency";
+
+// PaidWith is how a paid invoice was paid (paidWithResponse): the payment's method and what staff wrote with it, the
+// card or bank account it was paid online with, or the customer's account credit.
+export interface PaidWith {
+  method: string;
+  reference: string;
+  card: string;
+  bank: string;
+  last4: string;
+  credit: boolean;
+}
+
+// Issued is an invoice a run made, as the page lists it (issuedResponse): its number, null for a draft kept for staff
+// to send; where it stands today; the run's day, whose month it bills; when it was issued, made and sent; and what it
+// came to and what of it is paid, with the day it was paid in full, empty until it is, and what paid it.
+export interface Issued {
+  id: number;
+  number: string | null;
+  standing: string;
+  run_on: string;
+  issued_on: string;
+  total: number;
+  amount_paid: number;
+  paid_on: string;
+  paid_with: PaidWith | null;
+  created_at: string;
+  sent_at: string | null;
+}
+
+// SubscriptionPage is a subscription as its page shows it (pageResponse): why its next run waits, the invoices its runs
+// made, the latest first, with how many it issued this year where the business is and what they came to, and its
+// history, the latest first.
 export interface SubscriptionPage extends Subscription {
+  waits: Waits;
+  invoices: Issued[];
+  this_year: { count: number; total: number };
   history: HistoryEntry[];
 }
 
 // SubscriptionForm is the editor as it is sent: every field, each time (subscriptionRequest). ends_on is read when ends
-// is "on", and ends_after when it is "after". A subscription being worked out may have no customer yet.
+// is "on", and ends_after when it is "after". A subscription being worked out may have no customer yet, and one that
+// has run is worked out from its next run, having made made invoices; a save reads made from what it has made.
 export interface SubscriptionForm {
   customer: string;
   name: string;
@@ -90,6 +129,7 @@ export interface SubscriptionForm {
   ends_on: string;
   ends_after: number;
   send_itself: boolean;
+  made: number;
 }
 
 // Worked is the editor worked out without saving it (workedResponse): what each line comes to, what each invoice bills

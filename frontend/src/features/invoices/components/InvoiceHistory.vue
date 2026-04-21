@@ -143,6 +143,9 @@ function said(e: HistoryEntry): string {
   if (!verb || NOT_ACTIONS.has(verb) || !te(key)) {
     return "";
   }
+  if (verb === "draft_made" && text(e.details.subscription)) {
+    return t("invoices.history.issuedByRun", { name: text(e.details.subscription) });
+  }
   if (verb === "sent" && text(e.details.scheduled_by)) {
     return t("invoices.sentAsScheduled", { to: to(e.details.to), name: text(e.details.scheduled_by) });
   }

@@ -280,6 +280,19 @@ describe("what happened to an invoice", () => {
     expect(said([entry("invoices.refund")])).toEqual([]);
   });
 
+  it("says a subscription's run issued one it made, by the subscription's name", () => {
+    const system = { actor_kind: "system" as const, actor_name: "BillCycle" };
+    expect(
+      said([
+        entry("invoices.sent", { to: ["dana@harborpine.example"] }, 1, system),
+        entry("invoices.draft_made", { subscription: "Managed IT & website care", run_on: "2026-12-01" }, 1, system),
+      ]),
+    ).toEqual([
+      ["Sent to dana@harborpine.example", "Dec 1, 9:30 AM", "accent"],
+      ["Issued by its subscription, Managed IT & website care", "Dec 1, 9:30 AM", ""],
+    ]);
+  });
+
   it("leaves out changes to the draft, what is not about the invoice, and what it has no words for", () => {
     expect(
       said([

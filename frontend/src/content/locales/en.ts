@@ -2144,6 +2144,9 @@ export const en = {
     // What happened to an invoice, as its History card says it, the latest first.
     history: {
       draft_made: "Created by {who}",
+      // One a subscription's run made, by the subscription's name: "Issued by its subscription, Managed IT & website
+      // care".
+      issuedByRun: "Issued by its subscription, {name}",
       sent: "Sent to {to}",
       sent_again: "Sent again to {to}",
       viewed: "Viewed by {who}",
@@ -2413,8 +2416,27 @@ export const en = {
       noMore: "No more runs",
       noMoreSub: "It makes no more invoices.",
       invoices: "The invoices it issued",
+      // Under the title: "12 invoices this year, $11,400.00", drafts and void ones left out.
+      thisYear: "{n} invoices this year, {amount} | {n} invoice this year, {amount} | {n} invoices this year, {amount}",
+      // Each invoice: its number, or that it is a draft for you to send; the month it bills under it; when it was paid
+      // and how, or not yet.
+      draft: "Draft",
+      paid: "Paid",
+      notYet: "Not yet",
+      paidFromCredit: "Account credit",
+      // Under the six newest, when it issued more this year: "6 of 12 invoices this year · See them all".
+      ofThisYear:
+        "{shown} of {n} invoices this year | {shown} of {n} invoice this year | {shown} of {n} invoices this year",
+      seeAll: "See them all",
       noInvoices: "No invoices yet",
       firstInvoice: "The first invoice is made on {date}: {name}, {amount}.",
+      // Over the page, when its next run waits rather than running on its day.
+      waitsHead: "It is not running.",
+      waitsArchived: "{customer} is archived, and nobody archived is billed. Bring them back to start it again.",
+      waitsCurrency:
+        "{customer} pays in {now} now, and it bills in {was}. Check its amounts and save it to bill in {now}.",
+      waitsCurrencyChanged:
+        "{customer} pays in another currency now, and it bills in {was}. Check its amounts and save it again.",
       details: "Details",
       customer: "Customer",
       bills: "Bills",
@@ -2436,6 +2458,12 @@ export const en = {
       historyStarted: "{who} started it, {amount}",
       historyChanged: "{who} changed it",
       historyChangedAmount: "{who} changed it, from {before} to {amount}",
+      // A change that left it no run to come, and its last run.
+      historyEnded: "{who} ended it",
+      historyEndedItself: "Ended, its last invoice made",
+      // Each run, by what it made: "Ran: INV-2026-0407, $950.00", or a draft for you to check and send.
+      historyRan: "Ran: {number}, {amount}",
+      historyRanDraft: "Ran: a draft of {amount}, for you to send",
     },
     // A customer's Subscriptions tab: each of theirs, with what it bills, how often and when next, and how each invoice
     // goes.

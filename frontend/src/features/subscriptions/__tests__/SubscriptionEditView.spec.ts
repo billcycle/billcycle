@@ -221,6 +221,7 @@ describe("a new subscription", () => {
       ends: "never",
       ends_on: "",
       ends_after: 0,
+      made: 0,
     });
     expect(card("The next three")!.get(".bc-sub").text()).toBe("Worked out from the schedule as set");
     expect(runs()).toEqual([
@@ -495,6 +496,7 @@ describe("a new subscription", () => {
       ends_on: "",
       ends_after: 0,
       send_itself: true,
+      made: 0,
     });
     expect(toasts()).toContain("Subscription scheduled");
     expect(router.currentRoute.value.fullPath).toBe("/subscriptions/7");
@@ -577,6 +579,7 @@ describe("changing a subscription", () => {
         customer: { slug: "gone-co", name: "Gone Co" },
         starts_on: "2026-09-01",
         next_run_on: "2027-01-01",
+        runs: 4,
       }),
       "GET /admin/customers/gone-co": { ...harbor, slug: "gone-co", name: "Gone Co" },
     });
@@ -592,7 +595,8 @@ describe("changing a subscription", () => {
     expect(field("Started").attributes("readonly")).toBeDefined();
     await field("Every").setValue("2");
     await settle(300);
-    expect(lastWork().starts_on).toBe("2027-01-01");
+    // Its runs to come are worked out from its next, counting the four invoices it made against an end.
+    expect([lastWork().starts_on, lastWork().made]).toEqual(["2027-01-01", 4]);
   });
 
   it("shows one that has ended as it ended, with nothing to save", async () => {

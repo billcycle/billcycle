@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 
+import { emailTitled } from "./mail";
 import { ADDRESS, ADMIN } from "./server";
 
 // Subscriptions as staff set them up: one made from a customer's Subscriptions tab, its next three runs worked out as
 // it is filled in, scheduled; its page saying when it starts; its price changed, which its history says; found on the
-// list and opened from it; and listed on the customer's page with what each invoice does. One server serves every test
-// in both browsers (e2e/global-setup.ts), so the customer is the test's own: named for the browser, the worker, the try
-// and the repeat, and called what no other spec's customer is.
+// list and opened from it; and listed on the customer's page with what each invoice does. Then one that starts today,
+// run as the morning's run would run it: its invoice emailed, and listed on its page, with the run in its history. One
+// server serves every test in both browsers (e2e/global-setup.ts), so each customer is the test's own: named for the
+// browser, the worker, the try and the repeat, and called what no other spec's customer is.
 
 async function signIn(page: Page): Promise<void> {
   await page.getByLabel("Username").fill(ADMIN.username);
@@ -132,4 +134,59 @@ test("staff set up a subscription from a customer's page, change its price and f
   await expect(theirs).toContainText(`Each invoice emailed to ${email}`);
   await theirs.getByRole("link", { name: "Open: Boarding software" }).click();
   await expect(page).toHaveURL(address);
+});
+
+test("a subscription that starts today runs: its invoice is emailed, and its page lists it", async ({ page }) => {
+  const api = await asAdmin();
+  const info = test.info();
+  const name = `Juniper Ridge Veterinary ${info.project.name} ${info.workerIndex} ${info.retry} ${info.repeatEachIndex}`;
+  const email = `${name.replaceAll(" ", "-").toLowerCase()}@example.com`;
+  const added = await api.post("/api/v1/admin/customers", { data: { name, contact: "Ines Ward", email } });
+  expect(added.status()).toBe(201);
+  const slug = ((await added.json()) as { slug: string }).slug;
+  const { today } = (await (await api.get("/api/v1/admin/invoices/choices")).json()) as { today: string };
+  const made = await api.post("/api/v1/admin/subscriptions", {
+    data: {
+      customer: slug,
+      name: "Website hosting",
+      lines: [{ description: "Website hosting, {month} {year}", quantity: 1000, unit_price: 4500 }],
+      every_count: 1,
+      every_unit: "months",
+      on_day: 1,
+      starts_on: today,
+      terms_days: 15,
+      ends: "never",
+      send_itself: true,
+    },
+  });
+  expect(made.status()).toBe(201);
+  const { id } = (await made.json()) as { id: number };
+
+  // The day's runs, made now rather than at six; the server's own worker may have made this one already, and another
+  // test's in the other browser may be among them, so what the pass counts is not this test's to check.
+  expect((await api.post("/api/v1/admin/dev/subscriptions/runs")).status()).toBe(200);
+  const month = new Date(`${today}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", timeZone: "UTC" });
+  const period = `${month} ${today.slice(0, 4)}`;
+  const sent = await emailTitled(email, `Your ${month} invoice`);
+  const number = /INV-\d{4}-\d{4,}/.exec(sent.text)?.[0];
+  expect(number, sent.text).toBeTruthy();
+
+  // Its page lists the invoice it issued, says it runs next on the first of next month, and has the run in its history.
+  await page.goto(`/admin/subscriptions/${id}`);
+  await signIn(page);
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Active");
+  await expect(card(page, "What happens next")).toContainText(longDay(firstOf(today, 1)));
+  const issued = card(page, "The invoices it issued");
+  await expect(issued).toContainText("1 invoice this year, $45.00");
+  const row = issued.getByRole("row").filter({ hasText: number! });
+  await expect(row).toContainText(period);
+  await expect(row).toContainText("$45.00");
+  await expect(row).toContainText("Not yet");
+  await expect(row).toContainText("Due");
+  await expect(card(page, "History")).toContainText(`Ran: ${number}, $45.00`);
+
+  // The row opens the invoice, which bills the run's month.
+  await row.getByRole("link", { name: number }).click();
+  await expect(page).toHaveURL(`/admin/invoices/${number}`);
+  await expect(page.getByText(`Website hosting, ${period}`).first()).toBeVisible();
 });
