@@ -1338,6 +1338,7 @@ export const en = {
     sections: "Sections",
     overview: "Overview",
     invoices: "Invoices",
+    subscriptions: "Subscriptions",
     payments: "Payments",
     paymentMethods: "Payment methods",
     creditTab: "Credit",
@@ -2435,6 +2436,20 @@ export const en = {
       historyStarted: "{who} started it, {amount}",
       historyChanged: "{who} changed it",
       historyChangedAmount: "{who} changed it, from {before} to {amount}",
+    },
+    // A customer's Subscriptions tab: each of theirs, with what it bills, how often and when next, and how each invoice
+    // goes.
+    customerTab: {
+      title: "Subscriptions",
+      line: "{amount}{onDay} · next {date}",
+      lineEnded: "{amount}{onDay} · no more runs",
+      onDay: ", on the {day}",
+      emailed: "Each invoice emailed to {to}",
+      drafts: "Each invoice made as a draft, for you to check and send",
+      open: "Open",
+      edit: "Edit",
+      none: "No subscriptions",
+      noneMore: "{name} has no subscription. A subscription issues an invoice to them on a schedule.",
     },
   },
 

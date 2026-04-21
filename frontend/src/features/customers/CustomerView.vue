@@ -22,23 +22,26 @@ import CustomerNotes from "@/features/customers/components/CustomerNotes.vue";
 import CustomerOpenInvoices from "@/features/customers/components/CustomerOpenInvoices.vue";
 import CustomerPayments from "@/features/customers/components/CustomerPayments.vue";
 import CustomerRecentPayments from "@/features/customers/components/CustomerRecentPayments.vue";
+import CustomerSubscriptions from "@/features/customers/components/CustomerSubscriptions.vue";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
 import { useViewAsCustomer } from "@/features/customers/composables/useViewAsCustomer";
 import { getInvoices } from "@/features/invoices/api";
 import { getCredit, getKept, getPayments } from "@/features/payments/api";
+import { getSubscriptions } from "@/features/subscriptions/api";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
 import { monthAndYear, shortDay } from "@/utils/dates";
 
 // One customer, at /customers/{slug}: who they are, with a tab for each kind of thing they have. Overview has where
 // they stand, their details and what happened lately; Invoices (/customers/{slug}/invoices), with how many they have,
-// every invoice written to them, under what they were billed this year and what is open; Payments
-// (/customers/{slug}/payments), with how many they have made, every payment from them, under what this year's brought
-// in; Credit (/customers/{slug}/credit), their account credit and the payments that hold it, read each time it is
-// opened, as an invoice's page may have spent some since; Payment methods (/customers/{slug}/payment-methods), with how
-// many they have saved, the cards and bank accounts they saved in the portal, which a role that may charge them may
-// remove; Notes (/customers/{slug}/notes), what staff wrote about them beside everything that happened. New invoice, in
-// the head, starts one to them. A customer nobody has is the not-found page, at the address asked for.
+// every invoice written to them, under what they were billed this year and what is open; Subscriptions
+// (/customers/{slug}/subscriptions), with how many they have, each of theirs; Payments (/customers/{slug}/payments),
+// with how many they have made, every payment from them, under what this year's brought in; Credit
+// (/customers/{slug}/credit), their account credit and the payments that hold it, read each time it is opened, as an
+// invoice's page may have spent some since; Payment methods (/customers/{slug}/payment-methods), with how many they
+// have saved, the cards and bank accounts they saved in the portal, which a role that may charge them may remove; Notes
+// (/customers/{slug}/notes), what staff wrote about them beside everything that happened. New invoice, in the head,
+// starts one to them. A customer nobody has is the not-found page, at the address asked for.
 //
 // The Overview is the drawing's: their balance, the invoices open and their latest payments down its wide column, and
 // the details and the activity down its narrow one. The open invoices and the payments are left out while there are
@@ -58,6 +61,7 @@ const words = useCustomerWords();
 const slug = computed(() => String(route.params.slug ?? ""));
 const TABS: Record<string, string> = {
   "admin-customer-invoices": "invoices",
+  "admin-customer-subscriptions": "subscriptions",
   "admin-customer-payments": "payments",
   "admin-customer-credit": "credit",
   "admin-customer-methods": "methods",
@@ -80,6 +84,8 @@ const RECENT_PAYMENTS = 3;
 const SCREENFUL = 20;
 const INVOICES = 20;
 const PAYMENTS = 20;
+// A customer has a handful of subscriptions: the tab shows them all.
+const SUBSCRIPTIONS = 50;
 
 // A customer nobody has is the not-found page, put in this one's place at the same address; the read then has nothing.
 // One read is among what the search box lists as opened lately.
@@ -129,6 +135,8 @@ const payments = useLoad(() =>
 );
 const latest = useLoad(() => getPayments({ customer: slug.value, when: "any-time", limit: RECENT_PAYMENTS }));
 watch(paymentsFrom, () => void payments.load());
+// Their subscriptions, for the tab and its count.
+const subscriptions = useLoad(() => getSubscriptions({ customer: slug.value, limit: SUBSCRIPTIONS }));
 // The cards and bank accounts they saved, for the Payment methods tab and its count.
 const kept = useLoad(() => getKept(slug.value));
 // Their account credit, for the Credit tab, which has no count.
@@ -155,6 +163,7 @@ watch(
       void customer.load();
       void account.load();
       void latest.load();
+      void subscriptions.load();
       void kept.load();
       if (canSeeActivity.value) {
         void activity.load();
@@ -194,6 +203,12 @@ const tabs = computed(() => [
     label: t("customers.invoices"),
     to: { name: "admin-customer-invoices", params: { slug: slug.value } },
     count: invoices.data.value?.total,
+  },
+  {
+    id: "subscriptions",
+    label: t("customers.subscriptions"),
+    to: { name: "admin-customer-subscriptions", params: { slug: slug.value } },
+    count: subscriptions.data.value?.total,
   },
   {
     id: "payments",
@@ -317,6 +332,13 @@ function noted(): void {
         :account="account.data.value"
         :limit="INVOICES"
       />
+    </template>
+
+    <template v-else-if="tab === 'subscriptions'">
+      <div v-if="subscriptions.error.value" class="alert alert-danger" role="alert">
+        {{ subscriptions.error.value }}
+      </div>
+      <CustomerSubscriptions v-if="subscriptions.data.value" :customer="c" :list="subscriptions.data.value" />
     </template>
 
     <template v-else-if="tab === 'payments'">
