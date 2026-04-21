@@ -48,6 +48,10 @@ const shownRuns = 3
 // latest first; the rest is on Activity.
 const historyLimit = 50
 
+// issuedShown is how many of the invoices a subscription issued its page
+// lists, the newest, as drawn; the rest are on the customer's invoices.
+const issuedShown = 6
+
 // subscriptionRequest is the editor, every field each time it is sent: a
 // field left out is emptied. The field names are those a refusal names in
 // its details (lines.2.unit_price for the third line's price), for the
@@ -72,6 +76,9 @@ type subscriptionRequest struct {
 	EndsOn     string `json:"ends_on"`
 	EndsAfter  int    `json:"ends_after"`
 	SendItself bool   `json:"send_itself"`
+	// Made is, for working out only, how many invoices the subscription
+	// has made, which an end after so many counts down from.
+	Made int `json:"made"`
 }
 
 // lineRequest is one line of what each invoice bills, as on an invoice.
@@ -93,7 +100,7 @@ func (r subscriptionRequest) input() subsvc.Input {
 	in := subsvc.Input{
 		Customer: r.Customer, Name: r.Name, Lines: make([]invsvc.LineInput, 0, len(r.Lines)),
 		EveryCount: r.EveryCount, EveryUnit: r.EveryUnit, OnDay: r.OnDay, StartsOn: r.StartsOn, TermsDays: r.TermsDays,
-		Ends: r.Ends, EndsOnDay: r.EndsOn, EndsAfterRuns: r.EndsAfter, SendItself: r.SendItself,
+		Ends: r.Ends, EndsOnDay: r.EndsOn, EndsAfterRuns: r.EndsAfter, SendItself: r.SendItself, Made: r.Made,
 	}
 	for _, l := range r.Lines {
 		in.Lines = append(in.Lines, invsvc.LineInput{
@@ -133,8 +140,9 @@ func runsOf(runs []subsvc.Run) []runResponse {
 // the customer's rates on the day it is made, and Monthly is its share of
 // monthly recurring. NextRunOn is null once it runs no more, and Next is its
 // next three runs from it. Ends is never, on or after, with EndsOn or
-// EndsAfter. Today is the business's day, which the page counts the days to
-// a run from.
+// EndsAfter, and Runs is how many invoices it has made, which an end after so
+// many counts down from. Today is the business's day, which the page counts
+// the days to a run from.
 type subscriptionResponse struct {
 	ID         uint64           `json:"id"`
 	Status     string           `json:"status"`
@@ -155,6 +163,7 @@ type subscriptionResponse struct {
 	Amount     int64            `json:"amount"`
 	Monthly    int64            `json:"monthly"`
 	Next       []runResponse    `json:"next"`
+	Runs       int              `json:"runs"`
 	Today      string           `json:"today"`
 	CreatedBy  string           `json:"created_by"`
 	CreatedAt  time.Time        `json:"created_at"`
@@ -182,8 +191,8 @@ func newSubscriptionResponse(one *subsvc.One, today string) subscriptionResponse
 		Name: sub.Name, Currency: sub.Currency, EveryCount: sub.EveryCount, EveryUnit: sub.EveryUnit, OnDay: sub.OnDay,
 		StartsOn: sub.StartsOn, NextRunOn: sub.NextRunOn, Ends: endsOf(sub), EndsOn: sub.EndsOn, EndsAfter: sub.EndsAfter,
 		TermsDays: sub.TermsDays, SendItself: sub.SendItself, Lines: linesOf(one), Amount: sub.Amount,
-		Monthly: sub.Monthly, Next: runsOf(subsvc.Next(sub, shownRuns)), Today: today, CreatedBy: sub.CreatedBy,
-		CreatedAt: sub.CreatedAt, UpdatedAt: sub.UpdatedAt,
+		Monthly: sub.Monthly, Next: runsOf(subsvc.Next(sub, shownRuns)), Runs: sub.Runs, Today: today,
+		CreatedBy: sub.CreatedBy, CreatedAt: sub.CreatedAt, UpdatedAt: sub.UpdatedAt,
 	}
 }
 
@@ -205,11 +214,77 @@ func linesOf(one *subsvc.One) []sheet.Line {
 	return out
 }
 
-// pageResponse is a subscription as its page shows it: the subscription, and
-// its history, the latest first.
+// pageResponse is a subscription as its page shows it: the subscription;
+// why its next run waits, if it does (archived, currency), or empty; the
+// newest invoices its runs made, the latest first, and this year's count
+// and total, in its currency; and its history, the latest first.
 type pageResponse struct {
 	subscriptionResponse
-	History []historyResponse `json:"history"`
+	Waits    string            `json:"waits"`
+	Invoices []issuedResponse  `json:"invoices"`
+	ThisYear yearResponse      `json:"this_year"`
+	History  []historyResponse `json:"history"`
+}
+
+// issuedResponse is an invoice a run made, as the page lists it: its number,
+// null for a draft kept for staff to send; its standing today (draft, due,
+// overdue, paid or void); the run's day, whose month it bills; when it was
+// issued, made and sent; and what it came to and what of it is paid, and when
+// it was paid in full, empty until it is, with the payment that paid it.
+type issuedResponse struct {
+	ID         uint64            `json:"id"`
+	Number     *string           `json:"number"`
+	Standing   string            `json:"standing"`
+	RunOn      string            `json:"run_on"`
+	IssuedOn   string            `json:"issued_on"`
+	Total      int64             `json:"total"`
+	AmountPaid int64             `json:"amount_paid"`
+	PaidOn     string            `json:"paid_on"`
+	PaidWith   *paidWithResponse `json:"paid_with"`
+	CreatedAt  time.Time         `json:"created_at"`
+	SentAt     *time.Time        `json:"sent_at"`
+}
+
+// paidWithResponse is how a paid invoice was paid, as a list says it: the
+// payment's method and what staff wrote with it, the card or the bank account
+// it was paid online with, or the customer's account credit.
+type paidWithResponse struct {
+	Method    string `json:"method"`
+	Reference string `json:"reference"`
+	Card      string `json:"card"`
+	Bank      string `json:"bank"`
+	Last4     string `json:"last4"`
+	Credit    bool   `json:"credit"`
+}
+
+// yearResponse is how many invoices a subscription issued this year, and
+// what they came to.
+type yearResponse struct {
+	Count int64 `json:"count"`
+	Total int64 `json:"total"`
+}
+
+func issuedOf(issued subsvc.Issued, today string) []issuedResponse {
+	out := make([]issuedResponse, 0, len(issued.Latest))
+	for _, inv := range issued.Latest {
+		runOn := ""
+		if inv.RunOn != nil {
+			runOn = *inv.RunOn
+		}
+		r := issuedResponse{
+			ID: inv.ID, Number: inv.Number, Standing: inv.Standing(today), RunOn: runOn, IssuedOn: inv.IssuedOn,
+			Total: inv.Total, AmountPaid: inv.AmountPaid, PaidOn: inv.PaidOn, CreatedAt: inv.CreatedAt,
+			SentAt: inv.SentAt,
+		}
+		if p, ok := issued.PaidWith[inv.ID]; ok {
+			r.PaidWith = &paidWithResponse{
+				Method: p.Payment.Method, Reference: p.Payment.Reference, Card: p.Payment.CardBrand,
+				Bank: p.Payment.BankName, Last4: p.Payment.Last4, Credit: p.Credit,
+			}
+		}
+		out = append(out, r)
+	}
+	return out
 }
 
 // historyResponse is one thing that happened to a subscription, as its

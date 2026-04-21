@@ -46,6 +46,7 @@ type subscriptionBody struct {
 	EndsAfter  *int      `json:"ends_after"`
 	TermsDays  int       `json:"terms_days"`
 	SendItself bool      `json:"send_itself"`
+	Runs       int       `json:"runs"`
 	Lines      []struct {
 		Kind        string `json:"kind"`
 		Product     string `json:"product"`

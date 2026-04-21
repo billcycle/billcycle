@@ -17,11 +17,13 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/billcycle/billcycle/middlewares/response"
+	subsvc "github.com/billcycle/billcycle/services/subscriptions"
 )
 
 // getSubscription is the subscription with the ID, as its page shows it and
-// the editor opens it: what it bills and how often, its next three runs, and
-// its history, the latest first.
+// the editor opens it: what it bills and how often, its next three runs, why
+// its next run waits, if it does, the invoices it issued, and its history,
+// the latest first.
 func (h *Handler) getSubscription(c *gin.Context) {
 	id, ok := response.PathID(c, "id")
 	if !ok {
@@ -38,8 +40,17 @@ func (h *Handler) getSubscription(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
+	issued, err := h.subscriptions.Issued(ctx, one.Subscription, issuedShown)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	today := h.subscriptions.Today()
 	response.OK(c, pageResponse{
-		subscriptionResponse: newSubscriptionResponse(one, h.subscriptions.Today()),
+		subscriptionResponse: newSubscriptionResponse(one, today),
+		Waits:                subsvc.Waits(one),
+		Invoices:             issuedOf(issued, today),
+		ThisYear:             yearResponse{Count: issued.Count, Total: issued.Total},
 		History:              historyOf(history),
 	})
 }
