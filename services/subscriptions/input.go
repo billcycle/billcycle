@@ -55,6 +55,10 @@ type Input struct {
 	EndsOnDay     string
 	EndsAfterRuns int
 	SendItself    bool
+	// Made is, for working out only, how many invoices the subscription has
+	// made already, which one that ends after so many counts down from.
+	// Saving reads it from the subscription kept.
+	Made int
 }
 
 // The longest and largest each part may be.

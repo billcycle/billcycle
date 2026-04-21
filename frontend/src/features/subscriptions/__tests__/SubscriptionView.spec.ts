@@ -10,7 +10,7 @@ import SubscriptionView from "@/features/subscriptions/SubscriptionView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useTitleStore } from "@/stores/title";
 
-import { MADE, subscription } from "./subscriptions";
+import { issued, MADE, subscription } from "./subscriptions";
 
 const fetchMock = vi.fn<typeof fetch>();
 // The days are said as this year's, which leaves the year out, on the tests' today.
@@ -42,7 +42,10 @@ async function open(at = "/subscriptions/7", more: Answers = {}, me: Staff = sen
     routes: [
       { path: "/subscriptions/:id(\\d+)", name: "admin-subscription", component: SubscriptionView },
       { path: "/subscriptions/:id(\\d+)/edit", name: "admin-subscription-edit", component: Blank },
+      { path: "/customers/:slug/invoices", name: "admin-customer-invoices", component: Blank },
       { path: "/customers/:slug", name: "admin-customer", component: Blank },
+      { path: "/invoices/drafts/:id(\\d+)", name: "admin-invoice-draft", component: Blank },
+      { path: "/invoices/:number", name: "admin-invoice", component: Blank },
       { path: "/:pathMatch(.*)*", name: "admin-not-found", component: { template: "<p>Page not found</p>" } },
     ],
   });
@@ -237,6 +240,179 @@ describe("a subscription", () => {
     expect(wrapper!.find(".alert-danger").exists()).toBe(false);
     expect(next().get(".small").text()).toBe(
       "In 3 weeks · an invoice issued and emailed to Harbor & Pine Dental to pay",
+    );
+  });
+
+  it("lists the invoices it issued, the newest six, with when and how each was paid, and its newest runs in its history", async () => {
+    const router = await open("/subscriptions/7", {
+      [ONE]: subscription({
+        status: "active",
+        starts_on: "2026-06-01",
+        next_run_on: "2027-01-01",
+        runs: 8,
+        invoices: [
+          issued(407, "2026-12-01", {
+            standing: "paid",
+            amount_paid: 95_000,
+            paid_on: "2026-12-03",
+            paid_with: { method: "check", reference: "3134", card: "", bank: "", last4: "", credit: false },
+          }),
+          issued(368, "2026-11-01", { standing: "overdue" }),
+          issued(323, "2026-10-01", { amount_paid: 50_000 }),
+          issued(284, "2026-09-01", {
+            standing: "paid",
+            amount_paid: 95_000,
+            paid_on: "2026-09-02",
+            paid_with: { method: "card", reference: "", card: "visa", bank: "", last4: "4242", credit: false },
+          }),
+          issued(246, "2026-08-01", {
+            standing: "paid",
+            amount_paid: 95_000,
+            paid_on: "2026-08-05",
+            paid_with: { method: "check", reference: "", card: "", bank: "", last4: "", credit: true },
+          }),
+          issued(208, "2026-07-01", { number: null, standing: "draft", sent_at: null }),
+          issued(170, "2026-06-01", { standing: "void" }),
+        ],
+        this_year: { count: 6, total: 570_000 },
+        history: [
+          {
+            occurred_at: new Date(2026, 4, 20, 9, 30).toISOString(),
+            actor_kind: "staff",
+            actor_name: "Sam Ortiz",
+            action: "subscriptions.made",
+            details: { name: "Website care", amount: 95_000, currency: "USD", every_count: 1, every_unit: "months" },
+          },
+        ],
+      }),
+    });
+    const card7 = card("The invoices it issued");
+    expect(card7.get(".card-header .bc-sub").text()).toBe("6 invoices this year, $5,700.00");
+    const rows = card7.findAll("tbody tr").map((tr) => tr.findAll("td").map((td) => td.text()));
+    expect(rows).toEqual([
+      ["INV-2026-0407December 2026", "Dec 1", "$950.00", "Dec 3Check 3134", "Paid"],
+      ["INV-2026-0368November 2026", "Nov 1", "$950.00", "Not yet", "Overdue"],
+      ["INV-2026-0323October 2026", "Oct 1", "$950.00", "Not yet", "Part paid"],
+      ["INV-2026-0284September 2026", "Sep 1", "$950.00", "Sep 2Visa ••4242", "Paid"],
+      ["INV-2026-0246August 2026", "Aug 1", "$950.00", "Aug 5Account credit", "Paid"],
+      ["DraftJuly 2026", "Jul 1", "$950.00", "—", "Draft"],
+    ]);
+    expect(card7.findAll("tbody .bc-badge").map((b) => b.attributes("data-status"))).toEqual([
+      "paid",
+      "overdue",
+      "due",
+      "paid",
+      "paid",
+      undefined,
+    ]);
+    expect(card7.findAll("tbody td:first-child a").map((a) => a.attributes("href"))).toEqual([
+      "/invoices/INV-2026-0407",
+      "/invoices/INV-2026-0368",
+      "/invoices/INV-2026-0323",
+      "/invoices/INV-2026-0284",
+      "/invoices/INV-2026-0246",
+      "/invoices/drafts/308",
+    ]);
+    // It issued no more this year than it lists, so nothing leads on.
+    expect(card7.find("[data-test=more]").exists()).toBe(false);
+
+    // Its history tells of its two newest runs, green once the invoice is paid, among what staff did, the latest
+    // first: the card lists the rest.
+    expect(history()).toEqual([
+      [["ok"], "Ran: INV-2026-0407, $950.00Dec 1, 6:00 AM"],
+      [[], "Ran: INV-2026-0368, $950.00Nov 1, 6:00 AM"],
+      [[], "Sam Ortiz started it, $950.00 a monthMay 20, 9:30 AM"],
+    ]);
+
+    // A row opens its invoice; a click on its link is the link's own.
+    await card7.findAll("tbody tr")[1]!.find("td:nth-child(3)").trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/invoices/INV-2026-0368");
+  });
+
+  it("leads to the customer's invoices when it issued more this year than it lists", async () => {
+    const seven = ["2026-12-01", "2026-11-01", "2026-10-01", "2026-09-01", "2026-08-01", "2026-07-01", "2026-06-01"];
+    await open("/subscriptions/7", {
+      [ONE]: subscription({
+        status: "active",
+        invoices: seven.map((day, i) => issued(400 - i, day)),
+        this_year: { count: 7, total: 665_000 },
+      }),
+    });
+    const issuedCard = card("The invoices it issued");
+    expect(issuedCard.findAll("tbody tr")).toHaveLength(6);
+    expect(issuedCard.get("[data-test=more]").text()).toBe("6 of 7 invoices this year · See them all");
+    expect(issuedCard.get("[data-test=more] a").attributes("href")).toBe("/customers/harbor-pine-dental/invoices");
+  });
+
+  it("lists a draft it made as words for a role that may not change one", async () => {
+    await open(
+      "/subscriptions/7",
+      {
+        [ONE]: subscription({
+          status: "active",
+          invoices: [issued(208, "2026-12-01", { number: null, standing: "draft", sent_at: null })],
+          this_year: { count: 0, total: 0 },
+        }),
+      },
+      viewer,
+    );
+    // A draft counts for nothing this year until it is sent, so no line says none did; it is nobody's to pay yet.
+    expect(card("The invoices it issued").find(".card-header .bc-sub").exists()).toBe(false);
+    const row = card("The invoices it issued").get("tbody tr");
+    expect(row.find("a").exists()).toBe(false);
+    expect(row.get("td").text()).toBe("DraftDecember 2026");
+    expect(row.findAll("td")[3]!.text()).toBe("—");
+    expect(history()).toContainEqual([[], "Ran: a draft of $950.00, for you to sendDec 1, 6:00 AM"]);
+    await row.trigger("click");
+    await flushPromises();
+    expect(card("The invoices it issued").exists()).toBe(true);
+  });
+
+  it("says when its last run ended it, or who ended it", async () => {
+    const ended = (kind: "staff" | "system", name: string) => ({
+      occurred_at: MADE,
+      actor_kind: kind,
+      actor_name: name,
+      action: "subscriptions.ended",
+      details: { name: "Website care", runs: 4 },
+    });
+    await open("/subscriptions/7", {
+      [ONE]: subscription({
+        status: "ended",
+        next_run_on: null,
+        next: [],
+        history: [ended("system", "BillCycle"), ended("staff", "Lee Park")],
+      }),
+    });
+    expect(history().map(([, words]) => words)).toEqual([
+      "Ended, its last invoice madeToday, 10:04 AM",
+      "Lee Park ended itToday, 10:04 AM",
+    ]);
+  });
+
+  it("says why its run waits, when its customer was archived or pays in another currency now", async () => {
+    await open("/subscriptions/7", { [ONE]: subscription({ status: "active", waits: "archived" }) });
+    expect(wrapper!.get(".alert-warning").text()).toBe(
+      "It is not running. Harbor & Pine Dental is archived, and nobody archived is billed. Bring them back to start it again.",
+    );
+    wrapper!.unmount();
+
+    await open("/subscriptions/7", {
+      [ONE]: subscription({ status: "active", waits: "currency" }),
+      [HARBOR]: { ...harbor, currency: "EUR" },
+    });
+    expect(wrapper!.get(".alert-warning").text()).toBe(
+      "It is not running. Harbor & Pine Dental pays in EUR now, and it bills in USD. Check its amounts and save it to bill in EUR.",
+    );
+    wrapper!.unmount();
+
+    await open("/subscriptions/7", {
+      [ONE]: subscription({ status: "active", waits: "currency" }),
+      [HARBOR]: () => json({ error: "internal error", code: "internal_error" }, 500),
+    });
+    expect(wrapper!.get(".alert-warning").text()).toBe(
+      "It is not running. Harbor & Pine Dental pays in another currency now, and it bills in USD. Check its amounts and save it again.",
     );
   });
 

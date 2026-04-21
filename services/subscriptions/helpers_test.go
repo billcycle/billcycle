@@ -14,6 +14,7 @@
 package subscriptions_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,7 +28,14 @@ import (
 	"github.com/billcycle/billcycle/migrations"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/counters"
+	"github.com/billcycle/billcycle/services/customers"
+	"github.com/billcycle/billcycle/services/documents"
 	"github.com/billcycle/billcycle/services/invoices"
+	"github.com/billcycle/billcycle/services/jobs"
+	"github.com/billcycle/billcycle/services/links"
+	"github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/secrets"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/subscriptions"
 	"github.com/billcycle/billcycle/services/taxes"
@@ -46,14 +54,20 @@ type rules struct{ v settings.Values }
 func (r *rules) Current() settings.Values { return r.v }
 
 // world is the service over a database of its own, checking lines with the
-// invoices' service.
+// invoices' service, which makes, numbers and emails what the runs bill, and
+// keeping how the runs went.
 type world struct {
-	db    *gorm.DB
-	rules *rules
-	svc   *subscriptions.Service
+	db       *gorm.DB
+	rules    *rules
+	svc      *subscriptions.Service
+	invoices *invoices.Service
+	jobs     *jobs.Runs
 	// clock is what the services' clock says; a test moves it on.
 	clock time.Time
 }
+
+// site is where the tests' links open.
+const site = "https://billing.fjordworks.example"
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
@@ -64,11 +78,33 @@ func newWorld(t *testing.T) *world {
 	w := &world{db: gdb, clock: now, rules: &rules{v: settings.Values{
 		General: settings.General{BusinessName: "Fjord Works", Currency: "USD", Language: "en", TimeZone: "America/New_York"},
 		Taxes:   settings.Taxes{By: "location", Prices: "before_tax", Rounding: "total"},
+		Invoicing: settings.Invoicing{
+			InvoiceFormat: "INV-{year}-{number}", InvoiceDigits: 4, RestartEachYear: true, PaymentTerms: 30,
+		},
 	}}}
 	clock := func() time.Time { return w.clock }
 	tx := taxes.New(gdb, w.rules, taxes.Options{Now: clock}, testsupport.Logger())
-	inv := invoices.New(gdb, w.rules, tx, invoices.Sending{}, invoices.Options{Now: clock}, testsupport.Logger())
-	w.svc = subscriptions.New(gdb, w.rules, inv, subscriptions.Options{Now: clock}, testsupport.Logger())
+	keys, err := secrets.New(bytes.Repeat([]byte("k"), secrets.MinKeySize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	renderer, err := mail.NewRenderer(site, w.rules.Current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	docs, err := documents.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sending := invoices.Sending{
+		Counters: counters.New(gdb, w.rules, counters.Options{Now: clock}, testsupport.Logger()),
+		Links:    links.New(gdb, keys, site, clock), Documents: docs, Outbox: mail.NewOutbox(keys, renderer, clock),
+		Words: renderer, Customers: customers.New(gdb, w.rules, customers.Options{Now: clock}, testsupport.Logger()),
+	}
+	w.invoices = invoices.New(gdb, w.rules, tx, sending, invoices.Options{Now: clock}, testsupport.Logger())
+	w.jobs = jobs.New(gdb, jobs.Options{Now: clock}, testsupport.Logger())
+	w.svc = subscriptions.New(gdb, w.rules, w.invoices, subscriptions.Options{Now: clock, Runs: w.jobs},
+		testsupport.Logger())
 	return w
 }
 

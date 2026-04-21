@@ -247,7 +247,9 @@ func (s *Service) send(ctx context.Context, id uint64, job sendJob) (*Sent, erro
 		}
 		ds := details(*inv)
 		ds["number"], ds["to"] = n.Text, e.to
-		if job.scheduled != nil {
+		// A run's invoice, sent as its subscription made it, was scheduled
+		// by nobody (scheduleRun), and its trail says only that it was sent.
+		if job.scheduled != nil && job.scheduled.ScheduledBy != "" {
 			ds["scheduled_by"] = job.scheduled.ScheduledBy
 		}
 		if err := audit.Record(ctx, tx, now, audit.Event{

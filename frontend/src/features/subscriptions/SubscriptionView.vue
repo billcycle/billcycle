@@ -5,26 +5,33 @@ import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 
 import { errorMessage, isRefusal } from "@/api/http";
-import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import { usePageCrumb } from "@/composables/usePageCrumb";
 import { usePageTitle } from "@/composables/usePageTitle";
 import { getCustomer, type Customer } from "@/features/customers/api";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
-import { getSubscription, type HistoryEntry, type SubscriptionPage, type Unit } from "@/features/subscriptions/api";
+import {
+  getSubscription,
+  type HistoryEntry,
+  type Issued,
+  type SubscriptionPage,
+  type Unit,
+} from "@/features/subscriptions/api";
+import SubscriptionInvoices from "@/features/subscriptions/components/SubscriptionInvoices.vue";
 import { useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { calendarDay, dayAndTime, dayAndYear, fromToday, longDay } from "@/utils/dates";
 import { startSentence, upperFirst } from "@/utils/words";
 
 // One subscription, at /subscriptions/{id}: what happens next, the invoices it issued, its details, and its history,
-// the latest first. What happens next is its next run, the day and what it does, with the two after; one that runs no
-// more says so. Who each invoice is emailed to is read from the customer, as their page has it; while it cannot be,
-// the page names the customer instead.
+// the latest first, its runs among it. What happens next is its next run, the day and what it does, with the two after;
+// one that runs no more says so, and one whose run waits, its customer archived or paying in another currency now,
+// says why over it all. Who each invoice is emailed to is read from the customer, as their page has it; while it
+// cannot be, the page names the customer instead.
 //
 // Edit, in the head and on Details, is for the roles that send invoices, until it has ended. The drawing's Run now,
-// Pause, Skip, Start now, Resume and End, the invoices it issued and the history of its runs join as runs are built.
+// Pause, Skip, Start now, Resume and End join as they are built.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -107,15 +114,36 @@ const ends = computed(() => {
   return t("subscriptions.view.never");
 });
 
+// ---- why its run waits
+// The customer's currency, as their page has it, which a subscription whose run waits on it names; while it cannot be
+// read the notice says only that it changed.
+const waits = computed(() => {
+  const s = sub.value;
+  if (!s?.waits) {
+    return "";
+  }
+  if (s.waits === "archived") {
+    return t("subscriptions.view.waitsArchived", { customer: s.customer.name });
+  }
+  const now = customer.value?.currency;
+  return now
+    ? t("subscriptions.view.waitsCurrency", { customer: s.customer.name, now, was: s.currency })
+    : t("subscriptions.view.waitsCurrencyChanged", { customer: s.customer.name, was: s.currency });
+});
+
 // ---- history
-// Each entry as the history says it: who made it or changed it, and what it billed then, kept with the entry. Entries
-// of what is not built yet are left out until it is.
+// Each entry as the history says it: who made it, changed it or ended it, and what it billed then, kept with the entry;
+// and its newest runs, by the invoice each made, at the moment it made it, in green once that invoice is paid. Entries of
+// what is not built yet are left out until it is.
 interface Said {
   keypath: string;
   who: string;
   amount: string;
   before: string;
+  number: string;
+  at: string;
   when: string;
+  tone: string;
 }
 function said(h: HistoryEntry): Said | null {
   const d = h.details;
@@ -130,7 +158,10 @@ function said(h: HistoryEntry): Said | null {
     who: h.actor_name,
     amount: words.amountPer(minor, currency, schedule),
     before: typeof d.amount_before === "number" ? words.amount(d.amount_before, currency) : "",
+    number: "",
+    at: h.occurred_at,
     when: startSentence(dayAndTime(h.occurred_at)),
+    tone: "",
   };
   switch (h.action) {
     case "subscriptions.made":
@@ -140,11 +171,37 @@ function said(h: HistoryEntry): Said | null {
         ...base,
         keypath: base.before ? "subscriptions.view.historyChangedAmount" : "subscriptions.view.historyChanged",
       };
+    case "subscriptions.ended":
+      return {
+        ...base,
+        keypath:
+          h.actor_kind === "system" ? "subscriptions.view.historyEndedItself" : "subscriptions.view.historyEnded",
+      };
     default:
       return null;
   }
 }
-const history = computed(() => (sub.value?.history ?? []).map(said).filter((s): s is Said => s !== null));
+function ran(inv: Issued): Said {
+  return {
+    keypath: inv.number === null ? "subscriptions.view.historyRanDraft" : "subscriptions.view.historyRan",
+    who: "",
+    amount: words.amount(inv.total, sub.value?.currency ?? ""),
+    before: "",
+    number: inv.number ?? "",
+    at: inv.created_at,
+    when: startSentence(dayAndTime(inv.created_at)),
+    tone: inv.standing === "paid" ? "ok" : "",
+  };
+}
+// RUNS_TOLD is how many runs the history tells of, the newest, as the drawing's has them among what staff did: the
+// invoices card lists them all.
+const RUNS_TOLD = 2;
+const history = computed(() =>
+  [
+    ...(sub.value?.history ?? []).map(said).filter((s): s is Said => s !== null),
+    ...(sub.value?.invoices ?? []).slice(0, RUNS_TOLD).map(ran),
+  ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at)),
+);
 
 // ---- reading it
 watch(
@@ -220,6 +277,13 @@ async function readCustomer(slug: string, asked: number): Promise<void> {
   <div v-if="loadError" class="alert alert-danger" role="alert">{{ loadError }}</div>
 
   <template v-if="sub">
+    <div v-if="waits" class="alert alert-warning d-flex gap-2 align-items-start" role="status">
+      <i class="bi bi-exclamation-triangle-fill flex-none mt-1" aria-hidden="true"></i>
+      <div class="flex-grow-1 min-w-0">
+        <b>{{ t("subscriptions.view.waitsHead") }}</b>
+        {{ waits }}
+      </div>
+    </div>
     <div v-if="sub.status === 'scheduled'" class="alert alert-info d-flex gap-2 align-items-start" role="status">
       <i class="bi bi-info-circle-fill flex-none mt-1" aria-hidden="true"></i>
       <div class="flex-grow-1 min-w-0">
@@ -262,26 +326,7 @@ async function readCustomer(slug: string, asked: number): Promise<void> {
           </div>
         </div>
 
-        <div class="card">
-          <div class="card-header">
-            <div class="min-w-0">
-              <h2>{{ t("subscriptions.view.invoices") }}</h2>
-            </div>
-          </div>
-          <div class="card-body">
-            <EmptyState :title="t('subscriptions.view.noInvoices')" :level="3">
-              <template v-if="next">
-                {{
-                  t("subscriptions.view.firstInvoice", {
-                    date: longDay(next.on),
-                    name: sub.name,
-                    amount: words.amount(sub.amount, sub.currency),
-                  })
-                }}
-              </template>
-            </EmptyState>
-          </div>
-        </div>
+        <SubscriptionInvoices :sub="sub" />
       </div>
 
       <div class="col-xl-4 d-grid gap-4 align-content-start">
@@ -338,13 +383,14 @@ async function readCustomer(slug: string, asked: number): Promise<void> {
           </div>
           <div class="card-body">
             <ul class="bc-tl">
-              <li v-for="(h, i) in history" :key="i">
+              <li v-for="(h, i) in history" :key="i" :class="h.tone">
                 <I18nT :keypath="h.keypath" scope="global">
                   <template #who
                     ><b>{{ h.who }}</b></template
                   >
                   <template #amount>{{ h.amount }}</template>
-                  <template #before>{{ h.before }}</template> </I18nT
+                  <template #before>{{ h.before }}</template>
+                  <template #number>{{ h.number }}</template> </I18nT
                 ><span class="when">{{ h.when }}</span>
               </li>
             </ul>

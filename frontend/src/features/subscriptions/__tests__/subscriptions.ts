@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Subscriptions for the tests of the pages that show them, as the API sends them.
 
-import type { Listed, SubscriptionList, SubscriptionPage } from "@/features/subscriptions/api";
+import type { Issued, Listed, SubscriptionList, SubscriptionPage } from "@/features/subscriptions/api";
 
 // The business's day in every test: the clock is held at it too.
 export const TODAY = "2026-12-08";
@@ -79,6 +79,7 @@ export function subscription(more: Partial<SubscriptionPage> = {}): Subscription
     ends_after: null,
     terms_days: 15,
     send_itself: true,
+    runs: 0,
     lines: [
       {
         kind: "item",
@@ -104,6 +105,9 @@ export function subscription(more: Partial<SubscriptionPage> = {}): Subscription
     created_by: "Sam Ortiz",
     created_at: MADE,
     updated_at: MADE,
+    waits: "",
+    invoices: [],
+    this_year: { count: 0, total: 0 },
     history: [
       {
         occurred_at: MADE,
@@ -113,6 +117,27 @@ export function subscription(more: Partial<SubscriptionPage> = {}): Subscription
         details: { name: "Website care", amount: 95000, currency: "USD", every_count: 1, every_unit: "months" },
       },
     ],
+    ...more,
+  };
+}
+
+// issued is the invoice the run on day made, as the subscription's page lists it: INV-2026-0{n}, $950.00, issued that
+// day at 6:00 AM where the tests run and emailed then, due 15 days later, with what more says.
+export function issued(n: number, day: string, more: Partial<Issued> = {}): Issued {
+  const [y, m, d] = day.split("-").map(Number) as [number, number, number];
+  const at = new Date(y, m - 1, d, 6, 0).toISOString();
+  return {
+    id: 100 + n,
+    number: `INV-2026-0${n}`,
+    standing: "due",
+    run_on: day,
+    issued_on: day,
+    total: 95000,
+    amount_paid: 0,
+    paid_on: "",
+    paid_with: null,
+    created_at: at,
+    sent_at: at,
     ...more,
   };
 }

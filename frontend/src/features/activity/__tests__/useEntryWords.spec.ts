@@ -1094,6 +1094,43 @@ describe("an entry in words", () => {
       "made the subscription Backups for Harbor & Pine Dental",
       "",
     ],
+    [
+      "a subscription ended, by whoever ended it",
+      entry(1, "subscriptions.ended", {
+        customer: harbor,
+        subscription: { id: 7, name: "Website care" },
+        details: { name: "Website care", runs: 4 },
+      }),
+      "ended the subscription Website care for Harbor & Pine Dental",
+      "",
+    ],
+    [
+      "the morning's runs, by the month they ran in and what they made",
+      entry(1, "subscriptions.ran", { details: { invoices: 28, sent: 26, drafts: 2, on: "2026-12-01" } }),
+      "invoiced December’s subscriptions",
+      "28 invoices, 26 emailed, 2 kept as drafts",
+    ],
+    [
+      "a run that kept one draft, and emailed none",
+      entry(1, "subscriptions.ran", { details: { invoices: 1, sent: 0, drafts: 1, on: "2026-11-15" } }),
+      "invoiced November’s subscriptions",
+      "1 invoice, 1 kept as a draft",
+    ],
+    [
+      "runs that recorded nothing they can say",
+      entry(1, "subscriptions.ran", { details: { invoices: "many", on: "soon" } }),
+      "invoiced the subscriptions due",
+      "",
+    ],
+    [
+      "an invoice a subscription's run made, by the subscription, its title said once",
+      entry(1, "invoices.draft_made", {
+        customer: harbor,
+        details: { title: "Website care", subscription: "Website care", total: 95_000, currency: "USD" },
+      }),
+      "drafted an invoice for Harbor & Pine Dental",
+      "From the subscription Website care · $950.00",
+    ],
     ["an action with no words yet", entry(1, "invoices.paid"), "did invoices.paid", ""],
     ["an action that is not a name", entry(1, "staff"), "did staff", ""],
   ])("says %s", (_, e, what, detail) => {
@@ -1377,9 +1414,11 @@ describe("where a subscription's entry leads", () => {
 });
 
 describe("the colour of an entry's dot", () => {
-  it("colours a subscription made green, and one changed not at all", () => {
+  it("colours a subscription made green, one changed not at all, its runs green, as drawn, and its end amber", () => {
     expect(entryTone(entry(1, "subscriptions.made"))).toBe("ok");
     expect(entryTone(entry(1, "subscriptions.changed"))).toBe("");
+    expect(entryTone(entry(1, "subscriptions.ran"))).toBe("ok");
+    expect(entryTone(entry(1, "subscriptions.ended"))).toBe("warn");
   });
 
   it("colours a payment recorded green, as it does whatever adds, whatever it paid", () => {

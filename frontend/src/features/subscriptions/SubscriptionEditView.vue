@@ -241,7 +241,8 @@ const workedKeys = ref<number[]>([]);
 const workedPlan = ref("");
 
 // plan is the schedule as the server reads it, with the terms, which say when each run's invoice is due; null while a
-// part of it is empty. One that has made an invoice runs next on its next run, from which its runs are worked out.
+// part of it is empty. One that has made an invoice runs next on its next run, from which its runs are worked out, the
+// invoices it made counting against an end after so many.
 const plan = computed(() => {
   const from = started.value ? (kept.value?.next_run_on ?? "") : form.startsOn;
   if (
@@ -262,6 +263,7 @@ const plan = computed(() => {
     ends: form.ends,
     ends_on: form.ends === "on" ? form.endsOn : "",
     ends_after: form.ends === "after" ? whole(form.endsAfter) : 0,
+    made: started.value ? (kept.value?.runs ?? 0) : 0,
   };
 });
 // The schedule as it last could be read, which the lines are worked out with while a part of it is empty.
@@ -473,6 +475,7 @@ function sent(lines: Line[]): SubscriptionForm {
     ends_on: form.ends === "on" ? form.endsOn : "",
     ends_after: form.ends === "after" ? whole(form.endsAfter) : 0,
     send_itself: form.sendItself,
+    made: kept.value?.runs ?? 0,
   };
 }
 

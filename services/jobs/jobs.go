@@ -59,6 +59,9 @@ const (
 	// CatchUp asks the payment provider every hour for the events it sent,
 	// and keeps any that never arrived (services/payments).
 	CatchUp = "catch_up"
+	// Subscriptions makes the invoices of the subscriptions whose runs fall
+	// due, each morning (services/subscriptions).
+	Subscriptions = "subscriptions"
 )
 
 // maxProblem is the most of what went wrong that is kept: enough for any

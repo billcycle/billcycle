@@ -24,22 +24,28 @@
 // of the payment, as it does after a real bank's window. The dashboard is
 // for whoever holds the provider's keys, as Stripe's is theirs, and hurrying
 // the tries of the events waiting for whoever may replay one.
+//
+// It also makes the morning's subscription runs when asked, rather than at
+// six, for whoever may set subscriptions up: a development server's clock
+// is the computer's, and a run is otherwise a day's wait.
 package dev
 
 import (
 	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/payments/devpay"
+	"github.com/billcycle/billcycle/services/subscriptions"
 )
 
-// Handler serves the stand-in's bank and dashboard.
+// Handler serves the stand-in's bank and dashboard, and the runs.
 type Handler struct {
-	bank     *devpay.Provider
-	payments *payments.Service
+	bank          *devpay.Provider
+	payments      *payments.Service
+	subscriptions *subscriptions.Service
 }
 
 // NewHandler returns the handler.
-func NewHandler(p *devpay.Provider, pays *payments.Service) *Handler {
-	return &Handler{bank: p, payments: pays}
+func NewHandler(p *devpay.Provider, pays *payments.Service, subs *subscriptions.Service) *Handler {
+	return &Handler{bank: p, payments: pays, subscriptions: subs}
 }
 
 // authenticationRequest is the customer's answer in the stand-in's bank
@@ -68,4 +74,11 @@ type outageRequest struct {
 // triesResponse is how many events waiting for a try were tried.
 type triesResponse struct {
 	Tried int `json:"tried"`
+}
+
+// runsResponse is what the runs made: invoices, and how many of them were
+// sent as they were made.
+type runsResponse struct {
+	Made int `json:"made"`
+	Sent int `json:"sent"`
 }

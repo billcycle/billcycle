@@ -297,8 +297,14 @@ func (s *Service) SendDue(ctx context.Context) (int, error) {
 // is left alone.
 func (s *Service) sendScheduled(ctx context.Context, send *models.ScheduledSend) (bool, error) {
 	written := email{to: send.SendTo, subject: send.Subject, message: send.Message, attach: send.AttachPDF}
+	// The invoice says who sent it: whoever scheduled it, or BillCycle for
+	// a run's, which nobody did (scheduleRun).
+	sentBy := send.ScheduledBy
+	if sentBy == "" {
+		sentBy = audit.System.Name
+	}
 	sent, err := s.send(ctx, send.InvoiceID, sendJob{
-		by: audit.System, sentBy: send.ScheduledBy, scheduled: send,
+		by: audit.System, sentBy: sentBy, scheduled: send,
 		write: func(number string) (email, error) { return written.renumbered(send.WrittenFor, number), nil },
 	})
 	if errors.Is(err, errNotDue) {

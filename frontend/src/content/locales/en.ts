@@ -2144,6 +2144,9 @@ export const en = {
     // What happened to an invoice, as its History card says it, the latest first.
     history: {
       draft_made: "Created by {who}",
+      // One a subscription's run made, by the subscription's name: "Issued by its subscription, Managed IT & website
+      // care".
+      issuedByRun: "Issued by its subscription, {name}",
       sent: "Sent to {to}",
       sent_again: "Sent again to {to}",
       viewed: "Viewed by {who}",
@@ -2413,8 +2416,27 @@ export const en = {
       noMore: "No more runs",
       noMoreSub: "It makes no more invoices.",
       invoices: "The invoices it issued",
+      // Under the title: "12 invoices this year, $11,400.00", drafts and void ones left out.
+      thisYear: "{n} invoices this year, {amount} | {n} invoice this year, {amount} | {n} invoices this year, {amount}",
+      // Each invoice: its number, or that it is a draft for you to send; the month it bills under it; when it was paid
+      // and how, or not yet.
+      draft: "Draft",
+      paid: "Paid",
+      notYet: "Not yet",
+      paidFromCredit: "Account credit",
+      // Under the six newest, when it issued more this year: "6 of 12 invoices this year · See them all".
+      ofThisYear:
+        "{shown} of {n} invoices this year | {shown} of {n} invoice this year | {shown} of {n} invoices this year",
+      seeAll: "See them all",
       noInvoices: "No invoices yet",
       firstInvoice: "The first invoice is made on {date}: {name}, {amount}.",
+      // Over the page, when its next run waits rather than running on its day.
+      waitsHead: "It is not running.",
+      waitsArchived: "{customer} is archived, and nobody archived is billed. Bring them back to start it again.",
+      waitsCurrency:
+        "{customer} pays in {now} now, and it bills in {was}. Check its amounts and save it to bill in {now}.",
+      waitsCurrencyChanged:
+        "{customer} pays in another currency now, and it bills in {was}. Check its amounts and save it again.",
       details: "Details",
       customer: "Customer",
       bills: "Bills",
@@ -2436,6 +2458,12 @@ export const en = {
       historyStarted: "{who} started it, {amount}",
       historyChanged: "{who} changed it",
       historyChangedAmount: "{who} changed it, from {before} to {amount}",
+      // A change that left it no run to come, and its last run.
+      historyEnded: "{who} ended it",
+      historyEndedItself: "Ended, its last invoice made",
+      // Each run, by what it made: "Ran: INV-2026-0407, $950.00", or a draft for you to check and send.
+      historyRan: "Ran: {number}, {amount}",
+      historyRanDraft: "Ran: a draft of {amount}, for you to send",
     },
     // A customer's Subscriptions tab: each of theirs, with what it bills, how often and when next, and how each invoice
     // goes.
@@ -4024,6 +4052,11 @@ export const en = {
       subscriptions: {
         made: "made the subscription {subscription} for {customer}",
         changed: "changed the subscription {subscription} for {customer}",
+        ended: "ended the subscription {subscription} for {customer}",
+        // The morning's runs, as one entry: "BillCycle invoiced December’s subscriptions"; one that kept no day, the
+        // subscriptions due.
+        ran: "invoiced {month}’s subscriptions",
+        ranUndated: "invoiced the subscriptions due",
       },
       // A product is named as it is now, and called a product where its name alone could read as something else:
       // "added the product IT support".
@@ -4053,6 +4086,12 @@ export const en = {
     },
     // The quiet line under what somebody did.
     detail: {
+      // Under the morning's runs: "28 invoices, 26 emailed, 2 kept as drafts".
+      ranInvoices: "{n} invoices | {n} invoice | {n} invoices",
+      ranEmailed: "{n} emailed",
+      ranDrafts: "{n} kept as drafts | {n} kept as a draft | {n} kept as drafts",
+      // Under an invoice a subscription's run made: "From the subscription Managed IT".
+      fromSubscription: "From the subscription {name}",
       temporary: "With a temporary password",
       until: "Until {time}",
       signedOut: "Signed out of {n} other places | Signed out of one other place | Signed out of {n} other places",
@@ -4400,6 +4439,12 @@ export const en = {
       sending: {
         name: "Scheduled sends",
         what: "Sends the invoices scheduled to be sent later, when their time comes. Every minute.",
+      },
+      subscriptions: {
+        name: "Subscriptions",
+        what: "Issues the day’s subscription invoices and emails them. Daily at 6:00 AM.",
+        // What its last run did, by how many invoices it made.
+        result: "None due | {n} invoice issued | {n} invoices issued",
       },
       // The time is where the business is, as Settings › General sets it.
       reminders: {
