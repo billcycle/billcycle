@@ -4053,6 +4053,17 @@ export const en = {
         made: "made the subscription {subscription} for {customer}",
         changed: "changed the subscription {subscription} for {customer}",
         ended: "ended the subscription {subscription} for {customer}",
+        // A run made by hand ahead of its day, and a scheduled subscription's first run made by hand, which starts it.
+        ran_now: "ran the subscription {subscription} for {customer} now",
+        started_now: "started the subscription {subscription} for {customer} now",
+        // A pause until a day, and its end: by hand, or by BillCycle on that day. "paused the subscription Managed IT
+        // for Harbor & Pine Dental until Feb 15".
+        paused: "paused the subscription {subscription} for {customer} until {day}",
+        resumed: "resumed the subscription {subscription} for {customer}",
+        // A run skipped by hand, by its day: "skipped the Jan 1 run of Managed IT for Harbor & Pine Dental".
+        skipped: "skipped the {day} run of {subscription} for {customer}",
+        // An end set for later, after the next run or on a day, by the last day it may run on.
+        end_set: "set the subscription {subscription} for {customer} to end on {day}",
         // The morning's runs, as one entry: "BillCycle invoiced December’s subscriptions"; one that kept no day, the
         // subscriptions due.
         ran: "invoiced {month}’s subscriptions",
@@ -4092,6 +4103,11 @@ export const en = {
       ranDrafts: "{n} kept as drafts | {n} kept as a draft | {n} kept as drafts",
       // Under an invoice a subscription's run made: "From the subscription Managed IT".
       fromSubscription: "From the subscription {name}",
+      // Under a run made by hand, the day it was due; under a pause over or a run skipped, the next; and under a run
+      // skipped, whether the customer was emailed.
+      runOf: "The {day} run",
+      nextRun: "Next run {day}",
+      customerTold: "The customer was emailed",
       temporary: "With a temporary password",
       until: "Until {time}",
       signedOut: "Signed out of {n} other places | Signed out of one other place | Signed out of {n} other places",

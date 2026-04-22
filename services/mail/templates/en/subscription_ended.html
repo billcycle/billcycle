@@ -1,0 +1,11 @@
+{{define "subject"}}{{if index .Params "last"}}Your subscription is ending{{else}}Your subscription has ended{{end}}{{end}}
+{{define "content"}}
+<h1 style="margin:22px 0 6px 0;font-size:20px;line-height:1.2;font-weight:700;">{{if index .Params "last"}}Your subscription is ending.{{else}}Your subscription has ended.{{end}}</h1>
+<p style="margin:0 0 16px 0;">{{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}</p>
+<p style="margin:0 0 16px 0;">{{if index .Params "last"}}{{.Params.name}} ends with its invoice on {{.Params.last}}, the last we make for it.{{else}}{{.Params.name}} has ended, and we make no more invoices for it.{{end}}</p>
+<div style="margin:16px 0 4px 0;font-size:32px;line-height:1.3;font-weight:700;letter-spacing:-0.02em;font-variant-numeric:tabular-nums;">{{if index .Params "last"}}Last invoice {{.Params.last}}{{else}}Ended {{.Params.ended}}{{end}}</div>
+{{if index .Params "last"}}{{template "facts" (facts "Subscription" .Params.name "Last invoice" .Params.last)}}{{else}}{{template "facts" (facts "Subscription" .Params.name "Ended" .Params.ended)}}{{end}}
+<p style="margin:16px 0 0 0;">Invoices already sent stay as they are, and any still open is due as it says. If you have a question for us, reply to this email.</p>
+<p style="margin:16px 0 0 0;">Thank you,<br>{{or .Business.Name "BillCycle"}}</p>
+{{end}}
+{{define "why"}}You get this because you are a billing contact for {{.Params.customer}}, which {{if index .Params "last"}}has{{else}}had{{end}} a subscription with {{or .Business.Name "BillCycle"}}, at {{.Host}}.{{end}}

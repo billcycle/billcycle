@@ -117,12 +117,21 @@ const (
 	// absent for several), and paying (true when that invoice can be paid
 	// online, which its button then offers).
 	TemplateBankReturned = "bank_returned"
+	// TemplateSubscriptionSkipped tells a customer a subscription's run is
+	// skipped, staff having skipped it and asked for them to be told: the
+	// month it would have billed, and when the next run is.
+	TemplateSubscriptionSkipped = "subscription_skipped"
+	// TemplateSubscriptionEnded tells a customer a subscription has ended,
+	// or ends after its last run, staff having ended it and asked for them to
+	// be told.
+	TemplateSubscriptionEnded = "subscription_ended"
 )
 
 // templates are every template, for the renderer to parse at startup.
 var templates = []string{
 	TemplateTest, TemplatePasswordReset, TemplateInvoice, TemplateReminder, TemplateOverdue, TemplateSignInLink,
-	TemplatePortalInvite, TemplateReceipt, TemplateBankStarted, TemplateBankReturned,
+	TemplatePortalInvite, TemplateReceipt, TemplateBankStarted, TemplateBankReturned, TemplateSubscriptionSkipped,
+	TemplateSubscriptionEnded,
 }
 
 // secretParams are each template's params that open something, which are

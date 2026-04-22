@@ -1,0 +1,11 @@
+{{define "subject"}}Your {{.Params.month}} invoice is skipped{{end}}
+{{define "content"}}
+<h1 style="margin:22px 0 6px 0;font-size:20px;line-height:1.2;font-weight:700;">No invoice for {{.Params.month}}.</h1>
+<p style="margin:0 0 16px 0;">{{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}</p>
+<p style="margin:0 0 16px 0;">We are skipping the {{.Params.month}} invoice for {{.Params.name}}: none is made on {{.Params.skipped}}, so there is nothing to pay for it. Your subscription carries on as before.</p>
+<div style="margin:16px 0 4px 0;font-size:32px;line-height:1.3;font-weight:700;letter-spacing:-0.02em;font-variant-numeric:tabular-nums;">Next invoice {{.Params.next}}</div>
+{{template "facts" (facts "Subscription" .Params.name "Skipped" .Params.skipped "Next invoice" .Params.next)}}
+<p style="margin:16px 0 0 0;">If you have a question for us, reply to this email.</p>
+<p style="margin:16px 0 0 0;">Thank you,<br>{{or .Business.Name "BillCycle"}}</p>
+{{end}}
+{{define "why"}}You get this because you are a billing contact for {{.Params.customer}}, which has a subscription with {{or .Business.Name "BillCycle"}}, at {{.Host}}.{{end}}
