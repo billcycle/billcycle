@@ -16,11 +16,17 @@ package subscriptions
 import "github.com/gin-gonic/gin"
 
 // RegisterRoutes adds the subscriptions. see may read the list and each
-// subscription; write may work the editor out, and make and change them.
+// subscription; write may work the editor out, make and change them, and
+// run, pause, resume, skip and end one.
 func RegisterRoutes(see, write *gin.RouterGroup, h *Handler) {
 	see.GET("/subscriptions", h.getSubscriptions)
 	see.GET("/subscriptions/:id", h.getSubscription)
 	write.POST("/subscriptions", h.postSubscription)
 	write.POST("/subscriptions/work-out", h.postWorkOut)
 	write.PUT("/subscriptions/:id", h.putSubscription)
+	write.POST("/subscriptions/:id/run-now", h.postRunNow)
+	write.POST("/subscriptions/:id/pause", h.postPause)
+	write.POST("/subscriptions/:id/resume", h.postResume)
+	write.POST("/subscriptions/:id/skip", h.postSkip)
+	write.POST("/subscriptions/:id/end", h.postEnd)
 }

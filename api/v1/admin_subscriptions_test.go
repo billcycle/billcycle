@@ -47,7 +47,11 @@ type subscriptionBody struct {
 	TermsDays  int       `json:"terms_days"`
 	SendItself bool      `json:"send_itself"`
 	Runs       int       `json:"runs"`
-	Lines      []struct {
+	// PausedUntil is the day a paused one runs again from, and PausedBy who
+	// paused it.
+	PausedUntil *string `json:"paused_until"`
+	PausedBy    string  `json:"paused_by"`
+	Lines       []struct {
 		Kind        string `json:"kind"`
 		Product     string `json:"product"`
 		Description string `json:"description"`
@@ -285,6 +289,16 @@ func TestWhoReachesTheSubscriptions(t *testing.T) {
 		{"Staff make one", lee, request{method: http.MethodPost, path: "/api/v1/admin/subscriptions", body: body},
 			http.StatusForbidden},
 		{"Staff change one", lee, request{method: http.MethodPut, path: path, body: body}, http.StatusForbidden},
+		{"Staff run one now", lee, request{method: http.MethodPost, path: path + "/run-now"}, http.StatusForbidden},
+		{"a Viewer pauses one", kim, request{method: http.MethodPost, path: path + "/pause",
+			body: map[string]any{"until": firstOfMonths(3)}}, http.StatusForbidden},
+		{"Staff resume one", lee, request{method: http.MethodPost, path: path + "/resume"}, http.StatusForbidden},
+		{"a Viewer skips a run", kim, request{method: http.MethodPost, path: path + "/skip", body: map[string]any{}},
+			http.StatusForbidden},
+		{"Staff end one", lee, request{method: http.MethodPost, path: path + "/end",
+			body: map[string]any{"when": "now"}}, http.StatusForbidden},
+		{"nobody ends one", nil, request{method: http.MethodPost, path: path + "/end",
+			body: map[string]any{"when": "now"}}, http.StatusUnauthorized},
 		{"Billing work one out", sam, request{method: http.MethodPost, path: "/api/v1/admin/subscriptions/work-out",
 			body: body}, http.StatusOK},
 		{"nobody lists them", nil, request{method: http.MethodGet, path: "/api/v1/admin/subscriptions"},

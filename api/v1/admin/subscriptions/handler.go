@@ -23,6 +23,8 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/gin-gonic/gin"
+
 	"github.com/billcycle/billcycle/api/v1/sheet"
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/models"
@@ -141,33 +143,36 @@ func runsOf(runs []subsvc.Run) []runResponse {
 // monthly recurring. NextRunOn is null once it runs no more, and Next is its
 // next three runs from it. Ends is never, on or after, with EndsOn or
 // EndsAfter, and Runs is how many invoices it has made, which an end after so
-// many counts down from. Today is the business's day, which the page counts
-// the days to a run from.
+// many counts down from. A paused one has the day it runs again from in
+// PausedUntil, and who paused it in PausedBy; its Next are from that day.
+// Today is the business's day, which the page counts the days to a run from.
 type subscriptionResponse struct {
-	ID         uint64           `json:"id"`
-	Status     string           `json:"status"`
-	Customer   customerResponse `json:"customer"`
-	Name       string           `json:"name"`
-	Currency   string           `json:"currency"`
-	EveryCount int              `json:"every_count"`
-	EveryUnit  string           `json:"every_unit"`
-	OnDay      int              `json:"on_day"`
-	StartsOn   string           `json:"starts_on"`
-	NextRunOn  *string          `json:"next_run_on"`
-	Ends       string           `json:"ends"`
-	EndsOn     *string          `json:"ends_on"`
-	EndsAfter  *int             `json:"ends_after"`
-	TermsDays  int              `json:"terms_days"`
-	SendItself bool             `json:"send_itself"`
-	Lines      []sheet.Line     `json:"lines"`
-	Amount     int64            `json:"amount"`
-	Monthly    int64            `json:"monthly"`
-	Next       []runResponse    `json:"next"`
-	Runs       int              `json:"runs"`
-	Today      string           `json:"today"`
-	CreatedBy  string           `json:"created_by"`
-	CreatedAt  time.Time        `json:"created_at"`
-	UpdatedAt  time.Time        `json:"updated_at"`
+	ID          uint64           `json:"id"`
+	Status      string           `json:"status"`
+	Customer    customerResponse `json:"customer"`
+	Name        string           `json:"name"`
+	Currency    string           `json:"currency"`
+	EveryCount  int              `json:"every_count"`
+	EveryUnit   string           `json:"every_unit"`
+	OnDay       int              `json:"on_day"`
+	StartsOn    string           `json:"starts_on"`
+	NextRunOn   *string          `json:"next_run_on"`
+	Ends        string           `json:"ends"`
+	EndsOn      *string          `json:"ends_on"`
+	EndsAfter   *int             `json:"ends_after"`
+	TermsDays   int              `json:"terms_days"`
+	SendItself  bool             `json:"send_itself"`
+	Lines       []sheet.Line     `json:"lines"`
+	Amount      int64            `json:"amount"`
+	Monthly     int64            `json:"monthly"`
+	Next        []runResponse    `json:"next"`
+	Runs        int              `json:"runs"`
+	PausedUntil *string          `json:"paused_until"`
+	PausedBy    string           `json:"paused_by"`
+	Today       string           `json:"today"`
+	CreatedBy   string           `json:"created_by"`
+	CreatedAt   time.Time        `json:"created_at"`
+	UpdatedAt   time.Time        `json:"updated_at"`
 }
 
 // endsOf is how sub ends, as the editor's Ends offers it.
@@ -191,8 +196,9 @@ func newSubscriptionResponse(one *subsvc.One, today string) subscriptionResponse
 		Name: sub.Name, Currency: sub.Currency, EveryCount: sub.EveryCount, EveryUnit: sub.EveryUnit, OnDay: sub.OnDay,
 		StartsOn: sub.StartsOn, NextRunOn: sub.NextRunOn, Ends: endsOf(sub), EndsOn: sub.EndsOn, EndsAfter: sub.EndsAfter,
 		TermsDays: sub.TermsDays, SendItself: sub.SendItself, Lines: linesOf(one), Amount: sub.Amount,
-		Monthly: sub.Monthly, Next: runsOf(subsvc.Next(sub, shownRuns)), Runs: sub.Runs, Today: today,
-		CreatedBy: sub.CreatedBy, CreatedAt: sub.CreatedAt, UpdatedAt: sub.UpdatedAt,
+		Monthly: sub.Monthly, Next: runsOf(subsvc.Next(sub, shownRuns)), Runs: sub.Runs,
+		PausedUntil: sub.PausedUntil, PausedBy: sub.PausedBy, Today: today, CreatedBy: sub.CreatedBy,
+		CreatedAt: sub.CreatedAt, UpdatedAt: sub.UpdatedAt,
 	}
 }
 
@@ -215,15 +221,74 @@ func linesOf(one *subsvc.One) []sheet.Line {
 }
 
 // pageResponse is a subscription as its page shows it: the subscription;
-// why its next run waits, if it does (archived, currency), or empty; the
-// newest invoices its runs made, the latest first, and this year's count
-// and total, in its currency; and its history, the latest first.
+// why its next run waits, if it does (archived, currency), or empty; the day
+// a skip would move its next run to, null when that run cannot be skipped
+// (it is not active, or the run is its last); the newest invoices its runs
+// made, the latest first, and this year's count and total, in its currency;
+// and its history, the latest first.
 type pageResponse struct {
 	subscriptionResponse
 	Waits    string            `json:"waits"`
+	SkipTo   *string           `json:"skip_to"`
 	Invoices []issuedResponse  `json:"invoices"`
 	ThisYear yearResponse      `json:"this_year"`
 	History  []historyResponse `json:"history"`
+}
+
+// page answers with the subscription with id as its page shows it, which is
+// how a subscription is read, and how an action on one answers: with the
+// page as the action left it.
+func (h *Handler) page(c *gin.Context, id uint64) {
+	ctx := c.Request.Context()
+	one, err := h.subscriptions.Get(ctx, id)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	history, err := h.subscriptions.History(ctx, id, historyLimit)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	issued, err := h.subscriptions.Issued(ctx, one.Subscription, issuedShown)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	today := h.subscriptions.Today()
+	var skipTo *string
+	if to, ok := subsvc.SkipTo(one.Subscription); ok {
+		skipTo = &to
+	}
+	response.OK(c, pageResponse{
+		subscriptionResponse: newSubscriptionResponse(one, today),
+		Waits:                subsvc.Waits(one),
+		SkipTo:               skipTo,
+		Invoices:             issuedOf(issued, today),
+		ThisYear:             yearResponse{Count: issued.Count, Total: issued.Total},
+		History:              historyOf(history),
+	})
+}
+
+// pauseRequest is the day a pause lasts until, as 2006-01-02: the day the
+// subscription runs again from.
+type pauseRequest struct {
+	Until string `json:"until"`
+}
+
+// skipRequest is a skip: whether to email the customer that the run's month
+// is skipped, and why it is, kept on its history and never said to them.
+type skipRequest struct {
+	Email bool   `json:"email"`
+	Why   string `json:"why"`
+}
+
+// endRequest is an end: when (now, after_next or on, with the last day it
+// may run on in On) and whether to email the customer.
+type endRequest struct {
+	When  string `json:"when"`
+	On    string `json:"on"`
+	Email bool   `json:"email"`
 }
 
 // issuedResponse is an invoice a run made, as the page lists it: its number,
@@ -327,8 +392,9 @@ type workedResponse struct {
 
 // listedResponse is a subscription as the list shows it: who it bills, what
 // for and how often, what each invoice bills before tax and its share of
-// monthly recurring, its next run, null once it runs no more, and whether
-// each invoice is emailed on the day, as a customer's page says.
+// monthly recurring, its next run (for a paused one, the run it resumes
+// with, as its page says), null once it runs no more, and whether each
+// invoice is emailed on the day, as a customer's page says.
 type listedResponse struct {
 	ID         uint64           `json:"id"`
 	Status     string           `json:"status"`
@@ -350,9 +416,21 @@ func newListedResponse(l *subsvc.Listed) listedResponse {
 	return listedResponse{
 		ID: sub.ID, Status: sub.Status, Customer: customerResponse{Slug: l.Customer.Slug, Name: l.Customer.Name},
 		Name: sub.Name, Currency: sub.Currency, EveryCount: sub.EveryCount, EveryUnit: sub.EveryUnit, OnDay: sub.OnDay,
-		NextRunOn: sub.NextRunOn, EndsOn: sub.EndsOn, Amount: sub.Amount, Monthly: sub.Monthly,
+		NextRunOn: nextShown(sub), EndsOn: sub.EndsOn, Amount: sub.Amount, Monthly: sub.Monthly,
 		SendItself: sub.SendItself,
 	}
+}
+
+// nextShown is the day of sub's next run as the list shows it: for one
+// paused, the run it resumes with, which its next run in the pause is not.
+func nextShown(sub models.Subscription) *string {
+	if sub.Status != models.SubscriptionPaused {
+		return sub.NextRunOn
+	}
+	if next := subsvc.Next(sub, 1); len(next) > 0 {
+		return &next[0].On
+	}
+	return nil
 }
 
 // subscriptionsResponse is a page of subscriptions, with what the page needs

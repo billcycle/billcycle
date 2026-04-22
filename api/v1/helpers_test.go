@@ -183,7 +183,7 @@ func newAPIWith(t *testing.T, cfg config.Config, stripe connect.Options) *api {
 		Search:        search.New(people, bills, pays),
 		Connect:       connect.New(online, cfg.App.PublicURL, stripe, log),
 		DevPay:        bank,
-		Subscriptions: subscriptions.New(gdb, store, bills, subscriptions.Options{}, log),
+		Subscriptions: subscriptions.New(gdb, store, bills, subscriptions.Options{Mailer: outbox}, log),
 	})
 	return &api{t: t, r: r, db: gdb, settings: store, keys: keys, runs: runs, staff: svc, online: online, bank: bank}
 }
