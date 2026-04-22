@@ -336,3 +336,49 @@ func (s *Service) ComingInvoice(ctx context.Context, id uint64, within time.Dura
 	}
 	return out, nil
 }
+
+// ComingRun is the email the run of a subscription will send c, as Coming up
+// lists it going at at, written as the run would write it now: its invoice
+// as WorkRun works it out, numbered as it would be if it went now, less what
+// of c's account credit would come off it now, with the PDF drawn so when it
+// carries one. Nothing is kept or numbered. Whether the run is one Coming up
+// lists is the caller's to know.
+func (s *Service) ComingRun(ctx context.Context, c models.Customer, run Run, at time.Time) (ComingEmail, error) {
+	inv, d, worked, err := s.runDraft(ctx, c, run, s.runMade(run.On), s.now())
+	if err != nil {
+		return ComingEmail{}, err
+	}
+	number, err := s.sending.Counters.NextNumber(ctx, counterName)
+	if err != nil {
+		return ComingEmail{}, err
+	}
+	e, err := s.runEmail(inv, c, run, number)
+	if err != nil {
+		return ComingEmail{}, err
+	}
+	v := s.settings.Current()
+	credit, err := s.creditFor(ctx, inv, c)
+	if err != nil {
+		return ComingEmail{}, err
+	}
+	inv = sentWith(inv, credit)
+	inv.Number, inv.SentAt, inv.SentAs = &number, &at, s.sentAs(v, c, inv.Currency)
+	params := s.emailParams(inv, c, v.General.DateFormat, "")
+	params["subject"], params["message"] = e.subject, e.message
+	out := ComingEmail{
+		Message: invoiceMessage(inv, c, addressed(e.to[0], c), params, 0, e.attach),
+		At:      at, Addresses: len(e.to), Invoice: inv,
+	}
+	if e.attach {
+		drawn := make([]models.InvoiceLine, len(d.lines))
+		for i, l := range d.lines {
+			drawn[i] = l.InvoiceLine
+		}
+		f, err := s.draw(inv, drawn, taxRows(0, worked))
+		if err != nil {
+			return ComingEmail{}, err
+		}
+		out.Attached = &mailer.Attachment{Name: f.Name, Type: "application/pdf", Data: f.Data, Pages: f.Pages}
+	}
+	return out, nil
+}
