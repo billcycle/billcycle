@@ -80,6 +80,8 @@ export function subscription(more: Partial<SubscriptionPage> = {}): Subscription
     terms_days: 15,
     send_itself: true,
     runs: 0,
+    paused_until: null,
+    paused_by: "",
     lines: [
       {
         kind: "item",
@@ -106,6 +108,7 @@ export function subscription(more: Partial<SubscriptionPage> = {}): Subscription
     created_at: MADE,
     updated_at: MADE,
     waits: "",
+    skip_to: null,
     invoices: [],
     this_year: { count: 0, total: 0 },
     history: [

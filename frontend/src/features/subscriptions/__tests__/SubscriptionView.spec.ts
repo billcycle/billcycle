@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
-import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
-import { answer, asked, type Answers } from "@/__tests__/answer";
+import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import { harbor } from "@/features/customers/__tests__/customers";
+import type { HistoryEntry } from "@/features/subscriptions/api";
 import SubscriptionView from "@/features/subscriptions/SubscriptionView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useTitleStore } from "@/stores/title";
+import { useToastsStore } from "@/stores/toasts";
 
 import { issued, MADE, subscription } from "./subscriptions";
 
@@ -50,10 +52,55 @@ async function open(at = "/subscriptions/7", more: Answers = {}, me: Staff = sen
     ],
   });
   await router.push(at);
-  wrapper = mount({ template: "<RouterView />" }, { global: { plugins: [router] } });
+  wrapper = mount({ template: "<RouterView />" }, { global: { plugins: [router] }, attachTo: document.body });
   await flushPromises();
   return router;
 }
+
+// once is when a window next says it has opened or closed: Bootstrap takes a moment over each.
+async function once(event: "shown.bs.modal" | "hidden.bs.modal", title: string): Promise<void> {
+  const el = [...document.body.querySelectorAll(".modal")].find(
+    (m) => m.querySelector(".modal-title")?.textContent === title,
+  )!;
+  await new Promise<void>((resolve) => el.addEventListener(event, () => resolve(), { once: true }));
+  await flushPromises();
+}
+// The window by its title.
+const dialog = (title: string) =>
+  new DOMWrapper(
+    [...document.body.querySelectorAll<HTMLElement>(".modal")].find(
+      (m) => m.querySelector(".modal-title")?.textContent === title,
+    )!,
+  );
+// opens clicks a button and waits for the window it opens.
+async function opens(button: Pick<DOMWrapper<Element>, "trigger">, title: string): Promise<DOMWrapper<HTMLElement>> {
+  const shown = once("shown.bs.modal", title);
+  await button.trigger("click");
+  await shown;
+  return dialog(title);
+}
+// sends sends the window, and waits for it to close.
+async function sends(title: string): Promise<void> {
+  const hidden = once("hidden.bs.modal", title);
+  await dialog(title).get("form").trigger("submit");
+  await flushPromises();
+  await hidden;
+}
+const actions = () => wrapper!.findAll(".bc-head .bc-acts > button, .bc-head .bc-acts > a").map((b) => b.text());
+const action = (words: string) => wrapper!.findAll(".bc-head .bc-acts > button").find((b) => b.text() === words)!;
+const toasts = () => useToastsStore().items.map((t) => t.message);
+
+// running is the subscription after its December run: active, next on January 1, with the run a skip moves to.
+const running = (more: Parameters<typeof subscription>[0] = {}) =>
+  subscription({
+    status: "active",
+    starts_on: "2026-12-01",
+    runs: 1,
+    skip_to: "2027-02-01",
+    invoices: [issued(1, "2026-12-01")],
+    this_year: { count: 1, total: 95000 },
+    ...more,
+  });
 
 // A card by its title.
 const card = (title: string) => wrapper!.findAll(".card").find((c) => c.find(".card-header h2").text() === title)!;
@@ -416,10 +463,19 @@ describe("a subscription", () => {
     );
   });
 
-  it("offers no Edit to a role that may not send invoices", async () => {
-    await open("/subscriptions/7", {}, viewer);
-    expect(wrapper!.find(".bc-head .bc-acts a").exists()).toBe(false);
+  it("offers no Edit, and nothing to do to it, to a role that may not send invoices", async () => {
+    await open("/subscriptions/7", { [ONE]: running() }, viewer);
+    expect(actions()).toEqual([]);
     expect(card("Details").find(".card-header .bc-acts").exists()).toBe(false);
+    expect(card("What happens next").find(".card-header .bc-acts").exists()).toBe(false);
+    wrapper!.unmount();
+    await open(
+      "/subscriptions/7",
+      { [ONE]: running({ status: "paused", paused_until: "2027-02-15", paused_by: "Sam Ortiz", skip_to: null }) },
+      viewer,
+    );
+    expect(wrapper!.get(".alert-warning").classes()).not.toContain("bc-alert-acts");
+    expect(wrapper!.find(".alert-warning button").exists()).toBe(false);
   });
 
   it("reads another when the address names it, keeping no customer read for the one before", async () => {
@@ -445,5 +501,252 @@ describe("a subscription", () => {
     await open("/subscriptions/7", { [ONE]: () => json({ error: "internal error", code: "internal_error" }, 500) });
     expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
     expect(wrapper!.find(".card").exists()).toBe(false);
+  });
+});
+
+describe("acting on a subscription", () => {
+  it("offers what each standing allows, as drawn: Run now and Pause while it runs, Resume paused, Start now scheduled", async () => {
+    await open("/subscriptions/7", { [ONE]: running() });
+    expect(actions()).toEqual(["Run now", "Pause", "Edit", "End"]);
+    expect(card("What happens next").get(".card-header .bc-acts button").text()).toBe("Skip it");
+    wrapper!.unmount();
+    await open("/subscriptions/7", {
+      [ONE]: running({ status: "paused", paused_until: "2027-02-15", paused_by: "Sam Ortiz", skip_to: null }),
+    });
+    expect(actions()).toEqual(["Resume", "Edit", "End"]);
+    expect(action("Resume").classes()).toContain("btn-primary");
+    expect(card("What happens next").find(".card-header .bc-acts").exists()).toBe(false);
+    wrapper!.unmount();
+    await open("/subscriptions/7");
+    expect(actions()).toEqual(["Start now", "Edit", "End"]);
+    wrapper!.unmount();
+    await open("/subscriptions/7", { [ONE]: running({ skip_to: null }) });
+    expect(card("What happens next").find(".card-header .bc-acts").exists()).toBe(false);
+  });
+
+  it("makes an active one's next invoice now, once asked, and says so", async () => {
+    const after = running({
+      next_run_on: "2027-02-01",
+      runs: 2,
+      next: [
+        { on: "2027-02-01", due_on: "2027-02-16" },
+        { on: "2027-03-01", due_on: "2027-03-16" },
+      ],
+      invoices: [issued(2, "2027-01-01"), issued(1, "2026-12-01")],
+    });
+    await open("/subscriptions/7", { [ONE]: running(), "POST /admin/subscriptions/7/run-now": after });
+    const asking = await opens(action("Run now"), "Make the Jan 1, 2027 invoice now?");
+    expect(asking.get(".modal-body p").text()).toBe(
+      "Its invoice, for January, is made today and emailed to billing@harborpine.example and 1 other to pay. The schedule then moves on as though the day had come.",
+    );
+    await sends("Make the Jan 1, 2027 invoice now?");
+    expect(asked(fetchMock)).toContain("POST /admin/subscriptions/7/run-now");
+    expect(toasts()).toEqual(["The January invoice is made."]);
+    expect(next().get(".fs-5").text()).toBe("February 1, 2027");
+  });
+
+  it("starts a scheduled one today, once asked, its invoice a draft when it makes drafts", async () => {
+    await open("/subscriptions/7", {
+      [ONE]: subscription({ send_itself: false }),
+      "POST /admin/subscriptions/7/run-now": running({ send_itself: false }),
+    });
+    const asking = await opens(action("Start now"), "Start it today?");
+    expect(asking.get(".modal-body p").text()).toBe(
+      "Its first invoice, for December, is made today as a draft, for you to check and send, and its runs follow its schedule from there.",
+    );
+    expect(asking.get("button[type=submit]").text()).toBe("Start now");
+    await sends("Start it today?");
+    expect(toasts()).toEqual(["It has started, and its first invoice is made."]);
+    expect(actions()).toEqual(["Run now", "Pause", "Edit", "End"]);
+  });
+
+  it("says in its window why a run cannot be made now, and stays open", async () => {
+    await open("/subscriptions/7", {
+      [ONE]: running(),
+      "POST /admin/subscriptions/7/run-now": () =>
+        json({ error: "Harbor & Pine Dental is archived, and nobody archived is billed.", code: "conflict" }, 409),
+    });
+    const asking = await opens(action("Run now"), "Make the Jan 1, 2027 invoice now?");
+    await asking.get("form").trigger("submit");
+    await flushPromises();
+    expect(asking.get(".alert-danger").text()).toBe("Harbor & Pine Dental is archived, and nobody archived is billed.");
+    expect(toasts()).toEqual([]);
+  });
+
+  it("pauses one until a day, says so over the page, and resumes it", async () => {
+    const pausedPage = running({
+      status: "paused",
+      paused_until: "2027-02-15",
+      paused_by: "Sam Ortiz",
+      skip_to: null,
+      next: [
+        { on: "2027-03-01", due_on: "2027-03-16" },
+        { on: "2027-04-01", due_on: "2027-04-16" },
+        { on: "2027-05-01", due_on: "2027-05-16" },
+      ],
+    });
+    await open("/subscriptions/7", {
+      [ONE]: running(),
+      "POST /admin/subscriptions/7/pause": pausedPage,
+      "POST /admin/subscriptions/7/resume": running({ next_run_on: "2027-03-01" }),
+    });
+    const asking = await opens(action("Pause"), "Pause this subscription?");
+    expect(asking.get("input[type=date]").attributes("min")).toBe("2026-12-09");
+    expect(asking.get("button[type=submit]").attributes("disabled")).toBeDefined();
+    await asking.get("input[type=date]").setValue("2027-02-15");
+    await sends("Pause this subscription?");
+    expect(sent(fetchMock, "POST /admin/subscriptions/7/pause")).toEqual({ until: "2027-02-15" });
+    expect(toasts()).toEqual(["Paused until February 15, 2027."]);
+    expect(wrapper!.get(".alert-warning").text()).toBe(
+      "Paused until February 15, 2027 by Sam Ortiz. No invoices are made while it is paused, and it is left out of monthly recurring. It starts again on its own with the Mar 1, 2027 invoice.Resume now",
+    );
+    expect(next().findAll(".bc-label")[0]!.text()).toBe("When it resumes");
+    expect(actions()).toEqual(["Resume", "Edit", "End"]);
+
+    await wrapper!.get(".alert-warning button").trigger("click");
+    await flushPromises();
+    expect(asked(fetchMock)).toContain("POST /admin/subscriptions/7/resume");
+    expect(toasts()).toContain("It runs again. The next invoice is on Mar 1, 2027.");
+    expect(wrapper!.find(".alert-warning").exists()).toBe(false);
+  });
+
+  it("says under the day why a pause is refused, and a resume that fails in a toast", async () => {
+    await open("/subscriptions/7", {
+      [ONE]: running({ status: "paused", paused_until: "2027-02-15", paused_by: "Sam Ortiz", skip_to: null }),
+      "POST /admin/subscriptions/7/resume": () => json({ error: "internal error", code: "internal_error" }, 500),
+    });
+    await action("Resume").trigger("click");
+    await flushPromises();
+    expect(toasts()).toEqual(["Something went wrong on the server. Try again in a moment."]);
+    wrapper!.unmount();
+
+    await open("/subscriptions/7", {
+      [ONE]: running(),
+      "POST /admin/subscriptions/7/pause": () =>
+        json(
+          {
+            error: "It makes no more invoices after that day: end it instead.",
+            code: "validation_failed",
+            details: { field: "until" },
+          },
+          422,
+        ),
+    });
+    const asking = await opens(action("Pause"), "Pause this subscription?");
+    await asking.get("input[type=date]").setValue("2027-06-01");
+    await asking.get("form").trigger("submit");
+    await flushPromises();
+    expect(asking.get(".invalid-feedback").text()).toBe("It makes no more invoices after that day: end it instead.");
+    await asking.get("input[type=date]").setValue("2027-05-01");
+    expect(asking.find(".invalid-feedback").exists()).toBe(false);
+  });
+
+  it("skips the next run in the drawing's window, telling the contact unless untold, why kept for the history", async () => {
+    await open("/subscriptions/7", {
+      [ONE]: running(),
+      "POST /admin/subscriptions/7/skip": running({ next_run_on: "2027-02-01", skip_to: "2027-03-01" }),
+    });
+    const asking = await opens(
+      card("What happens next").get(".card-header .bc-acts button"),
+      "Skip the Jan 1, 2027 run?",
+    );
+    expect(asking.get(".modal-body p").text()).toBe(
+      "No invoice is made on January 1, 2027 and nothing is charged. The next run is February 1, 2027.",
+    );
+    expect(asking.get(".form-check-label").text()).toBe("Email Dana Whitfield that January is skipped");
+    expect((asking.get("input[type=checkbox]").element as HTMLInputElement).checked).toBe(true);
+    expect(asking.get("label.form-label").text()).toBe("Why (optional)");
+    expect(asking.get("input:not([type])").attributes("placeholder")).toBe("Shown in the history, not to the customer");
+    expect(asking.get("button[type=submit]").text()).toBe("Skip Jan 1, 2027");
+    await asking.get("input[type=checkbox]").setValue(false);
+    await asking.get("input:not([type])").setValue("Closed for renovations.");
+    await sends("Skip the Jan 1, 2027 run?");
+    expect(sent(fetchMock, "POST /admin/subscriptions/7/skip")).toEqual({
+      email: false,
+      why: "Closed for renovations.",
+    });
+    expect(toasts()).toEqual(["The Jan 1, 2027 run is skipped. The next is on Feb 1, 2027."]);
+  });
+
+  it("ends one after its next run, on a day or now, in the drawing's window", async () => {
+    await open("/subscriptions/7", {
+      [ONE]: running(),
+      "POST /admin/subscriptions/7/end": running({ ends: "on", ends_on: "2027-03-15" }),
+    });
+    let asking = await opens(action("End"), "End this subscription?");
+    expect(asking.findAll(".form-check-label").map((l) => l.text())).toEqual([
+      "After the next run, January 1, 2027",
+      "Now",
+      "On a date",
+      "Email Dana Whitfield that it has ended",
+    ]);
+    expect((asking.get("input[value=after_next]").element as HTMLInputElement).checked).toBe(true);
+    expect(asking.find("input[type=date]").exists()).toBe(false);
+    await asking.get("input[value=on]").setValue(true);
+    expect(asking.get("button[type=submit]").attributes("disabled")).toBeDefined();
+    expect(asking.get("input[type=date]").attributes("min")).toBe("2026-12-08");
+    await asking.get("input[type=date]").setValue("2027-03-15");
+    await sends("End this subscription?");
+    expect(sent(fetchMock, "POST /admin/subscriptions/7/end")).toEqual({ when: "on", on: "2027-03-15", email: true });
+    expect(toasts()).toEqual(["It ends on March 15, 2027."]);
+    expect(details()[5]).toEqual(["Ends", "Mar 15, 2027"]);
+
+    answer(fetchMock, {
+      [ONE]: running(),
+      [HARBOR]: harbor,
+      "POST /admin/subscriptions/7/end": running({ status: "ended", next_run_on: null, next: [], skip_to: null }),
+    });
+    asking = await opens(action("End"), "End this subscription?");
+    await asking.get("input[value=now]").setValue(true);
+    await asking.get("input[type=checkbox]").setValue(false);
+    await sends("End this subscription?");
+    expect(sent(fetchMock, "POST /admin/subscriptions/7/end")).toEqual({ when: "now", on: "", email: false });
+    expect(toasts()).toContain("It has ended.");
+    expect(actions()).toEqual([]);
+  });
+
+  it("offers an end after the next run only while there is one", async () => {
+    await open("/subscriptions/7", {
+      [ONE]: running({ status: "paused", paused_until: "2027-02-15", paused_by: "", next: [], skip_to: null }),
+    });
+    const asking = await opens(action("End"), "End this subscription?");
+    expect(asking.find("input[value=after_next]").exists()).toBe(false);
+    expect((asking.get("input[value=now]").element as HTMLInputElement).checked).toBe(true);
+  });
+
+  it("tells in its history what staff did to it, and a pause that ended on its day", async () => {
+    const at = (h: number) => new Date(2026, 11, 8, h, 0).toISOString();
+    const entry = (h: number, action: string, details: Record<string, unknown>, system = false): HistoryEntry => ({
+      occurred_at: at(h),
+      actor_kind: system ? "system" : "staff",
+      actor_name: system ? "BillCycle" : "Sam Ortiz",
+      action,
+      details,
+    });
+    await open("/subscriptions/7", {
+      [ONE]: running({
+        invoices: [],
+        history: [
+          entry(11, "subscriptions.end_set", { ends_on: "2027-03-15" }),
+          entry(10, "subscriptions.skipped", { skipped: "2027-01-01", why: "Closed" }),
+          entry(9, "subscriptions.resumed", {}, true),
+          entry(8, "subscriptions.resumed", {}),
+          entry(7, "subscriptions.paused", { until: "2027-02-15" }),
+          entry(6, "subscriptions.ran_now", { run_on: "2027-01-01" }),
+          entry(5, "subscriptions.started_now", { run_on: "2026-12-08" }),
+          entry(4, "subscriptions.paused", { until: "soon" }),
+        ],
+      }),
+    });
+    expect(history()).toEqual([
+      [["warn"], "Sam Ortiz set it to end on Mar 15, 2027Today, 11:00 AM"],
+      [["warn"], "Sam Ortiz skipped the Jan 1, 2027 runToday, 10:00 AM"],
+      [[], "Resumed on its ownToday, 9:00 AM"],
+      [[], "Sam Ortiz resumed itToday, 8:00 AM"],
+      [["warn"], "Sam Ortiz paused it until Feb 15, 2027Today, 7:00 AM"],
+      [[], "Sam Ortiz ran the Jan 1, 2027 run nowToday, 6:00 AM"],
+      [[], "Sam Ortiz started it nowToday, 5:00 AM"],
+      [["warn"], "Sam Ortiz paused it until Today, 4:00 AM"],
+    ]);
   });
 });

@@ -2464,6 +2464,72 @@ export const en = {
       // Each run, by what it made: "Ran: INV-2026-0407, $950.00", or a draft for you to check and send.
       historyRan: "Ran: {number}, {amount}",
       historyRanDraft: "Ran: a draft of {amount}, for you to send",
+      // What staff did to it, and a pause BillCycle ended on its day: "Sam Ortiz paused it until Dec 15".
+      historyRanNow: "{who} ran the {day} run now",
+      historyStartedNow: "{who} started it now",
+      historyPaused: "{who} paused it until {day}",
+      historyResumed: "{who} resumed it",
+      historyResumedItself: "Resumed on its own",
+      historySkipped: "{who} skipped the {day} run",
+      historyEndSet: "{who} set it to end on {day}",
+      // The head's actions, by where it stands: Run now and Pause while it runs, Resume while paused, Start now while
+      // scheduled; End until it has ended. Skip it is on What happens next.
+      runNow: "Run now",
+      pause: "Pause",
+      resume: "Resume",
+      startNow: "Start now",
+      end: "End",
+      skipIt: "Skip it",
+      // Over a paused one: "Paused until December 15, 2026 by Sam Ortiz. No invoices are made …".
+      pausedHead: "Paused until {date}",
+      pausedBody:
+        "by {who}. No invoices are made while it is paused, and it is left out of monthly recurring. It starts again on its own with the {day} invoice.",
+      resumeNow: "Resume now",
+      resumed: "It runs again. The next invoice is on {day}.",
+      resumedEnded: "It had no run left, and has ended.",
+      cancel: "Cancel",
+      // Run now, and Start now for one scheduled, which a window asks first, as each makes an invoice that may be
+      // emailed at once.
+      runNowTitle: "Make the {day} invoice now?",
+      runNowEmailed:
+        "Its invoice, for {month}, is made today and emailed to {to} to pay. The schedule then moves on as though the day had come.",
+      runNowDraft:
+        "Its invoice, for {month}, is made today as a draft, for you to check and send. The schedule then moves on as though the day had come.",
+      startNowTitle: "Start it today?",
+      startNowEmailed:
+        "Its first invoice, for {month}, is made today and emailed to {to} to pay, and its runs follow its schedule from there.",
+      startNowDraft:
+        "Its first invoice, for {month}, is made today as a draft, for you to check and send, and its runs follow its schedule from there.",
+      ranNow: "The {month} invoice is made.",
+      startedNow: "It has started, and its first invoice is made.",
+      // Pausing, until a day the window asks for.
+      pauseTitle: "Pause this subscription?",
+      pauseBody:
+        "No invoices are made while it is paused, and it is left out of monthly recurring. It starts again on its own with its first run on or after the day you choose.",
+      pauseUntil: "Until",
+      pauseIt: "Pause it",
+      paused: "Paused until {date}.",
+      // Skipping the next run, as drawn: "Skip the Dec 1 run?".
+      skipTitle: "Skip the {day} run?",
+      skipBody: "No invoice is made on {date} and nothing is charged. The next run is {next}.",
+      skipEmail: "Email {contact} that {month} is skipped",
+      skipWhy: "Why",
+      optional: "(optional)",
+      skipWhyPlaceholder: "Shown in the history, not to the customer",
+      skipDay: "Skip {day}",
+      skipped: "The {day} run is skipped. The next is on {next}.",
+      // Ending it, as drawn: after the next run, now, or on a day.
+      endTitle: "End this subscription?",
+      endBody: "No more invoices are made. Invoices already sent stay as they are, and anything owed is still owed.",
+      endAfterNext: "After the next run, {date}",
+      endNow: "Now",
+      endOn: "On a date",
+      endOnDay: "The last day it may run on",
+      endEmail: "Email {contact} that it has ended",
+      endNote: "To bill again later, start a new subscription.",
+      endIt: "End it",
+      ended: "It has ended.",
+      endsOn: "It ends on {date}.",
     },
     // A customer's Subscriptions tab: each of theirs, with what it bills, how often and when next, and how each invoice
     // goes.
@@ -3602,14 +3668,18 @@ export const en = {
       receipt: "Receipt",
       bank_started: "Bank payment started",
       bank_returned: "Bank payment returned",
+      subscription_skipped: "Subscription run skipped",
+      subscription_ended: "Subscription ended",
     },
     // The Kind filter's reminders are both kinds, before the due date and after; its receipts are the receipts and the
     // emails saying a bank payment started, whose receipt follows once it clears, or that the bank returned it; its
-    // sign-in links are those asked for or sent by staff, and the portal's invitations.
+    // subscriptions are a run skipped and an end; its sign-in links are those asked for or sent by staff, and the
+    // portal's invitations.
     kindsOffered: {
       invoice: "Invoices",
       reminders: "Reminders",
       receipts: "Receipts",
+      subscriptions: "Subscriptions",
       signin_links: "Sign-in links",
       password_reset: "Password resets",
     },
@@ -3650,6 +3720,8 @@ export const en = {
       receipt: "A receipt could not be delivered.",
       bank_started: "An email saying a bank payment started could not be delivered.",
       bank_returned: "An email saying a bank payment was returned could not be delivered.",
+      subscription_skipped: "An email saying a subscription's run was skipped could not be delivered.",
+      subscription_ended: "An email saying a subscription ended could not be delivered.",
     },
     failedKind: "An email could not be delivered.",
     failedMore: "The email to {address} on {day} failed, and BillCycle stopped trying.",

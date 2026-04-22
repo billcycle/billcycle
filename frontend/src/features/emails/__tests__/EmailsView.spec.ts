@@ -283,6 +283,7 @@ describe("Emails", () => {
       "Invoices",
       "Reminders",
       "Receipts",
+      "Subscriptions",
       "Sign-in links",
       "Password resets",
     ]);
@@ -377,6 +378,23 @@ describe("Emails", () => {
     await w.get('select[aria-label="Kind"]').setValue("receipts");
     await flushPromises();
     expect(kindsAsked()).toEqual(["receipt", "bank_started", "bank_returned"]);
+  });
+
+  it("names the emails saying a subscription's run was skipped or it ended, and lists them as subscriptions", async () => {
+    serve(
+      page([
+        email(10, { template: "subscription_ended", subject: "Your subscription has ended" }),
+        email(9, { template: "subscription_skipped", subject: "Your January invoice is skipped" }),
+      ]),
+    );
+    const w = await open();
+    expect(rows(w).map((r) => r[2])).toEqual([
+      "Subscription ended · Dec 2, 9:12 AM",
+      "Subscription run skipped · Dec 2, 9:12 AM",
+    ]);
+    await w.get('select[aria-label="Kind"]').setValue("subscriptions");
+    await flushPromises();
+    expect(kindsAsked()).toEqual(["subscription_skipped", "subscription_ended"]);
   });
 
   it("names a portal invitation as one, and lists it with the sign-in links", async () => {

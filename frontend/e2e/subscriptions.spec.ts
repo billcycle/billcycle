@@ -7,9 +7,10 @@ import { ADDRESS, ADMIN } from "./server";
 // Subscriptions as staff set them up: one made from a customer's Subscriptions tab, its next three runs worked out as
 // it is filled in, scheduled; its page saying when it starts; its price changed, which its history says; found on the
 // list and opened from it; and listed on the customer's page with what each invoice does. Then one that starts today,
-// run as the morning's run would run it: its invoice emailed, and listed on its page, with the run in its history. One
-// server serves every test in both browsers (e2e/global-setup.ts), so each customer is the test's own: named for the
-// browser, the worker, the try and the repeat, and called what no other spec's customer is.
+// run as the morning's run would run it: its invoice emailed, and listed on its page, with the run in its history. And
+// one staff start now, pause and resume, whose next run they skip and which they end, the customer told of the skip and
+// the end. One server serves every test in both browsers (e2e/global-setup.ts), so each customer is the test's own:
+// named for the browser, the worker, the try and the repeat, and called what no other spec's customer is.
 
 async function signIn(page: Page): Promise<void> {
   await page.getByLabel("Username").fill(ADMIN.username);
@@ -189,4 +190,81 @@ test("a subscription that starts today runs: its invoice is emailed, and its pag
   await row.getByRole("link", { name: number }).click();
   await expect(page).toHaveURL(`/admin/invoices/${number}`);
   await expect(page.getByText(`Website hosting, ${period}`).first()).toBeVisible();
+});
+
+test("staff start a subscription now, pause and resume it, skip its next run and end it, telling the customer", async ({
+  page,
+}) => {
+  const api = await asAdmin();
+  const info = test.info();
+  const name = `Wrenfield Bakery ${info.project.name} ${info.workerIndex} ${info.retry} ${info.repeatEachIndex}`;
+  const email = `${name.replaceAll(" ", "-").toLowerCase()}@example.com`;
+  const added = await api.post("/api/v1/admin/customers", { data: { name, contact: "Otto Lund", email } });
+  expect(added.status()).toBe(201);
+  const slug = ((await added.json()) as { slug: string }).slug;
+  const { today } = (await (await api.get("/api/v1/admin/invoices/choices")).json()) as { today: string };
+  const made = await api.post("/api/v1/admin/subscriptions", {
+    data: {
+      customer: slug,
+      name: "Bread delivery",
+      lines: [{ description: "Bread delivery, {month} {year}", quantity: 1000, unit_price: 12000 }],
+      every_count: 1,
+      every_unit: "months",
+      on_day: 1,
+      starts_on: firstOf(today, 1),
+      terms_days: 15,
+      ends: "never",
+      send_itself: true,
+    },
+  });
+  expect(made.status()).toBe(201);
+  const { id } = (await made.json()) as { id: number };
+  const monthOf = (day: string) =>
+    new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", timeZone: "UTC" });
+  const heading = page.getByRole("heading", { level: 1 });
+  const dialog = (title: string | RegExp) => page.getByRole("dialog", { name: title });
+
+  // Started now, once asked: its first invoice is made today and emailed, billing this month.
+  await page.goto(`/admin/subscriptions/${id}`);
+  await signIn(page);
+  await expect(heading).toContainText("Scheduled");
+  await page.getByRole("button", { name: "Start now" }).click();
+  await dialog("Start it today?").getByRole("button", { name: "Start now" }).click();
+  await expect(toast(page, "It has started, and its first invoice is made.")).toBeVisible();
+  await expect(heading).toContainText("Active");
+  await emailTitled(email, `Your ${monthOf(today)} invoice`);
+
+  // Paused until a day three months on, which the page says over it all; then resumed now.
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await dialog("Pause this subscription?").getByLabel("Until").fill(firstOf(today, 3));
+  await dialog("Pause this subscription?").getByRole("button", { name: "Pause it" }).click();
+  await expect(toast(page, `Paused until ${longDay(firstOf(today, 3))}.`)).toBeVisible();
+  await expect(heading).toContainText("Paused");
+  const notice = page.locator(".alert-warning").filter({ hasText: "Paused until" });
+  await expect(notice).toContainText(`Paused until ${longDay(firstOf(today, 3))} by`);
+  await notice.getByRole("button", { name: "Resume now" }).click();
+  await expect(heading).toContainText("Active");
+  await expect(notice).toHaveCount(0);
+
+  // Its next run skipped, with why, the customer told which month.
+  await card(page, "What happens next").getByRole("button", { name: "Skip it" }).click();
+  const skip = dialog(/^Skip the .* run\?$/);
+  await skip.getByLabel("Why").fill("Closed for the holidays.");
+  await skip.getByRole("button", { name: /^Skip / }).click();
+  await expect(toast(page, "run is skipped.")).toBeVisible();
+  await expect(card(page, "What happens next")).toContainText(longDay(firstOf(today, 2)));
+  await emailTitled(email, `Your ${monthOf(firstOf(today, 1))} invoice is skipped`);
+
+  // Ended now, the customer told; nothing is left to do to it.
+  await page.getByRole("button", { name: "End", exact: true }).click();
+  await dialog("End this subscription?").getByLabel("Now").check();
+  await dialog("End this subscription?").getByRole("button", { name: "End it" }).click();
+  await expect(toast(page, "It has ended.")).toBeVisible();
+  await expect(heading).toContainText("Ended");
+  await expect(page.getByRole("button", { name: "Run now" })).toHaveCount(0);
+  await emailTitled(email, "Your subscription has ended");
+  const history = card(page, "History");
+  for (const said of ["ended it", "skipped the", "resumed it", "paused it until", "started it now"]) {
+    await expect(history).toContainText(said);
+  }
 });
