@@ -192,6 +192,7 @@ async function open(path = "/emails", me: Staff = admin) {
       { path: "/settings/mail", name: "admin-settings-mail", component: Blank },
       { path: "/emails/coming-up/reminders/:number/:day", name: "admin-email-coming-reminder", component: Blank },
       { path: "/emails/coming-up/invoices/:id", name: "admin-email-coming-invoice", component: Blank },
+      { path: "/emails/coming-up/runs/:id/:day", name: "admin-email-coming-run", component: Blank },
       { path: "/invoices/drafts/:id", name: "admin-invoice-draft", component: Blank },
       { path: "/customers/:slug", name: "admin-customer", component: Blank },
       { path: "/customers/:slug/edit", name: "admin-customer-edit", component: Blank },
@@ -851,13 +852,59 @@ describe("Coming up", () => {
     expect(router.currentRoute.value.fullPath).toBe("/emails/coming-up/reminders/INV-2026-0358/2026-12-13");
   });
 
+  // The subscriptions' runs that email their invoices: on Thursday Juniper Ridge's alone, and on Tuesday seven, of
+  // which the first is Harbor & Pine Dental's Managed IT, eight addresses in all.
+  const juniper: ComingUp = {
+    kind: "runs",
+    send_at: "2026-12-10T11:00:00Z",
+    local: "2026-12-10T06:00",
+    emails: 1,
+    customer: { slug: "juniper-ridge-veterinary", name: "Juniper Ridge Veterinary" },
+    runs: 1,
+    subscriptions: 1,
+    run: { subscription: { id: 4, name: "Website hosting" }, on: "2026-12-10", total: 4_500, currency: "USD" },
+  };
+  const seven: ComingUp = {
+    ...juniper,
+    send_at: "2026-12-15T11:00:00Z",
+    local: "2026-12-15T06:00",
+    emails: 8,
+    customer: null,
+    runs: 7,
+    subscriptions: 7,
+    run: { subscription: { id: 1, name: "Managed IT" }, on: "2026-12-15", total: 95_000, currency: "USD" },
+  };
+
+  it("lists the subscriptions' runs, a row for each day, naming the customer or counting them, each opening its email", async () => {
+    serve(page([]), records, [juniper, seven]);
+    const w = await open("/emails?status=queued");
+    expect(comingRows(w)).toEqual([
+      [
+        "Thu, Dec 10, 6:00 AM",
+        "New invoiceJuniper Ridge Veterinary's subscription, $45.00",
+        "Juniper Ridge Veterinary's subscription, $45.00",
+        "1 email",
+      ],
+      ["Tue, Dec 15, 6:00 AM", "New invoices7 subscriptions", "7 subscriptions", "8 emails"],
+    ]);
+    // Each day opens the email its first run will send, which the others' are but for whom they bill, as drawn.
+    expect(
+      card(w)
+        .findAll("tbody a")
+        .map((a) => a.attributes("href")),
+    ).toEqual(["/emails/coming-up/runs/4/2026-12-10", "/emails/coming-up/runs/1/2026-12-15"]);
+    await card(w).findAll("tbody tr")[1]!.get("td").trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/emails/coming-up/runs/1/2026-12-15");
+  });
+
   it("says when nothing is coming up", async () => {
     serve(page([]));
     const w = await open("/emails?status=queued");
     expect(card(w).find("table").exists()).toBe(false);
     expect(card(w).get(".card-body .fw-semibold").text()).toBe("Nothing coming up");
     expect(card(w).get(".card-body .small").text()).toBe(
-      "An invoice scheduled to be sent, or a reminder to go out on its own, waits here until it goes.",
+      "An invoice scheduled to be sent, a subscription's next invoice, or a reminder to go out on its own, waits here until it goes.",
     );
   });
 

@@ -158,8 +158,9 @@ export function resend(id: number, to: string, billing: boolean): Promise<EmailR
 
 // ComingUp is something BillCycle will send in the next 14 days, as things stand (comingUpResponse): what it is, when
 // it goes, as a moment and as a day and time where the business is (2026-12-09T08:00), how many emails it sends, and
-// the rest as its kind has it: a scheduled invoice (ComingInvoice), or a day's reminders of one step (ComingReminders).
-export type ComingUp = ComingInvoice | ComingReminders;
+// the rest as its kind has it: a scheduled invoice (ComingInvoice), a day's reminders of one step (ComingReminders), or
+// a day's runs of the subscriptions that email their invoices (ComingRuns).
+export type ComingUp = ComingInvoice | ComingReminders | ComingRuns;
 
 interface Coming {
   send_at: string;
@@ -189,6 +190,17 @@ export interface ComingReminders extends Coming {
   number: string;
 }
 
+// ComingRuns are a day's runs of subscriptions, each making an invoice emailed as it is made: how many invoices, of how
+// many subscriptions, and the first, which the row opens, with the day it is for and what its invoice will come to, in
+// minor units of its currency; and, when there is one run, its customer (for several, no customer).
+export interface ComingRuns extends Coming {
+  kind: "runs";
+  customer: { slug: string; name: string } | null;
+  runs: number;
+  subscriptions: number;
+  run: { subscription: { id: number; name: string }; on: string; total: number; currency: string };
+}
+
 export function getComingUp(signal?: AbortSignal): Promise<{ items: ComingUp[] }> {
   return call<{ items: ComingUp[] }>("GET", "/admin/emails/coming-up", undefined, signal);
 }
@@ -197,8 +209,9 @@ export function getComingUp(signal?: AbortSignal): Promise<{ items: ComingUp[] }
 // shows one that was: who it will be from and to, the first of the addresses it goes to and how many there are in all,
 // each sent the same but for its link; its subject; when it goes, as a moment and as a day and time where the business
 // is; what it is about; and what it says, with each link that is made only when it goes leading nowhere. A reminder is
-// about an invoice, and a scheduled invoice about the draft it sends, with the number it would be given if it went now,
-// which the email names; each leaves the other null.
+// about an invoice, a scheduled invoice about the draft it sends, and a subscription's run about its subscription, each
+// of the last two with the number its invoice would be given if it went now, which the email names; each leaves the
+// others null.
 export interface ComingMessage {
   template: string;
   subject: string;
@@ -211,6 +224,7 @@ export interface ComingMessage {
   local: string;
   invoice: { number: string; status: string } | null;
   draft: { id: number; number: string } | null;
+  run: { id: number; name: string; number: string } | null;
   html: string;
 }
 
@@ -231,6 +245,17 @@ export function getComingInvoice(id: number, signal?: AbortSignal): Promise<Comi
   return call<ComingMessage>(
     "GET",
     `/admin/emails/coming-up/invoices/${encodeURIComponent(String(id))}`,
+    undefined,
+    signal,
+  );
+}
+
+// getComingRun is the email the run on day, a date where the business is ("2026-12-15"), of the subscription with id
+// will send, written as the run would write it now: its invoice as it would be made that day, numbered as it would be.
+export function getComingRun(id: number, day: string, signal?: AbortSignal): Promise<ComingMessage> {
+  return call<ComingMessage>(
+    "GET",
+    `/admin/emails/coming-up/runs/${encodeURIComponent(String(id))}/${encodeURIComponent(day)}`,
     undefined,
     signal,
   );

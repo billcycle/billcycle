@@ -9,6 +9,7 @@ import { useLoad } from "@/composables/useLoad";
 import {
   getComingInvoice,
   getComingReminder,
+  getComingRun,
   getMessage,
   type ComingMessage,
   type Message,
@@ -28,12 +29,12 @@ import { mailDate, wallMailDate } from "@/utils/dates";
 // button leads nowhere (hidden), with the invoice the email carried for whoever came for it. An email that carried its
 // invoice's PDF ends with the file, which the frame points at the invoice's PDF.
 //
-// A reminder or a scheduled invoice Coming up lists opens here too, as it will be sent, with today's figures: dated
-// when it goes where the business is, and badged Scheduled, as the drawing heads it. Its link is made only when it goes,
-// one for each address
-// it goes to, so its button leads nowhere either, and the head says so, and how many addresses it goes to past the one
-// it names. A scheduled invoice takes its number when it goes, so its email names the number it would take now, and
-// the head says that too; it leads to its draft, for a role that may change one, where a reminder leads to its invoice.
+// A reminder, a scheduled invoice or a subscription's run Coming up lists opens here too, as it will be sent, with
+// today's figures: dated when it goes where the business is, and badged Scheduled, as the drawing heads it. Its link is
+// made only when it goes, one for each address it goes to, so its button leads nowhere either, and the head says so,
+// and how many addresses it goes to past the one it names. A scheduled invoice, and a run's invoice, take their number
+// when they go, so the email names the number it would take now, and the head says that too. A scheduled invoice leads
+// to its draft, for a role that may change one, a run to its subscription, and a reminder to its invoice.
 const { t } = useI18n();
 const route = useRoute();
 const session = useAdminSessionStore();
@@ -45,6 +46,8 @@ function read(): Promise<Message | ComingMessage> {
       return getComingReminder(String(route.params.number), String(route.params.day));
     case "admin-email-coming-invoice":
       return getComingInvoice(Number(route.params.id));
+    case "admin-email-coming-run":
+      return getComingRun(Number(route.params.id), String(route.params.day));
     default:
       return getMessage(Number(route.params.id));
   }
@@ -69,15 +72,17 @@ const said = computed(() => {
       link: v.hidden ? t("emails.message.notKept") : "",
     };
   }
+  const number = v.draft?.number ?? v.run?.number ?? "";
   return {
     date: wallMailDate(v.local),
     coming: true,
-    number: v.draft ? t("emails.message.comingNumber", { number: v.draft.number }) : "",
+    number: number ? t("emails.message.comingNumber", { number }) : "",
     link: t("emails.message.comingLink", { n: v.addresses }, v.addresses),
   };
 });
 
-// Where the head leads: to the invoice the email is about, or to the draft a scheduled invoice sends.
+// Where the head leads: to the invoice the email is about, to the draft a scheduled invoice sends, or to the
+// subscription whose run it is.
 const leads = computed((): { to: RouteLocationRaw; label: string } | null => {
   const v = m.value;
   if (v?.invoice) {
@@ -90,6 +95,12 @@ const leads = computed((): { to: RouteLocationRaw; label: string } | null => {
     return {
       to: { name: "admin-invoice-draft", params: { id: String(v.draft.id) } },
       label: t("emails.message.openDraft"),
+    };
+  }
+  if (v && "run" in v && v.run && session.can("customers.read")) {
+    return {
+      to: { name: "admin-subscription", params: { id: String(v.run.id) } },
+      label: t("emails.message.openSubscription"),
     };
   }
   return null;

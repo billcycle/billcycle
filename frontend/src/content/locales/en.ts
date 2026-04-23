@@ -3744,11 +3744,13 @@ export const en = {
     comingWhat: "What",
     comingWho: "Who",
     comingEmails: "Emails",
-    // What is coming up, by the kind the API gives, and for a day's reminders, how many invoices they are for.
+    // What is coming up, by the kind the API gives, and for a day's reminders or a day's runs of subscriptions, how many
+    // invoices they are for.
     coming: {
       invoice: "Scheduled invoice",
       reminder: "Reminder | Reminders",
       overdue: "Overdue reminder | Overdue reminders",
+      runs: "New invoice | New invoices",
     },
     // Who and what a scheduled invoice is: "Kestrel Law, Website redesign, $2,274.12".
     comingInvoice: "{customer}, {title}, {total}",
@@ -3756,9 +3758,14 @@ export const en = {
     // Who a day's reminders are for: "Copperline Logistics, INV-2026-0402, due Dec 15", or "10 invoices due Dec 16".
     comingReminder: "{customer}, {number}, due {due}",
     comingReminders: "{n} invoices due {due}",
+    // Who a day's runs of subscriptions bill, as drawn: "Juniper Ridge Veterinary's subscription, $45.00", with what its
+    // invoice will come to; or "7 subscriptions".
+    comingRun: "{customer}'s subscription, {total}",
+    comingRuns: "{n} subscriptions | {n} subscription | {n} subscriptions",
     comingCount: "{n} emails | {n} email | {n} emails",
     nothingComing: "Nothing coming up",
-    nothingComingMore: "An invoice scheduled to be sent, or a reminder to go out on its own, waits here until it goes.",
+    nothingComingMore:
+      "An invoice scheduled to be sent, a subscription's next invoice, or a reminder to go out on its own, waits here until it goes.",
     // An email's delivery record, opened beside the list.
     record: {
       to: "To",
@@ -3816,10 +3823,12 @@ export const en = {
       // An email not sent yet: its link is made when it goes, for each address it goes to.
       comingLink:
         "Made when it goes, so its button leads nowhere here. | Made when it goes, one for each of the {n} addresses it goes to, so its button leads nowhere here.",
-      // A scheduled invoice, which takes its number when it goes, as the send window says it.
+      // A scheduled invoice, which takes its number when it goes, as the send window says it; and a subscription's run,
+      // whose invoice is made when it goes and numbered then.
       comingNumber: "It takes the next number when it goes: {number}, unless another invoice is sent first.",
       openInvoice: "Open {number}",
       openDraft: "Open the draft",
+      openSubscription: "Open the subscription",
     },
   },
   // Payment events: what the payment provider told BillCycle, and what BillCycle did with it, with Replay for one that

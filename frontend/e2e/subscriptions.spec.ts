@@ -9,8 +9,9 @@ import { ADDRESS, ADMIN } from "./server";
 // list and opened from it; and listed on the customer's page with what each invoice does. Then one that starts today,
 // run as the morning's run would run it: its invoice emailed, and listed on its page, with the run in its history. And
 // one staff start now, pause and resume, whose next run they skip and which they end, the customer told of the skip and
-// the end. One server serves every test in both browsers (e2e/global-setup.ts), so each customer is the test's own:
-// named for the browser, the worker, the try and the repeat, and called what no other spec's customer is.
+// the end. And one whose next run is on Emails › Coming up, opened as the email it will send. One server serves every
+// test in both browsers (e2e/global-setup.ts), so each customer is the test's own: named for the browser, the worker,
+// the try and the repeat, and called what no other spec's customer is.
 
 async function signIn(page: Page): Promise<void> {
   await page.getByLabel("Username").fill(ADMIN.username);
@@ -267,4 +268,71 @@ test("staff start a subscription now, pause and resume it, skip its next run and
   for (const said of ["ended it", "skipped the", "resumed it", "paused it until", "started it now"]) {
     await expect(history).toContainText(said);
   }
+});
+
+// How many days ahead each browser's subscription runs, so that each is a row of Coming up of its own.
+const AHEAD = { chromium: 4, firefox: 6 } as const;
+
+// runDay is the day so many days after today, or the day after it when that is the first of a month, when another
+// test's subscriptions start.
+function runDay(today: string, ahead: number): Date {
+  const at = new Date(`${today}T12:00:00Z`);
+  at.setUTCDate(at.getUTCDate() + ahead);
+  if (at.getUTCDate() === 1) {
+    at.setUTCDate(2);
+  }
+  return at;
+}
+
+test("a subscription's next run is on Emails › Coming up, and opens as the email it will send", async ({ page }) => {
+  const api = await asAdmin();
+  const info = test.info();
+  const name = `Larkspur Design Studio ${info.project.name} ${info.workerIndex} ${info.retry} ${info.repeatEachIndex}`;
+  const email = `${name.replaceAll(" ", "-").toLowerCase()}@example.com`;
+  const added = await api.post("/api/v1/admin/customers", { data: { name, contact: "Maya Lindqvist", email } });
+  expect(added.status()).toBe(201);
+  const slug = ((await added.json()) as { slug: string }).slug;
+  const { today } = (await (await api.get("/api/v1/admin/invoices/choices")).json()) as { today: string };
+  const at = runDay(today, AHEAD[info.project.name as keyof typeof AHEAD] + 2 * info.retry);
+  const day = at.toISOString().slice(0, 10);
+  const made = await api.post("/api/v1/admin/subscriptions", {
+    data: {
+      customer: slug,
+      name: "Hosting & care",
+      lines: [{ description: "Hosting & care, {month} {year}", quantity: 1000, unit_price: 28500 }],
+      every_count: 1,
+      every_unit: "months",
+      on_day: at.getUTCDate(),
+      starts_on: day,
+      terms_days: 15,
+      ends: "never",
+      send_itself: true,
+    },
+  });
+  expect(made.status()).toBe(201);
+  const { id } = (await made.json()) as { id: number };
+  await api.dispose();
+
+  // Its first run is a row of its own, at six in the morning that day, naming whose subscription it is and what its
+  // invoice will come to.
+  await page.goto("/admin/emails?status=queued");
+  await signIn(page);
+  const coming = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Coming up" }) });
+  const row = coming.getByRole("row").filter({ hasText: `${name}'s subscription, $285.00` });
+  await expect(row).toContainText("6:00 AM");
+  await expect(row).toContainText("1 email");
+  await row.getByRole("link", { name: "New invoice", exact: true }).click();
+  await expect(page).toHaveURL(`/admin/emails/coming-up/runs/${id}/${day}`);
+
+  // As it will be sent: to the customer, with the run's month in its subject, numbered as its invoice would be now, and
+  // leading to the subscription.
+  const month = at.toLocaleDateString("en-US", { month: "long", timeZone: "UTC" });
+  const head = page.locator(".bc-mail-head");
+  await expect(head.locator(".subj")).toHaveText(`Your ${month} invoice`);
+  await expect(head).toContainText(email);
+  await expect(head.locator(".bc-badge")).toHaveText("Scheduled");
+  await expect(head).toContainText(/It takes the next number when it goes: INV-\d{4}-\d{4,}/);
+  await head.getByRole("link", { name: "Open the subscription" }).click();
+  await expect(page).toHaveURL(`/admin/subscriptions/${id}`);
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Hosting & care");
 });

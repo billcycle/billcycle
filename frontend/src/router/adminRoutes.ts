@@ -46,7 +46,8 @@ export const adminRoutes: RouteRecordRaw[] = [
     component: () => import("@/features/emails/EmailMessageView.vue"),
     meta: { title: "emails.message.title", signedIn: true, permission: "records.read" },
   },
-  // A reminder or a scheduled invoice Coming up lists, opened as it will be sent, on the same page as an email that went.
+  // A reminder, a scheduled invoice or a subscription's run Coming up lists, opened as it will be sent, on the same page
+  // as an email that went.
   {
     path: "/emails/coming-up/reminders/:number/:day",
     name: "admin-email-coming-reminder",
@@ -56,6 +57,12 @@ export const adminRoutes: RouteRecordRaw[] = [
   {
     path: "/emails/coming-up/invoices/:id(\\d+)",
     name: "admin-email-coming-invoice",
+    component: () => import("@/features/emails/EmailMessageView.vue"),
+    meta: { title: "emails.message.title", signedIn: true, permission: "records.read" },
+  },
+  {
+    path: "/emails/coming-up/runs/:id(\\d+)/:day",
+    name: "admin-email-coming-run",
     component: () => import("@/features/emails/EmailMessageView.vue"),
     meta: { title: "emails.message.title", signedIn: true, permission: "records.read" },
   },
