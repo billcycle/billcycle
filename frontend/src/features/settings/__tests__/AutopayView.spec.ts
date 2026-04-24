@@ -243,7 +243,7 @@ describe("Settings › Autopay & retries", () => {
 
     // BillCycle's own words follow the business, what autopay charges, when, and the card fee.
     expect(agreement(w).element.value).toBe(
-      "I authorize Fjord Works LLC to charge my saved card or bank account for each of my subscription invoices on the day it is issued, until I turn autopay off. A 3% processing fee is added to card payments.",
+      "You let Fjord Works charge this card or bank account for each of your subscription invoices on the day it is issued. You can turn this off at any time in the portal.\n\nA 3% card fee is added to each card payment. A bank account has none.",
     );
     expect(agreement(w).attributes("aria-label")).toBe("Autopay agreement");
     expect(source(w, "What the customer agrees to")).toBe("Default: BillCycle's wording");
@@ -324,7 +324,7 @@ describe("Settings › Autopay & retries", () => {
     await row(w, "Bank accounts").get("input[role=switch]").setValue(false);
     await row(w, "When to charge").get("input[value=due]").setValue(true);
     expect(agreement(w).element.value).toBe(
-      "I authorize Fjord Works LLC to charge my saved card for each of my subscription invoices on its due date, until I turn autopay off. A 3% processing fee is added to card payments.",
+      "You let Fjord Works charge this card for each of your subscription invoices on its due date. You can turn this off at any time in the portal.\n\nA 3% card fee is added to each card payment.",
     );
     // Written back as BillCycle puts them, they are BillCycle's own still.
     await agreement(w).setValue(`  ${agreement(w).element.value}  `);
@@ -345,16 +345,16 @@ describe("Settings › Autopay & retries", () => {
 
     // Reset puts BillCycle's words back, as a change to save.
     await row(w, "What the customer agrees to").get(".src button").trigger("click");
-    expect(agreement(w).element.value).toContain("I authorize Fjord Works LLC");
+    expect(agreement(w).element.value).toContain("You let Fjord Works charge");
     expect(bar(w)).toBe("1 unsaved change");
   });
 
-  it("names the business by its name when it has no legal one, and no fee when there is none", async () => {
+  it("names the business by its name, not its legal one, and no fee when there is none", async () => {
     const w = await open({
       "GET /admin/settings": settings({ legal_name: { value: "" }, card_fee: { value: false } }),
     });
     expect(agreement(w).element.value).toBe(
-      "I authorize Fjord Works to charge my saved card or bank account for each of my subscription invoices on the day it is issued, until I turn autopay off.",
+      "You let Fjord Works charge this card or bank account for each of your subscription invoices on the day it is issued. You can turn this off at any time in the portal.",
     );
   });
 

@@ -1,0 +1,467 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package payments
+
+import (
+	"context"
+	"fmt"
+	"net/mail"
+	"strconv"
+	"strings"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/db"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
+	"github.com/billcycle/billcycle/services/documents"
+	mailer "github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/utils"
+)
+
+// The actions autopay is logged under, each about its customer: turned on,
+// moved to another saved method, its charge day changed, each with the
+// agreement that says so; turned off; and paused, waiting for another method
+// once the one it charged is gone.
+const (
+	ActionAutopayOn     = "payments.autopay_on"
+	ActionAutopayMoved  = "payments.autopay_moved"
+	ActionAutopayDay    = "payments.autopay_day"
+	ActionAutopayOff    = "payments.autopay_off"
+	ActionAutopayPaused = "payments.autopay_paused"
+)
+
+// The kinds of method the words a customer agrees to can name while it is
+// being saved: a card or a bank account (models.MethodCard,
+// models.MethodBankAccount), or either, before they have chosen which.
+const methodEither = "either"
+
+// AutopayChoice is what a customer agrees to when they turn autopay on, move
+// it to another method or change the day it charges: the day they chose, and
+// the words they were shown, which are kept, word for word, as their
+// agreement.
+type AutopayChoice struct {
+	// ChargeOn is models.ChargeOnIssued or models.ChargeOnDue. While
+	// Settings › Autopay fixes the day for everyone, that day is agreed to,
+	// and this is not asked.
+	ChargeOn string
+	// Words are the words the page showed (Autopay.Words), which must still
+	// be the business's.
+	Words string
+	// From is the address they agreed from, which the agreement keeps.
+	From string
+}
+
+// Autopay is a customer's autopay, as the portal shows it.
+type Autopay struct {
+	// Status is one of the models' Autopay states.
+	Status string
+	// Method is the saved card or bank account it charges, nil while it is
+	// off, or paused by that method's removal.
+	Method *models.PaymentMethod
+	// ChargeOn is the day it charges each invoice: the day Settings ›
+	// Autopay fixes for everyone, when it does (Fixed), and the customer's
+	// own choice otherwise.
+	ChargeOn string
+	Fixed    bool
+	// Agreement is the agreement in force, nil while autopay is off or
+	// paused.
+	Agreement *models.AutopayAgreement
+	// Methods are the saved methods it may charge, the newest first: the
+	// cards, and the bank accounts while Settings lets it charge them.
+	Methods []models.PaymentMethod
+	// Offer is what a new card or bank account is saved for it with: the
+	// provider and its field, the customer's currency, the card fee, and the
+	// ways one can be saved for autopay now, which leave out bank accounts
+	// while it may not charge them.
+	Offer *ToPay
+	// Words are what the customer agrees to, by the method they choose (a
+	// saved method by its ID, or one being saved by its kind: card,
+	// bank_account, or either) and the day: both days while the customer
+	// chooses, and the fixed one alone while Settings fixes it.
+	Words map[string]map[string]string
+}
+
+// AutopayOf is customer c's autopay, as the portal shows it.
+func (s *Service) AutopayOf(ctx context.Context, c models.Customer) (*Autopay, error) {
+	if err := s.db.WithContext(ctx).Take(&c, c.ID).Error; err != nil {
+		return nil, fmt.Errorf("read customer %d: %w", c.ID, err)
+	}
+	saved, err := s.Methods(ctx, c.ID)
+	if err != nil {
+		return nil, err
+	}
+	day, fixed := s.chargeDay(c)
+	out := &Autopay{
+		Status: c.Autopay, ChargeOn: day, Fixed: fixed, Methods: []models.PaymentMethod{},
+		Offer: s.offer(s.currencyOf(c)), Words: map[string]map[string]string{},
+	}
+	if out.Status != models.AutopayOn && out.Status != models.AutopayPaused {
+		out.Status = models.AutopayOff
+	}
+	for i, m := range saved {
+		if c.AutopayMethodID != nil && m.ID == *c.AutopayMethodID {
+			out.Method = &saved[i]
+		}
+		if s.autopayCharges(c, m.Kind) {
+			out.Methods = append(out.Methods, m)
+		}
+	}
+	kinds := []string{}
+	for _, k := range out.Offer.Methods {
+		if s.autopayCharges(c, k) {
+			kinds = append(kinds, k)
+		}
+	}
+	out.Offer.Methods = kinds
+	days := []string{models.ChargeOnIssued, models.ChargeOnDue}
+	if fixed {
+		days = []string{day}
+	}
+	words := func(key string, m *models.PaymentMethod, kind string) {
+		out.Words[key] = map[string]string{}
+		for _, d := range days {
+			out.Words[key][d] = s.agreementWords(c, m, kind, d)
+		}
+	}
+	for i, m := range out.Methods {
+		words(strconv.FormatUint(m.ID, 10), &out.Methods[i], "")
+	}
+	for _, kind := range []string{models.MethodCard, models.MethodBankAccount, methodEither} {
+		words(kind, nil, kind)
+	}
+	if c.Autopay == models.AutopayOn {
+		var a models.AutopayAgreement
+		err := s.db.WithContext(ctx).Where("customer_id = ? AND ended_at IS NULL", c.ID).Order("id DESC").
+			Limit(1).Find(&a).Error
+		if err != nil {
+			return nil, fmt.Errorf("read customer %d's autopay agreement: %w", c.ID, err)
+		}
+		if a.ID != 0 {
+			out.Agreement = &a
+		}
+	}
+	return out, nil
+}
+
+// chargeDay is the day autopay charges customer c's invoices, and whether it
+// is Settings › Autopay's, fixed for everyone, rather than c's own choice.
+func (s *Service) chargeDay(c models.Customer) (string, bool) {
+	switch on := s.settings.Current().Autopay.ChargeOn; on {
+	case models.ChargeOnIssued, models.ChargeOnDue:
+		return on, true
+	}
+	if c.AutopayChargeOn == models.ChargeOnDue {
+		return models.ChargeOnDue, false
+	}
+	return models.ChargeOnIssued, false
+}
+
+// autopayCharges reports whether autopay may charge a method of kind for
+// customer c: a card, and a bank account while Settings › Autopay lets it
+// and the bank account can pay what c owes, in US dollars.
+func (s *Service) autopayCharges(c models.Customer, kind string) bool {
+	switch kind {
+	case models.MethodCard:
+		return true
+	case models.MethodBankAccount:
+		return s.settings.Current().Autopay.BankAccounts && s.currencyOf(c) == models.BankCurrency
+	}
+	return false
+}
+
+// agreementWords are what customer c agrees to for autopay to charge m, or a
+// method of kind being saved, on day: the business's own words, when
+// Settings › Autopay has them, as written; BillCycle's otherwise, in c's
+// language, naming the method, the day and the card fee.
+func (s *Service) agreementWords(c models.Customer, m *models.PaymentMethod, kind, day string) string {
+	cur := s.settings.Current()
+	if own := strings.TrimSpace(cur.Autopay.Agreement); own != "" {
+		return own
+	}
+	rate, fixed := FeeTerms(cur.Payments)
+	banks := s.autopayCharges(c, models.MethodBankAccount)
+	if kind == methodEither && !banks {
+		// With only a card to choose, the words name a card.
+		kind = models.MethodCard
+	}
+	return s.receipts.Documents.Agreement(c.Language, documents.AgreementTerms{
+		Business: cur.General.BusinessName, Method: m, Kind: kind, ChargeOn: day, FeeRate: rate, FeeFixed: fixed,
+		Currency: s.currencyOf(c), Banks: banks,
+	})
+}
+
+// TurnOnAutopay turns autopay on for customer c with their saved card or bank
+// account with id, as by, their contact in the portal, agreed to in in; or
+// moves it there from another method, or changes the day it charges, each a
+// new agreement in the place of the one in force. Nothing is charged.
+func (s *Service) TurnOnAutopay(ctx context.Context, by audit.Actor, c models.Customer, id uint64,
+	in AutopayChoice,
+) (*Autopay, error) {
+	m, err := s.Method(ctx, c.ID, id)
+	if err != nil {
+		return nil, err
+	}
+	err = db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
+		return s.agree(ctx, tx, by, c.ID, m, "", in, s.now())
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.AutopayOf(ctx, c)
+}
+
+// agree records, through tx, customer customerID's agreement that autopay
+// charges m on the day in chose, in the words in says they were shown; ends
+// the agreement it takes the place of; and turns autopay on with m. A
+// method being saved (kind, its kind, rather than "") may have been shown
+// the words for either kind, the customer not having chosen which when they
+// read them.
+//
+// The words must be the business's for m and the day as they are now: words
+// that have changed since the page showed them are refused with the words as
+// they are now (apierr.WordsChanged), so that the customer agrees to what is
+// kept. The same agreement given twice, the browser sending it again, is
+// kept once.
+func (s *Service) agree(ctx context.Context, tx *gorm.DB, by audit.Actor, customerID uint64,
+	m models.PaymentMethod, kind string, in AutopayChoice, now time.Time,
+) error {
+	var c models.Customer
+	if err := db.LockForUpdate(tx.WithContext(ctx)).Take(&c, customerID).Error; err != nil {
+		return fmt.Errorf("lock customer %d: %w", customerID, err)
+	}
+	if !s.autopayCharges(c, m.Kind) {
+		return invalid("method", "Autopay charges only a card.")
+	}
+	day, fixed := s.chargeDay(c)
+	if !fixed {
+		day = strings.TrimSpace(in.ChargeOn)
+		if day != models.ChargeOnIssued && day != models.ChargeOnDue {
+			return invalid("charge_on", "Choose when autopay charges.")
+		}
+	}
+	words := s.agreementWords(c, &m, "", day)
+	shown := tidyWords(in.Words)
+	if shown != words && (kind == "" || (shown != s.agreementWords(c, nil, kind, day) &&
+		shown != s.agreementWords(c, nil, methodEither, day))) {
+		if kind != "" {
+			words = s.agreementWords(c, nil, kind, day)
+		}
+		return apierr.WordsChanged("What you agree to has changed. Read it again before you turn autopay on.").
+			WithDetails(map[string]any{"words": words})
+	}
+	var was models.AutopayAgreement
+	if err := tx.WithContext(ctx).Where("customer_id = ? AND ended_at IS NULL", c.ID).Order("id DESC").Limit(1).
+		Find(&was).Error; err != nil {
+		return fmt.Errorf("read customer %d's autopay agreement: %w", c.ID, err)
+	}
+	if c.Autopay == models.AutopayOn && was.ID != 0 && was.MethodID == m.ID && was.ChargeOn == day &&
+		was.Words == shown {
+		return nil
+	}
+	action := ActionAutopayOn
+	switch {
+	case c.Autopay != models.AutopayOn:
+	case c.AutopayMethodID != nil && *c.AutopayMethodID != m.ID:
+		action = ActionAutopayMoved
+	default:
+		action = ActionAutopayDay
+	}
+	if was.ID != 0 {
+		if err := s.endAgreement(ctx, tx, was.ID, by.Name, now); err != nil {
+			return err
+		}
+	}
+	method := s.receipts.Documents.Method(c.Language, models.Payment{
+		Method: m.Kind, CardBrand: m.CardBrand, BankName: m.BankName, Last4: m.Last4,
+	})
+	a := models.AutopayAgreement{
+		CustomerID: c.ID, MethodID: m.ID, Method: utils.Truncate(method, 128), ChargeOn: day, Words: shown,
+		How: models.AgreedInPortal, AgreedBy: utils.Truncate(by.Name, 255), From: utils.Truncate(in.From, 64),
+		AgreedAt: now,
+	}
+	if err := tx.WithContext(ctx).Create(&a).Error; err != nil {
+		return fmt.Errorf("keep customer %d's autopay agreement: %w", c.ID, err)
+	}
+	updates := map[string]any{"autopay": models.AutopayOn, "autopay_method_id": m.ID}
+	if !fixed {
+		updates["autopay_charge_on"] = day
+	}
+	if err := tx.WithContext(ctx).Model(&models.Customer{}).Where("id = ?", c.ID).Updates(updates).Error; err != nil {
+		return fmt.Errorf("turn autopay on for customer %d: %w", c.ID, err)
+	}
+	details := methodDetails(m)
+	details["charge_on"], details["agreement"] = day, a.ID
+	if err := audit.Record(ctx, tx, now, audit.Event{
+		Actor: by, Action: action, About: audit.Customer(c.ID), Details: details,
+	}); err != nil {
+		return err
+	}
+	return s.tellAutopay(ctx, tx, c, action, method, day, shown)
+}
+
+// tidyWords are words as the page sent them, with Windows' line ends made
+// plain and the space around them trimmed, as Settings keeps its own.
+func tidyWords(s string) string {
+	return strings.TrimSpace(strings.ReplaceAll(s, "\r\n", "\n"))
+}
+
+// endAgreement ends the agreement with id through tx, as by ended it.
+func (s *Service) endAgreement(ctx context.Context, tx *gorm.DB, id uint64, by string, now time.Time) error {
+	err := tx.WithContext(ctx).Model(&models.AutopayAgreement{}).Where("id = ? AND ended_at IS NULL", id).
+		Updates(map[string]any{"ended_at": now, "ended_by": utils.Truncate(by, 255)}).Error
+	if err != nil {
+		return fmt.Errorf("end autopay agreement %d: %w", id, err)
+	}
+	return nil
+}
+
+// tellAutopay queues, through tx, the email that tells customer c's contact
+// autopay is on, or now charges another method or on another day (action),
+// with the words they agreed to: the copy of their agreement they keep. It
+// goes to the contact alone, who agreed, as the portal's Emails says.
+func (s *Service) tellAutopay(ctx context.Context, tx *gorm.DB, c models.Customer, action, method, day,
+	words string,
+) error {
+	if s.receipts.Outbox == nil {
+		return nil
+	}
+	return s.receipts.Outbox.Queue(ctx, tx, mailer.Message{
+		Template: mailer.TemplateAutopayOn, Language: c.Language,
+		To: mail.Address{Name: c.Contact, Address: c.Email}, CustomerID: &c.ID,
+		Params: map[string]any{
+			"customer": c.Name, "first": utils.FirstName(c.Contact), "method": method, "when": day,
+			"change": strings.TrimPrefix(action, "payments.autopay_"), "words": strings.Split(words, "\n\n"),
+		},
+	})
+}
+
+// TurnOffAutopay turns customer c's autopay off, as by turned it off: no
+// invoice of theirs is charged by itself again until it is turned on, and
+// those issued already wait to be paid. The method stays saved, and the
+// agreement is ended. Autopay off already is nothing more to do. Nobody is
+// emailed: the customer turned it off, or staff did with them.
+func (s *Service) TurnOffAutopay(ctx context.Context, by audit.Actor, c models.Customer) (*Autopay, error) {
+	now := s.now()
+	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
+		var locked models.Customer
+		if err := db.LockForUpdate(tx.WithContext(ctx)).Take(&locked, c.ID).Error; err != nil {
+			return fmt.Errorf("lock customer %d: %w", c.ID, err)
+		}
+		if locked.Autopay != models.AutopayOn && locked.Autopay != models.AutopayPaused {
+			return nil
+		}
+		return s.stopAutopay(ctx, tx, by, locked, models.AutopayOff, ActionAutopayOff, nil, now)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.AutopayOf(ctx, c)
+}
+
+// stopAutopay puts customer c's autopay, locked through tx, in state (off,
+// or paused waiting for another method), as by did, and ends the agreement in
+// force, logged as action with details beside the method it charged.
+func (s *Service) stopAutopay(ctx context.Context, tx *gorm.DB, by audit.Actor, c models.Customer, state,
+	action string, details map[string]any, now time.Time,
+) error {
+	if err := tx.WithContext(ctx).Model(&models.Customer{}).Where("id = ?", c.ID).
+		Updates(map[string]any{"autopay": state, "autopay_method_id": nil}).Error; err != nil {
+		return fmt.Errorf("stop autopay for customer %d: %w", c.ID, err)
+	}
+	var open []models.AutopayAgreement
+	if err := tx.WithContext(ctx).Where("customer_id = ? AND ended_at IS NULL", c.ID).Find(&open).Error; err != nil {
+		return fmt.Errorf("read customer %d's autopay agreement: %w", c.ID, err)
+	}
+	if details == nil {
+		details = map[string]any{}
+	}
+	for _, a := range open {
+		if err := s.endAgreement(ctx, tx, a.ID, by.Name, now); err != nil {
+			return err
+		}
+		details["method_name"], details["agreement"] = a.Method, a.ID
+	}
+	return audit.Record(ctx, tx, now, audit.Event{
+		Actor: by, Action: action, About: audit.Customer(c.ID), Details: details,
+	})
+}
+
+// autopayLosesMethod pauses, through tx, the autopay of m's customer that
+// charges m, which is going: removed at the payment provider, or replaced by
+// a method the customer did not choose for autopay. It waits for them to
+// choose another, as by, who took m away, left it. Autopay that charges
+// another method, or none, is left as it is.
+func (s *Service) autopayLosesMethod(ctx context.Context, tx *gorm.DB, by audit.Actor, m models.PaymentMethod,
+	now time.Time,
+) error {
+	var c models.Customer
+	if err := db.LockForUpdate(tx.WithContext(ctx)).Take(&c, m.CustomerID).Error; err != nil {
+		return fmt.Errorf("lock customer %d: %w", m.CustomerID, err)
+	}
+	if c.Autopay != models.AutopayOn || c.AutopayMethodID == nil || *c.AutopayMethodID != m.ID {
+		return nil
+	}
+	return s.stopAutopay(ctx, tx, by, c, models.AutopayPaused, ActionAutopayPaused, methodDetails(m), now)
+}
+
+// chargedByAutopay refuses the removal of customer c's saved method m while
+// autopay charges it: the customer moves autopay first, or turns it off.
+func (s *Service) chargedByAutopay(ctx context.Context, c models.Customer, m models.PaymentMethod) error {
+	var now models.Customer
+	if err := s.db.WithContext(ctx).Take(&now, c.ID).Error; err != nil {
+		return fmt.Errorf("read customer %d: %w", c.ID, err)
+	}
+	if now.Autopay != models.AutopayOn || now.AutopayMethodID == nil || *now.AutopayMethodID != m.ID {
+		return nil
+	}
+	what := "card"
+	if m.Kind == models.MethodBankAccount {
+		what = "bank account"
+	}
+	return apierr.InUse("Autopay charges this %s. Move autopay to another, or turn it off, first.", what)
+}
+
+// canAgree refuses, before a method of kind is saved for customer c with
+// autopay to charge it (in; nil is no autopay, which needs nothing), what
+// agree would refuse once it is saved: a kind autopay may not charge, a day
+// not offered, or words that are no longer the business's. The card is then
+// never saved at the provider for an agreement that cannot be kept.
+func (s *Service) canAgree(ctx context.Context, c models.Customer, kind string, in *AutopayChoice) error {
+	if in == nil {
+		return nil
+	}
+	if err := s.db.WithContext(ctx).Take(&c, c.ID).Error; err != nil {
+		return fmt.Errorf("read customer %d: %w", c.ID, err)
+	}
+	if !s.autopayCharges(c, kind) {
+		return invalid("method", "Autopay charges only a card.")
+	}
+	day, fixed := s.chargeDay(c)
+	if !fixed {
+		day = strings.TrimSpace(in.ChargeOn)
+		if day != models.ChargeOnIssued && day != models.ChargeOnDue {
+			return invalid("charge_on", "Choose when autopay charges.")
+		}
+	}
+	shown := tidyWords(in.Words)
+	if want := s.agreementWords(c, nil, kind, day); shown != want &&
+		shown != s.agreementWords(c, nil, methodEither, day) {
+		return apierr.WordsChanged("What you agree to has changed. Read it again before you turn autopay on.").
+			WithDetails(map[string]any{"words": want})
+	}
+	return nil
+}

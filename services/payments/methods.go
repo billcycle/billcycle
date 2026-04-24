@@ -56,6 +56,11 @@ type MethodChoice struct {
 	// to save counts against, as one declined when paying does
 	// (tooManyDeclined).
 	From string
+	// Autopay is what the customer agreed to for autopay to charge it, once
+	// saved, in the place of what it charged before; nil leaves autopay as
+	// it is, but for one that charged the method this one replaces, which
+	// waits for another (autopayLosesMethod).
+	Autopay *AutopayChoice
 }
 
 // Methods are the cards and bank accounts customer customerID saved, kept by
@@ -159,6 +164,9 @@ func (s *Service) SaveMethod(ctx context.Context, by audit.Actor, c models.Custo
 	if err := s.tooManyDeclined(in.From, c); err != nil {
 		return nil, err
 	}
+	if err := s.canAgree(ctx, c, method, in.Autopay); err != nil {
+		return nil, err
+	}
 	replaced, err := s.replaced(ctx, c, in.Replaces)
 	if err != nil {
 		return nil, err
@@ -177,7 +185,7 @@ func (s *Service) SaveMethod(ctx context.Context, by audit.Actor, c models.Custo
 		}
 		return nil, fromSaving(err)
 	}
-	return s.methodSaved(ctx, by, c, setup, replaced, in.From)
+	return s.methodSaved(ctx, by, c, setup, replaced, in.From, in.Autopay)
 }
 
 // SetupReturned saves the card customer c's bank was asked to approve, once
@@ -186,8 +194,10 @@ func (s *Service) SaveMethod(ctx context.Context, by audit.Actor, c models.Custo
 // is done. A setup's ID is no proof of whose it is, but the customer it was
 // saved to is: anybody else's answers as one that does not exist. One saved
 // already, the browser coming back twice, answers what it was saved as.
+// What the customer agreed to for autopay before the bank's window opened,
+// when they did, is agreed once it is saved, as SaveMethod agrees it.
 func (s *Service) SetupReturned(ctx context.Context, by audit.Actor, c models.Customer, setupID string,
-	replaces uint64,
+	replaces uint64, autopay *AutopayChoice,
 ) (*models.PaymentMethod, error) {
 	setupID = strings.TrimSpace(setupID)
 	notFound := apierr.NotFound("There is no such card being saved.")
@@ -212,7 +222,7 @@ func (s *Service) SetupReturned(ctx context.Context, by audit.Actor, c models.Cu
 	if err != nil {
 		return nil, err
 	}
-	return s.methodSaved(ctx, by, c, setup, replaced, "")
+	return s.methodSaved(ctx, by, c, setup, replaced, "", autopay)
 }
 
 // replaced is customer c's saved method with id, which one being saved takes
@@ -292,7 +302,7 @@ func (s *Service) providerCustomer(ctx context.Context, c *models.Customer) (str
 // there that BillCycle no longer lists or charges, so it is logged and no
 // more.
 func (s *Service) methodSaved(ctx context.Context, by audit.Actor, c models.Customer, setup provider.Setup,
-	replaced *models.PaymentMethod, from string,
+	replaced *models.PaymentMethod, from string, autopay *AutopayChoice,
 ) (*models.PaymentMethod, error) {
 	switch setup.Status {
 	case provider.Succeeded:
@@ -322,7 +332,7 @@ func (s *Service) methodSaved(ctx context.Context, by audit.Actor, c models.Cust
 		m.ExpMonth, m.ExpYear = setup.Card.ExpMonth, setup.Card.ExpYear
 	}
 	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
-		return s.listMethod(ctx, tx, by, &m, replaced)
+		return s.listMethod(ctx, tx, by, &m, replaced, autopay)
 	})
 	listed := db.IsDuplicateKey(err)
 	if listed {
@@ -340,11 +350,12 @@ func (s *Service) methodSaved(ctx context.Context, by audit.Actor, c models.Cust
 	return &m, nil
 }
 
-// listMethod lists m through tx, with its trail, and takes replaced off the
-// list. One listed already is refused by the unique index on the provider's
-// ID for it, with nothing written (db.IsDuplicateKey).
+// listMethod lists m through tx, with its trail, puts autopay on it when the
+// customer agreed to that, and takes replaced off the list. One listed
+// already is refused by the unique index on the provider's ID for it, with
+// nothing written (db.IsDuplicateKey).
 func (s *Service) listMethod(ctx context.Context, tx *gorm.DB, by audit.Actor, m *models.PaymentMethod,
-	replaced *models.PaymentMethod,
+	replaced *models.PaymentMethod, autopay *AutopayChoice,
 ) error {
 	if err := tx.WithContext(ctx).Create(m).Error; err != nil {
 		return err
@@ -357,6 +368,11 @@ func (s *Service) listMethod(ctx context.Context, tx *gorm.DB, by audit.Actor, m
 		Actor: by, Action: ActionMethodSaved, About: audit.Customer(m.CustomerID), Details: details,
 	}); err != nil {
 		return err
+	}
+	if autopay != nil {
+		if err := s.agree(ctx, tx, by, m.CustomerID, *m, m.Kind, *autopay, m.CreatedAt); err != nil {
+			return err
+		}
 	}
 	if replaced == nil {
 		return nil
@@ -374,6 +390,9 @@ func (s *Service) listMethod(ctx context.Context, tx *gorm.DB, by audit.Actor, m
 func (s *Service) RemoveMethod(ctx context.Context, by audit.Actor, c models.Customer, id uint64) error {
 	m, err := s.Method(ctx, c.ID, id)
 	if err != nil {
+		return err
+	}
+	if err := s.chargedByAutopay(ctx, c, m); err != nil {
 		return err
 	}
 	if err := s.online.RemoveMethod(ctx, m.ProviderMethod); err != nil && !errors.Is(err, provider.ErrNotFound) {
@@ -402,9 +421,12 @@ func (s *Service) unlist(ctx context.Context, tx *gorm.DB, by audit.Actor, m mod
 	if replacedBy != nil {
 		details["replaced_by"] = methodDetails(*replacedBy)
 	}
-	return audit.Record(ctx, tx, now, audit.Event{
+	if err := audit.Record(ctx, tx, now, audit.Event{
 		Actor: by, Action: ActionMethodRemoved, About: audit.Customer(m.CustomerID), Details: details,
-	})
+	}); err != nil {
+		return err
+	}
+	return s.autopayLosesMethod(ctx, tx, by, m, now)
 }
 
 // detach takes m, replaced by another, off its customer at the provider, once

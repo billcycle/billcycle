@@ -86,6 +86,11 @@ const TONES: Record<string, string> = {
   "payments.disputed": "danger",
   "payments.method_saved": "ok",
   "payments.method_removed": "warn",
+  "payments.autopay_on": "ok",
+  "payments.autopay_moved": "accent",
+  "payments.autopay_day": "accent",
+  "payments.autopay_off": "warn",
+  "payments.autopay_paused": "warn",
   "payments.credit_applied": "ok",
   "payments.kept_as_credit": "ok",
   "portal.invited": "accent",
@@ -478,9 +483,14 @@ export function useEntryWords() {
         }
         break;
       }
-      // A saved card or bank account, and the one it took the place of, or that took its place.
+      // A saved card or bank account, and the one it took the place of, or that took its place; and the one autopay
+      // charges, or charged until it went.
       case "payments.method_saved":
-      case "payments.method_removed": {
+      case "payments.method_removed":
+      case "payments.autopay_on":
+      case "payments.autopay_moved":
+      case "payments.autopay_day":
+      case "payments.autopay_paused": {
         const way = (w: Record<string, unknown>): string =>
           payment.how({
             method: text(w.method),
@@ -499,6 +509,12 @@ export function useEntryWords() {
         }
         break;
       }
+      // Autopay turned off: the method it charged until then, as the agreement named it.
+      case "payments.autopay_off":
+        if (text(d.method_name)) {
+          parts.push(text(d.method_name));
+        }
+        break;
       // Money marked to give back kept as account credit after all: how much.
       case "payments.kept_as_credit":
         if (whole(d.amount) && /^[A-Z]{3}$/.test(text(d.currency))) {

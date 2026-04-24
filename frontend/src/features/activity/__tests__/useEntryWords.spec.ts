@@ -1052,6 +1052,54 @@ describe("an entry in words", () => {
       "TEST BANK ••6789",
     ],
     [
+      "autopay turned on, by the method it charges",
+      entry(1, "payments.autopay_on", {
+        customer: harbor,
+        details: { method: "card", card: "visa", bank: "", last4: "4242", charge_on: "issued", agreement: 3 },
+      }),
+      "turned on autopay for Harbor & Pine Dental",
+      "Visa ••4242",
+    ],
+    [
+      "autopay moved, by the method it charges now",
+      entry(1, "payments.autopay_moved", {
+        customer: harbor,
+        details: { method: "bank_account", card: "", bank: "TEST BANK", last4: "6789" },
+      }),
+      "moved autopay to another method for Harbor & Pine Dental",
+      "TEST BANK ••6789",
+    ],
+    [
+      "autopay's day changed",
+      entry(1, "payments.autopay_day", {
+        customer: harbor,
+        details: { method: "card", card: "visa", bank: "", last4: "4242", charge_on: "due" },
+      }),
+      "changed the day autopay charges Harbor & Pine Dental",
+      "Visa ••4242",
+    ],
+    [
+      "autopay turned off, by the method it charged",
+      entry(1, "payments.autopay_off", { customer: harbor, details: { method_name: "Visa ••4242", agreement: 3 } }),
+      "turned off autopay for Harbor & Pine Dental",
+      "Visa ••4242",
+    ],
+    [
+      "autopay turned off, with no method said",
+      entry(1, "payments.autopay_off", { customer: harbor, details: {} }),
+      "turned off autopay for Harbor & Pine Dental",
+      "",
+    ],
+    [
+      "autopay paused, by the method that went",
+      entry(1, "payments.autopay_paused", {
+        customer: harbor,
+        details: { method: "card", card: "mastercard", bank: "", last4: "4444", method_name: "Mastercard ••4444" },
+      }),
+      "paused autopay for Harbor & Pine Dental, its method gone",
+      "Mastercard ••4444",
+    ],
+    [
       "a subscription made, by what it bills and how often",
       entry(1, "subscriptions.made", {
         customer: harbor,
@@ -1515,6 +1563,11 @@ describe("the colour of an entry's dot", () => {
     expect(entryTone(entry(1, "payments.disputed"))).toBe("danger");
     expect(entryTone(entry(1, "payments.method_saved"))).toBe("ok");
     expect(entryTone(entry(1, "payments.method_removed"))).toBe("warn");
+    expect(entryTone(entry(1, "payments.autopay_on"))).toBe("ok");
+    expect(entryTone(entry(1, "payments.autopay_moved"))).toBe("accent");
+    expect(entryTone(entry(1, "payments.autopay_day"))).toBe("accent");
+    expect(entryTone(entry(1, "payments.autopay_off"))).toBe("warn");
+    expect(entryTone(entry(1, "payments.autopay_paused"))).toBe("warn");
     expect(entryTone(entry(1, "payments.credit_applied"))).toBe("ok");
     expect(entryTone(entry(1, "payments.kept_as_credit"))).toBe("ok");
     expect(entryTone(entry(1, "payments.recorded", { details: { amount: 0, invoices: [] } }))).toBe("ok");

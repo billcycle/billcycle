@@ -29,7 +29,8 @@ func (h *Handler) postPaymentMethodSetup(c *gin.Context) {
 		return
 	}
 	p, _ := middlewares.Customer(c)
-	m, err := h.payments.SetupReturned(c.Request.Context(), p.Actor(), p.Customer, c.Param("setup"), req.Replaces)
+	m, err := h.payments.SetupReturned(c.Request.Context(), p.Actor(), p.Customer, c.Param("setup"), req.Replaces,
+		req.Autopay.choice(c.ClientIP()))
 	if err != nil {
 		response.Fail(c, err)
 		return

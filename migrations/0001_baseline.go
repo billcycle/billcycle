@@ -100,6 +100,9 @@ func baselineTables() []any {
 		// (services/subscriptions).
 		&models.Subscription{},
 		&models.SubscriptionLine{},
+		// What each customer agreed to when they turned autopay on
+		// (services/payments).
+		&models.AutopayAgreement{},
 	}
 }
 

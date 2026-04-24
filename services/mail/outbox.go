@@ -125,13 +125,19 @@ const (
 	// or ends after its last run, staff having ended it and asked for them to
 	// be told.
 	TemplateSubscriptionEnded = "subscription_ended"
+	// TemplateAutopayOn tells a customer's contact autopay is on, or now
+	// charges another method or on another day, with the words they agreed
+	// to: their copy of the agreement. Params customer, first, method (as
+	// shown, "Visa ••4242"), when (issued or due), change (on, moved or
+	// day) and words (the agreement's paragraphs).
+	TemplateAutopayOn = "autopay_on"
 )
 
 // templates are every template, for the renderer to parse at startup.
 var templates = []string{
 	TemplateTest, TemplatePasswordReset, TemplateInvoice, TemplateReminder, TemplateOverdue, TemplateSignInLink,
 	TemplatePortalInvite, TemplateReceipt, TemplateBankStarted, TemplateBankReturned, TemplateSubscriptionSkipped,
-	TemplateSubscriptionEnded,
+	TemplateSubscriptionEnded, TemplateAutopayOn,
 }
 
 // secretParams are each template's params that open something, which are

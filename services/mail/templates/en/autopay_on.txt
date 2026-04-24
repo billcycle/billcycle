@@ -1,0 +1,19 @@
+{{define "subject"}}{{if eq .Params.change "moved"}}Autopay now charges {{.Params.method}}{{else if eq .Params.change "day"}}Autopay now charges {{if eq .Params.when "due"}}on each invoice's due date{{else}}on the day each invoice is issued{{end}}{{else}}Autopay is on{{end}}{{end}}
+{{define "content"}}{{if eq .Params.change "moved"}}Autopay now charges {{.Params.method}}.{{else if eq .Params.change "day"}}Autopay's charge day has changed.{{else}}Autopay is on.{{end}}
+
+{{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}
+
+{{.Params.method}} now pays each of your subscription invoices by itself, {{if eq .Params.when "due"}}on its due date{{else}}on the day it is issued{{end}}. Nothing was charged when you {{if eq .Params.change "moved"}}moved it{{else if eq .Params.change "day"}}changed it{{else}}turned it on{{end}}.
+
+Charges: {{.Params.method}}
+When: {{if eq .Params.when "due"}}Each invoice's due date{{else}}The day each invoice is issued{{end}}
+
+What you agreed to
+{{range .Params.words}}
+{{.}}
+{{end}}
+Turn autopay off at any time in the portal, and each invoice then waits for you to pay it. If you did not do this, reply to this email.
+
+Thank you,
+{{or .Business.Name "BillCycle"}}{{end}}
+{{define "why"}}You get this because you are the account owner for {{.Params.customer}} with {{or .Business.Name "BillCycle"}}, at {{.Host}}, and autopay was changed in the portal.{{end}}

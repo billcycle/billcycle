@@ -1571,6 +1571,13 @@ export const en = {
         // A card or a bank account saved to pay with, and one taken off: "Maya Brooks saved Visa ••4242 to pay with".
         method_saved: "{who} saved {how} to pay with",
         method_removed: "{who} removed the saved {how}",
+        // Autopay turned on with a saved method, moved to another, its charge day changed, turned off, and paused
+        // when the method it charged went: "Dana Whitlock turned on autopay with Visa ••4242".
+        autopay_on: "{who} turned on autopay with {how}",
+        autopay_moved: "{who} moved autopay to {how}",
+        autopay_day: "{who} changed the day autopay charges {how}",
+        autopay_off: "{who} turned off autopay",
+        autopay_paused: "{who} took away {how}, so autopay waits for another method",
         // Account credit applied to an invoice, by staff or as it was sent: "Sam Ortiz applied $120.00 of account
         // credit to invoice INV-2026-0432".
         credit_applied: "{who} applied {amount} of account credit to invoice {number}",
@@ -3692,16 +3699,19 @@ export const en = {
     agreementHelp: "Shown when they turn autopay on, and kept with the date, the method and who agreed.",
     agreementLabel: "Autopay agreement",
     ownAgreement: "BillCycle's wording",
-    // BillCycle's own words for the agreement, which follow the business's name, what autopay charges, when, and the
-    // card fee: "I authorize Fjord Works LLC to charge my saved card or bank account for each of my subscription
-    // invoices on the day it is issued, until I turn autopay off. A 3% processing fee is added to card payments."
+    // BillCycle's own words for the agreement, as the portal shows them to a customer turning autopay on, which
+    // follow the business's name, what autopay charges, when, and the card fee: "You let Fjord Works charge this card
+    // or bank account for each of your subscription invoices on the day it is issued. You can turn this off at any
+    // time in the portal." and, a paragraph of its own, "A 3% card fee is added to each card payment. A bank account
+    // has none."
     agreementWords:
-      "I authorize {business} to charge my saved {methods} for each of my subscription invoices {when}, until I turn autopay off.",
+      "You let {business} charge this {methods} for each of your subscription invoices {when}. You can turn this off at any time in the portal.",
     agreementCard: "card",
     agreementCardOrBank: "card or bank account",
     agreementIssued: "on the day it is issued",
     agreementDue: "on its due date",
-    agreementFee: "A {fee} processing fee is added to card payments.",
+    agreementFee: "A {fee} card fee is added to each card payment.",
+    agreementFeeBank: "A {fee} card fee is added to each card payment. A bank account has none.",
     banks: "Bank accounts",
     banksHelp:
       "A bank charge takes about four business days to clear, and the invoice shows it as clearing until then.",
@@ -4292,6 +4302,13 @@ export const en = {
         // provider for one removed in its own dashboard. The quiet line says which it is.
         method_saved: "saved a payment method for {customer}",
         method_removed: "removed a payment method {customer} had saved",
+        // A customer's autopay: turned on, moved to another method, its charge day changed, turned off, and paused
+        // when the method it charged went. The quiet line names the method.
+        autopay_on: "turned on autopay for {customer}",
+        autopay_moved: "moved autopay to another method for {customer}",
+        autopay_day: "changed the day autopay charges {customer}",
+        autopay_off: "turned off autopay for {customer}",
+        autopay_paused: "paused autopay for {customer}, its method gone",
         // A customer's account credit applied to an invoice of theirs, by its number.
         credit_applied: "applied account credit to invoice {number} for {customer}",
         // Money marked to give back kept as the customer's account credit after all.

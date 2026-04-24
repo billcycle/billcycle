@@ -106,11 +106,10 @@ const known = (key: string, v: Value | null | undefined): string => {
   return te(k) ? t(k) : String(v ?? "");
 };
 
-// BillCycle's own words for the agreement, as the settings and the card fee stand.
-const business = computed(() => {
-  const legal = String(form.other("general", "legal_name")?.value ?? "");
-  return legal || String(form.other("general", "business_name")?.value ?? "");
-});
+// BillCycle's own words for the agreement, as the settings and the card fee stand: what the portal shows a customer
+// turning autopay on before they choose a card or a bank account, which the server writes in the same words
+// (documents.Agreement), the card fee a paragraph of its own.
+const business = computed(() => String(form.other("general", "business_name")?.value ?? ""));
 const fee = computed(() => {
   if (form.other("payments", "card_fee")?.value !== true) {
     return "";
@@ -118,7 +117,8 @@ const fee = computed(() => {
   const currency = String(form.other("general", "currency")?.value ?? "USD");
   const percent = Number(form.other("payments", "card_fee_percent")?.value ?? 0);
   const fixed = Number(form.other("payments", "card_fee_fixed")?.value ?? 0);
-  return t("autopaySettings.agreementFee", { fee: feeTerms(percent, fixed, currency, locale.value) });
+  const key = banks.value ? "autopaySettings.agreementFeeBank" : "autopaySettings.agreementFee";
+  return t(key, { fee: feeTerms(percent, fixed, currency, locale.value) });
 });
 const ownAgreement = computed(() => {
   const said = t("autopaySettings.agreementWords", {
@@ -126,7 +126,7 @@ const ownAgreement = computed(() => {
     methods: banks.value ? t("autopaySettings.agreementCardOrBank") : t("autopaySettings.agreementCard"),
     when: chargeOn.value === "due" ? t("autopaySettings.agreementDue") : t("autopaySettings.agreementIssued"),
   });
-  return fee.value ? `${said} ${fee.value}` : said;
+  return fee.value ? `${said}\n\n${fee.value}` : said;
 });
 const agreement = computed({
   get: () => String(values.agreement ?? "") || ownAgreement.value,

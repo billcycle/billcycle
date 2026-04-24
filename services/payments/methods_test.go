@@ -386,7 +386,7 @@ func TestApprovingACardBeingSaved(t *testing.T) {
 		return secret, setup
 	}
 	back := func(setup string) (*models.PaymentMethod, error) {
-		return svc.SetupReturned(t.Context(), by, w.customerNow(t, harbor), setup, 0)
+		return svc.SetupReturned(t.Context(), by, w.customerNow(t, harbor), setup, 0, nil)
 	}
 
 	secret, setup := start(cardApproves)
@@ -469,7 +469,7 @@ func TestASetupComesBackOnlyToItsCustomer(t *testing.T) {
 				tt.change(&p)
 			}
 			c := w.customerNow(t, tt.c)
-			_, err := paying(t, w, p).SetupReturned(t.Context(), audit.Contact(c), c, tt.setup, 0)
+			_, err := paying(t, w, p).SetupReturned(t.Context(), audit.Contact(c), c, tt.setup, 0, nil)
 			refusedAs(t, err, tt.status, tt.code, tt.says)
 		})
 	}
@@ -667,7 +667,7 @@ func TestMethodsKeptElsewhere(t *testing.T) {
 	refusedAs(t, err, http.StatusNotFound, apierr.CodeNotFound, noSuch)
 	_, err = w.svc.SaveMethod(t.Context(), by, harbor, payments.MethodChoice{Method: models.MethodCard, Token: card(cardPays)})
 	refusedAs(t, err, http.StatusServiceUnavailable, apierr.CodeUnavailable, cannot)
-	_, err = w.svc.SetupReturned(t.Context(), by, harbor, "seti_dev_any", 0)
+	_, err = w.svc.SetupReturned(t.Context(), by, harbor, "seti_dev_any", 0, nil)
 	refusedAs(t, err, http.StatusServiceUnavailable, apierr.CodeUnavailable, cannot)
 }
 
@@ -1079,7 +1079,7 @@ func TestEverySavedMethodStatementThatFails(t *testing.T) {
 			return err
 		},
 		"come back": func(a a) error {
-			_, err := a.svc.SetupReturned(t.Context(), audit.Contact(a.harbor), a.harbor, a.approved, a.visa.ID)
+			_, err := a.svc.SetupReturned(t.Context(), audit.Contact(a.harbor), a.harbor, a.approved, a.visa.ID, nil)
 			return err
 		},
 		"remove": func(a a) error {

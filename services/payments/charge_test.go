@@ -320,7 +320,7 @@ func TestChargesTheBankDeclines(t *testing.T) {
 	if err := prov.Authenticate(t.Context(), e.Details["client_secret"].(string), true); err != nil {
 		t.Fatal(err)
 	}
-	asks, err := svc.SetupReturned(t.Context(), audit.Contact(c), w.customerNow(t, harbor), e.Details["setup"].(string), 0)
+	asks, err := svc.SetupReturned(t.Context(), audit.Contact(c), w.customerNow(t, harbor), e.Details["setup"].(string), 0, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
