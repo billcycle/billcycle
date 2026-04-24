@@ -106,6 +106,7 @@ export function settings(change: Record<string, Partial<Setting>> = {}): Setting
     in_use: { currencies: {}, languages: {}, terms: {} },
     stripe: { webhook_url: "", events: [], last_event_at: null },
     online: false,
+    expiring: [],
   };
 }
 

@@ -76,6 +76,7 @@ function settings(state: "none" | "connected" | "unsigned"): Settings {
       last_event_at: state === "connected" ? new Date(2026, 11, 10, 11, 40).toISOString() : null,
     },
     online: state === "connected",
+    expiring: [],
   };
 }
 const answered = (problems: string[] = []): StripeCheck => ({

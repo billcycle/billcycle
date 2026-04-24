@@ -18,9 +18,25 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/payments/devpay"
 )
+
+// expiringBody is a saved card that expires soon, as the settings list it.
+type expiringBody struct {
+	ID       uint64 `json:"id"`
+	Customer struct {
+		Slug string `json:"slug"`
+		Name string `json:"name"`
+	} `json:"customer"`
+	Brand    string `json:"brand"`
+	Last4    string `json:"last4"`
+	ExpMonth int    `json:"exp_month"`
+	ExpYear  int    `json:"exp_year"`
+	EndsOn   string `json:"ends_on"`
+}
 
 // Billing changes how autopay charges, which the server goes by at once.
 // What cannot be saved is refused, naming the setting and saying why; a
@@ -107,5 +123,44 @@ func TestChangingAutopay(t *testing.T) {
 	expect(t, rec, http.StatusOK, "")
 	if !decode[settingsBody](t, rec).Online {
 		t.Fatal("payments are not taken online through the stand-in")
+	}
+}
+
+// The settings list the saved cards that stop working in the next two
+// months, and whose each is, for Autopay & retries to show: a card that
+// lasts longer is not among them, and with none to end the list is empty.
+func TestTheCardsThatExpire(t *testing.T) {
+	a := standIn(t)
+	sam := billing(t, a)
+	read := func() []expiringBody {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/settings", cookie: sam})
+		expect(t, rec, http.StatusOK, "")
+		return decode[settingsBody](t, rec).Expiring
+	}
+	if got := read(); got == nil || len(got) != 0 {
+		t.Fatalf("listed %+v before any card was saved, want an empty list", got)
+	}
+
+	a.kestrelSaves(t, cardPays)
+	// Next month's card ends within two months whatever the day, where the
+	// business is or here: from the first of a month to the end of the next
+	// is 61 days at most, and 62 from the day before.
+	at := time.Now().UTC()
+	month, year := at.Month()+1, at.Year()
+	if month > time.December {
+		month, year = time.January, year+1
+	}
+	rec := a.do(request{method: http.MethodPost, path: methodsPath, cookie: a.kestrelSignedIn(),
+		body: map[string]any{"method": models.MethodCard, "token": devpay.Token("5555555555554444", int(month), year)}})
+	expect(t, rec, http.StatusCreated, "")
+	soon := decode[methodBody](t, rec)
+
+	got := read()
+	ends := time.Date(year, month+1, 0, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
+	if len(got) != 1 || got[0].ID != soon.ID || got[0].Customer.Slug != "kestrel-law" ||
+		got[0].Customer.Name != "Kestrel Law" || got[0].Brand != "mastercard" || got[0].Last4 != "4444" ||
+		got[0].ExpMonth != int(month) || got[0].ExpYear != year || got[0].EndsOn != ends {
+		t.Fatalf("listed %+v, want Kestrel Law's Mastercard ending %s", got, ends)
 	}
 }

@@ -3716,6 +3716,10 @@ export const en = {
     remindLabel: "When to remind",
     remindOff: "Off",
     remindDays: "{n} days before",
+    expiring: "Expiring soon",
+    expiringCard: "{card} · expires {date}",
+    noneExpiring: "None in the next two months",
+    expiringSource: "Saved cards that end in the next two months",
     newNumbers: "New card numbers",
     newNumbersHelp:
       "Card networks give Stripe the new number and date of many reissued cards. Autopay uses them as they come.",

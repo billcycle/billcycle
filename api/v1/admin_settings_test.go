@@ -57,6 +57,7 @@ type settingsBody struct {
 	Health      map[string]string `json:"health"`
 	DebugEndsAt *time.Time        `json:"debug_ends_at"`
 	Online      bool              `json:"online"`
+	Expiring    []expiringBody    `json:"expiring"`
 }
 
 // setting is one setting of a view, by whole name.
@@ -496,6 +497,8 @@ func TestSettingsWhenTheDatabaseFails(t *testing.T) {
 			testsupport.Fault{Op: testsupport.Query, Table: "job_runs"}},
 		{"reading when Stripe's last event came", request{method: http.MethodGet, path: "/api/v1/admin/settings"},
 			testsupport.Fault{Op: testsupport.Query, Table: "payment_events", After: 1}},
+		{"reading the saved cards that expire", request{method: http.MethodGet, path: "/api/v1/admin/settings"},
+			testsupport.Fault{Op: testsupport.Query, Table: "payment_methods"}},
 		{"saving General", request{method: http.MethodPatch, path: "/api/v1/admin/settings/general",
 			body: map[string]any{"business_name": "Fjord Works"}}, trail},
 		{"saving Sending mail", request{method: http.MethodPatch, path: "/api/v1/admin/settings/mail",
@@ -563,19 +566,24 @@ func TestASaveThatCannotBeReadBack(t *testing.T) {
 			Sections []json.RawMessage `json:"sections"`
 			Health   map[string]string `json:"health"`
 			InUse    *json.RawMessage  `json:"in_use"`
+			Expiring *json.RawMessage  `json:"expiring"`
 		} `json:"settings"`
 	}
 	tests := []struct {
 		name, business string
 		fault          testsupport.Fault
-		// health and inUse are whether the answer has them.
-		health, inUse bool
+		// health, inUse and expiring are whether the answer has them.
+		health, inUse, expiring bool
 	}{
-		{"the side nav's dots", "Fjord Works", testsupport.Fault{Op: testsupport.Query, Table: "job_runs"}, false, true},
-		{"who each setting reaches", "Fjord Works LLC", testsupport.Fault{Op: testsupport.Row, Table: "customers"}, true, false},
+		{"the side nav's dots", "Fjord Works", testsupport.Fault{Op: testsupport.Query, Table: "job_runs"}, false, true,
+			true},
+		{"who each setting reaches", "Fjord Works LLC", testsupport.Fault{Op: testsupport.Row, Table: "customers"}, true,
+			false, true},
 		// The dots count the payment events waiting for staff first.
 		{"when Stripe's last event came", "Fjord Works Inc", testsupport.Fault{Op: testsupport.Query, Table: "payment_events",
-			After: 1}, true, true},
+			After: 1}, true, true, true},
+		{"the saved cards that expire", "Fjord Works Co", testsupport.Fault{Op: testsupport.Query,
+			Table: "payment_methods"}, true, true, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -588,7 +596,8 @@ func TestASaveThatCannotBeReadBack(t *testing.T) {
 			expect(t, rec, http.StatusOK, "")
 			got := decode[saved](t, rec)
 			if strings.Join(got.Changed, ",") != "business_name" || len(got.Settings.Sections) == 0 ||
-				(got.Settings.Health != nil) != tt.health || (got.Settings.InUse != nil) != tt.inUse {
+				(got.Settings.Health != nil) != tt.health || (got.Settings.InUse != nil) != tt.inUse ||
+				(got.Settings.Expiring != nil) != tt.expiring {
 				t.Fatalf("answered %s", rec.Body)
 			}
 			if now := a.settings.Current().General.BusinessName; now != tt.business {

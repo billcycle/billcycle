@@ -5,7 +5,7 @@ import { createMemoryHistory, createRouter } from "vue-router";
 
 import { answer, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
-import type { Setting, Settings, Value } from "@/features/settings/api";
+import type { ExpiringCard, Setting, Settings, Value } from "@/features/settings/api";
 import AutopayView from "@/features/settings/AutopayView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
@@ -25,7 +25,11 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const billing: Staff = { ...sam, role: "billing", permissions: [...sam.permissions, "settings.payments"] };
+const billing: Staff = {
+  ...sam,
+  role: "billing",
+  permissions: [...sam.permissions, "settings.payments", "customers.read"],
+};
 const viewer: Staff = { ...sam, role: "viewer", permissions: ["settings.read"] };
 const alex = { at: "2026-11-02T14:00:00Z", by: "Alex Rivera" };
 const now = { at: "2026-12-13T17:00:00Z", by: "Sam Ortiz" };
@@ -47,8 +51,13 @@ const setting = (name: string, value: Value, more: Partial<Setting> = {}): Setti
 });
 
 // settings are Settings › Autopay & retries as first start leaves them, beside the business's name, zone and currency
-// and a card fee of 3%, which BillCycle's own agreement names; online is whether payments are taken online.
-function settings(change: Record<string, Partial<Setting>> = {}, online = true): Settings {
+// and a card fee of 3%, which BillCycle's own agreement names; online is whether payments are taken online, and
+// expiring the saved cards that end in the next two months.
+function settings(
+  change: Record<string, Partial<Setting>> = {},
+  online = true,
+  expiring: ExpiringCard[] = [],
+): Settings {
   const autopay = [
     setting("support_code", true),
     setting("agreement", ""),
@@ -89,8 +98,31 @@ function settings(change: Record<string, Partial<Setting>> = {}, online = true):
     in_use: { currencies: {}, languages: {}, terms: {} },
     stripe: { webhook_url: "", events: [], last_event_at: null },
     online,
+    expiring,
   };
 }
+
+// cards are two saved cards that end in the next two months, the soonest first.
+const cards: ExpiringCard[] = [
+  {
+    id: 7,
+    customer: { slug: "atlas-fabrication", name: "Atlas Fabrication" },
+    brand: "mastercard",
+    last4: "4444",
+    exp_month: 12,
+    exp_year: 2026,
+    ends_on: "2026-12-31",
+  },
+  {
+    id: 3,
+    customer: { slug: "harbor-pine-dental", name: "Harbor & Pine Dental" },
+    brand: "visa",
+    last4: "4242",
+    exp_month: 1,
+    exp_year: 2027,
+    ends_on: "2027-01-31",
+  },
+];
 
 const SAVE = "PATCH /admin/settings/autopay";
 const answers = (more: Answers = {}): Answers => ({ "GET /admin/settings": settings(), ...more });
@@ -111,6 +143,7 @@ async function open(more: Answers = {}, me: Staff = billing): Promise<VueWrapper
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
+      { path: "/customers/:slug", name: "admin-customer", component: Blank },
       { path: "/settings/general", name: "admin-settings-general", component: Blank },
       { path: "/settings/invoicing", name: "admin-settings-invoicing", component: Blank },
       { path: "/settings/taxes", name: "admin-settings-taxes", component: Blank },
@@ -192,6 +225,7 @@ describe("Settings › Autopay & retries", () => {
       "After the last try",
       "Tell staff",
       "Remind the customer",
+      "Expiring soon",
       "New card numbers",
     ]);
     // The page is listed in the side nav, after Payments.
@@ -473,6 +507,51 @@ describe("Settings › Autopay & retries", () => {
     answer(fetchMock, answers({ [SAVE]: refusal("paypal", "That is not a setting.") }));
     await save(w);
     expect(w.get(".alert-danger").text()).toBe("That is not a setting.");
+  });
+
+  it("lists the saved cards that end in the next two months, each by its card and its customer", async () => {
+    const w = await open({ "GET /admin/settings": settings({}, true, cards) });
+    const listed = row(w, "Expiring soon")
+      .findAll("li")
+      .map((li) => [
+        li.get(".bc-brand").text(),
+        li.get("a").text(),
+        li.get("a").attributes("href"),
+        li.get(".small").text(),
+      ]);
+    expect(listed).toEqual([
+      ["MC", "Atlas Fabrication", "/customers/atlas-fabrication", "Mastercard ••4444 · expires 12/26"],
+      ["VISA", "Harbor & Pine Dental", "/customers/harbor-pine-dental", "Visa ••4242 · expires 01/27"],
+    ]);
+    expect(source(w, "Expiring soon")).toBe("Saved cards that end in the next two months");
+  });
+
+  it("names a card's customer without a link for a role that may not see customers", async () => {
+    const w = await open({ "GET /admin/settings": settings({}, true, cards) }, viewer);
+    const soon = row(w, "Expiring soon");
+    expect(soon.find("a").exists()).toBe(false);
+    expect(soon.findAll("li .fw-semibold").map((n) => n.text())).toEqual(["Atlas Fabrication", "Harbor & Pine Dental"]);
+  });
+
+  it("says when no saved card ends in the next two months", async () => {
+    const w = await open();
+    const soon = row(w, "Expiring soon");
+    expect(soon.find("li").exists()).toBe(false);
+    expect(soon.get(".text-body-secondary").text()).toBe("None in the next two months");
+  });
+
+  it("keeps the cards it listed when a save cannot read them back", async () => {
+    const w = await open({
+      "GET /admin/settings": settings({}, true, cards),
+      [SAVE]: () => {
+        const answered = settings({ tell_staff: { value: false, changed: now } }, true, cards);
+        return json({ changed: ["tell_staff"], cleared: [], settings: { ...answered, expiring: null } });
+      },
+    });
+    await row(w, "Tell staff").get("input").setValue(false);
+    await save(w);
+    expect(sent(fetchMock, SAVE)).toEqual({ tell_staff: false });
+    expect(row(w, "Expiring soon").findAll("li")).toHaveLength(2);
   });
 
   it("saves nothing when nothing changed", async () => {

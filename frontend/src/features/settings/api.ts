@@ -52,6 +52,20 @@ export interface Settings {
   stripe: StripeInfo;
   // Whether payments are taken online now: without a provider, autopay charges nobody.
   online: boolean;
+  // The saved cards that stop working in the next two months, the soonest first, which Autopay & retries lists.
+  expiring: ExpiringCard[];
+}
+
+// ExpiringCard is a saved card that stops working soon, and whose it is (expiringResponse): its brand in the payment
+// provider's word ("visa"), and ends_on the last day it works, the end of the month printed on it.
+export interface ExpiringCard {
+  id: number;
+  customer: { slug: string; name: string };
+  brand: string;
+  last4: string;
+  exp_month: number;
+  exp_year: number;
+  ends_on: string;
 }
 
 // StripeInfo is what Settings › Payments shows for pasting into Stripe (stripeResponse): where Stripe sends its payment
@@ -80,12 +94,17 @@ export interface InUse {
 }
 
 // Saved is what a save changed, by the settings' own names, the secrets removed because the server they were typed for
-// changed, and every setting as it now stands (savedResponse). How the sections stand and who each setting reaches are
-// null when they could not be read after the save, which stands all the same: the page keeps those it had.
+// changed, and every setting as it now stands (savedResponse). How the sections stand, who each setting reaches and the
+// cards that expire are null when they could not be read after the save, which stands all the same: the page keeps
+// those it had.
 export interface Saved {
   changed: string[];
   cleared: string[];
-  settings: Omit<Settings, "health" | "in_use"> & { health: Settings["health"] | null; in_use: InUse | null };
+  settings: Omit<Settings, "health" | "in_use" | "expiring"> & {
+    health: Settings["health"] | null;
+    in_use: InUse | null;
+    expiring: ExpiringCard[] | null;
+  };
 }
 
 // The sections a page saves, by the names the API gives them.

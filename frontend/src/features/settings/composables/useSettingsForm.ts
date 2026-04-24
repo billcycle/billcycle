@@ -7,6 +7,7 @@ import {
   getSettings,
   saveSection,
   type Changes,
+  type ExpiringCard,
   type Health,
   type InUse,
   type SectionName,
@@ -49,6 +50,9 @@ export interface SettingsForm {
   // online is whether payments are taken online now, as the server last said (Settings › Autopay & retries); false
   // until the settings have been read.
   online: ComputedRef<boolean>;
+  // expiring are the saved cards that stop working in the next two months, as the server last said (Settings ›
+  // Autopay & retries); empty until the settings have been read.
+  expiring: ComputedRef<ExpiringCard[]>;
   // cleared are the secrets the last save removed because the server they were typed for changed.
   cleared: Ref<string[]>;
   busy: Ref<boolean>;
@@ -126,11 +130,12 @@ export function useSettingsForm(section: SectionName): SettingsForm {
     Object.assign(refused, { setting: "", message: "" });
     try {
       const saved = await withRecent(() => saveSection(section, sent));
-      const { health, in_use: inUse, ...rest } = saved.settings;
+      const { health, in_use: inUse, expiring, ...rest } = saved.settings;
       view.value = {
         ...rest,
         health: health ?? view.value?.health ?? {},
         in_use: inUse ?? view.value?.in_use ?? { currencies: {}, languages: {}, terms: {} },
+        expiring: expiring ?? view.value?.expiring ?? [],
       };
       cleared.value = saved.cleared;
       fill();
@@ -163,6 +168,7 @@ export function useSettingsForm(section: SectionName): SettingsForm {
     inUse: computed(() => view.value?.in_use ?? null),
     stripe: computed(() => view.value?.stripe ?? null),
     online: computed(() => view.value?.online ?? false),
+    expiring: computed(() => view.value?.expiring ?? []),
     cleared,
     busy,
     refused,

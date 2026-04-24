@@ -6,7 +6,9 @@ import { RouterLink } from "vue-router";
 
 import BaseChip from "@/components/BaseChip.vue";
 import SettingsSection from "@/components/SettingsSection.vue";
-import type { Setting, Value } from "@/features/settings/api";
+import BrandMark from "@/features/payments/components/BrandMark.vue";
+import { usePaymentWords, type Way } from "@/features/payments/composables/usePaymentWords";
+import type { ExpiringCard, Setting, Value } from "@/features/settings/api";
 import SaveBar from "@/features/settings/components/SaveBar.vue";
 import SettingRow from "@/features/settings/components/SettingRow.vue";
 import SettingsPage from "@/features/settings/components/SettingsPage.vue";
@@ -38,9 +40,12 @@ import { todayIn } from "@/utils/zones";
 // move the others under the cursor; what is read, saved, discarded or reset fills them afresh, in order. As it plays
 // out works the days out from today, where the business is, as the boxes stand.
 //
+// Expiring soon lists the saved cards that stop working in the next two months, the soonest first, each by its card and
+// its customer, who is a link for those who may see customers.
+//
 // The drawing's rows of what is not built yet join with it: who is on autopay now and the days they chose (autopay
-// itself), the last time staff turned it on with a code (the support code), PayPal accounts, and the cards that expire
-// soon. As it plays out takes a charge declined today, where the drawing takes an invoice being tried.
+// itself), the last time staff turned it on with a code (the support code), and PayPal accounts. As it plays out takes
+// a charge declined today, where the drawing takes an invoice being tried.
 const BEFORE = ["email_before", "email_before_days"];
 const LAST = ["after_last", "pause_subscription"];
 const MAX_TRIES_AGAIN = 6;
@@ -246,6 +251,12 @@ const lastRow = computed(() => rowOf(LAST, (v) => lastSaid(v("after_last"), v("p
 const staffRow = computed(() => rowOf(["tell_staff"], (v) => onOff(v("tell_staff"))));
 const remindRow = computed(() => rowOf(["expiry_reminder"], (v) => reminderSaid(v("expiry_reminder"))));
 const resetAll = (names: string[]): void => names.forEach((n) => form.reset(n));
+
+// An expiring card is marked and named as a payment by card is, and its expiry said as the card prints it, "01/27".
+const payWords = usePaymentWords();
+const wayOf = (e: ExpiringCard): Way => ({ method: "card", reference: "", card: e.brand, last4: e.last4 });
+const printed = (e: ExpiringCard): string =>
+  `${String(e.exp_month).padStart(2, "0")}/${String(e.exp_year % 100).padStart(2, "0")}`;
 
 // What the bar counts is rows, as the person changed them: whether and how long before are one change, as are the
 // invoice and the subscription after the last try.
@@ -511,6 +522,29 @@ function discard(): void {
                 <option v-for="d in choicesOf('expiry_reminder')" :key="d" :value="d">{{ reminderSaid(d) }}</option>
               </select>
             </div>
+          </SettingRow>
+          <SettingRow :title="t('autopaySettings.expiring')">
+            <ul v-if="form.expiring.value.length" class="list-unstyled mb-0 d-grid gap-2">
+              <li v-for="e in form.expiring.value" :key="e.id" class="d-flex align-items-center gap-2">
+                <BrandMark :way="wayOf(e)" />
+                <span class="min-w-0">
+                  <RouterLink
+                    v-if="session.can('customers.read')"
+                    :to="{ name: 'admin-customer', params: { slug: e.customer.slug } }"
+                    class="fw-semibold link-body-emphasis"
+                    >{{ e.customer.name }}</RouterLink
+                  >
+                  <span v-else class="fw-semibold">{{ e.customer.name }}</span>
+                  <span class="d-block small text-body-secondary">{{
+                    t("autopaySettings.expiringCard", { card: payWords.card(e.brand, e.last4), date: printed(e) })
+                  }}</span>
+                </span>
+              </li>
+            </ul>
+            <span v-else class="text-body-secondary">{{ t("autopaySettings.noneExpiring") }}</span>
+            <template #source>
+              <span>{{ t("autopaySettings.expiringSource") }}</span>
+            </template>
           </SettingRow>
           <SettingRow :title="t('autopaySettings.newNumbers')" :help="t('autopaySettings.newNumbersHelp')">
             <span class="d-inline-flex align-items-center gap-2">
