@@ -54,6 +54,8 @@ async function open(at: string, me: PortalSession | null = dana): Promise<Router
           { path: "", name: "portal-home", component: Page },
           { path: "invoices", name: "portal-invoices", component: Page },
           { path: "invoices/:number", name: "portal-invoice", component: Page },
+          { path: "subscriptions", name: "portal-subscriptions", component: Page },
+          { path: "subscriptions/:id", name: "portal-subscription", component: Page },
           { path: "payments", name: "portal-payments", component: Page },
           { path: "payment-methods", name: "portal-methods", component: Page },
           { path: "account", name: "portal-account", component: Page },
@@ -105,9 +107,24 @@ describe("the portal's frame", () => {
     expect(invoices!.attributes("aria-current")).toBe("page");
   });
 
-  it("has Payments after Invoices, which marks itself while open", async () => {
+  it("has Subscriptions after Invoices, the place a subscription's page is in", async () => {
     const router = await open("/");
-    const payments = wrapper!.findAll('nav[aria-label="Your account"] a')[2]!;
+    const subscriptions = wrapper!.findAll('nav[aria-label="Your account"] a')[2]!;
+    expect(subscriptions.text()).toBe("Subscriptions");
+    expect(subscriptions.attributes("href")).toBe("/subscriptions");
+    expect(subscriptions.find(".bi-arrow-repeat").exists()).toBe(true);
+    expect(subscriptions.attributes("aria-current")).toBeUndefined();
+    await router.push("/subscriptions");
+    expect(subscriptions.attributes("aria-current")).toBe("page");
+    await router.push("/subscriptions/7");
+    expect(subscriptions.attributes("aria-current")).toBe("page");
+    await router.push("/invoices");
+    expect(subscriptions.attributes("aria-current")).toBeUndefined();
+  });
+
+  it("has Payments after Subscriptions, which marks itself while open", async () => {
+    const router = await open("/");
+    const payments = wrapper!.findAll('nav[aria-label="Your account"] a')[3]!;
     expect(payments.text()).toBe("Payments");
     expect(payments.attributes("href")).toBe("/payments");
     expect(payments.find(".bi-clock-history").exists()).toBe(true);
@@ -122,6 +139,7 @@ describe("the portal's frame", () => {
     expect(nav.findAll("a, hr").map((e) => (e.element.tagName === "HR" ? "—" : e.text()))).toEqual([
       "Overview",
       "Invoices22 to pay",
+      "Subscriptions",
       "Payments",
       "—",
       "Payment methods",
@@ -129,7 +147,7 @@ describe("the portal's frame", () => {
       "Signing in",
       "Emails",
     ]);
-    const [methods, account, security, emails] = nav.findAll("a").slice(3);
+    const [methods, account, security, emails] = nav.findAll("a").slice(4);
     expect(methods!.attributes("href")).toBe("/payment-methods");
     expect(methods!.find(".bi-credit-card").exists()).toBe(true);
     expect(account!.attributes("href")).toBe("/account");

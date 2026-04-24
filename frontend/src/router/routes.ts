@@ -36,6 +36,18 @@ export const routes: RouteRecordRaw[] = [
         meta: { title: "portalPay.title" },
       },
       {
+        path: "subscriptions",
+        name: "portal-subscriptions",
+        component: () => import("@/features/portal-subscriptions/PortalSubscriptionsView.vue"),
+        meta: { title: "portalSubscriptions.title" },
+      },
+      // A subscription's page titles itself with its name, once it has it.
+      {
+        path: "subscriptions/:id",
+        name: "portal-subscription",
+        component: () => import("@/features/portal-subscriptions/PortalSubscriptionView.vue"),
+      },
+      {
         path: "payments",
         name: "portal-payments",
         component: () => import("@/features/portal-payments/PortalPaymentsView.vue"),

@@ -20,8 +20,9 @@ import { leaveFor } from "@/utils/leave";
 // page.
 //
 // The places are those built: Overview, Invoices with how many there are to pay, which is the place an invoice's own
-// page is in, and Payments; then under a rule the account's own, Payment methods, Company details, Signing in and
-// Emails, which the account menu has too, between who is signed in and Sign out, as the drawing's open menu has them.
+// page is in, Subscriptions, which a subscription's own page is in, and Payments; then under a rule the account's own,
+// Payment methods, Company details, Signing in and Emails, which the account menu has too, between who is signed in and
+// Sign out, as the drawing's open menu has them.
 // The foot's Language waits for a second language to choose.
 //
 // Staff viewing the portal as the contact sees it (View as customer, in admin) see the drawing's amber strip over the
@@ -45,6 +46,7 @@ onMounted(() => {
 // How many invoices there are to pay, beside Invoices, while there are any.
 const toPay = computed(() => account.overview?.open.length ?? 0);
 const onInvoices = computed(() => ["portal-invoices", "portal-invoice", "portal-pay"].includes(String(route.name)));
+const onSubscriptions = computed(() => ["portal-subscriptions", "portal-subscription"].includes(String(route.name)));
 
 // Who the bar names: the contact, or their address when the customer names no contact.
 const who = computed(() => session.me?.person.name || session.me?.person.email || "");
@@ -174,6 +176,9 @@ function signOut(): void {
               ><span aria-hidden="true">{{ toPay }}</span
               ><span class="visually-hidden">{{ t("portal.toPay", { n: toPay }) }}</span></span
             >
+          </RouterLink>
+          <RouterLink :to="{ name: 'portal-subscriptions' }" :aria-current="onSubscriptions ? 'page' : undefined">
+            <i class="bi bi-arrow-repeat" aria-hidden="true"></i><span>{{ t("portal.subscriptions") }}</span>
           </RouterLink>
           <RouterLink :to="{ name: 'portal-payments' }">
             <i class="bi bi-clock-history" aria-hidden="true"></i><span>{{ t("portal.payments") }}</span>

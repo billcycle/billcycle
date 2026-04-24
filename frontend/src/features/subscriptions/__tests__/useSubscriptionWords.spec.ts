@@ -89,6 +89,21 @@ describe("a subscription's facts in words", () => {
     ]);
   });
 
+  it("say how often it runs after an amount, as the portal does, in the same way", () => {
+    const w = words();
+    expect(
+      [every(1, "months", 1), every(3, "months", 15), every(2, "years", 31), every(1, "days"), every(2, "weeks")].map(
+        w.everyAfter,
+      ),
+    ).toEqual([
+      "every month, on the 1st",
+      "every quarter, on the 15th",
+      "every 2 years, on the 31st",
+      "every day",
+      "every 2 weeks",
+    ]);
+  });
+
   it("say what an amount is billed for, after it", () => {
     const w = words();
     expect(
