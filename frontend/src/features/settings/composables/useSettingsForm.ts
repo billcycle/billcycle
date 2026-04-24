@@ -46,6 +46,9 @@ export interface SettingsForm {
   // stripe is where Stripe sends its payment events, and which, as the server last said (Settings › Payments); null
   // until the settings have been read.
   stripe: ComputedRef<StripeInfo | null>;
+  // online is whether payments are taken online now, as the server last said (Settings › Autopay & retries); false
+  // until the settings have been read.
+  online: ComputedRef<boolean>;
   // cleared are the secrets the last save removed because the server they were typed for changed.
   cleared: Ref<string[]>;
   busy: Ref<boolean>;
@@ -159,6 +162,7 @@ export function useSettingsForm(section: SectionName): SettingsForm {
     debugEndsAt: computed(() => view.value?.debug_ends_at ?? null),
     inUse: computed(() => view.value?.in_use ?? null),
     stripe: computed(() => view.value?.stripe ?? null),
+    online: computed(() => view.value?.online ?? false),
     cleared,
     busy,
     refused,

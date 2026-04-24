@@ -67,6 +67,11 @@ func (s *Service) WebhookURL() string { return s.publicURL + webhookPath }
 // Events are the payment events Stripe must send there.
 func (s *Service) Events() []string { return stripe.EventTypes() }
 
+// Ready reports whether payments are taken online now: through Stripe with
+// its keys saved, or through the stand-in a development server uses.
+// Without it nothing is charged, autopay's charges among them.
+func (s *Service) Ready() bool { return s.online.Ready() }
+
 // options are keys as the adapter takes them.
 func (s *Service) options(keys settings.Stripe) stripe.Options {
 	o := s.opts.Stripe

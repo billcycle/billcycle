@@ -70,6 +70,7 @@ function settings(change: Record<string, Partial<Setting>> = {}): Settings {
     debug_ends_at: null,
     in_use: { currencies: {}, languages: {}, terms: {} },
     stripe: { webhook_url: "", events: [], last_event_at: null },
+    online: false,
   };
 }
 
@@ -96,6 +97,7 @@ async function open(more: Answers = {}, me: Staff = billing): Promise<VueWrapper
       { path: "/settings/invoicing", name: "admin-settings-invoicing", component: Blank },
       { path: "/settings/taxes", name: "admin-settings-taxes", component: Blank },
       { path: "/settings/payments", name: "admin-settings-payments", component: PaymentsView },
+      { path: "/settings/autopay", name: "admin-settings-autopay", component: Blank },
       { path: "/settings/late-fees", name: "admin-settings-late-fees", component: Blank },
       { path: "/settings/mail", name: "admin-settings-mail", component: Blank },
       { path: "/settings/team", name: "admin-settings-team", component: Blank },
@@ -162,9 +164,14 @@ describe("Settings › Payments", () => {
       "Part payments",
       "Methods",
     ]);
-    // The page is listed in the side nav, between Taxes and Late fees.
+    // The page is listed in the side nav, between Taxes and Autopay & retries.
     const nav = w.findAll(".bc-sidenav a").map((a) => a.text());
-    expect(nav.slice(nav.indexOf("Taxes"), nav.indexOf("Late fees") + 1)).toEqual(["Taxes", "Payments", "Late fees"]);
+    expect(nav.slice(nav.indexOf("Taxes"), nav.indexOf("Late fees") + 1)).toEqual([
+      "Taxes",
+      "Payments",
+      "Autopay & retries",
+      "Late fees",
+    ]);
     expect(w.get(".bc-sidenav a.router-link-active").text()).toBe("Payments");
 
     expect(help(w, "Cards")).toBe(

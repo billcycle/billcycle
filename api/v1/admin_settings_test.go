@@ -56,6 +56,7 @@ type settingsBody struct {
 	} `json:"sections"`
 	Health      map[string]string `json:"health"`
 	DebugEndsAt *time.Time        `json:"debug_ends_at"`
+	Online      bool              `json:"online"`
 }
 
 // setting is one setting of a view, by whole name.
@@ -85,7 +86,7 @@ func TestReadingTheSettings(t *testing.T) {
 	for _, s := range view.Sections {
 		names = append(names, s.Name)
 	}
-	if want := []string{"general", "invoicing", "taxes", "payments", "stripe", "late_fees", "mail", "server"}; !slices.Equal(names, want) {
+	if want := []string{"general", "invoicing", "taxes", "payments", "stripe", "autopay", "late_fees", "mail", "server"}; !slices.Equal(names, want) {
 		t.Fatalf("sections %v, want %v", names, want)
 	}
 	name := view.setting(t, "general", "business_name")

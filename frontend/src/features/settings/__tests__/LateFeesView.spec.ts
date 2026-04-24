@@ -60,6 +60,7 @@ function settings(change: Record<string, Partial<Setting>> = {}): Settings {
     debug_ends_at: null,
     in_use: { currencies: {}, languages: {}, terms: {} },
     stripe: { webhook_url: "", events: [], last_event_at: null },
+    online: false,
   };
 }
 
@@ -86,6 +87,7 @@ async function open(more: Answers = {}, me: Staff = admin): Promise<VueWrapper> 
       { path: "/settings/invoicing", name: "admin-settings-invoicing", component: Blank },
       { path: "/settings/taxes", name: "admin-settings-taxes", component: Blank },
       { path: "/settings/payments", name: "admin-settings-payments", component: Blank },
+      { path: "/settings/autopay", name: "admin-settings-autopay", component: Blank },
       { path: "/settings/late-fees", name: "admin-settings-late-fees", component: LateFeesView },
       { path: "/settings/mail", name: "admin-settings-mail", component: Blank },
       { path: "/settings/team", name: "admin-settings-team", component: Blank },

@@ -379,6 +379,16 @@ export const adminRoutes: RouteRecordRaw[] = [
         },
       },
       {
+        path: "settings/autopay",
+        name: "admin-settings-autopay",
+        component: () => import("@/features/settings/AutopayView.vue"),
+        meta: {
+          title: "settings.autopay",
+          permission: "settings.read",
+          crumbs: [{ title: "settings.title", name: "admin-settings" }],
+        },
+      },
+      {
         path: "settings/late-fees",
         name: "admin-settings-late-fees",
         component: () => import("@/features/settings/LateFeesView.vue"),

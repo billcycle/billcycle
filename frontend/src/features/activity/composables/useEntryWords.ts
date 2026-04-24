@@ -704,11 +704,15 @@ export function useEntryWords() {
       lasting(value, (s) => (s > 86_400 && s % 86_400 === 0 ? t("mail.days", s / 86_400) : t("mail.hours", s / 3600))),
     address: (lines) => lines.split("\n").filter(Boolean).join(", "),
     paper_size: (paper) => known(`invoicing.papers.${paper}`, paper),
+    charge_on: (on) => upperFirst(known(`autopaySettings.chargeOnSaid.${on}`, on)),
+    after_last: (after) => upperFirst(known(`autopaySettings.afterLastSaid.${after}`, after)),
   };
   // A setting whose value is a whole number said in words: digits, and payment terms.
   const saidWhole: Record<string, (n: number) => string> = {
     invoice_digits: (n) => t("invoicing.digits", { n }, n),
     payment_terms: (days) => customer.terms(days),
+    email_before_days: (n) => t("autopaySettings.daysBefore", { n }, n),
+    expiry_reminder: (n) => (n === 0 ? t("autopaySettings.remindOff") : t("autopaySettings.remindDays", { n })),
   };
 
   // settingValue is a setting's value as its settings page says it, and any other as it is.

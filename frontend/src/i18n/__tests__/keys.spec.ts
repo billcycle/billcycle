@@ -200,7 +200,9 @@ describe("the words", () => {
     ...["name", "sku", "kind", "unit", "price", "taxable", "description"].map(
       (field) => `activity.productFields.${field}`,
     ),
-    ...["general", "invoicing", "taxes", "late_fees", "mail", "server", "team"].map((section) => `settings.${section}`),
+    ...["general", "invoicing", "taxes", "autopay", "late_fees", "mail", "server", "team"].map(
+      (section) => `settings.${section}`,
+    ),
     ...["invoice"].map((kind) => `activity.numberKinds.${kind}`),
   ])("%s, which Activity puts together, has words in English", (key) => {
     expect(typeof words(key), key).toBe("string");

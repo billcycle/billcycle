@@ -86,6 +86,10 @@ type settingsResponse struct {
 	InUse *inUseResponse `json:"in_use"`
 	// Stripe is what Settings › Payments shows for pasting into Stripe.
 	Stripe stripeResponse `json:"stripe"`
+	// Online is whether payments are taken online now (connect.Ready):
+	// without a provider, autopay charges nobody, which Settings › Autopay
+	// & retries says above its rules.
+	Online bool `json:"online"`
 }
 
 type stripeResponse struct {
@@ -265,6 +269,7 @@ func (h *Handler) values() settingsResponse {
 	out := settingsResponse{
 		Sections: make([]sectionResponse, 0, len(v.Sections)),
 		Stripe:   stripeResponse{WebhookURL: h.connect.WebhookURL(), Events: h.connect.Events()},
+		Online:   h.connect.Ready(),
 	}
 	if ends, ok := h.settings.DebugEnds(); ok {
 		out.DebugEndsAt = &ends

@@ -50,6 +50,8 @@ export interface Settings {
   debug_ends_at: string | null;
   in_use: InUse;
   stripe: StripeInfo;
+  // Whether payments are taken online now: without a provider, autopay charges nobody.
+  online: boolean;
 }
 
 // StripeInfo is what Settings › Payments shows for pasting into Stripe (stripeResponse): where Stripe sends its payment
@@ -87,7 +89,8 @@ export interface Saved {
 }
 
 // The sections a page saves, by the names the API gives them.
-export type SectionName = "general" | "invoicing" | "taxes" | "payments" | "stripe" | "late_fees" | "mail" | "server";
+export type SectionName =
+  "general" | "invoicing" | "taxes" | "payments" | "stripe" | "autopay" | "late_fees" | "mail" | "server";
 
 // What a page sends of a section: a setting's new value, or, for a secret, null to keep it and "" to remove it.
 export type Changes = Record<string, Value | null>;

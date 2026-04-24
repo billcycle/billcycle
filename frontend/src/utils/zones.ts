@@ -29,6 +29,18 @@ export function otherZones(include: string[] = []): string[] {
   return ["UTC", ...[...rest].filter((z) => !named.has(z)).sort((a, b) => a.localeCompare(b))];
 }
 
+// todayIn is the day it is in a zone at a moment, as the server writes a date alone ("2026-12-13"): the business's
+// today, for a page that works days out from it. A zone the browser does not know is taken for UTC.
+export function todayIn(zone: string, at = new Date()): string {
+  let offset = 0;
+  try {
+    offset = offsetMinutes(zone, at);
+  } catch {
+    // An unknown zone throws; the server checks every zone it keeps, so this is a browser without it.
+  }
+  return new Date(at.getTime() + offset * 60_000).toISOString().slice(0, 10);
+}
+
 // offsetMinutes is how far a zone's clocks are ahead of UTC at a moment, in minutes: -300 for New York in winter, 330
 // for Kolkata. A zone that keeps summer time has two, which is why the moment is asked for.
 export function offsetMinutes(zone: string, at = new Date()): number {

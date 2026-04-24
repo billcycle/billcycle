@@ -56,6 +56,9 @@ const dots = computed(() => (props.health === undefined ? own.value : props.heal
       <RouterLink :to="{ name: 'admin-settings-payments' }">
         <i class="bi bi-credit-card" aria-hidden="true"></i><span>{{ t("settings.payments") }}</span>
       </RouterLink>
+      <RouterLink :to="{ name: 'admin-settings-autopay' }">
+        <i class="bi bi-arrow-repeat" aria-hidden="true"></i><span>{{ t("settings.autopay") }}</span>
+      </RouterLink>
       <RouterLink :to="{ name: 'admin-settings-late-fees' }">
         <i class="bi bi-hourglass-split" aria-hidden="true"></i><span>{{ t("settings.late_fees") }}</span>
       </RouterLink>
