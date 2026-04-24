@@ -78,14 +78,15 @@ type Settings interface {
 // a subscription's lines are checked as an invoice's are, with what they come
 // to before tax; a run makes its invoice, in the run's transaction; the
 // invoices a run made to be sent at once are sent; a subscription's page
-// says how each invoice it issued was paid; and Emails' Coming up says what
-// a run to come will come to, and opens the email it will send.
+// says how each invoice it issued was paid; Emails' Coming up says what a
+// run to come will come to, and opens the email it will send; and the portal
+// shows a customer the invoice their subscription's next run will make.
 type Invoices interface {
 	CheckLines(ctx context.Context, in []invoices.LineInput) (invoices.Checked, error)
 	MakeRun(ctx context.Context, tx *gorm.DB, c models.Customer, run invoices.Run) (*models.Invoice, error)
 	SendDue(ctx context.Context) (int, error)
 	PaidWith(ctx context.Context, ids []uint64) (map[uint64]invoices.PaidBy, error)
-	WorkRun(ctx context.Context, c models.Customer, run invoices.Run) (models.Invoice, error)
+	WorkRun(ctx context.Context, c models.Customer, run invoices.Run) (invoices.RunSheet, error)
 	ComingRun(ctx context.Context, c models.Customer, run invoices.Run, at time.Time) (invoices.ComingEmail, error)
 }
 
