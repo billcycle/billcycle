@@ -640,6 +640,10 @@ test("a customer turns autopay on with a new card, changes its day, moves it to 
   await expect(turning).toBeHidden();
   await expect(toast("Autopay is on. Visa ••4242 pays each invoice of this subscription.")).toBeVisible();
   await expect(autopay).toContainText("Autopay is on");
+  // The account card beside every page says so, with the first charge to come.
+  const account = page.locator(".bc-acard");
+  await expect(account).toContainText("Autopay on · Visa ••4242");
+  await expect(account).toContainText(/Next charge \$[\d.,]+ on /);
   // The words agreed to are kept as they were shown, so a card saved in the window is "this card or bank account" there;
   // the line above them names it.
   await expect(autopay.locator('[data-test="agreed"]')).toContainText(
@@ -688,6 +692,7 @@ test("a customer turns autopay on with a new card, changes its day, moves it to 
   await expect(toast("Autopay is off. Each invoice waits for you to pay it.")).toBeVisible();
   await expect(autopay).toContainText("Autopay is off");
   await expect(page.locator('[data-test="charges"]')).toHaveCount(0);
+  await expect(account).toContainText("Autopay offTurn it on to pay your subscription automatically.");
 
   // The account owner was emailed each change but the last, as it was theirs.
   await expect

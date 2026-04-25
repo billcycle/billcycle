@@ -648,7 +648,8 @@ describe("autopay on payment methods", () => {
       autopay: { charge_on: "issued", words: words("card", "issued") },
     });
     expect(toasts()).toEqual([["success", "Mastercard ••4444 is saved. Autopay charges it from now on."]]);
-    expect(asked(fetchMock)).toEqual([...READ, SAVE, ...READ]);
+    // The account card beside the page reads autopay again, as the page does.
+    expect(asked(fetchMock)).toEqual([...READ, SAVE, AUTOPAY, SUBS, ...READ]);
   });
 
   it("turns autopay on with one saved for it, on the day chosen, for the subscriptions it would pay", async () => {

@@ -422,6 +422,19 @@ export const en = {
     payNow: "Pay now",
     pay: "Pay",
     payColumn: "Pay",
+    // The account card's autopay line: "Autopay on · Visa ••4242", and under it "Next charge $978.50 on Jan 1, 2027,
+    // with the 3% card fee"; "Autopay off", and "Turn it on to pay your subscription automatically.", Turn it on a link;
+    // or while it waits for a method (not drawn), "Autopay paused", and "Choose a card or bank account for it to pay
+    // your subscription again."
+    autopayOn: "Autopay on · {method}",
+    nextCharge: "Next charge {amount} on {day}",
+    nextChargeFee: "Next charge {amount} on {day}, with the {fee} card fee",
+    autopayOff: "Autopay off",
+    turnItOn: "Turn it on",
+    turnOnToPay: "{turnOn} to pay your subscription automatically. | {turnOn} to pay your subscriptions automatically.",
+    autopayPaused: "Autopay paused",
+    chooseOne: "Choose a card or bank account",
+    chooseToPay: "{choose} for it to pay your subscription again. | {choose} for it to pay your subscriptions again.",
   },
   portalHome: {
     title: "Overview",

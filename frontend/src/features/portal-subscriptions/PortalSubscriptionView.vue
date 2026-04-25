@@ -19,6 +19,7 @@ import { useAutopayWords } from "@/features/portal-autopay/composables/useAutopa
 import { getSubscription, type SubscriptionInvoice } from "@/features/portal-subscriptions/api";
 import { usePortalSubscriptionWords } from "@/features/portal-subscriptions/composables/usePortalSubscriptionWords";
 import { useBusinessStore } from "@/stores/business";
+import { usePortalAccountStore } from "@/stores/portalAccount";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { calendarDay, fromToday, longDay, monthAndYear } from "@/utils/dates";
 import { cardFee, feeTerms } from "@/utils/fees";
@@ -77,10 +78,16 @@ const page = useLoad(async () => {
   }
 });
 const sub = computed(() => page.data.value?.one ?? null);
-// autopay is the customer's, as it was read with the page, or as a change to it answered since.
+// autopay is the customer's, as it was read with the page, or as a change to it answered since, which the account card
+// beside the page is told of.
 const changed = ref<Autopay | null>(null);
 const autopay = computed(() => changed.value ?? page.data.value?.autopay ?? null);
 watch(page.data, () => (changed.value = null));
+const account = usePortalAccountStore();
+function change(a: Autopay): void {
+  changed.value = a;
+  void account.loadAutopay();
+}
 
 // charges is what autopay will charge for the next invoice, to which method and when, with the card fee a card adds:
 // "Autopay will charge $978.50 to Visa ••4242 the day it is issued, with the 3% card fee.", or "on Jan 16, its due
@@ -235,7 +242,7 @@ const standing = (inv: SubscriptionInvoice): string =>
             :sub="sub"
             :viewing="viewing"
             :business="business.facts?.name ?? ''"
-            @changed="(a) => (changed = a)"
+            @changed="change"
           />
         </div>
       </div>

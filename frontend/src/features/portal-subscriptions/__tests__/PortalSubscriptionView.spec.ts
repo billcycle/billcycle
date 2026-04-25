@@ -6,6 +6,7 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import { answer, asked, type Answers } from "@/__tests__/answer";
 import { dana } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
+import AutopayCard from "@/features/portal-autopay/components/AutopayCard.vue";
 import { autopayOff, autopayOn } from "@/features/portal-autopay/__tests__/autopay";
 import { care, hosting, old, paid, today } from "@/features/portal-subscriptions/__tests__/subscriptions";
 import type { SubscriptionInvoice, SubscriptionPage } from "@/features/portal-subscriptions/api";
@@ -162,6 +163,15 @@ describe("a subscription in the portal", () => {
     wrapper!.unmount();
     await open({ "GET /portal/subscriptions/7": { ...carePage, status: "ended", next: null } });
     expect(wrapper!.find('[data-test="autopay"]').exists()).toBe(false);
+  });
+
+  it("shows autopay as a change to it answered, and has the account card read it again", async () => {
+    await open({ "GET /portal/subscriptions/7": carePage, "GET /portal/subscriptions": { subscriptions: [], today } });
+    wrapper!.getComponent(AutopayCard).vm.$emit("changed", autopayOn);
+    await flushPromises();
+    expect(wrapper!.get('[data-test="autopay"]').text()).toContain("Autopay is on");
+    expect(wrapper!.find('[data-test="charges"]').exists()).toBe(true);
+    expect(asked(fetchMock).slice(-2)).toEqual(["GET /portal/autopay", "GET /portal/subscriptions"]);
   });
 
   it("opens an invoice from anywhere on its row", async () => {

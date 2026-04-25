@@ -25,6 +25,7 @@ import { NOT_APPROVED } from "@/features/portal-pay/composables/usePayOnline";
 import { wayOf } from "@/features/portal-pay/saved";
 import { getSubscriptions } from "@/features/portal-subscriptions/api";
 import { useBusinessStore } from "@/stores/business";
+import { usePortalAccountStore } from "@/stores/portalAccount";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { useToastsStore } from "@/stores/toasts";
 import { longDay } from "@/utils/dates";
@@ -59,6 +60,7 @@ const router = useRouter();
 const business = useBusinessStore();
 const session = usePortalSessionStore();
 const toasts = useToastsStore();
+const account = usePortalAccountStore();
 const words = usePaymentWords();
 const viewing = computed(() => session.me?.viewing != null);
 const ids = { ways: useId(), autopay: useId(), when: useId() };
@@ -172,6 +174,9 @@ const saving = useSaveMethod(
           ? t("portalMethods.autopayWaits")
           : "";
       toasts.success(then ? `${said} ${then}` : said);
+      if (then) {
+        void account.loadAutopay();
+      }
       await load.load();
     },
     changed: () => load.load(),
