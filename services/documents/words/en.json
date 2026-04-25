@@ -138,6 +138,16 @@
   "paidWith": {
     "last4": "{name} ••{last4}"
   },
+  "agreement": {
+    "words": "You let {business} charge {method} for each of your subscription invoices {when}. You can turn this off at any time in the portal.",
+    "either": "this card or bank account",
+    "card": "this card",
+    "bank_account": "this bank account",
+    "issued": "on the day it is issued",
+    "due": "on its due date",
+    "fee": "A {fee} card fee is added to each card payment.",
+    "feeBank": "A {fee} card fee is added to each card payment. A bank account has none."
+  },
   "cards": {
     "visa": "Visa",
     "mastercard": "Mastercard",

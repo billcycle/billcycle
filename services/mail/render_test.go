@@ -68,6 +68,14 @@ var samples = map[string]map[string]any{
 	TemplateSubscriptionEnded: {
 		"customer": "Harbor & Pine Dental", "first": "Dana", "name": "Managed IT & website care", "last": "Jan 1, 2027",
 	},
+	TemplateAutopayOn: {
+		"customer": "Harbor & Pine Dental", "first": "Dana", "method": "Visa ••4242", "when": "issued", "change": "on",
+		"words": []string{
+			"You let Fjord Works charge Visa ••4242 for each of your subscription invoices on the day it is issued. " +
+				"You can turn this off at any time in the portal.",
+			"A 3% card fee is added to each card payment. A bank account has none.",
+		},
+	},
 }
 
 // receiptSample is a receipt email's parameters: Harbor & Pine's check for
@@ -1136,6 +1144,58 @@ func TestASubscriptionSkippedOrEnded(t *testing.T) {
 			}
 			for _, want := range tt.says {
 				if !strings.Contains(got.Text, want) || !strings.Contains(got.HTML, html.EscapeString(want)) {
+					t.Errorf("it does not say %q:\n%s", want, got.Text)
+				}
+			}
+		})
+	}
+}
+
+// A customer's contact told autopay is on hears what it charges and when,
+// and keeps the words they agreed to; one who moved it or changed its day
+// hears that.
+func TestAutopayIsOn(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	moved := maps.Clone(samples[TemplateAutopayOn])
+	moved["change"], moved["method"] = "moved", "Ledyard Bank ••3307"
+	day := maps.Clone(samples[TemplateAutopayOn])
+	day["change"], day["when"] = "day", "due"
+	issued := maps.Clone(day)
+	issued["when"] = "issued"
+	tests := []struct {
+		name    string
+		params  map[string]any
+		subject string
+		says    []string
+	}{
+		{"turned on", samples[TemplateAutopayOn], "Autopay is on",
+			[]string{"Autopay is on.", "Hi Dana,", "Visa ••4242 now pays each of your subscription invoices by " +
+				"itself, on the day it is issued. Nothing was charged when you turned it on.",
+				"What you agreed to", "You let Fjord Works charge Visa ••4242 for each of your subscription invoices " +
+					"on the day it is issued.", "A 3% card fee is added to each card payment.",
+				"the account owner for Harbor & Pine Dental"}},
+		{"moved", moved, "Autopay now charges Ledyard Bank ••3307",
+			[]string{"Autopay now charges Ledyard Bank ••3307.", "Nothing was charged when you moved it."}},
+		{"to the due date", day, "Autopay now charges on each invoice's due date",
+			[]string{"Autopay's charge day has changed.", "by itself, on its due date.",
+				"Nothing was charged when you changed it.", "Each invoice's due date"}},
+		{"to the issue date", issued, "Autopay now charges on the day each invoice is issued",
+			[]string{"The day each invoice is issued"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := r.Render("en", TemplateAutopayOn, tt.params)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Subject != tt.subject {
+				t.Errorf("subject %q, want %q", got.Subject, tt.subject)
+			}
+			for _, want := range tt.says {
+				// The template's own words are written as they are, and what
+				// it is given escaped, so the HTML may have either.
+				inHTML := strings.Contains(got.HTML, want) || strings.Contains(got.HTML, html.EscapeString(want))
+				if !strings.Contains(got.Text, want) || !inHTML {
 					t.Errorf("it does not say %q:\n%s", want, got.Text)
 				}
 			}

@@ -3,8 +3,9 @@
 import { useI18n } from "vue-i18n";
 
 // Good to know, under the saved methods, as the drawing has it: where card and bank details go, that a method is saved
-// here and paying saves none, that a bank account is checked once and then has no fee (while bank accounts can be
-// saved, bank), and what removing one does. The drawing's notes on autopay and PayPal wait for them.
+// here or when autopay is turned on, and paying saves none, that autopay uses one at a time, that a bank account is
+// checked once and then has no fee (while bank accounts can be saved, bank), and what removing one does. The drawing's
+// note on PayPal waits for it.
 defineProps<{ business: string; bank: boolean }>();
 const { t } = useI18n();
 </script>
@@ -25,6 +26,10 @@ const { t } = useI18n();
         <li class="d-flex gap-2">
           <i class="bi bi-plus-circle flex-none mt-1 text-primary" aria-hidden="true"></i>
           <span>{{ t("portalMethods.notes.where") }}</span>
+        </li>
+        <li class="d-flex gap-2">
+          <i class="bi bi-arrow-repeat flex-none mt-1 text-primary" aria-hidden="true"></i>
+          <span>{{ t("portalMethods.notes.autopay") }}</span>
         </li>
         <li v-if="bank" class="d-flex gap-2">
           <i class="bi bi-bank flex-none mt-1 text-primary" aria-hidden="true"></i>

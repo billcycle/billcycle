@@ -1,14 +1,16 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
 import { computed } from "vue";
-import { useI18n } from "vue-i18n";
-import { RouterLink } from "vue-router";
+import { I18nT, useI18n } from "vue-i18n";
+import { RouterLink, type RouteLocationRaw } from "vue-router";
 
 import OrgTile from "@/components/OrgTile.vue";
 import StepsChart from "@/components/StepsChart.vue";
-import type { PortalOverview } from "@/stores/portalAccount";
+import type { AutopayGlance, Billing, PortalOverview } from "@/stores/portalAccount";
 import type { PortalCustomer } from "@/stores/portalSession";
 import { calendarDay, monthAndYear } from "@/utils/dates";
+import { cardFee, feeTerms } from "@/utils/fees";
+import { bankName, cardName } from "@/utils/methodNames";
 import { money } from "@/utils/money";
 
 // The account card at the top of the portal's side (the drawings' layout B): the customer, since when the business has
@@ -19,8 +21,20 @@ import { money } from "@/utils/money";
 // instead, as the drawing's own correction for its other customers does (portalAs). What is owed in a currency other
 // than the customer's own, which happens only when a customer who chooses theirs has changed it, follows the figure on
 // a line of its own, as nothing is converted. Once something owed can be paid online (payable), Pay now opens the Pay
-// page with every open invoice ticked. The autopay line joins the card with subscriptions.
-const props = defineProps<{ customer: PortalCustomer; overview: PortalOverview | null; payable?: boolean }>();
+// page with every open invoice ticked.
+//
+// Under a rule, autopay, as the drawing's card has it: on, with the card or bank account it charges, and the next
+// charge, what the soonest invoice of a subscription that bills comes to with the card fee and the day autopay charges
+// it; or off, with Turn it on, which leads to the subscription, or to Subscriptions when there are several. Waiting for
+// a method (not drawn), it says so, with the way to choose one. A customer with no subscription to pay hears nothing of
+// autopay while it is off.
+const props = defineProps<{
+  customer: PortalCustomer;
+  overview: PortalOverview | null;
+  payable?: boolean;
+  autopay?: AutopayGlance | null;
+  billing?: Billing | null;
+}>();
 const { t, locale } = useI18n();
 
 const figure = computed(() => {
@@ -34,6 +48,45 @@ const others = computed(() =>
     props.overview!.owed.slice(1).map((o) => money(o.total, o.currency, locale.value)),
   ),
 );
+
+// glance is what the card says of autopay, or null when it says nothing.
+type Glance =
+  { on: true; title: string; line: string } | { on: false; paused: boolean; to: RouteLocationRaw; n: number };
+const glance = computed<Glance | null>(() => {
+  const a = props.autopay;
+  const b = props.billing;
+  if (!a || !b) {
+    return null;
+  }
+  const m = a.method;
+  if (a.status === "on" && m) {
+    const name = m.method === "bank_account" ? bankName(m.bank, m.last4) : cardName(m.brand, m.last4);
+    const due = a.charge_on === "due";
+    const next = b.subscriptions
+      .filter((x) => (x.status === "active" || x.status === "scheduled") && x.next)
+      .map((x) => ({ x, day: due ? x.next!.due_on : x.next!.on }))
+      .sort((p, q) => (p.day < q.day ? -1 : p.day > q.day ? 1 : 0))[0];
+    let line = "";
+    if (next) {
+      const total = next.x.next!.total;
+      const fee = m.method === "card" ? cardFee(a.card_fee.percent, a.card_fee.fixed, total) : 0;
+      const said = {
+        amount: money(total + fee, next.x.currency, locale.value),
+        day: calendarDay(next.day, new Date(Number(b.today.slice(0, 4)), 0, 1)),
+        fee: feeTerms(a.card_fee.percent, a.card_fee.fixed, next.x.currency, locale.value),
+      };
+      line = fee > 0 ? t("portal.nextChargeFee", said) : t("portal.nextCharge", said);
+    }
+    return { on: true, title: t("portal.autopayOn", { method: name }), line };
+  }
+  const live = b.subscriptions.filter((x) => x.status !== "ended");
+  if (live.length === 0) {
+    return null;
+  }
+  const to: RouteLocationRaw =
+    live.length === 1 ? { name: "portal-subscription", params: { id: live[0]!.id } } : { name: "portal-subscriptions" };
+  return { on: false, paused: a.status === "paused", to, n: live.length };
+});
 
 const standing = computed(() => {
   const o = props.overview!;
@@ -81,6 +134,41 @@ const standing = computed(() => {
       </template>
       <!-- Until the server has said, the figure keeps its room, so that the card does not grow when it comes. -->
       <div v-else class="bc-figure placeholder-glow" aria-hidden="true"><span class="placeholder col-7"></span></div>
+      <div v-if="glance" data-test="account-autopay">
+        <hr class="my-3" />
+        <template v-if="glance.on">
+          <div class="d-flex align-items-center gap-2 small fw-semibold">
+            <i class="bi bi-check-circle-fill text-success" aria-hidden="true"></i>{{ glance.title }}
+          </div>
+          <div v-if="glance.line" class="small text-body-secondary mt-1">{{ glance.line }}</div>
+        </template>
+        <template v-else>
+          <div class="d-flex align-items-center gap-2 small fw-semibold">
+            <i
+              class="bi"
+              :class="
+                glance.paused ? 'bi-exclamation-triangle-fill text-warning' : 'bi-dash-circle text-body-secondary'
+              "
+              aria-hidden="true"
+            ></i
+            >{{ glance.paused ? t("portal.autopayPaused") : t("portal.autopayOff") }}
+          </div>
+          <I18nT
+            :keypath="glance.paused ? 'portal.chooseToPay' : 'portal.turnOnToPay'"
+            :plural="glance.n"
+            tag="div"
+            class="small text-body-secondary mt-1"
+            scope="global"
+          >
+            <template #turnOn>
+              <RouterLink :to="glance.to">{{ t("portal.turnItOn") }}</RouterLink>
+            </template>
+            <template #choose>
+              <RouterLink :to="glance.to">{{ t("portal.chooseOne") }}</RouterLink>
+            </template>
+          </I18nT>
+        </template>
+      </div>
     </div>
   </div>
 </template>

@@ -6,7 +6,7 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import { dana, fresh, late, owing, paid } from "@/__tests__/portal";
 import PortalAccountCard from "@/components/PortalAccountCard.vue";
 import StepsChart from "@/components/StepsChart.vue";
-import type { PortalOverview } from "@/stores/portalAccount";
+import type { AutopayGlance, Billing, PortalOverview } from "@/stores/portalAccount";
 
 beforeEach(() => vi.setSystemTime(new Date(2026, 11, 6, 9, 2)));
 afterEach(() => vi.useRealTimers());
@@ -92,5 +92,95 @@ describe("the account card", () => {
         .find("a")
         .exists(),
     ).toBe(false);
+  });
+});
+
+// Harbor's autopay, on with the Visa on the day each invoice is issued, Fjord Works charging a 3% card fee; and its
+// subscriptions: Website care, billing on the 1st, and Old plan, which has ended.
+const visa = { method: "card", brand: "visa", bank: "", last4: "4242" };
+const on: AutopayGlance = { status: "on", method: visa, charge_on: "issued", card_fee: { percent: 3, fixed: 0 } };
+const care = {
+  id: 7,
+  status: "active",
+  currency: "USD",
+  next: { on: "2027-01-01", due_on: "2027-01-16", total: 95000 },
+};
+const old = { id: 3, status: "ended", currency: "USD", next: null };
+const billing: Billing = { subscriptions: [care, old], today: "2026-12-13" };
+
+describe("autopay on the account card", () => {
+  async function glance(autopay: AutopayGlance | null, b: Billing | null = billing) {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: "/", component: { template: "<p>page</p>" } },
+        { path: "/subscriptions", name: "portal-subscriptions", component: { template: "<p>list</p>" } },
+        { path: "/subscriptions/:id", name: "portal-subscription", component: { template: "<p>one</p>" } },
+      ],
+    });
+    await router.push("/");
+    return mount(PortalAccountCard, {
+      props: { customer: dana.customer, overview: owing, autopay, billing: b },
+      global: { plugins: [router] },
+    });
+  }
+  const said = (w: Awaited<ReturnType<typeof glance>>) =>
+    w.find('[data-test="account-autopay"]').exists()
+      ? w
+          .get('[data-test="account-autopay"]')
+          .findAll("div")
+          .map((d) => d.text())
+      : null;
+
+  it("says it is on, with what it charges, and the next charge with the card fee", async () => {
+    const w = await glance(on);
+    expect(said(w)).toEqual(["Autopay on · Visa ••4242", "Next charge $978.50 on Jan 1, 2027, with the 3% card fee"]);
+    expect(w.find('[data-test="account-autopay"] .bi-check-circle-fill.text-success').exists()).toBe(true);
+    expect(w.find('[data-test="account-autopay"] hr').exists()).toBe(true);
+  });
+
+  it("charges the soonest, on its due date when autopay charges then, with no fee for a bank account", async () => {
+    const bank = { method: "bank_account", brand: "", bank: "Ledyard Bank", last4: "3307" };
+    const soon = { ...care, id: 9, next: { on: "2026-12-20", due_on: "2027-01-04", total: 30000 } };
+    const paused = {
+      ...care,
+      id: 11,
+      status: "paused",
+      next: { on: "2026-12-15", due_on: "2026-12-30", total: 10000 },
+    };
+    const w = await glance(
+      { ...on, method: bank, charge_on: "due" },
+      { subscriptions: [care, soon, paused], today: "2026-12-13" },
+    );
+    expect(said(w)).toEqual(["Autopay on · Ledyard Bank ••3307", "Next charge $300.00 on Jan 4, 2027"]);
+    // With no fee, or nothing to come, it says only what it would charge.
+    expect(said(await glance({ ...on, card_fee: { percent: 0, fixed: 0 } }))).toEqual([
+      "Autopay on · Visa ••4242",
+      "Next charge $950.00 on Jan 1, 2027",
+    ]);
+    expect(said(await glance(on, { subscriptions: [old], today: "2026-12-13" }))).toEqual(["Autopay on · Visa ••4242"]);
+  });
+
+  it("says it is off, leading to the subscription to turn it on, or to Subscriptions for several", async () => {
+    let w = await glance({ ...on, status: "off", method: null });
+    expect(said(w)).toEqual(["Autopay off", "Turn it on to pay your subscription automatically."]);
+    expect(w.get('[data-test="account-autopay"] a').attributes("href")).toBe("/subscriptions/7");
+    expect(w.find('[data-test="account-autopay"] .bi-dash-circle').exists()).toBe(true);
+    w = await glance({ ...on, status: "off", method: null }, { subscriptions: [care, { ...care, id: 9 }], today: "x" });
+    expect(said(w)).toEqual(["Autopay off", "Turn it on to pay your subscriptions automatically."]);
+    expect(w.get('[data-test="account-autopay"] a').attributes("href")).toBe("/subscriptions");
+  });
+
+  it("says it waits for a method, with the way to choose one", async () => {
+    const w = await glance({ ...on, status: "paused", method: null });
+    expect(said(w)).toEqual(["Autopay paused", "Choose a card or bank account for it to pay your subscription again."]);
+    expect(w.get('[data-test="account-autopay"] a').text()).toBe("Choose a card or bank account");
+    expect(w.find('[data-test="account-autopay"] .bi-exclamation-triangle-fill.text-warning').exists()).toBe(true);
+  });
+
+  it("says nothing of autopay while it is off with nothing to pay, or until the server has said", async () => {
+    expect(said(await glance({ ...on, status: "off", method: null }, { subscriptions: [old], today: "x" }))).toBeNull();
+    expect(said(await glance(null))).toBeNull();
+    expect(said(await glance(on, null))).toBeNull();
   });
 });

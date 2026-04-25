@@ -54,6 +54,7 @@ func TestConstructorStatusAndCode(t *testing.T) {
 		{"setup closed", apierr.SetupClosed("x"), http.StatusForbidden, apierr.CodeSetupClosed},
 		{"link expired", apierr.LinkExpired("x"), http.StatusGone, apierr.CodeLinkExpired},
 		{"number changed", apierr.NumberChanged("x"), http.StatusConflict, apierr.CodeNumberChanged},
+		{"words changed", apierr.WordsChanged("x"), http.StatusConflict, apierr.CodeWordsChanged},
 		{"viewing only", apierr.ViewingOnly("x"), http.StatusForbidden, apierr.CodeViewingOnly},
 		{"payment failed", apierr.PaymentFailed("x"), http.StatusPaymentRequired, apierr.CodePaymentFailed},
 		{"payment requires action", apierr.PaymentRequiresAction("x"), http.StatusPaymentRequired,

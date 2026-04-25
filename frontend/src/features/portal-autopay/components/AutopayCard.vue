@@ -1,0 +1,230 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<script setup lang="ts">
+import { computed, ref, useId, watch } from "vue";
+import { I18nT, useI18n } from "vue-i18n";
+import { RouterLink } from "vue-router";
+
+import { errorMessage } from "@/api/http";
+import BaseModal from "@/components/BaseModal.vue";
+import { agreeAutopay, turnOffAutopay, type Autopay, type ChargeOn } from "@/features/portal-autopay/api";
+import AgreedWords from "@/features/portal-autopay/components/AgreedWords.vue";
+import TurnOnModal from "@/features/portal-autopay/components/TurnOnModal.vue";
+import { CHARGE_ONS, useAutopayWords } from "@/features/portal-autopay/composables/useAutopayWords";
+import { expired } from "@/features/portal-pay/saved";
+import type { SubscriptionPage } from "@/features/portal-subscriptions/api";
+import { useToastsStore } from "@/stores/toasts";
+
+// The Autopay card beside a subscription's next invoice, as the drawing's portal-subscription has it. On: the method
+// that pays each invoice; When it charges, the day each invoice is issued or its due date, which the customer chooses
+// unless an Admin fixes one for everyone, said then in place of the choice, and which is agreed to as it is chosen, in
+// the words that follow it; What you agreed to; Use another method, which is Payment methods; and Turn off autopay,
+// which asks first (not drawn). Off: Turn on autopay, which opens Turning autopay on. Paused, waiting for another
+// method once the one it charged went (not drawn): what happened, and Choose a method, which opens the same. A
+// subscription that has ended has nothing more for autopay to pay, as the drawing's cancelled one says.
+//
+// Staff viewing the portal as the customer see the card as the customer would, with every button and choice off.
+const props = defineProps<{ autopay: Autopay; sub: SubscriptionPage; viewing: boolean; business: string }>();
+const emit = defineEmits<{ changed: [a: Autopay] }>();
+const { t } = useI18n();
+const words = useAutopayWords();
+const toasts = useToastsStore();
+const ids = { when: useId() };
+
+const a = computed(() => props.autopay);
+const named = computed(() => (a.value.method ? words.method(a.value.method) : ""));
+const ended = computed(() => props.sub.status === "ended");
+const first = computed(() => props.sub.status === "scheduled");
+
+// ---- when it charges, agreed to as it is chosen
+const day = ref<ChargeOn>(a.value.charge_on);
+watch(
+  () => a.value.charge_on,
+  (now) => (day.value = now),
+);
+const choosing = ref(false);
+const problem = ref("");
+async function choose(): Promise<void> {
+  const m = a.value.method;
+  const said = m ? a.value.words[String(m.id)]?.[day.value] : undefined;
+  if (!m || !said || props.viewing || day.value === a.value.charge_on) {
+    day.value = a.value.charge_on;
+    return;
+  }
+  choosing.value = true;
+  problem.value = "";
+  try {
+    const now = await agreeAutopay(m.id, { charge_on: day.value, words: said });
+    toasts.success(t(`portalAutopay.dayChanged.${now.charge_on}`));
+    emit("changed", now);
+  } catch (e) {
+    problem.value = errorMessage(e);
+    day.value = a.value.charge_on;
+  } finally {
+    choosing.value = false;
+  }
+}
+
+// ---- turning it on, or choosing a method while it waits for one
+const turning = ref(false);
+
+// ---- turning it off, which asks first
+const offOpen = ref(false);
+const turningOff = ref(false);
+async function turnOff(): Promise<void> {
+  if (props.viewing || turningOff.value) {
+    return;
+  }
+  turningOff.value = true;
+  try {
+    const now = await turnOffAutopay();
+    offOpen.value = false;
+    toasts.success(t("portalAutopay.turnedOff"));
+    emit("changed", now);
+  } catch (e) {
+    toasts.error(errorMessage(e));
+  } finally {
+    turningOff.value = false;
+  }
+}
+</script>
+
+<template>
+  <div class="card" data-test="autopay">
+    <div class="card-header">
+      <div class="min-w-0">
+        <h2>{{ t("portalAutopay.title") }}</h2>
+      </div>
+    </div>
+    <div class="card-body">
+      <div v-if="ended" class="d-flex gap-2 align-items-start">
+        <i class="bi bi-dash-circle text-body-secondary flex-none mt-1" aria-hidden="true"></i>
+        <div class="min-w-0">
+          <div class="fw-semibold">{{ t("portalAutopay.done") }}</div>
+          <I18nT
+            v-if="a.status === 'on' && named"
+            keypath="portalAutopay.doneSub"
+            tag="div"
+            class="small text-body-secondary"
+            scope="global"
+          >
+            <template #method>{{ named }}</template>
+            <template #methods>
+              <RouterLink :to="{ name: 'portal-methods' }">{{ t("portal.methods") }}</RouterLink>
+            </template>
+          </I18nT>
+        </div>
+      </div>
+      <template v-else-if="a.status === 'on' && a.method">
+        <div class="d-flex gap-2 align-items-start">
+          <i class="bi bi-check-circle-fill text-success flex-none mt-1" aria-hidden="true"></i>
+          <div class="min-w-0">
+            <div class="fw-semibold">{{ t("portalAutopay.on") }}</div>
+            <div class="small text-body-secondary">{{ t("portalAutopay.onSub", { method: named }) }}</div>
+          </div>
+        </div>
+        <fieldset class="mt-3" :aria-describedby="a.fixed ? ids.when : undefined">
+          <legend class="fs-6 small fw-semibold mb-2">{{ t("portalAutopay.when") }}</legend>
+          <p v-if="a.fixed" :id="ids.when" class="small mb-0">
+            {{ t(`portalAutopay.fixed.${a.charge_on}`, { business }) }}
+          </p>
+          <div v-else class="small">
+            <div v-for="d in CHARGE_ONS" :key="d" class="form-check">
+              <input
+                :id="`${ids.when}-${d}`"
+                v-model="day"
+                class="form-check-input"
+                type="radio"
+                :value="d"
+                :disabled="viewing || choosing"
+                @change="choose"
+              />
+              <label class="form-check-label" :for="`${ids.when}-${d}`">
+                {{ words.choice(d, sub.next, first, sub.today).label
+                }}<span v-if="sub.next" class="text-body-secondary">
+                  · {{ words.choice(d, sub.next, first, sub.today).when }}</span
+                >
+              </label>
+            </div>
+          </div>
+        </fieldset>
+        <div v-if="problem" class="alert alert-danger small d-flex gap-2 align-items-start mt-3 mb-0" role="alert">
+          <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
+          <div class="flex-grow-1 min-w-0">{{ problem }}</div>
+        </div>
+        <div v-if="a.agreement" class="border rounded-3 bg-body-tertiary p-3 mt-3 small" data-test="agreed">
+          <div class="fw-semibold mb-1">{{ t("portalAutopay.agreed") }}</div>
+          <AgreedWords :words="a.agreement.words" />
+        </div>
+        <div class="d-flex flex-wrap gap-2 mt-3">
+          <RouterLink v-if="!viewing" :to="{ name: 'portal-methods' }" class="btn btn-outline-secondary btn-sm">{{
+            t("portalAutopay.another")
+          }}</RouterLink>
+          <button v-else type="button" class="btn btn-outline-secondary btn-sm" disabled>
+            {{ t("portalAutopay.another") }}
+          </button>
+          <button type="button" class="btn btn-outline-danger btn-sm" :disabled="viewing" @click="offOpen = true">
+            {{ t("portalAutopay.turnOff") }}
+          </button>
+        </div>
+      </template>
+      <template v-else-if="a.status === 'paused'">
+        <div class="d-flex gap-2 align-items-start">
+          <i class="bi bi-exclamation-triangle-fill text-warning flex-none mt-1" aria-hidden="true"></i>
+          <div class="min-w-0">
+            <div class="fw-semibold">{{ t("portalAutopay.paused") }}</div>
+            <div class="small text-body-secondary">{{ t("portalAutopay.pausedSub") }}</div>
+          </div>
+        </div>
+        <div class="d-flex flex-wrap gap-2 mt-3">
+          <button type="button" class="btn btn-primary btn-sm" :disabled="viewing" @click="turning = true">
+            {{ t("portalAutopay.choose") }}
+          </button>
+          <button type="button" class="btn btn-outline-danger btn-sm" :disabled="viewing" @click="offOpen = true">
+            {{ t("portalAutopay.turnOff") }}
+          </button>
+        </div>
+      </template>
+      <template v-else>
+        <div class="d-flex gap-2 align-items-start mb-3">
+          <i class="bi bi-dash-circle text-body-secondary flex-none mt-1" aria-hidden="true"></i>
+          <div class="min-w-0">
+            <div class="fw-semibold">{{ t("portalAutopay.off") }}</div>
+            <div class="small text-body-secondary">{{ t("portalAutopay.offSub") }}</div>
+          </div>
+        </div>
+        <button
+          type="button"
+          class="btn btn-primary w-100"
+          :disabled="viewing || (!a.ready && !a.methods.some((m) => !expired(m)))"
+          @click="turning = true"
+        >
+          {{ t("portalAutopay.turnOn") }}
+        </button>
+      </template>
+    </div>
+  </div>
+  <TurnOnModal
+    v-if="!ended"
+    v-model:open="turning"
+    :autopay="a"
+    :sub="sub"
+    :business="business"
+    @changed="(now) => emit('changed', now)"
+  />
+  <BaseModal v-model:open="offOpen" :title="t('portalAutopay.offTitle')" size="sm" @submit="turnOff">
+    <p class="mb-0">
+      {{ named ? t("portalAutopay.offSays", { method: named }) : t("portalAutopay.offSaysNone") }}
+    </p>
+    <template #footer>
+      <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">
+        {{ t("portalAutopay.keep") }}
+      </button>
+      <button type="submit" class="btn btn-danger d-inline-flex align-items-center gap-2" :disabled="turningOff">
+        <template v-if="turningOff">
+          <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>{{ t("portalAutopay.turningOff") }}
+        </template>
+        <template v-else>{{ t("portalAutopay.turnOff") }}</template>
+      </button>
+    </template>
+  </BaseModal>
+</template>

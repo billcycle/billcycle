@@ -103,20 +103,45 @@ func newMethodResponse(m models.PaymentMethod) methodResponse {
 // (client_secret) and the setup the page then asks after (setup). One the
 // bank declined is a 402 payment_failed, whose details carry the bank's code
 // (code).
+//
+// With autopay, autopay charges it once it is saved, as the customer agreed
+// to: the words they were shown are refused as 409 words_changed when they
+// are no longer the business's, with the words as they are now (words).
 type saveRequest struct {
-	Method   string `json:"method"`
-	Token    string `json:"token"`
-	Replaces uint64 `json:"replaces"`
+	Method   string          `json:"method"`
+	Token    string          `json:"token"`
+	Replaces uint64          `json:"replaces"`
+	Autopay  *autopayRequest `json:"autopay"`
 }
 
 // choice is what r saves, sent from the address from, which a card declined
 // counts against.
 func (r saveRequest) choice(from string) paysvc.MethodChoice {
-	return paysvc.MethodChoice{Method: r.Method, Token: r.Token, Replaces: r.Replaces, From: from}
+	return paysvc.MethodChoice{
+		Method: r.Method, Token: r.Token, Replaces: r.Replaces, From: from, Autopay: r.Autopay.choice(from),
+	}
 }
 
 // setupRequest is the saved method the card the bank approved takes the
-// place of, 0 for none, as the page asked for it before the bank's window.
+// place of, 0 for none, and what the customer agreed to for autopay, as the
+// page asked for them before the bank's window.
 type setupRequest struct {
-	Replaces uint64 `json:"replaces"`
+	Replaces uint64          `json:"replaces"`
+	Autopay  *autopayRequest `json:"autopay"`
+}
+
+// autopayRequest is what a customer agrees to for autopay: the day it
+// charges each invoice (charge_on, "issued" or "due"; not asked while
+// Settings fixes one) and the words they were shown (words).
+type autopayRequest struct {
+	ChargeOn string `json:"charge_on"`
+	Words    string `json:"words"`
+}
+
+// choice is what r agrees to, from the address from; nil for none.
+func (r *autopayRequest) choice(from string) *paysvc.AutopayChoice {
+	if r == nil {
+		return nil
+	}
+	return &paysvc.AutopayChoice{ChargeOn: r.ChargeOn, Words: r.Words, From: from}
 }

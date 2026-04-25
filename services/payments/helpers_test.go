@@ -93,6 +93,10 @@ func (p *paper) Method(lang string, pay models.Payment) string {
 	return p.words.Method(lang, pay)
 }
 
+func (p *paper) Agreement(lang string, t documents.AgreementTerms) string {
+	return p.words.Agreement(lang, t)
+}
+
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	gdb := testsupport.OpenDB(t)

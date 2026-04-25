@@ -6,6 +6,10 @@
 //
 // With it comes what the customer can pay online (the Pay page's own answer, api/v1/portal/pay), which says whether
 // the Pay buttons beside what is owed are offered at all, and what each way to pay comes to.
+//
+// The card also says whether autopay is on, and what it charges next, from autopay and the subscriptions, as their own
+// pages have them (api/v1/portal/autopay and api/v1/portal/subscriptions). They are asked for apart (loadAutopay), by
+// the frame as it opens and by a page that changes autopay, as nothing else changes them.
 
 import { acceptHMRUpdate, defineStore } from "pinia";
 import { computed, ref } from "vue";
@@ -77,6 +81,28 @@ export interface PayOffer {
   least: number;
 }
 
+// AutopayGlance is as much of autopay (autopayResponse) as the account card says: whether it is on, off or waiting for a
+// method ("paused"); the card or bank account it charges; the day it charges each invoice, "issued" or "due"; and what
+// a card costs more, a percent and a fixed amount in minor units.
+export interface AutopayGlance {
+  status: string;
+  method: { method: string; brand: string; bank: string; last4: string } | null;
+  charge_on: string;
+  card_fee: { percent: number; fixed: number };
+}
+
+// Billing is as much of the customer's subscriptions (subscriptionsResponse) as the account card says: each one, where
+// it stands and its next invoice, null when none is coming; and the business's day.
+export interface Billing {
+  subscriptions: {
+    id: number;
+    status: string;
+    currency: string;
+    next: { on: string; due_on: string; total: number } | null;
+  }[];
+  today: string;
+}
+
 export const usePortalAccountStore = defineStore("portalAccount", () => {
   // What the server last said, and null until it has said.
   const overview = ref<PortalOverview | null>(null);
@@ -87,6 +113,11 @@ export const usePortalAccountStore = defineStore("portalAccount", () => {
   const offer = ref<PayOffer | null>(null);
   // asking numbers the questions, so that an answer to an older one, arriving late, does not undo a newer one's.
   let asking = 0;
+  // Autopay and the subscriptions it pays, null until the server has said, or when it could not: the card then says
+  // nothing of autopay. glancing numbers their questions as asking does.
+  const autopay = ref<AutopayGlance | null>(null);
+  const billing = ref<Billing | null>(null);
+  let glancing = 0;
 
   async function load(): Promise<void> {
     const n = ++asking;
@@ -109,6 +140,18 @@ export const usePortalAccountStore = defineStore("portalAccount", () => {
     }
   }
 
+  async function loadAutopay(): Promise<void> {
+    const n = ++glancing;
+    const [a, b] = await Promise.all([
+      call<AutopayGlance>("GET", "/portal/autopay").catch(() => null),
+      call<Billing>("GET", "/portal/subscriptions").catch(() => null),
+    ]);
+    if (n === glancing) {
+      autopay.value = a;
+      billing.value = b;
+    }
+  }
+
   // payable is whether Pay is offered at all: the provider takes payments now, by a way the business offers, and
   // something is owed that can be paid online.
   const payable = computed(
@@ -124,12 +167,15 @@ export const usePortalAccountStore = defineStore("portalAccount", () => {
   // browser sees it, even for a moment.
   function forget(): void {
     asking++;
+    glancing++;
     overview.value = null;
     problem.value = "";
     offer.value = null;
+    autopay.value = null;
+    billing.value = null;
   }
 
-  return { overview, problem, offer, payable, payableInvoice, load, forget };
+  return { overview, problem, offer, autopay, billing, payable, payableInvoice, load, loadAutopay, forget };
 });
 
 if (import.meta.hot) {

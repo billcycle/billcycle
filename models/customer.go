@@ -137,7 +137,40 @@ type Customer struct {
 	// made again.
 	PaymentProvider  string `gorm:"column:payment_provider;size:16;not null;default:''"`
 	ProviderCustomer string `gorm:"column:provider_customer;size:255;not null;default:''"`
+
+	// Autopay is whether the customer's saved card or bank account pays their
+	// subscriptions' invoices by itself, one of the Autopay states below. It
+	// is the customer's, not a subscription's: one method, one charge day and
+	// one agreement at a time, which every subscription of theirs is paid
+	// under. The column says off by default, so that a customer from before
+	// it, or one added with nothing said, is not charged.
+	Autopay string `gorm:"column:autopay;size:8;not null;default:'off'"`
+	// AutopayMethodID is the saved method autopay charges, and nil while it
+	// is off, or paused by that method's removal.
+	AutopayMethodID *uint64 `gorm:"column:autopay_method_id"`
+	// AutopayChargeOn is the day the customer chose for it to charge each
+	// invoice, one of the ChargeOn days below. It is kept while an Admin fixes
+	// one day for everyone in Settings › Autopay, and is theirs again when
+	// the fix is undone.
+	AutopayChargeOn string `gorm:"column:autopay_charge_on;size:8;not null;default:'issued'"`
 }
+
+// The states a customer's autopay is in (Customer.Autopay). Paused is on, but
+// waiting for another method: the last try of a charge was declined, or the
+// method it charged was removed at the payment provider. It goes on again
+// when the customer chooses a method for it.
+const (
+	AutopayOff    = "off"
+	AutopayOn     = "on"
+	AutopayPaused = "paused"
+)
+
+// The days autopay may charge an invoice on: the day it is issued, or its due
+// date.
+const (
+	ChargeOnIssued = "issued"
+	ChargeOnDue    = "due"
+)
 
 // TableName is the customers table.
 func (Customer) TableName() string { return "customers" }

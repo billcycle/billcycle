@@ -110,4 +110,25 @@ describe("where the signed-in customer stands", () => {
     expect(account.offer).toBeNull();
     expect(account.problem).toBe("");
   });
+
+  it("reads autopay and the subscriptions it pays apart, keeping the newest answer, and forgets them", async () => {
+    const autopay = { status: "on", method: null, charge_on: "issued", card_fee: { percent: 3, fixed: 0 } };
+    const billing = { subscriptions: [], today: "2026-12-13" };
+    answer(fetchMock, { "GET /portal/autopay": autopay, "GET /portal/subscriptions": billing });
+    const account = usePortalAccountStore();
+    expect([account.autopay, account.billing]).toEqual([null, null]);
+    await account.loadAutopay();
+    expect(asked(fetchMock)).toEqual(["GET /portal/autopay", "GET /portal/subscriptions"]);
+    expect([account.autopay, account.billing]).toEqual([autopay, billing]);
+
+    // An answer that cannot be had says nothing; one overtaken by a newer question is dropped.
+    answer(fetchMock, { "GET /portal/subscriptions": billing });
+    await account.loadAutopay();
+    expect([account.autopay, account.billing]).toEqual([null, billing]);
+    answer(fetchMock, { "GET /portal/autopay": autopay, "GET /portal/subscriptions": billing });
+    const older = account.loadAutopay();
+    account.forget();
+    await older;
+    expect([account.autopay, account.billing]).toEqual([null, null]);
+  });
 });

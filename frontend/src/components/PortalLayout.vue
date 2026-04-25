@@ -36,10 +36,11 @@ const route = useRoute();
 const router = useRouter();
 const { t } = useI18n();
 
-// Where the customer stands, which the card shows beside every page, is asked once for the frame; the business's facts
-// are for the foot.
+// Where the customer stands, and autopay, which the card shows beside every page, are asked once for the frame; the
+// business's facts are for the foot.
 onMounted(() => {
   void account.load();
+  void account.loadAutopay();
   void business.load();
 });
 
@@ -165,7 +166,13 @@ function signOut(): void {
     </header>
     <div class="bc-pgrid">
       <aside class="bc-pside">
-        <PortalAccountCard :customer="session.me.customer" :overview="account.overview" :payable="account.payable" />
+        <PortalAccountCard
+          :customer="session.me.customer"
+          :overview="account.overview"
+          :payable="account.payable"
+          :autopay="account.autopay"
+          :billing="account.billing"
+        />
         <nav class="bc-snav" :aria-label="t('portal.nav')">
           <RouterLink :to="{ name: 'portal-home' }">
             <i class="bi bi-house" aria-hidden="true"></i><span>{{ t("portal.overview") }}</span>

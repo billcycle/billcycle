@@ -7,10 +7,13 @@ import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { viewed } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import { fakeStripe } from "@/__tests__/stripe";
+import { autopayOff, autopayOn } from "@/features/portal-autopay/__tests__/autopay";
+import type { Autopay } from "@/features/portal-autopay/api";
 import type { Methods } from "@/features/portal-methods/api";
 import PortalMethodsView from "@/features/portal-methods/PortalMethodsView.vue";
 import type { SavedMethod } from "@/features/portal-pay/api";
 import { stripeFor } from "@/features/portal-pay/stripe";
+import { care, hosting, old } from "@/features/portal-subscriptions/__tests__/subscriptions";
 import { useBusinessStore } from "@/stores/business";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { useToastsStore } from "@/stores/toasts";
@@ -93,6 +96,13 @@ const GET = "GET /portal/payment-methods";
 const SAVE = "POST /portal/payment-methods";
 const SETUP = "POST /portal/payment-methods/setups/seti_1";
 const BANK = "POST /dev/authentications";
+const AUTOPAY = "GET /portal/autopay";
+const SUBS = "GET /portal/subscriptions";
+// What the page reads, together: what is saved, autopay, and the subscriptions autopay pays. Unless a test says
+// otherwise, autopay is off and there are no subscriptions for it to pay, so that the window offers no switch.
+const READ = [GET, AUTOPAY, SUBS];
+const today = "2026-12-06";
+const reads = (): Answers => ({ [AUTOPAY]: autopayOff, [SUBS]: { subscriptions: [], today } });
 // refusal is the server refusing with code, saying error, with details.
 const refusal =
   (status: number, code: string, error: string, details: Record<string, unknown> = {}) =>
@@ -109,7 +119,7 @@ const Page = { template: "<p>page</p>" };
 let router: Router;
 async function open(methods: Methods | (() => Response) = harbor, more: Answers = {}, at = "/payment-methods") {
   useBusinessStore().facts = { name: "Fjord Works", email: "billing@fjord.example", phone: "", version: "1.0.0" };
-  answer(fetchMock, { [GET]: methods, ...more });
+  answer(fetchMock, { ...reads(), [GET]: methods, ...more });
   router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -202,9 +212,10 @@ describe("payment methods", () => {
         .map((li) => said(li)),
     ).toEqual([
       "Card and bank details go straight to Stripe, which keeps what you save. Fjord Works never sees a full card number.",
-      "A card or bank account is saved here. Paying an invoice doesn't save what you pay with.",
+      "A card or bank account is saved here, or when you turn on autopay. Paying an invoice doesn't save what you pay with.",
+      "Autopay uses one method at a time. If you move it, the next charge uses the new one.",
       "A bank account is checked once with your bank, and then has no fee.",
-      "Removing a method stops it being charged.",
+      "Removing a method stops it being charged. If autopay uses it, move autopay first.",
     ]);
   });
 
@@ -245,7 +256,7 @@ describe("payment methods", () => {
     expect(said(w.get(".card-body > p.small"))).toBe(
       "Fjord Works doesn't take cards or bank accounts online yet, so none can be saved.",
     );
-    expect(w.findAll(".card").at(-1)!.findAll("li")).toHaveLength(3);
+    expect(w.findAll(".card").at(-1)!.findAll("li")).toHaveLength(4);
   });
 
   it("says a card whose expiry is not known by when it was saved", async () => {
@@ -256,7 +267,7 @@ describe("payment methods", () => {
   it("says why when what is saved cannot be read, and tries again", async () => {
     const w = await open(refusal(503, "unavailable", "The database did not answer."));
     expect(said(w.get(".alert-danger"))).toBe("The database did not answer. Try again");
-    answer(fetchMock, { [GET]: harbor });
+    answer(fetchMock, { ...reads(), [GET]: harbor });
     await w.get(".alert-danger button").trigger("click");
     await flushPromises();
     expect(rows(w)).toHaveLength(3);
@@ -283,7 +294,7 @@ describe("saving one", () => {
     await hidden;
     expect(sent(fetchMock, SAVE)).toEqual({ method: "card", token: "ctok_dev_5555555555554444_12_2030", replaces: 0 });
     expect(toasts()).toEqual([["success", "Mastercard ••4444 is saved."]]);
-    expect(asked(fetchMock)).toEqual([GET, SAVE, GET]);
+    expect(asked(fetchMock)).toEqual([...READ, SAVE, ...READ]);
     // The field goes with the window, and what was typed with it.
     expect(dialog().find('input[autocomplete="cc-number"]').exists()).toBe(false);
   });
@@ -341,7 +352,7 @@ describe("saving one", () => {
     await add(w, "Add a card");
     await saveNow();
     expect(dialog().findAll(".invalid-feedback").length).toBe(4);
-    expect(asked(fetchMock)).toEqual([GET]);
+    expect(asked(fetchMock)).toEqual(READ);
   });
 
   it("says in the window a card the bank declined, marking its number, and forgets it once the window is closed", async () => {
@@ -391,12 +402,13 @@ describe("saving one", () => {
       "Cards and bank accounts can't be saved just now. Try again later.",
     );
     answer(fetchMock, {
+      ...reads(),
       [GET]: harbor,
       [SAVE]: refusal(422, "validation_failed", "Choose a way to pay that is offered."),
     });
     await saveNow();
     expect(said(dialog().get(".modal-body .alert-danger.small"))).toBe("Choose a way to pay that is offered.");
-    expect(asked(fetchMock).slice(-2)).toEqual([SAVE, GET]);
+    expect(asked(fetchMock).slice(-4)).toEqual([SAVE, ...READ]);
   });
 });
 
@@ -466,7 +478,7 @@ describe("a card the bank wants approved", () => {
       "The card wasn't approved. Nothing was saved. Save it again to approve it, or try another card.",
     );
     expect(dialog().get('input[autocomplete="cc-number"]').classes()).not.toContain("is-invalid");
-    expect(asked(fetchMock)).toEqual([GET, SAVE]);
+    expect(asked(fetchMock)).toEqual([...READ, SAVE]);
   });
 
   it("saves under Stripe with the token of Stripe's field, opened to save, and approves it with Stripe.js", async () => {
@@ -501,7 +513,7 @@ describe("a card the bank wants approved", () => {
       "/payment-methods?setup_intent=seti_1&setup_intent_client_secret=seti_1_secret_2&redirect_status=succeeded&replacing=9",
     );
     expect(router.currentRoute.value.fullPath).toBe("/payment-methods");
-    expect(asked(fetchMock)).toEqual([GET, SETUP, GET]);
+    expect(asked(fetchMock)).toEqual([...READ, SETUP, ...READ]);
     expect(sent(fetchMock, SETUP)).toEqual({ replaces: 9 });
     expect(toasts()).toEqual([["success", "Mastercard ••4444 is saved, in place of Visa ••4242."]]);
     expect(rows(w)).toHaveLength(3);
@@ -535,7 +547,7 @@ describe("removing one", () => {
     removed();
     await flushPromises();
     expect(toasts()).toEqual([["success", "Visa ••4242 is removed."]]);
-    expect(asked(fetchMock)).toEqual([GET, "DELETE /portal/payment-methods/9", GET]);
+    expect(asked(fetchMock)).toEqual([...READ, "DELETE /portal/payment-methods/9", ...READ]);
     expect(w.findAll(".spinner-border")).toHaveLength(0);
   });
 
@@ -561,5 +573,219 @@ describe("staff viewing the portal as the customer", () => {
     const buttons = w.findAll("button");
     expect(buttons.map((b) => said(b))).toEqual(["Replace", "Remove", "Add a card", "Add a bank account", "Add one"]);
     expect(buttons.every((b) => b.attributes("disabled") !== undefined)).toBe(true);
+  });
+});
+
+// Harbor's autopay, on with the Visa on the day each invoice is issued, in the words agreed to for it; and the
+// subscriptions it pays: Website care, and Old plan, which has ended.
+const onVisa: Autopay = { ...autopayOn, method: visa, methods: [visa] };
+const paying: Answers = { [SUBS]: { subscriptions: [care, old], today } };
+const switched = () => dialog().find<HTMLInputElement>('input[role="switch"]');
+const agreeing = () => said(dialog().get('[data-test="agree"]'));
+const words = (kind: "card" | "bank_account", day: "issued" | "due") => autopayOff.words[kind]![day]!;
+const flat = (w: string) => w.replace(/\n\n/g, " ");
+
+describe("autopay on payment methods", () => {
+  it("chips the one autopay charges, says what it pays, and keeps it until autopay moves", async () => {
+    let w = await open(harbor, { [AUTOPAY]: onVisa, [SUBS]: { subscriptions: [care, hosting, old], today } });
+    expect(rows(w)).toEqual([
+      "VISA Visa ••4242 Autopay Expires 04/28 · pays Website care and Hosting Replace Remove",
+      "Ledyard Bank ••3307 US bank account · saved Nov 20 Replace Remove",
+      "AMEX American Express ••0005 Expired Expired 10/26 · saved Jun 2, 2025 Replace Remove",
+    ]);
+    const remove = button(w, "Remove Visa ••4242");
+    expect(remove.attributes()).toMatchObject({
+      disabled: "",
+      title: "Autopay uses this card. Move autopay to another method first.",
+    });
+    expect(button(w, "Remove Ledyard Bank ••3307").attributes()).not.toHaveProperty("title");
+    expect(button(w, "Remove Ledyard Bank ••3307").attributes()).not.toHaveProperty("disabled");
+    w.unmount();
+    // A bank account says so, and one that ran out still says what it pays.
+    w = await open(harbor, { [AUTOPAY]: { ...onVisa, method: ledyard }, ...paying });
+    expect(rows(w)[1]).toBe("Ledyard Bank ••3307 Autopay US bank account · pays Website care Replace Remove");
+    expect(button(w, "Remove Ledyard Bank ••3307").attributes("title")).toBe(
+      "Autopay uses this bank account. Move autopay to another method first.",
+    );
+    w.unmount();
+    w = await open(harbor, { [AUTOPAY]: { ...onVisa, method: amex }, ...paying });
+    expect(rows(w)[2]).toBe(
+      "AMEX American Express ••0005 Expired Autopay Expired 10/26 · pays Website care Replace Remove",
+    );
+    w.unmount();
+    w = await open({ ...harbor, saved: [{ ...visa, exp_month: 0, exp_year: 0 }] }, { [AUTOPAY]: onVisa, ...paying });
+    expect(rows(w)).toEqual(["VISA Visa ••4242 Autopay Pays Website care Replace Remove"]);
+    w.unmount();
+    // Paused, it charges nothing, and nothing is chipped.
+    w = await open(harbor, { [AUTOPAY]: { ...onVisa, status: "paused", method: null }, ...paying });
+    expect(rows(w).filter((r) => r.includes("Autopay"))).toEqual([]);
+  });
+
+  it("moves autopay to one saved for it, in the words agreed to for the way it is saved by", async () => {
+    const w = await open(harbor, { [AUTOPAY]: onVisa, ...paying, [SAVE]: () => json(mastercard, 201) });
+    await add(w, "Add a card");
+    expect(switched().element.checked).toBe(true);
+    expect(said(dialog().get(".form-switch"))).toBe(
+      "Use it for autopay Autopay uses Visa ••4242 now, and moves to this card.",
+    );
+    // The day is the one autopay charges on already, chosen on the subscription's page.
+    expect(dialog().find("fieldset").exists()).toBe(false);
+    expect(agreeing()).toBe(`What you agree to ${flat(words("card", "issued"))}`);
+    await dialog().findAll(".bc-paytab input")[1]!.setValue();
+    expect(said(dialog().get(".form-switch"))).toBe(
+      "Use it for autopay Autopay uses Visa ••4242 now, and moves to this bank account.",
+    );
+    expect(agreeing()).toBe(`What you agree to ${words("bank_account", "issued")}`);
+    await dialog().findAll(".bc-paytab input")[0]!.setValue();
+    await typeCard("5555 5555 5555 4444");
+    const hidden = once(dialog(), "hidden.bs.modal");
+    await saveNow();
+    await hidden;
+    expect(sent(fetchMock, SAVE)).toEqual({
+      method: "card",
+      token: "ctok_dev_5555555555554444_12_2030",
+      replaces: 0,
+      autopay: { charge_on: "issued", words: words("card", "issued") },
+    });
+    expect(toasts()).toEqual([["success", "Mastercard ••4444 is saved. Autopay charges it from now on."]]);
+    // The account card beside the page reads autopay again, as the page does.
+    expect(asked(fetchMock)).toEqual([...READ, SAVE, AUTOPAY, SUBS, ...READ]);
+  });
+
+  it("turns autopay on with one saved for it, on the day chosen, for the subscriptions it would pay", async () => {
+    const w = await open(harbor, { ...paying, [SAVE]: () => json(mastercard, 201) });
+    await add(w, "Add a card");
+    expect(switched().element.checked).toBe(true);
+    expect(said(dialog().get(".form-switch"))).toBe(
+      "Use it for autopay Pays each invoice of Website care by itself, from January 1, 2027.",
+    );
+    expect(
+      dialog()
+        .get("fieldset")
+        .findAll(".form-check")
+        .map((c) => said(c)),
+    ).toEqual(["The day each invoice is issued · next Jan 1, 2027", "Its due date, 15 days later · next Jan 16, 2027"]);
+    await dialog().get("fieldset").findAll("input")[1]!.setValue(true);
+    expect(agreeing()).toBe(`What you agree to ${flat(words("card", "due"))}`);
+    await typeCard("5555 5555 5555 4444");
+    await saveNow();
+    expect(sent(fetchMock, SAVE)).toMatchObject({ autopay: { charge_on: "due", words: words("card", "due") } });
+  });
+
+  it("says the day an Admin fixed, and agrees to it", async () => {
+    const w = await open(harbor, {
+      [AUTOPAY]: { ...autopayOff, fixed: true, charge_on: "due" },
+      ...paying,
+      [SAVE]: () => json(mastercard, 201),
+    });
+    await add(w, "Add a card");
+    expect(said(dialog().get("fieldset"))).toBe("When it charges Fjord Works charges every invoice on its due date.");
+    await typeCard("5555 5555 5555 4444");
+    await saveNow();
+    expect(sent(fetchMock, SAVE)).toMatchObject({ autopay: { charge_on: "due", words: words("card", "due") } });
+  });
+
+  it("asks a customer whose autopay waits for a method to choose the day, with no invoice to date it by", async () => {
+    const w = await open(harbor, { [AUTOPAY]: { ...onVisa, status: "paused", method: null, charge_on: "due" } });
+    await add(w, "Add a card");
+    expect(switched().element.checked).toBe(true);
+    expect(said(dialog().get(".form-switch"))).toBe(
+      "Use it for autopay Pays each invoice of your subscriptions by itself.",
+    );
+    expect(
+      dialog()
+        .get("fieldset")
+        .findAll(".form-check")
+        .map((c) => said(c)),
+    ).toEqual(["The day each invoice is issued", "Its due date"]);
+    expect(dialog().get<HTMLInputElement>("fieldset input:checked").element.value).toBe("due");
+  });
+
+  it("leaves autopay where it was when the switch is off, as replacing one it does not charge starts", async () => {
+    let w = await open(harbor, { [AUTOPAY]: onVisa, ...paying, [SAVE]: () => json(bank, 201) });
+    await add(w, "Replace Ledyard Bank ••3307");
+    expect(switched().element.checked).toBe(false);
+    expect(dialog().find('[data-test="agree"]').exists()).toBe(false);
+    await typeAccount();
+    await saveNow();
+    expect(sent(fetchMock, SAVE)).toEqual({
+      method: "bank_account",
+      token: "ctok_dev_bank_110000000_000123456789",
+      replaces: 8,
+    });
+    expect(toasts()).toEqual([["success", "STRIPE TEST BANK ••6789 is saved, in place of Ledyard Bank ••3307."]]);
+    w.unmount();
+    // Replacing the one autopay charges moves autopay with it, unless the switch is turned off.
+    useToastsStore().items.splice(0);
+    w = await open(harbor, { [AUTOPAY]: onVisa, ...paying, [SAVE]: () => json(mastercard, 201) });
+    await add(w, "Replace Visa ••4242");
+    expect(switched().element.checked).toBe(true);
+    await typeCard("5555 5555 5555 4444");
+    await saveNow();
+    expect(sent(fetchMock, SAVE)).toMatchObject({ replaces: 9, autopay: { charge_on: "issued" } });
+    expect(toasts()).toEqual([
+      ["success", "Mastercard ••4444 is saved, in place of Visa ••4242. Autopay charges it from now on."],
+    ]);
+    w.unmount();
+    // Replaced by one not agreed to, autopay waits for another, and the page says so.
+    useToastsStore().items.splice(0);
+    w = await open(harbor, { [AUTOPAY]: onVisa, ...paying, [SAVE]: () => json(mastercard, 201) });
+    await add(w, "Replace Visa ••4242");
+    await switched().setValue(false);
+    await typeCard("5555 5555 5555 4444");
+    await saveNow();
+    expect(sent(fetchMock, SAVE)).not.toHaveProperty("autopay");
+    expect(toasts()).toEqual([
+      [
+        "success",
+        "Mastercard ••4444 is saved, in place of Visa ••4242. Autopay waits until you choose a card or bank account for it.",
+      ],
+    ]);
+    w.unmount();
+    fetchMock.mockClear();
+    w = await open(harbor, { [AUTOPAY]: onVisa, ...paying, [SAVE]: () => json(mastercard, 201) });
+    await add(w, "Add a card");
+    await switched().setValue(false);
+    expect(dialog().find('[data-test="agree"]').exists()).toBe(false);
+    await typeCard("5555 5555 5555 4444");
+    await saveNow();
+    expect(sent(fetchMock, SAVE)).not.toHaveProperty("autopay");
+  });
+
+  it("offers no switch for a way autopay may not charge, nor while it is off with nothing for it to pay", async () => {
+    let w = await open(harbor, { [AUTOPAY]: { ...onVisa, kinds: ["card"] }, ...paying });
+    await add(w, "Add a bank account");
+    expect(switched().exists()).toBe(false);
+    await dialog().findAll(".bc-paytab input")[0]!.setValue();
+    expect(switched().exists()).toBe(true);
+    w.unmount();
+    w = await open(harbor, { [SUBS]: { subscriptions: [old], today } });
+    await add(w, "Add a card");
+    expect(switched().exists()).toBe(false);
+  });
+
+  it("shows the words as they are now when they changed while the window was open, to agree to again", async () => {
+    const w = await open(harbor, {
+      [AUTOPAY]: onVisa,
+      ...paying,
+      [SAVE]: refusal(
+        409,
+        "words_changed",
+        "What you agree to has changed. Read it again before you turn autopay on.",
+        {
+          words: "I agree to be charged.",
+        },
+      ),
+    });
+    await add(w, "Add a card");
+    await typeCard("5555 5555 5555 4444");
+    await saveNow();
+    expect(agreeing()).toBe("What you agree to I agree to be charged.");
+    expect(said(dialog().get(".modal-body .alert-danger.small"))).toBe(
+      "What you agree to has changed. Read it again before you turn autopay on.",
+    );
+    answer(fetchMock, { ...reads(), [AUTOPAY]: onVisa, ...paying, [GET]: harbor, [SAVE]: () => json(mastercard, 201) });
+    await saveNow();
+    expect(sent(fetchMock, SAVE)).toMatchObject({ autopay: { charge_on: "issued", words: "I agree to be charged." } });
   });
 });

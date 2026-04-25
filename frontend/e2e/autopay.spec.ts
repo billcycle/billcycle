@@ -76,7 +76,7 @@ test("staff set how autopay charges on Settings › Autopay & retries, and it st
   await expect(page.getByRole("switch", { name: "Let staff turn on autopay with a support code" })).toBeChecked();
   // BillCycle's own words name the business, which the server the tests share may not have been given yet.
   await expect(page.getByRole("textbox", { name: "Autopay agreement" })).toHaveValue(
-    /^I authorize .* to charge my saved card or bank account for each of my subscription invoices/,
+    /^You let .* charge this card or bank account for each of your subscription invoices/,
   );
 
   await mine.change(page);

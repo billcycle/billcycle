@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
 
@@ -13,9 +13,16 @@ import { usePageTitle } from "@/composables/usePageTitle";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
 import { partPaid, stamped } from "@/features/invoices/paid";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
+import { getAutopay, type Autopay } from "@/features/portal-autopay/api";
+import AutopayCard from "@/features/portal-autopay/components/AutopayCard.vue";
+import { useAutopayWords } from "@/features/portal-autopay/composables/useAutopayWords";
 import { getSubscription, type SubscriptionInvoice } from "@/features/portal-subscriptions/api";
 import { usePortalSubscriptionWords } from "@/features/portal-subscriptions/composables/usePortalSubscriptionWords";
+import { useBusinessStore } from "@/stores/business";
+import { usePortalAccountStore } from "@/stores/portalAccount";
+import { usePortalSessionStore } from "@/stores/portalSession";
 import { calendarDay, fromToday, longDay, monthAndYear } from "@/utils/dates";
+import { cardFee, feeTerms } from "@/utils/fees";
 
 // One of the customer's subscriptions in the portal, as the drawing's portal-subscription has it in layout B: back to
 // the subscriptions; its name with where it stands, and what it bills before tax and how often, since when; the
@@ -28,15 +35,21 @@ import { calendarDay, fromToday, longDay, monthAndYear } from "@/utils/dates";
 // One that has ended has no more invoices, and names the last it sent. One whose runs wait (its customer paying in
 // another currency now) has none for now.
 //
-// What waits on later work is left out: the Autopay card beside the next invoice, with what autopay will charge for it
-// and when (autopay); Ask for a change; and Cancel subscription (cancelling). Another customer's subscription, or an
-// address with no number in it, is the not-found page, at the address asked for.
-const { t } = useI18n();
+// Beside the next invoice is the customer's autopay (AutopayCard), and under the next invoice what autopay will charge
+// for it, to which method and when, with the card fee a card adds.
+//
+// What waits on later work is left out: Ask for a change, and Cancel subscription (cancelling). Another customer's
+// subscription, or an address with no number in it, is the not-found page, at the address asked for.
+const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const words = usePortalSubscriptionWords();
 const invoiceWords = useInvoiceWords();
 const paymentWords = usePaymentWords();
+const autopayWords = useAutopayWords();
+const business = useBusinessStore();
+const session = usePortalSessionStore();
+const viewing = computed(() => session.me?.viewing != null);
 
 const id = computed(() => String(route.params.id ?? ""));
 
@@ -55,7 +68,8 @@ const page = useLoad(async () => {
     return notFound();
   }
   try {
-    return await getSubscription(Number(id.value));
+    const [one, autopay] = await Promise.all([getSubscription(Number(id.value)), getAutopay()]);
+    return { one, autopay };
   } catch (e) {
     if (!isRefusal(e, "not_found")) {
       throw e;
@@ -63,7 +77,39 @@ const page = useLoad(async () => {
     return notFound();
   }
 });
-const sub = computed(() => page.data.value);
+const sub = computed(() => page.data.value?.one ?? null);
+// autopay is the customer's, as it was read with the page, or as a change to it answered since, which the account card
+// beside the page is told of.
+const changed = ref<Autopay | null>(null);
+const autopay = computed(() => changed.value ?? page.data.value?.autopay ?? null);
+watch(page.data, () => (changed.value = null));
+const account = usePortalAccountStore();
+function change(a: Autopay): void {
+  changed.value = a;
+  void account.loadAutopay();
+}
+
+// charges is what autopay will charge for the next invoice, to which method and when, with the card fee a card adds:
+// "Autopay will charge $978.50 to Visa ••4242 the day it is issued, with the 3% card fee.", or "on Jan 16, its due
+// date".
+const charges = computed(() => {
+  const a = autopay.value;
+  const one = sub.value;
+  const next = one?.next;
+  if (!a || !one || !next || a.status !== "on" || !a.method || one.status === "ended") {
+    return "";
+  }
+  const fee = a.method.method === "card" ? cardFee(a.card_fee.percent, a.card_fee.fixed, next.total) : 0;
+  const said = {
+    amount: amount(next.total + fee),
+    method: autopayWords.method(a.method),
+    fee: feeTerms(a.card_fee.percent, a.card_fee.fixed, a.currency, locale.value),
+    day: calendarDay(next.due_on, new Date(Number(one.today.slice(0, 4)), 0, 1)),
+  };
+  return fee > 0
+    ? t(`portalAutopay.willChargeFee.${a.charge_on}`, said)
+    : t(`portalAutopay.willCharge.${a.charge_on}`, said);
+});
 watch(
   id,
   (now) => {
@@ -172,6 +218,7 @@ const standing = (inv: SubscriptionInvoice): string =>
                     >
                   </div>
                 </div>
+                <p v-if="charges" class="small text-body-secondary mt-3 mb-0" data-test="charges">{{ charges }}</p>
               </template>
               <template v-else>
                 <div class="h3 mb-0">
@@ -188,6 +235,15 @@ const standing = (inv: SubscriptionInvoice): string =>
               </template>
             </div>
           </div>
+        </div>
+        <div v-if="autopay && (autopay.status !== 'off' || sub.status !== 'ended')" class="col-md-6">
+          <AutopayCard
+            :autopay="autopay"
+            :sub="sub"
+            :viewing="viewing"
+            :business="business.facts?.name ?? ''"
+            @changed="change"
+          />
         </div>
       </div>
       <div class="card" data-test="invoices">

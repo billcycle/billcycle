@@ -37,6 +37,7 @@ import (
 type Documents interface {
 	Receipt(r documents.Receipt, opt documents.Options) (*documents.File, error)
 	Method(lang string, p models.Payment) string
+	Agreement(lang string, t documents.AgreementTerms) string
 }
 
 // Outbox queues email through the transaction of the change it is about

@@ -64,6 +64,9 @@ const (
 	// Sending a document, which numbers it.
 	CodeNumberChanged Code = "number_changed"
 
+	// Agreeing to words that have changed since they were shown.
+	CodeWordsChanged Code = "words_changed"
+
 	// Staff viewing the portal as a customer sees it.
 	CodeViewingOnly Code = "viewing_only"
 
@@ -284,6 +287,14 @@ func LinkExpired(format string, args ...any) *Error {
 // before it goes.
 func NumberChanged(format string, args ...any) *Error {
 	return &Error{Code: CodeNumberChanged, Status: http.StatusConflict, Message: fmt.Sprintf(format, args...)}
+}
+
+// WordsChanged is an agreement to words that are no longer those the business
+// asks agreement to: its Settings, or the card fee, changed while the page
+// that showed them was open. Nothing is agreed, and its details carry the
+// words as they are now, so that the page can show them and ask again.
+func WordsChanged(format string, args ...any) *Error {
+	return &Error{Code: CodeWordsChanged, Status: http.StatusConflict, Message: fmt.Sprintf(format, args...)}
 }
 
 // ViewingOnly is a change asked for by staff viewing the portal as a

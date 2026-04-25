@@ -6,6 +6,7 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import { answer, asked, type Answers } from "@/__tests__/answer";
 import { dana } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
+import { autopayOff, autopayOn } from "@/features/portal-autopay/__tests__/autopay";
 import { care, hosting, old, support, today } from "@/features/portal-subscriptions/__tests__/subscriptions";
 import type { PortalSubscription } from "@/features/portal-subscriptions/api";
 import PortalSubscriptionsView from "@/features/portal-subscriptions/PortalSubscriptionsView.vue";
@@ -28,7 +29,11 @@ const Page = { template: "<p>page</p>" };
 async function open(subs: PortalSubscription[], answers: Answers = {}, business = "Fjord Works"): Promise<VueWrapper> {
   useBusinessStore().facts = { name: business, email: "billing@fjord.example", phone: "", version: "1.0.0" };
   usePortalSessionStore().me = dana;
-  answer(fetchMock, { "GET /portal/subscriptions": { subscriptions: subs, today }, ...answers });
+  answer(fetchMock, {
+    "GET /portal/subscriptions": { subscriptions: subs, today },
+    "GET /portal/autopay": autopayOff,
+    ...answers,
+  });
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -53,6 +58,7 @@ const card = (c: ReturnType<VueWrapper["get"]>) => ({
     .get('[data-test="next"]')
     .findAll("div")
     .map((d) => d.text()),
+  autopay: c.findAll('[data-test="autopay"] > div').map((d) => d.text()),
   paid: c
     .get('[data-test="paid"]')
     .findAll("div")
@@ -61,8 +67,8 @@ const card = (c: ReturnType<VueWrapper["get"]>) => ({
 
 describe("the portal's subscriptions", () => {
   it("shows each with what it bills and how often, its next invoice and what it paid this year", async () => {
-    const w = await open([care, support]);
-    expect(asked(fetchMock)).toEqual(["GET /portal/subscriptions"]);
+    const w = await open([care, support], { "GET /portal/autopay": autopayOn });
+    expect(asked(fetchMock)).toEqual(["GET /portal/subscriptions", "GET /portal/autopay"]);
     expect(w.get("h1").text()).toBe("Subscriptions");
     expect(w.get(".bc-head .bc-sub").text()).toBe("What Fjord Works bills you for every month");
     const cards = w.findAll('[data-test="subscription"]');
@@ -73,6 +79,7 @@ describe("the portal's subscriptions", () => {
         line: "$950.00 every month, on the 1st · since March 1, 2024",
         manage: ["/subscriptions/7", "Manage Website care"],
         next: ["Next invoice", "January 1, 2027", "$950.00, in 3 weeks"],
+        autopay: ["Autopay", "On", "Visa ••4242"],
         paid: ["Paid this year", "$10,450.00", "11 invoices"],
       },
       {
@@ -81,12 +88,24 @@ describe("the portal's subscriptions", () => {
         line: "$100.00 every month, on the 1st · since September 1, 2025 · ends June 30, 2027",
         manage: ["/subscriptions/11", "Manage Support hours"],
         next: ["Next invoice", "February 1, 2027", "$100.00, in 7 weeks"],
+        autopay: ["Autopay", "On", "Visa ••4242"],
         paid: ["Paid this year", "$100.00", "1 invoice"],
       },
     ]);
     // Manage names the subscription for a screen reader alone.
     expect(cards[0]!.get("a.btn .visually-hidden").text()).toBe("Website care");
     expect(cards[0]!.find(".bc-org .bi-arrow-repeat").exists()).toBe(true);
+    expect(cards[0]!.find('[data-test="autopay"] .bi-check-circle-fill.text-success').exists()).toBe(true);
+  });
+
+  it("says autopay is off, or paused for want of a method, and leaves it out of one that has ended", async () => {
+    let w = await open([care, old]);
+    const autopay = () => w.findAll('[data-test="subscription"]').map((c) => card(c).autopay);
+    expect(autopay()).toEqual([["Autopay", "Off", "Each invoice waits for you"], []]);
+    w.unmount();
+    w = await open([care], { "GET /portal/autopay": { ...autopayOn, status: "paused", method: null } });
+    expect(autopay()).toEqual([["Autopay", "Paused", "Its card or bank account is gone"]]);
+    expect(w.find('[data-test="autopay"] .bi-exclamation-triangle-fill.text-warning').exists()).toBe(true);
   });
 
   it("says a subscription yet to start has its first invoice to come, tax in, and when it starts", async () => {
@@ -138,7 +157,10 @@ describe("the portal's subscriptions", () => {
     });
     expect(w.get(".alert-danger").text()).toContain("The server could not answer.");
     expect(w.find(".bc-head .bc-sub").exists()).toBe(false);
-    answer(fetchMock, { "GET /portal/subscriptions": { subscriptions: [care], today } });
+    answer(fetchMock, {
+      "GET /portal/subscriptions": { subscriptions: [care], today },
+      "GET /portal/autopay": autopayOff,
+    });
     await w.get(".alert-danger button").trigger("click");
     await flushPromises();
     expect(w.find(".alert-danger").exists()).toBe(false);

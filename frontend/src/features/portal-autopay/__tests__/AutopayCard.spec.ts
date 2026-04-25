@@ -1,0 +1,243 @@
+// SPDX-License-Identifier: Apache-2.0
+import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter } from "vue-router";
+
+import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { json } from "@/__tests__/staff";
+import { autopayOff, autopayOn, said as agreeTo } from "@/features/portal-autopay/__tests__/autopay";
+import type { Autopay } from "@/features/portal-autopay/api";
+import AutopayCard from "@/features/portal-autopay/components/AutopayCard.vue";
+import { care, today } from "@/features/portal-subscriptions/__tests__/subscriptions";
+import type { SubscriptionPage } from "@/features/portal-subscriptions/api";
+import { useToastsStore } from "@/stores/toasts";
+
+const fetchMock = vi.fn<typeof fetch>();
+let wrapper: VueWrapper | null = null;
+beforeEach(() => {
+  vi.stubGlobal("fetch", fetchMock);
+});
+afterEach(() => {
+  wrapper?.unmount();
+  wrapper = null;
+  fetchMock.mockReset();
+  vi.unstubAllGlobals();
+  document.body.innerHTML = "";
+});
+
+const carePage: SubscriptionPage = { ...care, invoices: [], this_year: 12, today };
+
+async function open(autopay: Autopay, more: Answers = {}, sub = carePage, viewing = false): Promise<VueWrapper> {
+  answer(fetchMock, more);
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/", name: "portal-subscription", component: { template: "<p>page</p>" } },
+      { path: "/payment-methods", name: "portal-methods", component: { template: "<p>page</p>" } },
+    ],
+  });
+  await router.push("/");
+  wrapper = mount(AutopayCard, {
+    props: { autopay, sub, viewing, business: "Fjord Works" },
+    global: { plugins: [router] },
+  });
+  await flushPromises();
+  return wrapper;
+}
+
+// said is what an element reads as: its pieces of text a space apart, as a screen shows them.
+function said(w: { element: Node }): string {
+  const walker = document.createTreeWalker(w.element, NodeFilter.SHOW_TEXT);
+  const pieces: string[] = [];
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const piece = (n.textContent ?? "").replace(/\s+/g, " ").trim();
+    if (piece) {
+      pieces.push(piece);
+    }
+  }
+  return pieces.join(" ");
+}
+const card = () => wrapper!.get('[data-test="autopay"]');
+const choices = () =>
+  card()
+    .findAll(".form-check")
+    .map((c) => said(c));
+// button is the button named name in w: the card, or a window over it.
+const button = (w: { findAll(selector: string): DOMWrapper<Element>[] }, name: string) =>
+  w.findAll("button").find((b) => said(b) === name)!;
+// The window titled title, which the card puts over the page.
+const modal = (title: string) =>
+  new DOMWrapper(
+    [...document.body.querySelectorAll<HTMLElement>(".modal")].find(
+      (m) => m.querySelector(".modal-title")?.textContent === title,
+    )!,
+  );
+async function once(m: DOMWrapper<HTMLElement>, event: "shown.bs.modal" | "hidden.bs.modal"): Promise<void> {
+  await new Promise<void>((resolve) => m.element.addEventListener(event, () => resolve(), { once: true }));
+  await flushPromises();
+}
+const toasts = () => useToastsStore().items.map((t) => [t.kind, t.message]);
+const PUT = "PUT /portal/autopay";
+const DELETE = "DELETE /portal/autopay";
+
+describe("the Autopay card", () => {
+  it("says what pays each invoice, when it charges, what was agreed, and the ways to change it", async () => {
+    await open(autopayOn);
+    expect(card().get(".card-header h2").text()).toBe("Autopay");
+    expect(said(card().get(".card-body > .d-flex"))).toBe(
+      "Autopay is on Visa ••4242 pays each invoice of this subscription.",
+    );
+    expect(said(card().get("legend"))).toBe("When it charges");
+    expect(choices()).toEqual([
+      "The day each invoice is issued · next Jan 1, 2027",
+      "Its due date, 15 days later · next Jan 16, 2027",
+    ]);
+    expect(
+      card()
+        .findAll<HTMLInputElement>("input[type=radio]")
+        .map((r) => r.element.checked),
+    ).toEqual([true, false]);
+    expect(said(card().get('[data-test="agreed"]'))).toBe(
+      "What you agreed to You let Fjord Works charge Visa ••4242 for each of your subscription invoices on the day " +
+        "it is issued. You can turn this off at any time in the portal. A 3% card fee is added to each card " +
+        "payment. A bank account has none.",
+    );
+    expect(card().get("a").text()).toBe("Use another method");
+    expect(card().get("a").attributes("href")).toBe("/payment-methods");
+    expect(button(card(), "Turn off autopay").exists()).toBe(true);
+  });
+
+  it("agrees to the other day as it is chosen, in the words that follow it", async () => {
+    const now: Autopay = {
+      ...autopayOn,
+      charge_on: "due",
+      agreement: { ...autopayOn.agreement!, words: agreeTo("Visa ••4242", "on its due date"), charge_on: "due" },
+    };
+    await open(autopayOn, { [PUT]: now });
+    await card().findAll("input[type=radio]")[1]!.setValue(true);
+    await flushPromises();
+    expect(sent(fetchMock, PUT)).toEqual({
+      method_id: 3,
+      charge_on: "due",
+      words: agreeTo("Visa ••4242", "on its due date"),
+    });
+    expect(wrapper!.emitted("changed")).toEqual([[now]]);
+    expect(toasts()).toEqual([["success", "Autopay now charges each invoice on its due date."]]);
+  });
+
+  it("says why a day was not agreed to, and keeps the one it had", async () => {
+    await open(autopayOn, {
+      [PUT]: () =>
+        json(
+          {
+            error: "What you agree to has changed. Read it again before you turn autopay on.",
+            code: "words_changed",
+            details: { words: "I agree." },
+          },
+          409,
+        ),
+    });
+    await card().findAll("input[type=radio]")[1]!.setValue(true);
+    await flushPromises();
+    expect(said(card().get(".alert-danger"))).toBe(
+      "What you agree to has changed. Read it again before you turn autopay on.",
+    );
+    expect(
+      card()
+        .findAll<HTMLInputElement>("input[type=radio]")
+        .map((r) => r.element.checked),
+    ).toEqual([true, false]);
+    expect(wrapper!.emitted("changed")).toBeUndefined();
+  });
+
+  it("says the day an Admin fixed for everyone in place of the choice", async () => {
+    await open({ ...autopayOn, fixed: true, charge_on: "due" });
+    expect(card().findAll("input[type=radio]")).toHaveLength(0);
+    expect(said(card().get("fieldset"))).toBe("When it charges Fjord Works charges every invoice on its due date.");
+  });
+
+  it("leaves out when the next charge comes while no invoice is", async () => {
+    await open(autopayOn, {}, { ...carePage, next: null });
+    expect(choices()).toEqual(["The day each invoice is issued", "Its due date"]);
+  });
+
+  it("turns autopay off once asked, which emails nobody, and says so", async () => {
+    await open(autopayOn, { [DELETE]: autopayOff });
+    const off = modal("Turn off autopay?");
+    const shown = once(off, "shown.bs.modal");
+    await button(card(), "Turn off autopay").trigger("click");
+    await shown;
+    expect(said(off.get(".modal-body"))).toBe(
+      "Visa ••4242 stops paying your subscription invoices. Each invoice then waits for you to pay it. Visa ••4242 " +
+        "stays saved in Payment methods.",
+    );
+    expect(off.findAll(".modal-footer button").map((b) => said(b))).toEqual(["Keep autopay", "Turn off autopay"]);
+    await off.get("form").trigger("submit");
+    await flushPromises();
+    expect(asked(fetchMock)).toEqual([DELETE]);
+    expect(wrapper!.emitted("changed")).toEqual([[autopayOff]]);
+    expect(toasts()).toEqual([["success", "Autopay is off. Each invoice waits for you to pay it."]]);
+  });
+
+  it("says why it was not turned off", async () => {
+    await open(autopayOn, { [DELETE]: () => json({ error: "The server could not answer.", code: "internal" }, 500) });
+    await button(card(), "Turn off autopay").trigger("click");
+    await modal("Turn off autopay?").get("form").trigger("submit");
+    await flushPromises();
+    expect(toasts()).toEqual([["danger", "The server could not answer."]]);
+    expect(wrapper!.emitted("changed")).toBeUndefined();
+  });
+
+  it("offers to turn autopay on while it is off", async () => {
+    await open(autopayOff);
+    expect(said(card().get(".card-body"))).toBe("Autopay is off Each invoice waits for you to pay it. Turn on autopay");
+    const turning = modal("Pay Website care automatically");
+    const shown = once(turning, "shown.bs.modal");
+    await button(card(), "Turn on autopay").trigger("click");
+    await shown;
+    expect(turning.element.classList.contains("show")).toBe(true);
+  });
+
+  it("cannot be turned on with no way to save a method and none saved", async () => {
+    await open({ ...autopayOff, ready: false, kinds: [] });
+    expect(button(card(), "Turn on autopay").attributes("disabled")).toBeDefined();
+  });
+
+  it("says autopay waits for a method once the one it charged went, and offers to choose one or turn it off", async () => {
+    await open({ ...autopayOn, status: "paused", method: null, agreement: null });
+    expect(said(card().get(".card-body"))).toBe(
+      "Autopay is waiting for a method The card or bank account it charged is gone. Choose another, and autopay " +
+        "goes on paying each invoice. Choose a method Turn off autopay",
+    );
+    const turning = modal("Pay Website care automatically");
+    const shown = once(turning, "shown.bs.modal");
+    await button(card(), "Choose a method").trigger("click");
+    await shown;
+    const off = modal("Turn off autopay?");
+    expect(said(off.get(".modal-body"))).toBe("Each invoice then waits for you to pay it.");
+  });
+
+  it("has nothing more to pay for a subscription that has ended", async () => {
+    await open(autopayOn, {}, { ...carePage, status: "ended", next: null });
+    expect(said(card().get(".card-body"))).toBe(
+      "Autopay has nothing more to pay Visa ••4242 is not charged for this subscription again. It stays saved in " +
+        "Payment methods.",
+    );
+    expect(document.body.textContent).not.toContain("Pay Website care automatically");
+  });
+
+  it("shows staff viewing the portal everything, with every button and choice off", async () => {
+    await open(autopayOn, {}, carePage, true);
+    expect(
+      card()
+        .findAll("input[type=radio]")
+        .every((r) => r.attributes("disabled") !== undefined),
+    ).toBe(true);
+    expect(card().find("a").exists()).toBe(false);
+    expect(button(card(), "Use another method").attributes("disabled")).toBeDefined();
+    expect(button(card(), "Turn off autopay").attributes("disabled")).toBeDefined();
+    wrapper!.unmount();
+    await open(autopayOff, {}, carePage, true);
+    expect(button(card(), "Turn on autopay").attributes("disabled")).toBeDefined();
+  });
+});

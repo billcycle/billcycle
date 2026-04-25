@@ -2,6 +2,7 @@
 import { useI18n } from "vue-i18n";
 
 import type { PaymentStatus } from "@/features/payments/api";
+import { bankName, cardName } from "@/utils/methodNames";
 import { money } from "@/utils/money";
 
 // Badge is how a payment's status is badged (components/StatusBadge.vue): by the kit's own status where it has one, or
@@ -81,18 +82,9 @@ export function usePaymentWords() {
   };
 
   // card is a card as the pages name it, by its brand in the payment provider's word and its last four digits: "Visa
-  // ••4242". A brand these words do not know is said as the provider gives it, and a card with no brand is a "Card".
-  const card = (brand: string, last4: string): string => {
-    const name = te(`payments.cards.${brand}`) ? t(`payments.cards.${brand}`) : brand || methodName("card");
-    return last4 ? t("payments.cardEnding", { name, last4 }) : name;
-  };
-
-  // bank is a bank account as the pages name it, by its bank and its last four digits, as the drawing does: "Ledyard
-  // Bank ••3307". One whose bank is not known is a "Bank account".
-  const bank = (name: string, last4: string): string => {
-    const named = name || methodName("bank_account");
-    return last4 ? t("payments.bankEnding", { name: named, last4 }) : named;
-  };
+  // ••4242"; bank is a bank account, by its bank: "Ledyard Bank ••3307" (utils/methodNames.ts).
+  const card = (brand: string, last4: string): string => cardName(brand, last4);
+  const bank = (name: string, last4: string): string => bankName(name, last4);
 
   // how is how a payment came, as a list names it: a card it was paid online with by the card ("Visa ••4242"), a bank
   // account by its bank ("Ledyard Bank ••3307"), and any other way as method says it.

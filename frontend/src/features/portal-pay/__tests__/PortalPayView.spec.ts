@@ -718,7 +718,9 @@ describe("paying with a card or bank account saved", () => {
     expect(w.find(".col-lg-5 .bc-secure").exists()).toBe(false);
     expect(payButton(w).attributes("disabled")).toBeDefined();
     const line = w.findAll(".col-lg-7 p.small").at(-1)!;
-    expect(said(line)).toBe("Paying doesn't save this card. To keep one for next time, add it in Payment methods .");
+    expect(said(line)).toBe(
+      "Paying doesn't save this card. To keep one for next time, add it in Payment methods , or when you turn on autopay.",
+    );
     expect(line.get("a").attributes("href")).toBe("/payment-methods");
   });
 

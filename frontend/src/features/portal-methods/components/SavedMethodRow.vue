@@ -15,7 +15,17 @@ import { shortDay } from "@/utils/dates";
 // be saved (replaceable), and Remove, which spins while it removes (removing). A card that has run out is chipped
 // Expired, as no page offers to pay with it any more. off turns both buttons off: while staff view the portal, or
 // while one is being removed.
-const props = defineProps<{ method: SavedMethod; replaceable: boolean; off: boolean; removing: boolean }>();
+//
+// The one autopay charges (autopay) is chipped Autopay, and says what it pays in place of when it was saved ("Expires
+// 04/28 · pays Website care"); its Remove is off, saying why, as the server refuses to remove it until autopay moves.
+const props = defineProps<{
+  method: SavedMethod;
+  replaceable: boolean;
+  off: boolean;
+  removing: boolean;
+  autopay: boolean;
+  pays: string;
+}>();
 const emit = defineEmits<{ replace: []; remove: [] }>();
 const { t } = useI18n();
 const words = usePaymentWords();
@@ -24,12 +34,16 @@ const name = computed(() => words.how(way.value));
 const gone = computed(() => expired(props.method));
 const line = computed(() => {
   const day = shortDay(props.method.saved_at);
+  const pays = props.autopay ? props.pays : "";
   if (props.method.method === "bank_account") {
-    return t("portalMethods.bankLine", { day });
+    return pays ? t("portalMethods.bankPays", { pays }) : t("portalMethods.bankLine", { day });
   }
   const until = expiry(props.method);
   if (!until) {
-    return t("portalMethods.savedLine", { day });
+    return pays ? t("portalMethods.paysLine", { pays }) : t("portalMethods.savedLine", { day });
+  }
+  if (pays) {
+    return t(gone.value ? "portalMethods.expiredPays" : "portalMethods.cardPays", { expiry: until, pays });
   }
   return t(gone.value ? "portalMethods.expiredLine" : "portalMethods.cardLine", { expiry: until, day });
 });
@@ -42,6 +56,7 @@ const line = computed(() => {
       <div class="fw-semibold d-flex flex-wrap align-items-center gap-2">
         {{ name }}
         <BaseChip v-if="gone" tone="danger" icon="exclamation-circle">{{ t("portalMethods.expired") }}</BaseChip>
+        <BaseChip v-if="autopay" tone="primary" icon="arrow-repeat">{{ t("portalMethods.autopay") }}</BaseChip>
       </div>
       <div class="small text-body-secondary">{{ line }}</div>
     </div>
@@ -59,7 +74,8 @@ const line = computed(() => {
       <button
         type="button"
         class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-2"
-        :disabled="off"
+        :disabled="off || autopay"
+        :title="autopay ? t(`portalMethods.autopayUses.${method.method}`) : undefined"
         :aria-label="t('portalMethods.removeThis', { method: name })"
         @click="emit('remove')"
       >

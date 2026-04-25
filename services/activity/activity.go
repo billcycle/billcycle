@@ -134,6 +134,14 @@ var actions = map[string]string{
 	payments.ActionMethodRemoved: AreaPayments,
 	// Money marked to give back kept as account credit after all.
 	payments.ActionKeptAsCredit: AreaPayments,
+	// Autopay turned on, moved to another method or day, paused when its
+	// method went, and turned off are the customer's say over how they pay,
+	// so they are kept with the payments it makes.
+	payments.ActionAutopayOn:     AreaPayments,
+	payments.ActionAutopayMoved:  AreaPayments,
+	payments.ActionAutopayDay:    AreaPayments,
+	payments.ActionAutopayPaused: AreaPayments,
+	payments.ActionAutopayOff:    AreaPayments,
 
 	invoices.ActionDraftMade:    AreaInvoices,
 	invoices.ActionDraftChanged: AreaInvoices,
