@@ -30,6 +30,7 @@ import (
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/services/customers"
 	"github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/payments/connect"
 	"github.com/billcycle/billcycle/services/payments/stripe"
 	settingsvc "github.com/billcycle/billcycle/services/settings"
@@ -53,13 +54,20 @@ type Handler struct {
 	customers *customers.Service
 	// connect tries Stripe's keys before they are saved.
 	connect *connect.Service
+	// payments lists the saved cards that expire soon, which Autopay &
+	// retries shows under the reminder sent before they do.
+	payments *payments.Service
 }
 
 // NewHandler returns the handler.
 func NewHandler(s *settingsvc.Service, st *staff.Service, m *mail.Service, ss *status.Service,
-	cs *customers.Service, cn *connect.Service) *Handler {
-	return &Handler{settings: s, staff: st, mail: m, status: ss, customers: cs, connect: cn}
+	cs *customers.Service, cn *connect.Service, ps *payments.Service) *Handler {
+	return &Handler{settings: s, staff: st, mail: m, status: ss, customers: cs, connect: cn, payments: ps}
 }
+
+// expiringWithin is how many days ahead the saved cards that expire are
+// listed: two months, as the page says.
+const expiringWithin = 62
 
 // settingsResponse is every setting, a section at a time, in the order admin
 // shows them, and how the sections that connect to something stand.
@@ -86,6 +94,45 @@ type settingsResponse struct {
 	InUse *inUseResponse `json:"in_use"`
 	// Stripe is what Settings › Payments shows for pasting into Stripe.
 	Stripe stripeResponse `json:"stripe"`
+	// Online is whether payments are taken online now (connect.Ready):
+	// without a provider, autopay charges nobody, which Settings › Autopay
+	// & retries says above its rules.
+	Online bool `json:"online"`
+	// Expiring are the saved cards that stop working in the next two
+	// months, the soonest first, which Autopay & retries lists. After a
+	// save it is null when it could not be read, as Health is.
+	Expiring []expiringResponse `json:"expiring"`
+}
+
+// expiringResponse is a saved card that stops working soon, and whose it is.
+type expiringResponse struct {
+	ID       uint64                   `json:"id"`
+	Customer expiringCustomerResponse `json:"customer"`
+	// Brand is the card's brand in the payment provider's word ("visa").
+	Brand    string `json:"brand"`
+	Last4    string `json:"last4"`
+	ExpMonth int    `json:"exp_month"`
+	ExpYear  int    `json:"exp_year"`
+	// EndsOn is the last day it works, the end of its month, as 2006-01-02.
+	EndsOn string `json:"ends_on"`
+}
+
+type expiringCustomerResponse struct {
+	Slug string `json:"slug"`
+	Name string `json:"name"`
+}
+
+// expiring is cards as the page lists them.
+func expiring(cards []payments.ExpiringCard) []expiringResponse {
+	out := make([]expiringResponse, 0, len(cards))
+	for _, e := range cards {
+		out = append(out, expiringResponse{
+			ID: e.Method.ID, Customer: expiringCustomerResponse{Slug: e.Customer.Slug, Name: e.Customer.Name},
+			Brand: e.Method.CardBrand, Last4: e.Method.Last4, ExpMonth: e.Method.ExpMonth, ExpYear: e.Method.ExpYear,
+			EndsOn: e.EndsOn,
+		})
+	}
+	return out
 }
 
 type stripeResponse struct {
@@ -225,10 +272,15 @@ func (h *Handler) view(ctx context.Context) (settingsResponse, error) {
 	if err != nil {
 		return settingsResponse{}, err
 	}
+	cards, err := h.payments.Expiring(ctx, expiringWithin)
+	if err != nil {
+		return settingsResponse{}, err
+	}
 	out := h.values()
 	out.Health = dots
 	out.InUse = &inUseResponse{Currencies: inUse.Currencies, Languages: inUse.Languages, Terms: byDays(inUse.Terms)}
 	out.Stripe.LastEventAt = last
+	out.Expiring = expiring(cards)
 	return out, nil
 }
 
@@ -255,6 +307,11 @@ func (h *Handler) afterSave(c *gin.Context) settingsResponse {
 	} else {
 		middlewares.Logger(c).Warn("settings saved, but when Stripe's last event came could not be read", "error", err)
 	}
+	if cards, err := h.payments.Expiring(ctx, expiringWithin); err == nil {
+		out.Expiring = expiring(cards)
+	} else {
+		middlewares.Logger(c).Warn("settings saved, but the saved cards that expire could not be read", "error", err)
+	}
 	return out
 }
 
@@ -265,6 +322,7 @@ func (h *Handler) values() settingsResponse {
 	out := settingsResponse{
 		Sections: make([]sectionResponse, 0, len(v.Sections)),
 		Stripe:   stripeResponse{WebhookURL: h.connect.WebhookURL(), Events: h.connect.Events()},
+		Online:   h.connect.Ready(),
 	}
 	if ends, ok := h.settings.DebugEnds(); ok {
 		out.DebugEndsAt = &ends

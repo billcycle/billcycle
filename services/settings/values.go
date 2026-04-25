@@ -41,6 +41,7 @@ const (
 	SectionTaxes     = "taxes"
 	SectionPayments  = "payments"
 	SectionStripe    = "stripe"
+	SectionAutopay   = "autopay"
 	SectionLateFees  = "late_fees"
 	SectionMail      = "mail"
 	SectionServer    = "server"
@@ -48,8 +49,8 @@ const (
 
 // Sections is every section, in the order admin shows them.
 var Sections = []string{
-	SectionGeneral, SectionInvoicing, SectionTaxes, SectionPayments, SectionStripe, SectionLateFees, SectionMail,
-	SectionServer,
+	SectionGeneral, SectionInvoicing, SectionTaxes, SectionPayments, SectionStripe, SectionAutopay, SectionLateFees,
+	SectionMail, SectionServer,
 }
 
 // Values is every setting, as the server goes by it now.
@@ -81,6 +82,7 @@ type Values struct {
 	Taxes     Taxes     `section:"taxes"`
 	Payments  Payments  `section:"payments"`
 	Stripe    Stripe    `section:"stripe"`
+	Autopay   Autopay   `section:"autopay"`
 	LateFees  LateFees  `section:"late_fees"`
 	Mail      Mail      `section:"mail"`
 	Server    Server    `section:"server"`
@@ -271,6 +273,66 @@ func (s Stripe) Connected() bool { return s.SecretKey != "" && s.WebhookSecret !
 // which is the order they are kept in.
 func (p Payments) Hand() []string { return splitList(p.HandMethods) }
 
+// Autopay is how a customer's saved card or bank account pays their
+// subscriptions' invoices with nobody at the keyboard: whom it may charge and
+// on what terms, when, what happens when a charge is declined, and the
+// reminder that a saved card is about to run out.
+type Autopay struct {
+	// SupportCode lets staff turn autopay on for a customer who reads back a
+	// code BillCycle emailed them, which is the customer's approval given by
+	// phone or in person. Off, only the customer turns it on, in the portal.
+	SupportCode bool `setting:"support_code"`
+	// Agreement is what the customer agrees to when autopay is turned on,
+	// kept with the day, the method and who agreed. Empty, it is BillCycle's
+	// own words, which follow these settings and the card fee.
+	Agreement string `setting:"agreement"`
+	// BankAccounts lets autopay charge a saved bank account as well as a
+	// card. A bank charge takes days to clear.
+	BankAccounts bool `setting:"bank_accounts"`
+
+	// ChargeOn is the day an invoice is charged, one of ChargeOns: the day
+	// each customer chooses, which starts as the day it is issued, or the
+	// same day for every customer.
+	ChargeOn string `setting:"charge_on"`
+	// EmailBefore emails the customer EmailBeforeDays before each charge,
+	// with the amount and the method, one of EmailBeforeDaysOffered.
+	EmailBefore     bool `setting:"email_before"`
+	EmailBeforeDays int  `setting:"email_before_days"`
+
+	// RetryDays are the days after the first try that a declined charge is
+	// tried again, rising and separated by commas: "3,7,14" is four tries
+	// in all. Empty, a charge is tried once.
+	RetryDays string `setting:"retry_days"`
+	// EmailFailed emails the customer when a try is declined, asking them to
+	// check the card or choose another.
+	EmailFailed bool `setting:"email_failed"`
+	// AfterLast is what becomes of the invoice when the last try is
+	// declined, one of AfterLasts: it stays due, or is marked uncollectible.
+	// Either way autopay pauses until the customer gives another method, and
+	// PauseSubscription pauses the invoice's subscription as well.
+	AfterLast         string `setting:"after_last"`
+	PauseSubscription bool   `setting:"pause_subscription"`
+	// TellStaff emails Admins and Billing when the last try is declined.
+	TellStaff bool `setting:"tell_staff"`
+
+	// ExpiryReminder is how many days before a saved card's month ends its
+	// customer is asked for the new one, one of ExpiryReminders; 0 asks
+	// nobody.
+	ExpiryReminder int `setting:"expiry_reminder"`
+}
+
+// Retries are the days after the first try that a declined charge is tried
+// again, rising, as LateFees.After reads its days.
+func (a Autopay) Retries() []int {
+	var days []int
+	for _, item := range splitList(a.RetryDays) {
+		if n, err := strconv.Atoi(item); err == nil && n > 0 {
+			days = append(days, n)
+		}
+	}
+	return days
+}
+
 // LateFees is what happens to an invoice that is not paid on time: the
 // reminders that ask for payment, before its due date and after it. The
 // late fee itself joins them on the same page later.
@@ -436,6 +498,17 @@ var (
 	// RemindBeforeDaysOffered are how long before the due date a reminder
 	// may go: a day, three days or a week.
 	RemindBeforeDaysOffered = []int{1, 3, 7}
+	// ChargeOns are when autopay charges an invoice: on the day its customer
+	// chooses, on the day it is issued, or on its due date.
+	ChargeOns = []string{"customer", "issued", "due"}
+	// EmailBeforeDaysOffered are how long before a charge its email may go.
+	EmailBeforeDaysOffered = []int{1, 3, 7}
+	// AfterLasts are what becomes of an invoice whose last try is declined:
+	// kept due, or marked uncollectible.
+	AfterLasts = []string{"keep_due", "uncollectible"}
+	// ExpiryReminders are how many days before a saved card runs out its
+	// customer may be reminded, 0 being never.
+	ExpiryReminders = []int{0, 14, 30, 60}
 )
 
 // choices are the settings that take one of a fixed few, by whole name, for
@@ -453,6 +526,10 @@ var choices = map[string][]string{
 	"taxes.tax_by":                 TaxBys,
 	"taxes.tax_prices":             TaxPrices,
 	"taxes.tax_rounding":           TaxRoundings,
+	"autopay.charge_on":            ChargeOns,
+	"autopay.email_before_days":    numbers(EmailBeforeDaysOffered),
+	"autopay.after_last":           AfterLasts,
+	"autopay.expiry_reminder":      numbers(ExpiryReminders),
 	"late_fees.remind_before_days": numbers(RemindBeforeDaysOffered),
 	"mail.smtp_security":           SMTPSecurities,
 	"mail.keep_trying":             KeepTryingFor,
@@ -489,6 +566,14 @@ func numbers(list []int) []string {
 // Visa and Mastercard), and pay each invoice in full: part payments are
 // turned on by whoever wants them, a dollar at the least then. Staff record
 // checks, transfers and others; cash is off until a business takes it.
+//
+// Autopay may be turned on by staff with a support code as well as by the
+// customer, charges bank accounts as well as cards, on the day each customer
+// chooses, and emails nobody before a charge. A declined charge is tried
+// again 3, 7 and 14 days after the first try, each declined try emailed to
+// the customer; after the last, the invoice is marked uncollectible, autopay
+// waits for another method, and Admins and Billing are told. A customer is
+// reminded 30 days before a saved card runs out.
 //
 // Tax is one rate for everyone, and there is none until one is added: a new
 // business charges no tax until it says where it collects it. Prices are
@@ -533,6 +618,17 @@ func FromConfig(cfg config.Config) Values {
 			CardFeePercent:    3,
 			PartPaymentLeast:  100,
 			HandMethods:       strings.Join([]string{models.MethodCheck, models.MethodTransfer, models.MethodOther}, ","),
+		},
+		Autopay: Autopay{
+			SupportCode:     true,
+			BankAccounts:    true,
+			ChargeOn:        "customer",
+			EmailBeforeDays: 3,
+			RetryDays:       "3,7,14",
+			EmailFailed:     true,
+			AfterLast:       "uncollectible",
+			TellStaff:       true,
+			ExpiryReminder:  30,
 		},
 		LateFees: LateFees{RemindBefore: true, RemindBeforeDays: 3, RemindAfter: "3,7,14"},
 		Mail: Mail{
@@ -594,6 +690,12 @@ func tidy(v Values) Values {
 	for _, s := range []*string{&st.PublishableKey, &st.SecretKey, &st.WebhookSecret, &st.Account, &st.AccountName} {
 		*s = strings.TrimSpace(*s)
 	}
+
+	ap := &v.Autopay
+	ap.Agreement = tidyText(ap.Agreement)
+	ap.ChargeOn = strings.ToLower(strings.TrimSpace(ap.ChargeOn))
+	ap.RetryDays = tidyDays(ap.RetryDays)
+	ap.AfterLast = strings.ToLower(strings.TrimSpace(ap.AfterLast))
 
 	v.LateFees.RemindAfter = tidyDays(v.LateFees.RemindAfter)
 
@@ -726,6 +828,8 @@ func check(section string, v Values) error {
 		return checkPayments(v.Payments)
 	case SectionStripe:
 		return checkStripe(v.Stripe)
+	case SectionAutopay:
+		return checkAutopay(v.Autopay)
 	case SectionLateFees:
 		return checkLateFees(v.LateFees)
 	case SectionMail:
@@ -955,6 +1059,48 @@ func checkLateFees(l LateFees) error {
 	return nil
 }
 
+// The most tries again autopay may make, and the latest after the first try:
+// the page has room for six, and card networks frown on a card tried more
+// often, or for longer than two months, after it was declined. The agreement
+// may be as long as terms a business writes for itself.
+const (
+	maxRetries   = 6
+	maxRetryDay  = 60
+	maxAgreement = 2000
+)
+
+func checkAutopay(a Autopay) error {
+	if utf8.RuneCountInString(a.Agreement) > maxAgreement {
+		return invalid(SectionAutopay, "agreement", "%s is at most %d characters.", maxAgreement)
+	}
+	for _, c := range []struct{ name, value string }{
+		{"charge_on", a.ChargeOn}, {"email_before_days", strconv.Itoa(a.EmailBeforeDays)},
+	} {
+		if err := oneOf(SectionAutopay, c.name, c.value); err != nil {
+			return err
+		}
+	}
+	items := splitList(a.RetryDays)
+	if len(items) > maxRetries {
+		return invalid(SectionAutopay, "retry_days", "%s are %d at most.", maxRetries)
+	}
+	last := 0
+	for _, item := range items {
+		n, err := strconv.Atoi(item)
+		if err != nil || n < 1 || n > maxRetryDay {
+			return invalid(SectionAutopay, "retry_days", "%s are whole numbers of days, from 1 to %d.", maxRetryDay)
+		}
+		if n <= last {
+			return invalid(SectionAutopay, "retry_days", "%s must rise, each later than the one before.")
+		}
+		last = n
+	}
+	if err := oneOf(SectionAutopay, "after_last", a.AfterLast); err != nil {
+		return err
+	}
+	return oneOf(SectionAutopay, "expiry_reminder", strconv.Itoa(a.ExpiryReminder))
+}
+
 // The most a card's processing fee may be, and the least part payment: a
 // fee is a few percent and a few cents, and far more is a mistake, as is a
 // part payment no smaller than an invoice.
@@ -1116,6 +1262,18 @@ var labels = map[string]string{
 	"stripe.stripe_webhook_secret":      "Stripe's signing secret",
 	"stripe.stripe_account":             "The Stripe account",
 	"stripe.stripe_account_name":        "The Stripe account's name",
+	"autopay.support_code":              "Whether staff turn autopay on with a support code",
+	"autopay.agreement":                 "What the customer agrees to",
+	"autopay.bank_accounts":             "Whether bank accounts are charged",
+	"autopay.charge_on":                 "When to charge",
+	"autopay.email_before":              "Whether the customer is emailed before a charge",
+	"autopay.email_before_days":         "How long before a charge the email goes",
+	"autopay.retry_days":                "The days to try again",
+	"autopay.email_failed":              "Whether the customer is emailed after a failed try",
+	"autopay.after_last":                "What happens after the last try",
+	"autopay.pause_subscription":        "Whether the subscription is paused after the last try",
+	"autopay.tell_staff":                "Whether staff are emailed after the last try",
+	"autopay.expiry_reminder":           "When a card's customer is reminded",
 	"late_fees.remind_before":           "Whether a reminder goes before the due date",
 	"late_fees.remind_before_days":      "The days before the due date",
 	"late_fees.remind_after":            "The days after the due date",

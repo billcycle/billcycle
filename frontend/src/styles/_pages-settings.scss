@@ -103,6 +103,15 @@
   width: 7.5rem;
 }
 
+// Autopay & retries: how long before a charge its email goes, and when a card's customer is reminded, as wide as the
+// longest choice; and each box of the days to try again, with its unit, as the reminders' are.
+.bc-autopay-select {
+  max-width: 14rem;
+}
+.bc-retry-day {
+  width: 7.5rem;
+}
+
 // Payments: the card fee's percent and fixed part side by side, and the least part payment, each as wide as the drawing
 // has it.
 .bc-fee {

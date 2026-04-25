@@ -71,6 +71,8 @@ function view(change: Record<string, Partial<Setting>> = {}, debugEndsAt: string
     debug_ends_at: debugEndsAt,
     in_use: { currencies: {}, languages: {}, terms: {} },
     stripe: { webhook_url: "", events: [], last_event_at: null },
+    online: false,
+    expiring: [],
   };
 }
 
@@ -172,6 +174,7 @@ async function open(me: Staff = admin, r: ServerReport = report(), settings: Set
       { path: "/settings/invoicing", name: "admin-settings-invoicing", component: Blank },
       { path: "/settings/taxes", name: "admin-settings-taxes", component: Blank },
       { path: "/settings/payments", name: "admin-settings-payments", component: Blank },
+      { path: "/settings/autopay", name: "admin-settings-autopay", component: Blank },
       { path: "/settings/late-fees", name: "admin-settings-late-fees", component: Blank },
       { path: "/settings/mail", name: "admin-settings-mail", component: Blank },
       { path: "/settings/team", name: "admin-settings-team", component: Blank },
@@ -530,13 +533,22 @@ describe("Settings › Server", () => {
     answer("GET /api/v1/admin/server", () => json({ error: "Something went wrong.", code: "unavailable" }, 503));
     const router = createRouter({
       history: createMemoryHistory(),
-      routes: ["general", "invoicing", "taxes", "payments", "late-fees", "mail", "team", "roles", "server"].map(
-        (n) => ({
-          path: `/settings/${n}`,
-          name: `admin-settings-${n}`,
-          component: Blank,
-        }),
-      ),
+      routes: [
+        "general",
+        "invoicing",
+        "taxes",
+        "payments",
+        "autopay",
+        "late-fees",
+        "mail",
+        "team",
+        "roles",
+        "server",
+      ].map((n) => ({
+        path: `/settings/${n}`,
+        name: `admin-settings-${n}`,
+        component: Blank,
+      })),
     });
     await router.push("/settings/server");
     wrapper = mount(ServerView, { global: { plugins: [router] } });

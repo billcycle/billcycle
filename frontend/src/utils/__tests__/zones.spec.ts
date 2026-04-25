@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import { DATE_FORMATS, writeDate } from "@/utils/dateFormats";
-import { NAMED_ZONES, namedZone, offsetMinutes, otherZones } from "@/utils/zones";
+import { NAMED_ZONES, namedZone, offsetMinutes, otherZones, todayIn } from "@/utils/zones";
 
 describe("time zones", () => {
   it.each([
@@ -14,6 +14,15 @@ describe("time zones", () => {
     ["UTC", "UTC", "2026-12-07T12:00:00.750Z", 0],
   ])("say how far %s is ahead of UTC", (_, zone, at, want) => {
     expect(offsetMinutes(zone, new Date(at))).toBe(want);
+  });
+
+  it.each([
+    ["New York, still the day before", "America/New_York", "2026-12-14T03:00:00Z", "2026-12-13"],
+    ["UTC", "UTC", "2026-12-14T03:00:00Z", "2026-12-14"],
+    ["Kolkata, already the day after", "Asia/Kolkata", "2026-12-13T20:00:00Z", "2026-12-14"],
+    ["a zone nobody knows, taken for UTC", "Mars/Olympus_Mons", "2026-12-13T23:30:00Z", "2026-12-13"],
+  ])("say what day it is in %s", (_, zone, at, want) => {
+    expect(todayIn(zone, new Date(at))).toBe(want);
   });
 
   it("call the US zones by their everyday names, and the rest by their own", () => {

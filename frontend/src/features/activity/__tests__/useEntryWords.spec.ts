@@ -23,6 +23,7 @@ function words(permissions: Permission[] = ["records.read", "customers.read", "s
       { path: "/settings/invoicing", name: "admin-settings-invoicing", component: Blank },
       { path: "/settings/taxes", name: "admin-settings-taxes", component: Blank },
       { path: "/settings/payments", name: "admin-settings-payments", component: Blank },
+      { path: "/settings/autopay", name: "admin-settings-autopay", component: Blank },
       { path: "/settings/late-fees", name: "admin-settings-late-fees", component: Blank },
       { path: "/settings/mail", name: "admin-settings-mail", component: Blank },
       { path: "/settings/team", name: "admin-settings-team", component: Blank },
@@ -211,9 +212,9 @@ describe("an entry in words", () => {
     ],
     [
       "a setting with no words yet, in a section with none",
-      entry(1, "settings.changed", { details: { section: "autopay", changes: [setting("retry_days")] } }),
-      "changed the retry_days",
-      "Settings › autopay",
+      entry(1, "settings.changed", { details: { section: "branding", changes: [setting("accent_color")] } }),
+      "changed the accent_color",
+      "Settings › branding",
     ],
     [
       "a test email sent",
@@ -1399,9 +1400,13 @@ describe("where an entry leads", () => {
       label: "Settings › Invoices & quotes",
       to: { name: "admin-settings-invoicing" },
     });
-    // A section with no page yet is said by its name.
     expect(w.where(entry(1, "settings.changed", { details: { section: "autopay" } }))).toEqual({
-      label: "Settings › autopay",
+      label: "Settings › Autopay & retries",
+      to: { name: "admin-settings-autopay" },
+    });
+    // A section with no page yet is said by its name.
+    expect(w.where(entry(1, "settings.changed", { details: { section: "branding" } }))).toEqual({
+      label: "Settings › branding",
       to: null,
     });
     expect(w.where(entry(1, "counters.raised"))).toEqual({
@@ -1729,6 +1734,34 @@ describe("what a change changed", () => {
       { what: "Rates on documents", before: "On", after: "Off" },
       { what: "Certificate asked of exempt customers", before: "Off", after: "On" },
       { what: "Way tax is charged", before: "Nowhere", after: "—" },
+    ]);
+  });
+
+  it("says the autopay settings as their page does", () => {
+    const changed = entry(1, "settings.changed", {
+      details: {
+        section: "autopay",
+        changes: [
+          setting("support_code", true, false),
+          setting("charge_on", "customer", "due"),
+          setting("email_before_days", 3, 1),
+          setting("retry_days", "3,7,14", "2,5"),
+          setting("after_last", "uncollectible", "keep_due"),
+          setting("expiry_reminder", 30, 0),
+          setting("expiry_reminder", 0, 60),
+          setting("charge_on", "weekly", ""),
+        ],
+      },
+    });
+    expect(words().changes(changed)).toEqual([
+      { what: "Support code for staff", before: "On", after: "Off" },
+      { what: "Day autopay charges", before: "Let each customer choose", after: "Always on the due date" },
+      { what: "Days before a charge for its email", before: "3 days before", after: "1 day before" },
+      { what: "Days a declined charge is tried again", before: "3,7,14", after: "2,5" },
+      { what: "What happens after the last try", before: "Mark it uncollectible", after: "Keep it due" },
+      { what: "Reminder before a card expires", before: "30 days before", after: "Off" },
+      { what: "Reminder before a card expires", before: "Off", after: "60 days before" },
+      { what: "Day autopay charges", before: "Weekly", after: "—" },
     ]);
   });
 });
