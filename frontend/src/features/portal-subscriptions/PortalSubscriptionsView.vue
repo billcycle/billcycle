@@ -8,6 +8,8 @@ import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import { useLoad } from "@/composables/useLoad";
+import { getAutopay } from "@/features/portal-autopay/api";
+import { useAutopayWords } from "@/features/portal-autopay/composables/useAutopayWords";
 import { getSubscriptions, type PortalSubscription } from "@/features/portal-subscriptions/api";
 import { usePortalSubscriptionWords } from "@/features/portal-subscriptions/composables/usePortalSubscriptionWords";
 import { useBusinessStore } from "@/stores/business";
@@ -15,20 +17,52 @@ import { fromToday, longDay } from "@/utils/dates";
 
 // The customer's subscriptions in the portal, as the drawing's portal-subscriptions has them in layout B: a card for
 // each, with its name and where it stands, what it bills before tax and how often, and Manage, which opens its page;
-// then under a rule, the day of its next invoice with what that will come to, tax in, and how far off it is, and what
-// its invoices issued this year have paid. Those that bill come first, then any paused, then those that ended, which
-// have no more invoices to come. One whose runs wait (its customer paying in another currency now) has none for now.
+// then under a rule, the day of its next invoice with what that will come to, tax in, and how far off it is; Autopay,
+// on with the method it charges, off, or paused for want of one (not drawn), which an ended one has no need of; and
+// what its invoices issued this year have paid. Those that bill come first, then any paused, then those that ended,
+// which have no more invoices to come. One whose runs wait (its customer paying in another currency now) has none for
+// now.
 //
-// What waits on later work is left out: each card's Autopay column, with the method it uses, and "all by autopay"
-// under what was paid; the line about a quote waiting for an answer that would change the amount (quotes); and How
-// autopay works. A customer billed on no schedule is told it shows here when they are.
+// What waits on later work is left out: "all by autopay" under what was paid, which the charges autopay makes will
+// count; the line about a quote waiting for an answer that would change the amount (quotes); and How autopay works,
+// whose email before each charge and retries come with those charges. A customer billed on no schedule is told it
+// shows here when they are.
 const { t } = useI18n();
 const words = usePortalSubscriptionWords();
 const business = useBusinessStore();
 
-const load = useLoad(() => getSubscriptions());
+// The page reads the subscriptions and autopay together.
+const load = useLoad(async () => {
+  const [list, autopay] = await Promise.all([getSubscriptions(), getAutopay()]);
+  return { ...list, autopay };
+});
 onMounted(load.load);
 const list = computed(() => load.data.value);
+const autopayWords = useAutopayWords();
+
+// autopay is the Autopay column: on, with the method it charges, off, or paused for want of one.
+const autopay = computed(() => {
+  const a = list.value?.autopay;
+  if (a?.status === "on" && a.method) {
+    return {
+      icon: "bi-check-circle-fill text-success",
+      said: t("portalSubscriptions.autopayOn"),
+      sub: autopayWords.method(a.method),
+    };
+  }
+  if (a?.status === "paused") {
+    return {
+      icon: "bi-exclamation-triangle-fill text-warning",
+      said: t("portalSubscriptions.autopayPaused"),
+      sub: t("portalSubscriptions.autopayPausedSub"),
+    };
+  }
+  return {
+    icon: "bi-dash-circle text-body-secondary",
+    said: t("portalSubscriptions.autopayOff"),
+    sub: t("portalSubscriptions.autopayOffSub"),
+  };
+});
 
 // nextAmount is what the next invoice comes to, and how far off it is: "$950.00, in 3 weeks".
 const nextAmount = (s: PortalSubscription): string =>
@@ -76,6 +110,13 @@ const noNext = (s: PortalSubscription): string =>
                   <div class="small text-body-secondary">{{ nextAmount(s) }}</div>
                 </template>
                 <div v-else class="fw-semibold">{{ noNext(s) }}</div>
+              </div>
+              <div v-if="s.status !== 'ended'" class="col-sm-4" data-test="autopay">
+                <div class="bc-label">{{ t("portalSubscriptions.autopay") }}</div>
+                <div class="fw-semibold d-flex align-items-center gap-1">
+                  <i class="bi" :class="autopay.icon" aria-hidden="true"></i>{{ autopay.said }}
+                </div>
+                <div class="small text-body-secondary">{{ autopay.sub }}</div>
               </div>
               <div class="col-sm-4" data-test="paid">
                 <div class="bc-label">{{ t("portalSubscriptions.paidThisYear") }}</div>

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { flushPromises } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
@@ -17,6 +18,7 @@ afterEach(() => {
   fetchMock.mockReset();
   vi.mocked(stripeFor).mockReset();
   vi.unstubAllGlobals();
+  sessionStorage.clear();
 });
 
 const SAVE = "POST /portal/payment-methods";
@@ -48,9 +50,13 @@ const declinedWith = (code: string) =>
 // saving is the composable over a server answering answers, under Stripe's key key ("" for the stand-in).
 function saving(answers: Answers, key = "pk_test_1") {
   answer(fetchMock, answers);
-  const hooks = { saved: vi.fn(), changed: vi.fn(), away: vi.fn(), back: vi.fn() };
+  const hooks = { saved: vi.fn(), changed: vi.fn(), away: vi.fn(), back: vi.fn(), wordsChanged: vi.fn() };
   return { hooks, s: useSaveMethod(hooks, () => key) };
 }
+
+// What Dana agreed to for autopay, and where it waits while her bank's own page is open.
+const agreed = { charge_on: "due" as const, words: "You let Fjord Works charge this card for each invoice." };
+const KEPT = "billcycle.autopay-agreed";
 
 // stripe is Stripe.js as far as the bank's window goes.
 function stripe(handleNextAction: Stripe["handleNextAction"]): Stripe {
@@ -76,7 +82,7 @@ describe("saving a card or bank account", () => {
     made("ctok_1");
     await going;
     expect(sent(fetchMock, SAVE)).toEqual({ method: "card", token: "ctok_1", replaces: 7 });
-    expect(hooks.saved).toHaveBeenCalledWith(visa, 7);
+    expect(hooks.saved).toHaveBeenCalledWith(visa, 7, false);
     expect([s.busy.value, hooks.away.mock.calls.length, hooks.back.mock.calls.length]).toEqual([false, 0, 0]);
   });
 
@@ -137,7 +143,7 @@ describe("saving a card or bank account", () => {
     expect(stripeFor).toHaveBeenCalledWith("pk_test_1");
     expect(s0.handleNextAction).toHaveBeenCalledWith({ clientSecret: "seti_1_secret_2" });
     expect(sent(fetchMock, SETUP)).toEqual({ replaces: 3 });
-    expect(hooks.saved).toHaveBeenCalledWith(visa, 3);
+    expect(hooks.saved).toHaveBeenCalledWith(visa, 3, false);
     // The window was Stripe's, and the page opens none of its own.
     expect(s.waiting.value).toBeNull();
     expect(hooks.back).not.toHaveBeenCalled();
@@ -176,7 +182,7 @@ describe("saving a card or bank account", () => {
     await s.answer(true);
     expect(sent(fetchMock, BANK)).toEqual({ client_secret: "seti_1_secret_2", approve: true });
     expect(sent(fetchMock, SETUP)).toEqual({ replaces: 5 });
-    expect(hooks.saved).toHaveBeenCalledWith(visa, 5);
+    expect(hooks.saved).toHaveBeenCalledWith(visa, 5, false);
     expect(s.waiting.value).toBeNull();
   });
 
@@ -193,7 +199,73 @@ describe("saving a card or bank account", () => {
     const { hooks, s } = saving({ [SETUP]: visa });
     await s.returned("seti_1", 7);
     expect(sent(fetchMock, SETUP)).toEqual({ replaces: 7 });
-    expect(hooks.saved).toHaveBeenCalledWith(visa, 7);
+    expect(hooks.saved).toHaveBeenCalledWith(visa, 7, false);
     expect(s.method.value).toBe("card");
+  });
+
+  it("saves one for autopay with what was agreed to, and tells the page it was", async () => {
+    const { hooks, s } = saving({ [SAVE]: () => json(visa, 201) });
+    await s.save("card", 7, () => Promise.resolve("ctok_1"), agreed);
+    expect(sent(fetchMock, SAVE)).toEqual({ method: "card", token: "ctok_1", replaces: 7, autopay: agreed });
+    expect(hooks.saved).toHaveBeenCalledWith(visa, 7, true);
+    expect(sessionStorage.getItem(KEPT)).toBeNull();
+  });
+
+  it("asks after the setup with what was agreed to once the stand-in's bank window is answered", async () => {
+    const { hooks, s } = saving(
+      { [SAVE]: approval, [BANK]: () => new Response(null, { status: 204 }), [SETUP]: visa },
+      "",
+    );
+    await s.save("card", 0, () => Promise.resolve("ctok_dev_4000002500003155_12_2030"), agreed);
+    await s.answer(true);
+    expect(sent(fetchMock, SETUP)).toEqual({ replaces: 0, autopay: agreed });
+    expect(hooks.saved).toHaveBeenCalledWith(visa, 0, true);
+  });
+
+  it("keeps what was agreed to over the bank's own page, and asks after the setup with it once back", async () => {
+    // Stripe.js takes the customer to their bank's page, and the page goes with them: the window never answers.
+    vi.mocked(stripeFor).mockResolvedValue(stripe(() => new Promise(() => {})));
+    const going = saving({ [SAVE]: approval });
+    void going.s.save("card", 7, () => Promise.resolve("ctok_1"), agreed);
+    await flushPromises();
+    expect(going.hooks.away).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(sessionStorage.getItem(KEPT)!)).toEqual(agreed);
+
+    const { hooks, s } = saving({ [SETUP]: visa });
+    await s.returned("seti_1", 7);
+    expect(sent(fetchMock, SETUP)).toEqual({ replaces: 7, autopay: agreed });
+    expect(hooks.saved).toHaveBeenCalledWith(visa, 7, true);
+    expect(sessionStorage.getItem(KEPT)).toBeNull();
+  });
+
+  it("asks after a setup with nothing agreed to when what was kept is not whole", async () => {
+    for (const kept of ['{"charge_on":"weekly","words":"x"}', '{"charge_on":"due","words":""}', "[1]", "{"]) {
+      sessionStorage.setItem(KEPT, kept);
+      const { hooks, s } = saving({ [SETUP]: visa });
+      await s.returned("seti_1", 7);
+      expect(sent(fetchMock, SETUP)).toEqual({ replaces: 7 });
+      expect(hooks.saved).toHaveBeenCalledWith(visa, 7, false);
+      expect(sessionStorage.getItem(KEPT)).toBeNull();
+      fetchMock.mockReset();
+    }
+  });
+
+  it("says the words agreed to changed since the page showed them, with the words as they are now", async () => {
+    const { hooks, s } = saving({
+      [SAVE]: () =>
+        json(
+          {
+            error: "What you agree to has changed. Read it again before you turn autopay on.",
+            code: "words_changed",
+            details: { words: "I agree to be charged." },
+          },
+          409,
+        ),
+    });
+    await s.save("card", 0, () => Promise.resolve("ctok_1"), agreed);
+    expect(s.problem.value).toBe("What you agree to has changed. Read it again before you turn autopay on.");
+    expect(hooks.wordsChanged).toHaveBeenCalledWith("I agree to be charged.");
+    expect(hooks.back).toHaveBeenCalledTimes(1);
+    expect(hooks.saved).not.toHaveBeenCalled();
   });
 });

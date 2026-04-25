@@ -570,6 +570,144 @@ test("a customer sees their subscription, its next invoice and the invoices it s
   expect((await page.request.get("/api/v1/portal/subscriptions/999999")).status()).toBe(404);
 });
 
+// typeCard types a card into the development stand-in's fields, as Stripe's would take it.
+async function typeCard(page: Page, number: string): Promise<void> {
+  await page.getByLabel("Card number").fill(number);
+  await page.getByLabel("Expiry").fill("12 / 30");
+  await page.getByLabel("Security code").fill("123");
+  await page.getByLabel("ZIP code").fill("04101");
+}
+
+test("a customer turns autopay on with a new card, changes its day, moves it to another card, and turns it off", async ({
+  page,
+}) => {
+  const email = mine("autopay");
+  const slug = await addCustomer(
+    `Harbor & Pine Dental ${test.info().project.name} ${test.info().workerIndex} autopay`,
+    email,
+  );
+  // A subscription that starts on the first of next month, due 15 days after each invoice.
+  const api = await staff();
+  const { today } = (await (await api.get("/api/v1/admin/invoices/choices")).json()) as { today: string };
+  const starts = firstOf(today, 1);
+  const made = await api.post("/api/v1/admin/subscriptions", {
+    data: {
+      customer: slug,
+      name: "Website care",
+      lines: [{ description: "Website care, {month} {year}", quantity: 1000, unit_price: 9500 }],
+      every_count: 1,
+      every_unit: "months",
+      on_day: 1,
+      starts_on: starts,
+      terms_days: 15,
+      ends: "never",
+      send_itself: true,
+    },
+  });
+  expect(made.status()).toBe(201);
+  const { id } = (await made.json()) as { id: number };
+  await api.dispose();
+  await signIn(page, email);
+  const toast = (text: string) => page.locator(".toast").filter({ hasText: text });
+
+  // Subscriptions says autopay is off; the subscription's own page turns it on.
+  await page.goto("/subscriptions");
+  const listed = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Website care" }) });
+  await expect(listed).toContainText("AutopayOff");
+  await listed.getByRole("link", { name: "Manage Website care" }).click();
+  await expect(page).toHaveURL(`/subscriptions/${id}`);
+  const autopay = page.locator('[data-test="autopay"]');
+  await expect(autopay).toContainText("Autopay is off");
+  await autopay.getByRole("button", { name: "Turn on autopay" }).click();
+
+  // The window offers a new card, saved for autopay with nothing charged, the day it charges, and the words agreed to,
+  // which follow the day.
+  const turning = page.getByRole("dialog", { name: "Pay Website care automatically" });
+  await expect(turning).toContainText(
+    "Each invoice of this subscription is paid by itself, starting with the first: $95.00.",
+  );
+  await expect(turning).toContainText("Saved for autopay. Nothing is charged now.");
+  const agree = turning.locator('[data-test="agree"]');
+  await expect(agree).toContainText(
+    /charge this card( or bank account)? for each of your subscription invoices on the day it is issued\./,
+  );
+  await turning.getByLabel(/^Its due date, 15 days later/).check();
+  await expect(agree).toContainText(
+    /charge this card( or bank account)? for each of your subscription invoices on its due date\./,
+  );
+  await typeCard(page, "4242 4242 4242 4242");
+  await turning.getByRole("button", { name: "Turn on autopay" }).click();
+  await expect(turning).toBeHidden();
+  await expect(toast("Autopay is on. Visa ••4242 pays each invoice of this subscription.")).toBeVisible();
+  await expect(autopay).toContainText("Autopay is on");
+  // The words agreed to are kept as they were shown, so a card saved in the window is "this card or bank account" there;
+  // the line above them names it.
+  await expect(autopay.locator('[data-test="agreed"]')).toContainText(
+    /^What you agreed toYou let .* charge this card or bank account for each of your subscription invoices on its due date\./,
+  );
+  await expect(autopay.getByLabel(/^Its due date, 15 days later/)).toBeChecked();
+  await expect(page.locator('[data-test="charges"]')).toContainText(/^Autopay will charge \$[\d.]+ to Visa ••4242 on /);
+
+  // The day changes as it is chosen, agreed to in the words for it.
+  await autopay.getByLabel(/^The day each invoice is issued/).check();
+  await expect(toast("Autopay now charges each invoice the day it is issued.")).toBeVisible();
+  await expect(autopay.locator('[data-test="agreed"]')).toContainText("on the day it is issued.");
+
+  // Payment methods chips the card autopay charges, which can't be removed while it does; a card saved for autopay
+  // takes it over, and the first can go.
+  await autopay.getByRole("link", { name: "Use another method" }).click();
+  await expect(page).toHaveURL("/payment-methods");
+  const visa = page.locator(".bc-method").filter({ hasText: "Visa ••4242" });
+  await expect(visa).toContainText("Autopay");
+  await expect(visa).toContainText("Expires 12/30 · pays Website care");
+  await expect(page.getByRole("button", { name: "Remove Visa ••4242" })).toBeDisabled();
+  await page.getByRole("button", { name: "Add a card" }).click();
+  const adding = page.getByRole("dialog", { name: "Add a card" });
+  await expect(adding.getByRole("switch", { name: "Use it for autopay" })).toBeChecked();
+  await expect(adding).toContainText("Autopay uses Visa ••4242 now, and moves to this card.");
+  await expect(adding.locator('[data-test="agree"]')).toContainText(
+    /charge this card for each of your subscription invoices on the day it is issued\./,
+  );
+  await typeCard(page, "5555 5555 5555 4444");
+  await adding.getByRole("button", { name: "Save card" }).click();
+  await expect(adding).toBeHidden();
+  await expect(toast("Mastercard ••4444 is saved. Autopay charges it from now on.")).toBeVisible();
+  await expect(page.locator(".bc-method").filter({ hasText: "Mastercard ••4444" })).toContainText("Autopay");
+  await page.getByRole("button", { name: "Remove Visa ••4242" }).click();
+  await expect(toast("Visa ••4242 is removed.")).toBeVisible();
+
+  // Turned off, after asking, it charges nothing more.
+  await page.goto("/subscriptions");
+  await expect(listed).toContainText("AutopayOnMastercard ••4444");
+  await page.goto(`/subscriptions/${id}`);
+  await expect(autopay).toContainText("Mastercard ••4444 pays each invoice of this subscription.");
+  await autopay.getByRole("button", { name: "Turn off autopay" }).click();
+  const asking = page.getByRole("dialog", { name: "Turn off autopay?" });
+  await asking.getByRole("button", { name: "Turn off autopay" }).click();
+  await expect(asking).toBeHidden();
+  await expect(toast("Autopay is off. Each invoice waits for you to pay it.")).toBeVisible();
+  await expect(autopay).toContainText("Autopay is off");
+  await expect(page.locator('[data-test="charges"]')).toHaveCount(0);
+
+  // The account owner was emailed each change but the last, as it was theirs.
+  await expect
+    .poll(
+      () =>
+        inbox(email)
+          .map((m) => m.subject)
+          .filter((subject) => subject.startsWith("Autopay")),
+      {
+        message: `autopay's emails to ${email}`,
+        timeout: 15_000,
+      },
+    )
+    .toEqual([
+      "Autopay is on",
+      "Autopay now charges on the day each invoice is issued",
+      "Autopay now charges Mastercard ••4444",
+    ]);
+});
+
 test("a customer changes their company's details, which staff then see, and where their invoices go", async ({
   page,
 }) => {

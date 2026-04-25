@@ -566,9 +566,11 @@ export const en = {
     bankClears: "A bank payment takes about four business days to clear. The invoice shows it as clearing until then.",
     secure: "Card and bank details go straight to Stripe. {business} never sees them.",
     // Under the field, with Payment methods a link: "Paying doesn't save this card. To keep one for next time, add it in
-    // Payment methods."
-    notSavedCard: "Paying doesn't save this card. To keep one for next time, add it in {methods}.",
-    notSavedBank: "Paying doesn't save this bank account. To keep one for next time, add it in {methods}.",
+    // Payment methods, or when you turn on autopay."
+    notSavedCard:
+      "Paying doesn't save this card. To keep one for next time, add it in {methods}, or when you turn on autopay.",
+    notSavedBank:
+      "Paying doesn't save this bank account. To keep one for next time, add it in {methods}, or when you turn on autopay.",
     // A card or bank account the customer saved, as a way to pay, under its name: "Expires 04/28 · saved".
     savedCard: "Expires {expiry} · saved",
     savedBank: "US bank account · saved",
@@ -664,7 +666,18 @@ export const en = {
     cardLine: "Expires {expiry} · saved {day}",
     expiredLine: "Expired {expiry} · saved {day}",
     bankLine: "US bank account · saved {day}",
+    // The one autopay charges says what it pays in place of when it was saved: "Expires 04/28 · pays Website care".
+    cardPays: "Expires {expiry} · pays {pays}",
+    expiredPays: "Expired {expiry} · pays {pays}",
+    bankPays: "US bank account · pays {pays}",
+    paysLine: "Pays {pays}",
     expired: "Expired",
+    autopay: "Autopay",
+    // Over the one autopay charges, whose Remove is off.
+    autopayUses: {
+      card: "Autopay uses this card. Move autopay to another method first.",
+      bank_account: "Autopay uses this bank account. Move autopay to another method first.",
+    },
     replace: "Replace",
     remove: "Remove",
     // Replace and Remove as a screen reader hears them, beside each of several: "Remove Visa ••4242".
@@ -685,9 +698,11 @@ export const en = {
     notes: {
       secure:
         "Card and bank details go straight to Stripe, which keeps what you save. {business} never sees a full card number.",
-      where: "A card or bank account is saved here. Paying an invoice doesn't save what you pay with.",
+      where:
+        "A card or bank account is saved here, or when you turn on autopay. Paying an invoice doesn't save what you pay with.",
+      autopay: "Autopay uses one method at a time. If you move it, the next charge uses the new one.",
       bank: "A bank account is checked once with your bank, and then has no fee.",
-      remove: "Removing a method stops it being charged.",
+      remove: "Removing a method stops it being charged. If autopay uses it, move autopay first.",
     },
     // The window one is saved in, and in which one takes the place of another: "Replace Visa ••4242".
     replaceTitle: "Replace {method}",
@@ -705,6 +720,20 @@ export const en = {
     // What is said once it is done: "Visa ••4242 is saved."
     savedToast: "{method} is saved.",
     replacedToast: "{method} is saved, in place of {old}.",
+    // After either, for one saved for autopay; and for one that replaced autopay's without it.
+    autopayToast: "Autopay charges it from now on.",
+    autopayWaits: "Autopay waits until you choose a card or bank account for it.",
+    // The switch in the window, which saves it for autopay to charge, and the line under it: "Autopay uses Visa ••4242
+    // now, and moves to this card.", or while autopay is off, "Pays each invoice of Website care by itself, from
+    // January 1, 2027."
+    useForAutopay: "Use it for autopay",
+    moves: {
+      card: "Autopay uses {method} now, and moves to this card.",
+      bank_account: "Autopay uses {method} now, and moves to this bank account.",
+    },
+    paysFrom: "Pays each invoice of {subscriptions} by itself, from {day}.",
+    paysEach: "Pays each invoice of {subscriptions} by itself.",
+    yourSubscriptions: "your subscriptions",
     removedToast: "{method} is removed.",
     // A card or bank account not saved, said plainly in the window, the first sentence in bold: "Your card was declined.
     // Nothing was saved. Try another card." What the bank said is by the payment provider's code, and a code these
@@ -829,6 +858,14 @@ export const en = {
     noneForNow: "None for now",
     // Under No more invoices: "INV-2026-0412, for December 2026, was the last."
     theLast: "{number}, for {month}, was the last.",
+    // Each card's Autopay column: "On", over the method it charges, "Visa ••4242"; "Off"; or "Paused", while it waits
+    // for a method (not drawn).
+    autopay: "Autopay",
+    autopayOn: "On",
+    autopayOff: "Off",
+    autopayOffSub: "Each invoice waits for you",
+    autopayPaused: "Paused",
+    autopayPausedSub: "Its card or bank account is gone",
     paidThisYear: "Paid this year",
     paidCount: "{n} invoices | {n} invoice | {n} invoices",
     // A customer billed on no schedule.
@@ -849,6 +886,86 @@ export const en = {
     noInvoices: "No invoices yet",
     // "The first comes on January 1, 2027, then every month, on the 1st."
     firstComes: "The first comes on {day}, then {every}.",
+  },
+  // A customer's autopay in the portal, as the drawing's portal-subscription has it: the Autopay card beside the next
+  // invoice, Turning autopay on, and Turn off autopay, which asks first.
+  portalAutopay: {
+    title: "Autopay",
+    on: "Autopay is on",
+    // "Visa ••4242 pays each invoice of this subscription."
+    onSub: "{method} pays each invoice of this subscription.",
+    off: "Autopay is off",
+    offSub: "Each invoice waits for you to pay it.",
+    // Paused when the method it charged went: not drawn.
+    paused: "Autopay is waiting for a method",
+    pausedSub: "The card or bank account it charged is gone. Choose another, and autopay goes on paying each invoice.",
+    // A subscription that has ended.
+    done: "Autopay has nothing more to pay",
+    doneSub: "{method} is not charged for this subscription again. It stays saved in Payment methods.",
+    when: "When it charges",
+    issued: "The day each invoice is issued",
+    // "Its due date, 30 days later"; for invoices due on receipt, the same day.
+    due: "Its due date, {days} later",
+    dueSame: "Its due date, the day it is issued",
+    // With no invoice coming, whose terms would say how much later.
+    dueAlone: "Its due date",
+    days: "{n} day | {n} days",
+    next: "next {day}",
+    first: "first {day}",
+    // When an Admin fixes the day for everyone, in place of the choice.
+    fixed: {
+      issued: "{business} charges every invoice on the day it is issued.",
+      due: "{business} charges every invoice on its due date.",
+    },
+    agreed: "What you agreed to",
+    agree: "What you agree to",
+    another: "Use another method",
+    turnOff: "Turn off autopay",
+    turnOn: "Turn on autopay",
+    choose: "Choose a method",
+    // The next invoice's line: "Autopay will charge $978.50 to Visa ••4242 the day it is issued, with the 3% card fee.",
+    // or "on Jan 16, its due date".
+    willCharge: {
+      issued: "Autopay will charge {amount} to {method} the day it is issued.",
+      due: "Autopay will charge {amount} to {method} on {day}, its due date.",
+    },
+    willChargeFee: {
+      issued: "Autopay will charge {amount} to {method} the day it is issued, with the {fee} card fee.",
+      due: "Autopay will charge {amount} to {method} on {day}, its due date, with the {fee} card fee.",
+    },
+    dayChanged: {
+      issued: "Autopay now charges each invoice the day it is issued.",
+      due: "Autopay now charges each invoice on its due date.",
+    },
+    // Turning autopay on: "Pay Website care automatically".
+    turnOnTitle: "Pay {name} automatically",
+    paysFirst: "Each invoice of this subscription is paid by itself, starting with the first: {amount}.",
+    paysNext: "Each invoice of this subscription is paid by itself, starting with the next: {amount}.",
+    pays: "Each invoice of this subscription is paid by itself.",
+    payWith: "Pay with",
+    // The way to pay with one not saved yet, typed into Stripe's field: "Card or bank account", or beside one saved
+    // already, "A new card or bank account"; under it, who keeps it and what it costs.
+    newWays: "Card or bank account",
+    newCards: "Card",
+    newMethod: "A new card or bank account",
+    newCard: "A new card",
+    newSub: "Saved by Stripe",
+    newSubFee: "Saved by Stripe. A card adds the {fee} fee; a bank account has none",
+    newSubCardFee: "Saved by Stripe. A card adds the {fee} fee",
+    ways: "How to pay",
+    savedFor: "Saved for autopay. Nothing is charged now.",
+    nothingCharged: "Nothing is charged now.",
+    turningOn: "Turning on…",
+    turnedOn: "Autopay is on. {method} pays each invoice of this subscription.",
+    cancel: "Cancel",
+    // Turning it off asks first: not drawn.
+    offTitle: "Turn off autopay?",
+    offSays:
+      "{method} stops paying your subscription invoices. Each invoice then waits for you to pay it. {method} stays saved in Payment methods.",
+    offSaysNone: "Each invoice then waits for you to pay it.",
+    keep: "Keep autopay",
+    turningOff: "Turning off…",
+    turnedOff: "Autopay is off. Each invoice waits for you to pay it.",
   },
   // One invoice as the customer sees it: what is owed and by when, the invoice as it was sent, and the others open.
   portalInvoice: {

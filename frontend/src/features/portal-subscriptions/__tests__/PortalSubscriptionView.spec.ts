@@ -6,6 +6,7 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import { answer, asked, type Answers } from "@/__tests__/answer";
 import { dana } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
+import { autopayOff, autopayOn } from "@/features/portal-autopay/__tests__/autopay";
 import { care, hosting, old, paid, today } from "@/features/portal-subscriptions/__tests__/subscriptions";
 import type { SubscriptionInvoice, SubscriptionPage } from "@/features/portal-subscriptions/api";
 import PortalSubscriptionView from "@/features/portal-subscriptions/PortalSubscriptionView.vue";
@@ -69,7 +70,7 @@ const carePage: SubscriptionPage = { ...care, invoices, this_year: 12, today };
 async function open(answers: Answers, at = "/subscriptions/7"): Promise<Router> {
   useBusinessStore().facts = { name: "Fjord Works", email: "billing@fjord.example", phone: "", version: "1.0.0" };
   usePortalSessionStore().me = dana;
-  answer(fetchMock, answers);
+  answer(fetchMock, { "GET /portal/autopay": autopayOff, ...answers });
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -77,6 +78,7 @@ async function open(answers: Answers, at = "/subscriptions/7"): Promise<Router> 
       { path: "/subscriptions/:id", name: "portal-subscription", component: PortalSubscriptionView },
       { path: "/invoices", name: "portal-invoices", component: Page },
       { path: "/invoices/:number", name: "portal-invoice", component: Page },
+      { path: "/payment-methods", name: "portal-methods", component: Page },
       { path: "/:pathMatch(.*)*", name: "not-found", component: { template: "<p>Page not found</p>" } },
     ],
   });
@@ -103,7 +105,7 @@ describe("a subscription in the portal", () => {
   it("shows what it bills and how often, its next invoice line by line, and the invoices it sent", async () => {
     await open({ "GET /portal/subscriptions/7": carePage });
     const w = wrapper!;
-    expect(asked(fetchMock)).toEqual(["GET /portal/subscriptions/7"]);
+    expect(asked(fetchMock)).toEqual(["GET /portal/subscriptions/7", "GET /portal/autopay"]);
     expect(useTitleStore().own).toBe("Website care");
     const back = w.get(".mb-2 a");
     expect(back.text()).toBe("Subscriptions");
@@ -131,6 +133,35 @@ describe("a subscription in the portal", () => {
       [["INV-2026-0344"], ["September 2026"], ["Sep 14", "Check 2901"], ["$950.00"]],
     ]);
     expect(list.get("tbody a").attributes("href")).toBe("/invoices/INV-2026-0412");
+  });
+
+  it("has the customer's autopay beside the next invoice, and says what it will charge for it", async () => {
+    await open({ "GET /portal/subscriptions/7": carePage, "GET /portal/autopay": autopayOn });
+    const w = wrapper!;
+    expect(w.get('[data-test="autopay"] .card-header h2').text()).toBe("Autopay");
+    expect(w.get('[data-test="charges"]').text()).toBe(
+      "Autopay will charge $978.50 to Visa ••4242 the day it is issued, with the 3% card fee.",
+    );
+  });
+
+  it("says what autopay will charge on the due date, and no fee for a bank account", async () => {
+    const bank = { ...autopayOn.method!, method: "bank_account" as const, brand: "", bank: "Ledyard Bank" };
+    await open({
+      "GET /portal/subscriptions/7": carePage,
+      "GET /portal/autopay": { ...autopayOn, method: bank, charge_on: "due" },
+    });
+    expect(wrapper!.get('[data-test="charges"]').text()).toBe(
+      "Autopay will charge $950.00 to Ledyard Bank ••4242 on Jan 16, 2027, its due date.",
+    );
+  });
+
+  it("says nothing of autopay's charge while it is off, and leaves its card out once ended with it off", async () => {
+    await open({ "GET /portal/subscriptions/7": carePage });
+    expect(wrapper!.find('[data-test="charges"]').exists()).toBe(false);
+    expect(wrapper!.get('[data-test="autopay"]').text()).toContain("Autopay is off");
+    wrapper!.unmount();
+    await open({ "GET /portal/subscriptions/7": { ...carePage, status: "ended", next: null } });
+    expect(wrapper!.find('[data-test="autopay"]').exists()).toBe(false);
   });
 
   it("opens an invoice from anywhere on its row", async () => {
@@ -225,7 +256,7 @@ describe("a subscription in the portal", () => {
     const w = wrapper!;
     expect(w.get(".alert-danger").text()).toContain("The server could not answer.");
     expect(w.find("h1").exists()).toBe(false);
-    answer(fetchMock, { "GET /portal/subscriptions/7": carePage });
+    answer(fetchMock, { "GET /portal/subscriptions/7": carePage, "GET /portal/autopay": autopayOff });
     await w.get(".alert-danger button").trigger("click");
     await flushPromises();
     expect(w.find(".alert-danger").exists()).toBe(false);

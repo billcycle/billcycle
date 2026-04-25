@@ -10,6 +10,9 @@ import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
 import { useLoad } from "@/composables/useLoad";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
+import { getAutopay, type ChargeOn } from "@/features/portal-autopay/api";
+import AgreedWords from "@/features/portal-autopay/components/AgreedWords.vue";
+import { CHARGE_ONS, useAutopayWords } from "@/features/portal-autopay/composables/useAutopayWords";
 import { getMethods, removeMethod } from "@/features/portal-methods/api";
 import MethodNotes from "@/features/portal-methods/components/MethodNotes.vue";
 import SavedMethodRow from "@/features/portal-methods/components/SavedMethodRow.vue";
@@ -20,22 +23,29 @@ import DevBankWindow from "@/features/portal-pay/components/DevBankWindow.vue";
 import PayElement from "@/features/portal-pay/components/PayElement.vue";
 import { NOT_APPROVED } from "@/features/portal-pay/composables/usePayOnline";
 import { wayOf } from "@/features/portal-pay/saved";
+import { getSubscriptions } from "@/features/portal-subscriptions/api";
 import { useBusinessStore } from "@/stores/business";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { useToastsStore } from "@/stores/toasts";
+import { longDay } from "@/utils/dates";
 import { feeTerms } from "@/utils/fees";
 import { money } from "@/utils/money";
 
 // The cards and bank accounts the customer saved, as the drawing's portal-methods has them: the Saved card, each one
-// with Replace and Remove, and the buttons that add a card or a bank account, as Settings › Payments offers them; the
+// with Replace and Remove, the one autopay charges chipped Autopay, saying which subscriptions it pays, and kept from
+// removal until autopay moves; the buttons that add a card or a bank account, as Settings › Payments offers them; the
 // nudge to a bank account, while one can be saved, none is, and card fees were paid this year; and Good to know.
-// Autopay and PayPal are not built yet, and with them wait the drawing's Autopay chip and its switch, the words agreed
-// to for it, PayPal's button, and the card that expires before autopay next charges it.
+// PayPal is not built yet, and with it wait PayPal's button and its states; the card that expires before autopay next
+// charges it waits for the work that warns of it.
 //
 // Add a card and Add a bank account open the window one is saved in, with the ways as Stripe's Payment Element draws
 // them (PayElement, opened to save): Stripe's own fields under Stripe, and BillCycle's under the development stand-in.
 // Replace opens it to save one in the place of another, which is removed once the new one is saved. Nothing is
-// charged. A card the bank wants approved opens the bank's window (Stripe's, or the stand-in's DevBankWindow), with
+// charged. Use it for autopay, under the field, saves it for autopay to charge, in the words the customer agrees to,
+// which follow the way and the day: on while autopay is on, moving it, or while it is off and a subscription would
+// have it pay, turning it on, with the day it charges to choose (the drawing's window for a PayPal account); off at
+// first when replacing one autopay does not charge, so that replacing leaves autopay where it was. A way autopay may
+// not charge (a bank account, while Settings › Autopay keeps to cards) has no switch. A card the bank wants approved opens the bank's window (Stripe's, or the stand-in's DevBankWindow), with
 // the page's own put away while it is open, as Bootstrap's hold on the keyboard would keep the customer from answering
 // their bank; a bank whose approval is a page of its own sends the customer back here with Stripe's setup_intent, which
 // is asked after as the page opens. One not saved is said in the window, which comes back to say it.
@@ -51,10 +61,30 @@ const session = usePortalSessionStore();
 const toasts = useToastsStore();
 const words = usePaymentWords();
 const viewing = computed(() => session.me?.viewing != null);
-const ids = { ways: useId() };
+const ids = { ways: useId(), autopay: useId(), when: useId() };
 
-const load = useLoad(() => getMethods());
-const data = computed(() => load.data.value);
+// The page reads what is saved, autopay, and the subscriptions it pays, together.
+const load = useLoad(async () => {
+  const [methods, autopay, subs] = await Promise.all([getMethods(), getAutopay(), getSubscriptions()]);
+  return { methods, autopay, subs };
+});
+const data = computed(() => load.data.value?.methods);
+const auto = computed(() => load.data.value?.autopay ?? null);
+const autopayWords = useAutopayWords();
+// paying are the subscriptions autopay pays, or would: those that have not ended. pays names them: "Website care and
+// Hosting". next is the soonest invoice among them, which the day autopay charges is shown with.
+const paying = computed(() => (load.data.value?.subs.subscriptions ?? []).filter((x) => x.status !== "ended"));
+const pays = computed(() =>
+  new Intl.ListFormat(locale.value, { type: "conjunction" }).format(paying.value.map((x) => x.name)),
+);
+const soonest = computed(
+  () =>
+    paying.value
+      .filter((x) => x.next)
+      .sort((x, y) => (x.next!.on < y.next!.on ? -1 : x.next!.on > y.next!.on ? 1 : 0))[0] ?? null,
+);
+const today = computed(() => load.data.value?.subs.today ?? "");
+const charges = (m: SavedMethod) => auto.value?.status === "on" && auto.value.method?.id === m.id;
 const bizName = computed(() => business.facts?.name ?? "");
 const name = (m: SavedMethod) => words.how(wayOf(m));
 
@@ -92,9 +122,39 @@ const bankOpen = ref(false);
 let away = false;
 const element = useTemplateRef<InstanceType<typeof PayElement>>("element");
 
+// ---- for autopay
+// forAutopay is the switch; day, the day autopay is to charge, while it is not on, which is chosen; shown, the words
+// the server sent in place of those the window had, once they had changed.
+const forAutopay = ref(false);
+const day = ref<ChargeOn>("issued");
+const shown = ref("");
+const autopayOffered = computed(() => {
+  const a = auto.value;
+  return !!a && !!adding.value && a.kinds.includes(tab.value) && (a.status !== "off" || paying.value.length > 0);
+});
+const chargeDay = computed<ChargeOn>(() => {
+  const a = auto.value;
+  return !a || a.status === "on" || a.fixed ? (a?.charge_on ?? "issued") : day.value;
+});
+const agreeWords = computed(() => shown.value || auto.value?.words[tab.value]?.[chargeDay.value] || "");
+const agreeing = computed(() => autopayOffered.value && forAutopay.value);
+watch([tab, day, forAutopay], () => (shown.value = ""));
+// What the switch says it does: moves autopay, or turns it on for the subscriptions it would pay.
+const autopayHelp = computed(() => {
+  const a = auto.value;
+  if (a?.status === "on" && a.method) {
+    return t(`portalMethods.moves.${tab.value}`, { method: name(a.method) });
+  }
+  const subscriptions = pays.value || t("portalMethods.yourSubscriptions");
+  const next = soonest.value?.next;
+  return next
+    ? t("portalMethods.paysFrom", { subscriptions, day: longDay(next.on) })
+    : t("portalMethods.paysEach", { subscriptions });
+});
+
 const saving = useSaveMethod(
   {
-    saved: async (m, replaces) => {
+    saved: async (m, replaces, agreed) => {
       const old = data.value?.saved.find((s) => s.id === replaces);
       const open = dialog.value;
       away = false;
@@ -102,11 +162,16 @@ const saving = useSaveMethod(
       if (!open) {
         adding.value = null;
       }
-      toasts.success(
-        old
-          ? t("portalMethods.replacedToast", { method: name(m), old: name(old) })
-          : t("portalMethods.savedToast", { method: name(m) }),
-      );
+      const said = old
+        ? t("portalMethods.replacedToast", { method: name(m), old: name(old) })
+        : t("portalMethods.savedToast", { method: name(m) });
+      // The one autopay charged, replaced by one not agreed to, leaves autopay waiting for another.
+      const then = agreed
+        ? t("portalMethods.autopayToast")
+        : old && charges(old)
+          ? t("portalMethods.autopayWaits")
+          : "";
+      toasts.success(then ? `${said} ${then}` : said);
       await load.load();
     },
     changed: () => load.load(),
@@ -118,6 +183,11 @@ const saving = useSaveMethod(
       if (adding.value) {
         away = false;
         dialog.value = true;
+      }
+    },
+    wordsChanged: (now) => {
+      if (now) {
+        shown.value = now;
       }
     },
   },
@@ -138,6 +208,10 @@ function add(way: PayMethod, replaces = 0): void {
   saving.forget();
   tab.value = offered.value.includes(way) ? way : (offered.value[0] ?? "card");
   adding.value = { replaces };
+  const a = auto.value;
+  forAutopay.value = !replaces || (a?.status === "on" && a.method?.id === replaces);
+  day.value = a?.charge_on ?? "issued";
+  shown.value = "";
   dialog.value = true;
 }
 
@@ -149,13 +223,20 @@ function closed(): void {
   }
 }
 
-const canSave = computed(() => !viewing.value && (element.value?.ready ?? false));
+const canSave = computed(
+  () => !viewing.value && (element.value?.ready ?? false) && (!agreeing.value || !!agreeWords.value),
+);
 function saveNow(): void {
   const open = adding.value;
   if (!open || !canSave.value || saving.busy.value) {
     return;
   }
-  void saving.save(tab.value, open.replaces, async () => (await element.value?.token()) ?? null);
+  void saving.save(
+    tab.value,
+    open.replaces,
+    async () => (await element.value?.token()) ?? null,
+    agreeing.value ? { charge_on: chargeDay.value, words: agreeWords.value } : undefined,
+  );
 }
 const title = computed(() => {
   if (replacing.value) {
@@ -229,6 +310,8 @@ onMounted(async () => {
             :replaceable="offered.length > 0"
             :off="viewing || removing !== 0"
             :removing="removing === m.id"
+            :autopay="charges(m)"
+            :pays="pays"
             @replace="add(m.method, m.id)"
             @remove="remove(m)"
           />
@@ -306,6 +389,50 @@ onMounted(async () => {
         :labelledby="ids.ways"
         saving
       />
+      <template v-if="autopayOffered && auto">
+        <div class="form-check form-switch mt-3">
+          <input
+            :id="ids.autopay"
+            v-model="forAutopay"
+            class="form-check-input"
+            type="checkbox"
+            role="switch"
+            :aria-describedby="`${ids.autopay}-help`"
+          />
+          <label class="form-check-label" :for="ids.autopay">{{ t("portalMethods.useForAutopay") }}</label>
+          <div :id="`${ids.autopay}-help`" class="form-text mt-0">{{ autopayHelp }}</div>
+        </div>
+        <template v-if="forAutopay">
+          <fieldset v-if="auto.status !== 'on'" class="mt-3">
+            <legend class="form-label fs-6">{{ t("portalAutopay.when") }}</legend>
+            <p v-if="auto.fixed" class="small mb-0">
+              {{ t(`portalAutopay.fixed.${auto.charge_on}`, { business: bizName }) }}
+            </p>
+            <div v-else class="small">
+              <div v-for="d in CHARGE_ONS" :key="d" class="form-check">
+                <input :id="`${ids.when}-${d}`" v-model="day" class="form-check-input" type="radio" :value="d" />
+                <label class="form-check-label" :for="`${ids.when}-${d}`">
+                  {{ autopayWords.choice(d, soonest?.next ?? null, soonest?.status === "scheduled", today).label
+                  }}<span v-if="soonest?.next" class="text-body-secondary text-nowrap">
+                    ·
+                    {{ autopayWords.choice(d, soonest.next, soonest.status === "scheduled", today).when }}</span
+                  >
+                </label>
+              </div>
+            </div>
+          </fieldset>
+          <div
+            class="border rounded-3 bg-body-tertiary p-3 small"
+            :class="auto.status === 'on' ? 'mt-2' : 'mt-3'"
+            data-test="agree"
+          >
+            <div class="fw-semibold mb-1">
+              <i class="bi bi-shield-check text-success me-1" aria-hidden="true"></i>{{ t("portalAutopay.agree") }}
+            </div>
+            <AgreedWords :words="agreeWords" />
+          </div>
+        </template>
+      </template>
       <p class="small text-body-secondary mt-3 mb-0">{{ t(`portalMethods.nothingCharged.${tab}`) }}</p>
       <div
         v-if="saving.problem.value"

@@ -2,6 +2,7 @@
 // The calls the portal's Payment methods page makes, with what they answer (api/v1/portal/methods).
 
 import { call } from "@/api/http";
+import type { Agreeing } from "@/features/portal-autopay/api";
 import type { CardFee, PayMethod, SavedMethod } from "@/features/portal-pay/api";
 
 // Methods is what Payment methods shows (methodsResponse): the cards and bank accounts saved, the newest first;
@@ -26,11 +27,13 @@ export function getMethods(signal?: AbortSignal): Promise<Methods> {
 }
 
 // SaveChoice is a card or bank account to save (saveRequest): the way it pays, the confirmation token the provider's
-// field made of it, and the ID of the saved method it takes the place of, 0 for none.
+// field made of it, the ID of the saved method it takes the place of, 0 for none, and what the customer agreed to for
+// autopay to charge it once it is saved, when they did.
 export interface SaveChoice {
   method: PayMethod;
   token: string;
   replaces: number;
+  autopay?: Agreeing;
 }
 
 // saveMethod saves what is chosen, and answers it as listed. A card the bank declined is refused with payment_failed,
@@ -41,9 +44,14 @@ export function saveMethod(choice: SaveChoice): Promise<SavedMethod> {
 }
 
 // setupReturned asks after the card being saved by setup, once the customer has answered their bank, in the place of
-// the saved method with ID replaces, 0 for none. It answers as saveMethod does.
-export function setupReturned(setup: string, replaces: number): Promise<SavedMethod> {
-  return call<SavedMethod>("POST", `/portal/payment-methods/setups/${encodeURIComponent(setup)}`, { replaces });
+// the saved method with ID replaces, 0 for none, with what they agreed to for autopay before the bank's window, when
+// they did. It answers as saveMethod does.
+export function setupReturned(setup: string, replaces: number, autopay?: Agreeing): Promise<SavedMethod> {
+  return call<SavedMethod>(
+    "POST",
+    `/portal/payment-methods/setups/${encodeURIComponent(setup)}`,
+    autopay ? { replaces, autopay } : { replaces },
+  );
 }
 
 // removeMethod removes the saved card or bank account with id: the payment provider forgets it, and nothing charges it

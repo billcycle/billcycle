@@ -2,21 +2,43 @@
 import { ref } from "vue";
 
 import { errorMessage, isRefusal } from "@/api/http";
+import type { Agreeing } from "@/features/portal-autopay/api";
 import { saveMethod, setupReturned } from "@/features/portal-methods/api";
 import { answerForBank, type PayMethod, type SavedMethod } from "@/features/portal-pay/api";
 import { bankWindow, MOST_APPROVALS, NOT_APPROVED, type Waiting } from "@/features/portal-pay/composables/usePayOnline";
 import { t } from "@/i18n";
 
+// AGREED is where what the customer agreed to for autopay waits while their bank's own page is open.
+const AGREED = "billcycle.autopay-agreed";
+
+// kept is what the customer agreed to before their bank's own page, if anything was, and is whole.
+function kept(): Agreeing | undefined {
+  try {
+    const a: unknown = JSON.parse(sessionStorage.getItem(AGREED) ?? "null");
+    if (a && typeof a === "object" && "charge_on" in a && "words" in a) {
+      const { charge_on: on, words } = a;
+      if ((on === "issued" || on === "due") && typeof words === "string" && words) {
+        return { charge_on: on, words };
+      }
+    }
+  } catch {
+    // Nothing whole was kept.
+  }
+  return undefined;
+}
+
 // What the page is told: that a card or bank account was saved, in the place of the saved method with ID replaces (0
-// for none); that the server refused what was chosen because the ways offered have changed since the page read them,
+// for none), and whether autopay was agreed to for it; that the server refused what was chosen because the ways offered have changed since the page read them,
 // for the page to read them again; that the bank's window is opening, for the page to put away its own window, whose
 // hold on the keyboard would keep the customer from answering their bank; and that a try ended with nothing saved, for
-// the page to bring its window back with why.
+// the page to bring its window back with why; and, for one saved for autopay, that the words agreed to have changed
+// since the page showed them, with the words as they are now, for the page to show and ask again.
 export interface SaveHooks {
-  saved: (m: SavedMethod, replaces: number) => void | Promise<void>;
+  saved: (m: SavedMethod, replaces: number, agreed: boolean) => void | Promise<void>;
   changed: () => void | Promise<void>;
   away: () => void;
   back: () => void;
+  wordsChanged?: (words: string) => void;
 }
 
 // useSaveMethod is saving a card or bank account as Payment methods does it, as usePayOnline is paying: the field's
@@ -33,15 +55,33 @@ export interface SaveHooks {
 //	method    the way the last try saved, a card or a bank account, which what is said of it follows
 //
 // Each try starts by forgetting what came of the last.
+//
+// A bank whose approval is a page of its own sends the customer back to Payment methods, the page reloaded, which
+// asks after the setup with returned. What the customer agreed to for autopay is kept for it in the tab's session
+// storage until then, as the words they read are the words the server is to keep, and no address should carry them.
 export function useSaveMethod(hooks: SaveHooks, stripeKey: () => string) {
   const busy = ref(false);
   const declined = ref("");
   const waiting = ref<Waiting | null>(null);
   const problem = ref("");
   const method = ref<PayMethod>("card");
-  // The saved method the card or account being saved takes the place of, 0 for none, which its setup is asked after
-  // with once the bank has been answered.
+  // The saved method the card or account being saved takes the place of, 0 for none, and what the customer agreed to
+  // for autopay to charge it, which its setup is asked after with once the bank has been answered.
   let replaces = 0;
+  let agreed: Agreeing | undefined;
+  const keep = (a: Agreeing | undefined): void => {
+    try {
+      if (a) {
+        sessionStorage.setItem(AGREED, JSON.stringify(a));
+      } else {
+        sessionStorage.removeItem(AGREED);
+      }
+    } catch {
+      // Storage refused (a private window's, say) loses only the agreement over a bank's own page.
+    }
+  };
+  const returnedTo = (setup: string): Promise<SavedMethod> =>
+    agreed ? setupReturned(setup, replaces, agreed) : setupReturned(setup, replaces);
 
   const text = (v: unknown): string => (typeof v === "string" ? v : "");
 
@@ -66,6 +106,9 @@ export function useSaveMethod(hooks: SaveHooks, stripeKey: () => string) {
     }
     if (isRefusal(e, "payment_failed")) {
       declined.value = text(e.details.code) || "card_declined";
+    } else if (isRefusal(e, "words_changed")) {
+      problem.value = errorMessage(e);
+      hooks.wordsChanged?.(text(e.details.words));
     } else if (isRefusal(e, "card_details")) {
       declined.value = "card_details";
     } else {
@@ -84,7 +127,9 @@ export function useSaveMethod(hooks: SaveHooks, stripeKey: () => string) {
     try {
       for (let windows = 0; ; windows++) {
         try {
-          await hooks.saved(await ask(), replaces);
+          const m = await ask();
+          keep(undefined);
+          await hooks.saved(m, replaces, !!agreed);
           return;
         } catch (e) {
           const w = approval(e);
@@ -104,7 +149,7 @@ export function useSaveMethod(hooks: SaveHooks, stripeKey: () => string) {
             hooks.back();
             return;
           }
-          ask = () => setupReturned(w.reference, replaces);
+          ask = () => returnedTo(w.reference);
         }
       }
     } finally {
@@ -113,12 +158,20 @@ export function useSaveMethod(hooks: SaveHooks, stripeKey: () => string) {
   }
 
   // save saves by way the token choose answers, made by the field of that way of what was typed or chosen, in the
-  // place of the saved method with ID replacing, 0 for none; choose answers null when the field could not make one,
-  // and has said why. The save button waits while the field checks what was typed, as it does while saving.
-  async function save(way: PayMethod, replacing: number, choose: () => Promise<string | null>): Promise<void> {
+  // place of the saved method with ID replacing, 0 for none, for autopay to charge once saved when autopay says what
+  // the customer agreed to; choose answers null when the field could not make one, and has said why. The save button
+  // waits while the field checks what was typed, as it does while saving.
+  async function save(
+    way: PayMethod,
+    replacing: number,
+    choose: () => Promise<string | null>,
+    autopay?: Agreeing,
+  ): Promise<void> {
     forget();
     method.value = way;
     replaces = replacing;
+    agreed = autopay;
+    keep(autopay);
     busy.value = true;
     let token: string | null = null;
     try {
@@ -131,16 +184,24 @@ export function useSaveMethod(hooks: SaveHooks, stripeKey: () => string) {
       return;
     }
     const made = token;
-    await run(() => saveMethod({ method: way, token: made, replaces: replacing }));
+    await run(() =>
+      saveMethod(
+        autopay
+          ? { method: way, token: made, replaces: replacing, autopay }
+          : { method: way, token: made, replaces: replacing },
+      ),
+    );
   }
 
   // returned asks after a card being saved by setup, in the place of the saved method with ID replacing, which the
-  // customer is back from approving on their bank's own page.
+  // customer is back from approving on their bank's own page, with what they agreed to for autopay before they went.
   function returned(setup: string, replacing: number): Promise<void> {
     forget();
     method.value = "card";
     replaces = replacing;
-    return run(() => setupReturned(setup, replacing));
+    agreed = kept();
+    keep(undefined);
+    return run(() => returnedTo(setup));
   }
 
   // answer is the customer's answer in the development stand-in's bank window, null for a window closed unanswered:
@@ -159,7 +220,7 @@ export function useSaveMethod(hooks: SaveHooks, stripeKey: () => string) {
     }
     await run(async () => {
       await answerForBank(w.secret, approve);
-      return setupReturned(w.reference, replaces);
+      return returnedTo(w.reference);
     });
   }
 
