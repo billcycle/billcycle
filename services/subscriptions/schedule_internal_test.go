@@ -142,3 +142,30 @@ func TestEndOf(t *testing.T) {
 		t.Errorf("never: %+v", end)
 	}
 }
+
+// The last run of a subscription that ends on a day is the last on or before
+// it, however many runs come first; a customer told of the end is told that
+// day.
+func TestLastRun(t *testing.T) {
+	day := func(s string) *string { return &s }
+	tests := []struct {
+		name string
+		next string
+		ends string
+		want string
+	}{
+		{"its next run", "2027-01-01", "2027-01-15", "2027-01-01"},
+		{"three runs on", "2027-01-01", "2027-03-15", "2027-03-01"},
+		{"on the day it ends", "2027-01-01", "2027-03-01", "2027-03-01"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sub := models.Subscription{
+				EveryCount: 1, EveryUnit: models.EveryMonths, OnDay: 1, NextRunOn: day(tt.next), EndsOn: day(tt.ends),
+			}
+			if got := lastRun(sub); got != tt.want {
+				t.Errorf("the last run is %s, want %s", got, tt.want)
+			}
+		})
+	}
+}

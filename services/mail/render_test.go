@@ -14,6 +14,7 @@
 package mail
 
 import (
+	"html"
 	"io/fs"
 	"log/slog"
 	"maps"
@@ -59,6 +60,13 @@ var samples = map[string]map[string]any{
 		"several": false, "invoice": "INV-2026-0441 · Bread and pastry, December",
 		"reason": "The account had too little money in it to cover the payment.", "paying": true,
 		"link": "https://billing.fjord.example/i/2f-eFwvFDqmxCAEIC3tpGYF4g",
+	},
+	TemplateSubscriptionSkipped: {
+		"customer": "Harbor & Pine Dental", "first": "Dana", "name": "Managed IT & website care", "month": "January",
+		"skipped": "Jan 1, 2027", "next": "Feb 1, 2027",
+	},
+	TemplateSubscriptionEnded: {
+		"customer": "Harbor & Pine Dental", "first": "Dana", "name": "Managed IT & website care", "last": "Jan 1, 2027",
 	},
 }
 
@@ -1089,6 +1097,49 @@ func TestTheInvoiceEmailsDefaults(t *testing.T) {
 	if _, err := r.Block("en", TemplateInvoice, "default_message", map[string]any{"first": "Dana"}); err == nil ||
 		!strings.Contains(err.Error(), "write the invoice email's default_message") {
 		t.Errorf("a block missing a parameter = %v, want it refused", err)
+	}
+}
+
+// A customer told of a run skipped hears which month, and when the next is;
+// one told of an end, whether it has ended or ends with an invoice to come.
+func TestASubscriptionSkippedOrEnded(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	ended := maps.Clone(samples[TemplateSubscriptionEnded])
+	delete(ended, "last")
+	ended["ended"] = "Dec 8, 2026"
+	tests := []struct {
+		name     string
+		template string
+		params   map[string]any
+		subject  string
+		says     []string
+	}{
+		{"skipped", TemplateSubscriptionSkipped, samples[TemplateSubscriptionSkipped], "Your January invoice is skipped",
+			[]string{"No invoice for January.", "Hi Dana,", "We are skipping the January invoice for Managed IT & " +
+				"website care: none is made on Jan 1, 2027, so there is nothing to pay for it.",
+				"Next invoice Feb 1, 2027"}},
+		{"ending", TemplateSubscriptionEnded, samples[TemplateSubscriptionEnded], "Your subscription is ending",
+			[]string{"Managed IT & website care ends with its invoice on Jan 1, 2027, the last we make for it.",
+				"Last invoice Jan 1, 2027", "which has a subscription"}},
+		{"ended", TemplateSubscriptionEnded, ended, "Your subscription has ended",
+			[]string{"Managed IT & website care has ended, and we make no more invoices for it.",
+				"Ended Dec 8, 2026", "Invoices already sent stay as they are", "which had a subscription"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := r.Render("en", tt.template, tt.params)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Subject != tt.subject {
+				t.Errorf("subject %q, want %q", got.Subject, tt.subject)
+			}
+			for _, want := range tt.says {
+				if !strings.Contains(got.Text, want) || !strings.Contains(got.HTML, html.EscapeString(want)) {
+					t.Errorf("it does not say %q:\n%s", want, got.Text)
+				}
+			}
+		})
 	}
 }
 

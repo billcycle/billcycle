@@ -13,15 +13,21 @@ import { getCustomer, type Customer } from "@/features/customers/api";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
 import {
   getSubscription,
+  resumeSubscription,
   type HistoryEntry,
   type Issued,
   type SubscriptionPage,
   type Unit,
 } from "@/features/subscriptions/api";
+import EndModal from "@/features/subscriptions/components/EndModal.vue";
+import PauseModal from "@/features/subscriptions/components/PauseModal.vue";
+import RunNowModal from "@/features/subscriptions/components/RunNowModal.vue";
+import SkipModal from "@/features/subscriptions/components/SkipModal.vue";
 import SubscriptionInvoices from "@/features/subscriptions/components/SubscriptionInvoices.vue";
 import { useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { calendarDay, dayAndTime, dayAndYear, fromToday, longDay } from "@/utils/dates";
+import { useToastsStore } from "@/stores/toasts";
+import { calendarDay, dayAndTime, dayAndYear, fromToday, longDay, monthName } from "@/utils/dates";
 import { startSentence, upperFirst } from "@/utils/words";
 
 // One subscription, at /subscriptions/{id}: what happens next, the invoices it issued, its details, and its history,
@@ -30,12 +36,16 @@ import { startSentence, upperFirst } from "@/utils/words";
 // says why over it all. Who each invoice is emailed to is read from the customer, as their page has it; while it
 // cannot be, the page names the customer instead.
 //
-// Edit, in the head and on Details, is for the roles that send invoices, until it has ended. The drawing's Run now,
-// Pause, Skip, Start now, Resume and End join as they are built.
+// What staff do to it is for the roles that send invoices, until it has ended: in the head, Run now and Pause while it
+// runs, Resume while it is paused, and Start now while it is scheduled, each with Edit and End; Skip it on What happens
+// next, while its next run can be skipped; and Resume now on the notice over a paused one. Run now, Start now, Pause,
+// Skip and End ask first, in a window; Resume does it at once. Each answers with the page as it left it, and says what
+// it did.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const session = useAdminSessionStore();
+const toasts = useToastsStore();
 const words = useSubscriptionWords();
 const invoiceWords = useInvoiceWords();
 
@@ -49,6 +59,8 @@ usePageTitle(heading);
 usePageCrumb(() => sub.value?.customer.name ?? "");
 
 const canEdit = computed(() => session.can("invoices.send") && sub.value !== null && sub.value.status !== "ended");
+// Running, pausing, resuming, skipping and ending it are for the same roles, until it has ended.
+const canAct = canEdit;
 const editTo = computed(() => ({ name: "admin-subscription-edit", params: { id: String(id.value) } }));
 
 const and = (items: string[]): string => new Intl.ListFormat(locale.value, { type: "conjunction" }).format(items);
@@ -102,6 +114,66 @@ const then = computed(() => {
     : t("subscriptions.view.then", { days: and(rest.map((r) => calendarDay(r.on))), amount });
 });
 
+// ---- what staff do to it
+// Who each invoice of it is emailed to, as the windows that ask first say: its customer's contact, or the customer.
+const contact = computed(() => customer.value?.contact || sub.value?.customer.name || "");
+const running = ref(false);
+const pausing = ref(false);
+const skipping = ref(false);
+const ending = ref(false);
+const resuming = ref(false);
+
+// acted shows the page as an action left it, and says what it did.
+function acted(page: SubscriptionPage, said: string): void {
+  sub.value = page;
+  toasts.success(said);
+}
+function ranNow(page: SubscriptionPage): void {
+  const made = page.invoices[0];
+  acted(
+    page,
+    sub.value?.status === "scheduled" || !made
+      ? t("subscriptions.view.startedNow")
+      : t("subscriptions.view.ranNow", { month: monthName(made.run_on) }),
+  );
+}
+function paused(page: SubscriptionPage): void {
+  acted(page, t("subscriptions.view.paused", { date: longDay(page.paused_until ?? page.today) }));
+}
+function skipped(page: SubscriptionPage): void {
+  const day = sub.value?.next_run_on ?? page.today;
+  const next = page.next_run_on ?? page.today;
+  acted(page, t("subscriptions.view.skipped", { day: calendarDay(day), next: calendarDay(next) }));
+}
+function ended(page: SubscriptionPage): void {
+  acted(
+    page,
+    page.status === "ended"
+      ? t("subscriptions.view.ended")
+      : t("subscriptions.view.endsOn", { date: longDay(page.ends_on ?? page.today) }),
+  );
+}
+async function resume(): Promise<void> {
+  const s = sub.value;
+  if (!s || resuming.value) {
+    return;
+  }
+  resuming.value = true;
+  try {
+    const page = await resumeSubscription(s.id);
+    acted(
+      page,
+      page.next_run_on
+        ? t("subscriptions.view.resumed", { day: calendarDay(page.next_run_on) })
+        : t("subscriptions.view.resumedEnded"),
+    );
+  } catch (e) {
+    toasts.error(errorMessage(e));
+  } finally {
+    resuming.value = false;
+  }
+}
+
 // ---- details
 const ends = computed(() => {
   const s = sub.value;
@@ -141,6 +213,7 @@ interface Said {
   amount: string;
   before: string;
   number: string;
+  day: string;
   at: string;
   when: string;
   tone: string;
@@ -159,6 +232,7 @@ function said(h: HistoryEntry): Said | null {
     amount: words.amountPer(minor, currency, schedule),
     before: typeof d.amount_before === "number" ? words.amount(d.amount_before, currency) : "",
     number: "",
+    day: "",
     at: h.occurred_at,
     when: startSentence(dayAndTime(h.occurred_at)),
     tone: "",
@@ -177,10 +251,31 @@ function said(h: HistoryEntry): Said | null {
         keypath:
           h.actor_kind === "system" ? "subscriptions.view.historyEndedItself" : "subscriptions.view.historyEnded",
       };
+    // What staff did to it, by the day each names: the run made now, the day a pause lasted until, the run skipped and
+    // the last day an end set for later lets it run on. A pause is amber, as drawn, and so are a skip and an end set
+    // for later, which hold back invoices as a pause does.
+    case "subscriptions.ran_now":
+      return { ...base, keypath: "subscriptions.view.historyRanNow", day: dayOf(d.run_on) };
+    case "subscriptions.started_now":
+      return { ...base, keypath: "subscriptions.view.historyStartedNow" };
+    case "subscriptions.paused":
+      return { ...base, keypath: "subscriptions.view.historyPaused", day: dayOf(d.until), tone: "warn" };
+    case "subscriptions.resumed":
+      return {
+        ...base,
+        keypath:
+          h.actor_kind === "system" ? "subscriptions.view.historyResumedItself" : "subscriptions.view.historyResumed",
+      };
+    case "subscriptions.skipped":
+      return { ...base, keypath: "subscriptions.view.historySkipped", day: dayOf(d.skipped), tone: "warn" };
+    case "subscriptions.end_set":
+      return { ...base, keypath: "subscriptions.view.historyEndSet", day: dayOf(d.ends_on), tone: "warn" };
     default:
       return null;
   }
 }
+// dayOf is a day an entry kept, as the history writes it: "Jan 1".
+const dayOf = (v: unknown): string => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? calendarDay(v) : "");
 function ran(inv: Issued): Said {
   return {
     keypath: inv.number === null ? "subscriptions.view.historyRanDraft" : "subscriptions.view.historyRan",
@@ -188,6 +283,7 @@ function ran(inv: Issued): Said {
     amount: words.amount(inv.total, sub.value?.currency ?? ""),
     before: "",
     number: inv.number ?? "",
+    day: "",
     at: inv.created_at,
     when: startSentence(dayAndTime(inv.created_at)),
     tone: inv.standing === "paid" ? "ok" : "",
@@ -268,9 +364,52 @@ async function readCustomer(slug: string, asked: number): Promise<void> {
       </I18nT>
     </template>
     <template #actions>
+      <template v-if="sub && canAct">
+        <button
+          v-if="sub.status === 'paused'"
+          type="button"
+          class="btn btn-primary d-inline-flex align-items-center gap-2"
+          :disabled="resuming"
+          @click="resume"
+        >
+          <i class="bi bi-play-fill" aria-hidden="true"></i>{{ t("subscriptions.view.resume") }}
+        </button>
+        <button
+          v-else-if="sub.status === 'scheduled'"
+          type="button"
+          class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
+          @click="running = true"
+        >
+          <i class="bi bi-play-fill" aria-hidden="true"></i>{{ t("subscriptions.view.startNow") }}
+        </button>
+        <template v-else>
+          <button
+            type="button"
+            class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
+            @click="running = true"
+          >
+            <i class="bi bi-play-fill" aria-hidden="true"></i>{{ t("subscriptions.view.runNow") }}
+          </button>
+          <button
+            type="button"
+            class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
+            @click="pausing = true"
+          >
+            <i class="bi bi-pause-fill" aria-hidden="true"></i>{{ t("subscriptions.view.pause") }}
+          </button>
+        </template>
+      </template>
       <RouterLink v-if="canEdit" :to="editTo" class="btn btn-outline-secondary d-inline-flex align-items-center gap-2">
         <i class="bi bi-pencil" aria-hidden="true"></i>{{ t("subscriptions.view.edit") }}
       </RouterLink>
+      <button
+        v-if="canAct"
+        type="button"
+        class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
+        @click="ending = true"
+      >
+        <i class="bi bi-stop-circle" aria-hidden="true"></i>{{ t("subscriptions.view.end") }}
+      </button>
     </template>
   </PageHead>
 
@@ -282,6 +421,23 @@ async function readCustomer(slug: string, asked: number): Promise<void> {
       <div class="flex-grow-1 min-w-0">
         <b>{{ t("subscriptions.view.waitsHead") }}</b>
         {{ waits }}
+      </div>
+    </div>
+    <div
+      v-if="sub.status === 'paused' && sub.paused_until"
+      class="alert alert-warning d-flex gap-2 align-items-start"
+      :class="{ 'bc-alert-acts': canAct }"
+      role="status"
+    >
+      <i class="bi bi-exclamation-triangle-fill flex-none mt-1" aria-hidden="true"></i>
+      <div class="flex-grow-1 min-w-0">
+        <b>{{ t("subscriptions.view.pausedHead", { date: longDay(sub.paused_until) }) }}</b>
+        {{ t("subscriptions.view.pausedBody", { who: sub.paused_by, day: next ? calendarDay(next.on) : "" }) }}
+      </div>
+      <div v-if="canAct" class="flex-none d-flex flex-wrap gap-2 bc-alert-act">
+        <button type="button" class="btn btn-sm btn-outline-secondary" :disabled="resuming" @click="resume">
+          {{ t("subscriptions.view.resumeNow") }}
+        </button>
       </div>
     </div>
     <div v-if="sub.status === 'scheduled'" class="alert alert-info d-flex gap-2 align-items-start" role="status">
@@ -298,6 +454,15 @@ async function readCustomer(slug: string, asked: number): Promise<void> {
           <div class="card-header">
             <div class="min-w-0">
               <h2>{{ t("subscriptions.view.next") }}</h2>
+            </div>
+            <div v-if="canAct && sub.skip_to" class="bc-acts">
+              <button
+                type="button"
+                class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-2"
+                @click="skipping = true"
+              >
+                <i class="bi bi-skip-forward" aria-hidden="true"></i>{{ t("subscriptions.view.skipIt") }}
+              </button>
             </div>
           </div>
           <div class="card-body">
@@ -390,7 +555,8 @@ async function readCustomer(slug: string, asked: number): Promise<void> {
                   >
                   <template #amount>{{ h.amount }}</template>
                   <template #before>{{ h.before }}</template>
-                  <template #number>{{ h.number }}</template> </I18nT
+                  <template #number>{{ h.number }}</template>
+                  <template #day>{{ h.day }}</template> </I18nT
                 ><span class="when">{{ h.when }}</span>
               </li>
             </ul>
@@ -398,5 +564,12 @@ async function readCustomer(slug: string, asked: number): Promise<void> {
         </div>
       </div>
     </div>
+
+    <template v-if="canAct">
+      <RunNowModal v-model:open="running" :sub="sub" :to="to" @done="ranNow" />
+      <PauseModal v-model:open="pausing" :sub="sub" @done="paused" />
+      <SkipModal v-if="sub.skip_to" v-model:open="skipping" :sub="sub" :contact="contact" @done="skipped" />
+      <EndModal v-model:open="ending" :sub="sub" :contact="contact" @done="ended" />
+    </template>
   </template>
 </template>

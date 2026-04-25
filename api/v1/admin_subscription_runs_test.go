@@ -39,7 +39,8 @@ type runsBody struct {
 // what it issued this year.
 type subscriptionPageBody struct {
 	subscriptionBody
-	Waits    string `json:"waits"`
+	Waits    string  `json:"waits"`
+	SkipTo   *string `json:"skip_to"`
 	Invoices []struct {
 		ID         uint64  `json:"id"`
 		Number     *string `json:"number"`

@@ -94,6 +94,11 @@ type Subscription struct {
 	// Runs is how many invoices its runs have made, which a subscription
 	// that ends after so many counts down from; a skipped run is none.
 	Runs int `gorm:"column:runs;not null;default:0"`
+	// PausedUntil is the day a paused subscription runs again from, as
+	// 2006-01-02, the runs before it left unmade, and PausedBy who paused
+	// it, as the page names them; nil and empty unless it is paused.
+	PausedUntil *string `gorm:"column:paused_until;size:10"`
+	PausedBy    string  `gorm:"column:paused_by;size:255;not null;default:''"`
 }
 
 // TableName is the subscriptions table.

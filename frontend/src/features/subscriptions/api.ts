@@ -33,7 +33,8 @@ export interface Run {
 // Subscription is one as the editor opens it and its page shows it (subscriptionResponse). Amounts are in minor units
 // of currency, the customer's: amount is what each invoice bills before tax, and monthly its share of monthly
 // recurring. next_run_on is null once it runs no more, and next is its next three runs from it; runs is how many
-// invoices it has made, which an end after so many counts down from. today is the business's day.
+// invoices it has made, which an end after so many counts down from. A paused one has the day it runs again from in
+// paused_until, and who paused it in paused_by, and its next are from that day. today is the business's day.
 export interface Subscription {
   id: number;
   status: Status;
@@ -51,6 +52,8 @@ export interface Subscription {
   terms_days: number;
   send_itself: boolean;
   runs: number;
+  paused_until: string | null;
+  paused_by: string;
   lines: (Line & { amount: number })[];
   amount: number;
   monthly: number;
@@ -103,11 +106,13 @@ export interface Issued {
   sent_at: string | null;
 }
 
-// SubscriptionPage is a subscription as its page shows it (pageResponse): why its next run waits, the invoices its runs
-// made, the latest first, with how many it issued this year where the business is and what they came to, and its
+// SubscriptionPage is a subscription as its page shows it (pageResponse): why its next run waits; the day a skip would
+// move its next run to, null when that run cannot be skipped (it is not active, or the run is its last); the invoices its
+// runs made, the latest first, with how many it issued this year where the business is and what they came to, and its
 // history, the latest first.
 export interface SubscriptionPage extends Subscription {
   waits: Waits;
+  skip_to: string | null;
   invoices: Issued[];
   this_year: { count: number; total: number };
   history: HistoryEntry[];
@@ -224,4 +229,35 @@ export function createSubscription(form: SubscriptionForm): Promise<Subscription
 
 export function saveSubscription(id: number, form: SubscriptionForm): Promise<Subscription> {
   return call<Subscription>("PUT", `/admin/subscriptions/${id}`, form);
+}
+
+// EndWhen is when End ends a subscription (endRequest): after its next run, now, or on a day, the last it may run on.
+export type EndWhen = "after_next" | "now" | "on";
+
+// The actions on one subscription, each answering with its page as the action left it. runNow makes an active one's
+// next run today, or a scheduled one's first, which starts it; pauseSubscription pauses an active one until a day after
+// today (2006-01-02), and resumeSubscription ends a pause now; skipRun skips the next run, emailing the customer when
+// email is set, why kept on its history; endSubscription ends it now or sets its end for later, emailing them when
+// email is set.
+export function runNow(id: number): Promise<SubscriptionPage> {
+  return call<SubscriptionPage>("POST", `/admin/subscriptions/${id}/run-now`);
+}
+
+export function pauseSubscription(id: number, until: string): Promise<SubscriptionPage> {
+  return call<SubscriptionPage>("POST", `/admin/subscriptions/${id}/pause`, { until });
+}
+
+export function resumeSubscription(id: number): Promise<SubscriptionPage> {
+  return call<SubscriptionPage>("POST", `/admin/subscriptions/${id}/resume`);
+}
+
+export function skipRun(id: number, skip: { email: boolean; why: string }): Promise<SubscriptionPage> {
+  return call<SubscriptionPage>("POST", `/admin/subscriptions/${id}/skip`, skip);
+}
+
+export function endSubscription(
+  id: number,
+  end: { when: EndWhen; on: string; email: boolean },
+): Promise<SubscriptionPage> {
+  return call<SubscriptionPage>("POST", `/admin/subscriptions/${id}/end`, end);
 }

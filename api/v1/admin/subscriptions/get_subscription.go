@@ -17,7 +17,6 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/billcycle/billcycle/middlewares/response"
-	subsvc "github.com/billcycle/billcycle/services/subscriptions"
 )
 
 // getSubscription is the subscription with the ID, as its page shows it and
@@ -29,28 +28,5 @@ func (h *Handler) getSubscription(c *gin.Context) {
 	if !ok {
 		return
 	}
-	ctx := c.Request.Context()
-	one, err := h.subscriptions.Get(ctx, id)
-	if err != nil {
-		response.Fail(c, err)
-		return
-	}
-	history, err := h.subscriptions.History(ctx, id, historyLimit)
-	if err != nil {
-		response.Fail(c, err)
-		return
-	}
-	issued, err := h.subscriptions.Issued(ctx, one.Subscription, issuedShown)
-	if err != nil {
-		response.Fail(c, err)
-		return
-	}
-	today := h.subscriptions.Today()
-	response.OK(c, pageResponse{
-		subscriptionResponse: newSubscriptionResponse(one, today),
-		Waits:                subsvc.Waits(one),
-		Invoices:             issuedOf(issued, today),
-		ThisYear:             yearResponse{Count: issued.Count, Total: issued.Total},
-		History:              historyOf(history),
-	})
+	h.page(c, id)
 }

@@ -1105,6 +1105,76 @@ describe("an entry in words", () => {
       "",
     ],
     [
+      "a run made by hand ahead of its day, by the day it was due",
+      entry(1, "subscriptions.ran_now", {
+        customer: harbor,
+        subscription: { id: 7, name: "Website care" },
+        details: { name: "Website care", run_on: "2027-01-01" },
+      }),
+      "ran the subscription Website care for Harbor & Pine Dental now",
+      "The Jan 1, 2027 run",
+    ],
+    [
+      "a scheduled subscription started by hand",
+      entry(1, "subscriptions.started_now", {
+        customer: harbor,
+        details: { name: "Website care", run_on: "soon" },
+      }),
+      "started the subscription Website care for Harbor & Pine Dental now",
+      "",
+    ],
+    [
+      "a pause, by the day it lasts until",
+      entry(1, "subscriptions.paused", {
+        customer: harbor,
+        details: { name: "Website care", until: "2027-02-15" },
+      }),
+      "paused the subscription Website care for Harbor & Pine Dental until Feb 15, 2027",
+      "",
+    ],
+    [
+      "a pause over, by the run that comes next",
+      entry(1, "subscriptions.resumed", {
+        customer: harbor,
+        details: { name: "Website care", next_run_on: "2027-03-01" },
+      }),
+      "resumed the subscription Website care for Harbor & Pine Dental",
+      "Next run Mar 1, 2027",
+    ],
+    [
+      "a run skipped, by its day, with the next, why and that the customer was told",
+      entry(1, "subscriptions.skipped", {
+        customer: harbor,
+        details: {
+          name: "Website care",
+          skipped: "2027-01-01",
+          next_run_on: "2027-02-01",
+          why: "Closed for renovations",
+          told: true,
+        },
+      }),
+      "skipped the Jan 1, 2027 run of Website care for Harbor & Pine Dental",
+      "Next run Feb 1, 2027 · “Closed for renovations” · The customer was emailed",
+    ],
+    [
+      "a run skipped quietly, for no reason given",
+      entry(1, "subscriptions.skipped", {
+        customer: harbor,
+        details: { name: "Website care", skipped: "2027-01-01", next_run_on: "2027-02-01", why: "", told: false },
+      }),
+      "skipped the Jan 1, 2027 run of Website care for Harbor & Pine Dental",
+      "Next run Feb 1, 2027",
+    ],
+    [
+      "an end set for later, by the last day it may run on",
+      entry(1, "subscriptions.end_set", {
+        customer: harbor,
+        details: { name: "Website care", ends_on: "2027-03-15" },
+      }),
+      "set the subscription Website care for Harbor & Pine Dental to end on Mar 15, 2027",
+      "",
+    ],
+    [
       "the morning's runs, by the month they ran in and what they made",
       entry(1, "subscriptions.ran", { details: { invoices: 28, sent: 26, drafts: 2, on: "2026-12-01" } }),
       "invoiced December’s subscriptions",
@@ -1419,6 +1489,15 @@ describe("the colour of an entry's dot", () => {
     expect(entryTone(entry(1, "subscriptions.changed"))).toBe("");
     expect(entryTone(entry(1, "subscriptions.ran"))).toBe("ok");
     expect(entryTone(entry(1, "subscriptions.ended"))).toBe("warn");
+  });
+
+  it("colours a run made or started by hand and a pause over green, and a pause, a skip and an end set amber", () => {
+    expect(entryTone(entry(1, "subscriptions.ran_now"))).toBe("ok");
+    expect(entryTone(entry(1, "subscriptions.started_now"))).toBe("ok");
+    expect(entryTone(entry(1, "subscriptions.resumed"))).toBe("ok");
+    expect(entryTone(entry(1, "subscriptions.paused"))).toBe("warn");
+    expect(entryTone(entry(1, "subscriptions.skipped"))).toBe("warn");
+    expect(entryTone(entry(1, "subscriptions.end_set"))).toBe("warn");
   });
 
   it("colours a payment recorded green, as it does whatever adds, whatever it paid", () => {

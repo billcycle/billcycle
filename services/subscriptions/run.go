@@ -124,9 +124,11 @@ func (s *Service) ranSince(ctx context.Context, since time.Time) bool {
 func (s *Service) RunDue(ctx context.Context, through string) (Pass, error) {
 	var pass Pass
 	// troubled are the subscriptions whose run met trouble in this pass,
-	// which it leaves, and trouble is what the first met.
+	// which it leaves, and trouble is what the first met. A pause that ends
+	// by through is over first, so that its run on that day, or after it and
+	// missed, is made with the rest.
 	var troubled []uint64
-	var trouble error
+	trouble := s.resumeDue(ctx, through)
 	for {
 		q := s.db.WithContext(ctx).Model(&models.Subscription{}).
 			Joins("JOIN customers ON customers.id = subscriptions.customer_id").
@@ -221,41 +223,58 @@ func (s *Service) run(ctx context.Context, id uint64, through string) (sent, mad
 		if !runs(sub.Status) || sub.NextRunOn == nil || *sub.NextRunOn > through {
 			return nil
 		}
-		var c models.Customer
-		if err := tx.WithContext(ctx).Take(&c, sub.CustomerID).Error; err != nil {
-			return fmt.Errorf("find the subscription's customer: %w", err)
+		c, err := billed(ctx, tx, sub)
+		if err != nil {
+			return err
 		}
 		if c.ArchivedAt != nil || c.Currency != sub.Currency {
 			return nil
 		}
-		lines, err := linesOf(ctx, tx, id)
-		if err != nil {
+		if err := s.makeRun(ctx, tx, sub, c); err != nil {
 			return err
-		}
-		on := day(*sub.NextRunOn)
-		if _, err := s.invoices.MakeRun(ctx, tx, c, invoices.Run{
-			Subscription: sub.ID, Name: sub.Name, On: *sub.NextRunOn, Month: monthIn(on, c.Language),
-			TermsDays: sub.TermsDays, Lines: filled(lines, on, c.Language), Send: sub.SendItself,
-		}); err != nil {
-			return err
-		}
-		sub.Runs++
-		ended := moveOn(sub)
-		if err := tx.WithContext(ctx).Select("status", "next_run_on", "runs").Updates(sub).Error; err != nil {
-			return fmt.Errorf("move the subscription on: %w", err)
-		}
-		if ended {
-			if err := audit.Record(ctx, tx, s.now(), audit.Event{
-				Actor: audit.System, Action: ActionEnded, Details: map[string]any{"name": sub.Name, "runs": sub.Runs},
-				About: audit.Subscription(sub.ID, c.ID),
-			}); err != nil {
-				return err
-			}
 		}
 		sent, made = sub.SendItself, true
 		return nil
 	})
 	return sent, made, err
+}
+
+// billed is the customer sub bills.
+func billed(ctx context.Context, tx *gorm.DB, sub *models.Subscription) (models.Customer, error) {
+	var c models.Customer
+	if err := tx.WithContext(ctx).Take(&c, sub.CustomerID).Error; err != nil {
+		return models.Customer{}, fmt.Errorf("find the subscription's customer: %w", err)
+	}
+	return c, nil
+}
+
+// makeRun makes sub's next run through tx, for c, whom it bills: its invoice,
+// billing the run's month, and its schedule moved on to the run after, or
+// ended after its last, which its trail records as BillCycle's doing.
+func (s *Service) makeRun(ctx context.Context, tx *gorm.DB, sub *models.Subscription, c models.Customer) error {
+	lines, err := linesOf(ctx, tx, sub.ID)
+	if err != nil {
+		return err
+	}
+	on := day(*sub.NextRunOn)
+	if _, err := s.invoices.MakeRun(ctx, tx, c, invoices.Run{
+		Subscription: sub.ID, Name: sub.Name, On: *sub.NextRunOn, Month: monthIn(on, c.Language),
+		TermsDays: sub.TermsDays, Lines: filled(lines, on, c.Language), Send: sub.SendItself,
+	}); err != nil {
+		return err
+	}
+	sub.Runs++
+	ended := moveOn(sub)
+	if err := tx.WithContext(ctx).Select("status", "starts_on", "next_run_on", "runs").Updates(sub).Error; err != nil {
+		return fmt.Errorf("move the subscription on: %w", err)
+	}
+	if !ended {
+		return nil
+	}
+	return audit.Record(ctx, tx, s.now(), audit.Event{
+		Actor: audit.System, Action: ActionEnded, Details: map[string]any{"name": sub.Name, "runs": sub.Runs},
+		About: audit.Subscription(sub.ID, c.ID),
+	})
 }
 
 // runs reports whether a subscription with status runs when its day comes.

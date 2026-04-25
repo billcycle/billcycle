@@ -37,6 +37,7 @@ import (
 	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/invoices"
+	mailer "github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/settings"
 )
 
@@ -51,6 +52,20 @@ const (
 	// ActionRan is a pass of the runs that made invoices, about no
 	// subscription in particular: how many it made, sent and kept as drafts.
 	ActionRan = "subscriptions.ran"
+	// ActionRanNow is a run made by hand ahead of its day, and
+	// ActionStartedNow a scheduled one's first run made by hand, which
+	// starts it today.
+	ActionRanNow     = "subscriptions.ran_now"
+	ActionStartedNow = "subscriptions.started_now"
+	// ActionPaused is a pause until a day, and ActionResumed its end: by
+	// hand, or by BillCycle when the day comes.
+	ActionPaused  = "subscriptions.paused"
+	ActionResumed = "subscriptions.resumed"
+	// ActionSkipped is a run skipped by hand, which made no invoice.
+	ActionSkipped = "subscriptions.skipped"
+	// ActionEndSet is an end set by hand for later: after the next run, or
+	// on a day.
+	ActionEndSet = "subscriptions.end_set"
 )
 
 // Settings is where the service reads where the business is, whose time zone
@@ -79,12 +94,21 @@ type Runs interface {
 	Last(ctx context.Context, name string) (models.JobRun, bool, error)
 }
 
+// Mailer queues the emails a subscription's customer is sent when staff
+// skip a run or end it (services/mail), in the transaction that does it.
+type Mailer interface {
+	Queue(ctx context.Context, tx *gorm.DB, m mailer.Message) error
+}
+
 // Options configure the service.
 type Options struct {
 	// Now is the clock; nil means db.Now, the time in UTC.
 	Now func() time.Time
 	// Runs keeps how the runs went; nil keeps nothing.
 	Runs Runs
+	// Mailer queues the customer's emails; nil sends none, as though
+	// nobody asked for one.
+	Mailer Mailer
 }
 
 // Service keeps the subscriptions.
@@ -93,6 +117,7 @@ type Service struct {
 	settings Settings
 	invoices Invoices
 	runs     Runs
+	mailer   Mailer
 	now      func() time.Time
 	log      *slog.Logger
 }
@@ -104,7 +129,8 @@ func New(gdb *gorm.DB, st Settings, inv Invoices, opts Options, log *slog.Logger
 		now = db.Now
 	}
 	return &Service{
-		db: gdb, settings: st, invoices: inv, runs: opts.Runs, now: now, log: log.With("component", "subscriptions"),
+		db: gdb, settings: st, invoices: inv, runs: opts.Runs, mailer: opts.Mailer, now: now,
+		log: log.With("component", "subscriptions"),
 	}
 }
 

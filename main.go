@@ -465,8 +465,10 @@ func runContext(ctx context.Context) error {
 	activityService := activity.New(gdb)
 
 	// The subscriptions, whose lines are checked as an invoice's are, so that
-	// each invoice a run makes from them is one saving it would take.
-	subscriptionService := subscriptions.New(gdb, store, invoiceService, subscriptions.Options{Runs: runs}, log)
+	// each invoice a run makes from them is one saving it would take; a
+	// customer told of a run skipped or an end is emailed through the outbox.
+	subscriptionService := subscriptions.New(gdb, store, invoiceService,
+		subscriptions.Options{Runs: runs, Mailer: outbox}, log)
 
 	// What admin's search box finds, among the customers, the invoices and the
 	// payments.

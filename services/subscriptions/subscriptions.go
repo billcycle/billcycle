@@ -44,17 +44,34 @@ type Run struct {
 	On, DueOn string
 }
 
-// Next are sub's next n runs, from its next run, stopping at its end; none
-// once it has no next run.
+// Next are sub's next n runs, from its next run, or for one paused from its
+// first run on or after the day it runs again from, stopping at its end;
+// none once it has no next run.
 func Next(sub models.Subscription, n int) []Run {
 	if sub.NextRunOn == nil {
 		return []Run{}
 	}
+	from := *sub.NextRunOn
+	if sub.Status == models.SubscriptionPaused && sub.PausedUntil != nil {
+		from = *sub.PausedUntil
+	}
 	out := []Run{}
-	for _, d := range EveryOf(sub).Runs(day(*sub.NextRunOn), endOf(sub, sub.Runs), n) {
+	for _, d := range runsFrom(sub, from, n) {
 		out = append(out, Run{On: d.Format(time.DateOnly), DueOn: d.AddDate(0, 0, sub.TermsDays).Format(time.DateOnly)})
 	}
 	return out
+}
+
+// runsFrom are sub's next n runs on or after the day from, counted on from
+// its next run, stopping at its end: the runs before from, in a pause, are
+// none of them.
+func runsFrom(sub models.Subscription, from string, n int) []time.Time {
+	every := EveryOf(sub)
+	next := day(*sub.NextRunOn)
+	for next.Format(time.DateOnly) < from {
+		next = every.After(next)
+	}
+	return every.Runs(next, endOf(sub, sub.Runs), n)
 }
 
 // Worked is a subscription as the editor has it, worked out without being
@@ -156,6 +173,9 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Inpu
 		sub.ID, sub.Status, sub.CreatedBy, sub.CreatedAt, sub.UpdatedAt =
 			before.ID, before.Status, before.CreatedBy, before.CreatedAt, before.UpdatedAt
 		sub.CustomerID, sub.Currency, sub.Runs = c.ID, c.Currency, before.Runs
+		// A pause is the page's to change, not the editor's: one paused stays
+		// paused until its day.
+		sub.PausedUntil, sub.PausedBy = before.PausedUntil, before.PausedBy
 		if before.Status == models.SubscriptionScheduled {
 			if sub.StartsOn != before.StartsOn && sub.StartsOn < s.Today() {
 				return invalid("starts_on", "A subscription starts today or later.")
@@ -168,11 +188,12 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Inpu
 			sub.StartsOn, sub.NextRunOn = before.StartsOn, before.NextRunOn
 		}
 		// An end that leaves it no run to come ends it now: a day before its
-		// next run, or no more invoices than it has made. One that has not
-		// started always has its first, as tidy keeps its end after its start.
+		// next run (for one paused, the run it resumes with), or no more
+		// invoices than it has made. One that has not started always has its
+		// first, as tidy keeps its end after its start.
 		ended := len(Next(sub, 1)) == 0
 		if ended {
-			sub.Status, sub.NextRunOn = models.SubscriptionEnded, nil
+			sub.Status, sub.NextRunOn, sub.PausedUntil, sub.PausedBy = models.SubscriptionEnded, nil, nil, ""
 		}
 		sub.Amount, sub.Monthly = checked.Subtotal, EveryOf(sub).Monthly(checked.Subtotal)
 		if same(*before, beforeLines, sub, checked) {

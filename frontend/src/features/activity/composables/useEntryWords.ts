@@ -58,6 +58,12 @@ const TONES: Record<string, string> = {
   "subscriptions.made": "ok",
   "subscriptions.ran": "ok",
   "subscriptions.ended": "warn",
+  "subscriptions.ran_now": "ok",
+  "subscriptions.started_now": "ok",
+  "subscriptions.paused": "warn",
+  "subscriptions.resumed": "ok",
+  "subscriptions.skipped": "warn",
+  "subscriptions.end_set": "warn",
   "products.restored": "ok",
   "products.archived": "warn",
   "staff.added": "ok",
@@ -101,6 +107,12 @@ export function entryTone(e: { action: string; details: Record<string, unknown> 
 const text = (v: unknown): string => (typeof v === "string" ? v : "");
 // isDay is whether text is a day as the server writes one: "2026-12-01".
 const isDay = (s: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(s);
+// The detail that keeps the day an action on a subscription names in its words.
+const SUBSCRIPTION_DAYS: Record<string, string> = {
+  "subscriptions.paused": "until",
+  "subscriptions.skipped": "skipped",
+  "subscriptions.end_set": "ends_on",
+};
 const count = (v: unknown): number => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : 0);
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x) => typeof x === "string") : []);
 const whole = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
@@ -215,8 +227,17 @@ export function useEntryWords() {
       kind: known(`activity.numberKinds.${text(e.details.kind)}`, text(e.details.kind)),
       number: text(e.details.number),
       month: isDay(text(e.details.on)) ? monthName(text(e.details.on)) : "",
+      day: subscriptionDay(e),
       action: e.action,
     });
+  }
+
+  // subscriptionDay is the day an action on a subscription names: the day a pause lasts until, the run skipped, or
+  // the last day an end set for later lets it run on; "" for any other action.
+  function subscriptionDay(e: Entry): string {
+    const field = SUBSCRIPTION_DAYS[e.action];
+    const kept = field ? text(e.details[field]) : "";
+    return isDay(kept) ? calendarDay(kept) : "";
   }
 
   // detail is the quiet line under what was done: what else the action recorded that a reader would ask about, such
@@ -529,6 +550,25 @@ export function useEntryWords() {
         );
         break;
       }
+      // A run made by hand: the day it was due on. A pause over and a run skipped: the run that comes next; and for a
+      // run skipped, why, as the one who skipped it said, and whether the customer was told.
+      case "subscriptions.ran_now":
+        if (isDay(text(d.run_on))) {
+          parts.push(t("activity.detail.runOf", { day: calendarDay(text(d.run_on)) }));
+        }
+        break;
+      case "subscriptions.resumed":
+      case "subscriptions.skipped":
+        if (isDay(text(d.next_run_on))) {
+          parts.push(t("activity.detail.nextRun", { day: calendarDay(text(d.next_run_on)) }));
+        }
+        if (text(d.why)) {
+          parts.push(t("activity.detail.note", { note: text(d.why) }));
+        }
+        if (d.told === true) {
+          parts.push(t("activity.detail.customerTold"));
+        }
+        break;
       // The morning's runs: how many invoices they made, and of them how many were emailed and kept as drafts.
       case "subscriptions.ran": {
         if (!whole(d.invoices)) {

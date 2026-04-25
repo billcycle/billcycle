@@ -553,7 +553,7 @@ func TestTheWorker(t *testing.T) {
 	t.Run("trouble is recorded, and nothing else", func(t *testing.T) {
 		w := newWorld(t)
 		w.clock = at(6, 0)
-		testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: "subscriptions"})
+		testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: "subscriptions", After: 1})
 		w.svc.Look(t.Context())
 		if r, ok := last(t, w); !ok || r.FailingSince == nil || !strings.Contains(r.Problem, "find the subscriptions due") {
 			t.Fatalf("the trouble recorded %+v", r)

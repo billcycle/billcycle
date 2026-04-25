@@ -24,3 +24,10 @@ func (s *Service) Look(ctx context.Context) { s.look(ctx) }
 func (s *Service) RunOne(ctx context.Context, id uint64, through string) (sent, made bool, err error) {
 	return s.run(ctx, id, through)
 }
+
+// ResumeOne resumes the subscription with id when it is still paused and its
+// pause ends by through, as a pass does, for a test to find it resumed
+// already.
+func (s *Service) ResumeOne(ctx context.Context, id uint64, through string) error {
+	return s.resumeOne(ctx, id, through)
+}

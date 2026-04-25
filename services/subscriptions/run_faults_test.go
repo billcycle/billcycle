@@ -26,17 +26,18 @@ import (
 	"github.com/billcycle/billcycle/testsupport"
 )
 
-// made is the snapshot with what runs make besides: the invoices, their
-// lines and the sends waiting.
+// made is the snapshot with what runs and staff's actions make besides: the
+// invoices, their lines, the sends waiting and the emails.
 func (w *world) made(t *testing.T) string {
 	t.Helper()
-	counts := make([]int64, 3)
-	for i, m := range []any{&models.Invoice{}, &models.InvoiceLine{}, &models.ScheduledSend{}} {
+	counts := make([]int64, 4)
+	for i, m := range []any{&models.Invoice{}, &models.InvoiceLine{}, &models.ScheduledSend{}, &models.Email{}} {
 		if err := w.db.Model(m).Count(&counts[i]).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
-	return fmt.Sprintf("%s\n%d invoices, %d lines, %d sends", w.snapshot(t), counts[0], counts[1], counts[2])
+	return fmt.Sprintf("%s\n%d invoices, %d lines, %d sends, %d emails", w.snapshot(t), counts[0], counts[1],
+		counts[2], counts[3])
 }
 
 // Each statement a run sends, failed in turn, is an error that says what
@@ -56,8 +57,9 @@ func TestARunThatFailsMakesNothing(t *testing.T) {
 		edit  func(in *subscriptions.Input)
 		says  string
 	}{
-		{"finding those due", q("subscriptions", 0), nil, "find the subscriptions due to run"},
-		{"locking it", q("subscriptions", 1), nil, "find the subscription"},
+		{"finding the pauses that end", q("subscriptions", 0), nil, "find the pauses that end"},
+		{"finding those due", q("subscriptions", 1), nil, "find the subscriptions due to run"},
+		{"locking it", q("subscriptions", 2), nil, "find the subscription"},
 		{"its customer", q("customers", 0), nil, "find the subscription's customer"},
 		{"its lines", q("subscription_lines", 0), nil, "read the subscription's lines"},
 		{"its invoice", op(testsupport.Create, "invoices", 0), nil, "make the run's invoice"},
