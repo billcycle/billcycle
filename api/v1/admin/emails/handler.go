@@ -25,6 +25,7 @@ import (
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/mail"
+	"github.com/billcycle/billcycle/services/subscriptions"
 )
 
 // comingUpWithin is how far ahead Coming up looks, as the drawing has it:
@@ -43,25 +44,37 @@ type Invoices interface {
 	Resend(ctx context.Context, by audit.Actor, emailID uint64, to string, billing bool) (uint64, error)
 }
 
+// Subscriptions are where Coming up finds the runs to come that email their
+// invoices, and writes the email a run will send (services/subscriptions).
+type Subscriptions interface {
+	Coming(ctx context.Context, within time.Duration) ([]subscriptions.Coming, error)
+	ComingRun(ctx context.Context, id uint64, on string, within time.Duration) (invoices.ComingEmail, error)
+}
+
 // Handler serves Emails.
 type Handler struct {
-	mail     *mail.Service
-	invoices Invoices
+	mail          *mail.Service
+	invoices      Invoices
+	subscriptions Subscriptions
 }
 
 // NewHandler returns the handler.
-func NewHandler(m *mail.Service, i Invoices) *Handler { return &Handler{mail: m, invoices: i} }
+func NewHandler(m *mail.Service, i Invoices, s Subscriptions) *Handler {
+	return &Handler{mail: m, invoices: i, subscriptions: s}
+}
 
 // comingUpResponse is something BillCycle will send in the next 14 days, as
 // Coming up lists it: what it is (Kind), when it goes, as a moment and as a
 // day and time where the business is (2026-12-09T08:00), how many emails it
 // sends, and who it is to, when that is one customer (null for several).
-// Subscriptions join as they are built.
 //
 // The rest is the kind's own, and the kinds' fields are in structs of their
 // own, which JSON leaves out when nil: invoice, a draft scheduled to be sent
 // (comingInvoiceResponse); reminder and overdue, a day's reminders of one
-// step, before the due date and after it (comingRemindersResponse).
+// step, before the due date and after it (comingRemindersResponse); runs, a
+// day's runs of the subscriptions that email their invoices
+// (comingRunsResponse). No two kinds' structs share a field's name, which
+// JSON would otherwise leave out of both.
 type comingUpResponse struct {
 	Kind     string            `json:"kind"`
 	SendAt   time.Time         `json:"send_at"`
@@ -70,6 +83,7 @@ type comingUpResponse struct {
 	Customer *customerResponse `json:"customer"`
 	*comingInvoiceResponse
 	*comingRemindersResponse
+	*comingRunsResponse
 }
 
 // comingInvoiceResponse is a scheduled invoice as Coming up lists it: the
@@ -117,6 +131,57 @@ func newComingReminders(r invoices.Coming, local func(time.Time) string) comingU
 		l := r.Invoices[0]
 		out.Customer = &customerResponse{Slug: l.Customer.Slug, Name: l.Customer.Name}
 		out.Number = *l.Invoice.Number
+	}
+	return out
+}
+
+// comingRunsResponse are a day's runs as Coming up lists them: how many
+// invoices they make, each emailed, and of how many subscriptions; and the
+// first, which the row opens.
+type comingRunsResponse struct {
+	Runs          int               `json:"runs"`
+	Subscriptions int               `json:"subscriptions"`
+	Run           comingRunResponse `json:"run"`
+}
+
+// comingRunResponse is a run to come: the subscription, the day the run is
+// for, and what its invoice will come to, in minor units of its currency, as
+// it would be made today.
+type comingRunResponse struct {
+	Subscription subscriptionResponse `json:"subscription"`
+	On           string               `json:"on"`
+	Total        int64                `json:"total"`
+	Currency     string               `json:"currency"`
+}
+
+// subscriptionResponse is a subscription, by the ID its page is at, and what
+// it bills for.
+type subscriptionResponse struct {
+	ID   uint64 `json:"id"`
+	Name string `json:"name"`
+}
+
+// newComingRuns is the day's runs c as Coming up lists them, local writing
+// when they go where the business is: to one customer when there is one run,
+// and to several otherwise. A day lists a run only when there is one.
+func newComingRuns(c subscriptions.Coming, local func(time.Time) string) comingUpResponse {
+	first := c.Runs[0]
+	subs := map[uint64]bool{}
+	for _, r := range c.Runs {
+		subs[r.Subscription.ID] = true
+	}
+	out := comingUpResponse{
+		Kind: "runs", SendAt: c.At, Local: local(c.At), Emails: c.Emails,
+		comingRunsResponse: &comingRunsResponse{
+			Runs: len(c.Runs), Subscriptions: len(subs),
+			Run: comingRunResponse{
+				Subscription: subscriptionResponse{ID: first.Subscription.ID, Name: first.Subscription.Name},
+				On:           first.On, Total: first.Invoice.Total, Currency: first.Invoice.Currency,
+			},
+		},
+	}
+	if len(c.Runs) == 1 {
+		out.Customer = &customerResponse{Slug: first.Customer.Slug, Name: first.Customer.Name}
 	}
 	return out
 }
@@ -268,9 +333,10 @@ type tryResponse struct {
 // from and to, the first of the addresses it goes to, and how many there are
 // in all, each sent the same but for its link; its subject; when it goes, as
 // a moment and as a day and time where the business is; what it is about;
-// and what it says. A reminder is about an invoice, and a scheduled invoice
-// about the draft it sends, which has no number until it goes; each leaves
-// the other null.
+// and what it says. A reminder is about an invoice, a scheduled invoice
+// about the draft it sends, which has no number until it goes, and a run
+// about its subscription, whose invoice is not made until then; each leaves
+// the others null.
 type comingMessageResponse struct {
 	Template    string               `json:"template"`
 	Subject     string               `json:"subject"`
@@ -283,7 +349,16 @@ type comingMessageResponse struct {
 	Local       string               `json:"local"`
 	Invoice     *invoiceResponse     `json:"invoice"`
 	Draft       *comingDraftResponse `json:"draft"`
+	Run         *comingRunAbout      `json:"run"`
 	HTML        string               `json:"html"`
+}
+
+// comingRunAbout is the subscription whose run a coming email is, and the
+// number its invoice would take if it went now, which the email names.
+type comingRunAbout struct {
+	ID     uint64 `json:"id"`
+	Name   string `json:"name"`
+	Number string `json:"number"`
 }
 
 // comingDraftResponse is the draft a scheduled invoice sends, and the number

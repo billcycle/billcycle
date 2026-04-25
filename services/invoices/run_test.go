@@ -171,3 +171,95 @@ func TestARunsDraftThatFails(t *testing.T) {
 		})
 	}
 }
+
+// A run Coming up lists opens its email as the run would write it now: the
+// invoice as it would be made on the run's day, issued then and due on its
+// terms from it, numbered as it would be now, less the account credit that
+// would come off it now, to the first address it goes to, with the run's
+// subject; carrying its PDF, drawn so, when Settings attach it. Nothing is
+// kept, numbered or spent. A run of a day gone by is issued today, as the
+// worker would make it.
+func TestAComingRunsEmail(t *testing.T) {
+	w := newWorld(t)
+	w.vermont(t)
+	drawn := w.drawing()
+	pay := w.credit(t, invoices.Options{})
+	c := w.kestrel(t)
+	credited(t, pay, c, 10000, "2026-12-01")
+	run := careRun()
+	run.On = "2026-12-15"
+	at := time.Date(2026, 12, 15, 11, 0, 0, 0, time.UTC)
+
+	got, err := w.svc.ComingRun(t.Context(), *c, run, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := got.Message
+	if m.Template != "invoice" || m.To.Address != "kestrel-law@example.com" ||
+		m.Params["subject"] != "Your December invoice" || m.Params["number"] != "INV-2026-0001" ||
+		m.Params["credit"] != "$100.00" || m.Params["amount"] != "$435.00" || m.Params["link"] != "" ||
+		got.Addresses != 1 || !got.At.Equal(at) || got.Invoice.IssuedOn != "2026-12-15" ||
+		got.Invoice.DueOn != "2026-12-30" || got.Invoice.Total != 53500 || got.Attached != nil {
+		t.Fatalf("the coming run's email: %+v", got)
+	}
+
+	w.rules.v.Invoicing.AttachPDF = true
+	got, err = w.svc.ComingRun(t.Context(), *c, run, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := drawn.asked[len(drawn.asked)-1].Invoice; got.Attached == nil || !got.Message.Document.AttachPDF ||
+		a.Number == nil || *a.Number != "INV-2026-0001" || a.AmountCredit != 10000 {
+		t.Fatalf("the PDF it carries: %+v, drawn from %+v", got.Attached, a)
+	}
+	var made int64
+	if err := w.db.Model(&models.Invoice{}).Count(&made).Error; err != nil || made != 0 {
+		t.Fatalf("%d invoices made (%v)", made, err)
+	}
+	if next, err := w.counters.NextNumber(t.Context(), "invoice"); err != nil || next != "INV-2026-0001" {
+		t.Fatalf("the next number after: %q, %v", next, err)
+	}
+	if have := left(t, pay, c); have != 10000 {
+		t.Fatalf("Coming up spent the credit: %d left", have)
+	}
+
+	run.On = "2026-12-01"
+	got, err = w.svc.ComingRun(t.Context(), *c, run, at)
+	if err != nil || got.Invoice.IssuedOn != today || got.Invoice.DueOn != "2026-12-23" {
+		t.Fatalf("a run of a day gone by: %+v, %v", got.Invoice, err)
+	}
+
+	t.Run("the PDF not drawn", func(t *testing.T) {
+		drawn.err = errors.New("out of ink")
+		t.Cleanup(func() { drawn.err = nil })
+		if _, err := w.svc.ComingRun(t.Context(), *c, run, at); err == nil || err.Error() != "out of ink" {
+			t.Fatalf("err = %v", err)
+		}
+	})
+	for _, tt := range []struct {
+		name  string
+		fault testsupport.Fault
+		says  string
+	}{
+		{"its tax", testsupport.Fault{Op: testsupport.Query, Table: "tax_regions"}, "read the state's tax"},
+		{"the number", testsupport.Fault{Op: testsupport.Query, Table: "counters"}, "read the counts"},
+		{"the account credit", testsupport.Fault{Op: testsupport.Query, Table: "payments"}, "find Kestrel Law's account credit"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			testsupport.Fail(t, w.db, tt.fault)
+			if _, err := w.svc.ComingRun(t.Context(), *c, run, at); !errors.Is(err, testsupport.ErrInjected) ||
+				!strings.Contains(err.Error(), tt.says) {
+				t.Fatalf("err = %v, want one saying %q", err, tt.says)
+			}
+		})
+	}
+	t.Run("the run's subject", func(t *testing.T) {
+		sending := w.sending
+		sending.Words = brokenWords{block: "run_subject"}
+		svc := invoices.New(w.db, w.rules, w.taxes, sending, invoices.Options{Now: func() time.Time { return w.clock }},
+			testsupport.Logger())
+		if _, err := svc.ComingRun(t.Context(), *c, run, at); !errors.Is(err, errUnwritten) {
+			t.Fatalf("err = %v", err)
+		}
+	})
+}

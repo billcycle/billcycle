@@ -57,7 +57,13 @@ async function open(answers: Record<string, unknown>, path = "/emails/8") {
       },
       { path: "/emails/coming-up/invoices/:id(\\d+)", name: "admin-email-coming-invoice", component: EmailMessageView },
       { path: "/invoices/:number", name: "admin-invoice", component: { template: "<p>invoice</p>" } },
+      {
+        path: "/emails/coming-up/runs/:id(\\d+)/:day",
+        name: "admin-email-coming-run",
+        component: EmailMessageView,
+      },
       { path: "/invoices/drafts/:id", name: "admin-invoice-draft", component: { template: "<p>draft</p>" } },
+      { path: "/subscriptions/:id", name: "admin-subscription", component: { template: "<p>subscription</p>" } },
     ],
   });
   await router.push(path);
@@ -232,6 +238,7 @@ describe("A reminder coming, opened", () => {
     local: "2026-12-12T07:00",
     invoice: { number: "INV-2026-0042", status: "due" },
     draft: null,
+    run: null,
     html: '<!DOCTYPE html><html><body><h1>Payment reminder</h1><a href="#">View invoice</a></body></html>',
   };
   const SATURDAY = "GET /admin/emails/coming-up/reminders/INV-2026-0042/2026-12-12";
@@ -314,6 +321,7 @@ describe("A scheduled invoice coming, opened", () => {
     local: "2026-12-10T08:00",
     invoice: null,
     draft: { id: 7, number: "INV-2026-0043" },
+    run: null,
     html:
       '<!DOCTYPE html><html><body><a href="#">View invoice</a><p><a href="#" data-attachment>' +
       "INV-2026-0043 Kestrel Law.pdf</a> · PDF, 1 page</p></body></html>",
@@ -347,6 +355,52 @@ describe("A scheduled invoice coming, opened", () => {
     useAdminSessionStore().me = { ...sam, permissions: [...sam.permissions, "records.read"] };
     const w = await open(THURSDAY, "/emails/coming-up/invoices/7");
     expect(head(w).at(-1)).toEqual(["Link", "Made when it goes, so its button leads nowhere here."]);
+    expect(w.find(".bc-mail-head a").exists()).toBe(false);
+  });
+});
+
+describe("A subscription's run coming, opened", () => {
+  // Managed IT for Kestrel Law, whose run on Tuesday at 6:00 AM where the business is emails its invoice: it would take
+  // INV-2026-0044 if it went now, and its email says so.
+  const run: ComingMessage = {
+    template: "invoice",
+    subject: "Your December invoice",
+    from_name: "Fjord Works",
+    from_address: "billing@fjord.example",
+    to_name: "Dr. Nora Fields",
+    to_address: "kestrel-law@example.com",
+    addresses: 2,
+    send_at: "2026-12-15T11:00:00Z",
+    local: "2026-12-15T06:00",
+    invoice: null,
+    draft: null,
+    run: { id: 5, name: "Managed IT", number: "INV-2026-0044" },
+    html: '<!DOCTYPE html><html><body><a href="#">View invoice</a></body></html>',
+  };
+  const TUESDAY = { "GET /admin/emails/coming-up/runs/5/2026-12-15": run };
+
+  it("says the number its invoice would take, and leads to its subscription for a role that may read it", async () => {
+    useAdminSessionStore().me = { ...sam, permissions: [...sam.permissions, "records.read", "customers.read"] };
+    const w = await open(TUESDAY, "/emails/coming-up/runs/5/2026-12-15");
+    expect(asked(fetchMock)).toEqual(["GET /admin/emails/coming-up/runs/5/2026-12-15"]);
+    expect(head(w)).toEqual([
+      ["From", "Fjord Works <billing@fjord.example>"],
+      ["To", "Dr. Nora Fields <kestrel-law@example.com>"],
+      ["Subject", "Your December invoice"],
+      ["Date", "Tue, Dec 15, 2026, 6:00 AM Scheduled"],
+      ["Number", "It takes the next number when it goes: INV-2026-0044, unless another invoice is sent first."],
+      [
+        "Link",
+        "Made when it goes, one for each of the 2 addresses it goes to, so its button leads nowhere here. " +
+          "Open the subscription",
+      ],
+    ]);
+    expect(w.get(".bc-mail-head a").attributes("href")).toBe("/subscriptions/5");
+  });
+
+  it("leads nowhere for a role that may not read subscriptions", async () => {
+    useAdminSessionStore().me = { ...sam, permissions: ["records.read"] };
+    const w = await open(TUESDAY, "/emails/coming-up/runs/5/2026-12-15");
     expect(w.find(".bc-mail-head a").exists()).toBe(false);
   });
 });

@@ -23,9 +23,11 @@ import (
 
 // getComingUp is what BillCycle will send in the next 14 days, as things
 // stand now, the soonest first: the drafts scheduled to be sent, each with
-// an email to every address it goes to, and the daily reminders, a row for
-// each day's step, with an email to every address each invoice goes to. A
-// draft scheduled for the very time reminders go is listed before them.
+// an email to every address it goes to; the daily reminders, a row for each
+// day's step, with an email to every address each invoice goes to; and the
+// subscriptions' runs, a row for each day, with an email to every address
+// each invoice goes to. A draft scheduled for the very time reminders or
+// runs go is listed before them.
 func (h *Handler) getComingUp(c *gin.Context) {
 	ctx := c.Request.Context()
 	sends, err := h.invoices.ComingUp(ctx, comingUpWithin)
@@ -38,12 +40,20 @@ func (h *Handler) getComingUp(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
-	items := make([]comingUpResponse, 0, len(sends)+len(reminders))
+	runs, err := h.subscriptions.Coming(ctx, comingUpWithin)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	items := make([]comingUpResponse, 0, len(sends)+len(reminders)+len(runs))
 	for _, u := range sends {
 		items = append(items, newComingInvoice(u, h.invoices.Local))
 	}
 	for _, r := range reminders {
 		items = append(items, newComingReminders(r, h.invoices.Local))
+	}
+	for _, r := range runs {
+		items = append(items, newComingRuns(r, h.invoices.Local))
 	}
 	slices.SortStableFunc(items, func(a, b comingUpResponse) int { return a.SendAt.Compare(b.SendAt) })
 	response.Items(c, items)

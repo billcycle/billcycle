@@ -169,3 +169,10 @@ func TestLastRun(t *testing.T) {
 		})
 	}
 }
+
+// A subscription with no next run has no runs to come, however far ahead.
+func TestRunsThroughWithNoNextRun(t *testing.T) {
+	if got := runsThrough(models.Subscription{EveryCount: 1, EveryUnit: models.EveryDays}, "2027-12-31"); len(got) != 0 {
+		t.Fatalf("runs %v", got)
+	}
+}
