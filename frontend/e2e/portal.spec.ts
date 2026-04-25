@@ -11,7 +11,8 @@ import { ADDRESS, ADMIN } from "./server";
 // what the customer owes once an invoice is sent them, and signing out leaves it; their invoices are listed, found, and
 // opened, each with its PDF, and the statement of their account is a click away. Payments lists what they paid, each
 // payment with the invoices it paid and its receipt, which the overview's Recent payments and the box of an invoice
-// paid in full offer too. Company details changes the name and address their invoices print, which staff then see, and
+// paid in full offer too. Subscriptions lists what bills them on a schedule, each with its next invoice and what it
+// paid this year, and opens one, with the invoice it makes next and those it sent, which open. Company details changes the name and address their invoices print, which staff then see, and
 // the addresses invoices go to. Signing in adds a password, which then signs in, signs out of another browser, and
 // takes the password away again. Emails turns reminders off and on, and opens an email sent the customer as it landed,
 // leading to its invoice. A customer who comes in at staff's sign-in, or from an invoice's link, is shown the way to
@@ -464,6 +465,109 @@ test("a customer sees what they paid, with each receipt, on Payments, the overvi
 
   // A receipt that is not theirs is not found.
   expect((await page.request.get("/api/v1/portal/payments/PAY-1999-0001/receipt")).status()).toBe(404);
+});
+
+// firstOf is the first of the month so many months after a day's, both written YYYY-MM-DD.
+function firstOf(day: string, months: number): string {
+  const [year, month] = day.split("-").map(Number);
+  return new Date(Date.UTC(year!, month! - 1 + months, 1)).toISOString().slice(0, 10);
+}
+
+// longDay is a day as the pages write it in full, as January 1, 2027; month is its month and year, as January 2027.
+const longDay = (day: string) =>
+  new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", {
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+const month = (day: string) =>
+  new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+
+test("a customer sees their subscription, its next invoice and the invoices it sent, and opens one", async ({
+  page,
+}) => {
+  const email = mine("subscriptions");
+  const slug = await addCustomer(
+    `Harbor & Pine Dental ${test.info().project.name} ${test.info().workerIndex} subscriptions`,
+    email,
+  );
+  // Staff set up a subscription that starts today, the day's runs make its first invoice and email it, and a check
+  // pays it.
+  const api = await staff();
+  const { today } = (await (await api.get("/api/v1/admin/invoices/choices")).json()) as { today: string };
+  const made = await api.post("/api/v1/admin/subscriptions", {
+    data: {
+      customer: slug,
+      name: "Website hosting",
+      lines: [{ description: "Website hosting, {month} {year}", quantity: 1000, unit_price: 4500 }],
+      every_count: 1,
+      every_unit: "months",
+      on_day: 1,
+      starts_on: today,
+      terms_days: 15,
+      ends: "never",
+      send_itself: true,
+    },
+  });
+  expect(made.status()).toBe(201);
+  const { id } = (await made.json()) as { id: number };
+  expect((await api.post("/api/v1/admin/dev/subscriptions/runs")).status()).toBe(200);
+  const read = (await (await api.get(`/api/v1/admin/subscriptions/${id}`)).json()) as {
+    invoices: { number: string | null }[];
+  };
+  const number = read.invoices[0]?.number;
+  expect(number).toBeTruthy();
+  const recorded = await api.post("/api/v1/admin/payments", {
+    data: {
+      customer: slug,
+      amount: 4500,
+      method: "check",
+      reference: "2901",
+      invoices: [{ number, amount: 4500 }],
+      email_receipt: false,
+    },
+  });
+  expect(recorded.status()).toBe(201);
+  await api.dispose();
+  await signIn(page, email);
+
+  // Subscriptions lists it: what it bills and how often, since today, its next invoice on the first of next month, and
+  // what it paid this year.
+  const places = page.getByRole("navigation", { name: "Your account" });
+  await places.getByRole("link", { name: "Subscriptions" }).click();
+  await expect(page).toHaveURL("/subscriptions");
+  await expect(page.getByRole("heading", { level: 1, name: "Subscriptions" })).toBeVisible();
+  await expect(places.getByRole("link", { name: "Subscriptions" })).toHaveAttribute("aria-current", "page");
+  const card = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Website hosting" }) });
+  await expect(card).toContainText("Active");
+  await expect(card).toContainText(`$45.00 every month, on the 1st · since ${longDay(today)}`);
+  const next = firstOf(today, 1);
+  await expect(card).toContainText(`Next invoice${longDay(next)}$45.00, `);
+  await expect(card).toContainText("Paid this year$45.00");
+  await expect(card).toContainText("1 invoice");
+
+  // Manage opens it: the invoice its next run will make, line by line, and the invoice it sent, paid by check.
+  await card.getByRole("link", { name: "Manage Website hosting" }).click();
+  await expect(page).toHaveURL(`/subscriptions/${id}`);
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Website hosting");
+  const coming = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Next invoice" }) });
+  await expect(coming).toContainText(`${longDay(next)}, `);
+  await expect(coming).toContainText(`Website hosting, ${month(next)}$45.00`);
+  const sent = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Invoices" }) });
+  await expect(sent).toContainText("1 this year");
+  const row = sent.getByRole("row").filter({ hasText: number! });
+  await expect(row).toContainText(month(today));
+  await expect(row).toContainText("Check 2901");
+  await expect(row).toContainText("$45.00");
+
+  // The row opens the invoice, paid.
+  await row.getByRole("link", { name: number! }).click();
+  await expect(page).toHaveURL(`/invoices/${number}`);
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Paid");
+
+  // Another customer's subscription is not found.
+  expect((await page.request.get("/api/v1/portal/subscriptions/999999")).status()).toBe(404);
 });
 
 test("a customer changes their company's details, which staff then see, and where their invoices go", async ({

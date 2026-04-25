@@ -172,12 +172,12 @@ func (s *Service) runsComing(ctx context.Context, within time.Duration, id uint6
 				Subscription: sub.ID, Name: sub.Name, On: d.Format(time.DateOnly), Month: monthIn(d, c.Language),
 				TermsDays: sub.TermsDays, Lines: filled(lines[sub.ID], d, c.Language), Send: true,
 			}
-			inv, err := s.invoices.WorkRun(ctx, c, run)
+			sheet, err := s.invoices.WorkRun(ctx, c, run)
 			if err != nil {
 				return nil, err
 			}
 			out = append(out, comingAt{
-				ComingRun: ComingRun{Subscription: sub, Customer: c, On: run.On, Invoice: inv}, at: at, run: run,
+				ComingRun: ComingRun{Subscription: sub, Customer: c, On: run.On, Invoice: sheet.Invoice}, at: at, run: run,
 			})
 		}
 	}

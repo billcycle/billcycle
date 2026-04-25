@@ -76,13 +76,29 @@ func (s *Service) MakeRun(ctx context.Context, tx *gorm.DB, c models.Customer, r
 	return &inv, nil
 }
 
+// RunSheet is the invoice a run would make, as WorkRun works it out: the
+// invoice, its lines in their order, and what they come to, the tax with
+// them.
+type RunSheet struct {
+	Invoice models.Invoice
+	Lines   []models.InvoiceLine
+	Worked  Worked
+}
+
 // WorkRun is the invoice run would make for c, worked out as MakeRun works
 // it out but neither kept nor numbered: issued on the day it will be made,
 // which is its own day or, for a run the worker has yet to catch up, today,
 // and taxed by c's rates then. Its ID is 0.
-func (s *Service) WorkRun(ctx context.Context, c models.Customer, run Run) (models.Invoice, error) {
-	inv, _, _, err := s.runDraft(ctx, c, run, s.runMade(run.On), s.now())
-	return inv, err
+func (s *Service) WorkRun(ctx context.Context, c models.Customer, run Run) (RunSheet, error) {
+	inv, d, worked, err := s.runDraft(ctx, c, run, s.runMade(run.On), s.now())
+	if err != nil {
+		return RunSheet{}, err
+	}
+	lines := make([]models.InvoiceLine, 0, len(d.lines))
+	for _, l := range d.lines {
+		lines = append(lines, l.InvoiceLine)
+	}
+	return RunSheet{Invoice: inv, Lines: lines, Worked: worked}, nil
 }
 
 // runMade is the day a run on the day on is made, where the business is:

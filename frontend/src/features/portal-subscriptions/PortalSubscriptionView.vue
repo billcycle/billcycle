@@ -1,0 +1,247 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<script setup lang="ts">
+import { computed, watch } from "vue";
+import { useI18n } from "vue-i18n";
+import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
+
+import { isRefusal } from "@/api/http";
+import EmptyState from "@/components/EmptyState.vue";
+import PageHead from "@/components/PageHead.vue";
+import StatusBadge from "@/components/StatusBadge.vue";
+import { useLoad } from "@/composables/useLoad";
+import { usePageTitle } from "@/composables/usePageTitle";
+import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
+import { partPaid, stamped } from "@/features/invoices/paid";
+import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
+import { getSubscription, type SubscriptionInvoice } from "@/features/portal-subscriptions/api";
+import { usePortalSubscriptionWords } from "@/features/portal-subscriptions/composables/usePortalSubscriptionWords";
+import { calendarDay, fromToday, longDay, monthAndYear } from "@/utils/dates";
+
+// One of the customer's subscriptions in the portal, as the drawing's portal-subscription has it in layout B: back to
+// the subscriptions; its name with where it stands, and what it bills before tax and how often, since when; the
+// invoice its next run will make, its first until it starts: the day, how far off, what it will come to, and its lines
+// with what each comes to, and each tax, as the run will make it today; then the invoices it sent, the newest first,
+// each with the month it bills, when it was paid and how, or where it stands while it is not, and what it came to, with
+// how many it sent this year and All invoices. A row opens the invoice, and its number is the link to it, for the
+// keyboard. Before its first invoice the card says when that comes, and how often after.
+//
+// One that has ended has no more invoices, and names the last it sent. One whose runs wait (its customer paying in
+// another currency now) has none for now.
+//
+// What waits on later work is left out: the Autopay card beside the next invoice, with what autopay will charge for it
+// and when (autopay); Ask for a change; and Cancel subscription (cancelling). Another customer's subscription, or an
+// address with no number in it, is the not-found page, at the address asked for.
+const { t } = useI18n();
+const route = useRoute();
+const router = useRouter();
+const words = usePortalSubscriptionWords();
+const invoiceWords = useInvoiceWords();
+const paymentWords = usePaymentWords();
+
+const id = computed(() => String(route.params.id ?? ""));
+
+async function notFound(): Promise<null> {
+  await router.replace({
+    name: "not-found",
+    params: { pathMatch: route.path.slice(1).split("/") },
+    query: route.query,
+    hash: route.hash,
+  });
+  return null;
+}
+
+const page = useLoad(async () => {
+  if (!/^\d+$/.test(id.value)) {
+    return notFound();
+  }
+  try {
+    return await getSubscription(Number(id.value));
+  } catch (e) {
+    if (!isRefusal(e, "not_found")) {
+      throw e;
+    }
+    return notFound();
+  }
+});
+const sub = computed(() => page.data.value);
+watch(
+  id,
+  (now) => {
+    if (now) {
+      void page.load();
+    }
+  },
+  { immediate: true },
+);
+usePageTitle(() => sub.value?.name ?? "");
+
+const amount = (minor: number): string => words.amount(minor, sub.value!.currency);
+
+// The last invoice an ended one sent, which its card names.
+const last = computed(() => sub.value?.invoices[0] ?? null);
+
+// count is the line under Invoices: the last so many of how many this year, as the drawing has it, while it sent more
+// this year than are listed, or how many it sent this year; nothing before its first this year.
+const count = computed(() => {
+  const s = sub.value!;
+  if (s.this_year > s.invoices.length) {
+    return t("portalSubscriptions.lastOf", { shown: s.invoices.length, n: s.this_year });
+  }
+  return s.this_year > 0 ? t("portalSubscriptions.thisYear", { n: s.this_year }) : "";
+});
+
+const opening = (inv: SubscriptionInvoice): RouteLocationRaw => ({
+  name: "portal-invoice",
+  params: { number: inv.number },
+});
+
+// A click anywhere on a row opens it, but a click on the link in it is the link's own.
+function open(inv: SubscriptionInvoice, event: MouseEvent): void {
+  if (!(event.target as Element).closest("a, button")) {
+    void router.push(opening(inv));
+  }
+}
+
+// how is how a paid invoice was paid, under the day: the card or the way it came, as the Payments page names it, or
+// the customer's account credit.
+function how(inv: SubscriptionInvoice): string {
+  const w = inv.paid_with;
+  if (!w) {
+    return "";
+  }
+  return w.credit ? t("portalInvoices.fromCredit") : paymentWords.how(w);
+}
+
+// standing is where an invoice not paid yet stands, as its badge says it, part paid among them.
+const standing = (inv: SubscriptionInvoice): string =>
+  partPaid({ status: inv.standing, total: inv.total, balance: inv.balance }) ? "partial" : inv.standing;
+</script>
+
+<template>
+  <div class="mb-2">
+    <RouterLink
+      :to="{ name: 'portal-subscriptions' }"
+      class="small fw-semibold link-secondary text-decoration-none d-inline-flex align-items-center gap-1"
+    >
+      <i class="bi bi-arrow-left" aria-hidden="true"></i>{{ t("portalSubscriptions.back") }}
+    </RouterLink>
+  </div>
+  <div v-if="page.error.value && !sub" class="alert alert-danger d-flex gap-2 align-items-start" role="alert">
+    <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
+    <div class="flex-grow-1 min-w-0">{{ page.error.value }}</div>
+    <button type="button" class="btn btn-sm btn-outline-danger flex-none" @click="page.load()">
+      {{ t("portal.tryAgain") }}
+    </button>
+  </div>
+  <template v-if="sub">
+    <PageHead :title="sub.name" :sub="words.line(sub)">
+      <template #title>
+        <span>{{ sub.name }}</span>
+        <StatusBadge :tone="words.tone(sub.status)">{{ words.status(sub.status) }}</StatusBadge>
+      </template>
+    </PageHead>
+    <div class="vstack gap-4">
+      <div class="row g-4">
+        <div class="col-md-6">
+          <div class="card" data-test="next">
+            <div class="card-header">
+              <div class="min-w-0">
+                <h2>{{ words.nextTitle(sub) }}</h2>
+              </div>
+            </div>
+            <div class="card-body">
+              <template v-if="sub.next">
+                <div class="bc-label">
+                  {{
+                    t("portalSubscriptions.nextOn", {
+                      day: longDay(sub.next.on),
+                      when: fromToday(sub.next.on, sub.today),
+                    })
+                  }}
+                </div>
+                <div class="bc-figure-plain">{{ amount(sub.next.total) }}</div>
+                <div class="mt-3">
+                  <div v-for="(l, i) in sub.next.lines" :key="`line-${i}`" class="bc-row-line">
+                    <span class="text-body-secondary">{{ l.description }}</span><span class="text-end"
+                      ><span class="bc-money">{{ amount(l.amount) }}</span></span
+                    >
+                  </div>
+                  <div v-for="(x, i) in sub.next.taxes" :key="`tax-${i}`" class="bc-row-line">
+                    <span class="text-body-secondary">{{ invoiceWords.taxName(x) }}</span><span class="text-end"
+                      ><span class="bc-money">{{ amount(x.amount) }}</span></span
+                    >
+                  </div>
+                </div>
+              </template>
+              <template v-else>
+                <div class="h3 mb-0">
+                  {{ sub.status === "ended" ? t("portalSubscriptions.noMore") : t("portalSubscriptions.noneForNow") }}
+                </div>
+                <p v-if="sub.status === 'ended' && last" class="small text-body-secondary mt-2 mb-0">
+                  {{
+                    t("portalSubscriptions.theLast", {
+                      number: last.number,
+                      month: monthAndYear(last.run_on || last.issued_on, "long"),
+                    })
+                  }}
+                </p>
+              </template>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="card" data-test="invoices">
+        <div class="card-header">
+          <div class="min-w-0">
+            <h2>{{ t("portalSubscriptions.invoices") }}</h2>
+            <p v-if="count" class="bc-sub">{{ count }}</p>
+          </div>
+          <div v-if="sub.invoices.length > 0" class="bc-acts">
+            <RouterLink :to="{ name: 'portal-invoices' }" class="btn btn-outline-secondary btn-sm">{{
+              t("portalSubscriptions.allInvoices")
+            }}</RouterLink>
+          </div>
+        </div>
+        <div v-if="sub.invoices.length > 0" class="table-responsive">
+          <table class="table table-hover align-middle mb-0 bc-rows-open">
+            <thead>
+              <tr>
+                <th scope="col">{{ t("portalSubscriptions.invoice") }}</th>
+                <th scope="col" class="d-none d-md-table-cell">{{ t("portalSubscriptions.month") }}</th>
+                <th scope="col">{{ t("portalSubscriptions.paid") }}</th>
+                <th scope="col" class="bc-money">{{ t("portalSubscriptions.amount") }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="inv in sub.invoices" :key="inv.number" @click="open(inv, $event)">
+                <td>
+                  <RouterLink :to="opening(inv)" class="fw-semibold text-nowrap text-reset text-decoration-none">{{
+                    inv.number
+                  }}</RouterLink>
+                </td>
+                <td class="d-none d-md-table-cell">{{ monthAndYear(inv.run_on || inv.issued_on, "long") }}</td>
+                <td>
+                  <template v-if="inv.paid_on">
+                    <span class="text-nowrap">{{ calendarDay(inv.paid_on) }}</span>
+                    <span v-if="how(inv)" class="bc-cell-sub">{{ how(inv) }}</span>
+                  </template>
+                  <StatusBadge v-else :status="stamped(inv.standing)">{{
+                    invoiceWords.status(standing(inv))
+                  }}</StatusBadge>
+                </td>
+                <td class="bc-money">{{ amount(inv.total) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div v-else class="card-body">
+          <EmptyState :title="t('portalSubscriptions.noInvoices')" :level="3">
+            <template v-if="sub.next">
+              {{ t("portalSubscriptions.firstComes", { day: longDay(sub.next.on), every: words.everyAfter(sub) }) }}
+            </template>
+          </EmptyState>
+        </div>
+      </div>
+    </div>
+  </template>
+</template>

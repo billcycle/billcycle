@@ -371,6 +371,7 @@ export const en = {
     nav: "Your account",
     overview: "Overview",
     invoices: "Invoices",
+    subscriptions: "Subscriptions",
     payments: "Payments",
     methods: "Payment methods",
     account: "Company details",
@@ -799,6 +800,55 @@ export const en = {
     // While it clears, by the invoices it went to: "… This one should clear by Thursday, December 10. …"
     clears:
       "A bank payment takes about four business days. This one should clear by {day}. Until then your invoice shows it as clearing, and nothing more is due. The receipt comes when it clears; if the bank turns it down, we email you. | A bank payment takes about four business days. This one should clear by {day}. Until then your invoices show it as clearing, and nothing more is due. The receipt comes when it clears; if the bank turns it down, we email you.",
+  },
+  // The customer's subscriptions: what each bills them for and how often, the invoice it makes next, and what its
+  // invoices paid this year; and a subscription's own page, with its next invoice line by line and the latest it sent.
+  portalSubscriptions: {
+    title: "Subscriptions",
+    // Under the title: "What Fjord Works bills you for every month", or "… on a schedule" while any runs otherwise.
+    sub: "What {business} bills you for every month",
+    subNoName: "What you are billed for every month",
+    subSchedule: "What {business} bills you for on a schedule",
+    subScheduleNoName: "What you are billed for on a schedule",
+    // Under each one's name, the parts joined by a dot: "$950.00 every month, on the 1st · since March 1, 2024", "…
+    // starts January 1, 2027", "… ends June 30, 2027", and for one that has ended, "… started March 1, 2024".
+    amountEvery: "{amount} {every}",
+    since: "since {day}",
+    starts: "starts {day}",
+    started: "started {day}",
+    ends: "ends {day}",
+    manage: "Manage",
+    nextInvoice: "Next invoice",
+    firstInvoice: "First invoice",
+    // Under the next invoice's day on the list: "$950.00, in 3 weeks"; over its figure on the page: "January 1, 2027,
+    // in 3 weeks".
+    nextAmount: "{amount}, {when}",
+    nextOn: "{day}, {when}",
+    noMore: "No more invoices",
+    // One whose runs wait, as they do while its customer pays in another currency than it bills in.
+    noneForNow: "None for now",
+    // Under No more invoices: "INV-2026-0412, for December 2026, was the last."
+    theLast: "{number}, for {month}, was the last.",
+    paidThisYear: "Paid this year",
+    paidCount: "{n} invoices | {n} invoice | {n} invoices",
+    // A customer billed on no schedule.
+    none: "No subscriptions",
+    noneBody: "When {business} bills you on a schedule, it shows here.",
+    noneBodyNoName: "When you are billed on a schedule, it shows here.",
+    // A subscription's page.
+    back: "Subscriptions",
+    invoices: "Invoices",
+    // Under Invoices: "The last 6 of 12 this year", or with no more this year than it lists, "4 this year".
+    lastOf: "The last {shown} of {n} this year",
+    thisYear: "{n} this year",
+    allInvoices: "All invoices",
+    invoice: "Invoice",
+    month: "Month",
+    paid: "Paid",
+    amount: "Amount",
+    noInvoices: "No invoices yet",
+    // "The first comes on January 1, 2027, then every month, on the 1st."
+    firstComes: "The first comes on {day}, then {every}.",
   },
   // One invoice as the customer sees it: what is owed and by when, the invoice as it was sent, and the others open.
   portalInvoice: {
@@ -2296,6 +2346,14 @@ export const en = {
       months: "Every {n} months | Every month | Every {n} months",
       quarter: "Every quarter",
       years: "Every {n} years | Every year | Every {n} years",
+    },
+    // How often one runs after its amount, as the portal says it: "$950.00 every month, on the 1st".
+    everyAfter: {
+      days: "every {n} days | every day | every {n} days",
+      weeks: "every {n} weeks | every week | every {n} weeks",
+      months: "every {n} months | every month | every {n} months",
+      quarter: "every quarter",
+      years: "every {n} years | every year | every {n} years",
     },
     onThe: "{every}, on the {day}",
     // What an amount is billed for, after it: "$950.00 a month".

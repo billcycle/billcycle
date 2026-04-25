@@ -21,9 +21,10 @@ const TONES: Record<Status, "ok" | "accent" | "warn" | undefined> = {
 };
 
 // useSubscriptionWords says a subscription in the drawing's words: where it stands; how often it runs ("Every month, on
-// the 1st", "Every quarter, on the 15th", "Every 2 weeks"); what an amount is billed for ("a month", "a quarter",
-// "every 2 weeks"); and how often, as the Details card says it ("Month, on the 1st"). Every three months is a quarter,
-// as the drawing names it. The day of the month is said only for a schedule in months or years, which runs on it.
+// the 1st", "Every quarter, on the 15th", "Every 2 weeks"), and as the portal says it after an amount ("every month, on
+// the 1st"); what an amount is billed for ("a month", "a quarter", "every 2 weeks"); and how often, as the Details card
+// says it ("Month, on the 1st"). Every three months is a quarter, as the drawing names it. The day of the month is said
+// only for a schedule in months or years, which runs on it.
 export function useSubscriptionWords() {
   const { t, locale } = useI18n();
 
@@ -45,6 +46,14 @@ export function useSubscriptionWords() {
       quarter(s)
         ? t("subscriptions.every.quarter")
         : t(`subscriptions.every.${s.every_unit}`, { n: s.every_count }, s.every_count),
+    );
+
+  const everyAfter = (s: Schedule): string =>
+    onThe(
+      s,
+      quarter(s)
+        ? t("subscriptions.everyAfter.quarter")
+        : t(`subscriptions.everyAfter.${s.every_unit}`, { n: s.every_count }, s.every_count),
     );
 
   const per = (s: Schedule): string =>
@@ -70,5 +79,5 @@ export function useSubscriptionWords() {
 
   const amount = (minor: number, currency: string): string => money(minor, currency, locale.value);
 
-  return { status, tone, ordinal, every, per, detailsEvery, amountPer, amount };
+  return { status, tone, ordinal, every, everyAfter, per, detailsEvery, amountPer, amount };
 }

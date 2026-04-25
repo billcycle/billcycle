@@ -1,0 +1,182 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package subscriptions
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/invoices"
+)
+
+// portalLatest is how many of the invoices a subscription issued its page in
+// the portal lists, as the drawing's "The last 6 of 12 this year".
+const portalLatest = 6
+
+// Portal is a subscription as the portal shows it to its customer: the
+// subscription; the invoice its next run will make, worked out as it would
+// be made today, or nil when it runs no more or its runs wait; and how many
+// of the invoices it issued this year are paid, with what they came to.
+type Portal struct {
+	Subscription models.Subscription
+	Next         *NextInvoice
+	PaidCount    int64
+	PaidTotal    int64
+}
+
+// NextInvoice is a subscription's next run, and the invoice it will make
+// (invoices.WorkRun).
+type NextInvoice struct {
+	Run   Run
+	Sheet invoices.RunSheet
+}
+
+// PortalOne is a subscription as its page in the portal shows it: as Portal
+// has it, with the latest invoices it issued, the newest run first, the
+// payment that paid each that is paid, and how many it issued this year.
+// Only what the customer was sent is among them: a draft kept for staff to
+// send is not, nor is a void invoice, which the portal lists nowhere.
+type PortalOne struct {
+	Portal
+	Latest   []models.Invoice
+	PaidWith map[uint64]invoices.PaidBy
+	ThisYear int64
+}
+
+// portalRank is the order the portal lists a customer's subscriptions in:
+// those that bill first, then one paused, then those that ended.
+var portalRank = map[string]int{
+	models.SubscriptionActive: 0, models.SubscriptionScheduled: 1, models.SubscriptionPaused: 2,
+	models.SubscriptionEnded: 3,
+}
+
+// sent are the statuses of the invoices a customer was sent and the portal
+// lists.
+var sent = []string{models.InvoiceDue, models.InvoicePaid}
+
+// Portal are customer c's subscriptions as the portal lists them: those that
+// bill first, then any paused, then those that ended, each in the order of
+// their names.
+func (s *Service) Portal(ctx context.Context, c models.Customer) ([]Portal, error) {
+	var subs []models.Subscription
+	if err := s.db.WithContext(ctx).Where("customer_id = ?", c.ID).Order("name").Order("id").
+		Find(&subs).Error; err != nil {
+		return nil, fmt.Errorf("list the customer's subscriptions: %w", err)
+	}
+	slices.SortStableFunc(subs, func(a, b models.Subscription) int {
+		return cmp.Compare(portalRank[a.Status], portalRank[b.Status])
+	})
+	return s.forPortal(ctx, c, subs)
+}
+
+// PortalOne is customer c's subscription with id, as its page in the portal
+// shows it. Another customer's is not found, as one that does not exist.
+func (s *Service) PortalOne(ctx context.Context, c models.Customer, id uint64) (*PortalOne, error) {
+	var sub models.Subscription
+	err := s.db.WithContext(ctx).Where("id = ? AND customer_id = ?", id, c.ID).Take(&sub).Error
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return nil, noSubscription(id)
+	case err != nil:
+		return nil, fmt.Errorf("find the subscription: %w", err)
+	}
+	shown, err := s.forPortal(ctx, c, []models.Subscription{sub})
+	if err != nil {
+		return nil, err
+	}
+	out := &PortalOne{Portal: shown[0]}
+	if err := s.db.WithContext(ctx).Where("subscription_id = ? AND status IN ?", id, sent).
+		Order("run_on DESC").Order("id DESC").Limit(portalLatest).Find(&out.Latest).Error; err != nil {
+		return nil, fmt.Errorf("read the subscription's invoices: %w", err)
+	}
+	var paid []uint64
+	for _, inv := range out.Latest {
+		if inv.Status == models.InvoicePaid {
+			paid = append(paid, inv.ID)
+		}
+	}
+	if out.PaidWith, err = s.invoices.PaidWith(ctx, paid); err != nil {
+		return nil, err
+	}
+	if err := s.db.WithContext(ctx).Model(&models.Invoice{}).
+		Where("subscription_id = ? AND status IN ? AND issued_on >= ?", id, sent, s.yearStart()).
+		Count(&out.ThisYear).Error; err != nil {
+		return nil, fmt.Errorf("count the subscription's invoices this year: %w", err)
+	}
+	return out, nil
+}
+
+// forPortal is each of customer c's subscriptions subs as the portal shows
+// it, in their order.
+func (s *Service) forPortal(ctx context.Context, c models.Customer, subs []models.Subscription) ([]Portal, error) {
+	out := make([]Portal, 0, len(subs))
+	if len(subs) == 0 {
+		return out, nil
+	}
+	ids := make([]uint64, 0, len(subs))
+	for _, sub := range subs {
+		ids = append(ids, sub.ID)
+	}
+	var ls []models.SubscriptionLine
+	if err := s.db.WithContext(ctx).Where("subscription_id IN ?", ids).Order("subscription_id").Order("line_no").
+		Find(&ls).Error; err != nil {
+		return nil, fmt.Errorf("read the subscriptions' lines: %w", err)
+	}
+	lines := map[uint64][]models.SubscriptionLine{}
+	for _, l := range ls {
+		lines[l.SubscriptionID] = append(lines[l.SubscriptionID], l)
+	}
+	// What each paid this year is added up here, where an amount is an
+	// int64 on every engine: a customer's invoices in a year are few.
+	var paid []models.Invoice
+	if err := s.db.WithContext(ctx).Select("subscription_id", "total").
+		Where("subscription_id IN ? AND status = ? AND issued_on >= ?", ids, models.InvoicePaid, s.yearStart()).
+		Find(&paid).Error; err != nil {
+		return nil, fmt.Errorf("add up what the subscriptions' invoices paid this year: %w", err)
+	}
+	counts, totals := map[uint64]int64{}, map[uint64]int64{}
+	for _, inv := range paid {
+		counts[*inv.SubscriptionID]++
+		totals[*inv.SubscriptionID] += inv.Total
+	}
+	for _, sub := range subs {
+		p := Portal{Subscription: sub, PaidCount: counts[sub.ID], PaidTotal: totals[sub.ID]}
+		// Its runs wait while its customer pays in another currency now
+		// than it bills in, and an archived customer is billed nothing:
+		// neither has a next invoice to show.
+		if next := Next(sub, 1); len(next) == 1 && c.ArchivedAt == nil && c.Currency == sub.Currency {
+			d := day(next[0].On)
+			sheet, err := s.invoices.WorkRun(ctx, c, invoices.Run{
+				Subscription: sub.ID, Name: sub.Name, On: next[0].On, Month: monthIn(d, c.Language),
+				TermsDays: sub.TermsDays, Lines: filled(lines[sub.ID], d, c.Language), Send: sub.SendItself,
+			})
+			if err != nil {
+				return nil, err
+			}
+			p.Next = &NextInvoice{Run: next[0], Sheet: sheet}
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+// yearStart is the first day of this year where the business is, as
+// 2006-01-02, from which a year's invoices are counted.
+func (s *Service) yearStart() string { return s.now().In(s.zone()).Format("2006") + "-01-01" }

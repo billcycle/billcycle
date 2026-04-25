@@ -52,15 +52,13 @@ func (s *Service) Issued(ctx context.Context, sub models.Subscription, limit int
 	if out.PaidWith, err = s.invoices.PaidWith(ctx, paid); err != nil {
 		return Issued{}, err
 	}
-	year := s.now().In(s.zone()).Format("2006") + "-01-01"
 	var sum struct {
 		N     int64
 		Total int64
 	}
 	if err := s.db.WithContext(ctx).Model(&models.Invoice{}).
 		Select("COUNT(*) AS n, COALESCE(SUM(total), 0) AS total").
-		Where("subscription_id = ? AND status IN ? AND issued_on >= ?", sub.ID,
-			[]string{models.InvoiceDue, models.InvoicePaid}, year).
+		Where("subscription_id = ? AND status IN ? AND issued_on >= ?", sub.ID, sent, s.yearStart()).
 		Scan(&sum).Error; err != nil {
 		return Issued{}, fmt.Errorf("count the subscription's invoices this year: %w", err)
 	}

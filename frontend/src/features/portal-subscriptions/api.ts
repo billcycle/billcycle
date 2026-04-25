@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: Apache-2.0
+// The calls the portal's subscription pages make, with what they answer (api/v1/portal/subscriptions).
+
+import { call } from "@/api/http";
+import type { Line, Standing, Tax } from "@/features/invoices/api";
+import type { Way } from "@/features/payments/composables/usePaymentWords";
+import type { Status, Unit } from "@/features/subscriptions/api";
+
+// NextLine is a line of the invoice a subscription's next run will make (sheet.Line): as an invoice's line is kept,
+// with what it comes to, in minor units; a discount's below zero.
+export interface NextLine extends Line {
+  amount: number;
+}
+
+// NextInvoice is the invoice a subscription's next run will make, as it would be made today (nextResponse): the day of
+// the run and the day the invoice will be due, as YYYY-MM-DD; its lines; what they come to before tax, a line for each
+// tax, and its total, in minor units of the subscription's currency.
+export interface NextInvoice {
+  on: string;
+  due_on: string;
+  lines: NextLine[];
+  subtotal: number;
+  taxes: Tax[];
+  total: number;
+}
+
+// PortalSubscription is one of the customer's subscriptions as the portal shows it (subscriptionResponse): what it is
+// called and where it stands; how often it runs (every every_count every_unit, on the day of the month on_day for
+// months and years, 0 for none); the day it started, or starts; the last day it may run on, if one is set; the day a
+// paused one runs again from; what each invoice bills before tax, in minor units of currency; its next invoice, null
+// once it runs no more or while its runs wait; and how many of the invoices it issued this year are paid, with what
+// they came to.
+export interface PortalSubscription {
+  id: number;
+  name: string;
+  status: Status;
+  currency: string;
+  every_count: number;
+  every_unit: Unit;
+  on_day: number;
+  starts_on: string;
+  ends_on: string | null;
+  paused_until: string | null;
+  amount: number;
+  next: NextInvoice | null;
+  paid: { count: number; total: number };
+}
+
+// TheirSubscriptions is the customer's subscriptions (subscriptionsResponse), those that bill first, then any paused,
+// then those that ended, each in the order of their names; and today, the business's day, which the pages count the
+// days to an invoice from.
+export interface TheirSubscriptions {
+  subscriptions: PortalSubscription[];
+  today: string;
+}
+
+// PaidWith is how an invoice a subscription sent was paid (paidWithResponse): the payment's way, or the customer's
+// account credit.
+export interface PaidWith extends Way {
+  credit: boolean;
+}
+
+// SubscriptionInvoice is an invoice a subscription sent, as its page lists it (invoiceResponse): its number, which
+// opens it; the day of the run that made it, which names its month, the day it was issued and the day it is due; where
+// it stands today; what it came to and what is left of it; and, once paid, the day the last of it came in and how.
+export interface SubscriptionInvoice {
+  number: string;
+  run_on: string;
+  issued_on: string;
+  due_on: string;
+  standing: Standing;
+  total: number;
+  balance: number;
+  paid_on: string;
+  paid_with: PaidWith | null;
+}
+
+// SubscriptionPage is a subscription as its page shows it (pageResponse): as listed, with the latest invoices it sent,
+// the newest run first, and how many it sent this year.
+export interface SubscriptionPage extends PortalSubscription {
+  invoices: SubscriptionInvoice[];
+  this_year: number;
+  today: string;
+}
+
+export function getSubscriptions(signal?: AbortSignal): Promise<TheirSubscriptions> {
+  return call<TheirSubscriptions>("GET", "/portal/subscriptions", undefined, signal);
+}
+
+export function getSubscription(id: number, signal?: AbortSignal): Promise<SubscriptionPage> {
+  return call<SubscriptionPage>("GET", `/portal/subscriptions/${id}`, undefined, signal);
+}

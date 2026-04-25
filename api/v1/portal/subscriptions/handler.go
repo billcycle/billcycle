@@ -1,0 +1,172 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Package subscriptions is a signed-in customer's own subscriptions in the
+// portal: what each bills and how often, the invoice its next run will make,
+// what its invoices paid this year, and on its own page the latest invoices
+// it sent them.
+//
+// A subscription is the customer's only if it bills them; any other ID is
+// not found, whoever's it is, so that a customer learns nothing of anybody
+// else's. Nothing here says how staff set a subscription up beyond what its
+// invoices bill: who made it, its history and why a run waits are admin's.
+package subscriptions
+
+import (
+	"github.com/billcycle/billcycle/api/v1/sheet"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/invoices"
+	subsvc "github.com/billcycle/billcycle/services/subscriptions"
+)
+
+// Handler serves a customer's subscriptions.
+type Handler struct {
+	subscriptions *subsvc.Service
+}
+
+// NewHandler returns the handler.
+func NewHandler(s *subsvc.Service) *Handler {
+	return &Handler{subscriptions: s}
+}
+
+// subscriptionsResponse is the customer's subscriptions, and the business's
+// day, which the page counts the days to an invoice from.
+type subscriptionsResponse struct {
+	Subscriptions []subscriptionResponse `json:"subscriptions"`
+	Today         string                 `json:"today"`
+}
+
+// subscriptionResponse is a subscription as the portal shows it: what it is
+// called and where it stands; how often it runs (every EveryCount
+// EveryUnit, on the day of the month OnDay for months and years, 0 for
+// none); the day it started, or starts; the day it ends, if one is set; the
+// day a paused one runs again from; what each invoice bills before tax, in
+// minor units of Currency; its next invoice, null once it runs no more or
+// while its runs wait; and what its invoices paid this year.
+type subscriptionResponse struct {
+	ID          uint64        `json:"id"`
+	Name        string        `json:"name"`
+	Status      string        `json:"status"`
+	Currency    string        `json:"currency"`
+	EveryCount  int           `json:"every_count"`
+	EveryUnit   string        `json:"every_unit"`
+	OnDay       int           `json:"on_day"`
+	StartsOn    string        `json:"starts_on"`
+	EndsOn      *string       `json:"ends_on"`
+	PausedUntil *string       `json:"paused_until"`
+	Amount      int64         `json:"amount"`
+	Next        *nextResponse `json:"next"`
+	Paid        paidResponse  `json:"paid"`
+}
+
+// nextResponse is the invoice a subscription's next run will make, as it
+// would be made today: the day of the run, the day the invoice will be due,
+// its lines with what each comes to, the tax on them, and its total.
+type nextResponse struct {
+	On       string       `json:"on"`
+	DueOn    string       `json:"due_on"`
+	Lines    []sheet.Line `json:"lines"`
+	Subtotal int64        `json:"subtotal"`
+	Taxes    []sheet.Tax  `json:"taxes"`
+	Total    int64        `json:"total"`
+}
+
+// paidResponse is how many of a subscription's invoices issued this year
+// are paid, and what they came to.
+type paidResponse struct {
+	Count int64 `json:"count"`
+	Total int64 `json:"total"`
+}
+
+// pageResponse is a subscription as its page shows it: as listed, with the
+// latest invoices it sent, the newest run first, and how many it sent this
+// year.
+type pageResponse struct {
+	subscriptionResponse
+	Invoices []invoiceResponse `json:"invoices"`
+	ThisYear int64             `json:"this_year"`
+	Today    string            `json:"today"`
+}
+
+// invoiceResponse is an invoice a subscription sent, as its page lists it:
+// its number; the day of the run that made it, which names its month; where
+// it stands today (due, overdue or paid); what it came to and what is left
+// of it (models.Invoice.Balance); and, once paid, the day the last of it
+// came in and how.
+type invoiceResponse struct {
+	Number   string            `json:"number"`
+	RunOn    string            `json:"run_on"`
+	IssuedOn string            `json:"issued_on"`
+	DueOn    string            `json:"due_on"`
+	Standing string            `json:"standing"`
+	Total    int64             `json:"total"`
+	Balance  int64             `json:"balance"`
+	PaidOn   string            `json:"paid_on"`
+	PaidWith *paidWithResponse `json:"paid_with"`
+}
+
+// paidWithResponse is how a paid invoice was paid, as the portal's lists
+// say it: the payment's method and what was written with it, the card or
+// the bank account it was paid online with, or the customer's account
+// credit.
+type paidWithResponse struct {
+	Method    string `json:"method"`
+	Reference string `json:"reference"`
+	Card      string `json:"card"`
+	Bank      string `json:"bank"`
+	Last4     string `json:"last4"`
+	Credit    bool   `json:"credit"`
+}
+
+func newSubscriptionResponse(p subsvc.Portal) subscriptionResponse {
+	sub := p.Subscription
+	out := subscriptionResponse{
+		ID: sub.ID, Name: sub.Name, Status: sub.Status, Currency: sub.Currency, EveryCount: sub.EveryCount,
+		EveryUnit: sub.EveryUnit, OnDay: sub.OnDay, StartsOn: sub.StartsOn, EndsOn: sub.EndsOn,
+		PausedUntil: sub.PausedUntil, Amount: sub.Amount, Paid: paidResponse{Count: p.PaidCount, Total: p.PaidTotal},
+	}
+	if p.Next != nil {
+		out.Next = newNextResponse(p.Next)
+	}
+	return out
+}
+
+func newNextResponse(n *subsvc.NextInvoice) *nextResponse {
+	inv := n.Sheet.Invoice
+	return &nextResponse{
+		On: n.Run.On, DueOn: inv.DueOn, Lines: sheet.Lines(n.Sheet.Lines, nil), Subtotal: inv.Subtotal,
+		Taxes: sheet.Worked(n.Sheet.Worked.Taxes), Total: inv.Total,
+	}
+}
+
+// newInvoiceResponse is inv as its subscription's page lists it, on today,
+// the business's day, with how it was paid from paid, by its ID.
+func newInvoiceResponse(inv models.Invoice, paid map[uint64]invoices.PaidBy, today string) invoiceResponse {
+	out := invoiceResponse{
+		IssuedOn: inv.IssuedOn, DueOn: inv.DueOn, Standing: inv.Standing(today), Total: inv.Total,
+		Balance: inv.Balance(), PaidOn: inv.PaidOn,
+	}
+	if inv.Number != nil {
+		out.Number = *inv.Number
+	}
+	if inv.RunOn != nil {
+		out.RunOn = *inv.RunOn
+	}
+	if p, ok := paid[inv.ID]; ok {
+		out.PaidWith = &paidWithResponse{
+			Method: p.Payment.Method, Reference: p.Payment.Reference, Card: p.Payment.CardBrand,
+			Bank: p.Payment.BankName, Last4: p.Payment.Last4, Credit: p.Credit,
+		}
+	}
+	return out
+}
