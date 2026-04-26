@@ -22,7 +22,8 @@ import "github.com/gin-gonic/gin"
 // credit to an invoice of theirs, and keep what of a payment is marked to
 // give back as account credit after all; refund may give money back from
 // one; and charge may charge a customer's saved card or bank account for an
-// invoice, with their agreement, and remove one.
+// invoice, with their agreement, and remove one. see may read a customer's
+// autopay too, and charge turn it off, as it may remove what it charges.
 //
 // A payment is under its number, which always has a digit in it, so it is
 // never one of the words beside it here.
@@ -31,6 +32,7 @@ func RegisterRoutes(see, record, refund, charge *gin.RouterGroup, h *Handler) {
 	see.GET("/payments/refunds", h.getRefunds)
 	see.GET("/payments/methods/:customer", h.getMethods)
 	see.GET("/payments/credit/:customer", h.getCredit)
+	see.GET("/payments/autopay/:customer", h.getAutopay)
 	see.GET("/payments/:number", h.getPayment)
 	see.GET("/payments/:number/receipt", h.getPaymentReceipt)
 	record.GET("/payments/choices", h.getChoices)
@@ -41,4 +43,5 @@ func RegisterRoutes(see, record, refund, charge *gin.RouterGroup, h *Handler) {
 	refund.POST("/payments/:number/refunds", h.postPaymentRefund)
 	charge.POST("/payments/charges", h.postCharge)
 	charge.DELETE("/payments/methods/:customer/:id", h.deleteMethod)
+	charge.DELETE("/payments/autopay/:customer", h.deleteAutopay)
 }

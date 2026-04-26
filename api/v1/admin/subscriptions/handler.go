@@ -78,6 +78,10 @@ type subscriptionRequest struct {
 	EndsOn     string `json:"ends_on"`
 	EndsAfter  int    `json:"ends_after"`
 	SendItself bool   `json:"send_itself"`
+	// ChargeItself has autopay charge each invoice, which it may only
+	// while the customer's autopay is on: true while it is off is refused
+	// as 409 autopay_off.
+	ChargeItself bool `json:"charge_itself"`
 	// Made is, for working out only, how many invoices the subscription
 	// has made, which an end after so many counts down from.
 	Made int `json:"made"`
@@ -102,7 +106,8 @@ func (r subscriptionRequest) input() subsvc.Input {
 	in := subsvc.Input{
 		Customer: r.Customer, Name: r.Name, Lines: make([]invsvc.LineInput, 0, len(r.Lines)),
 		EveryCount: r.EveryCount, EveryUnit: r.EveryUnit, OnDay: r.OnDay, StartsOn: r.StartsOn, TermsDays: r.TermsDays,
-		Ends: r.Ends, EndsOnDay: r.EndsOn, EndsAfterRuns: r.EndsAfter, SendItself: r.SendItself, Made: r.Made,
+		Ends: r.Ends, EndsOnDay: r.EndsOn, EndsAfterRuns: r.EndsAfter, SendItself: r.SendItself,
+		ChargeItself: r.ChargeItself, Made: r.Made,
 	}
 	for _, l := range r.Lines {
 		in.Lines = append(in.Lines, invsvc.LineInput{
@@ -136,6 +141,42 @@ func runsOf(runs []subsvc.Run) []runResponse {
 	return out
 }
 
+// chargesResponse is how autopay pays a subscription's invoices: the
+// customer's autopay, on or paused waiting for another method (status); the
+// saved card or bank account it charges, null while it is paused; and the day
+// it charges each invoice (issued or due), with whether Settings › Autopay
+// fixes that day for everyone (fixed) rather than the customer choosing it.
+type chargesResponse struct {
+	Status   string                 `json:"status"`
+	Method   *chargedMethodResponse `json:"method"`
+	ChargeOn string                 `json:"charge_on"`
+	Fixed    bool                   `json:"fixed"`
+}
+
+// chargedMethodResponse is the saved card or bank account autopay charges, as
+// a page names it: the way it pays (card or bank_account), the card's brand
+// or the account's bank, "" when the payment provider did not say, and the
+// last four digits.
+type chargedMethodResponse struct {
+	Method string `json:"method"`
+	Brand  string `json:"brand"`
+	Bank   string `json:"bank"`
+	Last4  string `json:"last4"`
+}
+
+// chargesOf is ch as a page is sent it, null while the invoices are emailed
+// to pay.
+func chargesOf(ch *subsvc.Charges) *chargesResponse {
+	if ch == nil {
+		return nil
+	}
+	out := &chargesResponse{Status: ch.Status, ChargeOn: ch.ChargeOn, Fixed: ch.Fixed}
+	if m := ch.Method; m != nil {
+		out.Method = &chargedMethodResponse{Method: m.Kind, Brand: m.CardBrand, Bank: m.BankName, Last4: m.Last4}
+	}
+	return out
+}
+
 // subscriptionResponse is a subscription as the editor opens it and its page
 // shows it. Amounts are in minor units of Currency, the customer's: Amount
 // is what each invoice bills before tax, which each invoice works out from
@@ -145,34 +186,49 @@ func runsOf(runs []subsvc.Run) []runResponse {
 // EndsAfter, and Runs is how many invoices it has made, which an end after so
 // many counts down from. A paused one has the day it runs again from in
 // PausedUntil, and who paused it in PausedBy; its Next are from that day.
-// Today is the business's day, which the page counts the days to a run from.
+// ChargeItself is whether it is set to charge itself, and Charges how
+// autopay pays its invoices, null while they are emailed to pay; Autopay is
+// its customer's autopay (on, paused or off), which says why. Today is the
+// business's day, which the page counts the days to a run from.
 type subscriptionResponse struct {
-	ID          uint64           `json:"id"`
-	Status      string           `json:"status"`
-	Customer    customerResponse `json:"customer"`
-	Name        string           `json:"name"`
-	Currency    string           `json:"currency"`
-	EveryCount  int              `json:"every_count"`
-	EveryUnit   string           `json:"every_unit"`
-	OnDay       int              `json:"on_day"`
-	StartsOn    string           `json:"starts_on"`
-	NextRunOn   *string          `json:"next_run_on"`
-	Ends        string           `json:"ends"`
-	EndsOn      *string          `json:"ends_on"`
-	EndsAfter   *int             `json:"ends_after"`
-	TermsDays   int              `json:"terms_days"`
-	SendItself  bool             `json:"send_itself"`
-	Lines       []sheet.Line     `json:"lines"`
-	Amount      int64            `json:"amount"`
-	Monthly     int64            `json:"monthly"`
-	Next        []runResponse    `json:"next"`
-	Runs        int              `json:"runs"`
-	PausedUntil *string          `json:"paused_until"`
-	PausedBy    string           `json:"paused_by"`
-	Today       string           `json:"today"`
-	CreatedBy   string           `json:"created_by"`
-	CreatedAt   time.Time        `json:"created_at"`
-	UpdatedAt   time.Time        `json:"updated_at"`
+	ID           uint64           `json:"id"`
+	Status       string           `json:"status"`
+	Customer     customerResponse `json:"customer"`
+	Name         string           `json:"name"`
+	Currency     string           `json:"currency"`
+	EveryCount   int              `json:"every_count"`
+	EveryUnit    string           `json:"every_unit"`
+	OnDay        int              `json:"on_day"`
+	StartsOn     string           `json:"starts_on"`
+	NextRunOn    *string          `json:"next_run_on"`
+	Ends         string           `json:"ends"`
+	EndsOn       *string          `json:"ends_on"`
+	EndsAfter    *int             `json:"ends_after"`
+	TermsDays    int              `json:"terms_days"`
+	SendItself   bool             `json:"send_itself"`
+	ChargeItself bool             `json:"charge_itself"`
+	Charges      *chargesResponse `json:"charges"`
+	Autopay      string           `json:"autopay"`
+	Lines        []sheet.Line     `json:"lines"`
+	Amount       int64            `json:"amount"`
+	Monthly      int64            `json:"monthly"`
+	Next         []runResponse    `json:"next"`
+	Runs         int              `json:"runs"`
+	PausedUntil  *string          `json:"paused_until"`
+	PausedBy     string           `json:"paused_by"`
+	Today        string           `json:"today"`
+	CreatedBy    string           `json:"created_by"`
+	CreatedAt    time.Time        `json:"created_at"`
+	UpdatedAt    time.Time        `json:"updated_at"`
+}
+
+// autopayOf is customer c's autopay, as a subscription's page says why it
+// charges itself or not: on, paused, or off for anything else.
+func autopayOf(c models.Customer) string {
+	if c.AutopayCharges() {
+		return c.Autopay
+	}
+	return models.AutopayOff
 }
 
 // endsOf is how sub ends, as the editor's Ends offers it.
@@ -195,7 +251,8 @@ func newSubscriptionResponse(one *subsvc.One, today string) subscriptionResponse
 		ID: sub.ID, Status: sub.Status, Customer: customerResponse{Slug: one.Customer.Slug, Name: one.Customer.Name},
 		Name: sub.Name, Currency: sub.Currency, EveryCount: sub.EveryCount, EveryUnit: sub.EveryUnit, OnDay: sub.OnDay,
 		StartsOn: sub.StartsOn, NextRunOn: sub.NextRunOn, Ends: endsOf(sub), EndsOn: sub.EndsOn, EndsAfter: sub.EndsAfter,
-		TermsDays: sub.TermsDays, SendItself: sub.SendItself, Lines: linesOf(one), Amount: sub.Amount,
+		TermsDays: sub.TermsDays, SendItself: sub.SendItself, ChargeItself: sub.ChargeItself,
+		Charges: chargesOf(one.Charges), Autopay: autopayOf(one.Customer), Lines: linesOf(one), Amount: sub.Amount,
 		Monthly: sub.Monthly, Next: runsOf(subsvc.Next(sub, shownRuns)), Runs: sub.Runs,
 		PausedUntil: sub.PausedUntil, PausedBy: sub.PausedBy, Today: today, CreatedBy: sub.CreatedBy,
 		CreatedAt: sub.CreatedAt, UpdatedAt: sub.UpdatedAt,
@@ -393,8 +450,9 @@ type workedResponse struct {
 // listedResponse is a subscription as the list shows it: who it bills, what
 // for and how often, what each invoice bills before tax and its share of
 // monthly recurring, its next run (for a paused one, the run it resumes
-// with, as its page says), null once it runs no more, and whether each
-// invoice is emailed on the day, as a customer's page says.
+// with, as its page says), null once it runs no more, whether each invoice
+// is emailed on the day, as a customer's page says, and how autopay pays
+// them, null while they are emailed to pay.
 type listedResponse struct {
 	ID         uint64           `json:"id"`
 	Status     string           `json:"status"`
@@ -409,6 +467,7 @@ type listedResponse struct {
 	Amount     int64            `json:"amount"`
 	Monthly    int64            `json:"monthly"`
 	SendItself bool             `json:"send_itself"`
+	Charges    *chargesResponse `json:"charges"`
 }
 
 func newListedResponse(l *subsvc.Listed) listedResponse {
@@ -417,7 +476,7 @@ func newListedResponse(l *subsvc.Listed) listedResponse {
 		ID: sub.ID, Status: sub.Status, Customer: customerResponse{Slug: l.Customer.Slug, Name: l.Customer.Name},
 		Name: sub.Name, Currency: sub.Currency, EveryCount: sub.EveryCount, EveryUnit: sub.EveryUnit, OnDay: sub.OnDay,
 		NextRunOn: nextShown(sub), EndsOn: sub.EndsOn, Amount: sub.Amount, Monthly: sub.Monthly,
-		SendItself: sub.SendItself,
+		SendItself: sub.SendItself, Charges: chargesOf(l.Charges),
 	}
 }
 
@@ -454,14 +513,18 @@ type countsResponse struct {
 
 // figuresResponse is what the list's figures say: monthly recurring in the
 // business's currency, from how many active subscriptions in any currency,
-// and in each other currency apart, never converted; and the next day any
-// subscription runs, null while none is to.
+// and in each other currency apart, never converted; the part of it autopay
+// is set to collect, from how many of them, in the same way; and the next
+// day any subscription runs, null while none is to.
 type figuresResponse struct {
-	Currency string           `json:"currency"`
-	Monthly  int64            `json:"monthly"`
-	Active   int64            `json:"active"`
-	Others   []sumResponse    `json:"others"`
-	Next     *nextRunResponse `json:"next"`
+	Currency       string           `json:"currency"`
+	Monthly        int64            `json:"monthly"`
+	Active         int64            `json:"active"`
+	Others         []sumResponse    `json:"others"`
+	AutopayCount   int64            `json:"autopay_count"`
+	AutopayMonthly int64            `json:"autopay_monthly"`
+	AutopayOthers  []sumResponse    `json:"autopay_others"`
+	Next           *nextRunResponse `json:"next"`
 }
 
 // sumResponse is an amount in a currency, in its minor units.
@@ -488,7 +551,10 @@ func sumsOf(sums []subsvc.Sum) []sumResponse {
 }
 
 func newFiguresResponse(f subsvc.Figures) figuresResponse {
-	out := figuresResponse{Currency: f.Currency, Monthly: f.Monthly, Active: f.Active, Others: sumsOf(f.Others)}
+	out := figuresResponse{
+		Currency: f.Currency, Monthly: f.Monthly, Active: f.Active, Others: sumsOf(f.Others),
+		AutopayCount: f.AutopayCount, AutopayMonthly: f.AutopayMonthly, AutopayOthers: sumsOf(f.AutopayOthers),
+	}
 	if f.Next != nil {
 		out.Next = &nextRunResponse{On: f.Next.On, Count: f.Next.Count, Amounts: sumsOf(f.Next.Amounts)}
 	}

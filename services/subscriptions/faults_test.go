@@ -130,8 +130,9 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		{"list: the customers", q("customers", 0), list, "find the subscriptions' customers"},
 		{"counts", row("subscriptions", 0), counts, "count the subscriptions"},
 		{"figures: monthly recurring", row("subscriptions", 0), figures, "add up monthly recurring"},
+		{"figures: what autopay collects", row("subscriptions", 1), figures, "add up what autopay collects"},
 		{"figures: the next run", q("subscriptions", 0), figures, "find the next run"},
-		{"figures: what it bills", row("subscriptions", 1), figures, "add up the next run"},
+		{"figures: what it bills", row("subscriptions", 2), figures, "add up the next run"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

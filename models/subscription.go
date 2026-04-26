@@ -99,6 +99,13 @@ type Subscription struct {
 	// it, as the page names them; nil and empty unless it is paused.
 	PausedUntil *string `gorm:"column:paused_until;size:10"`
 	PausedBy    string  `gorm:"column:paused_by;size:255;not null;default:''"`
+	// ChargeItself has autopay charge each invoice it makes, with the
+	// customer's saved card or bank account, on the day their autopay
+	// charges. It is on only while their autopay is (Customer.AutopayCharges):
+	// turning autopay on turns it on for each of their subscriptions, as the
+	// words they agree to cover all of them; staff may turn it off for one;
+	// and turning autopay off turns it off for every one.
+	ChargeItself bool `gorm:"column:charge_itself;not null;default:false"`
 }
 
 // TableName is the subscriptions table.

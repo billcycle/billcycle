@@ -24,15 +24,16 @@ import (
 // largest first or by customer (sort is next, largest or customer), ended
 // ones last. status is active, scheduled, paused or ended, or left out for
 // every subscription; customer is a customer's slug; q is found in what a
-// subscription bills for or its customer's name. With the page come the
-// tabs' counts, which follow every filter but the status, and the figures,
-// whatever the filters.
+// subscription bills for or its customer's name; autopay is charged for
+// those that charge themselves, or emailed for the rest. With the page come
+// the tabs' counts, which follow every filter but the status, and the
+// figures, whatever the filters.
 func (h *Handler) getSubscriptions(c *gin.Context) {
 	limit, offset := response.PageParams(c)
 	ctx := c.Request.Context()
 	o := subsvc.ListOptions{
 		Status: c.Query("status"), Customer: c.Query("customer"), Query: c.Query("q"), Sort: c.Query("sort"),
-		Limit: limit, Offset: offset,
+		Autopay: c.Query("autopay"), Limit: limit, Offset: offset,
 	}
 	list, total, err := h.subscriptions.List(ctx, o)
 	if err != nil {

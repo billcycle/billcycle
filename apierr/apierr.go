@@ -67,6 +67,10 @@ const (
 	// Agreeing to words that have changed since they were shown.
 	CodeWordsChanged Code = "words_changed"
 
+	// Setting a subscription to charge itself while its customer's autopay
+	// is off.
+	CodeAutopayOff Code = "autopay_off"
+
 	// Staff viewing the portal as a customer sees it.
 	CodeViewingOnly Code = "viewing_only"
 
@@ -295,6 +299,15 @@ func NumberChanged(format string, args ...any) *Error {
 // words as they are now, so that the page can show them and ask again.
 func WordsChanged(format string, args ...any) *Error {
 	return &Error{Code: CodeWordsChanged, Status: http.StatusConflict, Message: fmt.Sprintf(format, args...)}
+}
+
+// AutopayOff is a subscription set to charge itself while its customer's
+// autopay is off: only the customer's agreement turns autopay on, and until
+// it does, each invoice is emailed for them to pay. The editor, which offered
+// the switch while autopay was on, reads the customer again and shows it
+// off. Its details name the field, charge_itself.
+func AutopayOff(format string, args ...any) *Error {
+	return &Error{Code: CodeAutopayOff, Status: http.StatusConflict, Message: fmt.Sprintf(format, args...)}
 }
 
 // ViewingOnly is a change asked for by staff viewing the portal as a

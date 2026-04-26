@@ -66,3 +66,54 @@ func TestNameAt(t *testing.T) {
 		})
 	}
 }
+
+// Autopay charges while it is on, and while it is paused waiting for another
+// method, which charges again once one is chosen; never while it is off, nor
+// for a customer whose column says nothing it knows.
+func TestAutopayCharges(t *testing.T) {
+	tests := []struct {
+		status string
+		want   bool
+	}{
+		{AutopayOn, true},
+		{AutopayPaused, true},
+		{AutopayOff, false},
+		{"", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.status, func(t *testing.T) {
+			c := Customer{Autopay: tt.status}
+			if got := c.AutopayCharges(); got != tt.want {
+				t.Errorf("AutopayCharges() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// The day Settings fixes for everyone is the day, whatever the customer
+// chose; while each chooses, it is theirs, the issue date unless they chose
+// the due date.
+func TestAutopayDay(t *testing.T) {
+	tests := []struct {
+		name    string
+		chose   string
+		fixed   string
+		day     string
+		isFixed bool
+	}{
+		{"their issue date", ChargeOnIssued, "", ChargeOnIssued, false},
+		{"their due date", ChargeOnDue, "customer", ChargeOnDue, false},
+		{"nothing chosen", "", "", ChargeOnIssued, false},
+		{"fixed on the issue date", ChargeOnDue, ChargeOnIssued, ChargeOnIssued, true},
+		{"fixed on the due date", ChargeOnIssued, ChargeOnDue, ChargeOnDue, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := Customer{AutopayChargeOn: tt.chose}
+			day, fixed := c.AutopayDay(tt.fixed)
+			if day != tt.day || fixed != tt.isFixed {
+				t.Errorf("AutopayDay(%q) = %q, %v, want %q, %v", tt.fixed, day, fixed, tt.day, tt.isFixed)
+			}
+		})
+	}
+}
