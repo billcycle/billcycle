@@ -3,6 +3,8 @@
 
 import { call } from "@/api/http";
 import type { CustomerRef, Line } from "@/features/invoices/api";
+import type { ChargeOn } from "@/features/portal-autopay/api";
+import type { SavedMethod } from "@/features/portal-pay/api";
 
 // Status is where a subscription stands: scheduled until its first run, active while it runs, paused, or ended, which
 // it stays.
@@ -147,6 +149,16 @@ export interface Worked {
 
 // Listed is a subscription as the list shows it (listedResponse), with whether each invoice is emailed on the day, as a
 // customer's page says.
+// Charges is how autopay pays a subscription's invoices while it charges itself (chargesResponse): the customer's
+// autopay, on or paused waiting for another method; the card or bank account it charges, null while it is paused; and
+// the day it charges each invoice, with whether Settings › Autopay fixes that day for everyone.
+export interface Charges {
+  status: "on" | "paused";
+  method: Pick<SavedMethod, "method" | "brand" | "bank" | "last4"> | null;
+  charge_on: ChargeOn;
+  fixed: boolean;
+}
+
 export interface Listed {
   id: number;
   status: Status;
@@ -161,6 +173,7 @@ export interface Listed {
   amount: number;
   monthly: number;
   send_itself: boolean;
+  charges: Charges | null;
 }
 
 // Sum is an amount in a currency, in its minor units.

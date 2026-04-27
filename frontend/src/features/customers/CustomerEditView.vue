@@ -25,8 +25,13 @@ import {
 } from "@/features/customers/api";
 import ClashNotice from "@/features/customers/components/ClashNotice.vue";
 import RecipientsField from "@/features/customers/components/RecipientsField.vue";
+import TurnOffAutopayModal from "@/features/customers/components/TurnOffAutopayModal.vue";
 import { useClashCheck } from "@/features/customers/composables/useClashCheck";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
+import { getAutopay, type StaffAutopay } from "@/features/payments/api";
+import BrandMark from "@/features/payments/components/BrandMark.vue";
+import { useAutopayWords } from "@/features/payments/composables/useAutopayWords";
+import { wayOf } from "@/features/portal-pay/saved";
 import { getPlace, type Tax } from "@/features/taxes/api";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
@@ -216,14 +221,23 @@ function browserCountry(): string {
   }
 }
 
+// Their autopay, for Billing and the side card. It is read beside the customer and not waited for, as the form is
+// whole without it.
+const autopay = useLoad(() => getAutopay(slug.value));
+
 // The form starts again whenever the address names another customer, or a new one, as New › Customer does from a
 // customer's form: what was typed, what was refused and who clashed are the last customer's, not this one's.
 watch(
   slug,
   async (now) => {
     customer.data.value = null;
+    autopay.data.value = null;
+    autopay.error.value = "";
     clashes.value = [];
     Object.assign(error, { field: "", message: "" });
+    if (now) {
+      void autopay.load();
+    }
     await Promise.all([choices.data.value ? undefined : choices.load(), now ? customer.load() : undefined]);
     if (slug.value !== now) {
       return;
@@ -508,6 +522,49 @@ const linking = useAction(async () => {
   customer.data.value = updated;
   toasts.success(t("customers.portal.sent", { email: updated.email }));
 });
+
+// ---- autopay
+// Billing says their autopay as drawn: on, with the card or bank account it charges, who turned it on and the day it
+// charges each invoice, and Turn off for a role that may charge saved methods; paused, waiting for another method; or
+// off, which a new customer always is. Staff never turn it on: the customer does, in the portal. Turned off, the window
+// hands autopay back as the server left it, and the form keeps what was typed. The side card says it in a word: the
+// method it charges, Paused or Off.
+const canCharge = computed(() => session.can("payments.charge"));
+const autopayWords = useAutopayWords();
+const turningOff = ref(false);
+const kept = computed(() => {
+  const a = autopay.data.value;
+  return a && a.status !== "off" ? a : null;
+});
+const autopayHead = computed(() => {
+  const m = kept.value?.method;
+  return m ? t("customers.autopay.formOn", { method: autopayWords.method(m) }) : t("customers.autopay.formPaused");
+});
+const autopayBody = computed(() => {
+  const a = kept.value!;
+  const x = c.value!;
+  if (!a.method) {
+    return t("customers.autopay.formPausedBody", { who: autopayWords.who(x.contact, x.name) });
+  }
+  const said = {
+    contact: a.agreement?.agreed_by || x.contact.trim() || x.name,
+    day: autopayWords.day(a.charge_on, a.fixed, autopayWords.whose(x.contact, x.name)),
+  };
+  return a.agreement?.how === "support_code"
+    ? t("customers.autopay.formOnCode", said)
+    : t("customers.autopay.formOnBody", said);
+});
+const autopaySide = computed(() => {
+  const a = autopay.data.value!;
+  if (a.status === "off") {
+    return t("customers.autopay.sideOff");
+  }
+  return a.method ? autopayWords.method(a.method) : t("customers.autopay.sidePaused");
+});
+
+function turnedOff(now: StaffAutopay): void {
+  autopay.data.value = now;
+}
 </script>
 
 <template>
@@ -872,6 +929,35 @@ const linking = useAction(async () => {
                   <div :id="ids.expiresHelp" class="form-text">{{ t("customers.expiresHelp") }}</div>
                 </div>
               </template>
+              <div class="col-12">
+                <div class="form-label">{{ t("customers.autopay.form") }}</div>
+                <div v-if="autopay.error.value" class="alert alert-danger mb-0" role="alert">
+                  {{ autopay.error.value }}
+                </div>
+                <div
+                  v-else-if="kept"
+                  class="d-flex flex-wrap align-items-center gap-3 p-3 border rounded-3"
+                  data-test="autopay"
+                >
+                  <BrandMark v-if="kept.method" :way="wayOf(kept.method)" />
+                  <i v-else class="bi bi-pause-circle fs-4 text-warning" aria-hidden="true"></i>
+                  <div class="flex-grow-1 min-w-0" style="flex-basis: 200px">
+                    <div class="fw-semibold">{{ autopayHead }}</div>
+                    <div class="small text-body-secondary">{{ autopayBody }}</div>
+                  </div>
+                  <button
+                    v-if="canCharge"
+                    type="button"
+                    class="btn btn-sm btn-outline-secondary"
+                    @click="turningOff = true"
+                  >
+                    {{ t("customers.autopay.formTurnOff") }}
+                  </button>
+                </div>
+                <p v-else-if="!editing || autopay.data.value" class="small text-body-secondary mb-0">
+                  {{ t("customers.autopay.formOff") }}
+                </p>
+              </div>
             </div>
           </div>
         </div>
@@ -985,6 +1071,10 @@ const linking = useAction(async () => {
             </div>
           </div>
           <div class="card-body">
+            <div v-if="autopay.data.value" class="bc-row-line">
+              <span class="text-body-secondary">{{ t("customers.autopay.title") }}</span>
+              <span class="text-end">{{ autopaySide }}</span>
+            </div>
             <div class="bc-row-line">
               <span class="text-body-secondary">{{ t("customers.customerSince") }}</span>
               <span class="text-end">{{ monthAndYear(c.since) }}</span>
@@ -1019,5 +1109,12 @@ const linking = useAction(async () => {
         </div>
       </div>
     </div>
+    <TurnOffAutopayModal
+      v-if="c && autopay.data.value"
+      v-model:open="turningOff"
+      :customer="c"
+      :autopay="autopay.data.value"
+      @done="turnedOff"
+    />
   </template>
 </template>

@@ -13,6 +13,7 @@ import { useOpened } from "@/composables/useOpened";
 import { usePageTitle } from "@/composables/usePageTitle";
 import { getAccount, getActivity, getCustomer, restoreCustomer } from "@/features/customers/api";
 import CustomerActivity from "@/features/customers/components/CustomerActivity.vue";
+import CustomerAutopay from "@/features/customers/components/CustomerAutopay.vue";
 import CustomerBalance from "@/features/customers/components/CustomerBalance.vue";
 import CustomerCredit from "@/features/customers/components/CustomerCredit.vue";
 import CustomerDetails from "@/features/customers/components/CustomerDetails.vue";
@@ -26,7 +27,7 @@ import CustomerSubscriptions from "@/features/customers/components/CustomerSubsc
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
 import { useViewAsCustomer } from "@/features/customers/composables/useViewAsCustomer";
 import { getInvoices } from "@/features/invoices/api";
-import { getCredit, getKept, getPayments } from "@/features/payments/api";
+import { getAutopay, getCredit, getKept, getPayments, type StaffAutopay } from "@/features/payments/api";
 import { getSubscriptions } from "@/features/subscriptions/api";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
@@ -39,12 +40,13 @@ import { monthAndYear, shortDay } from "@/utils/dates";
 // with how many they have made, every payment from them, under what this year's brought in; Credit
 // (/customers/{slug}/credit), their account credit and the payments that hold it, read each time it is opened, as an
 // invoice's page may have spent some since; Payment methods (/customers/{slug}/payment-methods), with how many they
-// have saved, the cards and bank accounts they saved in the portal, which a role that may charge them may remove; Notes
+// have saved, the cards and bank accounts they saved in the portal, which a role that may charge them may remove, and
+// their autopay, which the same role may turn off; Notes
 // (/customers/{slug}/notes), what staff wrote about them beside everything that happened. New invoice, in the head,
 // starts one to them. A customer nobody has is the not-found page, at the address asked for.
 //
 // The Overview is the drawing's: their balance, the invoices open and their latest payments down its wide column, and
-// the details and the activity down its narrow one. The open invoices and the payments are left out while there are
+// their autopay while it is on or paused, the details and the activity down its narrow one. The open invoices and the payments are left out while there are
 // none; the other tabs join as what each names is built. Activity is for the roles that may read it: Staff see the
 // details and the notes alone. Its card on Notes leads to the whole trail about the customer on the Activity page, from
 // the first entry.
@@ -137,8 +139,10 @@ const latest = useLoad(() => getPayments({ customer: slug.value, when: "any-time
 watch(paymentsFrom, () => void payments.load());
 // Their subscriptions, for the tab and its count.
 const subscriptions = useLoad(() => getSubscriptions({ customer: slug.value, limit: SUBSCRIPTIONS }));
-// The cards and bank accounts they saved, for the Payment methods tab and its count.
+// The cards and bank accounts they saved, for the Payment methods tab and its count; and their autopay, for the
+// Overview, Details and the Payment methods tab.
 const kept = useLoad(() => getKept(slug.value));
+const autopay = useLoad(() => getAutopay(slug.value));
 // Their account credit, for the Credit tab, which has no count.
 const credit = useLoad(() => getCredit(slug.value));
 watch(
@@ -165,6 +169,7 @@ watch(
       void latest.load();
       void subscriptions.load();
       void kept.load();
+      void autopay.load();
       if (canSeeActivity.value) {
         void activity.load();
       }
@@ -238,6 +243,23 @@ const restoring = useAction(async () => {
     await activity.load();
   }
 });
+
+// Autopay turned off is put in the page as the server left it, and is on the trail. None of their subscriptions charges
+// itself any more, so the Subscriptions tab is read again.
+function turnedOff(now: StaffAutopay): void {
+  autopay.data.value = now;
+  void subscriptions.load();
+  noted();
+}
+
+// A method removed is read again with what removing it changes: autopay, which waits for another once the one it charged
+// is gone, the subscriptions it charged, and the trail.
+function removedMethod(): void {
+  void kept.load();
+  void autopay.load();
+  void subscriptions.load();
+  noted();
+}
 
 function noted(): void {
   if (canSeeActivity.value) {
@@ -359,12 +381,15 @@ function noted(): void {
 
     <template v-else-if="tab === 'methods'">
       <div v-if="kept.error.value" class="alert alert-danger" role="alert">{{ kept.error.value }}</div>
+      <div v-if="autopay.error.value" class="alert alert-danger" role="alert">{{ autopay.error.value }}</div>
       <CustomerMethods
         v-if="kept.data.value"
-        :slug="c.slug"
+        :customer="c"
         :kept="kept.data.value"
+        :autopay="autopay.data.value"
         :removable="canCharge"
-        @removed="kept.load()"
+        @removed="removedMethod"
+        @autopay="turnedOff"
       />
     </template>
 
@@ -420,7 +445,13 @@ function noted(): void {
         />
       </div>
       <div class="col-xl-4 d-grid gap-4 align-content-start">
-        <CustomerDetails :customer="c" :can-edit="canEdit" />
+        <div v-if="autopay.error.value" class="alert alert-danger mb-0" role="alert">{{ autopay.error.value }}</div>
+        <CustomerAutopay
+          v-else-if="autopay.data.value && autopay.data.value.status !== 'off'"
+          :customer="c"
+          :autopay="autopay.data.value"
+        />
+        <CustomerDetails :customer="c" :can-edit="canEdit" :autopay="autopay.data.value" />
         <div v-if="canSeeActivity" class="card">
           <div class="card-header">
             <div class="min-w-0">

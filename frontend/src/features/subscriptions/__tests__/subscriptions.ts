@@ -26,6 +26,7 @@ export function listed(id: number, more: Partial<Listed> = {}): Listed {
     amount: 95000,
     monthly: 95000,
     send_itself: true,
+    charges: null,
     ...more,
   };
 }

@@ -1585,11 +1585,82 @@ export const en = {
       // Remove as a screen reader hears it, beside each of several: "Remove Visa ••4242".
       removeThis: "Remove {method}",
       removed: "{method} is removed.",
+      // Removing the one autopay charges leaves autopay waiting: "Visa ••4242 is removed. Autopay waits until Dana chooses
+      // another card or bank account."
+      removedAutopay: "{method} is removed. Autopay waits until {who} chooses another card or bank account.",
       // The payment provider, by its name in a sentence.
       providers: {
         stripe: "Stripe",
         dev: "the stand-in",
       },
+    },
+    // Their autopay. On the Overview while it is on or paused, as drawn: how it was turned on, Manage (the Payment
+    // methods tab), the card or bank account it charges with who saved it, what it pays, and the next charge: "$978.50,
+    // Jan 1, 2027 · with the card fee". In Details: "Autopay charges :: On the issue date, Dana's choice".
+    autopay: {
+      title: "Autopay",
+      onPortal: "On, turned on in the portal",
+      onCode: "On, turned on with a support code",
+      paused: "Paused, waiting for another method",
+      manage: "Manage",
+      cardLine: "Expires {expiry} · saved by {who}",
+      bankLine: "US bank account · saved by {who}",
+      savedLine: "Saved by {who}",
+      waits: "The card or bank account it charged is gone. It waits for {who} to choose another in the portal.",
+      pays: "Pays",
+      paysNone: "None of their subscriptions",
+      noSubscriptions: "No subscription yet",
+      nextCharge: "Next charge",
+      nextOn: "{amount}, {day}",
+      nextOnFee: "{amount}, {day} {fee}",
+      withFee: "· with the card fee",
+      noneToCome: "None to come",
+      charges: "Autopay charges",
+      // The Payment methods tab: each method chipped by whether autopay charges it, and the Autopay card: on, paused or
+      // off, with Turn autopay off for a role that may charge saved methods.
+      paysChip: "Pays by autopay",
+      savedChip: "Saved, not on autopay",
+      isOn: "Autopay is on",
+      isPaused: "Autopay is paused",
+      isOff: "Autopay is off",
+      // "Managed IT & website care is charged to Visa ••4242 on the issue date, Dana's choice."
+      chargedOne: "{subscriptions} is charged to {method} {day}.",
+      chargedMany: "{subscriptions} are charged to {method} {day}.",
+      chargedNone: "It charges {method} {day}, and none of their subscriptions is set to charge itself.",
+      agreedPortal: "{contact} turned it on and agreed to the authorization in the portal.",
+      agreedCode: "{contact} turned it on with a support code read back to staff.",
+      staffOff: "Staff can turn it off. Turning it back on takes {who}, in the portal.",
+      pausedBody:
+        "The card or bank account it charged is gone, so it waits for {who} to choose another in the portal. Until then, each invoice is emailed to pay.",
+      // "Website hosting, $45.00 a month, is emailed to frontdesk@juniperridge.example to pay."
+      offOne: "{subscription}, {amount}, is emailed to {to} to pay.",
+      offMany: "Their {n} subscriptions are emailed to {to} to pay.",
+      offTurnOn: "{who} can turn autopay on in the portal.",
+      turnOff: "Turn autopay off",
+      // Turning it off, which a window asks first.
+      offTitle: "Turn autopay off for {name}?",
+      offBody:
+        "Nothing is charged by itself from now on: each invoice is emailed to pay. Nobody is emailed that it is off, and the saved {method} stays.",
+      offBodyWaiting:
+        "Nothing is charged by itself from now on: each invoice is emailed to pay. Nobody is emailed that it is off.",
+      offAgain: "Turning it back on takes {who}, in the portal.",
+      cancel: "Cancel",
+      turnedOff: "Autopay is off for {name}.",
+      // The form's Autopay, in Billing: on or paused, with Turn off for a role that may charge saved methods, or off;
+      // and the side card's line, the method it charges or where it stands.
+      form: "Autopay",
+      formOn: "On · {method}",
+      formOnBody:
+        "{contact} turned it on in the portal. It charges {day}. Staff can turn it off; turning it back on takes the customer.",
+      formOnCode:
+        "{contact} turned it on with a support code. It charges {day}. Staff can turn it off; turning it back on takes the customer.",
+      formPaused: "Paused · waiting for another method",
+      formPausedBody:
+        "The card or bank account it charged is gone, so it waits for {who} to choose another in the portal. Staff can turn it off.",
+      formOff: "Off until the customer turns it on in the portal, with a card or bank account they save there.",
+      formTurnOff: "Turn off",
+      sideOff: "Off",
+      sidePaused: "Paused",
     },
     // In the line under the name: "customer since Dec 2026".
     since: "customer since {date}",
@@ -2735,6 +2806,13 @@ export const en = {
       onDay: ", on the {day}",
       emailed: "Each invoice emailed to {to}",
       drafts: "Each invoice made as a draft, for you to check and send",
+      // One that charges itself: "Charged to Visa ••4242 by autopay on the issue date, the customer's choice, and each
+      // invoice emailed to office@harborpine.example and 2 others"; or, while autopay waits for another method, so.
+      charged: "Charged to {method} by autopay {day}, and each invoice emailed to {to}",
+      chargedDrafts:
+        "Charged to {method} by autopay {day}, and each invoice made as a draft, for you to check and send",
+      waits: "Autopay waits for the customer to choose another method, and each invoice is emailed to {to}",
+      waitsDrafts: "Autopay waits for the customer to choose another method, and each invoice is made as a draft",
       open: "Open",
       edit: "Edit",
       none: "No subscriptions",
@@ -2745,6 +2823,22 @@ export const en = {
   // ---- payments
   payments: {
     title: "Payments",
+    // A customer's autopay as staff's pages say it: the day it charges each invoice, inside a sentence ("on the issue
+    // date, Dana's choice") and starting one ("On the issue date, Dana's choice"), or the day an Admin fixed for
+    // everyone in Settings › Autopay; and whose choice it is, by the name a sentence calls the contact by ("Dana's"),
+    // or the customer's.
+    autopay: {
+      issued: "on the issue date, {whose} choice",
+      due: "on the due date, {whose} choice",
+      fixedIssued: "on the issue date, as Settings › Autopay fixes it",
+      fixedDue: "on the due date, as Settings › Autopay fixes it",
+      issuedStart: "On the issue date, {whose} choice",
+      dueStart: "On the due date, {whose} choice",
+      fixedIssuedStart: "On the issue date, as Settings › Autopay fixes it",
+      fixedDueStart: "On the due date, as Settings › Autopay fixes it",
+      whose: "{name}'s",
+      theCustomers: "the customer's",
+    },
     // Under the title: "14 payments this year · $21,145.90 in the last 30 days".
     count: "{n} payments this year | {n} payment this year | {n} payments this year",
     collectedSub: "{amount} in the last 30 days",

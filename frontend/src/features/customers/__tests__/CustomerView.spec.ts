@@ -9,6 +9,7 @@ import { app } from "@/content/app";
 import CustomerView from "@/features/customers/CustomerView.vue";
 import { invoicePage, listedDraft } from "@/features/invoices/__tests__/invoices";
 import {
+  autopayOff,
   bankKept,
   kept,
   listedCheck,
@@ -60,8 +61,10 @@ const PAYMENTS = "/admin/payments?customer=harbor-pine-dental&when=any-time&limi
 const LATEST = "/admin/payments?customer=harbor-pine-dental&when=any-time&limit=3";
 // Their subscriptions, which the Subscriptions tab lists and counts.
 const SUBSCRIPTIONS = "GET /admin/subscriptions?customer=harbor-pine-dental&limit=50";
-// The cards and bank accounts they saved, which the Payment methods tab lists and counts.
+// The cards and bank accounts they saved, which the Payment methods tab lists and counts; and their autopay, off unless a
+// test says otherwise, which the Overview and that tab say.
 const KEPT = "GET /admin/payments/methods/harbor-pine-dental";
+const AUTOPAY = "GET /admin/payments/autopay/harbor-pine-dental";
 // No payments at all, which is any customer's unless a test says otherwise.
 const noPayments = paymentPage([], {
   this_year: 0,
@@ -83,6 +86,8 @@ const answers = (more: Answers = {}): Answers => ({
   "GET /admin/payments": noPayments,
   "GET /admin/subscriptions": subscriptionList([]),
   [KEPT]: kept(),
+  [AUTOPAY]: autopayOff(),
+  "GET /admin/payments/autopay/juniper-ridge-veterinary": autopayOff(),
   ...more,
 });
 
@@ -177,6 +182,7 @@ describe("a customer's page", () => {
       `GET ${LATEST}`,
       SUBSCRIPTIONS,
       KEPT,
+      AUTOPAY,
       `GET ${INVOICES}`,
       `GET ${PAYMENTS}`,
     ]);
@@ -873,10 +879,15 @@ describe("a customer's payment methods", () => {
       "Saved by Dana Whitlock in the portal · kept by Stripe",
     ]);
     expect(rows()[0]!.get(".bc-brand").text()).toBe("VISA");
-    // A card that has run out is chipped so, as nothing charges it any more.
-    expect(rows().map((r) => r.find(".badge").exists())).toEqual([false, false, true, false]);
-    expect(rows()[2]!.get(".badge").text()).toBe("Expired");
-    expect(rows()[2]!.get(".badge").classes()).toContain("text-danger-emphasis");
+    // Each is chipped by whether autopay charges it, which it does not while it is off; and a card that has run out is
+    // chipped so as well, as nothing charges it any more.
+    expect(rows().map((r) => r.findAll(".badge").map((b) => b.text()))).toEqual([
+      ["Saved, not on autopay"],
+      ["Saved, not on autopay"],
+      ["Saved, not on autopay", "Expired"],
+      ["Saved, not on autopay"],
+    ]);
+    expect(rows()[2]!.findAll(".badge")[1]!.classes()).toContain("text-danger-emphasis");
     expect(rows().map((r) => r.get("button").attributes("aria-label"))).toEqual([
       "Remove Visa ••4242",
       "Remove Ledyard Bank ••3307",
@@ -897,7 +908,7 @@ describe("a customer's payment methods", () => {
     );
   });
 
-  it("removes one for a role that may charge them, says so, and reads them again", async () => {
+  it("removes one for a role that may charge them, says so, and reads them again with their autopay", async () => {
     await open(METHODS, charger, { [KEPT]: kept({ saved: [visaKept, bankKept] }) });
     answer(fetchMock, {
       ...answers(),
@@ -907,7 +918,12 @@ describe("a customer's payment methods", () => {
     fetchMock.mockClear();
     await rows()[0]!.get("button").trigger("click");
     await flushPromises();
-    expect(asked(fetchMock)).toEqual(["DELETE /admin/payments/methods/harbor-pine-dental/7", KEPT]);
+    expect(asked(fetchMock)).toEqual([
+      "DELETE /admin/payments/methods/harbor-pine-dental/7",
+      KEPT,
+      AUTOPAY,
+      SUBSCRIPTIONS,
+    ]);
     expect(useToastsStore().items.map((t) => t.message)).toEqual(["Visa ••4242 is removed."]);
     expect(rows().map((r) => r.get(".fw-semibold").text())).toEqual(["Ledyard Bank ••3307"]);
     expect(wrapper!.findAll(".bc-tabs a")[5]!.text()).toBe("Payment methods 1");

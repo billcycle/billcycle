@@ -7,15 +7,17 @@ import { RouterLink } from "vue-router";
 import EmptyState from "@/components/EmptyState.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import type { Customer } from "@/features/customers/api";
+import { useAutopayWords } from "@/features/payments/composables/useAutopayWords";
 import type { Listed, SubscriptionList } from "@/features/subscriptions/api";
 import { useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { longDay } from "@/utils/dates";
 
 // A customer's Subscriptions tab: each subscription of theirs, the next to run first, with what it bills, how often
-// and when next, and how each invoice goes, with Open and Edit. New subscription, over them, starts one for the
-// customer. A customer has a handful, so they are all on one card, with no pager. The drawing's invoices each issued
-// lately, and how much of the year's it made, join as runs are built, and its line on autopay with autopay.
+// and when next, and how each invoice goes, with Open and Edit: charged to the method autopay charges, on its day, for
+// one that charges itself, then emailed or made as a draft. New subscription, over them, starts one for the customer.
+// A customer has a handful, so they are all on one card, with no pager. The drawing's invoices each issued lately, and
+// how much of the year's it made, join as runs are built.
 //
 // New subscription and Edit are for the roles that send invoices. An archived customer is billed by nobody until they
 // are brought back, so they have no New subscription, and one that has ended is kept as it ended, so it has no Edit.
@@ -23,6 +25,7 @@ const props = defineProps<{ customer: Customer; list: SubscriptionList }>();
 const { t } = useI18n();
 const session = useAdminSessionStore();
 const words = useSubscriptionWords();
+const autopay = useAutopayWords();
 
 const canWrite = computed(() => session.can("invoices.send"));
 const canAdd = computed(() => canWrite.value && !props.customer.archived_at);
@@ -38,6 +41,24 @@ function line(s: Listed): string {
   return s.next_run_on
     ? t("subscriptions.customerTab.line", { amount, onDay, date: longDay(s.next_run_on) })
     : t("subscriptions.customerTab.lineEnded", { amount, onDay });
+}
+
+// charged is how autopay pays one that charges itself, and how each of its invoices goes.
+function charged(s: Listed): string {
+  const ch = s.charges!;
+  if (!ch.method) {
+    return s.send_itself
+      ? t("subscriptions.customerTab.waits", { to: to.value })
+      : t("subscriptions.customerTab.waitsDrafts");
+  }
+  const said = {
+    method: autopay.method(ch.method),
+    day: autopay.day(ch.charge_on, ch.fixed, autopay.theCustomers()),
+    to: to.value,
+  };
+  return s.send_itself
+    ? t("subscriptions.customerTab.charged", said)
+    : t("subscriptions.customerTab.chargedDrafts", said);
 }
 
 // Who each invoice is emailed to: the first address, and how many more.
@@ -78,7 +99,15 @@ const to = computed(() => {
           </div>
           <div class="small text-body-secondary">{{ line(s) }}</div>
           <div v-if="s.status !== 'ended'" class="small mt-2 d-flex align-items-start gap-2">
-            <template v-if="s.send_itself">
+            <template v-if="s.charges">
+              <i
+                class="bi flex-none mt-1"
+                :class="s.charges.method ? 'bi-check-circle-fill text-success' : 'bi-pause-circle text-warning'"
+                aria-hidden="true"
+              ></i>
+              <span>{{ charged(s) }}</span>
+            </template>
+            <template v-else-if="s.send_itself">
               <i class="bi bi-check-circle-fill text-success flex-none mt-1" aria-hidden="true"></i>
               <span>{{ t("subscriptions.customerTab.emailed", { to }) }}</span>
             </template>
