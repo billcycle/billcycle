@@ -63,7 +63,7 @@ const glance = computed<Glance | null>(() => {
     const name = m.method === "bank_account" ? bankName(m.bank, m.last4) : cardName(m.brand, m.last4);
     const due = a.charge_on === "due";
     const next = b.subscriptions
-      .filter((x) => (x.status === "active" || x.status === "scheduled") && x.next)
+      .filter((x) => x.charge_itself && (x.status === "active" || x.status === "scheduled") && x.next)
       .map((x) => ({ x, day: due ? x.next!.due_on : x.next!.on }))
       .sort((p, q) => (p.day < q.day ? -1 : p.day > q.day ? 1 : 0))[0];
     let line = "";

@@ -87,6 +87,9 @@ const account = usePortalAccountStore();
 function change(a: Autopay): void {
   changed.value = a;
   void account.loadAutopay();
+  // Turning autopay on or off also sets which of the customer's subscriptions charge themselves, so the page is read
+  // again. Until it answers the page shows the change as it was answered; if it fails, the page keeps what it has.
+  void page.load();
 }
 
 // charges is what autopay will charge for the next invoice, to which method and when, with the card fee a card adds:
@@ -96,7 +99,7 @@ const charges = computed(() => {
   const a = autopay.value;
   const one = sub.value;
   const next = one?.next;
-  if (!a || !one || !next || a.status !== "on" || !a.method || one.status === "ended") {
+  if (!a || !one || !next || a.status !== "on" || !a.method || one.status === "ended" || !one.charge_itself) {
     return "";
   }
   const fee = a.method.method === "card" ? cardFee(a.card_fee.percent, a.card_fee.fixed, next.total) : 0;

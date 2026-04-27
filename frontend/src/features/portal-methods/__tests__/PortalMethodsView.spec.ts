@@ -621,6 +621,14 @@ describe("autopay on payment methods", () => {
     expect(rows(w).filter((r) => r.includes("Autopay"))).toEqual([]);
   });
 
+  it("says it pays only the subscriptions that charge themselves while it is on", async () => {
+    const w = await open(harbor, {
+      [AUTOPAY]: onVisa,
+      [SUBS]: { subscriptions: [care, { ...hosting, charge_itself: false }, old], today },
+    });
+    expect(rows(w)[0]).toBe("VISA Visa ••4242 Autopay Expires 04/28 · pays Website care Replace Remove");
+  });
+
   it("moves autopay to one saved for it, in the words agreed to for the way it is saved by", async () => {
     const w = await open(harbor, { [AUTOPAY]: onVisa, ...paying, [SAVE]: () => json(mastercard, 201) });
     await add(w, "Add a card");

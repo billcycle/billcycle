@@ -16,6 +16,8 @@ import AddLineMenu from "@/features/invoices/components/AddLineMenu.vue";
 import LinesEditor from "@/features/invoices/components/LinesEditor.vue";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
 import { asked, blankRow, discountRow, productRow, readRow, rowOf, type Row } from "@/features/invoices/lines";
+import { getAutopay, type StaffAutopay } from "@/features/payments/api";
+import { useAutopayWords } from "@/features/payments/composables/useAutopayWords";
 import type { Product } from "@/features/products/api";
 import {
   createSubscription,
@@ -52,8 +54,14 @@ import { money } from "@/utils/money";
 // What the runs need (the schedule, the terms and the lines complete enough to be worked out) is sent a moment after
 // it changes. A part of the schedule left empty, as while a number is typed again, is worked out as it last was, and
 // the runs wait until it is filled in. What the server refuses is said under the field it names until that field is
-// changed. Charge by itself waits for autopay, and is shown off until then, as the drawing shows it for a customer
-// without autopay.
+// changed.
+//
+// Charge by itself has autopay charge each invoice, which it can only while the customer's autopay is on or paused, as
+// their autopay is read once they are chosen: it says the card or bank account autopay charges, the day, and who turned
+// autopay on, and each of the next three says it is charged. A new subscription for a customer on autopay starts with
+// it on, as the drawing has it; one being changed keeps what it was kept with. While autopay is off it is off, and says
+// who can turn autopay on, and when it would charge. Autopay turned off since it was read is found out when the server
+// refuses the save, which reads it again.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -101,6 +109,7 @@ const form = reactive({
   endsOn: "",
   endsAfter: "",
   sendItself: true,
+  chargeItself: false,
 });
 const rows = ref<Row[]>([]);
 // The chosen customer, as their page has them: who each invoice goes to, and the currency it is priced in.
@@ -151,9 +160,12 @@ function startNew(): void {
     endsOn: "",
     endsAfter: "",
     sendItself: true,
+    chargeItself: false,
   });
   rows.value = [blankRow(locale.value)];
   chosen.value = null;
+  autopay.value = null;
+  autopayError.value = "";
   worked.value = null;
   const asked = typeof route.query.customer === "string" ? route.query.customer : "";
   if (asked && c.customers.some((x) => x.slug === asked)) {
@@ -177,6 +189,7 @@ function fill(s: Subscription): void {
     endsOn: s.ends_on ?? "",
     endsAfter: s.ends_after ? String(s.ends_after) : "",
     sendItself: s.send_itself,
+    chargeItself: s.charge_itself,
   });
   rows.value = s.lines.length > 0 ? s.lines.map((l) => rowOf(l, s.currency, locale.value)) : [blankRow(locale.value)];
   worked.value = { lines: s.lines.map((l) => l.amount), amount: s.amount, next: s.next };
@@ -184,7 +197,9 @@ function fill(s: Subscription): void {
   workedPlan.value = JSON.stringify(plan.value);
   if (chosen.value?.slug !== s.customer.slug) {
     chosen.value = null;
+    autopay.value = null;
     void readCustomer(s.customer.slug);
+    void readAutopay(s.customer.slug, false);
   }
 }
 
@@ -208,15 +223,79 @@ async function readCustomer(slug: string): Promise<Customer | null> {
 async function choose(slug: string): Promise<void> {
   form.customer = slug;
   chosen.value = null;
+  autopay.value = null;
   if (!slug) {
     customerError.value = "";
+    autopayError.value = "";
+    form.chargeItself = false;
     return;
   }
+  void readAutopay(slug, !editing.value);
   const c = await readCustomer(slug);
   if (c && form.customer === slug) {
     form.termsDays = c.terms_days;
   }
 }
+
+// ---- charging by itself
+// The chosen customer's autopay, null until it has been read. Off, it turns Charge by itself off; on or paused, it
+// turns it on for a new subscription (fresh).
+const autopay = ref<StaffAutopay | null>(null);
+const autopayError = ref("");
+const autopayWords = useAutopayWords();
+async function readAutopay(slug: string, fresh: boolean): Promise<void> {
+  autopayError.value = "";
+  try {
+    const a = await getAutopay(slug);
+    if (form.customer !== slug) {
+      return;
+    }
+    autopay.value = a;
+    if (a.status === "off") {
+      form.chargeItself = false;
+    } else if (fresh) {
+      form.chargeItself = true;
+    }
+  } catch (e) {
+    if (form.customer === slug) {
+      autopayError.value = errorMessage(e);
+    }
+  }
+}
+// The method autopay charges, while it is on.
+const charging = computed(() => (autopay.value?.status === "on" ? autopay.value.method : null));
+const chargeLabel = computed(() =>
+  charging.value
+    ? t("subscriptions.editor.chargeTo", { method: autopayWords.method(charging.value) })
+    : t("subscriptions.editor.chargeItself"),
+);
+// What the switch says under it, "" while the customer or their autopay is being read.
+const chargeHelp = computed(() => {
+  const a = autopay.value;
+  const c = chosen.value;
+  if (!form.customer) {
+    return t("subscriptions.editor.chargeFirst");
+  }
+  if (!a || !c) {
+    return "";
+  }
+  const who = autopayWords.who(c.contact, c.name);
+  if (a.status === "off") {
+    const day = autopayWords.day(a.charge_on, a.fixed, autopayWords.theCustomers());
+    return t("subscriptions.editor.chargeOff", { name: c.name, who, day });
+  }
+  if (!a.method) {
+    return t("subscriptions.editor.chargePaused", { who });
+  }
+  const said = {
+    // The editor calls the day the customer's choice, as the drawing's help does, where the customer's page names them.
+    day: autopayWords.day(a.charge_on, a.fixed, autopayWords.theCustomers()),
+    contact: a.agreement?.agreed_by || c.contact.trim() || c.name,
+  };
+  return a.agreement?.how === "support_code"
+    ? t("subscriptions.editor.chargeHelpCode", said)
+    : t("subscriptions.editor.chargeHelp", said);
+});
 
 // The customers it can bill, with its own among them when they are archived, so that the field says who it is.
 const customers = computed(() => {
@@ -302,7 +381,14 @@ const toWorkOut = computed(() => {
     return null;
   }
   const a = asked(rows.value, currency.value, locale.value);
-  const sent: SubscriptionForm = { customer: "", name: "", send_itself: false, lines: a.lines, ...p };
+  const sent: SubscriptionForm = {
+    customer: "",
+    name: "",
+    send_itself: false,
+    charge_itself: false,
+    lines: a.lines,
+    ...p,
+  };
   return { form: sent, keys: a.rows.map((i) => rows.value[i]!.key), plan: JSON.stringify(p) };
 });
 let soon: ReturnType<typeof setTimeout> | undefined;
@@ -475,6 +561,7 @@ function sent(lines: Line[]): SubscriptionForm {
     ends_on: form.ends === "on" ? form.endsOn : "",
     ends_after: form.ends === "after" ? whole(form.endsAfter) : 0,
     send_itself: form.sendItself,
+    charge_itself: form.chargeItself,
     made: kept.value?.runs ?? 0,
   };
 }
@@ -496,6 +583,10 @@ async function save(): Promise<void> {
     await router.push({ name: "admin-subscription", params: { id: String(done.id) } });
   } catch (e) {
     saveRefusal.value = refusalOf(e, keys);
+    // Autopay was turned off since it was read: what the switch can be is read again.
+    if (isRefusal(e, "autopay_off")) {
+      void readAutopay(form.customer, false);
+    }
   } finally {
     busy.value = false;
   }
@@ -520,13 +611,17 @@ const recipients = computed(() => {
   const to = chosen.value?.send_to ?? [];
   return to.length > 1 ? t("subscriptions.editor.recipients", { n: to.length }, to.length) : (to[0] ?? "");
 });
-// What a run does, under its day: emailed to the customer's contact, due on its terms, or made as a draft.
+// What a run does, under its day: charged to the method autopay charges, emailed to the customer's contact, due on its
+// terms, or made as a draft.
 function what(run: Run): string {
   const c = chosen.value;
   if (!c) {
     return form.sendItself
       ? t("subscriptions.editor.issuedAndEmailed")
       : t("subscriptions.editor.madeAsDraftNoCustomer");
+  }
+  if (form.chargeItself && charging.value) {
+    return t("subscriptions.editor.chargedTo", { method: autopayWords.method(charging.value) });
   }
   const date = calendarDay(run.due_on);
   return form.sendItself
@@ -891,21 +986,28 @@ watch(
                 <div class="form-check form-switch">
                   <input
                     :id="ids.chargeItself"
+                    v-model="form.chargeItself"
                     class="form-check-input"
                     type="checkbox"
                     role="switch"
-                    disabled
-                    :aria-describedby="ids.chargeHelp"
+                    :disabled="!autopay || autopay.status === 'off'"
+                    :aria-describedby="chargeHelp ? ids.chargeHelp : undefined"
                   />
-                  <label class="form-check-label" :for="ids.chargeItself">
-                    {{ t("subscriptions.editor.chargeItself") }}
-                  </label>
-                  <div :id="ids.chargeHelp" class="form-text mt-0">
-                    {{
-                      chosen
-                        ? t("subscriptions.editor.chargeOff", { name: chosen.name })
-                        : t("subscriptions.editor.chargeFirst")
-                    }}
+                  <label class="form-check-label" :for="ids.chargeItself">{{ chargeLabel }}</label>
+                  <div v-if="chargeHelp && autopay?.status !== 'off'" :id="ids.chargeHelp" class="form-text mt-0">
+                    {{ chargeHelp }}
+                  </div>
+                </div>
+                <div v-if="autopayError" class="alert alert-danger small mt-2 mb-0" role="alert">
+                  {{ autopayError }}
+                </div>
+                <div
+                  v-else-if="chargeHelp && autopay?.status === 'off'"
+                  class="mt-2 p-3 rounded-3 bg-body-tertiary small"
+                >
+                  <div class="d-flex gap-2">
+                    <i class="bi bi-info-circle flex-none mt-1" aria-hidden="true"></i>
+                    <span :id="ids.chargeHelp" class="min-w-0">{{ chargeHelp }}</span>
                   </div>
                 </div>
               </div>

@@ -102,10 +102,11 @@ const on: AutopayGlance = { status: "on", method: visa, charge_on: "issued", car
 const care = {
   id: 7,
   status: "active",
+  charge_itself: true,
   currency: "USD",
   next: { on: "2027-01-01", due_on: "2027-01-16", total: 95000 },
 };
-const old = { id: 3, status: "ended", currency: "USD", next: null };
+const old = { id: 3, status: "ended", charge_itself: false, currency: "USD", next: null };
 const billing: Billing = { subscriptions: [care, old], today: "2026-12-13" };
 
 describe("autopay on the account card", () => {
@@ -159,6 +160,19 @@ describe("autopay on the account card", () => {
       "Next charge $950.00 on Jan 1, 2027",
     ]);
     expect(said(await glance(on, { subscriptions: [old], today: "2026-12-13" }))).toEqual(["Autopay on · Visa ••4242"]);
+  });
+
+  it("leaves out a subscription staff took off autopay, whose invoices are emailed to pay", async () => {
+    const sooner = {
+      ...care,
+      id: 9,
+      charge_itself: false,
+      next: { on: "2026-12-20", due_on: "2027-01-04", total: 30000 },
+    };
+    expect(said(await glance(on, { subscriptions: [sooner, care], today: "2026-12-13" }))).toEqual([
+      "Autopay on · Visa ••4242",
+      "Next charge $978.50 on Jan 1, 2027, with the 3% card fee",
+    ]);
   });
 
   it("says it is off, leading to the subscription to turn it on, or to Subscriptions for several", async () => {

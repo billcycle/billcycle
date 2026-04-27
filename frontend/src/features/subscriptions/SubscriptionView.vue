@@ -11,6 +11,7 @@ import { usePageCrumb } from "@/composables/usePageCrumb";
 import { usePageTitle } from "@/composables/usePageTitle";
 import { getCustomer, type Customer } from "@/features/customers/api";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
+import { useAutopayWords } from "@/features/payments/composables/useAutopayWords";
 import {
   getSubscription,
   resumeSubscription,
@@ -34,7 +35,9 @@ import { startSentence, upperFirst } from "@/utils/words";
 // the latest first, its runs among it. What happens next is its next run, the day and what it does, with the two after;
 // one that runs no more says so, and one whose run waits, its customer archived or paying in another currency now,
 // says why over it all. Who each invoice is emailed to is read from the customer, as their page has it; while it
-// cannot be, the page names the customer instead.
+// cannot be, the page names the customer instead. One that charges itself says so in the head, What happens next and
+// Details, with the card or bank account autopay charges and the day; one that does not says why in Details: autopay is
+// off, or turned off for it alone.
 //
 // What staff do to it is for the roles that send invoices, until it has ended: in the head, Run now and Pause while it
 // runs, Resume while it is paused, and Start now while it is scheduled, each with Edit and End; Skip it on What happens
@@ -48,6 +51,7 @@ const session = useAdminSessionStore();
 const toasts = useToastsStore();
 const words = useSubscriptionWords();
 const invoiceWords = useInvoiceWords();
+const autopayWords = useAutopayWords();
 
 const id = computed(() => Number(route.params.id));
 const sub = ref<SubscriptionPage | null>(null);
@@ -65,10 +69,35 @@ const editTo = computed(() => ({ name: "admin-subscription-edit", params: { id: 
 
 const and = (items: string[]): string => new Intl.ListFormat(locale.value, { type: "conjunction" }).format(items);
 
+// charged is how autopay charges it, while it charges itself with a method: the card or bank account, and the day,
+// the customer's choice unless an Admin fixed it.
+const charged = computed(() => {
+  const ch = sub.value?.charges;
+  return ch?.method
+    ? {
+        method: autopayWords.method(ch.method),
+        day: autopayWords.day(ch.charge_on, ch.fixed, autopayWords.theCustomers()),
+      }
+    : null;
+});
 // How each invoice goes, as the head says it.
-const how = computed(() =>
-  sub.value?.send_itself ? t("subscriptions.view.emailedToPay") : t("subscriptions.view.madeAsDraft"),
-);
+const how = computed(() => {
+  if (charged.value) {
+    return t("subscriptions.view.autopayWith", { method: charged.value.method });
+  }
+  return sub.value?.send_itself ? t("subscriptions.view.emailedToPay") : t("subscriptions.view.madeAsDraft");
+});
+// Whether it charges itself, as Details says it.
+const chargesItself = computed(() => {
+  const s = sub.value!;
+  if (charged.value) {
+    return t("subscriptions.view.chargesYes", charged.value);
+  }
+  if (s.charges) {
+    return t("subscriptions.view.chargesPaused");
+  }
+  return s.autopay === "off" ? t("subscriptions.view.autopayOff") : t("subscriptions.view.chargesTurnedOff");
+});
 // Who each invoice is emailed to: the first address, and how many more.
 const to = computed(() => {
   const all = customer.value?.send_to ?? [];
@@ -97,6 +126,11 @@ const nextHow = computed(() => {
     return "";
   }
   const when = upperFirst(fromToday(next.value.on, s.today));
+  if (charged.value) {
+    return s.send_itself
+      ? t("subscriptions.view.howCharged", { when, ...charged.value })
+      : t("subscriptions.view.howChargedDraft", { when, ...charged.value });
+  }
   return s.send_itself
     ? t("subscriptions.view.howEmailed", { when, to: to.value })
     : t("subscriptions.view.howDraft", { when });
@@ -444,7 +478,13 @@ async function readCustomer(slug: string, asked: number): Promise<void> {
       <i class="bi bi-info-circle-fill flex-none mt-1" aria-hidden="true"></i>
       <div class="flex-grow-1 min-w-0">
         <b>{{ t("subscriptions.view.startsHead", { date: longDay(sub.starts_on) }) }}</b>
-        {{ sub.send_itself ? t("subscriptions.view.startsEmailed") : t("subscriptions.view.startsDraft") }}
+        {{
+          charged
+            ? t("subscriptions.view.startsCharged", charged)
+            : sub.send_itself
+              ? t("subscriptions.view.startsEmailed")
+              : t("subscriptions.view.startsDraft")
+        }}
       </div>
     </div>
 
@@ -535,7 +575,7 @@ async function readCustomer(slug: string, asked: number): Promise<void> {
               <dt>{{ t("subscriptions.view.sendsItself") }}</dt>
               <dd>{{ sub.send_itself ? t("subscriptions.view.yes") : t("subscriptions.view.asDrafts") }}</dd>
               <dt>{{ t("subscriptions.view.chargesItself") }}</dt>
-              <dd>{{ t("subscriptions.view.autopayOff") }}</dd>
+              <dd>{{ chargesItself }}</dd>
             </dl>
           </div>
         </div>

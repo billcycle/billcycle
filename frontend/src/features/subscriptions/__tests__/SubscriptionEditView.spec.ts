@@ -9,6 +9,7 @@ import { harbor } from "@/features/customers/__tests__/customers";
 import type { Customer } from "@/features/customers/api";
 import { choices, product } from "@/features/invoices/__tests__/invoices";
 import AddLineMenu from "@/features/invoices/components/AddLineMenu.vue";
+import { autopayOff, bankKept, staffAutopay } from "@/features/payments/__tests__/payments";
 import type { Run, SubscriptionForm, Worked } from "@/features/subscriptions/api";
 import SubscriptionEditView from "@/features/subscriptions/SubscriptionEditView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
@@ -46,6 +47,7 @@ const kestrel: Customer = {
 };
 
 const WORK = "POST /admin/subscriptions/work-out";
+const HARBOR_AUTOPAY = "GET /admin/payments/autopay/harbor-pine-dental";
 const ONE = "/admin/subscriptions/7";
 // Three runs a month apart from January 1, due on Net 30.
 const RUNS: Run[] = [
@@ -65,6 +67,10 @@ const answers = (more: Answers = {}): Answers => ({
   "GET /admin/invoices/choices": choices,
   "GET /admin/customers/harbor-pine-dental": harbor,
   "GET /admin/customers/kestrel-law": kestrel,
+  // Autopay is off for both, unless a test says otherwise.
+  [HARBOR_AUTOPAY]: autopayOff(),
+  "GET /admin/payments/autopay/kestrel-law": autopayOff(),
+  "GET /admin/payments/autopay/gone-co": autopayOff(),
   "GET /admin/products": { items: [product()], total: 1, limit: 100, offset: 0 },
   [WORK]: worked([]),
   "POST /admin/subscriptions": subscription(),
@@ -153,7 +159,9 @@ describe("a new subscription", () => {
     await open("/subscriptions/new");
     expect(wrapper!.get("h1").text()).toBe("New subscription");
     expect(wrapper!.find("h1 .bc-badge").exists()).toBe(false);
-    expect(wrapper!.get(".bc-head .bc-sub").text()).toBe("It issues an invoice on a schedule.");
+    expect(wrapper!.get(".bc-head .bc-sub").text()).toBe(
+      "It issues an invoice on a schedule, and charges it when autopay is on for the customer.",
+    );
     expect(useTitleStore().own).toBe("New subscription");
     expect(useTitleStore().crumb).toBe("New");
     const acts = wrapper!.findAll(".bc-head .bc-acts > *");
@@ -212,6 +220,7 @@ describe("a new subscription", () => {
       customer: "",
       name: "",
       send_itself: false,
+      charge_itself: false,
       lines: [],
       every_count: 1,
       every_unit: "months",
@@ -244,7 +253,8 @@ describe("a new subscription", () => {
       "Issued and emailed to its 2 recipients on the day. Off: made as a draft, for you to check and send.",
     );
     expect(help("Charge by itself")).toBe(
-      "Autopay is off for Harbor & Pine Dental. It can be on only when autopay is on for the customer.",
+      "Autopay is off for Harbor & Pine Dental. Dana can turn it on in the portal. It would charge on the issue date, " +
+        "the customer's choice.",
     );
     // The terms are among what the runs are worked out from: the due days follow them.
     expect(lastWork().terms_days).toBe(15);
@@ -496,6 +506,7 @@ describe("a new subscription", () => {
       ends_on: "",
       ends_after: 0,
       send_itself: true,
+      charge_itself: false,
       made: 0,
     });
     expect(toasts()).toContain("Subscription scheduled");
@@ -643,5 +654,171 @@ describe("changing a subscription", () => {
     await settle();
     expect(value("Name")).toBe("");
     expect(wrapper!.get("h1").text()).toBe("New subscription");
+  });
+});
+
+describe("charging a subscription by itself", () => {
+  const charge = () => field("Charge by itself").element as HTMLInputElement;
+  // The switch by its label, which names the method autopay charges once it is on.
+  const chargeTo = (label: string) => field(label).element as HTMLInputElement;
+  const POST = "POST /admin/subscriptions";
+
+  it("is on from the start for a customer on autopay, says the method, the day and who, and the runs are charged", async () => {
+    await open("/subscriptions/new", {
+      [WORK]: worked([], [{ on: "2027-01-01", due_on: "2027-01-16" }]),
+      [HARBOR_AUTOPAY]: staffAutopay(),
+    });
+    await field("Customer").setValue("harbor-pine-dental");
+    await settle(300);
+    const on = chargeTo("Charge by itself, to Visa ••4242");
+    expect([on.checked, on.disabled]).toEqual([true, false]);
+    expect(help("Charge by itself, to Visa ••4242")).toBe(
+      "Charged on the issue date, the customer's choice. Dana Whitlock turned on autopay in the portal.",
+    );
+    expect(runs()[0]![2]).toBe("Charged to Visa ••4242");
+    // Turned off, each invoice is emailed to pay again; on, it is charged, and saved so.
+    await field("Charge by itself, to Visa ••4242").setValue(false);
+    expect(runs()[0]![2]).toBe("Emailed to Dana Whitfield, due Jan 16, 2027");
+    await field("Charge by itself, to Visa ••4242").setValue(true);
+    expect(runs()[0]![2]).toBe("Charged to Visa ••4242");
+    await field("Name").setValue("Website care");
+    await typeLine(0, "Website care, {month} {year}", "950");
+    await settle(300);
+    await save().trigger("click");
+    await settle();
+    expect((sent(fetchMock, POST) as SubscriptionForm).charge_itself).toBe(true);
+  });
+
+  it("says a bank account, a support code and a day fixed, who turned it on, and that a paused autopay waits", async () => {
+    const cases: [string, Parameters<typeof staffAutopay>[0], string, string, string][] = [
+      [
+        "a bank account, by a support code, on a day fixed",
+        {
+          method: bankKept,
+          charge_on: "due",
+          fixed: true,
+          agreement: { how: "support_code", agreed_by: "Dana Whitlock", agreed_at: "2026-12-01T15:05:00Z" },
+        },
+        "Charge by itself, to Ledyard Bank ••3307",
+        "Charged on the due date, as Settings › Autopay fixes it. Dana Whitlock turned on autopay with a support code.",
+        "Charged to Ledyard Bank ••3307",
+      ],
+      [
+        "no agreement to name who",
+        { agreement: null, charge_on: "due" },
+        "Charge by itself, to Visa ••4242",
+        "Charged on the due date, the customer's choice. Dana Whitfield turned on autopay in the portal.",
+        "Charged to Visa ••4242",
+      ],
+      [
+        "paused",
+        { status: "paused", method: null },
+        "Charge by itself",
+        "Autopay is paused: it waits for Dana to choose another card or bank account in the portal.",
+        "Emailed to Dana Whitfield, due Jan 16, 2027",
+      ],
+    ];
+    for (const [name, more, label, said, run] of cases) {
+      await open("/subscriptions/new", {
+        [WORK]: worked([], [{ on: "2027-01-01", due_on: "2027-01-16" }]),
+        [HARBOR_AUTOPAY]: staffAutopay(more),
+      });
+      await field("Customer").setValue("harbor-pine-dental");
+      await settle(300);
+      expect([chargeTo(label).checked, chargeTo(label).disabled], name).toEqual([true, false]);
+      expect(help(label), name).toBe(said);
+      expect(runs()[0]![2], name).toBe(run);
+      wrapper!.unmount();
+      wrapper = null;
+    }
+    // A customer who names no contact turned it on by their own name.
+    await open("/subscriptions/new", {
+      "GET /admin/customers/harbor-pine-dental": { ...harbor, contact: "" },
+      [HARBOR_AUTOPAY]: staffAutopay({ agreement: null }),
+    });
+    await field("Customer").setValue("harbor-pine-dental");
+    await settle(300);
+    expect(help("Charge by itself, to Visa ••4242")).toBe(
+      "Charged on the issue date, the customer's choice. Harbor & Pine Dental turned on autopay in the portal.",
+    );
+  });
+
+  it("keeps what one being changed was kept with, and is off while autopay is", async () => {
+    await open("/subscriptions/7/edit", {
+      [`GET ${ONE}`]: subscription({ charge_itself: false }),
+      [HARBOR_AUTOPAY]: staffAutopay(),
+    });
+    expect([
+      chargeTo("Charge by itself, to Visa ••4242").checked,
+      chargeTo("Charge by itself, to Visa ••4242").disabled,
+    ]).toEqual([false, false]);
+    wrapper!.unmount();
+    wrapper = null;
+    await open("/subscriptions/7/edit", { [`GET ${ONE}`]: subscription({ charge_itself: true }) });
+    expect([charge().checked, charge().disabled]).toEqual([false, true]);
+    expect(help("Charge by itself")).toBe(
+      "Autopay is off for Harbor & Pine Dental. Dana can turn it on in the portal. It would charge on the issue date, " +
+        "the customer's choice.",
+    );
+    // Another customer, chosen while it is still to run, keeps it as it is.
+    await field("Customer").setValue("kestrel-law");
+    await settle(300);
+    expect(charge().checked).toBe(false);
+  });
+
+  it("reads autopay again when the server says it was turned off, and says why", async () => {
+    let autopay = staffAutopay();
+    await open("/subscriptions/new", {
+      [HARBOR_AUTOPAY]: () => json(autopay),
+      "POST /admin/subscriptions": () =>
+        json(
+          {
+            error:
+              "Autopay is off for Harbor & Pine Dental: each invoice is emailed for them to pay until they turn it on.",
+            code: "autopay_off",
+            details: { field: "charge_itself" },
+          },
+          409,
+        ),
+    });
+    await field("Customer").setValue("harbor-pine-dental");
+    await field("Name").setValue("Website care");
+    await typeLine(0, "Website care, {month} {year}", "950");
+    await settle(300);
+    autopay = autopayOff();
+    await save().trigger("click");
+    await settle();
+    expect(wrapper!.get(".alert-danger").text()).toBe(
+      "Autopay is off for Harbor & Pine Dental: each invoice is emailed for them to pay until they turn it on.",
+    );
+    expect(asked(fetchMock).filter((a) => a === HARBOR_AUTOPAY)).toHaveLength(2);
+    expect([charge().checked, charge().disabled]).toEqual([false, true]);
+  });
+
+  it("says when autopay could not be read, and forgets it once no customer is chosen", async () => {
+    await open("/subscriptions/new", {
+      [HARBOR_AUTOPAY]: () => json({ error: "Something went wrong.", code: "internal" }, 500),
+    });
+    await field("Customer").setValue("harbor-pine-dental");
+    await settle(300);
+    expect(labelled("Charge by itself").col.element.parentElement!.querySelector(".alert-danger")!.textContent).toBe(
+      "Something went wrong.",
+    );
+    expect(charge().disabled).toBe(true);
+    await field("Customer").setValue("");
+    await settle(300);
+    expect(wrapper!.find(".alert-danger").exists()).toBe(false);
+    expect(help("Charge by itself")).toBe(
+      "Choose a customer first. It can be on only when autopay is on for the customer.",
+    );
+  });
+
+  it("keeps the autopay of the customer chosen last, when another's answer comes after", async () => {
+    await open("/subscriptions/new", { [HARBOR_AUTOPAY]: staffAutopay() });
+    await field("Customer").setValue("harbor-pine-dental");
+    await field("Customer").setValue("kestrel-law");
+    await settle(300);
+    expect([charge().checked, charge().disabled]).toEqual([false, true]);
+    expect(help("Charge by itself")).toMatch(/^Autopay is off for Kestrel Law\. Maya can turn it on/);
   });
 });

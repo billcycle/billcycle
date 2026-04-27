@@ -5,6 +5,8 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
 import { answer, asked, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
+import { bankKept, visaKept } from "@/features/payments/__tests__/payments";
+import type { Charges } from "@/features/subscriptions/api";
 import SubscriptionsView from "@/features/subscriptions/SubscriptionsView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 
@@ -30,8 +32,11 @@ const sender: Staff = { ...sam, role: "billing", permissions: ["customers.read",
 const viewer: Staff = { ...sam, role: "viewer", permissions: ["customers.read"] };
 
 const LIST = "/admin/subscriptions?limit=50&offset=0";
-// Five subscriptions, the next to run first: two active, one in euros; one scheduled; one paused; and one ended.
+// Five subscriptions, the next to run first: two active, one in euros, which autopay charges to a card and a bank
+// account; one scheduled; one paused, while autopay waits for another method; and one ended.
+const charged: Charges = { status: "on", method: visaKept, charge_on: "issued", fixed: false };
 const kestrel = listed(8, {
+  charges: charged,
   status: "active",
   customer: { slug: "kestrel-law", name: "Kestrel Law" },
   name: "Managed hosting",
@@ -52,6 +57,7 @@ const alpine = listed(9, {
   next_run_on: "2026-12-22",
   amount: 12_000,
   monthly: 26_000,
+  charges: { ...charged, method: bankKept },
 });
 const harbor = listed(7);
 const juniper = listed(10, {
@@ -76,6 +82,9 @@ const five = subscriptionList([kestrel, alpine, harbor, juniper, ended], {
     monthly: 40_000,
     active: 2,
     others: [{ currency: "EUR", amount: 26_000 }],
+    autopay_count: 2,
+    autopay_monthly: 40_000,
+    autopay_others: [{ currency: "EUR", amount: 26_000 }],
     next: { on: "2026-12-15", count: 1, amounts: [{ currency: "USD", amount: 120_000 }] },
   },
 });
@@ -99,7 +108,8 @@ async function open(at = "/subscriptions", me: Staff = sender, answers: Answers 
 }
 
 const tabs = () => wrapper!.findAll(".bc-tabs a");
-const sort = () => wrapper!.get<HTMLSelectElement>(".bc-filters select");
+// The filters' two lists: whether autopay charges them, then the order, as drawn.
+const sort = () => wrapper!.findAll<HTMLSelectElement>(".bc-filters select")[1]!;
 const find = () => wrapper!.get<HTMLInputElement>(".bc-filters input");
 const tiles = () =>
   wrapper!
@@ -114,7 +124,7 @@ describe("Subscriptions", () => {
     await open();
     expect(asked(fetchMock)).toEqual([`GET ${LIST}`]);
     expect(wrapper!.get("h1").text()).toBe("Subscriptions");
-    expect(wrapper!.get(".bc-sub").text()).toBe("$400.00 + €260.00 a month from 2 active");
+    expect(wrapper!.get(".bc-sub").text()).toBe("$400.00 + €260.00 a month from 2 active · 2 charged by autopay");
     const make = wrapper!.get(".bc-head .bc-acts a");
     expect([make.text(), make.attributes("href")]).toEqual(["New subscription", "/subscriptions/new"]);
     expect(make.find(".bi-plus-lg").exists()).toBe(true);
@@ -128,13 +138,16 @@ describe("Subscriptions", () => {
       "/subscriptions?status=paused",
       "/subscriptions?status=ended",
     ]);
-    // Monthly recurring in the business's currency, with the euros apart under it, and the next day any runs.
+    // Monthly recurring in the business's currency, with the euros apart under it, what autopay collects of it, and the
+    // next day any runs.
     expect(tiles()).toEqual([
       ["Monthly recurring", "$400.00", "2 active", "+ €260.00"],
+      ["Collected by autopay", "$400.00", "100% of the money · 2 of the 2", "+ €260.00"],
       ["Next run", "Dec 15", "1 invoice · $1,200.00"],
     ]);
     expect(wrapper!.findAll(".bc-kpi .lbl i").map((i) => i.classes())).toEqual([
       ["bi", "bi-arrow-repeat"],
+      ["bi", "bi-credit-card"],
       ["bi", "bi-calendar-event"],
     ]);
     expect(find().attributes("placeholder")).toBe("Find a customer or a service");
@@ -150,6 +163,7 @@ describe("Subscriptions", () => {
       "Bills",
       "Amount",
       "Next run",
+      "Autopay",
       "Status",
     ]);
     expect(rows()).toEqual([
@@ -158,6 +172,7 @@ describe("Subscriptions", () => {
         "Managed hostingEvery quarter, on the 15th",
         "$1,200.00a quarter",
         "Dec 15in 7 days",
+        "Visa ••4242",
         "Active",
       ],
       [
@@ -165,6 +180,7 @@ describe("Subscriptions", () => {
         "BackupsEvery 2 weeks",
         "€120.00every 2 weeks",
         "Dec 22in 2 weeks",
+        "Ledyard Bank ••3307",
         "Active",
       ],
       [
@@ -172,6 +188,7 @@ describe("Subscriptions", () => {
         "Website careEvery month, on the 1st",
         "$950.00a month",
         "Jan 1, 2027in 3 weeks",
+        "Emailed to pay",
         "Scheduled",
       ],
       [
@@ -179,9 +196,17 @@ describe("Subscriptions", () => {
         "Monthly retainerEvery month, on the 5th",
         "$300.00a month",
         "Feb 5, 2027when it resumes",
+        "Emailed to pay",
         "Paused",
       ],
-      ["HPHarbor & Pine DentalOld retainer", "Old retainerEvery year, on the 1st", "$950.00a year", "—", "Ended"],
+      [
+        "HPHarbor & Pine DentalOld retainer",
+        "Old retainerEvery year, on the 1st",
+        "$950.00a year",
+        "—",
+        "Emailed to pay",
+        "Ended",
+      ],
     ]);
     // Green while it runs, blue until its first run, amber while paused, and muted once ended.
     expect(wrapper!.findAll("tbody .bc-badge").map((b) => b.attributes("data-tone"))).toEqual([
@@ -283,7 +308,16 @@ describe("Subscriptions", () => {
     await open("/subscriptions?q=nothing", sender, {
       "GET /admin/subscriptions": subscriptionList([], {
         counts: { all: 0, active: 0, scheduled: 0, paused: 0, ended: 0 },
-        figures: { currency: "USD", monthly: 0, active: 0, others: [], next: null },
+        figures: {
+          currency: "USD",
+          monthly: 0,
+          active: 0,
+          others: [],
+          autopay_count: 0,
+          autopay_monthly: 0,
+          autopay_others: [],
+          next: null,
+        },
       }),
     });
     // A search that matched nothing is not a business without subscriptions.
@@ -291,6 +325,7 @@ describe("Subscriptions", () => {
     expect(wrapper!.get("tbody").text()).toBe("No subscriptions match.");
     expect(tiles()).toEqual([
       ["Monthly recurring", "$0.00", "0 active"],
+      ["Collected by autopay", "$0.00", "0% of the money · 0 of the 0"],
       ["Next run", "—", "None to come"],
     ]);
     expect(foot().text()).toBe("0 subscriptions with “nothing”");
@@ -320,5 +355,57 @@ describe("Subscriptions", () => {
     expect(tabs().map((a) => a.text())).toEqual(["All", "Active", "Scheduled", "Paused", "Ended"]);
     expect(wrapper!.find(".bc-kpi").exists()).toBe(false);
     expect(wrapper!.find("table").exists()).toBe(false);
+  });
+});
+
+describe("Subscriptions by autopay", () => {
+  const autopay = () => wrapper!.findAll<HTMLSelectElement>(".bc-filters select")[0]!;
+  const chips = () => wrapper!.findAll("tbody [data-test=autopay]").map((td) => td.find(".badge"));
+
+  it("chips the method autopay charges, or Paused while it waits, and says when none is charged", async () => {
+    await open("/subscriptions", sender, {
+      "GET /admin/subscriptions": subscriptionList([
+        kestrel,
+        listed(9, { charges: { ...charged, method: bankKept } }),
+        listed(10, { charges: { ...charged, status: "paused", method: null } }),
+        listed(11),
+      ]),
+    });
+    expect(chips().map((c) => (c.exists() ? [c.text(), c.classes("text-success-emphasis")] : null))).toEqual([
+      ["Visa ••4242", true],
+      ["Ledyard Bank ••3307", true],
+      ["Paused", false],
+      null,
+    ]);
+    expect(chips()[0]!.find(".bi-credit-card").exists()).toBe(true);
+    expect(chips()[1]!.find(".bi-bank").exists()).toBe(true);
+    expect(chips()[2]!.classes()).toContain("text-warning-emphasis");
+    expect(chips()[2]!.find(".bi-pause-circle").exists()).toBe(true);
+  });
+
+  it("lists those autopay charges, or those emailed to pay, as Autopay is chosen, in the address", async () => {
+    const router = await open("/subscriptions?autopay=charged");
+    expect(asked(fetchMock)).toEqual(["GET /admin/subscriptions?autopay=charged&limit=50&offset=0"]);
+    expect(
+      autopay()
+        .findAll("option")
+        .map((o) => o.text()),
+    ).toEqual(["Charged or emailed", "Charged by autopay", "Emailed to pay"]);
+    expect(autopay().attributes("aria-label")).toBe("Autopay");
+    expect(autopay().element.value).toBe("charged");
+    await autopay().setValue("emailed");
+    await flushPromises();
+    expect(router.currentRoute.value.query.autopay).toBe("emailed");
+    expect(asked(fetchMock).at(-1)).toBe("GET /admin/subscriptions?autopay=emailed&limit=50&offset=0");
+    // The tabs keep it.
+    expect(tabs()[1]!.attributes("href")).toBe("/subscriptions?autopay=emailed&status=active");
+    await autopay().setValue("");
+    await flushPromises();
+    expect(router.currentRoute.value.query.autopay).toBeUndefined();
+    expect(asked(fetchMock).at(-1)).toBe(`GET ${LIST}`);
+    // One it does not know lists both.
+    await router.push("/subscriptions?autopay=sometimes");
+    await flushPromises();
+    expect(autopay().element.value).toBe("");
   });
 });

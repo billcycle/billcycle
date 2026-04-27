@@ -18,7 +18,7 @@ export const line = (description: string, amount: number): NextLine => ({
   amount,
 });
 
-// care bills every month on the 1st, and has paid eleven invoices this year.
+// care bills every month on the 1st, charging itself while autopay is on, and has paid eleven invoices this year.
 export const care: PortalSubscription = {
   id: 7,
   name: "Website care",
@@ -31,6 +31,7 @@ export const care: PortalSubscription = {
   ends_on: null,
   paused_until: null,
   amount: 95000,
+  charge_itself: true,
   next: {
     on: "2027-01-01",
     due_on: "2027-01-16",

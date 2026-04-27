@@ -108,6 +108,16 @@ describe("the portal's subscriptions", () => {
     expect(w.find('[data-test="autopay"] .bi-exclamation-triangle-fill.text-warning').exists()).toBe(true);
   });
 
+  it("says autopay is off for a subscription staff took off it, while it pays the others", async () => {
+    const w = await open([care, { ...care, id: 8, name: "Hosting", charge_itself: false }], {
+      "GET /portal/autopay": autopayOn,
+    });
+    expect(w.findAll('[data-test="subscription"]').map((c) => card(c).autopay)).toEqual([
+      ["Autopay", "On", "Visa ••4242"],
+      ["Autopay", "Off", "Each invoice waits for you"],
+    ]);
+  });
+
   it("says a subscription yet to start has its first invoice to come, tax in, and when it starts", async () => {
     const w = await open([hosting]);
     expect(w.get(".bc-head .bc-sub").text()).toBe("What Fjord Works bills you for on a schedule");

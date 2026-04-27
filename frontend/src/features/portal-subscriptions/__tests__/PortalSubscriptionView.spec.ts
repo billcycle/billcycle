@@ -156,6 +156,15 @@ describe("a subscription in the portal", () => {
     );
   });
 
+  it("says nothing of a charge for a subscription staff took off autopay", async () => {
+    await open({
+      "GET /portal/subscriptions/7": { ...carePage, charge_itself: false },
+      "GET /portal/autopay": autopayOn,
+    });
+    expect(wrapper!.find('[data-test="charges"]').exists()).toBe(false);
+    expect(wrapper!.get('[data-test="autopay"]').text()).toContain("Autopay is off for this subscription");
+  });
+
   it("says nothing of autopay's charge while it is off, and leaves its card out once ended with it off", async () => {
     await open({ "GET /portal/subscriptions/7": carePage });
     expect(wrapper!.find('[data-test="charges"]').exists()).toBe(false);
@@ -165,13 +174,40 @@ describe("a subscription in the portal", () => {
     expect(wrapper!.find('[data-test="autopay"]').exists()).toBe(false);
   });
 
-  it("shows autopay as a change to it answered, and has the account card read it again", async () => {
-    await open({ "GET /portal/subscriptions/7": carePage, "GET /portal/subscriptions": { subscriptions: [], today } });
+  it("shows autopay as a change to it answered, reads the page again, and has the account card read it", async () => {
+    // Turning autopay on sets the subscription to charge itself, which the page learns by reading it again: until then
+    // it is a subscription autopay leaves alone.
+    let on = false;
+    await open({
+      "GET /portal/subscriptions/7": () => json({ ...carePage, charge_itself: on }),
+      "GET /portal/autopay": () => json(on ? autopayOn : autopayOff),
+      "GET /portal/subscriptions": { subscriptions: [], today },
+    });
+    on = true;
     wrapper!.getComponent(AutopayCard).vm.$emit("changed", autopayOn);
     await flushPromises();
     expect(wrapper!.get('[data-test="autopay"]').text()).toContain("Autopay is on");
+    expect(wrapper!.get('[data-test="autopay"]').text()).not.toContain("off for this subscription");
     expect(wrapper!.find('[data-test="charges"]').exists()).toBe(true);
-    expect(asked(fetchMock).slice(-2)).toEqual(["GET /portal/autopay", "GET /portal/subscriptions"]);
+    expect(asked(fetchMock).slice(-4).sort()).toEqual([
+      "GET /portal/autopay",
+      "GET /portal/autopay",
+      "GET /portal/subscriptions",
+      "GET /portal/subscriptions/7",
+    ]);
+  });
+
+  it("keeps the change and the subscription it has when reading the page again fails", async () => {
+    let reads = 0;
+    await open({
+      "GET /portal/subscriptions/7": () => (reads++ === 0 ? json(carePage) : json({ error: "internal" }, 500)),
+      "GET /portal/subscriptions": { subscriptions: [], today },
+    });
+    wrapper!.getComponent(AutopayCard).vm.$emit("changed", autopayOn);
+    await flushPromises();
+    expect(wrapper!.find(".alert-danger").exists()).toBe(false);
+    expect(wrapper!.get('[data-test="autopay"]').text()).toContain("Autopay is on");
+    expect(wrapper!.find('[data-test="charges"]').exists()).toBe(true);
   });
 
   it("opens an invoice from anywhere on its row", async () => {

@@ -912,6 +912,11 @@ export const en = {
     // Paused when the method it charged went: not drawn.
     paused: "Autopay is waiting for a method",
     pausedSub: "The card or bank account it charged is gone. Choose another, and autopay goes on paying each invoice.",
+    // A subscription staff took off autopay: not drawn.
+    excluded: "Autopay is off for this subscription",
+    excludedSub:
+      "{business} emails each invoice of this subscription for you to pay. Autopay pays your other subscriptions with {method}.",
+    excludedSubNone: "{business} emails each invoice of this subscription for you to pay.",
     // A subscription that has ended.
     done: "Autopay has nothing more to pay",
     doneSub: "{method} is not charged for this subscription again. It stays saved in Payment methods.",
@@ -2508,8 +2513,9 @@ export const en = {
     title: "Subscriptions",
     new: "New subscription",
     newTitle: "New subscription",
-    // The line under the title: monthly recurring, each currency apart, and how many are active, in any currency.
-    sub: "{amount} a month from {n} active",
+    // The line under the title: monthly recurring, each currency apart, how many are active, in any currency, and how
+    // many of those autopay charges.
+    sub: "{amount} a month from {n} active · {m} charged by autopay",
     tabs: "Subscriptions by status",
     all: "All",
     statuses: {
@@ -2522,6 +2528,9 @@ export const en = {
     // subscription runs, with how many invoices it makes and what they bill before tax.
     monthly: "Monthly recurring",
     monthlySub: "{n} active",
+    // "Collected by autopay :: $950.00 :: 48% of the money · 3 of the 7".
+    collected: "Collected by autopay",
+    collectedSub: "{share} of the money · {n} of the {of}",
     nextRun: "Next run",
     nextRunSub: "{n} invoices · {amounts} | {n} invoice · {amounts} | {n} invoices · {amounts}",
     noNextRun: "None to come",
@@ -2532,12 +2541,24 @@ export const en = {
       largest: "Largest first",
       customer: "Customer A to Z",
     },
+    // The Autopay filter: every one, those autopay charges, or those emailed to pay.
+    autopayFilter: "Autopay",
+    autopayings: {
+      all: "Charged or emailed",
+      charged: "Charged by autopay",
+      emailed: "Emailed to pay",
+    },
     // The list's columns, and what a row says under them. On a phone the customer's line names what it bills and when
     // it runs next.
     customer: "Customer",
     bills: "Bills",
     amount: "Amount",
     nextRunColumn: "Next run",
+    // The Autopay column: the card or bank account autopay charges, Paused while it waits for another, or how each
+    // invoice is paid instead.
+    autopay: "Autopay",
+    autopayPaused: "Paused",
+    emailedToPay: "Emailed to pay",
     status: "Status",
     nextOn: "{name} · next {day}",
     whenResumes: "when it resumes",
@@ -2589,7 +2610,7 @@ export const en = {
     },
     // The editor, for a new subscription or one being changed.
     editor: {
-      newSub: "It issues an invoice on a schedule.",
+      newSub: "It issues an invoice on a schedule, and charges it when autopay is on for the customer.",
       // The bar's last crumb for a new one, after Subscriptions.
       newCrumb: "New",
       // "Harbor & Pine Dental · $950.00 a month", the customer a link to their page.
@@ -2640,14 +2661,22 @@ export const en = {
       sendHelpTo: "Issued and emailed to {to} on the day. Off: made as a draft, for you to check and send.",
       recipients: "its {n} recipients | its {n} recipient | its {n} recipients",
       chargeItself: "Charge by itself",
+      // "Charge by itself, to Visa ••4242", for a customer whose autopay is on; under it, the day it charges each
+      // invoice and who turned autopay on: "Charged on the issue date, the customer's choice. Dana Whitlock turned on
+      // autopay in the portal."
+      chargeTo: "Charge by itself, to {method}",
+      chargeHelp: "Charged {day}. {contact} turned on autopay in the portal.",
+      chargeHelpCode: "Charged {day}. {contact} turned on autopay with a support code.",
+      chargePaused: "Autopay is paused: it waits for {who} to choose another card or bank account in the portal.",
       chargeFirst: "Choose a customer first. It can be on only when autopay is on for the customer.",
-      chargeOff: "Autopay is off for {name}. It can be on only when autopay is on for the customer.",
+      chargeOff: "Autopay is off for {name}. {who} can turn it on in the portal. It would charge {day}.",
       nextThree: "The next three",
       nextThreeSub: "Worked out from the schedule as set",
       nextWaits: "Its runs are worked out once it has a start and a schedule.",
       noRuns: "It ends before it runs again.",
       issuedAndEmailed: "Issued and emailed",
       emailedTo: "Emailed to {who}, due {date}",
+      chargedTo: "Charged to {method}",
       madeAsDraft: "Made as a draft, due {date}",
       madeAsDraftNoCustomer: "Made as a draft, for you to check and send",
       makes: "What it makes",
@@ -2664,10 +2693,13 @@ export const en = {
       sub: "{customer} · {amount} · {how}",
       emailedToPay: "emailed to pay",
       madeAsDraft: "made as a draft",
+      // One that charges itself: "Harbor & Pine Dental · $950.00 a month · autopay, Visa ••4242".
+      autopayWith: "autopay, {method}",
       edit: "Edit",
       startsHead: "Starts {date}.",
       startsEmailed: "Its first invoice is emailed to pay.",
       startsDraft: "Its first invoice is made as a draft, for you to check and send.",
+      startsCharged: "Its first invoice is charged to {method} {day}.",
       next: "What happens next",
       firstRun: "First run",
       nextRun: "Next run",
@@ -2675,6 +2707,9 @@ export const en = {
       // "In 3 weeks · an invoice issued and emailed to ap@copperline.example to pay".
       howEmailed: "{when} · an invoice issued and emailed to {to} to pay",
       howDraft: "{when} · an invoice made as a draft, for you to check and send",
+      // "In 3 weeks · an invoice issued and charged to Visa ••4242 on the issue date, the customer's choice".
+      howCharged: "{when} · an invoice issued and charged to {method} {day}",
+      howChargedDraft: "{when} · an invoice made as a draft, for you to send, then charged to {method} {day}",
       toMore: "{first} and {n} others | {first} and {n} other | {first} and {n} others",
       amount: "Amount",
       then: "Then {days}, {amount} each.",
@@ -2718,6 +2753,10 @@ export const en = {
       yes: "Yes",
       asDrafts: "No; each is made as a draft",
       chargesItself: "Charges itself",
+      // "Yes, Visa ••4242, on the issue date, the customer's choice"; or why not.
+      chargesYes: "Yes, {method}, {day}",
+      chargesPaused: "Yes, once autopay has another method; it is paused",
+      chargesTurnedOff: "No; turned off for this subscription",
       autopayOff: "No; autopay is off",
       history: "History",
       // What happened to it, the latest first: "Sam Ortiz started it, $950.00 a month", the person in bold.
@@ -3913,6 +3952,13 @@ export const en = {
       "Subscriptions' invoices are still issued and emailed, for customers to pay by hand. These rules can be set now, and apply once a provider is connected.",
     connect: "Connect a provider",
     who: "Who it charges",
+    // "3 of 7 active subscriptions", "43% of them · See them".
+    onNow: "On autopay now",
+    onNowCount: "{n} of {of} active subscriptions | {n} of {of} active subscription | {n} of {of} active subscriptions",
+    onNowShare: "{share} of them",
+    seeThem: "See them",
+    onNowNone: "No one yet: customers save a card or bank account once a provider is connected.",
+    onNowSource: "Counted from the subscriptions",
     whoSub:
       "Autopay pays a subscription's invoices from a saved card or bank account, and only for customers who turned it on, or approved it.",
     staff: "Staff turning it on",

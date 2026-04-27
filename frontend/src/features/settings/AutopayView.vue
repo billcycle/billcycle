@@ -6,6 +6,7 @@ import { RouterLink } from "vue-router";
 
 import BaseChip from "@/components/BaseChip.vue";
 import SettingsSection from "@/components/SettingsSection.vue";
+import { useLoad } from "@/composables/useLoad";
 import BrandMark from "@/features/payments/components/BrandMark.vue";
 import { usePaymentWords, type Way } from "@/features/payments/composables/usePaymentWords";
 import type { ExpiringCard, Setting, Value } from "@/features/settings/api";
@@ -13,6 +14,7 @@ import SaveBar from "@/features/settings/components/SaveBar.vue";
 import SettingRow from "@/features/settings/components/SettingRow.vue";
 import SettingsPage from "@/features/settings/components/SettingsPage.vue";
 import { useSettingsForm } from "@/features/settings/composables/useSettingsForm";
+import { getSubscriptions } from "@/features/subscriptions/api";
 import ChoiceRadios from "@/features/taxes/components/ChoiceRadios.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
@@ -43,8 +45,10 @@ import { todayIn } from "@/utils/zones";
 // Expiring soon lists the saved cards that stop working in the next two months, the soonest first, each by its card and
 // its customer, who is a link for those who may see customers.
 //
-// The drawing's rows of what is not built yet join with it: who is on autopay now and the days they chose (autopay
-// itself), the last time staff turned it on with a code (the support code), and PayPal accounts. As it plays out takes
+// On autopay now counts, from the subscriptions, how many of the active ones autopay charges, and what share, with the
+// way to them; it is for those who may see customers, whose subscriptions they are. Before a payment provider is
+// connected it says no one can be yet. The drawing's rows of what is not built yet join with it: the days customers
+// chose (autopay's charges), the last time staff turned it on with a code (the support code), and PayPal accounts. As it plays out takes
 // a charge declined today, where the drawing takes an invoice being tried.
 const BEFORE = ["email_before", "email_before_days"];
 const LAST = ["after_last", "pause_subscription"];
@@ -69,7 +73,27 @@ const toasts = useToastsStore();
 const form = useSettingsForm("autopay");
 const { values, settings, refused } = form;
 const ids = { code: useId(), banks: useId(), before: useId(), failed: useId(), pause: useId(), staff: useId() };
-onMounted(() => void form.load());
+const canSeeCustomers = computed(() => session.can("customers.read"));
+const onNow = useLoad(() => getSubscriptions({ limit: 1 }));
+onMounted(() => {
+  void form.load();
+  if (canSeeCustomers.value) {
+    void onNow.load();
+  }
+});
+const onNowSaid = computed(() => {
+  const f = onNow.data.value?.figures;
+  if (!f) {
+    return null;
+  }
+  const share = new Intl.NumberFormat(locale.value, { style: "percent", maximumFractionDigits: 0 }).format(
+    f.active > 0 ? f.autopay_count / f.active : 0,
+  );
+  return {
+    count: t("autopaySettings.onNowCount", { n: f.autopay_count, of: f.active }, f.active),
+    share: t("autopaySettings.onNowShare", { share }),
+  };
+});
 
 const canChange = computed(() => session.can("settings.payments"));
 
@@ -301,6 +325,22 @@ function discard(): void {
     <form v-if="form.ready.value" novalidate @submit.prevent="submit">
       <fieldset :disabled="!canChange">
         <SettingsSection :title="t('autopaySettings.who')" :sub="t('autopaySettings.whoSub')">
+          <SettingRow v-if="canSeeCustomers" :title="t('autopaySettings.onNow')">
+            <span v-if="!form.online.value" class="text-body-secondary">{{ t("autopaySettings.onNowNone") }}</span>
+            <div v-else-if="onNow.error.value" class="text-danger">{{ onNow.error.value }}</div>
+            <template v-else-if="onNowSaid">
+              <div class="fw-semibold">{{ onNowSaid.count }}</div>
+              <div class="small text-body-secondary">
+                {{ onNowSaid.share }} ·
+                <RouterLink :to="{ name: 'admin-subscriptions', query: { autopay: 'charged' } }">{{
+                  t("autopaySettings.seeThem")
+                }}</RouterLink>
+              </div>
+            </template>
+            <template #source>
+              <span>{{ t("autopaySettings.onNowSource") }}</span>
+            </template>
+          </SettingRow>
           <SettingRow
             v-slot="c"
             v-bind="codeRow"
