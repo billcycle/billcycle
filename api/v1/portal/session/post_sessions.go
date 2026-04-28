@@ -21,7 +21,8 @@ import (
 )
 
 // postSessions signs in with a link's token, or else with an email and
-// password, and sets the session's cookie.
+// password, and sets the session's cookie. The answer says which page the
+// link opens, when it opens one.
 func (h *Handler) postSessions(c *gin.Context) {
 	var req signInRequest
 	if !response.Bind(c, &req) {
@@ -41,5 +42,5 @@ func (h *Handler) postSessions(c *gin.Context) {
 		return
 	}
 	h.cookies.SetCustomerSession(c, in.Token)
-	response.Created(c, newSessionResponse(&in.Principal))
+	response.Created(c, signedInResponse{sessionResponse: newSessionResponse(&in.Principal), Opens: in.Opens})
 }

@@ -62,6 +62,9 @@ const (
 	// when the customer is added, which they did not ask for and may open
 	// days later.
 	SignInInvited = "invited"
+	// SignInAutopay is a link staff sent the contact to turn autopay on
+	// themselves, which opens the subscription it was sent from (Opens).
+	SignInAutopay = "autopay"
 )
 
 // SignInLink is a link emailed to a customer's contact that signs them in to
@@ -80,7 +83,11 @@ type SignInLink struct {
 	// Email is the address it was sent to.
 	Email string `gorm:"column:email;size:254;not null"`
 	// Purpose is why it was sent: one of the SignIn constants.
-	Purpose   string    `gorm:"column:purpose;size:16;not null"`
+	Purpose string `gorm:"column:purpose;size:16;not null"`
+	// Opens is the page of the portal the link leads to once it has signed
+	// the contact in, as its path ("/subscriptions/7"), or "" for the
+	// overview, where every other link leads.
+	Opens     string    `gorm:"column:opens;size:255;not null;default:''"`
 	CreatedAt time.Time `gorm:"column:created_at;not null"`
 	ExpiresAt time.Time `gorm:"column:expires_at;not null;index:idx_sign_in_links_expires_at"`
 	// UsedAt is when it signed somebody in: it works once.

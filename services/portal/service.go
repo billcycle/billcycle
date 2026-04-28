@@ -177,10 +177,13 @@ func (p *Principal) Actor() audit.Actor { return audit.Contact(p.Customer) }
 // it, which may change nothing, rather than the contact signed in.
 func (p *Principal) Viewing() bool { return p.Session.ViewerID != nil }
 
-// SignedIn is a new session and the token for its cookie.
+// SignedIn is a new session and the token for its cookie, and, for one
+// started with a link that opens a page of the portal, that page's path
+// (models.SignInLink.Opens), or "" for the overview.
 type SignedIn struct {
 	Principal
 	Token string
+	Opens string
 }
 
 // Sweep deletes the sessions that ended unseen, and the sign-in links kept

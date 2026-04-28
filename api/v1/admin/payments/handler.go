@@ -18,7 +18,8 @@
 // invoice with the customer's agreement, and may remove; and customers'
 // account credit, which staff apply to their invoices; and each customer's
 // autopay, which staff see, may turn off, and may turn on with a support
-// code the customer reads back.
+// code the customer reads back, or send the customer a link to turn it on
+// themselves.
 package payments
 
 import (
@@ -30,6 +31,7 @@ import (
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/models"
 	paysvc "github.com/billcycle/billcycle/services/payments"
+	"github.com/billcycle/billcycle/services/portal"
 	subsvc "github.com/billcycle/billcycle/services/subscriptions"
 )
 
@@ -38,11 +40,14 @@ import (
 type Handler struct {
 	payments      *paysvc.Service
 	subscriptions *subsvc.Service
+	// portal sends the links that sign a customer's contact in to the
+	// portal, one of which turns autopay on.
+	portal *portal.Service
 }
 
 // NewHandler returns the handler.
-func NewHandler(s *paysvc.Service, subs *subsvc.Service) *Handler {
-	return &Handler{payments: s, subscriptions: subs}
+func NewHandler(s *paysvc.Service, subs *subsvc.Service, p *portal.Service) *Handler {
+	return &Handler{payments: s, subscriptions: subs, portal: p}
 }
 
 // paymentRequest is a payment as the page or the invoice's window records
@@ -684,6 +689,18 @@ type byCodeResponse struct {
 // it: spaces and dashes are let be.
 type codeRequest struct {
 	Code string `json:"code"`
+}
+
+// linkRequest is the subscription a link to turn autopay on opens, by its
+// ID: the one whose form it was sent from.
+type linkRequest struct {
+	Subscription uint64 `json:"subscription" binding:"required"`
+}
+
+// linkResponse is where a link to turn autopay on went: the customer's
+// address, for the page to say.
+type linkResponse struct {
+	SentTo string `json:"sent_to"`
 }
 
 // agreementResponse is the agreement autopay charges under: how it was given

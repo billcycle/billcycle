@@ -4607,6 +4607,7 @@ export const en = {
         signed_out_elsewhere: "signed out of {customer}’s portal everywhere else",
         invited: "invited {customer}’s contact to the portal",
         link_sent: "sent {customer}’s contact a sign-in link",
+        autopay_link_sent: "sent {customer}’s contact a link to turn on autopay",
         viewed: "viewed the portal as {customer}",
       },
       // An invoice, named by whom it is to, as they are now, and once sent by its number. A customer opens one from its

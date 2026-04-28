@@ -138,13 +138,19 @@ const (
 	// until_day ("11:08 AM, Dec 5") and asked_by (who asked for it). The
 	// code is sealed while the email waits, and never kept.
 	TemplateSupportCode = "support_code"
+	// TemplateAutopayLink carries a customer's contact a link staff sent
+	// them to turn autopay on themselves: it signs them in to the portal and
+	// opens the subscription it was sent from. Params customer, first,
+	// subscription (its name), minutes (how long the link works), by (the
+	// member of staff who sent it) and link (not kept).
+	TemplateAutopayLink = "autopay_link"
 )
 
 // templates are every template, for the renderer to parse at startup.
 var templates = []string{
 	TemplateTest, TemplatePasswordReset, TemplateInvoice, TemplateReminder, TemplateOverdue, TemplateSignInLink,
 	TemplatePortalInvite, TemplateReceipt, TemplateBankStarted, TemplateBankReturned, TemplateSubscriptionSkipped,
-	TemplateSubscriptionEnded, TemplateAutopayOn, TemplateSupportCode,
+	TemplateSubscriptionEnded, TemplateAutopayOn, TemplateSupportCode, TemplateAutopayLink,
 }
 
 // secretParams are each template's params that open something, which are
@@ -160,6 +166,7 @@ var secretParams = map[string][]string{
 	TemplateReceipt:       {"link"},
 	TemplateBankReturned:  {"link"},
 	TemplateSupportCode:   {"code"},
+	TemplateAutopayLink:   {"link"},
 }
 
 // standIns are what a param that opened something says in an email shown

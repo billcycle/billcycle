@@ -201,6 +201,7 @@ func TestRouteTable(t *testing.T) {
 		"POST /api/v1/admin/payments/:number/credit",
 		"POST /api/v1/admin/payments/:number/refunds",
 		"POST /api/v1/admin/payments/autopay/:customer/code",
+		"POST /api/v1/admin/payments/autopay/:customer/links",
 		"POST /api/v1/admin/payments/charges",
 		"POST /api/v1/admin/payments/credit",
 		"POST /api/v1/admin/products",

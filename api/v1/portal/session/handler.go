@@ -93,6 +93,14 @@ type sessionResponse struct {
 	Viewing *viewingResponse `json:"viewing"`
 }
 
+// signedInResponse is a session just started, as sessionResponse says it,
+// with the page of the portal the link it was started with opens, as its
+// path, or "" for the overview: the page goes there once it has signed in.
+type signedInResponse struct {
+	sessionResponse
+	Opens string `json:"opens"`
+}
+
 // newSessionResponse maps a signed-in contact, or staff viewing the portal
 // as them.
 func newSessionResponse(p *portal.Principal) sessionResponse {

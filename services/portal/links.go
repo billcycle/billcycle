@@ -83,7 +83,7 @@ func cannotSignIn(c *models.Customer) string {
 // or an email with a link that does not work.
 func (s *Service) sendLink(ctx context.Context, c *models.Customer, purpose string) error {
 	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
-		return s.queueLink(ctx, tx, c, purpose, "", s.now())
+		return s.queueLink(ctx, tx, c, purpose, "", nil, s.now())
 	})
 	if err != nil {
 		return err
@@ -92,30 +92,53 @@ func (s *Service) sendLink(ctx context.Context, c *models.Customer, purpose stri
 	return nil
 }
 
+// linkTo is the page of the portal a link opens once it has signed the
+// contact in (models.SignInLink.Opens), as its path, and what the link's
+// email says of it, as the template's params.
+type linkTo struct {
+	path   string
+	params map[string]any
+}
+
 // queueLink makes a link for c's contact in tx and queues the email that
 // carries it, for purpose (one of the models.SignIn constants), sent by the
 // member of staff named by, or by nobody for a link the contact asked for.
+// to is the page it opens, or nil for the overview.
 //
 // A link asked for or sent from the customer's form is the sign-in email,
 // which says who sent it, and works for LinkFor; an invitation is an email
-// of its own, and works for InviteFor. Either email expires with its link: a
-// link that ran out before the email could go is not sent at all.
-func (s *Service) queueLink(ctx context.Context, tx *gorm.DB, c *models.Customer, purpose, by string, now time.Time) error {
+// of its own, and works for InviteFor; and a link to turn autopay on is one
+// of its own too, which works for LinkFor, as staff send it to a customer
+// who asked for it. Each email expires with its link: a link that ran out
+// before the email could go is not sent at all.
+func (s *Service) queueLink(ctx context.Context, tx *gorm.DB, c *models.Customer, purpose, by string, to *linkTo,
+	now time.Time) error {
 	if s.mailer == nil {
 		return errors.New("send a sign-in link: the service has no mailer")
 	}
 	token := utils.NewToken()
 	lasts, template := LinkFor, billmail.TemplateSignInLink
 	params := map[string]any{"customer": c.Name, "first": utils.FirstName(c.Contact), "link": s.linkURL + "#" + token, "by": by}
-	if purpose == models.SignInInvited {
+	switch purpose {
+	case models.SignInInvited:
 		lasts, template = InviteFor, billmail.TemplatePortalInvite
 		params["days"] = int(InviteFor / (24 * time.Hour))
-	} else {
+	case models.SignInAutopay:
+		template = billmail.TemplateAutopayLink
 		params["minutes"] = int(LinkFor / time.Minute)
+	default:
+		params["minutes"] = int(LinkFor / time.Minute)
+	}
+	opens := ""
+	if to != nil {
+		opens = to.path
+		for k, v := range to.params {
+			params[k] = v
+		}
 	}
 	expires := now.Add(lasts)
 	if err := tx.WithContext(ctx).Create(&models.SignInLink{
-		CustomerID: c.ID, TokenHash: utils.HashToken(token), Email: c.Email, Purpose: purpose,
+		CustomerID: c.ID, TokenHash: utils.HashToken(token), Email: c.Email, Purpose: purpose, Opens: opens,
 		CreatedAt: now, ExpiresAt: expires,
 	}).Error; err != nil {
 		return fmt.Errorf("make a sign-in link: %w", err)
@@ -181,6 +204,9 @@ func (s *Service) SignInWithLink(ctx context.Context, token string, client Clien
 			return fmt.Errorf("spend the sign-in link: %w", err)
 		}
 		in, err := s.start(ctx, tx, c, client, now)
+		if in != nil {
+			in.Opens = l.Opens
+		}
 		out = in
 		return err
 	})

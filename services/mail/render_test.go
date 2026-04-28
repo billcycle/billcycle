@@ -80,6 +80,10 @@ var samples = map[string]map[string]any{
 		"customer": "Juniper Ridge Veterinary", "first": "Elena", "code": "481 207", "minutes": 30,
 		"until": "11:08 AM", "until_day": "11:08 AM, Dec 5", "asked_by": "Sam Ortiz",
 	},
+	TemplateAutopayLink: {
+		"customer": "Copperline Logistics", "first": "Marcus", "subscription": "Fleet dashboard hosting",
+		"minutes": 15, "by": "Sam Ortiz", "link": "https://billing.fjord.example/sign-in/link#YXV0b3BheS1saW5r",
+	},
 }
 
 // receiptSample is a receipt email's parameters: Harbor & Pine's check for
@@ -289,6 +293,52 @@ func TestTheSignInLinkEmail(t *testing.T) {
 	}
 	if !strings.Contains(nameless.Text, "Hello,") || strings.Contains(nameless.Text, "Hi ,") {
 		t.Fatalf("with no name: %q", nameless.Text)
+	}
+}
+
+// The link to turn autopay on names the subscription and who sent it, says
+// it signs the contact in and opens the subscription, that it works once
+// within its minutes, and that nothing is charged until autopay is on; its
+// button is the link.
+func TestTheAutopayLinkEmail(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	link := "https://billing.fjord.example/sign-in/link#YXV0b3BheS1saW5r"
+	got, err := r.Render("en", TemplateAutopayLink, samples[TemplateAutopayLink])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Subject != "Turn on autopay for Fleet dashboard hosting" {
+		t.Fatalf("subject %q", got.Subject)
+	}
+	if !strings.Contains(got.Text, "\n"+link+"\n") || !strings.Contains(got.HTML, `href="`+link+`"`) {
+		t.Fatalf("no link in %q", got.Text)
+	}
+	for _, part := range []string{got.Text, got.HTML} {
+		for _, want := range []string{"Turn on autopay", "Hi Marcus,",
+			"Sam Ortiz sent you this link, to turn on autopay for Fleet dashboard hosting.",
+			"It signs you in to your Fjord Works billing account and opens the subscription, where you choose the " +
+				"card or bank account it charges.",
+			"It works once, within 15 minutes, on any device. Nothing is charged until you turn autopay on, and you " +
+				"can turn it off at any time.",
+			"Sent because Sam Ortiz at Fjord Works sent you a link to turn on autopay."} {
+			if !strings.Contains(part, want) {
+				t.Fatalf("%q is not in %q", want, part)
+			}
+		}
+	}
+	// A contact with no name is greeted all the same.
+	params := maps.Clone(samples[TemplateAutopayLink])
+	params["first"] = ""
+	nameless, err := r.Render("en", TemplateAutopayLink, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(nameless.Text, "Hello,") || strings.Contains(nameless.Text, "Hi ,") {
+		t.Fatalf("with no name: %q", nameless.Text)
+	}
+	// The link is not kept with the email.
+	if k := kept(TemplateAutopayLink, samples[TemplateAutopayLink]); k["link"] != nil || k["subscription"] == nil {
+		t.Fatalf("kept %v", k)
 	}
 }
 

@@ -94,6 +94,7 @@ var actions = map[string]string{
 	portal.ActionSignedOutOthers: AreaSignIns,
 	portal.ActionInvited:         AreaSignIns,
 	portal.ActionLinkSent:        AreaSignIns,
+	portal.ActionAutopayLinkSent: AreaSignIns,
 
 	// The team is changed in Settings › Team.
 	staff.ActionAdded:        AreaSettings,
