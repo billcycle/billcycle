@@ -25,6 +25,7 @@ async function open(path: string) {
       { path: "/", name: "portal-home", component: Blank },
       { path: "/sign-in", name: "portal-signin", component: Blank },
       { path: "/sign-in/link", name: "portal-signin-link", component: PortalLinkView },
+      { path: "/subscriptions/:id", name: "portal-subscription", component: Blank },
     ],
   });
   await router.push(path);
@@ -40,6 +41,24 @@ describe("the page a sign-in link opens", () => {
     expect(sent(fetchMock, "POST /portal/sessions")).toEqual({ token: "a-token-from-the-link" });
     expect(router.currentRoute.value.name).toBe("portal-home");
     expect(usePortalSessionStore().me?.person.name).toBe("Dana Whitlock");
+  });
+
+  it("leaves for the page a link opens, such as the subscription a link to turn autopay on was sent from", async () => {
+    answer(fetchMock, { "POST /portal/sessions": () => json({ ...dana, opens: "/subscriptions/7" }, 201) });
+    const { router } = await open("/sign-in/link#an-autopay-link");
+    expect(router.currentRoute.value.fullPath).toBe("/subscriptions/7");
+    // What the answer says of the link is not kept with who is signed in.
+    expect(usePortalSessionStore().me).toEqual(dana);
+  });
+
+  it("leaves for the overview when what a link opens is no path of the portal's own", async () => {
+    for (const opens of ["", "//elsewhere.example/subscriptions/7", "https://elsewhere.example/"]) {
+      fetchMock.mockReset();
+      answer(fetchMock, { "POST /portal/sessions": () => json({ ...dana, opens }, 201) });
+      const { router, wrapper } = await open("/sign-in/link#a-token");
+      expect(router.currentRoute.value.name).toBe("portal-home");
+      wrapper.unmount();
+    }
   });
 
   it("leaves a link that ran out for the sign-in page, with the address it went to in the history entry", async () => {

@@ -95,6 +95,7 @@ function keypath(e: Entry): string {
         <template #number>{{ text(e.details.number) }}</template>
         <template #when>{{ when(e) }}</template>
         <template #to>{{ text(e.details.to) }}</template>
+        <template #subscription>{{ text(e.details.subscription) }}</template>
         <template #amount>{{ amount(e) }}</template>
         <template #how>{{ how(e) }}</template>
         <template #action>{{ e.action }}</template>

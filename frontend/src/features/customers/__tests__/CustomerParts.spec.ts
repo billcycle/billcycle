@@ -528,6 +528,9 @@ describe("what happened with a customer", () => {
           entry(3, "portal.password_set", dana),
           entry(2, "portal.link_sent", { details: { name: "Harbor & Pine Dental", contact: "Dana Whitfield", ...to } }),
           entry(1, "portal.invited", { details: { name: "Harbor & Pine Dental", contact: "Dana Whitfield", ...to } }),
+          entry(0, "portal.autopay_link_sent", {
+            details: { name: "Harbor & Pine Dental", contact: "Dana Whitfield", subscription: "Website care", ...to },
+          }),
         ],
       },
     });
@@ -540,8 +543,9 @@ describe("what happened with a customer", () => {
       "Dana Whitfield chose a password for the portal",
       "Sam Ortiz sent the contact a sign-in link, at billing@harborpine.example",
       "Sam Ortiz invited the contact to the portal, at billing@harborpine.example",
+      "Sam Ortiz sent the contact a link to turn on autopay for Website care, at billing@harborpine.example",
     ]);
-    expect(items.map((li) => li.classes().join(" "))).toEqual(["", "", "", "accent", "accent"]);
+    expect(items.map((li) => li.classes().join(" "))).toEqual(["", "", "", "accent", "accent", "accent"]);
     expect(items[3]!.get("b").text()).toBe("Sam Ortiz");
   });
 

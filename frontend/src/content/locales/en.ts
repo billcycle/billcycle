@@ -1815,6 +1815,7 @@ export const en = {
         signed_out_elsewhere: "{who} signed out of the portal everywhere else",
         invited: "{who} invited the contact to the portal, at {to}",
         link_sent: "{who} sent the contact a sign-in link, at {to}",
+        autopay_link_sent: "{who} sent the contact a link to turn on autopay for {subscription}, at {to}",
         viewed: "{who} viewed the portal as the customer",
       },
       // A payment, by its number, what it came to and how it came: "Sam Ortiz recorded payment PAY-2026-0414,
@@ -2737,6 +2738,10 @@ export const en = {
       chargeOffCode:
         "Autopay is off for {name}. {who} can turn it on in the portal, or, when they ask you to, you can turn it on with a support code they read back. It would charge {day}.",
       turnOnCode: "Turn on with a support code",
+      // Emails the customer's contact a link that signs them in and opens this subscription, where they turn autopay
+      // on themselves; then the address it went to.
+      sendLink: "Send them the link",
+      linkSent: "A link to turn on autopay is on its way to {to}.",
       nextThree: "The next three",
       nextThreeSub: "Worked out from the schedule as set",
       nextWaits: "Its runs are worked out once it has a start and a schedule.",
@@ -4190,16 +4195,20 @@ export const en = {
       bank_returned: "Bank payment returned",
       subscription_skipped: "Subscription run skipped",
       subscription_ended: "Subscription ended",
+      autopay_on: "Autopay on",
+      support_code: "Support code",
+      autopay_link: "Link to turn on autopay",
     },
     // The Kind filter's reminders are both kinds, before the due date and after; its receipts are the receipts and the
     // emails saying a bank payment started, whose receipt follows once it clears, or that the bank returned it; its
-    // subscriptions are a run skipped and an end; its sign-in links are those asked for or sent by staff, and the
-    // portal's invitations.
+    // subscriptions are a run skipped and an end; its autopay emails say it is on, carry a support code, or a link to
+    // turn it on; its sign-in links are those asked for or sent by staff, and the portal's invitations.
     kindsOffered: {
       invoice: "Invoices",
       reminders: "Reminders",
       receipts: "Receipts",
       subscriptions: "Subscriptions",
+      autopay: "Autopay",
       signin_links: "Sign-in links",
       password_reset: "Password resets",
     },
@@ -4242,6 +4251,9 @@ export const en = {
       bank_returned: "An email saying a bank payment was returned could not be delivered.",
       subscription_skipped: "An email saying a subscription's run was skipped could not be delivered.",
       subscription_ended: "An email saying a subscription ended could not be delivered.",
+      autopay_on: "An email saying autopay is on could not be delivered.",
+      support_code: "A support code could not be delivered.",
+      autopay_link: "A link to turn on autopay could not be delivered.",
     },
     failedKind: "An email could not be delivered.",
     failedMore: "The email to {address} on {day} failed, and BillCycle stopped trying.",

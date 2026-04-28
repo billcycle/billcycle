@@ -20,8 +20,9 @@ import { ADDRESS, ADMIN } from "./server";
 // and send them a sign-in link from the customer's form; the list says who has visited. Staff view a customer's portal
 // as its contact sees it, from the customer's page and an invoice's, under a strip that says so, where nothing can be
 // changed, and stop viewing to go back. Staff see the autopay a customer turned on, on the customer's page, and turn it
-// off, which the portal then says. One server serves every test in both browsers (e2e/global-setup.ts), so each test's
-// customer has an address no other test uses.
+// off, which the portal then says. Staff turn autopay on with a support code the customer reads back, or send the
+// contact a link that signs them in at the subscription, to turn it on themselves. One server serves every test in both
+// browsers (e2e/global-setup.ts), so each test's customer has an address no other test uses.
 
 // mine is an address no other test uses, in either browser, on a retry included.
 function mine(who: string): string {
@@ -1138,4 +1139,62 @@ test("staff turn a customer's autopay on with the support code the customer read
   expect(on.text).toContain(`${ADMIN.name} turned it on with the support code you read them.`);
   await page.goto(`/subscriptions/${id}`);
   await expect(page.locator('[data-test="autopay"]')).toContainText("Autopay is on");
+});
+
+test("staff send a customer's contact a link to turn autopay on, which signs them in at the subscription", async ({
+  page,
+  browser,
+}) => {
+  const email = mine("autopay-link");
+  const name = `Harbor & Pine Dental ${test.info().project.name} ${test.info().workerIndex} autopay link`;
+  const slug = await addCustomer(name, email);
+  const api = await staff();
+  const { today } = (await (await api.get("/api/v1/admin/invoices/choices")).json()) as { today: string };
+  const made = await api.post("/api/v1/admin/subscriptions", {
+    data: {
+      customer: slug,
+      name: "Website care",
+      lines: [{ description: "Website care, {month} {year}", quantity: 1000, unit_price: 9500 }],
+      every_count: 1,
+      every_unit: "months",
+      on_day: 1,
+      starts_on: firstOf(today, 1),
+      terms_days: 15,
+      ends: "never",
+      send_itself: true,
+    },
+  });
+  expect(made.status()).toBe(201);
+  const { id } = (await made.json()) as { id: number };
+  await api.dispose();
+
+  // Staff send it from the subscription's editor, which says where it went, and the customer's page who sent it.
+  const office = await browser.newContext();
+  const admin = await office.newPage();
+  await admin.goto(`/admin/subscriptions/${id}/edit`);
+  await admin.getByLabel("Username").fill(ADMIN.username);
+  await admin.getByLabel("Password", { exact: true }).fill(ADMIN.password);
+  await admin.getByRole("button", { name: "Sign in" }).click();
+  await expect(admin.getByText(`Autopay is off for ${name}.`)).toBeVisible();
+  await admin.getByRole("button", { name: "Send them the link" }).click();
+  await expect(
+    admin.locator(".toast").filter({ hasText: `A link to turn on autopay is on its way to ${email}.` }),
+  ).toBeVisible();
+  await admin.goto(`/admin/customers/${slug}`);
+  await expect(admin.locator(".bc-tl")).toContainText(
+    `${ADMIN.name} sent the contact a link to turn on autopay for Website care, at ${email}`,
+  );
+  await office.close();
+
+  // The email names the subscription and who sent it, and its link signs the contact in at the subscription's page,
+  // where they turn autopay on.
+  const sent = await emailTitled(email, "Turn on autopay for Website care");
+  expect(sent.text).toContain("Hi Dana,");
+  expect(sent.text).toContain(`${ADMIN.name} sent you this link, to turn on autopay for Website care.`);
+  expect(sent.text).toContain("It works once, within 15 minutes, on any device.");
+  await page.goto(signInLink(sent.text));
+  await expect(page).toHaveURL(`/subscriptions/${id}`);
+  const autopay = page.locator('[data-test="autopay"]');
+  await expect(autopay).toContainText("Autopay is off");
+  await expect(autopay.getByRole("button", { name: "Turn on autopay" })).toBeVisible();
 });

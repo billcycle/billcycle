@@ -41,6 +41,12 @@ export interface PortalSession {
   viewing: PortalViewing | null;
 }
 
+// SignedIn is a session just started with a link, as the server answers it: with the page of the portal the link opens,
+// as its path, or "" for the overview.
+interface SignedIn extends PortalSession {
+  opens?: string;
+}
+
 export const usePortalSessionStore = defineStore("portalSession", () => {
   // me is who is signed in, and null for nobody.
   const me = ref<PortalSession | null>(null);
@@ -81,9 +87,12 @@ export const usePortalSessionStore = defineStore("portalSession", () => {
     return session;
   }
 
-  // signInWithLink signs in with the token after the "#" in an emailed link, which then works no more.
-  async function signInWithLink(token: string): Promise<PortalSession> {
-    return keep(await call<PortalSession>("POST", "/portal/sessions", { token }));
+  // signInWithLink signs in with the token after the "#" in an emailed link, which then works no more, and is the page of
+  // the portal the link opens, as its path, or "" for the overview.
+  async function signInWithLink(token: string): Promise<string> {
+    const { opens, ...session } = await call<SignedIn>("POST", "/portal/sessions", { token });
+    keep(session);
+    return opens ?? "";
   }
 
   async function signInWithPassword(email: string, password: string): Promise<PortalSession> {

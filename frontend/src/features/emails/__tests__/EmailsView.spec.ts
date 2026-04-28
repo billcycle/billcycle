@@ -285,6 +285,7 @@ describe("Emails", () => {
       "Reminders",
       "Receipts",
       "Subscriptions",
+      "Autopay",
       "Sign-in links",
       "Password resets",
     ]);
@@ -396,6 +397,25 @@ describe("Emails", () => {
     await w.get('select[aria-label="Kind"]').setValue("subscriptions");
     await flushPromises();
     expect(kindsAsked()).toEqual(["subscription_skipped", "subscription_ended"]);
+  });
+
+  it("names the emails saying autopay is on, carrying a support code or a link to turn it on, and lists them as autopay's", async () => {
+    serve(
+      page([
+        email(10, { template: "autopay_link", subject: "Turn on autopay for Website care" }),
+        email(9, { template: "support_code", subject: "Your support code" }),
+        email(8, { template: "autopay_on", subject: "Autopay is on" }),
+      ]),
+    );
+    const w = await open();
+    expect(rows(w).map((r) => r[2])).toEqual([
+      "Link to turn on autopay · Dec 2, 9:12 AM",
+      "Support code · Dec 2, 9:12 AM",
+      "Autopay on · Dec 2, 9:12 AM",
+    ]);
+    await w.get('select[aria-label="Kind"]').setValue("autopay");
+    await flushPromises();
+    expect(kindsAsked()).toEqual(["autopay_on", "support_code", "autopay_link"]);
   });
 
   it("names a portal invitation as one, and lists it with the sign-in links", async () => {

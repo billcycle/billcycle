@@ -269,6 +269,39 @@ describe("a new subscription", () => {
     expect(wrapper!.findAll("a").some((a) => a.text() === "Turn on with a support code")).toBe(false);
   });
 
+  it("sends the contact a link to turn autopay on themselves, for a role that may, from one already made", async () => {
+    const turner: Staff = { ...sender, permissions: [...sender.permissions, "autopay.turn_on"] };
+    const LINK = "POST /admin/payments/autopay/harbor-pine-dental/links";
+    const send = () => wrapper!.findAll("button").find((b) => b.text() === "Send them the link");
+    await open("/subscriptions/7/edit", { [LINK]: () => json({ sent_to: "office@harborpine.example" }, 201) }, turner);
+    await send()!.trigger("click");
+    await settle();
+    expect(sent(fetchMock, LINK)).toEqual({ subscription: 7 });
+    expect(toasts()).toContain("A link to turn on autopay is on its way to office@harborpine.example.");
+    wrapper!.unmount();
+
+    // A refusal is said, and the form stays as it was.
+    const tooMany = "5 sign-in links have gone to office@harborpine.example in the last 15 minutes.";
+    await open("/subscriptions/7/edit", { [LINK]: () => json({ error: tooMany, code: "rate_limited" }, 429) }, turner);
+    await send()!.trigger("click");
+    await settle();
+    expect(toasts()).toContain(tooMany);
+    expect(send()!.attributes("disabled")).toBeUndefined();
+    wrapper!.unmount();
+
+    // Not for a new one, which has no page in the portal yet; nor for one that has ended; nor for a role that may not.
+    await open("/subscriptions/new", {}, turner);
+    await field("Customer").setValue("harbor-pine-dental");
+    await settle(300);
+    expect(send()).toBeUndefined();
+    wrapper!.unmount();
+    await open("/subscriptions/7/edit", { [`GET ${ONE}`]: subscription({ status: "ended" }) }, turner);
+    expect(send()).toBeUndefined();
+    wrapper!.unmount();
+    await open("/subscriptions/7/edit");
+    expect(send()).toBeUndefined();
+  });
+
   it("takes the customer's terms, and says who each invoice is emailed to, or that each is made as a draft", async () => {
     await open("/subscriptions/new", { [WORK]: worked([], [{ on: "2027-01-01", due_on: "2027-01-16" }]) });
     await field("Customer").setValue("harbor-pine-dental");
