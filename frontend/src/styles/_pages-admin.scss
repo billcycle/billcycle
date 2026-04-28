@@ -154,3 +154,12 @@
 .bc-admin-lines tr.bc-drop-below > td {
   box-shadow: inset 0 -2px 0 var(--bs-primary);
 }
+
+// ---- the support code
+// Six digits, read back over the phone: set wide apart, in figures that line up, and no wider than they need.
+.bc-admin-code {
+  max-width: 14rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.3em;
+  text-align: center;
+}

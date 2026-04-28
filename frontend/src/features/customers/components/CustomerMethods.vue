@@ -1,11 +1,13 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { useRoute, useRouter } from "vue-router";
 
 import BaseChip from "@/components/BaseChip.vue";
 import { useAction } from "@/composables/useAction";
 import type { Customer } from "@/features/customers/api";
+import SupportCodeModal from "@/features/customers/components/SupportCodeModal.vue";
 import TurnOffAutopayModal from "@/features/customers/components/TurnOffAutopayModal.vue";
 import { type Kept, type KeptMethod, removeKept, type StaffAutopay } from "@/features/payments/api";
 import BrandMark from "@/features/payments/components/BrandMark.vue";
@@ -26,9 +28,17 @@ import { useToastsStore } from "@/stores/toasts";
 //
 // The second is their autopay: on, with what it charges and how it was agreed to; paused, waiting for another method;
 // or off, with how each invoice is paid instead. While it is on or paused, a role that may charge saved methods may
-// turn it off, which a window asks first, and the page is handed autopay as it left it (autopay). The drawing's Ask
-// for a method and Turn on with a support code join with the support code.
-const props = defineProps<{ customer: Customer; kept: Kept; autopay: StaffAutopay | null; removable: boolean }>();
+// turn it off, which a window asks first, and the page is handed autopay as it left it (autopay). Off, while Settings
+// let staff, a role that may turn it on (turnOn) is told how, and Turn on with a support code opens the window that
+// sends the code and takes it, which the editor's link opens too (the page's ?code); without a saved method autopay
+// can charge, it says one is needed first. The drawing's Ask for a method joins with asking for one by email.
+const props = defineProps<{
+  customer: Customer;
+  kept: Kept;
+  autopay: StaffAutopay | null;
+  removable: boolean;
+  turnOn: boolean;
+}>();
 const emit = defineEmits<{ removed: []; autopay: [autopay: StaffAutopay] }>();
 const { t, te, locale } = useI18n();
 const words = usePaymentWords();
@@ -98,12 +108,13 @@ const state = computed(() => {
     const agreed = !a.agreement
       ? ""
       : a.agreement.how === "support_code"
-        ? t("customers.autopay.agreedCode", { contact: a.agreement.agreed_by })
+        ? t("customers.autopay.agreedCode", { staff: a.agreement.agreed_by, contact: a.contact })
         : t("customers.autopay.agreedPortal", { contact: a.agreement.agreed_by });
+    const back = a.codes ? t("customers.autopay.staffOffCode", { who }) : t("customers.autopay.staffOff", { who });
     return {
       icon: "bi-check-circle-fill text-success",
       title: t("customers.autopay.isOn"),
-      body: [first, agreed, t("customers.autopay.staffOff", { who })].filter(Boolean).join(" "),
+      body: [first, agreed, back].filter(Boolean).join(" "),
     };
   }
   if (a.status === "paused") {
@@ -132,6 +143,23 @@ const state = computed(() => {
   };
 });
 const turning = ref(false);
+
+// Turning it on with a support code: offered while it is off and Settings let staff, to a role that may; and opened at
+// once when the page was opened for it, from the subscription editor, once autopay has been read.
+const codes = computed(() => props.turnOn && props.autopay?.status === "off" && props.autopay.codes);
+const coding = ref(false);
+const route = useRoute();
+const router = useRouter();
+watch(
+  () => props.autopay,
+  (a) => {
+    if (a && route.query.code !== undefined) {
+      coding.value = codes.value && a.by_code !== null;
+      void router.replace({ query: {} });
+    }
+  },
+  { immediate: true },
+);
 </script>
 
 <template>
@@ -187,7 +215,19 @@ const turning = ref(false);
           <div class="flex-grow-1 min-w-0 bc-saved-line">
             <div class="fw-semibold">{{ state.title }}</div>
             <p class="small text-body-secondary mb-0">{{ state.body }}</p>
+            <template v-if="codes">
+              <p v-if="autopay.by_code" class="small text-body-secondary mt-2 mb-0">{{ t("customers.code.how") }}</p>
+              <p v-else class="small text-body-secondary mt-2 mb-0">{{ t("customers.code.needsMethod") }}</p>
+            </template>
           </div>
+          <button
+            v-if="codes && autopay.by_code"
+            type="button"
+            class="btn btn-sm btn-primary d-inline-flex align-items-center gap-2"
+            @click="coding = true"
+          >
+            <i class="bi bi-shield-lock" aria-hidden="true"></i>{{ t("customers.code.turnOn") }}
+          </button>
           <button
             v-if="removable && autopay.status !== 'off'"
             type="button"
@@ -199,6 +239,14 @@ const turning = ref(false);
         </div>
       </div>
     </div>
+    <SupportCodeModal
+      v-if="autopay && turnOn"
+      v-model:open="coding"
+      :customer="customer"
+      :autopay="autopay"
+      @sent="(a) => emit('autopay', a)"
+      @done="(a) => emit('autopay', a)"
+    />
     <TurnOffAutopayModal
       v-if="autopay && removable"
       v-model:open="turning"

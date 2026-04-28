@@ -885,10 +885,11 @@ describe("the form's autopay", () => {
     await flushPromises();
   }
 
-  it("says a new customer's is off until they turn it on, without asking", async () => {
+  it("says a new customer's is off until they turn it on, or staff with a support code, without asking", async () => {
     await open("/customers/new");
     expect(section().get("p").text()).toBe(
-      "Off until the customer turns it on in the portal, with a card or bank account they save there.",
+      "Off until the customer turns it on in the portal, with a card or bank account they save there, or until " +
+        "staff turn it on with a support code the customer reads back.",
     );
     expect(asked(fetchMock).filter((a) => a.includes("/admin/payments/autopay"))).toEqual([]);
     expect(lines()).toEqual([]);
@@ -909,6 +910,22 @@ describe("the form's autopay", () => {
     wrapper = null;
     await open(EDIT, admin, { [AUTOPAY]: staffAutopay() });
     expect(box().find("button").exists()).toBe(false);
+    wrapper!.unmount();
+
+    // While Settings let staff turn it on with a support code, the form says that turns it back on too.
+    wrapper = null;
+    await open(EDIT, charger, { [AUTOPAY]: staffAutopay({ codes: true }) });
+    expect(box().get(".small.text-body-secondary").text()).toBe(
+      "Dana Whitlock turned it on in the portal. It charges on the issue date, Dana's choice. Staff can turn it off; " +
+        "turning it back on takes the customer, or a support code they read back.",
+    );
+    wrapper!.unmount();
+    wrapper = null;
+    await open(EDIT, charger, { [AUTOPAY]: autopayOff({ codes: true }) });
+    expect(section().get("p").text()).toBe(
+      "Off until the customer turns it on in the portal, with a card or bank account they save there, or until " +
+        "staff turn it on with a support code the customer reads back.",
+    );
   });
 
   it("says how it was turned on and the day it charges, or that it is paused", async () => {

@@ -8,6 +8,7 @@ import {
   saveSection,
   type Changes,
   type ExpiringCard,
+  type LastCode,
   type Health,
   type InUse,
   type SectionName,
@@ -53,6 +54,9 @@ export interface SettingsForm {
   // expiring are the saved cards that stop working in the next two months, as the server last said (Settings ›
   // Autopay & retries); empty until the settings have been read.
   expiring: ComputedRef<ExpiringCard[]>;
+  // lastCode is the last time staff turned autopay on with a support code, as the server last said (Settings › Autopay
+  // & retries); null before the first, and until the settings have been read.
+  lastCode: ComputedRef<LastCode | null>;
   // cleared are the secrets the last save removed because the server they were typed for changed.
   cleared: Ref<string[]>;
   busy: Ref<boolean>;
@@ -136,6 +140,8 @@ export function useSettingsForm(section: SectionName): SettingsForm {
         health: health ?? view.value?.health ?? {},
         in_use: inUse ?? view.value?.in_use ?? { currencies: {}, languages: {}, terms: {} },
         expiring: expiring ?? view.value?.expiring ?? [],
+        // Null after a save is the last code used unread, or none ever: either way, the page keeps what it had.
+        last_code: rest.last_code ?? view.value?.last_code ?? null,
       };
       cleared.value = saved.cleared;
       fill();
@@ -169,6 +175,7 @@ export function useSettingsForm(section: SectionName): SettingsForm {
     stripe: computed(() => view.value?.stripe ?? null),
     online: computed(() => view.value?.online ?? false),
     expiring: computed(() => view.value?.expiring ?? []),
+    lastCode: computed(() => view.value?.last_code ?? null),
     cleared,
     busy,
     refused,

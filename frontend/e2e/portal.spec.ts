@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
 
-import { inbox, newEmail } from "./mail";
+import { emailTitled, inbox, newEmail } from "./mail";
 import { ADDRESS, ADMIN } from "./server";
 
 // Signing in to the portal through the real server. A customer's contact asks for a link at the sign-in page, reads it
@@ -1056,4 +1056,86 @@ test("staff view a customer's portal as its contact sees it, change nothing, and
   // The view over, the portal asks who is there.
   await page.goto("/");
   await expect(page).toHaveURL("/sign-in");
+});
+
+test("staff turn a customer's autopay on with the support code the customer reads back", async ({ page, browser }) => {
+  const email = mine("support-code");
+  const name = `Harbor & Pine Dental ${test.info().project.name} ${test.info().workerIndex} support code`;
+  const slug = await addCustomer(name, email);
+
+  // The customer saves a card in the portal, without autopay, which they have nothing to pay by yet.
+  await signIn(page, email);
+  await page.goto("/payment-methods");
+  await page.getByRole("button", { name: "Add a card" }).click();
+  const adding = page.getByRole("dialog", { name: "Add a card" });
+  await typeCard(page, "4242 4242 4242 4242");
+  await adding.getByRole("button", { name: "Save card" }).click();
+  await expect(adding).toBeHidden();
+
+  const api = await staff();
+  const { today } = (await (await api.get("/api/v1/admin/invoices/choices")).json()) as { today: string };
+  const made = await api.post("/api/v1/admin/subscriptions", {
+    data: {
+      customer: slug,
+      name: "Website care",
+      lines: [{ description: "Website care, {month} {year}", quantity: 1000, unit_price: 9500 }],
+      every_count: 1,
+      every_unit: "months",
+      on_day: 1,
+      starts_on: firstOf(today, 1),
+      terms_days: 15,
+      ends: "never",
+      send_itself: true,
+    },
+  });
+  expect(made.status()).toBe(201);
+  const { id } = (await made.json()) as { id: number };
+  await api.dispose();
+
+  // Staff, asked on the phone, start from the subscription's editor, which leads to the customer's Payment methods
+  // with the window open.
+  const office = await browser.newContext();
+  const admin = await office.newPage();
+  await admin.goto(`/admin/subscriptions/${id}/edit`);
+  await admin.getByLabel("Username").fill(ADMIN.username);
+  await admin.getByLabel("Password", { exact: true }).fill(ADMIN.password);
+  await admin.getByRole("button", { name: "Sign in" }).click();
+  await expect(admin.getByText(`Autopay is off for ${name}.`)).toContainText(
+    "or, when they ask you to, you can turn it on with a support code they read back.",
+  );
+  await admin.getByRole("link", { name: "Turn on with a support code" }).click();
+  await expect(admin).toHaveURL(`/admin/customers/${slug}/payment-methods`);
+  const sending = admin.getByRole("dialog", { name: "Turn on autopay with a support code" });
+  await expect(sending).toContainText(`BillCycle emails a 6-digit code to ${email}, the account owner's address.`);
+  await expect(sending).toContainText("Visa ••4242, saved in the portal");
+  await sending.getByRole("button", { name: "Send the code" }).click();
+
+  // The window takes the code: a wrong one says so, and the one emailed turns autopay on.
+  const entering = admin.getByRole("dialog", { name: "Enter the support code" });
+  await expect(entering).toContainText(`Sent to ${email} at`);
+  const sent = await emailTitled(email, "Your support code");
+  const code = /\b(\d{3} \d{3})\b/.exec(sent.text)?.[1];
+  expect(code).toBeTruthy();
+  await entering.getByLabel("Support code").fill(code === "000 000" ? "111 111" : "000 000");
+  await entering.getByRole("button", { name: "Turn on autopay" }).click();
+  await expect(entering).toContainText("That is not the code. It can be tried 4 more times.");
+  await entering.getByLabel("Support code").fill(code!);
+  await entering.getByRole("button", { name: "Turn on autopay" }).click();
+  await expect(entering).toBeHidden();
+  await expect(admin.locator(".toast").filter({ hasText: `Autopay is on for ${name}.` })).toBeVisible();
+  const staffCard = admin.locator('[data-test="autopay"]');
+  await expect(staffCard).toContainText("Autopay is on");
+  await expect(staffCard).toContainText(`${ADMIN.name} turned it on with the support code Dana Whitlock read back.`);
+  await expect(admin.locator(".list-group-item").filter({ hasText: "Visa ••4242" })).toContainText("Pays by autopay");
+
+  // Settings › Autopay & retries says who did it last, and for whom.
+  await admin.goto("/admin/settings/autopay");
+  await expect(admin.locator('[data-test="last-code"]')).toContainText(`Last: ${ADMIN.name} for ${name}`);
+  await office.close();
+
+  // The customer was emailed that it is on, by whom, and the portal says so.
+  const on = await emailTitled(email, "Autopay is on");
+  expect(on.text).toContain(`${ADMIN.name} turned it on with the support code you read them.`);
+  await page.goto(`/subscriptions/${id}`);
+  await expect(page.locator('[data-test="autopay"]')).toContainText("Autopay is on");
 });

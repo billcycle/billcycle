@@ -4,6 +4,7 @@
 import type {
   Autopaid,
   BankEmail,
+  ByCode,
   Charged,
   Choices,
   CustomerRef,
@@ -449,7 +450,7 @@ export function autopaid(id: number, more: Partial<Autopaid> = {}): Autopaid {
 
 // staffAutopay is Harbor & Pine Dental's autopay as staff are sent it: on, charging their Visa on the issue date, their
 // choice, which Dana Whitlock agreed to in the portal, for their Managed IT & website care, whose next invoice it
-// charges on January 1 with the card's 3% fee.
+// charges on January 1 with the card's 3% fee. Settings do not let staff turn it on with a support code.
 export function staffAutopay(more: Partial<StaffAutopay> = {}): StaffAutopay {
   return {
     status: "on",
@@ -460,8 +461,30 @@ export function staffAutopay(more: Partial<StaffAutopay> = {}): StaffAutopay {
     subscriptions: [autopaid(1)],
     next: { subscription: 1, on: "2027-01-01", total: 95000, fee: 2850, amount: 97850, currency: "USD" },
     contact: "Dana Whitfield",
+    codes: false,
+    code: null,
+    by_code: null,
     ...more,
   };
+}
+
+// byCode is what a support code turns Harbor & Pine Dental's autopay on with: their Visa, on the issue date, their
+// choice, its first charge on January 1 with the card's 3% fee, the code going to office@harborpine.example.
+export function byCode(more: Partial<ByCode> = {}): ByCode {
+  return {
+    send_to: "office@harborpine.example",
+    method: visaKept,
+    charge_on: "issued",
+    fixed: false,
+    next: { subscription: 1, on: "2027-01-01", total: 95000, fee: 2850, amount: 97850, currency: "USD" },
+    ...more,
+  };
+}
+
+// autopayByCode is Harbor & Pine Dental's autopay while it is off, with Settings letting staff turn it on with a
+// support code, and none sent yet.
+export function autopayByCode(more: Partial<StaffAutopay> = {}): StaffAutopay {
+  return autopayOff({ subscriptions: [autopaid(1, { charges: false })], codes: true, by_code: byCode(), ...more });
 }
 
 // autopayOff is a customer's autopay while it is off, which charges nothing, for a customer with no subscription.

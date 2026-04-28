@@ -75,6 +75,7 @@ const canEdit = computed(() => session.can("customers.edit"));
 const canWrite = computed(() => session.can("documents.write"));
 const canRecord = computed(() => session.can("payments.record"));
 const canCharge = computed(() => session.can("payments.charge"));
+const canTurnOn = computed(() => session.can("autopay.turn_on"));
 const canSeeActivity = computed(() => session.can("records.read"));
 const canViewAs = computed(() => session.can("customers.view_as"));
 const viewing = useViewAsCustomer();
@@ -244,9 +245,10 @@ const restoring = useAction(async () => {
   }
 });
 
-// Autopay turned off is put in the page as the server left it, and is on the trail. None of their subscriptions charges
-// itself any more, so the Subscriptions tab is read again.
-function turnedOff(now: StaffAutopay): void {
+// Autopay turned off, a support code sent, or autopay turned on with one, is put in the page as the server left it,
+// and is on the trail. Off or on, which of their subscriptions charges itself changed, so the Subscriptions tab is read
+// again.
+function changedAutopay(now: StaffAutopay): void {
   autopay.data.value = now;
   void subscriptions.load();
   noted();
@@ -388,8 +390,9 @@ function noted(): void {
         :kept="kept.data.value"
         :autopay="autopay.data.value"
         :removable="canCharge"
+        :turn-on="canTurnOn"
         @removed="removedMethod"
-        @autopay="turnedOff"
+        @autopay="changedAutopay"
       />
     </template>
 

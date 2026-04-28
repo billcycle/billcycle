@@ -3,12 +3,13 @@ import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-uti
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
-import { answer, asked, type Answers } from "@/__tests__/answer";
+import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import CustomerView from "@/features/customers/CustomerView.vue";
 import { invoicePage } from "@/features/invoices/__tests__/invoices";
 import {
   autopaid,
+  autopayByCode,
   autopayOff,
   bankKept,
   kept,
@@ -328,12 +329,13 @@ describe("a customer's autopay on their Payment methods tab", () => {
           subscriptions: two,
           charge_on: "due",
           fixed: true,
-          agreement: { how: "support_code", agreed_by: "Dana Whitlock", agreed_at: "2026-12-01T15:05:00Z" },
+          agreement: { how: "support_code", agreed_by: "Sam Ortiz", agreed_at: "2026-12-01T15:05:00Z" },
+          codes: true,
         },
         "Autopay is on",
         "Managed IT & website care and Backups are charged to Visa ••4242 on the due date, as Settings › Autopay " +
-          "fixes it. Dana Whitlock turned it on with a support code read back to staff. Staff can turn it off. " +
-          "Turning it back on takes Dana, in the portal.",
+          "fixes it. Sam Ortiz turned it on with the support code Dana Whitfield read back. Staff can turn it off. " +
+          "Turning it back on takes Dana, in the portal, or a support code Dana reads back to staff.",
         true,
       ],
       [
@@ -504,5 +506,183 @@ describe("turning a customer's autopay off", () => {
     await flushPromises();
     expect(toasts()).toEqual(["Autopay is off for Harbor & Pine Dental."]);
     expect(autopayCard().get(".fw-semibold").text()).toBe("Autopay is off");
+  });
+});
+
+describe("turning a customer's autopay on with a support code", () => {
+  const autopayCard = () => wrapper!.get("[data-test=autopay]");
+  const toasts = () => useToastsStore().items.map((t) => t.message);
+  // A member of Billing, who may turn autopay on with a code.
+  const turner: Staff = { ...charger, permissions: [...charger.permissions, "autopay.turn_on"] };
+  const CODE = `POST ${AUTOPAY}/code`;
+  const sentCode = {
+    sent_to: "office@harborpine.example",
+    sent_at: "2026-12-08T15:38:00Z",
+    until: "2026-12-08T16:08:00Z",
+    tries: 0,
+  };
+  const waiting = autopayByCode({ code: sentCode });
+  const on = staffAutopay({
+    agreement: { how: "support_code", agreed_by: "Sam Ortiz", agreed_at: "2026-12-08T15:42:00Z" },
+    codes: true,
+  });
+
+  const dialog = () =>
+    new DOMWrapper([...document.body.querySelectorAll<HTMLElement>(".modal")].find((m) => m.querySelector("form"))!);
+  async function once(event: "shown.bs.modal" | "hidden.bs.modal"): Promise<void> {
+    await new Promise<void>((resolve) => dialog().element.addEventListener(event, () => resolve(), { once: true }));
+    await flushPromises();
+  }
+  const title = () => dialog().get(".modal-title").text();
+  const facts = () =>
+    dialog()
+      .findAll(".bc-row-line")
+      .map((r) =>
+        r
+          .findAll("span")
+          .map((s) => s.text())
+          .join(" … "),
+      );
+
+  it("tells a role that may how, and offers it while autopay is off and Settings let staff", async () => {
+    await open(METHODS, turner, { [`GET ${AUTOPAY}`]: autopayByCode() });
+    expect(
+      autopayCard()
+        .findAll("p")
+        .map((p) => p.text()),
+    ).toEqual([
+      "Managed IT & website care, $950.00 a month, is emailed to billing@harborpine.example to pay. Dana can turn " +
+        "autopay on in the portal.",
+      "When they ask you to, by phone or in person, turn it on with a support code: BillCycle emails the account " +
+        "owner a 6-digit code, they read it back to you, and you enter it.",
+    ]);
+    expect(autopayCard().get("button.btn-primary").text()).toBe("Turn on with a support code");
+    wrapper!.unmount();
+
+    // Nothing saved autopay can charge: it says one is needed first.
+    await open(METHODS, turner, { [`GET ${AUTOPAY}`]: autopayByCode({ by_code: null }) });
+    expect(autopayCard().findAll("p")[1]!.text()).toBe(
+      "To turn it on with a support code, they first save a card or bank account in the portal that autopay can charge.",
+    );
+    expect(autopayCard().find("button").exists()).toBe(false);
+    wrapper!.unmount();
+
+    // A role that may not, or Settings not letting staff, has neither.
+    for (const [me, autopay] of [
+      [charger, autopayByCode()],
+      [turner, autopayByCode({ codes: false })],
+    ] as const) {
+      await open(METHODS, me, { [`GET ${AUTOPAY}`]: autopay });
+      expect(autopayCard().findAll("p")).toHaveLength(1);
+      expect(autopayCard().find("button").exists()).toBe(false);
+      wrapper!.unmount();
+    }
+    wrapper = null;
+  });
+
+  it("sends the code, says a wrong one, and turns autopay on with the right one", async () => {
+    await open(METHODS, turner, { [`GET ${AUTOPAY}`]: autopayByCode() });
+    const shown = once("shown.bs.modal");
+    await autopayCard().get("button.btn-primary").trigger("click");
+    await shown;
+    expect(title()).toBe("Turn on autopay with a support code");
+    expect(dialog().get(".modal-body p").text()).toBe(
+      "For when Dana Whitfield asks you to turn autopay on. The code BillCycle emails, read back to you, is Dana's " +
+        "agreement; without it, autopay stays off.",
+    );
+    expect(
+      dialog()
+        .findAll(".modal-body li")
+        .map((li) => li.text()),
+    ).toEqual([
+      "BillCycle emails a 6-digit code to office@harborpine.example, the account owner's address. It works for 30 " +
+        "minutes. It goes only to that address, never to one typed here.",
+      "Dana reads the code back to you from the email “Your support code”.",
+      "You enter it, and autopay is on. Dana is emailed that it is on, and can turn it off in the portal at any time.",
+    ]);
+    expect(facts()).toEqual([
+      "Pays … Managed IT & website care, $950.00 a month",
+      "With … Visa ••4242, saved in the portal",
+      "Charged … $978.50, with the card fee",
+      "When … On the issue date, their choice",
+      "First charge … January 1, 2027",
+    ]);
+
+    answer(
+      fetchMock,
+      answers({
+        [CODE]: waiting,
+        [`PUT ${AUTOPAY}`]: () =>
+          json(
+            {
+              error: "That is not the code. It can be tried 4 more times.",
+              code: "support_code_wrong",
+              details: { field: "code", tries_left: 4 },
+            },
+            422,
+          ),
+      }),
+    );
+    fetchMock.mockClear();
+    await dialog().get("form").trigger("submit");
+    await flushPromises();
+    expect(asked(fetchMock)).toEqual([CODE, SUBSCRIPTIONS, ACTIVITY]);
+    expect(title()).toBe("Enter the support code");
+    expect(dialog().get(".alert-info span").text()).toMatch(
+      /^Sent to office@harborpine\.example at .+\. It works until .+\.$/,
+    );
+    expect(dialog().get(".form-text").text()).toBe("The 6 digits Dana reads back to you.");
+    expect(
+      dialog()
+        .findAll(".modal-body li")
+        .map((li) => li.text()),
+    ).toEqual([
+      "A wrong code says so, and can be tried again, 5 times in all.",
+      "After 5 wrong tries, or after 30 minutes, the code stops working: send a new one, and the old one never works again.",
+      "Nothing changes until the right code is entered.",
+    ]);
+
+    await dialog().get("input").setValue("000 000");
+    await dialog().get("form").trigger("submit");
+    await flushPromises();
+    expect(dialog().get(".invalid-feedback").text()).toBe("That is not the code. It can be tried 4 more times.");
+    expect(dialog().get("input").classes()).toContain("is-invalid");
+
+    // A new code: the old one ends, and the window says it is on its way.
+    await dialog().get(".alert-info button").trigger("click");
+    await flushPromises();
+    expect(toasts()).toEqual(["A new code is on its way to office@harborpine.example."]);
+    expect(dialog().find(".invalid-feedback").exists()).toBe(false);
+
+    answer(fetchMock, answers({ [`PUT ${AUTOPAY}`]: on }));
+    fetchMock.mockClear();
+    await dialog().get("input").setValue("481 207");
+    const hidden = once("hidden.bs.modal");
+    await dialog().get("form").trigger("submit");
+    await flushPromises();
+    await hidden;
+    expect(asked(fetchMock)).toEqual([`PUT ${AUTOPAY}`, SUBSCRIPTIONS, ACTIVITY]);
+    expect(sent(fetchMock, `PUT ${AUTOPAY}`)).toEqual({ code: "481 207" });
+    // The toast leads in bold with autopay on, then says who was emailed.
+    const toast = useToastsStore().items.at(-1);
+    expect([toast?.message, toast?.detail]).toEqual([
+      "Autopay is on for Harbor & Pine Dental.",
+      "Dana Whitfield was emailed “Autopay is on”.",
+    ]);
+    expect(autopayCard().get(".fw-semibold").text()).toBe("Autopay is on");
+  });
+
+  it("opens with the code waiting while one works, and says one that no longer does", async () => {
+    await open(`${METHODS}?code`, turner, {
+      [`GET ${AUTOPAY}`]: waiting,
+      [`PUT ${AUTOPAY}`]: () =>
+        json({ error: "The code no longer works. Send a new one.", code: "support_code_expired" }, 410),
+    });
+    await flushPromises();
+    expect(title()).toBe("Enter the support code");
+    await dialog().get("input").setValue("481 207");
+    await dialog().get("form").trigger("submit");
+    await flushPromises();
+    expect(dialog().get(".alert-danger").text()).toBe("The code no longer works. Send a new one.");
   });
 });

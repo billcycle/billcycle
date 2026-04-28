@@ -107,6 +107,7 @@ export function settings(change: Record<string, Partial<Setting>> = {}): Setting
     stripe: { webhook_url: "", events: [], last_event_at: null },
     online: false,
     expiring: [],
+    last_code: null,
   };
 }
 

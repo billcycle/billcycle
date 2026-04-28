@@ -1633,8 +1633,12 @@ export const en = {
       chargedMany: "{subscriptions} are charged to {method} {day}.",
       chargedNone: "It charges {method} {day}, and none of their subscriptions is set to charge itself.",
       agreedPortal: "{contact} turned it on and agreed to the authorization in the portal.",
-      agreedCode: "{contact} turned it on with a support code read back to staff.",
+      // With a code, the agreement names the member of staff who took it, and the contact read it back.
+      agreedCode: "{staff} turned it on with the support code {contact} read back.",
       staffOff: "Staff can turn it off. Turning it back on takes {who}, in the portal.",
+      // While Settings let staff turn autopay on with a support code.
+      staffOffCode:
+        "Staff can turn it off. Turning it back on takes {who}, in the portal, or a support code {who} reads back to staff.",
       pausedBody:
         "The card or bank account it charged is gone, so it waits for {who} to choose another in the portal. Until then, each invoice is emailed to pay.",
       // "Website hosting, $45.00 a month, is emailed to frontdesk@juniperridge.example to pay."
@@ -1655,17 +1659,73 @@ export const en = {
       // and the side card's line, the method it charges or where it stands.
       form: "Autopay",
       formOn: "On · {method}",
-      formOnBody:
-        "{contact} turned it on in the portal. It charges {day}. Staff can turn it off; turning it back on takes the customer.",
-      formOnCode:
-        "{contact} turned it on with a support code. It charges {day}. Staff can turn it off; turning it back on takes the customer.",
+      formOnBody: "{contact} turned it on in the portal. It charges {day}. {back}",
+      formOnCode: "{contact} turned it on with a support code. It charges {day}. {back}",
+      // How it is turned back on: by the customer, and with a support code while Settings let staff.
+      formBack: "Staff can turn it off; turning it back on takes the customer.",
+      formBackCode: "Staff can turn it off; turning it back on takes the customer, or a support code they read back.",
       formPaused: "Paused · waiting for another method",
       formPausedBody:
         "The card or bank account it charged is gone, so it waits for {who} to choose another in the portal. Staff can turn it off.",
       formOff: "Off until the customer turns it on in the portal, with a card or bank account they save there.",
+      formOffCode:
+        "Off until the customer turns it on in the portal, with a card or bank account they save there, or until staff turn it on with a support code the customer reads back.",
       formTurnOff: "Turn off",
       sideOff: "Off",
       sidePaused: "Paused",
+    },
+    // Turning autopay on with a support code: the Autopay card's off state on the Payment methods tab, the window that
+    // sends the code, the one it is entered in, and the toast once autopay is on.
+    code: {
+      // Under the off state's first paragraph, for a role that may turn autopay on while Settings let staff.
+      how: "When they ask you to, by phone or in person, turn it on with a support code: BillCycle emails the account owner a 6-digit code, they read it back to you, and you enter it.",
+      // Nothing saved autopay can charge, so a code would have nothing to turn it on with.
+      needsMethod:
+        "To turn it on with a support code, they first save a card or bank account in the portal that autopay can charge.",
+      turnOn: "Turn on with a support code",
+      sendTitle: "Turn on autopay with a support code",
+      // "For when Dr. Elena Park asks you to turn autopay on. The code BillCycle emails, read back to you, is Dr. Park's
+      // agreement; without it, autopay stays off."
+      intro:
+        "For when {contact} asks you to turn autopay on. The code BillCycle emails, read back to you, is {whose} agreement; without it, autopay stays off.",
+      emails:
+        "BillCycle emails a 6-digit code to {to}, the account owner's address. It works for 30 minutes. It goes only to that address, never to one typed here.",
+      reads: "{who} reads the code back to you from the email “Your support code”.",
+      enters:
+        "You enter it, and autopay is on. {who} is emailed that it is on, and can turn it off in the portal at any time.",
+      // The facts: what it pays, with what, what is charged and when, and the first charge.
+      pays: "Pays",
+      with: "With",
+      charged: "Charged",
+      when: "When",
+      first: "First charge",
+      // "Website hosting, $45.00 a month"
+      paysOne: "{name}, {amount}",
+      paysNone: "No subscription yet",
+      withSaved: "{method}, saved in the portal",
+      chargedFee: "{amount}, with the card fee",
+      their: "their",
+      noneDue: "None to come",
+      logs: "Activity logs who turned it on, when, and that the code was used.",
+      cancel: "Cancel",
+      send: "Send the code",
+      enterTitle: "Enter the support code",
+      // "Sent to frontdesk@juniperridge.example at 10:38 AM. It works until 11:08 AM."
+      sent: "Sent to {to} at {at}. It works until {until}.",
+      sendNew: "Send a new code",
+      label: "Support code",
+      help: "The 6 digits {who} reads back to you.",
+      tries: "A wrong code says so, and can be tried again, 5 times in all.",
+      stops:
+        "After 5 wrong tries, or after 30 minutes, the code stops working: send a new one, and the old one never works again.",
+      nothing: "Nothing changes until the right code is entered.",
+      turnOnAutopay: "Turn on autopay",
+      // A new code sent from the window, which ends the one before.
+      resent: "A new code is on its way to {to}.",
+      // The toast, its first sentence in bold, with the email's subject as BillCycle words it: "Autopay is on for
+      // Juniper Ridge Veterinary. Dr. Elena Park was emailed “Autopay is on”."
+      done: "Autopay is on for {name}.",
+      doneMore: "{contact} was emailed “Autopay is on”.",
     },
     // In the line under the name: "customer since Dec 2026".
     since: "customer since {date}",
@@ -2673,6 +2733,10 @@ export const en = {
       chargePaused: "Autopay is paused: it waits for {who} to choose another card or bank account in the portal.",
       chargeFirst: "Choose a customer first. It can be on only when autopay is on for the customer.",
       chargeOff: "Autopay is off for {name}. {who} can turn it on in the portal. It would charge {day}.",
+      // While Settings let staff turn autopay on with a support code, which opens the customer's Payment methods.
+      chargeOffCode:
+        "Autopay is off for {name}. {who} can turn it on in the portal, or, when they ask you to, you can turn it on with a support code they read back. It would charge {day}.",
+      turnOnCode: "Turn on with a support code",
       nextThree: "The next three",
       nextThreeSub: "Worked out from the schedule as set",
       nextWaits: "Its runs are worked out once it has a start and a schedule.",
@@ -3968,6 +4032,10 @@ export const en = {
     staffHelp:
       "Only with the customer's approval. BillCycle emails the customer a random 6-digit support code, good for 30 minutes, and the customer reads it back to staff.",
     staffSwitch: "Let staff turn on autopay with a support code",
+    // The last time staff did: "Last: Sam Ortiz for Juniper Ridge Veterinary, Dec 5 · See how", the customer a link to
+    // their page, and See how to their Payment methods, where it is done.
+    lastCode: "Last: {who} for {customer}, {day}",
+    seeHow: "See how",
     agreement: "What the customer agrees to",
     agreementHelp: "Shown when they turn autopay on, and kept with the date, the method and who agreed.",
     agreementLabel: "Autopay agreement",
