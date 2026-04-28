@@ -17,7 +17,8 @@
 // the cards and bank accounts customers saved, which staff charge for an
 // invoice with the customer's agreement, and may remove; and customers'
 // account credit, which staff apply to their invoices; and each customer's
-// autopay, which staff see and may turn off.
+// autopay, which staff see, may turn off, and may turn on with a support
+// code the customer reads back.
 package payments
 
 import (
@@ -649,6 +650,40 @@ type autopayResponse struct {
 	Subscriptions []autopaidResponse  `json:"subscriptions"`
 	Next          *nextChargeResponse `json:"next"`
 	Contact       string              `json:"contact"`
+	// Codes is whether Settings lets staff turn autopay on with a support
+	// code; Code is the code sent that still works, and ByCode what a code
+	// turns autopay on with, each null while there is none, and while
+	// autopay is on.
+	Codes  bool            `json:"codes"`
+	Code   *codeResponse   `json:"code"`
+	ByCode *byCodeResponse `json:"by_code"`
+}
+
+// codeResponse is a support code sent: the address it went to, when, and
+// until when it works. The code itself is never answered.
+type codeResponse struct {
+	SentTo string    `json:"sent_to"`
+	SentAt time.Time `json:"sent_at"`
+	Until  time.Time `json:"until"`
+	Tries  int       `json:"tries"`
+}
+
+// byCodeResponse is what a support code turns autopay on with: the address
+// the code goes to, the account owner's; the saved method; the day it
+// charges, and whether Settings fixes it; and the first charge it would
+// make, null while nothing is due.
+type byCodeResponse struct {
+	SendTo   string              `json:"send_to"`
+	Method   savedResponse       `json:"method"`
+	ChargeOn string              `json:"charge_on"`
+	Fixed    bool                `json:"fixed"`
+	Next     *nextChargeResponse `json:"next"`
+}
+
+// codeRequest is the support code the customer read back, as staff typed
+// it: spaces and dashes are let be.
+type codeRequest struct {
+	Code string `json:"code"`
 }
 
 // agreementResponse is the agreement autopay charges under: how it was given
@@ -710,27 +745,53 @@ func (h *Handler) autopay(c *gin.Context, a *paysvc.StaffAutopay) {
 	if g := a.Agreement; g != nil {
 		out.Agreement = &agreementResponse{How: g.How, AgreedBy: g.AgreedBy, AgreedAt: g.AgreedAt}
 	}
-	var dues []paysvc.AutopayDue
+	// What autopay charges is the next invoice of each subscription it
+	// pays; what a support code would turn it on to charge is every one's,
+	// as turning it on pays each that has not ended.
+	var dues, all []paysvc.AutopayDue
 	for _, p := range subs {
 		sub := p.Subscription
 		out.Subscriptions = append(out.Subscriptions, autopaidResponse{
 			ID: sub.ID, Name: sub.Name, Status: sub.Status, Currency: sub.Currency, Amount: sub.Amount,
 			EveryCount: sub.EveryCount, EveryUnit: sub.EveryUnit, OnDay: sub.OnDay, Charges: sub.ChargeItself,
 		})
-		if sub.ChargeItself && p.Next != nil {
-			// The day it is due is the invoice's as the run will make it,
-			// as the portal says it.
-			inv := p.Next.Sheet.Invoice
-			dues = append(dues, paysvc.AutopayDue{
-				Subscription: sub.ID, RunOn: p.Next.Run.On, DueOn: inv.DueOn, Total: inv.Total, Currency: sub.Currency,
-			})
+		if p.Next == nil {
+			continue
+		}
+		// The day it is due is the invoice's as the run will make it, as
+		// the portal says it.
+		inv := p.Next.Sheet.Invoice
+		due := paysvc.AutopayDue{
+			Subscription: sub.ID, RunOn: p.Next.Run.On, DueOn: inv.DueOn, Total: inv.Total, Currency: sub.Currency,
+		}
+		all = append(all, due)
+		if sub.ChargeItself {
+			dues = append(dues, due)
 		}
 	}
-	if next := h.payments.NextCharge(a.Autopay, dues); next != nil {
-		out.Next = &nextChargeResponse{
-			Subscription: next.Subscription, On: next.On, Total: next.Total, Fee: next.Fee,
-			Amount: next.Total + next.Fee, Currency: next.Currency,
+	out.Next = nextChargeOf(h.payments.NextCharge(a.Autopay, dues))
+	out.Codes = a.CodesOn
+	if k := a.Code; k != nil {
+		out.Code = &codeResponse{SentTo: k.SentTo, SentAt: k.CreatedAt, Until: k.ExpiresAt, Tries: k.Tries}
+	}
+	if o := a.ByCode; o != nil {
+		out.ByCode = &byCodeResponse{
+			SendTo: a.Customer.Email, Method: savedOf(o.Method), ChargeOn: o.ChargeOn, Fixed: o.Fixed,
+			Next: nextChargeOf(h.payments.NextCharge(&paysvc.Autopay{
+				Status: models.AutopayOn, Method: &o.Method, ChargeOn: o.ChargeOn,
+			}, all)),
 		}
 	}
 	response.OK(c, out)
+}
+
+// nextChargeOf is next as the page reads it, or null for none.
+func nextChargeOf(next *paysvc.AutopayCharge) *nextChargeResponse {
+	if next == nil {
+		return nil
+	}
+	return &nextChargeResponse{
+		Subscription: next.Subscription, On: next.On, Total: next.Total, Fee: next.Fee,
+		Amount: next.Total + next.Fee, Currency: next.Currency,
+	}
 }

@@ -71,6 +71,17 @@ const (
 	// is off.
 	CodeAutopayOff Code = "autopay_off"
 
+	// Staff turning autopay on with a support code the customer reads back:
+	// codes Settings does not allow, a customer with nothing for autopay to
+	// charge, autopay already on, no address to send the code to, a wrong
+	// code, and one that no longer works.
+	CodeSupportCodesOff    Code = "support_codes_off"
+	CodeNoAutopayMethod    Code = "no_autopay_method"
+	CodeAutopayOn          Code = "autopay_on"
+	CodeNoOwnerAddress     Code = "no_owner_address"
+	CodeSupportCodeWrong   Code = "support_code_wrong"
+	CodeSupportCodeExpired Code = "support_code_expired"
+
 	// Staff viewing the portal as a customer sees it.
 	CodeViewingOnly Code = "viewing_only"
 
@@ -308,6 +319,47 @@ func WordsChanged(format string, args ...any) *Error {
 // off. Its details name the field, charge_itself.
 func AutopayOff(format string, args ...any) *Error {
 	return &Error{Code: CodeAutopayOff, Status: http.StatusConflict, Message: fmt.Sprintf(format, args...)}
+}
+
+// SupportCodesOff is a support code asked for while Settings › Autopay &
+// retries does not let staff turn autopay on with one. The page hides the
+// way to ask for one then; this answers a page opened before the change.
+func SupportCodesOff(format string, args ...any) *Error {
+	return &Error{Code: CodeSupportCodesOff, Status: http.StatusConflict, Message: fmt.Sprintf(format, args...)}
+}
+
+// NoAutopayMethod is a support code asked for a customer who has saved no
+// card or bank account autopay may charge: only the customer saves one, in
+// the portal, so there is nothing for the code to turn autopay on with.
+func NoAutopayMethod(format string, args ...any) *Error {
+	return &Error{Code: CodeNoAutopayMethod, Status: http.StatusConflict, Message: fmt.Sprintf(format, args...)}
+}
+
+// AutopayOn is a support code asked for, or entered, for a customer whose
+// autopay is on already, as the customer or another member of staff turned
+// it on meanwhile.
+func AutopayOn(format string, args ...any) *Error {
+	return &Error{Code: CodeAutopayOn, Status: http.StatusConflict, Message: fmt.Sprintf(format, args...)}
+}
+
+// NoOwnerAddress is a support code asked for a customer with no email
+// address: the code goes only to the account owner's address, never to one
+// typed by staff, so without one there is nowhere to send it.
+func NoOwnerAddress(format string, args ...any) *Error {
+	return &Error{Code: CodeNoOwnerAddress, Status: http.StatusConflict, Message: fmt.Sprintf(format, args...)}
+}
+
+// SupportCodeWrong is a support code entered that is not the one sent. It
+// can be tried again: its details say how many tries are left (tries_left).
+func SupportCodeWrong(format string, args ...any) *Error {
+	return &Error{Code: CodeSupportCodeWrong, Status: http.StatusUnprocessableEntity, Message: fmt.Sprintf(format, args...)}
+}
+
+// SupportCodeExpired is a support code entered when none works: it ran out
+// of time or of tries, a newer one ended it, or none was sent. Only a new
+// code turns autopay on then, and the page offers to send one.
+func SupportCodeExpired(format string, args ...any) *Error {
+	return &Error{Code: CodeSupportCodeExpired, Status: http.StatusGone, Message: fmt.Sprintf(format, args...)}
 }
 
 // ViewingOnly is a change asked for by staff viewing the portal as a

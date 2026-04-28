@@ -104,8 +104,9 @@ type Options struct {
 	// nil records nothing.
 	Runs Runs
 	// AlsoSweep is more for each clean-up to delete, after staff's: the
-	// portal's sessions and sign-in links, so that Settings › Server has one
-	// clean-up to show. Nil is nothing more.
+	// portal's sessions and sign-in links, and the support codes that no
+	// longer work, so that Settings › Server has one clean-up to show. Nil
+	// is nothing more.
 	AlsoSweep func(context.Context) error
 	// Now is the clock; nil means db.Now, the time in UTC.
 	Now func() time.Time

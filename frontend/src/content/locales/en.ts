@@ -1784,6 +1784,9 @@ export const en = {
         autopay_day: "{who} changed the day autopay charges {how}",
         autopay_off: "{who} turned off autopay",
         autopay_paused: "{who} took away {how}, so autopay waits for another method",
+        // A support code emailed to the account owner to read back, for staff to turn autopay on with: "Sam Ortiz
+        // sent a support code to frontdesk@juniperridge.example to turn on autopay".
+        code_sent: "{who} sent a support code to {to} to turn on autopay",
         // Account credit applied to an invoice, by staff or as it was sent: "Sam Ortiz applied $120.00 of account
         // credit to invoice INV-2026-0432".
         credit_applied: "{who} applied {amount} of account credit to invoice {number}",
@@ -4579,6 +4582,8 @@ export const en = {
         autopay_day: "changed the day autopay charges {customer}",
         autopay_off: "turned off autopay for {customer}",
         autopay_paused: "paused autopay for {customer}, its method gone",
+        // A support code emailed to the customer's account owner to read back, for staff to turn autopay on with.
+        code_sent: "sent a support code to {customer} to turn on autopay",
         // A customer's account credit applied to an invoice of theirs, by its number.
         credit_applied: "applied account credit to invoice {number} for {customer}",
         // Money marked to give back kept as the customer's account credit after all.
@@ -4669,6 +4674,8 @@ export const en = {
       // Why an invoice was voided, and which address's link a customer opened it by.
       why: "Why: {why}",
       byLink: "By the link sent to {email}",
+      // Autopay turned on by staff with the support code the customer read back, by who read it.
+      byCode: "with the support code {who} read back",
       // When a scheduled send goes, or was to go, as a day and time where the business is; and who scheduled one
       // that BillCycle sent.
       sends: "Sends {when}",
@@ -4999,7 +5006,7 @@ export const en = {
       },
       cleanup: {
         name: "Clean-up",
-        what: "Removes expired sign-in links, password reset links and sessions. Every hour.",
+        what: "Removes expired sign-in links, password reset links, support codes and sessions. Every hour.",
       },
       sending: {
         name: "Scheduled sends",

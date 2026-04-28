@@ -205,7 +205,7 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	admininvoices.RegisterRoutes(can(staff.SeeCustomers), can(staff.WriteDocuments), can(staff.SendInvoices),
 		can(staff.VoidInvoices), admininvoices.NewHandler(d.Invoices, d.Counters))
 	adminpayments.RegisterRoutes(can(staff.SeeCustomers), can(staff.RecordPayments), can(staff.Refund),
-		can(staff.ChargeSaved), adminpayments.NewHandler(d.Payments, d.Subscriptions))
+		can(staff.ChargeSaved), can(staff.TurnOnAutopay), adminpayments.NewHandler(d.Payments, d.Subscriptions))
 	adminsearch.RegisterRoutes(can(staff.SeeCustomers), adminsearch.NewHandler(d.Search))
 	adminsubscriptions.RegisterRoutes(can(staff.SeeCustomers), can(staff.SendInvoices),
 		adminsubscriptions.NewHandler(d.Subscriptions))

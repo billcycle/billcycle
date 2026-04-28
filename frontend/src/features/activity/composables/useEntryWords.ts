@@ -91,6 +91,7 @@ const TONES: Record<string, string> = {
   "payments.autopay_day": "accent",
   "payments.autopay_off": "warn",
   "payments.autopay_paused": "warn",
+  "payments.code_sent": "accent",
   "payments.credit_applied": "ok",
   "payments.kept_as_credit": "ok",
   "portal.invited": "accent",
@@ -499,6 +500,11 @@ export function useEntryWords() {
             bank: text(w.bank),
             last4: text(w.last4),
           });
+        // Autopay turned on with a support code says who read it back, as the drawing has it, in place of the method.
+        if (e.action === "payments.autopay_on" && text(d.how) === "support_code") {
+          parts.push(t("activity.detail.byCode", { who: text(d.read_by) }));
+          break;
+        }
         parts.push(way(d));
         const replaces = object(d.replaces);
         const replacedBy = object(d.replaced_by);
@@ -509,6 +515,12 @@ export function useEntryWords() {
         }
         break;
       }
+      // A support code sent for autopay: the account owner's address it went to.
+      case "payments.code_sent":
+        if (text(d.to)) {
+          parts.push(t("activity.detail.sent", { to: text(d.to) }));
+        }
+        break;
       // Autopay turned off: the method it charged until then, as the agreement named it.
       case "payments.autopay_off":
         if (text(d.method_name)) {

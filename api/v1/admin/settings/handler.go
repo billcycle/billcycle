@@ -55,7 +55,8 @@ type Handler struct {
 	// connect tries Stripe's keys before they are saved.
 	connect *connect.Service
 	// payments lists the saved cards that expire soon, which Autopay &
-	// retries shows under the reminder sent before they do.
+	// retries shows under the reminder sent before they do, and says when
+	// staff last turned autopay on with a support code.
 	payments *payments.Service
 }
 
@@ -102,6 +103,28 @@ type settingsResponse struct {
 	// months, the soonest first, which Autopay & retries lists. After a
 	// save it is null when it could not be read, as Health is.
 	Expiring []expiringResponse `json:"expiring"`
+	// LastCode is the last time staff turned a customer's autopay on with a
+	// support code, which Autopay & retries says under its switch; null
+	// before the first, and after a save when it could not be read.
+	LastCode *lastCodeResponse `json:"last_code"`
+}
+
+// lastCodeResponse is a customer's autopay turned on with a support code:
+// who took the code, for which customer, and when.
+type lastCodeResponse struct {
+	By       string                   `json:"by"`
+	Customer expiringCustomerResponse `json:"customer"`
+	At       time.Time                `json:"at"`
+}
+
+// lastCode is used as the page says it.
+func lastCode(used *payments.CodeUsed) *lastCodeResponse {
+	if used == nil {
+		return nil
+	}
+	return &lastCodeResponse{
+		By: used.By, Customer: expiringCustomerResponse{Slug: used.Customer.Slug, Name: used.Customer.Name}, At: used.At,
+	}
 }
 
 // expiringResponse is a saved card that stops working soon, and whose it is.
@@ -276,7 +299,12 @@ func (h *Handler) view(ctx context.Context) (settingsResponse, error) {
 	if err != nil {
 		return settingsResponse{}, err
 	}
+	used, err := h.payments.LastCodeUsed(ctx)
+	if err != nil {
+		return settingsResponse{}, err
+	}
 	out := h.values()
+	out.LastCode = lastCode(used)
 	out.Health = dots
 	out.InUse = &inUseResponse{Currencies: inUse.Currencies, Languages: inUse.Languages, Terms: byDays(inUse.Terms)}
 	out.Stripe.LastEventAt = last
@@ -311,6 +339,12 @@ func (h *Handler) afterSave(c *gin.Context) settingsResponse {
 		out.Expiring = expiring(cards)
 	} else {
 		middlewares.Logger(c).Warn("settings saved, but the saved cards that expire could not be read", "error", err)
+	}
+	if used, err := h.payments.LastCodeUsed(ctx); err == nil {
+		out.LastCode = lastCode(used)
+	} else {
+		middlewares.Logger(c).Warn("settings saved, but when a support code was last used could not be read",
+			"error", err)
 	}
 	return out
 }

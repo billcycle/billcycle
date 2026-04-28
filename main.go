@@ -359,10 +359,16 @@ func runContext(ctx context.Context) error {
 		Limits: limits, Hasher: hasher, Mailer: outbox, LinkURL: cfg.App.PublicURL + "/sign-in/link",
 	}, log)
 	// Staff's clean-up sweeps the portal's ended sessions and old links too,
-	// so that Settings › Server shows one clean-up.
+	// and the support codes that no longer work, so that Settings › Server
+	// shows one clean-up; one sweep that fails does not keep the other from
+	// its turn. The payments, which keep the codes, are made further down:
+	// the clean-up first runs once the workers start, after everything is.
+	var paymentService *payments.Service
 	staffService := staff.New(gdb, staff.Options{
 		Limits: limits, Hasher: hasher, Mailer: outbox, ResetURL: cfg.App.PublicURL + ui.AdminPath + "/reset", Runs: runs,
-		AlsoSweep: portalService.Sweep,
+		AlsoSweep: func(ctx context.Context) error {
+			return errors.Join(portalService.Sweep(ctx), paymentService.ClearCodes(ctx))
+		},
 	}, log)
 	// A new install has nobody to sign in as. Whoever started it reads this
 	// log, and is told where the first Admin is made, and until when.
@@ -426,12 +432,13 @@ func runContext(ctx context.Context) error {
 	// and emailed with its links through the outbox. Cards declined are
 	// counted in the limits above, by address and by customer. Its workers
 	// apply the provider's payment events, and catch up on any that never
-	// arrived, and record their runs.
-	paymentService := payments.New(gdb, store, counterService, payments.Receipts{
+	// arrived, and record their runs. The support codes customers read back
+	// to staff are kept under a key of their own, derived from SECRET_KEY.
+	paymentService = payments.New(gdb, store, counterService, payments.Receipts{
 		Documents: documentService, Links: linkService, Outbox: outbox,
 	}, payments.Options{
 		Online: online, PayPage: cfg.App.PublicURL + "/pay", MethodsPage: cfg.App.PublicURL + "/payment-methods",
-		Site: cfg.App.PublicSite(), Limits: limits, Runs: runs,
+		Site: cfg.App.PublicSite(), Limits: limits, Runs: runs, Codes: keys,
 	}, log)
 	// The stand-in sends its events to the payments, as Stripe sends its own
 	// to the webhook address: signed, and taken in as any provider's are.

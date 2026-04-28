@@ -499,6 +499,8 @@ func TestSettingsWhenTheDatabaseFails(t *testing.T) {
 			testsupport.Fault{Op: testsupport.Query, Table: "payment_events", After: 1}},
 		{"reading the saved cards that expire", request{method: http.MethodGet, path: "/api/v1/admin/settings"},
 			testsupport.Fault{Op: testsupport.Query, Table: "payment_methods"}},
+		{"reading when a support code was last used", request{method: http.MethodGet, path: "/api/v1/admin/settings"},
+			testsupport.Fault{Op: testsupport.Query, Table: "autopay_agreements"}},
 		{"saving General", request{method: http.MethodPatch, path: "/api/v1/admin/settings/general",
 			body: map[string]any{"business_name": "Fjord Works"}}, trail},
 		{"saving Sending mail", request{method: http.MethodPatch, path: "/api/v1/admin/settings/mail",
@@ -584,6 +586,8 @@ func TestASaveThatCannotBeReadBack(t *testing.T) {
 			After: 1}, true, true, true},
 		{"the saved cards that expire", "Fjord Works Co", testsupport.Fault{Op: testsupport.Query,
 			Table: "payment_methods"}, true, true, false},
+		{"when a support code was last used", "Fjord Works Ltd", testsupport.Fault{Op: testsupport.Query,
+			Table: "autopay_agreements"}, true, true, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

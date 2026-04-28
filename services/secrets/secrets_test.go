@@ -141,3 +141,29 @@ func TestLinksAreSignedForWhatTheyOpen(t *testing.T) {
 		t.Error("another SECRET_KEY signs a link the same way")
 	}
 }
+
+// A support code is kept as a hash that only the key makes, that differs by
+// customer and by code, and that never holds the digits.
+func TestSupportCodesAreHashedForTheirCustomer(t *testing.T) {
+	s := newSecrets(t, 1)
+	h := s.HashCode(7, "481207")
+	if len(h) != 64 || strings.Contains(h, "481207") {
+		t.Fatalf("HashCode = %q, want 64 hex digits without the code", h)
+	}
+	for _, tt := range []struct {
+		name string
+		got  string
+		same bool
+	}{
+		{"the same code again", s.HashCode(7, "481207"), true},
+		{"another code", s.HashCode(7, "481208"), false},
+		{"another customer", s.HashCode(8, "481207"), false},
+		{"another key", newSecrets(t, 2).HashCode(7, "481207"), false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if (tt.got == h) != tt.same {
+				t.Fatalf("HashCode = %q against %q, want the same: %v", tt.got, h, tt.same)
+			}
+		})
+	}
+}
