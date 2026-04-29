@@ -175,6 +175,28 @@ const (
 // TableName is the customers table.
 func (Customer) TableName() string { return "customers" }
 
+// AutopayCharges reports whether the customer's autopay may charge their
+// subscriptions' invoices: it is on, or paused waiting for another method,
+// which charges again once they choose one. Only then may a subscription of
+// theirs charge itself (Subscription.ChargeItself).
+func (c *Customer) AutopayCharges() bool { return c.Autopay == AutopayOn || c.Autopay == AutopayPaused }
+
+// AutopayDay is the day autopay charges the customer's invoices, one of the
+// ChargeOn days, given fixed, the day Settings › Autopay fixes for everyone,
+// or "" (or anything else) while each customer chooses; and whether the day
+// is Settings' rather than the customer's own choice, which is kept while an
+// Admin fixes one, to be theirs again when the fix is undone.
+func (c *Customer) AutopayDay(fixed string) (string, bool) {
+	switch fixed {
+	case ChargeOnIssued, ChargeOnDue:
+		return fixed, true
+	}
+	if c.AutopayChargeOn == ChargeOnDue {
+		return ChargeOnDue, false
+	}
+	return ChargeOnIssued, false
+}
+
 // Archived reports whether the customer is off the lists.
 func (c *Customer) Archived() bool { return c.ArchivedAt != nil }
 

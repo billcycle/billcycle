@@ -3,6 +3,8 @@
 
 import { call } from "@/api/http";
 import type { CustomerRef, Line } from "@/features/invoices/api";
+import type { AutopayStatus, ChargeOn } from "@/features/portal-autopay/api";
+import type { SavedMethod } from "@/features/portal-pay/api";
 
 // Status is where a subscription stands: scheduled until its first run, active while it runs, paused, or ended, which
 // it stays.
@@ -23,6 +25,11 @@ export type Ends = "never" | "on" | "after";
 export type Sort = "next" | "largest" | "customer";
 
 export const sorts: Sort[] = ["next", "largest", "customer"];
+
+// Autopaying is the list's Autopay filter: those autopay charges, or those emailed to pay.
+export type Autopaying = "charged" | "emailed";
+
+export const autopayings: Autopaying[] = ["charged", "emailed"];
 
 // Run is a run to come (runResponse): the day it makes its invoice, and the day that invoice is due.
 export interface Run {
@@ -51,6 +58,11 @@ export interface Subscription {
   ends_after: number | null;
   terms_days: number;
   send_itself: boolean;
+  // Whether autopay charges each invoice, and how while it does, null while each is emailed to pay; and the customer's
+  // autopay, which says why it does not.
+  charge_itself: boolean;
+  charges: Charges | null;
+  autopay: AutopayStatus;
   runs: number;
   paused_until: string | null;
   paused_by: string;
@@ -134,6 +146,7 @@ export interface SubscriptionForm {
   ends_on: string;
   ends_after: number;
   send_itself: boolean;
+  charge_itself: boolean;
   made: number;
 }
 
@@ -147,6 +160,16 @@ export interface Worked {
 
 // Listed is a subscription as the list shows it (listedResponse), with whether each invoice is emailed on the day, as a
 // customer's page says.
+// Charges is how autopay pays a subscription's invoices while it charges itself (chargesResponse): the customer's
+// autopay, on or paused waiting for another method; the card or bank account it charges, null while it is paused; and
+// the day it charges each invoice, with whether Settings › Autopay fixes that day for everyone.
+export interface Charges {
+  status: "on" | "paused";
+  method: Pick<SavedMethod, "method" | "brand" | "bank" | "last4"> | null;
+  charge_on: ChargeOn;
+  fixed: boolean;
+}
+
 export interface Listed {
   id: number;
   status: Status;
@@ -161,6 +184,7 @@ export interface Listed {
   amount: number;
   monthly: number;
   send_itself: boolean;
+  charges: Charges | null;
 }
 
 // Sum is an amount in a currency, in its minor units.
@@ -172,12 +196,16 @@ export interface Sum {
 // Figures are what the list's figures say, whatever its filters (figuresResponse): monthly recurring in the business's
 // currency, from how many active subscriptions in any currency, and in each other currency apart, never converted; and
 // the next day any subscription runs, with how many run that day and what they bill in each currency, null while none
-// is to.
+// is to. Of the active ones, how many autopay charges, and their share of monthly recurring, as monthly recurring is
+// said.
 export interface Figures {
   currency: string;
   monthly: number;
   active: number;
   others: Sum[];
+  autopay_count: number;
+  autopay_monthly: number;
+  autopay_others: Sum[];
   next: { on: string; count: number; amounts: Sum[] } | null;
 }
 
@@ -199,6 +227,7 @@ export interface Filter {
   customer?: string;
   q?: string;
   sort?: Sort;
+  autopay?: Autopaying;
   limit?: number;
   offset?: number;
 }

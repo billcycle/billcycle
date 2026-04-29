@@ -387,13 +387,20 @@ func (s *Service) listMethod(ctx context.Context, tx *gorm.DB, by audit.Actor, m
 // be chargeable there; one it no longer knows is removed all the same. One
 // removed already is not found, as one never saved; two removals at the same
 // moment take it off once, with one entry on its trail.
+//
+// The customer moves autopay off the method it charges before removing it,
+// as the portal tells them. Staff may remove that one too, as the drawing
+// has them do for a customer: autopay then waits for the customer to choose
+// another, as it does when the provider loses the method (unlist).
 func (s *Service) RemoveMethod(ctx context.Context, by audit.Actor, c models.Customer, id uint64) error {
 	m, err := s.Method(ctx, c.ID, id)
 	if err != nil {
 		return err
 	}
-	if err := s.chargedByAutopay(ctx, c, m); err != nil {
-		return err
+	if by.Kind != models.ActorStaff {
+		if err := s.chargedByAutopay(ctx, c, m); err != nil {
+			return err
+		}
 	}
 	if err := s.online.RemoveMethod(ctx, m.ProviderMethod); err != nil && !errors.Is(err, provider.ErrNotFound) {
 		return fromSaving(err)

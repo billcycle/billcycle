@@ -160,14 +160,7 @@ func (s *Service) AutopayOf(ctx context.Context, c models.Customer) (*Autopay, e
 // chargeDay is the day autopay charges customer c's invoices, and whether it
 // is Settings › Autopay's, fixed for everyone, rather than c's own choice.
 func (s *Service) chargeDay(c models.Customer) (string, bool) {
-	switch on := s.settings.Current().Autopay.ChargeOn; on {
-	case models.ChargeOnIssued, models.ChargeOnDue:
-		return on, true
-	}
-	if c.AutopayChargeOn == models.ChargeOnDue {
-		return models.ChargeOnDue, false
-	}
-	return models.ChargeOnIssued, false
+	return c.AutopayDay(s.settings.Current().Autopay.ChargeOn)
 }
 
 // autopayCharges reports whether autopay may charge a method of kind for
@@ -303,6 +296,15 @@ func (s *Service) agree(ctx context.Context, tx *gorm.DB, by audit.Actor, custom
 	if err := tx.WithContext(ctx).Model(&models.Customer{}).Where("id = ?", c.ID).Updates(updates).Error; err != nil {
 		return fmt.Errorf("turn autopay on for customer %d: %w", c.ID, err)
 	}
+	// Autopay turned on from off pays each of the customer's subscriptions,
+	// as the words they agreed to say it does. Autopay coming back from a
+	// pause, with the method they chose in place of the one that went, pays
+	// those it paid before, which leaves off any staff took off it.
+	if !c.AutopayCharges() {
+		if err := chargeSubscriptions(ctx, tx, c.ID, true); err != nil {
+			return err
+		}
+	}
 	details := methodDetails(m)
 	details["charge_on"], details["agreement"] = day, a.ID
 	if err := audit.Record(ctx, tx, now, audit.Event{
@@ -311,6 +313,23 @@ func (s *Service) agree(ctx context.Context, tx *gorm.DB, by audit.Actor, custom
 		return err
 	}
 	return s.tellAutopay(ctx, tx, c, action, method, day, shown)
+}
+
+// chargeSubscriptions turns Charge by itself on, through tx, for each of
+// customer customerID's subscriptions that has not ended when on is true, or
+// off for every one when it is false. An ended one makes no more invoices,
+// so it is left as it ended. Nothing else of a subscription changes: it is
+// not an edit of it, so it keeps the time it was last changed, which
+// UpdateColumn leaves as it is.
+func chargeSubscriptions(ctx context.Context, tx *gorm.DB, customerID uint64, on bool) error {
+	q := tx.WithContext(ctx).Model(&models.Subscription{}).Where("customer_id = ?", customerID)
+	if on {
+		q = q.Where("status <> ?", models.SubscriptionEnded)
+	}
+	if err := q.UpdateColumn("charge_itself", on).Error; err != nil {
+		return fmt.Errorf("charge customer %d's subscriptions by autopay: %w", customerID, err)
+	}
+	return nil
 }
 
 // tidyWords are words as the page sent them, with Windows' line ends made
@@ -381,6 +400,14 @@ func (s *Service) stopAutopay(ctx context.Context, tx *gorm.DB, by audit.Actor, 
 	if err := tx.WithContext(ctx).Model(&models.Customer{}).Where("id = ?", c.ID).
 		Updates(map[string]any{"autopay": state, "autopay_method_id": nil}).Error; err != nil {
 		return fmt.Errorf("stop autopay for customer %d: %w", c.ID, err)
+	}
+	// Autopay off charges none of their subscriptions, and turned on again
+	// charges every one; a pause leaves each as it was, to be charged again
+	// once the customer chooses another method.
+	if state == models.AutopayOff {
+		if err := chargeSubscriptions(ctx, tx, c.ID, false); err != nil {
+			return err
+		}
 	}
 	var open []models.AutopayAgreement
 	if err := tx.WithContext(ctx).Where("customer_id = ? AND ended_at IS NULL", c.ID).Find(&open).Error; err != nil {

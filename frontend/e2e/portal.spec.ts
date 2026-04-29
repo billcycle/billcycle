@@ -19,8 +19,9 @@ import { ADDRESS, ADMIN } from "./server";
 // their own. Staff invite a new customer's contact, who signs in from the invitation, which then says it has run out,
 // and send them a sign-in link from the customer's form; the list says who has visited. Staff view a customer's portal
 // as its contact sees it, from the customer's page and an invoice's, under a strip that says so, where nothing can be
-// changed, and stop viewing to go back. One server serves every test in both browsers (e2e/global-setup.ts), so each
-// test's customer has an address no other test uses.
+// changed, and stop viewing to go back. Staff see the autopay a customer turned on, on the customer's page, and turn it
+// off, which the portal then says. One server serves every test in both browsers (e2e/global-setup.ts), so each test's
+// customer has an address no other test uses.
 
 // mine is an address no other test uses, in either browser, on a retry included.
 function mine(who: string): string {
@@ -711,6 +712,102 @@ test("a customer turns autopay on with a new card, changes its day, moves it to 
       "Autopay now charges on the day each invoice is issued",
       "Autopay now charges Mastercard ••4444",
     ]);
+});
+
+test("staff see the autopay a customer turned on, keep its card, and turn it off, which the portal then says", async ({
+  page,
+  browser,
+}) => {
+  const email = mine("autopay-off");
+  const name = `Harbor & Pine Dental ${test.info().project.name} ${test.info().workerIndex} autopay off`;
+  const slug = await addCustomer(name, email);
+  const api = await staff();
+  const { today } = (await (await api.get("/api/v1/admin/invoices/choices")).json()) as { today: string };
+  const made = await api.post("/api/v1/admin/subscriptions", {
+    data: {
+      customer: slug,
+      name: "Website care",
+      lines: [{ description: "Website care, {month} {year}", quantity: 1000, unit_price: 9500 }],
+      every_count: 1,
+      every_unit: "months",
+      on_day: 1,
+      starts_on: firstOf(today, 1),
+      terms_days: 15,
+      ends: "never",
+      send_itself: true,
+    },
+  });
+  expect(made.status()).toBe(201);
+  const { id } = (await made.json()) as { id: number };
+  await api.dispose();
+
+  // The customer turns autopay on from the subscription's page, with a new card, on the day each invoice is issued.
+  await signIn(page, email);
+  await page.goto(`/subscriptions/${id}`);
+  const autopay = page.locator('[data-test="autopay"]');
+  await autopay.getByRole("button", { name: "Turn on autopay" }).click();
+  const turning = page.getByRole("dialog", { name: "Pay Website care automatically" });
+  await typeCard(page, "4242 4242 4242 4242");
+  await turning.getByRole("button", { name: "Turn on autopay" }).click();
+  await expect(turning).toBeHidden();
+  await expect(autopay).toContainText("Autopay is on");
+
+  // Staff, in another browser, see it on the customer's Overview, and the day it charges in Details.
+  const office = await browser.newContext();
+  const admin = await office.newPage();
+  await admin.goto(`/admin/customers/${slug}`);
+  await admin.getByLabel("Username").fill(ADMIN.username);
+  await admin.getByLabel("Password", { exact: true }).fill(ADMIN.password);
+  await admin.getByRole("button", { name: "Sign in" }).click();
+  const card = admin
+    .locator(".card")
+    .filter({ has: admin.getByRole("heading", { level: 2, name: "Autopay", exact: true }) });
+  await expect(card).toContainText("On, turned on in the portal");
+  await expect(card).toContainText("Visa ••4242");
+  await expect(card).toContainText("PaysWebsite care");
+  const details = admin.locator(".card").filter({ has: admin.getByRole("heading", { name: "Details" }) });
+  await expect(details).toContainText("Autopay chargesOn the issue date, Dana's choice");
+
+  // Payment methods chips the card it charges, which staff could remove (autopay would wait for another), and turns
+  // autopay off after asking, keeping the card.
+  await card.getByRole("link", { name: "Manage" }).click();
+  await expect(admin).toHaveURL(`/admin/customers/${slug}/payment-methods`);
+  const visa = admin.locator(".list-group-item").filter({ hasText: "Visa ••4242" });
+  await expect(visa).toContainText("Pays by autopay");
+  await expect(admin.getByRole("button", { name: "Remove Visa ••4242" })).toBeEnabled();
+  const staffCard = admin.locator('[data-test="autopay"]');
+  await expect(staffCard).toContainText("Website care is charged to Visa ••4242 on the issue date, Dana's choice.");
+  await staffCard.getByRole("button", { name: "Turn autopay off" }).click();
+  const asking = admin.getByRole("dialog", { name: `Turn autopay off for ${name}?` });
+  await expect(asking).toContainText("Nobody is emailed that it is off, and the saved Visa ••4242 stays.");
+  await asking.getByRole("button", { name: "Turn autopay off" }).click();
+  await expect(asking).toBeHidden();
+  await expect(admin.locator(".toast").filter({ hasText: `Autopay is off for ${name}.` })).toBeVisible();
+  await expect(staffCard).toContainText("Autopay is off");
+  await expect(staffCard).toContainText("Dana can turn autopay on in the portal.");
+  await expect(staffCard.getByRole("button", { name: "Turn autopay off" })).toHaveCount(0);
+  await expect(visa).toContainText("Saved, not on autopay");
+  await expect(admin.getByRole("button", { name: "Remove Visa ••4242" })).toBeEnabled();
+  // The Overview has no autopay card now, and its trail says who turned it off.
+  await admin.locator(".bc-tabs").getByRole("link", { name: "Overview" }).click();
+  await expect(details).not.toContainText("Autopay charges");
+  await expect(card).toHaveCount(0);
+  await expect(admin.locator(".bc-tl")).toContainText(`${ADMIN.name} turned off autopay`);
+  await office.close();
+
+  // The portal says it is off, beside every page too, and the customer was emailed only that it was on.
+  await page.reload();
+  await expect(autopay).toContainText("Autopay is off");
+  await expect(page.locator('[data-test="account-autopay"]')).toContainText("Autopay off");
+  await expect
+    .poll(
+      () =>
+        inbox(email)
+          .map((m) => m.subject)
+          .filter((subject) => subject.startsWith("Autopay")),
+      { message: `autopay's emails to ${email}`, timeout: 15_000 },
+    )
+    .toEqual(["Autopay is on"]);
 });
 
 test("a customer changes their company's details, which staff then see, and where their invoices go", async ({

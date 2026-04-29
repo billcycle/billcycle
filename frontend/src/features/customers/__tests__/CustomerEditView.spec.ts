@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { flushPromises, mount, type DOMWrapper, type VueWrapper } from "@vue/test-utils";
+import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
@@ -7,6 +7,7 @@ import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import type { Clash, Customer } from "@/features/customers/api";
 import CustomerEditView from "@/features/customers/CustomerEditView.vue";
+import { autopayOff, bankKept, staffAutopay } from "@/features/payments/__tests__/payments";
 import type { Tax } from "@/features/taxes/api";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useBusinessStore } from "@/stores/business";
@@ -34,6 +35,8 @@ const admin: Staff = { ...sam, permissions: ["customers.read", "customers.edit",
 const staff: Staff = { ...sam, role: "staff", permissions: ["customers.read", "customers.edit"] };
 
 const HARBOR = "/admin/customers/harbor-pine-dental";
+// Their autopay, off unless a test says otherwise.
+const AUTOPAY = "GET /admin/payments/autopay/harbor-pine-dental";
 const business = { name: "Harbor & Pine", email: "", phone: "", version: "" };
 const answers = (more: Answers = {}): Answers => ({
   "GET /admin/customers/choices": choices,
@@ -41,6 +44,8 @@ const answers = (more: Answers = {}): Answers => ({
   [`GET ${HARBOR}`]: harbor,
   "POST /admin/customers/checks": { clashes: [] },
   "GET /admin/taxes/place": { by: "location", rates: [], none: "no_place" },
+  [AUTOPAY]: autopayOff(),
+  "GET /admin/payments/autopay/juniper-ridge-veterinary": autopayOff(),
   ...more,
 });
 
@@ -410,7 +415,7 @@ describe("the form for a customer being changed", () => {
     expect(field("Payment terms").element.value).toBe("15");
     const side = wrapper!.find(".col-xl-4");
     expect(side.find("h2").text()).toBe("Harbor & Pine Dental");
-    expect(side.find(".bc-row-line").text()).toBe("Customer sinceDec 2026");
+    expect(side.findAll(".bc-row-line").map((r) => r.text())).toEqual(["AutopayOff", "Customer sinceDec 2026"]);
     expect(side.find("button").text()).toBe("Archive customer");
   });
 
@@ -856,5 +861,150 @@ describe("the form's sales tax", () => {
     expect(group().element.parentElement!.querySelector(".invalid-feedback")!.textContent!.trim()).toBe(
       "That is not a choice.",
     );
+  });
+});
+
+describe("the form's autopay", () => {
+  // A member of Billing who changes customers and charges saved methods, and so turns autopay off.
+  const charger: Staff = { ...admin, role: "billing", permissions: [...admin.permissions, "payments.charge"] };
+  const EDIT = "/customers/harbor-pine-dental/edit";
+  const TITLE = "Turn autopay off for Harbor & Pine Dental?";
+  // Billing's Autopay, and the side card's lines.
+  const section = () =>
+    new DOMWrapper(wrapper!.findAll("div.form-label").find((l) => l.text() === "Autopay")!.element.parentElement!);
+  const box = () => section().get("[data-test=autopay]");
+  const lines = () => wrapper!.findAll(".col-xl-4 .bc-row-line").map((r) => r.text());
+  const dialog = () =>
+    new DOMWrapper(
+      [...document.body.querySelectorAll<HTMLElement>(".modal")].find(
+        (m) => m.querySelector(".modal-title")?.textContent === TITLE,
+      )!,
+    );
+  async function once(event: "shown.bs.modal" | "hidden.bs.modal"): Promise<void> {
+    await new Promise<void>((resolve) => dialog().element.addEventListener(event, () => resolve(), { once: true }));
+    await flushPromises();
+  }
+
+  it("says a new customer's is off until they turn it on, without asking", async () => {
+    await open("/customers/new");
+    expect(section().get("p").text()).toBe(
+      "Off until the customer turns it on in the portal, with a card or bank account they save there.",
+    );
+    expect(asked(fetchMock).filter((a) => a.includes("/admin/payments/autopay"))).toEqual([]);
+    expect(lines()).toEqual([]);
+  });
+
+  it("shows it on, as the drawing has it, with Turn off for a role that may charge saved methods", async () => {
+    await open(EDIT, charger, { [AUTOPAY]: staffAutopay() });
+    expect(box().get(".bc-brand").text()).toBe("VISA");
+    expect(box().get(".fw-semibold").text()).toBe("On · Visa ••4242");
+    expect(box().get(".small.text-body-secondary").text()).toBe(
+      "Dana Whitlock turned it on in the portal. It charges on the issue date, Dana's choice. Staff can turn it off; " +
+        "turning it back on takes the customer.",
+    );
+    expect(box().get("button").text()).toBe("Turn off");
+    expect(section().find("p").exists()).toBe(false);
+    expect(lines()).toEqual(["AutopayVisa ••4242", "Customer sinceDec 2026"]);
+    wrapper!.unmount();
+    wrapper = null;
+    await open(EDIT, admin, { [AUTOPAY]: staffAutopay() });
+    expect(box().find("button").exists()).toBe(false);
+  });
+
+  it("says how it was turned on and the day it charges, or that it is paused", async () => {
+    const JUNIPER = "/admin/customers/juniper-ridge-veterinary";
+    const cases: [string, string, Answers, string, string, string][] = [
+      [
+        "a bank account, by a support code, on a day fixed",
+        EDIT,
+        {
+          [AUTOPAY]: staffAutopay({
+            method: bankKept,
+            charge_on: "due",
+            fixed: true,
+            agreement: { how: "support_code", agreed_by: "Dana Whitlock", agreed_at: "2026-12-01T15:05:00Z" },
+          }),
+        },
+        "On · Ledyard Bank ••3307",
+        "Dana Whitlock turned it on with a support code. It charges on the due date, as Settings › Autopay fixes it. " +
+          "Staff can turn it off; turning it back on takes the customer.",
+        "AutopayLedyard Bank ••3307",
+      ],
+      [
+        "no agreement to name who",
+        EDIT,
+        { [AUTOPAY]: staffAutopay({ agreement: null }) },
+        "On · Visa ••4242",
+        "Dana Whitfield turned it on in the portal. It charges on the issue date, Dana's choice. Staff can turn it " +
+          "off; turning it back on takes the customer.",
+        "AutopayVisa ••4242",
+      ],
+      [
+        "nor a contact",
+        "/customers/juniper-ridge-veterinary/edit",
+        {
+          [`GET ${JUNIPER}`]: juniper,
+          "GET /admin/payments/autopay/juniper-ridge-veterinary": staffAutopay({ agreement: null }),
+        },
+        "On · Visa ••4242",
+        "Juniper Ridge Veterinary turned it on in the portal. It charges on the issue date, Juniper Ridge " +
+          "Veterinary's choice. Staff can turn it off; turning it back on takes the customer.",
+        "AutopayVisa ••4242",
+      ],
+      [
+        "paused",
+        EDIT,
+        { [AUTOPAY]: staffAutopay({ status: "paused", method: null }) },
+        "Paused · waiting for another method",
+        "The card or bank account it charged is gone, so it waits for Dana to choose another in the portal. Staff " +
+          "can turn it off.",
+        "AutopayPaused",
+      ],
+    ];
+    for (const [name, at, more, head, body, line] of cases) {
+      await open(at, charger, more);
+      expect(box().get(".fw-semibold").text(), name).toBe(head);
+      expect(box().get(".small.text-body-secondary").text(), name).toBe(body);
+      expect(lines()[0], name).toBe(line);
+      expect(box().find(".bc-brand").exists(), name).toBe(name !== "paused");
+      expect(box().find(".bi-pause-circle").exists(), name).toBe(name === "paused");
+      wrapper!.unmount();
+      wrapper = null;
+    }
+  });
+
+  it("turns it off after asking, and keeps what was typed", async () => {
+    await open(EDIT, charger, { [AUTOPAY]: staffAutopay(), [`DELETE ${AUTOPAY.slice(4)}`]: autopayOff() });
+    await field("Company name").setValue("Harbor & Pine Family Dental");
+    const shown = once("shown.bs.modal");
+    await box().get("button").trigger("click");
+    await shown;
+    expect(dialog().get(".modal-body p").text()).toBe(
+      "Nothing is charged by itself from now on: each invoice is emailed to pay. Nobody is emailed that it is off, " +
+        "and the saved Visa ••4242 stays. Turning it back on takes Dana, in the portal.",
+    );
+    const hidden = once("hidden.bs.modal");
+    await dialog().get("form").trigger("submit");
+    await flushPromises();
+    await hidden;
+    expect(asked(fetchMock)).toContain(`DELETE ${AUTOPAY.slice(4)}`);
+    expect(useToastsStore().items.map((t) => t.message)).toEqual(["Autopay is off for Harbor & Pine Dental."]);
+    expect(section().find("[data-test=autopay]").exists()).toBe(false);
+    expect(section().get("p").text()).toBe(
+      "Off until the customer turns it on in the portal, with a card or bank account they save there.",
+    );
+    expect(lines()[0]).toBe("AutopayOff");
+    expect(field("Company name").element.value).toBe("Harbor & Pine Family Dental");
+  });
+
+  it("says nothing of it while it is read, and says when it could not be", async () => {
+    await open(EDIT, charger, { [AUTOPAY]: () => new Promise<Response>(() => {}) as unknown as Response });
+    expect(section().text()).toBe("Autopay");
+    expect(lines()).toEqual(["Customer sinceDec 2026"]);
+    wrapper!.unmount();
+    wrapper = null;
+    await open(EDIT, charger, { [AUTOPAY]: () => json({ error: "Something went wrong.", code: "internal" }, 500) });
+    expect(section().get(".alert-danger").text()).toBe("Something went wrong.");
+    expect(lines()).toEqual(["Customer sinceDec 2026"]);
   });
 });

@@ -3,6 +3,7 @@
 
 import { apiURL, call } from "@/api/http";
 import type { EventStatus } from "@/features/payment-events/api";
+import type { Agreement, AutopayStatus, ChargeOn } from "@/features/portal-autopay/api";
 import type { CardFee, PayMethod, SavedMethod } from "@/features/portal-pay/api";
 
 // CustomerRef is who a payment came from, by the slug their page is at (customerResponse).
@@ -464,6 +465,70 @@ export interface Applied {
 // it.
 export function applyCredit(applying: Applying): Promise<Applied> {
   return call<Applied>("POST", "/admin/payments/credit", applying);
+}
+
+// AutopayAgreement is the agreement a customer's autopay charges under, as staff see it (agreementResponse): how it was
+// given, in the portal or with a support code the customer read back to staff, by whom, and when.
+export interface AutopayAgreement {
+  how: Agreement["how"];
+  agreed_by: string;
+  agreed_at: string;
+}
+
+// Autopaid is a subscription of a customer's that has not ended, as their autopay names it (autopaidResponse): where it
+// stands, what each invoice bills before tax in minor units of its currency, and how often; and whether autopay pays
+// it (charges), which it does not for one staff took off autopay, nor for any while autopay is off. Its status and
+// schedule are the subscriptions' own, written out here as the subscriptions' calls reach this file through the
+// invoices'.
+export interface Autopaid {
+  id: number;
+  name: string;
+  status: "scheduled" | "active" | "paused";
+  currency: string;
+  amount: number;
+  every_count: number;
+  every_unit: "days" | "weeks" | "months" | "years";
+  on_day: number;
+  charges: boolean;
+}
+
+// NextCharge is the next charge autopay makes (nextChargeResponse): for the subscription whose next invoice it pays, on
+// the day it charges it, the invoice's total with its tax, the fee a card adds, and what is charged, the two together,
+// in minor units of currency.
+export interface NextCharge {
+  subscription: number;
+  on: string;
+  total: number;
+  fee: number;
+  amount: number;
+  currency: string;
+}
+
+// StaffAutopay is a customer's autopay as staff see it (autopayResponse): on, paused waiting for another method, or
+// off; the card or bank account it charges, and the agreement it charges under, both null unless it is on; the day it
+// charges each invoice, and whether Settings › Autopay fixes that day for everyone rather than the customer choosing
+// it; their subscriptions that have not ended, in the portal's order; the next charge, null while there is none to
+// make; and who at the customer turns it on: their contact, or the customer's name when they name none.
+export interface StaffAutopay {
+  status: AutopayStatus;
+  method: KeptMethod | null;
+  charge_on: ChargeOn;
+  fixed: boolean;
+  agreement: AutopayAgreement | null;
+  subscriptions: Autopaid[];
+  next: NextCharge | null;
+  contact: string;
+}
+
+// getAutopay reads the autopay of the customer whose slug is given.
+export function getAutopay(customer: string, signal?: AbortSignal): Promise<StaffAutopay> {
+  return call<StaffAutopay>("GET", `/admin/payments/autopay/${encodeURIComponent(customer)}`, undefined, signal);
+}
+
+// turnOffAutopay turns off the autopay of the customer whose slug is given, as the member of staff signed in, and
+// answers it as it is then. Nobody is emailed, and the methods they saved stay.
+export function turnOffAutopay(customer: string): Promise<StaffAutopay> {
+  return call<StaffAutopay>("DELETE", `/admin/payments/autopay/${encodeURIComponent(customer)}`);
 }
 
 // removeKept takes the saved card or bank account with id off the customer whose slug is given, and off their customer

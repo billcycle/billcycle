@@ -1,0 +1,323 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package v1_test
+
+import (
+	"fmt"
+	"net/http"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/payments/devpay"
+	"github.com/billcycle/billcycle/testsupport"
+)
+
+// staffAutopayBody is a customer's autopay as staff see it.
+type staffAutopayBody struct {
+	Status string `json:"status"`
+	Method *struct {
+		methodBody
+		SavedBy string `json:"saved_by"`
+	} `json:"method"`
+	ChargeOn  string `json:"charge_on"`
+	Fixed     bool   `json:"fixed"`
+	Agreement *struct {
+		How      string    `json:"how"`
+		AgreedBy string    `json:"agreed_by"`
+		AgreedAt time.Time `json:"agreed_at"`
+	} `json:"agreement"`
+	Subscriptions []struct {
+		ID      uint64 `json:"id"`
+		Name    string `json:"name"`
+		Status  string `json:"status"`
+		Amount  int64  `json:"amount"`
+		Charges bool   `json:"charges"`
+	} `json:"subscriptions"`
+	Next *struct {
+		Subscription uint64 `json:"subscription"`
+		On           string `json:"on"`
+		Total        int64  `json:"total"`
+		Fee          int64  `json:"fee"`
+		Amount       int64  `json:"amount"`
+		Currency     string `json:"currency"`
+	} `json:"next"`
+	Contact string `json:"contact"`
+}
+
+// chargesBody is how autopay pays a subscription's invoices, as staff are
+// sent it with the subscription, in a list or alone.
+type chargesBody struct {
+	Status string `json:"status"`
+	Method *struct {
+		Method string `json:"method"`
+		Brand  string `json:"brand"`
+		Last4  string `json:"last4"`
+	} `json:"method"`
+	ChargeOn string `json:"charge_on"`
+	Fixed    bool   `json:"fixed"`
+}
+
+// chargedSubscriptionBody is a subscription as staff are sent it, read for
+// whether it charges itself.
+type chargedSubscriptionBody struct {
+	ChargeItself bool         `json:"charge_itself"`
+	Autopay      string       `json:"autopay"`
+	Charges      *chargesBody `json:"charges"`
+}
+
+// staffAutopayPath is where Kestrel Law's autopay is, for staff.
+const staffAutopayPath = "/api/v1/admin/payments/autopay/kestrel-law"
+
+// kestrelTurnsOnAutopay has Kestrel Law's contact save the card that pays
+// in the portal, for autopay on the issue date, in the words the portal
+// showed them.
+func (a *api) kestrelTurnsOnAutopay(t *testing.T) methodBody {
+	t.Helper()
+	kestrel := a.kestrelSignedIn()
+	rec := a.do(request{method: http.MethodGet, path: autopayPath, cookie: kestrel})
+	expect(t, rec, http.StatusOK, "")
+	words := decode[autopayBody](t, rec).Words["either"][models.ChargeOnIssued]
+	rec = a.do(request{method: http.MethodPost, path: methodsPath, cookie: kestrel, body: map[string]any{
+		"method": models.MethodCard, "token": devpay.Token(cardPays, 12, 2030),
+		"autopay": map[string]any{"charge_on": models.ChargeOnIssued, "words": words},
+	}})
+	expect(t, rec, http.StatusCreated, "")
+	return decode[methodBody](t, rec)
+}
+
+// Staff see a customer's autopay, with the subscriptions it pays and its
+// next charge with the card fee. A subscription is set to charge itself only
+// while autopay is on: before, the editor's switch is refused; once the
+// customer turns autopay on, it pays each of their subscriptions, and staff
+// take one off it, which the portal is told, and put it back. Staff turn
+// autopay off, which ends it under their name, emails nobody, and takes
+// every subscription off it; turning it off again answers as it is.
+func TestStaffAutopayThroughTheAPI(t *testing.T) {
+	a := standIn(t)
+	sam := billing(t, a)
+	expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/payments", cookie: sam,
+		body: map[string]any{"card_fee": true, "card_fee_percent": 3}}), http.StatusOK, "")
+	autopay := func() staffAutopayBody {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: staffAutopayPath, cookie: sam})
+		expect(t, rec, http.StatusOK, "")
+		return decode[staffAutopayBody](t, rec)
+	}
+	subscription := func(method, path string, body map[string]any, status int) chargedSubscriptionBody {
+		t.Helper()
+		rec := a.do(request{method: method, path: path, cookie: sam, body: body})
+		expect(t, rec, status, "")
+		return decode[chargedSubscriptionBody](t, rec)
+	}
+
+	start := firstOfMonths(2)
+	body := careBody("kestrel-law", start)
+	body["charge_itself"] = true
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/subscriptions", cookie: sam, body: body})
+	expect(t, rec, http.StatusConflict, "autopay_off")
+	if got := decode[errorBody](t, rec); got.Details["field"] != "charge_itself" {
+		t.Errorf("refused as %s", rec.Body)
+	}
+	body["charge_itself"] = false
+	rec = a.do(request{method: http.MethodPost, path: "/api/v1/admin/subscriptions", cookie: sam, body: body})
+	expect(t, rec, http.StatusCreated, "")
+	made := decode[subscriptionBody](t, rec)
+	path := fmt.Sprintf("/api/v1/admin/subscriptions/%d", made.ID)
+
+	off := autopay()
+	if off.Status != models.AutopayOff || off.Method != nil || off.Agreement != nil || off.Next != nil ||
+		off.ChargeOn != models.ChargeOnIssued || len(off.Subscriptions) != 1 || off.Subscriptions[0].ID != made.ID ||
+		off.Subscriptions[0].Charges || off.Contact != "Maya Brooks" {
+		t.Fatalf("before autopay: %+v", off)
+	}
+
+	visa := a.kestrelTurnsOnAutopay(t)
+	on := autopay()
+	if on.Status != models.AutopayOn || on.Method == nil || on.Method.ID != visa.ID || on.Method.Brand != "visa" ||
+		on.Method.SavedBy != "Maya Brooks" || on.ChargeOn != models.ChargeOnIssued || on.Fixed ||
+		on.Agreement == nil || on.Agreement.How != models.AgreedInPortal || on.Agreement.AgreedBy != "Maya Brooks" ||
+		on.Agreement.AgreedAt.IsZero() || len(on.Subscriptions) != 1 || !on.Subscriptions[0].Charges {
+		t.Fatalf("on: %+v", on)
+	}
+	if n := on.Next; n == nil || n.Subscription != made.ID || n.On != start || n.Total < made.Amount || n.Fee == 0 ||
+		n.Amount != n.Total+n.Fee || n.Currency != "USD" {
+		t.Fatalf("the next charge: %+v", on.Next)
+	}
+	got := subscription(http.MethodGet, path, nil, http.StatusOK)
+	if ch := got.Charges; !got.ChargeItself || got.Autopay != models.AutopayOn || ch == nil ||
+		ch.Status != models.AutopayOn || ch.Method == nil || ch.Method.Method != models.MethodCard ||
+		ch.Method.Brand != "visa" || ch.Method.Last4 != "4242" || ch.ChargeOn != models.ChargeOnIssued || ch.Fixed {
+		t.Fatalf("its page: %+v, %+v", got, got.Charges)
+	}
+
+	// The list is filtered by whether autopay charges each, which it says,
+	// and its figures say what autopay is set to collect.
+	if err := a.db.Model(&models.Subscription{}).Where("id = ?", made.ID).
+		UpdateColumn("status", models.SubscriptionActive).Error; err != nil {
+		t.Fatal(err)
+	}
+	type listBody struct {
+		Items []struct {
+			ID      uint64       `json:"id"`
+			Charges *chargesBody `json:"charges"`
+		} `json:"items"`
+		Figures struct {
+			AutopayCount   int64     `json:"autopay_count"`
+			AutopayMonthly int64     `json:"autopay_monthly"`
+			AutopayOthers  []sumBody `json:"autopay_others"`
+		} `json:"figures"`
+	}
+	list := func(autopay string) listBody {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/subscriptions?autopay=" + autopay, cookie: sam})
+		expect(t, rec, http.StatusOK, "")
+		return decode[listBody](t, rec)
+	}
+	charged := list("charged")
+	if len(charged.Items) != 1 || charged.Items[0].ID != made.ID || charged.Items[0].Charges == nil ||
+		charged.Items[0].Charges.Method == nil || charged.Figures.AutopayCount != 1 ||
+		charged.Figures.AutopayMonthly != made.Monthly || charged.Figures.AutopayOthers == nil {
+		t.Fatalf("charged by autopay: %+v", charged)
+	}
+	if emailed := list("emailed"); len(emailed.Items) != 0 {
+		t.Errorf("emailed to pay: %+v", emailed)
+	}
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/subscriptions?autopay=sometimes", cookie: sam})
+	expect(t, rec, http.StatusUnprocessableEntity, "validation_failed")
+	if got := decode[errorBody](t, rec); got.Details["field"] != "autopay" {
+		t.Errorf("refused as %s", rec.Body)
+	}
+
+	// Staff take it off autopay with the editor; the portal is told, and
+	// autopay has nothing to charge.
+	body["charge_itself"] = false
+	got = subscription(http.MethodPut, path, body, http.StatusOK)
+	if got.ChargeItself || got.Charges != nil || got.Autopay != models.AutopayOn {
+		t.Fatalf("taken off autopay: %+v", got)
+	}
+	if seen := autopay(); seen.Subscriptions[0].Charges || seen.Next != nil || seen.Status != models.AutopayOn {
+		t.Fatalf("with it off autopay: %+v", seen)
+	}
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/portal/subscriptions", cookie: a.kestrelSignedIn()})
+	expect(t, rec, http.StatusOK, "")
+	portal := decode[struct {
+		Subscriptions []struct {
+			ID           uint64 `json:"id"`
+			ChargeItself bool   `json:"charge_itself"`
+		} `json:"subscriptions"`
+	}](t, rec)
+	if len(portal.Subscriptions) != 1 || portal.Subscriptions[0].ChargeItself {
+		t.Errorf("the portal is told %+v", portal)
+	}
+	body["charge_itself"] = true
+	if got := subscription(http.MethodPut, path, body, http.StatusOK); !got.ChargeItself || got.Charges == nil {
+		t.Fatalf("put back on autopay: %+v", got)
+	}
+
+	emails := a.rows(&models.Email{})
+	rec = a.do(request{method: http.MethodDelete, path: staffAutopayPath, cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	turned := decode[staffAutopayBody](t, rec)
+	if turned.Status != models.AutopayOff || turned.Method != nil || turned.Agreement != nil || turned.Next != nil ||
+		len(turned.Subscriptions) != 1 || turned.Subscriptions[0].Charges {
+		t.Fatalf("turned off: %s", rec.Body)
+	}
+	if n := a.rows(&models.Email{}); n != emails {
+		t.Errorf("turning autopay off queued %d emails", n-emails)
+	}
+	if trail := actions(a.activity(sam, "?area=payments")); !slices.Contains(trail, "payments.autopay_off by Sam Ortiz") {
+		t.Errorf("the trail has %q", trail)
+	}
+	expect(t, a.do(request{method: http.MethodPut, path: path, cookie: sam, body: body}), http.StatusConflict,
+		"autopay_off")
+	rec = a.do(request{method: http.MethodDelete, path: staffAutopayPath, cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	if again := decode[staffAutopayBody](t, rec); again.Status != models.AutopayOff {
+		t.Errorf("turned off again: %s", rec.Body)
+	}
+
+	// A customer who names no contact turns it on by their name.
+	if err := a.db.Model(&models.Customer{}).Where("slug = ?", "kestrel-law").Update("contact", "").Error; err != nil {
+		t.Fatal(err)
+	}
+	if seen := autopay(); seen.Contact != "Kestrel Law" {
+		t.Errorf("with no contact named, it is %q's", seen.Contact)
+	}
+	for _, method := range []string{http.MethodGet, http.MethodDelete} {
+		expect(t, a.do(request{method: method, path: "/api/v1/admin/payments/autopay/nobody", cookie: sam}),
+			http.StatusNotFound, "not_found")
+	}
+}
+
+// Every role that sees customers sees their autopay; only Admins and Billing,
+// who charge saved methods, turn it off. Nobody signed in does neither.
+func TestWhoTurnsAutopayOff(t *testing.T) {
+	a := standIn(t)
+	billing(t, a)
+	a.member("kpark", "Kim Park", models.RoleViewer, kimPassword)
+	a.member("lchen", "Lee Chen", models.RoleStaff, leePassword)
+	a.member("pjones", "Pat Jones", models.RoleBilling, patPassword)
+	kim := a.signIn("kpark", kimPassword, computerUA)
+	lee := a.signIn("lchen", leePassword, computerUA)
+	pat := a.signIn("pjones", patPassword, computerUA)
+	a.kestrelTurnsOnAutopay(t)
+
+	tests := []struct {
+		name   string
+		cookie *http.Cookie
+		method string
+		status int
+	}{
+		{"a Viewer sees it", kim, http.MethodGet, http.StatusOK},
+		{"Staff see it", lee, http.MethodGet, http.StatusOK},
+		{"a Viewer turns it off", kim, http.MethodDelete, http.StatusForbidden},
+		{"Staff turn it off", lee, http.MethodDelete, http.StatusForbidden},
+		{"nobody sees it", nil, http.MethodGet, http.StatusUnauthorized},
+		{"nobody turns it off", nil, http.MethodDelete, http.StatusUnauthorized},
+		{"Billing turn it off", pat, http.MethodDelete, http.StatusOK},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			expect(t, a.do(request{method: tt.method, path: staffAutopayPath, cookie: tt.cookie}), tt.status, "")
+		})
+	}
+	var agreement models.AutopayAgreement
+	if err := a.db.Take(&agreement).Error; err != nil || agreement.EndedBy != "Pat Jones" {
+		t.Errorf("the agreement is %+v, %v", agreement, err)
+	}
+}
+
+// A database that fails is a failure, said as one, reading a customer's
+// autopay for staff and turning it off: reading the customer, or the
+// subscriptions it pays.
+func TestStaffAutopayWhenTheDatabaseFails(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		method string
+		table  string
+	}{
+		{"seeing: the customer", http.MethodGet, "customers"},
+		{"seeing: the subscriptions", http.MethodGet, "subscriptions"},
+		{"turning off: the subscriptions", http.MethodDelete, "subscriptions"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			a := standIn(t)
+			sam := billing(t, a)
+			testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Query, Table: tt.table})
+			failed(t, a.do(request{method: tt.method, path: staffAutopayPath, cookie: sam}))
+		})
+	}
+}

@@ -18,7 +18,8 @@ import { fromToday, longDay } from "@/utils/dates";
 // The customer's subscriptions in the portal, as the drawing's portal-subscriptions has them in layout B: a card for
 // each, with its name and where it stands, what it bills before tax and how often, and Manage, which opens its page;
 // then under a rule, the day of its next invoice with what that will come to, tax in, and how far off it is; Autopay,
-// on with the method it charges, off, or paused for want of one (not drawn), which an ended one has no need of; and
+// on with the method it charges, off, or paused for want of one (not drawn), which an ended one has no need of, and
+// off for one staff took off autopay, as its invoices are emailed to pay; and
 // what its invoices issued this year have paid. Those that bill come first, then any paused, then those that ended,
 // which have no more invoices to come. One whose runs wait (its customer paying in another currency now) has none for
 // now.
@@ -40,7 +41,14 @@ onMounted(load.load);
 const list = computed(() => load.data.value);
 const autopayWords = useAutopayWords();
 
-// autopay is the Autopay column: on, with the method it charges, off, or paused for want of one.
+// off is the Autopay column of a subscription autopay does not pay.
+const off = computed(() => ({
+  icon: "bi-dash-circle text-body-secondary",
+  said: t("portalSubscriptions.autopayOff"),
+  sub: t("portalSubscriptions.autopayOffSub"),
+}));
+// autopay is the Autopay column: on, with the method it charges, off, or paused for want of one; autopayOf is a
+// subscription's, which is off while it does not charge itself.
 const autopay = computed(() => {
   const a = list.value?.autopay;
   if (a?.status === "on" && a.method) {
@@ -57,12 +65,9 @@ const autopay = computed(() => {
       sub: t("portalSubscriptions.autopayPausedSub"),
     };
   }
-  return {
-    icon: "bi-dash-circle text-body-secondary",
-    said: t("portalSubscriptions.autopayOff"),
-    sub: t("portalSubscriptions.autopayOffSub"),
-  };
+  return off.value;
 });
+const autopayOf = (s: PortalSubscription) => (s.charge_itself ? autopay.value : off.value);
 
 // nextAmount is what the next invoice comes to, and how far off it is: "$950.00, in 3 weeks".
 const nextAmount = (s: PortalSubscription): string =>
@@ -114,9 +119,9 @@ const noNext = (s: PortalSubscription): string =>
               <div v-if="s.status !== 'ended'" class="col-sm-4" data-test="autopay">
                 <div class="bc-label">{{ t("portalSubscriptions.autopay") }}</div>
                 <div class="fw-semibold d-flex align-items-center gap-1">
-                  <i class="bi" :class="autopay.icon" aria-hidden="true"></i>{{ autopay.said }}
+                  <i class="bi" :class="autopayOf(s).icon" aria-hidden="true"></i>{{ autopayOf(s).said }}
                 </div>
-                <div class="small text-body-secondary">{{ autopay.sub }}</div>
+                <div class="small text-body-secondary">{{ autopayOf(s).sub }}</div>
               </div>
               <div class="col-sm-4" data-test="paid">
                 <div class="bc-label">{{ t("portalSubscriptions.paidThisYear") }}</div>

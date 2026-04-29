@@ -3,10 +3,11 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
-import { answer, sent, type Answers } from "@/__tests__/answer";
+import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import type { ExpiringCard, Setting, Settings, Value } from "@/features/settings/api";
 import AutopayView from "@/features/settings/AutopayView.vue";
+import { subscriptionList } from "@/features/subscriptions/__tests__/subscriptions";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
 
@@ -125,7 +126,25 @@ const cards: ExpiringCard[] = [
 ];
 
 const SAVE = "PATCH /admin/settings/autopay";
-const answers = (more: Answers = {}): Answers => ({ "GET /admin/settings": settings(), ...more });
+// onAutopay are the subscriptions' figures: 3 of the 7 active charge themselves.
+const ON_NOW = "GET /admin/subscriptions?limit=1";
+const onAutopay = subscriptionList([], {
+  figures: {
+    currency: "USD",
+    monthly: 700_000,
+    active: 7,
+    others: [],
+    autopay_count: 3,
+    autopay_monthly: 300_000,
+    autopay_others: [],
+    next: null,
+  },
+});
+const answers = (more: Answers = {}): Answers => ({
+  "GET /admin/settings": settings(),
+  [ON_NOW]: onAutopay,
+  ...more,
+});
 // saved answers a save with the settings as they then stand.
 const saved = (values: Record<string, Value>) =>
   json({
@@ -144,6 +163,7 @@ async function open(more: Answers = {}, me: Staff = billing): Promise<VueWrapper
     history: createMemoryHistory(),
     routes: [
       { path: "/customers/:slug", name: "admin-customer", component: Blank },
+      { path: "/subscriptions", name: "admin-subscriptions", component: Blank },
       { path: "/settings/general", name: "admin-settings-general", component: Blank },
       { path: "/settings/invoicing", name: "admin-settings-invoicing", component: Blank },
       { path: "/settings/taxes", name: "admin-settings-taxes", component: Blank },
@@ -214,6 +234,7 @@ describe("Settings › Autopay & retries", () => {
       "Saved cards that expire",
     ]);
     expect(w.findAll(".bc-set h3").map((h) => h.text())).toEqual([
+      "On autopay now",
       "Staff turning it on",
       "What the customer agrees to",
       "Bank accounts",
@@ -317,6 +338,45 @@ describe("Settings › Autopay & retries", () => {
     expect(warning.get("a").attributes("href")).toBe("/settings/payments");
     // The rules can be changed all the same.
     expect(w.get("fieldset").attributes("disabled")).toBeUndefined();
+  });
+
+  it("counts who is on autopay now from the subscriptions, with the way to them", async () => {
+    const w = await open();
+    const now = row(w, "On autopay now");
+    expect(now.get(".fw-semibold").text()).toBe("3 of 7 active subscriptions");
+    expect(now.get(".small").text()).toBe("43% of them · See them");
+    expect(now.get("a").attributes("href")).toBe("/subscriptions?autopay=charged");
+    expect(source(w, "On autopay now")).toBe("Counted from the subscriptions");
+    w.unmount();
+    // With none active, none is a share of nothing; one is one subscription.
+    const none = subscriptionList([], { figures: { ...onAutopay.figures, active: 0, autopay_count: 0 } });
+    expect(row(await open({ [ON_NOW]: none }), "On autopay now").text()).toContain("0 of 0 active subscriptions");
+    expect(row(wrapper!, "On autopay now").text()).toContain("0% of them");
+    wrapper!.unmount();
+    const one = subscriptionList([], { figures: { ...onAutopay.figures, active: 1, autopay_count: 1 } });
+    expect(
+      row(await open({ [ON_NOW]: one }), "On autopay now")
+        .get(".fw-semibold")
+        .text(),
+    ).toBe("1 of 1 active subscription");
+  });
+
+  it("says no one is on autopay before a provider is connected, says when the count could not be read, and leaves it out for those who may not see customers", async () => {
+    expect(row(await open({ "GET /admin/settings": settings({}, false) }), "On autopay now").text()).toContain(
+      "No one yet: customers save a card or bank account once a provider is connected.",
+    );
+    wrapper!.unmount();
+    const failing = { [ON_NOW]: () => json({ error: "Something went wrong.", code: "internal" }, 500) };
+    expect(
+      row(await open(failing), "On autopay now")
+        .get(".text-danger")
+        .text(),
+    ).toBe("Something went wrong.");
+    wrapper!.unmount();
+    fetchMock.mockClear();
+    const w = await open({}, viewer);
+    expect(w.findAll(".bc-set h3").map((h) => h.text())).not.toContain("On autopay now");
+    expect(asked(fetchMock)).not.toContain(ON_NOW);
   });
 
   it("keeps BillCycle's words following the settings, and what somebody writes as written", async () => {

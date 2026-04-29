@@ -73,9 +73,14 @@ const load = useLoad(async () => {
 const data = computed(() => load.data.value?.methods);
 const auto = computed(() => load.data.value?.autopay ?? null);
 const autopayWords = useAutopayWords();
-// paying are the subscriptions autopay pays, or would: those that have not ended. pays names them: "Website care and
-// Hosting". next is the soonest invoice among them, which the day autopay charges is shown with.
-const paying = computed(() => (load.data.value?.subs.subscriptions ?? []).filter((x) => x.status !== "ended"));
+// paying are the subscriptions autopay pays, or would: while it is on or paused, those that charge themselves, as staff
+// may have taken one off it; while it is off, those that have not ended, as turning it on has each of them charge
+// itself. pays names them: "Website care and Hosting". next is the soonest invoice among them, which the day autopay
+// charges is shown with.
+const paying = computed(() => {
+  const on = auto.value !== null && auto.value.status !== "off";
+  return (load.data.value?.subs.subscriptions ?? []).filter((x) => x.status !== "ended" && (!on || x.charge_itself));
+});
 const pays = computed(() =>
   new Intl.ListFormat(locale.value, { type: "conjunction" }).format(paying.value.map((x) => x.name)),
 );

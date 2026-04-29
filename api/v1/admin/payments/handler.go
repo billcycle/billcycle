@@ -16,26 +16,32 @@
 // through a payment provider, shared between the customer's open invoices;
 // the cards and bank accounts customers saved, which staff charge for an
 // invoice with the customer's agreement, and may remove; and customers'
-// account credit, which staff apply to their invoices.
+// account credit, which staff apply to their invoices; and each customer's
+// autopay, which staff see and may turn off.
 package payments
 
 import (
 	"encoding/json"
 	"time"
 
+	"github.com/gin-gonic/gin"
+
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/models"
 	paysvc "github.com/billcycle/billcycle/services/payments"
+	subsvc "github.com/billcycle/billcycle/services/subscriptions"
 )
 
-// Handler serves the payments.
+// Handler serves the payments. Its subscriptions are a customer's, which
+// their autopay pays.
 type Handler struct {
-	payments *paysvc.Service
+	payments      *paysvc.Service
+	subscriptions *subsvc.Service
 }
 
 // NewHandler returns the handler.
-func NewHandler(s *paysvc.Service) *Handler {
-	return &Handler{payments: s}
+func NewHandler(s *paysvc.Service, subs *subsvc.Service) *Handler {
+	return &Handler{payments: s, subscriptions: subs}
 }
 
 // paymentRequest is a payment as the page or the invoice's window records
@@ -599,12 +605,17 @@ func newKeptResponse(k *paysvc.Kept) keptResponse {
 		out.Contact = k.Customer.Name
 	}
 	for _, m := range k.Saved {
-		out.Saved = append(out.Saved, savedResponse{
-			ID: m.ID, Method: m.Kind, Brand: m.CardBrand, Bank: m.BankName, Last4: m.Last4, ExpMonth: m.ExpMonth,
-			ExpYear: m.ExpYear, SavedAt: m.CreatedAt, SavedBy: m.SavedBy,
-		})
+		out.Saved = append(out.Saved, savedOf(m))
 	}
 	return out
+}
+
+// savedOf is m as staff are sent a saved card or bank account.
+func savedOf(m models.PaymentMethod) savedResponse {
+	return savedResponse{
+		ID: m.ID, Method: m.Kind, Brand: m.CardBrand, Bank: m.BankName, Last4: m.Last4, ExpMonth: m.ExpMonth,
+		ExpYear: m.ExpYear, SavedAt: m.CreatedAt, SavedBy: m.SavedBy,
+	}
 }
 
 // openInvoice is an open invoice as the page lists it to be paid: its number
@@ -618,4 +629,108 @@ type openInvoice struct {
 	Currency string `json:"currency"`
 	Total    int64  `json:"total"`
 	Balance  int64  `json:"balance"`
+}
+
+// autopayResponse is a customer's autopay as staff see it: its status (on,
+// paused or off); the saved card or bank account it charges, null while it is
+// off or paused; the day it charges each invoice (issued or due), and whether
+// Settings › Autopay fixes that day for everyone (fixed) rather than the
+// customer choosing it; the agreement in force, null while it is off or
+// paused; the customer's subscriptions that have not ended, each with whether
+// autopay pays it; the next charge, null while there is none to make; and
+// Contact, who at the customer turns it on, by name: their contact, or the
+// customer's name when they name none.
+type autopayResponse struct {
+	Status        string              `json:"status"`
+	Method        *savedResponse      `json:"method"`
+	ChargeOn      string              `json:"charge_on"`
+	Fixed         bool                `json:"fixed"`
+	Agreement     *agreementResponse  `json:"agreement"`
+	Subscriptions []autopaidResponse  `json:"subscriptions"`
+	Next          *nextChargeResponse `json:"next"`
+	Contact       string              `json:"contact"`
+}
+
+// agreementResponse is the agreement autopay charges under: how it was given
+// (portal, or support_code), by whom, and when.
+type agreementResponse struct {
+	How      string    `json:"how"`
+	AgreedBy string    `json:"agreed_by"`
+	AgreedAt time.Time `json:"agreed_at"`
+}
+
+// autopaidResponse is a subscription of the customer's that has not ended,
+// as their autopay names it: what it bills before tax and how often, in its
+// currency's minor units, its status, and whether autopay pays it (charges).
+type autopaidResponse struct {
+	ID         uint64 `json:"id"`
+	Name       string `json:"name"`
+	Status     string `json:"status"`
+	Currency   string `json:"currency"`
+	Amount     int64  `json:"amount"`
+	EveryCount int    `json:"every_count"`
+	EveryUnit  string `json:"every_unit"`
+	OnDay      int    `json:"on_day"`
+	Charges    bool   `json:"charges"`
+}
+
+// nextChargeResponse is the next charge autopay makes: for the subscription
+// whose next invoice it pays, on the day it charges it, the invoice's total
+// with its tax, the fee the method adds, and what is charged, the two
+// together, in minor units of currency.
+type nextChargeResponse struct {
+	Subscription uint64 `json:"subscription"`
+	On           string `json:"on"`
+	Total        int64  `json:"total"`
+	Fee          int64  `json:"fee"`
+	Amount       int64  `json:"amount"`
+	Currency     string `json:"currency"`
+}
+
+// autopay answers with a's customer's autopay as staff see it, with their
+// subscriptions that have not ended and the next charge, which is how its
+// read and turning it off answer.
+func (h *Handler) autopay(c *gin.Context, a *paysvc.StaffAutopay) {
+	subs, err := h.subscriptions.Billing(c.Request.Context(), a.Customer)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	out := autopayResponse{
+		Status: a.Status, ChargeOn: a.ChargeOn, Fixed: a.Fixed, Subscriptions: make([]autopaidResponse, 0, len(subs)),
+		Contact: a.Customer.Contact,
+	}
+	if out.Contact == "" {
+		out.Contact = a.Customer.Name
+	}
+	if m := a.Method; m != nil {
+		saved := savedOf(*m)
+		out.Method = &saved
+	}
+	if g := a.Agreement; g != nil {
+		out.Agreement = &agreementResponse{How: g.How, AgreedBy: g.AgreedBy, AgreedAt: g.AgreedAt}
+	}
+	var dues []paysvc.AutopayDue
+	for _, p := range subs {
+		sub := p.Subscription
+		out.Subscriptions = append(out.Subscriptions, autopaidResponse{
+			ID: sub.ID, Name: sub.Name, Status: sub.Status, Currency: sub.Currency, Amount: sub.Amount,
+			EveryCount: sub.EveryCount, EveryUnit: sub.EveryUnit, OnDay: sub.OnDay, Charges: sub.ChargeItself,
+		})
+		if sub.ChargeItself && p.Next != nil {
+			// The day it is due is the invoice's as the run will make it,
+			// as the portal says it.
+			inv := p.Next.Sheet.Invoice
+			dues = append(dues, paysvc.AutopayDue{
+				Subscription: sub.ID, RunOn: p.Next.Run.On, DueOn: inv.DueOn, Total: inv.Total, Currency: sub.Currency,
+			})
+		}
+	}
+	if next := h.payments.NextCharge(a.Autopay, dues); next != nil {
+		out.Next = &nextChargeResponse{
+			Subscription: next.Subscription, On: next.On, Total: next.Total, Fee: next.Fee,
+			Amount: next.Total + next.Fee, Currency: next.Currency,
+		}
+	}
+	response.OK(c, out)
 }

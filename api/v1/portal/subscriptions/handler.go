@@ -52,21 +52,25 @@ type subscriptionsResponse struct {
 // none); the day it started, or starts; the day it ends, if one is set; the
 // day a paused one runs again from; what each invoice bills before tax, in
 // minor units of Currency; its next invoice, null once it runs no more or
-// while its runs wait; and what its invoices paid this year.
+// while its runs wait; and what its invoices paid this year. ChargeItself
+// is whether autopay pays its invoices while it is on: false for one staff
+// took off autopay, whose invoices are emailed to pay, as they are for every
+// subscription while autopay is off.
 type subscriptionResponse struct {
-	ID          uint64        `json:"id"`
-	Name        string        `json:"name"`
-	Status      string        `json:"status"`
-	Currency    string        `json:"currency"`
-	EveryCount  int           `json:"every_count"`
-	EveryUnit   string        `json:"every_unit"`
-	OnDay       int           `json:"on_day"`
-	StartsOn    string        `json:"starts_on"`
-	EndsOn      *string       `json:"ends_on"`
-	PausedUntil *string       `json:"paused_until"`
-	Amount      int64         `json:"amount"`
-	Next        *nextResponse `json:"next"`
-	Paid        paidResponse  `json:"paid"`
+	ID           uint64        `json:"id"`
+	Name         string        `json:"name"`
+	Status       string        `json:"status"`
+	Currency     string        `json:"currency"`
+	EveryCount   int           `json:"every_count"`
+	EveryUnit    string        `json:"every_unit"`
+	OnDay        int           `json:"on_day"`
+	StartsOn     string        `json:"starts_on"`
+	EndsOn       *string       `json:"ends_on"`
+	PausedUntil  *string       `json:"paused_until"`
+	Amount       int64         `json:"amount"`
+	ChargeItself bool          `json:"charge_itself"`
+	Next         *nextResponse `json:"next"`
+	Paid         paidResponse  `json:"paid"`
 }
 
 // nextResponse is the invoice a subscription's next run will make, as it
@@ -133,7 +137,8 @@ func newSubscriptionResponse(p subsvc.Portal) subscriptionResponse {
 	out := subscriptionResponse{
 		ID: sub.ID, Name: sub.Name, Status: sub.Status, Currency: sub.Currency, EveryCount: sub.EveryCount,
 		EveryUnit: sub.EveryUnit, OnDay: sub.OnDay, StartsOn: sub.StartsOn, EndsOn: sub.EndsOn,
-		PausedUntil: sub.PausedUntil, Amount: sub.Amount, Paid: paidResponse{Count: p.PaidCount, Total: p.PaidTotal},
+		PausedUntil: sub.PausedUntil, Amount: sub.Amount, ChargeItself: sub.ChargeItself,
+		Paid: paidResponse{Count: p.PaidCount, Total: p.PaidTotal},
 	}
 	if p.Next != nil {
 		out.Next = newNextResponse(p.Next)

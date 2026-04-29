@@ -20,7 +20,9 @@ import { useToastsStore } from "@/stores/toasts";
 // the words that follow it; What you agreed to; Use another method, which is Payment methods; and Turn off autopay,
 // which asks first (not drawn). Off: Turn on autopay, which opens Turning autopay on. Paused, waiting for another
 // method once the one it charged went (not drawn): what happened, and Choose a method, which opens the same. A
-// subscription that has ended has nothing more for autopay to pay, as the drawing's cancelled one says.
+// subscription that has ended has nothing more for autopay to pay, as the drawing's cancelled one says. One staff took
+// off autopay (not drawn) says so, with no button, as only staff put it back: its invoices are emailed to pay, while
+// autopay pays the others.
 //
 // Staff viewing the portal as the customer see the card as the customer would, with every button and choice off.
 const props = defineProps<{ autopay: Autopay; sub: SubscriptionPage; viewing: boolean; business: string }>();
@@ -33,6 +35,7 @@ const ids = { when: useId() };
 const a = computed(() => props.autopay);
 const named = computed(() => (a.value.method ? words.method(a.value.method) : ""));
 const ended = computed(() => props.sub.status === "ended");
+const excluded = computed(() => a.value.status !== "off" && !props.sub.charge_itself);
 const first = computed(() => props.sub.status === "scheduled");
 
 // ---- when it charges, agreed to as it is chosen
@@ -112,6 +115,19 @@ async function turnOff(): Promise<void> {
               <RouterLink :to="{ name: 'portal-methods' }">{{ t("portal.methods") }}</RouterLink>
             </template>
           </I18nT>
+        </div>
+      </div>
+      <div v-else-if="excluded" class="d-flex gap-2 align-items-start">
+        <i class="bi bi-dash-circle text-body-secondary flex-none mt-1" aria-hidden="true"></i>
+        <div class="min-w-0">
+          <div class="fw-semibold">{{ t("portalAutopay.excluded") }}</div>
+          <div class="small text-body-secondary">
+            {{
+              named
+                ? t("portalAutopay.excludedSub", { business, method: named })
+                : t("portalAutopay.excludedSubNone", { business })
+            }}
+          </div>
         </div>
       </div>
       <template v-else-if="a.status === 'on' && a.method">

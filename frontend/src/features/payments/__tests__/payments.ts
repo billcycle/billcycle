@@ -2,6 +2,7 @@
 // Payments for the tests of the payment pages, as the API sends them.
 
 import type {
+  Autopaid,
   BankEmail,
   Charged,
   Choices,
@@ -13,6 +14,7 @@ import type {
   OpenInvoice,
   Payment,
   PaymentPage,
+  StaffAutopay,
   TrailEntry,
 } from "@/features/payments/api";
 
@@ -427,6 +429,45 @@ export const bankKept: KeptMethod = {
   saved_at: at(10, 6, 2),
   saved_by: "Dana Whitlock",
 };
+
+// autopaid is a subscription of Harbor & Pine Dental's as their autopay names it: active, $950.00 a month on the 1st,
+// and charging itself.
+export function autopaid(id: number, more: Partial<Autopaid> = {}): Autopaid {
+  return {
+    id,
+    name: "Managed IT & website care",
+    status: "active",
+    currency: "USD",
+    amount: 95000,
+    every_count: 1,
+    every_unit: "months",
+    on_day: 1,
+    charges: true,
+    ...more,
+  };
+}
+
+// staffAutopay is Harbor & Pine Dental's autopay as staff are sent it: on, charging their Visa on the issue date, their
+// choice, which Dana Whitlock agreed to in the portal, for their Managed IT & website care, whose next invoice it
+// charges on January 1 with the card's 3% fee.
+export function staffAutopay(more: Partial<StaffAutopay> = {}): StaffAutopay {
+  return {
+    status: "on",
+    method: visaKept,
+    charge_on: "issued",
+    fixed: false,
+    agreement: { how: "portal", agreed_by: "Dana Whitlock", agreed_at: at(10, 5, 1) },
+    subscriptions: [autopaid(1)],
+    next: { subscription: 1, on: "2027-01-01", total: 95000, fee: 2850, amount: 97850, currency: "USD" },
+    contact: "Dana Whitfield",
+    ...more,
+  };
+}
+
+// autopayOff is a customer's autopay while it is off, which charges nothing, for a customer with no subscription.
+export function autopayOff(more: Partial<StaffAutopay> = {}): StaffAutopay {
+  return staffAutopay({ status: "off", method: null, agreement: null, subscriptions: [], next: null, ...more });
+}
 
 // kept is what staff are sent of Harbor & Pine Dental's saved cards and bank accounts: their Visa, kept by Stripe, which
 // takes payments; in US dollars, in which Settings › Payments offers cards and bank accounts, a card with a 3% fee; and

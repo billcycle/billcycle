@@ -30,13 +30,15 @@ import (
 )
 
 // One is a subscription as it is kept: the subscription, its lines in order,
-// who it bills, and the slugs of the products its lines were filled in from,
-// by their IDs.
+// who it bills, the slugs of the products its lines were filled in from, by
+// their IDs, and how autopay pays its invoices, nil while they are emailed to
+// pay.
 type One struct {
 	Subscription models.Subscription
 	Lines        []models.SubscriptionLine
 	Customer     models.Customer
 	Products     map[uint64]string
+	Charges      *Charges
 }
 
 // Run is a run to come: its day, and the day the invoice it makes is due.
@@ -134,6 +136,9 @@ func (s *Service) Make(ctx context.Context, by audit.Actor, in Input) (*One, err
 		if out, err = writeLines(ctx, tx, made, checked, c); err != nil {
 			return err
 		}
+		if err := s.withCharges(ctx, tx, out); err != nil {
+			return err
+		}
 		return audit.Record(ctx, tx, now, audit.Event{
 			Actor: by, Action: ActionMade, Details: details(made), About: audit.Subscription(made.ID, c.ID),
 		})
@@ -197,8 +202,10 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Inpu
 		}
 		sub.Amount, sub.Monthly = checked.Subtotal, EveryOf(sub).Monthly(checked.Subtotal)
 		if same(*before, beforeLines, sub, checked) {
-			out, err = s.read(ctx, tx, before)
-			return err
+			if out, err = s.read(ctx, tx, before); err != nil {
+				return err
+			}
+			return s.withCharges(ctx, tx, out)
 		}
 		now := s.now()
 		sub.UpdatedAt = now
@@ -211,9 +218,17 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Inpu
 		if out, err = writeLines(ctx, tx, sub, checked, c); err != nil {
 			return err
 		}
+		if err := s.withCharges(ctx, tx, out); err != nil {
+			return err
+		}
 		ds := details(sub)
 		if sub.Amount != before.Amount {
 			ds["amount_before"] = before.Amount
+		}
+		// Staff turning Charge by itself on or off is kept with the change,
+		// as it decides whether autopay charges the next invoice.
+		if sub.ChargeItself != before.ChargeItself {
+			ds["charge_itself"] = sub.ChargeItself
 		}
 		if err := audit.Record(ctx, tx, now, audit.Event{
 			Actor: by, Action: ActionChanged, Details: ds, About: audit.Subscription(sub.ID, c.ID),
@@ -243,7 +258,14 @@ func (s *Service) Get(ctx context.Context, id uint64) (*One, error) {
 		}
 		return nil, fmt.Errorf("find the subscription: %w", err)
 	}
-	return s.read(ctx, s.db, &sub)
+	out, err := s.read(ctx, s.db, &sub)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.withCharges(ctx, s.db, out); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // History is what happened with the subscription with id, newest first: the
@@ -273,6 +295,14 @@ func (s *Service) ready(ctx context.Context, in Input) (plan, invoices.Checked, 
 	c, err := customerOf(ctx, s.db, p.customer)
 	if err != nil {
 		return plan{}, invoices.Checked{}, nil, err
+	}
+	// Only the customer's agreement lets autopay charge them, so a
+	// subscription charges itself only while their autopay is on, or paused
+	// waiting for the method they choose next.
+	if p.sub.ChargeItself && !c.AutopayCharges() {
+		return plan{}, invoices.Checked{}, nil, apierr.AutopayOff(
+			"Autopay is off for %s: each invoice is emailed for them to pay until they turn it on.", c.Name).
+			WithDetails(map[string]any{"field": "charge_itself"})
 	}
 	checked, err := s.invoices.CheckLines(ctx, p.lines)
 	if err != nil {

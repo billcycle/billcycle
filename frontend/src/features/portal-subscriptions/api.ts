@@ -29,7 +29,8 @@ export interface NextInvoice {
 // months and years, 0 for none); the day it started, or starts; the last day it may run on, if one is set; the day a
 // paused one runs again from; what each invoice bills before tax, in minor units of currency; its next invoice, null
 // once it runs no more or while its runs wait; and how many of the invoices it issued this year are paid, with what
-// they came to.
+// they came to. charge_itself is whether autopay pays its invoices while it is on: false for one staff took off
+// autopay, whose invoices are emailed to pay, as they are for every subscription while autopay is off.
 export interface PortalSubscription {
   id: number;
   name: string;
@@ -42,6 +43,7 @@ export interface PortalSubscription {
   ends_on: string | null;
   paused_until: string | null;
   amount: number;
+  charge_itself: boolean;
   next: NextInvoice | null;
   paid: { count: number; total: number };
 }

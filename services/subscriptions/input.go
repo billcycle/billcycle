@@ -55,6 +55,9 @@ type Input struct {
 	EndsOnDay     string
 	EndsAfterRuns int
 	SendItself    bool
+	// ChargeItself has autopay charge each invoice, which it can only
+	// while the customer's autopay is on.
+	ChargeItself bool
 	// Made is, for working out only, how many invoices the subscription has
 	// made already, which one that ends after so many counts down from.
 	// Saving reads it from the subscription kept.
@@ -145,7 +148,7 @@ func tidy(in Input) (plan, error) {
 	default:
 		return plan{}, invalid("ends", "A subscription ends never, on a day, or after so many invoices.")
 	}
-	sub.SendItself = in.SendItself
+	sub.SendItself, sub.ChargeItself = in.SendItself, in.ChargeItself
 	return p, nil
 }
 

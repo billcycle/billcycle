@@ -26,6 +26,7 @@ export function listed(id: number, more: Partial<Listed> = {}): Listed {
     amount: 95000,
     monthly: 95000,
     send_itself: true,
+    charges: null,
     ...more,
   };
 }
@@ -51,6 +52,9 @@ export function subscriptionList(items: Listed[], more: Partial<SubscriptionList
       monthly: 0,
       active: 0,
       others: [],
+      autopay_count: 0,
+      autopay_monthly: 0,
+      autopay_others: [],
       next: items[0]?.next_run_on
         ? { on: items[0].next_run_on, count: 1, amounts: [{ currency: items[0].currency, amount: items[0].amount }] }
         : null,
@@ -79,6 +83,9 @@ export function subscription(more: Partial<SubscriptionPage> = {}): Subscription
     ends_after: null,
     terms_days: 15,
     send_itself: true,
+    charge_itself: false,
+    charges: null,
+    autopay: "off",
     runs: 0,
     paused_until: null,
     paused_by: "",

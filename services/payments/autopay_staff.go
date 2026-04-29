@@ -1,0 +1,104 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package payments
+
+import (
+	"context"
+
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
+)
+
+// StaffAutopay is a customer's autopay as staff see it, on the customer's
+// page and in the subscription editor: the customer, and their autopay as
+// the portal has it, with the agreement in force and how it was given.
+type StaffAutopay struct {
+	Customer models.Customer
+	*Autopay
+}
+
+// AutopayFor is the autopay of the customer whose slug is slug, archived or
+// not, as staff see it.
+func (s *Service) AutopayFor(ctx context.Context, slug string) (*StaffAutopay, error) {
+	c, err := s.customerBySlug(ctx, slug)
+	if err != nil {
+		return nil, err
+	}
+	a, err := s.AutopayOf(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	return &StaffAutopay{Customer: c, Autopay: a}, nil
+}
+
+// TurnOffAutopayFor turns off the autopay of the customer whose slug is slug,
+// as by, a member of staff, turned it off, with the customer or on their
+// word (TurnOffAutopay): it ends their agreement, charges none of their
+// subscriptions, and emails nobody. Turning it back on takes the customer,
+// as it took their agreement to turn it on.
+func (s *Service) TurnOffAutopayFor(ctx context.Context, by audit.Actor, slug string) (*StaffAutopay, error) {
+	c, err := s.customerBySlug(ctx, slug)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.TurnOffAutopay(ctx, by, c); err != nil {
+		return nil, err
+	}
+	// The customer is read again, as turning autopay off left them.
+	return s.AutopayFor(ctx, slug)
+}
+
+// AutopayDue is an invoice autopay is to charge: the subscription whose next
+// run makes it, the run's day and the day the invoice is due, and what it
+// comes to with its tax, in minor units of its currency.
+type AutopayDue struct {
+	Subscription uint64
+	RunOn, DueOn string
+	Total        int64
+	Currency     string
+}
+
+// AutopayCharge is a charge autopay is to make: the invoice it pays
+// (AutopayDue), the day it charges it, and the fee its method adds, in minor
+// units of the invoice's currency.
+type AutopayCharge struct {
+	AutopayDue
+	On  string
+	Fee int64
+}
+
+// NextCharge is the soonest of dues that a's autopay charges: on the day each
+// is issued or on its due date, as a charges, with the card fee a card adds,
+// as paying online adds it, and none for a bank account. It is nil while
+// autopay charges nothing, off or paused waiting for another method, and
+// while nothing is due. Two on the same day are taken in the order given.
+func (s *Service) NextCharge(a *Autopay, dues []AutopayDue) *AutopayCharge {
+	if a == nil || a.Status != models.AutopayOn || a.Method == nil {
+		return nil
+	}
+	var next *AutopayCharge
+	for _, d := range dues {
+		on := d.RunOn
+		if a.ChargeOn == models.ChargeOnDue {
+			on = d.DueOn
+		}
+		if next == nil || on < next.On {
+			next = &AutopayCharge{AutopayDue: d, On: on}
+		}
+	}
+	if next != nil && a.Method.Kind == models.MethodCard {
+		next.Fee = CardFee(s.settings.Current().Payments, next.Total)
+	}
+	return next
+}

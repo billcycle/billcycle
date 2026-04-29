@@ -6,7 +6,8 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import { harbor } from "@/features/customers/__tests__/customers";
-import type { HistoryEntry } from "@/features/subscriptions/api";
+import { bankKept, visaKept } from "@/features/payments/__tests__/payments";
+import type { Charges, HistoryEntry } from "@/features/subscriptions/api";
 import SubscriptionView from "@/features/subscriptions/SubscriptionView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useTitleStore } from "@/stores/title";
@@ -748,5 +749,59 @@ describe("acting on a subscription", () => {
       [[], "Sam Ortiz started it nowToday, 5:00 AM"],
       [["warn"], "Sam Ortiz paused it until Today, 4:00 AM"],
     ]);
+  });
+});
+
+describe("a subscription autopay charges", () => {
+  const visa: Charges = { status: "on", method: visaKept, charge_on: "issued", fixed: false };
+  const charging = (more: Parameters<typeof subscription>[0] = {}) =>
+    subscription({ charge_itself: true, charges: visa, autopay: "on", ...more });
+
+  it("says so in the head, the notice, what happens next and Details, with the method and the day", async () => {
+    await open("/subscriptions/7", { [ONE]: charging() });
+    expect(wrapper!.get(".bc-head .bc-sub").text()).toBe(
+      "Harbor & Pine Dental · $950.00 a month · autopay, Visa ••4242",
+    );
+    expect(wrapper!.get(".alert-info").text()).toBe(
+      "Starts January 1, 2027. Its first invoice is charged to Visa ••4242 on the issue date, the customer's choice.",
+    );
+    expect(next().get(".small").text()).toBe(
+      "In 3 weeks · an invoice issued and charged to Visa ••4242 on the issue date, the customer's choice",
+    );
+    expect(details().at(-1)).toEqual(["Charges itself", "Yes, Visa ••4242, on the issue date, the customer's choice"]);
+  });
+
+  it("says a draft is charged once sent, on a day fixed, and why one does not charge itself", async () => {
+    await open("/subscriptions/7", {
+      [ONE]: charging({ send_itself: false, charges: { ...visa, method: bankKept, charge_on: "due", fixed: true } }),
+    });
+    expect(next().get(".small").text()).toBe(
+      "In 3 weeks · an invoice made as a draft, for you to send, then charged to Ledyard Bank ••3307 on the due date, " +
+        "as Settings › Autopay fixes it",
+    );
+    expect(details().at(-1)).toEqual([
+      "Charges itself",
+      "Yes, Ledyard Bank ••3307, on the due date, as Settings › Autopay fixes it",
+    ]);
+    const cases: [string, Parameters<typeof subscription>[0], string][] = [
+      [
+        "autopay paused",
+        { charge_itself: true, charges: { ...visa, status: "paused", method: null }, autopay: "paused" },
+        "Yes, once autopay has another method; it is paused",
+      ],
+      ["turned off for it", { charge_itself: false, autopay: "on" }, "No; turned off for this subscription"],
+      ["autopay off", {}, "No; autopay is off"],
+    ];
+    for (const [name, more, said] of cases) {
+      wrapper!.unmount();
+      await open("/subscriptions/7", { [ONE]: subscription(more) });
+      expect(details().at(-1), name).toEqual(["Charges itself", said]);
+      expect(wrapper!.get(".bc-head .bc-sub").text(), name).toBe(
+        "Harbor & Pine Dental · $950.00 a month · emailed to pay",
+      );
+      expect(next().get(".small").text(), name).toBe(
+        "In 3 weeks · an invoice issued and emailed to billing@harborpine.example and 1 other to pay",
+      );
+    }
   });
 });

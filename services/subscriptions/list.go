@@ -41,12 +41,22 @@ const (
 	SortCustomer = "customer"
 )
 
+// What a list's Autopay filter can choose, as it offers them: the
+// subscriptions that charge themselves, or those whose invoices are emailed
+// to pay. A list without either is of both.
+const (
+	AutopayCharged = "charged"
+	AutopayEmailed = "emailed"
+)
+
 // ListOptions say which subscriptions a list is of.
 type ListOptions struct {
 	// Status is one of the statuses, or "" for every subscription.
 	Status string
 	// Customer is the slug of the customer they bill, or "".
 	Customer string
+	// Autopay is AutopayCharged, AutopayEmailed, or "" for both.
+	Autopay string
 	// Query is found in what a subscription bills for or its customer's
 	// name.
 	Query string
@@ -55,10 +65,12 @@ type ListOptions struct {
 	Limit, Offset int
 }
 
-// Listed is a subscription as a list shows it, with who it bills.
+// Listed is a subscription as a list shows it, with who it bills, and how
+// autopay pays its invoices, nil while they are emailed to pay.
 type Listed struct {
 	Subscription models.Subscription
 	Customer     models.Customer
+	Charges      *Charges
 }
 
 // List is a page of subscriptions in the order chosen, and how many there are
@@ -67,6 +79,10 @@ func (s *Service) List(ctx context.Context, o ListOptions) ([]Listed, int64, err
 	if o.Status != "" && !slices.Contains(statuses, o.Status) {
 		return nil, 0, apierr.Validation("There is no status %q: it is %s, or left out for every subscription.",
 			o.Status, strings.Join(statuses, ", ")).WithDetails(map[string]any{"field": "status"})
+	}
+	if o.Autopay != "" && o.Autopay != AutopayCharged && o.Autopay != AutopayEmailed {
+		return nil, 0, apierr.Validation("There is no autopay filter %q: it is %s or %s, or left out for both.",
+			o.Autopay, AutopayCharged, AutopayEmailed).WithDetails(map[string]any{"field": "autopay"})
 	}
 	q := s.filtered(ctx, o)
 	if o.Status != "" {
@@ -105,8 +121,8 @@ type Counts struct {
 	All, Active, Scheduled, Paused, Ended int64
 }
 
-// Counts are the tabs' counts with o's customer and search, whatever its
-// status.
+// Counts are the tabs' counts with o's customer, search and autopay
+// filter, whatever its status.
 func (s *Service) Counts(ctx context.Context, o ListOptions) (Counts, error) {
 	var rows []struct {
 		Status string
@@ -145,6 +161,13 @@ type Figures struct {
 	Active int64
 	// Others are monthly recurring in each other currency, by its code.
 	Others []Sum
+	// AutopayCount is how many active subscriptions charge themselves, in
+	// any currency, and AutopayMonthly their share of monthly recurring in
+	// the business's currency, with each other currency's in AutopayOthers:
+	// what of monthly recurring autopay is set to collect.
+	AutopayCount   int64
+	AutopayMonthly int64
+	AutopayOthers  []Sum
 	// Next is the next day any subscription runs, and nil while none is to.
 	Next *NextRun
 }
@@ -165,24 +188,15 @@ type NextRun struct {
 
 // Figures are the list's figures.
 func (s *Service) Figures(ctx context.Context) (Figures, error) {
-	out := Figures{Currency: s.settings.Current().General.Currency, Others: []Sum{}}
-	var recurring []struct {
-		Currency string
-		Monthly  int64
-		N        int64
-	}
-	if err := s.db.WithContext(ctx).Model(&models.Subscription{}).
-		Select("currency, SUM(monthly) AS monthly, COUNT(*) AS n").Where("status = ?", models.SubscriptionActive).
-		Group("currency").Order("currency").Scan(&recurring).Error; err != nil {
+	out := Figures{Currency: s.settings.Current().General.Currency}
+	var err error
+	if out.Active, out.Monthly, out.Others, err = s.recurring(ctx, out.Currency, false); err != nil {
 		return Figures{}, fmt.Errorf("add up monthly recurring: %w", err)
 	}
-	for _, r := range recurring {
-		out.Active += r.N
-		if r.Currency == out.Currency {
-			out.Monthly = r.Monthly
-		} else {
-			out.Others = append(out.Others, Sum{Currency: r.Currency, Amount: r.Monthly})
-		}
+	// The share of it autopay is set to collect, which the list shows beside
+	// it.
+	if out.AutopayCount, out.AutopayMonthly, out.AutopayOthers, err = s.recurring(ctx, out.Currency, true); err != nil {
+		return Figures{}, fmt.Errorf("add up what autopay collects: %w", err)
 	}
 	running := []string{models.SubscriptionScheduled, models.SubscriptionActive}
 	var next []string
@@ -217,6 +231,37 @@ func (s *Service) Figures(ctx context.Context) (Figures, error) {
 	return out, nil
 }
 
+// recurring adds up the monthly shares of the active subscriptions, or only
+// of those that charge themselves when charged is true: how many there are,
+// the sum in currency, the business's, and each other currency's by its
+// code.
+func (s *Service) recurring(ctx context.Context, currency string, charged bool) (int64, int64, []Sum, error) {
+	var rows []struct {
+		Currency string
+		Monthly  int64
+		N        int64
+	}
+	q := s.db.WithContext(ctx).Model(&models.Subscription{}).
+		Select("currency, SUM(monthly) AS monthly, COUNT(*) AS n").Where("status = ?", models.SubscriptionActive)
+	if charged {
+		q = q.Where("charge_itself = ?", true)
+	}
+	if err := q.Group("currency").Order("currency").Scan(&rows).Error; err != nil {
+		return 0, 0, nil, err
+	}
+	var n, monthly int64
+	others := []Sum{}
+	for _, r := range rows {
+		n += r.N
+		if r.Currency == currency {
+			monthly = r.Monthly
+		} else {
+			others = append(others, Sum{Currency: r.Currency, Amount: r.Monthly})
+		}
+	}
+	return n, monthly, others, nil
+}
+
 // filtered is the subscriptions a list's customer and search leave, whatever
 // its status, as a session: each statement made from it starts from these
 // conditions rather than from what another left.
@@ -228,6 +273,12 @@ func (s *Service) filtered(ctx context.Context, o ListOptions) *gorm.DB {
 	}
 	if text := strings.TrimSpace(o.Query); text != "" {
 		q = db.Search(q, text, "subscriptions.name", "customers.name")
+	}
+	switch o.Autopay {
+	case AutopayCharged:
+		q = q.Where("subscriptions.charge_itself = ?", true)
+	case AutopayEmailed:
+		q = q.Where("subscriptions.charge_itself = ?", false)
 	}
 	return q.Session(&gorm.Session{})
 }
@@ -250,8 +301,12 @@ func (s *Service) withCustomers(ctx context.Context, subs []models.Subscription)
 	for _, c := range found {
 		byID[c.ID] = c
 	}
+	charges, err := s.chargesOf(ctx, s.db, subs, byID)
+	if err != nil {
+		return nil, err
+	}
 	for _, sub := range subs {
-		out = append(out, Listed{Subscription: sub, Customer: byID[sub.CustomerID]})
+		out = append(out, Listed{Subscription: sub, Customer: byID[sub.CustomerID], Charges: charges[sub.ID]})
 	}
 	return out, nil
 }

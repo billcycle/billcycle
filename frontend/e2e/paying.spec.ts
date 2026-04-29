@@ -569,9 +569,11 @@ test("staff charge a saved card for an invoice with the customer's agreement, af
   await page.goto(`/admin/customers/${customers.get(harbor.email)}/payment-methods`);
   const methods = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Payment methods" }) });
   await expect(methods.locator(".list-group-item")).toHaveCount(2);
-  await expect(methods.locator(".list-group-item").first()).toContainText(
-    "Visa ••9995Expires 12/30 · saved by Dana Whitlock in the portal · kept by the stand-in",
-  );
+  // Each is chipped by whether autopay charges it, which it does not while autopay is off.
+  const declined = methods.locator(".list-group-item").first();
+  await expect(declined).toContainText("Visa ••9995");
+  await expect(declined).toContainText("Saved, not on autopay");
+  await expect(declined).toContainText("Expires 12/30 · saved by Dana Whitlock in the portal · kept by the stand-in");
   await methods.getByRole("button", { name: "Remove Visa ••9995" }).click();
   await expect(page.getByText("Visa ••9995 is removed.")).toBeVisible();
   await expect(methods.locator(".list-group-item")).toHaveCount(1);

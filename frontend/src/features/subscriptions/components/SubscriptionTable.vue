@@ -3,21 +3,25 @@
 import { useI18n } from "vue-i18n";
 import { RouterLink, useRouter } from "vue-router";
 
+import BaseChip from "@/components/BaseChip.vue";
 import OrgTile from "@/components/OrgTile.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
+import { useAutopayWords } from "@/features/payments/composables/useAutopayWords";
 import type { Listed } from "@/features/subscriptions/api";
 import { useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
 import { calendarDay, fromToday } from "@/utils/dates";
 
 // A list of subscriptions, as the drawing's: who each bills; what it bills and how often; what each invoice bills
 // before tax, and what for ("a month"); its next run, with how far off it is ("in 4 days"), or for a paused one that it
-// comes when it resumes; and where it stands. On a phone the list keeps the customer, the amount and the status, and
-// the line under the customer names what it bills and when it runs next. One with no run to come has a dash for its
-// day. A row opens the subscription's page; the customer's name is the link to it, for the keyboard. The drawing's
-// Autopay column joins with autopay.
+// comes when it resumes; autopay, chipped with the card or bank account it charges, Paused while it waits for another,
+// or Emailed to pay; and where it stands. On a phone the list keeps the customer, the amount and the status, and the
+// line under the customer names what it bills and when it runs next; Autopay shows on a wide screen. One with no run to
+// come has a dash for its day. A row opens the subscription's page; the customer's name is the link to it, for the
+// keyboard.
 const props = defineProps<{ subscriptions: Listed[]; empty: string; today: string }>();
 const { t } = useI18n();
 const words = useSubscriptionWords();
+const autopay = useAutopayWords();
 const router = useRouter();
 
 const to = (s: Listed) => ({ name: "admin-subscription", params: { id: String(s.id) } });
@@ -45,6 +49,7 @@ const soon = (s: Listed): string =>
           <th scope="col" class="d-none d-md-table-cell">{{ t("subscriptions.bills") }}</th>
           <th scope="col" class="bc-money">{{ t("subscriptions.amount") }}</th>
           <th scope="col" class="d-none d-md-table-cell">{{ t("subscriptions.nextRunColumn") }}</th>
+          <th scope="col" class="d-none d-lg-table-cell">{{ t("subscriptions.autopay") }}</th>
           <th scope="col">{{ t("subscriptions.status") }}</th>
         </tr>
       </thead>
@@ -75,12 +80,24 @@ const soon = (s: Listed): string =>
             </template>
             <span v-else class="text-body-secondary">{{ t("subscriptions.nothing") }}</span>
           </td>
+          <td class="d-none d-lg-table-cell" data-test="autopay">
+            <BaseChip
+              v-if="s.charges?.method"
+              tone="success"
+              :icon="s.charges.method.method === 'bank_account' ? 'bank' : 'credit-card'"
+              >{{ autopay.method(s.charges.method) }}</BaseChip
+            >
+            <BaseChip v-else-if="s.charges" tone="warning" icon="pause-circle">{{
+              t("subscriptions.autopayPaused")
+            }}</BaseChip>
+            <span v-else class="text-body-secondary">{{ t("subscriptions.emailedToPay") }}</span>
+          </td>
           <td>
             <StatusBadge :tone="words.tone(s.status)">{{ words.status(s.status) }}</StatusBadge>
           </td>
         </tr>
         <tr v-if="subscriptions.length === 0">
-          <td colspan="5" class="text-center text-body-secondary py-4">{{ empty }}</td>
+          <td colspan="6" class="text-center text-body-secondary py-4">{{ empty }}</td>
         </tr>
       </tbody>
     </table>

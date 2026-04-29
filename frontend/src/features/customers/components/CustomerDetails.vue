@@ -6,17 +6,32 @@ import { RouterLink } from "vue-router";
 
 import type { Customer } from "@/features/customers/api";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
+import type { StaffAutopay } from "@/features/payments/api";
+import { useAutopayWords } from "@/features/payments/composables/useAutopayWords";
 import { useTaxWords } from "@/features/taxes/composables/useTaxWords";
 
 // A customer's details, on their page: who to deal with, where they are, how they are billed, the sales tax they pay,
 // and who their invoices go to, with Edit for whoever may change them (canEdit). The phone and the tax ID show when
 // there are any. Under the sales tax, where it comes from: the address, the business's one rate, or, for a customer
 // who is exempt, their certificate. Then whether they are in reminders, and how far their contact has come into the
-// portal (their last visit, or since when they were invited); autopay, late fees and custom fields join with theirs.
-const props = defineProps<{ customer: Customer; canEdit: boolean }>();
+// portal (their last visit, or since when they were invited). While their autopay is on or paused, the day it charges
+// each invoice is among them, as drawn: "On the issue date, Dana's choice". Late fees and custom fields join with
+// theirs.
+const props = withDefaults(defineProps<{ customer: Customer; canEdit: boolean; autopay?: StaffAutopay | null }>(), {
+  autopay: null,
+});
 const { t } = useI18n();
 const words = useCustomerWords();
 const tax = useTaxWords();
+const autopayWords = useAutopayWords();
+
+const charges = computed(() => {
+  const a = props.autopay;
+  const c = props.customer;
+  return a && a.status !== "off"
+    ? autopayWords.dayStart(a.charge_on, a.fixed, autopayWords.whose(c.contact, c.name))
+    : "";
+});
 
 const address = computed(() => words.addressLines(props.customer));
 const taxSaid = computed(() => {
@@ -82,6 +97,10 @@ const taxFrom = computed(() => {
         <dd>{{ words.currency(customer.currency) }}</dd>
         <dt>{{ t("customers.language") }}</dt>
         <dd>{{ words.language(customer.language) }}</dd>
+        <template v-if="charges">
+          <dt>{{ t("customers.autopay.charges") }}</dt>
+          <dd>{{ charges }}</dd>
+        </template>
         <dt>{{ t("customers.remindersRow") }}</dt>
         <dd>{{ customer.reminders ? t("customers.remindersOn") : t("customers.remindersOff") }}</dd>
         <dt>{{ t("customers.portal.row") }}</dt>

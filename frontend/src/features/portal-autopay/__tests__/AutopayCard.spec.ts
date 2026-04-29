@@ -226,6 +226,26 @@ describe("the Autopay card", () => {
     expect(document.body.textContent).not.toContain("Pay Website care automatically");
   });
 
+  it("says a subscription staff took off autopay is emailed to pay, with nothing to press", async () => {
+    await open(autopayOn, {}, { ...carePage, charge_itself: false });
+    expect(said(card().get(".card-body"))).toBe(
+      "Autopay is off for this subscription Fjord Works emails each invoice of this subscription for you to pay. " +
+        "Autopay pays your other subscriptions with Visa ••4242.",
+    );
+    expect(card().find(".bi-dash-circle").exists()).toBe(true);
+    expect(card().find("button").exists()).toBe(false);
+    wrapper!.unmount();
+    // While autopay waits for a method, there is none to name.
+    await open(
+      { ...autopayOn, status: "paused", method: null, agreement: null },
+      {},
+      { ...carePage, charge_itself: false },
+    );
+    expect(said(card().get(".card-body"))).toBe(
+      "Autopay is off for this subscription Fjord Works emails each invoice of this subscription for you to pay.",
+    );
+  });
+
   it("shows staff viewing the portal everything, with every button and choice off", async () => {
     await open(autopayOn, {}, carePage, true);
     expect(

@@ -9,7 +9,16 @@ import EmptyState from "@/components/EmptyState.vue";
 import KpiTile from "@/components/KpiTile.vue";
 import PageHead from "@/components/PageHead.vue";
 import { useLoad } from "@/composables/useLoad";
-import { getSubscriptions, sorts, statuses, type Sort, type Status, type Sum } from "@/features/subscriptions/api";
+import {
+  autopayings,
+  getSubscriptions,
+  sorts,
+  statuses,
+  type Autopaying,
+  type Sort,
+  type Status,
+  type Sum,
+} from "@/features/subscriptions/api";
 import SubscriptionTable from "@/features/subscriptions/components/SubscriptionTable.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { calendarDay } from "@/utils/dates";
@@ -18,18 +27,20 @@ import { money } from "@/utils/money";
 // Subscriptions: every subscription, the next to run first, a page at a time. All is every one; Active, those that run;
 // Scheduled, those whose first run is still to come; Paused and Ended, those that do not run for now, or for good. A
 // search finds words in what one bills for or its customer's name, and Sort puts the next to run first, the largest
-// share of monthly recurring first, or the customers A to Z; ended ones come last in each. Each tab's count is how many
-// it would list with the same search. The tab, the search and the order are in the address
-// (?status=active&q=hosting&sort=largest), so that coming back from a subscription finds the list as it was left.
+// share of monthly recurring first, or the customers A to Z; ended ones come last in each. Autopay lists those autopay
+// charges, or those emailed to pay. Each tab's count is how many it would list with the same search and Autopay. The
+// tab, the search, Autopay and the order are in the address (?status=active&q=hosting&autopay=charged&sort=largest),
+// so that coming back from a subscription finds the list as it was left.
 //
 // Over the list, on every tab, the drawing's figures, whatever the filters: monthly recurring, the share of a month of
 // every active subscription, in the business's currency with any other apart under it, never converted, from how many
-// active; and the next day any subscription runs, with how many invoices it makes and what they bill before tax. The
-// line under the title says the same of monthly recurring. With no subscription yet, the page says what one is rather
-// than show an empty list.
+// active; what autopay collects of it, as a share of it, from how many of the active; and the next day any subscription
+// runs, with how many invoices it makes and what they bill before tax. The line under the title says the same of
+// monthly recurring, and how many autopay charges. With no subscription yet, the page says what one is rather than show
+// an empty list.
 //
-// The drawing's Cancelled and Failing tabs, its Collected by autopay and Failing figures, its Autopay filter and column
-// join with what they name, as does Run log, with the runs it lists.
+// The drawing's Cancelled and Failing tabs and its Failing figure join with what they name, as does Run log, with the
+// runs it lists.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -40,6 +51,9 @@ const status = computed<Status | "">(() =>
   statuses.includes(route.query.status as Status) ? (route.query.status as Status) : "",
 );
 const sort = computed<Sort>(() => (sorts.includes(route.query.sort as Sort) ? (route.query.sort as Sort) : "next"));
+const autopaying = computed<Autopaying | "">(() =>
+  autopayings.includes(route.query.autopay as Autopaying) ? (route.query.autopay as Autopaying) : "",
+);
 const searched = computed(() => (typeof route.query.q === "string" ? route.query.q.trim() : ""));
 const canMake = computed(() => session.can("invoices.send"));
 
@@ -77,6 +91,7 @@ const list = useLoad(() =>
     status: status.value || undefined,
     q: searched.value,
     sort: sort.value === "next" ? undefined : sort.value,
+    autopay: autopaying.value || undefined,
     limit: LIMIT,
     offset: offset.value,
   }),
@@ -84,7 +99,7 @@ const list = useLoad(() =>
 const page = computed(() => list.data.value);
 onMounted(() => void list.load());
 // A new tab, search or order starts at the first page, which is read once, whether or not the page changed.
-watch([status, sort, searched], () => {
+watch([status, sort, searched, autopaying], () => {
   if (offset.value === 0) {
     void list.load();
   } else {
@@ -95,6 +110,10 @@ watch(offset, () => void list.load());
 
 const count = (n: number): string => new Intl.NumberFormat(locale.value).format(n);
 const amounts = (sums: Sum[]): string => sums.map((s) => money(s.amount, s.currency, locale.value)).join(" + ");
+const share = (part: number, whole: number): string =>
+  new Intl.NumberFormat(locale.value, { style: "percent", maximumFractionDigits: 0 }).format(
+    whole > 0 ? part / whole : 0,
+  );
 
 // None at all, which the counts say with no search: every tab's count follows the search, and nothing else.
 const none = computed(() => page.value !== null && !searched.value && page.value.counts.all === 0);
@@ -109,7 +128,7 @@ const sub = computed(() => {
   if (!f || none.value) {
     return "";
   }
-  return t("subscriptions.sub", { amount: amounts(recurring.value), n: count(f.active) });
+  return t("subscriptions.sub", { amount: amounts(recurring.value), n: count(f.active), m: count(f.autopay_count) });
 });
 
 const tiles = computed(() => {
@@ -125,6 +144,17 @@ const tiles = computed(() => {
       sub: t("subscriptions.monthlySub", { n: count(f.active) }),
       icon: "arrow-repeat",
       extra: f.others.map((o) => `+ ${money(o.amount, o.currency, locale.value)}`),
+    },
+    {
+      label: t("subscriptions.collected"),
+      value: money(f.autopay_monthly, f.currency, locale.value),
+      sub: t("subscriptions.collectedSub", {
+        share: share(f.autopay_monthly, f.monthly),
+        n: count(f.autopay_count),
+        of: count(f.active),
+      }),
+      icon: "credit-card",
+      extra: f.autopay_others.map((o) => `+ ${money(o.amount, o.currency, locale.value)}`),
     },
     {
       label: t("subscriptions.nextRun"),
@@ -226,6 +256,16 @@ const matched = computed(() => {
           />
         </div>
       </div>
+      <select
+        :value="autopaying"
+        class="form-select"
+        :aria-label="t('subscriptions.autopayFilter')"
+        @change="changeQuery({ autopay: ($event.target as HTMLSelectElement).value || undefined })"
+      >
+        <option value="">{{ t("subscriptions.autopayings.all") }}</option>
+        <option value="charged">{{ t("subscriptions.autopayings.charged") }}</option>
+        <option value="emailed">{{ t("subscriptions.autopayings.emailed") }}</option>
+      </select>
       <select
         :value="sort"
         class="form-select"
