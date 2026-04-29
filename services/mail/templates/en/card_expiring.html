@@ -1,0 +1,9 @@
+{{define "content"}}
+<h1 style="margin:22px 0 6px 0;font-size:20px;line-height:1.2;font-weight:700;">Your card expires soon</h1>
+<p style="margin:0 0 16px 0;">{{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}</p>
+<p style="margin:0 0 16px 0;">The {{.Params.method}} saved in your {{or .Business.Name "BillCycle"}} billing account expires at the end of {{.Params.ends}}. {{if .Params.autopay}}Autopay charges it{{if .Params.pays}} for {{.Params.pays}}{{end}}, so replace it with your new card before then, and autopay charges the new one instead.{{else}}If you have a new card, replace it there, so it is ready when you next pay.{{end}}</p>
+{{if .Params.link}}{{template "button" (btn .Params.link "Replace card")}}{{end}}
+<p style="margin:16px 0 16px 0;">Card details go straight to the payment provider: {{or .Business.Name "BillCycle"}} never sees a full card number. A card you no longer use can be removed on the same page.</p>
+<p style="margin:0;">Thank you,<br>{{or .Business.Name "BillCycle"}}</p>
+{{end}}
+{{define "why"}}You get this because you are the account owner for {{.Params.customer}} with {{or .Business.Name "BillCycle"}}, at {{.Host}}, and the card is saved in your billing account.{{end}}

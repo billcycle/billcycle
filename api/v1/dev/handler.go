@@ -26,8 +26,10 @@
 // the tries of the events waiting for whoever may replay one.
 //
 // It also makes the morning's subscription runs when asked, rather than at
-// six, for whoever may set subscriptions up: a development server's clock
-// is the computer's, and a run is otherwise a day's wait.
+// six, for whoever may set subscriptions up, and sends the morning's
+// reminders of saved cards about to run out, rather than at nine, for whoever
+// may send reminders: a development server's clock is the computer's, and
+// each is otherwise a day's wait.
 package dev
 
 import (
@@ -81,4 +83,10 @@ type triesResponse struct {
 type runsResponse struct {
 	Made int `json:"made"`
 	Sent int `json:"sent"`
+}
+
+// expiryResponse is what the card reminders found: how many saved cards end
+// this month, as Settings › Server says of the worker's run.
+type expiryResponse struct {
+	Ending int `json:"ending"`
 }

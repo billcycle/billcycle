@@ -62,6 +62,9 @@ const (
 	// Subscriptions makes the invoices of the subscriptions whose runs fall
 	// due, each morning (services/subscriptions).
 	Subscriptions = "subscriptions"
+	// CardExpiry reminds the customers whose saved card is about to run
+	// out, each morning (services/payments).
+	CardExpiry = "card_expiry"
 )
 
 // maxProblem is the most of what went wrong that is kept: enough for any

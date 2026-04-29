@@ -4665,6 +4665,8 @@ export const en = {
         autopay_paused: "paused autopay for {customer}, its method gone",
         // A support code emailed to the customer's account owner to read back, for staff to turn autopay on with.
         code_sent: "sent a support code to {customer} to turn on autopay",
+        // The email that asks a customer's contact for the new card before a saved one runs out.
+        expiry_reminded: "reminded {customer}’s contact that a saved card is about to expire",
         // A customer's account credit applied to an invoice of theirs, by its number.
         credit_applied: "applied account credit to invoice {number} for {customer}",
         // Money marked to give back kept as the customer's account credit after all.

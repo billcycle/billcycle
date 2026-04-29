@@ -144,13 +144,21 @@ const (
 	// subscription (its name), minutes (how long the link works), by (the
 	// member of staff who sent it) and link (not kept).
 	TemplateAutopayLink = "autopay_link"
+	// TemplateCardExpiring asks a customer's contact for the new card
+	// before a saved one runs out. Params customer, first, method (as shown,
+	// "Visa ••1881"), ends (the month it runs out, "December 2026"), autopay
+	// (true while autopay charges it), pays (the subscriptions autopay pays
+	// with it, "Website care and Hosting", or empty) and link (the portal's
+	// Payment methods, or empty). The link opens nothing by itself: the
+	// page asks who is there, so it is kept.
+	TemplateCardExpiring = "card_expiring"
 )
 
 // templates are every template, for the renderer to parse at startup.
 var templates = []string{
 	TemplateTest, TemplatePasswordReset, TemplateInvoice, TemplateReminder, TemplateOverdue, TemplateSignInLink,
 	TemplatePortalInvite, TemplateReceipt, TemplateBankStarted, TemplateBankReturned, TemplateSubscriptionSkipped,
-	TemplateSubscriptionEnded, TemplateAutopayOn, TemplateSupportCode, TemplateAutopayLink,
+	TemplateSubscriptionEnded, TemplateAutopayOn, TemplateSupportCode, TemplateAutopayLink, TemplateCardExpiring,
 }
 
 // secretParams are each template's params that open something, which are

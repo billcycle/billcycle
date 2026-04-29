@@ -145,7 +145,8 @@ var actions = map[string]string{
 	payments.ActionAutopayOff:    AreaPayments,
 	// A support code sent for the customer to read back is staff asking to
 	// turn their autopay on, kept beside it.
-	payments.ActionCodeSent: AreaPayments,
+	payments.ActionCodeSent:       AreaPayments,
+	payments.ActionExpiryReminded: AreaPayments,
 
 	invoices.ActionDraftMade:    AreaInvoices,
 	invoices.ActionDraftChanged: AreaInvoices,
