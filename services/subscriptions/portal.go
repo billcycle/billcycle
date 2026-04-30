@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -32,11 +33,14 @@ const portalLatest = 6
 
 // Portal is a subscription as the portal shows it to its customer: the
 // subscription; the invoice its next run will make, worked out as it would
-// be made today, or nil when it runs no more or its runs wait; and how many
-// of the invoices it issued this year are paid, with what they came to.
+// be made today, or nil when it runs no more or its runs wait; for one
+// cancelled, in Forgone, the invoice the run after the day it runs to would
+// have made, which is not; and how many of the invoices it issued this year
+// are paid, with what they came to.
 type Portal struct {
 	Subscription models.Subscription
 	Next         *NextInvoice
+	Forgone      *NextInvoice
 	PaidCount    int64
 	PaidTotal    int64
 }
@@ -158,10 +162,17 @@ func (s *Service) forPortal(ctx context.Context, c models.Customer, subs []model
 	}
 	for _, sub := range subs {
 		p := Portal{Subscription: sub, PaidCount: counts[sub.ID], PaidTotal: totals[sub.ID]}
+		// A cancelled one has no next run: the run it forwent is the one
+		// keeping it would put back.
+		runs := sub
+		if sub.Cancelled() {
+			back := day(*sub.CancelEndsOn).AddDate(0, 0, 1).Format(time.DateOnly)
+			runs.NextRunOn = &back
+		}
 		// Its runs wait while its customer pays in another currency now
 		// than it bills in, and an archived customer is billed nothing:
 		// neither has a next invoice to show.
-		if next := Next(sub, 1); len(next) == 1 && c.ArchivedAt == nil && c.Currency == sub.Currency {
+		if next := Next(runs, 1); len(next) == 1 && c.ArchivedAt == nil && c.Currency == sub.Currency {
 			d := day(next[0].On)
 			sheet, err := s.invoices.WorkRun(ctx, c, invoices.Run{
 				Subscription: sub.ID, Name: sub.Name, On: next[0].On, Month: monthIn(d, c.Language),
@@ -170,7 +181,11 @@ func (s *Service) forPortal(ctx context.Context, c models.Customer, subs []model
 			if err != nil {
 				return nil, err
 			}
-			p.Next = &NextInvoice{Run: next[0], Sheet: sheet}
+			if sub.Cancelled() {
+				p.Forgone = &NextInvoice{Run: next[0], Sheet: sheet}
+			} else {
+				p.Next = &NextInvoice{Run: next[0], Sheet: sheet}
+			}
 		}
 		out = append(out, p)
 	}

@@ -31,3 +31,10 @@ func (s *Service) RunOne(ctx context.Context, id uint64, through string) (sent, 
 func (s *Service) ResumeOne(ctx context.Context, id uint64, through string) error {
 	return s.resumeOne(ctx, id, through)
 }
+
+// EndOne ends the subscription with id when it is still cancelled and the day
+// it runs to is before through, as a pass does, for a test to find it kept or
+// ended already.
+func (s *Service) EndOne(ctx context.Context, id uint64, through string) error {
+	return s.endOne(ctx, id, through)
+}

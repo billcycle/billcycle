@@ -23,6 +23,8 @@
 package subscriptions
 
 import (
+	"time"
+
 	"github.com/billcycle/billcycle/api/v1/sheet"
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/invoices"
@@ -55,22 +57,50 @@ type subscriptionsResponse struct {
 // while its runs wait; and what its invoices paid this year. ChargeItself
 // is whether autopay pays its invoices while it is on: false for one staff
 // took off autopay, whose invoices are emailed to pay, as they are for every
-// subscription while autopay is off.
+// subscription while autopay is off. CancelEnds is the day it would run to
+// if it were cancelled now, null when it cannot be; Cancelled is its
+// cancellation, null unless it was; and Forgone is the invoice a cancelled
+// one's next run would have made, which keeping it makes after all.
 type subscriptionResponse struct {
-	ID           uint64        `json:"id"`
-	Name         string        `json:"name"`
-	Status       string        `json:"status"`
-	Currency     string        `json:"currency"`
-	EveryCount   int           `json:"every_count"`
-	EveryUnit    string        `json:"every_unit"`
-	OnDay        int           `json:"on_day"`
-	StartsOn     string        `json:"starts_on"`
-	EndsOn       *string       `json:"ends_on"`
-	PausedUntil  *string       `json:"paused_until"`
-	Amount       int64         `json:"amount"`
-	ChargeItself bool          `json:"charge_itself"`
-	Next         *nextResponse `json:"next"`
-	Paid         paidResponse  `json:"paid"`
+	ID           uint64             `json:"id"`
+	Name         string             `json:"name"`
+	Status       string             `json:"status"`
+	Currency     string             `json:"currency"`
+	EveryCount   int                `json:"every_count"`
+	EveryUnit    string             `json:"every_unit"`
+	OnDay        int                `json:"on_day"`
+	StartsOn     string             `json:"starts_on"`
+	EndsOn       *string            `json:"ends_on"`
+	PausedUntil  *string            `json:"paused_until"`
+	Amount       int64              `json:"amount"`
+	ChargeItself bool               `json:"charge_itself"`
+	Next         *nextResponse      `json:"next"`
+	Paid         paidResponse       `json:"paid"`
+	CancelEnds   *string            `json:"cancel_ends"`
+	Cancelled    *cancelledResponse `json:"cancelled"`
+	Forgone      *nextResponse      `json:"forgone"`
+}
+
+// cancelledResponse is when a subscription was cancelled, and the day it
+// runs to, after which it ends.
+type cancelledResponse struct {
+	At     time.Time `json:"at"`
+	EndsOn string    `json:"ends_on"`
+}
+
+// cancelRequest is why the customer cancels, in their words, which they may
+// leave out.
+type cancelRequest struct {
+	Reason string `json:"reason"`
+}
+
+// changeRequest is a change the customer asks for: what (add, remove, pause
+// or other), what they say of it, and the day it would start from as
+// 2006-01-02, or empty for as soon as can be.
+type changeRequest struct {
+	What string `json:"what"`
+	More string `json:"more"`
+	From string `json:"from"`
 }
 
 // nextResponse is the invoice a subscription's next run will make, as it
@@ -142,6 +172,15 @@ func newSubscriptionResponse(p subsvc.Portal) subscriptionResponse {
 	}
 	if p.Next != nil {
 		out.Next = newNextResponse(p.Next)
+	}
+	if ends, ok := subsvc.CancelEnds(sub); ok {
+		out.CancelEnds = &ends
+	}
+	if sub.Cancelled() {
+		out.Cancelled = &cancelledResponse{At: *sub.CancelledAt, EndsOn: *sub.CancelEndsOn}
+	}
+	if p.Forgone != nil {
+		out.Forgone = newNextResponse(p.Forgone)
 	}
 	return out
 }

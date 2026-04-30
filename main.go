@@ -473,9 +473,12 @@ func runContext(ctx context.Context) error {
 
 	// The subscriptions, whose lines are checked as an invoice's are, so that
 	// each invoice a run makes from them is one saving it would take; a
-	// customer told of a run skipped or an end is emailed through the outbox.
-	subscriptionService := subscriptions.New(gdb, store, invoiceService,
-		subscriptions.Options{Runs: runs, Mailer: outbox}, log)
+	// customer told of a run skipped, an end or their cancelling, and staff
+	// told of a cancellation or a change asked for, are emailed through the
+	// outbox, with links into the portal and admin.
+	subscriptionService := subscriptions.New(gdb, store, invoiceService, subscriptions.Options{
+		Runs: runs, Mailer: outbox, PortalPage: cfg.App.PublicURL, AdminPage: cfg.App.PublicURL + ui.AdminPath,
+	}, log)
 
 	// What admin's search box finds, among the customers, the invoices and the
 	// payments.

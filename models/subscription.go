@@ -106,6 +106,18 @@ type Subscription struct {
 	// words they agree to cover all of them; staff may turn it off for one;
 	// and turning autopay off turns it off for every one.
 	ChargeItself bool `gorm:"column:charge_itself;not null;default:false"`
+	// CancelledAt is when its customer cancelled it in the portal, which
+	// CancelledBy names them as the page does, CancelReason says why in
+	// their words, and CancelEndsOn is the last day of the period last
+	// invoiced (2006-01-02), which it runs to: nil and empty unless it was
+	// cancelled. A cancelled one stays active, with no next run, and ends
+	// the morning after that day; keeping it puts its next run back and
+	// clears them all. One that ended as cancelled keeps them, as its page
+	// says so.
+	CancelledAt  *time.Time `gorm:"column:cancelled_at"`
+	CancelledBy  string     `gorm:"column:cancelled_by;size:255;not null;default:''"`
+	CancelReason string     `gorm:"column:cancel_reason;size:500;not null;default:''"`
+	CancelEndsOn *string    `gorm:"column:cancel_ends_on;size:10"`
 }
 
 // TableName is the subscriptions table.
@@ -139,3 +151,9 @@ type SubscriptionLine struct {
 
 // TableName is the subscription_lines table.
 func (SubscriptionLine) TableName() string { return "subscription_lines" }
+
+// Cancelled reports whether its customer cancelled it and it has yet to end:
+// it runs to CancelEndsOn, with no next run, until it is kept or it ends.
+func (s Subscription) Cancelled() bool {
+	return s.CancelledAt != nil && s.Status != SubscriptionEnded
+}

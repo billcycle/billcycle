@@ -4706,6 +4706,12 @@ export const en = {
         skipped: "skipped the {day} run of {subscription} for {customer}",
         // An end set for later, after the next run or on a day, by the last day it may run on.
         end_set: "set the subscription {subscription} for {customer} to end on {day}",
+        // A cancellation in the portal by the customer, to the last day it runs to; its undoing, by the customer or by
+        // staff as the customer asked; and a change the customer asked staff for. "cancelled the subscription Online
+        // store hosting for Wildflower Florist, which runs to Dec 31".
+        cancelled: "cancelled the subscription {subscription} for {customer}, which runs to {day}",
+        kept: "kept the subscription {subscription} for {customer} going",
+        change_asked: "asked for a change to the subscription {subscription} for {customer}",
         // The morning's runs, as one entry: "BillCycle invoiced December’s subscriptions"; one that kept no day, the
         // subscriptions due.
         ran: "invoiced {month}’s subscriptions",

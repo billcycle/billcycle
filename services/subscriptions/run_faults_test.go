@@ -58,8 +58,10 @@ func TestARunThatFailsMakesNothing(t *testing.T) {
 		says  string
 	}{
 		{"finding the pauses that end", q("subscriptions", 0), nil, "find the pauses that end"},
-		{"finding those due", q("subscriptions", 1), nil, "find the subscriptions due to run"},
-		{"locking it", q("subscriptions", 2), nil, "find the subscription"},
+		{"finding the cancelled ones that end", q("subscriptions", 1), nil,
+			"find the cancelled subscriptions that end"},
+		{"finding those due", q("subscriptions", 2), nil, "find the subscriptions due to run"},
+		{"locking it", q("subscriptions", 3), nil, "find the subscription"},
 		{"its customer", q("customers", 0), nil, "find the subscription's customer"},
 		{"its lines", q("subscription_lines", 0), nil, "read the subscription's lines"},
 		{"its invoice", op(testsupport.Create, "invoices", 0), nil, "make the run's invoice"},

@@ -18,6 +18,7 @@ import (
 
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/middlewares/response"
+	"github.com/billcycle/billcycle/models"
 )
 
 // getSubscription is one of the signed-in customer's subscriptions, as its
@@ -29,7 +30,14 @@ func (h *Handler) getSubscription(c *gin.Context) {
 		return
 	}
 	p, _ := middlewares.Customer(c)
-	one, err := h.subscriptions.PortalOne(c.Request.Context(), p.Customer, id)
+	h.page(c, p.Customer, id)
+}
+
+// page answers with customer's subscription with id as its page shows it,
+// which is how one is read, and how a cancellation or keeping it answers:
+// with the page as it left it.
+func (h *Handler) page(c *gin.Context, customer models.Customer, id uint64) {
+	one, err := h.subscriptions.PortalOne(c.Request.Context(), customer, id)
 	if err != nil {
 		response.Fail(c, err)
 		return

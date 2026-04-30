@@ -189,37 +189,60 @@ func chargesOf(ch *subsvc.Charges) *chargesResponse {
 // ChargeItself is whether it is set to charge itself, and Charges how
 // autopay pays its invoices, null while they are emailed to pay; Autopay is
 // its customer's autopay (on, paused or off), which says why. Today is the
-// business's day, which the page counts the days to a run from.
+// business's day, which the page counts the days to a run from. Cancelled
+// is its cancellation by its customer, null unless they cancelled it: kept
+// once it ends, which says why it did.
 type subscriptionResponse struct {
-	ID           uint64           `json:"id"`
-	Status       string           `json:"status"`
-	Customer     customerResponse `json:"customer"`
-	Name         string           `json:"name"`
-	Currency     string           `json:"currency"`
-	EveryCount   int              `json:"every_count"`
-	EveryUnit    string           `json:"every_unit"`
-	OnDay        int              `json:"on_day"`
-	StartsOn     string           `json:"starts_on"`
-	NextRunOn    *string          `json:"next_run_on"`
-	Ends         string           `json:"ends"`
-	EndsOn       *string          `json:"ends_on"`
-	EndsAfter    *int             `json:"ends_after"`
-	TermsDays    int              `json:"terms_days"`
-	SendItself   bool             `json:"send_itself"`
-	ChargeItself bool             `json:"charge_itself"`
-	Charges      *chargesResponse `json:"charges"`
-	Autopay      string           `json:"autopay"`
-	Lines        []sheet.Line     `json:"lines"`
-	Amount       int64            `json:"amount"`
-	Monthly      int64            `json:"monthly"`
-	Next         []runResponse    `json:"next"`
-	Runs         int              `json:"runs"`
-	PausedUntil  *string          `json:"paused_until"`
-	PausedBy     string           `json:"paused_by"`
-	Today        string           `json:"today"`
-	CreatedBy    string           `json:"created_by"`
-	CreatedAt    time.Time        `json:"created_at"`
-	UpdatedAt    time.Time        `json:"updated_at"`
+	ID           uint64             `json:"id"`
+	Status       string             `json:"status"`
+	Customer     customerResponse   `json:"customer"`
+	Name         string             `json:"name"`
+	Currency     string             `json:"currency"`
+	EveryCount   int                `json:"every_count"`
+	EveryUnit    string             `json:"every_unit"`
+	OnDay        int                `json:"on_day"`
+	StartsOn     string             `json:"starts_on"`
+	NextRunOn    *string            `json:"next_run_on"`
+	Ends         string             `json:"ends"`
+	EndsOn       *string            `json:"ends_on"`
+	EndsAfter    *int               `json:"ends_after"`
+	TermsDays    int                `json:"terms_days"`
+	SendItself   bool               `json:"send_itself"`
+	ChargeItself bool               `json:"charge_itself"`
+	Charges      *chargesResponse   `json:"charges"`
+	Autopay      string             `json:"autopay"`
+	Lines        []sheet.Line       `json:"lines"`
+	Amount       int64              `json:"amount"`
+	Monthly      int64              `json:"monthly"`
+	Next         []runResponse      `json:"next"`
+	Runs         int                `json:"runs"`
+	PausedUntil  *string            `json:"paused_until"`
+	PausedBy     string             `json:"paused_by"`
+	Cancelled    *cancelledResponse `json:"cancelled"`
+	Today        string             `json:"today"`
+	CreatedBy    string             `json:"created_by"`
+	CreatedAt    time.Time          `json:"created_at"`
+	UpdatedAt    time.Time          `json:"updated_at"`
+}
+
+// cancelledResponse is a subscription's cancellation by its customer in the
+// portal: when, by whom, why in their words (empty when they gave no
+// reason), and the day it runs to, after which it ends.
+type cancelledResponse struct {
+	At     time.Time `json:"at"`
+	By     string    `json:"by"`
+	Reason string    `json:"reason"`
+	EndsOn string    `json:"ends_on"`
+}
+
+// cancelledOf is sub's cancellation, nil unless its customer cancelled it.
+func cancelledOf(sub models.Subscription) *cancelledResponse {
+	if sub.CancelledAt == nil || sub.CancelEndsOn == nil {
+		return nil
+	}
+	return &cancelledResponse{
+		At: *sub.CancelledAt, By: sub.CancelledBy, Reason: sub.CancelReason, EndsOn: *sub.CancelEndsOn,
+	}
 }
 
 // autopayOf is customer c's autopay, as a subscription's page says why it
@@ -254,8 +277,8 @@ func newSubscriptionResponse(one *subsvc.One, today string) subscriptionResponse
 		TermsDays: sub.TermsDays, SendItself: sub.SendItself, ChargeItself: sub.ChargeItself,
 		Charges: chargesOf(one.Charges), Autopay: autopayOf(one.Customer), Lines: linesOf(one), Amount: sub.Amount,
 		Monthly: sub.Monthly, Next: runsOf(subsvc.Next(sub, shownRuns)), Runs: sub.Runs,
-		PausedUntil: sub.PausedUntil, PausedBy: sub.PausedBy, Today: today, CreatedBy: sub.CreatedBy,
-		CreatedAt: sub.CreatedAt, UpdatedAt: sub.UpdatedAt,
+		PausedUntil: sub.PausedUntil, PausedBy: sub.PausedBy, Cancelled: cancelledOf(sub), Today: today,
+		CreatedBy: sub.CreatedBy, CreatedAt: sub.CreatedAt, UpdatedAt: sub.UpdatedAt,
 	}
 }
 
@@ -282,7 +305,9 @@ func linesOf(one *subsvc.One) []sheet.Line {
 // a skip would move its next run to, null when that run cannot be skipped
 // (it is not active, or the run is its last); the newest invoices its runs
 // made, the latest first, and this year's count and total, in its currency;
-// and its history, the latest first.
+// and its history, the latest first. One its customer cancelled has the
+// invoice it leaves owed in Owed, null when each is paid, and in Told the
+// emails that told the customer and staff of it, the customer's first.
 type pageResponse struct {
 	subscriptionResponse
 	Waits    string            `json:"waits"`
@@ -290,6 +315,43 @@ type pageResponse struct {
 	Invoices []issuedResponse  `json:"invoices"`
 	ThisYear yearResponse      `json:"this_year"`
 	History  []historyResponse `json:"history"`
+	Owed     *owedResponse     `json:"owed"`
+	Told     []toldResponse    `json:"told"`
+}
+
+// owedResponse is the invoice a cancelled subscription leaves owed: its
+// number, what is left to pay of it, and the day it is due.
+type owedResponse struct {
+	Number  string `json:"number"`
+	Payable int64  `json:"payable"`
+	DueOn   string `json:"due_on"`
+}
+
+// toldResponse is an email that told of a cancellation, as the page lists
+// it: to staff or to the customer, the address it went to, its subject,
+// where it stands (queued, sent or failed), and when it was sent, or queued
+// while it waits, each leading to the email.
+type toldResponse struct {
+	ID      uint64    `json:"id"`
+	Staff   bool      `json:"staff"`
+	To      string    `json:"to"`
+	Subject string    `json:"subject"`
+	Status  string    `json:"status"`
+	At      time.Time `json:"at"`
+}
+
+func toldOf(emails []models.Email) []toldResponse {
+	out := make([]toldResponse, 0, len(emails))
+	for _, e := range emails {
+		at := e.CreatedAt
+		if e.SentAt != nil {
+			at = *e.SentAt
+		}
+		out = append(out, toldResponse{
+			ID: e.ID, Staff: e.StaffID != nil, To: e.ToAddress, Subject: e.Subject, Status: e.Status, At: at,
+		})
+	}
+	return out
 }
 
 // page answers with the subscription with id as its page shows it, which is
@@ -317,14 +379,27 @@ func (h *Handler) page(c *gin.Context, id uint64) {
 	if to, ok := subsvc.SkipTo(one.Subscription); ok {
 		skipTo = &to
 	}
-	response.OK(c, pageResponse{
+	out := pageResponse{
 		subscriptionResponse: newSubscriptionResponse(one, today),
 		Waits:                subsvc.Waits(one),
 		SkipTo:               skipTo,
 		Invoices:             issuedOf(issued, today),
 		ThisYear:             yearResponse{Count: issued.Count, Total: issued.Total},
 		History:              historyOf(history),
-	})
+		Told:                 []toldResponse{},
+	}
+	if one.Subscription.CancelledAt != nil {
+		cancellation, err := h.subscriptions.Cancellation(ctx, one.Subscription)
+		if err != nil {
+			response.Fail(c, err)
+			return
+		}
+		if o := cancellation.Owed; o != nil {
+			out.Owed = &owedResponse{Number: o.Number, Payable: o.Payable, DueOn: o.DueOn}
+		}
+		out.Told = toldOf(cancellation.Told)
+	}
+	response.OK(c, out)
 }
 
 // pauseRequest is the day a pause lasts until, as 2006-01-02: the day the
@@ -342,6 +417,12 @@ type skipRequest struct {
 
 // endRequest is an end: when (now, after_next or on, with the last day it
 // may run on in On) and whether to email the customer.
+// keepRequest is how the customer asked staff to keep their cancelled
+// subscription going ("By phone"), which the trail keeps.
+type keepRequest struct {
+	How string `json:"how"`
+}
+
 type endRequest struct {
 	When  string `json:"when"`
 	On    string `json:"on"`
@@ -451,23 +532,25 @@ type workedResponse struct {
 // for and how often, what each invoice bills before tax and its share of
 // monthly recurring, its next run (for a paused one, the run it resumes
 // with, as its page says), null once it runs no more, whether each invoice
-// is emailed on the day, as a customer's page says, and how autopay pays
-// them, null while they are emailed to pay.
+// is emailed on the day, as a customer's page says, how autopay pays them,
+// null while they are emailed to pay, and its cancellation by its
+// customer, null unless they cancelled it.
 type listedResponse struct {
-	ID         uint64           `json:"id"`
-	Status     string           `json:"status"`
-	Customer   customerResponse `json:"customer"`
-	Name       string           `json:"name"`
-	Currency   string           `json:"currency"`
-	EveryCount int              `json:"every_count"`
-	EveryUnit  string           `json:"every_unit"`
-	OnDay      int              `json:"on_day"`
-	NextRunOn  *string          `json:"next_run_on"`
-	EndsOn     *string          `json:"ends_on"`
-	Amount     int64            `json:"amount"`
-	Monthly    int64            `json:"monthly"`
-	SendItself bool             `json:"send_itself"`
-	Charges    *chargesResponse `json:"charges"`
+	ID         uint64             `json:"id"`
+	Status     string             `json:"status"`
+	Customer   customerResponse   `json:"customer"`
+	Name       string             `json:"name"`
+	Currency   string             `json:"currency"`
+	EveryCount int                `json:"every_count"`
+	EveryUnit  string             `json:"every_unit"`
+	OnDay      int                `json:"on_day"`
+	NextRunOn  *string            `json:"next_run_on"`
+	EndsOn     *string            `json:"ends_on"`
+	Amount     int64              `json:"amount"`
+	Monthly    int64              `json:"monthly"`
+	SendItself bool               `json:"send_itself"`
+	Charges    *chargesResponse   `json:"charges"`
+	Cancelled  *cancelledResponse `json:"cancelled"`
 }
 
 func newListedResponse(l *subsvc.Listed) listedResponse {
@@ -476,7 +559,7 @@ func newListedResponse(l *subsvc.Listed) listedResponse {
 		ID: sub.ID, Status: sub.Status, Customer: customerResponse{Slug: l.Customer.Slug, Name: l.Customer.Name},
 		Name: sub.Name, Currency: sub.Currency, EveryCount: sub.EveryCount, EveryUnit: sub.EveryUnit, OnDay: sub.OnDay,
 		NextRunOn: nextShown(sub), EndsOn: sub.EndsOn, Amount: sub.Amount, Monthly: sub.Monthly,
-		SendItself: sub.SendItself, Charges: chargesOf(l.Charges),
+		SendItself: sub.SendItself, Charges: chargesOf(l.Charges), Cancelled: cancelledOf(sub),
 	}
 }
 
@@ -509,13 +592,16 @@ type countsResponse struct {
 	Scheduled int64 `json:"scheduled"`
 	Paused    int64 `json:"paused"`
 	Ended     int64 `json:"ended"`
+	Cancelled int64 `json:"cancelled"`
 }
 
 // figuresResponse is what the list's figures say: monthly recurring in the
 // business's currency, from how many active subscriptions in any currency,
 // and in each other currency apart, never converted; the part of it autopay
-// is set to collect, from how many of them, in the same way; and the next
-// day any subscription runs, null while none is to.
+// is set to collect, from how many of them, in the same way; how many of the
+// active ones their customers cancelled, and the soonest day one of them runs
+// to, null while none is cancelled; and the next day any subscription runs,
+// null while none is to.
 type figuresResponse struct {
 	Currency       string           `json:"currency"`
 	Monthly        int64            `json:"monthly"`
@@ -524,6 +610,8 @@ type figuresResponse struct {
 	AutopayCount   int64            `json:"autopay_count"`
 	AutopayMonthly int64            `json:"autopay_monthly"`
 	AutopayOthers  []sumResponse    `json:"autopay_others"`
+	Cancelled      int64            `json:"cancelled"`
+	CancelledEnds  *string          `json:"cancelled_ends"`
 	Next           *nextRunResponse `json:"next"`
 }
 
@@ -554,6 +642,7 @@ func newFiguresResponse(f subsvc.Figures) figuresResponse {
 	out := figuresResponse{
 		Currency: f.Currency, Monthly: f.Monthly, Active: f.Active, Others: sumsOf(f.Others),
 		AutopayCount: f.AutopayCount, AutopayMonthly: f.AutopayMonthly, AutopayOthers: sumsOf(f.AutopayOthers),
+		Cancelled: f.Cancelled, CancelledEnds: f.CancelledEnds,
 	}
 	if f.Next != nil {
 		out.Next = &nextRunResponse{On: f.Next.On, Count: f.Next.Count, Amounts: sumsOf(f.Next.Amounts)}
