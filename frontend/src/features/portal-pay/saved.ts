@@ -20,6 +20,22 @@ export function expiry(m: SavedMethod): string {
   return `${String(m.exp_month).padStart(2, "0")}/${String(m.exp_year % 100).padStart(2, "0")}`;
 }
 
+// endsSoon is whether a card runs out at the end of this month or the next, and has not yet: Payment methods chips it
+// Expires soon, as staff's customers list says a card expires this month or next.
+export function endsSoon(m: SavedMethod, now = new Date()): boolean {
+  const months = m.exp_year * 12 + m.exp_month - (now.getFullYear() * 12 + now.getMonth() + 1);
+  return expiry(m) !== "" && months >= 0 && months <= 1;
+}
+
+// lastDay is the last day a card works, as the server writes a day ("2026-12-31"): the end of the month printed on it.
+// "" for a bank account, or a card whose expiry is not known.
+export function lastDay(m: SavedMethod): string {
+  if (expiry(m) === "") {
+    return "";
+  }
+  return new Date(Date.UTC(m.exp_year, m.exp_month, 0)).toISOString().slice(0, 10);
+}
+
 // expired is whether a card ran out before the month now is in, as a card is good until its month ends, so that no
 // page offers to pay with it. A bank account never runs out, nor does a card whose expiry is not known.
 export function expired(m: SavedMethod, now = new Date()): boolean {

@@ -7,7 +7,7 @@ import BaseChip from "@/components/BaseChip.vue";
 import BrandMark from "@/features/payments/components/BrandMark.vue";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import type { SavedMethod } from "@/features/portal-pay/api";
-import { expired, expiry, wayOf } from "@/features/portal-pay/saved";
+import { endsSoon, expired, expiry, wayOf } from "@/features/portal-pay/saved";
 import { shortDay } from "@/utils/dates";
 
 // A saved card or bank account on Payment methods, as the drawing's row has it: its mark and its name ("Visa ••4242"),
@@ -17,7 +17,8 @@ import { shortDay } from "@/utils/dates";
 // while one is being removed.
 //
 // The one autopay charges (autopay) is chipped Autopay, and says what it pays in place of when it was saved ("Expires
-// 04/28 · pays Website care"); its Remove is off, saying why, as the server refuses to remove it until autopay moves.
+// 04/28 · pays Website care"); its Remove is off, saying why, as the server refuses to remove it until autopay moves. A
+// card that runs out this month or next is chipped Expires soon, before Autopay, as the drawing's card expiring has it.
 const props = defineProps<{
   method: SavedMethod;
   replaceable: boolean;
@@ -32,6 +33,7 @@ const words = usePaymentWords();
 const way = computed(() => wayOf(props.method));
 const name = computed(() => words.how(way.value));
 const gone = computed(() => expired(props.method));
+const soon = computed(() => endsSoon(props.method));
 const line = computed(() => {
   const day = shortDay(props.method.saved_at);
   const pays = props.autopay ? props.pays : "";
@@ -56,6 +58,9 @@ const line = computed(() => {
       <div class="fw-semibold d-flex flex-wrap align-items-center gap-2">
         {{ name }}
         <BaseChip v-if="gone" tone="danger" icon="exclamation-circle">{{ t("portalMethods.expired") }}</BaseChip>
+        <BaseChip v-else-if="soon" tone="warning" icon="exclamation-circle">{{
+          t("portalMethods.expiresSoon")
+        }}</BaseChip>
         <BaseChip v-if="autopay" tone="primary" icon="arrow-repeat">{{ t("portalMethods.autopay") }}</BaseChip>
       </div>
       <div class="small text-body-secondary">{{ line }}</div>
