@@ -24,13 +24,23 @@ export interface NextInvoice {
   total: number;
 }
 
+// Cancelled is a subscription's cancellation by the customer (cancelledResponse): when, and the day it runs to, after
+// which it ends.
+export interface Cancelled {
+  at: string;
+  ends_on: string;
+}
+
 // PortalSubscription is one of the customer's subscriptions as the portal shows it (subscriptionResponse): what it is
 // called and where it stands; how often it runs (every every_count every_unit, on the day of the month on_day for
 // months and years, 0 for none); the day it started, or starts; the last day it may run on, if one is set; the day a
 // paused one runs again from; what each invoice bills before tax, in minor units of currency; its next invoice, null
 // once it runs no more or while its runs wait; and how many of the invoices it issued this year are paid, with what
 // they came to. charge_itself is whether autopay pays its invoices while it is on: false for one staff took off
-// autopay, whose invoices are emailed to pay, as they are for every subscription while autopay is off.
+// autopay, whose invoices are emailed to pay, as they are for every subscription while autopay is off. cancel_ends is
+// the day it would run to if it were cancelled now, null when it cannot be cancelled; cancelled is its cancellation,
+// null unless the customer cancelled it; and forgone is the invoice a cancelled one's next run would have made, which
+// keeping it makes after all.
 export interface PortalSubscription {
   id: number;
   name: string;
@@ -46,6 +56,9 @@ export interface PortalSubscription {
   charge_itself: boolean;
   next: NextInvoice | null;
   paid: { count: number; total: number };
+  cancel_ends: string | null;
+  cancelled: Cancelled | null;
+  forgone: NextInvoice | null;
 }
 
 // TheirSubscriptions is the customer's subscriptions (subscriptionsResponse), those that bill first, then any paused,
@@ -91,4 +104,34 @@ export function getSubscriptions(signal?: AbortSignal): Promise<TheirSubscriptio
 
 export function getSubscription(id: number, signal?: AbortSignal): Promise<SubscriptionPage> {
   return call<SubscriptionPage>("GET", `/portal/subscriptions/${id}`, undefined, signal);
+}
+
+// ChangeKind is what a customer asks staff to change of a subscription: more seats or services, fewer, a pause, or
+// something else.
+export type ChangeKind = "add" | "remove" | "pause" | "other";
+
+// The kinds, in the drawing's order.
+export const changeKinds: ChangeKind[] = ["add", "remove", "pause", "other"];
+
+// ChangeAsked is a change asked for (changeRequest): its kind, what more the customer says of it, and the day it would
+// start from as YYYY-MM-DD, or "" for as soon as can be.
+export interface ChangeAsked {
+  what: ChangeKind;
+  more: string;
+  from: string;
+}
+
+// cancelSubscription cancels one, why in the customer's words, which they may leave empty; keepSubscription undoes
+// that until the day it runs to; each answers with its page as it left it. askForChange sends staff a change asked
+// for, and answers nothing.
+export function cancelSubscription(id: number, reason: string): Promise<SubscriptionPage> {
+  return call<SubscriptionPage>("POST", `/portal/subscriptions/${id}/cancel`, { reason });
+}
+
+export function keepSubscription(id: number): Promise<SubscriptionPage> {
+  return call<SubscriptionPage>("POST", `/portal/subscriptions/${id}/keep`);
+}
+
+export function askForChange(id: number, change: ChangeAsked): Promise<void> {
+  return call<void>("POST", `/portal/subscriptions/${id}/change`, change);
 }

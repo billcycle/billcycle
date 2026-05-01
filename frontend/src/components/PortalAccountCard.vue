@@ -27,7 +27,8 @@ import { money } from "@/utils/money";
 // charge, what the soonest invoice of a subscription that bills comes to with the card fee and the day autopay charges
 // it; or off, with Turn it on, which leads to the subscription, or to Subscriptions when there are several. Waiting for
 // a method (not drawn), it says so, with the way to choose one. A customer with no subscription to pay hears nothing of
-// autopay while it is off.
+// autopay while it is off. Once every subscription autopay would charge is cancelled, the next charge gives way to no
+// more, by the day the last ends, as drawn.
 const props = defineProps<{
   customer: PortalCustomer;
   overview: PortalOverview | null;
@@ -76,10 +77,19 @@ const glance = computed<Glance | null>(() => {
         fee: feeTerms(a.card_fee.percent, a.card_fee.fixed, next.x.currency, locale.value),
       };
       line = fee > 0 ? t("portal.nextChargeFee", said) : t("portal.nextCharge", said);
+    } else {
+      const ending = b.subscriptions
+        .filter((x) => x.charge_itself && x.status !== "ended" && x.cancelled)
+        .map((x) => x.cancelled!.ends_on)
+        .sort();
+      if (ending.length > 0) {
+        const day = calendarDay(ending.at(-1)!, new Date(Number(b.today.slice(0, 4)), 0, 1));
+        line = t("portal.noMoreCharges", { day }, ending.length);
+      }
     }
     return { on: true, title: t("portal.autopayOn", { method: name }), line };
   }
-  const live = b.subscriptions.filter((x) => x.status !== "ended");
+  const live = b.subscriptions.filter((x) => x.status !== "ended" && !x.cancelled);
   if (live.length === 0) {
     return null;
   }

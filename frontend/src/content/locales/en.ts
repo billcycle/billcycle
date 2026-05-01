@@ -435,6 +435,10 @@ export const en = {
     autopayPaused: "Autopay paused",
     chooseOne: "Choose a card or bank account",
     chooseToPay: "{choose} for it to pay your subscription again. | {choose} for it to pay your subscriptions again.",
+    // Once every subscription autopay paid is cancelled, in place of the next charge: "No more charges: it ends Dec 31",
+    // or of several, the day the last ends.
+    noMoreCharges:
+      "No more charges: the last ends {day} | No more charges: it ends {day} | No more charges: the last ends {day}",
   },
   portalHome: {
     title: "Overview",
@@ -910,6 +914,69 @@ export const en = {
     noInvoices: "No invoices yet",
     // "The first comes on January 1, 2027, then every month, on the 1st."
     firstComes: "The first comes on {day}, then {every}.",
+    // One the customer cancelled: its next invoice, that there are no more, by the day it ends, as the list says it and
+    // as the page does, with the last it sent and the next it does not: "December 2026, paid on Dec 1 with
+    // INV-2026-0401, is the last. The January invoice of $950.00 is not sent."
+    endsOn: "Ends {day}",
+    lastPaid: "{month}, paid on {day} with {number}, is the last.",
+    lastDue: "{month}, {number}, is the last, due {day}.",
+    notSent: "The {month} invoice of {amount} is not sent.",
+    // Over its page, as drawn: "You cancelled this subscription today at 10:40 AM. It runs to December 31, 2026, the end
+    // of the month you have paid for, then ends. Nothing more is invoiced or charged, and Fjord Works has been told.
+    // Changed your mind? Keep it, any time until then." While its last invoice is not paid yet, the period is the one
+    // billed for.
+    cancelledToday: "You cancelled this subscription today at {time}.",
+    cancelledYesterday: "You cancelled this subscription yesterday at {time}.",
+    cancelledOn: "You cancelled this subscription on {day} at {time}.",
+    runsPaid: "It runs to {ends}, the end of the {period} you have paid for, then ends.",
+    runsBilled: "It runs to {ends}, the end of the {period} you have been billed for, then ends.",
+    told: "Nothing more is invoiced or charged, and {business} has been told. Changed your mind? Keep it, any time until then.",
+    toldNoName: "Nothing more is invoiced or charged. Changed your mind? Keep it, any time until then.",
+    keep: "Keep my subscription",
+    kept: "Your subscription carries on as before.",
+    // Under its invoices while it can be cancelled.
+    cancelAny: "Cancel at any time",
+    cancelAnyPaid:
+      "If you cancel now, it runs to {ends}, the end of the {period} you have paid for, then ends. Nothing more is invoiced or charged.",
+    cancelAnyBilled:
+      "If you cancel now, it runs to {ends}, the end of the {period} you have been billed for, then ends. Nothing more is invoiced or charged.",
+    cancel: "Cancel subscription",
+    // The window that asks first, as drawn: what cancelling does, and why, which may be left out.
+    cancelTitle: "Cancel {name}?",
+    cancelRunsPaid: "It runs to the end of the {period} you have paid for, then ends.",
+    cancelRunsBilled: "It runs to the end of the {period} you have been billed for, then ends.",
+    carriesOn: "Your services carry on until {day}.",
+    noMoreInvoices: "No more invoices: the {month} invoice of {amount}, due to be sent on {day}, is not sent.",
+    noMoreCharges: "No more charges: autopay stops charging {method} for it.",
+    youAreTold: "{business} is told, and you get an email saying so. You can keep it, any time until {day}.",
+    youAreToldNoName: "You get an email saying so, and can keep it, any time until {day}.",
+    why: "Why are you cancelling?",
+    optional: "(optional)",
+    whyPlaceholder: "The price, a change at your company, or something else",
+    whyHelp: "It helps {business} do better.",
+    cancelIt: "Cancel my subscription",
+    cancelled: "Subscription cancelled. You'll get an email saying so.",
+    // Asking for a change, as drawn: what, what more, and from when, which may be left out.
+    askChange: "Ask for a change",
+    changeFor:
+      "For {name}, now {amount}. {business} replies by email, usually within a business day, and nothing changes until you agree to it.",
+    changeForNoName:
+      "For {name}, now {amount}. You get a reply by email, usually within a business day, and nothing changes until you agree to it.",
+    changeWhat: "What would you like?",
+    changeKinds: {
+      add: "Add seats or services",
+      remove: "Remove seats or services",
+      pause: "Pause it for a while",
+      other: "Something else",
+    },
+    changeEndHelp: "To end it, use Cancel subscription on this page.",
+    changeMore: "Tell us more",
+    changeMorePlaceholder: "Two more seats from January, say",
+    changeFrom: "From when?",
+    changeCancel: "Cancel",
+    changeSend: "Send request",
+    changeSent: "Request sent. {business} replies by email.",
+    changeSentNoName: "Request sent. You get a reply by email.",
   },
   // A customer's autopay in the portal, as the drawing's portal-subscription has it: the Autopay card beside the next
   // invoice, Turning autopay on, and Turn off autopay, which asks first.
@@ -930,7 +997,7 @@ export const en = {
     excludedSubNone: "{business} emails each invoice of this subscription for you to pay.",
     // A subscription that has ended.
     done: "Autopay has nothing more to pay",
-    doneSub: "{method} is not charged for this subscription again. It stays saved in Payment methods.",
+    doneSub: "{method} is not charged for this subscription again. It stays saved in {methods}.",
     when: "When it charges",
     issued: "The day each invoice is issued",
     // "Its due date, 30 days later"; for invoices due on receipt, the same day.

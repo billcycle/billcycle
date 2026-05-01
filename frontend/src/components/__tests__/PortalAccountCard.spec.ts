@@ -192,6 +192,27 @@ describe("autopay on the account card", () => {
     expect(w.find('[data-test="account-autopay"] .bi-exclamation-triangle-fill.text-warning').exists()).toBe(true);
   });
 
+  it("says there are no more charges once each subscription it would charge is cancelled, by the day the last ends", async () => {
+    const ending = { ...care, next: null, cancelled: { ends_on: "2026-12-31" } };
+    expect(said(await glance(on, { subscriptions: [ending, old], today: "2026-12-13" }))).toEqual([
+      "Autopay on · Visa ••4242",
+      "No more charges: it ends Dec 31",
+    ]);
+    const later = { ...ending, id: 9, cancelled: { ends_on: "2027-01-14" } };
+    expect(said(await glance(on, { subscriptions: [later, ending], today: "2026-12-13" }))).toEqual([
+      "Autopay on · Visa ••4242",
+      "No more charges: the last ends Jan 14, 2027",
+    ]);
+    // One still to charge comes first; and with autopay off, a cancelled one is not one to turn it on for.
+    expect(said(await glance(on, { subscriptions: [ending, care], today: "2026-12-13" }))).toEqual([
+      "Autopay on · Visa ••4242",
+      "Next charge $978.50 on Jan 1, 2027, with the 3% card fee",
+    ]);
+    expect(
+      said(await glance({ ...on, status: "off", method: null }, { subscriptions: [ending], today: "2026-12-13" })),
+    ).toBeNull();
+  });
+
   it("says nothing of autopay while it is off with nothing to pay, or until the server has said", async () => {
     expect(said(await glance({ ...on, status: "off", method: null }, { subscriptions: [old], today: "x" }))).toBeNull();
     expect(said(await glance(null))).toBeNull();

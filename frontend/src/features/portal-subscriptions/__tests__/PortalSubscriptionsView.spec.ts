@@ -66,6 +66,25 @@ const card = (c: ReturnType<VueWrapper["get"]>) => ({
 });
 
 describe("the portal's subscriptions", () => {
+  it("says one the customer cancelled has no more invoices, by the day it ends, and nothing for autopay to pay", async () => {
+    const ending: PortalSubscription = {
+      ...care,
+      next: null,
+      cancel_ends: null,
+      cancelled: { at: "2026-12-13T13:40:00Z", ends_on: "2026-12-31" },
+      forgone: care.next,
+    };
+    const w = await open([ending], { "GET /portal/autopay": autopayOn });
+    const c = card(w.get('[data-test="subscription"]'));
+    expect([c.badge, c.line, c.next, c.autopay]).toEqual([
+      "Cancelled",
+      "$950.00 every month, on the 1st · since March 1, 2024 · ends December 31, 2026",
+      ["Next invoice", "No more invoices", "Ends December 31, 2026"],
+      [],
+    ]);
+    expect(w.get('[data-test="subscription"] .bc-badge').attributes("data-tone")).toBe("warn");
+  });
+
   it("shows each with what it bills and how often, its next invoice and what it paid this year", async () => {
     const w = await open([care, support], { "GET /portal/autopay": autopayOn });
     expect(asked(fetchMock)).toEqual(["GET /portal/subscriptions", "GET /portal/autopay"]);

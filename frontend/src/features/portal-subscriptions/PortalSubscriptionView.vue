@@ -1,10 +1,10 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { useI18n } from "vue-i18n";
+import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
 
-import { isRefusal } from "@/api/http";
+import { errorMessage, isRefusal } from "@/api/http";
 import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
@@ -16,12 +16,33 @@ import { usePaymentWords } from "@/features/payments/composables/usePaymentWords
 import { getAutopay, type Autopay } from "@/features/portal-autopay/api";
 import AutopayCard from "@/features/portal-autopay/components/AutopayCard.vue";
 import { useAutopayWords } from "@/features/portal-autopay/composables/useAutopayWords";
-import { getSubscription, type SubscriptionInvoice } from "@/features/portal-subscriptions/api";
+import {
+  getSubscription,
+  keepSubscription,
+  type SubscriptionInvoice,
+  type SubscriptionPage,
+} from "@/features/portal-subscriptions/api";
+import CancelModal from "@/features/portal-subscriptions/components/CancelModal.vue";
+import ChangeModal from "@/features/portal-subscriptions/components/ChangeModal.vue";
 import { usePortalSubscriptionWords } from "@/features/portal-subscriptions/composables/usePortalSubscriptionWords";
+import {
+  standing as standingOf,
+  useSubscriptionWords,
+} from "@/features/subscriptions/composables/useSubscriptionWords";
 import { useBusinessStore } from "@/stores/business";
 import { usePortalAccountStore } from "@/stores/portalAccount";
 import { usePortalSessionStore } from "@/stores/portalSession";
-import { calendarDay, fromToday, longDay, monthAndYear } from "@/utils/dates";
+import { useToastsStore } from "@/stores/toasts";
+import {
+  calendarDay,
+  daysApart,
+  fromToday,
+  localDay,
+  longDay,
+  monthAndYear,
+  monthName,
+  timeOfDay,
+} from "@/utils/dates";
 import { cardFee, feeTerms } from "@/utils/fees";
 
 // One of the customer's subscriptions in the portal, as the drawing's portal-subscription has it in layout B: back to
@@ -38,12 +59,20 @@ import { cardFee, feeTerms } from "@/utils/fees";
 // Beside the next invoice is the customer's autopay (AutopayCard), and under the next invoice what autopay will charge
 // for it, to which method and when, with the card fee a card adds.
 //
-// What waits on later work is left out: Ask for a change, and Cancel subscription (cancelling). Another customer's
-// subscription, or an address with no number in it, is the not-found page, at the address asked for.
+// Ask for a change, in the head, sends staff a change asked for, in a window, while it runs or is paused. Cancel at any
+// time, under the invoices while it runs, cancels it once its window has asked: it then runs to the end of the period
+// billed for and ends. Once cancelled, the page says so over it all, with Keep my subscription until that day; its next
+// invoice card says there are no more, by the last it sent and the one it does not; and autopay has nothing more to pay.
+// Staff viewing the portal as the customer see each button off.
+//
+// Another customer's subscription, or an address with no number in it, is the not-found page, at the address asked
+// for.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const words = usePortalSubscriptionWords();
+const subWords = useSubscriptionWords();
+const toasts = useToastsStore();
 const invoiceWords = useInvoiceWords();
 const paymentWords = usePaymentWords();
 const autopayWords = useAutopayWords();
@@ -129,6 +158,79 @@ const amount = (minor: number): string => words.amount(minor, sub.value!.currenc
 // The last invoice an ended one sent, which its card names.
 const last = computed(() => sub.value?.invoices[0] ?? null);
 
+// ---- cancelling, and keeping it
+const businessName = computed(() => business.facts?.name ?? "");
+const cancelled = computed(() => (sub.value && standingOf(sub.value) === "cancelled" ? sub.value.cancelled : null));
+// paid is whether its last invoice is paid, which makes the period it runs to the one paid for, as drawn, rather than
+// the one billed for.
+const paid = computed(() => last.value?.standing === "paid");
+const period = computed(() => (sub.value ? subWords.period(sub.value) : ""));
+const cancelling = ref(false);
+const changing = ref(false);
+const keeping = ref(false);
+// cancelledNotice is what the notice over a cancelled one says: when it was cancelled, by the day as the person's own
+// clock has it; the day it runs to; and that nothing more comes, with the business told.
+const cancelledNotice = computed(() => {
+  const x = cancelled.value;
+  if (!x) {
+    return { head: "", body: "" };
+  }
+  const time = timeOfDay(x.at);
+  const ago = daysApart(localDay(x.at), localDay(new Date().toISOString()));
+  const head =
+    ago === 0
+      ? t("portalSubscriptions.cancelledToday", { time })
+      : ago === 1
+        ? t("portalSubscriptions.cancelledYesterday", { time })
+        : t("portalSubscriptions.cancelledOn", { day: calendarDay(localDay(x.at)), time });
+  const runs = { ends: longDay(x.ends_on), period: period.value };
+  return {
+    head,
+    body: [
+      paid.value ? t("portalSubscriptions.runsPaid", runs) : t("portalSubscriptions.runsBilled", runs),
+      businessName.value
+        ? t("portalSubscriptions.told", { business: businessName.value })
+        : t("portalSubscriptions.toldNoName"),
+    ].join(" "),
+  };
+});
+// The next invoice card of a cancelled one: the last it sent, paid or when it is due, and the one it does not send.
+// lastMonth is the month the last invoice bills, which the line under No more invoices names with its number.
+const lastMonth = computed(() => (last.value ? monthAndYear(last.value.run_on || last.value.issued_on, "long") : ""));
+const notSent = computed(() => {
+  const f = sub.value?.forgone;
+  return f ? t("portalSubscriptions.notSent", { month: monthName(f.on), amount: amount(f.total) }) : "";
+});
+// shown puts the page as an action left it, and tells the account card beside it, whose next charge it changes.
+function shown(one: SubscriptionPage, said: string): void {
+  if (page.data.value) {
+    page.data.value = { ...page.data.value, one };
+  }
+  void account.loadAutopay();
+  toasts.success(said);
+}
+async function keep(): Promise<void> {
+  const s = sub.value;
+  if (!s || keeping.value) {
+    return;
+  }
+  keeping.value = true;
+  try {
+    shown(await keepSubscription(s.id), t("portalSubscriptions.kept"));
+  } catch (e) {
+    toasts.error(errorMessage(e));
+  } finally {
+    keeping.value = false;
+  }
+}
+function changeSent(): void {
+  toasts.success(
+    businessName.value
+      ? t("portalSubscriptions.changeSent", { business: businessName.value })
+      : t("portalSubscriptions.changeSentNoName"),
+  );
+}
+
 // count is the line under Invoices: the last so many of how many this year, as the drawing has it, while it sent more
 // this year than are listed, or how many it sent this year; nothing before its first this year.
 const count = computed(() => {
@@ -186,9 +288,31 @@ const standing = (inv: SubscriptionInvoice): string =>
     <PageHead :title="sub.name" :sub="words.line(sub)">
       <template #title>
         <span>{{ sub.name }}</span>
-        <StatusBadge :tone="words.tone(sub.status)">{{ words.status(sub.status) }}</StatusBadge>
+        <StatusBadge :tone="words.tone(standingOf(sub))">{{ words.status(standingOf(sub)) }}</StatusBadge>
+      </template>
+      <template v-if="!cancelled && (sub.status === 'active' || sub.status === 'paused')" #actions>
+        <button
+          type="button"
+          class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
+          :disabled="viewing"
+          @click="changing = true"
+        >
+          <i class="bi bi-chat-left-text" aria-hidden="true"></i>{{ t("portalSubscriptions.askChange") }}
+        </button>
       </template>
     </PageHead>
+    <div v-if="cancelled" class="alert alert-warning d-flex gap-2 align-items-start bc-alert-acts mb-4" role="status">
+      <i class="bi bi-calendar-x flex-none mt-1" aria-hidden="true"></i>
+      <div class="flex-grow-1 min-w-0">
+        <b>{{ cancelledNotice.head }}</b>
+        {{ cancelledNotice.body }}
+      </div>
+      <div class="flex-none d-flex flex-wrap gap-2 bc-alert-act">
+        <button type="button" class="btn btn-sm btn-primary" :disabled="viewing || keeping" @click="keep">
+          {{ t("portalSubscriptions.keep") }}
+        </button>
+      </div>
+    </div>
     <div class="vstack gap-4">
       <div class="row g-4">
         <div class="col-md-6">
@@ -199,7 +323,27 @@ const standing = (inv: SubscriptionInvoice): string =>
               </div>
             </div>
             <div class="card-body">
-              <template v-if="sub.next">
+              <template v-if="cancelled">
+                <div class="bc-label">{{ t("portalSubscriptions.endsOn", { day: longDay(cancelled.ends_on) }) }}</div>
+                <div class="h3 mb-0">{{ t("portalSubscriptions.noMore") }}</div>
+                <!-- The number is kept whole, as drawn: a phone would break it at a hyphen. -->
+                <p v-if="last" class="small text-body-secondary mt-2 mb-0">
+                  <I18nT
+                    :keypath="last.paid_on ? 'portalSubscriptions.lastPaid' : 'portalSubscriptions.lastDue'"
+                    tag="span"
+                    scope="global"
+                  >
+                    <template #month>{{ lastMonth }}</template>
+                    <template #day>{{ calendarDay(last.paid_on || last.due_on) }}</template>
+                    <template #number
+                      ><span class="text-nowrap">{{ last.number }}</span></template
+                    >
+                  </I18nT>
+                  {{ notSent }}
+                </p>
+                <p v-else-if="notSent" class="small text-body-secondary mt-2 mb-0">{{ notSent }}</p>
+              </template>
+              <template v-else-if="sub.next">
                 <div class="bc-label">
                   {{
                     t("portalSubscriptions.nextOn", {
@@ -301,6 +445,43 @@ const standing = (inv: SubscriptionInvoice): string =>
           </EmptyState>
         </div>
       </div>
+      <div v-if="sub.cancel_ends && !cancelled" class="card" data-test="cancel">
+        <div class="card-body">
+          <div class="d-flex flex-wrap align-items-center gap-3">
+            <div class="flex-grow-1 min-w-0" style="flex-basis: 16rem">
+              <div class="fw-semibold">{{ t("portalSubscriptions.cancelAny") }}</div>
+              <div class="small text-body-secondary">
+                {{
+                  paid
+                    ? t("portalSubscriptions.cancelAnyPaid", { ends: longDay(sub.cancel_ends), period })
+                    : t("portalSubscriptions.cancelAnyBilled", { ends: longDay(sub.cancel_ends), period })
+                }}
+              </div>
+            </div>
+            <button type="button" class="btn btn-sm btn-outline-danger" :disabled="viewing" @click="cancelling = true">
+              {{ t("portalSubscriptions.cancel") }}
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
+    <template v-if="!viewing">
+      <CancelModal
+        v-if="sub.cancel_ends && !cancelled"
+        v-model:open="cancelling"
+        :sub="sub"
+        :autopay="autopay"
+        :business="businessName"
+        :paid="paid"
+        @done="(one) => shown(one, t('portalSubscriptions.cancelled'))"
+      />
+      <ChangeModal
+        v-if="!cancelled && (sub.status === 'active' || sub.status === 'paused')"
+        v-model:open="changing"
+        :sub="sub"
+        :business="businessName"
+        @done="changeSent"
+      />
+    </template>
   </template>
 </template>

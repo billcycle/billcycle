@@ -24,7 +24,7 @@ const TONES: Record<Tab, "ok" | "accent" | "warn" | undefined> = {
 
 // standing is where a subscription stands as its badge says it: cancelled while its customer's cancellation runs to its
 // day, which its status, active, does not say; otherwise its status.
-export function standing(s: { status: Status; cancelled: Cancelled | null }): Tab {
+export function standing(s: { status: Status; cancelled: Pick<Cancelled, "ends_on"> | null }): Tab {
   return s.cancelled && s.status !== "ended" ? "cancelled" : s.status;
 }
 
