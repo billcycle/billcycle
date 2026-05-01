@@ -125,6 +125,29 @@ const (
 	// or ends after its last run, staff having ended it and asked for them to
 	// be told.
 	TemplateSubscriptionEnded = "subscription_ended"
+	// TemplateSubscriptionCancelled tells a customer the subscription they
+	// cancelled in the portal is cancelled: params customer, first, name,
+	// amount (what it bills, and how often), by and cancelled (who, and the
+	// day), reason (theirs, or empty), ends, ends_short, ends_long and
+	// ends_full (the last day it runs to, as a letter writes it), last_month
+	// (the month its last invoice bills, or empty), next_month (the month
+	// of the invoice it no longer makes), owed (whether that invoice is
+	// still to pay) with owed_number, owed_amount, owed_due and
+	// owed_due_long, and link (its page in the portal, which asks who is
+	// there, so it is kept).
+	TemplateSubscriptionCancelled = "subscription_cancelled"
+	// TemplateSubscriptionCancelledStaff tells each Admin and member of
+	// Billing a customer cancelled a subscription in the portal: params as
+	// the customer's, but cancelled and first, with when (the day and time)
+	// and link (its page in admin).
+	TemplateSubscriptionCancelledStaff = "subscription_cancelled_staff"
+	// TemplateSubscriptionChange tells each Admin and member of Billing a
+	// customer asked for a change to a subscription in the portal: params
+	// customer, name, amount, by and email (who asked, and where to answer
+	// them), what (the change, as Ask for a change names it), more (their
+	// words), from (the day it would start from, or empty) and link (its
+	// page in admin).
+	TemplateSubscriptionChange = "subscription_change"
 	// TemplateAutopayOn tells a customer's contact autopay is on, or now
 	// charges another method or on another day, with the words they agreed
 	// to: their copy of the agreement. Params customer, first, method (as
@@ -159,6 +182,7 @@ var templates = []string{
 	TemplateTest, TemplatePasswordReset, TemplateInvoice, TemplateReminder, TemplateOverdue, TemplateSignInLink,
 	TemplatePortalInvite, TemplateReceipt, TemplateBankStarted, TemplateBankReturned, TemplateSubscriptionSkipped,
 	TemplateSubscriptionEnded, TemplateAutopayOn, TemplateSupportCode, TemplateAutopayLink, TemplateCardExpiring,
+	TemplateSubscriptionCancelled, TemplateSubscriptionCancelledStaff, TemplateSubscriptionChange,
 }
 
 // secretParams are each template's params that open something, which are

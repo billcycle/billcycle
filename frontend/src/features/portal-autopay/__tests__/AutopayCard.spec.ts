@@ -217,13 +217,27 @@ describe("the Autopay card", () => {
     expect(said(off.get(".modal-body"))).toBe("Each invoice then waits for you to pay it.");
   });
 
-  it("has nothing more to pay for a subscription that has ended", async () => {
+  it("has nothing more to pay for a subscription that has ended, or that the customer cancelled", async () => {
     await open(autopayOn, {}, { ...carePage, status: "ended", next: null });
-    expect(said(card().get(".card-body"))).toBe(
-      "Autopay has nothing more to pay Visa ••4242 is not charged for this subscription again. It stays saved in " +
-        "Payment methods.",
+    expect(said(card().get(".card-body .fw-semibold"))).toBe("Autopay has nothing more to pay");
+    // The line runs on into its link, so it is read whole: said would part the link from its full stop.
+    expect(card().get(".card-body .small").text()).toBe(
+      "Visa ••4242 is not charged for this subscription again. It stays saved in Payment methods.",
     );
+    // Payment methods is the way to it, as drawn.
+    expect(card().get(".card-body a").attributes("href")).toBe("/payment-methods");
     expect(document.body.textContent).not.toContain("Pay Website care automatically");
+    wrapper!.unmount();
+    await open(
+      autopayOn,
+      {},
+      {
+        ...carePage,
+        next: null,
+        cancelled: { at: "2026-12-13T13:40:00Z", ends_on: "2026-12-31" },
+      },
+    );
+    expect(said(card().get(".card-body"))).toContain("Autopay has nothing more to pay");
   });
 
   it("says a subscription staff took off autopay is emailed to pay, with nothing to press", async () => {

@@ -152,7 +152,8 @@ func TestListRefuses(t *testing.T) {
 		says  string
 	}{
 		{subscriptions.ListOptions{Status: "retired"}, "status",
-			`There is no status "retired": it is active, scheduled, paused, ended, or left out for every subscription.`},
+			`There is no status "retired": it is active, scheduled, paused, ended or cancelled, or left out for every ` +
+				`subscription.`},
 		{subscriptions.ListOptions{Sort: "oldest"}, "sort", `There is no order "oldest": it is next, largest or customer.`},
 		{subscriptions.ListOptions{Autopay: "sometimes"}, "autopay",
 			`There is no autopay filter "sometimes": it is charged or emailed, or left out for both.`},
@@ -178,7 +179,7 @@ func TestFigures(t *testing.T) {
 	}
 	want := `{"Currency":"USD","Monthly":240000,"Active":3,"Others":[{"Currency":"EUR","Amount":10000}],` +
 		`"AutopayCount":2,"AutopayMonthly":95000,"AutopayOthers":[{"Currency":"EUR","Amount":10000}],` +
-		`"Next":{"On":"2026-12-10","Count":2,"Amounts":[{"Currency":"USD","Amount":4500},{"Currency":"EUR","Amount":30000}]}}`
+		`"Cancelled":0,"CancelledEnds":null,"Next":{"On":"2026-12-10","Count":2,"Amounts":[{"Currency":"USD","Amount":4500},{"Currency":"EUR","Amount":30000}]}}`
 	if said(t, got) != want {
 		t.Errorf("figures %s\nwant %s", said(t, got), want)
 	}
@@ -189,7 +190,7 @@ func TestFigures(t *testing.T) {
 		t.Fatal(err)
 	}
 	if said(t, got) != `{"Currency":"USD","Monthly":0,"Active":0,"Others":[],"AutopayCount":0,"AutopayMonthly":0,`+
-		`"AutopayOthers":[],"Next":null}` {
+		`"AutopayOthers":[],"Cancelled":0,"CancelledEnds":null,"Next":null}` {
 		t.Errorf("figures with none %s", said(t, got))
 	}
 }

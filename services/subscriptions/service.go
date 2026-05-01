@@ -99,7 +99,9 @@ type Runs interface {
 }
 
 // Mailer queues the emails a subscription's customer is sent when staff
-// skip a run or end it (services/mail), in the transaction that does it.
+// skip a run or end it, or they cancel it, and those staff are sent when a
+// customer cancels one or asks for a change (services/mail), in the
+// transaction that does it.
 type Mailer interface {
 	Queue(ctx context.Context, tx *gorm.DB, m mailer.Message) error
 }
@@ -113,6 +115,11 @@ type Options struct {
 	// Mailer queues the customer's emails; nil sends none, as though
 	// nobody asked for one.
 	Mailer Mailer
+	// PortalPage is the portal's address, which the email telling a
+	// customer their subscription is cancelled opens it at, to keep it;
+	// AdminPage is admin's, which the emails to staff open it at.
+	PortalPage string
+	AdminPage  string
 }
 
 // Service keeps the subscriptions.
@@ -124,6 +131,9 @@ type Service struct {
 	mailer   Mailer
 	now      func() time.Time
 	log      *slog.Logger
+	// portalPage and adminPage are where the emails' links lead from
+	// (Options).
+	portalPage, adminPage string
 }
 
 // New returns the service.
@@ -134,7 +144,7 @@ func New(gdb *gorm.DB, st Settings, inv Invoices, opts Options, log *slog.Logger
 	}
 	return &Service{
 		db: gdb, settings: st, invoices: inv, runs: opts.Runs, mailer: opts.Mailer, now: now,
-		log: log.With("component", "subscriptions"),
+		log: log.With("component", "subscriptions"), portalPage: opts.PortalPage, adminPage: opts.AdminPage,
 	}
 }
 

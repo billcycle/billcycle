@@ -20,7 +20,8 @@ import { useToastsStore } from "@/stores/toasts";
 // the words that follow it; What you agreed to; Use another method, which is Payment methods; and Turn off autopay,
 // which asks first (not drawn). Off: Turn on autopay, which opens Turning autopay on. Paused, waiting for another
 // method once the one it charged went (not drawn): what happened, and Choose a method, which opens the same. A
-// subscription that has ended has nothing more for autopay to pay, as the drawing's cancelled one says. One staff took
+// subscription that has ended, or that the customer cancelled, has nothing more for autopay to pay, as the drawing's
+// cancelled one says. One staff took
 // off autopay (not drawn) says so, with no button, as only staff put it back: its invoices are emailed to pay, while
 // autopay pays the others.
 //
@@ -34,7 +35,7 @@ const ids = { when: useId() };
 
 const a = computed(() => props.autopay);
 const named = computed(() => (a.value.method ? words.method(a.value.method) : ""));
-const ended = computed(() => props.sub.status === "ended");
+const ended = computed(() => props.sub.status === "ended" || props.sub.cancelled !== null);
 const excluded = computed(() => a.value.status !== "off" && !props.sub.charge_itself);
 const first = computed(() => props.sub.status === "scheduled");
 

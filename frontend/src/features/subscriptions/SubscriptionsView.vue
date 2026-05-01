@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { useI18n } from "vue-i18n";
+import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink, useRoute, useRouter, type LocationQuery } from "vue-router";
 
 import BasePager from "@/components/BasePager.vue";
@@ -11,17 +11,21 @@ import PageHead from "@/components/PageHead.vue";
 import { useLoad } from "@/composables/useLoad";
 import {
   autopayings,
+  getSubscription,
   getSubscriptions,
   sorts,
-  statuses,
+  tabs as tabIds,
   type Autopaying,
+  type Listed,
   type Sort,
-  type Status,
+  type SubscriptionPage,
   type Sum,
+  type Tab,
 } from "@/features/subscriptions/api";
 import SubscriptionTable from "@/features/subscriptions/components/SubscriptionTable.vue";
+import { owedMonth, useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
-import { calendarDay } from "@/utils/dates";
+import { calendarDay, longDay, shortDay } from "@/utils/dates";
 import { money } from "@/utils/money";
 
 // Subscriptions: every subscription, the next to run first, a page at a time. All is every one; Active, those that run;
@@ -39,16 +43,19 @@ import { money } from "@/utils/money";
 // monthly recurring, and how many autopay charges. With no subscription yet, the page says what one is rather than show
 // an empty list.
 //
-// The drawing's Cancelled and Failing tabs and its Failing figure join with what they name, as does Run log, with the
-// runs it lists.
+// Cancelled lists those their customers cancelled in the portal that are yet to end, which Active counts too, and has
+// a notice in place of the figures, as drawn: of the one, with what it leaves owed and Open, or of how many there are
+// and the first to end. Monthly recurring counts them until they end, and its tile says how many there are.
+//
+// The drawing's Failing tab and figure join with what they name, as does Run log, with the runs it lists.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const session = useAdminSessionStore();
 
 const LIMIT = 50;
-const status = computed<Status | "">(() =>
-  statuses.includes(route.query.status as Status) ? (route.query.status as Status) : "",
+const status = computed<Tab | "">(() =>
+  tabIds.includes(route.query.status as Tab) ? (route.query.status as Tab) : "",
 );
 const sort = computed<Sort>(() => (sorts.includes(route.query.sort as Sort) ? (route.query.sort as Sort) : "next"));
 const autopaying = computed<Autopaying | "">(() =>
@@ -141,7 +148,14 @@ const tiles = computed(() => {
     {
       label: t("subscriptions.monthly"),
       value: money(f.monthly, f.currency, locale.value),
-      sub: t("subscriptions.monthlySub", { n: count(f.active) }),
+      sub:
+        f.cancelled > 0 && f.cancelled_ends
+          ? t("subscriptions.monthlySubCancelled", {
+              n: count(f.active),
+              m: count(f.cancelled),
+              day: calendarDay(f.cancelled_ends),
+            })
+          : t("subscriptions.monthlySub", { n: count(f.active) }),
       icon: "arrow-repeat",
       extra: f.others.map((o) => `+ ${money(o.amount, o.currency, locale.value)}`),
     },
@@ -173,13 +187,75 @@ const tabs = computed(() => {
   delete keep.status;
   return [
     { id: "", label: t("subscriptions.all"), count: counts?.all, query: keep },
-    ...statuses.map((s) => ({
+    ...tabIds.map((s) => ({
       id: s,
       label: t(`subscriptions.statuses.${s}`),
       count: counts?.[s],
       query: { ...keep, status: s },
     })),
   ];
+});
+
+// ---- the Cancelled tab's notice
+// Of the one cancelled, as drawn, with the invoice it leaves owed, read from its page; or of how many, and the first to
+// end. It stands in for the figures, whatever the search.
+const subWords = useSubscriptionWords();
+const onCancelled = computed(() => status.value === "cancelled");
+const lone = computed<Listed | null>(() => {
+  const p = page.value;
+  return onCancelled.value && p?.figures.cancelled === 1 && p.items.length === 1 ? p.items[0]! : null;
+});
+const lonePage = ref<SubscriptionPage | null>(null);
+watch(lone, async (s) => {
+  lonePage.value = null;
+  if (!s) {
+    return;
+  }
+  try {
+    const one = await getSubscription(s.id);
+    if (lone.value?.id === s.id) {
+      lonePage.value = one;
+    }
+  } catch {
+    // The notice says the rest without it.
+  }
+});
+const notice = computed(() => {
+  const f = page.value?.figures;
+  if (!onCancelled.value || !f || f.cancelled === 0 || !f.cancelled_ends) {
+    return null;
+  }
+  const s = lone.value;
+  if (!s?.cancelled) {
+    return {
+      head: t("subscriptions.cancelledManyHead", { n: count(f.cancelled) }, f.cancelled),
+      body: t("subscriptions.cancelledMany", { ends: longDay(f.cancelled_ends) }, f.cancelled),
+      owed: null,
+      open: null,
+    };
+  }
+  const one = lonePage.value;
+  const owed = one?.owed;
+  const month = one ? owedMonth(one) : "";
+  const amount = owed ? money(owed.payable, s.currency, locale.value) : "";
+  return {
+    head: t("subscriptions.cancelledOneHead", { customer: s.customer.name }),
+    body: t("subscriptions.cancelledOne", {
+      day: shortDay(s.cancelled.at),
+      ends: longDay(s.cancelled.ends_on),
+      period: subWords.period(s),
+    }),
+    // What it leaves owed is a sentence of its own, put together in the template so that its number is kept whole.
+    owed: owed
+      ? {
+          key: month ? "subscriptions.cancelledOneOwed" : "subscriptions.cancelledOneOwedNumber",
+          what: month ? t("subscriptions.owedMonth", { month }) : "",
+          number: owed.number,
+          amount,
+        }
+      : null,
+    open: { name: "admin-subscription", params: { id: String(s.id) } },
+  };
 });
 
 const matched = computed(() => {
@@ -238,7 +314,27 @@ const matched = computed(() => {
         </RouterLink>
       </nav>
     </div>
-    <div v-if="tiles.length" class="row g-3 mb-4">
+    <div v-if="notice" class="alert alert-warning d-flex gap-2 align-items-start bc-alert-acts" role="status">
+      <i class="bi bi-exclamation-triangle-fill flex-none mt-1" aria-hidden="true"></i>
+      <div class="flex-grow-1 min-w-0">
+        <b>{{ notice.head }}</b>
+        {{ notice.body }}
+        <!-- The number is kept whole, as drawn: a narrow window would break it at a hyphen. -->
+        <I18nT v-if="notice.owed" :keypath="notice.owed.key" tag="span" scope="global">
+          <template #what>{{ notice.owed.what }}</template>
+          <template #number
+            ><span class="text-nowrap">{{ notice.owed.number }}</span></template
+          >
+          <template #amount>{{ notice.owed.amount }}</template>
+        </I18nT>
+      </div>
+      <div v-if="notice.open" class="flex-none bc-alert-act">
+        <RouterLink :to="notice.open" class="btn btn-sm btn-outline-secondary">{{
+          t("subscriptions.open")
+        }}</RouterLink>
+      </div>
+    </div>
+    <div v-else-if="tiles.length" class="row g-3 mb-4">
       <div v-for="tile in tiles" :key="tile.label" class="col-sm-6 col-lg-3">
         <KpiTile v-bind="tile" />
       </div>

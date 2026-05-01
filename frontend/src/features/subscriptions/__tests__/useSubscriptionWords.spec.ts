@@ -2,9 +2,16 @@
 import { describe, expect, it } from "vitest";
 import { createApp, defineComponent, h } from "vue";
 
-import type { Unit } from "@/features/subscriptions/api";
-import { useSubscriptionWords, type Schedule } from "@/features/subscriptions/composables/useSubscriptionWords";
+import type { Cancelled, Unit } from "@/features/subscriptions/api";
+import {
+  owedMonth,
+  standing,
+  useSubscriptionWords,
+  type Schedule,
+} from "@/features/subscriptions/composables/useSubscriptionWords";
 import { i18n } from "@/i18n";
+
+import { issued, subscription } from "./subscriptions";
 
 // The words, as a page that uses them has them.
 function words(): ReturnType<typeof useSubscriptionWords> {
@@ -39,6 +46,42 @@ describe("a subscription's facts in words", () => {
       "warn",
       undefined,
     ]);
+    // One its customer cancelled is amber until it ends, and then ended, as any other.
+    expect([w.status("cancelled"), w.tone("cancelled")]).toEqual(["Cancelled", "warn"]);
+  });
+
+  it("say one its customer cancelled stands cancelled until it ends, whatever its status says", () => {
+    const x: Cancelled = { at: "2026-12-05T14:12:00Z", by: "Dana Whitlock", reason: "", ends_on: "2026-12-31" };
+    expect([
+      standing({ status: "active", cancelled: x }),
+      standing({ status: "ended", cancelled: x }),
+      standing({ status: "active", cancelled: null }),
+      standing({ status: "paused", cancelled: null }),
+    ]).toEqual(["cancelled", "ended", "active", "paused"]);
+  });
+
+  it("name one period of a schedule, as a cancellation runs to the end of one", () => {
+    const w = words();
+    expect(
+      [
+        every(1, "months", 1),
+        every(3, "months", 1),
+        every(1, "years", 1),
+        every(2, "weeks"),
+        every(2, "months", 1),
+      ].map(w.period),
+    ).toEqual(["month", "quarter", "year", "period", "period"]);
+  });
+
+  it("name the month whose invoice a cancelled one leaves owed, by the run that made it, when its page lists it", () => {
+    const owed = { number: "INV-2026-0398", payable: 24_000, due_on: "2026-12-16" };
+    const listed = [issued(398, "2026-12-01"), issued(377, "2026-11-01")];
+    expect([
+      owedMonth(subscription({ owed, invoices: listed })),
+      owedMonth(subscription({ owed: { ...owed, number: "INV-2026-0377" }, invoices: listed })),
+      owedMonth(subscription({ owed: { ...owed, number: "INV-2026-0100" }, invoices: listed })),
+      owedMonth(subscription({ owed: null, invoices: listed })),
+    ]).toEqual(["December", "November", "", ""]);
   });
 
   it("count the days of the month as the language does", () => {

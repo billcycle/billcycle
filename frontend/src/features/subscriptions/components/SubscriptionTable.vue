@@ -8,16 +8,17 @@ import OrgTile from "@/components/OrgTile.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import { useAutopayWords } from "@/features/payments/composables/useAutopayWords";
 import type { Listed } from "@/features/subscriptions/api";
-import { useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
-import { calendarDay, fromToday } from "@/utils/dates";
+import { standing, useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
+import { calendarDay, fromToday, shortDay } from "@/utils/dates";
 
 // A list of subscriptions, as the drawing's: who each bills; what it bills and how often; what each invoice bills
 // before tax, and what for ("a month"); its next run, with how far off it is ("in 4 days"), or for a paused one that it
 // comes when it resumes; autopay, chipped with the card or bank account it charges, Paused while it waits for another,
 // or Emailed to pay; and where it stands. On a phone the list keeps the customer, the amount and the status, and the
 // line under the customer names what it bills and when it runs next; Autopay shows on a wide screen. One with no run to
-// come has a dash for its day. A row opens the subscription's page; the customer's name is the link to it, for the
-// keyboard.
+// come has a dash for its day. One its customer cancelled has no more runs and says the day it ends in their place, and
+// under its badge that the customer cancelled it, and when. A row opens the subscription's page; the customer's name is
+// the link to it, for the keyboard.
 const props = defineProps<{ subscriptions: Listed[]; empty: string; today: string }>();
 const { t } = useI18n();
 const words = useSubscriptionWords();
@@ -33,9 +34,17 @@ function open(s: Listed, event: MouseEvent): void {
   }
 }
 
-// What the phone's line under the customer says: what it bills, and when next.
-const phoneLine = (s: Listed): string =>
-  s.next_run_on ? t("subscriptions.nextOn", { name: s.name, day: calendarDay(s.next_run_on) }) : s.name;
+// cancelled is the cancellation of one its customer cancelled that is yet to end.
+const cancelled = (s: Listed) => (standing(s) === "cancelled" ? s.cancelled : null);
+
+// What the phone's line under the customer says: what it bills, and when next, or when a cancelled one ends.
+function phoneLine(s: Listed): string {
+  const c = cancelled(s);
+  if (c) {
+    return t("subscriptions.endsOn", { name: s.name, day: calendarDay(c.ends_on) });
+  }
+  return s.next_run_on ? t("subscriptions.nextOn", { name: s.name, day: calendarDay(s.next_run_on) }) : s.name;
+}
 const soon = (s: Listed): string =>
   s.status === "paused" ? t("subscriptions.whenResumes") : s.next_run_on ? fromToday(s.next_run_on, props.today) : "";
 </script>
@@ -74,7 +83,13 @@ const soon = (s: Listed): string =>
             {{ words.amount(s.amount, s.currency) }}<span class="bc-cell-sub">{{ words.per(s) }}</span>
           </td>
           <td class="d-none d-md-table-cell">
-            <template v-if="s.next_run_on">
+            <template v-if="cancelled(s)">
+              <span>{{ t("subscriptions.noMoreRuns") }}</span>
+              <span class="bc-cell-sub">{{
+                t("subscriptions.itEnds", { day: calendarDay(cancelled(s)!.ends_on) })
+              }}</span>
+            </template>
+            <template v-else-if="s.next_run_on">
               <span class="bc-num">{{ calendarDay(s.next_run_on) }}</span>
               <span class="bc-cell-sub">{{ soon(s) }}</span>
             </template>
@@ -93,7 +108,10 @@ const soon = (s: Listed): string =>
             <span v-else class="text-body-secondary">{{ t("subscriptions.emailedToPay") }}</span>
           </td>
           <td>
-            <StatusBadge :tone="words.tone(s.status)">{{ words.status(s.status) }}</StatusBadge>
+            <StatusBadge :tone="words.tone(standing(s))">{{ words.status(standing(s)) }}</StatusBadge>
+            <span v-if="cancelled(s)" class="bc-cell-sub">{{
+              t("subscriptions.byCustomer", { day: shortDay(cancelled(s)!.at) })
+            }}</span>
           </td>
         </tr>
         <tr v-if="subscriptions.length === 0">

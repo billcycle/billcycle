@@ -170,6 +170,9 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Inpu
 		if before.Status == models.SubscriptionEnded {
 			return apierr.Conflict("This subscription has ended, and is kept as it ended.")
 		}
+		if before.Cancelled() {
+			return errCancelled(before)
+		}
 		beforeLines, err := linesOf(ctx, tx, id)
 		if err != nil {
 			return err

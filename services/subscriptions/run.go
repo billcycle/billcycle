@@ -129,6 +129,11 @@ func (s *Service) RunDue(ctx context.Context, through string) (Pass, error) {
 	// missed, is made with the rest.
 	var troubled []uint64
 	trouble := s.resumeDue(ctx, through)
+	// A cancelled one whose last day is past ends first, as the morning's
+	// runs are made: it has no run of its own to make.
+	if err := s.endCancelled(ctx, through); err != nil && trouble == nil {
+		trouble = err
+	}
 	for {
 		q := s.db.WithContext(ctx).Model(&models.Subscription{}).
 			Joins("JOIN customers ON customers.id = subscriptions.customer_id").

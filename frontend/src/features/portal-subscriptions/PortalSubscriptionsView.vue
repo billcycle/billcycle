@@ -12,6 +12,7 @@ import { getAutopay } from "@/features/portal-autopay/api";
 import { useAutopayWords } from "@/features/portal-autopay/composables/useAutopayWords";
 import { getSubscriptions, type PortalSubscription } from "@/features/portal-subscriptions/api";
 import { usePortalSubscriptionWords } from "@/features/portal-subscriptions/composables/usePortalSubscriptionWords";
+import { standing } from "@/features/subscriptions/composables/useSubscriptionWords";
 import { useBusinessStore } from "@/stores/business";
 import { fromToday, longDay } from "@/utils/dates";
 
@@ -22,7 +23,7 @@ import { fromToday, longDay } from "@/utils/dates";
 // off for one staff took off autopay, as its invoices are emailed to pay; and
 // what its invoices issued this year have paid. Those that bill come first, then any paused, then those that ended,
 // which have no more invoices to come. One whose runs wait (its customer paying in another currency now) has none for
-// now.
+// now. One the customer cancelled is badged so, and has no more invoices, by the day it ends, nor autopay to pay it.
 //
 // What waits on later work is left out: "all by autopay" under what was paid, which the charges autopay makes will
 // count; the line about a quote waiting for an answer that would change the amount (quotes); and How autopay works,
@@ -98,7 +99,7 @@ const noNext = (s: PortalSubscription): string =>
             <div class="flex-grow-1 min-w-0">
               <div class="d-flex flex-wrap align-items-center gap-2">
                 <h2 class="h3 mb-0">{{ s.name }}</h2>
-                <StatusBadge :tone="words.tone(s.status)">{{ words.status(s.status) }}</StatusBadge>
+                <StatusBadge :tone="words.tone(standing(s))">{{ words.status(standing(s)) }}</StatusBadge>
               </div>
               <div class="text-body-secondary mt-1">{{ words.line(s) }}</div>
             </div>
@@ -110,13 +111,19 @@ const noNext = (s: PortalSubscription): string =>
             <div class="row g-3">
               <div class="col-sm-4" data-test="next">
                 <div class="bc-label">{{ words.nextTitle(s) }}</div>
-                <template v-if="s.next">
+                <template v-if="s.cancelled && s.status !== 'ended'">
+                  <div class="fw-semibold">{{ t("portalSubscriptions.noMore") }}</div>
+                  <div class="small text-body-secondary">
+                    {{ t("portalSubscriptions.endsOn", { day: longDay(s.cancelled.ends_on) }) }}
+                  </div>
+                </template>
+                <template v-else-if="s.next">
                   <div class="fw-semibold">{{ longDay(s.next.on) }}</div>
                   <div class="small text-body-secondary">{{ nextAmount(s) }}</div>
                 </template>
                 <div v-else class="fw-semibold">{{ noNext(s) }}</div>
               </div>
-              <div v-if="s.status !== 'ended'" class="col-sm-4" data-test="autopay">
+              <div v-if="standing(s) !== 'ended' && standing(s) !== 'cancelled'" class="col-sm-4" data-test="autopay">
                 <div class="bc-label">{{ t("portalSubscriptions.autopay") }}</div>
                 <div class="fw-semibold d-flex align-items-center gap-1">
                   <i class="bi" :class="autopayOf(s).icon" aria-hidden="true"></i>{{ autopayOf(s).said }}

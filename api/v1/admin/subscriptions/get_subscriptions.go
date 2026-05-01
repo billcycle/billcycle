@@ -58,7 +58,7 @@ func (h *Handler) getSubscriptions(c *gin.Context) {
 		Page: response.Page[listedResponse]{Items: items, Total: total, Limit: limit, Offset: offset},
 		Counts: countsResponse{
 			All: counts.All, Active: counts.Active, Scheduled: counts.Scheduled, Paused: counts.Paused,
-			Ended: counts.Ended,
+			Ended: counts.Ended, Cancelled: counts.Cancelled,
 		},
 		Figures: newFiguresResponse(figures),
 		Today:   h.subscriptions.Today(),

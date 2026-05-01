@@ -12,7 +12,9 @@ import { ADDRESS, ADMIN } from "./server";
 // opened, each with its PDF, and the statement of their account is a click away. Payments lists what they paid, each
 // payment with the invoices it paid and its receipt, which the overview's Recent payments and the box of an invoice
 // paid in full offer too. Subscriptions lists what bills them on a schedule, each with its next invoice and what it
-// paid this year, and opens one, with the invoice it makes next and those it sent, which open. Company details changes the name and address their invoices print, which staff then see, and
+// paid this year, and opens one, with the invoice it makes next and those it sent, which open. A customer cancels one,
+// is emailed, and keeps it; cancelled again, staff see who cancelled it and why, and keep it going as the customer asked;
+// and the customer asks staff for a change, who are emailed. Company details changes the name and address their invoices print, which staff then see, and
 // the addresses invoices go to. Signing in adds a password, which then signs in, signs out of another browser, and
 // takes the password away again. Emails turns reminders off and on, and opens an email sent the customer as it landed,
 // leading to its invoice. A customer who comes in at staff's sign-in, or from an invoice's link, is shown the way to
@@ -571,6 +573,112 @@ test("a customer sees their subscription, its next invoice and the invoices it s
 
   // Another customer's subscription is not found.
   expect((await page.request.get("/api/v1/portal/subscriptions/999999")).status()).toBe(404);
+});
+
+test("a customer cancels a subscription and keeps it, staff keep it going as asked, and a change is asked for", async ({
+  page,
+  browser,
+}) => {
+  const email = mine("cancelling");
+  const name = `Wildflower Florist ${test.info().project.name} ${test.info().workerIndex} ${test.info().retry}`;
+  const slug = await addCustomer(name, email);
+  // Staff set up a subscription that starts today, whose first invoice the day's runs make and email.
+  const api = await staff();
+  const { today } = (await (await api.get("/api/v1/admin/invoices/choices")).json()) as { today: string };
+  const made = await api.post("/api/v1/admin/subscriptions", {
+    data: {
+      customer: slug,
+      name: "Online store hosting",
+      lines: [{ description: "Online store hosting, {month} {year}", quantity: 1000, unit_price: 24000 }],
+      every_count: 1,
+      every_unit: "months",
+      on_day: 1,
+      starts_on: today,
+      terms_days: 15,
+      ends: "never",
+      send_itself: true,
+    },
+  });
+  expect(made.status()).toBe(201);
+  const { id } = (await made.json()) as { id: number };
+  expect((await api.post("/api/v1/admin/dev/subscriptions/runs")).status()).toBe(200);
+  await api.dispose();
+  // It runs to the day before its next run, the last of this month.
+  const next = firstOf(today, 1);
+  const ends = new Date(Date.UTC(Number(next.slice(0, 4)), Number(next.slice(5, 7)) - 1, 0)).toISOString().slice(0, 10);
+  const endsShort = new Date(`${ends}T12:00:00Z`).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+  await signIn(page, email);
+
+  // Cancel at any time, under its invoices, asks first, and the page then says it is cancelled until the day it ends.
+  await page.goto(`/subscriptions/${id}`);
+  const stop = page.locator("[data-test=cancel]");
+  await expect(stop).toContainText(`If you cancel now, it runs to ${longDay(ends)}`);
+  await stop.getByRole("button", { name: "Cancel subscription" }).click();
+  const asking = page.getByRole("dialog", { name: "Cancel Online store hosting?" });
+  await expect(asking).toContainText(`Your services carry on until ${longDay(ends)}.`);
+  await asking.getByRole("textbox", { name: "Why are you cancelling?" }).fill("Moving to a yearly plan");
+  await asking.getByRole("button", { name: "Cancel my subscription" }).click();
+  await expect(asking).toBeHidden();
+  await expect(page.locator(".toast").filter({ hasText: "Subscription cancelled." })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Cancelled");
+  const told = page.getByRole("status").filter({ hasText: "You cancelled this subscription today" });
+  await expect(told).toContainText(`It runs to ${longDay(ends)}`);
+  await emailTitled(email, `Your subscription is cancelled: it ends ${endsShort}`);
+  await emailTitled(ADMIN.email, `${name} cancelled their subscription`);
+
+  // Keep my subscription undoes it.
+  await told.getByRole("button", { name: "Keep my subscription" }).click();
+  await expect(page.locator(".toast").filter({ hasText: "Your subscription carries on as before." })).toBeVisible();
+  await expect(told).toBeHidden();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Active");
+
+  // Cancelled again, staff in another browser see who cancelled it, when and why, and keep it going as asked.
+  await stop.getByRole("button", { name: "Cancel subscription" }).click();
+  await asking.getByRole("textbox", { name: "Why are you cancelling?" }).fill("Closing the shop");
+  await asking.getByRole("button", { name: "Cancel my subscription" }).click();
+  await expect(asking).toBeHidden();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Cancelled");
+  const office = await browser.newContext();
+  const admin = await office.newPage();
+  await admin.goto(`/admin/subscriptions/${id}`);
+  await admin.getByLabel("Username").fill(ADMIN.username);
+  await admin.getByLabel("Password", { exact: true }).fill(ADMIN.password);
+  await admin.getByRole("button", { name: "Sign in" }).click();
+  await expect(admin.getByRole("heading", { level: 1 })).toContainText("Cancelled");
+  await expect(admin.getByRole("status").filter({ hasText: "Cancelled by Dana Whitlock" })).toContainText(
+    "“Closing the shop”",
+  );
+  const record = admin.locator(".card").filter({ has: admin.getByRole("heading", { name: "The cancellation" }) });
+  await expect(record).toContainText("Dana Whitlock The account owner");
+  await expect(record).toContainText(ADMIN.email);
+  const before = admin.locator(".card").filter({ has: admin.getByRole("heading", { name: "Before it ends" }) });
+  await before.getByRole("button", { name: "Keep it going" }).click();
+  const keeping = admin.getByRole("dialog", { name: "Keep it going?" });
+  await keeping.getByRole("textbox", { name: "How they asked" }).fill("By phone");
+  await keeping.getByRole("button", { name: "Keep it going" }).click();
+  await expect(keeping).toBeHidden();
+  await expect(admin.locator(".toast").filter({ hasText: "It runs again." })).toBeVisible();
+  await expect(admin.getByRole("heading", { level: 1 })).toContainText("Active");
+  const history = admin.locator(".card").filter({ has: admin.getByRole("heading", { name: "History" }) });
+  await expect(history).toContainText(`${ADMIN.name} kept it going, as the customer asked: By phone`);
+  await office.close();
+
+  // The customer asks for a change, which staff are emailed.
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Active");
+  await page.getByRole("button", { name: "Ask for a change" }).click();
+  const change = page.getByRole("dialog", { name: "Ask for a change" });
+  await change.getByRole("combobox", { name: "What would you like?" }).selectOption({ label: "Pause it for a while" });
+  await change.getByRole("textbox", { name: "Tell us more" }).fill("Closed for January");
+  await change.getByRole("button", { name: "Send request" }).click();
+  await expect(change).toBeHidden();
+  await expect(page.locator(".toast").filter({ hasText: "Request sent." })).toBeVisible();
+  const asked = await emailTitled(ADMIN.email, `${name} asked for a change to Online store hosting`);
+  expect(asked.text).toContain("Closed for January");
 });
 
 // typeCard types a card into the development stand-in's fields, as Stripe's would take it.

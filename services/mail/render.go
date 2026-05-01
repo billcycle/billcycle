@@ -223,6 +223,7 @@ func paragraphs(text any) [][]string {
 var (
 	shared = map[string]any{
 		"facts":      facts,
+		"someFacts":  someFacts,
 		"paragraphs": paragraphs,
 	}
 	// A copy, so that the button is the HTML's alone.
@@ -247,6 +248,23 @@ func facts(pairs ...any) ([]Fact, error) {
 	// pairs, and says to the reader, and to gosec, that pairs[i+1] is there.
 	for i := 0; i+1 < len(pairs); i += 2 {
 		out = append(out, Fact{Label: fmt.Sprint(pairs[i]), Value: pairs[i+1]})
+	}
+	return out, nil
+}
+
+// someFacts is facts without the pairs whose value is empty: for an email
+// whose facts are there only sometimes, such as the reason a customer gave,
+// which would otherwise take a template a branch for each way they fall.
+func someFacts(pairs ...any) ([]Fact, error) {
+	all, err := facts(pairs...)
+	if err != nil {
+		return nil, err
+	}
+	out := all[:0]
+	for _, f := range all {
+		if f.Value != nil && f.Value != "" {
+			out = append(out, f)
+		}
 	}
 	return out, nil
 }

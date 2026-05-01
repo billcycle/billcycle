@@ -345,7 +345,7 @@ func TestTheSubscriptionsRefuseWhatTheyCannotRead(t *testing.T) {
 			body: map[string]any{"customer": "kestrel-law"}}, http.StatusUnprocessableEntity, "validation_failed",
 			"every_unit"},
 		{"a list of a status there is not", request{method: http.MethodGet,
-			path: "/api/v1/admin/subscriptions?status=cancelled"}, http.StatusUnprocessableEntity, "validation_failed",
+			path: "/api/v1/admin/subscriptions?status=retired"}, http.StatusUnprocessableEntity, "validation_failed",
 			"status"},
 		{"a list in an order there is not", request{method: http.MethodGet, path: "/api/v1/admin/subscriptions?sort=oldest"},
 			http.StatusUnprocessableEntity, "validation_failed", "sort"},

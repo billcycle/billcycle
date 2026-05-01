@@ -174,6 +174,11 @@ var actions = map[string]string{
 	subscriptions.ActionResumed:    AreaSubscriptions,
 	subscriptions.ActionSkipped:    AreaSubscriptions,
 	subscriptions.ActionEndSet:     AreaSubscriptions,
+	// A cancellation in the portal, its undoing by the customer or by staff
+	// as the customer asked, and a change the customer asked staff for.
+	subscriptions.ActionCancelled:   AreaSubscriptions,
+	subscriptions.ActionKept:        AreaSubscriptions,
+	subscriptions.ActionChangeAsked: AreaSubscriptions,
 	// The morning's runs, one entry a pass: each invoice a run made is an
 	// entry of its own among the invoices.
 	subscriptions.ActionRan: AreaSubscriptions,

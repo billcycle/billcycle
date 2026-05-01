@@ -55,12 +55,14 @@ func (s *Service) RunNow(ctx context.Context, by audit.Actor, id uint64) error {
 			return err
 		}
 		action := ActionRanNow
-		switch sub.Status {
-		case models.SubscriptionActive:
-		case models.SubscriptionScheduled:
+		switch {
+		case sub.Cancelled():
+			return errCancelled(sub)
+		case sub.Status == models.SubscriptionActive:
+		case sub.Status == models.SubscriptionScheduled:
 			today := s.Today()
 			sub.StartsOn, sub.NextRunOn, action = today, &today, ActionStartedNow
-		case models.SubscriptionPaused:
+		case sub.Status == models.SubscriptionPaused:
 			return apierr.Conflict("It is paused, and makes no invoice until it is resumed.")
 		default:
 			return apierr.Conflict("This subscription has ended, and makes no more invoices.")
@@ -123,6 +125,9 @@ func (s *Service) Pause(ctx context.Context, by audit.Actor, id uint64, until st
 		sub, err := locked(ctx, tx, id)
 		if err != nil {
 			return err
+		}
+		if sub.Cancelled() {
+			return errCancelled(sub)
 		}
 		if sub.Status != models.SubscriptionActive {
 			return apierr.Conflict("Only an active subscription can be paused.")
@@ -233,6 +238,9 @@ func (s *Service) Skip(ctx context.Context, by audit.Actor, id uint64, tell bool
 		if err != nil {
 			return err
 		}
+		if sub.Cancelled() {
+			return errCancelled(sub)
+		}
 		if sub.Status != models.SubscriptionActive || sub.NextRunOn == nil {
 			return apierr.Conflict("Only an active subscription's next run can be skipped.")
 		}
@@ -310,6 +318,12 @@ func (s *Service) End(ctx context.Context, by audit.Actor, id uint64, when, on s
 		if sub.Status == models.SubscriptionEnded {
 			return apierr.Conflict("This subscription has ended already.")
 		}
+		// A cancelled one ends by itself after the day it runs to: it can
+		// only be ended sooner, now.
+		if sub.Cancelled() && when != EndNow {
+			return apierr.Conflict("It is cancelled, and ends after %s by itself: end it now, or let it run to then.",
+				utils.FullDay(*sub.CancelEndsOn))
+		}
 		switch when {
 		case EndAfterNext:
 			next := Next(*sub, 1)
@@ -374,6 +388,15 @@ func lastRun(sub models.Subscription) string {
 func (s *Service) tell(ctx context.Context, tx *gorm.DB, c models.Customer, sub *models.Subscription,
 	template string, params map[string]any,
 ) error {
+	return s.tellOnce(ctx, tx, c, sub, template, params, "")
+}
+
+// tellOnce is tell, once for the change named by key when key is not empty:
+// each email's key is key and which of the addresses it went to, ":c0" for
+// the first, by which the change's emails are found again.
+func (s *Service) tellOnce(ctx context.Context, tx *gorm.DB, c models.Customer, sub *models.Subscription,
+	template string, params map[string]any, key string,
+) error {
 	if s.mailer == nil {
 		return nil
 	}
@@ -382,11 +405,15 @@ func (s *Service) tell(ctx context.Context, tx *gorm.DB, c models.Customer, sub 
 	if len(to) == 0 {
 		to = []string{c.Email}
 	}
-	for _, address := range to {
-		if err := s.mailer.Queue(ctx, tx, mailer.Message{
+	for i, address := range to {
+		m := mailer.Message{
 			Template: template, Language: c.Language, To: mail.Address{Name: c.NameAt(address), Address: address},
 			CustomerID: &c.ID, Params: params,
-		}); err != nil {
+		}
+		if key != "" {
+			m.DedupeKey = fmt.Sprintf("%s:c%d", key, i)
+		}
+		if err := s.mailer.Queue(ctx, tx, m); err != nil {
 			return err
 		}
 	}
@@ -396,4 +423,12 @@ func (s *Service) tell(ctx context.Context, tx *gorm.DB, c models.Customer, sub 
 // writeDay is the day kept (2006-01-02) as Settings › General writes days.
 func (s *Service) writeDay(kept string) string {
 	return utils.WriteDay(s.settings.Current().General.DateFormat, kept)
+}
+
+// errCancelled refuses to change sub, which its customer cancelled, but to
+// keep it going or end it now: it runs to the day it ends, and makes no more
+// invoices.
+func errCancelled(sub *models.Subscription) error {
+	return apierr.Conflict("Its customer cancelled it, and it ends after %s, making no more invoices: keep it "+
+		"going first.", utils.FullDay(*sub.CancelEndsOn))
 }

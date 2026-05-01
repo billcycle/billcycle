@@ -88,6 +88,33 @@ var samples = map[string]map[string]any{
 		"customer": "Granite Peak Plumbing", "first": "Luis", "method": "Visa ••1881", "ends": "December 2026",
 		"autopay": true, "pays": "Website & lead forms", "link": "https://billing.fjord.example/payment-methods",
 	},
+	TemplateSubscriptionCancelled: cancelledSample(map[string]any{
+		"first": "Ivy", "cancelled": "Dec 4, 2026", "link": "https://billing.fjord.example/subscriptions/28",
+	}),
+	TemplateSubscriptionCancelledStaff: cancelledSample(map[string]any{
+		"when": "Friday, December 4 at 7:12 PM", "link": "https://billing.fjord.example/admin/subscriptions/28",
+	}),
+	TemplateSubscriptionChange: {
+		"customer": "Harbor & Pine Dental", "name": "Managed IT & website care", "amount": "$950.00 a month",
+		"by": "Dana Whitlock", "email": "office@harborpine.example", "what": "Add seats or services",
+		"more": "Two more seats for the hygienists who start in January.\n\nThe front desk stays as it is.",
+		"from": "January 1, 2027", "link": "https://billing.fjord.example/admin/subscriptions/1",
+	},
+}
+
+// cancelledSample is what the emails about Wildflower Florist's cancelled
+// subscription both have, with the customer's or staff's own parameters,
+// own: Ivy cancelled it on Dec 4, and December's invoice is still to pay.
+func cancelledSample(own map[string]any) map[string]any {
+	out := map[string]any{
+		"customer": "Wildflower Florist", "name": "Online store hosting", "amount": "$125.00 a month",
+		"by": "Ivy Carter", "reason": "Closing the online shop after the holidays", "ends": "Dec 31, 2026",
+		"ends_short": "Dec 31", "ends_long": "Thursday, December 31", "ends_full": "December 31, 2026",
+		"last_month": "December", "next_month": "January", "owed": true, "owed_number": "INV-2026-0421",
+		"owed_amount": "$125.00", "owed_due": "Dec 16", "owed_due_long": "Wednesday, December 16",
+	}
+	maps.Copy(out, own)
+	return out
 }
 
 // receiptSample is a receipt email's parameters: Harbor & Pine's check for
@@ -167,7 +194,10 @@ func TestEveryTemplateRenders(t *testing.T) {
 						t.Fatalf("no footer in %q", part)
 					}
 				}
-				if !strings.HasPrefix(got.HTML, "<!DOCTYPE html>") || !strings.Contains(got.HTML, "<title>"+got.Subject+"</title>") {
+				// The title is the subject as HTML writes it: a customer's name
+				// may hold an ampersand.
+				title := "<title>" + html.EscapeString(got.Subject) + "</title>"
+				if !strings.HasPrefix(got.HTML, "<!DOCTYPE html>") || !strings.Contains(got.HTML, title) {
 					t.Fatalf("html %q", got.HTML)
 				}
 			})
@@ -1380,5 +1410,161 @@ func TestParagraphs(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The email that tells a customer the subscription they cancelled is: when
+// it ends, what it leaves owed, their reason, and Keep my subscription, which
+// opens it in the portal; with nothing owed and no reason, the facts leave
+// them out.
+func TestTheSubscriptionCancelledEmail(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	page := "https://billing.fjord.example/subscriptions/28"
+	got, err := r.Render("en", TemplateSubscriptionCancelled, samples[TemplateSubscriptionCancelled])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Subject != "Your subscription is cancelled: it ends Dec 31" {
+		t.Fatalf("subject %q", got.Subject)
+	}
+	if !strings.Contains(got.Text, "Keep my subscription:\n"+page+"\n") || !strings.Contains(got.HTML, `href="`+page+`"`) {
+		t.Fatalf("no link in %q", got.Text)
+	}
+	for _, part := range []string{got.Text, got.HTML} {
+		for _, want := range []string{"Your subscription is cancelled", "Hi Ivy,",
+			"As you asked, Online store hosting is cancelled. It runs to the end of the time you have been billed " +
+				"for, then ends.", "Ends Dec 31",
+			"which is still to pay by Wednesday, December 16.", "Online store hosting, $125.00 a month",
+			"Dec 4, 2026, by Ivy Carter", "Closing the online shop after the holidays",
+			"INV-2026-0421, $125.00, due Dec 16",
+			"Changed your mind? You can keep it, as it was, any time until Thursday, December 31.",
+			"You will be asked to sign in.",
+			"You get this because you are a billing contact for Wildflower Florist, whose subscription with " +
+				"Fjord Works"} {
+			if !strings.Contains(part, want) {
+				t.Fatalf("%q is not in %q", want, part)
+			}
+		}
+	}
+	if !strings.Contains(got.Text, "No more invoices or charges after December's, which") ||
+		!strings.Contains(got.HTML, "No more invoices or charges after December’s, which") {
+		t.Fatalf("the last invoice is not named: %q", got.Text)
+	}
+
+	params := maps.Clone(samples[TemplateSubscriptionCancelled])
+	params["owed"], params["reason"], params["last_month"], params["link"] = false, "", "", ""
+	paid, err := r.Render("en", TemplateSubscriptionCancelled, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{paid.Text, paid.HTML} {
+		if !strings.Contains(part, "No more invoices or charges.") || strings.Contains(part, "Still to pay") ||
+			strings.Contains(part, "reason") || strings.Contains(part, "Keep my subscription") {
+			t.Fatalf("nothing owed, no reason and no page: %q", part)
+		}
+	}
+	params["last_month"] = "December"
+	all, err := r.Render("en", TemplateSubscriptionCancelled, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(all.Text, "No more invoices or charges after December's.") {
+		t.Fatalf("all paid: %q", all.Text)
+	}
+}
+
+// The email that tells staff a customer cancelled: who, when, when it ends,
+// their reason in quotes and what is still open, with the subscription's page
+// in admin.
+func TestTheSubscriptionCancelledEmailToStaff(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	page := "https://billing.fjord.example/admin/subscriptions/28"
+	got, err := r.Render("en", TemplateSubscriptionCancelledStaff, samples[TemplateSubscriptionCancelledStaff])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Subject != "Wildflower Florist cancelled their subscription" {
+		t.Fatalf("subject %q", got.Subject)
+	}
+	if !strings.Contains(got.Text, "Open the subscription:\n"+page+"\n") || !strings.Contains(got.HTML, `href="`+page+`"`) {
+		t.Fatalf("no link in %q", got.Text)
+	}
+	for _, part := range []string{got.Text, got.HTML} {
+		for _, want := range []string{
+			"Ivy Carter cancelled Online store hosting in the portal on Friday, December 4 at 7:12 PM. It runs to " +
+				"December 31, 2026, then ends: no January invoice is made.",
+			"“Closing the online shop after the holidays”", "INV-2026-0421, $125.00, due Dec 16",
+			"Nothing needs doing. Until Dec 31 the customer can keep it from the portal",
+			"You get this because you are an Admin or Billing member of Fjord Works"} {
+			if !strings.Contains(part, want) {
+				t.Fatalf("%q is not in %q", want, part)
+			}
+		}
+	}
+
+	params := maps.Clone(samples[TemplateSubscriptionCancelledStaff])
+	params["owed"], params["reason"], params["link"] = false, "", ""
+	quiet, err := r.Render("en", TemplateSubscriptionCancelledStaff, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{quiet.Text, quiet.HTML} {
+		if strings.Contains(part, "Still open") || strings.Contains(part, "Their reason") ||
+			strings.Contains(part, "Open the subscription") {
+			t.Fatalf("nothing open, no reason and no page: %q", part)
+		}
+	}
+}
+
+// The email that tells staff a customer asked for a change: what, from when,
+// their words paragraph by paragraph, and where to answer them.
+func TestTheChangeRequestEmail(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	got, err := r.Render("en", TemplateSubscriptionChange, samples[TemplateSubscriptionChange])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Subject != "Harbor & Pine Dental asked for a change to Managed IT & website care" {
+		t.Fatalf("subject %q", got.Subject)
+	}
+	for _, part := range []string{got.Text, got.HTML} {
+		for _, want := range []string{"Dana Whitlock asked for a change in the portal.",
+			"office@harborpine.example", "Add seats or services", "January 1, 2027",
+			"Two more seats for the hygienists who start in January.", "The front desk stays as it is.",
+			"https://billing.fjord.example/admin/subscriptions/1"} {
+			if !strings.Contains(part, want) {
+				t.Fatalf("%q is not in %q", want, part)
+			}
+		}
+	}
+	if !strings.Contains(got.HTML, `href="mailto:office@harborpine.example"`) ||
+		strings.Count(got.HTML, `<p style="margin:0 0 16px 0;">`) < 3 {
+		t.Fatalf("no address to answer at, or their words in one paragraph: %q", got.HTML)
+	}
+
+	params := maps.Clone(samples[TemplateSubscriptionChange])
+	params["from"], params["link"] = "", ""
+	soon, err := r.Render("en", TemplateSubscriptionChange, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(soon.Text, "From:") || strings.Contains(soon.HTML, ">From<") ||
+		strings.Contains(soon.Text, "Open the subscription") {
+		t.Fatalf("no day and no page: %q", soon.Text)
+	}
+}
+
+// someFacts leaves out the facts with nothing to say, and refuses an odd
+// number of arguments as facts does.
+func TestSomeFacts(t *testing.T) {
+	got, err := someFacts("Customer", "Wildflower Florist", "Their reason", "", "Nothing", nil, "Ends", "Dec 31")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Label != "Customer" || got[1].Label != "Ends" {
+		t.Fatalf("got %+v", got)
+	}
+	if _, err := someFacts("Customer"); err == nil {
+		t.Fatal("an odd number of arguments was taken")
 	}
 }

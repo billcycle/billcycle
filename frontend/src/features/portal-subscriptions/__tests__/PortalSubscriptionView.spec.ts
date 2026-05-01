@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { DOMWrapper, flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter, type Router } from "vue-router";
 
-import { answer, asked, type Answers } from "@/__tests__/answer";
-import { dana } from "@/__tests__/portal";
+import { answer, asked, sent, type Answers } from "@/__tests__/answer";
+import { dana, viewed } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import AutopayCard from "@/features/portal-autopay/components/AutopayCard.vue";
 import { autopayOff, autopayOn } from "@/features/portal-autopay/__tests__/autopay";
@@ -12,8 +12,9 @@ import { care, hosting, old, paid, today } from "@/features/portal-subscriptions
 import type { SubscriptionInvoice, SubscriptionPage } from "@/features/portal-subscriptions/api";
 import PortalSubscriptionView from "@/features/portal-subscriptions/PortalSubscriptionView.vue";
 import { useBusinessStore } from "@/stores/business";
-import { usePortalSessionStore } from "@/stores/portalSession";
+import { usePortalSessionStore, type PortalSession } from "@/stores/portalSession";
 import { useTitleStore } from "@/stores/title";
+import { useToastsStore } from "@/stores/toasts";
 
 const fetchMock = vi.fn<typeof fetch>();
 let wrapper: VueWrapper | null = null;
@@ -68,9 +69,9 @@ const invoices: SubscriptionInvoice[] = [
 ];
 const carePage: SubscriptionPage = { ...care, invoices, this_year: 12, today };
 
-async function open(answers: Answers, at = "/subscriptions/7"): Promise<Router> {
+async function open(answers: Answers, at = "/subscriptions/7", me: PortalSession = dana): Promise<Router> {
   useBusinessStore().facts = { name: "Fjord Works", email: "billing@fjord.example", phone: "", version: "1.0.0" };
-  usePortalSessionStore().me = dana;
+  usePortalSessionStore().me = me;
   answer(fetchMock, { "GET /portal/autopay": autopayOff, ...answers });
   const router = createRouter({
     history: createMemoryHistory(),
@@ -84,10 +85,39 @@ async function open(answers: Answers, at = "/subscriptions/7"): Promise<Router> 
     ],
   });
   await router.push(at);
-  wrapper = mount({ template: "<RouterView />" }, { global: { plugins: [router] } });
+  wrapper = mount({ template: "<RouterView />" }, { global: { plugins: [router] }, attachTo: document.body });
   await flushPromises();
   return router;
 }
+
+// once is when a window next says it has opened or closed: Bootstrap takes a moment over each.
+async function once(event: "shown.bs.modal" | "hidden.bs.modal", title: string): Promise<void> {
+  const el = [...document.body.querySelectorAll(".modal")].find(
+    (m) => m.querySelector(".modal-title")?.textContent === title,
+  )!;
+  await new Promise<void>((resolve) => el.addEventListener(event, () => resolve(), { once: true }));
+  await flushPromises();
+}
+const dialog = (title: string) =>
+  new DOMWrapper(
+    [...document.body.querySelectorAll<HTMLElement>(".modal")].find(
+      (m) => m.querySelector(".modal-title")?.textContent === title,
+    )!,
+  );
+async function opens(button: Pick<DOMWrapper<Element>, "trigger">, title: string): Promise<DOMWrapper<HTMLElement>> {
+  const shown = once("shown.bs.modal", title);
+  await button.trigger("click");
+  await shown;
+  return dialog(title);
+}
+async function sends(title: string): Promise<void> {
+  const hidden = once("hidden.bs.modal", title);
+  await dialog(title).get("form").trigger("submit");
+  await flushPromises();
+  await hidden;
+}
+const button = (words: string) => wrapper!.findAll("button").find((b) => b.text() === words)!;
+const toasts = () => useToastsStore().items.map((t) => t.message);
 
 // rows are the Invoices card's rows, each cell's own words then the line under them.
 const rows = () =>
@@ -307,5 +337,227 @@ describe("a subscription in the portal", () => {
     await flushPromises();
     expect(w.find(".alert-danger").exists()).toBe(false);
     expect(w.get("h1").text()).toBe("Website careActive");
+  });
+});
+
+describe("cancelling a subscription in the portal", () => {
+  // Website care as Dana cancelled it at 8:40 this morning: it runs to December 31, the end of the month billed for,
+  // its December invoice still due, and the January invoice it would have sent is not sent.
+  const cancelledPage: SubscriptionPage = {
+    ...carePage,
+    next: null,
+    cancel_ends: null,
+    cancelled: { at: new Date(2026, 11, 13, 8, 40).toISOString(), ends_on: "2026-12-31" },
+    forgone: care.next,
+  };
+  // The account card beside the page reads the customer's autopay and subscriptions again once it changes.
+  const glance = { "GET /portal/subscriptions": { subscriptions: [], today } };
+
+  it("offers to cancel it at any time, asking first as drawn, and then says it is cancelled", async () => {
+    await open({ "GET /portal/autopay": autopayOn, "GET /portal/subscriptions/7": carePage, ...glance });
+    expect(wrapper!.get("[data-test=cancel]").text()).toBe(
+      "Cancel at any timeIf you cancel now, it runs to December 31, 2026, the end of the month you have been billed for, then ends. Nothing more is invoiced or charged.Cancel subscription",
+    );
+    const asking = await opens(button("Cancel subscription"), "Cancel Website care?");
+    expect(asking.get(".modal-body p").text()).toBe(
+      "It runs to the end of the month you have been billed for, then ends.",
+    );
+    expect(asking.findAll("li").map((li) => li.text())).toEqual([
+      "Your services carry on until December 31, 2026.",
+      "No more invoices: the January invoice of $950.00, due to be sent on Jan 1, 2027, is not sent.",
+      "No more charges: autopay stops charging Visa ••4242 for it.",
+      "Fjord Works is told, and you get an email saying so. You can keep it, any time until Dec 31.",
+    ]);
+    expect(asking.get("li b").text()).toBe("December 31, 2026");
+    expect(asking.get("label").text()).toBe("Why are you cancelling? (optional)");
+    expect(asking.get(".form-text").text()).toBe("It helps Fjord Works do better.");
+    expect(asking.findAll(".modal-footer button").map((b) => b.text())).toEqual([
+      "Keep my subscription",
+      "Cancel my subscription",
+    ]);
+    answer(fetchMock, {
+      "GET /portal/autopay": autopayOn,
+      "POST /portal/subscriptions/7/cancel": cancelledPage,
+      ...glance,
+    });
+    await asking.get("textarea").setValue("  Moving to a yearly plan ");
+    await sends("Cancel Website care?");
+    expect(sent(fetchMock, "POST /portal/subscriptions/7/cancel")).toEqual({ reason: "Moving to a yearly plan" });
+    expect(toasts()).toEqual(["Subscription cancelled. You'll get an email saying so."]);
+    expect(asked(fetchMock)).toContain("GET /portal/subscriptions");
+
+    const w = wrapper!;
+    expect(w.get("h1 .bc-badge").text()).toBe("Cancelled");
+    expect(w.get(".bc-head .bc-sub").text()).toBe(
+      "$950.00 every month, on the 1st · since March 1, 2024 · ends December 31, 2026",
+    );
+    expect(w.find(".bc-head .bc-acts").exists()).toBe(false);
+    expect(w.get(".alert-warning").text()).toBe(
+      "You cancelled this subscription today at 8:40 AM. It runs to December 31, 2026, the end of the month you have been billed for, then ends. Nothing more is invoiced or charged, and Fjord Works has been told. Changed your mind? Keep it, any time until then.Keep my subscription",
+    );
+    expect(w.get("[data-test=next] .card-body").text()).toBe(
+      "Ends December 31, 2026No more invoicesDecember 2026, INV-2026-0412, is the last, due Dec 16. The January invoice of $950.00 is not sent.",
+    );
+    // The number is kept whole, as drawn, so that a phone does not break it at a hyphen.
+    expect(w.get("[data-test=next] .text-nowrap").text()).toBe("INV-2026-0412");
+    expect(w.getComponent(AutopayCard).text()).toContain("Autopay has nothing more to pay");
+    expect(w.find("[data-test=cancel]").exists()).toBe(false);
+  });
+
+  it("says the period paid for once its last invoice is paid, and that it was cancelled yesterday or before", async () => {
+    const paidUp = { ...invoices[1]!, number: "INV-2026-0412", run_on: "2026-12-01", paid_on: "2026-12-01" };
+    await open({
+      "GET /portal/subscriptions/7": {
+        ...cancelledPage,
+        invoices: [paidUp],
+        cancelled: { at: new Date(2026, 11, 12, 16, 5).toISOString(), ends_on: "2026-12-31" },
+        forgone: null,
+      },
+    });
+    expect(wrapper!.get(".alert-warning").text()).toContain(
+      "You cancelled this subscription yesterday at 4:05 PM. It runs to December 31, 2026, the end of the month you have paid for, then ends.",
+    );
+    expect(wrapper!.get("[data-test=next] .card-body").text()).toBe(
+      "Ends December 31, 2026No more invoicesDecember 2026, paid on Dec 1 with INV-2026-0412, is the last.",
+    );
+    wrapper!.unmount();
+    fetchMock.mockReset();
+    await open({
+      "GET /portal/subscriptions/7": {
+        ...cancelledPage,
+        invoices: [],
+        cancelled: { at: new Date(2026, 11, 4, 9, 30).toISOString(), ends_on: "2026-12-31" },
+      },
+    });
+    expect(wrapper!.get(".alert-warning b").text()).toBe("You cancelled this subscription on Dec 4 at 9:30 AM.");
+    expect(wrapper!.get("[data-test=next] .card-body").text()).toBe(
+      "Ends December 31, 2026No more invoicesThe January invoice of $950.00 is not sent.",
+    );
+  });
+
+  it("keeps it, once cancelled, and says so; and says why it could not", async () => {
+    await open({
+      "GET /portal/subscriptions/7": cancelledPage,
+      "POST /portal/subscriptions/7/keep": carePage,
+      ...glance,
+    });
+    await button("Keep my subscription").trigger("click");
+    await flushPromises();
+    expect(asked(fetchMock)).toContain("POST /portal/subscriptions/7/keep");
+    expect(toasts()).toEqual(["Your subscription carries on as before."]);
+    expect(wrapper!.find(".alert-warning").exists()).toBe(false);
+    expect(wrapper!.get("h1 .bc-badge").text()).toBe("Active");
+    expect(wrapper!.find("[data-test=cancel]").exists()).toBe(true);
+
+    wrapper!.unmount();
+    fetchMock.mockReset();
+    useToastsStore().items.splice(0);
+    await open({
+      "GET /portal/subscriptions/7": cancelledPage,
+      "POST /portal/subscriptions/7/keep": () =>
+        json({ error: "It has ended, and cannot be kept going now.", code: "conflict" }, 409),
+    });
+    await button("Keep my subscription").trigger("click");
+    await flushPromises();
+    expect(toasts()).toEqual(["It has ended, and cannot be kept going now."]);
+    expect(wrapper!.find(".alert-warning").exists()).toBe(true);
+  });
+
+  it("says in the window why it could not be cancelled, and stays open", async () => {
+    await open({
+      "GET /portal/subscriptions/7": carePage,
+      "POST /portal/subscriptions/7/cancel": () =>
+        json({ error: "Only a subscription that is running can be cancelled.", code: "conflict" }, 409),
+    });
+    const asking = await opens(button("Cancel subscription"), "Cancel Website care?");
+    await asking.get("form").trigger("submit");
+    await flushPromises();
+    expect(sent(fetchMock, "POST /portal/subscriptions/7/cancel")).toEqual({ reason: "" });
+    expect(asking.get(".alert-danger").text()).toBe("Only a subscription that is running can be cancelled.");
+    expect(asking.classes()).toContain("show");
+  });
+
+  it("asks staff for a change in the drawing's window, and says the request went", async () => {
+    await open({
+      "GET /portal/subscriptions/7": carePage,
+      "POST /portal/subscriptions/7/change": () => new Response(null, { status: 204 }),
+    });
+    const asking = await opens(button("Ask for a change"), "Ask for a change");
+    expect(asking.get(".modal-body p").text()).toBe(
+      "For Website care, now $950.00 a month. Fjord Works replies by email, usually within a business day, and nothing changes until you agree to it.",
+    );
+    expect(asking.findAll("label").map((l) => l.text())).toEqual([
+      "What would you like?",
+      "Tell us more",
+      "From when? (optional)",
+    ]);
+    expect(asking.findAll("option").map((o) => o.text())).toEqual([
+      "Add seats or services",
+      "Remove seats or services",
+      "Pause it for a while",
+      "Something else",
+    ]);
+    expect(asking.get(".form-text").text()).toBe("To end it, use Cancel subscription on this page.");
+    expect(asking.get("input[type=date]").attributes("min")).toBe(today);
+    await asking.get("select").setValue("remove");
+    await asking.get("textarea").setValue(" One seat fewer ");
+    await asking.get("input[type=date]").setValue("2027-01-01");
+    await sends("Ask for a change");
+    expect(sent(fetchMock, "POST /portal/subscriptions/7/change")).toEqual({
+      what: "remove",
+      more: "One seat fewer",
+      from: "2027-01-01",
+    });
+    expect(toasts()).toEqual(["Request sent. Fjord Works replies by email."]);
+  });
+
+  it("says under the field, or under them all, why a change asked for was refused", async () => {
+    await open({
+      "GET /portal/subscriptions/7": carePage,
+      "POST /portal/subscriptions/7/change": () =>
+        json({ error: "Choose today or a later day.", code: "validation_failed", details: { field: "from" } }, 422),
+    });
+    const asking = await opens(button("Ask for a change"), "Ask for a change");
+    await asking.get("form").trigger("submit");
+    await flushPromises();
+    expect(asking.get(".invalid-feedback").text()).toBe("Choose today or a later day.");
+    answer(fetchMock, {
+      "POST /portal/subscriptions/7/change": () =>
+        json({ error: "You have asked for 5 changes in the last hour.", code: "rate_limited" }, 429),
+    });
+    await asking.get("form").trigger("submit");
+    await flushPromises();
+    expect(asking.find(".invalid-feedback").exists()).toBe(false);
+    expect(asking.get(".alert-danger").text()).toBe("You have asked for 5 changes in the last hour.");
+  });
+
+  it("offers a paused one a change but not cancelling, and one yet to start neither", async () => {
+    await open({
+      "GET /portal/subscriptions/7": { ...carePage, status: "paused", paused_until: "2027-02-01", cancel_ends: null },
+    });
+    expect(wrapper!.find("[data-test=cancel]").exists()).toBe(false);
+    const asking = await opens(button("Ask for a change"), "Ask for a change");
+    expect(asking.find(".form-text").exists()).toBe(false);
+    wrapper!.unmount();
+    fetchMock.mockReset();
+    await open(
+      { "GET /portal/subscriptions/9": { ...hosting, invoices: [], this_year: 0, today, cancel_ends: null } },
+      "/subscriptions/9",
+    );
+    expect(wrapper!.find(".bc-head .bc-acts").exists()).toBe(false);
+    expect(wrapper!.find("[data-test=cancel]").exists()).toBe(false);
+  });
+
+  it("shows staff viewing the portal each button, off", async () => {
+    await open({ "GET /portal/subscriptions/7": carePage }, "/subscriptions/7", viewed);
+    expect(button("Ask for a change").attributes("disabled")).toBeDefined();
+    expect(button("Cancel subscription").attributes("disabled")).toBeDefined();
+    const titles = [...document.body.querySelectorAll(".modal-title")].map((m) => m.textContent);
+    expect(titles).not.toContain("Cancel Website care?");
+    expect(titles).not.toContain("Ask for a change");
+    wrapper!.unmount();
+    fetchMock.mockReset();
+    await open({ "GET /portal/subscriptions/7": cancelledPage }, "/subscriptions/7", viewed);
+    expect(button("Keep my subscription").attributes("disabled")).toBeDefined();
   });
 });

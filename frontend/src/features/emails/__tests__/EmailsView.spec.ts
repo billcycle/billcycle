@@ -382,21 +382,36 @@ describe("Emails", () => {
     expect(kindsAsked()).toEqual(["receipt", "bank_started", "bank_returned"]);
   });
 
-  it("names the emails saying a subscription's run was skipped or it ended, and lists them as subscriptions", async () => {
+  it("names the emails of a subscription's run skipped, its end and its cancellation, with those telling staff of one and of a change asked for, and lists them as subscriptions", async () => {
     serve(
       page([
+        email(14, { template: "subscription_change", subject: "Wildflower Florist asked for a change to Hosting" }),
+        email(13, {
+          template: "subscription_cancelled_staff",
+          subject: "Wildflower Florist cancelled their subscription",
+        }),
+        email(12, { template: "subscription_cancelled", subject: "Your subscription is cancelled: it ends Dec 31" }),
         email(10, { template: "subscription_ended", subject: "Your subscription has ended" }),
         email(9, { template: "subscription_skipped", subject: "Your January invoice is skipped" }),
       ]),
     );
     const w = await open();
     expect(rows(w).map((r) => r[2])).toEqual([
+      "Change asked for, to staff · Dec 2, 9:12 AM",
+      "Cancellation, to staff · Dec 2, 9:12 AM",
+      "Subscription cancelled · Dec 2, 9:12 AM",
       "Subscription ended · Dec 2, 9:12 AM",
       "Subscription run skipped · Dec 2, 9:12 AM",
     ]);
     await w.get('select[aria-label="Kind"]').setValue("subscriptions");
     await flushPromises();
-    expect(kindsAsked()).toEqual(["subscription_skipped", "subscription_ended"]);
+    expect(kindsAsked()).toEqual([
+      "subscription_skipped",
+      "subscription_ended",
+      "subscription_cancelled",
+      "subscription_cancelled_staff",
+      "subscription_change",
+    ]);
   });
 
   it("names the emails saying autopay is on, carrying a support code or a link to turn it on, or that a card is about to expire, and lists them as autopay's", async () => {

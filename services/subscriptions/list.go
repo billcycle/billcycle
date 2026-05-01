@@ -32,6 +32,11 @@ var statuses = []string{
 	models.SubscriptionActive, models.SubscriptionScheduled, models.SubscriptionPaused, models.SubscriptionEnded,
 }
 
+// StatusCancelled is the list's tab of the subscriptions their customers
+// cancelled that are yet to end. It is not a status of its own: each is
+// active until the day it runs to, and counted among the active ones.
+const StatusCancelled = "cancelled"
+
 // The orders a list can be in, as its Sort offers them: the next to run
 // first (the default), the largest share of monthly recurring first, or by
 // customer. Ended ones come last in each, as they run no more.
@@ -51,7 +56,8 @@ const (
 
 // ListOptions say which subscriptions a list is of.
 type ListOptions struct {
-	// Status is one of the statuses, or "" for every subscription.
+	// Status is one of the statuses, StatusCancelled, or "" for every
+	// subscription.
 	Status string
 	// Customer is the slug of the customer they bill, or "".
 	Customer string
@@ -76,16 +82,20 @@ type Listed struct {
 // List is a page of subscriptions in the order chosen, and how many there are
 // in all with the same options.
 func (s *Service) List(ctx context.Context, o ListOptions) ([]Listed, int64, error) {
-	if o.Status != "" && !slices.Contains(statuses, o.Status) {
-		return nil, 0, apierr.Validation("There is no status %q: it is %s, or left out for every subscription.",
-			o.Status, strings.Join(statuses, ", ")).WithDetails(map[string]any{"field": "status"})
+	if o.Status != "" && o.Status != StatusCancelled && !slices.Contains(statuses, o.Status) {
+		return nil, 0, apierr.Validation("There is no status %q: it is %s or %s, or left out for every subscription.",
+			o.Status, strings.Join(statuses, ", "), StatusCancelled).WithDetails(map[string]any{"field": "status"})
 	}
 	if o.Autopay != "" && o.Autopay != AutopayCharged && o.Autopay != AutopayEmailed {
 		return nil, 0, apierr.Validation("There is no autopay filter %q: it is %s or %s, or left out for both.",
 			o.Autopay, AutopayCharged, AutopayEmailed).WithDetails(map[string]any{"field": "autopay"})
 	}
 	q := s.filtered(ctx, o)
-	if o.Status != "" {
+	switch o.Status {
+	case "":
+	case StatusCancelled:
+		q = cancelled(q)
+	default:
 		q = q.Where("subscriptions.status = ?", o.Status)
 	}
 	var total int64
@@ -96,7 +106,10 @@ func (s *Service) List(ctx context.Context, o ListOptions) ([]Listed, int64, err
 		"' THEN 1 ELSE 0 END")
 	switch o.Sort {
 	case "", SortNext:
-		order = db.NullsLast(order, "subscriptions.next_run_on", false).Order("customers.name_key")
+		// A cancelled one has no next run, and comes by the day it runs to,
+		// which is what happens to it next.
+		order = db.NullsLast(order, "COALESCE(subscriptions.next_run_on, subscriptions.cancel_ends_on)", false).
+			Order("customers.name_key")
 	case SortLargest:
 		order = order.Order("subscriptions.monthly DESC").Order("customers.name_key")
 	case SortCustomer:
@@ -116,9 +129,10 @@ func (s *Service) List(ctx context.Context, o ListOptions) ([]Listed, int64, err
 	return out, total, nil
 }
 
-// Counts are how many subscriptions each of the list's tabs holds.
+// Counts are how many subscriptions each of the list's tabs holds. Those
+// Cancelled counts are among the Active.
 type Counts struct {
-	All, Active, Scheduled, Paused, Ended int64
+	All, Active, Scheduled, Paused, Ended, Cancelled int64
 }
 
 // Counts are the tabs' counts with o's customer, search and autopay
@@ -146,7 +160,16 @@ func (s *Service) Counts(ctx context.Context, o ListOptions) (Counts, error) {
 			out.Ended = r.N
 		}
 	}
+	if err := cancelled(s.filtered(ctx, o)).Count(&out.Cancelled).Error; err != nil {
+		return Counts{}, fmt.Errorf("count the cancelled subscriptions: %w", err)
+	}
 	return out, nil
+}
+
+// cancelled narrows q, of subscriptions, to those their customers cancelled
+// that are yet to end.
+func cancelled(q *gorm.DB) *gorm.DB {
+	return q.Where("subscriptions.cancelled_at IS NOT NULL AND subscriptions.status <> ?", models.SubscriptionEnded)
 }
 
 // Figures are what the list's figures say, whatever its filters: monthly
@@ -168,6 +191,11 @@ type Figures struct {
 	AutopayCount   int64
 	AutopayMonthly int64
 	AutopayOthers  []Sum
+	// Cancelled is how many of the active ones their customers cancelled,
+	// which monthly recurring counts until they end, and CancelledEnds the
+	// soonest day one of them runs to, nil while none is cancelled.
+	Cancelled     int64
+	CancelledEnds *string
 	// Next is the next day any subscription runs, and nil while none is to.
 	Next *NextRun
 }
@@ -197,6 +225,14 @@ func (s *Service) Figures(ctx context.Context) (Figures, error) {
 	// it.
 	if out.AutopayCount, out.AutopayMonthly, out.AutopayOthers, err = s.recurring(ctx, out.Currency, true); err != nil {
 		return Figures{}, fmt.Errorf("add up what autopay collects: %w", err)
+	}
+	var ends []string
+	if err := cancelled(s.db.WithContext(ctx).Model(&models.Subscription{})).Order("cancel_ends_on").
+		Pluck("cancel_ends_on", &ends).Error; err != nil {
+		return Figures{}, fmt.Errorf("find the cancelled subscriptions: %w", err)
+	}
+	if out.Cancelled = int64(len(ends)); len(ends) > 0 {
+		out.CancelledEnds = &ends[0]
 	}
 	running := []string{models.SubscriptionScheduled, models.SubscriptionActive}
 	var next []string
