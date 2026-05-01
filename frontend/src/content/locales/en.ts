@@ -2931,6 +2931,8 @@ export const en = {
         "Each run makes a draft invoice with these lines, for you to check and send. It is numbered in the year’s sequence when it is sent.",
       changes: "When changes apply",
       changesFrom: "Changes apply from the next run, {date}. Invoices already issued stay as they are.",
+      // Who is emailed the new amount, by the name of the customer's contact, or the customer's.
+      changesEmailed: "{who} is emailed when the amount changes.",
     },
     // A subscription's page.
     view: {
@@ -4438,6 +4440,7 @@ export const en = {
       subscription_cancelled: "Subscription cancelled",
       subscription_cancelled_staff: "Cancellation, to staff",
       subscription_change: "Change asked for, to staff",
+      subscription_amount: "Subscription amount changed",
       autopay_on: "Autopay on",
       support_code: "Support code",
       autopay_link: "Link to turn on autopay",
@@ -4445,10 +4448,10 @@ export const en = {
     },
     // The Kind filter's reminders are both kinds, before the due date and after; its receipts are the receipts and the
     // emails saying a bank payment started, whose receipt follows once it clears, or that the bank returned it; its
-    // subscriptions are a run skipped, an end, and a cancellation, with what tells staff of it and of a change asked for;
-    // its autopay emails say it is on, carry a support code or a link to
-    // turn it on, or ask for the new card before a saved one runs out; its sign-in links are those asked for or sent by
-    // staff, and the portal's invitations.
+    // subscriptions are a run skipped, an end, a cancellation, with what tells staff of it and of a change asked for,
+    // and a new amount; its autopay emails say it is on, carry a support code or a link to turn it on, or ask for the
+    // new card before a saved one runs out; its sign-in links are those asked for or sent by staff, and the portal's
+    // invitations.
     kindsOffered: {
       invoice: "Invoices",
       reminders: "Reminders",
@@ -4500,6 +4503,7 @@ export const en = {
       subscription_cancelled: "An email saying a subscription is cancelled could not be delivered.",
       subscription_cancelled_staff: "An email telling staff of a cancellation could not be delivered.",
       subscription_change: "An email telling staff of a change asked for could not be delivered.",
+      subscription_amount: "An email saying a subscription's amount changes could not be delivered.",
       autopay_on: "An email saying autopay is on could not be delivered.",
       support_code: "A support code could not be delivered.",
       autopay_link: "A link to turn on autopay could not be delivered.",

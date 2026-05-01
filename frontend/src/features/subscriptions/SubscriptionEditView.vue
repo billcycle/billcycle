@@ -50,8 +50,9 @@ import { money } from "@/utils/money";
 // typed in it, as an invoice's due day follows its terms.
 //
 // Until its first run, the customer and the day it starts can be changed; after, it bills the same customer for good,
-// and the day it started is only shown. A change applies from the next run, as the page says beside the runs. One that
-// has ended is kept as it ended: its form is shown but cannot be changed.
+// and the day it started is only shown. A change applies from the next run, as the page says beside the runs, where it
+// says too that the customer's contact is emailed when the amount changes. One that has ended is kept as it ended: its
+// form is shown but cannot be changed.
 //
 // What the runs need (the schedule, the terms and the lines complete enough to be worked out) is sent a moment after
 // it changes. A part of the schedule left empty, as while a number is typed again, is worked out as it last was, and
@@ -1101,8 +1102,11 @@ watch(
               </div>
             </div>
             <div class="card-body">
-              <p class="small mb-0">
+              <p class="small mb-2">
                 {{ t("subscriptions.editor.changesFrom", { date: calendarDay(kept.next_run_on) }) }}
+              </p>
+              <p class="small text-body-secondary mb-0">
+                {{ t("subscriptions.editor.changesEmailed", { who: chosen?.contact || kept.customer.name }) }}
               </p>
             </div>
           </div>

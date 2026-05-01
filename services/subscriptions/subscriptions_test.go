@@ -14,6 +14,7 @@
 package subscriptions_test
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -304,6 +305,92 @@ func TestChange(t *testing.T) {
 	if e := w.last(t); e.Details["amount_before"] != nil || e.Details["name"] != "Fleet dashboard" {
 		t.Errorf("recorded %+v", e)
 	}
+}
+
+// The customer is emailed when what each invoice bills changes: the new
+// amount and the old, from its next run, or for one paused, from the run it
+// resumes with. A change to anything else tells nobody, nor does one that
+// gives it another customer, who never had the old amount, or that ends it.
+func TestChangeTellsTheCustomerANewAmount(t *testing.T) {
+	w := newWorld(t)
+	w.product(t, "web-care", "Website care", 90000)
+	c := w.customer(t, "Harbor & Pine Dental", func(c *models.Customer) { c.Contact = "Dana Whitlock" })
+	one := w.make(t, care(c))
+	id := one.Subscription.ID
+	change := func(t *testing.T, edit func(in *subscriptions.Input)) {
+		t.Helper()
+		in := care(c)
+		edit(&in)
+		if _, err := w.svc.Change(t.Context(), sam, id, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	change(t, func(in *subscriptions.Input) { in.Lines[1].UnitPrice = 30000 })
+	if got := w.mailed(t, 0); !slices.Equal(got, []string{
+		"harbor-and-pine-dental@example.com: Managed IT & website care changes to $1,140.00 a month",
+	}) {
+		t.Fatalf("emails %q", got)
+	}
+	if got := w.toldOf(t, 0); got["first"] != "Dana" || got["customer"] != "Harbor & Pine Dental" ||
+		got["amount"] != "$1,140.00 a month" || got["before"] != "$950.00 a month" || got["next"] != "Jan 1, 2027" {
+		t.Errorf("told %v", got)
+	}
+
+	// Paused from February to April, it bills the new amount from April.
+	w.set(t, w.sub(t, id), "status", models.SubscriptionPaused)
+	w.set(t, w.sub(t, id), "paused_until", "2027-04-01")
+	change(t, func(in *subscriptions.Input) { in.Lines[1].UnitPrice = 20000 })
+	if got := w.toldOf(t, 1); got["amount"] != "$1,045.00 a month" || got["before"] != "$1,140.00 a month" ||
+		got["next"] != "Apr 1, 2027" {
+		t.Errorf("told %v", got)
+	}
+
+	// Its name changed, nobody is told; nor, given another customer, is the
+	// one chosen; nor anybody when the change ends it.
+	w.set(t, w.sub(t, id), "status", models.SubscriptionScheduled)
+	w.set(t, w.sub(t, id), "paused_until", nil)
+	change(t, func(in *subscriptions.Input) {
+		in.Name = "Website care"
+		in.Lines[1].UnitPrice = 20000
+	})
+	other := w.customer(t, "Copperline Logistics")
+	change(t, func(in *subscriptions.Input) {
+		in.Customer = other.Slug
+		in.Lines[1].UnitPrice = 40000
+	})
+	w.set(t, w.sub(t, id), "status", models.SubscriptionActive)
+	w.set(t, w.sub(t, id), "starts_on", "2026-11-01")
+	change(t, func(in *subscriptions.Input) {
+		in.Customer, in.StartsOn = other.Slug, "2026-11-01"
+		in.Lines[1].UnitPrice = 50000
+		in.Ends, in.EndsOnDay = subscriptions.EndsOn, "2026-12-20"
+	})
+	if s := w.sub(t, id); s.Status != models.SubscriptionEnded {
+		t.Errorf("status %s, want it ended", s.Status)
+	}
+	if got := w.mailed(t, 2); len(got) != 0 {
+		t.Errorf("emails %q, want none", got)
+	}
+}
+
+// toldOf is what the email queued after skip others was written with,
+// opened as the mail worker opens it.
+func (w *world) toldOf(t *testing.T, skip int) map[string]any {
+	t.Helper()
+	var e models.Email
+	if err := w.db.Order("id").Offset(skip).Limit(1).Take(&e).Error; err != nil {
+		t.Fatal(err)
+	}
+	raw, err := w.keys.OpenParams(e.ParamsSealed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]any{}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
 
 // Whatever is different is a change, saved and recorded, even when what each

@@ -602,9 +602,15 @@ describe("changing a subscription", () => {
     expect(value("Starts")).toBe("2027-01-01");
     expect(value("Payment terms")).toBe("15");
     expect(card("What it makes")).toBeUndefined();
-    expect(card("When changes apply")!.get("p").text()).toBe(
+    // The customer's contact is told of a new amount, as the drawing says.
+    expect(
+      card("When changes apply")!
+        .findAll("p")
+        .map((p) => p.text()),
+    ).toEqual([
       "Changes apply from the next run, Jan 1, 2027. Invoices already issued stay as they are.",
-    );
+      "Dana Whitfield is emailed when the amount changes.",
+    ]);
 
     await field("Name").setValue("Website care and hosting");
     await save().trigger("click");
@@ -650,7 +656,7 @@ describe("changing a subscription", () => {
         next_run_on: "2027-01-01",
         runs: 4,
       }),
-      "GET /admin/customers/gone-co": { ...harbor, slug: "gone-co", name: "Gone Co" },
+      "GET /admin/customers/gone-co": { ...harbor, slug: "gone-co", name: "Gone Co", contact: "" },
     });
     // An archived customer is offered no more, but the field still says who it bills.
     expect(
@@ -662,6 +668,8 @@ describe("changing a subscription", () => {
     expect(help("Customer")).toBe("It bills the same customer for good once it has made an invoice.");
     expect(value("Started")).toBe("Sep 1, 2026");
     expect(field("Started").attributes("readonly")).toBeDefined();
+    // With no contact, the customer is who is emailed.
+    expect(card("When changes apply")!.findAll("p")[1]!.text()).toBe("Gone Co is emailed when the amount changes.");
     await field("Every").setValue("2");
     await settle(300);
     // Its runs to come are worked out from its next, counting the four invoices it made against an end.

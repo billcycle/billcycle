@@ -231,6 +231,49 @@ func TestSubscriptionsThroughTheAPI(t *testing.T) {
 	}
 }
 
+// A change to what each invoice bills is emailed to the customer, from its
+// next run, as the editor says; a change to anything else is not.
+func TestASubscriptionsNewAmountIsEmailed(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/subscriptions", cookie: sam,
+		body: careBody("kestrel-law", firstOfMonths(1))})
+	expect(t, rec, http.StatusCreated, "")
+	path := fmt.Sprintf("/api/v1/admin/subscriptions/%d", decode[subscriptionBody](t, rec).ID)
+	expect(t, a.do(request{method: http.MethodPost, path: path + "/run-now", cookie: sam}), http.StatusOK, "")
+	told := func() []string {
+		t.Helper()
+		var out []string
+		if err := a.db.Model(&models.Email{}).Where("template = ?", "subscription_amount").Order("id").
+			Pluck("to_address", &out).Error; err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+
+	renamed := careBody("kestrel-law", firstOfMonths(1))
+	renamed["name"] = "Managed IT & care"
+	expect(t, a.do(request{method: http.MethodPut, path: path, cookie: sam, body: renamed}), http.StatusOK, "")
+	if got := told(); len(got) != 0 {
+		t.Fatalf("told %q of a new name", got)
+	}
+	repriced := careBody("kestrel-law", firstOfMonths(1))
+	repriced["lines"].([]map[string]any)[0]["unit_price"] = 130000
+	rec = a.do(request{method: http.MethodPut, path: path, cookie: sam, body: repriced})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[subscriptionBody](t, rec); got.Amount != 228600 {
+		t.Fatalf("billing %d", got.Amount)
+	}
+	if got := told(); !slices.Equal(got, []string{"billing@kestrel.example"}) {
+		t.Errorf("told %q, want Kestrel Law", got)
+	}
+	var subject string
+	if err := a.db.Model(&models.Email{}).Where("template = ?", "subscription_amount").Pluck("subject", &subject).
+		Error; err != nil || subject != "Managed IT changes to $2,286.00 a month" {
+		t.Errorf("subject %q (%v)", subject, err)
+	}
+}
+
 // A subscription that ends on a day says so, and an entry in its history
 // whose details are not JSON, as a row brought in from elsewhere might be,
 // is sent with none rather than spoiling the whole answer.

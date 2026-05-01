@@ -73,6 +73,13 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		_, err := w.svc.Change(t.Context(), sam, one.Subscription.ID, care(&one.Customer))
 		return err
 	}
+	// reprice changes what each invoice bills, which its customer is told.
+	reprice := func(t *testing.T, w *world, one *subscriptions.One) error {
+		in := care(&one.Customer)
+		in.Lines[1].UnitPrice = 30000
+		_, err := w.svc.Change(t.Context(), sam, one.Subscription.ID, in)
+		return err
+	}
 	get := func(t *testing.T, w *world, one *subscriptions.One) error {
 		_, err := w.svc.Get(t.Context(), one.Subscription.ID)
 		return err
@@ -156,6 +163,8 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		{"change: clearing its lines", op(testsupport.Delete, "subscription_lines"), change, "clear the subscription's lines"},
 		{"change: its lines", op(testsupport.Create, "subscription_lines"), change, "write the subscription's lines"},
 		{"change: the trail", op(testsupport.Create, "activity"), change, "record subscriptions.changed"},
+		{"change: telling of a new amount", op(testsupport.Create, "emails"), reprice,
+			"queue the subscription_amount email"},
 		{"change to nothing: reading its lines back", q("subscription_lines", 1), same, "read the subscription's lines"},
 		{"change to nothing: reading its customer back", q("customers", 1), same, "find the subscription's customer"},
 		{"change to nothing: reading its products back", q("products", 1), same, "find the subscription's products"},
