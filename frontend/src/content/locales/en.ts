@@ -1568,12 +1568,36 @@ export const en = {
     // "39 customers", under the title, then "· 9 owe $6,112.50" while anybody owes.
     count: "{n} customers | {n} customer | {n} customers",
     owe: "nobody owes anything | {n} owes {amount} | {n} owe {amount}",
+    // Then "· 19 on autopay" while autopay charges anybody's subscriptions.
+    onAutopay: "{n} on autopay",
     new: "New customer",
     tabs: "Customers",
     all: "All",
     owing: "Owing",
     overdue: "Overdue",
+    autopayTab: "On autopay",
     archived: "Archived",
+    // The Subscription column: "$950.00 a month" over its name, or how it stands: "Cancelled, ends Dec 31", "Starts Jan
+    // 1, 2027", "Paused until Jan 1, 2027", "Ended Jul 31"; then " · 2 more" when they have others that have not ended.
+    subscriptionColumn: "Subscription",
+    noSubscription: "None",
+    subCancelled: "Cancelled, ends {day}",
+    subStarts: "Starts {day}",
+    subPausedUntil: "Paused until {day}",
+    subPaused: "Paused",
+    subEnded: "Ended {day}",
+    subEndedNoDay: "Ended",
+    subMore: "{what} · {n} more",
+    // The Autopay column and filter: the card or bank account autopay charges, Paused while it waits for another, or
+    // Off; under a card that runs out soon, "Card expires this month".
+    autopayColumn: "Autopay",
+    autopayAny: "Autopay on or off",
+    autopayOn: "On autopay",
+    autopayOff: "Not on autopay",
+    autopayNone: "Off",
+    autopayPaused: "Paused",
+    expiresThisMonth: "Card expires this month",
+    expiresNextMonth: "Card expires next month",
     find: "Find a customer, contact or email",
     sort: "Sort",
     byName: "Sort by name",
@@ -1590,6 +1614,8 @@ export const en = {
     noneMore: "Add the first, with a name and an email; the rest can come later.",
     noOwing: "Nobody owes anything.",
     noOverdue: "Nobody is overdue.",
+    noAutopay:
+      "Nobody is on autopay. Autopay starts when a customer turns it on in the portal, or reads staff a support code.",
     noArchived:
       "No customer is archived. Archived customers keep their history, drop out of the lists, and can be brought back.",
     noMatch: "No customer matches “{q}”.",

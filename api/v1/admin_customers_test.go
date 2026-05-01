@@ -475,6 +475,8 @@ func TestCustomersWhenTheDatabaseFails(t *testing.T) {
 			testsupport.Fault{Op: testsupport.Row, Table: "invoices", After: 1}},
 		{"adding up what those listed owe", request{method: http.MethodGet, path: "/api/v1/admin/customers"},
 			testsupport.Fault{Op: testsupport.Row, Table: "invoices", After: 2}},
+		{"reading their subscriptions", request{method: http.MethodGet, path: "/api/v1/admin/customers"},
+			testsupport.Fault{Op: testsupport.Query, Table: "subscriptions"}},
 		{"reading where one stands: the customer", request{method: http.MethodGet, path: path + "/account"}, customers},
 		{"reading where one stands: the invoices", request{method: http.MethodGet, path: path + "/account"},
 			testsupport.Fault{Op: testsupport.Query, Table: "invoices"}},
@@ -511,6 +513,21 @@ func TestCustomersWhenTheDatabaseFails(t *testing.T) {
 			failed(t, a.do(tt.req))
 		})
 	}
+
+	// The list reads the card or bank account autopay charges only for a
+	// customer it charges, which Harbor is for the moment.
+	t.Run("reading the methods autopay charges", func(t *testing.T) {
+		autopay := func(on string, method any) {
+			if err := a.db.Model(&models.Customer{}).Where("slug = ?", "harbor-pine-dental").
+				UpdateColumns(map[string]any{"autopay": on, "autopay_method_id": method}).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+		autopay(models.AutopayOn, 1)
+		defer autopay(models.AutopayOff, nil)
+		testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Query, Table: "payment_methods"})
+		failed(t, a.do(request{method: http.MethodGet, path: "/api/v1/admin/customers", cookie: sam}))
+	})
 
 	// Bringing one back has nothing to undo while it is on the lists, so it
 	// is tried on one archived.

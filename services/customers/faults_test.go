@@ -150,10 +150,22 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 			_, err := w.svc.Counts(t.Context())
 			return err
 		}, "count the customers overdue"},
-		{"counts: archived", testsupport.Fault{Op: testsupport.Query, Table: "customers", After: 3}, func(w *world, _, _ *models.Customer, _ *models.CustomerNote) error {
+		{"counts: on autopay", testsupport.Fault{Op: testsupport.Query, Table: "customers", After: 3}, func(w *world, _, _ *models.Customer, _ *models.CustomerNote) error {
+			_, err := w.svc.Counts(t.Context())
+			return err
+		}, "count the customers on autopay"},
+		{"counts: archived", testsupport.Fault{Op: testsupport.Query, Table: "customers", After: 4}, func(w *world, _, _ *models.Customer, _ *models.CustomerNote) error {
 			_, err := w.svc.Counts(t.Context())
 			return err
 		}, "count the archived customers"},
+		{"autopay methods", testsupport.Fault{Op: testsupport.Query, Table: "payment_methods"}, func(w *world, c, _ *models.Customer, _ *models.CustomerNote) error {
+			// The customer is read as if their autopay charged a card, which
+			// sends the list to the saved methods for it.
+			on, card := *c, uint64(1)
+			on.Autopay, on.AutopayMethodID = models.AutopayOn, &card
+			_, err := w.svc.AutopayMethods(t.Context(), []models.Customer{on})
+			return err
+		}, "read the methods autopay charges"},
 		{"balances", testsupport.Fault{Op: testsupport.Row, Table: "invoices"}, func(w *world, c, _ *models.Customer, _ *models.CustomerNote) error {
 			_, err := w.svc.Balances(t.Context(), []models.Customer{*c})
 			return err

@@ -93,6 +93,24 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		_, err := w.svc.Figures(t.Context())
 		return err
 	}
+	ofCustomers := func(t *testing.T, w *world, one *subscriptions.One) error {
+		_, err := w.svc.OfCustomers(t.Context(), []uint64{one.Customer.ID})
+		return err
+	}
+	// ofTheEnded reads the customer's subscription as a list of customers
+	// would once it had ended, which sends the list to its trail for the day,
+	// and puts it back as it was, without touching when it last changed.
+	ofTheEnded := func(t *testing.T, w *world, one *subscriptions.One) error {
+		status := func(to string) {
+			if err := w.db.Model(&models.Subscription{}).Where("id = ?", one.Subscription.ID).
+				UpdateColumn("status", to).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+		status(models.SubscriptionEnded)
+		defer status(models.SubscriptionActive)
+		return ofCustomers(t, w, one)
+	}
 	tests := []struct {
 		name  string
 		fault testsupport.Fault
@@ -135,6 +153,8 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		{"figures: the cancelled ones", q("subscriptions", 0), figures, "find the cancelled subscriptions"},
 		{"figures: the next run", q("subscriptions", 1), figures, "find the next run"},
 		{"figures: what it bills", row("subscriptions", 2), figures, "add up the next run"},
+		{"of customers", q("subscriptions", 0), ofCustomers, "find the customers' subscriptions"},
+		{"of customers: when theirs ended", q("activity", 0), ofTheEnded, "find when the subscriptions ended"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

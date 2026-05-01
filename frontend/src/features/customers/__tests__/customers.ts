@@ -56,14 +56,23 @@ export const juniper: Customer = {
 };
 
 // harborListed and juniperListed are those customers as the list shows them: Harbor owes, some of it late, and Juniper
-// owes nothing.
+// owes nothing. Neither has a subscription or is on autopay.
 export const harborListed: Listed = {
   ...harbor,
   owed: [{ currency: "USD", total: 360750 }],
   overdue: [{ currency: "USD", total: 120000 }],
   credit: 0,
+  subscription: null,
+  autopay: { status: "off", method: null },
 };
-export const juniperListed: Listed = { ...juniper, owed: [], overdue: [], credit: 0 };
+export const juniperListed: Listed = {
+  ...juniper,
+  owed: [],
+  overdue: [],
+  credit: 0,
+  subscription: null,
+  autopay: { status: "off", method: null },
+};
 
 // harborAccount is where harbor stands on December 8: two invoices open, the older late, and the year's balance.
 export const harborAccount: Account = {

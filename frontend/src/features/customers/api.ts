@@ -2,6 +2,8 @@
 // The calls the customer pages make, with what they answer (api/v1/admin/customers).
 
 import { apiURL, call } from "@/api/http";
+import type { SavedMethod } from "@/features/portal-pay/api";
+import type { Status, Unit } from "@/features/subscriptions/api";
 import type { Tax } from "@/features/taxes/api";
 import type { BalanceHistory } from "@/stores/portalAccount";
 
@@ -104,14 +106,45 @@ export interface Listed extends Customer {
   overdue: Owed[];
   // The account credit they have, in minor units of their own currency.
   credit: number;
+  subscription: ListedSubscription | null;
+  autopay: ListedAutopay;
+}
+
+// ListedSubscription is the subscription the list shows for a customer (listedSubscriptionResponse): the one billing
+// them now, else one paused, else one still to start, else one that ended. Its amount is what each invoice bills before
+// tax, in minor units of its currency; the days say when a scheduled one starts, a paused one runs again, a cancelled
+// one runs to and an ended one ended, each null when it says nothing; more is how many others of theirs have not ended.
+export interface ListedSubscription {
+  id: number;
+  name: string;
+  status: Status;
+  currency: string;
+  amount: number;
+  every_count: number;
+  every_unit: Unit;
+  on_day: number;
+  starts_on: string;
+  paused_until: string | null;
+  cancelled: { ends_on: string } | null;
+  ended_on: string | null;
+  more: number;
+}
+
+// ListedAutopay is a customer's autopay as the list shows it (listedAutopayResponse): whether it charges (on, paused
+// waiting for another method, or off), and the saved card or bank account it charges, null unless it is on, with how
+// many months after this one a card runs out in, 0 or 1, while that is soon enough to warn of.
+export interface ListedAutopay {
+  status: "on" | "paused" | "off";
+  method: (Pick<SavedMethod, "method" | "brand" | "bank" | "last4"> & { expires_in: number | null }) | null;
 }
 
 // Counts are how many customers each tab of the list holds, whatever the search: those on the lists, those of them who
-// owe and who are late, and those archived.
+// owe, who are late and whose autopay charges, and those archived.
 export interface Counts {
   all: number;
   owing: number;
   overdue: number;
+  autopay: number;
   archived: number;
 }
 
@@ -127,8 +160,11 @@ export interface CustomerPage {
   owed: { all: Owed[]; listed: Owed[] };
 }
 
-// Tab is a tab of the list besides All: those who owe, those overdue, and those archived.
-export type Tab = "owing" | "overdue" | "archived";
+// Tab is a tab of the list besides All: those who owe, those overdue, those on autopay, and those archived.
+export type Tab = "owing" | "overdue" | "autopay" | "archived";
+
+// AutopayFilter is the Autopay filter's choice: those whose autopay charges, or those whose autopay is off.
+export type AutopayFilter = "on" | "off";
 
 // Sort is the order of the list: by name, by what they owe (the most first), or the customers added last first.
 export type Sort = "name" | "balance" | "newest";
@@ -140,6 +176,7 @@ export interface Filter {
   status?: Tab;
   q?: string;
   portal?: PortalStanding;
+  autopay?: AutopayFilter;
   sort?: Sort;
   limit?: number;
   offset?: number;

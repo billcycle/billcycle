@@ -38,6 +38,18 @@ const (
 	// StatusOverdue is the customers on the lists with an invoice overdue
 	// where the business is today.
 	StatusOverdue = "overdue"
+	// StatusAutopay is the customers on the lists whose autopay charges
+	// their subscriptions' invoices: on, or paused waiting for another
+	// method (models.Customer.AutopayCharges).
+	StatusAutopay = "autopay"
+)
+
+// What a list's Autopay filter can choose, as it offers them: the customers
+// whose autopay charges (on, or paused waiting for another method), or those
+// whose autopay is off. A list without either is of both.
+const (
+	AutopayOn  = "on"
+	AutopayOff = "off"
 )
 
 // The orders a list of customers comes in.
@@ -73,6 +85,8 @@ type ListOptions struct {
 	// Portal is how far their contacts have come into the portal: one of
 	// the models.Portal standings, or "" for any.
 	Portal string
+	// Autopay is AutopayOn or AutopayOff, or "" for either.
+	Autopay string
 	// Sort is SortName, SortBalance or SortNewest; "" is by balance on the
 	// Owing and Overdue tabs, which are for chasing what is owed, and by
 	// name on the others.
@@ -98,6 +112,16 @@ func (s *Service) listed(ctx context.Context, o ListOptions) (*gorm.DB, string, 
 		q = q.Where("portal_visited_at IS NULL AND portal_invited_at IS NULL")
 	default:
 		return nil, "", apierr.Validation("There is no portal use %q: it is visited, invited or never, or left out for any.", o.Portal)
+	}
+	switch o.Autopay {
+	case "":
+	case AutopayOn:
+		q = q.Where("autopay IN ?", charging)
+	case AutopayOff:
+		q = q.Where("autopay NOT IN ?", charging)
+	default:
+		return nil, "", apierr.Validation("There is no autopay filter %q: it is %s or %s, or left out for either.",
+			o.Autopay, AutopayOn, AutopayOff)
 	}
 	sort := o.Sort
 	switch sort {
@@ -127,10 +151,16 @@ func (s *Service) ofStatus(q *gorm.DB, status string) (*gorm.DB, error) {
 		return q.Where("archived_at IS NULL").Where(open+")", models.InvoiceDue), nil
 	case StatusOverdue:
 		return q.Where("archived_at IS NULL").Where(open+" AND invoices.due_on < ?)", models.InvoiceDue, s.today(s.now())), nil
+	case StatusAutopay:
+		return q.Where("archived_at IS NULL").Where("autopay IN ?", charging), nil
 	}
-	return nil, apierr.Validation("There is no status %q: it is owing, overdue or archived, or left out for the "+
-		"customers on the lists.", status)
+	return nil, apierr.Validation("There is no status %q: it is owing, overdue, autopay or archived, or left out "+
+		"for the customers on the lists.", status)
 }
+
+// charging are the states of a customer's autopay in which it charges their
+// subscriptions' invoices, as models.Customer.AutopayCharges has them.
+var charging = []string{models.AutopayOn, models.AutopayPaused}
 
 // List is a page of customers, and how many there are in all with the same
 // options.
@@ -161,8 +191,9 @@ func (s *Service) List(ctx context.Context, o ListOptions) ([]models.Customer, i
 // Counts are how many customers each tab of the list holds.
 type Counts struct {
 	// All are the customers on the lists; Owing and Overdue those of them
-	// who owe and who are late; Archived those off the lists.
-	All, Owing, Overdue, Archived int64
+	// who owe and who are late; Autopay those whose autopay charges;
+	// Archived those off the lists.
+	All, Owing, Overdue, Autopay, Archived int64
 }
 
 // Counts counts the customers for the tabs of the list.
@@ -173,7 +204,8 @@ func (s *Service) Counts(ctx context.Context) (Counts, error) {
 		n           *int64
 	}{
 		{"", "customers", &c.All}, {StatusOwing, "customers who owe", &c.Owing},
-		{StatusOverdue, "customers overdue", &c.Overdue}, {StatusArchived, "archived customers", &c.Archived},
+		{StatusOverdue, "customers overdue", &c.Overdue}, {StatusAutopay, "customers on autopay", &c.Autopay},
+		{StatusArchived, "archived customers", &c.Archived},
 	} {
 		q, _ := s.ofStatus(s.db.WithContext(ctx).Model(&models.Customer{}), tab.status)
 		if err := q.Count(tab.n).Error; err != nil {
@@ -262,6 +294,31 @@ func (s *Service) Balances(ctx context.Context, cs []models.Customer) (map[uint6
 		}
 		b.Credit += h.Unapplied - h.GiveBack
 		out[h.CustomerID] = b
+	}
+	return out, nil
+}
+
+// AutopayMethods are the saved cards and bank accounts the autopay of each of
+// cs charges, by the customer's ID, as the list shows them: only customers
+// whose autopay charges and has a method to charge are among them, one
+// paused waiting for another method having none.
+func (s *Service) AutopayMethods(ctx context.Context, cs []models.Customer) (map[uint64]models.PaymentMethod, error) {
+	whose := map[uint64]uint64{}
+	for _, c := range cs {
+		if c.AutopayCharges() && c.AutopayMethodID != nil {
+			whose[*c.AutopayMethodID] = c.ID
+		}
+	}
+	out := map[uint64]models.PaymentMethod{}
+	if len(whose) == 0 {
+		return out, nil
+	}
+	var found []models.PaymentMethod
+	if err := s.db.WithContext(ctx).Where("id IN ?", slices.Sorted(maps.Keys(whose))).Find(&found).Error; err != nil {
+		return nil, fmt.Errorf("read the methods autopay charges: %w", err)
+	}
+	for _, m := range found {
+		out[whose[m.ID]] = m
 	}
 	return out, nil
 }

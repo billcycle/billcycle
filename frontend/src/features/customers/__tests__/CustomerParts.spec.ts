@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-import { flushPromises, mount } from "@vue/test-utils";
+import { flushPromises, mount, type DOMWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
 import { json } from "@/__tests__/staff";
-import type { Customer, Listed } from "@/features/customers/api";
+import type { Customer, Listed, ListedAutopay, ListedSubscription } from "@/features/customers/api";
 import CustomerActivity from "@/features/customers/components/CustomerActivity.vue";
 import CustomerBalance from "@/features/customers/components/CustomerBalance.vue";
 import CustomerDetails from "@/features/customers/components/CustomerDetails.vue";
@@ -67,9 +67,9 @@ describe("a list of customers", () => {
     });
     vi.useRealTimers();
     const th = wrapper.findAll("thead th");
-    expect(th.map((h) => h.text())).toEqual(["Customer", "Portal", "Balance"]);
-    expect(th[1]!.classes()).toEqual(["d-none", "d-xl-table-cell"]);
-    const cells = wrapper.findAll("tbody tr").map((r) => r.findAll("td")[1]!);
+    expect(th.map((h) => h.text())).toEqual(["Customer", "Subscription", "Autopay", "Portal", "Balance"]);
+    expect(th[3]!.classes()).toEqual(["d-none", "d-xl-table-cell"]);
+    const cells = wrapper.findAll("tbody tr").map((r) => r.findAll("td")[3]!);
     expect(cells[0]!.text()).toBe("Visited Dec 4");
     expect(cells[1]!.get(".bc-badge").text()).toBe("Invited");
     expect(cells[2]!.text()).toBe("Never signed in");
@@ -78,6 +78,92 @@ describe("a list of customers", () => {
     expect(cells[1]!.find(".bc-badge").attributes("data-tone")).toBe("accent");
     expect(cells[1]!.find(".bc-cell-sub").text()).toBe("Dec 8");
     expect(cells[2]!.find(".text-body-secondary").exists()).toBe(true);
+  });
+
+  it("gives each one's subscription and autopay as drawn, in columns folded away on smaller screens", () => {
+    // The days are said as this year's, which leaves the year out, on the tests' today.
+    vi.useFakeTimers({ now: new Date(2026, 11, 8, 12), toFake: ["Date"] });
+    const care: ListedSubscription = {
+      id: 1,
+      name: "Website care",
+      status: "active",
+      currency: "USD",
+      amount: 95000,
+      every_count: 1,
+      every_unit: "months",
+      on_day: 1,
+      starts_on: "2024-09-01",
+      paused_until: null,
+      cancelled: null,
+      ended_on: null,
+      more: 0,
+    };
+    const visa = { method: "card" as const, brand: "visa", bank: "", last4: "4242", expires_in: null };
+    const bank = { method: "bank_account" as const, brand: "", bank: "Ledyard Bank", last4: "3307", expires_in: null };
+    const as = (slug: string, subscription: ListedSubscription | null, autopay: ListedAutopay): Listed => ({
+      ...juniperListed,
+      slug,
+      subscription,
+      autopay,
+    });
+    const off: ListedAutopay = { status: "off", method: null };
+    const wrapper = mount(CustomerTable, {
+      props: {
+        customers: [
+          as("harbor", { ...care, more: 2 }, { status: "on", method: { ...visa, expires_in: 1 } }),
+          as("wildflower", { ...care, cancelled: { ends_on: "2026-12-31" } }, { status: "on", method: bank }),
+          as("larkspur", { ...care, status: "scheduled", starts_on: "2027-01-01" }, { status: "paused", method: null }),
+          as(
+            "atlas",
+            { ...care, status: "paused", paused_until: "2027-01-01", currency: "EUR", every_unit: "years" },
+            { status: "on", method: { ...visa, expires_in: 0 } },
+          ),
+          as("held", { ...care, status: "paused" }, { status: "on", method: visa }),
+          as("kestrel", { ...care, status: "ended", ended_on: "2026-07-31" }, off),
+          as("maple", { ...care, status: "ended" }, off),
+          juniperListed,
+        ],
+        empty: "",
+      },
+      global: { plugins: [makeRouter()] },
+    });
+    vi.useRealTimers();
+    const heads = wrapper.findAll("thead th");
+    expect(heads.map((th) => th.text())).toEqual(["Customer", "Subscription", "Autopay", "Portal", "Balance"]);
+    expect(heads.slice(1, 4).map((th) => th.classes())).toEqual([
+      ["d-none", "d-lg-table-cell"],
+      ["d-none", "d-md-table-cell"],
+      ["d-none", "d-xl-table-cell"],
+    ]);
+    const parts = (cell: DOMWrapper<Element>): string[] => cell.findAll("span").map((s) => s.text());
+    expect(wrapper.findAll("td[data-test=subscription]").map(parts)).toEqual([
+      ["$950.00", "a month", "Website care · 2 more"],
+      ["$950.00", "a month", "Cancelled, ends Dec 31"],
+      ["$950.00", "a month", "Starts Jan 1, 2027"],
+      ["€950.00", "a year", "Paused until Jan 1, 2027"],
+      ["$950.00", "a month", "Paused"],
+      ["$950.00", "a month", "Ended Jul 31"],
+      ["$950.00", "a month", "Ended"],
+      ["None"],
+    ]);
+    const autopay = wrapper.findAll("td[data-test=autopay]");
+    expect(autopay.map((td) => td.text().replace(/\s+/g, " "))).toEqual([
+      "Visa ••4242Card expires next month",
+      "Ledyard Bank ••3307",
+      "Paused",
+      "Visa ••4242Card expires this month",
+      "Visa ••4242",
+      "Off",
+      "Off",
+      "Off",
+    ]);
+    expect(autopay[0]!.find(".badge").classes()).toContain("bg-success-subtle");
+    expect(autopay[0]!.find(".badge i").classes()).toContain("bi-credit-card");
+    expect(autopay[0]!.find(".bc-cell-sub").classes()).toContain("text-warning-emphasis");
+    expect(autopay[1]!.find(".badge i").classes()).toContain("bi-bank");
+    expect(autopay[2]!.find(".badge").classes()).toContain("bg-warning-subtle");
+    expect(autopay[2]!.find(".badge i").classes()).toContain("bi-pause-circle");
+    expect(autopay[5]!.find("span").classes()).toContain("text-body-secondary");
   });
 
   it("leaves a click on the name to the link", async () => {
@@ -97,7 +183,7 @@ describe("a list of customers", () => {
       global: { plugins: [makeRouter()] },
     });
     expect(wrapper.find("tbody").text()).toBe("No customer matches “nobody”.");
-    expect(wrapper.find("tbody td").attributes("colspan")).toBe("3");
+    expect(wrapper.find("tbody td").attributes("colspan")).toBe("5");
     expect(wrapper.find("tfoot").exists()).toBe(false);
   });
 
@@ -117,8 +203,8 @@ describe("a list of customers", () => {
       props: { customers: [harborListed, both, nothing], empty: "" },
       global: { plugins: [makeRouter()] },
     });
-    expect(wrapper.findAll("thead th")[2]!.classes()).toEqual(["bc-money"]);
-    const cells = wrapper.findAll("tbody tr").map((r) => r.findAll("td")[2]!);
+    expect(wrapper.findAll("thead th")[4]!.classes()).toEqual(["bc-money"]);
+    const cells = wrapper.findAll("tbody tr").map((r) => r.findAll("td")[4]!);
     expect(cells[0]!.classes()).toEqual(["bc-money"]);
     expect(cells[0]!.findAll("span").map((x) => x.text())).toEqual(["$3,607.50", "$1,200.00 overdue"]);
     expect(cells[0]!.find(".bc-cell-sub").classes()).toContain("text-danger");
@@ -135,7 +221,7 @@ describe("a list of customers", () => {
       props: { customers: [owing, owingNothing, juniperListed], empty: "" },
       global: { plugins: [makeRouter()] },
     });
-    const cells = wrapper.findAll("tbody tr").map((r) => r.findAll("td")[2]!);
+    const cells = wrapper.findAll("tbody tr").map((r) => r.findAll("td")[4]!);
     expect(cells[0]!.findAll("span").map((x) => x.text())).toEqual(["$3,607.50", "$1,200.00 overdue", "$75.00 credit"]);
     expect(cells[0]!.find(".bc-cell-sub.text-success").text()).toBe("$75.00 credit");
     expect(cells[1]!.findAll("span").map((x) => x.text())).toEqual(["CA$0.00", "CA$50.00 credit"]);
@@ -161,8 +247,12 @@ describe("a list of customers", () => {
     expect(wrapper.find("tfoot").classes()).toEqual(["bc-admin-foot"]);
     const cells = wrapper.findAll("tfoot td");
     expect(cells[0]!.text()).toBe("9 customers owe");
-    expect(cells[1]!.classes()).toEqual(["d-none", "d-xl-table-cell"]);
-    expect(cells[2]!.findAll(".fw-bold").map((x) => x.text())).toEqual(["$6,112.50", "CA$20.00"]);
+    expect(cells.slice(1, 4).map((c) => c.classes())).toEqual([
+      ["d-none", "d-lg-table-cell"],
+      ["d-none", "d-md-table-cell"],
+      ["d-none", "d-xl-table-cell"],
+    ]);
+    expect(cells[4]!.findAll(".fw-bold").map((x) => x.text())).toEqual(["$6,112.50", "CA$20.00"]);
   });
 });
 

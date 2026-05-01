@@ -147,6 +147,77 @@ func TestListByPortalUse(t *testing.T) {
 	}
 }
 
+// The On autopay tab holds the customers on the lists whose autopay charges,
+// on or paused waiting for another method, and the Autopay filter narrows any
+// tab to them or to the rest. The methods autopay charges are read for those
+// it charges with one.
+func TestListByAutopay(t *testing.T) {
+	w := newWorld(t, oneCurrency())
+	several(t, w, "Alder Dental Care", "Birchwood Books", "Harbor Dental", "juniper Ridge", "Old Mill Bakery")
+	visa := models.PaymentMethod{
+		Provider: "dev", ProviderMethod: "pm_visa", Kind: models.MethodCard, CardBrand: "visa", Last4: "4242",
+		ExpMonth: 12, ExpYear: 2030, SavedBy: "Dana", CreatedAt: now,
+	}
+	if err := w.db.Create(&visa).Error; err != nil {
+		t.Fatal(err)
+	}
+	for name, columns := range map[string]map[string]any{
+		"Alder Dental Care": {"autopay": models.AutopayOn, "autopay_method_id": visa.ID},
+		"Harbor Dental":     {"autopay": models.AutopayPaused},
+		// Off the lists, the archived are on no tab but their own.
+		"Old Mill Bakery": {"autopay": models.AutopayOn},
+	} {
+		if err := w.db.Model(&models.Customer{}).Where("name = ?", name).Updates(columns).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tt := range []struct {
+		name string
+		opts customers.ListOptions
+		want []string
+	}{
+		{"the tab", customers.ListOptions{Status: customers.StatusAutopay}, []string{"Alder Dental Care", "Harbor Dental"}},
+		{"on", customers.ListOptions{Autopay: customers.AutopayOn}, []string{"Alder Dental Care", "Harbor Dental"}},
+		{"off", customers.ListOptions{Autopay: customers.AutopayOff}, []string{"Birchwood Books", "juniper Ridge"}},
+		{"on, archived", customers.ListOptions{Status: customers.StatusArchived, Autopay: customers.AutopayOn},
+			[]string{"Old Mill Bakery"}},
+	} {
+		tt.opts.Limit = 10
+		list, total, err := w.svc.List(t.Context(), tt.opts)
+		if got := names(list); err != nil || !slices.Equal(got, tt.want) || total != int64(len(tt.want)) {
+			t.Errorf("%s: %q of %d, %v, want %q", tt.name, got, total, err, tt.want)
+		}
+	}
+	_, _, err := w.svc.List(t.Context(), customers.ListOptions{Autopay: "paused"})
+	if e, _ := refusal(t, err); e.Code != apierr.CodeValidation || !strings.Contains(e.Message, `"paused"`) {
+		t.Errorf("List of those paused = %v, want it refused", err)
+	}
+	counts, err := w.svc.Counts(t.Context())
+	if err != nil || counts != (customers.Counts{All: 4, Autopay: 2, Archived: 1}) {
+		t.Errorf("Counts = %+v, %v, want 4, 2 on autopay and 1 archived", counts, err)
+	}
+
+	all, _, err := w.svc.List(t.Context(), customers.ListOptions{Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	methods, err := w.svc.AutopayMethods(t.Context(), all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(methods) != 1 {
+		t.Fatalf("AutopayMethods = %+v, want Alder's card alone", methods)
+	}
+	for id, m := range methods {
+		if id != all[0].ID || m.ID != visa.ID {
+			t.Errorf("AutopayMethods = %d: %+v, want Alder's (%d) Visa", id, m, all[0].ID)
+		}
+	}
+	if none, err := w.svc.AutopayMethods(t.Context(), all[1:2]); err != nil || len(none) != 0 {
+		t.Errorf("AutopayMethods of Birchwood = %+v, %v, want none", none, err)
+	}
+}
+
 // Settings › General says how many customers on the lists are billed in each
 // currency and written to in each language, and Settings › Invoices & quotes
 // how many are on each payment terms.
