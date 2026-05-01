@@ -556,6 +556,19 @@ export function sendCode(customer: string): Promise<StaffAutopay> {
   return call<StaffAutopay>("POST", `/admin/payments/autopay/${encodeURIComponent(customer)}/code`);
 }
 
+// AutopayLinkSent is where a link to turn autopay on went: the customer's address (linkResponse).
+export interface AutopayLinkSent {
+  sent_to: string;
+}
+
+// sendAutopayLink emails the contact of the customer whose slug is given a link that signs them in to the portal and
+// opens their subscription whose ID is subscription, for them to turn autopay on themselves.
+export function sendAutopayLink(customer: string, subscription: number): Promise<AutopayLinkSent> {
+  return call<AutopayLinkSent>("POST", `/admin/payments/autopay/${encodeURIComponent(customer)}/links`, {
+    subscription,
+  });
+}
+
 // enterCode turns on the autopay of the customer whose slug is given with the support code they read back, and answers
 // it as it is then. A wrong code is refused with the tries left (support_code_wrong), and one that no longer works too
 // (support_code_expired).

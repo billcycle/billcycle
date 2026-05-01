@@ -7,6 +7,7 @@ import { RouterLink, useRoute, useRouter } from "vue-router";
 import { errorMessage, isRefusal, refusedField } from "@/api/http";
 import PageHead from "@/components/PageHead.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
+import { useAction } from "@/composables/useAction";
 import { useLoad } from "@/composables/useLoad";
 import { usePageCrumb } from "@/composables/usePageCrumb";
 import { usePageTitle } from "@/composables/usePageTitle";
@@ -16,7 +17,7 @@ import AddLineMenu from "@/features/invoices/components/AddLineMenu.vue";
 import LinesEditor from "@/features/invoices/components/LinesEditor.vue";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
 import { asked, blankRow, discountRow, productRow, readRow, rowOf, type Row } from "@/features/invoices/lines";
-import { getAutopay, type StaffAutopay } from "@/features/payments/api";
+import { getAutopay, sendAutopayLink, type StaffAutopay } from "@/features/payments/api";
 import { useAutopayWords } from "@/features/payments/composables/useAutopayWords";
 import type { Product } from "@/features/products/api";
 import {
@@ -264,9 +265,23 @@ async function readAutopay(slug: string, fresh: boolean): Promise<void> {
   }
 }
 // Off, while Settings let staff turn it on with a support code, a role that may is told it can, and Turn on with a
-// support code opens the customer's Payment methods with its window open.
+// support code opens the customer's Payment methods with its window open. Off, for a subscription already made that
+// has not ended, the same role may Send them the link: an email that signs the contact in and opens the subscription in
+// the portal, where they turn autopay on themselves.
 const session = useAdminSessionStore();
 const byCode = computed(() => autopay.value?.status === "off" && autopay.value.codes && session.can("autopay.turn_on"));
+const byLink = computed(
+  () => autopay.value?.status === "off" && editing.value && !ended.value && session.can("autopay.turn_on"),
+);
+const link = useAction(async () => {
+  const sent = await sendAutopayLink(form.customer, id.value);
+  toasts.success(t("subscriptions.editor.linkSent", { to: sent.sent_to }));
+});
+watch(link.error, (e) => {
+  if (e) {
+    toasts.error(e);
+  }
+});
 // The method autopay charges, while it is on.
 const charging = computed(() => (autopay.value?.status === "on" ? autopay.value.method : null));
 const chargeLabel = computed(() =>
@@ -1018,13 +1033,24 @@ watch(
                     <i class="bi bi-info-circle flex-none mt-1" aria-hidden="true"></i>
                     <span :id="ids.chargeHelp" class="min-w-0">{{ chargeHelp }}</span>
                   </div>
-                  <RouterLink
-                    v-if="byCode && chosen"
-                    :to="{ name: 'admin-customer-methods', params: { slug: chosen.slug }, query: { code: '' } }"
-                    class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-2 mt-2"
-                  >
-                    <i class="bi bi-shield-lock" aria-hidden="true"></i>{{ t("subscriptions.editor.turnOnCode") }}
-                  </RouterLink>
+                  <div v-if="(byCode || byLink) && chosen" class="d-flex flex-wrap gap-2 mt-2">
+                    <RouterLink
+                      v-if="byCode"
+                      :to="{ name: 'admin-customer-methods', params: { slug: chosen.slug }, query: { code: '' } }"
+                      class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-2"
+                    >
+                      <i class="bi bi-shield-lock" aria-hidden="true"></i>{{ t("subscriptions.editor.turnOnCode") }}
+                    </RouterLink>
+                    <button
+                      v-if="byLink"
+                      type="button"
+                      class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-2"
+                      :disabled="link.busy.value"
+                      @click="link.run()"
+                    >
+                      <i class="bi bi-envelope" aria-hidden="true"></i>{{ t("subscriptions.editor.sendLink") }}
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>

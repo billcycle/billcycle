@@ -1,0 +1,94 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package portal
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/db"
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
+)
+
+// ActionAutopayLinkSent is the trail's name for a link staff sent a
+// customer's contact to turn autopay on themselves, from a subscription's
+// form, on the customer's Activity with the subscription it opens.
+const ActionAutopayLinkSent = "portal.autopay_link_sent"
+
+// SendAutopayLink emails the contact of the customer whose address name is
+// slug a link that signs them in to the portal and opens the page of their
+// subscription whose ID is id, where they turn autopay on, as by, a member
+// of staff, sends it from the subscription's form: for a customer who asks
+// for autopay and would rather turn it on themselves than read a support
+// code back. It answers with the address the link went to.
+//
+// The link is the sign-in email's in all but what it opens and says: it
+// works once, within LinkFor, and counts with sign-in links against the
+// bound on links to one address. None is sent for a subscription that has
+// ended, which autopay has nothing of to pay, to a customer archived, who
+// cannot sign in, or to one whose autopay is on already.
+func (s *Service) SendAutopayLink(ctx context.Context, by audit.Actor, slug string, id uint64) (string, error) {
+	now := s.now()
+	sent := ""
+	// The link is counted once, however many times the transaction is
+	// tried, as a sign-in link staff send is.
+	taken := false
+	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
+		var c models.Customer
+		if err := db.LockForUpdate(tx.WithContext(ctx)).Where("slug = ?", slug).Limit(1).Find(&c).Error; err != nil {
+			return fmt.Errorf("read the customer: %w", err)
+		}
+		var sub models.Subscription
+		if c.ID != 0 {
+			if err := tx.WithContext(ctx).Where("id = ? AND customer_id = ?", id, c.ID).Limit(1).Find(&sub).
+				Error; err != nil {
+				return fmt.Errorf("read subscription %d: %w", id, err)
+			}
+		}
+		switch {
+		case sub.ID == 0:
+			return apierr.NotFound("%s has no subscription %d.", slug, id)
+		case sub.Status == models.SubscriptionEnded:
+			return apierr.Conflict("%s has ended, so autopay has nothing of it to pay.", sub.Name)
+		case c.Archived():
+			return apierr.Conflict("%s is archived, so their contact cannot sign in to the portal. Bring them back first.",
+				c.Name)
+		case c.Autopay == models.AutopayOn:
+			return apierr.AutopayOn("Autopay is on for %s already.", c.Name)
+		}
+		if !taken {
+			if !s.limits.Take("portal-link:email:"+c.EmailKey, linksPerAddress, linkWindow) {
+				return apierr.RateLimited("%d sign-in links have gone to %s in the last %d minutes. Wait a few minutes "+
+					"before sending another.", linksPerAddress, c.Email, int(linkWindow/time.Minute))
+			}
+			taken = true
+		}
+		to := &linkTo{path: fmt.Sprintf("/subscriptions/%d", sub.ID), params: map[string]any{"subscription": sub.Name}}
+		if err := s.queueLink(ctx, tx, &c, models.SignInAutopay, by.Name, to, now); err != nil {
+			return err
+		}
+		sent = c.Email
+		return s.invited(ctx, tx, by, &c, ActionAutopayLinkSent, map[string]any{"subscription": sub.Name}, now)
+	})
+	if err != nil {
+		return "", err
+	}
+	s.log.Info("autopay link sent by staff", "customer", slug, "subscription", id)
+	return sent, nil
+}

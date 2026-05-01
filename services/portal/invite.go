@@ -46,10 +46,10 @@ const (
 // said to be invited always was, and one whose invitation could not be
 // queued is not added either.
 func (s *Service) Invite(ctx context.Context, tx *gorm.DB, by audit.Actor, c *models.Customer, now time.Time) error {
-	if err := s.queueLink(ctx, tx, c, models.SignInInvited, by.Name, now); err != nil {
+	if err := s.queueLink(ctx, tx, c, models.SignInInvited, by.Name, nil, now); err != nil {
 		return err
 	}
-	if err := s.invited(ctx, tx, by, c, ActionInvited, now); err != nil {
+	if err := s.invited(ctx, tx, by, c, ActionInvited, nil, now); err != nil {
 		return err
 	}
 	s.log.Info("contact invited to the portal", "customer", c.Slug)
@@ -91,10 +91,10 @@ func (s *Service) SendLink(ctx context.Context, by audit.Actor, slug string) (*m
 			}
 			taken = true
 		}
-		if err := s.queueLink(ctx, tx, &c, models.SignInSent, by.Name, now); err != nil {
+		if err := s.queueLink(ctx, tx, &c, models.SignInSent, by.Name, nil, now); err != nil {
 			return err
 		}
-		if err := s.invited(ctx, tx, by, &c, ActionLinkSent, now); err != nil {
+		if err := s.invited(ctx, tx, by, &c, ActionLinkSent, nil, now); err != nil {
 			return err
 		}
 		out = &c
@@ -108,15 +108,18 @@ func (s *Service) SendLink(ctx context.Context, by audit.Actor, slug string) (*m
 }
 
 // invited records on c, in tx, that staff sent its contact a way in at now,
-// and on its Activity which and to where, as action.
-func (s *Service) invited(ctx context.Context, tx *gorm.DB, by audit.Actor, c *models.Customer, action string, now time.Time) error {
+// and on its Activity which and to where, as action, with more details when
+// there is more to say of it.
+func (s *Service) invited(ctx context.Context, tx *gorm.DB, by audit.Actor, c *models.Customer, action string,
+	more map[string]any, now time.Time) error {
 	if err := tx.WithContext(ctx).Model(&models.Customer{}).Where("id = ?", c.ID).
 		Update("portal_invited_at", now).Error; err != nil {
 		return fmt.Errorf("record the invitation: %w", err)
 	}
 	c.PortalInvitedAt = &now
-	return audit.Record(ctx, tx, now, audit.Event{
-		Actor: by, Action: action, About: audit.Customer(c.ID),
-		Details: map[string]any{"name": c.Name, "contact": c.Contact, "to": c.Email},
-	})
+	details := map[string]any{"name": c.Name, "contact": c.Contact, "to": c.Email}
+	for k, v := range more {
+		details[k] = v
+	}
+	return audit.Record(ctx, tx, now, audit.Event{Actor: by, Action: action, About: audit.Customer(c.ID), Details: details})
 }

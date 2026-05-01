@@ -284,6 +284,15 @@ describe("an entry in words", () => {
       "To front@juniperridge.example",
     ],
     [
+      "staff sending a customer's contact a link to turn on autopay",
+      entry(1, "portal.autopay_link_sent", {
+        customer: juniper,
+        details: { name: juniper.name, contact: "Ana Ruiz", to: "front@juniperridge.example", subscription: "Hosting" },
+      }),
+      "sent Juniper Ridge Veterinary’s contact a link to turn on autopay",
+      "To front@juniperridge.example",
+    ],
+    [
       "staff viewing a customer's portal as their contact sees it",
       entry(1, "portal.viewed", { customer: juniper, details: { name: juniper.name } }),
       "viewed the portal as Juniper Ridge Veterinary",

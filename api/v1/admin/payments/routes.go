@@ -25,7 +25,7 @@ import "github.com/gin-gonic/gin"
 // invoice, with their agreement, and remove one. see may read a customer's
 // autopay too, and charge turn it off, as it may remove what it charges;
 // turnOn may turn it on, with a support code emailed to the customer that
-// they read back.
+// they read back, or send the customer a link to turn it on themselves.
 //
 // A payment is under its number, which always has a digit in it, so it is
 // never one of the words beside it here.
@@ -47,5 +47,6 @@ func RegisterRoutes(see, record, refund, charge, turnOn *gin.RouterGroup, h *Han
 	charge.DELETE("/payments/methods/:customer/:id", h.deleteMethod)
 	charge.DELETE("/payments/autopay/:customer", h.deleteAutopay)
 	turnOn.POST("/payments/autopay/:customer/code", h.postAutopayCode)
+	turnOn.POST("/payments/autopay/:customer/links", h.postAutopayLink)
 	turnOn.PUT("/payments/autopay/:customer", h.putAutopay)
 }

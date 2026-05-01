@@ -96,6 +96,7 @@ const TONES: Record<string, string> = {
   "payments.kept_as_credit": "ok",
   "portal.invited": "accent",
   "portal.link_sent": "accent",
+  "portal.autopay_link_sent": "accent",
   "portal.viewed": "warn",
 };
 
@@ -284,6 +285,7 @@ export function useEntryWords() {
       case "staff.reset_sent":
       case "portal.invited":
       case "portal.link_sent":
+      case "portal.autopay_link_sent":
         if (text(d.to)) {
           parts.push(t("activity.detail.to", { to: text(d.to) }));
         }
