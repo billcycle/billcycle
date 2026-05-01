@@ -1506,6 +1506,18 @@ export const en = {
     // Under what was collected over the last 30 days: "34 payments".
     payments: "No payments | {n} payment | {n} payments",
     plus: "+ {amount}",
+    // Under monthly recurring: how many subscriptions are active, and how many of those autopay charges, with their
+    // share: "37 active · 19 on autopay (51%)"; or that none is active.
+    recurringSub: "{active} active · {autopay} on autopay ({share})",
+    noneActive: "No subscriptions active",
+    // Next runs: the next days subscriptions run on, each "1 invoice · $45.00 · 1 charged automatically", or "sent to
+    // pay" when autopay charges none of them.
+    runs: "Next runs",
+    runsSub: "The invoices subscriptions issue and charge on their own",
+    subscriptions: "Subscriptions",
+    runLine: "{invoices} · {amounts} · {how}",
+    chargedAutomatically: "{n} charged automatically",
+    sentToPay: "sent to pay",
     // What each month of this year billed and collected: "2026, by month · December so far", with "In US dollars" while
     // anything is owed, was billed or came in in another currency, which the figures leave out.
     billedBars: "Billed",
@@ -1526,10 +1538,11 @@ export const en = {
     // A part of the bar, pointed at: "31–60 days: $4,400.00".
     ageTitle: "{age}: {amount}",
     // Needs attention once anything has been billed: an invoice more than 30 days overdue, a scheduled send that could
-    // not be made, a payment disputed in the last three weeks ("disputed today", "disputed Dec 3"), a bank payment
-    // clearing ("$650.00 from Ledyard Bank ••3307, started Dec 4"), a payment event that ran out of tries, an email that
-    // failed, each with the one button that deals with it, five of each kind and a line for the rest; and when there is
-    // nothing, what was looked at.
+    // not be made, a payment disputed in the last three weeks ("disputed today", "disputed Dec 3"), a subscription its
+    // customer cancelled ("Online store hosting · $125.00 a month · it ends Dec 31 · December's invoice still to pay"),
+    // a bank payment clearing ("$650.00 from Ledyard Bank ••3307, started Dec 4"), a payment event that ran out of
+    // tries, an email that failed, each with the one button that deals with it, five of each kind and a line for the
+    // rest; and when there is nothing, what was looked at.
     attentionClear: "Nothing needs you today",
     attentionClearAll: "Nothing far overdue, every email delivered, and no payment event waiting.",
     attentionClearInvoices: "Nothing is far overdue.",
@@ -1542,6 +1555,11 @@ export const en = {
     disputed: "{customer} disputed a payment",
     disputedDetail: "{number} · {amount} · disputed {when}",
     moreDisputed: "{n} more payments disputed | {n} more payment disputed | {n} more payments disputed",
+    cancelled: "{customer} cancelled their subscription",
+    cancelledEnds: "it ends {day}",
+    cancelledOwed: "{month}'s invoice still to pay",
+    moreCancelled:
+      "{n} more subscriptions cancelled | {n} more subscription cancelled | {n} more subscriptions cancelled",
     clearing: "Bank payment clearing for {customer}",
     clearingDetail: "{amount} from {bank}, started {when}",
     // The bank of a payment clearing, when the provider did not name it.

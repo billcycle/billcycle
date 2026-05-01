@@ -111,6 +111,29 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		defer status(models.SubscriptionActive)
 		return ofCustomers(t, w, one)
 	}
+	upcoming := func(t *testing.T, w *world, _ *subscriptions.One) error {
+		_, err := w.svc.Upcoming(t.Context(), 4)
+		return err
+	}
+	endings := func(t *testing.T, w *world, _ *subscriptions.One) error {
+		_, err := w.svc.Endings(t.Context())
+		return err
+	}
+	// endingsOfOne reads the endings while the subscription reads as one its
+	// customer cancelled, which sends them to its customer and to what it
+	// leaves owed, and puts it back as it was, without touching when it last
+	// changed.
+	endingsOfOne := func(t *testing.T, w *world, one *subscriptions.One) error {
+		cancel := func(at, ends any) {
+			if err := w.db.Model(&models.Subscription{}).Where("id = ?", one.Subscription.ID).
+				UpdateColumns(map[string]any{"cancelled_at": at, "cancel_ends_on": ends}).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+		cancel(now, "2026-12-31")
+		defer cancel(nil, nil)
+		return endings(t, w, one)
+	}
 	tests := []struct {
 		name  string
 		fault testsupport.Fault
@@ -155,6 +178,12 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		{"figures: what it bills", row("subscriptions", 2), figures, "add up the next run"},
 		{"of customers", q("subscriptions", 0), ofCustomers, "find the customers' subscriptions"},
 		{"of customers: when theirs ended", q("activity", 0), ofTheEnded, "find when the subscriptions ended"},
+		{"upcoming: the subscriptions", q("subscriptions", 0), upcoming, "find the subscriptions that run"},
+		{"upcoming: their customers", q("customers", 0), upcoming, "find the subscriptions' customers"},
+		{"endings: the subscriptions", q("subscriptions", 0), endings, "find the cancelled subscriptions"},
+		{"endings: their customers", q("customers", 0), endingsOfOne, "find the subscriptions' customers"},
+		{"endings: what they leave owed", q("invoices", 0), endingsOfOne,
+			"find what the cancelled subscriptions leave owed"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

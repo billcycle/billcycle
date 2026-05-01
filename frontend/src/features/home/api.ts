@@ -2,6 +2,7 @@
 // The call admin's home page makes, with what it answers (api/v1/admin/home).
 
 import { call } from "@/api/http";
+import type { Unit } from "@/features/subscriptions/api";
 
 // Setup is how far setting BillCycle up has come, a step at a time (setupResponse). Only the steps that can be taken
 // today are here: bringing in the customers joins when BillCycle comes to do it.
@@ -44,7 +45,7 @@ export interface Other {
 // Figures are what the page adds up in the business's currency (figuresResponse): what the open invoices come to, and
 // those overdue, with how many days the oldest is late; what payments brought in over the last 30 days; what each month
 // of this year billed and collected, January first; what is owed by how long past its due date, not yet due first and
-// over 90 days last; and the other currencies, apart.
+// over 90 days last; the other currencies, apart; and monthly recurring.
 export interface Figures {
   outstanding: Sum;
   overdue: Sum;
@@ -54,6 +55,32 @@ export interface Figures {
   collected_by_month: number[];
   aging: Sum[];
   others: Other[];
+  recurring: Recurring;
+}
+
+// Amount is an amount in a currency, in its minor units (amountResponse).
+export interface Amount {
+  currency: string;
+  amount: number;
+}
+
+// Recurring is monthly recurring (recurringResponse): the monthly share of every active subscription in the business's
+// currency; how many are active, in any currency, and how many of those autopay charges; and the share in each other
+// currency, never converted.
+export interface Recurring {
+  monthly: number;
+  active: number;
+  autopay: number;
+  others: Amount[];
+}
+
+// Day is a day subscriptions run on (dayResponse): how many invoices their runs make, what those come to before tax in
+// each currency, the business's first, and how many of them autopay charges, as things stand.
+export interface Day {
+  on: string;
+  count: number;
+  amounts: Amount[];
+  charged: number;
 }
 
 // Customer is whose an invoice is, by the slug their page is at.
@@ -105,23 +132,45 @@ export interface Clearing {
   started_on: string;
 }
 
-// Attention is what needs somebody among the invoices and the payments (attentionResponse): the invoices far overdue,
-// the longest overdue first, five at most, with how many more there are; the scheduled sends that could not be made;
-// the payments disputed over the last three weeks, the latest dispute first, five at most, with how many more; and the
-// bank payments clearing, the earliest started first, five at most, with how many more.
+// Cancelled is a subscription its customer cancelled that is yet to end (cancelledResponse): which it is, what each
+// invoice bills before tax and how often, whose it is, the day it runs to, and the newest invoice it leaves to pay, by
+// its number and the day of the run that made it, whose month names it; null when each is paid.
+export interface Cancelled {
+  subscription: {
+    id: number;
+    name: string;
+    currency: string;
+    amount: number;
+    every_count: number;
+    every_unit: Unit;
+    on_day: number;
+  };
+  customer: Customer;
+  ends_on: string;
+  owed: { number: string; run_on: string } | null;
+}
+
+// Attention is what needs somebody among the invoices, the payments and the subscriptions (attentionResponse): the
+// invoices far overdue, the longest overdue first, five at most, with how many more there are; the scheduled sends that
+// could not be made; the payments disputed over the last three weeks, the latest dispute first, five at most, with how
+// many more; the subscriptions their customers cancelled that are yet to end, the soonest to end first, five at most,
+// with how many more; and the bank payments clearing, the earliest started first, five at most, with how many more.
 export interface Attention {
   overdue: FarOverdue[];
   more_overdue: number;
   not_sent: NotSent[];
   disputed: Disputed[];
   more_disputed: number;
+  cancelled: Cancelled[];
+  more_cancelled: number;
   clearing: Clearing[];
   more_clearing: number;
 }
 
 // Home is what the home page shows (homeResponse): the business's name, the currency its figures are in, its time
-// zone, how far setup has come, and today where the business is. Until an invoice has gone out (billed) it is the first
-// day, with nothing added up and nothing needing anybody.
+// zone, how far setup has come, and today where the business is; the figures; the next four days subscriptions run on,
+// the soonest first; and what needs somebody. Until an invoice has gone out (billed) it is the first day, with nothing
+// added up, no runs and nothing needing anybody.
 export interface Home {
   business_name: string;
   currency: string;
@@ -130,6 +179,7 @@ export interface Home {
   today: string;
   billed: boolean;
   figures: Figures;
+  runs: Day[];
   attention: Attention;
 }
 

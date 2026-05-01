@@ -15,7 +15,6 @@ package subscriptions
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/mail"
 	"slices"
@@ -337,29 +336,52 @@ func lockedOf(ctx context.Context, tx *gorm.DB, customer, id uint64) (*models.Su
 
 // Owed is the newest invoice a subscription issued that is still to pay,
 // which a cancellation leaves owed: its number, what is left to pay of it,
-// and when it is due.
+// when it is due, and the day of the run that made it, whose month names it
+// ("December's invoice").
 type Owed struct {
 	Number  string
 	Payable int64
 	DueOn   string
+	RunOn   string
 }
 
 // stillOwed is the newest invoice the subscription with id issued that is
 // still to pay, through tx, or nil when every one is paid.
 func stillOwed(ctx context.Context, tx *gorm.DB, id uint64) (*Owed, error) {
-	var inv models.Invoice
-	err := tx.WithContext(ctx).Where("subscription_id = ? AND status = ?", id, models.InvoiceDue).
-		Order("run_on DESC").Order("id DESC").Take(&inv).Error
-	switch {
-	case errors.Is(err, gorm.ErrRecordNotFound):
-		return nil, nil
-	case err != nil:
+	owed, err := owedBy(ctx, tx, []uint64{id})
+	if err != nil {
 		return nil, fmt.Errorf("find what the subscription leaves owed: %w", err)
 	}
-	if inv.Payable() <= 0 || inv.Number == nil {
-		return nil, nil
+	return owed[id], nil
+}
+
+// owedBy is what each of the subscriptions with ids leaves owed, through tx,
+// by the subscription's ID: its newest invoice still due, when there is
+// something left to pay of it. One whose every invoice is paid is left out.
+// The error is the database's, for the caller to say what it was finding.
+func owedBy(ctx context.Context, tx *gorm.DB, ids []uint64) (map[uint64]*Owed, error) {
+	var due []models.Invoice
+	if err := tx.WithContext(ctx).Where("subscription_id IN ? AND status = ?", ids, models.InvoiceDue).
+		Order("run_on DESC").Order("id DESC").Find(&due).Error; err != nil {
+		return nil, err
 	}
-	return &Owed{Number: *inv.Number, Payable: inv.Payable(), DueOn: inv.DueOn}, nil
+	out := map[uint64]*Owed{}
+	newest := map[uint64]bool{}
+	for _, inv := range due {
+		id := *inv.SubscriptionID
+		if newest[id] {
+			continue
+		}
+		newest[id] = true
+		if inv.Payable() > 0 && inv.Number != nil {
+			owed := &Owed{Number: *inv.Number, Payable: inv.Payable(), DueOn: inv.DueOn}
+			if inv.RunOn != nil {
+				owed.RunOn = *inv.RunOn
+			}
+			out[id] = owed
+		}
+	}
+	return out, nil
 }
 
 // tellCancelled emails, through tx, the customer of sub, which was just

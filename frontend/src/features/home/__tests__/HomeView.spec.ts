@@ -3,7 +3,7 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
-import { clearingPayment, disputedPayment, figures, firstDay, normalDay, notSent } from "@/__tests__/home";
+import { clearingPayment, disputedPayment, figures, firstDay, normalDay, notSent, wildflower } from "@/__tests__/home";
 import { json, sam } from "@/__tests__/staff";
 import { bySystem, entry } from "@/features/activity/__tests__/entries";
 import type { Email, EmailPage } from "@/features/emails/api";
@@ -103,6 +103,8 @@ async function open(answer: Home | Response, me: Staff = admin, others: Record<s
       { path: "/emails", name: "admin-emails", component: Blank },
       { path: "/payment-events/:event?", name: "admin-payment-events", component: Blank },
       { path: "/activity", name: "admin-activity", component: Blank },
+      { path: "/subscriptions", name: "admin-subscriptions", component: Blank },
+      { path: "/subscriptions/:id", name: "admin-subscription", component: Blank },
     ],
   });
   await router.push("/");
@@ -380,7 +382,7 @@ describe("admin's home, on a normal day", () => {
     expect(buttons(recorder)).toEqual([["Record payment", "/payments/new", false]]);
   });
 
-  it("adds up what is outstanding, overdue and collected, each opening its list, and what recurs at nothing", async () => {
+  it("adds up what is outstanding, overdue, collected and recurring, each opening its list", async () => {
     const w = await open(normalDay(), writer);
     expect(tiles(w)).toEqual([
       {
@@ -409,12 +411,37 @@ describe("admin's home, on a normal day", () => {
       },
       {
         label: "Monthly recurring",
-        value: "$0.00",
-        lines: ["No subscriptions yet"],
-        to: null,
+        value: "$19,982.00",
+        lines: ["37 active · 19 on autopay (51%)"],
+        to: "/subscriptions",
         danger: false,
         icon: "bi bi-arrow-repeat",
       },
+    ]);
+  });
+
+  it("counts what recurs in other currencies apart, and says when no subscription is active", async () => {
+    const recurring = {
+      monthly: 9500,
+      active: 3,
+      autopay: 0,
+      others: [
+        { currency: "CAD", amount: 0 },
+        { currency: "EUR", amount: 20000 },
+      ],
+    };
+    const w = await open(normalDay({ figures: figures({ recurring }) }), writer);
+    expect(tiles(w)[3]!.lines).toEqual(["3 active · 0 on autopay (0%)", "+ €200.00"]);
+
+    wrapper?.unmount();
+    const none = await open(
+      normalDay({ figures: figures({ recurring: { monthly: 0, active: 0, autopay: 0, others: [] } }) }),
+      writer,
+    );
+    expect([tiles(none)[3]!.value, tiles(none)[3]!.lines, tiles(none)[3]!.to]).toEqual([
+      "$0.00",
+      ["No subscriptions active"],
+      "/subscriptions",
     ]);
   });
 
@@ -513,7 +540,7 @@ describe("admin's home, on a normal day", () => {
     expect(icon.classes()).toEqual(["bi", "bi-lightning-charge", "flex-none", "mt-1", "text-danger"]);
 
     const activity = card(w, "Activity");
-    expect(activity.element.parentElement!.className).toBe("col-xl-5");
+    expect(activity.element.parentElement!.className).toBe("col-xl-5 d-grid gap-4");
     expect(activity.get(".bc-acts .btn").attributes("href")).toBe("/activity");
     expect(activity.findAll(".bc-tl > li").map((li) => li.classes())).toEqual([["accent"], ["danger"], ["warn"]]);
     expect(activity.get(".bc-tl > li b").text()).toBe("Sam Ortiz");
@@ -663,6 +690,115 @@ describe("admin's home, on a normal day", () => {
       const w = await open(day({ more_clearing: 4 }), reader, asked);
       expect(card(w, "Needs attention").get(".badge").text()).toBe(String(1 + 1 + 2 + 4 + 1 + 1));
       expect(attention(w)[4]).toEqual(["4 more bank payments clearing", "", "See all /payments?show=pending"]);
+    });
+  });
+
+  describe("with subscriptions cancelled", () => {
+    // Days are said as this year's, so the clock is held at the normal day.
+    beforeEach(() => vi.setSystemTime(new Date(2026, 11, 9, 12, 0)));
+    afterEach(() => vi.useRealTimers());
+    // Juniper's ends next year, quarterly, with every invoice paid.
+    const juniper: Attention["cancelled"][number] = {
+      subscription: {
+        id: 9,
+        name: "Quarterly retainer",
+        currency: "EUR",
+        amount: 60000,
+        every_count: 3,
+        every_unit: "months",
+        on_day: 8,
+      },
+      customer: { slug: "juniper-studio", name: "Juniper Studio" },
+      ends_on: "2027-02-07",
+      owed: null,
+    };
+    const day = (more: Partial<Attention> = {}) =>
+      normalDay({ attention: { ...normalDay().attention, cancelled: [wildflower, juniper], ...more } });
+
+    it("lists them after the sends not made, as the drawing words them, each opening its subscription", async () => {
+      const w = await open(day(), reader, asked);
+      expect(card(w, "Needs attention").get(".badge").text()).toBe("6");
+      expect(attention(w).slice(1, 5)).toEqual([
+        [
+          "Wren Bakery's invoice was not sent as scheduled",
+          "Wren Bakery is archived, so nothing is sent to them.",
+          "Open /invoices/drafts/7",
+        ],
+        [
+          "Wildflower Florist cancelled their subscription",
+          "Online store hosting · $125.00 a month · it ends Dec 31 · December's invoice still to pay",
+          "Open /subscriptions/4",
+        ],
+        [
+          "Juniper Studio cancelled their subscription",
+          "Quarterly retainer · €600.00 a quarter · it ends Feb 7, 2027",
+          "Open /subscriptions/9",
+        ],
+        [
+          "A payment event failed to process",
+          "Stripe · charge.dispute.created · Driftwood Marine Supply · $220.00",
+          "Open /payment-events/evt_1QdXr2Ke8bT4Lw2e",
+        ],
+      ]);
+      const icon = card(w, "Needs attention").findAll(".list-group-item > i")[2]!;
+      expect(icon.classes()).toEqual(["bi", "bi-calendar-x", "flex-none", "mt-1", "text-warning"]);
+    });
+
+    it("says how many more there are, leading to the cancelled subscriptions, and counts them", async () => {
+      const w = await open(day({ more_cancelled: 1 }), writer);
+      expect(card(w, "Needs attention").get(".badge").text()).toBe(String(1 + 1 + 2 + 1));
+      expect(attention(w)[4]).toEqual(["1 more subscription cancelled", "", "See all /subscriptions?status=cancelled"]);
+    });
+  });
+
+  describe("with subscriptions to run", () => {
+    // Days are said as this year's, so the clock is held at the normal day.
+    beforeEach(() => vi.setSystemTime(new Date(2026, 11, 9, 12, 0)));
+    afterEach(() => vi.useRealTimers());
+    const runs: Home["runs"] = [
+      { on: "2026-12-15", count: 2, amounts: [{ currency: "USD", amount: 17000 }], charged: 1 },
+      {
+        on: "2027-01-01",
+        count: 31,
+        amounts: [
+          { currency: "USD", amount: 1650000 },
+          { currency: "EUR", amount: 9500 },
+        ],
+        charged: 0,
+      },
+    ];
+    // lines are Next runs' rows as they read: the day of the month in its tile, the day, and the line under it.
+    const lines = (w: VueWrapper) =>
+      card(w, "Next runs")
+        .findAll(".list-group-item")
+        .map((row) => [row.get(".bc-org").text(), row.get(".fw-semibold").text(), row.get(".small").text()]);
+
+    it("lists the next days they run on above the latest activity, each with its invoices and how they are paid", async () => {
+      const w = await open(normalDay({ runs }), reader, asked);
+      const next = card(w, "Next runs");
+      expect(next.get(".bc-sub").text()).toBe("The invoices subscriptions issue and charge on their own");
+      expect(next.get(".bc-acts .btn").attributes("href")).toBe("/subscriptions");
+      expect(lines(w)).toEqual([
+        ["15", "Dec 15", "2 invoices · $170.00 · 1 charged automatically"],
+        ["1", "Jan 1, 2027", "31 invoices · $16,500.00 + €95.00 · sent to pay"],
+      ]);
+      const beside = next.element.parentElement!;
+      expect(beside.className).toBe("col-xl-5 d-grid gap-4");
+      expect([...beside.querySelectorAll(":scope > .card h2")].map((h) => h.textContent)).toEqual([
+        "Next runs",
+        "Activity",
+      ]);
+    });
+
+    it("keeps them beside Needs attention for a role without Activity, and leaves the card out with none", async () => {
+      const w = await open(normalDay({ runs }), writer);
+      expect(card(w, "Needs attention").element.parentElement!.className).toBe("col-xl-7");
+      expect(card(w, "Next runs").element.parentElement!.className).toBe("col-xl-5 d-grid gap-4");
+      expect(w.findAll(".card h2").map((h) => h.text())).not.toContain("Activity");
+
+      wrapper?.unmount();
+      const none = await open(normalDay(), reader, asked);
+      expect(none.findAll(".card h2").map((h) => h.text())).not.toContain("Next runs");
     });
   });
 

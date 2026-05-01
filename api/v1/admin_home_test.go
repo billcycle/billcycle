@@ -58,7 +58,19 @@ type homeBody struct {
 			Billed      int64  `json:"billed"`
 			Collected   int64  `json:"collected"`
 		} `json:"others"`
+		Recurring struct {
+			Monthly int64     `json:"monthly"`
+			Active  int64     `json:"active"`
+			Autopay int64     `json:"autopay"`
+			Others  []sumBody `json:"others"`
+		} `json:"recurring"`
 	} `json:"figures"`
+	Runs []struct {
+		On      string    `json:"on"`
+		Count   int       `json:"count"`
+		Amounts []sumBody `json:"amounts"`
+		Charged int       `json:"charged"`
+	} `json:"runs"`
 	Attention struct {
 		Overdue []struct {
 			Number    string    `json:"number"`
@@ -85,7 +97,25 @@ type homeBody struct {
 			DisputedAt time.Time `json:"disputed_at"`
 		} `json:"disputed"`
 		MoreDisputed int `json:"more_disputed"`
-		Clearing     []struct {
+		Cancelled    []struct {
+			Subscription struct {
+				ID         uint64 `json:"id"`
+				Name       string `json:"name"`
+				Currency   string `json:"currency"`
+				Amount     int64  `json:"amount"`
+				EveryCount int    `json:"every_count"`
+				EveryUnit  string `json:"every_unit"`
+				OnDay      int    `json:"on_day"`
+			} `json:"subscription"`
+			Customer namedBody `json:"customer"`
+			EndsOn   string    `json:"ends_on"`
+			Owed     *struct {
+				Number string `json:"number"`
+				RunOn  string `json:"run_on"`
+			} `json:"owed"`
+		} `json:"cancelled"`
+		MoreCancelled int `json:"more_cancelled"`
+		Clearing      []struct {
 			Number    string    `json:"number"`
 			Customer  namedBody `json:"customer"`
 			Currency  string    `json:"currency"`
@@ -284,6 +314,76 @@ func TestHomeOnANormalDay(t *testing.T) {
 	}
 }
 
+// On a normal day home adds up monthly recurring from the subscriptions
+// active, one its customer cancelled among them until it ends, with how many
+// autopay charges; lists the next days subscriptions run on, with what they
+// bill before tax and how many autopay charges; and lists the one cancelled,
+// with the invoice it leaves to pay. On the first day there is none of it.
+func TestHomeCountsTheSubscriptions(t *testing.T) {
+	a := standIn(t)
+	sam := billing(t, a)
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/customers", cookie: sam, body: harborPine()}),
+		http.StatusCreated, "")
+	home := func() homeBody {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/home", cookie: sam})
+		expect(t, rec, http.StatusOK, "")
+		return decode[homeBody](t, rec)
+	}
+	subscribe := func(customer, start string) subscriptionBody {
+		t.Helper()
+		rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/subscriptions", cookie: sam,
+			body: careBody(customer, start)})
+		expect(t, rec, http.StatusCreated, "")
+		return decode[subscriptionBody](t, rec)
+	}
+	kestrel, harbor := subscribe("kestrel-law", firstOfMonths(1)), subscribe("harbor-pine-dental", firstOfMonths(2))
+	if h := home(); h.Billed || h.Runs == nil || len(h.Runs) != 0 || h.Figures.Recurring.Active != 0 ||
+		h.Figures.Recurring.Others == nil || h.Attention.Cancelled == nil || len(h.Attention.Cancelled) != 0 {
+		t.Fatalf("on the first day: runs %+v, recurring %+v, cancelled %+v", h.Runs, h.Figures.Recurring,
+			h.Attention.Cancelled)
+	}
+
+	// Kestrel's starts now, which bills them; they turn autopay on, which
+	// it charges, and cancel it, which leaves its invoice to pay.
+	rec := a.do(request{method: http.MethodPost, cookie: sam,
+		path: fmt.Sprintf("/api/v1/admin/subscriptions/%d/run-now", kestrel.ID)})
+	expect(t, rec, http.StatusOK, "")
+	started := decode[subscriptionPageBody](t, rec)
+	a.kestrelTurnsOnAutopay(t)
+	expect(t, a.do(request{method: http.MethodPost, cookie: a.kestrelSignedIn(), body: map[string]any{},
+		path: fmt.Sprintf("/api/v1/portal/subscriptions/%d/cancel", kestrel.ID)}), http.StatusOK, "")
+
+	h := home()
+	if r := h.Figures.Recurring; !h.Billed || r.Monthly != kestrel.Monthly || r.Active != 1 || r.Autopay != 1 ||
+		r.Others == nil || len(r.Others) != 0 {
+		t.Fatalf("monthly recurring: %+v", r)
+	}
+	// Only Harbor's runs are to come, each month from its start, emailed to
+	// pay.
+	if len(h.Runs) != 4 {
+		t.Fatalf("the next runs: %+v", h.Runs)
+	}
+	for i, run := range h.Runs {
+		if want := firstOfMonths(2 + i); run.On != want || run.Count != 1 || run.Charged != 0 ||
+			!slices.Equal(run.Amounts, []sumBody{{Currency: "USD", Amount: harbor.Amount}}) {
+			t.Errorf("run %d: %+v, want one on %s", i, run, want)
+		}
+	}
+	ends := time.Date(time.Now().UTC().Year(), time.Now().UTC().Month()+1, 0, 0, 0, 0, 0, time.UTC).
+		Format(time.DateOnly)
+	c := h.Attention.Cancelled
+	if len(c) != 1 || h.Attention.MoreCancelled != 0 || c[0].Subscription.ID != kestrel.ID ||
+		c[0].Subscription.Name != "Managed IT" || c[0].Subscription.Currency != "USD" ||
+		c[0].Subscription.Amount != kestrel.Amount || c[0].Subscription.EveryCount != 1 ||
+		c[0].Subscription.EveryUnit != models.EveryMonths || c[0].Subscription.OnDay != 1 ||
+		c[0].Customer != (namedBody{Slug: "kestrel-law", Name: "Kestrel Law"}) || c[0].EndsOn != ends ||
+		c[0].Owed == nil || started.Invoices[0].Number == nil || c[0].Owed.Number != *started.Invoices[0].Number ||
+		c[0].Owed.RunOn != started.Invoices[0].RunOn {
+		t.Fatalf("cancelled: %+v, %d more", c, h.Attention.MoreCancelled)
+	}
+}
+
 // Home is read whole or not at all: a database that fails answers 500 rather
 // than a page that says less has been done, or is owed, than has or is.
 func TestHomeWhenTheDatabaseFails(t *testing.T) {
@@ -317,6 +417,12 @@ func TestHomeWhenTheDatabaseFails(t *testing.T) {
 		// The bank payments clearing are read after the money that came in.
 		{"the bank payments clearing", testsupport.Fault{Op: testsupport.Row, Table: "payments", After: 1}},
 		{"the reminders sent", testsupport.Fault{Op: testsupport.Row, Table: "activity", After: 1}},
+		// Monthly recurring is added up by the database, of the row kind;
+		// its figures then read the cancelled ones and the next run, of the
+		// query kind, before the next runs and the cancelled are read.
+		{"monthly recurring", testsupport.Fault{Op: testsupport.Row, Table: "subscriptions"}},
+		{"the next runs", testsupport.Fault{Op: testsupport.Query, Table: "subscriptions", After: 2}},
+		{"the subscriptions cancelled", testsupport.Fault{Op: testsupport.Query, Table: "subscriptions", After: 3}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
