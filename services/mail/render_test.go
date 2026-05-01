@@ -84,6 +84,10 @@ var samples = map[string]map[string]any{
 		"customer": "Copperline Logistics", "first": "Marcus", "subscription": "Fleet dashboard hosting",
 		"minutes": 15, "by": "Sam Ortiz", "link": "https://billing.fjord.example/sign-in/link#YXV0b3BheS1saW5r",
 	},
+	TemplateCardExpiring: {
+		"customer": "Granite Peak Plumbing", "first": "Luis", "method": "Visa ••1881", "ends": "December 2026",
+		"autopay": true, "pays": "Website & lead forms", "link": "https://billing.fjord.example/payment-methods",
+	},
 }
 
 // receiptSample is a receipt email's parameters: Harbor & Pine's check for
@@ -338,6 +342,65 @@ func TestTheAutopayLinkEmail(t *testing.T) {
 	}
 	// The link is not kept with the email.
 	if k := kept(TemplateAutopayLink, samples[TemplateAutopayLink]); k["link"] != nil || k["subscription"] == nil {
+		t.Fatalf("kept %v", k)
+	}
+}
+
+// The card expiring email names the card and the month it runs out, asks
+// for the new card with a button to Payment methods, and says what autopay
+// pays with it while autopay charges it. A card autopay does not charge is
+// asked to be replaced for paying with, and with no page to link to, the
+// email has no button.
+func TestTheCardExpiringEmail(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	page := "https://billing.fjord.example/payment-methods"
+	got, err := r.Render("en", TemplateCardExpiring, samples[TemplateCardExpiring])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Subject != "Your Visa ••1881 expires soon" {
+		t.Fatalf("subject %q", got.Subject)
+	}
+	if !strings.Contains(got.Text, "Replace card:\n"+page+"\n") || !strings.Contains(got.HTML, `href="`+page+`"`) {
+		t.Fatalf("no link in %q", got.Text)
+	}
+	for _, part := range []string{got.Text, got.HTML} {
+		for _, want := range []string{"Your card expires soon", "Hi Luis,",
+			"The Visa ••1881 saved in your Fjord Works billing account expires at the end of December 2026. " +
+				"Autopay charges it for Website &", "so replace it with your new card before then, and autopay " +
+				"charges the new one instead.",
+			"Fjord Works never sees a full card number.",
+			"You get this because you are the account owner for Granite Peak"} {
+			if !strings.Contains(part, want) {
+				t.Fatalf("%q is not in %q", want, part)
+			}
+		}
+	}
+
+	params := maps.Clone(samples[TemplateCardExpiring])
+	params["autopay"], params["pays"], params["link"] = false, "", ""
+	plain, err := r.Render("en", TemplateCardExpiring, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{plain.Text, plain.HTML} {
+		if !strings.Contains(part, "If you have a new card, replace it there, so it is ready when you next pay.") ||
+			strings.Contains(part, "Autopay") || strings.Contains(part, "Replace card") {
+			t.Fatalf("not on autopay, with no page: %q", part)
+		}
+	}
+	// What autopay pays may be nothing just now: it charges the card all the
+	// same.
+	params = maps.Clone(samples[TemplateCardExpiring])
+	params["pays"] = ""
+	idle, err := r.Render("en", TemplateCardExpiring, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(idle.Text, "Autopay charges it, so replace it") {
+		t.Fatalf("autopay paying nothing: %q", idle.Text)
+	}
+	if k := kept(TemplateCardExpiring, samples[TemplateCardExpiring]); k["link"] != page {
 		t.Fatalf("kept %v", k)
 	}
 }

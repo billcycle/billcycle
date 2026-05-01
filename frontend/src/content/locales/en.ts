@@ -685,7 +685,18 @@ export const en = {
     bankPays: "US bank account · pays {pays}",
     paysLine: "Pays {pays}",
     expired: "Expired",
+    // A card that runs out at the end of this month or the next.
+    expiresSoon: "Expires soon",
     autopay: "Autopay",
+    // Over the list, when the card autopay charges runs out before autopay next charges it: "Visa ••1881 expires at the
+    // end of December 2026." in bold, then the charge at stake, "Autopay charges it next on January 1, 2027: $190.55
+    // for Website & lead forms, with the card fee. Replace it before then, or that charge will fail."
+    endsFirst: "{method} expires at the end of {month}.",
+    endsFirstMore:
+      "Autopay charges it next on {day}: {amount} for {subscription}. Replace it before then, or that charge will fail.",
+    endsFirstFee:
+      "Autopay charges it next on {day}: {amount} for {subscription}, with the card fee. Replace it before then, or that charge will fail.",
+    replaceCard: "Replace card",
     // Over the one autopay charges, whose Remove is off.
     autopayUses: {
       card: "Autopay uses this card. Move autopay to another method first.",
@@ -1848,6 +1859,9 @@ export const en = {
         // A support code emailed to the account owner to read back, for staff to turn autopay on with: "Sam Ortiz
         // sent a support code to frontdesk@juniperridge.example to turn on autopay".
         code_sent: "{who} sent a support code to {to} to turn on autopay",
+        // The email that asks for the new card before a saved one runs out, which BillCycle sends: "BillCycle
+        // reminded the contact that Visa ••1881 is about to expire, at office@granitepeak.example".
+        expiry_reminded: "{who} reminded the contact that {how} is about to expire, at {to}",
         // Account credit applied to an invoice, by staff or as it was sent: "Sam Ortiz applied $120.00 of account
         // credit to invoice INV-2026-0432".
         credit_applied: "{who} applied {amount} of account credit to invoice {number}",
@@ -4198,11 +4212,13 @@ export const en = {
       autopay_on: "Autopay on",
       support_code: "Support code",
       autopay_link: "Link to turn on autopay",
+      card_expiring: "Card expiring",
     },
     // The Kind filter's reminders are both kinds, before the due date and after; its receipts are the receipts and the
     // emails saying a bank payment started, whose receipt follows once it clears, or that the bank returned it; its
-    // subscriptions are a run skipped and an end; its autopay emails say it is on, carry a support code, or a link to
-    // turn it on; its sign-in links are those asked for or sent by staff, and the portal's invitations.
+    // subscriptions are a run skipped and an end; its autopay emails say it is on, carry a support code or a link to
+    // turn it on, or ask for the new card before a saved one runs out; its sign-in links are those asked for or sent by
+    // staff, and the portal's invitations.
     kindsOffered: {
       invoice: "Invoices",
       reminders: "Reminders",
@@ -4254,6 +4270,7 @@ export const en = {
       autopay_on: "An email saying autopay is on could not be delivered.",
       support_code: "A support code could not be delivered.",
       autopay_link: "A link to turn on autopay could not be delivered.",
+      card_expiring: "An email saying a saved card is about to expire could not be delivered.",
     },
     failedKind: "An email could not be delivered.",
     failedMore: "The email to {address} on {day} failed, and BillCycle stopped trying.",
@@ -4665,6 +4682,8 @@ export const en = {
         autopay_paused: "paused autopay for {customer}, its method gone",
         // A support code emailed to the customer's account owner to read back, for staff to turn autopay on with.
         code_sent: "sent a support code to {customer} to turn on autopay",
+        // The email that asks a customer's contact for the new card before a saved one runs out.
+        expiry_reminded: "reminded {customer}’s contact that a saved card is about to expire",
         // A customer's account credit applied to an invoice of theirs, by its number.
         credit_applied: "applied account credit to invoice {number} for {customer}",
         // Money marked to give back kept as the customer's account credit after all.
@@ -5105,6 +5124,12 @@ export const en = {
         what: "Sends reminders, as Late fees sets them. Daily at 7:00 AM.",
         // What its last run did, by how many invoices it reminded.
         result: "No reminders due | {n} reminder sent | {n} reminders sent",
+      },
+      card_expiry: {
+        name: "Card expiry",
+        what: "Reminds customers whose saved card is about to expire. Daily at 9:00 AM.",
+        // What its last run found: the saved cards that end this month, where the business is.
+        result: "No card ends this month | {n} card ending this month | {n} cards ending this month",
       },
     },
     lastRun: "Last run",

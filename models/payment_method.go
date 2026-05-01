@@ -49,6 +49,11 @@ type PaymentMethod struct {
 	// gave it, since only the customer can.
 	SavedBy   string    `gorm:"column:saved_by;size:255;not null"`
 	CreatedAt time.Time `gorm:"column:created_at;not null"`
+	// RemindedFor is the month of the expiry its customer was last reminded
+	// of, as 2006-01, and "" before any: a card is reminded once that it is
+	// about to run out, and once more should the provider give it a new
+	// expiry, as card networks do with many a reissued card.
+	RemindedFor string `gorm:"column:reminded_for;size:7;not null;default:''"`
 }
 
 // TableName is the payment_methods table.

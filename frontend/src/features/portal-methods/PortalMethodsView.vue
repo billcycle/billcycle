@@ -22,22 +22,22 @@ import type { PayMethod, SavedMethod } from "@/features/portal-pay/api";
 import DevBankWindow from "@/features/portal-pay/components/DevBankWindow.vue";
 import PayElement from "@/features/portal-pay/components/PayElement.vue";
 import { NOT_APPROVED } from "@/features/portal-pay/composables/usePayOnline";
-import { wayOf } from "@/features/portal-pay/saved";
+import { lastDay, wayOf } from "@/features/portal-pay/saved";
 import { getSubscriptions } from "@/features/portal-subscriptions/api";
 import { useBusinessStore } from "@/stores/business";
 import { usePortalAccountStore } from "@/stores/portalAccount";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { useToastsStore } from "@/stores/toasts";
-import { longDay } from "@/utils/dates";
-import { feeTerms } from "@/utils/fees";
+import { longDay, monthAndYear } from "@/utils/dates";
+import { cardFee, feeTerms } from "@/utils/fees";
 import { money } from "@/utils/money";
 
 // The cards and bank accounts the customer saved, as the drawing's portal-methods has them: the Saved card, each one
 // with Replace and Remove, the one autopay charges chipped Autopay, saying which subscriptions it pays, and kept from
 // removal until autopay moves; the buttons that add a card or a bank account, as Settings › Payments offers them; the
 // nudge to a bank account, while one can be saved, none is, and card fees were paid this year; and Good to know.
-// PayPal is not built yet, and with it wait PayPal's button and its states; the card that expires before autopay next
-// charges it waits for the work that warns of it.
+// PayPal is not built yet, and with it wait PayPal's button and its states. Over the list, the card autopay charges that
+// runs out before autopay next charges it is said in amber, with the day, the amount and what for, and Replace card.
 //
 // Add a card and Add a bank account open the window one is saved in, with the ways as Stripe's Payment Element draws
 // them (PayElement, opened to save): Stripe's own fields under Stripe, and BillCycle's under the development stand-in.
@@ -91,6 +91,37 @@ const soonest = computed(
       .sort((x, y) => (x.next!.on < y.next!.on ? -1 : x.next!.on > y.next!.on ? 1 : 0))[0] ?? null,
 );
 const today = computed(() => load.data.value?.subs.today ?? "");
+// atStake is the card autopay charges, when it runs out before autopay next charges it, and that charge: the soonest
+// invoice of the subscriptions it pays, on the day it charges each, with the card fee, as the account card says it;
+// null while there is none, as nothing is at stake.
+const atStake = computed(() => {
+  const a = auto.value;
+  const m = a?.status === "on" ? a.method : null;
+  const ends = m ? lastDay(m) : "";
+  if (!a || !m || !ends) {
+    return null;
+  }
+  const due = a.charge_on === "due";
+  const next = (load.data.value?.subs.subscriptions ?? [])
+    .filter((x) => x.charge_itself && (x.status === "active" || x.status === "scheduled") && x.next)
+    .map((x) => ({ x, day: due ? x.next!.due_on : x.next!.on }))
+    .sort((p, q) => (p.day < q.day ? -1 : p.day > q.day ? 1 : 0))[0];
+  if (!next || next.day <= ends) {
+    return null;
+  }
+  const total = next.x.next!.total;
+  const fee = cardFee(a.card_fee.percent, a.card_fee.fixed, total);
+  const said = {
+    day: longDay(next.day),
+    amount: money(total + fee, next.x.currency, locale.value),
+    subscription: next.x.name,
+  };
+  return {
+    method: m,
+    title: t("portalMethods.endsFirst", { method: name(m), month: monthAndYear(ends, "long") }),
+    more: fee > 0 ? t("portalMethods.endsFirstFee", said) : t("portalMethods.endsFirstMore", said),
+  };
+});
 const charges = (m: SavedMethod) => auto.value?.status === "on" && auto.value.method?.id === m.id;
 const bizName = computed(() => business.facts?.name ?? "");
 const name = (m: SavedMethod) => words.how(wayOf(m));
@@ -302,6 +333,27 @@ onMounted(async () => {
     <button type="button" class="btn btn-sm btn-outline-danger flex-none" @click="load.load()">
       {{ t("portal.tryAgain") }}
     </button>
+  </div>
+  <div
+    v-if="data && atStake"
+    class="alert alert-warning d-flex gap-2 align-items-start bc-alert-acts mb-4"
+    role="alert"
+    data-test="ends-first"
+  >
+    <i class="bi bi-exclamation-triangle-fill flex-none mt-1" aria-hidden="true"></i>
+    <div class="flex-grow-1 min-w-0">
+      <b>{{ atStake.title }}</b> {{ atStake.more }}
+    </div>
+    <div v-if="offered.length > 0" class="flex-none d-flex flex-wrap gap-2 bc-alert-act">
+      <button
+        type="button"
+        class="btn btn-sm btn-primary"
+        :disabled="viewing"
+        @click="add(atStake.method.method, atStake.method.id)"
+      >
+        {{ t("portalMethods.replaceCard") }}
+      </button>
+    </div>
   </div>
   <div v-if="data" class="vstack gap-4">
     <div class="card">

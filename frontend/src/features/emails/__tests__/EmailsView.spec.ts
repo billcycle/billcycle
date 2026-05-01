@@ -399,9 +399,10 @@ describe("Emails", () => {
     expect(kindsAsked()).toEqual(["subscription_skipped", "subscription_ended"]);
   });
 
-  it("names the emails saying autopay is on, carrying a support code or a link to turn it on, and lists them as autopay's", async () => {
+  it("names the emails saying autopay is on, carrying a support code or a link to turn it on, or that a card is about to expire, and lists them as autopay's", async () => {
     serve(
       page([
+        email(11, { template: "card_expiring", subject: "Your Visa ••4242 expires soon" }),
         email(10, { template: "autopay_link", subject: "Turn on autopay for Website care" }),
         email(9, { template: "support_code", subject: "Your support code" }),
         email(8, { template: "autopay_on", subject: "Autopay is on" }),
@@ -409,13 +410,14 @@ describe("Emails", () => {
     );
     const w = await open();
     expect(rows(w).map((r) => r[2])).toEqual([
+      "Card expiring · Dec 2, 9:12 AM",
       "Link to turn on autopay · Dec 2, 9:12 AM",
       "Support code · Dec 2, 9:12 AM",
       "Autopay on · Dec 2, 9:12 AM",
     ]);
     await w.get('select[aria-label="Kind"]').setValue("autopay");
     await flushPromises();
-    expect(kindsAsked()).toEqual(["autopay_on", "support_code", "autopay_link"]);
+    expect(kindsAsked()).toEqual(["autopay_on", "support_code", "autopay_link", "card_expiring"]);
   });
 
   it("names a portal invitation as one, and lists it with the sign-in links", async () => {

@@ -160,7 +160,10 @@ func newAPIWith(t *testing.T, cfg config.Config, stripe connect.Options) *api {
 		online = provider.NewSwitch(config.ProviderDev, bank)
 	}
 	pays := payments.New(gdb, store, counts, payments.Receipts{Documents: drawer(t), Links: linked, Outbox: outbox},
-		payments.Options{Online: online, PayPage: cfg.App.PublicURL + "/pay", Site: cfg.App.PublicSite()}, log)
+		payments.Options{
+			Online: online, PayPage: cfg.App.PublicURL + "/pay", MethodsPage: cfg.App.PublicURL + "/payment-methods",
+			Site: cfg.App.PublicSite(),
+		}, log)
 
 	// The invoices, which keep how the payments said they could be paid
 	// online when each was sent, and take the customer's account credit,

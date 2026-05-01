@@ -79,15 +79,23 @@ function view(change: Record<string, Partial<Setting>> = {}, debugEndsAt: string
 
 const worker = (name: string, more: Partial<ServerWorker> = {}): ServerWorker => ({
   name,
-  every_seconds: { mail: 10, payment_events: 15, sending: 60, reminders: 86_400, subscriptions: 86_400 }[name] ?? 3600,
+  every_seconds:
+    { mail: 10, payment_events: 15, sending: 60, reminders: 86_400, subscriptions: 86_400, card_expiry: 86_400 }[
+      name
+    ] ?? 3600,
   state: "ok",
   last_run_at:
-    { mail: at(7, 16, 59), payment_events: at(7, 16, 59), reminders: at(7, 7, 0), subscriptions: at(7, 6, 0) }[name] ??
-    at(7, 16, 0),
+    {
+      mail: at(7, 16, 59),
+      payment_events: at(7, 16, 59),
+      reminders: at(7, 7, 0),
+      subscriptions: at(7, 6, 0),
+      card_expiry: at(7, 9, 0),
+    }[name] ?? at(7, 16, 0),
   failing_since: null,
   problem: "",
   late: false,
-  count: { reminders: 3, subscriptions: 12 }[name] ?? 0,
+  count: { reminders: 3, subscriptions: 12, card_expiry: 1 }[name] ?? 0,
   ...more,
 });
 
@@ -129,6 +137,7 @@ function report(more: Partial<ServerReport> = {}): ServerReport {
       worker("reminders"),
       worker("mail"),
       worker("payment_events"),
+      worker("card_expiry"),
       worker("sending"),
       worker("cleanup"),
     ],
@@ -242,6 +251,7 @@ describe("Settings › Server", () => {
       "Reminders | Sends reminders, as Late fees sets them. Daily at 7:00 AM. | Last run today, 7:00 AM | 3 reminders sent",
       "Mail | Sends what is in the outbox, and tries again when the server is down. Every 10 seconds. | Last run today, 4:59 PM | Sent: Choose a new password for BillCycle",
       "Payment events | Records what Stripe reports, and retries any that failed. As events arrive. | Last run today, 4:59 PM | All processed",
+      "Card expiry | Reminds customers whose saved card is about to expire. Daily at 9:00 AM. | Last run today, 9:00 AM | 1 card ending this month",
       "Scheduled sends | Sends the invoices scheduled to be sent later, when their time comes. Every minute. | Last run today, 4:00 PM | Done",
       "Clean-up | Removes expired sign-in links, password reset links, support codes and sessions. Every hour. | Last run today, 4:00 PM | Done",
     ]);
@@ -436,6 +446,17 @@ describe("Settings › Server", () => {
       report({ workers: [worker("subscriptions", { count: 1 }), worker("subscriptions", { count: 0 })] }),
     );
     expect(items(w, "Workers").map((i) => i.split(" | ").at(-1))).toEqual(["1 invoice issued", "None due"]);
+  });
+
+  it("says how many saved cards end this month, as card expiry's last run found", async () => {
+    const w = await open(
+      admin,
+      report({ workers: [worker("card_expiry", { count: 2 }), worker("card_expiry", { count: 0 })] }),
+    );
+    expect(items(w, "Workers").map((i) => i.split(" | ").at(-1))).toEqual([
+      "2 cards ending this month",
+      "No card ends this month",
+    ]);
   });
 
   it("checks again at Check now, and every minute on its own", async () => {

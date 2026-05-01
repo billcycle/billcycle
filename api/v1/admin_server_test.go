@@ -120,7 +120,7 @@ func TestTheServerReport(t *testing.T) {
 		e.CatchUpFailingSince == nil || !strings.Contains(e.CatchUpProblem, "did not answer") {
 		t.Fatalf("events: %+v", e)
 	}
-	if len(r.Workers) != 6 {
+	if len(r.Workers) != 7 {
 		t.Fatalf("workers: %+v", r.Workers)
 	}
 	// The subscriptions' runs have not gone yet on a server that has only
@@ -138,16 +138,20 @@ func TestTheServerReport(t *testing.T) {
 		w.LastRunAt == nil || w.Late || w.Count != 0 {
 		t.Fatalf("the mail worker: %+v", w)
 	}
-	// Neither the payment events nor sending later has looked yet on a
-	// server that has only just started, which is not late.
+	// Neither the payment events, card expiry nor sending later has looked
+	// yet on a server that has only just started, which is not late.
 	if w := r.Workers[2]; w.Name != "payment_events" || w.EverySeconds != 15 || w.State != "ok" || w.LastRunAt != nil ||
 		w.Late {
 		t.Fatalf("the payment events: %+v", w)
 	}
-	if w := r.Workers[3]; w.Name != "sending" || w.EverySeconds != 60 || w.State != "ok" || w.LastRunAt != nil || w.Late {
+	if w := r.Workers[3]; w.Name != "card_expiry" || w.EverySeconds != 86400 || w.State != "ok" || w.LastRunAt != nil ||
+		w.Late {
+		t.Fatalf("card expiry: %+v", w)
+	}
+	if w := r.Workers[4]; w.Name != "sending" || w.EverySeconds != 60 || w.State != "ok" || w.LastRunAt != nil || w.Late {
 		t.Fatalf("sending later: %+v", w)
 	}
-	if w := r.Workers[4]; w.Name != "cleanup" || w.EverySeconds != 3600 || w.State != "ok" || w.Problem != "" {
+	if w := r.Workers[5]; w.Name != "cleanup" || w.EverySeconds != 3600 || w.State != "ok" || w.Problem != "" {
 		t.Fatalf("the clean-up: %+v", w)
 	}
 	if e := r.Environment; e.Addr != "0.0.0.0:8080" || e.PublicURL != "http://localhost:8080" || e.AppEnv != "production" ||

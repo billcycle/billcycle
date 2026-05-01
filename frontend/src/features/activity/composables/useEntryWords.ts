@@ -92,6 +92,7 @@ const TONES: Record<string, string> = {
   "payments.autopay_off": "warn",
   "payments.autopay_paused": "warn",
   "payments.code_sent": "accent",
+  "payments.expiry_reminded": "warn",
   "payments.credit_applied": "ok",
   "payments.kept_as_credit": "ok",
   "portal.invited": "accent",
@@ -519,6 +520,15 @@ export function useEntryWords() {
       }
       // A support code sent for autopay: the account owner's address it went to.
       case "payments.code_sent":
+        if (text(d.to)) {
+          parts.push(t("activity.detail.sent", { to: text(d.to) }));
+        }
+        break;
+      // A saved card about to run out, which its customer's contact was reminded of: the card, and where it went.
+      case "payments.expiry_reminded":
+        parts.push(
+          payment.how({ method: text(d.method), reference: "", card: text(d.card), bank: "", last4: text(d.last4) }),
+        );
         if (text(d.to)) {
           parts.push(t("activity.detail.sent", { to: text(d.to) }));
         }

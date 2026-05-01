@@ -797,3 +797,68 @@ describe("autopay on payment methods", () => {
     expect(sent(fetchMock, SAVE)).toMatchObject({ autopay: { charge_on: "issued", words: "I agree to be charged." } });
   });
 });
+
+// Granite Peak's Visa runs out at the end of this month, December 2026, and its autopay charges it next for Website
+// care on January 1.
+const granite: SavedMethod = { ...visa, id: 14, last4: "1881", exp_month: 12, exp_year: 2026 };
+const onGranite: Autopay = { ...autopayOn, method: granite, methods: [granite] };
+const warning = (w: VueWrapper) => w.find('[data-test="ends-first"]');
+
+describe("a card that runs out before autopay charges it", () => {
+  it("warns over the list with the day, the amount and what for, and replaces it from there", async () => {
+    const w = await open({ ...harbor, saved: [granite, ledyard] }, { [AUTOPAY]: onGranite, ...paying });
+    expect(said(warning(w))).toBe(
+      "Visa ••1881 expires at the end of December 2026. Autopay charges it next on January 1, 2027: $978.50 for " +
+        "Website care, with the card fee. Replace it before then, or that charge will fail. Replace card",
+    );
+    expect(warning(w).get("b").text()).toBe("Visa ••1881 expires at the end of December 2026.");
+    expect(rows(w)[0]).toBe("VISA Visa ••1881 Expires soon Autopay Expires 12/26 · pays Website care Replace Remove");
+    await add(w, "Replace card");
+    expect(dialog().get(".modal-title").text()).toBe("Replace Visa ••1881");
+  });
+
+  it("says the charge on its due date, and with no card fee, none", async () => {
+    let w = await open(
+      { ...harbor, saved: [granite], card_fee: { percent: 0, fixed: 0 } },
+      {
+        [AUTOPAY]: { ...onGranite, charge_on: "due", card_fee: { percent: 0, fixed: 0 } },
+        [SUBS]: { subscriptions: [hosting, care], today },
+      },
+    );
+    expect(said(warning(w))).toContain(
+      "Autopay charges it next on January 16, 2027: $950.00 for Website care. Replace it before then",
+    );
+    w.unmount();
+    // Where nothing more can be saved, there is nothing to replace it with here.
+    w = await open({ ...harbor, saved: [granite], ready: false }, { [AUTOPAY]: onGranite, ...paying });
+    expect(warning(w).find("button").exists()).toBe(false);
+  });
+
+  it("says nothing while the card lasts past the next charge, autopay charges nothing, or charges another", async () => {
+    const january: SavedMethod = { ...granite, exp_month: 1, exp_year: 2027 };
+    let w = await open({ ...harbor, saved: [january] }, { [AUTOPAY]: { ...onGranite, method: january }, ...paying });
+    expect(warning(w).exists()).toBe(false);
+    // It runs out next month, which is soon all the same.
+    expect(rows(w)[0]).toBe("VISA Visa ••1881 Expires soon Autopay Expires 01/27 · pays Website care Replace Remove");
+    w.unmount();
+    for (const more of [
+      { [AUTOPAY]: { ...onGranite, status: "paused" as const }, ...paying },
+      { [AUTOPAY]: onGranite, [SUBS]: { subscriptions: [old], today } },
+      { [AUTOPAY]: { ...onGranite, method: { ...granite, exp_month: 0, exp_year: 0 } }, ...paying },
+      { [AUTOPAY]: { ...onGranite, method: ledyard }, ...paying },
+    ]) {
+      w = await open({ ...harbor, saved: [granite, ledyard] }, more);
+      expect(warning(w).exists()).toBe(false);
+      w.unmount();
+    }
+    // A card good for two months more is not chipped.
+    w = await open({ ...harbor, saved: [{ ...granite, exp_month: 2, exp_year: 2027 }] });
+    expect(rows(w)[0]).toBe("VISA Visa ••1881 Expires 02/27 · saved Dec 3 Replace Remove");
+  });
+
+  it("keeps Replace card off while staff view the portal", async () => {
+    usePortalSessionStore().me = viewed;
+    const w = await open({ ...harbor, saved: [granite] }, { [AUTOPAY]: onGranite, ...paying });
+    expect(button(w, "Replace card").attributes()).toHaveProperty("disabled");
+  });
+});

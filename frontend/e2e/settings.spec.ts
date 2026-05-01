@@ -153,9 +153,10 @@ test("an Admin sees how the server stands, with the level the environment sets l
   const item = (title: string, name: string) => card(title).locator(".list-group-item").filter({ hasText: name });
   await expect(item("Health", "Database")).toContainText("Its tables are up to date.");
   await expect(item("Health", "Mail")).toContainText("Running");
-  await expect(card("Workers").locator(".list-group-item")).toHaveCount(6);
+  await expect(card("Workers").locator(".list-group-item")).toHaveCount(7);
   await expect(item("Workers", "Subscriptions")).toContainText("Daily at 6:00 AM.");
   await expect(item("Workers", "Reminders")).toContainText("Daily at 7:00 AM.");
+  await expect(item("Workers", "Card expiry")).toContainText("Daily at 9:00 AM.");
   await expect(item("Workers", "Payment events")).toContainText("As events arrive.");
   await expect(item("Workers", "Scheduled sends")).toContainText("Every minute.");
   await page.getByRole("button", { name: "Check now" }).click();

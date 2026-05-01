@@ -582,6 +582,33 @@ describe("what happened with a customer", () => {
     expect(items[0]!.get("b").text()).toBe("BillCycle");
   });
 
+  it("says BillCycle reminded the contact that a saved card is about to expire, by the card, in amber", () => {
+    const wrapper = mount(CustomerActivity, {
+      props: {
+        entries: [
+          entry(1, "payments.expiry_reminded", {
+            actor_kind: "system",
+            actor_name: "BillCycle",
+            details: {
+              method: "card",
+              card: "visa",
+              bank: "",
+              last4: "1881",
+              to: "office@granitepeak.example",
+              contact: "Luis Moreno",
+              ends_on: "2026-12-31",
+            },
+          }),
+        ],
+      },
+    });
+    const li = wrapper.get("li");
+    expect(li.text().replace(li.get(".when").text(), "").replace(/\s+/g, " ").trim()).toBe(
+      "BillCycle reminded the contact that Visa ••1881 is about to expire, at office@granitepeak.example",
+    );
+    expect(li.classes()).toEqual(["warn"]);
+  });
+
   it("says a payment recorded by its number, what it came to and how it came, in green", () => {
     const wrapper = mount(CustomerActivity, {
       props: {

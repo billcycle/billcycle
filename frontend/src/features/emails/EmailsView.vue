@@ -61,7 +61,7 @@ const KINDS: Record<string, string[]> = {
   reminders: ["reminder", "overdue"],
   receipts: ["receipt", "bank_started", "bank_returned"],
   subscriptions: ["subscription_skipped", "subscription_ended"],
-  autopay: ["autopay_on", "support_code", "autopay_link"],
+  autopay: ["autopay_on", "support_code", "autopay_link", "card_expiring"],
   signin_links: ["signin_link", "portal_invite"],
   password_reset: ["password_reset"],
 };

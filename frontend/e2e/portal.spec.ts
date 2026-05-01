@@ -21,8 +21,9 @@ import { ADDRESS, ADMIN } from "./server";
 // as its contact sees it, from the customer's page and an invoice's, under a strip that says so, where nothing can be
 // changed, and stop viewing to go back. Staff see the autopay a customer turned on, on the customer's page, and turn it
 // off, which the portal then says. Staff turn autopay on with a support code the customer reads back, or send the
-// contact a link that signs them in at the subscription, to turn it on themselves. One server serves every test in both
-// browsers (e2e/global-setup.ts), so each test's customer has an address no other test uses.
+// contact a link that signs them in at the subscription, to turn it on themselves. A customer whose autopay card runs out
+// before its next charge is warned on Payment methods and emailed, and replaces it there. One server serves every test
+// in both browsers (e2e/global-setup.ts), so each test's customer has an address no other test uses.
 
 // mine is an address no other test uses, in either browser, on a retry included.
 function mine(who: string): string {
@@ -1197,4 +1198,75 @@ test("staff send a customer's contact a link to turn autopay on, which signs the
   const autopay = page.locator('[data-test="autopay"]');
   await expect(autopay).toContainText("Autopay is off");
   await expect(autopay.getByRole("button", { name: "Turn on autopay" })).toBeVisible();
+});
+
+test("a customer whose autopay card runs out before its next charge is warned and emailed, and replaces it", async ({
+  page,
+}) => {
+  const email = mine("card-expiry");
+  const slug = await addCustomer(
+    `Harbor & Pine Dental ${test.info().project.name} ${test.info().workerIndex} card expiry`,
+    email,
+  );
+  const api = await staff();
+  const { today } = (await (await api.get("/api/v1/admin/invoices/choices")).json()) as { today: string };
+  const made = await api.post("/api/v1/admin/subscriptions", {
+    data: {
+      customer: slug,
+      name: "Website care",
+      lines: [{ description: "Website care, {month} {year}", quantity: 1000, unit_price: 9500 }],
+      every_count: 1,
+      every_unit: "months",
+      on_day: 1,
+      starts_on: firstOf(today, 1),
+      terms_days: 15,
+      ends: "never",
+      send_itself: true,
+    },
+  });
+  expect(made.status()).toBe(201);
+  const { id } = (await made.json()) as { id: number };
+  await api.dispose();
+  // The card the customer turns autopay on with runs out at the end of this month, where the business is, before the
+  // subscription's first invoice next month.
+  const [year, mm] = today.split("-");
+  const ending = month(today);
+  await signIn(page, email);
+  await page.goto(`/subscriptions/${id}`);
+  await page.locator('[data-test="autopay"]').getByRole("button", { name: "Turn on autopay" }).click();
+  const turning = page.getByRole("dialog", { name: "Pay Website care automatically" });
+  await page.getByLabel("Card number").fill("4242 4242 4242 4242");
+  await page.getByLabel("Expiry").fill(`${mm} / ${year!.slice(2)}`);
+  await page.getByLabel("Security code").fill("123");
+  await page.getByLabel("ZIP code").fill("04101");
+  await turning.getByRole("button", { name: "Turn on autopay" }).click();
+  await expect(turning).toBeHidden();
+
+  // Payment methods warns of it, with the charge at stake (with the card fee while another test has one set), and
+  // chips it.
+  await page.goto("/payment-methods");
+  const warning = page.locator('[data-test="ends-first"]');
+  await expect(warning).toContainText(`Visa ••4242 expires at the end of ${ending}.`);
+  await expect(warning).toContainText(
+    /Autopay charges it next on \w+ 1, \d{4}: \$[\d.,]+ for Website care(, with the card fee)?\. Replace it before then/,
+  );
+  await expect(page.locator(".bc-method").filter({ hasText: "Visa ••4242" })).toContainText("Expires soon");
+
+  // The morning's reminders email the customer to replace it.
+  const office = await staff();
+  expect((await office.post("/api/v1/admin/dev/cards/reminders")).status()).toBe(200);
+  await office.dispose();
+  const reminder = await emailTitled(email, "Your Visa ••4242 expires soon");
+  expect(reminder.text).toContain(`expires at the end of ${ending}. Autopay charges it for Website care`);
+  expect(reminder.text).toContain(`Replace card:\n${ADDRESS}/payment-methods`);
+
+  // Replaced from the warning, autopay moves to the new card, and the warning goes.
+  await warning.getByRole("button", { name: "Replace card" }).click();
+  const replacing = page.getByRole("dialog", { name: "Replace Visa ••4242" });
+  await expect(replacing.getByRole("switch", { name: "Use it for autopay" })).toBeChecked();
+  await typeCard(page, "5555 5555 5555 4444");
+  await replacing.getByRole("button", { name: "Save card" }).click();
+  await expect(replacing).toBeHidden();
+  await expect(page.locator(".bc-method").filter({ hasText: "Mastercard ••4444" })).toContainText("Autopay");
+  await expect(warning).toBeHidden();
 });
