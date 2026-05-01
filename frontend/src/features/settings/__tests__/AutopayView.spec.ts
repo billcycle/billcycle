@@ -140,6 +140,8 @@ const onAutopay = subscriptionList([], {
     autopay_monthly: 300_000,
     autopay_others: [],
     next: null,
+    cancelled: 0,
+    cancelled_ends: null,
   },
 });
 const answers = (more: Answers = {}): Answers => ({

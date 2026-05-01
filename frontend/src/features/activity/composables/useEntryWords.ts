@@ -64,6 +64,9 @@ const TONES: Record<string, string> = {
   "subscriptions.resumed": "ok",
   "subscriptions.skipped": "warn",
   "subscriptions.end_set": "warn",
+  "subscriptions.cancelled": "warn",
+  "subscriptions.kept": "ok",
+  "subscriptions.change_asked": "accent",
   "products.restored": "ok",
   "products.archived": "warn",
   "staff.added": "ok",
@@ -120,6 +123,7 @@ const SUBSCRIPTION_DAYS: Record<string, string> = {
   "subscriptions.paused": "until",
   "subscriptions.skipped": "skipped",
   "subscriptions.end_set": "ends_on",
+  "subscriptions.cancelled": "ends_on",
 };
 const count = (v: unknown): number => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : 0);
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x) => typeof x === "string") : []);
@@ -607,6 +611,32 @@ export function useEntryWords() {
         }
         if (d.told === true) {
           parts.push(t("activity.detail.customerTold"));
+        }
+        break;
+      // A customer's cancellation: the reason they gave. Keeping it going: the run it makes next, and how the customer
+      // asked, when staff kept it. A change asked for: its kind, what more they said, and the day it would start from.
+      case "subscriptions.cancelled":
+        if (text(d.reason)) {
+          parts.push(t("activity.detail.note", { note: text(d.reason) }));
+        }
+        break;
+      case "subscriptions.kept":
+        if (isDay(text(d.next_run_on))) {
+          parts.push(t("activity.detail.nextRun", { day: calendarDay(text(d.next_run_on)) }));
+        }
+        if (text(d.how)) {
+          parts.push(t("activity.detail.note", { note: text(d.how) }));
+        }
+        break;
+      case "subscriptions.change_asked":
+        if (te(`subscriptions.changeKinds.${text(d.what)}`)) {
+          parts.push(t(`subscriptions.changeKinds.${text(d.what)}`));
+        }
+        if (isDay(text(d.from))) {
+          parts.push(t("activity.detail.changeFrom", { day: calendarDay(text(d.from)) }));
+        }
+        if (text(d.more)) {
+          parts.push(t("activity.detail.note", { note: text(d.more) }));
         }
         break;
       // The morning's runs: how many invoices they made, and of them how many were emailed and kept as drafts.

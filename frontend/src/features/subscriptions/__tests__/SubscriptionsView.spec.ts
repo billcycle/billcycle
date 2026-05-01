@@ -10,7 +10,7 @@ import type { Charges } from "@/features/subscriptions/api";
 import SubscriptionsView from "@/features/subscriptions/SubscriptionsView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 
-import { listed, subscriptionList } from "./subscriptions";
+import { issued, listed, subscription, subscriptionList } from "./subscriptions";
 
 const fetchMock = vi.fn<typeof fetch>();
 // The days are said as this year's, which leaves the year out, on the tests' today.
@@ -86,6 +86,8 @@ const five = subscriptionList([kestrel, alpine, harbor, juniper, ended], {
     autopay_monthly: 40_000,
     autopay_others: [{ currency: "EUR", amount: 26_000 }],
     next: { on: "2026-12-15", count: 1, amounts: [{ currency: "USD", amount: 120_000 }] },
+    cancelled: 0,
+    cancelled_ends: null,
   },
 });
 
@@ -129,13 +131,21 @@ describe("Subscriptions", () => {
     expect([make.text(), make.attributes("href")]).toEqual(["New subscription", "/subscriptions/new"]);
     expect(make.find(".bi-plus-lg").exists()).toBe(true);
 
-    expect(tabs().map((a) => a.text())).toEqual(["All 5", "Active 2", "Scheduled 1", "Paused 1", "Ended 1"]);
+    expect(tabs().map((a) => a.text())).toEqual([
+      "All 5",
+      "Active 2",
+      "Scheduled 1",
+      "Paused 1",
+      "Cancelled 0",
+      "Ended 1",
+    ]);
     expect(tabs()[0]!.attributes("aria-current")).toBe("page");
     expect(tabs().map((a) => a.attributes("href"))).toEqual([
       "/subscriptions",
       "/subscriptions?status=active",
       "/subscriptions?status=scheduled",
       "/subscriptions?status=paused",
+      "/subscriptions?status=cancelled",
       "/subscriptions?status=ended",
     ]);
     // Monthly recurring in the business's currency, with the euros apart under it, what autopay collects of it, and the
@@ -221,6 +231,119 @@ describe("Subscriptions", () => {
     expect(foot().exists()).toBe(false);
   });
 
+  it("lists those their customers cancelled on the Cancelled tab, under a notice of the one in place of the figures, as drawn", async () => {
+    const at = new Date(2026, 11, 5, 14, 12).toISOString();
+    const wildflower = listed(12, {
+      status: "active",
+      customer: { slug: "wildflower-florist", name: "Wildflower Florist" },
+      name: "Online store hosting",
+      next_run_on: null,
+      amount: 24_000,
+      monthly: 24_000,
+      cancelled: { at, by: "Dana Whitlock", reason: "Moving to a yearly plan.", ends_on: "2026-12-31" },
+    });
+    const one = subscriptionList([wildflower], {
+      figures: { ...five.figures, cancelled: 1, cancelled_ends: "2026-12-31" },
+    });
+    // Its page has the December invoice it leaves owed, which the notice names by its month.
+    const page = subscription({
+      id: 12,
+      status: "active",
+      owed: { number: "INV-2026-0398", payable: 24_000, due_on: "2026-12-16" },
+      invoices: [issued(398, "2026-12-01", { total: 24_000 })],
+    });
+    await open("/subscriptions?status=cancelled", sender, {
+      "GET /admin/subscriptions": one,
+      "GET /admin/subscriptions/12": page,
+    });
+    expect(asked(fetchMock)).toEqual([
+      "GET /admin/subscriptions?status=cancelled&limit=50&offset=0",
+      "GET /admin/subscriptions/12",
+    ]);
+    expect(tabs()[4]!.attributes("aria-current")).toBe("page");
+    const notice = wrapper!.get(".alert-warning");
+    expect(notice.text()).toBe(
+      "Wildflower Florist cancelled their subscription in the portal on Dec 5. It runs to December 31, 2026, the end of the month already invoiced, then ends: no more invoices. December's invoice, INV-2026-0398, $240.00, is still to pay.Open",
+    );
+    expect(notice.get("a").attributes("href")).toBe("/subscriptions/12");
+    // Its number is kept whole, as drawn, so that a narrow window does not break it at a hyphen.
+    expect(notice.get(".text-nowrap").text()).toBe("INV-2026-0398");
+    expect(wrapper!.find(".bc-kpi").exists()).toBe(false);
+    // Its row says it runs no more, the day it ends, and who cancelled it when.
+    expect(rows()).toEqual([
+      [
+        "WFWildflower FloristOnline store hosting · ends Dec 31",
+        "Online store hostingEvery month, on the 1st",
+        "$240.00a month",
+        "No more runsIt ends Dec 31",
+        "Emailed to pay",
+        "CancelledBy the customer, Dec 5",
+      ],
+    ]);
+    expect(wrapper!.get("tbody .bc-badge").attributes("data-tone")).toBe("warn");
+  });
+
+  it("names the invoice the one cancelled leaves owed by its number when its page does not list it, and leaves it out when its page cannot be read", async () => {
+    const at = new Date(2026, 11, 5, 14, 12).toISOString();
+    const wildflower = listed(12, {
+      status: "active",
+      customer: { slug: "wildflower-florist", name: "Wildflower Florist" },
+      name: "Online store hosting",
+      next_run_on: null,
+      amount: 24_000,
+      cancelled: { at, by: "Dana Whitlock", reason: "", ends_on: "2026-12-31" },
+    });
+    const one = subscriptionList([wildflower], {
+      figures: { ...five.figures, cancelled: 1, cancelled_ends: "2026-12-31" },
+    });
+    await open("/subscriptions?status=cancelled", sender, {
+      "GET /admin/subscriptions": one,
+      "GET /admin/subscriptions/12": subscription({
+        id: 12,
+        owed: { number: "INV-2026-0398", payable: 24_000, due_on: "2026-12-16" },
+      }),
+    });
+    expect(wrapper!.get(".alert-warning").text()).toContain(
+      "then ends: no more invoices. INV-2026-0398, $240.00, is still to pay.",
+    );
+    wrapper!.unmount();
+    fetchMock.mockReset();
+    await open("/subscriptions?status=cancelled", sender, {
+      "GET /admin/subscriptions": one,
+      "GET /admin/subscriptions/12": () => json({ error: "internal error", code: "internal_error" }, 500),
+    });
+    expect(wrapper!.get(".alert-warning").text()).toBe(
+      "Wildflower Florist cancelled their subscription in the portal on Dec 5. It runs to December 31, 2026, the end of the month already invoiced, then ends: no more invoices. Open",
+    );
+  });
+
+  it("says how many are cancelled and the first day one ends, and counts them in monthly recurring until they end", async () => {
+    const figures = { ...five.figures, cancelled: 2, cancelled_ends: "2026-12-31" };
+    const at = new Date(2026, 11, 5, 14, 12).toISOString();
+    const two = [12, 13].map((id) =>
+      listed(id, {
+        status: "active",
+        next_run_on: null,
+        cancelled: { at, by: "Dana Whitlock", reason: "", ends_on: id === 12 ? "2026-12-31" : "2027-01-14" },
+      }),
+    );
+    await open("/subscriptions?status=cancelled", sender, {
+      "GET /admin/subscriptions": subscriptionList(two, { figures }),
+    });
+    // Of more than one, the notice reads no page and has nothing to open.
+    expect(asked(fetchMock)).toEqual(["GET /admin/subscriptions?status=cancelled&limit=50&offset=0"]);
+    const notice = wrapper!.get(".alert-warning");
+    expect(notice.text()).toBe(
+      "2 subscriptions are cancelled. Their customers cancelled them in the portal. Each runs to the end of the period already invoiced, then ends, the first on December 31, 2026.",
+    );
+    expect(notice.find("a").exists()).toBe(false);
+    wrapper!.unmount();
+    fetchMock.mockReset();
+    await open("/subscriptions", sender, { "GET /admin/subscriptions": subscriptionList(two, { figures }) });
+    expect(wrapper!.find(".alert-warning").exists()).toBe(false);
+    expect(tiles()[0]).toEqual(["Monthly recurring", "$400.00", "2 active · 2 cancelled, ending Dec 31", "+ €260.00"]);
+  });
+
   it("has no New subscription for a role that may not send invoices", async () => {
     await open("/subscriptions", viewer);
     expect(wrapper!.find(".bc-head .bc-acts a").exists()).toBe(false);
@@ -237,7 +360,7 @@ describe("Subscriptions", () => {
   it("lists a tab's own, keeping the search, and sorts as chosen, the next to run first unless one is", async () => {
     const router = await open("/subscriptions?status=active&q=hosting", sender, {
       "GET /admin/subscriptions": subscriptionList([kestrel, alpine], {
-        counts: { all: 3, active: 2, scheduled: 1, paused: 0, ended: 0 },
+        counts: { all: 3, active: 2, scheduled: 1, paused: 0, ended: 0, cancelled: 0 },
       }),
     });
     expect(asked(fetchMock)).toEqual(["GET /admin/subscriptions?status=active&q=hosting&limit=50&offset=0"]);
@@ -259,7 +382,7 @@ describe("Subscriptions", () => {
     await flushPromises();
     expect(router.currentRoute.value.query).toEqual({ status: "active", q: "hosting" });
     // A status or an order it does not know is every one, the next to run first.
-    await router.push("/subscriptions?status=cancelled&sort=oldest");
+    await router.push("/subscriptions?status=retired&sort=oldest");
     await flushPromises();
     expect(asked(fetchMock).at(-1)).toBe(`GET ${LIST}`);
     expect(tabs()[0]!.attributes("aria-current")).toBe("page");
@@ -307,7 +430,7 @@ describe("Subscriptions", () => {
   it("says nothing matched a search, and that none is to come while nothing runs next", async () => {
     await open("/subscriptions?q=nothing", sender, {
       "GET /admin/subscriptions": subscriptionList([], {
-        counts: { all: 0, active: 0, scheduled: 0, paused: 0, ended: 0 },
+        counts: { all: 0, active: 0, scheduled: 0, paused: 0, ended: 0, cancelled: 0 },
         figures: {
           currency: "USD",
           monthly: 0,
@@ -317,6 +440,8 @@ describe("Subscriptions", () => {
           autopay_monthly: 0,
           autopay_others: [],
           next: null,
+          cancelled: 0,
+          cancelled_ends: null,
         },
       }),
     });
@@ -352,7 +477,7 @@ describe("Subscriptions", () => {
     });
     expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
     expect(wrapper!.find(".bc-sub").exists()).toBe(false);
-    expect(tabs().map((a) => a.text())).toEqual(["All", "Active", "Scheduled", "Paused", "Ended"]);
+    expect(tabs().map((a) => a.text())).toEqual(["All", "Active", "Scheduled", "Paused", "Cancelled", "Ended"]);
     expect(wrapper!.find(".bc-kpi").exists()).toBe(false);
     expect(wrapper!.find("table").exists()).toBe(false);
   });

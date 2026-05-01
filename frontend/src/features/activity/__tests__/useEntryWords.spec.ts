@@ -1280,6 +1280,58 @@ describe("an entry in words", () => {
       "",
     ],
     [
+      "a cancellation in the portal, by the day it runs to, with the reason given",
+      entry(1, "subscriptions.cancelled", {
+        customer: harbor,
+        subscription: { id: 7, name: "Website care" },
+        details: { name: "Website care", ends_on: "2026-12-31", reason: "Moving to a yearly plan" },
+      }),
+      "cancelled the subscription Website care for Harbor & Pine Dental, which runs to Dec 31",
+      "“Moving to a yearly plan”",
+    ],
+    [
+      "a cancellation with no reason given",
+      entry(1, "subscriptions.cancelled", {
+        customer: harbor,
+        details: { name: "Website care", ends_on: "2026-12-31", reason: "" },
+      }),
+      "cancelled the subscription Website care for Harbor & Pine Dental, which runs to Dec 31",
+      "",
+    ],
+    [
+      "a cancellation undone by staff, by the run it makes next, with how the customer asked",
+      entry(1, "subscriptions.kept", {
+        customer: harbor,
+        details: { name: "Website care", next_run_on: "2027-01-01", how: "By phone, Dec 12" },
+      }),
+      "kept the subscription Website care for Harbor & Pine Dental going",
+      "Next run Jan 1, 2027 · “By phone, Dec 12”",
+    ],
+    [
+      "a cancellation undone in the portal",
+      entry(1, "subscriptions.kept", { customer: harbor, details: { name: "Website care", next_run_on: "soon" } }),
+      "kept the subscription Website care for Harbor & Pine Dental going",
+      "",
+    ],
+    [
+      "a change asked for, by its kind, the day it would start from and what more was said",
+      entry(1, "subscriptions.change_asked", {
+        customer: harbor,
+        details: { name: "Website care", what: "add", from: "2027-01-01", more: "Two more seats" },
+      }),
+      "asked for a change to the subscription Website care for Harbor & Pine Dental",
+      "Add seats or services · From Jan 1, 2027 · “Two more seats”",
+    ],
+    [
+      "a change asked for of a kind it does not know, from no day, with nothing more",
+      entry(1, "subscriptions.change_asked", {
+        customer: harbor,
+        details: { name: "Website care", what: "retire", from: "", more: "" },
+      }),
+      "asked for a change to the subscription Website care for Harbor & Pine Dental",
+      "",
+    ],
+    [
       "the morning's runs, by the month they ran in and what they made",
       entry(1, "subscriptions.ran", { details: { invoices: 28, sent: 26, drafts: 2, on: "2026-12-01" } }),
       "invoiced December’s subscriptions",
@@ -1607,6 +1659,12 @@ describe("the colour of an entry's dot", () => {
     expect(entryTone(entry(1, "subscriptions.paused"))).toBe("warn");
     expect(entryTone(entry(1, "subscriptions.skipped"))).toBe("warn");
     expect(entryTone(entry(1, "subscriptions.end_set"))).toBe("warn");
+  });
+
+  it("colours a cancellation amber, one kept going green, and a change asked for blue", () => {
+    expect(entryTone(entry(1, "subscriptions.cancelled"))).toBe("warn");
+    expect(entryTone(entry(1, "subscriptions.kept"))).toBe("ok");
+    expect(entryTone(entry(1, "subscriptions.change_asked"))).toBe("accent");
   });
 
   it("colours a payment recorded green, as it does whatever adds, whatever it paid", () => {

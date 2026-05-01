@@ -7,13 +7,17 @@ import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import { harbor } from "@/features/customers/__tests__/customers";
 import { bankKept, visaKept } from "@/features/payments/__tests__/payments";
-import type { Charges, HistoryEntry } from "@/features/subscriptions/api";
+import type { Charges, HistoryEntry, Told } from "@/features/subscriptions/api";
 import SubscriptionView from "@/features/subscriptions/SubscriptionView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useTitleStore } from "@/stores/title";
 import { useToastsStore } from "@/stores/toasts";
+import { leaveFor } from "@/utils/leave";
 
 import { issued, MADE, subscription } from "./subscriptions";
+
+// Viewing the portal as the customer leaves the page, which a test cannot follow.
+vi.mock("@/utils/leave", () => ({ leaveFor: vi.fn() }));
 
 const fetchMock = vi.fn<typeof fetch>();
 // The days are said as this year's, which leaves the year out, on the tests' today.
@@ -49,6 +53,7 @@ async function open(at = "/subscriptions/7", more: Answers = {}, me: Staff = sen
       { path: "/customers/:slug", name: "admin-customer", component: Blank },
       { path: "/invoices/drafts/:id(\\d+)", name: "admin-invoice-draft", component: Blank },
       { path: "/invoices/:number", name: "admin-invoice", component: Blank },
+      { path: "/emails/:id(\\d+)", name: "admin-email-message", component: Blank },
       { path: "/:pathMatch(.*)*", name: "admin-not-found", component: { template: "<p>Page not found</p>" } },
     ],
   });
@@ -748,6 +753,302 @@ describe("acting on a subscription", () => {
       [[], "Sam Ortiz ran the Jan 1, 2027 run nowToday, 6:00 AM"],
       [[], "Sam Ortiz started it nowToday, 5:00 AM"],
       [["warn"], "Sam Ortiz paused it until Today, 4:00 AM"],
+    ]);
+  });
+});
+
+describe("a subscription its customer cancelled", () => {
+  // Harbor & Pine Dental's website care, which Dana Whitfield, its contact, cancelled in the portal on December 5,
+  // giving a reason: its December run is its last, it runs to December 31, and the December invoice is still owed. Dana
+  // was emailed, and two of staff, one of whose emails waits.
+  const at = (d: number, h: number, m: number) => new Date(2026, 11, d, h, m).toISOString();
+  const told: Told[] = [
+    {
+      id: 51,
+      staff: false,
+      to: "dana@harborpine.example",
+      subject: "Your subscription is cancelled: it ends Dec 31",
+      status: "sent",
+      at: at(5, 14, 13),
+    },
+    {
+      id: 52,
+      staff: true,
+      to: "sam@billcycle.example",
+      subject: "Harbor & Pine Dental cancelled their subscription",
+      status: "sent",
+      at: at(5, 14, 14),
+    },
+    {
+      id: 53,
+      staff: true,
+      to: "alex@billcycle.example",
+      subject: "Harbor & Pine Dental cancelled their subscription",
+      status: "queued",
+      at: at(5, 14, 13),
+    },
+  ];
+  const entry = (when: string, action: string, details: Record<string, unknown>, who = "Dana Whitfield") => ({
+    occurred_at: when,
+    actor_kind:
+      who === "BillCycle" ? ("system" as const) : who === "Sam Ortiz" ? ("staff" as const) : ("customer" as const),
+    actor_name: who,
+    action,
+    details,
+  });
+  const cancelled = (more: Parameters<typeof subscription>[0] = {}) =>
+    running({
+      next_run_on: null,
+      next: [],
+      skip_to: null,
+      cancelled: {
+        at: at(5, 14, 12),
+        by: "Dana Whitfield",
+        reason: "Moving to a yearly plan.",
+        ends_on: "2026-12-31",
+      },
+      owed: { number: "INV-2026-01", payable: 95000, due_on: "2026-12-16" },
+      told,
+      history: [
+        entry(at(5, 14, 12), "subscriptions.cancelled", { ends_on: "2026-12-31", reason: "Moving to a yearly plan." }),
+      ],
+      ...more,
+    });
+  const viewAs: Staff = { ...sender, permissions: [...sender.permissions, "customers.view_as", "records.read"] };
+  const record = () =>
+    card("The cancellation")
+      .findAll("dt")
+      .map((dt) => [dt.text(), new DOMWrapper(dt.element.nextElementSibling!).text()]);
+
+  it("says who cancelled it, when and why, the day it ends and what it leaves owed, with what staff can do first, as drawn", async () => {
+    await open("/subscriptions/7", { [ONE]: cancelled() }, viewAs);
+    expect(wrapper!.get("h1 .bc-badge").text()).toBe("Cancelled");
+    expect(wrapper!.get("h1 .bc-badge").attributes("data-tone")).toBe("warn");
+    expect(wrapper!.get(".bc-head .bc-sub").text()).toBe("Harbor & Pine Dental · $950.00 a month · ends Dec 31");
+    // Its head offers only View as customer, as drawn; it changes no more until it is kept going.
+    expect(actions()).toEqual(["View as customer"]);
+    expect(wrapper!.get(".alert-warning").text()).toBe(
+      "Cancelled by Dana Whitfield in the portal on December 5, 2026: “Moving to a yearly plan.” It runs to December 31, 2026, the end of the month already invoiced, then ends. No more invoices are made, and staff were emailed.",
+    );
+    expect(next().text()).toBe(
+      "31It endsDecember 31, 2026In 3 weeks · no next run, and no invoice after itStill to pay$950.00INV-2026-01, due Dec 16December's invoice stays owed, and is paid as usual. Nothing is refunded for the days left in the month.",
+    );
+    expect(card("What happens next").find(".bc-acts").exists()).toBe(false);
+    expect(card("Before it ends").get(".card-body").text()).toBe(
+      "Keep it goingUndoes the cancellation when Dana Whitfield asks you to, by phone or email. You note how the customer asked, and Activity logs who did it. The January invoice is then made on Jan 1, 2027, as before.Keep it goingEnd it nowEnds it today, not on Dec 31. INV-2026-01 stays owed, and nothing is refunded.End it now",
+    );
+    // The number is kept whole, as drawn, so that a narrow window does not break it at a hyphen.
+    expect(card("Before it ends").get(".text-nowrap").text()).toBe("INV-2026-01");
+    expect(record()).toEqual([
+      ["Cancelled by", "Dana Whitfield The account owner"],
+      ["When", "Dec 5, 2:12 PM"],
+      ["From", "The portal"],
+      ["Their reason", "“Moving to a yearly plan.”"],
+      ["Emailed to them", "“Your subscription is cancelled: it ends Dec 31”"],
+      ["Emailed to staff", "sam@billcycle.examplealex@billcycle.example"],
+    ]);
+    // Each email opens as it was sent.
+    expect(
+      card("The cancellation")
+        .findAll("a")
+        .map((a) => a.attributes("href")),
+    ).toEqual(["/emails/51", "/emails/52", "/emails/53"]);
+    expect(details()[5]).toEqual(["Ends", "Dec 31, 2026 Cancelled by the customer"]);
+    expect(details()[6]).toEqual(["Sends itself", "No more invoices"]);
+    expect(card("Details").find(".bc-acts").exists()).toBe(false);
+    // Its history tells of the cancellation, in amber, and of the first email to staff, with its run.
+    expect(history()).toEqual([
+      [[], "Staff emailed: Harbor & Pine Dental cancelled their subscriptionDec 5, 2:14 PM"],
+      [["warn"], "Dana Whitfield cancelled it in the portal: “Moving to a yearly plan.”Dec 5, 2:12 PM"],
+      [[], "Ran: INV-2026-01, $950.00Dec 1, 6:00 AM"],
+    ]);
+  });
+
+  it("views the portal as the customer at it, for a role that may", async () => {
+    await open(
+      "/subscriptions/7",
+      {
+        [ONE]: cancelled(),
+        "POST /admin/customers/harbor-pine-dental/views": () => json({ ends_at: "2026-12-08T18:00:00Z" }, 201),
+      },
+      viewAs,
+    );
+    expect(action("View as customer").find(".bi-eye").exists()).toBe(true);
+    await action("View as customer").trigger("click");
+    await flushPromises();
+    expect(asked(fetchMock)).toContain("POST /admin/customers/harbor-pine-dental/views");
+    expect(leaveFor).toHaveBeenCalledWith("/subscriptions/7");
+  });
+
+  it("keeps it going, once staff say how the customer asked, and says when it runs next", async () => {
+    await open("/subscriptions/7", {
+      [ONE]: cancelled(),
+      "POST /admin/subscriptions/7/keep": running(),
+    });
+    const keep = card("Before it ends")
+      .findAll("button")
+      .find((b) => b.text() === "Keep it going")!;
+    const asking = await opens(keep, "Keep it going?");
+    expect(asking.get(".modal-body").text()).toBe(
+      "It runs again as before: the January invoice is made on Jan 1, 2027. Do this only when the customer asks you to.How they askedKept with the entry in Activity.",
+    );
+    expect(asking.get("button[type=submit]").attributes("disabled")).toBeDefined();
+    await asking.get("input").setValue("By phone, Dec 12");
+    await sends("Keep it going?");
+    expect(sent(fetchMock, "POST /admin/subscriptions/7/keep")).toEqual({ how: "By phone, Dec 12" });
+    expect(toasts()).toEqual(["It runs again. The next invoice is on Jan 1, 2027."]);
+    expect(wrapper!.find(".alert-warning").exists()).toBe(false);
+    expect(actions()).toEqual(["Run now", "Pause", "Edit", "End"]);
+  });
+
+  it("says under the field why keeping it going is refused, and stays open", async () => {
+    await open("/subscriptions/7", {
+      [ONE]: cancelled(),
+      "POST /admin/subscriptions/7/keep": () =>
+        json(
+          { error: "Say how the customer asked to keep it.", code: "validation_failed", details: { field: "how" } },
+          422,
+        ),
+    });
+    const keep = card("Before it ends")
+      .findAll("button")
+      .find((b) => b.text() === "Keep it going")!;
+    const asking = await opens(keep, "Keep it going?");
+    await asking.get("input").setValue("  x ");
+    await asking.get("form").trigger("submit");
+    await flushPromises();
+    expect(sent(fetchMock, "POST /admin/subscriptions/7/keep")).toEqual({ how: "x" });
+    expect(asking.get(".invalid-feedback").text()).toBe("Say how the customer asked to keep it.");
+    // A blank answer sends nothing.
+    await asking.get("input").setValue("   ");
+    await asking.get("form").trigger("submit");
+    await flushPromises();
+    expect(asked(fetchMock).filter((a) => a === "POST /admin/subscriptions/7/keep")).toHaveLength(1);
+  });
+
+  it("ends it now, sooner than the day it runs to, in a window that asks only that", async () => {
+    await open("/subscriptions/7", {
+      [ONE]: cancelled(),
+      "POST /admin/subscriptions/7/end": cancelled({ status: "ended" }),
+    });
+    const end = card("Before it ends")
+      .findAll("button")
+      .find((b) => b.text() === "End it now")!;
+    const asking = await opens(end, "End it today?");
+    expect(asking.find("input[type=radio]").exists()).toBe(false);
+    expect(asking.get(".modal-body").text()).toBe(
+      "It ends today, not on December 31, 2026, and makes no more invoices. Invoices already sent stay as they are, and anything owed is still owed.Email Dana Whitfield that it has ended",
+    );
+    expect(asking.get("button[type=submit]").text()).toBe("End it now");
+    await sends("End it today?");
+    expect(sent(fetchMock, "POST /admin/subscriptions/7/end")).toEqual({ when: "now", on: "", email: true });
+    expect(toasts()).toEqual(["It has ended."]);
+    // Ended, it is as any ended one: its cancellation is said in its history alone.
+    expect(wrapper!.get("h1 .bc-badge").text()).toBe("Ended");
+    expect(wrapper!.find(".alert-warning").exists()).toBe(false);
+    expect(wrapper!.findAll(".card h2").map((h) => h.text())).not.toContain("The cancellation");
+  });
+
+  it("offers nothing to do to it, nor its emails to open, to a role that may not", async () => {
+    await open("/subscriptions/7", { [ONE]: cancelled() }, viewer);
+    expect(actions()).toEqual([]);
+    expect(wrapper!.findAll(".card h2").map((h) => h.text())).not.toContain("Before it ends");
+    expect(card("The cancellation").find("a").exists()).toBe(false);
+    expect(record()[4]).toEqual(["Emailed to them", "“Your subscription is cancelled: it ends Dec 31”"]);
+  });
+
+  it("says when nothing is owed, how it was paid before, and when nobody was emailed or no reason given", async () => {
+    const paid = issued(1, "2026-12-01", {
+      standing: "paid",
+      amount_paid: 95000,
+      paid_on: "2026-12-02",
+      paid_with: { method: "card", reference: "", card: "visa", bank: "", last4: "4242", credit: false },
+    });
+    await open("/subscriptions/7", {
+      [ONE]: cancelled({
+        owed: null,
+        told: [],
+        invoices: [paid],
+        cancelled: { at: at(5, 14, 12), by: "Sam Whitfield", reason: "", ends_on: "2026-12-31" },
+        history: [entry(at(5, 14, 12), "subscriptions.cancelled", { ends_on: "2026-12-31" }, "Sam Whitfield")],
+      }),
+    });
+    expect(wrapper!.get(".alert-warning").text()).toBe(
+      "Cancelled by Sam Whitfield in the portal on December 5, 2026. It runs to December 31, 2026, the end of the month already invoiced, then ends. No more invoices are made.",
+    );
+    expect(next().text()).toBe(
+      "31It endsDecember 31, 2026In 3 weeks · no next run, and no invoice after itEvery invoice it issued is paid. Nothing is refunded for the days left in the month.",
+    );
+    expect(card("Before it ends").get(".card-body").text()).toContain(
+      "Ends it today, not on Dec 31. Nothing is refunded.",
+    );
+    // Somebody other than the contact is not called the account owner.
+    expect(record()).toEqual([
+      ["Cancelled by", "Sam Whitfield"],
+      ["When", "Dec 5, 2:12 PM"],
+      ["From", "The portal"],
+      ["Their reason", "None given"],
+      ["Emailed to them", "Nobody"],
+      ["Emailed to staff", "Nobody"],
+    ]);
+    expect(history()[0]).toEqual([["warn"], "Sam Whitfield cancelled it in the portalDec 5, 2:12 PM"]);
+
+    // Owed, it is paid as before, by the way the newest paid invoice was; and a quarter's runs to the end of a quarter.
+    wrapper!.unmount();
+    fetchMock.mockReset();
+    await open("/subscriptions/7", {
+      [ONE]: cancelled({
+        every_count: 3,
+        invoices: [issued(2, "2026-12-01"), paid],
+        owed: { number: "INV-2026-02", payable: 95000, due_on: "2026-12-16" },
+      }),
+    });
+    expect(next().text()).toContain(
+      "December's invoice stays owed, and is paid as usual, with Visa ••4242 as before. Nothing is refunded for the days left in the quarter.",
+    );
+    // A reason that ends without a stop is given one.
+    wrapper!.unmount();
+    fetchMock.mockReset();
+    await open("/subscriptions/7", {
+      [ONE]: cancelled({
+        cancelled: { at: at(5, 14, 12), by: "Dana Whitfield", reason: "Too dear", ends_on: "2026-12-31" },
+        owed: { number: "INV-2026-09", payable: 95000, due_on: "2026-12-16" },
+      }),
+    });
+    expect(wrapper!.get(".alert-warning").text()).toContain("on December 5, 2026: “Too dear”. It runs to");
+    // An owed invoice its page does not list is named by its number.
+    expect(next().text()).toContain("INV-2026-09 stays owed, and is paid as usual.");
+  });
+
+  it("tells in its history of a cancellation kept, a change asked for, and an end as cancelled", async () => {
+    await open("/subscriptions/7", {
+      [ONE]: running({
+        status: "ended",
+        next_run_on: null,
+        next: [],
+        skip_to: null,
+        invoices: [],
+        cancelled: { at: at(5, 14, 12), by: "Dana Whitfield", reason: "", ends_on: "2026-12-31" },
+        history: [
+          entry(at(8, 6, 0), "subscriptions.ended", { runs: 1, cancelled: true }, "BillCycle"),
+          entry(at(7, 11, 0), "subscriptions.cancelled", { ends_on: "2026-12-31" }),
+          entry(at(7, 10, 0), "subscriptions.kept", { next_run_on: "2027-01-01" }),
+          entry(at(6, 10, 0), "subscriptions.kept", { next_run_on: "2027-01-01", how: "By phone" }, "Sam Ortiz"),
+          entry(at(5, 10, 0), "subscriptions.change_asked", { what: "add", more: "", from: "" }),
+          entry(at(4, 10, 0), "subscriptions.change_asked", { what: "nonsense" }),
+        ],
+      }),
+    });
+    // Ended, it is not cancelled: its badge and the page say it ended.
+    expect(wrapper!.get("h1 .bc-badge").text()).toBe("Ended");
+    expect(wrapper!.find(".alert-warning").exists()).toBe(false);
+    expect(history()).toEqual([
+      [[], "Ended, as cancelledToday, 6:00 AM"],
+      [["warn"], "Dana Whitfield cancelled it in the portalYesterday, 11:00 AM"],
+      [[], "Dana Whitfield kept it going in the portalYesterday, 10:00 AM"],
+      [[], "Sam Ortiz kept it going, as the customer asked: By phoneDec 6, 10:00 AM"],
+      [[], "Dana Whitfield asked for a change: Add seats or servicesDec 5, 10:00 AM"],
+      [[], "Dana Whitfield asked for a change: Dec 4, 10:00 AM"],
     ]);
   });
 });

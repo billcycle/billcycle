@@ -27,6 +27,7 @@ export function listed(id: number, more: Partial<Listed> = {}): Listed {
     monthly: 95000,
     send_itself: true,
     charges: null,
+    cancelled: null,
     ...more,
   };
 }
@@ -46,6 +47,7 @@ export function subscriptionList(items: Listed[], more: Partial<SubscriptionList
       scheduled: n("scheduled"),
       paused: n("paused"),
       ended: n("ended"),
+      cancelled: items.filter((s) => s.cancelled && s.status !== "ended").length,
     },
     figures: {
       currency: "USD",
@@ -58,6 +60,8 @@ export function subscriptionList(items: Listed[], more: Partial<SubscriptionList
       next: items[0]?.next_run_on
         ? { on: items[0].next_run_on, count: 1, amounts: [{ currency: items[0].currency, amount: items[0].amount }] }
         : null,
+      cancelled: 0,
+      cancelled_ends: null,
     },
     today: TODAY,
     ...more,
@@ -89,6 +93,7 @@ export function subscription(more: Partial<SubscriptionPage> = {}): Subscription
     runs: 0,
     paused_until: null,
     paused_by: "",
+    cancelled: null,
     lines: [
       {
         kind: "item",
@@ -118,6 +123,8 @@ export function subscription(more: Partial<SubscriptionPage> = {}): Subscription
     skip_to: null,
     invoices: [],
     this_year: { count: 0, total: 0 },
+    owed: null,
+    told: [],
     history: [
       {
         occurred_at: MADE,

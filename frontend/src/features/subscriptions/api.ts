@@ -13,6 +13,23 @@ export type Status = "scheduled" | "active" | "paused" | "ended";
 // The tabs' statuses, in the drawing's order.
 export const statuses: Status[] = ["active", "scheduled", "paused", "ended"];
 
+// Tab is a tab of the list: a status, or the subscriptions their customers cancelled that are yet to end, which are
+// active until the day they run to and counted among the active ones too.
+export type Tab = Status | "cancelled";
+
+// The tabs, in the drawing's order.
+export const tabs: Tab[] = ["active", "scheduled", "paused", "cancelled", "ended"];
+
+// Cancelled is a subscription's cancellation by its customer in the portal (cancelledResponse): when, by whom, why in
+// their words (empty when they gave no reason), and the day it runs to, after which it ends. It is kept once it ends,
+// which says why it did.
+export interface Cancelled {
+  at: string;
+  by: string;
+  reason: string;
+  ends_on: string;
+}
+
 // Unit is what a schedule counts in: every so many days, weeks, months or years.
 export type Unit = "days" | "weeks" | "months" | "years";
 
@@ -66,6 +83,7 @@ export interface Subscription {
   runs: number;
   paused_until: string | null;
   paused_by: string;
+  cancelled: Cancelled | null;
   lines: (Line & { amount: number })[];
   amount: number;
   monthly: number;
@@ -121,13 +139,35 @@ export interface Issued {
 // SubscriptionPage is a subscription as its page shows it (pageResponse): why its next run waits; the day a skip would
 // move its next run to, null when that run cannot be skipped (it is not active, or the run is its last); the invoices its
 // runs made, the latest first, with how many it issued this year where the business is and what they came to, and its
-// history, the latest first.
+// history, the latest first. One its customer cancelled has the invoice it leaves owed, null when each is paid, and the
+// emails that told the customer and staff of it, the customer's first.
 export interface SubscriptionPage extends Subscription {
   waits: Waits;
   skip_to: string | null;
   invoices: Issued[];
   this_year: { count: number; total: number };
   history: HistoryEntry[];
+  owed: Owed | null;
+  told: Told[];
+}
+
+// Owed is the invoice a cancelled subscription leaves owed (owedResponse): its number, what is left to pay of it, and
+// the day it is due.
+export interface Owed {
+  number: string;
+  payable: number;
+  due_on: string;
+}
+
+// Told is an email that told of a cancellation (toldResponse): to staff or to the customer, the address it went to,
+// its subject, where it stands, and when it was sent, or queued while it waits.
+export interface Told {
+  id: number;
+  staff: boolean;
+  to: string;
+  subject: string;
+  status: "queued" | "sent" | "failed";
+  at: string;
 }
 
 // SubscriptionForm is the editor as it is sent: every field, each time (subscriptionRequest). ends_on is read when ends
@@ -185,6 +225,7 @@ export interface Listed {
   monthly: number;
   send_itself: boolean;
   charges: Charges | null;
+  cancelled: Cancelled | null;
 }
 
 // Sum is an amount in a currency, in its minor units.
@@ -197,7 +238,7 @@ export interface Sum {
 // currency, from how many active subscriptions in any currency, and in each other currency apart, never converted; and
 // the next day any subscription runs, with how many run that day and what they bill in each currency, null while none
 // is to. Of the active ones, how many autopay charges, and their share of monthly recurring, as monthly recurring is
-// said.
+// said; and how many their customers cancelled, with the soonest day one of them runs to, null while none is.
 export interface Figures {
   currency: string;
   monthly: number;
@@ -206,6 +247,8 @@ export interface Figures {
   autopay_count: number;
   autopay_monthly: number;
   autopay_others: Sum[];
+  cancelled: number;
+  cancelled_ends: string | null;
   next: { on: string; count: number; amounts: Sum[] } | null;
 }
 
@@ -216,14 +259,14 @@ export interface SubscriptionList {
   total: number;
   limit: number;
   offset: number;
-  counts: { all: number; active: number; scheduled: number; paused: number; ended: number };
+  counts: { all: number; active: number; scheduled: number; paused: number; ended: number; cancelled: number };
   figures: Figures;
   today: string;
 }
 
 // Filter is the list's filters, each left out for every subscription.
 export interface Filter {
-  status?: Status;
+  status?: Tab;
   customer?: string;
   q?: string;
   sort?: Sort;
@@ -267,7 +310,8 @@ export type EndWhen = "after_next" | "now" | "on";
 // next run today, or a scheduled one's first, which starts it; pauseSubscription pauses an active one until a day after
 // today (2006-01-02), and resumeSubscription ends a pause now; skipRun skips the next run, emailing the customer when
 // email is set, why kept on its history; endSubscription ends it now or sets its end for later, emailing them when
-// email is set.
+// email is set; and keepGoing keeps one its customer cancelled going, as they asked staff to, how they asked kept on
+// its history.
 export function runNow(id: number): Promise<SubscriptionPage> {
   return call<SubscriptionPage>("POST", `/admin/subscriptions/${id}/run-now`);
 }
@@ -289,4 +333,8 @@ export function endSubscription(
   end: { when: EndWhen; on: string; email: boolean },
 ): Promise<SubscriptionPage> {
   return call<SubscriptionPage>("POST", `/admin/subscriptions/${id}/end`, end);
+}
+
+export function keepGoing(id: number, how: string): Promise<SubscriptionPage> {
+  return call<SubscriptionPage>("POST", `/admin/subscriptions/${id}/keep`, { how });
 }
