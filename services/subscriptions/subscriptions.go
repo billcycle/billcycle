@@ -64,6 +64,19 @@ func Next(sub models.Subscription, n int) []Run {
 	return out
 }
 
+// NextOn is the day of sub's next run as the pages show it: for one paused,
+// the run it resumes with, which its next run in the pause is not; nil once
+// it runs no more.
+func NextOn(sub models.Subscription) *string {
+	if sub.Status != models.SubscriptionPaused {
+		return sub.NextRunOn
+	}
+	if next := Next(sub, 1); len(next) > 0 {
+		return &next[0].On
+	}
+	return nil
+}
+
 // runsFrom are sub's next n runs on or after the day from, counted on from
 // its next run, stopping at its end: the runs before from, in a pause, are
 // none of them.

@@ -175,7 +175,8 @@ export const en = {
     signOut: "Sign out",
   },
   // Admin's search box, which the field in the bar, ⌘K (Ctrl K off Apple's devices) and / open on every page of admin.
-  // The drawing's words name what it will search once quotes and payments are built; these name what it searches now.
+  // The drawing's field names what it will search once quotes are built, and leaves subscriptions unsaid, as this one
+  // does.
   search: {
     // What a screen reader hears the box, its field and the bar's button called.
     label: "Search",
@@ -214,6 +215,12 @@ export const en = {
     allCustomers: "All {n} customers matching “{q}”",
     allInvoices: "All {n} invoices matching “{q}”",
     allPayments: "All {n} payments matching “{q}”",
+    subscriptions: "Subscriptions",
+    allSubscriptions: "All {n} subscriptions matching “{q}”",
+    // Under a subscription found, after whose it is and what it bills: "next Jan 1, 2027", or for one cancelled,
+    // "ends Dec 31".
+    next: "next {day}",
+    ends: "ends {day}",
     // A payment found, by its number and what it came to, and the invoices it paid when it paid any:
     // "PAY-2026-0414 · $1,156.25 for INV-2026-0401 and INV-2026-0402".
     payment: "{number} · {amount}",

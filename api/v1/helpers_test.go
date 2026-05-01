@@ -185,7 +185,7 @@ func newAPIWith(t *testing.T, cfg config.Config, stripe connect.Options) *api {
 		Invoices:      bills,
 		Payments:      pays,
 		Portal:        customerSignIn,
-		Search:        search.New(people, bills, pays),
+		Search:        search.New(people, bills, pays, recurs),
 		Connect:       connect.New(online, cfg.App.PublicURL, stripe, log),
 		DevPay:        bank,
 		Subscriptions: recurs,

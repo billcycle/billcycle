@@ -2,6 +2,7 @@
 import { call } from "@/api/http";
 import type { Standing } from "@/features/invoices/api";
 import type { PaymentStatus } from "@/features/payments/api";
+import type { Status, Unit } from "@/features/subscriptions/api";
 import type { Owed } from "@/stores/overdue";
 
 // CustomerHit is a customer as the search box shows one (customerHit): their name, their contact and email to tell two
@@ -59,13 +60,33 @@ export interface PaymentHit {
   invoices: string[];
 }
 
-// Found is what a search found (searchResponse): the best few customers and invoices and the latest few payments, how
-// many there are of each in all, the customer whose invoices the invoices found are every one of, and, when nothing was
-// found, the customer whose name is nearest what was typed.
+// SubscriptionHit is a subscription as the box shows one (subscriptionHit): what it bills for, where it stands, and,
+// when its customer cancelled it, the day it ends; who it bills; what each invoice bills before tax, in its currency's
+// minor units, and how often; and the day of its next run (for one paused, the run it resumes with), null once it runs
+// no more.
+export interface SubscriptionHit {
+  id: number;
+  name: string;
+  status: Status;
+  cancelled: { ends_on: string } | null;
+  customer: CustomerRef;
+  currency: string;
+  amount: number;
+  every_count: number;
+  every_unit: Unit;
+  on_day: number;
+  next_run_on: string | null;
+}
+
+// Found is what a search found (searchResponse): the best few customers and invoices, the latest few payments and the
+// first few subscriptions as their list orders them, the next to run first, how many there are of each in all, the
+// customer whose invoices the invoices found are every one of, and, when nothing was found, the customer whose name is
+// nearest what was typed.
 export interface Found {
   customers: { total: number; items: CustomerHit[] };
   invoices: { total: number; items: InvoiceHit[]; of: CustomerRef | null };
   payments: { total: number; items: PaymentHit[] };
+  subscriptions: { total: number; items: SubscriptionHit[] };
   suggestion: CustomerHit | null;
 }
 

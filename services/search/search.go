@@ -12,9 +12,10 @@
 // limitations under the License.
 
 // Package search is what admin's search box finds: the customers, the
-// invoices and the payments what is typed is found in, a customer to offer
-// when it is found in nothing, and what each record somebody opened lately is
-// now. Quotes and subscriptions join it as BillCycle comes to keep them.
+// invoices, the payments and the subscriptions what is typed is found in, a
+// customer to offer when it is found in nothing, and what each record
+// somebody opened lately is now. Quotes join it as BillCycle comes to keep
+// them.
 package search
 
 import (
@@ -28,6 +29,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/payments"
+	"github.com/billcycle/billcycle/services/subscriptions"
 )
 
 const (
@@ -75,16 +77,22 @@ type Payments interface {
 	ByNumbers(ctx context.Context, numbers []string) ([]payments.Hit, error)
 }
 
+// Subscriptions are the subscriptions (subscriptions.Service).
+type Subscriptions interface {
+	List(ctx context.Context, o subscriptions.ListOptions) ([]subscriptions.Listed, int64, error)
+}
+
 // Service finds what the search box shows.
 type Service struct {
-	customers Customers
-	invoices  Invoices
-	payments  Payments
+	customers     Customers
+	invoices      Invoices
+	payments      Payments
+	subscriptions Subscriptions
 }
 
 // New returns the service.
-func New(c Customers, i Invoices, p Payments) *Service {
-	return &Service{customers: c, invoices: i, payments: p}
+func New(c Customers, i Invoices, p Payments, subs Subscriptions) *Service {
+	return &Service{customers: c, invoices: i, payments: p, subscriptions: subs}
 }
 
 // Customer is a customer the box shows, with what they owe in each currency,
@@ -94,27 +102,32 @@ type Customer struct {
 	Owed     []invoices.Owed
 }
 
-// Results is what a search finds: up to PerGroup customers, invoices and
-// payments, the customers and the invoices the best first and the payments
-// the latest, and how many of each there are in all; InvoicesOf, the customer
-// whose invoices those found all are, when they are all of theirs; and, when
-// nothing is found, Suggestion, the customer whose name is nearest what was
-// typed, or nil. Today is the business's day, which each invoice's standing
-// is worked out on.
+// Results is what a search finds: up to PerGroup customers, invoices,
+// payments and subscriptions, the customers and the invoices the best first,
+// the payments the latest, and the subscriptions in the order their list
+// keeps, the next to run first and those ended last, and how many of each
+// there are in all; InvoicesOf, the customer whose invoices those found all
+// are, when they are all of theirs; and, when nothing is found, Suggestion,
+// the customer whose name is nearest what was typed, or nil. Today is the
+// business's day, which each invoice's standing is worked out on.
 type Results struct {
-	Customers      []Customer
-	CustomersTotal int64
-	Invoices       []invoices.Listed
-	InvoicesTotal  int64
-	InvoicesOf     *models.Customer
-	Payments       []payments.Hit
-	PaymentsTotal  int64
-	Suggestion     *models.Customer
-	Today          string
+	Customers          []Customer
+	CustomersTotal     int64
+	Invoices           []invoices.Listed
+	InvoicesTotal      int64
+	InvoicesOf         *models.Customer
+	Payments           []payments.Hit
+	PaymentsTotal      int64
+	Subscriptions      []subscriptions.Listed
+	SubscriptionsTotal int64
+	Suggestion         *models.Customer
+	Today              string
 }
 
-// Search finds text among the customers, the invoices and the payments.
-// Nothing typed finds nothing.
+// Search finds text among the customers, the invoices, the payments and the
+// subscriptions, which are found by what they bill for and their customer's
+// name, as their list finds them, so that the box's line to the rest leads to
+// a list of the same ones. Nothing typed finds nothing.
 func (s *Service) Search(ctx context.Context, text string) (Results, error) {
 	text = strings.TrimSpace(text)
 	if utf8.RuneCountInString(text) > MaxQuery {
@@ -122,7 +135,8 @@ func (s *Service) Search(ctx context.Context, text string) (Results, error) {
 			WithDetails(map[string]any{"field": "q"})
 	}
 	out := Results{
-		Customers: []Customer{}, Invoices: []invoices.Listed{}, Payments: []payments.Hit{}, Today: s.invoices.Today(),
+		Customers: []Customer{}, Invoices: []invoices.Listed{}, Payments: []payments.Hit{},
+		Subscriptions: []subscriptions.Listed{}, Today: s.invoices.Today(),
 	}
 	if text == "" {
 		return out, nil
@@ -145,9 +159,13 @@ func (s *Service) Search(ctx context.Context, text string) (Results, error) {
 		return Results{}, err
 	}
 	out.Payments, out.PaymentsTotal = paid.Payments, paid.Total
+	if out.Subscriptions, out.SubscriptionsTotal, err = s.subscriptions.List(ctx,
+		subscriptions.ListOptions{Query: text, Limit: PerGroup}); err != nil {
+		return Results{}, err
+	}
 	// A name is offered only when nothing at all is found: a check's number
 	// that finds its payment has found what was looked for.
-	if out.CustomersTotal == 0 && out.InvoicesTotal == 0 && out.PaymentsTotal == 0 {
+	if out.CustomersTotal == 0 && out.InvoicesTotal == 0 && out.PaymentsTotal == 0 && out.SubscriptionsTotal == 0 {
 		if out.Suggestion, err = s.customers.Nearest(ctx, text); err != nil {
 			return Results{}, err
 		}

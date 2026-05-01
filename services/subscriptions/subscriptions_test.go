@@ -462,3 +462,37 @@ func TestNext(t *testing.T) {
 		t.Errorf("next %s", got)
 	}
 }
+
+// The next run the pages show is the next run, or for one paused the run it
+// resumes with; none once there is no run to come.
+func TestNextOn(t *testing.T) {
+	next, until, ends := "2027-01-01", "2027-02-10", "2027-02-15"
+	for _, tt := range []struct {
+		name   string
+		status string
+		next   *string
+		until  *string
+		want   string
+	}{
+		{"running", models.SubscriptionActive, &next, nil, "2027-01-01"},
+		{"to start", models.SubscriptionScheduled, &next, nil, "2027-01-01"},
+		{"paused till its last run is past", models.SubscriptionPaused, &next, &until, ""},
+		{"paused for a month", models.SubscriptionPaused, &next, &next, "2027-01-01"},
+		{"cancelled", models.SubscriptionActive, nil, nil, ""},
+		{"ended", models.SubscriptionEnded, nil, nil, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			sub := models.Subscription{
+				Status: tt.status, EveryCount: 1, EveryUnit: models.EveryMonths, OnDay: 1, NextRunOn: tt.next,
+				PausedUntil: tt.until, EndsOn: &ends,
+			}
+			got := ""
+			if on := subscriptions.NextOn(sub); on != nil {
+				got = *on
+			}
+			if got != tt.want {
+				t.Errorf("NextOn = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

@@ -558,21 +558,9 @@ func newListedResponse(l *subsvc.Listed) listedResponse {
 	return listedResponse{
 		ID: sub.ID, Status: sub.Status, Customer: customerResponse{Slug: l.Customer.Slug, Name: l.Customer.Name},
 		Name: sub.Name, Currency: sub.Currency, EveryCount: sub.EveryCount, EveryUnit: sub.EveryUnit, OnDay: sub.OnDay,
-		NextRunOn: nextShown(sub), EndsOn: sub.EndsOn, Amount: sub.Amount, Monthly: sub.Monthly,
+		NextRunOn: subsvc.NextOn(sub), EndsOn: sub.EndsOn, Amount: sub.Amount, Monthly: sub.Monthly,
 		SendItself: sub.SendItself, Charges: chargesOf(l.Charges), Cancelled: cancelledOf(sub),
 	}
-}
-
-// nextShown is the day of sub's next run as the list shows it: for one
-// paused, the run it resumes with, which its next run in the pause is not.
-func nextShown(sub models.Subscription) *string {
-	if sub.Status != models.SubscriptionPaused {
-		return sub.NextRunOn
-	}
-	if next := subsvc.Next(sub, 1); len(next) > 0 {
-		return &next[0].On
-	}
-	return nil
 }
 
 // subscriptionsResponse is a page of subscriptions, with what the page needs

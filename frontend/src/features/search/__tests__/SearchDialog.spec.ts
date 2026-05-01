@@ -7,7 +7,7 @@ import { answer, asked, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import { app } from "@/content/app";
 import { paymentPage } from "@/features/payments/__tests__/payments";
-import type { CustomerHit, Found, InvoiceHit, Opened, PaymentHit } from "@/features/search/api";
+import type { CustomerHit, Found, InvoiceHit, Opened, PaymentHit, SubscriptionHit } from "@/features/search/api";
 import SearchDialog from "@/features/search/SearchDialog.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { leaveFor } from "@/utils/leave";
@@ -128,10 +128,46 @@ const wise: PaymentHit = {
   invoices: [],
 };
 
+// Harbor & Pine's website care, monthly; Harborview's store hosting, which they cancelled, ending Dec 31; and Harbor &
+// Pine's domain, yearly, ended.
+const care: SubscriptionHit = {
+  id: 3,
+  name: "Website care",
+  status: "active",
+  cancelled: null,
+  customer: ref,
+  currency: "USD",
+  amount: 95000,
+  every_count: 1,
+  every_unit: "months",
+  on_day: 1,
+  next_run_on: "2027-01-01",
+};
+const hosting: SubscriptionHit = {
+  ...care,
+  id: 4,
+  name: "Online store hosting",
+  cancelled: { ends_on: "2026-12-31" },
+  customer: { slug: harborview.slug, name: harborview.name },
+  amount: 12500,
+  next_run_on: null,
+};
+const domain: SubscriptionHit = {
+  ...care,
+  id: 5,
+  name: "Harbor domain",
+  status: "ended",
+  amount: 4500,
+  every_unit: "years",
+  on_day: 15,
+  next_run_on: null,
+};
+
 const found = (more: Partial<Found> = {}): Found => ({
   customers: { total: 0, items: [] },
   invoices: { total: 0, items: [], of: null },
   payments: { total: 0, items: [] },
+  subscriptions: { total: 0, items: [] },
   suggestion: null,
   ...more,
 });
@@ -153,6 +189,8 @@ const routes = [
   "/payments",
   "/payments/new",
   "/payments/:number",
+  "/subscriptions",
+  "/subscriptions/:id",
 ].map((path) => ({ path, component: Page }));
 const names: Record<string, string> = {
   "/": "admin-home",
@@ -167,6 +205,8 @@ const names: Record<string, string> = {
   "/payments": "admin-payments",
   "/payments/new": "admin-payment-new",
   "/payments/:number": "admin-payment",
+  "/subscriptions": "admin-subscriptions",
+  "/subscriptions/:id": "admin-subscription",
 };
 
 let router: Router;
@@ -594,6 +634,43 @@ describe("searching", () => {
     ]);
     expect([main(4), row(4).find(".bi-three-dots").exists()]).toEqual(["All 4 payments matching “3134”", true]);
     expect(row(4).attributes("href")).toBe("/payments?q=3134&when=any-time");
+    expect(box().find("[role=status]").exists()).toBe(false);
+  });
+
+  it("lists the subscriptions found after the payments, as their list orders them, with a line to the rest", async () => {
+    await open(biller, {
+      "GET /admin/search": found({
+        payments: { total: 1, items: [check] },
+        subscriptions: { total: 4, items: [care, hosting, domain] },
+      }),
+    });
+    await type("harbor");
+    expect(headings()).toEqual(["Payments", "Subscriptions · 4"]);
+    expect([main(1), sub(1), side(1).text()]).toEqual([
+      "Website care",
+      "Harbor & Pine Dental · $950.00 a month · next Jan 1, 2027",
+      "Active",
+    ]);
+    expect(marked(1)).toEqual(["Harbor"]);
+    expect(row(1).find(".bc-org .bi-arrow-repeat").exists()).toBe(true);
+    expect(side(1).get(".bc-badge").attributes("data-tone")).toBe("ok");
+    expect(row(1).attributes("href")).toBe("/subscriptions/3");
+    // One its customer cancelled says the day it ends, and is badged so.
+    expect([main(2), sub(2), side(2).text()]).toEqual([
+      "Online store hosting",
+      "Harborview Vets · $125.00 a month · ends Dec 31",
+      "Cancelled",
+    ]);
+    expect(side(2).get(".bc-badge").attributes("data-tone")).toBe("warn");
+    // One ended has no run to say, and what was typed is marked in what it bills for too.
+    expect([main(3), sub(3), side(3).text()]).toEqual([
+      "Harbor domain",
+      "Harbor & Pine Dental · $45.00 a year",
+      "Ended",
+    ]);
+    expect(marked(3)).toEqual(["Harbor", "Harbor"]);
+    expect([main(4), row(4).find(".bi-three-dots").exists()]).toEqual(["All 4 subscriptions matching “harbor”", true]);
+    expect(row(4).attributes("href")).toBe("/subscriptions?q=harbor");
     expect(box().find("[role=status]").exists()).toBe(false);
   });
 

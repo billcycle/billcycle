@@ -482,7 +482,7 @@ func runContext(ctx context.Context) error {
 
 	// What admin's search box finds, among the customers, the invoices and the
 	// payments.
-	searchService := search.New(customerService, invoiceService, paymentService)
+	searchService := search.New(customerService, invoiceService, paymentService, subscriptionService)
 
 	// What admin's home page shows: the business, how far setting it up has
 	// come, and the day's figures, added up from the invoices, the payments
