@@ -76,6 +76,10 @@ var samples = map[string]map[string]any{
 			"A 3% card fee is added to each card payment. A bank account has none.",
 		},
 	},
+	TemplateSupportCode: {
+		"customer": "Juniper Ridge Veterinary", "first": "Elena", "code": "481 207", "minutes": 30,
+		"until": "11:08 AM", "until_day": "11:08 AM, Dec 5", "asked_by": "Sam Ortiz",
+	},
 }
 
 // receiptSample is a receipt email's parameters: Harbor & Pine's check for
@@ -1162,6 +1166,8 @@ func TestAutopayIsOn(t *testing.T) {
 	day["change"], day["when"] = "day", "due"
 	issued := maps.Clone(day)
 	issued["when"] = "issued"
+	byCode := maps.Clone(samples[TemplateAutopayOn])
+	byCode["how"], byCode["staff"] = "support_code", "Sam Ortiz"
 	tests := []struct {
 		name    string
 		params  map[string]any
@@ -1181,6 +1187,9 @@ func TestAutopayIsOn(t *testing.T) {
 				"Nothing was charged when you changed it.", "Each invoice's due date"}},
 		{"to the issue date", issued, "Autopay now charges on the day each invoice is issued",
 			[]string{"The day each invoice is issued"}},
+		{"with a support code", byCode, "Autopay is on",
+			[]string{"Sam Ortiz turned it on with the support code you read them. Nothing was charged.",
+				"and you read a support code to Sam Ortiz to turn autopay on."}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1200,6 +1209,38 @@ func TestAutopayIsOn(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The account owner asked for a support code reads it, with how long it
+// works and who asked for it, and is told to read it only to staff they
+// asked. The code is never kept with the email, and the email shown again
+// says dots in its place.
+func TestTheSupportCodeEmail(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	got, err := r.Render("en", TemplateSupportCode, samples[TemplateSupportCode])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Subject != "Your support code" {
+		t.Errorf("subject %q", got.Subject)
+	}
+	for _, want := range []string{
+		"Hi Elena,", "Fjord Works staff asked to turn on autopay for Juniper Ridge Veterinary. If you asked them to, " +
+			"read them this code:", "481 207", "It works once, for 30 minutes, until 11:08 AM.", "Turning on autopay",
+		"Sam Ortiz", "11:08 AM, Dec 5", "Read it only to Fjord Works staff, and only if you asked them to turn on " +
+			"autopay. If you did not ask, ignore this email: nothing changes without the code.",
+		"Sent because Fjord Works staff asked for a support code for this account, at billing.fjord.example.",
+	} {
+		if !strings.Contains(got.Text, want) || !strings.Contains(got.HTML, want) {
+			t.Errorf("it does not say %q:\n%s", want, got.Text)
+		}
+	}
+	if k := kept(TemplateSupportCode, samples[TemplateSupportCode]); k["code"] != nil || k["customer"] == nil {
+		t.Errorf("kept %v, want everything but the code", k)
+	}
+	if standIn("code") != "••• •••" || standIn("link") != "#" {
+		t.Errorf("stand-ins %q and %q", standIn("code"), standIn("link"))
 	}
 }
 

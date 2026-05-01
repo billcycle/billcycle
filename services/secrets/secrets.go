@@ -37,6 +37,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 )
@@ -49,6 +50,7 @@ type Secrets struct {
 	setting cipher.AEAD
 	mail    cipher.AEAD
 	links   []byte
+	codes   []byte
 }
 
 // New derives the purpose keys from key.
@@ -68,7 +70,11 @@ func New(key []byte) (*Secrets, error) {
 	if err != nil {
 		return nil, fmt.Errorf("derive the key for document links: %w", err)
 	}
-	return &Secrets{setting: setting, mail: mail, links: links}, nil
+	codes, err := hkdf.Key(sha256.New, key, nil, "billcycle support codes v1", 32)
+	if err != nil {
+		return nil, fmt.Errorf("derive the key for support codes: %w", err)
+	}
+	return &Secrets{setting: setting, mail: mail, links: links, codes: codes}, nil
 }
 
 // derive is the cipher for one purpose. The purpose and a version are the
@@ -131,6 +137,16 @@ func (s *Secrets) SignLink(what string) []byte {
 	mac := hmac.New(sha256.New, s.links)
 	mac.Write([]byte(what))
 	return mac.Sum(nil)
+}
+
+// HashCode is what a support code sent for customer is kept as: an HMAC
+// with a key of its own over the customer and the code's digits, in hex. The
+// database alone cannot tell which of the million codes a row holds, and a
+// code read back for one customer never matches another's.
+func (s *Secrets) HashCode(customer uint64, code string) string {
+	mac := hmac.New(sha256.New, s.codes)
+	_, _ = fmt.Fprintf(mac, "%d:%s", customer, code)
+	return hex.EncodeToString(mac.Sum(nil))
 }
 
 // seal is plain sealed under a fresh nonce, which leads it, in base64: the

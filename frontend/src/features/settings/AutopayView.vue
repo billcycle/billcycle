@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, useId, useTemplateRef, watch, type WritableComputedRef } from "vue";
-import { useI18n } from "vue-i18n";
+import { I18nT, useI18n } from "vue-i18n";
 import { RouterLink } from "vue-router";
 
 import BaseChip from "@/components/BaseChip.vue";
@@ -18,7 +18,7 @@ import { getSubscriptions } from "@/features/subscriptions/api";
 import ChoiceRadios from "@/features/taxes/components/ChoiceRadios.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
-import { addDays, calendarDay, longDay } from "@/utils/dates";
+import { addDays, calendarDay, longDay, shortDay } from "@/utils/dates";
 import { feeTerms } from "@/utils/fees";
 import { todayIn } from "@/utils/zones";
 
@@ -47,8 +47,10 @@ import { todayIn } from "@/utils/zones";
 //
 // On autopay now counts, from the subscriptions, how many of the active ones autopay charges, and what share, with the
 // way to them; it is for those who may see customers, whose subscriptions they are. Before a payment provider is
-// connected it says no one can be yet. The drawing's rows of what is not built yet join with it: the days customers
-// chose (autopay's charges), the last time staff turned it on with a code (the support code), and PayPal accounts. As it plays out takes
+// connected it says no one can be yet. Under the support code's switch is the last time staff turned autopay on with
+// one, the customer a link to their page and See how to their Payment methods, for those who may see customers. The
+// drawing's rows of what is not built yet join with it: the days customers chose (autopay's charges), and PayPal
+// accounts. As it plays out takes
 // a charge declined today, where the drawing takes an invoice being tried.
 const BEFORE = ["email_before", "email_before_days"];
 const LAST = ["after_last", "pause_subscription"];
@@ -359,6 +361,28 @@ function discard(): void {
               />
               <label class="form-check-label" :for="ids.code">{{ t("autopaySettings.staffSwitch") }}</label>
             </div>
+            <p v-if="form.lastCode.value" class="small text-body-secondary mt-2 mb-0" data-test="last-code">
+              <I18nT keypath="autopaySettings.lastCode" scope="global">
+                <template #who>{{ form.lastCode.value.by }}</template>
+                <template #customer>
+                  <RouterLink
+                    v-if="canSeeCustomers"
+                    :to="{ name: 'admin-customer', params: { slug: form.lastCode.value.customer.slug } }"
+                    class="fw-semibold link-body-emphasis"
+                    >{{ form.lastCode.value.customer.name }}</RouterLink
+                  >
+                  <template v-else>{{ form.lastCode.value.customer.name }}</template>
+                </template>
+                <template #day>{{ shortDay(form.lastCode.value.at) }}</template>
+              </I18nT>
+              <template v-if="canSeeCustomers">
+                ·
+                <RouterLink
+                  :to="{ name: 'admin-customer-methods', params: { slug: form.lastCode.value.customer.slug } }"
+                  >{{ t("autopaySettings.seeHow") }}</RouterLink
+                >
+              </template>
+            </p>
           </SettingRow>
           <SettingRow
             v-slot="c"

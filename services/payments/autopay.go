@@ -209,7 +209,7 @@ func (s *Service) TurnOnAutopay(ctx context.Context, by audit.Actor, c models.Cu
 		return nil, err
 	}
 	err = db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
-		return s.agree(ctx, tx, by, c.ID, m, "", in, s.now())
+		return s.agree(ctx, tx, by, c.ID, m, "", in, s.now(), models.AgreedInPortal)
 	})
 	if err != nil {
 		return nil, err
@@ -218,11 +218,12 @@ func (s *Service) TurnOnAutopay(ctx context.Context, by audit.Actor, c models.Cu
 }
 
 // agree records, through tx, customer customerID's agreement that autopay
-// charges m on the day in chose, in the words in says they were shown; ends
-// the agreement it takes the place of; and turns autopay on with m. A
-// method being saved (kind, its kind, rather than "") may have been shown
-// the words for either kind, the customer not having chosen which when they
-// read them.
+// charges m on the day in chose, in the words in says they were shown,
+// given how (models.AgreedInPortal, or AgreedByCode with by the member of
+// staff they read the code to); ends the agreement it takes the place of;
+// and turns autopay on with m. A method being saved (kind, its kind, rather
+// than "") may have been shown the words for either kind, the customer not
+// having chosen which when they read them.
 //
 // The words must be the business's for m and the day as they are now: words
 // that have changed since the page showed them are refused with the words as
@@ -230,7 +231,7 @@ func (s *Service) TurnOnAutopay(ctx context.Context, by audit.Actor, c models.Cu
 // kept. The same agreement given twice, the browser sending it again, is
 // kept once.
 func (s *Service) agree(ctx context.Context, tx *gorm.DB, by audit.Actor, customerID uint64,
-	m models.PaymentMethod, kind string, in AutopayChoice, now time.Time,
+	m models.PaymentMethod, kind string, in AutopayChoice, now time.Time, how string,
 ) error {
 	var c models.Customer
 	if err := db.LockForUpdate(tx.WithContext(ctx)).Take(&c, customerID).Error; err != nil {
@@ -283,7 +284,7 @@ func (s *Service) agree(ctx context.Context, tx *gorm.DB, by audit.Actor, custom
 	})
 	a := models.AutopayAgreement{
 		CustomerID: c.ID, MethodID: m.ID, Method: utils.Truncate(method, 128), ChargeOn: day, Words: shown,
-		How: models.AgreedInPortal, AgreedBy: utils.Truncate(by.Name, 255), From: utils.Truncate(in.From, 64),
+		How: how, AgreedBy: utils.Truncate(by.Name, 255), From: utils.Truncate(in.From, 64),
 		AgreedAt: now,
 	}
 	if err := tx.WithContext(ctx).Create(&a).Error; err != nil {
@@ -307,12 +308,27 @@ func (s *Service) agree(ctx context.Context, tx *gorm.DB, by audit.Actor, custom
 	}
 	details := methodDetails(m)
 	details["charge_on"], details["agreement"] = day, a.ID
+	staff := ""
+	if how == models.AgreedByCode {
+		// Activity says who read the code back: the contact it was
+		// emailed to. The email names who they read it to.
+		details["how"], details["read_by"], staff = how, contactOf(c), by.Name
+	}
 	if err := audit.Record(ctx, tx, now, audit.Event{
 		Actor: by, Action: action, About: audit.Customer(c.ID), Details: details,
 	}); err != nil {
 		return err
 	}
-	return s.tellAutopay(ctx, tx, c, action, method, day, shown)
+	return s.tellAutopay(ctx, tx, c, action, method, day, shown, how, staff)
+}
+
+// contactOf is who at customer c reads their emails, by name: their
+// contact, or the customer's name when they name none.
+func contactOf(c models.Customer) string {
+	if strings.TrimSpace(c.Contact) != "" {
+		return c.Contact
+	}
+	return c.Name
 }
 
 // chargeSubscriptions turns Charge by itself on, through tx, for each of
@@ -351,9 +367,10 @@ func (s *Service) endAgreement(ctx context.Context, tx *gorm.DB, id uint64, by s
 // tellAutopay queues, through tx, the email that tells customer c's contact
 // autopay is on, or now charges another method or on another day (action),
 // with the words they agreed to: the copy of their agreement they keep. It
-// goes to the contact alone, who agreed, as the portal's Emails says.
+// goes to the contact alone, who agreed, as the portal's Emails says. how is
+// how they agreed, and staff, with a support code, who they read it to.
 func (s *Service) tellAutopay(ctx context.Context, tx *gorm.DB, c models.Customer, action, method, day,
-	words string,
+	words, how, staff string,
 ) error {
 	if s.receipts.Outbox == nil {
 		return nil
@@ -364,6 +381,7 @@ func (s *Service) tellAutopay(ctx context.Context, tx *gorm.DB, c models.Custome
 		Params: map[string]any{
 			"customer": c.Name, "first": utils.FirstName(c.Contact), "method": method, "when": day,
 			"change": strings.TrimPrefix(action, "payments.autopay_"), "words": strings.Split(words, "\n\n"),
+			"how": how, "staff": staff,
 		},
 	})
 }

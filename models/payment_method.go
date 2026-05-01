@@ -53,3 +53,14 @@ type PaymentMethod struct {
 
 // TableName is the payment_methods table.
 func (PaymentMethod) TableName() string { return "payment_methods" }
+
+// ExpiredBy reports whether the card has run out by day, kept as
+// 2006-01-02: a card works to the end of the month it expires in. A bank
+// account, and a card whose expiry is not known, never runs out.
+func (m PaymentMethod) ExpiredBy(day string) bool {
+	d, err := time.Parse(time.DateOnly, day)
+	if err != nil || m.ExpYear == 0 || m.ExpMonth == 0 {
+		return false
+	}
+	return m.ExpYear < d.Year() || (m.ExpYear == d.Year() && m.ExpMonth < int(d.Month()))
+}

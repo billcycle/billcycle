@@ -5,7 +5,7 @@ import { createMemoryHistory, createRouter } from "vue-router";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
-import type { ExpiringCard, Setting, Settings, Value } from "@/features/settings/api";
+import type { ExpiringCard, LastCode, Setting, Settings, Value } from "@/features/settings/api";
 import AutopayView from "@/features/settings/AutopayView.vue";
 import { subscriptionList } from "@/features/subscriptions/__tests__/subscriptions";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
@@ -52,12 +52,13 @@ const setting = (name: string, value: Value, more: Partial<Setting> = {}): Setti
 });
 
 // settings are Settings › Autopay & retries as first start leaves them, beside the business's name, zone and currency
-// and a card fee of 3%, which BillCycle's own agreement names; online is whether payments are taken online, and
-// expiring the saved cards that end in the next two months.
+// and a card fee of 3%, which BillCycle's own agreement names; online is whether payments are taken online, expiring
+// the saved cards that end in the next two months, and lastCode the last time staff turned autopay on with a code.
 function settings(
   change: Record<string, Partial<Setting>> = {},
   online = true,
   expiring: ExpiringCard[] = [],
+  lastCode: LastCode | null = null,
 ): Settings {
   const autopay = [
     setting("support_code", true),
@@ -100,6 +101,7 @@ function settings(
     stripe: { webhook_url: "", events: [], last_event_at: null },
     online,
     expiring,
+    last_code: lastCode,
   };
 }
 
@@ -163,6 +165,7 @@ async function open(more: Answers = {}, me: Staff = billing): Promise<VueWrapper
     history: createMemoryHistory(),
     routes: [
       { path: "/customers/:slug", name: "admin-customer", component: Blank },
+      { path: "/customers/:slug/methods", name: "admin-customer-methods", component: Blank },
       { path: "/subscriptions", name: "admin-subscriptions", component: Blank },
       { path: "/settings/general", name: "admin-settings-general", component: Blank },
       { path: "/settings/invoicing", name: "admin-settings-invoicing", component: Blank },
@@ -591,6 +594,33 @@ describe("Settings › Autopay & retries", () => {
     const soon = row(w, "Expiring soon");
     expect(soon.find("a").exists()).toBe(false);
     expect(soon.findAll("li .fw-semibold").map((n) => n.text())).toEqual(["Atlas Fabrication", "Harbor & Pine Dental"]);
+  });
+
+  it("says who last turned autopay on with a support code, for whom and when, with the way to see how", async () => {
+    const last = {
+      by: "Sam Ortiz",
+      customer: { slug: "juniper-ridge-veterinary", name: "Juniper Ridge Veterinary" },
+      at: "2026-12-05T15:42:00Z",
+    };
+    let w = await open({ "GET /admin/settings": settings({}, true, [], last) });
+    let said = w.get("[data-test=last-code]");
+    expect(said.text().replace(/\s+/g, " ")).toBe("Last: Sam Ortiz for Juniper Ridge Veterinary, Dec 5 · See how");
+    expect(said.findAll("a").map((a) => a.attributes("href"))).toEqual([
+      "/customers/juniper-ridge-veterinary",
+      "/customers/juniper-ridge-veterinary/methods",
+    ]);
+    w.unmount();
+
+    // A role that may not see customers is told who, without the way to them.
+    w = await open({ "GET /admin/settings": settings({}, true, [], last) }, viewer);
+    said = w.get("[data-test=last-code]");
+    expect(said.text().replace(/\s+/g, " ")).toBe("Last: Sam Ortiz for Juniper Ridge Veterinary, Dec 5");
+    expect(said.find("a").exists()).toBe(false);
+    w.unmount();
+
+    // Before the first, nothing is said.
+    w = await open();
+    expect(w.find("[data-test=last-code]").exists()).toBe(false);
   });
 
   it("says when no saved card ends in the next two months", async () => {

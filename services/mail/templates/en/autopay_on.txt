@@ -3,7 +3,7 @@
 
 {{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}
 
-{{.Params.method}} now pays each of your subscription invoices by itself, {{if eq .Params.when "due"}}on its due date{{else}}on the day it is issued{{end}}. Nothing was charged when you {{if eq .Params.change "moved"}}moved it{{else if eq .Params.change "day"}}changed it{{else}}turned it on{{end}}.
+{{.Params.method}} now pays each of your subscription invoices by itself, {{if eq .Params.when "due"}}on its due date{{else}}on the day it is issued{{end}}. {{if eq (or (index .Params "how") "") "support_code"}}{{index .Params "staff"}} turned it on with the support code you read them. Nothing was charged.{{else}}Nothing was charged when you {{if eq .Params.change "moved"}}moved it{{else if eq .Params.change "day"}}changed it{{else}}turned it on{{end}}.{{end}}
 
 Charges: {{.Params.method}}
 When: {{if eq .Params.when "due"}}Each invoice's due date{{else}}The day each invoice is issued{{end}}
@@ -16,4 +16,4 @@ Turn autopay off at any time in the portal, and each invoice then waits for you 
 
 Thank you,
 {{or .Business.Name "BillCycle"}}{{end}}
-{{define "why"}}You get this because you are the account owner for {{.Params.customer}} with {{or .Business.Name "BillCycle"}}, at {{.Host}}, and autopay was changed in the portal.{{end}}
+{{define "why"}}You get this because you are the account owner for {{.Params.customer}} with {{or .Business.Name "BillCycle"}}, at {{.Host}}, and {{if eq (or (index .Params "how") "") "support_code"}}you read a support code to {{index .Params "staff"}} to turn autopay on{{else}}autopay was changed in the portal{{end}}.{{end}}

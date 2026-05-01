@@ -9,7 +9,7 @@ import { harbor } from "@/features/customers/__tests__/customers";
 import type { Customer } from "@/features/customers/api";
 import { choices, product } from "@/features/invoices/__tests__/invoices";
 import AddLineMenu from "@/features/invoices/components/AddLineMenu.vue";
-import { autopayOff, bankKept, staffAutopay } from "@/features/payments/__tests__/payments";
+import { autopayByCode, autopayOff, bankKept, staffAutopay } from "@/features/payments/__tests__/payments";
 import type { Run, SubscriptionForm, Worked } from "@/features/subscriptions/api";
 import SubscriptionEditView from "@/features/subscriptions/SubscriptionEditView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
@@ -91,6 +91,7 @@ async function open(at: string, more: Answers = {}, me: Staff = sender): Promise
       { path: "/subscriptions/:id(\\d+)", name: "admin-subscription", component: Blank },
       { path: "/subscriptions/:id(\\d+)/edit", name: "admin-subscription-edit", component: SubscriptionEditView },
       { path: "/customers/:slug", name: "admin-customer", component: Blank },
+      { path: "/customers/:slug/payment-methods", name: "admin-customer-methods", component: Blank },
       { path: "/:pathMatch(.*)*", name: "admin-not-found", component: { template: "<p>Page not found</p>" } },
     ],
   });
@@ -242,6 +243,30 @@ describe("a new subscription", () => {
       "Each run issues an invoice with these lines, numbered in the year’s sequence, and emails it with a link that opens that invoice only.",
     );
     expect(card("When changes apply")).toBeUndefined();
+  });
+
+  it("offers to turn autopay on with a support code, for a role that may, while Settings let staff", async () => {
+    const turner: Staff = { ...sender, permissions: [...sender.permissions, "autopay.turn_on"] };
+    await open("/subscriptions/new", { [HARBOR_AUTOPAY]: autopayByCode() }, turner);
+    await field("Customer").setValue("harbor-pine-dental");
+    await settle(300);
+    expect(help("Charge by itself")).toBe(
+      "Autopay is off for Harbor & Pine Dental. Dana can turn it on in the portal, or, when they ask you to, you can " +
+        "turn it on with a support code they read back. It would charge on the issue date, the customer's choice.",
+    );
+    const link = wrapper!.findAll("a").find((a) => a.text() === "Turn on with a support code")!;
+    expect(link.attributes("href")).toBe("/customers/harbor-pine-dental/payment-methods?code=");
+    wrapper!.unmount();
+
+    // A role that may not is told only of the portal, with no way to the code.
+    await open("/subscriptions/new", { [HARBOR_AUTOPAY]: autopayByCode() });
+    await field("Customer").setValue("harbor-pine-dental");
+    await settle(300);
+    expect(help("Charge by itself")).toBe(
+      "Autopay is off for Harbor & Pine Dental. Dana can turn it on in the portal. It would charge on the issue date, " +
+        "the customer's choice.",
+    );
+    expect(wrapper!.findAll("a").some((a) => a.text() === "Turn on with a support code")).toBe(false);
   });
 
   it("takes the customer's terms, and says who each invoice is emailed to, or that each is made as a draft", async () => {

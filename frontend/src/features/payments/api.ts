@@ -504,11 +504,33 @@ export interface NextCharge {
   currency: string;
 }
 
+// SupportCode is a support code sent to the account owner to read back (codeResponse): the address it went to, when,
+// until when it works, and how many wrong codes were tried. The code itself is never sent to the page.
+export interface SupportCode {
+  sent_to: string;
+  sent_at: string;
+  until: string;
+  tries: number;
+}
+
+// ByCode is what a support code turns autopay on with (byCodeResponse): the account owner's address it goes to, the
+// newest saved card or bank account autopay can charge, the day it charges, whether Settings fixes that day, and the
+// first charge it would make, with the card fee, null while nothing is due.
+export interface ByCode {
+  send_to: string;
+  method: KeptMethod;
+  charge_on: ChargeOn;
+  fixed: boolean;
+  next: NextCharge | null;
+}
+
 // StaffAutopay is a customer's autopay as staff see it (autopayResponse): on, paused waiting for another method, or
 // off; the card or bank account it charges, and the agreement it charges under, both null unless it is on; the day it
 // charges each invoice, and whether Settings › Autopay fixes that day for everyone rather than the customer choosing
 // it; their subscriptions that have not ended, in the portal's order; the next charge, null while there is none to
-// make; and who at the customer turns it on: their contact, or the customer's name when they name none.
+// make; and who at the customer turns it on: their contact, or the customer's name when they name none. Then what
+// turning it on with a support code takes: whether Settings lets staff (codes), the code sent that still works, and
+// what a code turns it on with, both null while there is none and while autopay is on.
 export interface StaffAutopay {
   status: AutopayStatus;
   method: KeptMethod | null;
@@ -518,11 +540,27 @@ export interface StaffAutopay {
   subscriptions: Autopaid[];
   next: NextCharge | null;
   contact: string;
+  codes: boolean;
+  code: SupportCode | null;
+  by_code: ByCode | null;
 }
 
 // getAutopay reads the autopay of the customer whose slug is given.
 export function getAutopay(customer: string, signal?: AbortSignal): Promise<StaffAutopay> {
   return call<StaffAutopay>("GET", `/admin/payments/autopay/${encodeURIComponent(customer)}`, undefined, signal);
+}
+
+// sendCode emails the account owner of the customer whose slug is given a new support code to read back, as the member
+// of staff signed in asked for it, and answers their autopay with the code waiting.
+export function sendCode(customer: string): Promise<StaffAutopay> {
+  return call<StaffAutopay>("POST", `/admin/payments/autopay/${encodeURIComponent(customer)}/code`);
+}
+
+// enterCode turns on the autopay of the customer whose slug is given with the support code they read back, and answers
+// it as it is then. A wrong code is refused with the tries left (support_code_wrong), and one that no longer works too
+// (support_code_expired).
+export function enterCode(customer: string, code: string): Promise<StaffAutopay> {
+  return call<StaffAutopay>("PUT", `/admin/payments/autopay/${encodeURIComponent(customer)}`, { code });
 }
 
 // turnOffAutopay turns off the autopay of the customer whose slug is given, as the member of staff signed in, and

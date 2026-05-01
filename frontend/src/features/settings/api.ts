@@ -54,6 +54,17 @@ export interface Settings {
   online: boolean;
   // The saved cards that stop working in the next two months, the soonest first, which Autopay & retries lists.
   expiring: ExpiringCard[];
+  // The last time staff turned a customer's autopay on with a support code, which Autopay & retries says under its
+  // switch; null before the first.
+  last_code: LastCode | null;
+}
+
+// LastCode is a customer's autopay turned on with a support code (lastCodeResponse): who took the code, for which
+// customer, and when.
+export interface LastCode {
+  by: string;
+  customer: { slug: string; name: string };
+  at: string;
 }
 
 // ExpiringCard is a saved card that stops working soon, and whose it is (expiringResponse): its brand in the payment

@@ -77,6 +77,7 @@ function settings(state: "none" | "connected" | "unsigned"): Settings {
     },
     online: state === "connected",
     expiring: [],
+    last_code: null,
   };
 }
 const answered = (problems: string[] = []): StripeCheck => ({

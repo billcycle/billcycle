@@ -33,6 +33,7 @@ import {
   type Worked,
 } from "@/features/subscriptions/api";
 import { useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
+import { useAdminSessionStore } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
 import { calendarDay, dayAndYear, longDay, monthName } from "@/utils/dates";
 import { money } from "@/utils/money";
@@ -262,6 +263,10 @@ async function readAutopay(slug: string, fresh: boolean): Promise<void> {
     }
   }
 }
+// Off, while Settings let staff turn it on with a support code, a role that may is told it can, and Turn on with a
+// support code opens the customer's Payment methods with its window open.
+const session = useAdminSessionStore();
+const byCode = computed(() => autopay.value?.status === "off" && autopay.value.codes && session.can("autopay.turn_on"));
 // The method autopay charges, while it is on.
 const charging = computed(() => (autopay.value?.status === "on" ? autopay.value.method : null));
 const chargeLabel = computed(() =>
@@ -282,7 +287,11 @@ const chargeHelp = computed(() => {
   const who = autopayWords.who(c.contact, c.name);
   if (a.status === "off") {
     const day = autopayWords.day(a.charge_on, a.fixed, autopayWords.theCustomers());
-    return t("subscriptions.editor.chargeOff", { name: c.name, who, day });
+    return t(byCode.value ? "subscriptions.editor.chargeOffCode" : "subscriptions.editor.chargeOff", {
+      name: c.name,
+      who,
+      day,
+    });
   }
   if (!a.method) {
     return t("subscriptions.editor.chargePaused", { who });
@@ -1009,6 +1018,13 @@ watch(
                     <i class="bi bi-info-circle flex-none mt-1" aria-hidden="true"></i>
                     <span :id="ids.chargeHelp" class="min-w-0">{{ chargeHelp }}</span>
                   </div>
+                  <RouterLink
+                    v-if="byCode && chosen"
+                    :to="{ name: 'admin-customer-methods', params: { slug: chosen.slug }, query: { code: '' } }"
+                    class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-2 mt-2"
+                  >
+                    <i class="bi bi-shield-lock" aria-hidden="true"></i>{{ t("subscriptions.editor.turnOnCode") }}
+                  </RouterLink>
                 </div>
               </div>
             </div>

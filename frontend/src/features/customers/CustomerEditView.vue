@@ -549,11 +549,17 @@ const autopayBody = computed(() => {
   const said = {
     contact: a.agreement?.agreed_by || x.contact.trim() || x.name,
     day: autopayWords.day(a.charge_on, a.fixed, autopayWords.whose(x.contact, x.name)),
+    back: t(a.codes ? "customers.autopay.formBackCode" : "customers.autopay.formBack"),
   };
   return a.agreement?.how === "support_code"
     ? t("customers.autopay.formOnCode", said)
     : t("customers.autopay.formOnBody", said);
 });
+// Off, it says how it is turned on: by the customer, and with a support code while Settings let staff, which a new
+// customer's form takes them to, as the drawing's does.
+const autopayOff = computed(() =>
+  t((autopay.data.value?.codes ?? !editing.value) ? "customers.autopay.formOffCode" : "customers.autopay.formOff"),
+);
 const autopaySide = computed(() => {
   const a = autopay.data.value!;
   if (a.status === "off") {
@@ -955,7 +961,7 @@ function turnedOff(now: StaffAutopay): void {
                   </button>
                 </div>
                 <p v-else-if="!editing || autopay.data.value" class="small text-body-secondary mb-0">
-                  {{ t("customers.autopay.formOff") }}
+                  {{ autopayOff }}
                 </p>
               </div>
             </div>

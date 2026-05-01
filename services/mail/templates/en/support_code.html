@@ -1,0 +1,12 @@
+{{define "subject"}}Your support code{{end}}
+{{define "content"}}
+<h1 style="margin:22px 0 6px 0;font-size:20px;line-height:1.2;font-weight:700;">Your support code</h1>
+<p style="margin:0 0 16px 0;">{{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}</p>
+<p style="margin:0 0 16px 0;">{{or .Business.Name "BillCycle"}} staff asked to turn on autopay for {{.Params.customer}}. If you asked them to, read them this code:</p>
+<p style="margin:0 0 16px 0;font-size:30px;line-height:1.2;font-weight:700;letter-spacing:3px;">{{.Params.code}}</p>
+<p style="margin:0 0 16px 0;">It works once, for {{.Params.minutes}} minutes, until {{.Params.until}}.</p>
+{{template "facts" (facts "For" "Turning on autopay" "Account" .Params.customer "Asked for by" .Params.asked_by "Good until" .Params.until_day)}}
+<p style="margin:16px 0 0 0;">Read it only to {{or .Business.Name "BillCycle"}} staff, and only if you asked them to turn on autopay. If you did not ask, ignore this email: nothing changes without the code.</p>
+<p style="margin:16px 0 0 0;">Thank you,<br>{{or .Business.Name "BillCycle"}}</p>
+{{end}}
+{{define "why"}}Sent because {{or .Business.Name "BillCycle"}} staff asked for a support code for this account, at {{.Host}}.{{end}}

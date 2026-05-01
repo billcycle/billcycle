@@ -150,7 +150,7 @@ func (s *Service) written(l Listed) (Shown, error) {
 	}
 	params := maps.Clone(l.Kept)
 	for _, name := range secretParams[l.Template] {
-		params[name] = standIn
+		params[name] = standIn(name)
 	}
 	if l.AttachedName != "" {
 		// The file it carried, which a mail app shows under the message, as
@@ -186,7 +186,7 @@ type Coming struct {
 func (s *Service) Preview(m Message, attached *Attachment) (Coming, error) {
 	params := maps.Clone(m.Params)
 	for _, name := range secretParams[m.Template] {
-		params[name] = standIn
+		params[name] = standIn(name)
 	}
 	if attached != nil {
 		params["attached"] = map[string]any{"name": attached.Name, "pages": attached.Pages}

@@ -23,9 +23,17 @@ import (
 // StaffAutopay is a customer's autopay as staff see it, on the customer's
 // page and in the subscription editor: the customer, and their autopay as
 // the portal has it, with the agreement in force and how it was given.
+//
+// While it is not on, it has what turning it on with a support code takes:
+// whether Settings lets staff (CodesOn), what a code would turn it on with
+// (ByCode, nil while no saved method could be charged), and the code sent
+// that still works (Code, nil while none does).
 type StaffAutopay struct {
 	Customer models.Customer
 	*Autopay
+	CodesOn bool
+	ByCode  *CodeOffer
+	Code    *models.SupportCode
 }
 
 // AutopayFor is the autopay of the customer whose slug is slug, archived or
@@ -39,7 +47,15 @@ func (s *Service) AutopayFor(ctx context.Context, slug string) (*StaffAutopay, e
 	if err != nil {
 		return nil, err
 	}
-	return &StaffAutopay{Customer: c, Autopay: a}, nil
+	out := &StaffAutopay{Customer: c, Autopay: a, CodesOn: s.settings.Current().Autopay.SupportCode}
+	if a.Status == models.AutopayOn {
+		return out, nil
+	}
+	out.ByCode = s.codeOffer(c, a.Methods)
+	if out.Code, err = openCode(ctx, s.db, c.ID, s.now()); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // TurnOffAutopayFor turns off the autopay of the customer whose slug is slug,

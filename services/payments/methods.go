@@ -370,7 +370,7 @@ func (s *Service) listMethod(ctx context.Context, tx *gorm.DB, by audit.Actor, m
 		return err
 	}
 	if autopay != nil {
-		if err := s.agree(ctx, tx, by, m.CustomerID, *m, m.Kind, *autopay, m.CreatedAt); err != nil {
+		if err := s.agree(ctx, tx, by, m.CustomerID, *m, m.Kind, *autopay, m.CreatedAt, models.AgreedInPortal); err != nil {
 			return err
 		}
 	}

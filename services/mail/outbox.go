@@ -131,13 +131,20 @@ const (
 	// shown, "Visa ••4242"), when (issued or due), change (on, moved or
 	// day) and words (the agreement's paragraphs).
 	TemplateAutopayOn = "autopay_on"
+	// TemplateSupportCode carries a customer's account owner the support
+	// code staff asked for, to read back to them for autopay to be turned
+	// on. Params customer, first, code (its digits, as "481 207"), minutes
+	// (how long it works), until ("11:08 AM", where the business is),
+	// until_day ("11:08 AM, Dec 5") and asked_by (who asked for it). The
+	// code is sealed while the email waits, and never kept.
+	TemplateSupportCode = "support_code"
 )
 
 // templates are every template, for the renderer to parse at startup.
 var templates = []string{
 	TemplateTest, TemplatePasswordReset, TemplateInvoice, TemplateReminder, TemplateOverdue, TemplateSignInLink,
 	TemplatePortalInvite, TemplateReceipt, TemplateBankStarted, TemplateBankReturned, TemplateSubscriptionSkipped,
-	TemplateSubscriptionEnded, TemplateAutopayOn,
+	TemplateSubscriptionEnded, TemplateAutopayOn, TemplateSupportCode,
 }
 
 // secretParams are each template's params that open something, which are
@@ -152,11 +159,21 @@ var secretParams = map[string][]string{
 	TemplatePortalInvite:  {"link"},
 	TemplateReceipt:       {"link"},
 	TemplateBankReturned:  {"link"},
+	TemplateSupportCode:   {"code"},
 }
 
-// standIn is what a param that opened something says in an email shown
-// again: a link to nowhere.
-const standIn = "#"
+// standIns are what a param that opened something says in an email shown
+// again: a link leads nowhere, and a code is dots in its place.
+var standIns = map[string]string{"code": "••• •••"}
+
+// standIn is what the param name says in an email shown again: its own
+// stand-in, or a link to nowhere.
+func standIn(name string) string {
+	if s, ok := standIns[name]; ok {
+		return s
+	}
+	return "#"
+}
 
 // Document is what an email is about of its customer's: a kind of document
 // (models.LinkInvoice, or models.LinkReceipt, whose row is the payment's)

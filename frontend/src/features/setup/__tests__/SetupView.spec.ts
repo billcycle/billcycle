@@ -130,6 +130,7 @@ function settings(business: { name?: string; email?: string } = {}, fee: number 
     stripe: { webhook_url: "", events: [], last_event_at: null },
     online: false,
     expiring: [],
+    last_code: null,
   };
 }
 const named = () => settings({ name: "Harbor & Pine", email: "sam@harborpine.example" });

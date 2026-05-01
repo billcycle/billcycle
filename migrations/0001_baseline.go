@@ -103,6 +103,9 @@ func baselineTables() []any {
 		// What each customer agreed to when they turned autopay on
 		// (services/payments).
 		&models.AutopayAgreement{},
+		// The codes customers read back to staff to turn autopay on
+		// (services/payments).
+		&models.SupportCode{},
 	}
 }
 

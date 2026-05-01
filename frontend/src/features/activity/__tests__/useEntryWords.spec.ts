@@ -1061,6 +1061,37 @@ describe("an entry in words", () => {
       "Visa ••4242",
     ],
     [
+      "autopay turned on with a support code, by who read it back",
+      entry(1, "payments.autopay_on", {
+        customer: harbor,
+        details: {
+          method: "card",
+          card: "visa",
+          bank: "",
+          last4: "4242",
+          how: "support_code",
+          read_by: "Dana Whitlock",
+        },
+      }),
+      "turned on autopay for Harbor & Pine Dental",
+      "with the support code Dana Whitlock read back",
+    ],
+    [
+      "a support code sent, to the account owner's address",
+      entry(1, "payments.code_sent", {
+        customer: harbor,
+        details: { method: "card", card: "visa", bank: "", last4: "4242", to: "office@harborpine.example" },
+      }),
+      "sent a support code to Harbor & Pine Dental to turn on autopay",
+      "Sent to office@harborpine.example",
+    ],
+    [
+      "a support code sent, with no address said",
+      entry(1, "payments.code_sent", { customer: harbor, details: {} }),
+      "sent a support code to Harbor & Pine Dental to turn on autopay",
+      "",
+    ],
+    [
       "autopay moved, by the method it charges now",
       entry(1, "payments.autopay_moved", {
         customer: harbor,
@@ -1568,6 +1599,7 @@ describe("the colour of an entry's dot", () => {
     expect(entryTone(entry(1, "payments.autopay_day"))).toBe("accent");
     expect(entryTone(entry(1, "payments.autopay_off"))).toBe("warn");
     expect(entryTone(entry(1, "payments.autopay_paused"))).toBe("warn");
+    expect(entryTone(entry(1, "payments.code_sent"))).toBe("accent");
     expect(entryTone(entry(1, "payments.credit_applied"))).toBe("ok");
     expect(entryTone(entry(1, "payments.kept_as_credit"))).toBe("ok");
     expect(entryTone(entry(1, "payments.recorded", { details: { amount: 0, invoices: [] } }))).toBe("ok");

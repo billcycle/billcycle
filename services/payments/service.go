@@ -89,6 +89,10 @@ type Options struct {
 	// Runs records how the payment events worker fared at each look, for
 	// Settings › Server; nil records nothing.
 	Runs Runs
+	// Codes keeps the support codes customers read back to staff as keyed
+	// hashes (services/secrets). Nil keeps them under a key made for the
+	// service alone, which a restart forgets, ending every code sent.
+	Codes Codes
 }
 
 // Service keeps the payments.
@@ -107,6 +111,7 @@ type Service struct {
 	// events nudges the worker that applies payment events (NudgeEvents).
 	events chan struct{}
 	runs   Runs
+	codes  Codes
 }
 
 // New returns the service.
@@ -119,10 +124,14 @@ func New(gdb *gorm.DB, st Settings, cs Counters, rc Receipts, opts Options, log 
 	if limits == nil {
 		limits = ratelimit.NewMemory(now)
 	}
+	codes := opts.Codes
+	if codes == nil {
+		codes = newOwnCodes()
+	}
 	return &Service{
 		db: gdb, settings: st, counters: cs, receipts: rc, online: opts.Online, payPage: opts.PayPage,
 		methodsPage: opts.MethodsPage, site: opts.Site, limits: limits, now: now,
-		log: log.With("component", "payments"), events: make(chan struct{}, 1), runs: opts.Runs,
+		log: log.With("component", "payments"), events: make(chan struct{}, 1), runs: opts.Runs, codes: codes,
 	}
 }
 
