@@ -91,6 +91,7 @@ export function subscription(more: Partial<SubscriptionPage> = {}): Subscription
     charge_itself: false,
     charges: null,
     autopay: "off",
+    note: "",
     runs: 0,
     paused_until: null,
     paused_by: "",

@@ -148,6 +148,9 @@ func TestMakeRefuses(t *testing.T) {
 		}, "ends_after", "It ends after 1 to 999 invoices."},
 		{"ending somehow else", func(t *testing.T, w *world, in *subscriptions.Input) { in.Ends = "someday" },
 			"ends", "A subscription ends never, on a day, or after so many invoices."},
+		{"with a note too long", func(t *testing.T, w *world, in *subscriptions.Input) {
+			in.Note = strings.Repeat("a", 1001)
+		}, "note", "That is too long: 1000 characters at most."},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -414,6 +417,7 @@ func TestChangeSeesEveryDifference(t *testing.T) {
 		{"the invoices it ends after", func(in *subscriptions.Input) {
 			in.Ends, in.EndsAfterRuns = subscriptions.EndsAfter, 12
 		}},
+		{"its note", func(in *subscriptions.Input) { in.Note = "Thank you for being with us." }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -284,6 +284,13 @@ func paragraphs(field, typed string) (string, error) {
 	return paragraphsOf(field, typed, maxNote)
 }
 
+// CheckNote is a note to the customer as an invoice keeps it, refused under
+// note as saving a draft with it would be: a subscription keeps the note
+// each invoice it makes is given.
+func CheckNote(typed string) (string, error) {
+	return paragraphs("note", typed)
+}
+
 // paragraphsOf is text of more than one line as it is kept: each line
 // without the spaces at its end, and the whole without spaces or blank lines
 // at either end. The blank lines between paragraphs are kept, as they are

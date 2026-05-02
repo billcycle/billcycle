@@ -166,6 +166,28 @@ func TestARunMakesItsInvoiceAndSendsIt(t *testing.T) {
 	}
 }
 
+// Its note is kept as an invoice keeps one, and is under the lines of the
+// invoice its next run would make, as the portal shows it, and of each
+// invoice it makes.
+func TestItsNoteIsOnEachInvoice(t *testing.T) {
+	w := newWorld(t)
+	one := w.due(t, func(in *subscriptions.Input) {
+		in.Note = "  Thank you for being with us.  \r\n\r\nQuestions: hello@fjordworks.example\n "
+	})
+	const note = "Thank you for being with us.\n\nQuestions: hello@fjordworks.example"
+	if got := w.sub(t, one.Subscription.ID).Note; got != note {
+		t.Fatalf("kept %q", got)
+	}
+	shown, err := w.svc.Portal(t.Context(), one.Customer)
+	if err != nil || len(shown) != 1 || shown[0].Next == nil || shown[0].Next.Sheet.Invoice.Note != note {
+		t.Fatalf("the portal's next invoice: %+v (%v)", shown, err)
+	}
+	w.runDue(t, today)
+	if invs := w.invoicesOf(t, one.Subscription.ID); len(invs) != 1 || invs[0].Note != note {
+		t.Fatalf("the invoices made: %+v", invs)
+	}
+}
+
 // One that does not send itself makes a draft, numbered only when staff
 // send it, and emails nobody.
 func TestARunKeptAsADraft(t *testing.T) {

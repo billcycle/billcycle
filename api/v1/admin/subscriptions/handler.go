@@ -82,6 +82,9 @@ type subscriptionRequest struct {
 	// while the customer's autopay is on: true while it is off is refused
 	// as 409 autopay_off.
 	ChargeItself bool `json:"charge_itself"`
+	// Note is printed under the lines of each invoice it makes, as an
+	// invoice's note to the customer.
+	Note string `json:"note"`
 	// Made is, for working out only, how many invoices the subscription
 	// has made, which an end after so many counts down from.
 	Made int `json:"made"`
@@ -107,7 +110,7 @@ func (r subscriptionRequest) input() subsvc.Input {
 		Customer: r.Customer, Name: r.Name, Lines: make([]invsvc.LineInput, 0, len(r.Lines)),
 		EveryCount: r.EveryCount, EveryUnit: r.EveryUnit, OnDay: r.OnDay, StartsOn: r.StartsOn, TermsDays: r.TermsDays,
 		Ends: r.Ends, EndsOnDay: r.EndsOn, EndsAfterRuns: r.EndsAfter, SendItself: r.SendItself,
-		ChargeItself: r.ChargeItself, Made: r.Made,
+		ChargeItself: r.ChargeItself, Note: r.Note, Made: r.Made,
 	}
 	for _, l := range r.Lines {
 		in.Lines = append(in.Lines, invsvc.LineInput{
@@ -191,7 +194,8 @@ func chargesOf(ch *subsvc.Charges) *chargesResponse {
 // its customer's autopay (on, paused or off), which says why. Today is the
 // business's day, which the page counts the days to a run from. Cancelled
 // is its cancellation by its customer, null unless they cancelled it: kept
-// once it ends, which says why it did.
+// once it ends, which says why it did. Note is printed under the lines of
+// each invoice it makes.
 type subscriptionResponse struct {
 	ID           uint64             `json:"id"`
 	Status       string             `json:"status"`
@@ -209,6 +213,7 @@ type subscriptionResponse struct {
 	TermsDays    int                `json:"terms_days"`
 	SendItself   bool               `json:"send_itself"`
 	ChargeItself bool               `json:"charge_itself"`
+	Note         string             `json:"note"`
 	Charges      *chargesResponse   `json:"charges"`
 	Autopay      string             `json:"autopay"`
 	Lines        []sheet.Line       `json:"lines"`
@@ -274,7 +279,7 @@ func newSubscriptionResponse(one *subsvc.One, today string) subscriptionResponse
 		ID: sub.ID, Status: sub.Status, Customer: customerResponse{Slug: one.Customer.Slug, Name: one.Customer.Name},
 		Name: sub.Name, Currency: sub.Currency, EveryCount: sub.EveryCount, EveryUnit: sub.EveryUnit, OnDay: sub.OnDay,
 		StartsOn: sub.StartsOn, NextRunOn: sub.NextRunOn, Ends: endsOf(sub), EndsOn: sub.EndsOn, EndsAfter: sub.EndsAfter,
-		TermsDays: sub.TermsDays, SendItself: sub.SendItself, ChargeItself: sub.ChargeItself,
+		TermsDays: sub.TermsDays, SendItself: sub.SendItself, ChargeItself: sub.ChargeItself, Note: sub.Note,
 		Charges: chargesOf(one.Charges), Autopay: autopayOf(one.Customer), Lines: linesOf(one), Amount: sub.Amount,
 		Monthly: sub.Monthly, Next: runsOf(subsvc.Next(sub, shownRuns)), Runs: sub.Runs,
 		PausedUntil: sub.PausedUntil, PausedBy: sub.PausedBy, Cancelled: cancelledOf(sub), Today: today,

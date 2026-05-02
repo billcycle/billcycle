@@ -183,6 +183,7 @@ release notes from pull request labels, not here.
 * [FEATURE] Search finds subscriptions by what they bill for and by their customer's name: each says whose it is, what it bills and how often, and its next run, or the day a cancelled one ends, badged as on Subscriptions, with a line to the rest there.
 * [FEATURE] A customer is emailed when what a subscription bills changes: the new amount and the old, and the run it starts from. The subscription's form says who is emailed, and Emails lists the email among the subscriptions'.
 * [ENHANCEMENT] A customer's Subscriptions tab and a subscription's form say how many invoices each subscription issued this year.
+* [FEATURE] A subscription can have its own note to the customer, printed under the lines of each invoice it makes, as Settings › Invoices & quotes now says under the note on invoices.
 * [FEATURE] Changing a product's price asks whether the subscriptions that bill it at that price change with it. Ticked, each bills the new price from its next run and its customer is emailed the new amount; unticked, they keep the price they had, and only new lines use the new one.
 
 ## 0.1.0 / 2026-12-07

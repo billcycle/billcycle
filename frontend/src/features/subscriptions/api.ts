@@ -80,6 +80,8 @@ export interface Subscription {
   charge_itself: boolean;
   charges: Charges | null;
   autopay: AutopayStatus;
+  // Its note to the customer, printed under the lines of each invoice it makes; "" for none.
+  note: string;
   runs: number;
   paused_until: string | null;
   paused_by: string;
@@ -187,6 +189,7 @@ export interface SubscriptionForm {
   ends_after: number;
   send_itself: boolean;
   charge_itself: boolean;
+  note: string;
   made: number;
 }
 

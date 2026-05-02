@@ -170,7 +170,7 @@ func (s *Service) runsComing(ctx context.Context, within time.Duration, id uint6
 			}
 			run := invoices.Run{
 				Subscription: sub.ID, Name: sub.Name, On: d.Format(time.DateOnly), Month: monthIn(d, c.Language),
-				TermsDays: sub.TermsDays, Lines: filled(lines[sub.ID], d, c.Language), Send: true,
+				TermsDays: sub.TermsDays, Lines: filled(lines[sub.ID], d, c.Language), Note: sub.Note, Send: true,
 			}
 			sheet, err := s.invoices.WorkRun(ctx, c, run)
 			if err != nil {

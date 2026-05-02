@@ -46,6 +46,7 @@ type subscriptionBody struct {
 	EndsAfter  *int      `json:"ends_after"`
 	TermsDays  int       `json:"terms_days"`
 	SendItself bool      `json:"send_itself"`
+	Note       string    `json:"note"`
 	Runs       int       `json:"runs"`
 	// PausedUntil is the day a paused one runs again from, and PausedBy who
 	// paused it.
@@ -200,10 +201,11 @@ func TestSubscriptionsThroughTheAPI(t *testing.T) {
 	path := fmt.Sprintf("/api/v1/admin/subscriptions/%d", made.ID)
 	changed := careBody("kestrel-law", start)
 	changed["name"], changed["ends"], changed["ends_after"] = "Managed IT & care", "after", 12
+	changed["note"] = " Thank you for being with us. "
 	rec = a.do(request{method: http.MethodPut, path: path, cookie: sam, body: changed})
 	expect(t, rec, http.StatusOK, "")
 	if got := decode[subscriptionBody](t, rec); got.Name != "Managed IT & care" || got.Ends != "after" ||
-		got.EndsAfter == nil || *got.EndsAfter != 12 {
+		got.EndsAfter == nil || *got.EndsAfter != 12 || got.Note != "Thank you for being with us." {
 		t.Fatalf("changed to %+v", got)
 	}
 

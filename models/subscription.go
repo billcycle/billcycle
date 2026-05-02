@@ -118,6 +118,10 @@ type Subscription struct {
 	CancelledBy  string     `gorm:"column:cancelled_by;size:255;not null;default:''"`
 	CancelReason string     `gorm:"column:cancel_reason;size:500;not null;default:''"`
 	CancelEndsOn *string    `gorm:"column:cancel_ends_on;size:10"`
+	// Note is its own note to the customer, printed under the lines of each
+	// invoice it makes as an invoice's is, above the note every invoice has
+	// at its foot (Settings › Invoices & quotes); empty for none.
+	Note string `gorm:"column:note;size:1000;not null;default:''"`
 }
 
 // TableName is the subscriptions table.

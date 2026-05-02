@@ -243,7 +243,7 @@ describe("Settings › Invoices & quotes", () => {
     expect(source(w, "Payment terms")).toBe("Changed by Alex Rivera, Nov 2 · default Net 30 Reset");
 
     expect(row(w, "Note on invoices").get<HTMLTextAreaElement>("textarea").element.value).toBe("");
-    expect(help(w, "Note on invoices")).toBe("At the foot of every invoice.");
+    expect(help(w, "Note on invoices")).toBe("At the foot of every invoice. A subscription can add its own.");
     expect(source(w, "Note on invoices")).toBe("Default: none");
     const papers = row(w, "Paper").findAll("button");
     expect(papers.map((b) => [b.text(), b.attributes("aria-pressed"), b.classes("active")])).toEqual([

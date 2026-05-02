@@ -86,6 +86,7 @@ const ids = {
   sendHelp: useId(),
   chargeItself: useId(),
   chargeHelp: useId(),
+  note: useId(),
 };
 
 const id = computed(() => (route.name === "admin-subscription-edit" ? Number(route.params.id) : 0));
@@ -117,6 +118,7 @@ const form = reactive({
   endsAfter: "",
   sendItself: true,
   chargeItself: false,
+  note: "",
 });
 const rows = ref<Row[]>([]);
 // The chosen customer, as their page has them: who each invoice goes to, and the currency it is priced in.
@@ -168,6 +170,7 @@ function startNew(): void {
     endsAfter: "",
     sendItself: true,
     chargeItself: false,
+    note: "",
   });
   rows.value = [blankRow(locale.value)];
   chosen.value = null;
@@ -198,6 +201,7 @@ function fill(s: SubscriptionPage): void {
     endsAfter: s.ends_after ? String(s.ends_after) : "",
     sendItself: s.send_itself,
     chargeItself: s.charge_itself,
+    note: s.note,
   });
   rows.value = s.lines.length > 0 ? s.lines.map((l) => rowOf(l, s.currency, locale.value)) : [blankRow(locale.value)];
   worked.value = { lines: s.lines.map((l) => l.amount), amount: s.amount, next: s.next };
@@ -404,7 +408,8 @@ const runs = computed<Run[] | null>(() =>
   plan.value && worked.value && workedPlan.value === JSON.stringify(plan.value) ? worked.value.next : null,
 );
 
-// What the runs need, and nothing else: who it bills, its name and whether it sends itself change none of them.
+// What the runs need, and nothing else: who it bills, its name, whether it sends itself and its note change none of
+// them.
 const toWorkOut = computed(() => {
   const p = plan.value ?? lastPlan.value;
   if (!ready.value || !p) {
@@ -416,6 +421,7 @@ const toWorkOut = computed(() => {
     name: "",
     send_itself: false,
     charge_itself: false,
+    note: "",
     lines: a.lines,
     ...p,
   };
@@ -519,6 +525,8 @@ function held(field: string): string {
       return form.endsAfter;
     case "lines":
       return JSON.stringify(rows.value);
+    case "note":
+      return form.note;
     default:
       return "";
   }
@@ -562,6 +570,7 @@ const FIELDS = new Set([
   "ends_after",
   "lines",
   "line",
+  "note",
 ]);
 const formError = computed(() => {
   const r = standing(saveRefusal.value);
@@ -592,6 +601,7 @@ function sent(lines: Line[]): SubscriptionForm {
     ends_after: form.ends === "after" ? whole(form.endsAfter) : 0,
     send_itself: form.sendItself,
     charge_itself: form.chargeItself,
+    note: form.note,
     made: kept.value?.runs ?? 0,
   };
 }
@@ -1063,6 +1073,29 @@ watch(
                   </div>
                 </div>
               </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="min-w-0">
+                <h2>{{ t("subscriptions.editor.notes") }}</h2>
+              </div>
+            </div>
+            <div class="card-body">
+              <label class="form-label" :for="ids.note">
+                {{ t("subscriptions.editor.note") }}
+                <span class="text-body-secondary fw-normal">{{ t("subscriptions.editor.optional") }}</span>
+              </label>
+              <textarea
+                :id="ids.note"
+                v-model="form.note"
+                class="form-control"
+                :class="{ 'is-invalid': fieldError('note') }"
+                rows="3"
+                :placeholder="t('subscriptions.editor.notePlaceholder')"
+              ></textarea>
+              <div v-if="fieldError('note')" class="invalid-feedback">{{ fieldError("note") }}</div>
             </div>
           </div>
         </div>

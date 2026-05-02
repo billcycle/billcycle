@@ -2922,6 +2922,11 @@ export const en = {
       // on themselves; then the address it went to.
       sendLink: "Send them the link",
       linkSent: "A link to turn on autopay is on its way to {to}.",
+      // Its own note to the customer, printed on each invoice it makes above the note every invoice has.
+      notes: "Notes",
+      note: "Note to the customer",
+      optional: "(optional)",
+      notePlaceholder: "Printed under the lines of each invoice",
       nextThree: "The next three",
       nextThreeSub: "Worked out from the schedule as set",
       nextWaits: "Its runs are worked out once it has a start and a schedule.",
@@ -3929,7 +3934,7 @@ export const en = {
     termsMore: "{n} on {terms}",
     documentsSay: "What documents say",
     note: "Note on invoices",
-    noteHelp: "At the foot of every invoice.",
+    noteHelp: "At the foot of every invoice. A subscription can add its own.",
     none: "none",
     pdf: "PDF",
     paper: "Paper",
