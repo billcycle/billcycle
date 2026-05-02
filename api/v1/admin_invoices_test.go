@@ -239,6 +239,12 @@ func TestInvoicesThroughTheAPI(t *testing.T) {
 			t.Errorf("%s listed %d, want the draft", query, got.Total)
 		}
 	}
+	// No subscription made it, so a list of what subscriptions made leaves it
+	// out.
+	if got := decode[invoicesBody](t, a.do(request{method: http.MethodGet, path: "/api/v1/admin/invoices?made=subscription",
+		cookie: sam})); got.Total != 0 || got.Counts.All != 0 {
+		t.Errorf("what subscriptions made: %d, counted %d, want none", got.Total, got.Counts.All)
+	}
 
 	rec = a.do(request{method: http.MethodGet, path: path, cookie: sam})
 	expect(t, rec, http.StatusOK, "")
@@ -382,6 +388,8 @@ func TestTheInvoicesRefuseWhatTheyCannotRead(t *testing.T) {
 			body: map[string]any{"customer": "kestrel-law"}}, http.StatusUnprocessableEntity, "validation_failed", "issued_on"},
 		{"a list of a status there is not", request{method: http.MethodGet, path: "/api/v1/admin/invoices?status=sent"},
 			http.StatusUnprocessableEntity, "validation_failed", "status"},
+		{"a list by a maker there is not", request{method: http.MethodGet, path: "/api/v1/admin/invoices?made=quote"},
+			http.StatusUnprocessableEntity, "validation_failed", "made"},
 		{"a draft by an ID that is not one", request{method: http.MethodGet, path: "/api/v1/admin/invoices/drafts/first"},
 			http.StatusBadRequest, "bad_request", ""},
 		{"saving a draft by an ID that is not one", request{method: http.MethodPut, path: "/api/v1/admin/invoices/drafts/first",

@@ -185,6 +185,7 @@ release notes from pull request labels, not here.
 * [ENHANCEMENT] A customer's Subscriptions tab and a subscription's form say how many invoices each subscription issued this year.
 * [FEATURE] A subscription can have its own note to the customer, printed under the lines of each invoice it makes, as Settings › Invoices & quotes now says under the note on invoices.
 * [FEATURE] Changing a product's price asks whether the subscriptions that bill it at that price change with it. Ticked, each bills the new price from its next run and its customer is emailed the new amount; unticked, they keep the price they had, and only new lines use the new one.
+* [ENHANCEMENT] A customer's Subscriptions tab lists the latest invoices their subscriptions issued, under them, and All of them opens the subscription's page when they have one.
 
 ## 0.1.0 / 2026-12-07
 

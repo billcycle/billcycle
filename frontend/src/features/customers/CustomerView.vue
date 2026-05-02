@@ -36,7 +36,8 @@ import { monthAndYear, shortDay } from "@/utils/dates";
 // One customer, at /customers/{slug}: who they are, with a tab for each kind of thing they have. Overview has where
 // they stand, their details and what happened lately; Invoices (/customers/{slug}/invoices), with how many they have,
 // every invoice written to them, under what they were billed this year and what is open; Subscriptions
-// (/customers/{slug}/subscriptions), with how many they have, each of theirs; Payments (/customers/{slug}/payments),
+// (/customers/{slug}/subscriptions), with how many they have, each of theirs and the invoices they issued lately;
+// Payments (/customers/{slug}/payments),
 // with how many they have made, every payment from them, under what this year's brought in; Credit
 // (/customers/{slug}/credit), their account credit and the payments that hold it, read each time it is opened, as an
 // invoice's page may have spent some since; Payment methods (/customers/{slug}/payment-methods), with how many they
@@ -87,8 +88,9 @@ const RECENT_PAYMENTS = 3;
 const SCREENFUL = 20;
 const INVOICES = 20;
 const PAYMENTS = 20;
-// A customer has a handful of subscriptions: the tab shows them all.
+// A customer has a handful of subscriptions: the tab shows them all, and under them the latest few invoices they issued.
 const SUBSCRIPTIONS = 50;
+const LATELY = 4;
 
 // A customer nobody has is the not-found page, put in this one's place at the same address; the read then has nothing.
 // One read is among what the search box lists as opened lately.
@@ -138,8 +140,12 @@ const payments = useLoad(() =>
 );
 const latest = useLoad(() => getPayments({ customer: slug.value, when: "any-time", limit: RECENT_PAYMENTS }));
 watch(paymentsFrom, () => void payments.load());
-// Their subscriptions, for the tab and its count.
+// Their subscriptions, for the tab and its count; and the latest invoices those issued, whenever they are dated, for
+// the tab's second card, which are read when the tab is first opened.
 const subscriptions = useLoad(() => getSubscriptions({ customer: slug.value, limit: SUBSCRIPTIONS }));
+const lately = useLoad(() =>
+  getInvoices({ customer: slug.value, made: "subscription", when: "any-time", limit: LATELY }),
+);
 // The cards and bank accounts they saved, for the Payment methods tab and its count; and their autopay, for the
 // Overview, Details and the Payment methods tab.
 const kept = useLoad(() => getKept(slug.value));
@@ -151,6 +157,9 @@ watch(
   ([now, on], before) => {
     if (now && on === "invoices" && (before?.[0] !== now || year.data.value === null)) {
       void year.load();
+    }
+    if (now && on === "subscriptions" && (before?.[0] !== now || lately.data.value === null)) {
+      void lately.load();
     }
     if (now && on === "credit") {
       void credit.load();
@@ -362,7 +371,12 @@ function noted(): void {
       <div v-if="subscriptions.error.value" class="alert alert-danger" role="alert">
         {{ subscriptions.error.value }}
       </div>
-      <CustomerSubscriptions v-if="subscriptions.data.value" :customer="c" :list="subscriptions.data.value" />
+      <CustomerSubscriptions
+        v-if="subscriptions.data.value"
+        :customer="c"
+        :list="subscriptions.data.value"
+        :lately="lately.data.value"
+      />
     </template>
 
     <template v-else-if="tab === 'payments'">

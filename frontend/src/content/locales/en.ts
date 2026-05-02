@@ -3184,6 +3184,9 @@ export const en = {
       edit: "Edit",
       none: "No subscriptions",
       noneMore: "{name} has no subscription. A subscription issues an invoice to them on a schedule.",
+      // The card under them: the latest few invoices their subscriptions issued, "it" for a customer with one.
+      lately: "The invoices it issued lately | The invoices they issued lately",
+      allOfThem: "All of them",
     },
   },
 

@@ -80,11 +80,17 @@ export interface InvoicePage {
 export const periods = ["this-year", "last-30-days", "last-quarter", "last-year", "any-time"] as const;
 export type When = (typeof periods)[number];
 
-// Filter is which invoices to list: those standing one way (status), one customer's, words found in the number, the
-// title or the customer's name (or a total, typed as an amount), and the period. limit and offset are the page.
+// Made is what made the invoices a list is of: "subscription" for only those subscriptions made. Left out, a list is
+// of every invoice.
+export type Made = "subscription";
+
+// Filter is which invoices to list: those standing one way (status), one customer's, those something made (made),
+// words found in the number, the title or the customer's name (or a total, typed as an amount), and the period. limit
+// and offset are the page.
 export interface Filter {
   status?: Standing;
   customer?: string;
+  made?: Made;
   q?: string;
   when?: When;
   limit?: number;
