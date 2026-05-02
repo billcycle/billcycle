@@ -133,7 +133,8 @@ type SubscriptionLine struct {
 	// Kind is one of the Line kinds.
 	Kind string `gorm:"column:kind;size:16;not null"`
 	// ProductID is the product the line was filled in from, or nil. The line
-	// keeps its own price whatever happens to the product's.
+	// keeps its own price when the product's changes, unless whoever changes
+	// it asks for the subscriptions that bill it at that price to change too.
 	ProductID *uint64 `gorm:"column:product_id"`
 	// Description is what the line is for, and Details is printed under it;
 	// either may say {month} and {year}, which each run fills in.

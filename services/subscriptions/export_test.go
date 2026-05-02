@@ -13,7 +13,14 @@
 
 package subscriptions
 
-import "context"
+import (
+	"context"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
+)
 
 // Look is one look of the worker (Run), for the tests to make at the time
 // they set, without waiting on its ticker.
@@ -37,4 +44,13 @@ func (s *Service) ResumeOne(ctx context.Context, id uint64, through string) erro
 // ended already.
 func (s *Service) EndOne(ctx context.Context, id uint64, through string) error {
 	return s.endOne(ctx, id, through)
+}
+
+// RepriceOne gives the subscription with id a product's new price as a new
+// price given to those that bill it does, for a test to find it changed since
+// it was found.
+func (s *Service) RepriceOne(ctx context.Context, tx *gorm.DB, by audit.Actor, id uint64,
+	before, after models.Product,
+) error {
+	return s.repriceOne(ctx, tx, by, id, before, after)
 }

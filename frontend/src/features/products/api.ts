@@ -29,6 +29,12 @@ export interface Product {
   updated_at: string;
 }
 
+// Opened is a product as its window opens on it (openedResponse), with how many subscriptions bill it at its price:
+// those the window asks whether to change with a new one.
+export interface Opened extends Product {
+  subscriptions: number;
+}
+
 // ProductForm is the product form as it is sent: every field, each time; anything left out is emptied.
 export interface ProductForm {
   name: string;
@@ -38,6 +44,9 @@ export interface ProductForm {
   price: number;
   taxable: boolean;
   description: string;
+  // The window's question, asked of a new price: whether the subscriptions that bill the product at the price it had
+  // change with it, each from its next run, its customer emailed first. A new product has none.
+  subscriptions: boolean;
 }
 
 // Counts are how many products are on the price list, and how many are archived, whatever the filters.
@@ -85,8 +94,8 @@ export function getProducts(filter: Filter = {}, signal?: AbortSignal): Promise<
   return call<ProductPage>("GET", `/admin/products${qs ? `?${qs}` : ""}`, undefined, signal);
 }
 
-export function getProduct(slug: string, signal?: AbortSignal): Promise<Product> {
-  return call<Product>("GET", path(slug), undefined, signal);
+export function getProduct(slug: string, signal?: AbortSignal): Promise<Opened> {
+  return call<Opened>("GET", path(slug), undefined, signal);
 }
 
 export function addProduct(form: ProductForm): Promise<Product> {

@@ -13,6 +13,7 @@ import {
   restoreProduct,
   saveProduct,
   type Kind,
+  type Opened,
   type Product,
   type ProductForm,
   type TaxBy,
@@ -26,13 +27,11 @@ import { currencySymbol, money, moneyTyped, parseMoney } from "@/utils/money";
 // new one, which is priced in currency, the business's. A product keeps the currency it was added in.
 //
 // A new product starts as a taxable product, the kind most often taxed. While a price is being changed, the price it
-// had is said under it. A name or a SKU another product has is refused under its field, with the way to that product.
-// For a role that may not change products, the window shows the product and changes nothing.
-//
-// The drawing's question of whether the subscriptions that bill the product change with its price joins with the
-// subscriptions.
+// had is said under it, and the window asks whether the subscriptions that bill the product at that price change with
+// it: unticked, as it starts, they keep it. A name or a SKU another product has is refused under its field, with the
+// way to that product. For a role that may not change products, the window shows the product and changes nothing.
 const open = defineModel<boolean>("open", { required: true });
-const props = defineProps<{ product: Product | null; currency: string; taxBy: TaxBy; canEdit: boolean }>();
+const props = defineProps<{ product: Opened | null; currency: string; taxBy: TaxBy; canEdit: boolean }>();
 const emit = defineEmits<{
   saved: [product: Product, added: boolean];
   archived: [product: Product];
@@ -54,6 +53,8 @@ const ids = {
   taxHelp: useId(),
   description: useId(),
   descriptionHelp: useId(),
+  subscriptions: useId(),
+  subscriptionsHelp: useId(),
 };
 const nameInput = useTemplateRef<HTMLInputElement>("nameInput");
 
@@ -65,6 +66,7 @@ const form = reactive({
   price: "",
   taxable: true,
   description: "",
+  subscriptions: false,
 });
 // What a save was refused for, under the field the server named or over the form when it named none; and the product
 // that has the name or the SKU typed, when that was why.
@@ -86,6 +88,7 @@ function fill(): void {
     price: p ? moneyTyped(p.price, p.currency, locale.value) : "",
     taxable: p?.taxable ?? true,
     description: p?.description ?? "",
+    subscriptions: false,
   });
   Object.assign(error, { field: "", message: "" });
   other.value = null;
@@ -111,6 +114,24 @@ const was = computed(() => {
   return p && typedPrice.value !== null && typedPrice.value !== p.price
     ? t("products.was", { price: money(p.price, p.currency, locale.value) })
     : "";
+});
+// The question of the subscriptions that bill the product at the price it had, asked while it is being changed to
+// another, in their number: none, while it is not.
+const also = computed(() => {
+  const p = props.product;
+  const price = typedPrice.value;
+  if (!p || !p.subscriptions || price === null || price === p.price) {
+    return null;
+  }
+  const n = p.subscriptions;
+  return {
+    label: t("products.alsoSubscriptions", { n: new Intl.NumberFormat(locale.value).format(n), name: p.name }, n),
+    help: t(
+      "products.alsoHelp",
+      { was: money(p.price, p.currency, locale.value), price: money(price, p.currency, locale.value) },
+      n,
+    ),
+  };
 });
 const unitHelp = computed(() => {
   const unit = form.unit.trim();
@@ -144,6 +165,7 @@ async function save(): Promise<void> {
     price,
     taxable: form.taxable,
     description: form.description,
+    subscriptions: also.value !== null && form.subscriptions,
   };
   busy.value = true;
   try {
@@ -308,6 +330,21 @@ const openOther = computed(() =>
           ></textarea>
           <div v-if="fieldError('description')" class="invalid-feedback">{{ fieldError("description") }}</div>
           <div :id="ids.descriptionHelp" class="form-text">{{ t("products.descriptionHelp") }}</div>
+        </div>
+        <div v-if="also" class="col-12">
+          <div class="border rounded p-3 bg-body-tertiary">
+            <div class="form-check">
+              <input
+                :id="ids.subscriptions"
+                v-model="form.subscriptions"
+                class="form-check-input"
+                type="checkbox"
+                :aria-describedby="ids.subscriptionsHelp"
+              />
+              <label class="form-check-label" :for="ids.subscriptions">{{ also.label }}</label>
+              <div :id="ids.subscriptionsHelp" class="form-text mt-0">{{ also.help }}</div>
+            </div>
+          </div>
         </div>
       </div>
     </fieldset>

@@ -11,7 +11,7 @@ import PageHead from "@/components/PageHead.vue";
 import { useLoad } from "@/composables/useLoad";
 import { usePageCrumb } from "@/composables/usePageCrumb";
 import { usePageTitle } from "@/composables/usePageTitle";
-import { getProduct, getProducts, kinds, type Kind, type Product } from "@/features/products/api";
+import { getProduct, getProducts, kinds, type Kind, type Opened, type Product } from "@/features/products/api";
 import ProductModal from "@/features/products/components/ProductModal.vue";
 import ProductTable from "@/features/products/components/ProductTable.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
@@ -111,7 +111,7 @@ const adding = computed(() => route.name === "admin-product-new");
 const slug = computed(() => (route.name === "admin-product" ? String(route.params.slug ?? "") : ""));
 // shown is the product in the window, or null for a new one; it stays while the window closes, so that what the window
 // shows does not change as it goes.
-const shown = ref<Product | null>(null);
+const shown = ref<Opened | null>(null);
 const windowOpen = ref(false);
 const openError = ref("");
 let reading = 0;
@@ -191,7 +191,8 @@ function archivedIt(p: Product): void {
   backToList();
 }
 function restored(p: Product): void {
-  shown.value = p;
+  // Brought back, it bills the subscriptions it billed while it was archived.
+  shown.value = { ...p, subscriptions: shown.value?.subscriptions ?? 0 };
   toasts.success(t("products.restored", { name: p.name }));
   void list.load();
 }

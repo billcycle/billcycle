@@ -19,12 +19,18 @@ import (
 	"github.com/billcycle/billcycle/middlewares/response"
 )
 
-// getProduct is one product, by slug, archived or not.
+// getProduct is one product, by slug, archived or not, with how many
+// subscriptions bill it at its price.
 func (h *Handler) getProduct(c *gin.Context) {
 	found, err := h.products.Get(c.Request.Context(), c.Param("slug"))
 	if err != nil {
 		response.Fail(c, err)
 		return
 	}
-	response.OK(c, newProductResponse(found))
+	billing, err := h.subscriptions.ThatBill(c.Request.Context(), *found)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	response.OK(c, openedResponse{productResponse: newProductResponse(found), Subscriptions: billing})
 }

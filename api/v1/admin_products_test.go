@@ -14,7 +14,9 @@
 package v1_test
 
 import (
+	"fmt"
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/billcycle/billcycle/models"
@@ -329,6 +331,8 @@ func TestProductsWhenTheDatabaseFails(t *testing.T) {
 		{"listing them", request{method: http.MethodGet, path: "/api/v1/admin/products"}, products},
 		{"counting them", request{method: http.MethodGet, path: "/api/v1/admin/products"}, counting},
 		{"reading one", request{method: http.MethodGet, path: path}, products},
+		{"reading the subscriptions that bill one", request{method: http.MethodGet, path: path},
+			testsupport.Fault{Op: testsupport.Query, Table: "subscriptions"}},
 		{"adding one", request{method: http.MethodPost, path: "/api/v1/admin/products",
 			body: map[string]any{"name": "IT support", "kind": "time"}}, trail},
 		{"changing one", request{method: http.MethodPut, path: path, body: changed}, trail},
@@ -357,5 +361,72 @@ func TestProductsWhenTheDatabaseFails(t *testing.T) {
 	}
 	if n, now := a.rows(&models.Product{}), a.rows(&models.Activity{}); n != 1 || now != entries {
 		t.Fatalf("%d products and %d entries on the trail, want 1 and %d", n, now, entries)
+	}
+}
+
+// A product's window is told how many subscriptions bill it at its price, and
+// asks whether they change with a new one. Ticked, each bills the new price
+// from its next run, its customer emailed the new amount; not, they keep the
+// price they had.
+func TestANewPriceForTheSubscriptionsThatBillIt(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/subscriptions", cookie: sam,
+		body: careBody("kestrel-law", firstOfMonths(1))})
+	expect(t, rec, http.StatusCreated, "")
+	sub := fmt.Sprintf("/api/v1/admin/subscriptions/%d", decode[subscriptionBody](t, rec).ID)
+	path := "/api/v1/admin/products/hw-7020"
+	opened := func() int64 {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: path, cookie: sam})
+		expect(t, rec, http.StatusOK, "")
+		return decode[struct {
+			Subscriptions int64 `json:"subscriptions"`
+		}](t, rec).Subscriptions
+	}
+	billed := func() int64 {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: sub, cookie: sam})
+		expect(t, rec, http.StatusOK, "")
+		return decode[subscriptionBody](t, rec).Amount
+	}
+	priced := func(price int64, subscriptions bool) {
+		t.Helper()
+		expect(t, a.do(request{method: http.MethodPut, path: path, cookie: sam, body: map[string]any{
+			"name": "Desktop workstation", "sku": "HW-7020", "kind": "product", "unit": "each", "price": price,
+			"taxable": true, "subscriptions": subscriptions,
+		}}), http.StatusOK, "")
+	}
+	told := func() []string {
+		t.Helper()
+		var out []string
+		if err := a.db.Model(&models.Email{}).Where("template = ?", "subscription_amount").Order("id").
+			Pluck("subject", &out).Error; err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if n := opened(); n != 1 {
+		t.Fatalf("%d subscriptions bill it, want Kestrel Law's", n)
+	}
+
+	// A day's design and two workstations at $680.00, less 10%.
+	priced(68000, true)
+	if got := billed(); got != 230400 {
+		t.Errorf("it bills %d, want 230400", got)
+	}
+	if got := told(); !slices.Equal(got, []string{"Managed IT changes to $2,304.00 a month"}) {
+		t.Errorf("told %q", got)
+	}
+	if n := opened(); n != 1 {
+		t.Errorf("%d bill it at its new price, want 1", n)
+	}
+
+	priced(70000, false)
+	if got := billed(); got != 230400 {
+		t.Errorf("it bills %d, want its price kept", got)
+	}
+	if n, got := opened(), told(); n != 0 || len(got) != 1 {
+		t.Errorf("%d bill it, and told %q, want none and the one email", n, got)
 	}
 }

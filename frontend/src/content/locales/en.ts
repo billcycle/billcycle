@@ -2188,6 +2188,12 @@ export const en = {
     description: "Description",
     optional: "(optional)",
     descriptionHelp: "Printed under the line on invoices.",
+    // Asked while a price is being changed, of the subscriptions that bill the product at the price it had: "Also
+    // change the 3 subscriptions that bill Website care".
+    alsoSubscriptions:
+      "Also change the subscription that bills {name} | Also change the {n} subscriptions that bill {name}",
+    alsoHelp:
+      "Unticked, it keeps {was}, and only new lines use {price}. Ticked, it changes from its next run, and its customer is emailed first. | Unticked, they keep {was}, and only new lines use {price}. Ticked, each changes from its next run, and the customer is emailed first.",
     // An archived product, open in the window.
     archivedOn: "Archived on {date}: it is off the price list, and the invoices it is on keep their lines.",
     // The way to the product that has a name or a SKU typed.

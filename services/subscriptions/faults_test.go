@@ -141,6 +141,15 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		defer cancel(nil, nil)
 		return endings(t, w, one)
 	}
+	thatBill := func(t *testing.T, w *world, _ *subscriptions.One) error {
+		_, err := w.svc.ThatBill(t.Context(), models.Product{Price: 90000, Currency: "USD"})
+		return err
+	}
+	// newPrice gives website care a new price, and the subscription that
+	// bills it at its price with it.
+	newPrice := func(t *testing.T, w *world, _ *subscriptions.One) error {
+		return w.priceCare(t, 95000, w.svc.Repricer(sam))
+	}
 	tests := []struct {
 		name  string
 		fault testsupport.Fault
@@ -194,6 +203,22 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		{"endings: their customers", q("customers", 0), endingsOfOne, "find the subscriptions' customers"},
 		{"endings: what they leave owed", q("invoices", 0), endingsOfOne,
 			"find what the cancelled subscriptions leave owed"},
+		{"that bill a product", q("subscriptions", 0), thatBill, "find the subscriptions that bill the product"},
+		{"new price: those that bill it", q("subscriptions", 0), newPrice,
+			"find the subscriptions that bill the product"},
+		{"new price: each one", q("subscriptions", 1), newPrice, "find the subscription:"},
+		// The first of each is the query that finds those that bill it, built
+		// as a part of it.
+		{"new price: its lines", q("subscription_lines", 1), newPrice, "read the subscription's lines"},
+		{"new price: its customer", q("customers", 1), newPrice, "find the subscription's customer"},
+		{"new price: what it bills", op(testsupport.Update, "subscriptions"), newPrice,
+			"change what the subscription bills"},
+		{"new price: its line", op(testsupport.Update, "subscription_lines"), newPrice,
+			"change the subscription's lines"},
+		{"new price: the trail", testsupport.Fault{Op: testsupport.Create, Table: "activity", After: 1}, newPrice,
+			"record subscriptions.changed"},
+		{"new price: telling its customer", op(testsupport.Create, "emails"), newPrice,
+			"queue the subscription_amount email"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
