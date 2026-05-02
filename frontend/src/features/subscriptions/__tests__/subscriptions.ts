@@ -10,7 +10,7 @@ export const TODAY = "2026-12-08";
 export const MADE = new Date(2026, 11, 8, 10, 4).toISOString();
 
 // listed is Harbor & Pine Dental's website care as the list shows it, $950.00 every month on the 1st, from January,
-// with what more says.
+// with no invoice issued yet, and what more says.
 export function listed(id: number, more: Partial<Listed> = {}): Listed {
   return {
     id,
@@ -28,6 +28,7 @@ export function listed(id: number, more: Partial<Listed> = {}): Listed {
     send_itself: true,
     charges: null,
     cancelled: null,
+    this_year: 0,
     ...more,
   };
 }

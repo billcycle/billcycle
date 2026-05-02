@@ -30,6 +30,7 @@ import {
   type Run,
   type Subscription,
   type SubscriptionForm,
+  type SubscriptionPage,
   type Unit,
   type Worked,
 } from "@/features/subscriptions/api";
@@ -50,9 +51,9 @@ import { money } from "@/utils/money";
 // typed in it, as an invoice's due day follows its terms.
 //
 // Until its first run, the customer and the day it starts can be changed; after, it bills the same customer for good,
-// and the day it started is only shown. A change applies from the next run, as the page says beside the runs, where it
-// says too that the customer's contact is emailed when the amount changes. One that has ended is kept as it ended: its
-// form is shown but cannot be changed.
+// and the day it started is only shown, with how many invoices it issued this year. A change applies from the next
+// run, as the page says beside the runs, where it says too that the customer's contact is emailed when the amount
+// changes. One that has ended is kept as it ended: its form is shown but cannot be changed.
 //
 // What the runs need (the schedule, the terms and the lines complete enough to be worked out) is sent a moment after
 // it changes. A part of the schedule left empty, as while a number is typed again, is worked out as it last was, and
@@ -78,6 +79,7 @@ const ids = {
   nameHelp: useId(),
   every: useId(),
   starts: useId(),
+  startedHelp: useId(),
   terms: useId(),
   ends: useId(),
   sendItself: useId(),
@@ -90,8 +92,10 @@ const id = computed(() => (route.name === "admin-subscription-edit" ? Number(rou
 const editing = computed(() => id.value > 0);
 
 const choices = useLoad(() => getChoices());
-// The subscription as it was last kept, which the head says; null for a new one, and while it is read.
+// The subscription as it was last kept, which the head says; null for a new one, and while it is read. Its page counts
+// the invoices it issued this year.
 const kept = ref<Subscription | null>(null);
+const issuedThisYear = ref(0);
 const loadError = ref("");
 const ready = computed(() => choices.data.value !== null && (!editing.value || kept.value !== null));
 // Once it has made an invoice its customer and start stay as they are; once ended, nothing changes.
@@ -178,8 +182,9 @@ function startNew(): void {
 
 // fill puts a subscription in the form as it was kept, with what it was kept with as worked out until the server has
 // worked it out again.
-function fill(s: Subscription): void {
+function fill(s: SubscriptionPage): void {
   kept.value = s;
+  issuedThisYear.value = s.this_year.count;
   Object.assign(form, {
     customer: s.customer.slug,
     name: s.name,
@@ -876,7 +881,11 @@ watch(
                       :value="dayAndYear(kept.starts_on)"
                       class="form-control bg-body-tertiary"
                       readonly
+                      :aria-describedby="ids.startedHelp"
                     />
+                    <div :id="ids.startedHelp" class="form-text">
+                      {{ t("subscriptions.editor.startedHelp", issuedThisYear) }}
+                    </div>
                   </template>
                   <template v-else>
                     <label class="form-label" :for="ids.starts">{{ t("subscriptions.editor.starts") }}</label>

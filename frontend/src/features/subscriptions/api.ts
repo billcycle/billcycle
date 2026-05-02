@@ -198,8 +198,6 @@ export interface Worked {
   next: Run[];
 }
 
-// Listed is a subscription as the list shows it (listedResponse), with whether each invoice is emailed on the day, as a
-// customer's page says.
 // Charges is how autopay pays a subscription's invoices while it charges itself (chargesResponse): the customer's
 // autopay, on or paused waiting for another method; the card or bank account it charges, null while it is paused; and
 // the day it charges each invoice, with whether Settings › Autopay fixes that day for everyone.
@@ -210,6 +208,8 @@ export interface Charges {
   fixed: boolean;
 }
 
+// Listed is a subscription as the list shows it (listedResponse), with whether each invoice is emailed on the day and
+// how many invoices it issued this year, as a customer's page says them.
 export interface Listed {
   id: number;
   status: Status;
@@ -226,6 +226,7 @@ export interface Listed {
   send_itself: boolean;
   charges: Charges | null;
   cancelled: Cancelled | null;
+  this_year: number;
 }
 
 // Sum is an amount in a currency, in its minor units.

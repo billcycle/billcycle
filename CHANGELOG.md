@@ -182,6 +182,7 @@ release notes from pull request labels, not here.
 * [FEATURE] Home adds up monthly recurring, with how many subscriptions are active and how many of those autopay charges, and opens Subscriptions. Next runs lists the next four days subscriptions run on, each with the invoices it makes, what they come to, and how many autopay charges, and Needs attention lists each subscription its customer cancelled until it ends, with the day it ends and the invoice it leaves to pay.
 * [FEATURE] Search finds subscriptions by what they bill for and by their customer's name: each says whose it is, what it bills and how often, and its next run, or the day a cancelled one ends, badged as on Subscriptions, with a line to the rest there.
 * [FEATURE] A customer is emailed when what a subscription bills changes: the new amount and the old, and the run it starts from. The subscription's form says who is emailed, and Emails lists the email among the subscriptions'.
+* [ENHANCEMENT] A customer's Subscriptions tab and a subscription's form say how many invoices each subscription issued this year.
 
 ## 0.1.0 / 2026-12-07
 

@@ -745,12 +745,13 @@ describe("a customer's subscriptions", () => {
       on_day: 0,
       next_run_on: "2027-02-05",
       send_itself: false,
+      this_year: 1,
     }),
-    listed(9, { status: "ended", name: "Old retainer", next_run_on: null }),
+    listed(9, { status: "ended", name: "Old retainer", next_run_on: null, this_year: 12 }),
   ]);
   const items = () => wrapper!.findAll(".card-body > .d-flex");
 
-  it("lists each of theirs, with what it bills, how often and when next, and how each invoice goes", async () => {
+  it("lists each of theirs, with what it bills, how often and when next, what it issued this year, and how each invoice goes", async () => {
     await open(TAB, sender, { [SUBSCRIPTIONS]: three });
     const tab = wrapper!.findAll(".bc-tabs a")[2]!;
     expect([tab.text(), tab.attributes("aria-current")]).toEqual(["Subscriptions 3", "page"]);
@@ -783,7 +784,7 @@ describe("a customer's subscriptions", () => {
       [
         "Backups",
         "Paused",
-        "$950.00 every 2 weeks · next February 5, 2027",
+        "$950.00 every 2 weeks · next February 5, 2027 · 1 invoice this year",
         "Each invoice made as a draft, for you to check and send",
         [
           ["Open", "/subscriptions/8", "Open: Backups"],
@@ -793,7 +794,7 @@ describe("a customer's subscriptions", () => {
       [
         "Old retainer",
         "Ended",
-        "$950.00 a month, on the 1st · no more runs",
+        "$950.00 a month, on the 1st · no more runs · 12 invoices this year",
         "",
         [["Open", "/subscriptions/9", "Open: Old retainer"]],
       ],

@@ -533,8 +533,9 @@ type workedResponse struct {
 // monthly recurring, its next run (for a paused one, the run it resumes
 // with, as its page says), null once it runs no more, whether each invoice
 // is emailed on the day, as a customer's page says, how autopay pays them,
-// null while they are emailed to pay, and its cancellation by its
-// customer, null unless they cancelled it.
+// null while they are emailed to pay, its cancellation by its customer,
+// null unless they cancelled it, and how many invoices it issued this year,
+// as a customer's page says.
 type listedResponse struct {
 	ID         uint64             `json:"id"`
 	Status     string             `json:"status"`
@@ -551,6 +552,7 @@ type listedResponse struct {
 	SendItself bool               `json:"send_itself"`
 	Charges    *chargesResponse   `json:"charges"`
 	Cancelled  *cancelledResponse `json:"cancelled"`
+	ThisYear   int64              `json:"this_year"`
 }
 
 func newListedResponse(l *subsvc.Listed) listedResponse {
@@ -560,6 +562,7 @@ func newListedResponse(l *subsvc.Listed) listedResponse {
 		Name: sub.Name, Currency: sub.Currency, EveryCount: sub.EveryCount, EveryUnit: sub.EveryUnit, OnDay: sub.OnDay,
 		NextRunOn: subsvc.NextOn(sub), EndsOn: sub.EndsOn, Amount: sub.Amount, Monthly: sub.Monthly,
 		SendItself: sub.SendItself, Charges: chargesOf(l.Charges), Cancelled: cancelledOf(sub),
+		ThisYear: l.ThisYear,
 	}
 }
 

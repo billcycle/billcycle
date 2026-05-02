@@ -655,6 +655,7 @@ describe("changing a subscription", () => {
         starts_on: "2026-09-01",
         next_run_on: "2027-01-01",
         runs: 4,
+        this_year: { count: 4, total: 380000 },
       }),
       "GET /admin/customers/gone-co": { ...harbor, slug: "gone-co", name: "Gone Co", contact: "" },
     });
@@ -668,6 +669,7 @@ describe("changing a subscription", () => {
     expect(help("Customer")).toBe("It bills the same customer for good once it has made an invoice.");
     expect(value("Started")).toBe("Sep 1, 2026");
     expect(field("Started").attributes("readonly")).toBeDefined();
+    expect(help("Started")).toBe("4 invoices this year");
     // With no contact, the customer is who is emailed.
     expect(card("When changes apply")!.findAll("p")[1]!.text()).toBe("Gone Co is emailed when the amount changes.");
     await field("Every").setValue("2");

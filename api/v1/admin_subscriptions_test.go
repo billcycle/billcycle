@@ -80,6 +80,7 @@ type subscriptionsBody struct {
 		Amount     int64     `json:"amount"`
 		Monthly    int64     `json:"monthly"`
 		SendItself bool      `json:"send_itself"`
+		ThisYear   int64     `json:"this_year"`
 	} `json:"items"`
 	Total  int64 `json:"total"`
 	Counts struct {
@@ -232,7 +233,8 @@ func TestSubscriptionsThroughTheAPI(t *testing.T) {
 }
 
 // A change to what each invoice bills is emailed to the customer, from its
-// next run, as the editor says; a change to anything else is not.
+// next run, as the editor says; a change to anything else is not. The list
+// counts each one's invoices this year, as a customer's page says.
 func TestASubscriptionsNewAmountIsEmailed(t *testing.T) {
 	a := newAPI(t, "http://localhost:8080")
 	sam := billing(t, a)
@@ -271,6 +273,12 @@ func TestASubscriptionsNewAmountIsEmailed(t *testing.T) {
 	if err := a.db.Model(&models.Email{}).Where("template = ?", "subscription_amount").Pluck("subject", &subject).
 		Error; err != nil || subject != "Managed IT changes to $2,286.00 a month" {
 		t.Errorf("subject %q (%v)", subject, err)
+	}
+
+	list := decode[subscriptionsBody](t, a.do(request{method: http.MethodGet, cookie: sam,
+		path: "/api/v1/admin/subscriptions?customer=kestrel-law"}))
+	if len(list.Items) != 1 || list.Items[0].ThisYear != 1 {
+		t.Errorf("listed %+v, want the invoice run now counted", list.Items)
 	}
 }
 

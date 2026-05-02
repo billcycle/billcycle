@@ -71,12 +71,15 @@ type ListOptions struct {
 	Limit, Offset int
 }
 
-// Listed is a subscription as a list shows it, with who it bills, and how
-// autopay pays its invoices, nil while they are emailed to pay.
+// Listed is a subscription as a list shows it, with who it bills, how
+// autopay pays its invoices, nil while they are emailed to pay, and how many
+// invoices its runs issued this year where the business is, as its page
+// counts them.
 type Listed struct {
 	Subscription models.Subscription
 	Customer     models.Customer
 	Charges      *Charges
+	ThisYear     int64
 }
 
 // List is a page of subscriptions in the order chosen, and how many there are
@@ -126,7 +129,39 @@ func (s *Service) List(ctx context.Context, o ListOptions) ([]Listed, int64, err
 	if err != nil {
 		return nil, 0, err
 	}
+	if err := s.countYear(ctx, out); err != nil {
+		return nil, 0, err
+	}
 	return out, total, nil
+}
+
+// countYear sets how many invoices each of listed issued this year where the
+// business is, drafts and void ones left out, as its page counts them.
+func (s *Service) countYear(ctx context.Context, listed []Listed) error {
+	if len(listed) == 0 {
+		return nil
+	}
+	ids := make([]uint64, 0, len(listed))
+	for _, l := range listed {
+		ids = append(ids, l.Subscription.ID)
+	}
+	var rows []struct {
+		SubscriptionID uint64
+		N              int64
+	}
+	if err := s.db.WithContext(ctx).Model(&models.Invoice{}).Select("subscription_id, COUNT(*) AS n").
+		Where("subscription_id IN ? AND status IN ? AND issued_on >= ?", ids, sent, s.yearStart()).
+		Group("subscription_id").Scan(&rows).Error; err != nil {
+		return fmt.Errorf("count the subscriptions' invoices this year: %w", err)
+	}
+	counted := make(map[uint64]int64, len(rows))
+	for _, r := range rows {
+		counted[r.SubscriptionID] = r.N
+	}
+	for i := range listed {
+		listed[i].ThisYear = counted[listed[i].Subscription.ID]
+	}
+	return nil
 }
 
 // Counts are how many subscriptions each of the list's tabs holds. Those

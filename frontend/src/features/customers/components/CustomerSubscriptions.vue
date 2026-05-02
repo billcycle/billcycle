@@ -14,10 +14,10 @@ import { useAdminSessionStore } from "@/stores/adminSession";
 import { longDay } from "@/utils/dates";
 
 // A customer's Subscriptions tab: each subscription of theirs, the next to run first, with what it bills, how often
-// and when next, and how each invoice goes, with Open and Edit: charged to the method autopay charges, on its day, for
-// one that charges itself, then emailed or made as a draft. New subscription, over them, starts one for the customer.
-// A customer has a handful, so they are all on one card, with no pager. The drawing's invoices each issued lately, and
-// how much of the year's it made, join as runs are built.
+// and when next, how many invoices it issued this year, once it has started, and how each invoice goes, with Open and
+// Edit: charged to the method autopay charges, on its day, for one that charges itself, then emailed or made as a
+// draft. New subscription, over them, starts one for the customer. A customer has a handful, so they are all on one
+// card, with no pager.
 //
 // New subscription and Edit are for the roles that send invoices. An archived customer is billed by nobody until they
 // are brought back, so they have no New subscription, and one that has ended is kept as it ended, so it has no Edit.
@@ -31,16 +31,19 @@ const canWrite = computed(() => session.can("invoices.send"));
 const canAdd = computed(() => canWrite.value && !props.customer.archived_at);
 const newTo = computed(() => ({ name: "admin-subscription-new", query: { customer: props.customer.slug } }));
 
-// line is what one bills, how often and when next: "$950.00 a month, on the 1st · next January 1, 2027".
+// line is what one bills, how often and when next, and how many invoices it issued this year, as the drawing has it:
+// "$950.00 a month, on the 1st · next January 1, 2027 · 12 invoices this year". One yet to start has issued none,
+// which goes unsaid.
 function line(s: Listed): string {
   const onDay =
     (s.every_unit === "months" || s.every_unit === "years") && s.on_day > 0
       ? t("subscriptions.customerTab.onDay", { day: words.ordinal(s.on_day) })
       : "";
   const amount = words.amountPer(s.amount, s.currency, s);
-  return s.next_run_on
+  const said = s.next_run_on
     ? t("subscriptions.customerTab.line", { amount, onDay, date: longDay(s.next_run_on) })
     : t("subscriptions.customerTab.lineEnded", { amount, onDay });
+  return s.status === "scheduled" ? said : `${said} · ${t("subscriptions.customerTab.thisYear", s.this_year)}`;
 }
 
 // charged is how autopay pays one that charges itself, and how each of its invoices goes.

@@ -2883,7 +2883,8 @@ export const en = {
       dayOfMonth: "Day of the month",
       starts: "Starts",
       started: "Started",
-      startedHelp: "Its start stays as it was once it has made an invoice.",
+      // Under the day it started: how many invoices it issued this year.
+      startedHelp: "No invoices this year | {n} invoice this year | {n} invoices this year",
       terms: "Payment terms",
       ends: "Ends",
       endsNever: "Never; it runs until it is ended",
@@ -3157,6 +3158,8 @@ export const en = {
       line: "{amount}{onDay} · next {date}",
       lineEnded: "{amount}{onDay} · no more runs",
       onDay: ", on the {day}",
+      // After the line, once one has started: "12 invoices this year".
+      thisYear: "no invoices this year | {n} invoice this year | {n} invoices this year",
       emailed: "Each invoice emailed to {to}",
       drafts: "Each invoice made as a draft, for you to check and send",
       // One that charges itself: "Charged to Visa ••4242 by autopay on the issue date, the customer's choice, and each

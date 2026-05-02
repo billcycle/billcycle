@@ -178,6 +178,7 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		{"list: counting", q("subscriptions", 0), list, "count the subscriptions"},
 		{"list: the page", q("subscriptions", 1), list, "list the subscriptions"},
 		{"list: the customers", q("customers", 0), list, "find the subscriptions' customers"},
+		{"list: their invoices this year", row("invoices", 0), list, "count the subscriptions' invoices this year"},
 		{"counts", row("subscriptions", 0), counts, "count the subscriptions"},
 		{"counts: the cancelled ones", q("subscriptions", 0), counts, "count the cancelled subscriptions"},
 		{"figures: monthly recurring", row("subscriptions", 0), figures, "add up monthly recurring"},
