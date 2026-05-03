@@ -209,8 +209,8 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 		{"new price: each one", q("subscriptions", 1), newPrice, "find the subscription:"},
 		// The first of each is the query that finds those that bill it, built
 		// as a part of it.
-		{"new price: its lines", q("subscription_lines", 1), newPrice, "read the subscription's lines"},
-		{"new price: its customer", q("customers", 1), newPrice, "find the subscription's customer"},
+		{"new price: its lines", q("subscription_lines", 0), newPrice, "read the subscription's lines"},
+		{"new price: its customer", q("customers", 0), newPrice, "find the subscription's customer"},
 		{"new price: what it bills", op(testsupport.Update, "subscriptions"), newPrice,
 			"change what the subscription bills"},
 		{"new price: its line", op(testsupport.Update, "subscription_lines"), newPrice,

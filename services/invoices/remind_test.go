@@ -415,7 +415,7 @@ func TestARemindThatFailsLeavesNothing(t *testing.T) {
 		{"finding the invoices", testsupport.Fault{Op: testsupport.Query, Table: "invoices"}, "find the invoices to remind"},
 		{"locking the invoice", testsupport.Fault{Op: testsupport.Query, Table: "invoices", After: 1},
 			"find the invoice to remind"},
-		{"reading the customer", testsupport.Fault{Op: testsupport.Query, Table: "customers", After: 1},
+		{"reading the customer", testsupport.Fault{Op: testsupport.Query, Table: "customers"},
 			"find the invoice's customer"},
 		{"reading the trail", testsupport.Fault{Op: testsupport.Query, Table: "activity"},
 			"find whether the invoice was reminded today"},

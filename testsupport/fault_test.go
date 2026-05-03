@@ -139,6 +139,25 @@ func TestFailLetsTheFirstStatementsThrough(t *testing.T) {
 	}
 }
 
+// A subquery is part of the statement it is in, so a fault on its table
+// leaves the statement alone and fails the next read of that table, as a
+// database that refused it would.
+func TestFailLeavesSubqueriesAlone(t *testing.T) {
+	gdb := notes(t)
+	testsupport.Fail(t, gdb, testsupport.Fault{Op: testsupport.Query, Table: "tags"})
+	var got []note
+	if err := gdb.Where("id IN (?)", gdb.Model(&tag{}).Select("id")).Find(&got).Error; err != nil {
+		t.Fatalf("read the notes of a tag's number = %v, want them read", err)
+	}
+	if len(got) != 1 {
+		t.Errorf("read %d notes of a tag's number, want 1", len(got))
+	}
+	var tg tag
+	if err := gdb.First(&tg).Error; !errors.Is(err, testsupport.ErrInjected) {
+		t.Errorf("read a tag = %v, want %v", err, testsupport.ErrInjected)
+	}
+}
+
 // A fault given an error fails with it, so that a test can stand for what a
 // database says in a moment no test can time, such as a row with the same
 // key saved at once by someone else.

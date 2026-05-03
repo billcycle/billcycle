@@ -302,7 +302,7 @@ func TestRemindersComingWhenTheDatabaseFails(t *testing.T) {
 	}{
 		{"invoices", 0, "find the invoices to be reminded"},
 		{"activity", 0, "find the invoices reminded today"},
-		{"customers", 1, "find the invoices' customers"},
+		{"customers", 0, "find the invoices' customers"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.table, func(t *testing.T) {
