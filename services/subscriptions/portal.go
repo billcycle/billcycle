@@ -176,7 +176,8 @@ func (s *Service) forPortal(ctx context.Context, c models.Customer, subs []model
 			d := day(next[0].On)
 			sheet, err := s.invoices.WorkRun(ctx, c, invoices.Run{
 				Subscription: sub.ID, Name: sub.Name, On: next[0].On, Month: monthIn(d, c.Language),
-				TermsDays: sub.TermsDays, Lines: filled(lines[sub.ID], d, c.Language), Send: sub.SendItself,
+				TermsDays: sub.TermsDays, Lines: filled(lines[sub.ID], d, c.Language), Note: sub.Note,
+				Send: sub.SendItself,
 			})
 			if err != nil {
 				return nil, err

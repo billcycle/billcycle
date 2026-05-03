@@ -64,6 +64,19 @@ func Next(sub models.Subscription, n int) []Run {
 	return out
 }
 
+// NextOn is the day of sub's next run as the pages show it: for one paused,
+// the run it resumes with, which its next run in the pause is not; nil once
+// it runs no more.
+func NextOn(sub models.Subscription) *string {
+	if sub.Status != models.SubscriptionPaused {
+		return sub.NextRunOn
+	}
+	if next := Next(sub, 1); len(next) > 0 {
+		return &next[0].On
+	}
+	return nil
+}
+
 // runsFrom are sub's next n runs on or after the day from, counted on from
 // its next run, stopping at its end: the runs before from, in a pause, are
 // none of them.
@@ -153,7 +166,10 @@ func (s *Service) Make(ctx context.Context, by audit.Actor, in Input) (*One, err
 // Change saves the editor over the subscription with id. Nothing is written
 // when nothing changed. Until it has made an invoice, its customer and the
 // day it starts can be changed too; after, they stay, and a change takes
-// effect from its next run. An ended one is kept as it ended.
+// effect from its next run. When what each invoice bills changes, the
+// customer is emailed the new amount, the old and the day it starts from,
+// unless the change ends it or gives it another customer. An ended one is
+// kept as it ended.
 func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Input) (*One, error) {
 	p, checked, c, err := s.ready(ctx, in)
 	if err != nil {
@@ -239,7 +255,12 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Inpu
 			return err
 		}
 		if !ended {
-			return nil
+			// A customer chosen anew, before its first run, never had the
+			// old amount: there is nothing to tell them it changed from.
+			if c.ID != before.CustomerID || sub.Amount == before.Amount && sub.Currency == before.Currency {
+				return nil
+			}
+			return s.tellAmount(ctx, tx, *c, sub, *before)
 		}
 		return audit.Record(ctx, tx, now, audit.Event{
 			Actor: by, Action: ActionEnded, Details: map[string]any{"name": sub.Name, "runs": sub.Runs},

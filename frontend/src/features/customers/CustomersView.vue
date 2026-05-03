@@ -8,29 +8,37 @@ import BasePager from "@/components/BasePager.vue";
 import EmptyState from "@/components/EmptyState.vue";
 import PageHead from "@/components/PageHead.vue";
 import { useLoad } from "@/composables/useLoad";
-import { getCustomers, type Owed, type PortalStanding, type Sort, type Tab } from "@/features/customers/api";
+import {
+  getCustomers,
+  type AutopayFilter,
+  type Owed,
+  type PortalStanding,
+  type Sort,
+  type Tab,
+} from "@/features/customers/api";
 import CustomerTable from "@/features/customers/components/CustomerTable.vue";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { money } from "@/utils/money";
 
-// Customers: everybody the business bills, each with what they owe. All is those on the lists, by name, by what they
-// owe or the newest first, a page at a time. Owing is those of them who owe and Overdue those who are late, the most
-// owed first, as they are for chasing it; Owing's foot adds up what its customers owe, every page of it. Archived is
-// those taken off the lists, who keep everything and can be brought back. A search finds words in the name, the contact
-// or the email, and Portal narrows them to those whose contacts have visited the portal, were invited and have not, or
-// neither. The tab, the search, the filter and the order are in the address
-// (?status=owing&q=dental&portal=invited&sort=newest), the tab's own order left out, so that coming back from a
-// customer finds the list as it was left. Under the title, how many there are and, while anybody owes, how many owe and
-// what, in each currency, the business's first.
+// Customers: everybody the business bills, each with what they owe, their subscription and their autopay. All is those
+// on the lists, by name, by what they owe or the newest first, a page at a time. Owing is those of them who owe and
+// Overdue those who are late, the most owed first, as they are for chasing it; Owing's foot adds up what its customers
+// owe, every page of it. On autopay is those whose autopay charges their subscriptions' invoices. Archived is those
+// taken off the lists, who keep everything and can be brought back. A search finds words in the name, the contact or
+// the email; Autopay narrows them to those on autopay or not, and Portal to those whose contacts have visited the
+// portal, were invited and have not, or neither. The tab, the search, the filters and the order are in the address
+// (?status=owing&q=dental&autopay=on&portal=invited&sort=newest), the tab's own order left out, so that coming back from
+// a customer finds the list as it was left. Under the title, how many there are; while anybody owes, how many owe and
+// what, in each currency, the business's first; and while autopay charges anybody, how many.
 //
-// The drawing's autopay tab, filter and figure come with subscriptions; Export with the export.
+// The drawing's Export comes with the export.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const session = useAdminSessionStore();
 
 const LIMIT = 50;
-const TABS: Tab[] = ["owing", "overdue", "archived"];
+const TABS: Tab[] = ["owing", "overdue", "autopay", "archived"];
 const status = computed(() => TABS.find((x) => x === route.query.status));
 const SORTS: Sort[] = ["name", "balance", "newest"];
 // The tab's own order, which the address leaves out.
@@ -39,6 +47,8 @@ const sort = computed<Sort>(() => SORTS.find((x) => x === route.query.sort) ?? u
 const searched = computed(() => (typeof route.query.q === "string" ? route.query.q.trim() : ""));
 const STANDINGS: PortalStanding[] = ["visited", "invited", "never"];
 const portal = computed(() => STANDINGS.find((p) => p === route.query.portal));
+const AUTOPAYS: AutopayFilter[] = ["on", "off"];
+const autopay = computed(() => AUTOPAYS.find((a) => a === route.query.autopay));
 
 // The words typed go into the address a moment after typing stops, rather than at every key, and the list follows the
 // address.
@@ -79,6 +89,7 @@ const list = useLoad(() =>
     status: status.value,
     q: searched.value,
     portal: portal.value,
+    autopay: autopay.value,
     sort: sort.value === usual.value ? undefined : sort.value,
     limit: LIMIT,
     offset: offset.value,
@@ -87,7 +98,7 @@ const list = useLoad(() =>
 const page = computed(() => list.data.value);
 onMounted(() => void list.load());
 // A new tab, search or order starts at the first page, which is read once, whether or not the page changed.
-watch([status, searched, portal, sort], () => {
+watch([status, searched, portal, autopay, sort], () => {
   if (offset.value === 0) {
     void list.load();
   } else {
@@ -103,12 +114,14 @@ const sub = computed(() => {
   if (!counts?.all) {
     return "";
   }
-  const all = t("customers.count", { n: count(counts.all) }, counts.all);
-  if (counts.owing === 0) {
-    return all;
+  const said = [t("customers.count", { n: count(counts.all) }, counts.all)];
+  if (counts.owing > 0) {
+    said.push(t("customers.owe", { n: count(counts.owing), amount: amounts(page.value!.owed.all) }, counts.owing));
   }
-  const owe = t("customers.owe", { n: count(counts.owing), amount: amounts(page.value!.owed.all) }, counts.owing);
-  return `${all} · ${owe}`;
+  if (counts.autopay > 0) {
+    said.push(t("customers.onAutopay", { n: count(counts.autopay) }));
+  }
+  return said.join(" · ");
 });
 // With nobody added yet, and no search, the page says how to begin rather than show an empty list.
 const nobody = computed(() => page.value !== null && page.value.counts.all + page.value.counts.archived === 0);
@@ -121,20 +134,26 @@ const tabs = computed(() => {
     { id: undefined, label: t("customers.all"), count: counts?.all, query: keep },
     { id: "owing", label: t("customers.owing"), count: counts?.owing, query: { ...keep, status: "owing" } },
     { id: "overdue", label: t("customers.overdue"), count: counts?.overdue, query: { ...keep, status: "overdue" } },
+    { id: "autopay", label: t("customers.autopayTab"), count: counts?.autopay, query: { ...keep, status: "autopay" } },
     { id: "archived", label: t("customers.archived"), count: counts?.archived, query: { ...keep, status: "archived" } },
   ];
 });
 
-// Narrowed by the portal, an empty list says to try other filters, as the invoices' does, since the search alone did not
+// Narrowed by a filter, an empty list says to try other filters, as the invoices' does, since the search alone did not
 // empty it.
 const empty = computed(() => {
-  if (portal.value) {
+  if (portal.value || autopay.value) {
     return t("customers.noFilterMatch");
   }
   if (searched.value) {
     return t("customers.noMatch", { q: searched.value });
   }
-  const none = { owing: "customers.noOwing", overdue: "customers.noOverdue", archived: "customers.noArchived" };
+  const none = {
+    owing: "customers.noOwing",
+    overdue: "customers.noOverdue",
+    autopay: "customers.noAutopay",
+    archived: "customers.noArchived",
+  };
   return status.value ? t(none[status.value]) : "";
 });
 const matched = computed(() => {
@@ -209,6 +228,16 @@ const foot = computed(() => {
           />
         </div>
       </div>
+      <select
+        :value="autopay ?? ''"
+        class="form-select"
+        :aria-label="t('customers.autopayColumn')"
+        @change="changeQuery({ autopay: ($event.target as HTMLSelectElement).value || undefined })"
+      >
+        <option value="">{{ t("customers.autopayAny") }}</option>
+        <option value="on">{{ t("customers.autopayOn") }}</option>
+        <option value="off">{{ t("customers.autopayOff") }}</option>
+      </select>
       <select
         :value="portal ?? ''"
         class="form-select"

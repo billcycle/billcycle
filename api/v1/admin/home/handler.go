@@ -12,14 +12,16 @@
 // limitations under the License.
 
 // Package home is admin's home page: the business it is for, how far setting
-// BillCycle up has come, and once anything has been billed, the day's figures
-// and what among the invoices and the payments needs somebody.
+// BillCycle up has come, and once anything has been billed, the day's figures,
+// the days the subscriptions run on next, and what among the invoices, the
+// payments and the subscriptions needs somebody.
 package home
 
 import (
 	"time"
 
 	"github.com/billcycle/billcycle/services/home"
+	"github.com/billcycle/billcycle/services/subscriptions"
 )
 
 // Handler serves the home page.
@@ -35,8 +37,9 @@ func NewHandler(s *home.Service) *Handler {
 // homeResponse is what the home page shows. Every role opens it, and nothing
 // in it is more than every member of staff sees elsewhere: the business's
 // name, currency and time zone are on every invoice and date, the address
-// mail is from on every email, and every role sees the invoices and the
-// payments the figures are added up from and the attention lists.
+// mail is from on every email, and every role sees the invoices, the
+// payments and the subscriptions the figures are added up from and the
+// attention lists.
 type homeResponse struct {
 	BusinessName string        `json:"business_name"`
 	Currency     string        `json:"currency"`
@@ -46,8 +49,11 @@ type homeResponse struct {
 	Today string `json:"today"`
 	// Billed is whether an invoice has gone out. Until one has, the page is
 	// the first day's, with nothing added up and nothing needing anybody.
-	Billed    bool              `json:"billed"`
-	Figures   figuresResponse   `json:"figures"`
+	Billed  bool            `json:"billed"`
+	Figures figuresResponse `json:"figures"`
+	// Runs are the next four days subscriptions run on, the soonest first,
+	// for Next runs: empty on the first day.
+	Runs      []dayResponse     `json:"runs"`
 	Attention attentionResponse `json:"attention"`
 }
 
@@ -83,17 +89,45 @@ type sumResponse struct {
 // home.Figures): the tiles' outstanding and overdue, with how many days the
 // oldest overdue is late, and what was collected over the last 30 days; what
 // each month of this year billed and collected, January first; what is owed
-// by how long past its due date, not yet due first and over 90 days last; and
-// the other currencies, added up apart.
+// by how long past its due date, not yet due first and over 90 days last; the
+// other currencies, added up apart; and monthly recurring.
 type figuresResponse struct {
-	Outstanding      sumResponse     `json:"outstanding"`
-	Overdue          sumResponse     `json:"overdue"`
-	OldestDays       int             `json:"oldest_days"`
-	Collected        sumResponse     `json:"collected"`
-	ByMonth          []int64         `json:"by_month"`
-	CollectedByMonth []int64         `json:"collected_by_month"`
-	Aging            []sumResponse   `json:"aging"`
-	Others           []otherResponse `json:"others"`
+	Outstanding      sumResponse       `json:"outstanding"`
+	Overdue          sumResponse       `json:"overdue"`
+	OldestDays       int               `json:"oldest_days"`
+	Collected        sumResponse       `json:"collected"`
+	ByMonth          []int64           `json:"by_month"`
+	CollectedByMonth []int64           `json:"collected_by_month"`
+	Aging            []sumResponse     `json:"aging"`
+	Others           []otherResponse   `json:"others"`
+	Recurring        recurringResponse `json:"recurring"`
+}
+
+// recurringResponse is monthly recurring: the monthly share of every active
+// subscription in the business's currency, in minor units; how many are
+// active, in any currency, and how many of those autopay charges; and the
+// monthly share in each other currency, never converted.
+type recurringResponse struct {
+	Monthly int64            `json:"monthly"`
+	Active  int64            `json:"active"`
+	Autopay int64            `json:"autopay"`
+	Others  []amountResponse `json:"others"`
+}
+
+// amountResponse is an amount in a currency, in its minor units.
+type amountResponse struct {
+	Currency string `json:"currency"`
+	Amount   int64  `json:"amount"`
+}
+
+// dayResponse is a day subscriptions run on: how many invoices their runs
+// make, what those come to before tax in each currency, the business's
+// first, and how many autopay charges, as things stand.
+type dayResponse struct {
+	On      string           `json:"on"`
+	Count   int              `json:"count"`
+	Amounts []amountResponse `json:"amounts"`
+	Charged int              `json:"charged"`
 }
 
 // otherResponse is what is owed and overdue, was billed this year, and was
@@ -113,20 +147,54 @@ type customerResponse struct {
 	Name string `json:"name"`
 }
 
-// attentionResponse is what needs somebody among the invoices and the
-// payments: the invoices far overdue, the longest overdue first, with how many
-// more there are; the scheduled sends that could not be made; the payments
-// disputed over the last three weeks, the latest dispute first, with how many
-// more there are; and the bank payments clearing, the earliest started first,
-// with how many more there are.
+// attentionResponse is what needs somebody among the invoices, the payments
+// and the subscriptions: the invoices far overdue, the longest overdue
+// first, with how many more there are; the scheduled sends that could not be
+// made; the payments disputed over the last three weeks, the latest dispute
+// first, with how many more there are; the subscriptions their customers
+// cancelled that are yet to end, the soonest to end first, with how many
+// more there are; and the bank payments clearing, the earliest started
+// first, with how many more there are.
 type attentionResponse struct {
-	Overdue      []farOverdueResponse `json:"overdue"`
-	MoreOverdue  int                  `json:"more_overdue"`
-	NotSent      []notSentResponse    `json:"not_sent"`
-	Disputed     []disputedResponse   `json:"disputed"`
-	MoreDisputed int                  `json:"more_disputed"`
-	Clearing     []clearingResponse   `json:"clearing"`
-	MoreClearing int                  `json:"more_clearing"`
+	Overdue       []farOverdueResponse `json:"overdue"`
+	MoreOverdue   int                  `json:"more_overdue"`
+	NotSent       []notSentResponse    `json:"not_sent"`
+	Disputed      []disputedResponse   `json:"disputed"`
+	MoreDisputed  int                  `json:"more_disputed"`
+	Cancelled     []cancelledResponse  `json:"cancelled"`
+	MoreCancelled int                  `json:"more_cancelled"`
+	Clearing      []clearingResponse   `json:"clearing"`
+	MoreClearing  int                  `json:"more_clearing"`
+}
+
+// cancelledResponse is a subscription its customer cancelled that is yet to
+// end: which it is, what each invoice bills before tax and how often, whose
+// it is, the day it runs to, and the newest invoice it leaves to pay, null
+// when each is paid.
+type cancelledResponse struct {
+	Subscription cancelledSubscriptionResponse `json:"subscription"`
+	Customer     customerResponse              `json:"customer"`
+	EndsOn       string                        `json:"ends_on"`
+	Owed         *owedResponse                 `json:"owed"`
+}
+
+// cancelledSubscriptionResponse is a subscription as a row of Needs
+// attention names it: "Online store hosting · $125.00 a month".
+type cancelledSubscriptionResponse struct {
+	ID         uint64 `json:"id"`
+	Name       string `json:"name"`
+	Currency   string `json:"currency"`
+	Amount     int64  `json:"amount"`
+	EveryCount int    `json:"every_count"`
+	EveryUnit  string `json:"every_unit"`
+	OnDay      int    `json:"on_day"`
+}
+
+// owedResponse is the newest invoice a cancelled subscription leaves to pay:
+// its number, and the day of the run that made it, whose month names it.
+type owedResponse struct {
+	Number string `json:"number"`
+	RunOn  string `json:"run_on"`
 }
 
 // farOverdueResponse is an invoice far overdue: how many days past its due
@@ -188,16 +256,43 @@ func toResponse(h home.Home) homeResponse {
 			Outstanding: sumResponse(f.Outstanding), Overdue: sumResponse(f.Overdue), OldestDays: f.OldestDays,
 			Collected: sumResponse(f.Collected), ByMonth: f.ByMonth[:], CollectedByMonth: f.CollectedByMonth[:],
 			Aging: make([]sumResponse, 0, len(f.Aging)), Others: make([]otherResponse, 0, len(f.Others)),
+			Recurring: recurringResponse{
+				Monthly: f.Recurring.Monthly, Active: f.Recurring.Active, Autopay: f.Recurring.Autopay,
+				Others: amounts(f.Recurring.Others),
+			},
 		},
+		Runs: make([]dayResponse, 0, len(h.Runs)),
 		Attention: attentionResponse{
-			Overdue:      make([]farOverdueResponse, 0, len(h.Attention.Overdue)),
-			MoreOverdue:  h.Attention.MoreOverdue,
-			NotSent:      make([]notSentResponse, 0, len(h.Attention.NotSent)),
-			Disputed:     make([]disputedResponse, 0, len(h.Attention.Disputed)),
-			MoreDisputed: h.Attention.MoreDisputed,
-			Clearing:     make([]clearingResponse, 0, len(h.Attention.Clearing)),
-			MoreClearing: h.Attention.MoreClearing,
+			Overdue:       make([]farOverdueResponse, 0, len(h.Attention.Overdue)),
+			MoreOverdue:   h.Attention.MoreOverdue,
+			NotSent:       make([]notSentResponse, 0, len(h.Attention.NotSent)),
+			Disputed:      make([]disputedResponse, 0, len(h.Attention.Disputed)),
+			MoreDisputed:  h.Attention.MoreDisputed,
+			Cancelled:     make([]cancelledResponse, 0, len(h.Attention.Cancelled)),
+			MoreCancelled: h.Attention.MoreCancelled,
+			Clearing:      make([]clearingResponse, 0, len(h.Attention.Clearing)),
+			MoreClearing:  h.Attention.MoreClearing,
 		},
+	}
+	for _, d := range h.Runs {
+		out.Runs = append(out.Runs, dayResponse{On: d.On, Count: d.Count, Amounts: amounts(d.Amounts), Charged: d.Charged})
+	}
+	for _, e := range h.Attention.Cancelled {
+		sub := e.Subscription
+		row := cancelledResponse{
+			Subscription: cancelledSubscriptionResponse{
+				ID: sub.ID, Name: sub.Name, Currency: sub.Currency, Amount: sub.Amount, EveryCount: sub.EveryCount,
+				EveryUnit: sub.EveryUnit, OnDay: sub.OnDay,
+			},
+			Customer: customerResponse{Slug: e.Customer.Slug, Name: e.Customer.Name},
+		}
+		if sub.CancelEndsOn != nil {
+			row.EndsOn = *sub.CancelEndsOn
+		}
+		if e.Owed != nil {
+			row.Owed = &owedResponse{Number: e.Owed.Number, RunOn: e.Owed.RunOn}
+		}
+		out.Attention.Cancelled = append(out.Attention.Cancelled, row)
 	}
 	for _, a := range f.Aging {
 		out.Figures.Aging = append(out.Figures.Aging, sumResponse(a))
@@ -228,6 +323,16 @@ func toResponse(h home.Home) homeResponse {
 			Number: c.Number, Customer: customerResponse{Slug: c.Slug, Name: c.Customer},
 			Currency: c.Currency, Amount: c.Amount, Bank: c.Bank, Last4: c.Last4, StartedOn: c.StartedOn,
 		})
+	}
+	return out
+}
+
+// amounts are sums in their currencies, as the page reads them; empty, not
+// null, when there are none.
+func amounts(sums []subscriptions.Sum) []amountResponse {
+	out := make([]amountResponse, 0, len(sums))
+	for _, s := range sums {
+		out = append(out, amountResponse{Currency: s.Currency, Amount: s.Amount})
 	}
 	return out
 }

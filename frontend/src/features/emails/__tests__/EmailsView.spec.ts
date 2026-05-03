@@ -382,9 +382,10 @@ describe("Emails", () => {
     expect(kindsAsked()).toEqual(["receipt", "bank_started", "bank_returned"]);
   });
 
-  it("names the emails of a subscription's run skipped, its end and its cancellation, with those telling staff of one and of a change asked for, and lists them as subscriptions", async () => {
+  it("names the emails of a subscription's run skipped, its end and its cancellation, with those telling staff of one and of a change asked for, and its new amount, and lists them as subscriptions", async () => {
     serve(
       page([
+        email(15, { template: "subscription_amount", subject: "Website care changes to $85.00 a month" }),
         email(14, { template: "subscription_change", subject: "Wildflower Florist asked for a change to Hosting" }),
         email(13, {
           template: "subscription_cancelled_staff",
@@ -397,6 +398,7 @@ describe("Emails", () => {
     );
     const w = await open();
     expect(rows(w).map((r) => r[2])).toEqual([
+      "Subscription amount changed · Dec 2, 9:12 AM",
       "Change asked for, to staff · Dec 2, 9:12 AM",
       "Cancellation, to staff · Dec 2, 9:12 AM",
       "Subscription cancelled · Dec 2, 9:12 AM",
@@ -411,6 +413,7 @@ describe("Emails", () => {
       "subscription_cancelled",
       "subscription_cancelled_staff",
       "subscription_change",
+      "subscription_amount",
     ]);
   });
 

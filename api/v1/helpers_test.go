@@ -172,21 +172,23 @@ func newAPIWith(t *testing.T, cfg config.Config, stripe connect.Options) *api {
 		Counters: counts, Links: linked, Documents: drawer(t), Outbox: outbox, Words: renderer, Customers: people,
 	}, invoices.Options{Paying: pays, Credit: pays}, log)
 
+	recurs := subscriptions.New(gdb, store, bills, subscriptions.Options{Mailer: outbox}, log)
+
 	r := gin.New()
 	r.Use(middlewares.RequestID(log))
 	v1.RegisterRoutes(r.Group("/api/v1"), v1.Deps{
 		Config: cfg, Log: log, DB: gdb, Staff: svc, Settings: store, Mail: mailer, Status: report,
-		Home: home.New(store, mailer, svc, bills, pays, online), Customers: people,
+		Home: home.New(store, mailer, svc, bills, pays, online, recurs), Customers: people,
 		Activity: activity.New(gdb), Taxes: taxEngine,
 		Products:      products.New(gdb, store, products.Options{}, log),
 		Counters:      counts,
 		Invoices:      bills,
 		Payments:      pays,
 		Portal:        customerSignIn,
-		Search:        search.New(people, bills, pays),
+		Search:        search.New(people, bills, pays, recurs),
 		Connect:       connect.New(online, cfg.App.PublicURL, stripe, log),
 		DevPay:        bank,
-		Subscriptions: subscriptions.New(gdb, store, bills, subscriptions.Options{Mailer: outbox}, log),
+		Subscriptions: recurs,
 	})
 	return &api{t: t, r: r, db: gdb, settings: store, keys: keys, runs: runs, staff: svc, online: online, bank: bank}
 }

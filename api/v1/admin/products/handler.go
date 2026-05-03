@@ -13,7 +13,9 @@
 
 // Package products is admin's Products: the price list, and the window a
 // product is added and changed in over it. Lines on invoices are filled in
-// from a product, and keep what they were given when it changes.
+// from a product, and keep what they were given when it changes. So do the
+// lines of subscriptions, unless whoever changes its price asks for the
+// subscriptions that bill it at that price to change with it.
 //
 // A product is addressed by its slug (/admin/products/web-care), made from
 // its SKU, or its name when it has none, and never changed once given.
@@ -25,16 +27,18 @@ import (
 	"github.com/billcycle/billcycle/middlewares/response"
 	"github.com/billcycle/billcycle/models"
 	prodsvc "github.com/billcycle/billcycle/services/products"
+	subsvc "github.com/billcycle/billcycle/services/subscriptions"
 )
 
 // Handler serves the products.
 type Handler struct {
-	products *prodsvc.Service
+	products      *prodsvc.Service
+	subscriptions *subsvc.Service
 }
 
 // NewHandler returns the handler.
-func NewHandler(s *prodsvc.Service) *Handler {
-	return &Handler{products: s}
+func NewHandler(s *prodsvc.Service, subs *subsvc.Service) *Handler {
+	return &Handler{products: s, subscriptions: subs}
 }
 
 // productRequest is the product form, every field each time it is sent: a
@@ -52,6 +56,11 @@ type productRequest struct {
 	Price       int64  `json:"price"`
 	Taxable     bool   `json:"taxable"`
 	Description string `json:"description"`
+	// Subscriptions is the window's question, asked of a new price: whether
+	// the subscriptions that bill the product at the price it had change
+	// with it, each from its next run, its customer emailed first. A new
+	// product has none.
+	Subscriptions bool `json:"subscriptions"`
 }
 
 func (r productRequest) input() prodsvc.Input {
@@ -88,6 +97,14 @@ func newProductResponse(p *models.Product) productResponse {
 		Taxable: p.Taxable, Description: p.Description, ArchivedAt: p.ArchivedAt, CreatedAt: p.CreatedAt,
 		UpdatedAt: p.UpdatedAt,
 	}
+}
+
+// openedResponse is a product as its window opens on it, with how many
+// subscriptions bill it at its price: those the window asks whether to
+// change with a new one.
+type openedResponse struct {
+	productResponse
+	Subscriptions int64 `json:"subscriptions"`
 }
 
 // productsResponse is a page of products, with what the page needs beside

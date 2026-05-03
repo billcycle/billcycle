@@ -124,6 +124,8 @@ function labelled(label: string): { control: DOMWrapper<HTMLElement>; col: DOMWr
   throw new Error(`no field called ${label}`);
 }
 const field = (label: string) => labelled(label).control;
+// NOTE is the note's label, which says it is optional.
+const NOTE = "Note to the customer (optional)";
 const value = (label: string) => (field(label).element as HTMLInputElement).value;
 const named = (aria: string) => wrapper!.get<HTMLInputElement>(`[aria-label="${aria}"]`);
 const help = (label: string) => wrapper!.get(`[id="${field(label).attributes("aria-describedby")}"]`).text();
@@ -214,6 +216,10 @@ describe("a new subscription", () => {
     expect(help("Charge by itself")).toBe(
       "Choose a customer first. It can be on only when autopay is on for the customer.",
     );
+    // Its own note to the customer, which the drawing's settings say it can add to each invoice's.
+    expect(card("Notes")).toBeDefined();
+    expect(value(NOTE)).toBe("");
+    expect(field(NOTE).attributes("placeholder")).toBe("Printed under the lines of each invoice");
 
     // The runs are worked out at once, from the schedule as it starts, with no line ready to be.
     expect(works()).toHaveLength(1);
@@ -222,6 +228,7 @@ describe("a new subscription", () => {
       name: "",
       send_itself: false,
       charge_itself: false,
+      note: "",
       lines: [],
       every_count: 1,
       every_unit: "months",
@@ -499,6 +506,7 @@ describe("a new subscription", () => {
       ["name", "Say what it bills for, as each invoice will.", () => feedback("Name")],
       ["starts_on", "A subscription starts today or later.", () => feedback("Starts")],
       ["ends_after", "It ends after 1 to 999 invoices.", endsFeedback],
+      ["note", "That is too long: 1000 characters at most.", () => card("Notes")!.find(".invalid-feedback")],
       ["lines", "Add what each invoice bills.", () => wrapper!.find(".bc-admin-totals [role=alert]")],
     ];
     for (const [name, words, under] of refusals) {
@@ -537,6 +545,7 @@ describe("a new subscription", () => {
     await field("Name").setValue("Website care");
     await typeLine(0, "Website care, {month} {year}", "950");
     await named("Unit").setValue("years");
+    await field(NOTE).setValue("Thank you for being with us.");
     await save().trigger("click");
     await settle();
     expect(sent(fetchMock, "POST /admin/subscriptions")).toEqual({
@@ -565,6 +574,7 @@ describe("a new subscription", () => {
       ends_after: 0,
       send_itself: true,
       charge_itself: false,
+      note: "Thank you for being with us.",
       made: 0,
     });
     expect(toasts()).toContain("Subscription scheduled");
@@ -602,9 +612,15 @@ describe("changing a subscription", () => {
     expect(value("Starts")).toBe("2027-01-01");
     expect(value("Payment terms")).toBe("15");
     expect(card("What it makes")).toBeUndefined();
-    expect(card("When changes apply")!.get("p").text()).toBe(
+    // The customer's contact is told of a new amount, as the drawing says.
+    expect(
+      card("When changes apply")!
+        .findAll("p")
+        .map((p) => p.text()),
+    ).toEqual([
       "Changes apply from the next run, Jan 1, 2027. Invoices already issued stay as they are.",
-    );
+      "Dana Whitfield is emailed when the amount changes.",
+    ]);
 
     await field("Name").setValue("Website care and hosting");
     await save().trigger("click");
@@ -624,10 +640,11 @@ describe("changing a subscription", () => {
     expect(router.currentRoute.value.fullPath).toBe("/subscriptions/7");
   });
 
-  it("keeps a day typed apart from its start, and a kept end, as they were kept", async () => {
+  it("keeps a day typed apart from its start, a kept end and its note, as they were kept", async () => {
     await open("/subscriptions/7/edit", {
-      [`GET ${ONE}`]: subscription({ on_day: 15, ends: "after", ends_after: 12, lines: [] }),
+      [`GET ${ONE}`]: subscription({ on_day: 15, ends: "after", ends_after: 12, lines: [], note: "Thank you." }),
     });
+    expect(value(NOTE)).toBe("Thank you.");
     expect(named("Day of the month").element.value).toBe("15");
     expect((field("After").element as HTMLInputElement).checked).toBe(true);
     expect(named("Number of invoices").element.value).toBe("12");
@@ -649,8 +666,9 @@ describe("changing a subscription", () => {
         starts_on: "2026-09-01",
         next_run_on: "2027-01-01",
         runs: 4,
+        this_year: { count: 4, total: 380000 },
       }),
-      "GET /admin/customers/gone-co": { ...harbor, slug: "gone-co", name: "Gone Co" },
+      "GET /admin/customers/gone-co": { ...harbor, slug: "gone-co", name: "Gone Co", contact: "" },
     });
     // An archived customer is offered no more, but the field still says who it bills.
     expect(
@@ -662,6 +680,9 @@ describe("changing a subscription", () => {
     expect(help("Customer")).toBe("It bills the same customer for good once it has made an invoice.");
     expect(value("Started")).toBe("Sep 1, 2026");
     expect(field("Started").attributes("readonly")).toBeDefined();
+    expect(help("Started")).toBe("4 invoices this year");
+    // With no contact, the customer is who is emailed.
+    expect(card("When changes apply")!.findAll("p")[1]!.text()).toBe("Gone Co is emailed when the amount changes.");
     await field("Every").setValue("2");
     await settle(300);
     // Its runs to come are worked out from its next, counting the four invoices it made against an end.

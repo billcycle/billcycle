@@ -30,6 +30,7 @@ import {
   type Run,
   type Subscription,
   type SubscriptionForm,
+  type SubscriptionPage,
   type Unit,
   type Worked,
 } from "@/features/subscriptions/api";
@@ -50,8 +51,9 @@ import { money } from "@/utils/money";
 // typed in it, as an invoice's due day follows its terms.
 //
 // Until its first run, the customer and the day it starts can be changed; after, it bills the same customer for good,
-// and the day it started is only shown. A change applies from the next run, as the page says beside the runs. One that
-// has ended is kept as it ended: its form is shown but cannot be changed.
+// and the day it started is only shown, with how many invoices it issued this year. A change applies from the next
+// run, as the page says beside the runs, where it says too that the customer's contact is emailed when the amount
+// changes. One that has ended is kept as it ended: its form is shown but cannot be changed.
 //
 // What the runs need (the schedule, the terms and the lines complete enough to be worked out) is sent a moment after
 // it changes. A part of the schedule left empty, as while a number is typed again, is worked out as it last was, and
@@ -77,20 +79,24 @@ const ids = {
   nameHelp: useId(),
   every: useId(),
   starts: useId(),
+  startedHelp: useId(),
   terms: useId(),
   ends: useId(),
   sendItself: useId(),
   sendHelp: useId(),
   chargeItself: useId(),
   chargeHelp: useId(),
+  note: useId(),
 };
 
 const id = computed(() => (route.name === "admin-subscription-edit" ? Number(route.params.id) : 0));
 const editing = computed(() => id.value > 0);
 
 const choices = useLoad(() => getChoices());
-// The subscription as it was last kept, which the head says; null for a new one, and while it is read.
+// The subscription as it was last kept, which the head says; null for a new one, and while it is read. Its page counts
+// the invoices it issued this year.
 const kept = ref<Subscription | null>(null);
+const issuedThisYear = ref(0);
 const loadError = ref("");
 const ready = computed(() => choices.data.value !== null && (!editing.value || kept.value !== null));
 // Once it has made an invoice its customer and start stay as they are; once ended, nothing changes.
@@ -112,6 +118,7 @@ const form = reactive({
   endsAfter: "",
   sendItself: true,
   chargeItself: false,
+  note: "",
 });
 const rows = ref<Row[]>([]);
 // The chosen customer, as their page has them: who each invoice goes to, and the currency it is priced in.
@@ -163,6 +170,7 @@ function startNew(): void {
     endsAfter: "",
     sendItself: true,
     chargeItself: false,
+    note: "",
   });
   rows.value = [blankRow(locale.value)];
   chosen.value = null;
@@ -177,8 +185,9 @@ function startNew(): void {
 
 // fill puts a subscription in the form as it was kept, with what it was kept with as worked out until the server has
 // worked it out again.
-function fill(s: Subscription): void {
+function fill(s: SubscriptionPage): void {
   kept.value = s;
+  issuedThisYear.value = s.this_year.count;
   Object.assign(form, {
     customer: s.customer.slug,
     name: s.name,
@@ -192,6 +201,7 @@ function fill(s: Subscription): void {
     endsAfter: s.ends_after ? String(s.ends_after) : "",
     sendItself: s.send_itself,
     chargeItself: s.charge_itself,
+    note: s.note,
   });
   rows.value = s.lines.length > 0 ? s.lines.map((l) => rowOf(l, s.currency, locale.value)) : [blankRow(locale.value)];
   worked.value = { lines: s.lines.map((l) => l.amount), amount: s.amount, next: s.next };
@@ -398,7 +408,8 @@ const runs = computed<Run[] | null>(() =>
   plan.value && worked.value && workedPlan.value === JSON.stringify(plan.value) ? worked.value.next : null,
 );
 
-// What the runs need, and nothing else: who it bills, its name and whether it sends itself change none of them.
+// What the runs need, and nothing else: who it bills, its name, whether it sends itself and its note change none of
+// them.
 const toWorkOut = computed(() => {
   const p = plan.value ?? lastPlan.value;
   if (!ready.value || !p) {
@@ -410,6 +421,7 @@ const toWorkOut = computed(() => {
     name: "",
     send_itself: false,
     charge_itself: false,
+    note: "",
     lines: a.lines,
     ...p,
   };
@@ -513,6 +525,8 @@ function held(field: string): string {
       return form.endsAfter;
     case "lines":
       return JSON.stringify(rows.value);
+    case "note":
+      return form.note;
     default:
       return "";
   }
@@ -556,6 +570,7 @@ const FIELDS = new Set([
   "ends_after",
   "lines",
   "line",
+  "note",
 ]);
 const formError = computed(() => {
   const r = standing(saveRefusal.value);
@@ -586,6 +601,7 @@ function sent(lines: Line[]): SubscriptionForm {
     ends_after: form.ends === "after" ? whole(form.endsAfter) : 0,
     send_itself: form.sendItself,
     charge_itself: form.chargeItself,
+    note: form.note,
     made: kept.value?.runs ?? 0,
   };
 }
@@ -875,7 +891,11 @@ watch(
                       :value="dayAndYear(kept.starts_on)"
                       class="form-control bg-body-tertiary"
                       readonly
+                      :aria-describedby="ids.startedHelp"
                     />
+                    <div :id="ids.startedHelp" class="form-text">
+                      {{ t("subscriptions.editor.startedHelp", issuedThisYear) }}
+                    </div>
                   </template>
                   <template v-else>
                     <label class="form-label" :for="ids.starts">{{ t("subscriptions.editor.starts") }}</label>
@@ -1055,6 +1075,29 @@ watch(
               </div>
             </div>
           </div>
+
+          <div class="card">
+            <div class="card-header">
+              <div class="min-w-0">
+                <h2>{{ t("subscriptions.editor.notes") }}</h2>
+              </div>
+            </div>
+            <div class="card-body">
+              <label class="form-label" :for="ids.note">
+                {{ t("subscriptions.editor.note") }}
+                <span class="text-body-secondary fw-normal">{{ t("subscriptions.editor.optional") }}</span>
+              </label>
+              <textarea
+                :id="ids.note"
+                v-model="form.note"
+                class="form-control"
+                :class="{ 'is-invalid': fieldError('note') }"
+                rows="3"
+                :placeholder="t('subscriptions.editor.notePlaceholder')"
+              ></textarea>
+              <div v-if="fieldError('note')" class="invalid-feedback">{{ fieldError("note") }}</div>
+            </div>
+          </div>
         </div>
 
         <div class="col-lg-5 d-grid gap-4 align-content-start">
@@ -1101,8 +1144,11 @@ watch(
               </div>
             </div>
             <div class="card-body">
-              <p class="small mb-0">
+              <p class="small mb-2">
                 {{ t("subscriptions.editor.changesFrom", { date: calendarDay(kept.next_run_on) }) }}
+              </p>
+              <p class="small text-body-secondary mb-0">
+                {{ t("subscriptions.editor.changesEmailed", { who: chosen?.contact || kept.customer.name }) }}
               </p>
             </div>
           </div>

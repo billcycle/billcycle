@@ -420,6 +420,14 @@ func (s *Service) tellOnce(ctx context.Context, tx *gorm.DB, c models.Customer, 
 	return nil
 }
 
+// tellAmount emails customer c that sub bills another amount from its next
+// run (for one paused, the run it resumes with) than it did as was.
+func (s *Service) tellAmount(ctx context.Context, tx *gorm.DB, c models.Customer, sub, was models.Subscription) error {
+	return s.tell(ctx, tx, c, &sub, mailer.TemplateSubscriptionAmount, map[string]any{
+		"amount": s.everyAmount(sub), "before": s.everyAmount(was), "next": s.writeDay(*NextOn(sub)),
+	})
+}
+
 // writeDay is the day kept (2006-01-02) as Settings › General writes days.
 func (s *Service) writeDay(kept string) string {
 	return utils.WriteDay(s.settings.Current().General.DateFormat, kept)

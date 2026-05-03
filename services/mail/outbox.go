@@ -148,6 +148,12 @@ const (
 	// words), from (the day it would start from, or empty) and link (its
 	// page in admin).
 	TemplateSubscriptionChange = "subscription_change"
+	// TemplateSubscriptionAmount tells a customer what a subscription bills
+	// changes, staff having changed it: params customer, first, name, amount
+	// and before (what each invoice bills from now on, and what it billed
+	// until now, each before tax and with how often: "$85.00 a month"), and
+	// next (the day of the run the new amount starts with).
+	TemplateSubscriptionAmount = "subscription_amount"
 	// TemplateAutopayOn tells a customer's contact autopay is on, or now
 	// charges another method or on another day, with the words they agreed
 	// to: their copy of the agreement. Params customer, first, method (as
@@ -183,6 +189,7 @@ var templates = []string{
 	TemplatePortalInvite, TemplateReceipt, TemplateBankStarted, TemplateBankReturned, TemplateSubscriptionSkipped,
 	TemplateSubscriptionEnded, TemplateAutopayOn, TemplateSupportCode, TemplateAutopayLink, TemplateCardExpiring,
 	TemplateSubscriptionCancelled, TemplateSubscriptionCancelledStaff, TemplateSubscriptionChange,
+	TemplateSubscriptionAmount,
 }
 
 // secretParams are each template's params that open something, which are

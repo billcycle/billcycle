@@ -46,6 +46,7 @@ type subscriptionBody struct {
 	EndsAfter  *int      `json:"ends_after"`
 	TermsDays  int       `json:"terms_days"`
 	SendItself bool      `json:"send_itself"`
+	Note       string    `json:"note"`
 	Runs       int       `json:"runs"`
 	// PausedUntil is the day a paused one runs again from, and PausedBy who
 	// paused it.
@@ -80,6 +81,7 @@ type subscriptionsBody struct {
 		Amount     int64     `json:"amount"`
 		Monthly    int64     `json:"monthly"`
 		SendItself bool      `json:"send_itself"`
+		ThisYear   int64     `json:"this_year"`
 	} `json:"items"`
 	Total  int64 `json:"total"`
 	Counts struct {
@@ -199,10 +201,11 @@ func TestSubscriptionsThroughTheAPI(t *testing.T) {
 	path := fmt.Sprintf("/api/v1/admin/subscriptions/%d", made.ID)
 	changed := careBody("kestrel-law", start)
 	changed["name"], changed["ends"], changed["ends_after"] = "Managed IT & care", "after", 12
+	changed["note"] = " Thank you for being with us. "
 	rec = a.do(request{method: http.MethodPut, path: path, cookie: sam, body: changed})
 	expect(t, rec, http.StatusOK, "")
 	if got := decode[subscriptionBody](t, rec); got.Name != "Managed IT & care" || got.Ends != "after" ||
-		got.EndsAfter == nil || *got.EndsAfter != 12 {
+		got.EndsAfter == nil || *got.EndsAfter != 12 || got.Note != "Thank you for being with us." {
 		t.Fatalf("changed to %+v", got)
 	}
 
@@ -228,6 +231,56 @@ func TestSubscriptionsThroughTheAPI(t *testing.T) {
 			e.Subscription.Name != "Managed IT & care" || e.Customer == nil || e.Customer.Slug != "kestrel-law" {
 			t.Errorf("entry %+v, about %+v", e, e.Subscription)
 		}
+	}
+}
+
+// A change to what each invoice bills is emailed to the customer, from its
+// next run, as the editor says; a change to anything else is not. The list
+// counts each one's invoices this year, as a customer's page says.
+func TestASubscriptionsNewAmountIsEmailed(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/subscriptions", cookie: sam,
+		body: careBody("kestrel-law", firstOfMonths(1))})
+	expect(t, rec, http.StatusCreated, "")
+	path := fmt.Sprintf("/api/v1/admin/subscriptions/%d", decode[subscriptionBody](t, rec).ID)
+	expect(t, a.do(request{method: http.MethodPost, path: path + "/run-now", cookie: sam}), http.StatusOK, "")
+	told := func() []string {
+		t.Helper()
+		var out []string
+		if err := a.db.Model(&models.Email{}).Where("template = ?", "subscription_amount").Order("id").
+			Pluck("to_address", &out).Error; err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+
+	renamed := careBody("kestrel-law", firstOfMonths(1))
+	renamed["name"] = "Managed IT & care"
+	expect(t, a.do(request{method: http.MethodPut, path: path, cookie: sam, body: renamed}), http.StatusOK, "")
+	if got := told(); len(got) != 0 {
+		t.Fatalf("told %q of a new name", got)
+	}
+	repriced := careBody("kestrel-law", firstOfMonths(1))
+	repriced["lines"].([]map[string]any)[0]["unit_price"] = 130000
+	rec = a.do(request{method: http.MethodPut, path: path, cookie: sam, body: repriced})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[subscriptionBody](t, rec); got.Amount != 228600 {
+		t.Fatalf("billing %d", got.Amount)
+	}
+	if got := told(); !slices.Equal(got, []string{"billing@kestrel.example"}) {
+		t.Errorf("told %q, want Kestrel Law", got)
+	}
+	var subject string
+	if err := a.db.Model(&models.Email{}).Where("template = ?", "subscription_amount").Pluck("subject", &subject).
+		Error; err != nil || subject != "Managed IT changes to $2,286.00 a month" {
+		t.Errorf("subject %q (%v)", subject, err)
+	}
+
+	list := decode[subscriptionsBody](t, a.do(request{method: http.MethodGet, cookie: sam,
+		path: "/api/v1/admin/subscriptions?customer=kestrel-law"}))
+	if len(list.Items) != 1 || list.Items[0].ThisYear != 1 {
+		t.Errorf("listed %+v, want the invoice run now counted", list.Items)
 	}
 }
 

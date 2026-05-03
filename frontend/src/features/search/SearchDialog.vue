@@ -23,9 +23,11 @@ import {
   type InvoiceHit,
   type Opened,
   type PaymentHit,
+  type SubscriptionHit,
 } from "@/features/search/api";
 import MarkedText from "@/features/search/components/MarkedText.vue";
 import SearchHit from "@/features/search/components/SearchHit.vue";
+import { standing, useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useOverdueStore, type Owed } from "@/stores/overdue";
 import { calendarDay } from "@/utils/dates";
@@ -39,15 +41,17 @@ import { money } from "@/utils/money";
 // With nothing typed it lists what was opened lately (the last four the browser kept, as each is now), what the person's
 // role may make (the New menu's, with its keys), and where somebody is needed: the overdue invoices, and the bank
 // payments clearing, as Payments' Clearing tab counts them, while any are. The drawing's failing autopay joins with
-// subscriptions.
+// autopay's charges.
 //
 // What is typed is searched a moment after typing stops, and what was found stays until what is found next arrives, so
-// the list does not flicker between keys. Customers come first, then invoices, then payments, three of each with a line
-// to the rest when there are more, as the drawing groups them; then what can be done for the first customer found, for
-// a role that may do it. Nothing found says so, with the drawing's hint, and the customer whose name is nearest what was
-// typed. An invoice says what is left to pay and when it is due, or, paid, what it came to and the day it was paid, as
-// the drawing's do; a payment, what it came to and the invoices it paid, which say why an invoice's number found it, and
-// who it came from, how and when, or, still clearing, since when, as the drawing's does.
+// the list does not flicker between keys. Customers come first, then invoices, then payments, then subscriptions, three
+// of each with a line to the rest when there are more, as the drawing groups them; then what can be done for the first
+// customer found, for a role that may do it. Nothing found says so, with the drawing's hint, and the customer whose
+// name is nearest what was typed. An invoice says what is left to pay and when it is due, or, paid, what it came to and
+// the day it was paid, as the drawing's do; a payment, what it came to and the invoices it paid, which say why an
+// invoice's number found it, and who it came from, how and when, or, still clearing, since when, as the drawing's does;
+// a subscription, whose it is, what it bills and how often, and its next run, or for one cancelled the day it ends,
+// badged as its list badges it.
 //
 // The field keeps the keyboard throughout, as a combobox: ↑ and ↓ choose among the results, going round at either end,
 // and ↵ opens the one chosen, which is the first until another is. A result the role may not open (a draft, for a role
@@ -63,6 +67,7 @@ const recent = useOpened();
 const viewing = useViewAsCustomer();
 const words = useInvoiceWords();
 const payWords = usePaymentWords();
+const subWords = useSubscriptionWords();
 const listId = useId();
 
 // WAIT is how long after the last key a search goes; LATELY, how many records opened lately are shown.
@@ -91,6 +96,7 @@ type Row = Base &
     | { kind: "customer"; customer: CustomerHit; opened: boolean }
     | { kind: "invoice"; invoice: InvoiceHit }
     | { kind: "payment"; payment: PaymentHit }
+    | { kind: "subscription"; subscription: SubscriptionHit }
     | { kind: "line"; icon: string; words: string; sub?: string; key?: string }
     | { kind: "named"; icon: string; keypath: string; name: string; n?: number }
   );
@@ -131,6 +137,13 @@ const paymentRow = (p: PaymentHit, id: string): Row => ({
   id,
   to: { name: "admin-payment", params: { number: p.number } },
   payment: p,
+});
+
+const subscriptionRow = (s: SubscriptionHit, id: string): Row => ({
+  kind: "subscription",
+  id,
+  to: { name: "admin-subscription", params: { id: String(s.id) } },
+  subscription: s,
 });
 
 // openedRow is a record opened lately, whichever of the three it is.
@@ -204,7 +217,7 @@ const heading = (name: string, group: { total: number; items: unknown[] }): stri
 // What the box lists for what was found.
 const results = computed<Group[]>(() => {
   const f = found.value!;
-  const { customers, invoices, payments, suggestion } = f.data;
+  const { customers, invoices, payments, subscriptions, suggestion } = f.data;
   const groups: Group[] = [];
   if (customers.items.length > 0) {
     const rows = customers.items.map((c, i) => customerRow(c, `${listId}-k${i}`));
@@ -257,6 +270,19 @@ const results = computed<Group[]>(() => {
     }
     groups.push({ id: "payments", heading: heading(t("search.payments"), payments), rows });
   }
+  if (subscriptions.items.length > 0) {
+    const rows = subscriptions.items.map((s, i) => subscriptionRow(s, `${listId}-r${i}`));
+    if (subscriptions.total > subscriptions.items.length) {
+      rows.push({
+        kind: "line",
+        id: `${listId}-r-all`,
+        to: { name: "admin-subscriptions", query: { q: f.q } },
+        icon: "three-dots",
+        words: t("search.allSubscriptions", { n: count(subscriptions.total), q: f.q }),
+      });
+    }
+    groups.push({ id: "subscriptions", heading: heading(t("search.subscriptions"), subscriptions), rows });
+  }
   const first = customers.items[0];
   const doing: Row[] = [];
   if (first && session.can("documents.write")) {
@@ -302,7 +328,8 @@ const nothing = computed(
   () =>
     found.value?.data.customers.total === 0 &&
     found.value.data.invoices.total === 0 &&
-    found.value.data.payments.total === 0,
+    found.value.data.payments.total === 0 &&
+    found.value.data.subscriptions.total === 0,
 );
 const groups = computed<Group[]>(() => (failure.value ? [] : found.value ? results.value : idle.value));
 const options = computed(() => groups.value.flatMap((g) => g.rows).filter((r) => r.to || r.act));
@@ -327,6 +354,17 @@ function invoiceSub(inv: InvoiceHit): string {
   return inv.status === "paid" && inv.paid_on
     ? `${total} · ${t("search.paid", { day: calendarDay(inv.paid_on) })}`
     : total;
+}
+
+// What a subscription bills and how often, and its next run, or for one cancelled the day it ends: "$950.00 a month ·
+// next Jan 1, 2027". One with no run to come says neither.
+function subscriptionSub(s: SubscriptionHit): string {
+  const when = s.cancelled
+    ? t("search.ends", { day: calendarDay(s.cancelled.ends_on) })
+    : s.next_run_on
+      ? t("search.next", { day: calendarDay(s.next_run_on) })
+      : "";
+  return [subWords.amountPer(s.amount, s.currency, s), when].filter((w) => w !== "").join(" · ");
 }
 
 // The invoices a payment paid, as a sentence lists them, each number apart for its marks.
@@ -565,6 +603,9 @@ onBeforeUnmount(() => {
                     <span v-else-if="row.kind === 'payment'" class="bc-org" aria-hidden="true"
                       ><i class="bi" :class="`bi-${payWords.icon(row.payment.method)}`"></i
                     ></span>
+                    <span v-else-if="row.kind === 'subscription'" class="bc-org" aria-hidden="true"
+                      ><i class="bi bi-arrow-repeat"></i
+                    ></span>
                     <span v-else class="bc-org" aria-hidden="true"><i class="bi" :class="`bi-${row.icon}`"></i></span>
                   </template>
 
@@ -594,6 +635,7 @@ onBeforeUnmount(() => {
                       ></template
                     >
                   </I18nT>
+                  <MarkedText v-else-if="row.kind === 'subscription'" :text="row.subscription.name" :typed="q" />
                   <template v-else-if="row.kind === 'line'">{{ row.words }}</template>
                   <I18nT v-else :keypath="row.keypath" scope="global">
                     <template #name><MarkedText :text="row.name" :typed="q" /></template>
@@ -613,6 +655,10 @@ onBeforeUnmount(() => {
                       · <MarkedText :text="how" :typed="q"
                     /></template>
                     · {{ paymentDay(row.payment) }}</template
+                  >
+                  <template v-else-if="row.kind === 'subscription'" #sub
+                    ><MarkedText :text="row.subscription.customer.name" :typed="q" /> ·
+                    {{ subscriptionSub(row.subscription) }}</template
                   >
                   <template v-else-if="row.kind === 'line' && row.sub" #sub>{{ row.sub }}</template>
 
@@ -635,6 +681,11 @@ onBeforeUnmount(() => {
                   <template v-else-if="row.kind === 'payment'" #side>
                     <StatusBadge v-bind="payWords.badge(row.payment.status)">{{
                       payWords.status(row.payment.status)
+                    }}</StatusBadge>
+                  </template>
+                  <template v-else-if="row.kind === 'subscription'" #side>
+                    <StatusBadge :tone="subWords.tone(standing(row.subscription))">{{
+                      subWords.status(standing(row.subscription))
                     }}</StatusBadge>
                   </template>
                   <template v-else-if="row.kind === 'line' && row.key" #side>

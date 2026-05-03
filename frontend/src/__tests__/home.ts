@@ -6,7 +6,7 @@ import type { Attention, Figures, Home } from "@/features/home/api";
 const none = () => ({ total: 0, count: 0 });
 
 // firstDay is what the home page's answer adds to the business and its setup before an invoice has gone out.
-export function firstDay(): Pick<Home, "today" | "billed" | "figures" | "attention"> {
+export function firstDay(): Pick<Home, "today" | "billed" | "figures" | "runs" | "attention"> {
   return {
     today: "2026-12-09",
     billed: false,
@@ -19,13 +19,17 @@ export function firstDay(): Pick<Home, "today" | "billed" | "figures" | "attenti
       collected_by_month: Array<number>(12).fill(0),
       aging: Array.from({ length: 5 }, none),
       others: [],
+      recurring: { monthly: 0, active: 0, autopay: 0, others: [] },
     },
+    runs: [],
     attention: {
       overdue: [],
       more_overdue: 0,
       not_sent: [],
       disputed: [],
       more_disputed: 0,
+      cancelled: [],
+      more_cancelled: 0,
       clearing: [],
       more_clearing: 0,
     },
@@ -33,7 +37,8 @@ export function firstDay(): Pick<Home, "today" | "billed" | "figures" | "attenti
 }
 
 // figures are a normal day's: three invoices open, two of them overdue, the oldest 45 days, billed in January, March and
-// December, and collected in January, April and December, two payments in the last 30 days, all in US dollars.
+// December, and collected in January, April and December, two payments in the last 30 days, all in US dollars; and
+// $19,982.00 a month recurring from 37 subscriptions active, 19 of them on autopay.
 export function figures(more: Partial<Figures> = {}): Figures {
   return {
     outstanding: { total: 1286250, count: 3 },
@@ -44,9 +49,27 @@ export function figures(more: Partial<Figures> = {}): Figures {
     collected_by_month: [100000, 0, 0, 500000, 0, 0, 0, 0, 0, 0, 0, 450000],
     aging: [{ total: 675000, count: 1 }, { total: 171250, count: 1 }, { total: 440000, count: 1 }, none(), none()],
     others: [],
+    recurring: { monthly: 1998200, active: 37, autopay: 19, others: [] },
     ...more,
   };
 }
+
+// wildflower is Wildflower Florist's store hosting, which Ivy cancelled in the portal: it runs to December 31, and
+// December's invoice is still to pay.
+export const wildflower: Attention["cancelled"][number] = {
+  subscription: {
+    id: 4,
+    name: "Online store hosting",
+    currency: "USD",
+    amount: 12500,
+    every_count: 1,
+    every_unit: "months",
+    on_day: 1,
+  },
+  customer: { slug: "wildflower-florist", name: "Wildflower Florist" },
+  ends_on: "2026-12-31",
+  owed: { number: "INV-2026-0441", run_on: "2026-12-01" },
+};
 
 // farOverdue is Kestrel Law's invoice, 45 days overdue and reminded three times.
 export const farOverdue: Attention["overdue"][number] = {
@@ -110,12 +133,15 @@ export function normalDay(more: Partial<Home> = {}): Home {
     today: "2026-12-09",
     billed: true,
     figures: figures(),
+    runs: [],
     attention: {
       overdue: [farOverdue],
       more_overdue: 0,
       not_sent: [notSent],
       disputed: [],
       more_disputed: 0,
+      cancelled: [],
+      more_cancelled: 0,
       clearing: [],
       more_clearing: 0,
     },

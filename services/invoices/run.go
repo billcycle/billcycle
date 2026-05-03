@@ -37,7 +37,10 @@ type Run struct {
 	Month        string
 	TermsDays    int
 	Lines        []models.InvoiceLine
-	Send         bool
+	// Note is the subscription's note to the customer, printed under the
+	// invoice's lines.
+	Note string
+	Send bool
 }
 
 // MakeRun makes, through tx, the draft invoice a subscription's run makes
@@ -129,7 +132,7 @@ func (s *Service) runDraft(ctx context.Context, c models.Customer, run Run, issu
 	d := draft{invoice: models.Invoice{
 		CustomerID: c.ID, Status: models.InvoiceDraft, Title: run.Name, IssuedOn: issued.Format(time.DateOnly),
 		TermsDays: run.TermsDays, DueOn: issued.AddDate(0, 0, run.TermsDays).Format(time.DateOnly),
-		Currency: c.Currency, SendTo: to, CreatedBy: audit.System.Name,
+		Currency: c.Currency, SendTo: to, Note: run.Note, CreatedBy: audit.System.Name,
 		CreatedAt: now, UpdatedAt: now, SubscriptionID: &run.Subscription, RunOn: &run.On,
 	}}
 	for _, l := range run.Lines {

@@ -17,23 +17,25 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/billcycle/billcycle/middlewares/response"
+	"github.com/billcycle/billcycle/models"
 	custsvc "github.com/billcycle/billcycle/services/customers"
 )
 
-// getCustomers lists the customers, each with what they owe. status is
-// owing, overdue or archived for those tabs, or left out for the customers
+// getCustomers lists the customers, each with what they owe, the
+// subscription the list shows for them and their autopay. status is owing,
+// overdue, autopay or archived for those tabs, or left out for the customers
 // on the lists; q is found in the name, the contact or the email; portal is
 // visited, invited or never, how far their contacts have come into the
-// portal; sort is name, balance or newest, left out for the tab's own (by
-// balance on Owing and Overdue, by name on the others). With the page come
-// each tab's count, what the customers on the lists owe, and what those the
-// list holds owe.
+// portal; autopay is on or off, whether their autopay charges; sort is name,
+// balance or newest, left out for the tab's own (by balance on Owing and
+// Overdue, by name on the others). With the page come each tab's count, what
+// the customers on the lists owe, and what those the list holds owe.
 func (h *Handler) getCustomers(c *gin.Context) {
 	limit, offset := response.PageParams(c)
 	ctx := c.Request.Context()
 	o := custsvc.ListOptions{
-		Status: c.Query("status"), Query: c.Query("q"), Portal: c.Query("portal"), Sort: c.Query("sort"),
-		Limit: limit, Offset: offset,
+		Status: c.Query("status"), Query: c.Query("q"), Portal: c.Query("portal"), Autopay: c.Query("autopay"),
+		Sort: c.Query("sort"), Limit: limit, Offset: offset,
 	}
 	list, total, err := h.customers.List(ctx, o)
 	if err != nil {
@@ -60,14 +62,40 @@ func (h *Handler) getCustomers(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
+	ids := make([]uint64, 0, len(list))
+	for _, cust := range list {
+		ids = append(ids, cust.ID)
+	}
+	shown, err := h.subscriptions.OfCustomers(ctx, ids)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	methods, err := h.customers.AutopayMethods(ctx, list)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
+	today := h.invoices.Today()
 	items := make([]listedResponse, 0, len(list))
 	for i := range list {
-		items = append(items, newListedResponse(&list[i], balances[list[i].ID]))
+		cust := &list[i]
+		item := newListedResponse(cust, balances[cust.ID])
+		if s, ok := shown[cust.ID]; ok {
+			item.Subscription = newListedSubscriptionResponse(s)
+		}
+		var m *models.PaymentMethod
+		if found, ok := methods[cust.ID]; ok {
+			m = &found
+		}
+		item.Autopay = newListedAutopayResponse(cust, m, today)
+		items = append(items, item)
 	}
 	response.OK(c, customersResponse{
 		Page: response.Page[listedResponse]{Items: items, Total: total, Limit: limit, Offset: offset},
 		Counts: countsResponse{
-			All: counts.All, Owing: counts.Owing, Overdue: counts.Overdue, Archived: counts.Archived,
+			All: counts.All, Owing: counts.Owing, Overdue: counts.Overdue, Autopay: counts.Autopay,
+			Archived: counts.Archived,
 		},
 		Owed: owedTotalsResponse{All: owedOf(all), Listed: owedOf(listed)},
 	})

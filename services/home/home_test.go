@@ -27,6 +27,7 @@ import (
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/settings"
+	"github.com/billcycle/billcycle/services/subscriptions"
 )
 
 // current is the settings as the server goes by them.
@@ -158,6 +159,39 @@ func (c *till) Clearing(context.Context) ([]payments.Clearing, error) {
 	return c.clearing, nil
 }
 
+// recurs is what recurs as home reads it: monthly recurring, the days the
+// subscriptions run on next and those cancelled, with the read named by fail
+// failing. days is how many days of runs were asked for.
+type recurs struct {
+	figures subscriptions.Figures
+	runs    []subscriptions.Day
+	endings []subscriptions.Ending
+	fail    string
+	days    int
+}
+
+func (r *recurs) Figures(context.Context) (subscriptions.Figures, error) {
+	if r.fail == "figures" {
+		return subscriptions.Figures{}, errBroken
+	}
+	return r.figures, nil
+}
+
+func (r *recurs) Upcoming(_ context.Context, n int) ([]subscriptions.Day, error) {
+	r.days = n
+	if r.fail == "upcoming" {
+		return nil, errBroken
+	}
+	return r.runs, nil
+}
+
+func (r *recurs) Endings(context.Context) ([]subscriptions.Ending, error) {
+	if r.fail == "endings" {
+		return nil, errBroken
+	}
+	return r.endings, nil
+}
+
 // business is Fjord Works's General settings, Sending mail left to them.
 func business() settings.Values {
 	var v settings.Values
@@ -205,7 +239,9 @@ func TestHome(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			v := tt.settings()
-			got, err := New(current(v), tt.mail, tt.team, &books{today: "2026-12-09"}, &till{}, tt.online).Home(t.Context())
+			subs := &recurs{}
+			got, err := New(current(v), tt.mail, tt.team, &books{today: "2026-12-09"}, &till{}, tt.online, subs).
+				Home(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -213,13 +249,15 @@ func TestHome(t *testing.T) {
 				got.TimeZone != v.General.TimeZone || got.Setup != tt.want || got.Today != "2026-12-09" {
 				t.Fatalf("got %+v, want the setup %+v", got, tt.want)
 			}
-			// Nothing billed yet, it is the first day's page, with nothing added up and nothing needing anybody.
+			// Nothing billed yet, it is the first day's page, with nothing added up, no runs and nothing needing
+			// anybody, and the subscriptions are not asked.
 			if got.Billed || !reflect.DeepEqual(got.Figures, Figures{Others: []Other{}}) ||
+				got.Runs == nil || len(got.Runs) != 0 || subs.days != 0 ||
 				!reflect.DeepEqual(got.Attention, Attention{
 					Overdue: []FarOverdue{}, NotSent: []invoices.NotSent{}, Disputed: []payments.Disputed{},
-					Clearing: []payments.Clearing{},
+					Cancelled: []subscriptions.Ending{}, Clearing: []payments.Clearing{},
 				}) {
-				t.Fatalf("the first day's figures are %+v and %+v", got.Figures, got.Attention)
+				t.Fatalf("the first day's figures are %+v, runs %v and %+v", got.Figures, got.Runs, got.Attention)
 			}
 		})
 	}
@@ -282,7 +320,21 @@ func TestHomeOnANormalDay(t *testing.T) {
 		Number: "PAY-2026-0003", Slug: "osprey-outfitters", Customer: "Osprey Outfitters", Currency: "USD",
 		Amount: 65000, Bank: "Ledyard Bank", Last4: "3307", StartedOn: "2026-12-04",
 	}}}
-	got, err := New(current(business()), mailer{tested: true}, team{}, b, c, waiting).Home(t.Context())
+	ends := "2026-12-31"
+	subs := &recurs{
+		figures: subscriptions.Figures{
+			Currency: "USD", Monthly: 1998200, Active: 37, AutopayCount: 19, AutopayMonthly: 1509400,
+			Others: []subscriptions.Sum{{Currency: "EUR", Amount: 7900}}, Cancelled: 1, CancelledEnds: &ends,
+		},
+		runs: []subscriptions.Day{{On: "2026-12-10", Count: 1, Amounts: []subscriptions.Sum{{Currency: "USD", Amount: 4500}},
+			Charged: 1}},
+		endings: []subscriptions.Ending{{
+			Subscription: models.Subscription{ID: 4, Name: "Online store hosting", CancelEndsOn: &ends},
+			Customer:     models.Customer{Slug: "wildflower-florist", Name: "Wildflower Florist"},
+			Owed:         &subscriptions.Owed{Number: "INV-2026-0441", Payable: 12500, RunOn: "2026-12-01"},
+		}},
+	}
+	got, err := New(current(business()), mailer{tested: true}, team{}, b, c, waiting, subs).Home(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -312,6 +364,7 @@ func TestHomeOnANormalDay(t *testing.T) {
 			{Currency: "EUR", Outstanding: 5000},
 			{Currency: "GBP"},
 		},
+		Recurring: Recurring{Monthly: 1998200, Active: 37, Autopay: 19, Others: subs.figures.Others},
 	}
 	if !reflect.DeepEqual(got.Figures, want) {
 		t.Fatalf("figures\n%+v\nwant\n%+v", got.Figures, want)
@@ -323,9 +376,12 @@ func TestHomeOnANormalDay(t *testing.T) {
 		{Owing: b.owing[3], Days: 50},
 	}
 	if !reflect.DeepEqual(got.Attention, Attention{
-		Overdue: late, NotSent: b.notSent, Disputed: c.disputed, Clearing: c.clearing,
+		Overdue: late, NotSent: b.notSent, Disputed: c.disputed, Cancelled: subs.endings, Clearing: c.clearing,
 	}) {
 		t.Fatalf("needs attention\n%+v", got.Attention)
+	}
+	if !reflect.DeepEqual(got.Runs, subs.runs) || subs.days != NextRuns {
+		t.Fatalf("the next runs are %+v, %d days of them asked for", got.Runs, subs.days)
 	}
 	if !slices.Equal(b.asked, []uint64{1, 2, 3, 4}) {
 		t.Fatalf("reminders counted for %v", b.asked)
@@ -339,7 +395,8 @@ func TestHomeInJanuary(t *testing.T) {
 		{ReceivedOn: "2025-12-20", Currency: "USD", Amount: 500},
 		{ReceivedOn: "2026-01-02", Currency: "USD", Amount: 300},
 	}}
-	got, err := New(current(business()), mailer{}, team{}, &books{today: "2026-01-15", sent: true}, c, waiting).Home(t.Context())
+	got, err := New(current(business()), mailer{}, team{}, &books{today: "2026-01-15", sent: true}, c, waiting,
+		&recurs{}).Home(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -358,7 +415,7 @@ func TestHomeListsFiveFarOverdue(t *testing.T) {
 	for n := range uint64(7) {
 		b.owing = append(b.owing, owed(n+1, "USD", 10000, fmt.Sprintf("2026-10-%02d", n+1)))
 	}
-	got, err := New(current(business()), mailer{}, team{}, b, &till{}, waiting).Home(t.Context())
+	got, err := New(current(business()), mailer{}, team{}, b, &till{}, waiting, &recurs{}).Home(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -380,7 +437,8 @@ func TestHomeListsFiveDisputed(t *testing.T) {
 	}
 	v := business()
 	v.General.TimeZone = "Nowhere/Never"
-	got, err := New(current(v), mailer{}, team{}, &books{today: "2026-12-09", sent: true}, c, waiting).Home(t.Context())
+	got, err := New(current(v), mailer{}, team{}, &books{today: "2026-12-09", sent: true}, c, waiting, &recurs{}).
+		Home(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -389,6 +447,26 @@ func TestHomeListsFiveDisputed(t *testing.T) {
 	}
 	if want := time.Date(2026, 11, 18, 0, 0, 0, 0, time.UTC); !c.since.Equal(want) || c.since.Location() != time.UTC {
 		t.Fatalf("disputes read since %s, want %s", c.since, want)
+	}
+}
+
+// Five subscriptions cancelled are listed, the soonest to end first, as the
+// subscriptions service gives them, and the rest are counted.
+func TestHomeListsFiveCancelled(t *testing.T) {
+	subs := &recurs{}
+	for n := range 7 {
+		ends := fmt.Sprintf("2026-12-%02d", 20+n)
+		subs.endings = append(subs.endings, subscriptions.Ending{
+			Subscription: models.Subscription{ID: uint64(n + 1), CancelEndsOn: &ends},
+		})
+	}
+	got, err := New(current(business()), mailer{}, team{}, &books{today: "2026-12-09", sent: true}, &till{}, waiting,
+		subs).Home(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := got.Attention; !reflect.DeepEqual(a.Cancelled, subs.endings[:Listed]) || a.MoreCancelled != 2 {
+		t.Fatalf("listed %+v and %d more", a.Cancelled, a.MoreCancelled)
 	}
 }
 
@@ -402,7 +480,8 @@ func TestHomeListsFiveClearing(t *testing.T) {
 			Last4: "3307", StartedOn: fmt.Sprintf("2026-12-%02d", n+1),
 		})
 	}
-	got, err := New(current(business()), mailer{}, team{}, &books{today: "2026-12-09", sent: true}, c, waiting).Home(t.Context())
+	got, err := New(current(business()), mailer{}, team{}, &books{today: "2026-12-09", sent: true}, c, waiting,
+		&recurs{}).Home(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -452,12 +531,31 @@ func TestHomeWhenAQuestionCannotBeAnswered(t *testing.T) {
 			if c == nil {
 				c = &till{}
 			}
-			got, err := New(current(business()), tt.mail, tt.team, tt.books, c, waiting).Home(t.Context())
+			got, err := New(current(business()), tt.mail, tt.team, tt.books, c, waiting, &recurs{}).Home(t.Context())
 			if err == nil || !reflect.DeepEqual(got, Home{}) {
 				t.Fatalf("Home() = %+v, %v; want an error", got, err)
 			}
 			if tt.want == "" && !errors.Is(err, errBroken) || tt.want != "" && !strings.Contains(err.Error(), tt.want) {
 				t.Fatalf("error = %v, want %q", err, tt.want)
+			}
+		})
+	}
+}
+
+// A question about the subscriptions the page cannot answer is an error too,
+// not a figure of nothing or nothing to list.
+func TestHomeWhenTheSubscriptionsCannotBeRead(t *testing.T) {
+	tests := []struct{ name, fail string }{
+		{"monthly recurring", "figures"},
+		{"the next runs", "upcoming"},
+		{"the subscriptions cancelled", "endings"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := New(current(business()), mailer{}, team{}, &books{today: "2026-12-09", sent: true}, &till{},
+				waiting, &recurs{fail: tt.fail}).Home(t.Context())
+			if !errors.Is(err, errBroken) || !reflect.DeepEqual(got, Home{}) {
+				t.Fatalf("Home() = %+v, %v; want the failure", got, err)
 			}
 		})
 	}

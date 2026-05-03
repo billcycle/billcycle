@@ -76,11 +76,20 @@ func (s *Service) Add(ctx context.Context, by audit.Actor, in Input) (*models.Pr
 	return p, nil
 }
 
+// Also is more to do in the transaction a product is changed in, given the
+// product as it was and as it is: the subscriptions that bill it at its price
+// changing with it, when whoever changes it asks for that.
+type Also func(ctx context.Context, tx *gorm.DB, before, after models.Product) error
+
 // Change saves the form over the product whose address name is slug. The
 // trail names the fields that changed, with the price before and after when
 // it is one of them, and nothing is written when none did. An archived
-// product can be changed as one on the list can.
-func (s *Service) Change(ctx context.Context, by audit.Actor, slug string, in Input) (*models.Product, error) {
+// product can be changed as one on the list can. Each also is done once the
+// product is saved, in the same transaction, so that what it changes is
+// saved with the product or not at all.
+func (s *Service) Change(ctx context.Context, by audit.Actor, slug string, in Input,
+	also ...Also,
+) (*models.Product, error) {
 	var p *models.Product
 	err := db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
 		var err error
@@ -112,9 +121,17 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, slug string, in In
 		if p.Price != before.Price {
 			details["price_before"], details["price_after"], details["currency"] = before.Price, p.Price, p.Currency
 		}
-		return audit.Record(ctx, tx, now, audit.Event{
+		if err := audit.Record(ctx, tx, now, audit.Event{
 			Actor: by, Action: ActionChanged, Details: details, About: audit.Product(p.ID),
-		})
+		}); err != nil {
+			return err
+		}
+		for _, do := range also {
+			if err := do(ctx, tx, before, *p); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, s.raced(ctx, err, p)

@@ -14,9 +14,10 @@
 // Package home says what admin's home page shows. Until anything has been
 // billed, that is the first day's page: the business it is for, and how far
 // setting BillCycle up has come. Once an invoice has gone out, it is a day's
-// figures, added up from the invoices and the payments, and what among them
-// needs somebody. Subscriptions and what else needs somebody join it with the
-// records they are counted from.
+// figures, added up from the invoices, the payments and the subscriptions,
+// the days the subscriptions run on next, and what among them needs
+// somebody. What else needs somebody joins it with the records it is counted
+// from.
 package home
 
 import (
@@ -31,6 +32,7 @@ import (
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/settings"
+	"github.com/billcycle/billcycle/services/subscriptions"
 )
 
 // CollectedDays is how many days, today among them, what was collected is
@@ -46,6 +48,10 @@ const FarOverdueDays = 30
 // payments clearing, the earliest started first; how many more there are is
 // said under them.
 const Listed = 5
+
+// NextRuns is how many days Next runs lists, the soonest first: four, as
+// drawn.
+const NextRuns = 4
 
 // DisputedDays is how many days after the day a dispute arrived, where the
 // business is, home lists the payment disputed: the card networks give from
@@ -96,19 +102,30 @@ type Online interface {
 	Ready() bool
 }
 
+// Subscriptions are what recurs (subscriptions.Service): monthly recurring,
+// with how many subscriptions are active and how many of them autopay
+// charges; the days subscriptions run on next; and those their customers
+// cancelled that are yet to end.
+type Subscriptions interface {
+	Figures(ctx context.Context) (subscriptions.Figures, error)
+	Upcoming(ctx context.Context, n int) ([]subscriptions.Day, error)
+	Endings(ctx context.Context) ([]subscriptions.Ending, error)
+}
+
 // Service reads what the home page shows.
 type Service struct {
-	settings Settings
-	mail     Mailer
-	team     Team
-	invoices Invoices
-	payments Payments
-	online   Online
+	settings      Settings
+	mail          Mailer
+	team          Team
+	invoices      Invoices
+	payments      Payments
+	online        Online
+	subscriptions Subscriptions
 }
 
 // New returns the service.
-func New(s Settings, m Mailer, t Team, i Invoices, p Payments, o Online) *Service {
-	return &Service{settings: s, mail: m, team: t, invoices: i, payments: p, online: o}
+func New(s Settings, m Mailer, t Team, i Invoices, p Payments, o Online, subs Subscriptions) *Service {
+	return &Service{settings: s, mail: m, team: t, invoices: i, payments: p, online: o, subscriptions: subs}
 }
 
 // Home is what the home page shows.
@@ -123,9 +140,12 @@ type Home struct {
 	// Today is the date it is where the business is, which the page is of.
 	Today string
 	// Billed is whether an invoice has gone out. Until one has, the page is
-	// the first day's, and Figures and Attention are empty.
-	Billed    bool
-	Figures   Figures
+	// the first day's, and Figures, Runs and Attention are empty.
+	Billed  bool
+	Figures Figures
+	// Runs are the next NextRuns days subscriptions run on, the soonest
+	// first, for Next runs.
+	Runs      []subscriptions.Day
 	Attention Attention
 }
 
@@ -190,7 +210,19 @@ type Figures struct {
 	// Others are the other currencies anything is owed in, was billed in this
 	// year, or came in this year or over the last CollectedDays days, by their
 	// codes.
-	Others []Other
+	Others    []Other
+	Recurring Recurring
+}
+
+// Recurring is monthly recurring, as the subscriptions list adds it up: the
+// monthly share of every active subscription in the business's currency,
+// and in each other currency apart, by its code; how many subscriptions are
+// active, in any currency; and how many of those autopay charges.
+type Recurring struct {
+	Monthly int64
+	Active  int64
+	Autopay int64
+	Others  []subscriptions.Sum
 }
 
 // Other is what is owed and overdue, what was billed this year, and what came
@@ -204,23 +236,27 @@ type Other struct {
 	Collected   int64
 }
 
-// Attention is what needs somebody, as far as the invoices and the payments
-// say: the invoices more than FarOverdueDays days past their due dates, the
-// longest overdue first, Listed of them and how many more; the scheduled
-// sends that could not be made; the payments disputed over the last
-// DisputedDays days, the latest dispute first, Listed of them and how many
-// more; and the bank payments clearing, the earliest started first, Listed of
-// them and how many more. Nothing is to be done about a payment clearing but
-// wait for its bank, which may return it: it is listed, as the drawing lists
-// it, so that nobody asks the customer for money already on its way.
+// Attention is what needs somebody, as far as the invoices, the payments and
+// the subscriptions say: the invoices more than FarOverdueDays days past
+// their due dates, the longest overdue first, Listed of them and how many
+// more; the scheduled sends that could not be made; the payments disputed
+// over the last DisputedDays days, the latest dispute first, Listed of them
+// and how many more; the subscriptions their customers cancelled that are
+// yet to end, the soonest to end first, Listed of them and how many more;
+// and the bank payments clearing, the earliest started first, Listed of them
+// and how many more. Nothing is to be done about a payment clearing but wait
+// for its bank, which may return it: it is listed, as the drawing lists it,
+// so that nobody asks the customer for money already on its way.
 type Attention struct {
-	Overdue      []FarOverdue
-	MoreOverdue  int
-	NotSent      []invoices.NotSent
-	Disputed     []payments.Disputed
-	MoreDisputed int
-	Clearing     []payments.Clearing
-	MoreClearing int
+	Overdue       []FarOverdue
+	MoreOverdue   int
+	NotSent       []invoices.NotSent
+	Disputed      []payments.Disputed
+	MoreDisputed  int
+	Cancelled     []subscriptions.Ending
+	MoreCancelled int
+	Clearing      []payments.Clearing
+	MoreClearing  int
 }
 
 // FarOverdue is an invoice far overdue: how many days past its due date it
@@ -259,9 +295,10 @@ func (s *Service) Home(ctx context.Context) (Home, error) {
 		},
 		Today:   s.invoices.Today(),
 		Figures: Figures{Others: []Other{}},
+		Runs:    []subscriptions.Day{},
 		Attention: Attention{
 			Overdue: []FarOverdue{}, NotSent: []invoices.NotSent{}, Disputed: []payments.Disputed{},
-			Clearing: []payments.Clearing{},
+			Cancelled: []subscriptions.Ending{}, Clearing: []payments.Clearing{},
 		},
 	}
 	billed, err := s.invoices.AnySent(ctx)
@@ -313,6 +350,9 @@ func (s *Service) billed(ctx context.Context, h Home) (Home, error) {
 		return Home{}, err
 	}
 	h.Attention.Clearing, h.Attention.MoreClearing = listed(clearing)
+	if h, err = s.recurring(ctx, h); err != nil {
+		return Home{}, err
+	}
 
 	others := map[string]*Other{}
 	other := func(currency string) *Other {
@@ -395,6 +435,25 @@ func (s *Service) billed(ctx context.Context, h Home) (Home, error) {
 		f.Reminders = reminded[f.ID]
 		h.Attention.Overdue = append(h.Attention.Overdue, f)
 	}
+	return h, nil
+}
+
+// recurring adds what the subscriptions say to h: monthly recurring, the
+// days they run on next, and those their customers cancelled.
+func (s *Service) recurring(ctx context.Context, h Home) (Home, error) {
+	f, err := s.subscriptions.Figures(ctx)
+	if err != nil {
+		return Home{}, err
+	}
+	h.Figures.Recurring = Recurring{Monthly: f.Monthly, Active: f.Active, Autopay: f.AutopayCount, Others: f.Others}
+	if h.Runs, err = s.subscriptions.Upcoming(ctx, NextRuns); err != nil {
+		return Home{}, err
+	}
+	endings, err := s.subscriptions.Endings(ctx)
+	if err != nil {
+		return Home{}, err
+	}
+	h.Attention.Cancelled, h.Attention.MoreCancelled = listed(endings)
 	return h, nil
 }
 

@@ -7,7 +7,7 @@ import { answer, asked, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import { app } from "@/content/app";
 import CustomerView from "@/features/customers/CustomerView.vue";
-import { invoicePage, listedDraft } from "@/features/invoices/__tests__/invoices";
+import { invoicePage, listedDraft, listedOverdue } from "@/features/invoices/__tests__/invoices";
 import {
   autopayOff,
   bankKept,
@@ -59,8 +59,10 @@ const YEAR = "/admin/invoices?customer=harbor-pine-dental&limit=1";
 // Their payments, whenever they came in, a page at a time; and the latest three, for the Overview.
 const PAYMENTS = "/admin/payments?customer=harbor-pine-dental&when=any-time&limit=20&offset=0";
 const LATEST = "/admin/payments?customer=harbor-pine-dental&when=any-time&limit=3";
-// Their subscriptions, which the Subscriptions tab lists and counts.
+// Their subscriptions, which the Subscriptions tab lists and counts; and the latest four invoices those issued, which the
+// tab lists under them.
 const SUBSCRIPTIONS = "GET /admin/subscriptions?customer=harbor-pine-dental&limit=50";
+const LATELY = "GET /admin/invoices?customer=harbor-pine-dental&made=subscription&when=any-time&limit=4";
 // The cards and bank accounts they saved, which the Payment methods tab lists and counts; and their autopay, off unless a
 // test says otherwise, which the Overview and that tab say.
 const KEPT = "GET /admin/payments/methods/harbor-pine-dental";
@@ -745,12 +747,13 @@ describe("a customer's subscriptions", () => {
       on_day: 0,
       next_run_on: "2027-02-05",
       send_itself: false,
+      this_year: 1,
     }),
-    listed(9, { status: "ended", name: "Old retainer", next_run_on: null }),
+    listed(9, { status: "ended", name: "Old retainer", next_run_on: null, this_year: 12 }),
   ]);
   const items = () => wrapper!.findAll(".card-body > .d-flex");
 
-  it("lists each of theirs, with what it bills, how often and when next, and how each invoice goes", async () => {
+  it("lists each of theirs, with what it bills, how often and when next, what it issued this year, and how each invoice goes", async () => {
     await open(TAB, sender, { [SUBSCRIPTIONS]: three });
     const tab = wrapper!.findAll(".bc-tabs a")[2]!;
     expect([tab.text(), tab.attributes("aria-current")]).toEqual(["Subscriptions 3", "page"]);
@@ -783,7 +786,7 @@ describe("a customer's subscriptions", () => {
       [
         "Backups",
         "Paused",
-        "$950.00 every 2 weeks · next February 5, 2027",
+        "$950.00 every 2 weeks · next February 5, 2027 · 1 invoice this year",
         "Each invoice made as a draft, for you to check and send",
         [
           ["Open", "/subscriptions/8", "Open: Backups"],
@@ -793,7 +796,7 @@ describe("a customer's subscriptions", () => {
       [
         "Old retainer",
         "Ended",
-        "$950.00 a month, on the 1st · no more runs",
+        "$950.00 a month, on the 1st · no more runs · 12 invoices this year",
         "",
         [["Open", "/subscriptions/9", "Open: Old retainer"]],
       ],
@@ -832,10 +835,55 @@ describe("a customer's subscriptions", () => {
     ).toEqual(["Open", "Edit"]);
   });
 
+  it("lists the invoices they issued lately under them, with All of them for the one", async () => {
+    const november: typeof listedOverdue = {
+      ...listedOverdue,
+      id: 5,
+      number: "INV-2026-0005",
+      status: "paid",
+      title: "Website care, November",
+      issued_on: "2026-11-01",
+      due_on: "2026-12-01",
+      balance: 0,
+    };
+    const router = await open("/customers/harbor-pine-dental", sender, {
+      [SUBSCRIPTIONS]: subscriptionList([listed(7, { status: "active", this_year: 12 })]),
+      [LATELY]: invoicePage([november, listedOverdue], { limit: 4 }),
+    });
+    // They are read when the tab is first opened, and not again when it is opened again.
+    expect(asked(fetchMock)).not.toContain(LATELY);
+    await router.push(TAB);
+    await flushPromises();
+    const card = wrapper!.get("[data-test=subscriptions-lately]");
+    expect(card.get(".card-header h2").text()).toBe("The invoices it issued lately");
+    const all = card.get(".card-header .bc-acts a");
+    expect([all.text(), all.attributes("href")]).toEqual(["All of them", "/subscriptions/7"]);
+    expect(card.findAll("tbody tr").map((tr) => tr.get("a").attributes("href"))).toEqual([
+      "/invoices/INV-2026-0005",
+      "/invoices/INV-2026-0002",
+    ]);
+    // As the customer's own list: no column saying whose they are.
+    expect(card.text()).not.toContain("Harbor & Pine Dental");
+    await router.push("/customers/harbor-pine-dental");
+    await flushPromises();
+    await router.push(TAB);
+    await flushPromises();
+    expect(asked(fetchMock).filter((a) => a === LATELY)).toHaveLength(1);
+  });
+
+  it("says they for the invoices of more than one, and leaves All of them to each one's page", async () => {
+    await open(TAB, sender, { [SUBSCRIPTIONS]: three, [LATELY]: invoicePage([listedOverdue], { limit: 4 }) });
+    const card = wrapper!.get("[data-test=subscriptions-lately]");
+    expect(card.get(".card-header h2").text()).toBe("The invoices they issued lately");
+    expect(card.find(".card-header .bc-acts").exists()).toBe(false);
+  });
+
   it("says when they have none, and when theirs could not be read", async () => {
     await open(TAB, sender);
     expect(wrapper!.findAll(".bc-tabs a")[2]!.text()).toBe("Subscriptions 0");
     expect(wrapper!.get(".bc-empty-title").text()).toBe("No subscriptions");
+    // Nothing issued, nothing lately: the card is left out.
+    expect(wrapper!.find("[data-test=subscriptions-lately]").exists()).toBe(false);
     expect(wrapper!.get(".bc-empty p").text()).toBe(
       "Harbor & Pine Dental has no subscription. A subscription issues an invoice to them on a schedule.",
     );

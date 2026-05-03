@@ -264,7 +264,7 @@ func (s *Service) makeRun(ctx context.Context, tx *gorm.DB, sub *models.Subscrip
 	on := day(*sub.NextRunOn)
 	if _, err := s.invoices.MakeRun(ctx, tx, c, invoices.Run{
 		Subscription: sub.ID, Name: sub.Name, On: *sub.NextRunOn, Month: monthIn(on, c.Language),
-		TermsDays: sub.TermsDays, Lines: filled(lines, on, c.Language), Send: sub.SendItself,
+		TermsDays: sub.TermsDays, Lines: filled(lines, on, c.Language), Note: sub.Note, Send: sub.SendItself,
 	}); err != nil {
 		return err
 	}

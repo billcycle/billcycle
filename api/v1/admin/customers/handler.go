@@ -30,24 +30,27 @@ import (
 	custsvc "github.com/billcycle/billcycle/services/customers"
 	invsvc "github.com/billcycle/billcycle/services/invoices"
 	portalsvc "github.com/billcycle/billcycle/services/portal"
+	subsvc "github.com/billcycle/billcycle/services/subscriptions"
 	taxsvc "github.com/billcycle/billcycle/services/taxes"
 )
 
 // Handler serves the customers, and draws each one's statement from their
-// invoices. It writes the cookie of staff's view of the portal, which admin
-// and the portal share as one site.
+// invoices. The list shows each customer's subscription, from the
+// subscriptions. It writes the cookie of staff's view of the portal, which
+// admin and the portal share as one site.
 type Handler struct {
-	customers *custsvc.Service
-	taxes     *taxsvc.Service
-	invoices  *invsvc.Service
-	portal    *portalsvc.Service
-	cookies   middlewares.Cookies
+	customers     *custsvc.Service
+	taxes         *taxsvc.Service
+	invoices      *invsvc.Service
+	portal        *portalsvc.Service
+	subscriptions *subsvc.Service
+	cookies       middlewares.Cookies
 }
 
 // NewHandler returns the handler.
 func NewHandler(s *custsvc.Service, t *taxsvc.Service, i *invsvc.Service, p *portalsvc.Service,
-	cookies middlewares.Cookies) *Handler {
-	return &Handler{customers: s, taxes: t, invoices: i, portal: p, cookies: cookies}
+	subs *subsvc.Service, cookies middlewares.Cookies) *Handler {
+	return &Handler{customers: s, taxes: t, invoices: i, portal: p, subscriptions: subs, cookies: cookies}
 }
 
 // customerRequest is the customer form, every field each time it is sent: a
@@ -220,28 +223,131 @@ type customersResponse struct {
 
 // listedResponse is a customer as the list shows them, with what they owe
 // in each currency they owe it in, their own first, and how much of that is
-// overdue, each empty when there is none; and the account credit they have,
-// in their own currency, in minor units.
+// overdue, each empty when there is none; the account credit they have, in
+// their own currency, in minor units; the subscription the list shows for
+// them, null when they have none; and their autopay.
 type listedResponse struct {
 	customerResponse
-	Owed    []owedResponse `json:"owed"`
-	Overdue []owedResponse `json:"overdue"`
-	Credit  int64          `json:"credit"`
+	Owed         []owedResponse              `json:"owed"`
+	Overdue      []owedResponse              `json:"overdue"`
+	Credit       int64                       `json:"credit"`
+	Subscription *listedSubscriptionResponse `json:"subscription"`
+	Autopay      listedAutopayResponse       `json:"autopay"`
+}
+
+// listedSubscriptionResponse is the subscription the list shows for a
+// customer (subsvc.OfCustomers): what it bills for, where it stands, what
+// each invoice bills before tax, in minor units of Currency, and how often;
+// the day a scheduled one starts, the day a paused one runs again from, the
+// day a cancelled one runs to, and the day an ended one ended, each null
+// when it says nothing; and More, how many other subscriptions of theirs
+// have not ended.
+type listedSubscriptionResponse struct {
+	ID          uint64              `json:"id"`
+	Name        string              `json:"name"`
+	Status      string              `json:"status"`
+	Currency    string              `json:"currency"`
+	Amount      int64               `json:"amount"`
+	EveryCount  int                 `json:"every_count"`
+	EveryUnit   string              `json:"every_unit"`
+	OnDay       int                 `json:"on_day"`
+	StartsOn    string              `json:"starts_on"`
+	PausedUntil *string             `json:"paused_until"`
+	Cancelled   *listedEndsResponse `json:"cancelled"`
+	EndedOn     *string             `json:"ended_on"`
+	More        int                 `json:"more"`
+}
+
+// listedEndsResponse is a cancellation by the customer, as far as the list
+// says it: the day the subscription runs to.
+type listedEndsResponse struct {
+	EndsOn string `json:"ends_on"`
+}
+
+func newListedSubscriptionResponse(shown subsvc.Shown) *listedSubscriptionResponse {
+	sub := shown.Subscription
+	out := &listedSubscriptionResponse{
+		ID: sub.ID, Name: sub.Name, Status: sub.Status, Currency: sub.Currency, Amount: sub.Amount,
+		EveryCount: sub.EveryCount, EveryUnit: sub.EveryUnit, OnDay: sub.OnDay, StartsOn: sub.StartsOn,
+		PausedUntil: sub.PausedUntil, More: shown.More,
+	}
+	if sub.CancelledAt != nil && sub.CancelEndsOn != nil {
+		out.Cancelled = &listedEndsResponse{EndsOn: *sub.CancelEndsOn}
+	}
+	if shown.EndedOn != "" {
+		out.EndedOn = &shown.EndedOn
+	}
+	return out
+}
+
+// listedAutopayResponse is a customer's autopay, as the list shows it:
+// whether it charges (on, paused waiting for another method, or off), and
+// the saved card or bank account it charges, null unless it is on.
+type listedAutopayResponse struct {
+	Status string                `json:"status"`
+	Method *listedMethodResponse `json:"method"`
+}
+
+// listedMethodResponse is a saved card or bank account, as a page names it:
+// the way it pays (card or bank_account), the card's brand or the account's
+// bank, "" when the payment provider did not say, and the last four digits;
+// and how many months after this one a card runs out in, 0 for this month
+// and 1 for the next, which the list warns of, and null for any later and
+// for a bank account.
+type listedMethodResponse struct {
+	Method    string `json:"method"`
+	Brand     string `json:"brand"`
+	Bank      string `json:"bank"`
+	Last4     string `json:"last4"`
+	ExpiresIn *int   `json:"expires_in"`
+}
+
+// newListedAutopayResponse is customer c's autopay, charging m when it has a
+// method, on today, the business's day, which a card's months left are
+// counted from.
+func newListedAutopayResponse(c *models.Customer, m *models.PaymentMethod, today string) listedAutopayResponse {
+	if !c.AutopayCharges() {
+		return listedAutopayResponse{Status: models.AutopayOff}
+	}
+	out := listedAutopayResponse{Status: c.Autopay}
+	if m != nil {
+		out.Method = &listedMethodResponse{
+			Method: m.Kind, Brand: m.CardBrand, Bank: m.BankName, Last4: m.Last4, ExpiresIn: monthsLeft(*m, today),
+		}
+	}
+	return out
+}
+
+// monthsLeft is how many months after today's a card runs out in, while that
+// is this month or the next, which the list warns of; nil for any later, a
+// bank account, and a card whose expiry is not known.
+func monthsLeft(m models.PaymentMethod, today string) *int {
+	d, err := time.Parse(time.DateOnly, today)
+	if err != nil || m.Kind != models.MethodCard || m.ExpYear == 0 || m.ExpMonth == 0 {
+		return nil
+	}
+	left := (m.ExpYear-d.Year())*12 + m.ExpMonth - int(d.Month())
+	if left < 0 || left > 1 {
+		return nil
+	}
+	return &left
 }
 
 func newListedResponse(c *models.Customer, b custsvc.Balance) listedResponse {
 	return listedResponse{
 		customerResponse: newCustomerResponse(c), Owed: owedOf(b.Owed), Overdue: owedOf(b.Overdue), Credit: b.Credit,
+		Autopay: listedAutopayResponse{Status: models.AutopayOff},
 	}
 }
 
 // countsResponse is how many customers are on the lists, the All tab's; how
-// many of them owe and are late, the Owing and Overdue tabs'; and how many
-// are archived.
+// many of them owe and are late, the Owing and Overdue tabs'; how many of
+// them autopay charges, the On autopay tab's; and how many are archived.
 type countsResponse struct {
 	All      int64 `json:"all"`
 	Owing    int64 `json:"owing"`
 	Overdue  int64 `json:"overdue"`
+	Autopay  int64 `json:"autopay"`
 	Archived int64 `json:"archived"`
 }
 

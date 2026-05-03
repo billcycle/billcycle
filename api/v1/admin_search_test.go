@@ -69,6 +69,23 @@ type paymentHitBody struct {
 	Invoices   []string  `json:"invoices"`
 }
 
+// subscriptionHitBody is a subscription as the search box shows one.
+type subscriptionHitBody struct {
+	ID        uint64 `json:"id"`
+	Name      string `json:"name"`
+	Status    string `json:"status"`
+	Cancelled *struct {
+		EndsOn string `json:"ends_on"`
+	} `json:"cancelled"`
+	Customer   namedBody `json:"customer"`
+	Currency   string    `json:"currency"`
+	Amount     int64     `json:"amount"`
+	EveryCount int       `json:"every_count"`
+	EveryUnit  string    `json:"every_unit"`
+	OnDay      int       `json:"on_day"`
+	NextRunOn  *string   `json:"next_run_on"`
+}
+
 // searchBody is what a search found.
 type searchBody struct {
 	Customers struct {
@@ -84,6 +101,10 @@ type searchBody struct {
 		Total int64            `json:"total"`
 		Items []paymentHitBody `json:"items"`
 	} `json:"payments"`
+	Subscriptions struct {
+		Total int64                 `json:"total"`
+		Items []subscriptionHitBody `json:"items"`
+	} `json:"subscriptions"`
 	Suggestion *customerHitBody `json:"suggestion"`
 }
 
@@ -195,7 +216,8 @@ func TestSearchingThroughTheAPI(t *testing.T) {
 	t.Run("nothing, and the nearest name", func(t *testing.T) {
 		got := a.searched(sam, "kestral")
 		if got.Customers.Total != 0 || got.Invoices.Total != 0 || got.Payments.Total != 0 ||
-			got.Customers.Items == nil || got.Invoices.Items == nil || got.Payments.Items == nil {
+			got.Subscriptions.Total != 0 || got.Customers.Items == nil || got.Invoices.Items == nil ||
+			got.Payments.Items == nil || got.Subscriptions.Items == nil {
 			t.Errorf("found %+v, want nothing, as empty lists", got)
 		}
 		if got.Suggestion == nil || got.Suggestion.Slug != "kestrel-law" || got.Suggestion.Contact != "Maya Brooks" ||
@@ -282,6 +304,59 @@ func TestSearchingThroughTheAPI(t *testing.T) {
 	})
 }
 
+// The subscriptions are found by what they bill for and by their customer's
+// name, the next to run first, as their list finds them; a cancelled one
+// says the day it ends, and has no next run.
+func TestSearchFindsSubscriptions(t *testing.T) {
+	a := standIn(t)
+	sam := billing(t, a)
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/customers", cookie: sam, body: harborPine()}),
+		http.StatusCreated, "")
+	subscribe := func(customer, start string) subscriptionBody {
+		t.Helper()
+		rec := a.do(request{method: http.MethodPost, path: "/api/v1/admin/subscriptions", cookie: sam,
+			body: careBody(customer, start)})
+		expect(t, rec, http.StatusCreated, "")
+		return decode[subscriptionBody](t, rec)
+	}
+	harbor, kestrel := subscribe("harbor-pine-dental", firstOfMonths(2)), subscribe("kestrel-law", firstOfMonths(1))
+
+	got := a.searched(sam, "managed")
+	if got.Subscriptions.Total != 2 || len(got.Subscriptions.Items) != 2 ||
+		got.Subscriptions.Items[0].ID != kestrel.ID || got.Subscriptions.Items[1].ID != harbor.ID {
+		t.Fatalf("subscriptions = %+v, want Kestrel Law's and then Harbor & Pine's", got.Subscriptions)
+	}
+	if s := got.Subscriptions.Items[0]; s.Name != "Managed IT" || s.Status != models.SubscriptionScheduled ||
+		s.Cancelled != nil || s.Customer != (namedBody{Slug: "kestrel-law", Name: "Kestrel Law"}) ||
+		s.Currency != "USD" || s.Amount != kestrel.Amount || s.EveryCount != 1 || s.EveryUnit != models.EveryMonths ||
+		s.OnDay != 1 || s.NextRunOn == nil || *s.NextRunOn != firstOfMonths(1) {
+		t.Errorf("Kestrel Law's = %+v, as made", s)
+	}
+	if got.Suggestion != nil {
+		t.Errorf("suggestion = %+v, want none when a subscription was found", got.Suggestion)
+	}
+	if got := a.searched(sam, "pine"); got.Subscriptions.Total != 1 || got.Subscriptions.Items[0].ID != harbor.ID {
+		t.Errorf("subscriptions = %+v, want Harbor & Pine's, by their name", got.Subscriptions)
+	}
+
+	// Kestrel's starts now, and they cancel it in the portal: it runs to the
+	// end of the month its invoice bills.
+	expect(t, a.do(request{method: http.MethodPost, cookie: sam,
+		path: fmt.Sprintf("/api/v1/admin/subscriptions/%d/run-now", kestrel.ID)}), http.StatusOK, "")
+	expect(t, a.do(request{method: http.MethodPost, cookie: a.kestrelSignedIn(), body: map[string]any{},
+		path: fmt.Sprintf("/api/v1/portal/subscriptions/%d/cancel", kestrel.ID)}), http.StatusOK, "")
+	ends := time.Date(time.Now().UTC().Year(), time.Now().UTC().Month()+1, 0, 0, 0, 0, 0, time.UTC).
+		Format(time.DateOnly)
+	got = a.searched(sam, "kestrel")
+	if len(got.Subscriptions.Items) != 1 {
+		t.Fatalf("subscriptions = %+v, want Kestrel Law's", got.Subscriptions)
+	}
+	if s := got.Subscriptions.Items[0]; s.Status != models.SubscriptionActive || s.Cancelled == nil ||
+		s.Cancelled.EndsOn != ends || s.NextRunOn != nil {
+		t.Errorf("Kestrel Law's = %+v, want it cancelled, ending %s, with no next run", s, ends)
+	}
+}
+
 // A search longer than anybody types, and a record named in no way the box
 // names one, are refused, naming what was wrong.
 func TestTheSearchRefusesWhatItCannotRead(t *testing.T) {
@@ -332,6 +407,7 @@ func TestSearchingWhenTheDatabaseFails(t *testing.T) {
 	}{
 		"finding":                {q("customers", 0), "/api/v1/admin/search?q=kestrel"},
 		"finding payments":       {q("payments", 0), "/api/v1/admin/search?q=3134"},
+		"finding subscriptions":  {q("subscriptions", 0), "/api/v1/admin/search?q=kestrel"},
 		"opened lately":          {q("customers", 0), "/api/v1/admin/search/opened?r=customer:kestrel-law"},
 		"payments opened lately": {q("payments", 0), "/api/v1/admin/search/opened?r=payment:PAY-2026-0001"},
 	} {

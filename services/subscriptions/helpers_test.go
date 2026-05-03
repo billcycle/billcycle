@@ -62,6 +62,8 @@ type world struct {
 	svc      *subscriptions.Service
 	invoices *invoices.Service
 	jobs     *jobs.Runs
+	// keys seal what each email queued is written with, as the outbox does.
+	keys *secrets.Secrets
 	// clock is what the services' clock says; a test moves it on.
 	clock time.Time
 }
@@ -88,6 +90,7 @@ func newWorld(t *testing.T) *world {
 	if err != nil {
 		t.Fatal(err)
 	}
+	w.keys = keys
 	renderer, err := mail.NewRenderer(site, w.rules.Current)
 	if err != nil {
 		t.Fatal(err)

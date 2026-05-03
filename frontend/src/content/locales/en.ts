@@ -175,7 +175,8 @@ export const en = {
     signOut: "Sign out",
   },
   // Admin's search box, which the field in the bar, ⌘K (Ctrl K off Apple's devices) and / open on every page of admin.
-  // The drawing's words name what it will search once quotes and payments are built; these name what it searches now.
+  // The drawing's field names what it will search once quotes are built, and leaves subscriptions unsaid, as this one
+  // does.
   search: {
     // What a screen reader hears the box, its field and the bar's button called.
     label: "Search",
@@ -214,6 +215,12 @@ export const en = {
     allCustomers: "All {n} customers matching “{q}”",
     allInvoices: "All {n} invoices matching “{q}”",
     allPayments: "All {n} payments matching “{q}”",
+    subscriptions: "Subscriptions",
+    allSubscriptions: "All {n} subscriptions matching “{q}”",
+    // Under a subscription found, after whose it is and what it bills: "next Jan 1, 2027", or for one cancelled,
+    // "ends Dec 31".
+    next: "next {day}",
+    ends: "ends {day}",
     // A payment found, by its number and what it came to, and the invoices it paid when it paid any:
     // "PAY-2026-0414 · $1,156.25 for INV-2026-0401 and INV-2026-0402".
     payment: "{number} · {amount}",
@@ -1506,6 +1513,18 @@ export const en = {
     // Under what was collected over the last 30 days: "34 payments".
     payments: "No payments | {n} payment | {n} payments",
     plus: "+ {amount}",
+    // Under monthly recurring: how many subscriptions are active, and how many of those autopay charges, with their
+    // share: "37 active · 19 on autopay (51%)"; or that none is active.
+    recurringSub: "{active} active · {autopay} on autopay ({share})",
+    noneActive: "No subscriptions active",
+    // Next runs: the next days subscriptions run on, each "1 invoice · $45.00 · 1 charged automatically", or "sent to
+    // pay" when autopay charges none of them.
+    runs: "Next runs",
+    runsSub: "The invoices subscriptions issue and charge on their own",
+    subscriptions: "Subscriptions",
+    runLine: "{invoices} · {amounts} · {how}",
+    chargedAutomatically: "{n} charged automatically",
+    sentToPay: "sent to pay",
     // What each month of this year billed and collected: "2026, by month · December so far", with "In US dollars" while
     // anything is owed, was billed or came in in another currency, which the figures leave out.
     billedBars: "Billed",
@@ -1526,10 +1545,11 @@ export const en = {
     // A part of the bar, pointed at: "31–60 days: $4,400.00".
     ageTitle: "{age}: {amount}",
     // Needs attention once anything has been billed: an invoice more than 30 days overdue, a scheduled send that could
-    // not be made, a payment disputed in the last three weeks ("disputed today", "disputed Dec 3"), a bank payment
-    // clearing ("$650.00 from Ledyard Bank ••3307, started Dec 4"), a payment event that ran out of tries, an email that
-    // failed, each with the one button that deals with it, five of each kind and a line for the rest; and when there is
-    // nothing, what was looked at.
+    // not be made, a payment disputed in the last three weeks ("disputed today", "disputed Dec 3"), a subscription its
+    // customer cancelled ("Online store hosting · $125.00 a month · it ends Dec 31 · December's invoice still to pay"),
+    // a bank payment clearing ("$650.00 from Ledyard Bank ••3307, started Dec 4"), a payment event that ran out of
+    // tries, an email that failed, each with the one button that deals with it, five of each kind and a line for the
+    // rest; and when there is nothing, what was looked at.
     attentionClear: "Nothing needs you today",
     attentionClearAll: "Nothing far overdue, every email delivered, and no payment event waiting.",
     attentionClearInvoices: "Nothing is far overdue.",
@@ -1542,6 +1562,11 @@ export const en = {
     disputed: "{customer} disputed a payment",
     disputedDetail: "{number} · {amount} · disputed {when}",
     moreDisputed: "{n} more payments disputed | {n} more payment disputed | {n} more payments disputed",
+    cancelled: "{customer} cancelled their subscription",
+    cancelledEnds: "it ends {day}",
+    cancelledOwed: "{month}'s invoice still to pay",
+    moreCancelled:
+      "{n} more subscriptions cancelled | {n} more subscription cancelled | {n} more subscriptions cancelled",
     clearing: "Bank payment clearing for {customer}",
     clearingDetail: "{amount} from {bank}, started {when}",
     // The bank of a payment clearing, when the provider did not name it.
@@ -1568,12 +1593,36 @@ export const en = {
     // "39 customers", under the title, then "· 9 owe $6,112.50" while anybody owes.
     count: "{n} customers | {n} customer | {n} customers",
     owe: "nobody owes anything | {n} owes {amount} | {n} owe {amount}",
+    // Then "· 19 on autopay" while autopay charges anybody's subscriptions.
+    onAutopay: "{n} on autopay",
     new: "New customer",
     tabs: "Customers",
     all: "All",
     owing: "Owing",
     overdue: "Overdue",
+    autopayTab: "On autopay",
     archived: "Archived",
+    // The Subscription column: "$950.00 a month" over its name, or how it stands: "Cancelled, ends Dec 31", "Starts Jan
+    // 1, 2027", "Paused until Jan 1, 2027", "Ended Jul 31"; then " · 2 more" when they have others that have not ended.
+    subscriptionColumn: "Subscription",
+    noSubscription: "None",
+    subCancelled: "Cancelled, ends {day}",
+    subStarts: "Starts {day}",
+    subPausedUntil: "Paused until {day}",
+    subPaused: "Paused",
+    subEnded: "Ended {day}",
+    subEndedNoDay: "Ended",
+    subMore: "{what} · {n} more",
+    // The Autopay column and filter: the card or bank account autopay charges, Paused while it waits for another, or
+    // Off; under a card that runs out soon, "Card expires this month".
+    autopayColumn: "Autopay",
+    autopayAny: "Autopay on or off",
+    autopayOn: "On autopay",
+    autopayOff: "Not on autopay",
+    autopayNone: "Off",
+    autopayPaused: "Paused",
+    expiresThisMonth: "Card expires this month",
+    expiresNextMonth: "Card expires next month",
     find: "Find a customer, contact or email",
     sort: "Sort",
     byName: "Sort by name",
@@ -1590,6 +1639,8 @@ export const en = {
     noneMore: "Add the first, with a name and an email; the rest can come later.",
     noOwing: "Nobody owes anything.",
     noOverdue: "Nobody is overdue.",
+    noAutopay:
+      "Nobody is on autopay. Autopay starts when a customer turns it on in the portal, or reads staff a support code.",
     noArchived:
       "No customer is archived. Archived customers keep their history, drop out of the lists, and can be brought back.",
     noMatch: "No customer matches “{q}”.",
@@ -2137,6 +2188,12 @@ export const en = {
     description: "Description",
     optional: "(optional)",
     descriptionHelp: "Printed under the line on invoices.",
+    // Asked while a price is being changed, of the subscriptions that bill the product at the price it had: "Also
+    // change the 3 subscriptions that bill Website care".
+    alsoSubscriptions:
+      "Also change the subscription that bills {name} | Also change the {n} subscriptions that bill {name}",
+    alsoHelp:
+      "Unticked, it keeps {was}, and only new lines use {price}. Ticked, it changes from its next run, and its customer is emailed first. | Unticked, they keep {was}, and only new lines use {price}. Ticked, each changes from its next run, and the customer is emailed first.",
     // An archived product, open in the window.
     archivedOn: "Archived on {date}: it is off the price list, and the invoices it is on keep their lines.",
     // The way to the product that has a name or a SKU typed.
@@ -2832,7 +2889,8 @@ export const en = {
       dayOfMonth: "Day of the month",
       starts: "Starts",
       started: "Started",
-      startedHelp: "Its start stays as it was once it has made an invoice.",
+      // Under the day it started: how many invoices it issued this year.
+      startedHelp: "No invoices this year | {n} invoice this year | {n} invoices this year",
       terms: "Payment terms",
       ends: "Ends",
       endsNever: "Never; it runs until it is ended",
@@ -2864,6 +2922,11 @@ export const en = {
       // on themselves; then the address it went to.
       sendLink: "Send them the link",
       linkSent: "A link to turn on autopay is on its way to {to}.",
+      // Its own note to the customer, printed on each invoice it makes above the note every invoice has.
+      notes: "Notes",
+      note: "Note to the customer",
+      optional: "(optional)",
+      notePlaceholder: "Printed under the lines of each invoice",
       nextThree: "The next three",
       nextThreeSub: "Worked out from the schedule as set",
       nextWaits: "Its runs are worked out once it has a start and a schedule.",
@@ -2880,6 +2943,8 @@ export const en = {
         "Each run makes a draft invoice with these lines, for you to check and send. It is numbered in the year’s sequence when it is sent.",
       changes: "When changes apply",
       changesFrom: "Changes apply from the next run, {date}. Invoices already issued stay as they are.",
+      // Who is emailed the new amount, by the name of the customer's contact, or the customer's.
+      changesEmailed: "{who} is emailed when the amount changes.",
     },
     // A subscription's page.
     view: {
@@ -3104,6 +3169,8 @@ export const en = {
       line: "{amount}{onDay} · next {date}",
       lineEnded: "{amount}{onDay} · no more runs",
       onDay: ", on the {day}",
+      // After the line, once one has started: "12 invoices this year".
+      thisYear: "no invoices this year | {n} invoice this year | {n} invoices this year",
       emailed: "Each invoice emailed to {to}",
       drafts: "Each invoice made as a draft, for you to check and send",
       // One that charges itself: "Charged to Visa ••4242 by autopay on the issue date, the customer's choice, and each
@@ -3117,6 +3184,9 @@ export const en = {
       edit: "Edit",
       none: "No subscriptions",
       noneMore: "{name} has no subscription. A subscription issues an invoice to them on a schedule.",
+      // The card under them: the latest few invoices their subscriptions issued, "it" for a customer with one.
+      lately: "The invoices it issued lately | The invoices they issued lately",
+      allOfThem: "All of them",
     },
   },
 
@@ -3867,7 +3937,7 @@ export const en = {
     termsMore: "{n} on {terms}",
     documentsSay: "What documents say",
     note: "Note on invoices",
-    noteHelp: "At the foot of every invoice.",
+    noteHelp: "At the foot of every invoice. A subscription can add its own.",
     none: "none",
     pdf: "PDF",
     paper: "Paper",
@@ -4387,6 +4457,7 @@ export const en = {
       subscription_cancelled: "Subscription cancelled",
       subscription_cancelled_staff: "Cancellation, to staff",
       subscription_change: "Change asked for, to staff",
+      subscription_amount: "Subscription amount changed",
       autopay_on: "Autopay on",
       support_code: "Support code",
       autopay_link: "Link to turn on autopay",
@@ -4394,10 +4465,10 @@ export const en = {
     },
     // The Kind filter's reminders are both kinds, before the due date and after; its receipts are the receipts and the
     // emails saying a bank payment started, whose receipt follows once it clears, or that the bank returned it; its
-    // subscriptions are a run skipped, an end, and a cancellation, with what tells staff of it and of a change asked for;
-    // its autopay emails say it is on, carry a support code or a link to
-    // turn it on, or ask for the new card before a saved one runs out; its sign-in links are those asked for or sent by
-    // staff, and the portal's invitations.
+    // subscriptions are a run skipped, an end, a cancellation, with what tells staff of it and of a change asked for,
+    // and a new amount; its autopay emails say it is on, carry a support code or a link to turn it on, or ask for the
+    // new card before a saved one runs out; its sign-in links are those asked for or sent by staff, and the portal's
+    // invitations.
     kindsOffered: {
       invoice: "Invoices",
       reminders: "Reminders",
@@ -4449,6 +4520,7 @@ export const en = {
       subscription_cancelled: "An email saying a subscription is cancelled could not be delivered.",
       subscription_cancelled_staff: "An email telling staff of a cancellation could not be delivered.",
       subscription_change: "An email telling staff of a change asked for could not be delivered.",
+      subscription_amount: "An email saying a subscription's amount changes could not be delivered.",
       autopay_on: "An email saying autopay is on could not be delivered.",
       support_code: "A support code could not be delivered.",
       autopay_link: "A link to turn on autopay could not be delivered.",

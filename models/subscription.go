@@ -118,6 +118,10 @@ type Subscription struct {
 	CancelledBy  string     `gorm:"column:cancelled_by;size:255;not null;default:''"`
 	CancelReason string     `gorm:"column:cancel_reason;size:500;not null;default:''"`
 	CancelEndsOn *string    `gorm:"column:cancel_ends_on;size:10"`
+	// Note is its own note to the customer, printed under the lines of each
+	// invoice it makes as an invoice's is, above the note every invoice has
+	// at its foot (Settings › Invoices & quotes); empty for none.
+	Note string `gorm:"column:note;size:1000;not null;default:''"`
 }
 
 // TableName is the subscriptions table.
@@ -133,7 +137,8 @@ type SubscriptionLine struct {
 	// Kind is one of the Line kinds.
 	Kind string `gorm:"column:kind;size:16;not null"`
 	// ProductID is the product the line was filled in from, or nil. The line
-	// keeps its own price whatever happens to the product's.
+	// keeps its own price when the product's changes, unless whoever changes
+	// it asks for the subscriptions that bill it at that price to change too.
 	ProductID *uint64 `gorm:"column:product_id"`
 	// Description is what the line is for, and Details is printed under it;
 	// either may say {month} and {year}, which each run fills in.

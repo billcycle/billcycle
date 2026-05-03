@@ -142,6 +142,46 @@ func TestList(t *testing.T) {
 	}
 }
 
+// Each listed says how many invoices its runs issued this year where the
+// business is: one sent today counts, one issued last year and a draft do
+// not.
+func TestListCountsEachOnesInvoicesThisYear(t *testing.T) {
+	w := newWorld(t)
+	w.product(t, "web-care", "Website care", 90000)
+	c := w.customer(t, "Harbor & Pine Dental")
+	sent := w.make(t, care(c)).Subscription
+	drafted := care(c)
+	drafted.Name, drafted.SendItself = "Backups", false
+	draft := w.make(t, drafted).Subscription
+	for _, id := range []uint64{sent.ID, draft.ID} {
+		if err := w.svc.RunNow(t.Context(), sam, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	counted := func() map[string]int64 {
+		t.Helper()
+		found, _, err := w.svc.List(t.Context(), subscriptions.ListOptions{Limit: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]int64{}
+		for _, l := range found {
+			out[l.Subscription.Name] = l.ThisYear
+		}
+		return out
+	}
+	if got := counted(); got["Managed IT & website care"] != 1 || got["Backups"] != 0 {
+		t.Errorf("this year %v, want the one sent today counted, and not the draft", got)
+	}
+	if err := w.db.Model(&models.Invoice{}).Where("subscription_id = ?", sent.ID).
+		Update("issued_on", "2025-12-31").Error; err != nil {
+		t.Fatal(err)
+	}
+	if got := counted(); got["Managed IT & website care"] != 0 {
+		t.Errorf("this year %v, want last year's left out", got)
+	}
+}
+
 // A list is of a status there is, in an order there is, filtered by autopay
 // as it can be.
 func TestListRefuses(t *testing.T) {

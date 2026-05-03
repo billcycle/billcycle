@@ -52,6 +52,11 @@ const (
 	WhenAnyTime     = "any-time"
 )
 
+// MadeBySubscription narrows a list to the invoices subscriptions made, as a
+// customer's Subscriptions tab lists the latest of them. A list made by
+// anything is of every invoice, whoever or whatever made it.
+const MadeBySubscription = "subscription"
+
 // ListOptions say which invoices a list is of.
 type ListOptions struct {
 	// Status is one of the statuses, or "" for every invoice.
@@ -62,7 +67,10 @@ type ListOptions struct {
 	// customer's name, or is the total when it reads as an amount.
 	Query string
 	// When is one of the periods; "" is WhenThisYear.
-	When          string
+	When string
+	// Made is MadeBySubscription for only the invoices subscriptions made,
+	// or "" for every invoice.
+	Made          string
 	Limit, Offset int
 }
 
@@ -140,14 +148,22 @@ func (s *Service) withSchedules(ctx context.Context, listed []Listed) error {
 	return nil
 }
 
-// filtered is the invoices a list's period, customer and search leave,
-// whatever its status, as a session: each statement made from it starts from
-// these conditions rather than from what another left.
+// filtered is the invoices a list's period, customer, maker and search
+// leave, whatever its status, as a session: each statement made from it
+// starts from these conditions rather than from what another left.
 func (s *Service) filtered(ctx context.Context, o ListOptions) (*gorm.DB, error) {
 	q := s.joined(ctx)
 	from, to, err := s.period(o.When)
 	if err != nil {
 		return nil, err
+	}
+	switch o.Made {
+	case "":
+	case MadeBySubscription:
+		q = q.Where("invoices.subscription_id IS NOT NULL")
+	default:
+		return nil, apierr.Validation("There is no maker %q: it is %s, or left out for every invoice.", o.Made,
+			MadeBySubscription).WithDetails(map[string]any{"field": "made"})
 	}
 	if from != "" {
 		q = q.Where("invoices.issued_on >= ?", from)
@@ -283,9 +299,9 @@ func (s *Service) ofStatus(q *gorm.DB, status string) *gorm.DB {
 }
 
 // Counts are how many invoices each tab of a list holds with its period,
-// customer and search, which is how many the tab would list; and how many
-// are dated this year whatever the filters, which the page says under its
-// title.
+// customer, maker and search, which is how many the tab would list; and how
+// many are dated this year whatever the filters, which the page says under
+// its title.
 type Counts struct {
 	All, Draft, Due, Overdue, Paid, Void, ThisYear int64
 }

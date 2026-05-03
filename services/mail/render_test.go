@@ -68,6 +68,10 @@ var samples = map[string]map[string]any{
 	TemplateSubscriptionEnded: {
 		"customer": "Harbor & Pine Dental", "first": "Dana", "name": "Managed IT & website care", "last": "Jan 1, 2027",
 	},
+	TemplateSubscriptionAmount: {
+		"customer": "Harbor & Pine Dental", "first": "Dana", "name": "Website care", "amount": "$85.00 a month",
+		"before": "$79.00 a month", "next": "Jan 1, 2027",
+	},
 	TemplateAutopayOn: {
 		"customer": "Harbor & Pine Dental", "first": "Dana", "method": "Visa ••4242", "when": "issued", "change": "on",
 		"words": []string{
@@ -1256,7 +1260,8 @@ func TestTheInvoiceEmailsDefaults(t *testing.T) {
 }
 
 // A customer told of a run skipped hears which month, and when the next is;
-// one told of an end, whether it has ended or ends with an invoice to come.
+// one told of an end, whether it has ended or ends with an invoice to come;
+// and one told of a new amount, what it was and from when.
 func TestASubscriptionSkippedOrEnded(t *testing.T) {
 	r := newRenderer(t, fjordWorks())
 	ended := maps.Clone(samples[TemplateSubscriptionEnded])
@@ -1279,6 +1284,11 @@ func TestASubscriptionSkippedOrEnded(t *testing.T) {
 		{"ended", TemplateSubscriptionEnded, ended, "Your subscription has ended",
 			[]string{"Managed IT & website care has ended, and we make no more invoices for it.",
 				"Ended Dec 8, 2026", "Invoices already sent stay as they are", "which had a subscription"}},
+		{"a new amount", TemplateSubscriptionAmount, samples[TemplateSubscriptionAmount],
+			"Website care changes to $85.00 a month",
+			[]string{"Your subscription is changing.", "Hi Dana,", "From its invoice on Jan 1, 2027, Website care is " +
+				"$85.00 a month, where it was $79.00 a month. Invoices already sent stay as they are.",
+				"Each amount is before any tax.", "which has a subscription"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

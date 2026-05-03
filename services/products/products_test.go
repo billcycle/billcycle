@@ -14,11 +14,15 @@
 package products_test
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
@@ -273,6 +277,45 @@ func TestAChangeThatChangesNothing(t *testing.T) {
 	changed, err := w.svc.Change(t.Context(), sam, p.Slug, in)
 	if err != nil || changed.Name != "Website Care" || changed.SKU != "web-care" {
 		t.Fatalf("Change = %+v, %v", changed, err)
+	}
+}
+
+// What more a change does is done once the product is saved, in its
+// transaction, given the product as it was and as it is; when that fails,
+// the product and the trail stay as they were. A change that changes
+// nothing does nothing more.
+func TestWhatMoreAChangeDoes(t *testing.T) {
+	w := newWorld(t)
+	p := w.add(t, websiteCare())
+	var seen [][2]int64
+	also := func(ctx context.Context, tx *gorm.DB, before, after models.Product) error {
+		var stored models.Product
+		if err := tx.WithContext(ctx).Take(&stored, after.ID).Error; err != nil {
+			return err
+		}
+		seen = append(seen, [2]int64{before.Price, stored.Price})
+		return nil
+	}
+	if _, err := w.svc.Change(t.Context(), sam, p.Slug, websiteCare(), also); err != nil || len(seen) != 0 {
+		t.Fatalf("a change of nothing did more: %v (%v)", seen, err)
+	}
+	in := websiteCare()
+	in.Price = 8500
+	if _, err := w.svc.Change(t.Context(), sam, p.Slug, in, also); err != nil ||
+		!slices.Equal(seen, [][2]int64{{7900, 8500}}) {
+		t.Fatalf("saw %v (%v), want the price it had and the one saved", seen, err)
+	}
+
+	before := w.snapshot(t)
+	failing := errors.New("the subscriptions could not change")
+	in.Price = 9000
+	_, err := w.svc.Change(t.Context(), sam, p.Slug, in,
+		func(context.Context, *gorm.DB, models.Product, models.Product) error { return failing })
+	if !errors.Is(err, failing) {
+		t.Fatalf("Change = %v, want the failure", err)
+	}
+	if after := w.snapshot(t); after != before {
+		t.Errorf("the failure changed what was there:\nbefore %s\nafter  %s", before, after)
 	}
 }
 

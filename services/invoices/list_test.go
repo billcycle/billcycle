@@ -74,6 +74,14 @@ func titles(ls []invoices.Listed) []string {
 // in all.
 func TestList(t *testing.T) {
 	w := shelf(t)
+	// Two of them a subscription made, one this year and one long ago, as a
+	// run would have.
+	for title, run := range map[string]string{"Hosting, December": "2026-12-01", "Old retainer": "2024-03-01"} {
+		if err := w.db.Model(&models.Invoice{}).Where("title = ?", title).
+			Updates(map[string]any{"subscription_id": 7, "run_on": run}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
 	var (
 		redesign = "Website redesign / Kestrel Law"
 		extra    = "Hosting, extra space / Birch Books"
@@ -100,6 +108,12 @@ func TestList(t *testing.T) {
 		{"one customer's", invoices.ListOptions{Customer: "kestrel-law", When: invoices.WhenAnyTime}, []string{redesign, audit, retainer}, 3},
 		{"an archived customer's", invoices.ListOptions{Customer: "old-mill", When: invoices.WhenAnyTime}, []string{spring}, 1},
 		{"a customer nobody has", invoices.ListOptions{Customer: "nobody"}, []string{}, 0},
+		{"made by subscriptions", invoices.ListOptions{Made: invoices.MadeBySubscription, When: invoices.WhenAnyTime},
+			[]string{hosting, retainer}, 2},
+		{"one customer's made by subscriptions",
+			invoices.ListOptions{Customer: "kestrel-law", Made: invoices.MadeBySubscription, When: invoices.WhenAnyTime},
+			[]string{retainer}, 1},
+		{"made by anything", invoices.ListOptions{Customer: "birch-books"}, []string{extra, hosting}, 2},
 		{"found by what it is for", invoices.ListOptions{Query: "HOSTING"}, []string{extra, hosting}, 2},
 		{"found by the customer's name", invoices.ListOptions{Query: " birch "}, []string{extra, hosting}, 2},
 		{"found by its total", invoices.ListOptions{Query: "$2,274.12"}, []string{redesign}, 1},
@@ -157,6 +171,8 @@ func TestListRefuses(t *testing.T) {
 		{"a status there is not", invoices.ListOptions{Status: "sent"}, "status", `There is no status "sent": it is draft, due, overdue, paid or void, or left out for every invoice.`},
 		{"a period there is not", invoices.ListOptions{When: "fortnight"}, "when",
 			`There is no period "fortnight": it is this-year, last-30-days, last-quarter, last-year, any-time.`},
+		{"a maker there is not", invoices.ListOptions{Made: "quote"}, "made",
+			`There is no maker "quote": it is subscription, or left out for every invoice.`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -169,9 +185,9 @@ func TestListRefuses(t *testing.T) {
 	}
 }
 
-// Each tab counts what it would list with the list's period, customer and
-// search, whatever tab is open; the heading counts those dated this year,
-// whatever the filters.
+// Each tab counts what it would list with the list's period, customer, maker
+// and search, whatever tab is open; the heading counts those dated this
+// year, whatever the filters.
 func TestCounts(t *testing.T) {
 	w := newWorld(t)
 	if c, err := w.svc.Counts(t.Context(), invoices.ListOptions{}); err != nil || c != (invoices.Counts{}) {
@@ -180,6 +196,10 @@ func TestCounts(t *testing.T) {
 	w = shelf(t)
 	if err := w.db.Model(&models.Invoice{}).Where("title = ?", "Summer audit").
 		Updates(map[string]any{"status": "sent", "number": "INV-2026-0001"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := w.db.Model(&models.Invoice{}).Where("title = ?", "Hosting, December").
+		Updates(map[string]any{"subscription_id": 7, "run_on": "2026-12-01"}).Error; err != nil {
 		t.Fatal(err)
 	}
 	tests := []struct {
@@ -192,6 +212,8 @@ func TestCounts(t *testing.T) {
 		{"one customer's", invoices.ListOptions{Customer: "kestrel-law", When: invoices.WhenAnyTime},
 			invoices.Counts{All: 3, Draft: 2, ThisYear: 5}},
 		{"a search", invoices.ListOptions{Query: "hosting"}, invoices.Counts{All: 2, Draft: 2, ThisYear: 5}},
+		{"what subscriptions made", invoices.ListOptions{Made: invoices.MadeBySubscription},
+			invoices.Counts{All: 1, Draft: 1, ThisYear: 5}},
 		{"whatever tab is open", invoices.ListOptions{Status: invoices.StatusDraft, Limit: 1, Offset: 1},
 			invoices.Counts{All: 5, Draft: 4, ThisYear: 5}},
 	}

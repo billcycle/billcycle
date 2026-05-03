@@ -5,7 +5,7 @@ import { createMemoryHistory, createRouter } from "vue-router";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
-import type { Product, TaxBy } from "@/features/products/api";
+import type { Opened, Product, TaxBy } from "@/features/products/api";
 import ProductModal from "@/features/products/components/ProductModal.vue";
 import { useAdminSessionStore, type Permission } from "@/stores/adminSession";
 
@@ -55,8 +55,9 @@ const button = (label: string) =>
 
 const editor: Permission[] = ["customers.read", "products.edit", "settings.read"];
 
+// open opens the window on product, which no subscription bills unless it says how many do.
 async function open(
-  product: Product | null,
+  product: Product | Opened | null,
   o: { answers?: Answers; permissions?: Permission[]; taxBy?: TaxBy; currency?: string } = {},
 ) {
   useAdminSessionStore().me = { ...sam, permissions: o.permissions ?? editor };
@@ -74,7 +75,7 @@ async function open(
   wrapper = mount(ProductModal, {
     props: {
       open: false,
-      product,
+      product: product && { subscriptions: 0, ...product },
       currency: o.currency ?? "USD",
       taxBy: o.taxBy ?? "location",
       canEdit: permissions.includes("products.edit"),
@@ -124,6 +125,7 @@ describe("a new product", () => {
       price: 12550,
       taxable: false,
       description: "Remote or on site.",
+      subscriptions: false,
     });
     expect(w.emitted("saved")).toEqual([[added, true]]);
   });
@@ -185,6 +187,50 @@ describe("changing a product", () => {
     await submit();
     expect(sent(fetchMock, "PUT /admin/products/web-care")).toMatchObject({ name: "Website care", price: 8500 });
     expect(w.emitted("saved")).toEqual([[changed, false]]);
+  });
+
+  it("asks whether the subscriptions that bill it change with a new price, and sends the answer", async () => {
+    const w = await open({ ...care, subscriptions: 3 }, { answers: { "PUT /admin/products/web-care": care } });
+    const box = () => win().find(".border.rounded.bg-body-tertiary");
+    expect(box().exists()).toBe(false);
+    await field("Price").setValue("85");
+    expect(box().get("label").text()).toBe("Also change the 3 subscriptions that bill Website care");
+    const help = box().get(".form-text");
+    expect(help.text()).toBe(
+      "Unticked, they keep $79.00, and only new lines use $85.00. Ticked, each changes from its next run, and the " +
+        "customer is emailed first.",
+    );
+    const tick = box().get<HTMLInputElement>("input[type=checkbox]");
+    expect(tick.element.checked).toBe(false);
+    expect(tick.attributes("aria-describedby")).toBe(help.attributes("id"));
+    await tick.setValue(true);
+    await submit();
+    expect(sent(fetchMock, "PUT /admin/products/web-care")).toMatchObject({ price: 8500, subscriptions: true });
+    expect(w.emitted("saved")).toHaveLength(1);
+  });
+
+  it("asks of one in the singular, and answers no to what it no longer asks", async () => {
+    await open({ ...care, subscriptions: 1 }, { answers: { "PUT /admin/products/web-care": care } });
+    await field("Price").setValue("85");
+    const box = () => win().find(".border.rounded.bg-body-tertiary");
+    expect(box().get("label").text()).toBe("Also change the subscription that bills Website care");
+    expect(box().get(".form-text").text()).toBe(
+      "Unticked, it keeps $79.00, and only new lines use $85.00. Ticked, it changes from its next run, and its " +
+        "customer is emailed first.",
+    );
+    await box().get("input[type=checkbox]").setValue(true);
+    await field("Price").setValue("79");
+    expect(box().exists()).toBe(false);
+    await field("Description").setValue("Backups.");
+    await submit();
+    expect(sent(fetchMock, "PUT /admin/products/web-care")).toMatchObject({ price: 7900, subscriptions: false });
+  });
+
+  it("asks nothing of a product no subscription bills", async () => {
+    await open(care);
+    await field("Price").setValue("85");
+    expect(under("Price")).toBe("Was $79.00");
+    expect(win().find(".border.rounded.bg-body-tertiary").exists()).toBe(false);
   });
 
   it("says under the field which product has a name or a SKU, with the way to it", async () => {

@@ -58,6 +58,8 @@ type Input struct {
 	// ChargeItself has autopay charge each invoice, which it can only
 	// while the customer's autopay is on.
 	ChargeItself bool
+	// Note is printed under the lines of each invoice it makes.
+	Note string
 	// Made is, for working out only, how many invoices the subscription has
 	// made already, which one that ends after so many counts down from.
 	// Saving reads it from the subscription kept.
@@ -149,6 +151,10 @@ func tidy(in Input) (plan, error) {
 		return plan{}, invalid("ends", "A subscription ends never, on a day, or after so many invoices.")
 	}
 	sub.SendItself, sub.ChargeItself = in.SendItself, in.ChargeItself
+	// Its note is each invoice's, and is checked as an invoice's is.
+	if sub.Note, err = invoices.CheckNote(in.Note); err != nil {
+		return plan{}, err
+	}
 	return p, nil
 }
 

@@ -18,17 +18,24 @@ import (
 
 	"github.com/billcycle/billcycle/middlewares"
 	"github.com/billcycle/billcycle/middlewares/response"
+	prodsvc "github.com/billcycle/billcycle/services/products"
 )
 
 // putProduct saves the form over a product. Its slug and its currency stay
-// as they were, whatever its SKU and the business's currency become.
+// as they were, whatever its SKU and the business's currency become. Asked
+// to, it changes the subscriptions that bill it at the price it had to a new
+// one with it, in the same transaction.
 func (h *Handler) putProduct(c *gin.Context) {
 	var req productRequest
 	if !response.Bind(c, &req) {
 		return
 	}
 	p, _ := middlewares.Staff(c)
-	saved, err := h.products.Change(c.Request.Context(), p.Actor(), c.Param("slug"), req.input())
+	var also []prodsvc.Also
+	if req.Subscriptions {
+		also = append(also, h.subscriptions.Repricer(p.Actor()))
+	}
+	saved, err := h.products.Change(c.Request.Context(), p.Actor(), c.Param("slug"), req.input(), also...)
 	if err != nil {
 		response.Fail(c, err)
 		return

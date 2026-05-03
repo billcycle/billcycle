@@ -304,10 +304,10 @@ describe("a product's window", () => {
     expect(router.currentRoute.value.fullPath).toBe("/products");
   });
 
-  it("brings an archived product back, and keeps it open", async () => {
+  it("brings an archived product back, and keeps it open, with the subscriptions that bill it", async () => {
     const back = { ...renewal, archived_at: null };
     const router = await open("/products/domain-renewal?archived=1", {
-      "GET /admin/products/domain-renewal": renewal,
+      "GET /admin/products/domain-renewal": { ...renewal, subscriptions: 2 },
       "DELETE /admin/products/domain-renewal/archive": back,
     });
     await vi.waitFor(() => expect(shownNow()).toBe(true));
@@ -317,6 +317,10 @@ describe("a product's window", () => {
     expect(router.currentRoute.value.fullPath).toBe("/products/domain-renewal?archived=1");
     expect(win().find(".alert-secondary").exists()).toBe(false);
     expect(button("Archive")).toBeDefined();
+    await win().get("input[inputmode=decimal]").setValue("30");
+    expect(win().get(".bg-body-tertiary label").text()).toBe(
+      "Also change the 2 subscriptions that bill Domain renewal",
+    );
   });
 
   it("is the not-found page for a product nobody has", async () => {

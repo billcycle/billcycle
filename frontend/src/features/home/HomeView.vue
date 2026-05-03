@@ -9,11 +9,12 @@ import KpiTile from "@/components/KpiTile.vue";
 import PageHead from "@/components/PageHead.vue";
 import { useLoad } from "@/composables/useLoad";
 import { usePageCrumb } from "@/composables/usePageCrumb";
-import { getHome, type Other } from "@/features/home/api";
+import { getHome, type Other, type Recurring } from "@/features/home/api";
 import HomeActivity from "@/features/home/components/HomeActivity.vue";
 import HomeAging from "@/features/home/components/HomeAging.vue";
 import HomeAttention from "@/features/home/components/HomeAttention.vue";
 import HomeBilled from "@/features/home/components/HomeBilled.vue";
+import HomeRuns from "@/features/home/components/HomeRuns.vue";
 import HomeSetup from "@/features/home/components/HomeSetup.vue";
 import { useSetup } from "@/features/home/composables/useSetup";
 import { useAdminSessionStore } from "@/stores/adminSession";
@@ -28,11 +29,12 @@ import { money } from "@/utils/money";
 // Once an invoice has gone out it is a normal day, as the drawing's is: a hello to whoever is signed in, with the date
 // where the business is under it, Record payment for the roles that record payments and New invoice for those that
 // write invoices. Then the four figures, each opening the list it counts: what the open invoices come to, and those
-// overdue, in red while any are; what payments brought in over the last 30 days, opening Payments; and what recurs, at
-// nothing until subscriptions, opening nothing until then. Under them, what each month of the year billed and collected
-// beside what is owed by age, and what needs somebody beside the latest on Activity, for a role that may read it;
-// without it Needs attention takes the row. Next runs join with subscriptions. The setup list stays on a normal day
-// while a step is left, as on the first.
+// overdue, in red while any are; what payments brought in over the last 30 days, opening Payments; and monthly
+// recurring, with how many subscriptions are active and how many of those autopay charges, and its share of them,
+// opening Subscriptions. Under them, what each month of the year billed and collected beside what is owed by age, and
+// what needs somebody beside the days subscriptions run on next and the latest on Activity, for a role that may read
+// it; with neither, Needs attention takes the row. The setup list stays on a normal day while a step is left, as on the
+// first.
 const { t, locale } = useI18n();
 const session = useAdminSessionStore();
 const home = useLoad(getHome);
@@ -134,9 +136,36 @@ const tiles = computed<Tile[]>(() => {
       to: { name: "admin-payments" },
       extra: others((o) => o.collected),
     },
-    { label: t("home.recurring"), value: nothing, sub: t("home.noSubscriptions"), icon: "arrow-repeat" },
+    recurring(h.figures.recurring, say),
   ];
 });
+
+// recurring is monthly recurring's tile: the figure, how many subscriptions are active and what share of them autopay
+// charges, as the drawing counts it, and a line for each other currency; that none is active while none is.
+function recurring(r: Recurring, say: (minor: number, currency?: string) => string): Tile {
+  const count = (n: number): string => new Intl.NumberFormat(locale.value).format(n);
+  const share = new Intl.NumberFormat(locale.value, { style: "percent", maximumFractionDigits: 0 });
+  return {
+    label: t("home.recurring"),
+    value: say(r.monthly),
+    sub:
+      r.active > 0
+        ? t("home.recurringSub", {
+            active: count(r.active),
+            autopay: count(r.autopay),
+            share: share.format(r.autopay / r.active),
+          })
+        : t("home.noneActive"),
+    icon: "arrow-repeat",
+    to: { name: "admin-subscriptions" },
+    extra: r.others.filter((o) => o.amount > 0).map((o) => t("home.plus", { amount: say(o.amount, o.currency) })),
+  };
+}
+
+// The column beside Needs attention: Next runs while any subscription is to run, and Activity for a role that may read
+// it.
+const runs = computed(() => home.data.value?.runs ?? []);
+const beside = computed(() => runs.value.length > 0 || session.can("records.read"));
 </script>
 
 <template>
@@ -175,11 +204,12 @@ const tiles = computed<Tile[]>(() => {
       <div class="col-xl-4">
         <HomeAging :figures="home.data.value.figures" :currency="home.data.value.currency" />
       </div>
-      <div :class="session.can('records.read') ? 'col-xl-7' : 'col-12'">
+      <div :class="beside ? 'col-xl-7' : 'col-12'">
         <HomeAttention :attention="home.data.value.attention" />
       </div>
-      <div v-if="session.can('records.read')" class="col-xl-5">
-        <HomeActivity />
+      <div v-if="beside" class="col-xl-5 d-grid gap-4">
+        <HomeRuns v-if="runs.length > 0" :runs="runs" />
+        <HomeActivity v-if="session.can('records.read')" />
       </div>
     </div>
     <div v-else class="row g-4 mt-0">

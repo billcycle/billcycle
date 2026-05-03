@@ -12,8 +12,8 @@
 // limitations under the License.
 
 // Package search is admin's search box: what is typed, found among the
-// customers, the invoices and the payments, and what each record opened
-// lately is now.
+// customers, the invoices, the payments and the subscriptions, and what each
+// record opened lately is now.
 package search
 
 import (
@@ -21,6 +21,7 @@ import (
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/payments"
 	searchsvc "github.com/billcycle/billcycle/services/search"
+	subsvc "github.com/billcycle/billcycle/services/subscriptions"
 )
 
 // Handler serves the search box.
@@ -137,6 +138,43 @@ func newPaymentHit(h *payments.Hit) *paymentHit {
 	}
 }
 
+// subscriptionHit is a subscription as the box shows one: what it bills for,
+// where it stands, and, when its customer cancelled it, the day it ends; who
+// it bills; what each invoice bills before tax, and how often; and its next
+// run (for one paused, the run it resumes with), null once it runs no more.
+type subscriptionHit struct {
+	ID         uint64        `json:"id"`
+	Name       string        `json:"name"`
+	Status     string        `json:"status"`
+	Cancelled  *cancelledHit `json:"cancelled"`
+	Customer   customerRef   `json:"customer"`
+	Currency   string        `json:"currency"`
+	Amount     int64         `json:"amount"`
+	EveryCount int           `json:"every_count"`
+	EveryUnit  string        `json:"every_unit"`
+	OnDay      int           `json:"on_day"`
+	NextRunOn  *string       `json:"next_run_on"`
+}
+
+// cancelledHit is a cancelled subscription's last day.
+type cancelledHit struct {
+	EndsOn string `json:"ends_on"`
+}
+
+func newSubscriptionHit(l *subsvc.Listed) *subscriptionHit {
+	sub := l.Subscription
+	out := &subscriptionHit{
+		ID: sub.ID, Name: sub.Name, Status: sub.Status,
+		Customer: customerRef{Slug: l.Customer.Slug, Name: l.Customer.Name}, Currency: sub.Currency,
+		Amount: sub.Amount, EveryCount: sub.EveryCount, EveryUnit: sub.EveryUnit, OnDay: sub.OnDay,
+		NextRunOn: subsvc.NextOn(sub),
+	}
+	if sub.Cancelled() && sub.CancelEndsOn != nil {
+		out.Cancelled = &cancelledHit{EndsOn: *sub.CancelEndsOn}
+	}
+	return out
+}
+
 // customersGroup is the customers a search found: the best few, and how many
 // there are in all.
 type customersGroup struct {
@@ -160,13 +198,21 @@ type paymentsGroup struct {
 	Items []paymentHit `json:"items"`
 }
 
+// subscriptionsGroup is the subscriptions a search found: the first few, and
+// how many there are in all.
+type subscriptionsGroup struct {
+	Total int64             `json:"total"`
+	Items []subscriptionHit `json:"items"`
+}
+
 // searchResponse is what a search found, and, when it found nothing, the
 // customer whose name is nearest what was typed, or null.
 type searchResponse struct {
-	Customers  customersGroup `json:"customers"`
-	Invoices   invoicesGroup  `json:"invoices"`
-	Payments   paymentsGroup  `json:"payments"`
-	Suggestion *customerHit   `json:"suggestion"`
+	Customers     customersGroup     `json:"customers"`
+	Invoices      invoicesGroup      `json:"invoices"`
+	Payments      paymentsGroup      `json:"payments"`
+	Subscriptions subscriptionsGroup `json:"subscriptions"`
+	Suggestion    *customerHit       `json:"suggestion"`
 }
 
 func newSearchResponse(r *searchsvc.Results) searchResponse {
@@ -174,6 +220,9 @@ func newSearchResponse(r *searchsvc.Results) searchResponse {
 		Customers: customersGroup{Total: r.CustomersTotal, Items: make([]customerHit, 0, len(r.Customers))},
 		Invoices:  invoicesGroup{Total: r.InvoicesTotal, Items: make([]invoiceHit, 0, len(r.Invoices))},
 		Payments:  paymentsGroup{Total: r.PaymentsTotal, Items: make([]paymentHit, 0, len(r.Payments))},
+		Subscriptions: subscriptionsGroup{
+			Total: r.SubscriptionsTotal, Items: make([]subscriptionHit, 0, len(r.Subscriptions)),
+		},
 	}
 	for i := range r.Customers {
 		out.Customers.Items = append(out.Customers.Items, *newCustomerHit(&r.Customers[i].Customer, r.Customers[i].Owed))
@@ -183,6 +232,9 @@ func newSearchResponse(r *searchsvc.Results) searchResponse {
 	}
 	for i := range r.Payments {
 		out.Payments.Items = append(out.Payments.Items, *newPaymentHit(&r.Payments[i]))
+	}
+	for i := range r.Subscriptions {
+		out.Subscriptions.Items = append(out.Subscriptions.Items, *newSubscriptionHit(&r.Subscriptions[i]))
 	}
 	if r.InvoicesOf != nil {
 		out.Invoices.Of = &customerRef{Slug: r.InvoicesOf.Slug, Name: r.InvoicesOf.Name}
