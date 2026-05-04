@@ -228,10 +228,10 @@ func RegisterRoutes(g *gin.RouterGroup, d Deps) {
 	webhooks.RegisterRoutes(site, webhooks.NewHandler(d.Payments))
 
 	// The development stand-in's bank and dashboard, and the morning's
-	// subscription runs made when asked, only on a server whose payments it
-	// takes, which production refuses.
+	// subscription runs and autopay's charges made when asked, only on a
+	// server whose payments it takes, which production refuses.
 	if d.DevPay != nil {
 		dev.RegisterRoutes(site, can(staff.ProviderSettings), can(staff.Resend), can(staff.SendInvoices),
-			dev.NewHandler(d.DevPay, d.Payments, d.Subscriptions))
+			can(staff.ChargeSaved), dev.NewHandler(d.DevPay, d.Payments, d.Subscriptions))
 	}
 }

@@ -156,6 +156,10 @@ type Payment struct {
 	// online always is. Its receipt says so, whatever has become of the
 	// money since.
 	LeftOver string `gorm:"column:left_over;size:16;not null;default:''"`
+	// Autopay marks a payment autopay charged, by itself or when staff tried
+	// the card again now: Payments lists it as Autopay, and its page says it
+	// was charged on its own.
+	Autopay bool `gorm:"column:autopay;not null;default:false"`
 }
 
 // TableName is the payments table.
@@ -280,6 +284,21 @@ type PaymentTry struct {
 	// first.
 	ChargedBy   string  `gorm:"column:charged_by;size:255;not null;default:''"`
 	ChargedByID *uint64 `gorm:"column:charged_by_id"`
+	// Autopay marks a try autopay made at one invoice, by itself or when
+	// staff tried it now, and Attempt is its number there, from 1: "Try 2
+	// of 4", which Payments lists as ATT-2 beside the invoice. A try is
+	// numbered within its invoice rather than given a number of the
+	// business's, as it moved no money when it failed. 0 on every other try.
+	Autopay bool `gorm:"column:autopay;not null;default:false;index:idx_payment_tries_autopay"`
+	Attempt int  `gorm:"column:attempt;not null;default:0"`
+	// CardBrand, BankName and Last4 are the saved card or bank account the
+	// try charged, as a payment keeps them (Payment.CardBrand): a try that
+	// is declined becomes no payment, and its page and Payments' Failed
+	// still say what was tried, though the method be removed since. Empty
+	// on a try made with a card typed in.
+	CardBrand string `gorm:"column:card_brand;size:32;not null;default:''"`
+	BankName  string `gorm:"column:bank_name;size:100;not null;default:''"`
+	Last4     string `gorm:"column:last4;size:4;not null;default:''"`
 }
 
 // TableName is the payment_tries table.

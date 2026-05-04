@@ -239,6 +239,9 @@ func (s *Service) send(ctx context.Context, id uint64, job sendJob) (*Sent, erro
 		inv.Number, inv.Status, inv.SendTo = &n.Text, models.InvoiceDue, e.to
 		inv.SentAt, inv.SentBy, inv.UpdatedAt = &now, job.sentBy, now
 		inv.SentAs = s.sentAs(s.settings.Current(), c, inv.Currency)
+		if err := s.onAutopay(ctx, tx, inv, c); err != nil {
+			return err
+		}
 		if err := tx.WithContext(ctx).Save(inv).Error; err != nil {
 			return fmt.Errorf("keep the invoice as sent: %w", err)
 		}
@@ -276,6 +279,32 @@ func (s *Service) send(ctx context.Context, id uint64, job sendJob) (*Sent, erro
 		return nil, err
 	}
 	return out, nil
+}
+
+// onAutopay puts inv, being sent to c, on autopay when a subscription that
+// charges itself made it while c's autopay is on: autopay charges it on the
+// day it is issued or on its due date, as c chose or Settings › Autopay fixes
+// for everyone, and never before the day it is sent, as a run kept as a draft
+// may be sent days after its run. An invoice made by hand, a run of a
+// subscription staff took off autopay, and one sent while c's autopay is off
+// or paused, waiting for another method, are paid by hand.
+func (s *Service) onAutopay(ctx context.Context, tx *gorm.DB, inv *models.Invoice, c models.Customer) error {
+	if inv.SubscriptionID == nil || c.Autopay != models.AutopayOn || c.AutopayMethodID == nil {
+		return nil
+	}
+	var sub models.Subscription
+	if err := tx.WithContext(ctx).Select("id", "charge_itself").Take(&sub, *inv.SubscriptionID).Error; err != nil {
+		return fmt.Errorf("find the subscription that made the invoice: %w", err)
+	}
+	if !sub.ChargeItself {
+		return nil
+	}
+	on := max(inv.IssuedOn, s.Today())
+	if day, _ := c.AutopayDay(s.settings.Current().Autopay.ChargeOn); day == models.ChargeOnDue {
+		on = max(inv.DueOn, s.Today())
+	}
+	inv.AutopayOn, inv.AutopayState = on, models.AutopayWaiting
+	return nil
 }
 
 // creditSent applies what it can of c's account credit to inv, just sent,

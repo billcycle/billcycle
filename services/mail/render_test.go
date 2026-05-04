@@ -37,6 +37,33 @@ func fjordWorks() settings.Values {
 
 // samples are parameters each template can be written with.
 var samples = map[string]map[string]any{
+	TemplateAutopayBefore: {
+		"customer": "Harbor & Pine Dental", "first": "Dana", "method": "Visa ••4242", "number": "INV-2026-0434",
+		"title": "", "month": "", "amount": "$1,287.80", "invoice_amount": "$1,250.00", "fee": "$37.80",
+		"fee_terms": "3% + $0.30", "on": "Friday, December 11", "on_short": "Dec 11",
+		"methods": "https://billing.fjord.example/payment-methods",
+		"link":    "https://billing.fjord.example/i/2f-eFwvFDqmxCAEIC3tpGYF4g",
+	},
+	TemplateAutopayFailed: {
+		"customer": "Harbor & Pine Dental", "first": "Dana", "method": "Visa ••4242", "bank": false,
+		"number": "INV-2026-0434", "tried_on": "December 11, 2026", "reason": "Your card has insufficient funds.",
+		"amount": "$1,287.80", "invoice_amount": "$1,250.00", "fee": "$37.80", "fee_terms": "3% + $0.30",
+		"tried": []string{"Dec 8", "Dec 11"}, "due": "Jan 7, 2027", "of": 4, "last": false,
+		"next": "Tuesday, December 15", "next_short": "Dec 15", "last_of": false, "last_on": "Tuesday, December 22",
+		"methods": "https://billing.fjord.example/payment-methods",
+		"link":    "https://billing.fjord.example/i/2f-eFwvFDqmxCAEIC3tpGYF4g",
+	},
+	TemplateAutopayNewCard: {
+		"customer": "Harbor & Pine Dental", "first": "Dana", "method": "Visa ••4242", "bank": false,
+		"number": "INV-2026-0434", "amount": "$1,250.00", "reason": "Your card has insufficient funds.",
+		"next": "Tuesday, December 15", "by": "Sam Ortiz", "methods": "https://billing.fjord.example/payment-methods",
+	},
+	TemplateAutopayStopped: {
+		"customer": "Harbor & Pine Dental", "number": "INV-2026-0434", "amount": "$1,250.00",
+		"reason": "Your card has insufficient funds.", "tried": []string{"Dec 8", "Dec 11", "Dec 15", "Dec 22"},
+		"method": "Visa ••4242", "uncollectible": true, "subscription": "Managed IT & website care",
+		"contact": "Dana Whitlock", "link": "https://billing.fjord.example/admin/invoices/INV-2026-0434",
+	},
 	TemplateTest: {"by": "Sam Ortiz", "server": "mail.fjord.example:587", "log": false, "from": "Fjord Works <billing@fjord.example>"},
 	TemplatePasswordReset: {"name": "Lee Chen", "username": "lchen", "minutes": 15, "by": "",
 		"link": "https://billing.fjord.example/admin/reset#bG9uZy1yYW5kb20tdG9rZW4"},
@@ -1576,5 +1603,129 @@ func TestSomeFacts(t *testing.T) {
 	}
 	if _, err := someFacts("Customer"); err == nil {
 		t.Fatal("an odd number of arguments was taken")
+	}
+}
+
+// with is the sample parameters of template, changed as set says.
+func with(template string, set map[string]any) map[string]any {
+	out := maps.Clone(samples[template])
+	maps.Copy(out, set)
+	return out
+}
+
+// Autopay's emails say what it charges, or tried to, to which card or bank
+// account, and what comes next: before a charge, for an invoice or a run to
+// come, which has none to open; after a declined try, with the tries left or
+// none; when staff ask for another card; and to staff, when it stops.
+func TestAutopayEmails(t *testing.T) {
+	r := newRenderer(t, fjordWorks())
+	tests := []struct {
+		name, template string
+		params         map[string]any
+		subject        string
+		says           []string
+		not            []string
+	}{
+		{"before an invoice", TemplateAutopayBefore, samples[TemplateAutopayBefore], "Autopay charges $1,287.80 on Dec 11",
+			[]string{"Autopay charges you on Friday, December 11.", "Hi Dana,",
+				"On Friday, December 11, autopay charges Visa ••4242 for invoice INV-2026-0434.",
+				"$1,250.00, plus the 3% + $0.30 card fee of $37.80.", "View invoice", "INV-2026-0434", "Dec 11"},
+			nil},
+		{"before a run to come", TemplateAutopayBefore, with(TemplateAutopayBefore, map[string]any{
+			"number": "", "title": "Managed IT & website care", "month": "January", "fee": "", "link": nil,
+			"method": "Ledyard Bank ••3307", "amount": "$950.00",
+		}), "Autopay charges $950.00 on Dec 11",
+			[]string{"autopay charges Ledyard Bank ••3307 for your Managed IT & website care invoice for January."},
+			[]string{"View invoice", "card fee"}},
+		{"after a try, with more to come", TemplateAutopayFailed, samples[TemplateAutopayFailed],
+			"Autopay failed: we'll try again Dec 15",
+			[]string{"Your autopay payment did not go through", "We tried to charge Visa ••4242 for invoice " +
+				"INV-2026-0434 on December 11, 2026, and the bank declined it: Your card has insufficient funds.",
+				"Dec 8 and Dec 11", "Tuesday, December 15", "Jan 7, 2027",
+				"Nothing to do if the card is fine now: we try again on Tuesday, December 15.",
+				"We try 4 times in all, the last on Tuesday, December 22: if it is declined too, autopay pauses " +
+					"until a new card is added.", "Pay now"},
+			[]string{"funds.."}},
+		{"before the last try", TemplateAutopayFailed, with(TemplateAutopayFailed, map[string]any{
+			"last_of": true, "bank": true, "method": "Ledyard Bank ••3307", "fee": "", "reason": "",
+		}), "Autopay failed: we'll try again Dec 15",
+			[]string{"and the bank declined it.", "Nothing to do if the bank account is fine now",
+				"The try on Tuesday, December 15 is the last of 4: if it is declined too, autopay pauses until a " +
+					"new bank account is added."},
+			[]string{"card fee"}},
+		{"after the last try", TemplateAutopayFailed, with(TemplateAutopayFailed, map[string]any{
+			"last": true, "next": "", "tried": []any{"Dec 8", "Dec 11", "Dec 15", "Dec 22"},
+		}), "Autopay failed: please pay invoice INV-2026-0434",
+			[]string{"Dec 8 and Dec 11 and Dec 15 and Dec 22", "That was the last try, so autopay is paused until " +
+				"you choose another card or bank account for it. Please pay the invoice now."},
+			[]string{"Next try", "We try 4 times"}},
+		{"asking for a new card", TemplateAutopayNewCard, samples[TemplateAutopayNewCard],
+			"Please update the card autopay charges",
+			[]string{"Please update your card.", "Autopay could not charge Visa ••4242 for invoice INV-2026-0434: " +
+				"Your card has insufficient funds. Add another card or bank account in your account, and choose it " +
+				"for autopay. We try again on Tuesday, December 15.", "Sam Ortiz asked us to send this."},
+			nil},
+		{"asking for a new bank account, with no try left", TemplateAutopayNewCard,
+			with(TemplateAutopayNewCard, map[string]any{"bank": true, "next": "", "reason": ""}),
+			"Please update the bank account autopay charges",
+			[]string{"Please update your bank account.", "for invoice INV-2026-0434. Add another"},
+			[]string{"We try again"}},
+		{"telling staff", TemplateAutopayStopped, samples[TemplateAutopayStopped], "Autopay stopped for Harbor & Pine Dental",
+			[]string{"The last try at invoice INV-2026-0434 was declined: Your card has insufficient funds. The " +
+				"invoice is marked uncollectible, and autopay is paused for Harbor & Pine Dental until they choose " +
+				"another card or bank account for it.", "Their subscription Managed IT & website care is paused too",
+				"Dec 8 and Dec 11 and Dec 15 and Dec 22", "Dana Whitlock was emailed that autopay is paused.",
+				"Open the invoice"},
+			nil},
+		{"telling staff of an invoice kept due", TemplateAutopayStopped, with(TemplateAutopayStopped, map[string]any{
+			"uncollectible": false, "subscription": "", "contact": "", "reason": "",
+		}), "Autopay stopped for Harbor & Pine Dental",
+			[]string{"was declined. The invoice stays due"},
+			[]string{"is paused too", "was emailed"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := r.Render("en", tt.template, tt.params)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Subject != tt.subject {
+				t.Errorf("subject %q, want %q", got.Subject, tt.subject)
+			}
+			for _, want := range tt.says {
+				// The template's own words are written as they are, and what
+				// it is given escaped, a plus sign too, so the HTML may have
+				// either.
+				escaped := strings.ReplaceAll(html.EscapeString(want), "+", "&#43;")
+				inHTML := strings.Contains(got.HTML, want) || strings.Contains(got.HTML, escaped)
+				if !strings.Contains(got.Text, want) || !inHTML {
+					t.Errorf("it does not say %q:\n%s", want, got.Text)
+				}
+			}
+			for _, never := range tt.not {
+				if strings.Contains(got.Text, never) || strings.Contains(got.HTML, never) {
+					t.Errorf("it says %q:\n%s", never, got.Text)
+				}
+			}
+		})
+	}
+}
+
+// join writes a list out with the word between its items, whether it was
+// queued just now or read back from the outbox, and anything else as it is.
+func TestJoin(t *testing.T) {
+	tests := []struct {
+		list any
+		want string
+	}{
+		{[]string{"Dec 2", "Dec 5"}, "Dec 2 and Dec 5"},
+		{[]any{"Dec 2", "Dec 5", "Dec 9"}, "Dec 2 and Dec 5 and Dec 9"},
+		{[]string{}, ""},
+		{"Dec 2", "Dec 2"},
+	}
+	for _, tt := range tests {
+		if got := join(tt.list, " and "); got != tt.want {
+			t.Errorf("join(%v) = %q, want %q", tt.list, got, tt.want)
+		}
 	}
 }

@@ -73,6 +73,14 @@ func (w *world) clearing(t *testing.T, s *invoices.Sent, amount int64) {
 	}
 }
 
+// autopayAt has autopay at state with s's invoice, as charging it leaves it.
+func (w *world) autopayAt(t *testing.T, s *invoices.Sent, state string) {
+	t.Helper()
+	if err := w.db.Model(&s.Invoice).Update("autopay_state", state).Error; err != nil {
+		t.Fatal(err)
+	}
+}
+
 // reminders are the reminders queued, before the due date and after, the
 // first first.
 func (w *world) reminders(t *testing.T) []mailed {
@@ -258,10 +266,18 @@ func TestWhoIsLeftOutOfReminders(t *testing.T) {
 	draft.Title, draft.DueOn, draft.Lines = "A draft", due, draft.Lines[:1]
 	w.make(t, draft)
 	w.clearing(t, w.owing(t, w.customer(t, "Juniper Gym", "", ""), "A bank payment clearing", due, to), 100)
+	// Autopay collecting it, or having marked it uncollectible, leaves it
+	// out; kept due after the last try, it is reminded as any other.
+	for i, state := range models.AutopayQuietStates {
+		name := []string{"Kite Surf", "Lark Press", "Marten Bakery"}[i]
+		w.autopayAt(t, w.owing(t, w.customer(t, name, "", ""), "Autopay "+state, due, to), state)
+	}
+	w.autopayAt(t, w.owing(t, w.customer(t, "Nettle Farm", "", ""), "Kept due", due, to), models.AutopayKeptDue)
 
-	w.remindDue(t, 1)
-	if got := w.reminders(t); len(got) != 1 || got[0].Params["title"] != "In reminders" {
-		t.Fatalf("reminded %d, want only the one in reminders", len(got))
+	w.remindDue(t, 2)
+	if got := w.reminders(t); len(got) != 2 || got[0].Params["title"] != "In reminders" ||
+		got[1].Params["title"] != "Kept due" {
+		t.Fatalf("reminded %d, want the one in reminders and the one kept due", len(got))
 	}
 }
 

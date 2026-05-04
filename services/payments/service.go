@@ -104,6 +104,7 @@ type Service struct {
 	online      Online
 	payPage     string
 	methodsPage string
+	charging    Charging
 	site        string
 	limits      *ratelimit.Memory
 	now         func() time.Time

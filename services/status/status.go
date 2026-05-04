@@ -71,11 +71,14 @@ type Schedule struct {
 }
 
 // Workers are the workers Settings › Server lists, in its order: those that
-// run once a day first, mail and the payment events next, card expiry after
-// them, and the clean-up last, as the page is drawn. The catch-up on the payment events has no row
-// of its own: its trouble is the provider's, which Health says (Events).
+// run once a day first, the subscriptions' runs before autopay, which charges
+// what they issue an hour later, mail and the payment events next, card
+// expiry after them, and the clean-up last, as the page is drawn. The
+// catch-up on the payment events has no row of its own: its trouble is the
+// provider's, which Health says (Events).
 var Workers = []Schedule{
 	{Name: jobs.Subscriptions, Every: subscriptions.RunDaily},
+	{Name: jobs.Autopay, Every: payments.AutopayDaily},
 	{Name: jobs.Reminders, Every: invoices.RemindDaily},
 	{Name: jobs.Mail, Every: mail.Poll},
 	{Name: jobs.PaymentEvents, Every: payments.EventsPoll},

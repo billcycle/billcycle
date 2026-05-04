@@ -26,10 +26,11 @@
 // the tries of the events waiting for whoever may replay one.
 //
 // It also makes the morning's subscription runs when asked, rather than at
-// six, for whoever may set subscriptions up, and sends the morning's
+// six, for whoever may set subscriptions up; autopay's charges, rather than
+// at seven, for whoever may charge a saved card; and sends the morning's
 // reminders of saved cards about to run out, rather than at nine, for whoever
-// may send reminders: a development server's clock is the computer's, and
-// each is otherwise a day's wait.
+// may send reminders: a development server's clock is the computer's, and a
+// run, a try or a reminder is otherwise a day's wait.
 package dev
 
 import (
@@ -83,6 +84,16 @@ type triesResponse struct {
 type runsResponse struct {
 	Made int `json:"made"`
 	Sent int `json:"sent"`
+}
+
+// autopayResponse is what a pass of autopay came to: the tries it made, of
+// them those that went through and those declined, and the emails before a
+// charge it queued.
+type autopayResponse struct {
+	Tried    int `json:"tried"`
+	Charged  int `json:"charged"`
+	Declined int `json:"declined"`
+	Told     int `json:"told"`
 }
 
 // expiryResponse is what the card reminders found: how many saved cards end

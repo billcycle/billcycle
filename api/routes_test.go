@@ -298,6 +298,7 @@ func TestTheStandInsRoutesAreMountedWithIt(t *testing.T) {
 		"POST /api/v1/admin/dev/payment-events/tries",
 		"POST /api/v1/admin/dev/subscriptions/runs",
 		"POST /api/v1/admin/dev/cards/reminders",
+		"POST /api/v1/admin/dev/autopay",
 	} {
 		if !found[want] {
 			t.Errorf("no %s on a server whose payments the stand-in takes", want)

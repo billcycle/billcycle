@@ -1,0 +1,24 @@
+{{define "subject"}}Autopay charges {{.Params.amount}} on {{.Params.on_short}}{{end}}
+{{define "content"}}Autopay charges you on {{.Params.on}}.
+
+{{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}
+
+On {{.Params.on}}, autopay charges {{.Params.method}} for {{if .Params.number}}invoice {{.Params.number}}{{else}}your {{.Params.title}} invoice for {{.Params.month}}{{end}}. There is nothing to do: this is to let you know before it happens.
+
+{{.Params.amount}}
+{{- if .Params.fee}}
+{{.Params.invoice_amount}}, plus the {{with .Params.fee_terms}}{{.}} {{end}}card fee of {{.Params.fee}}.{{end}}
+{{with index .Params "link"}}
+View invoice:
+{{.}}
+{{end}}
+{{if .Params.number}}Invoice: {{.Params.number}}{{else}}For: {{.Params.title}}{{end}}
+Charged: {{.Params.on_short}}
+To: {{.Params.method}}
+
+To charge another card or bank account, or to turn autopay off, open your payment methods before then:
+{{.Params.methods}}
+
+Thank you,
+{{or .Business.Name "BillCycle"}}{{end}}
+{{define "why"}}You get this because you are the account owner for {{.Params.customer}} with {{or .Business.Name "BillCycle"}}, at {{.Host}}, and autopay pays its subscription invoices.{{end}}

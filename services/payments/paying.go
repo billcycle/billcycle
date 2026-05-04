@@ -309,6 +309,9 @@ func (s *Service) landIn(ctx context.Context, tx *gorm.DB, by audit.Actor, try m
 		if err != nil {
 			return nil, nil, err
 		}
+		if err := s.autopayLanded(ctx, tx, try); err != nil {
+			return nil, nil, err
+		}
 		return &Outcome{Try: try, Payment: f}, nil, nil
 	case provider.Processing:
 		// A bank payment is under way once the provider has asked the bank
@@ -320,11 +323,22 @@ func (s *Service) landIn(ctx context.Context, tx *gorm.DB, by audit.Actor, try m
 			if err != nil {
 				return nil, nil, err
 			}
+			if err := s.autopayLanded(ctx, tx, try); err != nil {
+				return nil, nil, err
+			}
 			return &Outcome{Try: try, Payment: f}, nil, nil
 		}
 		try.Status = models.TryProcessing
 		out = &Outcome{Try: try}
 	case provider.RequiresAction:
+		if try.Autopay {
+			// Nobody is there to approve a payment autopay makes, which the
+			// provider is asked never to leave waiting: one that waits all
+			// the same is declined, as the bank wanting the customer.
+			try.Status, try.FailureCode = models.TryFailed, provider.CodeAuthenticationRequired
+			refusal = declined(try)
+			break
+		}
 		try.Status = models.TryRequiresAction
 		refusal = apierr.PaymentRequiresAction("Your bank wants you to approve this payment.").
 			WithDetails(map[string]any{"client_secret": res.ClientSecret, "reference": try.Reference})
@@ -340,6 +354,9 @@ func (s *Service) landIn(ctx context.Context, tx *gorm.DB, by audit.Actor, try m
 		return nil, nil, fmt.Errorf("try %d: the provider answered %q, which is no state of a payment", try.ID, res.Status)
 	}
 	if err := keep(ctx, tx, try); err != nil {
+		return nil, nil, err
+	}
+	if err := s.autopayLanded(ctx, tx, try); err != nil {
 		return nil, nil, err
 	}
 	return out, refusal, nil
@@ -475,7 +492,7 @@ func (s *Service) made(ctx context.Context, tx *gorm.DB, try *models.PaymentTry,
 		Number: n.Text, CustomerID: m.c.ID, Status: status, Method: try.Method, Amount: try.Amount,
 		Fee: try.Fee, FeeRate: try.FeeRate, FeeFixed: try.FeeFixed, Currency: try.Currency, ReceivedOn: s.Today(),
 		Provider: try.Provider, ProviderPayment: try.ProviderPayment, RecordedBy: try.ChargedBy,
-		Unapplied: try.Amount - sumOf(m.shares), CreatedAt: m.now, UpdatedAt: m.now,
+		Unapplied: try.Amount - sumOf(m.shares), CreatedAt: m.now, UpdatedAt: m.now, Autopay: try.Autopay,
 	}
 	m.charged = try.ChargedBy != ""
 	if res.Card != nil {
@@ -498,9 +515,10 @@ func (s *Service) made(ctx context.Context, tx *gorm.DB, try *models.PaymentTry,
 // detailsOf is what the trail says of the payment m made, given what it
 // says of each invoice: the payment, whose it is, its money and what it was
 // paid with, whether staff charged it rather than the customer paying it,
-// and what of it went to no invoice, which stays on the payment as the
-// customer's account credit (models.Payment.Unapplied). Money that went to
-// none is logged too, as it means an invoice was paid twice over.
+// whether autopay did, and what of it went to no invoice, which stays on the
+// payment as the customer's account credit (models.Payment.Unapplied). Money
+// that went to none is logged too, as it means an invoice was paid twice
+// over.
 func (s *Service) detailsOf(m making, invoices []map[string]any) map[string]any {
 	applied := sumOf(m.shares)
 	out := map[string]any{
@@ -509,6 +527,9 @@ func (s *Service) detailsOf(m making, invoices []map[string]any) map[string]any 
 	}
 	if m.charged {
 		out["charged"] = true
+	}
+	if m.p.Autopay {
+		out["autopay"] = true
 	}
 	if applied < m.p.Amount {
 		out["unapplied"] = m.p.Amount - applied

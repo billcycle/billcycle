@@ -4443,6 +4443,10 @@ export const en = {
     everyKind: "Every kind",
     // Each kind of email, as a row says it and as the Kind filter offers it.
     kinds: {
+      autopay_before: "Before an autopay charge",
+      autopay_failed: "Autopay failed",
+      autopay_new_card: "New card asked for",
+      autopay_stopped: "Autopay stopped",
       invoice: "Invoice",
       reminder: "Reminder",
       overdue: "Overdue reminder",
@@ -4506,6 +4510,10 @@ export const en = {
     resend: "Resend",
     // Sent's warning, about the latest failure nobody has dealt with: its kind, then who it went to and when.
     failedKinds: {
+      autopay_before: "An email before an autopay charge could not be delivered.",
+      autopay_failed: "An email saying autopay failed could not be delivered.",
+      autopay_new_card: "An email asking for another card could not be delivered.",
+      autopay_stopped: "An email telling staff autopay stopped could not be delivered.",
       invoice: "An invoice could not be delivered.",
       reminder: "A reminder could not be delivered.",
       overdue: "A reminder could not be delivered.",
@@ -4914,6 +4922,13 @@ export const en = {
       // is the customer's own doing, and the provider's word that one cleared, or that the bank returned it, the
       // provider's.
       payments: {
+        // Autopay's tries at an invoice, by the invoice's number: one the bank declined, by BillCycle or by staff who
+        // tried it now; the last declined, after which autopay stops trying; and staff asking the customer for another
+        // card. Autopay paused after the last try says which invoice it was.
+        autopay_declined: "charged invoice {number} for {customer} by autopay, and the bank declined it",
+        autopay_gave_up: "stopped trying invoice {number} for {customer} by autopay after the last try was declined",
+        autopay_asked: "asked {customer} for another card for invoice {number}",
+        autopay_paused_declined: "paused autopay for {customer} after the last try at invoice {number} was declined",
         recorded: "recorded payment {number} from {customer}",
         refunded: "refunded payment {number} to {customer}",
         paid_online: "made payment {number} online for {customer}",
@@ -4955,6 +4970,10 @@ export const en = {
         // A pause until a day, and its end: by hand, or by BillCycle on that day. "paused the subscription Managed IT
         // for Harbor & Pine Dental until Feb 15".
         paused: "paused the subscription {subscription} for {customer} until {day}",
+        // Paused by BillCycle after autopay's last try at one of its invoices was declined, until autopay has another
+        // card or bank account, or staff resume it.
+        pausedByAutopay:
+          "paused the subscription {subscription} for {customer} after autopay's last try at invoice {number}",
         resumed: "resumed the subscription {subscription} for {customer}",
         // A run skipped by hand, by its day: "skipped the Jan 1 run of Managed IT for Harbor & Pine Dental".
         skipped: "skipped the {day} run of {subscription} for {customer}",
@@ -5379,6 +5398,12 @@ export const en = {
         what: "Issues the day’s subscription invoices and emails them. Daily at 6:00 AM.",
         // What its last run did, by how many invoices it made.
         result: "None due | {n} invoice issued | {n} invoices issued",
+      },
+      autopay: {
+        name: "Autopay",
+        what: "Charges invoices on autopay, and tries again on the days set. Daily at 7:00 AM.",
+        // What its last run did, by how many tries it made.
+        result: "No tries due | {n} try made | {n} tries made",
       },
       // The time is where the business is, as Settings › General sets it.
       reminders: {

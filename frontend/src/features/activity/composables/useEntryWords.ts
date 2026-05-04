@@ -98,11 +98,22 @@ const TONES: Record<string, string> = {
   "payments.expiry_reminded": "warn",
   "payments.credit_applied": "ok",
   "payments.kept_as_credit": "ok",
+  "payments.autopay_declined": "danger",
+  "payments.autopay_gave_up": "danger",
+  "payments.autopay_asked": "accent",
   "portal.invited": "accent",
   "portal.link_sent": "accent",
   "portal.autopay_link_sent": "accent",
   "portal.viewed": "warn",
 };
+
+// The payments' actions about an invoice rather than a payment, whose number is the invoice's.
+const ABOUT_INVOICES = new Set([
+  "payments.credit_applied",
+  "payments.autopay_declined",
+  "payments.autopay_gave_up",
+  "payments.autopay_asked",
+]);
 
 // entryTone is the colour of an entry's dot, by its action; a reminder's is amber once the invoice was overdue, as on
 // the invoice's History card.
@@ -194,6 +205,14 @@ export function useEntryWords() {
     if (e.action === "subscriptions.ran" && !isDay(text(e.details.on))) {
       return "activity.entries.subscriptions.ranUndated";
     }
+    // Autopay pauses the customer's autopay, and their subscription when Settings says to, after its last try at an
+    // invoice is declined: each names the invoice.
+    if (e.action === "payments.autopay_paused" && e.details.declined === true) {
+      return "activity.entries.payments.autopay_paused_declined";
+    }
+    if (e.action === "subscriptions.paused" && text(e.details.autopay)) {
+      return "activity.entries.subscriptions.pausedByAutopay";
+    }
     const key = `activity.entries.${e.action}`;
     return /^[a-z_]+\.[a-z_]+$/.test(e.action) && te(key) ? key : "activity.entries.other";
   }
@@ -237,7 +256,8 @@ export function useEntryWords() {
       state: tax.state(text(e.details.region)),
       rate: rate(e.details.rate),
       kind: known(`activity.numberKinds.${text(e.details.kind)}`, text(e.details.kind)),
-      number: text(e.details.number),
+      // The invoice autopay paused a customer's autopay or a subscription over is kept apart from a payment's number.
+      number: text(e.details.number) || text(e.details.invoice) || text(e.details.autopay),
       month: isDay(text(e.details.on)) ? monthName(text(e.details.on)) : "",
       day: subscriptionDay(e),
       action: e.action,
@@ -684,9 +704,10 @@ export function useEntryWords() {
     if (!session.can("customers.read")) {
       return null;
     }
-    // A payment's entry leads to the payment, by the number it names. Account credit applied to an invoice is about the
-    // invoice, and the number it names is the invoice's, so it leads where an invoice's entry does.
-    const payment = e.action.startsWith("payments.") && e.action !== "payments.credit_applied";
+    // A payment's entry leads to the payment, by the number it names. Account credit applied to an invoice, and
+    // autopay's tries at one, are about the invoice, and the number they name is the invoice's, so they lead where an
+    // invoice's entry does.
+    const payment = e.action.startsWith("payments.") && !ABOUT_INVOICES.has(e.action);
     if (payment && text(e.details.number) && router.hasRoute("admin-payment")) {
       return { name: "admin-payment", params: { number: text(e.details.number) } };
     }

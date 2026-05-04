@@ -34,7 +34,7 @@ import (
 // ThatBill is how many subscriptions bill p at its price: those its window
 // asks whether to change with a new one.
 func (s *Service) ThatBill(ctx context.Context, p models.Product) (int64, error) {
-	ids, err := billing(ctx, s.db, p)
+	ids, err := s.billing(ctx, s.db, p)
 	if err != nil {
 		return 0, err
 	}
@@ -50,7 +50,7 @@ func (s *Service) Repricer(by audit.Actor) func(ctx context.Context, tx *gorm.DB
 		if after.Price == before.Price {
 			return nil
 		}
-		ids, err := billing(ctx, tx, before)
+		ids, err := s.billing(ctx, tx, before)
 		if err != nil {
 			return err
 		}
@@ -66,8 +66,9 @@ func (s *Service) Repricer(by audit.Actor) func(ctx context.Context, tx *gorm.DB
 // billing are the subscriptions that bill p at its price, by ID, in order:
 // those that run again, in its currency, for a customer on the lists who pays
 // in it, with a line filled in from it at what it costs. One paused that ends
-// before it runs again bills nobody any more.
-func billing(ctx context.Context, tx *gorm.DB, p models.Product) ([]uint64, error) {
+// before it runs again bills nobody any more; one autopay paused with no day
+// to run again from bills from the run it would resume with (billsFrom).
+func (s *Service) billing(ctx context.Context, tx *gorm.DB, p models.Product) ([]uint64, error) {
 	priced := tx.WithContext(ctx).Model(&models.SubscriptionLine{}).Select("subscription_id").
 		Where("product_id = ? AND kind = ? AND unit_price = ?", p.ID, models.LineItem, p.Price)
 	listed := tx.WithContext(ctx).Model(&models.Customer{}).Select("id").
@@ -81,7 +82,7 @@ func billing(ctx context.Context, tx *gorm.DB, p models.Product) ([]uint64, erro
 	}
 	ids := []uint64{}
 	for _, sub := range subs {
-		if NextOn(sub) != nil {
+		if s.billsFrom(sub) != nil {
 			ids = append(ids, sub.ID)
 		}
 	}
@@ -104,7 +105,7 @@ func (s *Service) repriceOne(ctx context.Context, tx *gorm.DB, by audit.Actor, i
 		return err
 	}
 	in, priced := repriced(lines, before, after)
-	if !priced || NextOn(*was) == nil || was.Currency != before.Currency {
+	if !priced || s.billsFrom(*was) == nil || was.Currency != before.Currency {
 		return nil
 	}
 	// The lines were checked when they were saved, so each is kept, in its

@@ -1,0 +1,31 @@
+{{define "subject"}}{{if .Params.last}}Autopay failed: please pay invoice {{.Params.number}}{{else}}Autopay failed: we'll try again {{.Params.next_short}}{{end}}{{end}}
+{{define "content"}}{{$what := "card"}}{{if .Params.bank}}{{$what = "bank account"}}{{end}}Your autopay payment did not go through
+
+{{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}
+
+We tried to charge {{.Params.method}} for invoice {{.Params.number}} on {{.Params.tried_on}}, and the bank declined it{{if .Params.reason}}: {{.Params.reason}}{{else}}.{{end}}
+
+{{.Params.amount}}
+{{- if .Params.fee}}
+{{.Params.invoice_amount}}, plus the {{with .Params.fee_terms}}{{.}} {{end}}card fee of {{.Params.fee}}.{{end}}
+
+Invoice: {{.Params.number}}
+Tried: {{join .Params.tried " and "}}
+{{- if not .Params.last}}
+Next try: {{.Params.next}}{{end}}
+Due: {{.Params.due}}
+
+{{if .Params.last}}That was the last try, so autopay is paused until you choose another card or bank account for it. Please pay the invoice now.{{else}}Nothing to do if the {{$what}} is fine now: we try again on {{.Params.next}}. To pay now, or from a bank account with no fee, open the invoice.{{end}}
+{{with index .Params "link"}}
+Pay now:
+{{.}}
+{{end}}
+Or use another {{$what}} for autopay:
+{{.Params.methods}}
+{{- if not .Params.last}}
+
+{{if .Params.last_of}}The try on {{.Params.next}} is the last of {{.Params.of}}{{else}}We try {{.Params.of}} times in all, the last on {{.Params.last_on}}{{end}}: if it is declined too, autopay pauses until a new {{$what}} is added.{{end}}
+
+Thank you,
+{{or .Business.Name "BillCycle"}}{{end}}
+{{define "why"}}You get this because you are the account owner for {{.Params.customer}} with {{or .Business.Name "BillCycle"}}, at {{.Host}}, and autopay pays its subscription invoices.{{end}}

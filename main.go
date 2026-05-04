@@ -480,6 +480,13 @@ func runContext(ctx context.Context) error {
 		Runs: runs, Mailer: outbox, PortalPage: cfg.App.PublicURL, AdminPage: cfg.App.PublicURL + ui.AdminPath,
 	}, log)
 
+	// Autopay, which the payments above make, emails a customer before it
+	// charges an invoice the subscriptions have yet to issue, and tells
+	// staff, at admin's address, when it gives up on one.
+	paymentService.ChargeWith(payments.Charging{
+		Coming: subscriptionService, AdminPage: cfg.App.PublicURL + ui.AdminPath,
+	})
+
 	// What admin's search box finds, among the customers, the invoices and the
 	// payments.
 	searchService := search.New(customerService, invoiceService, paymentService, subscriptionService)
@@ -540,6 +547,7 @@ func runContext(ctx context.Context) error {
 	workers.Go(func() { paymentService.RunCatchUp(workCtx) })
 	workers.Go(func() { paymentService.RunExpiry(workCtx) })
 	workers.Go(func() { subscriptionService.Run(workCtx) })
+	workers.Go(func() { paymentService.RunAutopay(workCtx) })
 
 	return serve(ctx, newServer(cfg, r), cfg, log)
 }

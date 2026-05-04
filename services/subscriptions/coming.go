@@ -133,26 +133,9 @@ func (s *Service) runsComing(ctx context.Context, within time.Duration, id uint6
 	if len(subs) == 0 {
 		return []comingAt{}, nil
 	}
-	ids, customerIDs := make([]uint64, len(subs)), make([]uint64, len(subs))
-	for i, sub := range subs {
-		ids[i], customerIDs[i] = sub.ID, sub.CustomerID
-	}
-	var cs []models.Customer
-	if err := s.db.WithContext(ctx).Where("id IN ?", customerIDs).Find(&cs).Error; err != nil {
-		return nil, fmt.Errorf("find the customers the subscriptions bill: %w", err)
-	}
-	customers := make(map[uint64]models.Customer, len(cs))
-	for _, c := range cs {
-		customers[c.ID] = c
-	}
-	var ls []models.SubscriptionLine
-	if err := s.db.WithContext(ctx).Where("subscription_id IN ?", ids).Order("subscription_id").Order("line_no").
-		Find(&ls).Error; err != nil {
-		return nil, fmt.Errorf("read the subscriptions' lines: %w", err)
-	}
-	lines := map[uint64][]models.SubscriptionLine{}
-	for _, l := range ls {
-		lines[l.SubscriptionID] = append(lines[l.SubscriptionID], l)
+	customers, lines, err := s.billedWith(ctx, subs)
+	if err != nil {
+		return nil, err
 	}
 
 	out := []comingAt{}
@@ -187,11 +170,39 @@ func (s *Service) runsComing(ctx context.Context, within time.Duration, id uint6
 	return out, nil
 }
 
+// billedWith are the customers subs bill, by id, and the lines of each of
+// subs, by its id, in their order.
+func (s *Service) billedWith(ctx context.Context, subs []models.Subscription,
+) (map[uint64]models.Customer, map[uint64][]models.SubscriptionLine, error) {
+	ids, customerIDs := make([]uint64, len(subs)), make([]uint64, len(subs))
+	for i, sub := range subs {
+		ids[i], customerIDs[i] = sub.ID, sub.CustomerID
+	}
+	var cs []models.Customer
+	if err := s.db.WithContext(ctx).Where("id IN ?", customerIDs).Find(&cs).Error; err != nil {
+		return nil, nil, fmt.Errorf("find the customers the subscriptions bill: %w", err)
+	}
+	customers := make(map[uint64]models.Customer, len(cs))
+	for _, c := range cs {
+		customers[c.ID] = c
+	}
+	var ls []models.SubscriptionLine
+	if err := s.db.WithContext(ctx).Where("subscription_id IN ?", ids).Order("subscription_id").Order("line_no").
+		Find(&ls).Error; err != nil {
+		return nil, nil, fmt.Errorf("read the subscriptions' lines: %w", err)
+	}
+	lines := map[uint64][]models.SubscriptionLine{}
+	for _, l := range ls {
+		lines[l.SubscriptionID] = append(lines[l.SubscriptionID], l)
+	}
+	return customers, lines, nil
+}
+
 // runsThrough are sub's runs from its next, or for one paused from its first
 // on or after the day it runs again from, through the day last, stopping at
-// its end.
+// its end; none for one paused with no such day (pausedForGood).
 func runsThrough(sub models.Subscription, last string) []time.Time {
-	if sub.NextRunOn == nil {
+	if sub.NextRunOn == nil || pausedForGood(sub) {
 		return nil
 	}
 	from := *sub.NextRunOn

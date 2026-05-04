@@ -377,6 +377,40 @@ func TestChangeTellsTheCustomerANewAmount(t *testing.T) {
 	}
 }
 
+// A subscription autopay paused after its last try at an invoice, with no
+// day to run again from, stays paused when it is changed, and its customer
+// is told a new amount from the run it would resume with today. A change
+// that leaves it no run after today ends it.
+func TestChangingOneAutopayPaused(t *testing.T) {
+	w := newWorld(t)
+	w.product(t, "web-care", "Website care", 90000)
+	c := w.customer(t, "Harbor & Pine Dental")
+	id := w.make(t, care(c)).Subscription.ID
+	w.set(t, w.sub(t, id), "status", models.SubscriptionPaused)
+	w.set(t, w.sub(t, id), "starts_on", "2026-11-01")
+	in := care(c)
+	in.StartsOn = "2026-11-01"
+	in.Lines[1].UnitPrice = 30000
+	if _, err := w.svc.Change(t.Context(), sam, id, in); err != nil {
+		t.Fatal(err)
+	}
+	if s := w.sub(t, id); s.Status != models.SubscriptionPaused || s.PausedUntil != nil {
+		t.Errorf("it is %s until %v, want it paused still", s.Status, s.PausedUntil)
+	}
+	if got := w.toldOf(t, 0); got["amount"] != "$1,140.00 a month" || got["before"] != "$950.00 a month" ||
+		got["next"] != "Jan 1, 2027" {
+		t.Errorf("told %v", got)
+	}
+
+	in.Ends, in.EndsOnDay = subscriptions.EndsOn, "2026-12-20"
+	if _, err := w.svc.Change(t.Context(), sam, id, in); err != nil {
+		t.Fatal(err)
+	}
+	if s := w.sub(t, id); s.Status != models.SubscriptionEnded {
+		t.Errorf("with no run left, it is %s, want it ended", s.Status)
+	}
+}
+
 // toldOf is what the email queued after skip others was written with,
 // opened as the mail worker opens it.
 func (w *world) toldOf(t *testing.T, skip int) map[string]any {

@@ -42,3 +42,77 @@ func TestInvoicePayable(t *testing.T) {
 		})
 	}
 }
+
+// Autopay's next try at an invoice is the day it charges it while it waits,
+// and while it is retrying, the first try's day and the days after it that
+// the retry days set for the try to come, never the day of the last try. An
+// invoice with no try left, one that is not due, and one autopay leaves alone
+// have none.
+func TestNextAutopayTry(t *testing.T) {
+	retries := []int{3, 7, 14}
+	tests := []struct {
+		name, status, state, on, first, last string
+		tries                                int
+		retries                              []int
+		want                                 string
+		ok                                   bool
+	}{
+		{"waiting for its day", InvoiceDue, AutopayWaiting, "2026-12-08", "", "", 0, retries, "2026-12-08", true},
+		{"waiting with no day", InvoiceDue, AutopayWaiting, "", "", "", 0, retries, "", false},
+		{"declined once", InvoiceDue, AutopayRetrying, "2026-12-08", "2026-12-08", "2026-12-08", 1, retries,
+			"2026-12-11", true},
+		{"declined three times", InvoiceDue, AutopayRetrying, "2026-12-08", "2026-12-08", "2026-12-15", 3, retries,
+			"2026-12-22", true},
+		{"declined four times", InvoiceDue, AutopayRetrying, "2026-12-08", "2026-12-08", "2026-12-22", 4, retries, "",
+			false},
+		{"retry days cut since", InvoiceDue, AutopayRetrying, "2026-12-08", "2026-12-08", "2026-12-15", 3, []int{3},
+			"", false},
+		{"tried now since, its day passed", InvoiceDue, AutopayRetrying, "2026-12-08", "2026-12-08", "2026-12-12", 1,
+			[]int{2, 7}, "2026-12-13", true},
+		{"never tried", InvoiceDue, AutopayRetrying, "2026-12-08", "", "", 0, retries, "", false},
+		{"no first day", InvoiceDue, AutopayRetrying, "2026-12-08", "", "", 1, retries, "", false},
+		{"no last day", InvoiceDue, AutopayRetrying, "2026-12-08", "2026-12-08", "", 1, retries, "2026-12-11", true},
+		{"charged", InvoiceDue, AutopayCharged, "2026-12-08", "2026-12-08", "2026-12-08", 1, retries, "", false},
+		{"kept due", InvoiceDue, AutopayKeptDue, "2026-12-08", "2026-12-08", "2026-12-22", 4, retries, "", false},
+		{"paid", InvoicePaid, AutopayWaiting, "2026-12-08", "", "", 0, retries, "", false},
+		{"not autopay's", InvoiceDue, "", "", "", "", 0, retries, "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			inv := Invoice{Status: tt.status, AutopayState: tt.state, AutopayOn: tt.on, AutopayFirstOn: tt.first,
+				AutopayLastOn: tt.last, AutopayTries: tt.tries}
+			if got, ok := inv.NextAutopayTry(tt.retries); got != tt.want || ok != tt.ok {
+				t.Errorf("got %q, %v, want %q, %v", got, ok, tt.want, tt.ok)
+			}
+		})
+	}
+}
+
+// Autopay is still trying an invoice that waits for its day or has tries
+// left, and reminders leave those alone, and one marked uncollectible after
+// the last try; one kept due, charged, stopped or not autopay's is reminded
+// as any other, and nothing but a due invoice is either.
+func TestAutopayTryingAndQuiet(t *testing.T) {
+	tests := []struct {
+		status, state string
+		trying, quiet bool
+	}{
+		{InvoiceDue, AutopayWaiting, true, true},
+		{InvoiceDue, AutopayRetrying, true, true},
+		{InvoiceDue, AutopayUncollectible, false, true},
+		{InvoiceDue, AutopayKeptDue, false, false},
+		{InvoiceDue, AutopayCharged, false, false},
+		{InvoiceDue, AutopayStopped, false, false},
+		{InvoiceDue, "", false, false},
+		{InvoicePaid, AutopayWaiting, false, false},
+		{InvoiceVoid, AutopayUncollectible, false, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.status+" "+tt.state, func(t *testing.T) {
+			inv := Invoice{Status: tt.status, AutopayState: tt.state}
+			if inv.AutopayTrying() != tt.trying || inv.AutopayQuiet() != tt.quiet {
+				t.Errorf("trying %v, quiet %v, want %v, %v", inv.AutopayTrying(), inv.AutopayQuiet(), tt.trying, tt.quiet)
+			}
+		})
+	}
+}

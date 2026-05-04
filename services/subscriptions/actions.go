@@ -188,26 +188,61 @@ func (s *Service) resume(ctx context.Context, tx *gorm.DB, by audit.Actor, sub *
 
 // resumeDue resumes, as BillCycle, every paused subscription whose pause
 // ends on or before the day through, from that day, so that a run on it, or
-// after it and missed, is made as any run due. One that meets trouble stays
-// paused, for the next pass, and stops no other; the first trouble is
-// reported.
+// after it and missed, is made as any run due; and each that autopay paused
+// after its last try at an invoice, with no day to run again from, once its
+// customer has chosen another card or bank account for autopay, from today,
+// the runs of the pause left unmade. One that meets trouble stays paused, for
+// the next pass, and stops no other; the first trouble is reported.
 func (s *Service) resumeDue(ctx context.Context, through string) error {
-	var due []uint64
-	if err := s.db.WithContext(ctx).Model(&models.Subscription{}).
-		Where("status = ? AND paused_until <= ?", models.SubscriptionPaused, through).
-		Order("id").Pluck("id", &due).Error; err != nil {
+	var due []models.Subscription
+	charging := s.db.Model(&models.Customer{}).Select("id").
+		Where("autopay = ? AND autopay_method_id IS NOT NULL", models.AutopayOn)
+	if err := s.db.WithContext(ctx).Select("id", "paused_until").
+		Where("status = ? AND (paused_until <= ? OR (paused_until IS NULL AND customer_id IN (?)))",
+			models.SubscriptionPaused, through, charging).
+		Order("id").Find(&due).Error; err != nil {
 		return fmt.Errorf("find the pauses that end: %w", err)
 	}
 	var trouble error
-	for _, id := range due {
-		if err := s.resumeOne(ctx, id, through); err != nil {
-			s.log.Error("could not resume a subscription", "subscription", id, "error", err)
+	for _, sub := range due {
+		var err error
+		if sub.PausedUntil == nil {
+			err = s.resumeCharging(ctx, sub.ID)
+		} else {
+			err = s.resumeOne(ctx, sub.ID, through)
+		}
+		if err != nil {
+			s.log.Error("could not resume a subscription", "subscription", sub.ID, "error", err)
 			if trouble == nil {
-				trouble = fmt.Errorf("resume subscription %d: %w", id, err)
+				trouble = fmt.Errorf("resume subscription %d: %w", sub.ID, err)
 			}
 		}
 	}
 	return trouble
+}
+
+// resumeCharging resumes the subscription with id, as BillCycle, from today,
+// when autopay paused it after its last try at an invoice and its customer's
+// autopay is on again with a method: staff may have resumed or ended it
+// since it was found, and the customer turned autopay off.
+func (s *Service) resumeCharging(ctx context.Context, id uint64) error {
+	return db.WithTx(ctx, s.db, db.DefaultRetries, func(tx *gorm.DB) error {
+		sub, err := locked(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if !pausedForGood(*sub) {
+			return nil
+		}
+		var c models.Customer
+		if err := tx.WithContext(ctx).Take(&c, sub.CustomerID).Error; err != nil {
+			return fmt.Errorf("find the customer of subscription %d: %w", id, err)
+		}
+		if c.Autopay != models.AutopayOn || c.AutopayMethodID == nil {
+			return nil
+		}
+		return s.resume(ctx, tx, audit.System, sub, s.Today())
+	})
 }
 
 // resumeOne resumes the subscription with id, as BillCycle, from the day its
@@ -421,10 +456,11 @@ func (s *Service) tellOnce(ctx context.Context, tx *gorm.DB, c models.Customer, 
 }
 
 // tellAmount emails customer c that sub bills another amount from its next
-// run (for one paused, the run it resumes with) than it did as was.
+// run (for one paused, the run it resumes with: billsFrom) than it did as
+// was.
 func (s *Service) tellAmount(ctx context.Context, tx *gorm.DB, c models.Customer, sub, was models.Subscription) error {
 	return s.tell(ctx, tx, c, &sub, mailer.TemplateSubscriptionAmount, map[string]any{
-		"amount": s.everyAmount(sub), "before": s.everyAmount(was), "next": s.writeDay(*NextOn(sub)),
+		"amount": s.everyAmount(sub), "before": s.everyAmount(was), "next": s.writeDay(*s.billsFrom(sub)),
 	})
 }
 

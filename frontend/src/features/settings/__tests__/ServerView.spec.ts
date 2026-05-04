@@ -448,6 +448,23 @@ describe("Settings › Server", () => {
     expect(items(w, "Workers").map((i) => i.split(" | ").at(-1))).toEqual(["1 invoice issued", "None due"]);
   });
 
+  it("says how many tries autopay's last run made, and when none were due", async () => {
+    const w = await open(
+      admin,
+      report({
+        workers: [worker("autopay", { count: 1 }), worker("autopay", { count: 3 }), worker("autopay", { count: 0 })],
+      }),
+    );
+    expect(items(w, "Workers")[0]).toBe(
+      "Autopay | Charges invoices on autopay, and tries again on the days set. Daily at 7:00 AM. | Last run today, 4:00 PM | 1 try made",
+    );
+    expect(items(w, "Workers").map((i) => i.split(" | ").at(-1))).toEqual([
+      "1 try made",
+      "3 tries made",
+      "No tries due",
+    ]);
+  });
+
   it("says how many saved cards end this month, as card expiry's last run found", async () => {
     const w = await open(
       admin,

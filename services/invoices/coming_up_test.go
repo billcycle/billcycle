@@ -74,7 +74,8 @@ func comingRows(svc *invoices.Service, coming []invoices.Coming) []string {
 // one due on December 11 reminded by hand today, and one sent today; and
 // beside them what is never reminded: an invoice left out, one whose
 // customer is archived, a void one, a draft, one a bank payment is clearing
-// towards, and one due after the next 14 days.
+// towards, one due after the next 14 days, and those autopay is collecting or
+// marked uncollectible.
 func owedAndComing(t *testing.T) *world {
 	t.Helper()
 	w := reminding(t)
@@ -105,6 +106,10 @@ func owedAndComing(t *testing.T) *world {
 	w.make(t, draft)
 	w.owing(t, w.customer(t, "Lark Press", "", ""), "Far off", "2027-01-06", one)
 	w.clearing(t, w.owing(t, w.customer(t, "Marten Bakery", "", ""), "Clearing", due, one), 100)
+	for i, state := range models.AutopayQuietStates {
+		name := []string{"Nettle Farm", "Osprey Air", "Pike Tours"}[i]
+		w.autopayAt(t, w.owing(t, w.customer(t, name, "", ""), "Autopay "+state, due, one), state)
+	}
 	return w
 }
 

@@ -120,7 +120,7 @@ func TestTheServerReport(t *testing.T) {
 		e.CatchUpFailingSince == nil || !strings.Contains(e.CatchUpProblem, "did not answer") {
 		t.Fatalf("events: %+v", e)
 	}
-	if len(r.Workers) != 7 {
+	if len(r.Workers) != 8 {
 		t.Fatalf("workers: %+v", r.Workers)
 	}
 	// The subscriptions' runs have not gone yet on a server that has only
@@ -129,7 +129,12 @@ func TestTheServerReport(t *testing.T) {
 		w.LastRunAt != nil || w.Late {
 		t.Fatalf("the subscriptions' runs: %+v", w)
 	}
-	r.Workers = r.Workers[1:]
+	// Nor have autopay's charges, an hour after them.
+	if w := r.Workers[1]; w.Name != "autopay" || w.EverySeconds != 86400 || w.State != "ok" || w.LastRunAt != nil ||
+		w.Late {
+		t.Fatalf("autopay's charges: %+v", w)
+	}
+	r.Workers = r.Workers[2:]
 	if w := r.Workers[0]; w.Name != "reminders" || w.EverySeconds != 86400 || w.State != "ok" || w.LastRunAt == nil ||
 		w.Count != 3 {
 		t.Fatalf("the reminders: %+v", w)
