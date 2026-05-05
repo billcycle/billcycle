@@ -50,11 +50,12 @@ import { money } from "@/utils/money";
 // and the first to end. Monthly recurring counts them until they end, and its tile says how many there are.
 //
 // Failing, the last tab (?failing=1), lists the subscriptions autopay is failing for, with an invoice it is retrying,
-// whatever their status; its count follows the search like the others. The Failing figure counts them whatever the
-// filters, and names whose is tried next; on the Failing tab a notice says that one's story in its place, the drawing's
-// figures being the All tab's: when it was issued, how many times the bank declined it and in what words, the next two
-// tries, and whether the contact was asked for a new card, read from the invoice's tries. Should several be failing,
-// the notice is of the one tried next, as the figure is.
+// whatever their status, of those that run again: a cancelled or ended one's last invoice is still tried, as its own
+// page says, but it makes no more for autopay to fail at. Its count follows the search like the others. The Failing
+// figure counts them whatever the filters, and names whose is tried next; on the Failing tab a notice says that one's
+// story in its place, the drawing's figures being the All tab's: when it was issued, how many times the bank declined
+// it and in what words, the next two tries, and whether the contact was asked for a new card, read from the invoice's
+// tries. Should several be failing, the notice is of the one tried next, as the figure is.
 //
 // Run log, beside New subscription, opens Activity on the subscriptions' area (?what=subscriptions), where every run,
 // pause and change is, for a role that may read Activity.

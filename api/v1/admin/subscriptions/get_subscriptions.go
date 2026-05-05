@@ -30,8 +30,9 @@ import (
 // figures, whatever the filters.
 //
 // failing=1 keeps to the subscriptions autopay is failing for, the Failing
-// tab, whatever their status. Each of those says the invoice autopay is
-// retrying, and the Failing count and figure count them.
+// tab, whatever their status, of those that run again: a cancelled or ended
+// one's last invoice is still tried, and is not one. Each of those says the
+// invoice autopay is retrying, and the Failing count and figure count them.
 func (h *Handler) getSubscriptions(c *gin.Context) {
 	limit, offset := response.PageParams(c)
 	ctx := c.Request.Context()

@@ -50,12 +50,15 @@ func (w *world) declined(t *testing.T, sub models.Subscription, number, issued s
 }
 
 // A subscription is failing while autopay is retrying an invoice it made:
-// the Failing tab lists those, whatever their status, and its count follows
-// the search; each says the invoice, how many tries were declined, and the
-// days of the next try and the one after, worked out from the retry days set
-// now. The Failing figure counts them, whatever the filters, and names whose
-// is tried next; a subscription with two such invoices is failing once, for
-// the one tried next. The rail's count is the same.
+// the Failing tab lists those that run again, whatever their status, and its
+// count follows the search; each says the invoice, how many tries were
+// declined, and the days of the next try and the one after, worked out from
+// the retry days set now. The Failing figure counts them, whatever the
+// filters, and names whose is tried next; a subscription with two such
+// invoices is failing once, for the one tried next. The rail's count is the
+// same. One cancelled, or ended, is none of them, though its last invoice is
+// still tried: it makes no more for autopay to fail at, and its row says it
+// is cancelled.
 func TestFailingSubscriptions(t *testing.T) {
 	l := newListed(t)
 	l.rules.v.Autopay.RetryDays = "3,7,14"
@@ -63,6 +66,10 @@ func TestFailingSubscriptions(t *testing.T) {
 	l.declined(t, managed, "INV-2026-0412", "2026-12-01", 2, "2026-12-04")
 	l.declined(t, hosting, "INV-2026-0420", "2026-12-02", 1, "2026-12-02")
 	l.declined(t, hosting, "INV-2026-0399", "2026-11-02", 3, "2026-11-09")
+	fleet, old := l.named(t, "Fleet dashboard hosting"), l.named(t, "Old hosting")
+	fleet, _ = l.cancelledFrom(t, fleet, l.customerOf(t, fleet))
+	l.declined(t, fleet, "INV-2026-0430", "2026-11-15", 1, "2026-11-15")
+	l.declined(t, old, "INV-2026-0388", "2026-11-09", 1, "2026-11-30")
 
 	names, total := l.list(t, subscriptions.ListOptions{Failing: true})
 	if !slices.Equal(names, []string{"Hosting", "Managed IT"}) || total != 2 {
@@ -87,8 +94,15 @@ func TestFailingSubscriptions(t *testing.T) {
 		got.Then != "" {
 		t.Errorf("Hosting is retrying %+v", got)
 	}
-	if got := by["Website hosting"]; got != nil {
-		t.Errorf("Website hosting is retrying %+v", got)
+	for _, name := range []string{"Website hosting", "Fleet dashboard hosting", "Old hosting"} {
+		if got := by[name]; got != nil {
+			t.Errorf("%s is retrying %+v", name, got)
+		}
+	}
+	for _, sub := range []models.Subscription{fleet, old} {
+		if got, err := l.svc.RetryingOf(t.Context(), sub.ID); err != nil || got != nil {
+			t.Errorf("%s's page says it is retrying %+v, %v", sub.Name, got, err)
+		}
 	}
 
 	counts, err := l.svc.Counts(t.Context(), subscriptions.ListOptions{})

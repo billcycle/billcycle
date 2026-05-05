@@ -260,14 +260,16 @@ func (s *Service) gaveUp(ctx context.Context, tx *gorm.DB, inv *models.Invoice, 
 // BillCycle, after autopay's last try at its invoice numbered number was
 // declined: with no day it runs again from, so that it makes no invoice
 // until its customer chooses another card or bank account for autopay, or
-// staff resume it (services/subscriptions). One not active is left as it is.
+// staff resume it (services/subscriptions). One not active is left as it is,
+// and so is one its customer cancelled: it makes no more invoices, and
+// resuming it would give it a next run again, undoing the cancellation.
 // Its name is returned when it was paused.
 func pauseSubscription(ctx context.Context, tx *gorm.DB, id uint64, number string, now time.Time) (string, error) {
 	var sub models.Subscription
 	if err := db.LockForUpdate(tx.WithContext(ctx)).Take(&sub, id).Error; err != nil {
 		return "", fmt.Errorf("lock subscription %d: %w", id, err)
 	}
-	if sub.Status != models.SubscriptionActive {
+	if sub.Status != models.SubscriptionActive || sub.Cancelled() {
 		return "", nil
 	}
 	if err := tx.WithContext(ctx).Model(&models.Subscription{}).Where("id = ?", id).UpdateColumns(map[string]any{

@@ -201,6 +201,30 @@ func TestAutopayChargesAnInvoiceOnItsDay(t *testing.T) {
 	pass(t, svc, "2026-12-31", payments.AutopayPass{})
 }
 
+// cancelled marks the subscription with id cancelled by its customer, as
+// the portal leaves one: running to December 31, with no next run.
+func (w *world) cancelled(t *testing.T, id uint64) {
+	t.Helper()
+	if err := w.db.Model(&models.Subscription{}).Where("id = ?", id).Updates(map[string]any{
+		"cancelled_at": now, "cancelled_by": "Dana Whitlock", "cancel_ends_on": "2026-12-31", "next_run_on": nil,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The last invoice of a subscription its customer cancelled stays owed, and
+// is paid as any: autopay charges it on its day, as it would have.
+func TestAutopayChargesACancelledSubscriptionsLastInvoice(t *testing.T) {
+	w := newWorld(t)
+	svc, _, _, inv := w.autopaid(t, stand(), models.MethodCard, card(cardPays))
+	w.cancelled(t, *inv.SubscriptionID)
+
+	pass(t, svc, "2026-12-08", payments.AutopayPass{Tried: 1, Charged: 1})
+	if got := w.reread(t, inv); got.Status != models.InvoicePaid || got.AutopayState != models.AutopayCharged {
+		t.Errorf("the invoice is %s, autopay %s", got.Status, got.AutopayState)
+	}
+}
+
 // A bank account autopay charges pays no card fee, and the bank payment it
 // starts counts as charged: a bank that returns it leaves the invoice to be
 // paid by hand.
@@ -336,15 +360,19 @@ func shortDay(t *testing.T, day string) string {
 // After the last try, Settings › Autopay may keep the invoice due, which is
 // reminded as any other, and pause its subscription, until the customer
 // chooses another method or staff resume it; one that is not running is
-// left as it is. Settings may leave the customer and staff unemailed.
+// left as it is, and so is one its customer cancelled, which runs to its
+// last day with no next run for a pause to keep. Settings may leave the
+// customer and staff unemailed.
 func TestAutopayAfterItsLastTry(t *testing.T) {
 	tests := []struct {
 		name, status string
+		cancelled    bool
 		paused       bool
 	}{
-		{"an active subscription", models.SubscriptionActive, true},
-		{"a subscription paused already", models.SubscriptionPaused, false},
-		{"an ended subscription", models.SubscriptionEnded, false},
+		{"an active subscription", models.SubscriptionActive, false, true},
+		{"a subscription paused already", models.SubscriptionPaused, false, false},
+		{"an ended subscription", models.SubscriptionEnded, false, false},
+		{"a cancelled subscription", models.SubscriptionActive, true, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -357,6 +385,9 @@ func TestAutopayAfterItsLastTry(t *testing.T) {
 			if err := w.db.Model(&models.Subscription{}).Where("id = ?", *inv.SubscriptionID).
 				Update("status", tt.status).Error; err != nil {
 				t.Fatal(err)
+			}
+			if tt.cancelled {
+				w.cancelled(t, *inv.SubscriptionID)
 			}
 
 			pass(t, svc, "2026-12-08", payments.AutopayPass{Tried: 1, Declined: 1})
@@ -386,6 +417,9 @@ func TestAutopayAfterItsLastTry(t *testing.T) {
 				}
 			} else if sub.Status != tt.status || len(trail) != 0 || says["subscription"] != nil {
 				t.Errorf("the subscription is %s, the trail %+v, saying %v", sub.Status, trail, says)
+			}
+			if tt.cancelled && (!sub.Cancelled() || sub.NextRunOn != nil || sub.PausedBy != "") {
+				t.Errorf("the cancelled subscription is %+v", sub)
 			}
 			if got := w.templatesQueued(t); len(got) != 0 {
 				t.Errorf("emailed %q", got)

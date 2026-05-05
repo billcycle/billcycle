@@ -38,14 +38,17 @@ type Retrying struct {
 // subscription that made each. Should one subscription have two, it is the
 // one tried next (sooner): autopay fails for the subscription until both
 // are paid.
+// Only a subscription that runs again is failing: one cancelled, or ended,
+// makes no invoice for autopay to fail at again, while the last it made is
+// still owed and still tried, which that invoice's own page tells.
 // The days come from the retry days Settings › Autopay & retries sets now,
 // as autopay's own do.
 func (s *Service) retrying(ctx context.Context) (map[uint64]Retrying, error) {
 	var invs []models.Invoice
-	if err := s.db.WithContext(ctx).
-		Where("autopay_state = ? AND status = ? AND subscription_id IS NOT NULL", models.AutopayRetrying,
-			models.InvoiceDue).
-		Order("id").Find(&invs).Error; err != nil {
+	if err := s.db.WithContext(ctx).Joins("JOIN subscriptions ON subscriptions.id = invoices.subscription_id").
+		Where("invoices.autopay_state = ? AND invoices.status = ?", models.AutopayRetrying, models.InvoiceDue).
+		Where("subscriptions.status <> ? AND subscriptions.cancelled_at IS NULL", models.SubscriptionEnded).
+		Order("invoices.id").Find(&invs).Error; err != nil {
 		return nil, fmt.Errorf("find the invoices autopay is retrying: %w", err)
 	}
 	retries := s.settings.Current().Autopay.Retries()

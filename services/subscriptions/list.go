@@ -70,7 +70,8 @@ type ListOptions struct {
 	Sort          string
 	Limit, Offset int
 	// Failing keeps to the subscriptions autopay is failing for, with an
-	// invoice it is retrying, whatever their status: the Failing tab.
+	// invoice it is retrying, whatever their status, of those that run
+	// again: the Failing tab.
 	Failing bool
 }
 
@@ -187,7 +188,7 @@ func (s *Service) countYear(ctx context.Context, listed []Listed) error {
 type Counts struct {
 	All, Active, Scheduled, Paused, Ended, Cancelled int64
 	// Failing is how many of them autopay is failing for, whatever their
-	// status.
+	// status, of those that run again.
 	Failing int64
 }
 
