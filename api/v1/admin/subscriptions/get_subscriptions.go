@@ -28,12 +28,16 @@ import (
 // those that charge themselves, or emailed for the rest. With the page come
 // the tabs' counts, which follow every filter but the status, and the
 // figures, whatever the filters.
+//
+// failing=1 keeps to the subscriptions autopay is failing for, the Failing
+// tab, whatever their status. Each of those says the invoice autopay is
+// retrying, and the Failing count and figure count them.
 func (h *Handler) getSubscriptions(c *gin.Context) {
 	limit, offset := response.PageParams(c)
 	ctx := c.Request.Context()
 	o := subsvc.ListOptions{
 		Status: c.Query("status"), Customer: c.Query("customer"), Query: c.Query("q"), Sort: c.Query("sort"),
-		Autopay: c.Query("autopay"), Limit: limit, Offset: offset,
+		Autopay: c.Query("autopay"), Limit: limit, Offset: offset, Failing: c.Query("failing") == "1",
 	}
 	list, total, err := h.subscriptions.List(ctx, o)
 	if err != nil {
@@ -58,7 +62,7 @@ func (h *Handler) getSubscriptions(c *gin.Context) {
 		Page: response.Page[listedResponse]{Items: items, Total: total, Limit: limit, Offset: offset},
 		Counts: countsResponse{
 			All: counts.All, Active: counts.Active, Scheduled: counts.Scheduled, Paused: counts.Paused,
-			Ended: counts.Ended, Cancelled: counts.Cancelled,
+			Ended: counts.Ended, Cancelled: counts.Cancelled, Failing: counts.Failing,
 		},
 		Figures: newFiguresResponse(figures),
 		Today:   h.subscriptions.Today(),

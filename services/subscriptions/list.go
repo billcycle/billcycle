@@ -69,6 +69,9 @@ type ListOptions struct {
 	// Sort is one of the orders; "" is SortNext.
 	Sort          string
 	Limit, Offset int
+	// Failing keeps to the subscriptions autopay is failing for, with an
+	// invoice it is retrying, whatever their status: the Failing tab.
+	Failing bool
 }
 
 // Listed is a subscription as a list shows it, with who it bills, how
@@ -80,6 +83,9 @@ type Listed struct {
 	Customer     models.Customer
 	Charges      *Charges
 	ThisYear     int64
+	// Retrying is the invoice autopay is retrying for the subscription, nil
+	// while it is retrying none.
+	Retrying *Retrying
 }
 
 // List is a page of subscriptions in the order chosen, and how many there are
@@ -93,6 +99,10 @@ func (s *Service) List(ctx context.Context, o ListOptions) ([]Listed, int64, err
 		return nil, 0, apierr.Validation("There is no autopay filter %q: it is %s or %s, or left out for both.",
 			o.Autopay, AutopayCharged, AutopayEmailed).WithDetails(map[string]any{"field": "autopay"})
 	}
+	failing, err := s.retrying(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
 	q := s.filtered(ctx, o)
 	switch o.Status {
 	case "":
@@ -100,6 +110,9 @@ func (s *Service) List(ctx context.Context, o ListOptions) ([]Listed, int64, err
 		q = cancelled(q)
 	default:
 		q = q.Where("subscriptions.status = ?", o.Status)
+	}
+	if o.Failing {
+		q = q.Where("subscriptions.id IN ?", idsOf(failing))
 	}
 	var total int64
 	if err := q.Count(&total).Error; err != nil {
@@ -131,6 +144,11 @@ func (s *Service) List(ctx context.Context, o ListOptions) ([]Listed, int64, err
 	}
 	if err := s.countYear(ctx, out); err != nil {
 		return nil, 0, err
+	}
+	for i := range out {
+		if r, ok := failing[out[i].Subscription.ID]; ok {
+			out[i].Retrying = &r
+		}
 	}
 	return out, total, nil
 }
@@ -168,6 +186,9 @@ func (s *Service) countYear(ctx context.Context, listed []Listed) error {
 // Cancelled counts are among the Active.
 type Counts struct {
 	All, Active, Scheduled, Paused, Ended, Cancelled int64
+	// Failing is how many of them autopay is failing for, whatever their
+	// status.
+	Failing int64
 }
 
 // Counts are the tabs' counts with o's customer, search and autopay
@@ -197,6 +218,16 @@ func (s *Service) Counts(ctx context.Context, o ListOptions) (Counts, error) {
 	}
 	if err := cancelled(s.filtered(ctx, o)).Count(&out.Cancelled).Error; err != nil {
 		return Counts{}, fmt.Errorf("count the cancelled subscriptions: %w", err)
+	}
+	failing, err := s.retrying(ctx)
+	if err != nil {
+		return Counts{}, err
+	}
+	if len(failing) > 0 {
+		if err := s.filtered(ctx, o).Where("subscriptions.id IN ?", idsOf(failing)).Count(&out.Failing).
+			Error; err != nil {
+			return Counts{}, fmt.Errorf("count the subscriptions autopay is failing for: %w", err)
+		}
 	}
 	return out, nil
 }
@@ -233,6 +264,13 @@ type Figures struct {
 	CancelledEnds *string
 	// Next is the next day any subscription runs, and nil while none is to.
 	Next *NextRun
+	// Failing is how many subscriptions autopay is failing for, and Soonest
+	// the invoice of theirs it tries next, with SoonestCustomer whose it is,
+	// by name: the Failing figure. Soonest is nil while autopay fails for
+	// none.
+	Failing         int
+	Soonest         *Retrying
+	SoonestCustomer string
 }
 
 // Sum is an amount in a currency.
@@ -268,6 +306,9 @@ func (s *Service) Figures(ctx context.Context) (Figures, error) {
 	}
 	if out.Cancelled = int64(len(ends)); len(ends) > 0 {
 		out.CancelledEnds = &ends[0]
+	}
+	if err := s.failingFigure(ctx, &out); err != nil {
+		return Figures{}, err
 	}
 	running := []string{models.SubscriptionScheduled, models.SubscriptionActive}
 	var next []string

@@ -322,6 +322,9 @@ type pageResponse struct {
 	History  []historyResponse `json:"history"`
 	Owed     *owedResponse     `json:"owed"`
 	Told     []toldResponse    `json:"told"`
+	// Retrying is the invoice autopay is retrying for the subscription,
+	// null while it is retrying none.
+	Retrying *retryingResponse `json:"retrying"`
 }
 
 // owedResponse is the invoice a cancelled subscription leaves owed: its
@@ -379,6 +382,11 @@ func (h *Handler) page(c *gin.Context, id uint64) {
 		response.Fail(c, err)
 		return
 	}
+	retrying, err := h.subscriptions.RetryingOf(ctx, id)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
 	today := h.subscriptions.Today()
 	var skipTo *string
 	if to, ok := subsvc.SkipTo(one.Subscription); ok {
@@ -392,6 +400,7 @@ func (h *Handler) page(c *gin.Context, id uint64) {
 		ThisYear:             yearResponse{Count: issued.Count, Total: issued.Total},
 		History:              historyOf(history),
 		Told:                 []toldResponse{},
+		Retrying:             retryingOf(retrying),
 	}
 	if one.Subscription.CancelledAt != nil {
 		cancellation, err := h.subscriptions.Cancellation(ctx, one.Subscription)
@@ -539,8 +548,9 @@ type workedResponse struct {
 // with, as its page says), null once it runs no more, whether each invoice
 // is emailed on the day, as a customer's page says, how autopay pays them,
 // null while they are emailed to pay, its cancellation by its customer,
-// null unless they cancelled it, and how many invoices it issued this year,
-// as a customer's page says.
+// null unless they cancelled it, how many invoices it issued this year, as a
+// customer's page says, and the invoice autopay is retrying for it, null
+// while it is retrying none.
 type listedResponse struct {
 	ID         uint64             `json:"id"`
 	Status     string             `json:"status"`
@@ -558,6 +568,7 @@ type listedResponse struct {
 	Charges    *chargesResponse   `json:"charges"`
 	Cancelled  *cancelledResponse `json:"cancelled"`
 	ThisYear   int64              `json:"this_year"`
+	Retrying   *retryingResponse  `json:"retrying"`
 }
 
 func newListedResponse(l *subsvc.Listed) listedResponse {
@@ -568,6 +579,7 @@ func newListedResponse(l *subsvc.Listed) listedResponse {
 		NextRunOn: subsvc.NextOn(sub), EndsOn: sub.EndsOn, Amount: sub.Amount, Monthly: sub.Monthly,
 		SendItself: sub.SendItself, Charges: chargesOf(l.Charges), Cancelled: cancelledOf(sub),
 		ThisYear: l.ThisYear,
+		Retrying: retryingOf(l.Retrying),
 	}
 }
 
@@ -589,6 +601,7 @@ type countsResponse struct {
 	Paused    int64 `json:"paused"`
 	Ended     int64 `json:"ended"`
 	Cancelled int64 `json:"cancelled"`
+	Failing   int64 `json:"failing"`
 }
 
 // figuresResponse is what the list's figures say: monthly recurring in the
@@ -609,6 +622,8 @@ type figuresResponse struct {
 	Cancelled      int64            `json:"cancelled"`
 	CancelledEnds  *string          `json:"cancelled_ends"`
 	Next           *nextRunResponse `json:"next"`
+	Failing        int              `json:"failing"`
+	Soonest        *soonestResponse `json:"soonest"`
 }
 
 // sumResponse is an amount in a currency, in its minor units.
@@ -643,5 +658,41 @@ func newFiguresResponse(f subsvc.Figures) figuresResponse {
 	if f.Next != nil {
 		out.Next = &nextRunResponse{On: f.Next.On, Count: f.Next.Count, Amounts: sumsOf(f.Next.Amounts)}
 	}
+	out.Failing = f.Failing
+	if r := retryingOf(f.Soonest); r != nil {
+		out.Soonest = &soonestResponse{Customer: f.SoonestCustomer, retryingResponse: *r}
+	}
 	return out
+}
+
+// retryingResponse is an invoice a subscription made that autopay is
+// retrying: its number and the day it was issued, how many of autopay's
+// tries the bank declined, the day of the next try, and the day of the try
+// after that, "" when the next is the last.
+type retryingResponse struct {
+	Invoice  string `json:"invoice"`
+	IssuedOn string `json:"issued_on"`
+	Tries    int    `json:"tries"`
+	Next     string `json:"next"`
+	Then     string `json:"then"`
+}
+
+func retryingOf(r *subsvc.Retrying) *retryingResponse {
+	if r == nil {
+		return nil
+	}
+	return &retryingResponse{Invoice: r.Invoice, IssuedOn: r.IssuedOn, Tries: r.Tries, Next: r.Next, Then: r.Then}
+}
+
+// soonestResponse is the subscription autopay is failing for that it tries
+// next, as the Failing figure names it: whose it is, and the invoice tried.
+type soonestResponse struct {
+	Customer string `json:"customer"`
+	retryingResponse
+}
+
+// failingResponse is how many subscriptions autopay is failing for, which
+// admin's rail counts beside Subscriptions.
+type failingResponse struct {
+	Count int `json:"count"`
 }
