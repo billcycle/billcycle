@@ -88,6 +88,8 @@ const five = subscriptionList([kestrel, alpine, harbor, juniper, ended], {
     next: { on: "2026-12-15", count: 1, amounts: [{ currency: "USD", amount: 120_000 }] },
     cancelled: 0,
     cancelled_ends: null,
+    failing: 0,
+    soonest: null,
   },
 });
 
@@ -101,6 +103,8 @@ async function open(at = "/subscriptions", me: Staff = sender, answers: Answers 
       { path: "/subscriptions", name: "admin-subscriptions", component: SubscriptionsView },
       { path: "/subscriptions/new", name: "admin-subscription-new", component: Blank },
       { path: "/subscriptions/:id", name: "admin-subscription", component: Blank },
+      { path: "/activity", name: "admin-activity", component: Blank },
+      { path: "/invoices/:number", name: "admin-invoice", component: Blank },
     ],
   });
   await router.push(at);
@@ -138,6 +142,7 @@ describe("Subscriptions", () => {
       "Paused 1",
       "Cancelled 0",
       "Ended 1",
+      "Failing 0",
     ]);
     expect(tabs()[0]!.attributes("aria-current")).toBe("page");
     expect(tabs().map((a) => a.attributes("href"))).toEqual([
@@ -147,6 +152,7 @@ describe("Subscriptions", () => {
       "/subscriptions?status=paused",
       "/subscriptions?status=cancelled",
       "/subscriptions?status=ended",
+      "/subscriptions?failing=1",
     ]);
     // Monthly recurring in the business's currency, with the euros apart under it, what autopay collects of it, and the
     // next day any runs.
@@ -154,11 +160,13 @@ describe("Subscriptions", () => {
       ["Monthly recurring", "$400.00", "2 active", "+ €260.00"],
       ["Collected by autopay", "$400.00", "100% of the money · 2 of the 2", "+ €260.00"],
       ["Next run", "Dec 15", "1 invoice · $1,200.00"],
+      ["Failing", "0", "None failing"],
     ]);
     expect(wrapper!.findAll(".bc-kpi .lbl i").map((i) => i.classes())).toEqual([
       ["bi", "bi-arrow-repeat"],
       ["bi", "bi-credit-card"],
       ["bi", "bi-calendar-event"],
+      ["bi", "bi-exclamation-triangle"],
     ]);
     expect(find().attributes("placeholder")).toBe("Find a customer or a service");
     expect(
@@ -360,7 +368,7 @@ describe("Subscriptions", () => {
   it("lists a tab's own, keeping the search, and sorts as chosen, the next to run first unless one is", async () => {
     const router = await open("/subscriptions?status=active&q=hosting", sender, {
       "GET /admin/subscriptions": subscriptionList([kestrel, alpine], {
-        counts: { all: 3, active: 2, scheduled: 1, paused: 0, ended: 0, cancelled: 0 },
+        counts: { all: 3, active: 2, scheduled: 1, paused: 0, ended: 0, cancelled: 0, failing: 0 },
       }),
     });
     expect(asked(fetchMock)).toEqual(["GET /admin/subscriptions?status=active&q=hosting&limit=50&offset=0"]);
@@ -430,7 +438,7 @@ describe("Subscriptions", () => {
   it("says nothing matched a search, and that none is to come while nothing runs next", async () => {
     await open("/subscriptions?q=nothing", sender, {
       "GET /admin/subscriptions": subscriptionList([], {
-        counts: { all: 0, active: 0, scheduled: 0, paused: 0, ended: 0, cancelled: 0 },
+        counts: { all: 0, active: 0, scheduled: 0, paused: 0, ended: 0, cancelled: 0, failing: 0 },
         figures: {
           currency: "USD",
           monthly: 0,
@@ -442,6 +450,8 @@ describe("Subscriptions", () => {
           next: null,
           cancelled: 0,
           cancelled_ends: null,
+          failing: 0,
+          soonest: null,
         },
       }),
     });
@@ -452,6 +462,7 @@ describe("Subscriptions", () => {
       ["Monthly recurring", "$0.00", "0 active"],
       ["Collected by autopay", "$0.00", "0% of the money · 0 of the 0"],
       ["Next run", "—", "None to come"],
+      ["Failing", "0", "None failing"],
     ]);
     expect(foot().text()).toBe("0 subscriptions with “nothing”");
   });
@@ -477,7 +488,15 @@ describe("Subscriptions", () => {
     });
     expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
     expect(wrapper!.find(".bc-sub").exists()).toBe(false);
-    expect(tabs().map((a) => a.text())).toEqual(["All", "Active", "Scheduled", "Paused", "Cancelled", "Ended"]);
+    expect(tabs().map((a) => a.text())).toEqual([
+      "All",
+      "Active",
+      "Scheduled",
+      "Paused",
+      "Cancelled",
+      "Ended",
+      "Failing",
+    ]);
     expect(wrapper!.find(".bc-kpi").exists()).toBe(false);
     expect(wrapper!.find("table").exists()).toBe(false);
   });
@@ -532,5 +551,82 @@ describe("Subscriptions by autopay", () => {
     await router.push("/subscriptions?autopay=sometimes");
     await flushPromises();
     expect(autopay().element.value).toBe("");
+  });
+});
+
+describe("Subscriptions autopay is failing for", () => {
+  const charging: Charges = { status: "on", method: visaKept, charge_on: "issued", fixed: false };
+  const atlas = listed(21, {
+    status: "active",
+    customer: { slug: "atlas-fitness", name: "Atlas Fitness" },
+    name: "Managed IT",
+    charges: charging,
+    retrying: { invoice: "INV-2026-0412", issued_on: "2026-12-01", tries: 2, next: "2026-12-15", then: "2026-12-22" },
+  });
+  const failing = subscriptionList([atlas], {
+    counts: { all: 1, active: 1, scheduled: 0, paused: 0, ended: 0, cancelled: 0, failing: 1 },
+  });
+  failing.figures.failing = 1;
+  failing.figures.soonest = { customer: "Atlas Fitness", ...atlas.retrying! };
+  const tries = {
+    invoice: "INV-2026-0412",
+    customer: { slug: "atlas-fitness", name: "Atlas Fitness" },
+    state: "retrying",
+    on: "2026-12-01",
+    next: "2026-12-15",
+    of: 4,
+    tries: [1, 2].map((n) => ({
+      attempt: n,
+      at: `2026-12-0${n === 1 ? 1 : 4}T12:01:00Z`,
+      status: "failed",
+      amount: 128_780,
+      fee: 3_780,
+      currency: "USD",
+      method: "card",
+      card: "visa",
+      bank: "",
+      last4: "4242",
+      code: "insufficient_funds",
+      reason: "Your card has insufficient funds.",
+      by: "",
+      payment: "",
+    })),
+    contact: "Ana Lopez",
+    asked: true,
+    after_last: "keep_due",
+  };
+
+  it("counts them on the Failing figure and tab, and lists them there as retrying under a notice of the next", async () => {
+    await open("/subscriptions", sender, { "GET /admin/subscriptions": failing });
+    expect(tiles().at(-1)).toEqual(["Failing", "1", "Atlas Fitness · next try Dec 15"]);
+    expect(wrapper!.find(".bc-kpi.danger").exists()).toBe(true);
+    expect(rows()[0]!.at(-1)).toBe("RetryingNext try Dec 15");
+    expect(wrapper!.get('[data-test="autopay"] .badge').classes()).toContain("bg-danger-subtle");
+
+    await open("/subscriptions?failing=1", sender, {
+      "GET /admin/subscriptions": failing,
+      "GET /admin/payments/tries/INV-2026-0412": tries,
+    });
+    expect(asked(fetchMock).slice(-2)).toEqual([
+      "GET /admin/subscriptions?failing=1&limit=50&offset=0",
+      "GET /admin/payments/tries/INV-2026-0412",
+    ]);
+    expect(tabs().at(-1)!.attributes("aria-current")).toBe("page");
+    expect(wrapper!.find(".bc-kpi").exists()).toBe(false);
+    const notice = wrapper!.get('[data-test="failing-notice"]');
+    expect(notice.text()).toContain(
+      "Atlas Fitness's Dec 1 invoice was declined twice: Your card has insufficient funds. BillCycle tries again on",
+    );
+    expect(notice.text()).toContain("then on Dec 22; Ana Lopez has been asked to update the card.");
+    expect(notice.get("a").attributes("href")).toBe("/subscriptions/21");
+  });
+
+  it("opens Activity on the subscriptions with Run log, for a role that may read it", async () => {
+    await open("/subscriptions", { ...sender, permissions: [...sender.permissions, "records.read"] });
+    const log = wrapper!.get('[data-test="run-log"]');
+    expect([log.text(), log.attributes("href")]).toEqual(["Run log", "/activity?what=subscriptions"]);
+    expect(log.find(".bi-clock-history").exists()).toBe(true);
+    await open("/subscriptions", sender);
+    expect(wrapper!.find('[data-test="run-log"]').exists()).toBe(false);
   });
 });

@@ -47,7 +47,8 @@ func TestAnInvoicesAutopay(t *testing.T) {
 
 	waiting := look()
 	if waiting.Number != "INV-2026-0434" || waiting.Customer.ID != harbor.ID || waiting.State != models.AutopayWaiting ||
-		waiting.On != "2026-12-08" || waiting.Next != "" || waiting.Of != 4 || len(waiting.Tries) != 0 {
+		waiting.On != "2026-12-08" || waiting.Next != "" || waiting.Of != 4 || len(waiting.Tries) != 0 ||
+		!waiting.Asked || waiting.AfterLast != "uncollectible" {
 		t.Fatalf("waiting: %+v", waiting)
 	}
 

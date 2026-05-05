@@ -32,6 +32,7 @@ func (h *Handler) getInvoiceTries(c *gin.Context) {
 	out := invoiceAutopayResponse{
 		Invoice: a.Number, Customer: customerResponse{Slug: a.Customer.Slug, Name: a.Customer.Name},
 		State: a.State, On: a.On, Next: a.Next, Of: a.Of, Tries: make([]autopayTryResponse, 0, len(a.Tries)),
+		Contact: a.Customer.Contact, Asked: a.Asked, AfterLast: a.AfterLast,
 	}
 	for _, t := range a.Tries {
 		out.Tries = append(out.Tries, newAutopayTryResponse(t))

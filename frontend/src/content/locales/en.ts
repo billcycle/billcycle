@@ -156,6 +156,7 @@ export const en = {
     // Payment events: "1 failed".
     overdue: "{n} overdue",
     notDelivered: "{n} not delivered",
+    autopayFailing: "Autopay failing for {n}",
     eventsFailed: "{n} failed",
     // The bar's New button, and its menu of what can be made, each with the key that makes it while the menu is open.
     new: "New",
@@ -2709,6 +2710,70 @@ export const en = {
     },
   },
 
+  // ---- autopay's tries
+  // What staff's pages say of an invoice autopay is retrying: the subscriptions list and a subscription's page, the
+  // invoice's page and its Autopay card, Home, and Payments' Failed tab with a failed try's page.
+  autopayTries: {
+    retrying: "Retrying",
+    // How many times the bank declined: "declined twice".
+    once: "once",
+    twice: "twice",
+    times: "{n} times",
+    // The notices' first words: on the subscriptions list, on a subscription's page, and on the invoice's.
+    whose: "{customer}'s {issued} invoice was declined {times}",
+    the: "The {issued} invoice was declined {times}",
+    invoice: "Autopay was declined {times}",
+    // What comes next, as the list's notice says it, with the try after next when there is one, and whether the
+    // customer's contact was asked to update the card.
+    again: "BillCycle tries again on {next}.",
+    againThen: "BillCycle tries again on {next}, then on {then}.",
+    againAsked: "BillCycle tries again on {next}; {contact} has been asked to update the card.",
+    againThenAsked: "BillCycle tries again on {next}, then on {then}; {contact} has been asked to update the card.",
+    // A subscription's page.
+    nextIs: "The next try is {next}.",
+    nextIsAsked: "The next try is {next}, and {contact} has been asked to update the card.",
+    // The invoice's page.
+    againEmailed: "BillCycle tries again on {next}, and emailed {contact} to update the card.",
+    noneLeft: "There is no try left to make.",
+    // The tries card: its title on the invoice's page and on a subscription's, and its timeline, the next try first.
+    title: "Autopay",
+    triesFor: "Tries for {invoice}",
+    next: "Try {n} of {of}, on its own",
+    tried: "Try {n} of {of}: {result}",
+    declined: "declined. {reason}",
+    declinedBare: "declined",
+    paid: "went through",
+    working: "under way",
+    triedBy: "{result} Tried now by {who}.",
+    thenLast: "Then on {then}, the last try.",
+    afterKept:
+      "After the {nth} try fails, the invoice stays due and autopay is paused for {customer} until they update the card.",
+    afterUncollectible:
+      "After the {nth} try fails, the invoice is marked uncollectible and autopay is paused for {customer} until they update the card.",
+    // A try's place among them, in words while there are few, as the drawing has it: "the third of 4", "After the
+    // fourth try fails". Past these, it is numbered as a day of the month is: "the 11th".
+    nth: {
+      n1: "first",
+      n2: "second",
+      n3: "third",
+      n4: "fourth",
+      n5: "fifth",
+      n6: "sixth",
+      n7: "seventh",
+      n8: "eighth",
+      n9: "ninth",
+      n10: "tenth",
+    },
+    changeThis: "Change this",
+    tryNow: "Try now",
+    askForCard: "Ask for a new card",
+    askedToast: "{contact} was emailed for a new card.",
+    chargedToast: "Autopay's try went through.",
+    open: "Open",
+    nextTry: "Next try {day}",
+    retryingNext: "Retrying, next {day}",
+  },
+
   // ---- subscriptions
   // A subscription makes an invoice again and again on a schedule, from the same lines, for one customer.
   subscriptions: {
@@ -2808,6 +2873,13 @@ export const en = {
     },
     noMatch: "No subscriptions match.",
     matched: "{n} subscriptions with “{q}” | {n} subscription with “{q}” | {n} subscriptions with “{q}”",
+    // The Failing tab and figure: the subscriptions autopay is failing for, with an invoice it is retrying. The figure
+    // names whose it tries next.
+    failing: "Failing",
+    failingSub: "{customer} · next try {day}",
+    failingNone: "None failing",
+    // Run log opens Activity on the subscriptions' area.
+    runLog: "Run log",
     none: "No subscriptions yet",
     noneMore: "A subscription issues an invoice on a schedule.",
     // How often one runs: "Every month, on the 1st", "Every quarter, on the 15th", "Every 2 weeks". The day of the

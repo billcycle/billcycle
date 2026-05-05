@@ -423,6 +423,80 @@ export interface Charged {
   payment: Payment | null;
 }
 
+// AutopayTry is a try autopay made at an invoice (autopayTryResponse): its number there, from 1, when it was made and
+// what came of it; what it charged, the card fee with it, in minor units of currency; the card or bank account it
+// charged; the bank's code and words for one it declined; who tried it now, "" for autopay itself; and the payment one
+// that went through made.
+export interface AutopayTry {
+  attempt: number;
+  at: string;
+  status: "started" | "processing" | "succeeded" | "failed" | "canceled";
+  amount: number;
+  fee: number;
+  currency: string;
+  method: OnlineMethod;
+  card: string;
+  bank: string;
+  last4: string;
+  code: string;
+  reason: string;
+  by: string;
+  payment: string;
+}
+
+// AutopayState is where autopay is with an invoice: "" for one it never charged.
+export type AutopayState = "" | "waiting" | "retrying" | "charged" | "kept_due" | "uncollectible" | "stopped";
+
+// InvoiceAutopay is where autopay is with an invoice, for its Autopay card (invoiceAutopayResponse): its state and the
+// day it charges it, each try made, the first first, the next try's day ("" when there is none), how many tries there
+// are in all, who the customer's emails go to, whether autopay asks them to update the card after a declined try, and
+// what it does with the invoice after the last.
+export interface InvoiceAutopay {
+  invoice: string;
+  customer: { slug: string; name: string };
+  state: AutopayState;
+  on: string;
+  next: string;
+  of: number;
+  tries: AutopayTry[];
+  contact: string;
+  asked: boolean;
+  after_last: "keep_due" | "uncollectible";
+}
+
+export function getInvoiceTries(number: string, signal?: AbortSignal): Promise<InvoiceAutopay> {
+  return call<InvoiceAutopay>("GET", `/admin/payments/tries/${encodeURIComponent(number)}`, undefined, signal);
+}
+
+// tryNow makes autopay's next try at an invoice it is retrying, now. A decline is refused in the bank's words.
+export function tryNow(number: string): Promise<Charged> {
+  return call<Charged>("POST", `/admin/payments/tries/${encodeURIComponent(number)}`);
+}
+
+// askForCard emails the customer whose invoice autopay could not charge, asking for a new card.
+export function askForCard(number: string): Promise<void> {
+  return call<void>("POST", `/admin/payments/tries/${encodeURIComponent(number)}/card-requests`);
+}
+
+// FailedTry is a try of autopay's the bank declined, as Payments' Failed tab lists it (failedTryResponse): with the
+// invoice it was at, whose it is, and the invoice's next try, beside its latest while autopay is retrying it.
+export interface FailedTry extends AutopayTry {
+  invoice: string;
+  customer: { slug: string; name: string };
+  next: string;
+}
+
+export interface FailedPage {
+  items: FailedTry[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export function getFailedTries(page: { limit: number; offset: number }, signal?: AbortSignal): Promise<FailedPage> {
+  return call<FailedPage>("GET", `/admin/payments/tries?limit=${page.limit}&offset=${page.offset}`, undefined, signal);
+}
+
 // charge charges a saved card or bank account for an invoice, and answers what it made. A card the bank declined is
 // refused with payment_failed, whose details carry the provider's code.
 export function charge(charging: Charging): Promise<Charged> {

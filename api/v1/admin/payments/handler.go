@@ -850,14 +850,21 @@ func newAutopayTryResponse(t paysvc.AutopayTry) autopayTryResponse {
 // uncollectible or stopped; On, the day it charges it; each try it made, the
 // first first; Next, the next try's day, "" when there is none; and Of, how
 // many tries there are in all, by the retry days set now ("Try 2 of 4").
+// Contact is who the customer's emails are to, by name; Asked, whether
+// autopay emails them to update the card after a declined try; and
+// AfterLast what it does with the invoice after the last, keep_due or
+// uncollectible, as they are set now.
 type invoiceAutopayResponse struct {
-	Invoice  string               `json:"invoice"`
-	Customer customerResponse     `json:"customer"`
-	State    string               `json:"state"`
-	On       string               `json:"on"`
-	Next     string               `json:"next"`
-	Of       int                  `json:"of"`
-	Tries    []autopayTryResponse `json:"tries"`
+	Invoice   string               `json:"invoice"`
+	Customer  customerResponse     `json:"customer"`
+	State     string               `json:"state"`
+	On        string               `json:"on"`
+	Next      string               `json:"next"`
+	Of        int                  `json:"of"`
+	Tries     []autopayTryResponse `json:"tries"`
+	Contact   string               `json:"contact"`
+	Asked     bool                 `json:"asked"`
+	AfterLast string               `json:"after_last"`
 }
 
 // failedTryResponse is a try of autopay's the bank declined, as Payments'

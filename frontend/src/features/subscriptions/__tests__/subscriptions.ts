@@ -29,6 +29,7 @@ export function listed(id: number, more: Partial<Listed> = {}): Listed {
     charges: null,
     cancelled: null,
     this_year: 0,
+    retrying: null,
     ...more,
   };
 }
@@ -49,6 +50,7 @@ export function subscriptionList(items: Listed[], more: Partial<SubscriptionList
       paused: n("paused"),
       ended: n("ended"),
       cancelled: items.filter((s) => s.cancelled && s.status !== "ended").length,
+      failing: items.filter((s) => s.retrying).length,
     },
     figures: {
       currency: "USD",
@@ -63,6 +65,8 @@ export function subscriptionList(items: Listed[], more: Partial<SubscriptionList
         : null,
       cancelled: 0,
       cancelled_ends: null,
+      failing: 0,
+      soonest: null,
     },
     today: TODAY,
     ...more,
@@ -136,6 +140,7 @@ export function subscription(more: Partial<SubscriptionPage> = {}): Subscription
         details: { name: "Website care", amount: 95000, currency: "USD", every_count: 1, every_unit: "months" },
       },
     ],
+    retrying: null,
     ...more,
   };
 }

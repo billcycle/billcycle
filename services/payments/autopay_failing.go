@@ -53,15 +53,19 @@ type AutopayTry struct {
 // the day it charges it; the tries it made, the first first; the next try's
 // day, "" when there is none; and how many tries there are in all, by the
 // retry days Settings › Autopay & retries sets now, or as many as were made
-// when it sets fewer since.
+// when it sets fewer since. Asked is whether autopay emails the customer to
+// update the card after a declined try, and AfterLast what it does with the
+// invoice after the last (settings.Autopay.AfterLast), as they are set now.
 type InvoiceAutopay struct {
-	Number   string
-	Customer models.Customer
-	State    string
-	On       string
-	Tries    []AutopayTry
-	Next     string
-	Of       int
+	Number    string
+	Customer  models.Customer
+	State     string
+	On        string
+	Tries     []AutopayTry
+	Next      string
+	Of        int
+	Asked     bool
+	AfterLast string
 }
 
 // InvoiceAutopay is where autopay is with the invoice numbered number. An
@@ -80,10 +84,12 @@ func (s *Service) InvoiceAutopay(ctx context.Context, number string) (*InvoiceAu
 	if err := s.db.WithContext(ctx).Take(&c, inv.CustomerID).Error; err != nil {
 		return nil, fmt.Errorf("find the customer of %s: %w", number, err)
 	}
-	retries := s.settings.Current().Autopay.Retries()
+	set := s.settings.Current().Autopay
+	retries := set.Retries()
 	out := &InvoiceAutopay{
 		Number: numberOf(inv), Customer: c, State: inv.AutopayState, On: inv.AutopayOn,
-		Of: max(len(retries)+1, inv.AutopayTries), Tries: []AutopayTry{},
+		Of: max(len(retries)+1, inv.AutopayTries), Tries: []AutopayTry{}, Asked: set.EmailFailed,
+		AfterLast: set.AfterLast,
 	}
 	if next, ok := inv.NextAutopayTry(retries); ok && inv.AutopayState == models.AutopayRetrying {
 		out.Next = next
