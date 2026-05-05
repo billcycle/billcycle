@@ -1,0 +1,223 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package payments
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/models"
+)
+
+// AutopayTry is a try autopay made at an invoice, as staff's pages show it:
+// its number there, from 1, when it was made, what came of it, what it
+// charged or asked for, the card fee with it, to which card or bank account,
+// what the bank said of one declined, who tried it now, "" for autopay
+// itself, and the payment one that went through made.
+type AutopayTry struct {
+	Attempt   int
+	At        time.Time
+	Status    string
+	Amount    int64
+	Fee       int64
+	Currency  string
+	Method    string
+	CardBrand string
+	BankName  string
+	Last4     string
+	Code      string
+	Reason    string
+	By        string
+	Payment   string
+}
+
+// InvoiceAutopay is where autopay is with an invoice, for its Autopay card:
+// the invoice and whose it is; its state (models.Invoice.AutopayState) and
+// the day it charges it; the tries it made, the first first; the next try's
+// day, "" when there is none; and how many tries there are in all, by the
+// retry days Settings › Autopay & retries sets now, or as many as were made
+// when it sets fewer since.
+type InvoiceAutopay struct {
+	Number   string
+	Customer models.Customer
+	State    string
+	On       string
+	Tries    []AutopayTry
+	Next     string
+	Of       int
+}
+
+// InvoiceAutopay is where autopay is with the invoice numbered number. An
+// invoice autopay never charged has no state and no tries.
+func (s *Service) InvoiceAutopay(ctx context.Context, number string) (*InvoiceAutopay, error) {
+	var inv models.Invoice
+	number = strings.TrimSpace(number)
+	err := s.db.WithContext(ctx).Where("number = ? AND status <> ?", number, models.InvoiceDraft).Take(&inv).Error
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return nil, apierr.NotFound("There is no invoice %q.", number)
+	case err != nil:
+		return nil, fmt.Errorf("find invoice %s: %w", number, err)
+	}
+	var c models.Customer
+	if err := s.db.WithContext(ctx).Take(&c, inv.CustomerID).Error; err != nil {
+		return nil, fmt.Errorf("find the customer of %s: %w", number, err)
+	}
+	retries := s.settings.Current().Autopay.Retries()
+	out := &InvoiceAutopay{
+		Number: numberOf(inv), Customer: c, State: inv.AutopayState, On: inv.AutopayOn,
+		Of: max(len(retries)+1, inv.AutopayTries), Tries: []AutopayTry{},
+	}
+	if next, ok := inv.NextAutopayTry(retries); ok && inv.AutopayState == models.AutopayRetrying {
+		out.Next = next
+	}
+	var tries []models.PaymentTry
+	if err := s.db.WithContext(ctx).Where("autopay = ? AND failure_code <> ?", true, codeUnanswered).
+		Where("id IN (?)", s.db.Model(&models.PaymentTryInvoice{}).Select("try_id").Where("invoice_id = ?", inv.ID)).
+		Order("attempt").Order("id").Find(&tries).Error; err != nil {
+		return nil, fmt.Errorf("find autopay's tries at %s: %w", number, err)
+	}
+	made, err := s.paymentNumbers(ctx, tries)
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range tries {
+		out.Tries = append(out.Tries, autopayTryOf(t, made))
+	}
+	return out, nil
+}
+
+// autopayTryOf is try as staff's pages show it, with the number of the
+// payment it made, from made, by the payment's id.
+func autopayTryOf(t models.PaymentTry, made map[uint64]string) AutopayTry {
+	out := AutopayTry{
+		Attempt: t.Attempt, At: t.CreatedAt, Status: t.Status, Amount: t.Gross(), Fee: t.Fee, Currency: t.Currency,
+		Method: t.Method, CardBrand: t.CardBrand, BankName: t.BankName, Last4: t.Last4, Code: t.FailureCode,
+		Reason: t.FailureMessage, By: t.ChargedBy,
+	}
+	if t.PaymentID != nil {
+		out.Payment = made[*t.PaymentID]
+	}
+	return out
+}
+
+// paymentNumbers are the numbers of the payments tries made, by the
+// payment's id.
+func (s *Service) paymentNumbers(ctx context.Context, tries []models.PaymentTry) (map[uint64]string, error) {
+	ids := []uint64{}
+	for _, t := range tries {
+		if t.PaymentID != nil {
+			ids = append(ids, *t.PaymentID)
+		}
+	}
+	out := map[uint64]string{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	var ps []models.Payment
+	if err := s.db.WithContext(ctx).Select("id", "number").Where("id IN ?", ids).Find(&ps).Error; err != nil {
+		return nil, fmt.Errorf("find the payments autopay's tries made: %w", err)
+	}
+	for _, p := range ps {
+		out[p.ID] = p.Number
+	}
+	return out, nil
+}
+
+// FailedTry is a try of autopay's the bank declined, as Payments' Failed
+// tab lists it: the try, the invoice it was at and whose it is, and the
+// invoice's next try, while this was its latest and autopay is retrying it.
+type FailedTry struct {
+	AutopayTry
+	Invoice  string
+	Customer models.Customer
+	Next     string
+}
+
+// FailedPage is a page of autopay's failed tries, and how many there are.
+type FailedPage struct {
+	Items []FailedTry
+	Total int64
+}
+
+// FailedTries lists autopay's tries the bank declined, the latest first, a
+// page at a time. A try given up unanswered is none of them: it was never
+// declined, and made no try.
+func (s *Service) FailedTries(ctx context.Context, limit, offset int) (*FailedPage, error) {
+	failed := func() *gorm.DB {
+		return s.db.WithContext(ctx).Model(&models.PaymentTry{}).
+			Where("autopay = ? AND status = ? AND failure_code <> ?", true, models.TryFailed, codeUnanswered)
+	}
+	out := &FailedPage{Items: []FailedTry{}}
+	if err := failed().Count(&out.Total).Error; err != nil {
+		return nil, fmt.Errorf("count autopay's failed tries: %w", err)
+	}
+	var tries []models.PaymentTry
+	if err := failed().Order("created_at DESC").Order("id DESC").Limit(limit).Offset(offset).Find(&tries).
+		Error; err != nil {
+		return nil, fmt.Errorf("list autopay's failed tries: %w", err)
+	}
+	if len(tries) == 0 {
+		return out, nil
+	}
+	ids := make([]uint64, len(tries))
+	for i, t := range tries {
+		ids[i] = t.ID
+	}
+	var rows []models.PaymentTryInvoice
+	if err := s.db.WithContext(ctx).Where("try_id IN ?", ids).Find(&rows).Error; err != nil {
+		return nil, fmt.Errorf("find the invoices autopay tried: %w", err)
+	}
+	invoiceOf := make(map[uint64]uint64, len(rows))
+	invoiceIDs := []uint64{}
+	for _, r := range rows {
+		invoiceOf[r.TryID] = r.InvoiceID
+		invoiceIDs = append(invoiceIDs, r.InvoiceID)
+	}
+	var invs []models.Invoice
+	if err := s.db.WithContext(ctx).Where("id IN ?", invoiceIDs).Find(&invs).Error; err != nil {
+		return nil, fmt.Errorf("read the invoices autopay tried: %w", err)
+	}
+	invoices := make(map[uint64]models.Invoice, len(invs))
+	customerIDs := []uint64{}
+	for _, inv := range invs {
+		invoices[inv.ID] = inv
+		customerIDs = append(customerIDs, inv.CustomerID)
+	}
+	var cs []models.Customer
+	if err := s.db.WithContext(ctx).Where("id IN ?", customerIDs).Find(&cs).Error; err != nil {
+		return nil, fmt.Errorf("find whose invoices autopay tried: %w", err)
+	}
+	customers := make(map[uint64]models.Customer, len(cs))
+	for _, c := range cs {
+		customers[c.ID] = c
+	}
+	retries := s.settings.Current().Autopay.Retries()
+	for _, t := range tries {
+		inv := invoices[invoiceOf[t.ID]]
+		f := FailedTry{AutopayTry: autopayTryOf(t, nil), Invoice: numberOf(inv), Customer: customers[inv.CustomerID]}
+		if next, ok := inv.NextAutopayTry(retries); ok && inv.AutopayState == models.AutopayRetrying &&
+			t.Attempt == inv.AutopayTries {
+			f.Next = next
+		}
+		out.Items = append(out.Items, f)
+	}
+	return out, nil
+}

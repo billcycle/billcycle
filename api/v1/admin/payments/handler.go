@@ -812,3 +812,61 @@ func nextChargeOf(next *paysvc.AutopayCharge) *nextChargeResponse {
 		Amount: next.Total + next.Fee, Currency: next.Currency,
 	}
 }
+
+// autopayTryResponse is a try autopay made at an invoice: its number there,
+// from 1 (ATT-1), when it was made, and what came of it (a payment try's
+// status); what it charged, the card fee with it, in minor units of
+// Currency; the card or bank account it charged, as the try kept them; the
+// bank's code and words for one it declined; who tried it now, "" for
+// autopay itself; and the number of the payment one that went through made.
+type autopayTryResponse struct {
+	Attempt  int       `json:"attempt"`
+	At       time.Time `json:"at"`
+	Status   string    `json:"status"`
+	Amount   int64     `json:"amount"`
+	Fee      int64     `json:"fee"`
+	Currency string    `json:"currency"`
+	Method   string    `json:"method"`
+	Card     string    `json:"card"`
+	Bank     string    `json:"bank"`
+	Last4    string    `json:"last4"`
+	Code     string    `json:"code"`
+	Reason   string    `json:"reason"`
+	By       string    `json:"by"`
+	Payment  string    `json:"payment"`
+}
+
+func newAutopayTryResponse(t paysvc.AutopayTry) autopayTryResponse {
+	return autopayTryResponse{
+		Attempt: t.Attempt, At: t.At, Status: t.Status, Amount: t.Amount, Fee: t.Fee, Currency: t.Currency,
+		Method: t.Method, Card: t.CardBrand, Bank: t.BankName, Last4: t.Last4, Code: t.Code, Reason: t.Reason,
+		By: t.By, Payment: t.Payment,
+	}
+}
+
+// invoiceAutopayResponse is where autopay is with an invoice, for its
+// Autopay card: the invoice and whose it is; State, "" for an invoice
+// autopay never charged, or waiting, retrying, charged, kept_due,
+// uncollectible or stopped; On, the day it charges it; each try it made, the
+// first first; Next, the next try's day, "" when there is none; and Of, how
+// many tries there are in all, by the retry days set now ("Try 2 of 4").
+type invoiceAutopayResponse struct {
+	Invoice  string               `json:"invoice"`
+	Customer customerResponse     `json:"customer"`
+	State    string               `json:"state"`
+	On       string               `json:"on"`
+	Next     string               `json:"next"`
+	Of       int                  `json:"of"`
+	Tries    []autopayTryResponse `json:"tries"`
+}
+
+// failedTryResponse is a try of autopay's the bank declined, as Payments'
+// Failed tab lists it: the try, the invoice it was at and whose it is, and
+// Next, the day of the invoice's next try, while this is its latest and
+// autopay is retrying it; "" otherwise.
+type failedTryResponse struct {
+	autopayTryResponse
+	Invoice  string           `json:"invoice"`
+	Customer customerResponse `json:"customer"`
+	Next     string           `json:"next"`
+}
