@@ -1576,8 +1576,18 @@ export const en = {
     // tries, an email that failed, each with the one button that deals with it, five of each kind and a line for the
     // rest; and when there is nothing, what was looked at.
     attentionClear: "Nothing needs you today",
-    attentionClearAll: "Nothing far overdue, every email delivered, and no payment event waiting.",
-    attentionClearInvoices: "Nothing is far overdue.",
+    attentionClearAll: "No failed charges, nothing far overdue, every email delivered, and no payment event waiting.",
+    attentionClearInvoices: "No failed charges, and nothing is far overdue.",
+    // Autopay that could not charge an invoice, first of all: one it is retrying ("INV-2026-0434 · $1,250.00 · declined
+    // twice, next try Dec 9"), or one it gave up on after the last try, kept due or marked uncollectible, while autopay
+    // is paused for the customer until they choose another card or bank account.
+    autopayFailed: "Autopay failed for {customer}",
+    autopayNext: "declined {times}, next try {day}",
+    autopayDeclined: "declined {times}",
+    autopayGaveUp: "Autopay's last try failed for {customer}",
+    autopayUncollectible: "declined {times}, marked uncollectible",
+    autopayPaused: "autopay paused",
+    moreAutopay: "{n} more failed charges | {n} more failed charge | {n} more failed charges",
     farOverdue: "{customer} is {days} days overdue",
     farOverdueDetail: "{number} · {amount} · {reminders}",
     reminders: "no reminders sent | {n} reminder sent | {n} reminders sent",

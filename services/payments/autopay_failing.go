@@ -14,9 +14,11 @@
 package payments
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -224,6 +226,91 @@ func (s *Service) FailedTries(ctx context.Context, limit, offset int) (*FailedPa
 			f.Next = next
 		}
 		out.Items = append(out.Items, f)
+	}
+	return out, nil
+}
+
+// FailingInvoice is an invoice autopay could not charge, as Home lists it
+// for somebody to see to: its number, whose it is, by the slug their page is
+// at, what is still owed of it, how many tries the bank declined, and where
+// autopay is with it (models.Invoice.AutopayState): retrying, with the day
+// of its next try, "" when the retry days set now leave none, or given up on
+// after the last try, the invoice kept due or marked uncollectible. Paused
+// is whether autopay is paused for the customer now, as the last try leaves
+// it until they choose another card or bank account.
+type FailingInvoice struct {
+	Number   string
+	Slug     string
+	Customer string
+	Currency string
+	Amount   int64
+	State    string
+	Tries    int
+	Next     string
+	Paused   bool
+}
+
+// FailingInvoices lists the invoices still owed that autopay could not
+// charge: those it is retrying, the soonest next try first, then those it
+// gave up on after the last try, the latest given up first. One given up on
+// is left out while its subscription, which its customer cancelled, runs to
+// its end: Home lists the cancellation, and what it still owes, by itself.
+// One autopay is still retrying is listed whatever its subscription, as
+// there are tries still to make at it, which may be seen to before they are.
+func (s *Service) FailingInvoices(ctx context.Context) ([]FailingInvoice, error) {
+	var invs []models.Invoice
+	if err := s.db.WithContext(ctx).Joins("LEFT JOIN subscriptions ON subscriptions.id = invoices.subscription_id").
+		Where("invoices.status = ? AND invoices.autopay_state IN ?", models.InvoiceDue,
+			[]string{models.AutopayRetrying, models.AutopayKeptDue, models.AutopayUncollectible}).
+		Where("invoices.autopay_state = ? OR subscriptions.cancelled_at IS NULL OR subscriptions.status = ?",
+			models.AutopayRetrying, models.SubscriptionEnded).
+		Order("invoices.id").Find(&invs).Error; err != nil {
+		return nil, fmt.Errorf("find the invoices autopay is failing to charge: %w", err)
+	}
+	out := []FailingInvoice{}
+	if len(invs) == 0 {
+		return out, nil
+	}
+	ids := make([]uint64, 0, len(invs))
+	for _, inv := range invs {
+		ids = append(ids, inv.CustomerID)
+	}
+	var cs []models.Customer
+	if err := s.db.WithContext(ctx).Where("id IN ?", ids).Find(&cs).Error; err != nil {
+		return nil, fmt.Errorf("find whose invoices autopay is failing to charge: %w", err)
+	}
+	customers := make(map[uint64]models.Customer, len(cs))
+	for _, c := range cs {
+		customers[c.ID] = c
+	}
+	retries := s.settings.Current().Autopay.Retries()
+	next := make(map[uint64]string, len(invs))
+	for _, inv := range invs {
+		if day, ok := inv.NextAutopayTry(retries); ok {
+			next[inv.ID] = day
+		}
+	}
+	// A try with no day left comes after those with one, as the day after
+	// every other is no day at all.
+	slices.SortStableFunc(invs, func(a, b models.Invoice) int {
+		ra, rb := a.AutopayState == models.AutopayRetrying, b.AutopayState == models.AutopayRetrying
+		switch {
+		case ra != rb && ra:
+			return -1
+		case ra != rb:
+			return 1
+		case ra:
+			return cmp.Compare(cmp.Or(next[a.ID], "9999-12-31"), cmp.Or(next[b.ID], "9999-12-31"))
+		}
+		return cmp.Compare(b.AutopayLastOn, a.AutopayLastOn)
+	})
+	for _, inv := range invs {
+		c := customers[inv.CustomerID]
+		out = append(out, FailingInvoice{
+			Number: numberOf(inv), Slug: c.Slug, Customer: c.Name, Currency: inv.Currency, Amount: inv.Balance(),
+			State: inv.AutopayState, Tries: inv.AutopayTries, Next: next[inv.ID],
+			Paused: c.Autopay == models.AutopayPaused,
+		})
 	}
 	return out, nil
 }

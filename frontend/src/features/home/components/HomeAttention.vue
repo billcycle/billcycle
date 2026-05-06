@@ -12,6 +12,7 @@ import type { Attention } from "@/features/home/api";
 import { getEvents } from "@/features/payment-events/api";
 import { useEventWords } from "@/features/payment-events/composables/useEventWords";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
+import { useTriesWords } from "@/features/payments/composables/useTriesWords";
 import { useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useFailedEmailsStore } from "@/stores/failedEmails";
@@ -20,20 +21,21 @@ import { calendarDay, monthName, relativeDay } from "@/utils/dates";
 import { money } from "@/utils/money";
 
 // What needs somebody today, as the drawing lists it: a row for each thing with what it is, a line on it, and the one
-// button that deals with it, under a red badge with how many there are. As far as BillCycle goes yet, that is a payment
-// the card holder's bank disputed in the last three weeks, the latest first, for a role that may give money back: the
-// Admins and Billing whom the drawing says a dispute's event tells; an invoice more than 30 days overdue, the longest
-// overdue first, with the reminders it has had; a scheduled send that could not be made, which the drawing does not
-// show, as the nearest of its failures; a subscription its customer cancelled that is yet to end, the soonest to end
-// first, as the drawing words it, with what it bills, the day it ends and the month of the invoice it leaves to pay,
-// whose Open opens the subscription; a bank payment clearing, the earliest started first, as the drawing has it,
-// whose See leads to the payments clearing, so that nobody asks for money already on its way; and, for a role that may
-// read the records, a payment event that ran out of tries, the latest first, whose Replay opens it beside Payment events
-// (Open, for a role that may only read it), and an email that failed which nobody has dealt with. Each kind lists five,
-// then a row for the rest, leading to their list. The drawing lists no dispute: its row opens the payment, whose trail
-// leads to the dispute's event and on to the provider, where a dispute is answered, and the rest of them lead to Payment
-// events, searched for disputes, there being no list of disputed payments. Failed charges and late fees join as
-// BillCycle comes to them.
+// button that deals with it, under a red badge with how many there are. As far as BillCycle goes yet, that is first, as
+// the drawing has it, an invoice autopay could not charge, retrying or given up on after its last try, whose rest lead
+// to Payments' Failed tab; then a payment the card holder's bank disputed in the last three weeks, the latest first,
+// for a role that may give money back: the Admins and Billing whom the drawing says a dispute's event tells; an invoice
+// more than 30 days overdue, the longest overdue first, with the reminders it has had; a scheduled send that could not
+// be made, which the drawing does not show, as the nearest of its failures; a subscription its customer cancelled that
+// is yet to end, the soonest to end first, as the drawing words it, with what it bills, the day it ends and the month
+// of the invoice it leaves to pay, whose Open opens the subscription; a bank payment clearing, the earliest started
+// first, as the drawing has it, whose See leads to the payments clearing, so that nobody asks for money already on its
+// way; and, for a role that may read the records, a payment event that ran out of tries, the latest first, whose Replay
+// opens it beside Payment events (Open, for a role that may only read it), and an email that failed which nobody has
+// dealt with. Each kind lists five, then a row for the rest, leading to their list. The drawing lists no dispute: its
+// row opens the payment, whose trail leads to the dispute's event and on to the provider, where a dispute is answered,
+// and the rest of them lead to Payment events, searched for disputes, there being no list of disputed payments. Late
+// fees join as BillCycle comes to them.
 //
 // The events and the emails are asked for here, as the home page's own answer carries only what every role may see;
 // what they count is the rail's count too. With nothing to show, the card says what was looked at.
@@ -44,6 +46,7 @@ const words = useEmailWords();
 const eventWords = useEventWords();
 const paymentWords = usePaymentWords();
 const subscriptionWords = useSubscriptionWords();
+const tries = useTriesWords();
 const failedEmails = useFailedEmailsStore();
 const failedEvents = useFailedEventsStore();
 
@@ -77,6 +80,7 @@ onMounted(async () => {
 });
 
 // The icon and colour of each kind of row, and of the row for the rest of it.
+const AUTOPAY = { tone: "text-danger", icon: "credit-card" };
 const DISPUTED = { tone: "text-danger", icon: "shield-exclamation" };
 const OVERDUE = { tone: "text-danger", icon: "exclamation-octagon" };
 const NOT_SENT = { tone: "text-danger", icon: "send-exclamation" };
@@ -88,6 +92,38 @@ const EMAIL = { tone: "text-warning", icon: "envelope-exclamation" };
 const rows = computed<Row[]>(() => {
   const a = props.attention;
   const out: Row[] = [];
+  for (const f of a.autopay) {
+    const retrying = f.state === "retrying";
+    const times = tries.times(f.tries);
+    const declined = !retrying
+      ? t(f.state === "uncollectible" ? "home.autopayUncollectible" : "home.autopayDeclined", { times })
+      : f.next
+        ? t("home.autopayNext", { times, day: calendarDay(f.next) })
+        : t("home.autopayDeclined", { times });
+    out.push({
+      key: `autopay-${f.number}`,
+      ...AUTOPAY,
+      what: t(retrying ? "home.autopayFailed" : "home.autopayGaveUp", { customer: f.customer.name }),
+      detail: [
+        f.number,
+        money(f.amount, f.currency, locale.value),
+        declined,
+        !retrying && f.paused ? t("home.autopayPaused") : "",
+      ]
+        .filter(Boolean)
+        .join(" · "),
+      label: t("home.open"),
+      to: { name: "admin-invoice", params: { number: f.number } },
+    });
+  }
+  if (a.more_autopay > 0) {
+    out.push(
+      rest("autopay", AUTOPAY, t("home.moreAutopay", a.more_autopay), {
+        name: "admin-payments",
+        query: { show: "failed" },
+      }),
+    );
+  }
   if (mayAnswerDisputes.value) {
     for (const d of a.disputed) {
       out.push({
@@ -248,6 +284,8 @@ function rest(kind: string, look: { tone: string; icon: string }, what: string, 
 const count = computed(() => {
   const a = props.attention;
   return (
+    a.autopay.length +
+    a.more_autopay +
     (mayAnswerDisputes.value ? a.disputed.length + a.more_disputed : 0) +
     a.overdue.length +
     a.more_overdue +

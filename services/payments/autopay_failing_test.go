@@ -15,6 +15,7 @@ package payments_test
 
 import (
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -137,6 +138,98 @@ func TestNoFailedTries(t *testing.T) {
 	}
 }
 
+// Home lists the invoices still owed that autopay could not charge: those
+// it is retrying, the soonest next try first, one the retry days set now
+// leave no try for last among them, then those it gave up on after the last
+// try, the latest given up first, each with what is still owed of it and
+// whether autopay is paused for its customer. One given up on is left out
+// while its customer's cancelled subscription runs to its end, but not once
+// it has ended, nor while autopay still retries it; one waiting for its day,
+// one paid and one void are none of them.
+func TestTheInvoicesAutopayIsFailingToCharge(t *testing.T) {
+	w := newWorld(t)
+	svc, harbor, _, inv := w.autopaid(t, stand(), models.MethodCard, card(cardInsufficient))
+	failing := func() []payments.FailingInvoice {
+		t.Helper()
+		got, err := svc.FailingInvoices(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := failing(); got == nil || len(got) != 0 {
+		t.Fatalf("with one invoice waiting for its day: %+v", got)
+	}
+
+	w.setAutopay(t, harbor, map[string]any{"autopay": models.AutopayPaused})
+	osprey := w.customer(t, "Osprey Outfitters", "USD")
+	w.setAutopay(t, osprey, map[string]any{"autopay": models.AutopayOn})
+	backups := w.subscribe(t, harbor, "Backups", models.SubscriptionActive)
+	w.cancelled(t, backups.ID)
+	old := w.subscribe(t, harbor, "Old hosting", models.SubscriptionEnded)
+	w.cancelled(t, old.ID)
+	state := func(inv models.Invoice, set map[string]any) {
+		t.Helper()
+		if err := w.db.Model(&models.Invoice{}).Where("id = ?", inv.ID).Updates(set).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	tried := func(state string, tries int, first, last string) map[string]any {
+		return map[string]any{
+			"autopay_state": state, "autopay_tries": tries, "autopay_first_on": first, "autopay_last_on": last,
+		}
+	}
+	state(inv, tried(models.AutopayRetrying, 2, "2026-12-08", "2026-12-11"))
+	state(w.invoice(t, osprey, "INV-2026-0440", 40000, "2027-01-08"),
+		tried(models.AutopayRetrying, 1, "2026-12-09", "2026-12-09"))
+	state(w.invoice(t, osprey, "INV-2026-0441", 30000, "2027-01-02"),
+		tried(models.AutopayRetrying, 4, "2026-11-20", "2026-12-04"))
+	kept := w.invoice(t, harbor, "INV-2026-0442", 125000, "2026-12-01")
+	state(kept, tried(models.AutopayKeptDue, 4, "2026-11-01", "2026-12-05"))
+	state(kept, map[string]any{"amount_paid": 25000})
+	ended := w.invoice(t, harbor, "INV-2026-0443", 95000, "2026-12-20")
+	state(ended, tried(models.AutopayUncollectible, 4, "2026-11-10", "2026-12-07"))
+	state(ended, map[string]any{"subscription_id": old.ID})
+	given := w.invoice(t, harbor, "INV-2026-0444", 95000, "2026-12-20")
+	state(given, tried(models.AutopayKeptDue, 4, "2026-11-10", "2026-12-08"))
+	state(given, map[string]any{"subscription_id": backups.ID})
+	cancelled := w.invoice(t, harbor, "INV-2026-0445", 95000, "2027-01-09")
+	state(cancelled, tried(models.AutopayRetrying, 1, "2026-12-10", "2026-12-10"))
+	state(cancelled, map[string]any{"subscription_id": backups.ID})
+	state(w.invoice(t, harbor, "INV-2026-0446", 95000, "2027-01-09"),
+		map[string]any{"autopay_state": models.AutopayWaiting, "autopay_on": "2026-12-12"})
+	void := w.invoice(t, harbor, "INV-2026-0447", 95000, "2027-01-09")
+	state(void, tried(models.AutopayRetrying, 1, "2026-12-10", "2026-12-10"))
+	state(void, map[string]any{"status": models.InvoiceVoid})
+	paid := w.invoice(t, harbor, "INV-2026-0448", 95000, "2027-01-09")
+	state(paid, tried(models.AutopayKeptDue, 4, "2026-11-10", "2026-12-09"))
+	state(paid, map[string]any{"status": models.InvoicePaid, "amount_paid": 95000})
+
+	harborIs := func(number string, amount int64, state string, tries int, next string) payments.FailingInvoice {
+		return payments.FailingInvoice{
+			Number: number, Slug: "harbor-pine-dental", Customer: "Harbor Pine Dental", Currency: "USD",
+			Amount: amount, State: state, Tries: tries, Next: next, Paused: true,
+		}
+	}
+	ospreyIs := func(number string, amount int64, tries int, next string) payments.FailingInvoice {
+		return payments.FailingInvoice{
+			Number: number, Slug: "osprey-outfitters", Customer: "Osprey Outfitters", Currency: "USD",
+			Amount: amount, State: models.AutopayRetrying, Tries: tries, Next: next,
+		}
+	}
+	want := []payments.FailingInvoice{
+		ospreyIs("INV-2026-0440", 40000, 1, "2026-12-12"),
+		harborIs("INV-2026-0445", 95000, models.AutopayRetrying, 1, "2026-12-13"),
+		harborIs("INV-2026-0434", 125000, models.AutopayRetrying, 2, "2026-12-15"),
+		ospreyIs("INV-2026-0441", 30000, 4, ""),
+		harborIs("INV-2026-0443", 95000, models.AutopayUncollectible, 4, ""),
+		harborIs("INV-2026-0442", 100000, models.AutopayKeptDue, 4, ""),
+	}
+	if got := failing(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("failing:\n%+v\nwant\n%+v", got, want)
+	}
+}
+
 // Each statement reading an invoice's autopay, or autopay's failed tries,
 // that fails says what it was doing.
 func TestReadingAutopayTriesThatFails(t *testing.T) {
@@ -146,6 +239,10 @@ func TestReadingAutopayTriesThatFails(t *testing.T) {
 	}
 	list := func(svc *payments.Service) error {
 		_, err := svc.FailedTries(t.Context(), 10, 0)
+		return err
+	}
+	failing := func(svc *payments.Service) error {
+		_, err := svc.FailingInvoices(t.Context())
 		return err
 	}
 	fault := func(op testsupport.Op, table string, after int) testsupport.Fault {
@@ -175,6 +272,10 @@ func TestReadingAutopayTriesThatFails(t *testing.T) {
 			"read the invoices autopay tried"},
 		{"whose they are", cardInsufficient, fault(testsupport.Query, "customers", 0), list,
 			"find whose invoices autopay tried"},
+		{"the invoices failing", cardInsufficient, fault(testsupport.Query, "invoices", 0), failing,
+			"find the invoices autopay is failing to charge"},
+		{"whose invoices are failing", cardInsufficient, fault(testsupport.Query, "customers", 0), failing,
+			"find whose invoices autopay is failing to charge"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

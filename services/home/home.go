@@ -44,9 +44,9 @@ const CollectedDays = 30
 const FarOverdueDays = 30
 
 // Listed is how many invoices far overdue home lists, the longest overdue
-// first, how many payments disputed, the latest first, and how many bank
-// payments clearing, the earliest started first; how many more there are is
-// said under them.
+// first, how many payments disputed, the latest first, how many bank
+// payments clearing, the earliest started first, and how many invoices
+// autopay could not charge; how many more there are is said under them.
 const Listed = 5
 
 // NextRuns is how many days Next runs lists, the soonest first: four, as
@@ -88,11 +88,13 @@ type Invoices interface {
 }
 
 // Payments are the money that came in, the payments disputed since a moment,
-// and the bank payments clearing (payments.Service).
+// the bank payments clearing, and the invoices autopay could not charge
+// (payments.Service).
 type Payments interface {
 	Received(ctx context.Context, from, to string) ([]payments.Received, error)
 	Disputed(ctx context.Context, since time.Time) ([]payments.Disputed, error)
 	Clearing(ctx context.Context) ([]payments.Clearing, error)
+	FailingInvoices(ctx context.Context) ([]payments.FailingInvoice, error)
 }
 
 // Online is who takes payments online (provider.Switch): its name, "stripe"
@@ -246,7 +248,9 @@ type Other struct {
 // and the bank payments clearing, the earliest started first, Listed of them
 // and how many more. Nothing is to be done about a payment clearing but wait
 // for its bank, which may return it: it is listed, as the drawing lists it,
-// so that nobody asks the customer for money already on its way.
+// so that nobody asks the customer for money already on its way. First of
+// all, as the drawing lists them, are the invoices autopay could not charge
+// (payments.Service.FailingInvoices), Listed of them and how many more.
 type Attention struct {
 	Overdue       []FarOverdue
 	MoreOverdue   int
@@ -257,6 +261,8 @@ type Attention struct {
 	MoreCancelled int
 	Clearing      []payments.Clearing
 	MoreClearing  int
+	Autopay       []payments.FailingInvoice
+	MoreAutopay   int
 }
 
 // FarOverdue is an invoice far overdue: how many days past its due date it
@@ -299,6 +305,7 @@ func (s *Service) Home(ctx context.Context) (Home, error) {
 		Attention: Attention{
 			Overdue: []FarOverdue{}, NotSent: []invoices.NotSent{}, Disputed: []payments.Disputed{},
 			Cancelled: []subscriptions.Ending{}, Clearing: []payments.Clearing{},
+			Autopay: []payments.FailingInvoice{},
 		},
 	}
 	billed, err := s.invoices.AnySent(ctx)
@@ -350,6 +357,11 @@ func (s *Service) billed(ctx context.Context, h Home) (Home, error) {
 		return Home{}, err
 	}
 	h.Attention.Clearing, h.Attention.MoreClearing = listed(clearing)
+	failing, err := s.payments.FailingInvoices(ctx)
+	if err != nil {
+		return Home{}, err
+	}
+	h.Attention.Autopay, h.Attention.MoreAutopay = listed(failing)
 	if h, err = s.recurring(ctx, h); err != nil {
 		return Home{}, err
 	}

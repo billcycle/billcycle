@@ -150,11 +150,26 @@ export interface Cancelled {
   owed: { number: string; run_on: string } | null;
 }
 
+// Failing is an invoice autopay could not charge (failingResponse): what is still owed of it, how many tries the bank
+// declined, and where autopay is with it: "retrying", with the day of its next try, "" when none is left, or "kept_due"
+// or "uncollectible" after the last try; paused is whether autopay is paused for the customer now.
+export interface Failing {
+  number: string;
+  customer: Customer;
+  currency: string;
+  amount: number;
+  state: "retrying" | "kept_due" | "uncollectible";
+  tries: number;
+  next: string;
+  paused: boolean;
+}
+
 // Attention is what needs somebody among the invoices, the payments and the subscriptions (attentionResponse): the
 // invoices far overdue, the longest overdue first, five at most, with how many more there are; the scheduled sends that
 // could not be made; the payments disputed over the last three weeks, the latest dispute first, five at most, with how
 // many more; the subscriptions their customers cancelled that are yet to end, the soonest to end first, five at most,
-// with how many more; and the bank payments clearing, the earliest started first, five at most, with how many more.
+// with how many more; the bank payments clearing, the earliest started first, five at most, with how many more; and the
+// invoices autopay could not charge, those it is retrying first, five at most, with how many more.
 export interface Attention {
   overdue: FarOverdue[];
   more_overdue: number;
@@ -165,6 +180,8 @@ export interface Attention {
   more_cancelled: number;
   clearing: Clearing[];
   more_clearing: number;
+  autopay: Failing[];
+  more_autopay: number;
 }
 
 // Home is what the home page shows (homeResponse): the business's name, the currency its figures are in, its time

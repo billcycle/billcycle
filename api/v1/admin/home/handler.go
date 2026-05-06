@@ -153,8 +153,9 @@ type customerResponse struct {
 // made; the payments disputed over the last three weeks, the latest dispute
 // first, with how many more there are; the subscriptions their customers
 // cancelled that are yet to end, the soonest to end first, with how many
-// more there are; and the bank payments clearing, the earliest started
-// first, with how many more there are.
+// more there are; the bank payments clearing, the earliest started first,
+// with how many more there are; and the invoices autopay could not charge,
+// those it is retrying first, with how many more there are.
 type attentionResponse struct {
 	Overdue       []farOverdueResponse `json:"overdue"`
 	MoreOverdue   int                  `json:"more_overdue"`
@@ -165,6 +166,8 @@ type attentionResponse struct {
 	MoreCancelled int                  `json:"more_cancelled"`
 	Clearing      []clearingResponse   `json:"clearing"`
 	MoreClearing  int                  `json:"more_clearing"`
+	Autopay       []failingResponse    `json:"autopay"`
+	MoreAutopay   int                  `json:"more_autopay"`
 }
 
 // cancelledResponse is a subscription its customer cancelled that is yet to
@@ -243,6 +246,22 @@ type clearingResponse struct {
 	StartedOn string           `json:"started_on"`
 }
 
+// failingResponse is an invoice autopay could not charge: its number, whose
+// it is, what is still owed of it, how many tries the bank declined, and
+// where autopay is with it, "retrying", with the day of its next try, "" when
+// none is left, or "kept_due" or "uncollectible" after the last try; paused
+// is whether autopay is paused for the customer now.
+type failingResponse struct {
+	Number   string           `json:"number"`
+	Customer customerResponse `json:"customer"`
+	Currency string           `json:"currency"`
+	Amount   int64            `json:"amount"`
+	State    string           `json:"state"`
+	Tries    int              `json:"tries"`
+	Next     string           `json:"next"`
+	Paused   bool             `json:"paused"`
+}
+
 func toResponse(h home.Home) homeResponse {
 	s, f := h.Setup, h.Figures
 	out := homeResponse{
@@ -272,6 +291,8 @@ func toResponse(h home.Home) homeResponse {
 			MoreCancelled: h.Attention.MoreCancelled,
 			Clearing:      make([]clearingResponse, 0, len(h.Attention.Clearing)),
 			MoreClearing:  h.Attention.MoreClearing,
+			Autopay:       make([]failingResponse, 0, len(h.Attention.Autopay)),
+			MoreAutopay:   h.Attention.MoreAutopay,
 		},
 	}
 	for _, d := range h.Runs {
@@ -322,6 +343,12 @@ func toResponse(h home.Home) homeResponse {
 		out.Attention.Clearing = append(out.Attention.Clearing, clearingResponse{
 			Number: c.Number, Customer: customerResponse{Slug: c.Slug, Name: c.Customer},
 			Currency: c.Currency, Amount: c.Amount, Bank: c.Bank, Last4: c.Last4, StartedOn: c.StartedOn,
+		})
+	}
+	for _, f := range h.Attention.Autopay {
+		out.Attention.Autopay = append(out.Attention.Autopay, failingResponse{
+			Number: f.Number, Customer: customerResponse{Slug: f.Slug, Name: f.Customer},
+			Currency: f.Currency, Amount: f.Amount, State: f.State, Tries: f.Tries, Next: f.Next, Paused: f.Paused,
 		})
 	}
 	return out
