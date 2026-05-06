@@ -31,6 +31,15 @@ export interface Cancelled {
   ends_on: string;
 }
 
+// Pending is a charge autopay is still to make for an invoice a subscription sent (pendingResponse): the invoice's
+// number, what it will charge before any card fee, in minor units of the subscription's currency, and the day of its
+// next try, as YYYY-MM-DD.
+export interface Pending {
+  invoice: string;
+  amount: number;
+  on: string;
+}
+
 // PortalSubscription is one of the customer's subscriptions as the portal shows it (subscriptionResponse): what it is
 // called and where it stands; how often it runs (every every_count every_unit, on the day of the month on_day for
 // months and years, 0 for none); the day it started, or starts; the last day it may run on, if one is set; the day a
@@ -39,8 +48,9 @@ export interface Cancelled {
 // they came to. charge_itself is whether autopay pays its invoices while it is on: false for one staff took off
 // autopay, whose invoices are emailed to pay, as they are for every subscription while autopay is off. cancel_ends is
 // the day it would run to if it were cancelled now, null when it cannot be cancelled; cancelled is its cancellation,
-// null unless the customer cancelled it; and forgone is the invoice a cancelled one's next run would have made, which
-// keeping it makes after all.
+// null unless the customer cancelled it; forgone is the invoice a cancelled one's next run would have made, which
+// keeping it makes after all; and pending is the charge autopay is still to make for an invoice it sent, null for none,
+// which a cancelled or ended one still has made.
 export interface PortalSubscription {
   id: number;
   name: string;
@@ -59,6 +69,7 @@ export interface PortalSubscription {
   cancel_ends: string | null;
   cancelled: Cancelled | null;
   forgone: NextInvoice | null;
+  pending: Pending | null;
 }
 
 // TheirSubscriptions is the customer's subscriptions (subscriptionsResponse), those that bill first, then any paused,

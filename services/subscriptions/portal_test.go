@@ -162,6 +162,78 @@ func TestASubscriptionInThePortal(t *testing.T) {
 	}
 }
 
+// autopays puts inv in autopay's hands as the columns say.
+func (w *world) autopays(t *testing.T, inv models.Invoice, columns map[string]any) {
+	t.Helper()
+	if err := w.db.Model(&inv).Updates(columns).Error; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Each subscription in the portal has the charge autopay is still to make
+// for an invoice it sent: waiting for its day, or declined and to be tried
+// again on the next of the retry days set now, the one tried next should
+// there be two. One its customer cancelled, or that ended, still has it, as
+// what it sent stays owed. An invoice autopay gave up on, one a bank payment
+// is clearing for all of, and one whose tries the retry days cut short have
+// none.
+func TestWhatAutopayIsStillToChargeInThePortal(t *testing.T) {
+	w := newWorld(t)
+	w.rules.v.Autopay.RetryDays = "3,7,14"
+	w.product(t, "web-care", "Website care", 90000)
+	harbor := w.customer(t, "Harbor & Pine Dental")
+	care := w.subscribeFor(t, harbor, from(today))
+	daily := w.subscribeFor(t, harbor, every(1, models.EveryDays), from(today), named("Daily backups"))
+	old := w.subscribeFor(t, harbor, every(1, models.EveryDays), from(today), named("Old hosting"))
+	w.set(t, daily, "next_run_on", "2026-12-06")
+	w.set(t, old, "next_run_on", "2026-12-06")
+	w.runDue(t, today)
+
+	sent := w.invoicesOf(t, care.ID)[0]
+	w.autopays(t, sent, map[string]any{"autopay_state": models.AutopayWaiting, "autopay_on": "2026-12-23"})
+	runs := w.invoicesOf(t, daily.ID)
+	w.autopays(t, runs[0], map[string]any{
+		"autopay_state": models.AutopayRetrying, "autopay_tries": 1, "autopay_first_on": "2026-12-06",
+		"autopay_last_on": "2026-12-06",
+	})
+	w.autopays(t, runs[1], map[string]any{"autopay_state": models.AutopayWaiting, "autopay_on": "2026-12-20"})
+	w.autopays(t, runs[2], map[string]any{"autopay_state": models.AutopayKeptDue, "autopay_tries": 4})
+	gone := w.invoicesOf(t, old.ID)
+	w.autopays(t, gone[0], map[string]any{"autopay_state": models.AutopayWaiting, "autopay_on": today,
+		"amount_clearing": gone[0].Total})
+	w.autopays(t, gone[1], map[string]any{
+		"autopay_state": models.AutopayRetrying, "autopay_tries": 4, "autopay_first_on": "2026-12-07",
+		"autopay_last_on": "2026-12-08",
+	})
+	w.autopays(t, gone[2], map[string]any{"autopay_state": models.AutopayCharged, "autopay_tries": 1})
+	w.set(t, old, "status", models.SubscriptionEnded)
+	w.set(t, old, "next_run_on", nil)
+	w.cancelledFrom(t, w.sub(t, care.ID), w.customerOf(t, care))
+
+	got, err := w.svc.Portal(t.Context(), *harbor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending := map[string]*subscriptions.Pending{}
+	for _, p := range got {
+		pending[p.Subscription.Name] = p.Pending
+	}
+	want := map[string]*subscriptions.Pending{
+		"Managed IT & website care": {Invoice: *sent.Number, Amount: sent.Total, On: "2026-12-23"},
+		"Daily backups":             {Invoice: *runs[0].Number, Amount: runs[0].Total, On: "2026-12-09"},
+		"Old hosting":               nil,
+	}
+	for name, still := range want {
+		if p := pending[name]; (p == nil) != (still == nil) || p != nil && *p != *still {
+			t.Errorf("%s is still to be charged %+v, want %+v", name, p, still)
+		}
+	}
+	one, err := w.svc.PortalOne(t.Context(), *harbor, care.ID)
+	if err != nil || one.Pending == nil || one.Pending.Invoice != *sent.Number {
+		t.Errorf("its page is still to charge %+v, %v", one, err)
+	}
+}
+
 // Each read that fails is an error that says what was being read, never the
 // client's fault.
 func TestTheirSubscriptionsCannotBeRead(t *testing.T) {
@@ -177,12 +249,13 @@ func TestTheirSubscriptionsCannotBeRead(t *testing.T) {
 		{"the subscriptions", q("subscriptions", 0), false, "list the customer's subscriptions"},
 		{"their lines", q("subscription_lines", 0), false, "read the subscriptions' lines"},
 		{"what they paid", q("invoices", 0), false, "add up what the subscriptions' invoices paid this year"},
+		{"what autopay is still to charge", q("invoices", 1), false, "find what autopay is still to charge"},
 		{"the next invoice's tax rates", q("tax_regions", 0), false, "find the tax rates"},
 		{"the subscription", q("subscriptions", 0), true, "find the subscription"},
 		{"its lines", q("subscription_lines", 0), true, "read the subscriptions' lines"},
-		{"its invoices", q("invoices", 1), true, "read the subscription's invoices"},
+		{"its invoices", q("invoices", 2), true, "read the subscription's invoices"},
 		{"what paid them", q("payment_allocations", 0), true, ""},
-		{"how many this year", q("invoices", 2), true, "count the subscription's invoices this year"},
+		{"how many this year", q("invoices", 3), true, "count the subscription's invoices this year"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

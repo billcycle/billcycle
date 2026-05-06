@@ -55,6 +55,11 @@ type portalSubscriptionBody struct {
 		Count int64 `json:"count"`
 		Total int64 `json:"total"`
 	} `json:"paid"`
+	Pending *struct {
+		Invoice string `json:"invoice"`
+		Amount  int64  `json:"amount"`
+		On      string `json:"on"`
+	} `json:"pending"`
 }
 
 // portalSubscriptionPageBody is a subscription as its page in the portal
@@ -81,9 +86,10 @@ type portalSubscriptionPageBody struct {
 
 // A customer sees their own subscriptions in the portal: none before staff
 // set one up; then each with the invoice its next run will make, line by
-// line, and what its invoices paid this year; and on its page the invoices
-// it sent them, each paid one with how. Another customer's is not found,
-// and nobody signed out sees any.
+// line, what autopay is still to charge for an invoice it sent, and what its
+// invoices paid this year; and on its page the invoices it sent them, each
+// paid one with how. Another customer's is not found, and nobody signed out
+// sees any.
 func TestSubscriptionsInThePortal(t *testing.T) {
 	a := standIn(t)
 	sam := billing(t, a)
@@ -115,6 +121,15 @@ func TestSubscriptionsInThePortal(t *testing.T) {
 		return decode[portalSubscriptionPageBody](t, rec)
 	}
 	sent := page().Invoices[0]
+	if err := a.db.Model(&models.Invoice{}).Where("number = ?", sent.Number).Updates(map[string]any{
+		"autopay_state": models.AutopayWaiting, "autopay_on": sent.DueOn,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if subs, _ := list(); len(subs) != 1 || subs[0].Pending == nil || subs[0].Pending.Invoice != sent.Number ||
+		subs[0].Pending.Amount != sent.Total || subs[0].Pending.On != sent.DueOn {
+		t.Fatalf("still to charge %+v", subs)
+	}
 	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/payments", cookie: sam,
 		body: checkBody(sent.Total, sent.Number, sent.Total)}), http.StatusCreated, "")
 
@@ -131,7 +146,7 @@ func TestSubscriptionsInThePortal(t *testing.T) {
 	if got.ID != made.ID || got.Name != "Managed IT" || got.Status != models.SubscriptionActive || got.Currency != "USD" ||
 		got.EveryCount != 1 || got.EveryUnit != models.EveryMonths || got.OnDay != 1 || got.StartsOn != today ||
 		got.EndsOn != nil || got.PausedUntil != nil || got.Amount != 219600 || got.Paid.Count != 1 ||
-		got.Paid.Total != sent.Total {
+		got.Paid.Total != sent.Total || got.Pending != nil {
 		t.Fatalf("listed %+v", got)
 	}
 	if n := got.Next; n == nil || n.On != next.Format(time.DateOnly) ||

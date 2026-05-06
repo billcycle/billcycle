@@ -940,6 +940,11 @@ export const en = {
     runsBilled: "It runs to {ends}, the end of the {period} you have been billed for, then ends.",
     told: "Nothing more is invoiced or charged, and {business} has been told. Changed your mind? Keep it, any time until then.",
     toldNoName: "Nothing more is invoiced or charged. Changed your mind? Keep it, any time until then.",
+    // While autopay is still to charge an invoice it sent (not drawn), which it charges all the same.
+    toldOwed:
+      "Nothing more is invoiced, and autopay charges only what is owed. {business} has been told. Changed your mind? Keep it, any time until then.",
+    toldOwedNoName:
+      "Nothing more is invoiced, and autopay charges only what is owed. Changed your mind? Keep it, any time until then.",
     keep: "Keep my subscription",
     kept: "Your subscription carries on as before.",
     // Under its invoices while it can be cancelled.
@@ -948,6 +953,11 @@ export const en = {
       "If you cancel now, it runs to {ends}, the end of the {period} you have paid for, then ends. Nothing more is invoiced or charged.",
     cancelAnyBilled:
       "If you cancel now, it runs to {ends}, the end of the {period} you have been billed for, then ends. Nothing more is invoiced or charged.",
+    // While autopay is still to charge an invoice it sent (not drawn).
+    cancelAnyPaidOwed:
+      "If you cancel now, it runs to {ends}, the end of the {period} you have paid for, then ends. Nothing more is invoiced, and autopay charges only what is owed.",
+    cancelAnyBilledOwed:
+      "If you cancel now, it runs to {ends}, the end of the {period} you have been billed for, then ends. Nothing more is invoiced, and autopay charges only what is owed.",
     cancel: "Cancel subscription",
     // The window that asks first, as drawn: what cancelling does, and why, which may be left out.
     cancelTitle: "Cancel {name}?",
@@ -956,6 +966,13 @@ export const en = {
     carriesOn: "Your services carry on until {day}.",
     noMoreInvoices: "No more invoices: the {month} invoice of {amount}, due to be sent on {day}, is not sent.",
     noMoreCharges: "No more charges: autopay stops charging {method} for it.",
+    // While autopay is still to charge an invoice it sent (not drawn), in place of no more charges, in the same form:
+    // "One last charge: autopay charges $978.50 to Visa ••4242 on Dec 16 for INV-2026-0412, with the 3% card fee, then
+    // stops charging it for this subscription."
+    lastCharge:
+      "One last charge: autopay charges {amount} to {method} on {day} for {number}, then stops charging it for this subscription.",
+    lastChargeFee:
+      "One last charge: autopay charges {amount} to {method} on {day} for {number}, with the {fee} card fee, then stops charging it for this subscription.",
     youAreTold: "{business} is told, and you get an email saying so. You can keep it, any time until {day}.",
     youAreToldNoName: "You get an email saying so, and can keep it, any time until {day}.",
     why: "Why are you cancelling?",
@@ -1006,6 +1023,13 @@ export const en = {
     // A subscription that has ended.
     done: "Autopay has nothing more to pay",
     doneSub: "{method} is not charged for this subscription again. It stays saved in {methods}.",
+    // One that has ended, or that the customer cancelled, while autopay is still to charge an invoice it sent (not
+    // drawn), in place of nothing more to pay: "Autopay still pays what is owed", and "It will charge $978.50 to Visa
+    // ••4242 on Dec 16, for INV-2026-0412, with the 3% card fee. This subscription sends no more invoices."
+    owed: "Autopay still pays what is owed",
+    owedSub: "It will charge {amount} to {method} on {day}, for {number}. This subscription sends no more invoices.",
+    owedSubFee:
+      "It will charge {amount} to {method} on {day}, for {number}, with the {fee} card fee. This subscription sends no more invoices.",
     when: "When it charges",
     issued: "The day each invoice is issued",
     // "Its due date, 30 days later"; for invoices due on receipt, the same day.

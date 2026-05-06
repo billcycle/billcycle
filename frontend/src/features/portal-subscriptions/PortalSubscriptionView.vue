@@ -63,7 +63,9 @@ import { cardFee, feeTerms } from "@/utils/fees";
 // time, under the invoices while it runs, cancels it once its window has asked: it then runs to the end of the period
 // billed for and ends. Once cancelled, the page says so over it all, with Keep my subscription until that day; its next
 // invoice card says there are no more, by the last it sent and the one it does not; and autopay has nothing more to pay.
-// Staff viewing the portal as the customer see each button off.
+// While autopay is still to charge an invoice it sent (not drawn), which stays owed and is paid as usual, the notice
+// and Cancel at any time say that autopay charges only what is owed rather than nothing more, and the Autopay card says
+// the charge. Staff viewing the portal as the customer see each button off.
 //
 // Another customer's subscription, or an address with no number in it, is the not-found page, at the address asked
 // for.
@@ -165,6 +167,10 @@ const cancelled = computed(() => (sub.value && standingOf(sub.value) === "cancel
 // the one billed for.
 const paid = computed(() => last.value?.standing === "paid");
 const period = computed(() => (sub.value ? subWords.period(sub.value) : ""));
+// owed is whether autopay is still to charge an invoice it sent, which cancelling leaves owed and charged.
+const owed = computed(() =>
+  sub.value ? autopayWords.owed(autopay.value, sub.value, sub.value.today) !== null : false,
+);
 const cancelling = ref(false);
 const changing = ref(false);
 const keeping = ref(false);
@@ -184,15 +190,24 @@ const cancelledNotice = computed(() => {
         ? t("portalSubscriptions.cancelledYesterday", { time })
         : t("portalSubscriptions.cancelledOn", { day: calendarDay(localDay(x.at)), time });
   const runs = { ends: longDay(x.ends_on), period: period.value };
+  const told = owed.value ? "portalSubscriptions.toldOwed" : "portalSubscriptions.told";
   return {
     head,
     body: [
       paid.value ? t("portalSubscriptions.runsPaid", runs) : t("portalSubscriptions.runsBilled", runs),
-      businessName.value
-        ? t("portalSubscriptions.told", { business: businessName.value })
-        : t("portalSubscriptions.toldNoName"),
+      businessName.value ? t(told, { business: businessName.value }) : t(`${told}NoName`),
     ].join(" "),
   };
+});
+// cancelAny is what Cancel at any time says cancelling now does.
+const cancelAny = computed(() => {
+  const s = sub.value;
+  if (!s?.cancel_ends) {
+    return "";
+  }
+  const said = { ends: longDay(s.cancel_ends), period: period.value };
+  const key = paid.value ? "portalSubscriptions.cancelAnyPaid" : "portalSubscriptions.cancelAnyBilled";
+  return t(owed.value ? `${key}Owed` : key, said);
 });
 // The next invoice card of a cancelled one: the last it sent, paid or when it is due, and the one it does not send.
 // lastMonth is the month the last invoice bills, which the line under No more invoices names with its number.
@@ -450,13 +465,7 @@ const standing = (inv: SubscriptionInvoice): string =>
           <div class="d-flex flex-wrap align-items-center gap-3">
             <div class="flex-grow-1 min-w-0" style="flex-basis: 16rem">
               <div class="fw-semibold">{{ t("portalSubscriptions.cancelAny") }}</div>
-              <div class="small text-body-secondary">
-                {{
-                  paid
-                    ? t("portalSubscriptions.cancelAnyPaid", { ends: longDay(sub.cancel_ends), period })
-                    : t("portalSubscriptions.cancelAnyBilled", { ends: longDay(sub.cancel_ends), period })
-                }}
-              </div>
+              <div class="small text-body-secondary">{{ cancelAny }}</div>
             </div>
             <button type="button" class="btn btn-sm btn-outline-danger" :disabled="viewing" @click="cancelling = true">
               {{ t("portalSubscriptions.cancel") }}

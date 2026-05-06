@@ -44,6 +44,7 @@ export const care: PortalSubscription = {
   cancel_ends: "2026-12-31",
   cancelled: null,
   forgone: null,
+  pending: null,
 };
 
 // hosting starts in January, every quarter on the 15th, with Vermont's sales tax on it.

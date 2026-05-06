@@ -21,9 +21,10 @@ import { useToastsStore } from "@/stores/toasts";
 // which asks first (not drawn). Off: Turn on autopay, which opens Turning autopay on. Paused, waiting for another
 // method once the one it charged went (not drawn): what happened, and Choose a method, which opens the same. A
 // subscription that has ended, or that the customer cancelled, has nothing more for autopay to pay, as the drawing's
-// cancelled one says. One staff took
-// off autopay (not drawn) says so, with no button, as only staff put it back: its invoices are emailed to pay, while
-// autopay pays the others.
+// cancelled one says, once what it sent is paid: while autopay is still to charge an invoice it sent (not drawn), which
+// stays owed and is paid as usual, the card says what it will charge, to which method, on which day and for which
+// invoice. One staff took off autopay (not drawn) says so, with no button, as only staff put it back: its invoices are
+// emailed to pay, while autopay pays the others.
 //
 // Staff viewing the portal as the customer see the card as the customer would, with every button and choice off.
 const props = defineProps<{ autopay: Autopay; sub: SubscriptionPage; viewing: boolean; business: string }>();
@@ -36,6 +37,7 @@ const ids = { when: useId() };
 const a = computed(() => props.autopay);
 const named = computed(() => (a.value.method ? words.method(a.value.method) : ""));
 const ended = computed(() => props.sub.status === "ended" || props.sub.cancelled !== null);
+const owed = computed(() => (ended.value ? words.owed(a.value, props.sub, props.sub.today) : null));
 const excluded = computed(() => a.value.status !== "off" && !props.sub.charge_itself);
 const first = computed(() => props.sub.status === "scheduled");
 
@@ -100,7 +102,16 @@ async function turnOff(): Promise<void> {
       </div>
     </div>
     <div class="card-body">
-      <div v-if="ended" class="d-flex gap-2 align-items-start">
+      <div v-if="owed" class="d-flex gap-2 align-items-start" data-test="owed">
+        <i class="bi bi-check-circle-fill text-success flex-none mt-1" aria-hidden="true"></i>
+        <div class="min-w-0">
+          <div class="fw-semibold">{{ t("portalAutopay.owed") }}</div>
+          <div class="small text-body-secondary">
+            {{ owed.fee ? t("portalAutopay.owedSubFee", { ...owed }) : t("portalAutopay.owedSub", { ...owed }) }}
+          </div>
+        </div>
+      </div>
+      <div v-else-if="ended" class="d-flex gap-2 align-items-start">
         <i class="bi bi-dash-circle text-body-secondary flex-none mt-1" aria-hidden="true"></i>
         <div class="min-w-0">
           <div class="fw-semibold">{{ t("portalAutopay.done") }}</div>

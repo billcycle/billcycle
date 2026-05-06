@@ -213,6 +213,35 @@ describe("autopay on the account card", () => {
     ).toBeNull();
   });
 
+  it("says the charge still to come for an invoice sent, a cancelled one's too, in place of no more charges", async () => {
+    // A cancelled one's last invoice stays owed, and autopay charges it on Dec 16, its due date.
+    const ending = {
+      ...care,
+      next: null,
+      cancelled: { ends_on: "2026-12-31" },
+      pending: { amount: 95000, on: "2026-12-16" },
+    };
+    expect(said(await glance(on, { subscriptions: [ending, old], today: "2026-12-13" }))).toEqual([
+      "Autopay on · Visa ••4242",
+      "Next charge $978.50 on Dec 16, with the 3% card fee",
+    ]);
+    // Sooner than the next run's, one being tried again is the next charge; later, it waits its turn.
+    const retrying = { ...care, pending: { amount: 30000, on: "2026-12-15" } };
+    expect(said(await glance(on, { subscriptions: [retrying], today: "2026-12-13" }))).toEqual([
+      "Autopay on · Visa ••4242",
+      "Next charge $309.00 on Dec 15, with the 3% card fee",
+    ]);
+    const later = { ...care, pending: { amount: 30000, on: "2027-01-05" } };
+    expect(said(await glance(on, { subscriptions: [later], today: "2026-12-13" }))).toEqual([
+      "Autopay on · Visa ••4242",
+      "Next charge $978.50 on Jan 1, 2027, with the 3% card fee",
+    ]);
+    // One staff took off autopay has its invoices emailed to pay instead.
+    expect(
+      said(await glance(on, { subscriptions: [{ ...ending, charge_itself: false }, old], today: "2026-12-13" })),
+    ).toEqual(["Autopay on · Visa ••4242"]);
+  });
+
   it("says nothing of autopay while it is off with nothing to pay, or until the server has said", async () => {
     expect(said(await glance({ ...on, status: "off", method: null }, { subscriptions: [old], today: "x" }))).toBeNull();
     expect(said(await glance(null))).toBeNull();

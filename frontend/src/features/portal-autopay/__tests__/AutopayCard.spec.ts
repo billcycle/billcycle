@@ -240,6 +240,46 @@ describe("the Autopay card", () => {
     expect(said(card().get(".card-body"))).toContain("Autopay has nothing more to pay");
   });
 
+  it("says the charge still to come for what an ended or cancelled one sent, which stays owed", async () => {
+    const cancelled = {
+      ...carePage,
+      next: null,
+      cancelled: { at: "2026-12-13T13:40:00Z", ends_on: "2026-12-31" },
+      pending: { invoice: "INV-2026-0412", amount: 95000, on: "2026-12-16" },
+    };
+    await open(autopayOn, {}, cancelled);
+    expect(said(card().get('[data-test="owed"]'))).toBe(
+      "Autopay still pays what is owed It will charge $978.50 to Visa ••4242 on Dec 16, for INV-2026-0412, with the " +
+        "3% card fee. This subscription sends no more invoices.",
+    );
+    expect(card().find(".bi-check-circle-fill.text-success").exists()).toBe(true);
+    expect(card().find("button").exists()).toBe(false);
+    wrapper!.unmount();
+    // A bank account has no fee, and an ended one's tried again in the new year is said with its year.
+    const bank = { ...autopayOn.method!, id: 5, method: "bank_account" as const, brand: "", bank: "Ledyard Bank" };
+    await open(
+      { ...autopayOn, method: bank },
+      {},
+      { ...cancelled, status: "ended", cancelled: null, pending: { ...cancelled.pending, on: "2027-01-04" } },
+    );
+    expect(said(card().get('[data-test="owed"] .small'))).toBe(
+      "It will charge $950.00 to Ledyard Bank ••4242 on Jan 4, 2027, for INV-2026-0412. This subscription sends no " +
+        "more invoices.",
+    );
+    wrapper!.unmount();
+    // With autopay off, or the subscription taken off it, the invoice is paid by hand: autopay has nothing to pay.
+    for (const [a, sub] of [
+      [autopayOff, cancelled],
+      [autopayOn, { ...cancelled, charge_itself: false }],
+    ] as const) {
+      await open(a, {}, sub);
+      expect(card().find('[data-test="owed"]').exists()).toBe(false);
+      expect(said(card().get(".card-body"))).toContain("Autopay has nothing more to pay");
+      wrapper!.unmount();
+    }
+    wrapper = null;
+  });
+
   it("says a subscription staff took off autopay is emailed to pay, with nothing to press", async () => {
     await open(autopayOn, {}, { ...carePage, charge_itself: false });
     expect(said(card().get(".card-body"))).toBe(

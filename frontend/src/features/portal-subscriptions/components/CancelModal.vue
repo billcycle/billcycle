@@ -17,6 +17,10 @@ import { money } from "@/utils/money";
 // stops charging for it, while it charges it; and the business is told, the customer emailed, and it can be kept until
 // then. Why is asked, and may be left out. Keep my subscription closes the window, and Cancel my subscription cancels
 // it; the page as it left it is handed on once the window has gone.
+//
+// While autopay is still to charge an invoice the subscription sent (not drawn), which stays owed and is paid as usual
+// once it is cancelled, the line about autopay says that one last charge, what it comes to, on which day and for which
+// invoice, in the drawn line's form, in place of no more charges.
 const open = defineModel<boolean>("open", { required: true });
 const props = defineProps<{ sub: SubscriptionPage; autopay: Autopay | null; business: string; paid: boolean }>();
 const emit = defineEmits<{ done: [page: SubscriptionPage] }>();
@@ -40,11 +44,12 @@ watch(open, (now) => {
 
 const ends = computed(() => props.sub.cancel_ends ?? props.sub.today);
 const next = computed(() => props.sub.next);
-// charged is the method autopay stops charging for it, while it charges it.
+// charged is the method autopay stops charging for it, while it charges it; owed is the charge it still makes.
 const charged = computed(() => {
   const a = props.autopay;
   return a?.status === "on" && a.method && props.sub.charge_itself ? autopayWords.method(a.method) : "";
 });
+const owed = computed(() => autopayWords.owed(props.autopay, props.sub, props.sub.today));
 
 async function submit(): Promise<void> {
   if (busy.value) {
@@ -103,7 +108,15 @@ function closed(): void {
           })
         }}</span>
       </li>
-      <li v-if="charged" class="d-flex gap-2">
+      <li v-if="owed" class="d-flex gap-2" data-test="owed">
+        <i class="bi bi-credit-card flex-none mt-1 text-primary" aria-hidden="true"></i>
+        <span>{{
+          owed.fee
+            ? t("portalSubscriptions.lastChargeFee", { ...owed })
+            : t("portalSubscriptions.lastCharge", { ...owed })
+        }}</span>
+      </li>
+      <li v-else-if="charged" class="d-flex gap-2">
         <i class="bi bi-credit-card flex-none mt-1 text-primary" aria-hidden="true"></i>
         <span>{{ t("portalSubscriptions.noMoreCharges", { method: charged }) }}</span>
       </li>

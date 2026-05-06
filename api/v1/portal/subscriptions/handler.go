@@ -60,7 +60,9 @@ type subscriptionsResponse struct {
 // subscription while autopay is off. CancelEnds is the day it would run to
 // if it were cancelled now, null when it cannot be; Cancelled is its
 // cancellation, null unless it was; and Forgone is the invoice a cancelled
-// one's next run would have made, which keeping it makes after all.
+// one's next run would have made, which keeping it makes after all. Pending
+// is the charge autopay is still to make for an invoice it sent, null for
+// none, which a cancelled or ended one still has made.
 type subscriptionResponse struct {
 	ID           uint64             `json:"id"`
 	Name         string             `json:"name"`
@@ -79,6 +81,17 @@ type subscriptionResponse struct {
 	CancelEnds   *string            `json:"cancel_ends"`
 	Cancelled    *cancelledResponse `json:"cancelled"`
 	Forgone      *nextResponse      `json:"forgone"`
+	Pending      *pendingResponse   `json:"pending"`
+}
+
+// pendingResponse is a charge autopay is still to make for an invoice a
+// subscription sent: the invoice's number, what it will charge before any
+// card fee, in minor units of the subscription's currency, and the day of
+// its next try, which is the day it charges it unless the bank declines.
+type pendingResponse struct {
+	Invoice string `json:"invoice"`
+	Amount  int64  `json:"amount"`
+	On      string `json:"on"`
 }
 
 // cancelledResponse is when a subscription was cancelled, and the day it
@@ -181,6 +194,9 @@ func newSubscriptionResponse(p subsvc.Portal) subscriptionResponse {
 	}
 	if p.Forgone != nil {
 		out.Forgone = newNextResponse(p.Forgone)
+	}
+	if p.Pending != nil {
+		out.Pending = &pendingResponse{Invoice: p.Pending.Invoice, Amount: p.Pending.Amount, On: p.Pending.On}
 	}
 	return out
 }

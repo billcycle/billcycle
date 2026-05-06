@@ -404,6 +404,53 @@ describe("cancelling a subscription in the portal", () => {
     expect(w.find("[data-test=cancel]").exists()).toBe(false);
   });
 
+  it("says autopay still charges what is owed, before cancelling and after, while it is to charge what it sent", async () => {
+    // December's invoice, part paid, is still to be charged by autopay on its due date: it stays owed once cancelled.
+    const pending = { invoice: "INV-2026-0412", amount: 45000, on: "2026-12-16" };
+    await open({
+      "GET /portal/autopay": autopayOn,
+      "GET /portal/subscriptions/7": { ...carePage, pending },
+      ...glance,
+    });
+    expect(wrapper!.get("[data-test=cancel] .small").text()).toBe(
+      "If you cancel now, it runs to December 31, 2026, the end of the month you have been billed for, then ends. Nothing more is invoiced, and autopay charges only what is owed.",
+    );
+    const asking = await opens(button("Cancel subscription"), "Cancel Website care?");
+    expect(asking.findAll("li").map((li) => li.text())).toEqual([
+      "Your services carry on until December 31, 2026.",
+      "No more invoices: the January invoice of $950.00, due to be sent on Jan 1, 2027, is not sent.",
+      "One last charge: autopay charges $463.50 to Visa ••4242 on Dec 16 for INV-2026-0412, with the 3% card fee, then stops charging it for this subscription.",
+      "Fjord Works is told, and you get an email saying so. You can keep it, any time until Dec 31.",
+    ]);
+    answer(fetchMock, {
+      "GET /portal/autopay": autopayOn,
+      "POST /portal/subscriptions/7/cancel": { ...cancelledPage, pending },
+      ...glance,
+    });
+    await sends("Cancel Website care?");
+    const w = wrapper!;
+    expect(w.get(".alert-warning").text()).toBe(
+      "You cancelled this subscription today at 8:40 AM. It runs to December 31, 2026, the end of the month you have been billed for, then ends. Nothing more is invoiced, and autopay charges only what is owed. Fjord Works has been told. Changed your mind? Keep it, any time until then.Keep my subscription",
+    );
+    expect(w.get('[data-test="owed"]').text()).toContain(
+      "It will charge $463.50 to Visa ••4242 on Dec 16, for INV-2026-0412, with the 3% card fee.",
+    );
+    wrapper!.unmount();
+    // With autopay off, the invoice waits to be paid by hand, and nothing more is charged, as drawn; and without a
+    // name for the business, the notice says the same.
+    fetchMock.mockReset();
+    await open({ "GET /portal/subscriptions/7": { ...cancelledPage, pending } });
+    expect(wrapper!.get(".alert-warning").text()).toContain("Nothing more is invoiced or charged, and Fjord Works");
+    wrapper!.unmount();
+    fetchMock.mockReset();
+    await open({ "GET /portal/autopay": autopayOn, "GET /portal/subscriptions/7": { ...cancelledPage, pending } });
+    useBusinessStore().facts = null;
+    await flushPromises();
+    expect(wrapper!.get(".alert-warning").text()).toContain(
+      "Nothing more is invoiced, and autopay charges only what is owed. Changed your mind?",
+    );
+  });
+
   it("says the period paid for once its last invoice is paid, and that it was cancelled yesterday or before", async () => {
     const paidUp = { ...invoices[1]!, number: "INV-2026-0412", run_on: "2026-12-01", paid_on: "2026-12-01" };
     await open({
