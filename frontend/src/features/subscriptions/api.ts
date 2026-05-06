@@ -3,6 +3,7 @@
 
 import { call } from "@/api/http";
 import type { CustomerRef, Line } from "@/features/invoices/api";
+import type { AutopayState } from "@/features/payments/api";
 import type { AutopayStatus, ChargeOn } from "@/features/portal-autopay/api";
 import type { SavedMethod } from "@/features/portal-pay/api";
 
@@ -111,7 +112,7 @@ export interface HistoryEntry {
 export type Waits = "" | "archived" | "currency";
 
 // PaidWith is how a paid invoice was paid (paidWithResponse): the payment's method and what staff wrote with it, the
-// card or bank account it was paid online with, or the customer's account credit.
+// card or bank account it was paid online with, or the customer's account credit; and whether autopay charged it.
 export interface PaidWith {
   method: string;
   reference: string;
@@ -119,11 +120,13 @@ export interface PaidWith {
   bank: string;
   last4: string;
   credit: boolean;
+  autopay: boolean;
 }
 
 // Issued is an invoice a run made, as the page lists it (issuedResponse): its number, null for a draft kept for staff
 // to send; where it stands today; the run's day, whose month it bills; when it was issued, made and sent; and what it
-// came to and what of it is paid, with the day it was paid in full, empty until it is, and what paid it.
+// came to and what of it is paid, with the day it was paid in full, empty until it is, and what paid it. autopay is
+// where autopay is with it, and next_try the day of its next try while autopay is retrying it, "" when there is none.
 export interface Issued {
   id: number;
   number: string | null;
@@ -136,6 +139,8 @@ export interface Issued {
   paid_with: PaidWith | null;
   created_at: string;
   sent_at: string | null;
+  autopay: AutopayState;
+  next_try: string;
 }
 
 // SubscriptionPage is a subscription as its page shows it (pageResponse): why its next run waits; the day a skip would

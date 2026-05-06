@@ -448,6 +448,9 @@ type endRequest struct {
 // overdue, paid or void); the run's day, whose month it bills; when it was
 // issued, made and sent; and what it came to and what of it is paid, and when
 // it was paid in full, empty until it is, with the payment that paid it.
+// Autopay is where autopay is with it (models.Invoice.AutopayState), and
+// NextTry the day of its next try while autopay is retrying it, "" when there
+// is none.
 type issuedResponse struct {
 	ID         uint64            `json:"id"`
 	Number     *string           `json:"number"`
@@ -460,11 +463,14 @@ type issuedResponse struct {
 	PaidWith   *paidWithResponse `json:"paid_with"`
 	CreatedAt  time.Time         `json:"created_at"`
 	SentAt     *time.Time        `json:"sent_at"`
+	Autopay    string            `json:"autopay"`
+	NextTry    string            `json:"next_try"`
 }
 
 // paidWithResponse is how a paid invoice was paid, as a list says it: the
 // payment's method and what staff wrote with it, the card or the bank account
-// it was paid online with, or the customer's account credit.
+// it was paid online with, or the customer's account credit; and whether
+// autopay charged it.
 type paidWithResponse struct {
 	Method    string `json:"method"`
 	Reference string `json:"reference"`
@@ -472,6 +478,7 @@ type paidWithResponse struct {
 	Bank      string `json:"bank"`
 	Last4     string `json:"last4"`
 	Credit    bool   `json:"credit"`
+	Autopay   bool   `json:"autopay"`
 }
 
 // yearResponse is how many invoices a subscription issued this year, and
@@ -491,12 +498,12 @@ func issuedOf(issued subsvc.Issued, today string) []issuedResponse {
 		r := issuedResponse{
 			ID: inv.ID, Number: inv.Number, Standing: inv.Standing(today), RunOn: runOn, IssuedOn: inv.IssuedOn,
 			Total: inv.Total, AmountPaid: inv.AmountPaid, PaidOn: inv.PaidOn, CreatedAt: inv.CreatedAt,
-			SentAt: inv.SentAt,
+			SentAt: inv.SentAt, Autopay: inv.AutopayState, NextTry: issued.NextTries[inv.ID],
 		}
 		if p, ok := issued.PaidWith[inv.ID]; ok {
 			r.PaidWith = &paidWithResponse{
 				Method: p.Payment.Method, Reference: p.Payment.Reference, Card: p.Payment.CardBrand,
-				Bank: p.Payment.BankName, Last4: p.Payment.Last4, Credit: p.Credit,
+				Bank: p.Payment.BankName, Last4: p.Payment.Last4, Credit: p.Credit, Autopay: p.Payment.Autopay,
 			}
 		}
 		out = append(out, r)

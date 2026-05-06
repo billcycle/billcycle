@@ -14,6 +14,7 @@
 package v1_test
 
 import (
+	"fmt"
 	"net/http"
 	"testing"
 
@@ -184,6 +185,32 @@ func TestAutopayTriesThroughTheAPI(t *testing.T) {
 	if page := decode[sentBody](t, rec); page.Autopay != models.AutopayCharged || len(page.Payments) != 1 ||
 		!page.Payments[0].Autopay {
 		t.Errorf("the invoice's page: autopay %q, payments %+v", page.Autopay, page.Payments)
+	}
+	// Made by a subscription, its page lists the invoice as paid by autopay.
+	rec = a.do(request{method: http.MethodPost, path: "/api/v1/admin/subscriptions", cookie: sam,
+		body: careBody("kestrel-law", firstOfMonths(2))})
+	expect(t, rec, http.StatusCreated, "")
+	made := decode[subscriptionBody](t, rec)
+	if err := a.db.Model(&models.Invoice{}).Where("number = ?", sent.Number).Updates(map[string]any{
+		"subscription_id": made.ID, "run_on": "2026-01-01",
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	rec = a.do(request{method: http.MethodGet, path: fmt.Sprintf("/api/v1/admin/subscriptions/%d", made.ID),
+		cookie: kim})
+	expect(t, rec, http.StatusOK, "")
+	issued := decode[struct {
+		Invoices []struct {
+			Autopay  string `json:"autopay"`
+			NextTry  string `json:"next_try"`
+			PaidWith *struct {
+				Autopay bool `json:"autopay"`
+			} `json:"paid_with"`
+		} `json:"invoices"`
+	}](t, rec).Invoices
+	if len(issued) != 1 || issued[0].Autopay != models.AutopayCharged || issued[0].NextTry != "" ||
+		issued[0].PaidWith == nil || !issued[0].PaidWith.Autopay {
+		t.Errorf("the subscription's page: %s", rec.Body)
 	}
 
 	for _, r := range []request{

@@ -162,6 +162,8 @@ export function issued(n: number, day: string, more: Partial<Issued> = {}): Issu
     paid_with: null,
     created_at: at,
     sent_at: at,
+    autopay: "",
+    next_try: "",
     ...more,
   };
 }

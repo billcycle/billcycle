@@ -3128,11 +3128,12 @@ export const en = {
       // Under the title: "12 invoices this year, $11,400.00", drafts and void ones left out.
       thisYear: "{n} invoices this year, {amount} | {n} invoice this year, {amount} | {n} invoices this year, {amount}",
       // Each invoice: its number, or that it is a draft for you to send; the month it bills under it; when it was paid
-      // and how, or not yet.
+      // and how, or not yet, or that autopay is retrying it ("Retrying, next Dec 9").
       draft: "Draft",
       paid: "Paid",
       notYet: "Not yet",
       paidFromCredit: "Account credit",
+      paidByAutopay: "Autopay",
       // Under the six newest, when it issued more this year: "6 of 12 invoices this year · See them all".
       ofThisYear:
         "{shown} of {n} invoices this year | {shown} of {n} invoice this year | {shown} of {n} invoices this year",

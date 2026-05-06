@@ -14,6 +14,7 @@
 package subscriptions_test
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -129,6 +130,22 @@ func TestFailingSubscriptions(t *testing.T) {
 	if err != nil || figures.Soonest == nil || figures.Soonest.Invoice != "INV-2026-0420" ||
 		figures.Soonest.Then != "" {
 		t.Errorf("figures cut short %+v, %v", figures.Soonest, err)
+	}
+
+	// A subscription's page says the next try of each invoice autopay is
+	// retrying, by the days set now: "" for one they leave none for.
+	issued, err := l.svc.Issued(t.Context(), hosting, 6)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := map[string]string{}
+	for _, inv := range issued.Latest {
+		if day, ok := issued.NextTries[inv.ID]; ok {
+			next[*inv.Number] = day
+		}
+	}
+	if want := map[string]string{"INV-2026-0420": "2026-12-05", "INV-2026-0399": ""}; !maps.Equal(next, want) {
+		t.Errorf("hosting's next tries %v, want %v", next, want)
 	}
 }
 

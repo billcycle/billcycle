@@ -15,11 +15,12 @@ import { calendarDay, longDay, monthAndYear } from "@/utils/dates";
 import { money } from "@/utils/money";
 
 // The invoices it issued, as the drawing's card: how many it issued this year, and what they came to, then the six
-// newest, each with its number and the month it bills, the day it was issued, what it came to, when and how it was paid,
-// and where it stands. A row opens the invoice, and its number is the link to it, for the keyboard; a draft it made for
-// staff to send opens in the editor, for the roles that may change one, and is a row of words for the rest. When it
-// issued more this year than are listed, the line under them leads to the customer's invoices, where every one is.
-// Before its first run, the card says when that is and what it bills.
+// newest, each with its number and the month it bills, the day it was issued, what it came to, when and how it was
+// paid, autopay among the ways, and where it stands. One autopay is retrying says so in red where it would say when it
+// was paid, with the next try, and is badged Retrying. A row opens the invoice, and its number is the link to it, for
+// the keyboard; a draft it made for staff to send opens in the editor, for the roles that may change one, and is a row
+// of words for the rest. When it issued more this year than are listed, the line under them leads to the customer's
+// invoices, where every one is. Before its first run, the card says when that is and what it bills.
 const props = defineProps<{ sub: SubscriptionPage }>();
 const { t, locale } = useI18n();
 const router = useRouter();
@@ -40,15 +41,19 @@ const opening = (inv: Issued): RouteLocationRaw | null => {
   return session.can("documents.write") ? { name: "admin-invoice-draft", params: { id: String(inv.id) } } : null;
 };
 
-// paidHow is how an invoice was paid, as the column's second line says it: the card or the way it came, or the
+// paidHow is how an invoice was paid, as the column's second line says it: the card or the way it came, autopay, or the
 // customer's account credit.
 const paidHow = (inv: Issued): string => {
   const w = inv.paid_with;
   if (!w) {
     return "";
   }
-  return w.credit ? t("subscriptions.view.paidFromCredit") : paymentWords.how(w);
+  if (w.credit) {
+    return t("subscriptions.view.paidFromCredit");
+  }
+  return w.autopay ? t("subscriptions.view.paidByAutopay") : paymentWords.how(w);
 };
+const retrying = (inv: Issued): boolean => inv.autopay === "retrying" && inv.paid_on === "";
 
 // standing is where an invoice stands as its badge says it, part paid among them, as the invoices' list badges it.
 const standing = (inv: Issued): string =>
@@ -115,10 +120,18 @@ function open(inv: Issued, event: MouseEvent): void {
                 <span v-else-if="inv.standing === 'draft' || inv.standing === 'void'" class="text-body-secondary">{{
                   t("subscriptions.nothing")
                 }}</span>
+                <span v-else-if="retrying(inv)" class="text-danger">{{
+                  inv.next_try
+                    ? t("autopayTries.retryingNext", { day: calendarDay(inv.next_try) })
+                    : t("autopayTries.retrying")
+                }}</span>
                 <span v-else class="text-body-secondary">{{ t("subscriptions.view.notYet") }}</span>
               </td>
               <td>
-                <StatusBadge :status="stamped(inv.standing)">{{ invoiceWords.status(standing(inv)) }}</StatusBadge>
+                <StatusBadge v-if="retrying(inv)" tone="warn">{{ t("autopayTries.retrying") }}</StatusBadge>
+                <StatusBadge v-else :status="stamped(inv.standing)">{{
+                  invoiceWords.status(standing(inv))
+                }}</StatusBadge>
               </td>
             </tr>
           </tbody>

@@ -6,7 +6,8 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import { harbor } from "@/features/customers/__tests__/customers";
-import { bankKept, visaKept } from "@/features/payments/__tests__/payments";
+import { bankKept, chargedVisa, declinedTry, retryingAutopay, visaKept } from "@/features/payments/__tests__/payments";
+import type { Charged } from "@/features/payments/api";
 import type { Charges, HistoryEntry, Told } from "@/features/subscriptions/api";
 import SubscriptionView from "@/features/subscriptions/SubscriptionView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
@@ -54,6 +55,7 @@ async function open(at = "/subscriptions/7", more: Answers = {}, me: Staff = sen
       { path: "/invoices/drafts/:id(\\d+)", name: "admin-invoice-draft", component: Blank },
       { path: "/invoices/:number", name: "admin-invoice", component: Blank },
       { path: "/emails/:id(\\d+)", name: "admin-email-message", component: Blank },
+      { path: "/settings/autopay", name: "admin-settings-autopay", component: Blank },
       { path: "/:pathMatch(.*)*", name: "admin-not-found", component: { template: "<p>Page not found</p>" } },
     ],
   });
@@ -308,7 +310,15 @@ describe("a subscription", () => {
             standing: "paid",
             amount_paid: 95_000,
             paid_on: "2026-12-03",
-            paid_with: { method: "check", reference: "3134", card: "", bank: "", last4: "", credit: false },
+            paid_with: {
+              method: "check",
+              reference: "3134",
+              card: "",
+              bank: "",
+              last4: "",
+              credit: false,
+              autopay: false,
+            },
           }),
           issued(368, "2026-11-01", { standing: "overdue" }),
           issued(323, "2026-10-01", { amount_paid: 50_000 }),
@@ -316,13 +326,21 @@ describe("a subscription", () => {
             standing: "paid",
             amount_paid: 95_000,
             paid_on: "2026-09-02",
-            paid_with: { method: "card", reference: "", card: "visa", bank: "", last4: "4242", credit: false },
+            paid_with: {
+              method: "card",
+              reference: "",
+              card: "visa",
+              bank: "",
+              last4: "4242",
+              credit: false,
+              autopay: false,
+            },
           }),
           issued(246, "2026-08-01", {
             standing: "paid",
             amount_paid: 95_000,
             paid_on: "2026-08-05",
-            paid_with: { method: "check", reference: "", card: "", bank: "", last4: "", credit: true },
+            paid_with: { method: "check", reference: "", card: "", bank: "", last4: "", credit: true, autopay: false },
           }),
           issued(208, "2026-07-01", { number: null, standing: "draft", sent_at: null }),
           issued(170, "2026-06-01", { standing: "void" }),
@@ -962,7 +980,15 @@ describe("a subscription its customer cancelled", () => {
       standing: "paid",
       amount_paid: 95000,
       paid_on: "2026-12-02",
-      paid_with: { method: "card", reference: "", card: "visa", bank: "", last4: "4242", credit: false },
+      paid_with: {
+        method: "card",
+        reference: "",
+        card: "visa",
+        bank: "",
+        last4: "4242",
+        credit: false,
+        autopay: false,
+      },
     });
     await open("/subscriptions/7", {
       [ONE]: cancelled({
@@ -1104,5 +1130,165 @@ describe("a subscription autopay charges", () => {
         "In 3 weeks · an invoice issued and emailed to billing@harborpine.example and 1 other to pay",
       );
     }
+  });
+});
+
+describe("a subscription autopay is failing for", () => {
+  const TRIES = "GET /admin/payments/tries/INV-2026-0412";
+  const TRY = "POST /admin/payments/tries/INV-2026-0412";
+  const ASK = "POST /admin/payments/tries/INV-2026-0412/card-requests";
+  const FAILING = "GET /admin/subscriptions/failing";
+  // A member of Billing who charges saved cards and asks for new ones.
+  const biller: Staff = { ...sender, permissions: [...sender.permissions, "payments.charge", "autopay.turn_on"] };
+  const visa: Charges = { status: "on", method: visaKept, charge_on: "issued", fixed: false };
+  const autopaid = {
+    method: "card",
+    reference: "",
+    card: "visa",
+    bank: "",
+    last4: "4242",
+    credit: false,
+    autopay: true,
+  };
+  // The December invoice, which the bank declined on its day and again on the 4th, tried next on the 9th and last on
+  // the 15th; November's autopay paid.
+  const failing = (more: Parameters<typeof subscription>[0] = {}) =>
+    running({
+      charge_itself: true,
+      charges: visa,
+      autopay: "on",
+      invoices: [
+        issued(412, "2026-12-01", { autopay: "retrying", next_try: "2026-12-09" }),
+        issued(368, "2026-11-01", {
+          standing: "paid",
+          amount_paid: 95_000,
+          paid_on: "2026-11-01",
+          autopay: "charged",
+          paid_with: autopaid,
+        }),
+      ],
+      retrying: { invoice: "INV-2026-0412", issued_on: "2026-12-01", tries: 2, next: "2026-12-09", then: "2026-12-15" },
+      ...more,
+    });
+  const tries = retryingAutopay({
+    invoice: "INV-2026-0412",
+    on: "2026-12-01",
+    tries: [declinedTry(1, 1), declinedTry(2, 4)],
+  });
+  const notice = () => wrapper!.get('[data-test="failing-notice"]');
+  const triesCard = () => card("Tries for INV-2026-0412");
+
+  it("is badged Retrying, says why over the page with Try now, and shows the tries before its invoices, as drawn", async () => {
+    await open("/subscriptions/7", { [ONE]: failing(), [TRIES]: tries }, biller);
+    expect(asked(fetchMock)).toContain(TRIES);
+    expect(wrapper!.get("h1 .bc-badge").text()).toBe("Retrying");
+    expect(wrapper!.get("h1 .bc-badge").attributes("data-tone")).toBe("warn");
+    expect(notice().classes()).toEqual(expect.arrayContaining(["alert-danger", "bc-alert-acts"]));
+    expect(notice().get(".flex-grow-1").text()).toBe(
+      "The Dec 1 invoice was declined twice: Your card has insufficient funds. The next try is December 9, 2026, and Dana Whitlock has been asked to update the card.",
+    );
+    expect(notice().get(".bc-alert-act button").text()).toBe("Try now");
+    // What happens next offers no Skip it while autopay retries, as drawn.
+    expect(card("What happens next").find(".card-header .bc-acts").exists()).toBe(false);
+    // What happens next, then the tries, then the invoices, as drawn.
+    expect(wrapper!.findAll(".col-xl-8 > .card").map((c) => c.get(".card-header h2").text())).toEqual([
+      "What happens next",
+      "Tries for INV-2026-0412",
+      "The invoices it issued",
+    ]);
+    expect(triesCard().get(".bc-sub").text()).toBe("Visa ••4242 · expires 08/28");
+    expect(
+      triesCard()
+        .findAll(".bc-tl li")
+        .map((li) => li.text()),
+    ).toEqual([
+      "Try 3 of 4, on its ownDec 9",
+      "Try 2 of 4: declined. Your card has insufficient funds.Dec 4, 7:01 AM",
+      "Try 1 of 4: declined. Your card has insufficient funds.Dec 1, 7:01 AM",
+    ]);
+    expect(triesCard().get("p.small").text()).toBe(
+      "Then on Dec 15, the last try. After that the invoice stays due and autopay is paused until the card is updated.",
+    );
+    expect(
+      triesCard()
+        .findAll("button")
+        .map((b) => b.text()),
+    ).toEqual(["Try now", "Ask for a new card"]);
+    // The invoice autopay is retrying says so in red, with the next try, and is badged Retrying; one autopay paid says
+    // so under the day.
+    const invoices = card("The invoices it issued");
+    expect(invoices.findAll("tbody tr").map((tr) => tr.findAll("td").map((td) => td.text()))).toEqual([
+      ["INV-2026-0412December 2026", "Dec 1", "$950.00", "Retrying, next Dec 9", "Retrying"],
+      ["INV-2026-0368November 2026", "Nov 1", "$950.00", "Nov 1Autopay", "Paid"],
+    ]);
+    expect(invoices.get("tbody td:nth-child(4) .text-danger").text()).toBe("Retrying, next Dec 9");
+    expect(invoices.get("tbody .bc-badge").attributes("data-tone")).toBe("warn");
+  });
+
+  it("tries again now, says what it made, and reads the page again, no longer failing", async () => {
+    await open("/subscriptions/7", { [ONE]: failing(), [TRIES]: tries }, biller);
+    const made: Charged = {
+      reference: "try-0412",
+      status: "succeeded",
+      payment: chargedVisa({ number: "PAY-2026-0412" }),
+    };
+    const paid = failing({
+      retrying: null,
+      invoices: [
+        issued(412, "2026-12-01", {
+          standing: "paid",
+          amount_paid: 95_000,
+          paid_on: "2026-12-08",
+          autopay: "charged",
+          paid_with: autopaid,
+        }),
+      ],
+    });
+    answer(fetchMock, { [ONE]: paid, [HARBOR]: harbor, [TRY]: () => json(made, 201), [FAILING]: { count: 0 } });
+    await notice().get("button").trigger("click");
+    await flushPromises();
+    expect(toasts()).toEqual(["PAY-2026-0412 charged: $2,407.42 to Visa ••4242."]);
+    expect(asked(fetchMock).slice(-3)).toEqual(expect.arrayContaining([TRY, FAILING, ONE]));
+    expect(wrapper!.find('[data-test="failing-notice"]').exists()).toBe(false);
+    expect(wrapper!.findAll(".card-header h2").map((h) => h.text())).not.toContain("Tries for INV-2026-0412");
+    expect(wrapper!.get("h1 .bc-badge").text()).toBe("Active");
+  });
+
+  it("asks the customer for a new card from the tries, and says whom it emailed", async () => {
+    await open(
+      "/subscriptions/7",
+      { [ONE]: failing(), [TRIES]: tries, [ASK]: () => new Response(null, { status: 204 }) },
+      biller,
+    );
+    await triesCard().findAll("button")[1]!.trigger("click");
+    await flushPromises();
+    expect(asked(fetchMock)).toContain(ASK);
+    expect(toasts()).toEqual(["Dana Whitlock was emailed for a new card."]);
+    expect(asked(fetchMock).slice(-2)).toEqual([ONE, TRIES]);
+  });
+
+  it("says the next try without the bank's words while the tries cannot be read, and offers Try now to a role that may charge", async () => {
+    await open("/subscriptions/7", {
+      [ONE]: failing(),
+      [TRIES]: () => json({ error: "Something went wrong.", code: "internal" }, 500),
+    });
+    expect(notice().get(".flex-grow-1").text()).toBe(
+      "The Dec 1 invoice was declined twice: The next try is December 9, 2026.",
+    );
+    expect(notice().find("button").exists()).toBe(false);
+    expect(notice().classes()).not.toContain("bc-alert-acts");
+    expect(wrapper!.findAll(".card-header h2").map((h) => h.text())).not.toContain("Tries for INV-2026-0412");
+
+    // With no try left by the days set now, it says so.
+    wrapper!.unmount();
+    await open("/subscriptions/7", {
+      [ONE]: failing({
+        retrying: { invoice: "INV-2026-0412", issued_on: "2026-12-01", tries: 4, next: "", then: "" },
+      }),
+      [TRIES]: retryingAutopay({ invoice: "INV-2026-0412", next: "", asked: false }),
+    });
+    expect(notice().get(".flex-grow-1").text()).toBe(
+      "The Dec 1 invoice was declined 4 times: Your card has insufficient funds. There is no try left to make.",
+    );
   });
 });

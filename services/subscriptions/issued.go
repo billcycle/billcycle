@@ -24,13 +24,17 @@ import (
 // Issued is what a subscription's page says of the invoices its runs made:
 // the latest, newest first, with the payment that paid each one paid; and
 // how many it issued this year where the business is, with what they came
-// to, drafts and void ones left out.
+// to, drafts and void ones left out. NextTries are the days autopay next
+// tries those of the latest it is retrying, by id, as the retry days
+// Settings › Autopay & retries sets now, as autopay's own are; "" for one
+// the days cut short since leave no try for.
 type Issued struct {
-	Latest   []models.Invoice
-	PaidWith map[uint64]invoices.PaidBy
-	Count    int64
-	Total    int64
-	Currency string
+	Latest    []models.Invoice
+	PaidWith  map[uint64]invoices.PaidBy
+	Count     int64
+	Total     int64
+	Currency  string
+	NextTries map[uint64]string
 }
 
 // Issued are the invoices the subscription sub's runs made: the latest
@@ -43,9 +47,14 @@ func (s *Service) Issued(ctx context.Context, sub models.Subscription, limit int
 		return Issued{}, fmt.Errorf("read the subscription's invoices: %w", err)
 	}
 	var paid []uint64
+	retries := s.settings.Current().Autopay.Retries()
+	out.NextTries = map[uint64]string{}
 	for _, inv := range out.Latest {
 		if inv.Status == models.InvoicePaid {
 			paid = append(paid, inv.ID)
+		}
+		if inv.Status == models.InvoiceDue && inv.AutopayState == models.AutopayRetrying {
+			out.NextTries[inv.ID], _ = inv.NextAutopayTry(retries)
 		}
 	}
 	var err error

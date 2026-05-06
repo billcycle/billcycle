@@ -55,7 +55,8 @@ type failingListBody struct {
 // A subscription whose invoice autopay is retrying is failing: the Failing
 // tab lists it with the invoice, its tries and the days of the next two,
 // the counts and the figure count it, the rail's count is it, and its page
-// says the invoice. One that is not failing says nothing of it. A count the
+// says the invoice, which its list of invoices says autopay is retrying,
+// with the next try. One that is not failing says nothing of it. A count the
 // server cannot read says so.
 func TestFailingSubscriptionsThroughTheAPI(t *testing.T) {
 	a := standIn(t)
@@ -102,9 +103,18 @@ func TestFailingSubscriptionsThroughTheAPI(t *testing.T) {
 		expect(t, rec, http.StatusOK, "")
 		got := decode[struct {
 			Retrying *retryingBody `json:"retrying"`
+			Invoices []struct {
+				Number  string `json:"number"`
+				Autopay string `json:"autopay"`
+				NextTry string `json:"next_try"`
+			} `json:"invoices"`
 		}](t, rec)
 		if (got.Retrying == nil) != (want == nil) || want != nil && *got.Retrying != *want {
 			t.Errorf("subscription %d: %s", id, rec.Body)
+		}
+		if want != nil && (len(got.Invoices) != 1 || got.Invoices[0].Number != number ||
+			got.Invoices[0].Autopay != models.AutopayRetrying || got.Invoices[0].NextTry != want.Next) {
+			t.Errorf("subscription %d's invoices: %+v", id, got.Invoices)
 		}
 	}
 
