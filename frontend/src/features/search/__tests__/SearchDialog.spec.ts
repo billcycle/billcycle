@@ -7,8 +7,17 @@ import { answer, asked, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import { app } from "@/content/app";
 import { paymentPage } from "@/features/payments/__tests__/payments";
-import type { CustomerHit, Found, InvoiceHit, Opened, PaymentHit, SubscriptionHit } from "@/features/search/api";
+import type {
+  CustomerHit,
+  Found,
+  InvoiceHit,
+  Opened,
+  PaymentHit,
+  SubscriptionHit,
+  TryHit,
+} from "@/features/search/api";
 import SearchDialog from "@/features/search/SearchDialog.vue";
+import { subscriptionList } from "@/features/subscriptions/__tests__/subscriptions";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { leaveFor } from "@/utils/leave";
 
@@ -85,6 +94,8 @@ const invoice = (more: Partial<InvoiceHit>): InvoiceHit => {
     balance: 0,
     due_on: "2026-12-23",
     paid_on: "",
+    autopay: "",
+    next_try: "",
     ...more,
   };
   return { ...inv, balance: more.balance ?? (inv.status === "due" || inv.status === "overdue" ? inv.total : 0) };
@@ -168,9 +179,39 @@ const found = (more: Partial<Found> = {}): Found => ({
   invoices: { total: 0, items: [], of: null },
   payments: { total: 0, items: [] },
   subscriptions: { total: 0, items: [] },
+  tries: { total: 0, items: [] },
   suggestion: null,
   ...more,
 });
+// retrying is the invoice autopay was declined at twice, which it tries again on December 9; and its two tries, the
+// latest first: Visa ••5100 on December 5, and a bank account on December 2, whose bank said nothing.
+const retrying = invoice({ autopay: "retrying", next_try: "2026-12-09" });
+const secondTry: TryHit = {
+  invoice: "INV-2026-0434",
+  attempt: 2,
+  customer: ref,
+  at: "2026-12-05T12:01:00Z",
+  currency: "USD",
+  amount: 128750,
+  method: "card",
+  card: "visa",
+  bank: "",
+  last4: "5100",
+  code: "insufficient_funds",
+  reason: "Your card has insufficient funds.",
+};
+const firstTry: TryHit = {
+  ...secondTry,
+  attempt: 1,
+  at: "2026-12-02T12:01:00Z",
+  amount: 125000,
+  method: "bank_account",
+  card: "",
+  bank: "Ledyard Bank",
+  last4: "3307",
+  code: "",
+  reason: "",
+};
 const noneOverdue = { count: 0, totals: [], remind_after: [] };
 // Payments' list as the box asks it for what is clearing, with nothing clearing.
 const noneClearing = paymentPage([]);
@@ -212,7 +253,12 @@ const names: Record<string, string> = {
 let router: Router;
 async function open(me: Staff, answers: Answers = {}): Promise<void> {
   useAdminSessionStore().me = me;
-  answer(fetchMock, { "GET /admin/invoices/overdue": noneOverdue, "GET /admin/payments": noneClearing, ...answers });
+  answer(fetchMock, {
+    "GET /admin/invoices/overdue": noneOverdue,
+    "GET /admin/payments": noneClearing,
+    "GET /admin/subscriptions": subscriptionList([]),
+    ...answers,
+  });
   router = createRouter({
     history: createMemoryHistory(),
     routes: routes.map((r) => ({ ...r, name: names[r.path] })),
@@ -288,6 +334,7 @@ describe("the search box, with nothing typed", () => {
       "GET /admin/search/opened?r=invoice%3A34&r=customer%3Aharbor-pine-dental&r=invoice%3A40&r=customer%3Agone&r=customer%3Akestrel-law",
       "GET /admin/invoices/overdue",
       "GET /admin/payments?show=pending&limit=1",
+      "GET /admin/subscriptions?failing=1&limit=1",
     ]);
 
     expect(headings()).toEqual(["Opened lately", "Create", "Go to"]);
@@ -469,6 +516,54 @@ describe("the search box, with nothing typed", () => {
 
     // What is clearing cannot be read, and the box does without it.
     await open(biller, { "GET /admin/payments": () => json({ error: "No.", code: "internal" }, 500) });
+    expect(headings()).toEqual(["Create"]);
+  });
+
+  it("goes to the subscriptions autopay is failing for while any are, last, by whose is tried next", async () => {
+    const failing = (n: number) =>
+      subscriptionList([], {
+        figures: {
+          ...subscriptionList([]).figures,
+          failing: n,
+          soonest: {
+            invoice: "INV-2026-0434",
+            issued_on: "2026-12-02",
+            tries: 2,
+            next: "2026-12-09",
+            then: "2026-12-16",
+            customer: "Atlas Fabrication",
+          },
+        },
+      });
+    await open(biller, {
+      "GET /admin/invoices/overdue": { count: 1, totals: [{ currency: "USD", total: 440000 }], remind_after: [] },
+      "GET /admin/subscriptions?failing=1&limit=1": failing(1),
+    });
+    expect(headings()).toEqual(["Create", "Go to"]);
+    const last = rows().length - 1;
+    expect([main(last - 1), main(last), sub(last), row(last).find(".bi-arrow-repeat").exists()]).toEqual([
+      "Overdue invoices",
+      "Autopay failing",
+      "Atlas Fabrication · next try Dec 9",
+      true,
+    ]);
+    expect(row(last).attributes("href")).toBe("/subscriptions?failing=1");
+    wrapper!.unmount();
+    wrapper = null;
+    document.body.innerHTML = "";
+
+    // Several are counted, by the next try of any.
+    await open(biller, { "GET /admin/subscriptions": failing(3) });
+    expect([main(rows().length - 1), sub(rows().length - 1)]).toEqual([
+      "Autopay failing",
+      "3 subscriptions · next try Dec 9",
+    ]);
+    wrapper!.unmount();
+    wrapper = null;
+    document.body.innerHTML = "";
+
+    // What is failing cannot be read, and the box does without it.
+    await open(biller, { "GET /admin/subscriptions": () => json({ error: "No.", code: "internal" }, 500) });
     expect(headings()).toEqual(["Create"]);
   });
 
@@ -686,6 +781,51 @@ describe("searching", () => {
     await type("0380");
     expect(marked(0)).toEqual(["0380"]);
     expect(main(0)).toBe("PAY-2026-0398 · CA$300.00 for INV-2026-0371 and INV-2026-0380");
+  });
+
+  it("finds autopay's tries at a number after its payments, each opening the invoice, which says it retries", async () => {
+    await open(biller, {
+      "GET /admin/search": found({
+        invoices: { total: 1, items: [retrying], of: ref },
+        payments: { total: 1, items: [check] },
+        tries: { total: 3, items: [secondTry, firstTry] },
+      }),
+    });
+    await type("0434");
+    expect(headings()).toEqual(["Invoices", "Payments · 4"]);
+    expect(sub(0)).toBe("Harbor & Pine Dental · $1,250.00 · autopay retrying, next try Dec 9");
+    expect(main(1)).toBe("PAY-2026-0414 · $1,156.25 for INV-2026-0406");
+    expect([main(2), sub(2), side(2).text(), marked(2)]).toEqual([
+      "Autopay try 2 for INV-2026-0434",
+      "Visa ••5100 · Dec 5 · Declined. Your card has insufficient funds.",
+      "Failed",
+      ["0434"],
+    ]);
+    expect(row(2).find(".bi-credit-card").exists()).toBe(true);
+    expect(row(2).attributes("href")).toBe("/invoices/INV-2026-0434");
+    expect([main(3), sub(3), row(3).find(".bi-bank").exists()]).toEqual([
+      "Autopay try 1 for INV-2026-0434",
+      "Ledyard Bank ••3307 · Dec 2 · Declined",
+      true,
+    ]);
+    expect(box().find("[role=status]").exists()).toBe(false);
+    wrapper!.unmount();
+    wrapper = null;
+    document.body.innerHTML = "";
+
+    // Tries alone are something found: nothing is said not to match.
+    await open(biller, { "GET /admin/search": found({ tries: { total: 1, items: [secondTry] } }) });
+    await type("0434");
+    expect(headings()).toEqual(["Payments"]);
+    expect(box().find("[role=status]").exists()).toBe(false);
+  });
+
+  it("says an invoice opened lately that autopay retries is retrying, without the day", async () => {
+    keep(["invoice:34"]);
+    await open(biller, {
+      "GET /admin/search/opened": { items: [{ kind: "invoice", customer: null, invoice: retrying, payment: null }] },
+    });
+    expect(sub(0)).toBe("Harbor & Pine Dental · $1,250.00 · autopay retrying");
   });
 
   it("says what is left to pay of an invoice part paid, and the day one paid was paid", async () => {

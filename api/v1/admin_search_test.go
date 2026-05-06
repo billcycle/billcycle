@@ -51,6 +51,8 @@ type invoiceHitBody struct {
 	Balance   int64     `json:"balance"`
 	DueOn     string    `json:"due_on"`
 	PaidOn    string    `json:"paid_on"`
+	Autopay   string    `json:"autopay"`
+	NextTry   string    `json:"next_try"`
 }
 
 // paymentHitBody is a payment as the search box shows one.
@@ -105,6 +107,23 @@ type searchBody struct {
 		Total int64                 `json:"total"`
 		Items []subscriptionHitBody `json:"items"`
 	} `json:"subscriptions"`
+	Tries struct {
+		Total int64 `json:"total"`
+		Items []struct {
+			Invoice  string    `json:"invoice"`
+			Attempt  int       `json:"attempt"`
+			Customer namedBody `json:"customer"`
+			At       time.Time `json:"at"`
+			Currency string    `json:"currency"`
+			Amount   int64     `json:"amount"`
+			Method   string    `json:"method"`
+			Card     string    `json:"card"`
+			Bank     string    `json:"bank"`
+			Last4    string    `json:"last4"`
+			Code     string    `json:"code"`
+			Reason   string    `json:"reason"`
+		} `json:"items"`
+	} `json:"tries"`
 	Suggestion *customerHitBody `json:"suggestion"`
 }
 
@@ -357,6 +376,49 @@ func TestSearchFindsSubscriptions(t *testing.T) {
 	}
 }
 
+// Typing an invoice's number finds autopay's tries the bank declined against
+// it, and the invoice says autopay is retrying it, and when it tries next,
+// found or opened lately; an invoice autopay never charged says neither.
+func TestSearchingAutopayTriesThroughTheAPI(t *testing.T) {
+	a := standIn(t)
+	sam := billing(t, a)
+	sent, other := sentDraft(t, a, sam), sentDraft(t, a, sam)
+	a.kestrelAutopaysWith(t, cardShort)
+	if err := a.db.Model(&models.Invoice{}).Where("number = ?", sent.Number).Updates(map[string]any{
+		"autopay_state": models.AutopayWaiting, "autopay_on": "2026-01-02",
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	expect(t, a.do(request{method: http.MethodPost, path: devAutopay, cookie: sam}), http.StatusOK, "")
+
+	got := a.searched(sam, sent.Number)
+	if got.Tries.Total != 1 || len(got.Tries.Items) != 1 {
+		t.Fatalf("tries = %+v, want the one declined", got.Tries)
+	}
+	if tr := got.Tries.Items[0]; tr.Invoice != sent.Number || tr.Attempt != 1 || tr.Customer.Slug != "kestrel-law" ||
+		tr.At.IsZero() || tr.Currency != "USD" || tr.Amount != sent.Total || tr.Method != models.MethodCard ||
+		tr.Card != "visa" || tr.Bank != "" || tr.Last4 != "9995" || tr.Code != "insufficient_funds" ||
+		tr.Reason != "Your card has insufficient funds." {
+		t.Errorf("try = %+v", tr)
+	}
+	if len(got.Invoices.Items) != 1 || got.Invoices.Items[0].Autopay != models.AutopayRetrying ||
+		got.Invoices.Items[0].NextTry == "" || got.Suggestion != nil {
+		t.Errorf("invoices = %+v, want %s retrying, with its next try", got.Invoices.Items, sent.Number)
+	}
+	if none := a.searched(sam, other.Number); none.Tries.Total != 0 || none.Tries.Items == nil ||
+		len(none.Invoices.Items) != 1 || none.Invoices.Items[0].Autopay != "" || none.Invoices.Items[0].NextTry != "" {
+		t.Errorf("%s found %+v", other.Number, none)
+	}
+
+	rec := a.do(request{method: http.MethodGet, cookie: sam,
+		path: fmt.Sprintf("/api/v1/admin/search/opened?r=invoice:%d", sent.ID)})
+	expect(t, rec, http.StatusOK, "")
+	if o := decode[openedBody](t, rec); len(o.Items) != 1 || o.Items[0].Invoice == nil ||
+		o.Items[0].Invoice.NextTry != got.Invoices.Items[0].NextTry {
+		t.Errorf("opened = %+v, want it with its next try", o)
+	}
+}
+
 // A search longer than anybody types, and a record named in no way the box
 // names one, are refused, naming what was wrong.
 func TestTheSearchRefusesWhatItCannotRead(t *testing.T) {
@@ -408,6 +470,7 @@ func TestSearchingWhenTheDatabaseFails(t *testing.T) {
 		"finding":                {q("customers", 0), "/api/v1/admin/search?q=kestrel"},
 		"finding payments":       {q("payments", 0), "/api/v1/admin/search?q=3134"},
 		"finding subscriptions":  {q("subscriptions", 0), "/api/v1/admin/search?q=kestrel"},
+		"finding tries":          {q("payment_tries", 0), "/api/v1/admin/search?q=3134"},
 		"opened lately":          {q("customers", 0), "/api/v1/admin/search/opened?r=customer:kestrel-law"},
 		"payments opened lately": {q("payments", 0), "/api/v1/admin/search/opened?r=payment:PAY-2026-0001"},
 	} {

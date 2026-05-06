@@ -25,6 +25,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/billcycle/billcycle/apierr"
+	"github.com/billcycle/billcycle/db"
 	"github.com/billcycle/billcycle/models"
 )
 
@@ -169,9 +170,62 @@ type FailedPage struct {
 // page at a time. A try given up unanswered is none of them: it was never
 // declined, and made no try.
 func (s *Service) FailedTries(ctx context.Context, limit, offset int) (*FailedPage, error) {
+	return s.failedTries(ctx, nil, limit, offset)
+}
+
+// TriedHits are autopay's tries the bank declined that admin's search box
+// finds: the latest few, and how many there are in all.
+type TriedHits struct {
+	Tries []FailedTry
+	Total int64
+}
+
+// SearchTries finds autopay's tries the bank declined at the invoices whose
+// numbers text is found in, the latest first, limit of them: typing an
+// invoice's number finds the tries against it beside its payments, as the
+// drawing's search box does. A try is found by its invoice alone, as its
+// number, ATT-1 or ATT-2, is the same at every invoice.
+func (s *Service) SearchTries(ctx context.Context, text string, limit int) (TriedHits, error) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return TriedHits{Tries: []FailedTry{}}, nil
+	}
+	at := db.Search(s.db.Session(&gorm.Session{NewDB: true}).Model(&models.PaymentTryInvoice{}).
+		Select("payment_try_invoices.try_id").
+		Joins("JOIN invoices ON invoices.id = payment_try_invoices.invoice_id"), text, "invoices.number")
+	page, err := s.failedTries(ctx, at, limit, 0)
+	if err != nil {
+		return TriedHits{}, err
+	}
+	return TriedHits{Tries: page.Items, Total: page.Total}, nil
+}
+
+// NextTries are the days autopay tries the invoices of invs it is retrying
+// next, by the invoice's id, as the retry days Settings › Autopay & retries
+// sets now count them. One autopay is not retrying, or has no try left at,
+// has none.
+func (s *Service) NextTries(invs []models.Invoice) map[uint64]string {
+	retries := s.settings.Current().Autopay.Retries()
+	out := map[uint64]string{}
+	for _, inv := range invs {
+		if next, ok := inv.NextAutopayTry(retries); ok && inv.AutopayState == models.AutopayRetrying {
+			out[inv.ID] = next
+		}
+	}
+	return out
+}
+
+// failedTries lists autopay's tries the bank declined, the latest first, a
+// page at a time: those whose ids among is a query for, or all of them when
+// it is nil.
+func (s *Service) failedTries(ctx context.Context, among *gorm.DB, limit, offset int) (*FailedPage, error) {
 	failed := func() *gorm.DB {
-		return s.db.WithContext(ctx).Model(&models.PaymentTry{}).
+		q := s.db.WithContext(ctx).Model(&models.PaymentTry{}).
 			Where("autopay = ? AND status = ? AND failure_code <> ?", true, models.TryFailed, codeUnanswered)
+		if among != nil {
+			q = q.Where("id IN (?)", among)
+		}
+		return q
 	}
 	out := &FailedPage{Items: []FailedTry{}}
 	if err := failed().Count(&out.Total).Error; err != nil {

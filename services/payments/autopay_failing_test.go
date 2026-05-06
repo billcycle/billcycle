@@ -138,6 +138,46 @@ func TestNoFailedTries(t *testing.T) {
 	}
 }
 
+// Typing an invoice's number in admin's search box finds autopay's tries
+// the bank declined against it, the latest first, the latest with the
+// invoice's next try; typing what no invoice's number holds, or nothing,
+// finds none. The next tries are those of the invoices autopay retries.
+func TestSearchingAutopayTries(t *testing.T) {
+	w := newWorld(t)
+	svc, _, _, inv := w.autopaid(t, stand(), models.MethodCard, card(cardInsufficient))
+	other := w.invoice(t, w.customer(t, "Osprey Outfitters", "USD"), "INV-2026-0435", 40000, "2027-01-08")
+	pass(t, svc, "2026-12-08", payments.AutopayPass{Tried: 1, Declined: 1})
+	w.clock = now.Add(24 * time.Hour)
+	if _, err := svc.TryNow(t.Context(), sam, "INV-2026-0434"); err == nil {
+		t.Fatal("tried now, and the card paid")
+	}
+
+	found, err := svc.SearchTries(t.Context(), " 0434 ", 3)
+	if err != nil || found.Total != 2 || len(found.Tries) != 2 {
+		t.Fatalf("found %+v, %v", found, err)
+	}
+	if latest, first := found.Tries[0], found.Tries[1]; latest.Attempt != 2 || latest.Invoice != "INV-2026-0434" ||
+		latest.Customer.Slug != "harbor-pine-dental" || latest.Next != "2026-12-15" || latest.By != "Sam Ortiz" ||
+		first.Attempt != 1 || first.Next != "" || first.Reason != "Your card has insufficient funds." {
+		t.Errorf("found %+v", found.Tries)
+	}
+	if one, err := svc.SearchTries(t.Context(), "inv-2026-0434", 1); err != nil || one.Total != 2 ||
+		len(one.Tries) != 1 || one.Tries[0].Attempt != 2 {
+		t.Errorf("one of them: %+v, %v", one, err)
+	}
+	for _, text := range []string{"0435", "ATT-1", "  "} {
+		if none, err := svc.SearchTries(t.Context(), text, 3); err != nil || none.Total != 0 || none.Tries == nil ||
+			len(none.Tries) != 0 {
+			t.Errorf("%q found %+v, %v", text, none, err)
+		}
+	}
+
+	if next := svc.NextTries([]models.Invoice{w.reread(t, inv), w.reread(t, other)}); len(next) != 1 ||
+		next[inv.ID] != "2026-12-15" {
+		t.Errorf("next tries %v", next)
+	}
+}
+
 // Home lists the invoices still owed that autopay could not charge: those
 // it is retrying, the soonest next try first, one the retry days set now
 // leave no try for last among them, then those it gave up on after the last
@@ -245,6 +285,10 @@ func TestReadingAutopayTriesThatFails(t *testing.T) {
 		_, err := svc.FailingInvoices(t.Context())
 		return err
 	}
+	searching := func(svc *payments.Service) error {
+		_, err := svc.SearchTries(t.Context(), "0434", 3)
+		return err
+	}
 	fault := func(op testsupport.Op, table string, after int) testsupport.Fault {
 		return testsupport.Fault{Op: op, Table: table, After: after}
 	}
@@ -272,6 +316,8 @@ func TestReadingAutopayTriesThatFails(t *testing.T) {
 			"read the invoices autopay tried"},
 		{"whose they are", cardInsufficient, fault(testsupport.Query, "customers", 0), list,
 			"find whose invoices autopay tried"},
+		{"searching them", cardInsufficient, fault(testsupport.Query, "payment_tries", 0), searching,
+			"count autopay's failed tries"},
 		{"the invoices failing", cardInsufficient, fault(testsupport.Query, "invoices", 0), failing,
 			"find the invoices autopay is failing to charge"},
 		{"whose invoices are failing", cardInsufficient, fault(testsupport.Query, "customers", 0), failing,

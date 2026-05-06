@@ -207,6 +207,11 @@ export const en = {
     clearing: "Bank payments clearing",
     clearingSub: "{payments} · {amounts}",
     paymentCount: "{n} payment | {n} payments",
+    // The subscriptions autopay is failing for, by the customer of the one it tries next, or how many there are:
+    // "Atlas Fabrication · next try Dec 9".
+    failing: "Autopay failing",
+    failingSub: "{who} · next try {day}",
+    failingCount: "{n} subscription | {n} subscriptions",
     // With something typed: each group, with how many there are in all after its name when it shows fewer, and a line
     // to the rest; then what can be done for the first customer found.
     customers: "Customers",
@@ -228,6 +233,14 @@ export const en = {
     paymentFor: "{number} · {amount} for {invoices}",
     // Under a bank payment still clearing, in place of how and when it came: "clearing since Dec 4".
     clearingSince: "clearing since {day}",
+    // A try of autopay's the bank declined, found by its invoice's number, with how it was tried, when, and what the
+    // bank said: "Autopay try 2 for INV-2026-0434", "Visa ••5100 · Dec 5 · Declined. Your card has insufficient funds."
+    tryFor: "Autopay try {n} for {invoice}",
+    declined: "Declined. {reason}",
+    declinedBare: "Declined",
+    // An invoice autopay is retrying, in place of its due day, with its next try when it was found by what was typed.
+    retrying: "autopay retrying",
+    retryingNext: "autopay retrying, next try {day}",
     allInvoicesFor: "All {n} invoices for {name}",
     doSomething: "Do something",
     newInvoiceFor: "New invoice for {name}",
