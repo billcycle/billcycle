@@ -3,11 +3,13 @@
 
 import type {
   Autopaid,
+  AutopayTry,
   BankEmail,
   ByCode,
   Charged,
   Choices,
   CustomerRef,
+  InvoiceAutopay,
   Kept,
   KeptMethod,
   Listed,
@@ -561,3 +563,45 @@ export function chargedVisa(more: Partial<Payment> = {}): Payment {
 
 // charged is the charge's answer, with that payment.
 export const charged: Charged = { reference: "try-0415", status: "succeeded", payment: chargedVisa() };
+
+// declinedTry is autopay's try numbered attempt at INV-2026-0004, the bank declining Visa ••4242 for want of funds, at
+// 7:01 AM on the day given (December's).
+export function declinedTry(attempt: number, day: number, more: Partial<AutopayTry> = {}): AutopayTry {
+  return {
+    attempt,
+    at: at(7, 1, day),
+    status: "failed",
+    amount: 106985,
+    fee: 3116,
+    currency: "USD",
+    method: "card",
+    card: "visa",
+    bank: "",
+    last4: "4242",
+    code: "insufficient_funds",
+    reason: "Your card has insufficient funds.",
+    by: "",
+    payment: "",
+    ...more,
+  };
+}
+
+// retryingAutopay is where autopay is with INV-2026-0004 once the bank declined it twice, on December 2 and yesterday:
+// it tries again on December 9, of four tries, charging Visa ••4242, and Dana Whitlock was asked to update the card.
+export function retryingAutopay(more: Partial<InvoiceAutopay> = {}): InvoiceAutopay {
+  return {
+    invoice: "INV-2026-0004",
+    customer: harborRef,
+    state: "retrying",
+    on: "2026-12-02",
+    next: "2026-12-09",
+    of: 4,
+    tries: [declinedTry(1, 2), declinedTry(2, 7)],
+    contact: "Dana Whitlock",
+    asked: true,
+    after_last: "keep_due",
+    method: visaKept,
+    paused: false,
+    ...more,
+  };
+}

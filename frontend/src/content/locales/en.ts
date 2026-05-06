@@ -2591,6 +2591,8 @@ export const en = {
       paidLineSeveral: "Paid {date}, by {n} payments",
       // Paid by the customer's account credit alone: "Paid Dec 9 from account credit".
       paidLineCredit: "Paid {date} from account credit",
+      // Paid by autopay: "Paid Dec 1 by autopay".
+      paidLineAutopay: "Paid {date} by autopay",
       // Over an invoice paid in full: "Paid by Check 3134 on December 6, 2026: $2,337.30, recorded by Sam Ortiz."; or,
       // paid online, "Paid online on December 11, 2026: $950.00 and a $28.50 card fee, to Visa ••4242.", the fee said
       // only when the payment paid this invoice alone.
@@ -2607,6 +2609,11 @@ export const en = {
       // Sam Ortiz."
       paidFromCredit: "Paid from account credit",
       paidAlertCredit: "{paid} on {date}: {amount}, applied by {who}.",
+      // Over one autopay charged: "Paid by autopay on December 1, 2026: $950.00 and a $28.50 card fee, to Visa ••4242.
+      // The receipt went to office@harborpine.example."
+      paidByAutopay: "Paid by autopay",
+      paidAlertAutopay: "{paid} on {date}: {amount}, to {card}. The receipt went to {to}.",
+      paidAlertAutopayFee: "{paid} on {date}: {amount} and a {fee} card fee, to {card}. The receipt went to {to}.",
       // The customer's account credit, on its own card while the invoice is owed: how much, and the payments it came
       // from ("From PAY-2026-0012."), with Apply for a role that may record payments.
       credit: "Credit",
@@ -2649,6 +2656,7 @@ export const en = {
       paymentLine: "{date} · {how} · recorded by {who}",
       paymentLineOnline: "{date} · {how} · paid online",
       paymentLineCharged: "{date} · {how} · charged by {who}",
+      paymentLineAutopay: "{date} · {how} · autopay",
       // What of a payment's account credit paid it, on the day it was applied: "Dec 9, 2026 · Account credit from
       // PAY-2026-0012 · applied by Sam Ortiz".
       paymentLineCredit: "{date} · Account credit from {payment} · applied by {who}",
@@ -2782,9 +2790,20 @@ export const en = {
     // The invoice's page.
     againEmailed: "BillCycle tries again on {next}, and emailed {contact} to update the card.",
     noneLeft: "There is no try left to make.",
-    // The tries card: its title on the invoice's page and on a subscription's, and its timeline, the next try first.
+    // Once the last try was declined, as the invoice's page says it: "Autopay was declined 4 times: Your card has
+    // insufficient funds. That was the last try, so the invoice stays due, and autopay is paused for Atlas Fabrication
+    // until they update the card."
+    gaveUpKept: "That was the last try, so the invoice stays due.",
+    gaveUpUncollectible: "That was the last try, so the invoice is marked uncollectible.",
+    gaveUpKeptPaused:
+      "That was the last try, so the invoice stays due, and autopay is paused for {customer} until they update the card.",
+    gaveUpUncollectiblePaused:
+      "That was the last try, so the invoice is marked uncollectible, and autopay is paused for {customer} until they update the card.",
+    // The tries card: its title on the invoice's page and on a subscription's, the card or bank account autopay charges
+    // ("Mastercard ••5100 · expires 01/27"), and its timeline, the next try first.
     title: "Autopay",
     triesFor: "Tries for {invoice}",
+    methodLine: "{method} · expires {date}",
     next: "Try {n} of {of}, on its own",
     tried: "Try {n} of {of}: {result}",
     declined: "declined. {reason}",
@@ -2793,6 +2812,15 @@ export const en = {
     working: "under way",
     triedBy: "{result} Tried now by {who}.",
     thenLast: "Then on {then}, the last try.",
+    // A subscription's page, while more tries come after the one after the next: "Then on Dec 15, and 2 more after it."
+    thenMore:
+      "Then on {then}, and {n} more after it. | Then on {then}, and one more after it. | Then on {then}, and {n} more after it.",
+    // What comes after the last, as a subscription's page says it.
+    afterThatKept: "After that the invoice stays due and autopay is paused until the card is updated.",
+    afterThatUncollectible:
+      "After that the invoice is marked uncollectible and autopay is paused until the card is updated.",
+    // Autopay turned off or paused before its next try, which leaves the invoice to be paid by hand.
+    stoppedNote: "Autopay stopped before its next try, so the invoice is paid by hand.",
     afterKept:
       "After the {nth} try fails, the invoice stays due and autopay is paused for {customer} until they update the card.",
     afterUncollectible:
@@ -2816,6 +2844,8 @@ export const en = {
     askForCard: "Ask for a new card",
     askedToast: "{contact} was emailed for a new card.",
     chargedToast: "Autopay's try went through.",
+    // Try now, with the payment provider still at it.
+    workingToast: "Autopay's try is still going through. The invoice shows the payment once it does.",
     open: "Open",
     nextTry: "Next try {day}",
     retryingNext: "Retrying, next {day}",

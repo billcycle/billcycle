@@ -59,6 +59,10 @@ type AutopayTry struct {
 // when it sets fewer since. Asked is whether autopay emails the customer to
 // update the card after a declined try, and AfterLast what it does with the
 // invoice after the last (settings.Autopay.AfterLast), as they are set now.
+// Method is the card or bank account autopay charges for the customer now,
+// which the next try charges, nil while there is none; Paused is whether
+// their autopay is paused, as the last try leaves it until they choose
+// another.
 type InvoiceAutopay struct {
 	Number    string
 	Customer  models.Customer
@@ -69,6 +73,8 @@ type InvoiceAutopay struct {
 	Of        int
 	Asked     bool
 	AfterLast string
+	Method    *models.PaymentMethod
+	Paused    bool
 }
 
 // InvoiceAutopay is where autopay is with the invoice numbered number. An
@@ -92,7 +98,17 @@ func (s *Service) InvoiceAutopay(ctx context.Context, number string) (*InvoiceAu
 	out := &InvoiceAutopay{
 		Number: numberOf(inv), Customer: c, State: inv.AutopayState, On: inv.AutopayOn,
 		Of: max(len(retries)+1, inv.AutopayTries), Tries: []AutopayTry{}, Asked: set.EmailFailed,
-		AfterLast: set.AfterLast,
+		AfterLast: set.AfterLast, Paused: c.Autopay == models.AutopayPaused,
+	}
+	if c.AutopayMethodID != nil {
+		var m models.PaymentMethod
+		err := s.db.WithContext(ctx).Where("id = ? AND customer_id = ?", *c.AutopayMethodID, c.ID).Take(&m).Error
+		switch {
+		case err == nil:
+			out.Method = &m
+		case !errors.Is(err, gorm.ErrRecordNotFound):
+			return nil, fmt.Errorf("find the card autopay charges for %s: %w", number, err)
+		}
 	}
 	if next, ok := inv.NextAutopayTry(retries); ok && inv.AutopayState == models.AutopayRetrying {
 		out.Next = next

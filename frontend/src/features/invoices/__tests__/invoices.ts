@@ -342,6 +342,7 @@ export function sentInvoice(more: Partial<Sent> = {}): Sent {
         details: {},
       },
     ],
+    autopay: "",
     ...more,
   };
 }
@@ -364,6 +365,7 @@ export function paidBy(more: Partial<PaidBy> = {}): PaidBy {
     from_credit: false,
     applied_on: "",
     applied_by: "",
+    autopay: false,
     ...more,
   };
 }

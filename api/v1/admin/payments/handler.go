@@ -853,7 +853,9 @@ func newAutopayTryResponse(t paysvc.AutopayTry) autopayTryResponse {
 // Contact is who the customer's emails are to, by name; Asked, whether
 // autopay emails them to update the card after a declined try; and
 // AfterLast what it does with the invoice after the last, keep_due or
-// uncollectible, as they are set now.
+// uncollectible, as they are set now. Method is the card or bank account
+// autopay charges for the customer now, null while there is none, and
+// Paused whether their autopay is paused.
 type invoiceAutopayResponse struct {
 	Invoice   string               `json:"invoice"`
 	Customer  customerResponse     `json:"customer"`
@@ -865,6 +867,8 @@ type invoiceAutopayResponse struct {
 	Contact   string               `json:"contact"`
 	Asked     bool                 `json:"asked"`
 	AfterLast string               `json:"after_last"`
+	Method    *savedResponse       `json:"method"`
+	Paused    bool                 `json:"paused"`
 }
 
 // failedTryResponse is a try of autopay's the bank declined, as Payments'

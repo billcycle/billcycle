@@ -450,7 +450,8 @@ export type AutopayState = "" | "waiting" | "retrying" | "charged" | "kept_due" 
 // InvoiceAutopay is where autopay is with an invoice, for its Autopay card (invoiceAutopayResponse): its state and the
 // day it charges it, each try made, the first first, the next try's day ("" when there is none), how many tries there
 // are in all, who the customer's emails go to, whether autopay asks them to update the card after a declined try, and
-// what it does with the invoice after the last.
+// what it does with the invoice after the last; the card or bank account autopay charges for the customer now, which
+// the next try charges, null while there is none, and whether their autopay is paused, as the last try leaves it.
 export interface InvoiceAutopay {
   invoice: string;
   customer: { slug: string; name: string };
@@ -462,6 +463,8 @@ export interface InvoiceAutopay {
   contact: string;
   asked: boolean;
   after_last: "keep_due" | "uncollectible";
+  method: KeptMethod | null;
+  paused: boolean;
 }
 
 export function getInvoiceTries(number: string, signal?: AbortSignal): Promise<InvoiceAutopay> {

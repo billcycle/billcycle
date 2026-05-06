@@ -430,6 +430,9 @@ type sentResponse struct {
 	ReceiptTo   []string          `json:"receipt_to"`
 	HandMethods []string          `json:"hand_methods"`
 	History     []historyResponse `json:"history"`
+	// Autopay is where autopay is with it (models.Invoice.AutopayState), ""
+	// when autopay never charged it, which its Autopay card says more of.
+	Autopay string `json:"autopay"`
 }
 
 // paidByResponse is a payment towards an invoice as the invoice's Payments
@@ -447,7 +450,8 @@ type sentResponse struct {
 //
 // FromCredit says that Amount came from the account credit the payment
 // left, applied on the day AppliedOn, as AppliedBy, by name, applied it,
-// rather than as the payment came in.
+// rather than as the payment came in. Autopay says autopay charged it, on
+// its own, in place of who recorded it.
 type paidByResponse struct {
 	Number     string `json:"number"`
 	Status     string `json:"status"`
@@ -463,6 +467,7 @@ type paidByResponse struct {
 	FromCredit bool   `json:"from_credit"`
 	AppliedOn  string `json:"applied_on"`
 	AppliedBy  string `json:"applied_by"`
+	Autopay    bool   `json:"autopay"`
 }
 
 // historyResponse is one thing that happened to an invoice, as its History
@@ -491,14 +496,14 @@ func newSentResponse(s *invsvc.Sent, today string) sentResponse {
 		StaffLink: s.StaffLink, AmountPaid: inv.AmountPaid, AmountCredit: inv.AmountCredit, Balance: inv.Balance(),
 		Clearing: inv.AmountClearing, PaidOn: inv.PaidOn,
 		Payments: make([]paidByResponse, 0, len(s.Payments)), ReceiptTo: s.Customer.SendTo, HandMethods: s.HandMethods,
-		History: make([]historyResponse, 0, len(s.History)),
+		History: make([]historyResponse, 0, len(s.History)), Autopay: inv.AutopayState,
 	}
 	for _, p := range s.Payments {
 		paid := paidByResponse{
 			Number: p.Payment.Number, Status: p.Payment.Status, Method: p.Payment.Method, Reference: p.Payment.Reference,
 			ReceivedOn: p.Payment.ReceivedOn, RecordedBy: p.Payment.RecordedBy, Provider: p.Payment.Provider,
 			Card: p.Payment.CardBrand, Last4: p.Payment.Last4, Amount: p.Amount, FromCredit: p.Credit,
-			AppliedOn: p.AppliedOn, AppliedBy: p.AppliedBy,
+			AppliedOn: p.AppliedOn, AppliedBy: p.AppliedBy, Autopay: p.Payment.Autopay,
 		}
 		if p.Amount == p.Payment.Amount && !p.Credit {
 			paid.Fee = p.Payment.Fee

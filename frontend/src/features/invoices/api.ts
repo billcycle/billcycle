@@ -2,7 +2,7 @@
 // The calls Invoices makes, with what they answer (api/v1/admin/invoices).
 
 import { apiURL, call } from "@/api/http";
-import type { Method } from "@/features/payments/api";
+import type { AutopayState, Method } from "@/features/payments/api";
 import type { TaxBy } from "@/features/taxes/api";
 
 // CustomerRef is who an invoice is to, by the slug their page is at (customerResponse).
@@ -353,6 +353,8 @@ export interface Sent {
   // The ways Settings › Payments offers a payment towards it to be recorded by hand.
   hand_methods: Method[];
   history: HistoryEntry[];
+  // Where autopay is with it, "" when autopay never charged it, which its Autopay card says more of.
+  autopay: AutopayState;
 }
 
 // PaidBy is a payment towards an invoice as its Payments card lists it (paidByResponse), the first first: its number
@@ -361,7 +363,7 @@ export interface Sent {
 // and its card, by brand and last four digits; fee is the card fee on top of one that paid this invoice alone, and 0
 // for one that paid others with it, whose fee was for them all. from_credit marks what of the account credit the
 // payment left paid the invoice later, on the day applied_on, as applied_by, by name, applied it; such a share carries
-// no fee.
+// no fee. autopay marks one autopay charged, on its own, which nobody recorded.
 export interface PaidBy {
   number: string;
   status: string;
@@ -377,6 +379,7 @@ export interface PaidBy {
   from_credit: boolean;
   applied_on: string;
   applied_by: string;
+  autopay: boolean;
 }
 
 // Voiding is the void window as it is sent (voidRequest): why, kept with the invoice, and its number typed to be sure.

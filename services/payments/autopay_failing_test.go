@@ -36,7 +36,7 @@ import (
 // next try. An invoice that is not there is not found.
 func TestAnInvoicesAutopay(t *testing.T) {
 	w := newWorld(t)
-	svc, harbor, _, _ := w.autopaid(t, stand(), models.MethodCard, card(cardInsufficient))
+	svc, harbor, saved, _ := w.autopaid(t, stand(), models.MethodCard, card(cardInsufficient))
 	look := func() *payments.InvoiceAutopay {
 		t.Helper()
 		got, err := svc.InvoiceAutopay(t.Context(), " INV-2026-0434 ")
@@ -49,7 +49,8 @@ func TestAnInvoicesAutopay(t *testing.T) {
 	waiting := look()
 	if waiting.Number != "INV-2026-0434" || waiting.Customer.ID != harbor.ID || waiting.State != models.AutopayWaiting ||
 		waiting.On != "2026-12-08" || waiting.Next != "" || waiting.Of != 4 || len(waiting.Tries) != 0 ||
-		!waiting.Asked || waiting.AfterLast != "uncollectible" {
+		!waiting.Asked || waiting.AfterLast != "uncollectible" || waiting.Paused || waiting.Method == nil ||
+		waiting.Method.ID != saved.ID {
 		t.Fatalf("waiting: %+v", waiting)
 	}
 
@@ -111,6 +112,15 @@ func TestAnInvoicesAutopay(t *testing.T) {
 	if failed, err := svc.FailedTries(t.Context(), 10, 0); err != nil || failed.Total != 2 ||
 		failed.Items[0].Next != "" {
 		t.Errorf("failed once charged: %+v, %v", failed, err)
+	}
+
+	// Paused, with the card it charged gone, there is no card to say.
+	w.setAutopay(t, harbor, map[string]any{"autopay": models.AutopayPaused})
+	if err := w.db.Delete(&models.PaymentMethod{}, visa.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if paused := look(); !paused.Paused || paused.Method != nil {
+		t.Errorf("paused: %+v", paused)
 	}
 
 	_, err = svc.InvoiceAutopay(t.Context(), "INV-2026-9999")
@@ -302,6 +312,8 @@ func TestReadingAutopayTriesThatFails(t *testing.T) {
 		{"the invoice", cardInsufficient, fault(testsupport.Query, "invoices", 0), look, "find invoice INV-2026-0434"},
 		{"its customer", cardInsufficient, fault(testsupport.Query, "customers", 0), look,
 			"find the customer of INV-2026-0434"},
+		{"the card it charges", cardInsufficient, fault(testsupport.Query, "payment_methods", 0), look,
+			"find the card autopay charges for INV-2026-0434"},
 		{"its tries", cardInsufficient, fault(testsupport.Query, "payment_tries", 0), look,
 			"find autopay's tries at INV-2026-0434"},
 		{"the payments they made", cardPays, fault(testsupport.Query, "payments", 0), look,

@@ -58,7 +58,8 @@ type failedTriesBody struct {
 	Total int64           `json:"total"`
 }
 
-// invoiceAutopayBody is where autopay is with an invoice.
+// invoiceAutopayBody is where autopay is with an invoice, and the card
+// autopay charges for its customer now.
 type invoiceAutopayBody struct {
 	Invoice string           `json:"invoice"`
 	State   string           `json:"state"`
@@ -66,6 +67,14 @@ type invoiceAutopayBody struct {
 	Next    string           `json:"next"`
 	Of      int              `json:"of"`
 	Tries   []autopayTryBody `json:"tries"`
+	Method  *struct {
+		Method   string `json:"method"`
+		Brand    string `json:"brand"`
+		Last4    string `json:"last4"`
+		ExpMonth int    `json:"exp_month"`
+		ExpYear  int    `json:"exp_year"`
+	} `json:"method"`
+	Paused bool `json:"paused"`
 }
 
 // kestrelAutopaysWith has Kestrel Law's contact save the card numbered
@@ -117,7 +126,9 @@ func TestAutopayTriesThroughTheAPI(t *testing.T) {
 	}
 
 	if got := autopay(); got.Invoice != sent.Number || got.State != models.AutopayWaiting || got.On != "2026-01-02" ||
-		got.Next != "" || got.Of != 4 || len(got.Tries) != 0 {
+		got.Next != "" || got.Of != 4 || len(got.Tries) != 0 || got.Paused || got.Method == nil ||
+		got.Method.Method != models.MethodCard || got.Method.Brand != "visa" || got.Method.Last4 != "9995" ||
+		got.Method.ExpMonth != 12 || got.Method.ExpYear != 2030 {
 		t.Fatalf("waiting: %+v", got)
 	}
 	if got := failed(); got.Total != 0 || len(got.Items) != 0 {
@@ -163,8 +174,16 @@ func TestAutopayTriesThroughTheAPI(t *testing.T) {
 	if paid := decode[chargedBody](t, rec); paid.Status != models.TrySucceeded || paid.Payment == nil {
 		t.Errorf("tried now: %s", rec.Body)
 	}
-	if got := autopay(); got.State != models.AutopayCharged || got.Next != "" || len(got.Tries) != 3 {
+	if got := autopay(); got.State != models.AutopayCharged || got.Next != "" || len(got.Tries) != 3 ||
+		got.Method == nil || got.Method.Last4 != "4242" {
 		t.Errorf("charged: %+v", got)
+	}
+	// The invoice's page says autopay charged it, and so does its payment.
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/invoices/" + sent.Number, cookie: kim})
+	expect(t, rec, http.StatusOK, "")
+	if page := decode[sentBody](t, rec); page.Autopay != models.AutopayCharged || len(page.Payments) != 1 ||
+		!page.Payments[0].Autopay {
+		t.Errorf("the invoice's page: autopay %q, payments %+v", page.Autopay, page.Payments)
 	}
 
 	for _, r := range []request{
