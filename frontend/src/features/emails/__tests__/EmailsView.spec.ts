@@ -417,9 +417,13 @@ describe("Emails", () => {
     ]);
   });
 
-  it("names the emails saying autopay is on, carrying a support code or a link to turn it on, or that a card is about to expire, and lists them as autopay's", async () => {
+  it("names the emails saying autopay is on, carrying a support code or a link to turn it on, or that a card is about to expire, and those of its charges, and lists them as autopay's", async () => {
     serve(
       page([
+        email(15, { template: "autopay_stopped", subject: "Autopay stopped for Harbor Pine Dental" }),
+        email(14, { template: "autopay_new_card", subject: "Please update the card autopay charges" }),
+        email(13, { template: "autopay_failed", subject: "Autopay failed: we'll try again Dec 9" }),
+        email(12, { template: "autopay_before", subject: "Autopay charges $2,407.42 on Dec 5" }),
         email(11, { template: "card_expiring", subject: "Your Visa ••4242 expires soon" }),
         email(10, { template: "autopay_link", subject: "Turn on autopay for Website care" }),
         email(9, { template: "support_code", subject: "Your support code" }),
@@ -428,6 +432,10 @@ describe("Emails", () => {
     );
     const w = await open();
     expect(rows(w).map((r) => r[2])).toEqual([
+      "Autopay stopped · Dec 2, 9:12 AM",
+      "New card asked for · Dec 2, 9:12 AM",
+      "Autopay failed · Dec 2, 9:12 AM",
+      "Before an autopay charge · Dec 2, 9:12 AM",
       "Card expiring · Dec 2, 9:12 AM",
       "Link to turn on autopay · Dec 2, 9:12 AM",
       "Support code · Dec 2, 9:12 AM",
@@ -435,7 +443,16 @@ describe("Emails", () => {
     ]);
     await w.get('select[aria-label="Kind"]').setValue("autopay");
     await flushPromises();
-    expect(kindsAsked()).toEqual(["autopay_on", "support_code", "autopay_link", "card_expiring"]);
+    expect(kindsAsked()).toEqual([
+      "autopay_on",
+      "support_code",
+      "autopay_link",
+      "card_expiring",
+      "autopay_before",
+      "autopay_failed",
+      "autopay_new_card",
+      "autopay_stopped",
+    ]);
   });
 
   it("names a portal invitation as one, and lists it with the sign-in links", async () => {

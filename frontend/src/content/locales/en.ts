@@ -4665,9 +4665,10 @@ export const en = {
     // The Kind filter's reminders are both kinds, before the due date and after; its receipts are the receipts and the
     // emails saying a bank payment started, whose receipt follows once it clears, or that the bank returned it; its
     // subscriptions are a run skipped, an end, a cancellation, with what tells staff of it and of a change asked for,
-    // and a new amount; its autopay emails say it is on, carry a support code or a link to turn it on, or ask for the
-    // new card before a saved one runs out; its sign-in links are those asked for or sent by staff, and the portal's
-    // invitations.
+    // and a new amount; its autopay emails say it is on, carry a support code or a link to turn it on, ask for the new
+    // card before a saved one runs out, or are those of its charges: before one, after a try the bank declined, asking
+    // for another card, and telling staff it stopped; its sign-in links are those asked for or sent by staff, and the
+    // portal's invitations.
     kindsOffered: {
       invoice: "Invoices",
       reminders: "Reminders",
