@@ -162,6 +162,69 @@ func TestASubscriptionInThePortal(t *testing.T) {
 	}
 }
 
+// What a subscription's invoices paid this year counts those autopay paid,
+// whose payment was autopay's, on the list and on its page, where the
+// payment says so too. One a payment recorded by hand paid is not, nor is
+// one paid by hand after the bank returned autopay's payment.
+func TestWhatAutopayPaidInThePortal(t *testing.T) {
+	w := newWorld(t)
+	w.product(t, "web-care", "Website care", 90000)
+	harbor := w.customer(t, "Harbor & Pine Dental")
+	daily := w.subscribeFor(t, harbor, every(1, models.EveryDays), from(today))
+	w.set(t, daily, "next_run_on", "2026-12-05")
+	w.runDue(t, today)
+	invs := w.invoicesOf(t, daily.ID)
+	if len(invs) != 4 {
+		t.Fatalf("%d invoices made, want 4", len(invs))
+	}
+	autopaid := func(number string) {
+		t.Helper()
+		if err := w.db.Model(&models.Payment{}).Where("number = ?", number).Update("autopay", true).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.paid(t, invs[0], "PAY-2026-0001")
+	autopaid("PAY-2026-0001")
+	w.paid(t, invs[1], "PAY-2026-0002")
+	autopaid("PAY-2026-0002")
+	w.paid(t, invs[2], "PAY-2026-0003")
+	// The bank returned autopay's payment for the third, which was then
+	// paid by check.
+	returned := models.Payment{
+		Number: "PAY-2026-0004", CustomerID: harbor.ID, Status: models.PaymentFailed,
+		Method: models.MethodBankAccount, Amount: invs[2].Total, Currency: invs[2].Currency, ReceivedOn: today,
+		Autopay: true, CreatedAt: w.clock, UpdatedAt: w.clock,
+	}
+	if err := w.db.Create(&returned).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := w.db.Create(&models.PaymentAllocation{
+		PaymentID: returned.ID, InvoiceID: invs[2].ID, Amount: invs[2].Total,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	listed, err := w.svc.Portal(t.Context(), *harbor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listed) != 1 || listed[0].PaidCount != 3 || listed[0].PaidByAutopay != 2 {
+		t.Fatalf("listed %+v, want 3 paid, 2 by autopay", listed)
+	}
+	one, err := w.svc.PortalOne(t.Context(), *harbor, daily.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if one.PaidCount != 3 || one.PaidByAutopay != 2 {
+		t.Errorf("its page: %d paid, %d by autopay; want 3, 2", one.PaidCount, one.PaidByAutopay)
+	}
+	for i, want := range []bool{true, true, false} {
+		if p := one.PaidWith[invs[i].ID]; p.Payment.Autopay != want {
+			t.Errorf("invoice %d paid with %s, autopay %v; want %v", i, p.Payment.Number, p.Payment.Autopay, want)
+		}
+	}
+}
+
 // autopays puts inv in autopay's hands as the columns say.
 func (w *world) autopays(t *testing.T, inv models.Invoice, columns map[string]any) {
 	t.Helper()
@@ -249,12 +312,13 @@ func TestTheirSubscriptionsCannotBeRead(t *testing.T) {
 		{"the subscriptions", q("subscriptions", 0), false, "list the customer's subscriptions"},
 		{"their lines", q("subscription_lines", 0), false, "read the subscriptions' lines"},
 		{"what they paid", q("invoices", 0), false, "add up what the subscriptions' invoices paid this year"},
+		{"what autopay paid", q("payment_allocations", 0), false, "read the invoices' payments"},
 		{"what autopay is still to charge", q("invoices", 1), false, "find what autopay is still to charge"},
 		{"the next invoice's tax rates", q("tax_regions", 0), false, "find the tax rates"},
 		{"the subscription", q("subscriptions", 0), true, "find the subscription"},
 		{"its lines", q("subscription_lines", 0), true, "read the subscriptions' lines"},
 		{"its invoices", q("invoices", 2), true, "read the subscription's invoices"},
-		{"what paid them", q("payment_allocations", 0), true, ""},
+		{"what paid them", q("payment_allocations", 1), true, "read the invoices' payments"},
 		{"how many this year", q("invoices", 3), true, "count the subscription's invoices this year"},
 	}
 	for _, tt := range tests {

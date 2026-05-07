@@ -39,11 +39,14 @@ func NewHandler(s *invsvc.Service) *Handler {
 
 // invoiceResponse is an invoice as the portal's page shows it: as its link
 // opens it, the day it was sent, where the business is, and the payments
-// whose money came in towards it, the first first.
+// whose money came in towards it, the first first. Subscription is the ID of
+// the customer's subscription that issued it, null for one made by hand,
+// whose page is where autopay is managed.
 type invoiceResponse struct {
 	sheet.Invoice
-	SentOn   string         `json:"sent_on"`
-	Payments []paidResponse `json:"payments"`
+	SentOn       string         `json:"sent_on"`
+	Payments     []paidResponse `json:"payments"`
+	Subscription *uint64        `json:"subscription"`
 }
 
 // paidResponse is a payment towards the invoice as the customer it came from
@@ -65,20 +68,27 @@ type invoiceResponse struct {
 // all of them together, and no share of it is this invoice's, so it says
 // none here, as the invoice's page in admin does; nor does credit, whose
 // payment's fee was for what it paid as it came.
+//
+// Autopay is whether autopay made the payment, by itself or when staff tried
+// it again, with ReceiptTo where its receipt was emailed, each address once;
+// empty for any other payment, whose page says nothing of where its receipt
+// went.
 type paidResponse struct {
-	Number     string  `json:"number"`
-	Receipt    string  `json:"receipt"`
-	ReceivedOn string  `json:"received_on"`
-	Method     string  `json:"method"`
-	Reference  string  `json:"reference"`
-	Card       string  `json:"card"`
-	Last4      string  `json:"last4"`
-	Amount     int64   `json:"amount"`
-	Credit     bool    `json:"credit"`
-	AppliedOn  string  `json:"applied_on"`
-	Fee        int64   `json:"fee"`
-	FeePercent float64 `json:"fee_percent"`
-	FeeFixed   int64   `json:"fee_fixed"`
+	Number     string   `json:"number"`
+	Receipt    string   `json:"receipt"`
+	ReceivedOn string   `json:"received_on"`
+	Method     string   `json:"method"`
+	Reference  string   `json:"reference"`
+	Card       string   `json:"card"`
+	Last4      string   `json:"last4"`
+	Amount     int64    `json:"amount"`
+	Credit     bool     `json:"credit"`
+	AppliedOn  string   `json:"applied_on"`
+	Fee        int64    `json:"fee"`
+	FeePercent float64  `json:"fee_percent"`
+	FeeFixed   int64    `json:"fee_fixed"`
+	Autopay    bool     `json:"autopay"`
+	ReceiptTo  []string `json:"receipt_to"`
 }
 
 // newInvoiceResponse is p as its customer is shown it on today, the
@@ -86,13 +96,14 @@ type paidResponse struct {
 func newInvoiceResponse(p *invsvc.PortalInvoice, today string) invoiceResponse {
 	out := invoiceResponse{
 		Invoice: sheet.NewInvoice(&p.Opened, today), SentOn: p.SentOn,
-		Payments: make([]paidResponse, 0, len(p.Payments)),
+		Payments: make([]paidResponse, 0, len(p.Payments)), Subscription: p.Invoice.SubscriptionID,
 	}
 	for _, x := range p.Payments {
 		paid := paidResponse{
 			Number: x.Payment.Number, Receipt: x.Payment.Receipt(), ReceivedOn: x.Payment.ReceivedOn,
 			Method: x.Payment.Method, Reference: x.Payment.Reference, Card: x.Payment.CardBrand, Last4: x.Payment.Last4,
-			Amount: x.Amount, Credit: x.Credit, AppliedOn: x.AppliedOn,
+			Amount: x.Amount, Credit: x.Credit, AppliedOn: x.AppliedOn, Autopay: x.Payment.Autopay && !x.Credit,
+			ReceiptTo: append([]string{}, p.ReceiptTo[x.Payment.ID]...),
 		}
 		if !x.Credit && x.Amount == x.Payment.Amount && x.Payment.Fee > 0 {
 			paid.Fee = x.Payment.Fee
@@ -115,7 +126,7 @@ type invoicesResponse struct {
 // currency; and how it was paid: in how many payments, and how the first of
 // them came, as the invoice's page names a payment (paidResponse), or that
 // it was account credit (Credit), which the card says when it was the only
-// one.
+// one, or that autopay made it (Autopay).
 type paidInvoiceResponse struct {
 	Number    string `json:"number"`
 	Title     string `json:"title"`
@@ -128,6 +139,7 @@ type paidInvoiceResponse struct {
 	Card      string `json:"card"`
 	Last4     string `json:"last4"`
 	Credit    bool   `json:"credit"`
+	Autopay   bool   `json:"autopay"`
 }
 
 // newInvoicesResponse is the customer's paid invoices as their page lists
@@ -143,6 +155,7 @@ func newInvoicesResponse(paid []invsvc.PaidInvoice) invoicesResponse {
 			first := p.Payments[0].Payment
 			row.Method, row.Reference, row.Card, row.Last4 = first.Method, first.Reference, first.CardBrand, first.Last4
 			row.Credit = p.Payments[0].Credit
+			row.Autopay = first.Autopay && !row.Credit
 		}
 		out.Paid = append(out.Paid, row)
 	}

@@ -23,7 +23,9 @@ export interface Agreement {
 // the method's removal; the day it charges, and whether Settings fixes it for everyone; the agreement in force; the
 // saved methods it may charge; what a new one is saved with, as Payment methods saves one, with the ways one can be
 // saved for autopay; and the words the customer agrees to, by the method (a saved one's ID, or card, bank_account or
-// either for one being saved) and the day.
+// either for one being saved) and the day. How autopay works, as Settings has it now: how many days before each charge
+// the customer is emailed (email_before, 0 while they are not), the days after a declined first try that it is tried
+// again (retries, none for one try), and whether they are emailed when a try is declined (email_failed).
 export interface Autopay {
   status: AutopayStatus;
   method: SavedMethod | null;
@@ -38,6 +40,9 @@ export interface Autopay {
   kinds: PayMethod[];
   card_fee: { percent: number; fixed: number };
   words: Record<string, Partial<Record<ChargeOn, string>>>;
+  email_before: number;
+  retries: number[];
+  email_failed: boolean;
 }
 
 // Agreeing is what the customer agrees to (autopayRequest): the day it charges, not asked while Settings fixes one,

@@ -129,10 +129,11 @@ type nextResponse struct {
 }
 
 // paidResponse is how many of a subscription's invoices issued this year
-// are paid, and what they came to.
+// are paid, what they came to, and how many of them autopay paid.
 type paidResponse struct {
-	Count int64 `json:"count"`
-	Total int64 `json:"total"`
+	Count   int64 `json:"count"`
+	Total   int64 `json:"total"`
+	Autopay int64 `json:"autopay"`
 }
 
 // pageResponse is a subscription as its page shows it: as listed, with the
@@ -165,7 +166,8 @@ type invoiceResponse struct {
 // paidWithResponse is how a paid invoice was paid, as the portal's lists
 // say it: the payment's method and what was written with it, the card or
 // the bank account it was paid online with, or the customer's account
-// credit.
+// credit. Autopay is whether autopay made the payment, which the lists say
+// in place of the card.
 type paidWithResponse struct {
 	Method    string `json:"method"`
 	Reference string `json:"reference"`
@@ -173,6 +175,7 @@ type paidWithResponse struct {
 	Bank      string `json:"bank"`
 	Last4     string `json:"last4"`
 	Credit    bool   `json:"credit"`
+	Autopay   bool   `json:"autopay"`
 }
 
 func newSubscriptionResponse(p subsvc.Portal) subscriptionResponse {
@@ -181,7 +184,7 @@ func newSubscriptionResponse(p subsvc.Portal) subscriptionResponse {
 		ID: sub.ID, Name: sub.Name, Status: sub.Status, Currency: sub.Currency, EveryCount: sub.EveryCount,
 		EveryUnit: sub.EveryUnit, OnDay: sub.OnDay, StartsOn: sub.StartsOn, EndsOn: sub.EndsOn,
 		PausedUntil: sub.PausedUntil, Amount: sub.Amount, ChargeItself: sub.ChargeItself,
-		Paid: paidResponse{Count: p.PaidCount, Total: p.PaidTotal},
+		Paid: paidResponse{Count: p.PaidCount, Total: p.PaidTotal, Autopay: p.PaidByAutopay},
 	}
 	if p.Next != nil {
 		out.Next = newNextResponse(p.Next)
@@ -226,6 +229,7 @@ func newInvoiceResponse(inv models.Invoice, paid map[uint64]invoices.PaidBy, tod
 		out.PaidWith = &paidWithResponse{
 			Method: p.Payment.Method, Reference: p.Payment.Reference, Card: p.Payment.CardBrand,
 			Bank: p.Payment.BankName, Last4: p.Payment.Last4, Credit: p.Credit,
+			Autopay: p.Payment.Autopay && !p.Credit,
 		}
 	}
 	return out

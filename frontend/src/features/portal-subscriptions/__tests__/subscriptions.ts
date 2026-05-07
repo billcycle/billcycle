@@ -18,7 +18,8 @@ export const line = (description: string, amount: number): NextLine => ({
   amount,
 });
 
-// care bills every month on the 1st, charging itself while autopay is on, and has paid eleven invoices this year.
+// care bills every month on the 1st, charging itself while autopay is on, and has paid eleven invoices this year, all
+// by autopay.
 export const care: PortalSubscription = {
   id: 7,
   name: "Website care",
@@ -40,7 +41,7 @@ export const care: PortalSubscription = {
     taxes: [],
     total: 95000,
   },
-  paid: { count: 11, total: 1045000 },
+  paid: { count: 11, total: 1045000, autopay: 11 },
   cancel_ends: "2026-12-31",
   cancelled: null,
   forgone: null,
@@ -65,7 +66,7 @@ export const hosting: PortalSubscription = {
     taxes: [{ kind: "state", region: "VT", town: "", name: "", rate: "6", base: 30000, amount: 1800 }],
     total: 31800,
   },
-  paid: { count: 0, total: 0 },
+  paid: { count: 0, total: 0, autopay: 0 },
 };
 
 // support is paused until February, and ends at the end of June.
@@ -79,7 +80,7 @@ export const support: PortalSubscription = {
   paused_until: "2027-02-01",
   amount: 10000,
   next: { ...care.next!, on: "2027-02-01", due_on: "2027-02-16", lines: [line("Support", 10000)], total: 10000 },
-  paid: { count: 1, total: 10000 },
+  paid: { count: 1, total: 10000, autopay: 0 },
 };
 
 // old has ended.
@@ -92,7 +93,7 @@ export const old: PortalSubscription = {
   ends_on: "2025-05-31",
   amount: 5000,
   next: null,
-  paid: { count: 0, total: 0 },
+  paid: { count: 0, total: 0, autopay: 0 },
 };
 
 // paid is an invoice of care's, paid on day by way.

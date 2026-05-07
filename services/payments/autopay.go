@@ -93,6 +93,14 @@ type Autopay struct {
 	// bank_account, or either) and the day: both days while the customer
 	// chooses, and the fixed one alone while Settings fixes it.
 	Words map[string]map[string]string
+	// EmailBefore, Retries and EmailFailed are how autopay works now, as
+	// Settings › Autopay & retries has it and the portal tells the customer:
+	// how many days before each charge they are emailed, 0 while nobody is;
+	// the days after a declined first try that it is tried again, none for
+	// one try; and whether they are emailed when a try is declined.
+	EmailBefore int
+	Retries     []int
+	EmailFailed bool
 }
 
 // AutopayOf is customer c's autopay, as the portal shows it.
@@ -105,9 +113,14 @@ func (s *Service) AutopayOf(ctx context.Context, c models.Customer) (*Autopay, e
 		return nil, err
 	}
 	day, fixed := s.chargeDay(c)
+	set := s.settings.Current().Autopay
 	out := &Autopay{
 		Status: c.Autopay, ChargeOn: day, Fixed: fixed, Methods: []models.PaymentMethod{},
 		Offer: s.offer(s.currencyOf(c)), Words: map[string]map[string]string{},
+		Retries: append([]int{}, set.Retries()...), EmailFailed: set.EmailFailed,
+	}
+	if set.EmailBefore {
+		out.EmailBefore = set.EmailBeforeDays
 	}
 	if out.Status != models.AutopayOn && out.Status != models.AutopayPaused {
 		out.Status = models.AutopayOff

@@ -35,6 +35,7 @@ const website = (more: Partial<PortalInvoice> = {}): PortalInvoice => ({
   ...openedInvoice(),
   sent_on: "2026-12-07",
   payments: [],
+  subscription: null,
   ...more,
 });
 
@@ -53,6 +54,21 @@ const paidBy = (n: number, day: string, method: string, reference: string, amoun
   fee: 0,
   fee_percent: 0,
   fee_fixed: 0,
+  autopay: false,
+  receipt_to: [],
+});
+
+// byAutopay is the payment autopay made with Dana's Visa on day that paid the invoice alone, with its fee, its receipt
+// emailed to each of to.
+const byAutopay = (day: string, to: string[]): PaidToward => ({
+  ...paidBy(412, day, "card", "", 103869),
+  card: "visa",
+  last4: "4242",
+  fee: 3116,
+  fee_percent: 3,
+  fee_fixed: 0,
+  autopay: true,
+  receipt_to: to,
 });
 
 // fromCredit is what of the customer's account credit, left over from a card payment numbered n, went to the invoice
@@ -105,6 +121,8 @@ async function open(
     routes: [
       { path: "/invoices", name: "portal-invoices", component: Page },
       { path: "/pay", name: "portal-pay", component: Page },
+      { path: "/subscriptions", name: "portal-subscriptions", component: Page },
+      { path: "/subscriptions/:id", name: "portal-subscription", component: Page },
       { path: "/invoices/:number", name: "portal-invoice", component: PortalInvoiceView },
       { path: "/:pathMatch(.*)*", name: "not-found", component: { template: "<p>Page not found</p>" } },
     ],
@@ -278,6 +296,53 @@ describe("an invoice in the portal", () => {
       ["Charged to", "Visa ••4242"],
       ["Receipt", "RCT-2026-0412"],
     ]);
+  });
+
+  it("says autopay paid it, as drawn: by autopay, when, where the receipt went, and Manage autopay", async () => {
+    const paid = paidInFull(byAutopay("2026-12-07", ["office@harborpine.example"]));
+    await open({ [`GET ${INVOICE}`]: { ...paid, paid_on: "2026-12-07", subscription: 7 } });
+    expect(box().get("p").text()).toBe("December 7, 2026, by autopay");
+    expect(facts()).toEqual([
+      ["Charged to", "Visa ••4242"],
+      ["Card fee, 3%", "$31.16"],
+      ["Charged in all", "$1,069.85"],
+      ["Receipt", "RCT-2026-0412"],
+    ]);
+    expect(buttons().map(([text]) => text)).toEqual(["Download receipt", "Download PDF"]);
+    const foot = box().get('[data-test="autopaid"]');
+    expect(foot.text()).toBe(
+      "Autopay paid it the day it was sent, and the receipt went to office@harborpine.example. Manage autopay",
+    );
+    expect(foot.get("i").classes()).toContain("bi-arrow-repeat");
+    expect(foot.get("a").attributes("href")).toBe("/subscriptions/7");
+  });
+
+  it("says when autopay paid it, and nothing of a receipt that went nowhere, managed from the subscriptions for one made by hand", async () => {
+    for (const [day, to, made, said, href] of [
+      [
+        "2026-12-22",
+        ["office@harborpine.example", "dana@harborpine.example"],
+        7,
+        "Autopay paid it on its due date, and the receipt went to office@harborpine.example and dana@harborpine.example.",
+        "/subscriptions/7",
+      ],
+      [
+        "2026-12-10",
+        ["office@harborpine.example"],
+        null,
+        "Autopay paid it, and the receipt went to office@harborpine.example.",
+        "/subscriptions",
+      ],
+      ["2026-12-07", [], 7, "Autopay paid it the day it was sent.", "/subscriptions/7"],
+      ["2026-12-22", [], 7, "Autopay paid it on its due date.", "/subscriptions/7"],
+      ["2026-12-10", [], null, "Autopay paid it.", "/subscriptions"],
+    ] as const) {
+      await open({ [`GET ${INVOICE}`]: { ...paidInFull(byAutopay(day, [...to])), paid_on: day, subscription: made } });
+      const foot = box().get('[data-test="autopaid"]');
+      expect([foot.text(), foot.get("a").attributes("href")]).toEqual([`${said} Manage autopay`, href]);
+      wrapper!.unmount();
+    }
+    wrapper = null;
   });
 
   it("lists each payment that paid it, when several did, with how much of each went here", async () => {

@@ -49,6 +49,7 @@ const invoices: SubscriptionInvoice[] = [
     bank: "",
     last4: "4242",
     credit: false,
+    autopay: false,
   }),
   paid("INV-2026-0371", "2026-10-01", "2026-10-02", {
     method: "check",
@@ -57,6 +58,7 @@ const invoices: SubscriptionInvoice[] = [
     bank: "",
     last4: "",
     credit: true,
+    autopay: false,
   }),
   paid("INV-2026-0344", "2026-09-01", "2026-09-14", {
     method: "check",
@@ -65,6 +67,7 @@ const invoices: SubscriptionInvoice[] = [
     bank: "",
     last4: "",
     credit: false,
+    autopay: false,
   }),
 ];
 const carePage: SubscriptionPage = { ...care, invoices, this_year: 12, today };
@@ -238,6 +241,20 @@ describe("a subscription in the portal", () => {
     expect(wrapper!.find(".alert-danger").exists()).toBe(false);
     expect(wrapper!.get('[data-test="autopay"]').text()).toContain("Autopay is on");
     expect(wrapper!.find('[data-test="charges"]').exists()).toBe(true);
+  });
+
+  it("says by autopay of an invoice autopay paid, as drawn, rather than the card it charged", async () => {
+    const byAutopay = paid("INV-2026-0398", "2026-11-01", "2026-11-01", {
+      method: "card",
+      reference: "",
+      card: "visa",
+      bank: "",
+      last4: "4242",
+      credit: false,
+      autopay: true,
+    });
+    await open({ "GET /portal/subscriptions/7": { ...carePage, invoices: [byAutopay] } });
+    expect(rows()).toEqual([[["INV-2026-0398"], ["November 2026"], ["Nov 1", "By autopay"], ["$950.00"]]]);
   });
 
   it("opens an invoice from anywhere on its row", async () => {

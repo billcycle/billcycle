@@ -16,6 +16,7 @@ package v1_test
 import (
 	"bytes"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -29,15 +30,18 @@ type portalInvoiceBody struct {
 	sheetBody
 	SentOn   string `json:"sent_on"`
 	Payments []struct {
-		Number     string `json:"number"`
-		Receipt    string `json:"receipt"`
-		ReceivedOn string `json:"received_on"`
-		Method     string `json:"method"`
-		Reference  string `json:"reference"`
-		Amount     int64  `json:"amount"`
-		Credit     bool   `json:"credit"`
-		AppliedOn  string `json:"applied_on"`
+		Number     string   `json:"number"`
+		Receipt    string   `json:"receipt"`
+		ReceivedOn string   `json:"received_on"`
+		Method     string   `json:"method"`
+		Reference  string   `json:"reference"`
+		Amount     int64    `json:"amount"`
+		Credit     bool     `json:"credit"`
+		AppliedOn  string   `json:"applied_on"`
+		Autopay    bool     `json:"autopay"`
+		ReceiptTo  []string `json:"receipt_to"`
 	} `json:"payments"`
+	Subscription *uint64 `json:"subscription"`
 }
 
 // harborPineSignedIn is Harbor & Pine Dental, added by sam, with its contact
@@ -168,6 +172,7 @@ type portalPaidBody struct {
 		Card      string `json:"card"`
 		Last4     string `json:"last4"`
 		Credit    bool   `json:"credit"`
+		Autopay   bool   `json:"autopay"`
 	} `json:"paid"`
 }
 
@@ -209,6 +214,44 @@ func TestThePortalsPaidInvoices(t *testing.T) {
 	expect(t, rec, http.StatusOK, "")
 	if !strings.Contains(rec.Body.String(), `"paid":[]`) {
 		t.Errorf("nothing paid: %s", rec.Body)
+	}
+}
+
+// An invoice autopay paid says so in the portal: its page names the payment
+// as autopay's, with where its receipt went, and the paid list says autopay
+// paid it. A payment the customer made online says neither. The page names
+// the subscription that issued the invoice, none for one made by hand.
+func TestThePortalSaysAutopayPaidIt(t *testing.T) {
+	a := standIn(t)
+	sam := billing(t, a)
+	kestrel := a.kestrelSignedIn()
+	sent := sentDraft(t, a, sam)
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/portal/payments", cookie: kestrel,
+		body: paying(sent.Number, cardPays)}), http.StatusCreated, "")
+	read := func() (portalInvoiceBody, portalPaidBody) {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: "/api/v1/portal/invoices/" + sent.Number, cookie: kestrel})
+		expect(t, rec, http.StatusOK, "")
+		page := decode[portalInvoiceBody](t, rec)
+		rec = a.do(request{method: http.MethodGet, path: "/api/v1/portal/invoices", cookie: kestrel})
+		expect(t, rec, http.StatusOK, "")
+		return page, decode[portalPaidBody](t, rec)
+	}
+
+	page, list := read()
+	if page.Subscription != nil || len(page.Payments) != 1 || page.Payments[0].Autopay ||
+		page.Payments[0].ReceiptTo == nil || len(page.Payments[0].ReceiptTo) != 0 || len(list.Paid) != 1 ||
+		list.Paid[0].Autopay {
+		t.Fatalf("paid online: %+v, %+v", page, list)
+	}
+	if err := a.db.Model(&models.Payment{}).Where("number = ?", page.Payments[0].Number).Update("autopay", true).
+		Error; err != nil {
+		t.Fatal(err)
+	}
+	page, list = read()
+	if !page.Payments[0].Autopay || !slices.Equal(page.Payments[0].ReceiptTo, []string{"billing@kestrel.example"}) ||
+		!list.Paid[0].Autopay {
+		t.Errorf("paid by autopay: %+v, %+v", page, list)
 	}
 }
 

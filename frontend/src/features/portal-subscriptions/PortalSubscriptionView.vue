@@ -268,14 +268,17 @@ function open(inv: SubscriptionInvoice, event: MouseEvent): void {
   }
 }
 
-// how is how a paid invoice was paid, under the day: the card or the way it came, as the Payments page names it, or
-// the customer's account credit.
+// how is how a paid invoice was paid, under the day: by autopay, as drawn, or the card or the way it came, as the
+// Payments page names it, or the customer's account credit.
 function how(inv: SubscriptionInvoice): string {
   const w = inv.paid_with;
   if (!w) {
     return "";
   }
-  return w.credit ? t("portalInvoices.fromCredit") : paymentWords.how(w);
+  if (w.credit) {
+    return t("portalInvoices.fromCredit");
+  }
+  return w.autopay ? t("portalInvoices.byAutopay") : paymentWords.how(w);
 }
 
 // standing is where an invoice not paid yet stands, as its badge says it, part paid among them.

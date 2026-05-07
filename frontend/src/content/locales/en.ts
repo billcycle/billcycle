@@ -512,11 +512,12 @@ export const en = {
       "{n} invoices this year · {amount} | {n} invoice this year · {amount} | {n} invoices this year · {amount}",
     paidIn: "{n} invoices in {year} · {amount} | {n} invoice in {year} · {amount} | {n} invoices in {year} · {amount}",
     paidAny: "{n} invoices · {amount} | {n} invoice · {amount} | {n} invoices · {amount}",
-    // The column of the day each was paid, with how under it: by the payment's way, or account credit, or, for one that
-    // took more than one payment, how many: "2 payments".
+    // The column of the day each was paid, with how under it: by the payment's way, or account credit, or autopay, or,
+    // for one that took more than one payment, how many: "2 payments".
     paidOn: "Paid",
     inPayments: "{n} payments",
     fromCredit: "Account credit",
+    byAutopay: "By autopay",
     // The link at the end of each row that saves its PDF, heard with the invoice's number ("PDF INV-2026-0407"), under a
     // column heard as PDF.
     pdf: "PDF",
@@ -916,7 +917,48 @@ export const en = {
     autopayPaused: "Paused",
     autopayPausedSub: "Its card or bank account is gone",
     paidThisYear: "Paid this year",
+    // Under what was paid, how many invoices, and how many of them autopay paid, as drawn: "12 invoices, all by autopay",
+    // or "12 invoices, 9 by autopay"; with none by autopay, how many alone.
     paidCount: "{n} invoices | {n} invoice | {n} invoices",
+    paidAllAutopay: "{n} invoices, all by autopay | {n} invoice, by autopay | {n} invoices, all by autopay",
+    paidSomeAutopay: "{n} invoices, {m} by autopay",
+    // How autopay works, under the subscriptions while autopay pays any of them, in the drawing's four lines. When it
+    // charges, for one subscription billed on a day every month: "Each month's invoice is emailed on the 1st, and
+    // autopay pays it with Visa ••4242 that day, or on its due date if you choose."; for more, or one billed otherwise,
+    // each invoice; with no choice while the day is the one the business fixes for everyone. Then the email before each
+    // charge, while one is sent. What happens when a charge fails, by the retry days: "If a charge fails, it is tried
+    // again 3, 7 and 14 days later, and you are emailed each time." The card fee, while there is one: "A card adds the
+    // 3% card fee, $28.50 a month here. A bank account has none. Add a bank account". And turning it off.
+    how: {
+      title: "How autopay works",
+      monthly: "Each month's invoice is emailed on the {day}, and autopay pays it with {method} {when}{or}.",
+      each: "Each invoice is emailed the day it is issued, and autopay pays it with {method} {when}{or}.",
+      thatDay: "that day",
+      onDue: "on its due date",
+      onDueLater: "on its due date, {days} later",
+      orDue: ", or on its due date if you choose",
+      orIssued: ", or the day it is issued if you choose",
+      before: {
+        d1: "You get an email a day before each charge.",
+        d3: "You get an email three days before each charge.",
+        d7: "You get an email a week before each charge.",
+      },
+      beforeDays: "You get an email {n} days before each charge.",
+      retried: "If a charge fails, it is tried again {days} later, and you are emailed each time.",
+      retriedQuiet: "If a charge fails, it is tried again {days} later.",
+      // The retry days as a list: "3, 7 and 14 days".
+      days: "{list} days | {list} day | {list} days",
+      // With one try only, what is left to the customer.
+      once: "If a charge fails, you are emailed, and the invoice waits for you to pay it.",
+      onceQuiet: "If a charge fails, the invoice waits for you to pay it.",
+      fee: "A card adds the {terms} card fee, {amount} {per} here.",
+      feeAlone: "A card adds the {terms} card fee.",
+      noBankFee: "A bank account has none.",
+      addBank: "Add a bank account",
+      // Paying with a bank account (not drawn).
+      bankFee: "Your bank account adds no fee, where a card adds the {terms} card fee.",
+      off: "Turn autopay off at any time. Each invoice then waits for you to pay it.",
+    },
     // A customer billed on no schedule.
     none: "No subscriptions",
     noneBody: "When {business} bills you on a schedule, it shows here.",
@@ -1129,16 +1171,27 @@ export const en = {
     due: "Due {day}, {when}",
     wasDue: "Was due {day}, {n} days ago | Was due {day}, {n} day ago | Was due {day}, {n} days ago",
     pdf: "Download PDF",
-    // Paid in full by one payment, under the day it was paid, how: "December 1, 2026, by check", or "December 12, 2026,
-    // from account credit"; a way not named here leaves the day alone. Beside it, how it was paid and the receipt, which
-    // the button saves; account credit has no receipt of its own.
+    // Paid in full by one payment, under the day it was paid, how: "December 1, 2026, by check", "December 1, 2026, by
+    // autopay", or "December 12, 2026, from account credit"; a way not named here leaves the day alone. Beside it, how it
+    // was paid and the receipt, which the button saves; account credit has no receipt of its own.
     paidBy: {
       check: "{day}, by check",
       transfer: "{day}, by bank transfer",
       cash: "{day}, in cash",
       card: "{day}, by card",
       credit: "{day}, from account credit",
+      autopay: "{day}, by autopay",
     },
+    // Under the box of one autopay paid, as drawn: "Autopay paid it the day it was sent, and the receipt went to
+    // office@harborpine.example. Manage autopay". Paid on its due date, or on another day, after a try was declined, it
+    // says so; with no receipt sent, it says nothing of one.
+    autopaidSent: "Autopay paid it the day it was sent, and the receipt went to {to}.",
+    autopaidDue: "Autopay paid it on its due date, and the receipt went to {to}.",
+    autopaidLater: "Autopay paid it, and the receipt went to {to}.",
+    autopaidSentAlone: "Autopay paid it the day it was sent.",
+    autopaidDueAlone: "Autopay paid it on its due date.",
+    autopaidLaterAlone: "Autopay paid it.",
+    manageAutopay: "Manage autopay",
     paidWith: "Paid with",
     accountCredit: "Account credit",
     receipt: "Receipt",

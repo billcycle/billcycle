@@ -36,15 +36,16 @@ const portalLatest = 6
 // be made today, or nil when it runs no more or its runs wait; for one
 // cancelled, in Forgone, the invoice the run after the day it runs to would
 // have made, which is not; how many of the invoices it issued this year are
-// paid, with what they came to; and the charge autopay is still to make for
-// an invoice it sent, nil for none.
+// paid, with what they came to and how many of them autopay paid; and the
+// charge autopay is still to make for an invoice it sent, nil for none.
 type Portal struct {
-	Subscription models.Subscription
-	Next         *NextInvoice
-	Forgone      *NextInvoice
-	PaidCount    int64
-	PaidTotal    int64
-	Pending      *Pending
+	Subscription  models.Subscription
+	Next          *NextInvoice
+	Forgone       *NextInvoice
+	PaidCount     int64
+	PaidTotal     int64
+	PaidByAutopay int64
+	Pending       *Pending
 }
 
 // Pending is a charge autopay is still to make for an invoice a subscription
@@ -164,22 +165,39 @@ func (s *Service) forPortal(ctx context.Context, c models.Customer, subs []model
 	// What each paid this year is added up here, where an amount is an
 	// int64 on every engine: a customer's invoices in a year are few.
 	var paid []models.Invoice
-	if err := s.db.WithContext(ctx).Select("subscription_id", "total").
+	if err := s.db.WithContext(ctx).Select("id", "subscription_id", "total").
 		Where("subscription_id IN ? AND status = ? AND issued_on >= ?", ids, models.InvoicePaid, s.yearStart()).
 		Find(&paid).Error; err != nil {
 		return nil, fmt.Errorf("add up what the subscriptions' invoices paid this year: %w", err)
 	}
-	counts, totals := map[uint64]int64{}, map[uint64]int64{}
+	paidIDs := make([]uint64, len(paid))
+	for i, inv := range paid {
+		paidIDs[i] = inv.ID
+	}
+	// One autopay paid is one the payment that paid it was autopay's, as
+	// its row on the subscription's page says: a bank that returned
+	// autopay's payment left the invoice to be paid by hand.
+	with, err := s.invoices.PaidWith(ctx, paidIDs)
+	if err != nil {
+		return nil, err
+	}
+	counts, totals, auto := map[uint64]int64{}, map[uint64]int64{}, map[uint64]int64{}
 	for _, inv := range paid {
 		counts[*inv.SubscriptionID]++
 		totals[*inv.SubscriptionID] += inv.Total
+		if p, ok := with[inv.ID]; ok && p.Payment.Autopay && !p.Credit {
+			auto[*inv.SubscriptionID]++
+		}
 	}
 	pending, err := s.pending(ctx, ids)
 	if err != nil {
 		return nil, err
 	}
 	for _, sub := range subs {
-		p := Portal{Subscription: sub, PaidCount: counts[sub.ID], PaidTotal: totals[sub.ID], Pending: pending[sub.ID]}
+		p := Portal{
+			Subscription: sub, PaidCount: counts[sub.ID], PaidTotal: totals[sub.ID], PaidByAutopay: auto[sub.ID],
+			Pending: pending[sub.ID],
+		}
 		// A cancelled one has no next run: the run it forwent is the one
 		// keeping it would put back.
 		runs := sub

@@ -45,12 +45,12 @@ export interface Pending {
 // months and years, 0 for none); the day it started, or starts; the last day it may run on, if one is set; the day a
 // paused one runs again from; what each invoice bills before tax, in minor units of currency; its next invoice, null
 // once it runs no more or while its runs wait; and how many of the invoices it issued this year are paid, with what
-// they came to. charge_itself is whether autopay pays its invoices while it is on: false for one staff took off
-// autopay, whose invoices are emailed to pay, as they are for every subscription while autopay is off. cancel_ends is
-// the day it would run to if it were cancelled now, null when it cannot be cancelled; cancelled is its cancellation,
-// null unless the customer cancelled it; forgone is the invoice a cancelled one's next run would have made, which
-// keeping it makes after all; and pending is the charge autopay is still to make for an invoice it sent, null for none,
-// which a cancelled or ended one still has made.
+// they came to and how many of them autopay paid. charge_itself is whether autopay pays its invoices while it is on:
+// false for one staff took off autopay, whose invoices are emailed to pay, as they are for every subscription while
+// autopay is off. cancel_ends is the day it would run to if it were cancelled now, null when it cannot be cancelled;
+// cancelled is its cancellation, null unless the customer cancelled it; forgone is the invoice a cancelled one's next
+// run would have made, which keeping it makes after all; and pending is the charge autopay is still to make for an
+// invoice it sent, null for none, which a cancelled or ended one still has made.
 export interface PortalSubscription {
   id: number;
   name: string;
@@ -65,7 +65,7 @@ export interface PortalSubscription {
   amount: number;
   charge_itself: boolean;
   next: NextInvoice | null;
-  paid: { count: number; total: number };
+  paid: { count: number; total: number; autopay: number };
   cancel_ends: string | null;
   cancelled: Cancelled | null;
   forgone: NextInvoice | null;
@@ -81,9 +81,10 @@ export interface TheirSubscriptions {
 }
 
 // PaidWith is how an invoice a subscription sent was paid (paidWithResponse): the payment's way, or the customer's
-// account credit.
+// account credit; autopay is whether autopay made the payment.
 export interface PaidWith extends Way {
   credit: boolean;
+  autopay: boolean;
 }
 
 // SubscriptionInvoice is an invoice a subscription sent, as its page lists it (invoiceResponse): its number, which
