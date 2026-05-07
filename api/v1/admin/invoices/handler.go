@@ -68,6 +68,9 @@ type invoiceRequest struct {
 	// Reminders keeps the invoice in reminders, or leaves it out; left out
 	// of the body, a draft's stays as it is and a new one is reminded.
 	Reminders *bool `json:"reminders"`
+	// Autopay has autopay charge it once sent, as the customer agreed; left
+	// out of the body, a draft's stays as it is and a new one is not.
+	Autopay *bool `json:"autopay"`
 }
 
 // lineRequest is one line. Every amount is a whole number, worked out by the
@@ -93,7 +96,7 @@ func (r invoiceRequest) input() invsvc.Input {
 	in := invsvc.Input{
 		Customer: r.Customer, SendTo: r.SendTo, Title: r.Title, IssuedOn: r.IssuedOn, TermsDays: r.TermsDays,
 		DueOn: r.DueOn, Note: r.Note, TermsText: r.TermsText, Lines: make([]invsvc.LineInput, 0, len(r.Lines)),
-		Reminders: r.Reminders,
+		Reminders: r.Reminders, Autopay: r.Autopay,
 	}
 	for _, l := range r.Lines {
 		in.Lines = append(in.Lines, invsvc.LineInput{
@@ -139,7 +142,9 @@ type customerResponse struct {
 
 // draftResponse is a draft as the editor opens it: what it says, its lines
 // and its taxes as they were worked out when it was saved, and its totals;
-// and its scheduled send, null when it has none.
+// its scheduled send, null when it has none; whether autopay charges it once
+// sent, as ticked; and the subscription whose run made it, null for one made
+// by hand, whose charging itself puts it on autopay too.
 type draftResponse struct {
 	ID        uint64           `json:"id"`
 	Status    string           `json:"status"`
@@ -163,7 +168,9 @@ type draftResponse struct {
 	UpdatedAt time.Time         `json:"updated_at"`
 	Schedule  *scheduleResponse `json:"schedule"`
 	// Reminders is false for a draft left out of reminders.
-	Reminders bool `json:"reminders"`
+	Reminders    bool    `json:"reminders"`
+	Autopay      bool    `json:"autopay"`
+	Subscription *uint64 `json:"subscription"`
 }
 
 // scheduleResponse is a draft's scheduled send: when it goes, as a moment and
@@ -201,7 +208,8 @@ func newDraftResponse(d *invsvc.Draft, local func(time.Time) string) draftRespon
 		Currency: inv.Currency, Note: inv.Note, TermsText: inv.TermsText, Lines: sheet.Lines(d.Lines, d.Products),
 		Taxes: sheet.Taxes(d.Taxes), Subtotal: inv.Subtotal, TaxTotal: inv.TaxTotal, Total: inv.Total,
 		CreatedBy: inv.CreatedBy, CreatedAt: inv.CreatedAt, UpdatedAt: inv.UpdatedAt,
-		Schedule: newScheduleResponse(d.Schedule, local), Reminders: !inv.RemindersOff,
+		Schedule: newScheduleResponse(d.Schedule, local), Reminders: !inv.RemindersOff, Autopay: inv.AutopayAgreed,
+		Subscription: inv.SubscriptionID,
 	}
 }
 

@@ -131,6 +131,9 @@ export interface InvoiceForm {
   lines: Line[];
   // Whether the invoice is reminded of, once sent; left out, a draft's stays as it is and a new one is.
   reminders?: boolean;
+  // Whether autopay charges it once sent, as the customer agreed; left out, a draft's stays as it is and a new one is
+  // paid by hand.
+  autopay?: boolean;
 }
 
 // Tax is one tax under the subtotal (taxResponse): a state's (region), a town's (region and town), or one of the
@@ -190,6 +193,10 @@ export interface Draft {
   schedule: Schedule | null;
   // False for a draft left out of reminders, which it stays once sent.
   reminders: boolean;
+  // Whether autopay charges it once sent, as ticked; and the subscription whose run made it, null for one made by hand,
+  // whose charging itself puts it on autopay too.
+  autopay: boolean;
+  subscription: number | null;
 }
 
 // Business is who an invoice is from, as Settings › General has it (businessResponse), and how it writes a date in

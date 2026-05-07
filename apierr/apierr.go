@@ -312,11 +312,12 @@ func WordsChanged(format string, args ...any) *Error {
 	return &Error{Code: CodeWordsChanged, Status: http.StatusConflict, Message: fmt.Sprintf(format, args...)}
 }
 
-// AutopayOff is a subscription set to charge itself while its customer's
-// autopay is off: only the customer's agreement turns autopay on, and until
-// it does, each invoice is emailed for them to pay. The editor, which offered
-// the switch while autopay was on, reads the customer again and shows it
-// off. Its details name the field, charge_itself.
+// AutopayOff is a subscription set to charge itself, or a draft invoice to
+// be charged by autopay once sent, while its customer's autopay is off: only
+// the customer's agreement turns autopay on, and until it does, each invoice
+// is emailed for them to pay. The editor, which offered the switch while
+// autopay was on, reads the customer again and shows it off. Its details
+// name the field: charge_itself, or the invoice's autopay.
 func AutopayOff(format string, args ...any) *Error {
 	return &Error{Code: CodeAutopayOff, Status: http.StatusConflict, Message: fmt.Sprintf(format, args...)}
 }

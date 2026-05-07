@@ -41,13 +41,17 @@ import InvoiceSheet from "@/features/invoices/components/InvoiceSheet.vue";
 import LinesEditor from "@/features/invoices/components/LinesEditor.vue";
 import SendModal from "@/features/invoices/components/SendModal.vue";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
+import { getAutopay, type StaffAutopay } from "@/features/payments/api";
+import BrandMark from "@/features/payments/components/BrandMark.vue";
+import { useAutopayWords } from "@/features/payments/composables/useAutopayWords";
+import { wayOf } from "@/features/portal-pay/saved";
 import { asked, blankRow, discountRow, productRow, readRow, rowOf, type Row } from "@/features/invoices/lines";
 import type { SheetInvoice } from "@/features/invoices/sheet";
 import type { Product } from "@/features/products/api";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useOverdueStore } from "@/stores/overdue";
 import { useToastsStore } from "@/stores/toasts";
-import { addDays, longDay, wallTime } from "@/utils/dates";
+import { addDays, calendarDay, longDay, wallTime } from "@/utils/dates";
 import { money } from "@/utils/money";
 import { either, every, wayNames } from "@/utils/ways";
 import { upperFirst } from "@/utils/words";
@@ -71,8 +75,14 @@ import { upperFirst } from "@/utils/words";
 // page shows, and then opens the send window; once sent, the invoice has its number and its own page, which the editor
 // moves on to. Beside a kept draft's preview are the email sending sends, as the customer's template writes it for the
 // draft as last kept, with the amount and the due day under its message as the email has them, and what sending will
-// do. The drawing's PO number, project time, How they can pay and Autopay join as each is built, and with payments,
-// what the email and the checks say of paying.
+// do. The drawing's PO number, project time and How they can pay join as each is built, and with payments, what the
+// email and the checks say of paying.
+//
+// Autopay, beside the notes, names the card or bank account the chosen customer's autopay charges, and what it pays,
+// with a tick that has autopay charge this invoice too once it is sent, on the day it charges theirs, only as the
+// customer agreed; or says why it cannot: they do not pay by autopay, or it is paused waiting for another method. A
+// draft a subscription made that charges itself says autopay charges it, with no tick. The checks beside Preview say
+// whether autopay charges it, as the drawing's "Not charged by autopay".
 //
 // Reminders, beside the notes, leaves this invoice out of the reminders Settings › Late fees sends, or keeps it in them;
 // the invoice keeps the choice once sent. A customer left out of reminders, on their page, leaves out every invoice of
@@ -108,6 +118,8 @@ const ids = {
   termsTextHelp: useId(),
   reminders: useId(),
   remindersHelp: useId(),
+  autopay: useId(),
+  autopayHelp: useId(),
 };
 
 const id = computed(() => (route.name === "admin-invoice-draft" ? Number(route.params.id) : 0));
@@ -136,6 +148,8 @@ const form = reactive({
   termsText: "",
   // Whether this invoice is reminded, which a new one is.
   reminders: true,
+  // Whether autopay charges it once sent, which it does not a new one.
+  autopay: false,
 });
 const rows = ref<Row[]>([]);
 // The chosen customer, as their page has them: who the sheet is to, their address for the tax's words, and their
@@ -176,9 +190,11 @@ function startNew(): void {
     note: "",
     termsText: "",
     reminders: true,
+    autopay: false,
   });
   rows.value = [blankRow(locale.value)];
   chosen.value = null;
+  autopay.value = null;
   worked.value = null;
   const asked = typeof route.query.customer === "string" ? route.query.customer : "";
   if (asked && c.customers.some((x) => x.slug === asked)) {
@@ -201,6 +217,7 @@ function fill(d: Draft): void {
     note: d.note,
     termsText: d.terms_text,
     reminders: d.reminders,
+    autopay: d.autopay,
   });
   rows.value = d.lines.length > 0 ? d.lines.map((l) => rowOf(l, d.currency, locale.value)) : [blankRow(locale.value)];
   worked.value = {
@@ -216,6 +233,8 @@ function fill(d: Draft): void {
   workedKeys.value = d.lines.length > 0 ? rows.value.map((r) => r.key) : [];
   if (chosen.value?.slug !== d.customer.slug) {
     chosen.value = null;
+    autopay.value = null;
+    void readAutopay(d.customer.slug);
     void readCustomer(d.customer.slug);
   }
 }
@@ -240,11 +259,14 @@ async function readCustomer(slug: string): Promise<Customer | null> {
 async function choose(slug: string): Promise<void> {
   form.customer = slug;
   chosen.value = null;
+  autopay.value = null;
   if (!slug) {
     customerError.value = "";
+    autopayError.value = "";
     form.sendTo = [];
     return;
   }
+  void readAutopay(slug);
   const c = await readCustomer(slug);
   if (c && form.customer === slug) {
     form.sendTo = [...c.send_to];
@@ -252,6 +274,67 @@ async function choose(slug: string): Promise<void> {
     form.dueOn = "";
   }
 }
+
+// ---- autopay
+// The chosen customer's autopay, null until it has been read.
+const autopay = ref<StaffAutopay | null>(null);
+const autopayError = ref("");
+const autopayWords = useAutopayWords();
+async function readAutopay(slug: string): Promise<void> {
+  autopayError.value = "";
+  try {
+    const a = await getAutopay(slug);
+    if (form.customer === slug) {
+      autopay.value = a;
+    }
+  } catch (e) {
+    if (form.customer === slug) {
+      autopayError.value = errorMessage(e);
+    }
+  }
+}
+// The card or bank account autopay charges, while it is on.
+const charging = computed(() => (autopay.value?.status === "on" ? autopay.value.method : null));
+// Whether the subscription that made the draft charges itself, which puts the invoice on autopay once sent, tick or
+// none.
+const byRun = computed(() => {
+  const run = draft.value?.subscription;
+  return run != null && (autopay.value?.subscriptions.some((s) => s.id === run && s.charges) ?? false);
+});
+// The tick is offered while autopay charges a method and the draft's own subscription does not put it on autopay.
+const offered = computed(() => charging.value !== null && !byRun.value);
+// What autopay pays, and on what day: "Pays Managed IT by autopay, on the issue date, their choice".
+const pays = computed(() => {
+  const a = autopay.value;
+  if (!a) {
+    return "";
+  }
+  const day = autopayWords.day(a.charge_on, a.fixed, t("invoices.autopay.their"));
+  const names = a.subscriptions.filter((s) => s.charges).map((s) => s.name);
+  return names.length > 0
+    ? t("invoices.autopay.pays", { names: every(names), day })
+    : t("invoices.autopay.paysAll", { day });
+});
+// What the tick says: charged when it is sent, or on its due date for a customer charged then.
+const tickLabel = computed(() =>
+  autopay.value?.charge_on === "due"
+    ? t("invoices.autopay.tickDue", { date: calendarDay(dueShown.value) })
+    : t("invoices.autopay.tickSent"),
+);
+// Whose agreement the tick needs, by the name a sentence calls the contact by.
+const agreer = computed(() => (chosen.value ? autopayWords.who(chosen.value.contact, chosen.value.name) : ""));
+// What the card says while autopay charges no method for the customer: off, or paused for want of one.
+const notOn = computed(() => {
+  const a = autopay.value;
+  const name = chosen.value?.name ?? "";
+  if (!a || charging.value) {
+    return "";
+  }
+  return a.status === "paused" ? t("invoices.autopay.paused", { name }) : t("invoices.autopay.off", { name });
+});
+// What the draft is sent with: the tick while it is offered, off once autopay is read and does not offer it, and left
+// out while it is not read, which keeps the draft's as it is.
+const autopaySent = computed(() => (autopay.value ? offered.value && form.autopay : undefined));
 
 // The customers a draft can be to, with its own among them when they are archived, so that the field says who it is.
 const customers = computed(() => {
@@ -438,6 +521,8 @@ function held(field: string): string {
       return form.note;
     case "terms_text":
       return form.termsText;
+    case "autopay":
+      return String(form.autopay);
     case "lines":
       return JSON.stringify(rows.value);
     default:
@@ -479,6 +564,7 @@ const FIELDS = new Set([
   "due_on",
   "note",
   "terms_text",
+  "autopay",
   "lines",
   "line",
 ]);
@@ -504,6 +590,7 @@ function sent(lines: Line[]): InvoiceForm {
     note: form.note,
     terms_text: form.termsText,
     reminders: form.reminders,
+    autopay: autopaySent.value,
     lines,
   };
 }
@@ -544,6 +631,10 @@ async function save(quiet = false): Promise<boolean> {
     return true;
   } catch (e) {
     saveRefusal.value = refusalOf(e, keys);
+    // Autopay was turned off since it was read: what the card offers is read again.
+    if (isRefusal(e, "autopay_off")) {
+      void readAutopay(form.customer);
+    }
     return false;
   } finally {
     busy.value = false;
@@ -665,9 +756,24 @@ const button = computed(() => (paysBy.value.length > 0 ? t("invoices.viewAndPay"
 const buttonNote = computed(() =>
   paysBy.value.length > 0 ? t("invoices.buttonOpensToPay", { ways: either(paysBy.value) }) : t("invoices.buttonOpens"),
 );
+// Whether autopay charges it once sent, as the checks say it: to the method, when it is sent or on its due date; or not,
+// as drawn. Nothing is said while the customer's autopay is not read.
+const autopayLine = computed(() => {
+  const a = autopay.value;
+  if (!a) {
+    return "";
+  }
+  if (!charging.value || !(byRun.value || form.autopay)) {
+    return t("invoices.readyAutopayNot");
+  }
+  const method = autopayWords.method(charging.value);
+  return a.charge_on === "due"
+    ? t("invoices.readyAutopayDue", { method, date: longDay(dueShown.value) })
+    : t("invoices.readyAutopaySent", { method });
+});
 // What sending will do, as the drawing's checks say it: when it is due and on what terms, the language and currency it
 // is written in, the ways it can be paid online while it can be, what of the customer's account credit comes off it,
-// and the number it takes.
+// whether autopay charges it, and the number it takes.
 const checks = computed(() => {
   const c = chosen.value;
   if (!c || !email.value) {
@@ -687,6 +793,7 @@ const checks = computed(() => {
       : credit.value > 0
         ? [t("invoices.readyCredit", { amount: money(credit.value, currency.value, locale.value) })]
         : []),
+    ...(autopayLine.value ? [autopayLine.value] : []),
     waiting.value
       ? t("invoices.readySends", { when: wallTime(waiting.value.local), number })
       : t("invoices.readyNumber", { number }),
@@ -1132,6 +1239,46 @@ watch(
             </div>
           </div>
           <div class="col-lg-5 d-grid gap-4 align-content-start">
+            <div class="card" data-test="autopay-card">
+              <div class="card-header">
+                <div class="min-w-0">
+                  <h2>{{ t("invoices.autopay.title") }}</h2>
+                </div>
+              </div>
+              <div class="card-body">
+                <p v-if="!form.customer" class="small text-body-secondary mb-0">{{ t("invoices.autopay.choose") }}</p>
+                <div v-else-if="autopayError" class="alert alert-danger small mb-0" role="alert">
+                  {{ autopayError }}
+                </div>
+                <template v-else-if="charging">
+                  <div class="d-flex align-items-center gap-3 mb-3">
+                    <BrandMark :way="wayOf(charging)" />
+                    <div class="min-w-0">
+                      <div class="fw-semibold">{{ autopayWords.method(charging) }}</div>
+                      <div class="small text-body-secondary">{{ pays }}</div>
+                    </div>
+                  </div>
+                  <p v-if="byRun" class="small text-body-secondary mb-0">{{ t("invoices.autopay.byRun") }}</p>
+                  <div v-else class="form-check mb-0">
+                    <input
+                      :id="ids.autopay"
+                      v-model="form.autopay"
+                      class="form-check-input"
+                      type="checkbox"
+                      :aria-describedby="ids.autopayHelp"
+                    />
+                    <label class="form-check-label" :for="ids.autopay">{{ tickLabel }}</label>
+                    <div :id="ids.autopayHelp" class="form-text mt-0">
+                      {{ t("invoices.autopay.help", { name: agreer }) }}
+                    </div>
+                  </div>
+                </template>
+                <p v-else-if="notOn" class="small text-body-secondary mb-0">{{ notOn }}</p>
+                <div v-if="fieldError('autopay')" class="small text-danger mt-2" role="alert">
+                  {{ fieldError("autopay") }}
+                </div>
+              </div>
+            </div>
             <div class="card">
               <div class="card-header">
                 <div class="min-w-0">

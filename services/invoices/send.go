@@ -281,23 +281,29 @@ func (s *Service) send(ctx context.Context, id uint64, job sendJob) (*Sent, erro
 	return out, nil
 }
 
-// onAutopay puts inv, being sent to c, on autopay when a subscription that
-// charges itself made it while c's autopay is on: autopay charges it on the
+// onAutopay puts inv, being sent to c, on autopay while c's autopay is on:
+// when a subscription that charges itself made it, or staff ticked it on the
+// draft, as c agreed (models.Invoice.AutopayAgreed). Autopay charges it on the
 // day it is issued or on its due date, as c chose or Settings › Autopay fixes
 // for everyone, and never before the day it is sent, as a run kept as a draft
-// may be sent days after its run. An invoice made by hand, a run of a
-// subscription staff took off autopay, and one sent while c's autopay is off
-// or paused, waiting for another method, are paid by hand.
+// may be sent days after its run. An invoice made by hand and not ticked, a
+// run of a subscription staff took off autopay, and one sent while c's
+// autopay is off or paused, waiting for another method, are paid by hand.
 func (s *Service) onAutopay(ctx context.Context, tx *gorm.DB, inv *models.Invoice, c models.Customer) error {
-	if inv.SubscriptionID == nil || c.Autopay != models.AutopayOn || c.AutopayMethodID == nil {
+	if c.Autopay != models.AutopayOn || c.AutopayMethodID == nil {
 		return nil
 	}
-	var sub models.Subscription
-	if err := tx.WithContext(ctx).Select("id", "charge_itself").Take(&sub, *inv.SubscriptionID).Error; err != nil {
-		return fmt.Errorf("find the subscription that made the invoice: %w", err)
-	}
-	if !sub.ChargeItself {
-		return nil
+	if !inv.AutopayAgreed {
+		if inv.SubscriptionID == nil {
+			return nil
+		}
+		var sub models.Subscription
+		if err := tx.WithContext(ctx).Select("id", "charge_itself").Take(&sub, *inv.SubscriptionID).Error; err != nil {
+			return fmt.Errorf("find the subscription that made the invoice: %w", err)
+		}
+		if !sub.ChargeItself {
+			return nil
+		}
 	}
 	on := max(inv.IssuedOn, s.Today())
 	if day, _ := c.AutopayDay(s.settings.Current().Autopay.ChargeOn); day == models.ChargeOnDue {

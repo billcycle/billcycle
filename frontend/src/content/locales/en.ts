@@ -2466,6 +2466,24 @@ export const en = {
     remindersAsSetFor: "As set for {name}.",
     remindersAsSet: "As set for the customer.",
     remindersLeftOut: "{name} is left out of reminders, on their page.",
+    // The editor's Autopay card: the card or bank account the customer's autopay charges, and what it pays ("Pays
+    // Managed IT by autopay, on the issue date, their choice"), with the tick that charges this invoice to it too, as
+    // the customer agreed; or why it cannot.
+    autopay: {
+      title: "Autopay",
+      choose: "Choose a customer to see whether they pay by autopay.",
+      their: "their",
+      pays: "Pays {names} by autopay, {day}",
+      paysAll: "Pays by autopay, {day}",
+      tickSent: "Charge this invoice to it too, when it is sent",
+      tickDue: "Charge this invoice to it too, on the due date, {date}",
+      help: "Only if {name} agreed to this invoice being charged. Otherwise they pay it from the email or the portal.",
+      // A draft a subscription's run made, which autopay charges as it charges each of the subscription's.
+      byRun: "Its subscription charges itself, so autopay charges this invoice too once it is sent.",
+      off: "{name} does not pay by autopay: they pay this invoice from the email or the portal.",
+      paused:
+        "Autopay is paused for {name} until they choose another card or bank account: they pay this invoice from the email or the portal.",
+    },
     // The terms in words, as an invoice prints them unless they were changed: "Payment is due within 15 days."
     termsWords: "Payment is due within {n} days. | Payment is due within {n} day. | Payment is due within {n} days.",
     termsNow: "Payment is due on receipt.",
@@ -2493,6 +2511,10 @@ export const en = {
     // "In English and US dollars, as set for Kestrel Law".
     readyLanguage: "In {language} and {currency}, as set for {name}",
     readyNumber: "Takes the number {number}",
+    // Whether autopay charges it once sent: "Charged to Visa ••4242 by autopay when it is sent", or on its due date.
+    readyAutopayNot: "Not charged by autopay",
+    readyAutopaySent: "Charged to {method} by autopay when it is sent",
+    readyAutopayDue: "Charged to {method} by autopay on {date}",
     // What of the customer's account credit comes off it when it is sent, as things stand: "$50.00 of account credit
     // comes off it when it is sent"; or that it pays all of it.
     readyCredit: "{amount} of account credit comes off it when it is sent",

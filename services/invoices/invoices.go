@@ -122,6 +122,9 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Inpu
 		if in.Reminders == nil {
 			inv.RemindersOff = before.RemindersOff
 		}
+		if in.Autopay == nil {
+			inv.AutopayAgreed = before.AutopayAgreed
+		}
 		totals(&inv, worked)
 		if same(*before, beforeLines, beforeTaxes, inv, d.lines, worked.Taxes) {
 			out, err = s.read(ctx, tx, before)
@@ -210,6 +213,14 @@ func (s *Service) ready(ctx context.Context, in Input) (draft, Worked, *models.C
 	c, err := customerOf(ctx, s.db, d.customer, true)
 	if err != nil {
 		return draft{}, Worked{}, nil, err
+	}
+	// Only the customer's agreement lets autopay charge them, so a draft is
+	// charged once sent only while their autopay is on, or paused waiting
+	// for the method they choose next, as a subscription charges itself.
+	if d.invoice.AutopayAgreed && !c.AutopayCharges() {
+		return draft{}, Worked{}, nil, apierr.AutopayOff(
+			"Autopay is off for %s: they pay this invoice from the email or the portal.", c.Name).
+			WithDetails(map[string]any{"field": "autopay"})
 	}
 	if err := productsOf(ctx, s.db, d.lines); err != nil {
 		return draft{}, Worked{}, nil, err
@@ -415,7 +426,8 @@ func same(before models.Invoice, beforeLines []models.InvoiceLine, beforeTaxes [
 	if before.CustomerID != after.CustomerID || before.Title != after.Title || before.IssuedOn != after.IssuedOn ||
 		before.TermsDays != after.TermsDays || before.DueOn != after.DueOn || before.Currency != after.Currency ||
 		!slices.Equal(before.SendTo, after.SendTo) || before.Note != after.Note || before.TermsText != after.TermsText ||
-		before.RemindersOff != after.RemindersOff || before.Total != after.Total || before.TaxTotal != after.TaxTotal ||
+		before.RemindersOff != after.RemindersOff || before.AutopayAgreed != after.AutopayAgreed ||
+		before.Total != after.Total || before.TaxTotal != after.TaxTotal ||
 		len(beforeLines) != len(lines) || len(beforeTaxes) != len(taxes) {
 		return false
 	}

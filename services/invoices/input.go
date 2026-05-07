@@ -45,6 +45,10 @@ type Input struct {
 	// Reminders keeps the invoice in reminders, or leaves it out. Nil leaves
 	// a draft's as it is, and puts a new one in.
 	Reminders *bool
+	// Autopay has autopay charge the invoice once it is sent, as its
+	// customer agreed (models.Invoice.AutopayAgreed). Nil leaves a draft's
+	// as it is, and leaves a new one to be paid by hand.
+	Autopay *bool
 }
 
 // LineInput is one line as the editor sends it.
@@ -146,6 +150,9 @@ func tidy(in Input) (draft, error) {
 	}
 	if in.Reminders != nil {
 		inv.RemindersOff = !*in.Reminders
+	}
+	if in.Autopay != nil {
+		inv.AutopayAgreed = *in.Autopay
 	}
 	if d.lines, err = tidyLines(in.Lines); err != nil {
 		return draft{}, err

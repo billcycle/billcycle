@@ -159,6 +159,12 @@ type Invoice struct {
 	// moment, and for a while after the payment provider could not be
 	// reached, which is no try. Nil when nothing holds it.
 	AutopayHeldUntil *time.Time `gorm:"column:autopay_held_until"`
+	// AutopayAgreed puts the invoice on autopay when it is sent, as a run of
+	// a subscription that charges itself is put: staff ticked it on the
+	// draft, its customer having agreed to it being charged. It is kept as
+	// ticked; whether autopay charges it once sent is AutopayState's to say,
+	// as it does only while the customer's autopay is on with a method.
+	AutopayAgreed bool `gorm:"column:autopay_agreed;not null;default:false"`
 }
 
 // Where autopay is with an invoice it charges (Invoice.AutopayState):
