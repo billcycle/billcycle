@@ -27,6 +27,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/invoices"
+	"github.com/billcycle/billcycle/services/payments"
 )
 
 // One is a subscription as it is kept: the subscription, its lines in order,
@@ -323,10 +324,17 @@ func (s *Service) Get(ctx context.Context, id uint64) (*One, error) {
 }
 
 // History is what happened with the subscription with id, newest first: the
-// most recent limit entries about it.
+// most recent limit entries about it, with those of autopay at the invoices
+// it issued, which its page tells among its runs: each try the bank
+// declined, and autopay giving up after the last. A new card asked for is
+// the invoice's news, not the subscription's.
 func (s *Service) History(ctx context.Context, id uint64, limit int) ([]models.Activity, error) {
 	var out []models.Activity
-	if err := s.db.WithContext(ctx).Where("subject_kind = ? AND subject_id = ?", models.SubjectSubscription, id).
+	issued := s.db.Model(&models.Invoice{}).Select("id").Where("subscription_id = ?", id)
+	if err := s.db.WithContext(ctx).
+		Where("(subject_kind = ? AND subject_id = ?) OR (subject_kind = ? AND action IN ? AND subject_id IN (?))",
+			models.SubjectSubscription, id, models.SubjectInvoice,
+			[]string{payments.ActionAutopayDeclined, payments.ActionAutopayGaveUp}, issued).
 		Order("occurred_at DESC").Order("id DESC").Limit(limit).Find(&out).Error; err != nil {
 		return nil, fmt.Errorf("read the subscription's history: %w", err)
 	}

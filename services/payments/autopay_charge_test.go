@@ -26,6 +26,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/payments"
+	"github.com/billcycle/billcycle/services/payments/devpay"
 	"github.com/billcycle/billcycle/services/payments/provider"
 	"github.com/billcycle/billcycle/services/settings"
 	"github.com/billcycle/billcycle/services/subscriptions"
@@ -227,10 +228,12 @@ func TestAutopayChargesACancelledSubscriptionsLastInvoice(t *testing.T) {
 
 // A bank account autopay charges pays no card fee, and the bank payment it
 // starts counts as charged: a bank that returns it leaves the invoice to be
-// paid by hand.
+// paid by hand. The trail says autopay's payment cleared once it does.
 func TestAutopayChargesABankAccount(t *testing.T) {
 	w := newWorld(t)
-	svc, _, _, inv := w.autopaid(t, stand(), models.MethodBankAccount, account(accountClears))
+	prov := stand()
+	box := catching(prov)
+	svc, _, _, inv := w.autopaid(t, prov, models.MethodBankAccount, account(accountClears))
 
 	pass(t, svc, "2026-12-08", payments.AutopayPass{Tried: 1, Charged: 1})
 	if got := w.reread(t, inv); got.AutopayState != models.AutopayCharged || got.AmountClearing != 125000 {
@@ -241,8 +244,14 @@ func TestAutopayChargesABankAccount(t *testing.T) {
 		tries[0].BankName != "TEST BANK" {
 		t.Errorf("tried %+v", tries)
 	}
-	if made := w.made(t); len(made) != 1 || !made[0].Autopay || made[0].Fee != 0 {
-		t.Errorf("made %+v", made)
+	made := w.made(t)
+	if len(made) != 1 || !made[0].Autopay || made[0].Fee != 0 {
+		t.Fatalf("made %+v", made)
+	}
+	w.answer(t, prov, box, svc, provider.Result{ID: made[0].ProviderPayment}, devpay.SimulateClear)
+	apply(t, svc, 1)
+	if trail := w.trailOf(t, payments.ActionCleared); len(trail) != 1 || detailsOf(t, trail[0])["autopay"] != true {
+		t.Errorf("the trail says %+v", trail)
 	}
 }
 

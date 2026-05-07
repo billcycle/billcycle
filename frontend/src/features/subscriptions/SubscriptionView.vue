@@ -62,7 +62,11 @@ import { startSentence, upperFirst } from "@/utils/words";
 // One autopay is failing for, with an invoice of its autopay is retrying, is badged Retrying, as drawn: the notice over
 // it says when that invoice was issued, how often the bank declined it and why, and when the next try is, with Try now
 // for a role that may charge; and the Tries card, before the invoices, has each try and the next, the one after it, and
-// Try now and Ask for a new card.
+// Try now and Ask for a new card. Its history has each try the bank declined, in red, and a run autopay paid says so.
+//
+// One autopay paused after its last try at an invoice has no day it runs again from (not drawn): the notice over it
+// says so, and that it starts again once the customer chooses another card or bank account for autopay, with Resume
+// now; What happens next says no run comes until then.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -398,8 +402,9 @@ const waits = computed(() => {
 
 // ---- history
 // Each entry as the history says it: who made it, changed it or ended it, and what it billed then, kept with the entry;
-// and its newest runs, by the invoice each made, at the moment it made it, in green once that invoice is paid. Entries of
-// what is not built yet are left out until it is.
+// autopay's tries at the invoices it issued, each the bank declined in red, as drawn, and autopay giving up after the
+// last; and its newest runs, by the invoice each made, at the moment it made it, in green once that invoice is paid,
+// saying so when autopay paid it. Entries of what is not built yet are left out until it is.
 interface Said {
   keypath: string;
   who: string;
@@ -474,8 +479,11 @@ function said(h: HistoryEntry): Said | null {
       return { ...base, keypath: "subscriptions.view.historyRanNow", day: dayOf(d.run_on) };
     case "subscriptions.started_now":
       return { ...base, keypath: "subscriptions.view.historyStartedNow" };
+    // A pause autopay made after its last try at an invoice has no day it ends, and names the invoice instead.
     case "subscriptions.paused":
-      return { ...base, keypath: "subscriptions.view.historyPaused", day: dayOf(d.until), tone: "warn" };
+      return text(d.autopay)
+        ? { ...base, keypath: "subscriptions.view.historyPausedAutopay", number: text(d.autopay), tone: "warn" }
+        : { ...base, keypath: "subscriptions.view.historyPaused", day: dayOf(d.until), tone: "warn" };
     case "subscriptions.resumed":
       return {
         ...base,
@@ -486,6 +494,23 @@ function said(h: HistoryEntry): Said | null {
       return { ...base, keypath: "subscriptions.view.historySkipped", day: dayOf(d.skipped), tone: "warn" };
     case "subscriptions.end_set":
       return { ...base, keypath: "subscriptions.view.historyEndSet", day: dayOf(d.ends_on), tone: "warn" };
+    // Autopay's try at an invoice it issued, by its number there, in the bank's words, and who tried it now when staff
+    // did; and autopay giving up after the last try, unless it paused the subscription too, which that entry says.
+    case "payments.autopay_declined": {
+      const reason = text(d.reason);
+      const by = d.charged === true ? "By" : "";
+      return {
+        ...base,
+        keypath: `subscriptions.view.historyTry${by}${reason ? "" : "Bare"}`,
+        number: typeof d.attempt === "number" ? String(d.attempt) : "",
+        text: reason,
+        tone: "danger",
+      };
+    }
+    case "payments.autopay_gave_up":
+      return text(d.subscription)
+        ? null
+        : { ...base, keypath: "subscriptions.view.historyGaveUp", number: text(d.number), tone: "danger" };
     default:
       return null;
   }
@@ -495,8 +520,14 @@ const CHANGES = ["add", "remove", "pause", "other"];
 // dayOf is a day an entry kept, as the history writes it: "Jan 1".
 const dayOf = (v: unknown): string => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? calendarDay(v) : "");
 function ran(inv: Issued): Said {
+  const autopaid = inv.standing === "paid" && inv.paid_with?.autopay === true;
   return {
-    keypath: inv.number === null ? "subscriptions.view.historyRanDraft" : "subscriptions.view.historyRan",
+    keypath:
+      inv.number === null
+        ? "subscriptions.view.historyRanDraft"
+        : autopaid
+          ? "subscriptions.view.historyRanAutopay"
+          : "subscriptions.view.historyRan",
     who: "",
     amount: words.amount(inv.total, sub.value?.currency ?? ""),
     before: "",
@@ -691,15 +722,20 @@ async function readCustomer(slug: string, asked: number): Promise<void> {
       </div>
     </div>
     <div
-      v-if="sub.status === 'paused' && sub.paused_until"
+      v-if="sub.status === 'paused'"
       class="alert alert-warning d-flex gap-2 align-items-start"
       :class="{ 'bc-alert-acts': canAct }"
       role="status"
+      data-test="paused-notice"
     >
       <i class="bi bi-exclamation-triangle-fill flex-none mt-1" aria-hidden="true"></i>
-      <div class="flex-grow-1 min-w-0">
+      <div v-if="sub.paused_until" class="flex-grow-1 min-w-0">
         <b>{{ t("subscriptions.view.pausedHead", { date: longDay(sub.paused_until) }) }}</b>
         {{ t("subscriptions.view.pausedBody", { who: sub.paused_by, day: next ? calendarDay(next.on) : "" }) }}
+      </div>
+      <div v-else class="flex-grow-1 min-w-0">
+        <b>{{ t("subscriptions.view.pausedAutopayHead") }}</b>
+        {{ t("subscriptions.view.pausedAutopayBody", { who: sub.paused_by, customer: sub.customer.name }) }}
       </div>
       <div v-if="canAct" class="flex-none d-flex flex-wrap gap-2 bc-alert-act">
         <button type="button" class="btn btn-sm btn-outline-secondary" :disabled="resuming" @click="resume">
@@ -784,6 +820,12 @@ async function readCustomer(slug: string, asked: number): Promise<void> {
                 <hr />
                 <div class="small text-body-secondary">{{ then }}</div>
               </template>
+            </template>
+            <template v-else-if="sub.status === 'paused'">
+              <div class="fw-semibold">{{ t("subscriptions.view.noRunPaused") }}</div>
+              <div class="small text-body-secondary">
+                {{ t("subscriptions.view.noRunPausedSub", { customer: sub.customer.name }) }}
+              </div>
             </template>
             <template v-else>
               <div class="fw-semibold">{{ t("subscriptions.view.noMore") }}</div>

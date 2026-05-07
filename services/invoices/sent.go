@@ -66,17 +66,20 @@ type PaidBy struct {
 // customer, a bank payment's start and the bank's answer, clearing it or
 // returning it, and each refund of one, which may have come off another
 // invoice the payment paid, as the entry says. Account credit applied to it
-// is an entry about the invoice itself.
+// is an entry about the invoice itself, as autopay's are.
 var paymentActions = []string{
 	"payments.recorded", "payments.paid_online", "payments.bank_started", "payments.cleared", "payments.returned",
 	"payments.refunded",
 }
 
 // historyActions are what an invoice's page lists of the entries about it:
-// what changed where it stands, rather than each save of the draft.
+// what changed where it stands, rather than each save of the draft. Account
+// credit applied to it and autopay's work at it are entries about the
+// invoice too: each try the bank declined, autopay giving up after the last,
+// and staff asking the customer for a new card.
 var historyActions = []string{
 	ActionDraftMade, ActionSent, ActionSentAgain, ActionReminded, ActionViewed, ActionLinkRenewed, ActionVoided,
-	"payments.credit_applied",
+	"payments.credit_applied", "payments.autopay_declined", "payments.autopay_gave_up", "payments.autopay_asked",
 }
 
 // Sent is the sent invoice numbered number.

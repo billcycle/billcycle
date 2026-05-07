@@ -256,7 +256,9 @@ describe("a subscription", () => {
   });
 
   it("says a paused one runs again when it resumes, and an ended one that it makes no more, with no Edit", async () => {
-    await open("/subscriptions/7", { [ONE]: subscription({ status: "paused" }) });
+    await open("/subscriptions/7", {
+      [ONE]: subscription({ status: "paused", paused_until: "2027-01-15", paused_by: "Sam Ortiz" }),
+    });
     expect(wrapper!.get("h1 .bc-badge").attributes("data-tone")).toBe("warn");
     expect(next().findAll(".bc-label")[0]!.text()).toBe("When it resumes");
     expect(wrapper!.find(".bc-head .bc-acts a").exists()).toBe(true);
@@ -1130,6 +1132,96 @@ describe("a subscription autopay charges", () => {
         "In 3 weeks · an invoice issued and emailed to billing@harborpine.example and 1 other to pay",
       );
     }
+  });
+});
+
+describe("a subscription autopay paused after its last try", () => {
+  const at = (d: number, h: number) => new Date(2026, 11, d, h, 0).toISOString();
+  const entry = (h: number, action: string, details: Record<string, unknown>, system = false): HistoryEntry => ({
+    occurred_at: at(8, h),
+    actor_kind: system ? "system" : "staff",
+    actor_name: system ? "BillCycle" : "Sam Ortiz",
+    action,
+    details,
+  });
+  // Paused by autopay, with no day it runs again from, and no run to come until it resumes.
+  const pausedForGood = (more: Parameters<typeof subscription>[0] = {}) =>
+    running({ status: "paused", paused_until: null, paused_by: "BillCycle", next: [], skip_to: null, ...more });
+
+  it("says over it that it has no day it ends and what starts it again, with Resume now, and no run till then", async () => {
+    await open("/subscriptions/7", { [ONE]: pausedForGood() });
+    const notice = wrapper!.get('[data-test="paused-notice"]');
+    expect(notice.classes()).toEqual(expect.arrayContaining(["alert-warning", "bc-alert-acts"]));
+    expect(notice.get(".flex-grow-1").text()).toBe(
+      "Paused after autopay's last try was declined. BillCycle paused it, so no invoices are made, and it is left out of monthly recurring. It starts again on its own once Harbor & Pine Dental chooses another card or bank account for autopay.",
+    );
+    expect(notice.get(".bc-alert-act button").text()).toBe("Resume now");
+    expect(next().text()).toBe(
+      "No run until it resumesIt resumes once Harbor & Pine Dental chooses another card or bank account for autopay, or when you resume it.",
+    );
+    expect(actions()).toEqual(["Resume", "Edit", "End"]);
+  });
+
+  it("tells in its history the pause autopay made, autopay's tries at its invoices, and a run autopay paid", async () => {
+    const autopaid = {
+      method: "card",
+      reference: "",
+      card: "visa",
+      bank: "",
+      last4: "4242",
+      credit: false,
+      autopay: true,
+    };
+    await open("/subscriptions/7", {
+      [ONE]: pausedForGood({
+        invoices: [
+          issued(412, "2026-12-01", { autopay: "kept_due" }),
+          issued(368, "2026-11-01", {
+            standing: "paid",
+            amount_paid: 95_000,
+            paid_on: "2026-11-01",
+            autopay: "charged",
+            paid_with: autopaid,
+          }),
+        ],
+        history: [
+          entry(11, "subscriptions.paused", { name: "Website care", autopay: "INV-2026-0412" }, true),
+          // Giving up as it paused the subscription is the pause's news, and said once.
+          entry(11, "payments.autopay_gave_up", { number: "INV-2026-0412", subscription: "Website care" }, true),
+          entry(10, "payments.autopay_gave_up", { number: "INV-2026-0399" }, true),
+          entry(9, "payments.autopay_declined", { number: "INV-2026-0412", attempt: 4, reason: "", charged: true }),
+          entry(8, "payments.autopay_declined", {
+            number: "INV-2026-0412",
+            attempt: 3,
+            reason: "Your card has insufficient funds.",
+            charged: true,
+          }),
+          entry(7, "payments.autopay_declined", { number: "INV-2026-0412", attempt: 2, reason: "" }, true),
+          entry(
+            6,
+            "payments.autopay_declined",
+            { number: "INV-2026-0412", attempt: 1, reason: "Your card has insufficient funds." },
+            true,
+          ),
+        ],
+      }),
+    });
+    expect(history()).toEqual([
+      [["warn"], "BillCycle paused it after autopay's last try at INV-2026-0412 was declinedToday, 11:00 AM"],
+      [["danger"], "Autopay stopped after its last try at INV-2026-0399 was declinedToday, 10:00 AM"],
+      [["danger"], "Try 4 declined. Tried now by Sam Ortiz.Today, 9:00 AM"],
+      [["danger"], "Try 3 declined. Your card has insufficient funds. Tried now by Sam Ortiz.Today, 8:00 AM"],
+      [["danger"], "Try 2 declinedToday, 7:00 AM"],
+      [["danger"], "Try 1 declined. Your card has insufficient funds.Today, 6:00 AM"],
+      [[], "Ran: INV-2026-0412, $950.00Dec 1, 6:00 AM"],
+      [["ok"], "Ran: INV-2026-0368, paid by autopayNov 1, 6:00 AM"],
+    ]);
+    // Who paused it, and who tried now, are in bold, as who did anything is.
+    expect(
+      card("History")
+        .findAll(".bc-tl li b")
+        .map((b) => b.text()),
+    ).toEqual(["BillCycle", "Sam Ortiz", "Sam Ortiz"]);
   });
 });
 

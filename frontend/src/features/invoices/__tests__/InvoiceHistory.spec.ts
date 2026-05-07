@@ -280,6 +280,96 @@ describe("what happened to an invoice", () => {
     expect(said([entry("invoices.refund")])).toEqual([]);
   });
 
+  it("says (autopay) of a payment autopay made, as drawn, and who tried it now when staff did", () => {
+    const system = { actor_kind: "system" as const, actor_name: "BillCycle" };
+    const visa = { method: "card", card: "visa", last4: "4242" };
+    const bank = { method: "bank_account", bank: "Ledyard Bank", last4: "3307" };
+    const paidBy = (action: string, how: Record<string, unknown>, charged = false) =>
+      entry(
+        action,
+        {
+          number: "PAY-2026-0007",
+          currency: "USD",
+          amount: 95000,
+          autopay: true,
+          ...(charged ? { charged: true } : {}),
+          invoices: [{ number: "INV-2026-0004", amount: 95000 }],
+          ...how,
+        },
+        1,
+        charged ? {} : system,
+      );
+    expect(
+      said([
+        paidBy("payments.paid_online", visa),
+        paidBy("payments.paid_online", visa, true),
+        paidBy("payments.bank_started", bank),
+        paidBy("payments.bank_started", bank, true),
+        paidBy("payments.cleared", bank),
+        paidBy("payments.returned", bank),
+      ]),
+    ).toEqual([
+      ["Paid $950.00 by Visa ••4242 (autopay)", "Dec 1, 9:30 AM", "ok"],
+      ["Paid $950.00 by Visa ••4242 (autopay), tried now by Sam Ortiz", "Dec 1, 9:30 AM", "ok"],
+      ["Payment started $950.00 by Ledyard Bank ••3307 (autopay)", "Dec 1, 9:30 AM", "accent"],
+      ["Payment started $950.00 by Ledyard Bank ••3307 (autopay), tried now by Sam Ortiz", "Dec 1, 9:30 AM", "accent"],
+      ["Paid $950.00 by Ledyard Bank ••3307 (autopay)", "Dec 1, 9:30 AM", "ok"],
+      ["Payment of $950.00 by Ledyard Bank ••3307 returned", "Dec 1, 9:30 AM", "danger"],
+    ]);
+  });
+
+  it("says in red each try autopay made that the bank declined, in the bank's words, and who tried one now", () => {
+    const system = { actor_kind: "system" as const, actor_name: "BillCycle" };
+    const declined = (attempt: number, reason: string, more: Record<string, unknown> = {}) => ({
+      number: "INV-2026-0004",
+      attempt,
+      method: "card",
+      card: "mastercard",
+      last4: "5100",
+      code: "insufficient_funds",
+      reason,
+      ...more,
+    });
+    expect(
+      said([
+        entry("payments.autopay_declined", declined(4, "", { charged: true }), 8),
+        entry("payments.autopay_declined", declined(3, "Your card has insufficient funds.", { charged: true }), 7),
+        entry("payments.autopay_declined", declined(2, ""), 5, system),
+        entry("payments.autopay_declined", declined(1, "Your card has insufficient funds."), 2, system),
+      ]),
+    ).toEqual([
+      ["Autopay tried Mastercard ••5100: declined. Tried now by Sam Ortiz.", "Today, 9:30 AM", "danger"],
+      [
+        "Autopay tried Mastercard ••5100: declined. Your card has insufficient funds. Tried now by Sam Ortiz.",
+        "Yesterday, 9:30 AM",
+        "danger",
+      ],
+      ["Autopay tried Mastercard ••5100: declined", "Dec 5, 9:30 AM", "danger"],
+      ["Autopay tried Mastercard ••5100: declined. Your card has insufficient funds.", "Dec 2, 9:30 AM", "danger"],
+    ]);
+  });
+
+  it("says autopay stopped after its last try, by what became of the invoice, and who asked for a new card", () => {
+    const system = { actor_kind: "system" as const, actor_name: "BillCycle" };
+    expect(
+      said([
+        entry("payments.autopay_gave_up", { state: "uncollectible", paused: true }, 8, system),
+        entry("payments.autopay_gave_up", { state: "kept_due", paused: false }, 8, system),
+        entry("payments.autopay_asked", { method: "bank_account", to: "dana@harborpine.example" }, 7),
+        entry("payments.autopay_asked", { method: "card", to: "dana@harborpine.example" }, 6),
+      ]),
+    ).toEqual([
+      [
+        "Autopay stopped after its last try was declined: the invoice is marked uncollectible",
+        "Today, 9:30 AM",
+        "danger",
+      ],
+      ["Autopay stopped after its last try was declined: the invoice stays due", "Today, 9:30 AM", "danger"],
+      ["Sam Ortiz asked dana@harborpine.example for another bank account", "Yesterday, 9:30 AM", "accent"],
+      ["Sam Ortiz asked dana@harborpine.example for a new card", "Dec 6, 9:30 AM", "accent"],
+    ]);
+  });
+
   it("says a subscription's run issued one it made, by the subscription's name", () => {
     const system = { actor_kind: "system" as const, actor_name: "BillCycle" };
     expect(
@@ -300,6 +390,7 @@ describe("what happened to an invoice", () => {
         entry("customers.changed"),
         entry("invoices.toMore"),
         entry("invoices.payment"),
+        entry("invoices.autopay"),
         entry("invoices.paid"),
         entry("invoices"),
         entry("invoices.draft_made"),

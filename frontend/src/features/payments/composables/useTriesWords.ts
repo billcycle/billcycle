@@ -17,17 +17,22 @@ export function useTriesWords() {
   const times = (n: number): string =>
     n === 1 ? t("autopayTries.once") : n === 2 ? t("autopayTries.twice") : t("autopayTries.times", { n });
 
-  // What a try came to, in the bank's words for one declined, and who tried it now.
+  // What a try came to, in the bank's words for one declined, and who tried it now, which follows the bank's sentence,
+  // or the words that end none of their own.
   function result(tr: AutopayTry): string {
+    const sentence = tr.status === "failed" && tr.reason !== "";
     const said =
       tr.status === "failed"
-        ? tr.reason
+        ? sentence
           ? t("autopayTries.declined", { reason: tr.reason })
           : t("autopayTries.declinedBare")
         : tr.status === "succeeded"
           ? t("autopayTries.paid")
           : t("autopayTries.working");
-    return tr.by ? t("autopayTries.triedBy", { result: said, who: tr.by }) : said;
+    if (!tr.by) {
+      return said;
+    }
+    return t(sentence ? "autopayTries.triedBy" : "autopayTries.triedByBare", { result: said, who: tr.by });
   }
 
   // The latest try the bank declined, whose words the notices give.

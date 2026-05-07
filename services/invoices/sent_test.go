@@ -21,6 +21,7 @@ import (
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/links"
 )
@@ -59,6 +60,29 @@ func TestSentShowsTheInvoiceAsItWasSent(t *testing.T) {
 	}
 	if acts := actions(got.History); !slices.Equal(acts, []string{invoices.ActionSent, invoices.ActionDraftMade}) {
 		t.Errorf("history %q", acts)
+	}
+
+	// Autopay's work at it is news on its page: a try the bank declined,
+	// giving up after the last, and a new card asked for. Autopay turned on
+	// for the customer is not, about the invoice or not.
+	for _, action := range []string{
+		"payments.autopay_declined", "payments.autopay_gave_up", "payments.autopay_asked", "payments.autopay_on",
+	} {
+		if err := audit.Record(t.Context(), w.db, w.clock, audit.Event{
+			Actor: audit.System, Action: action, About: audit.Invoice(d.Invoice.ID, c.ID),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tried, err := w.svc.Sent(t.Context(), number)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if acts := actions(tried.History); !slices.Equal(acts, []string{
+		"payments.autopay_asked", "payments.autopay_gave_up", "payments.autopay_declined", invoices.ActionSent,
+		invoices.ActionDraftMade,
+	}) {
+		t.Errorf("history with autopay's tries %q", acts)
 	}
 
 	// A saved change to a draft is not news on the invoice's page: only

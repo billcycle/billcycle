@@ -16,6 +16,7 @@ package v1_test
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/billcycle/billcycle/models"
@@ -248,11 +249,27 @@ func TestAutopayTriesThroughTheAPI(t *testing.T) {
 		t.Errorf("charged: %+v", got)
 	}
 	// The invoice's page says autopay charged it, and so does its payment.
+	// Its history tells of each try the bank declined, the new card asked
+	// for, and the payment autopay made, which staff tried now.
 	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/invoices/" + sent.Number, cookie: kim})
 	expect(t, rec, http.StatusOK, "")
-	if page := decode[sentBody](t, rec); page.Autopay != models.AutopayCharged || len(page.Payments) != 1 ||
-		!page.Payments[0].Autopay {
+	page := decode[sentBody](t, rec)
+	if page.Autopay != models.AutopayCharged || len(page.Payments) != 1 || !page.Payments[0].Autopay {
 		t.Errorf("the invoice's page: autopay %q, payments %+v", page.Autopay, page.Payments)
+	}
+	var told []string
+	for _, h := range page.History {
+		told = append(told, h.Action)
+	}
+	if want := []string{
+		"payments.paid_online", "payments.autopay_asked", "payments.autopay_declined", "payments.autopay_declined",
+		"invoices.sent", "invoices.draft_made",
+	}; !slices.Equal(told, want) {
+		t.Errorf("the invoice's history %q, want %q", told, want)
+	} else if paid := page.History[0].Details; paid["autopay"] != true || paid["charged"] != true ||
+		page.History[0].ActorName != "Sam Ortiz" || page.History[2].Details["attempt"] != float64(2) ||
+		page.History[3].ActorKind != models.ActorSystem {
+		t.Errorf("the invoice's history %+v", page.History)
 	}
 	// Made by a subscription, its page lists the invoice as paid by autopay.
 	rec = a.do(request{method: http.MethodPost, path: "/api/v1/admin/subscriptions", cookie: sam,
@@ -267,7 +284,7 @@ func TestAutopayTriesThroughTheAPI(t *testing.T) {
 	rec = a.do(request{method: http.MethodGet, path: fmt.Sprintf("/api/v1/admin/subscriptions/%d", made.ID),
 		cookie: kim})
 	expect(t, rec, http.StatusOK, "")
-	issued := decode[struct {
+	subPage := decode[struct {
 		Invoices []struct {
 			Autopay  string `json:"autopay"`
 			NextTry  string `json:"next_try"`
@@ -275,10 +292,25 @@ func TestAutopayTriesThroughTheAPI(t *testing.T) {
 				Autopay bool `json:"autopay"`
 			} `json:"paid_with"`
 		} `json:"invoices"`
-	}](t, rec).Invoices
+		History []struct {
+			Action  string         `json:"action"`
+			Details map[string]any `json:"details"`
+		} `json:"history"`
+	}](t, rec)
+	issued := subPage.Invoices
 	if len(issued) != 1 || issued[0].Autopay != models.AutopayCharged || issued[0].NextTry != "" ||
 		issued[0].PaidWith == nil || !issued[0].PaidWith.Autopay {
 		t.Errorf("the subscription's page: %s", rec.Body)
+	}
+	// Its history tells of the tries the bank declined at the invoice, the
+	// latest first, among what happened to the subscription itself.
+	told = told[:0]
+	for _, h := range subPage.History {
+		told = append(told, h.Action)
+	}
+	if want := []string{"subscriptions.made", "payments.autopay_declined", "payments.autopay_declined"}; !slices.Equal(
+		told, want) || subPage.History[1].Details["attempt"] != float64(2) {
+		t.Errorf("the subscription's history %q, want %q", told, want)
 	}
 
 	for _, r := range []request{

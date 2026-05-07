@@ -90,7 +90,7 @@ describe("autopay's tries at an invoice", () => {
         tries: [
           declinedTry(1, 2, { reason: "" }),
           declinedTry(2, 7, { by: "Sam Ortiz" }),
-          declinedTry(3, 8, { status: "succeeded", reason: "", code: "", payment: "PAY-2026-0009" }),
+          declinedTry(3, 8, { status: "succeeded", reason: "", code: "", payment: "PAY-2026-0009", by: "Sam Ortiz" }),
           declinedTry(4, 8, { status: "processing", reason: "", code: "" }),
         ],
         next: "",
@@ -99,7 +99,7 @@ describe("autopay's tries at an invoice", () => {
     );
     expect(lines()).toEqual([
       ["Try 4 of 4: under way", "Today, 7:01 AM", "accent"],
-      ["Try 3 of 4: went through", "Today, 7:01 AM", "ok"],
+      ["Try 3 of 4: went through. Tried now by Sam Ortiz.", "Today, 7:01 AM", "ok"],
       [
         "Try 2 of 4: declined. Your card has insufficient funds. Tried now by Sam Ortiz.",
         "Yesterday, 7:01 AM",

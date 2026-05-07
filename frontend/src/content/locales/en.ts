@@ -2701,6 +2701,22 @@ export const en = {
       // Sam Ortiz", or, as the invoice was sent, "Paid $120.00 from account credit as it was sent".
       creditApplied: "Paid {amount} from account credit, applied by {who}",
       creditAtSend: "Paid {amount} from account credit as it was sent",
+      // What autopay did: a payment it made, "Paid $950.00 by Visa ••4242 (autopay)", or a bank payment it started,
+      // with who tried it now when staff did; each try the bank declined, in the bank's words: "Autopay tried Mastercard
+      // ••5100: declined. Your card has insufficient funds."; giving up after the last try, by what became of the
+      // invoice; and staff asking the customer for a new card: "Sam Ortiz asked accounts@atlasfab.example for a new card".
+      autopay: {
+        paid: "Paid {amount} by {how} (autopay)",
+        paidNow: "Paid {amount} by {how} (autopay), tried now by {who}",
+        started: "Payment started {amount} by {how} (autopay)",
+        startedNow: "Payment started {amount} by {how} (autopay), tried now by {who}",
+        declined: "Autopay tried {how}: declined. {reason}",
+        declinedBare: "Autopay tried {how}: declined",
+        gaveUpKept: "Autopay stopped after its last try was declined: the invoice stays due",
+        gaveUpUncollectible: "Autopay stopped after its last try was declined: the invoice is marked uncollectible",
+        asked: "{who} asked {to} for a new card",
+        askedBank: "{who} asked {to} for another bank account",
+      },
     },
     // Sent by BillCycle at the time somebody scheduled it for: "Sent to billing@kestrel.example, as Sam Ortiz scheduled it".
     sentAsScheduled: "Sent to {to}, as {name} scheduled it",
@@ -2811,6 +2827,8 @@ export const en = {
     paid: "went through",
     working: "under way",
     triedBy: "{result} Tried now by {who}.",
+    // The same, after words that end no sentence of their own: "went through. Tried now by Sam Ortiz."
+    triedByBare: "{result}. Tried now by {who}.",
     thenLast: "Then on {then}, the last try.",
     // A subscription's page, while more tries come after the one after the next: "Then on Dec 15, and 2 more after it."
     thenMore:
@@ -3123,6 +3141,10 @@ export const en = {
       thenOne: "Then {day}, {amount}.",
       noMore: "No more runs",
       noMoreSub: "It makes no more invoices.",
+      // One autopay paused after its last try, which has no day it runs again from.
+      noRunPaused: "No run until it resumes",
+      noRunPausedSub:
+        "It resumes once {customer} chooses another card or bank account for autopay, or when you resume it.",
       invoices: "The invoices it issued",
       // Under the title: "12 invoices this year, $11,400.00", drafts and void ones left out.
       thisYear: "{n} invoices this year, {amount} | {n} invoice this year, {amount} | {n} invoices this year, {amount}",
@@ -3174,13 +3196,25 @@ export const en = {
       // A change that left it no run to come, and its last run.
       historyEnded: "{who} ended it",
       historyEndedItself: "Ended, its last invoice made",
-      // Each run, by what it made: "Ran: INV-2026-0407, $950.00", or a draft for you to check and send.
+      // Each run, by what it made: "Ran: INV-2026-0407, $950.00", or a draft for you to check and send; and one autopay
+      // paid: "Ran: INV-2026-0395, paid by autopay".
       historyRan: "Ran: {number}, {amount}",
       historyRanDraft: "Ran: a draft of {amount}, for you to send",
+      historyRanAutopay: "Ran: {number}, paid by autopay",
+      // Autopay's tries at its invoices, by the try's number at its invoice, in the bank's words: "Try 2 declined. Your
+      // card has insufficient funds.", with who tried it now when staff did; and autopay giving up after the last try.
+      historyTry: "Try {number} declined. {text}",
+      historyTryBare: "Try {number} declined",
+      historyTryBy: "Try {number} declined. {text} Tried now by {who}.",
+      historyTryByBare: "Try {number} declined. Tried now by {who}.",
+      historyGaveUp: "Autopay stopped after its last try at {number} was declined",
       // What staff did to it, and a pause BillCycle ended on its day: "Sam Ortiz paused it until Dec 15".
       historyRanNow: "{who} ran the {day} run now",
       historyStartedNow: "{who} started it now",
       historyPaused: "{who} paused it until {day}",
+      // A pause autopay made after its last try at an invoice: "BillCycle paused it after autopay's last try at
+      // INV-2026-0434 was declined".
+      historyPausedAutopay: "{who} paused it after autopay's last try at {number} was declined",
       historyResumed: "{who} resumed it",
       historyResumedItself: "Resumed on its own",
       historySkipped: "{who} skipped the {day} run",
@@ -3197,6 +3231,10 @@ export const en = {
       pausedHead: "Paused until {date}",
       pausedBody:
         "by {who}. No invoices are made while it is paused, and it is left out of monthly recurring. It starts again on its own with the {day} invoice.",
+      // Over one autopay paused after its last try at an invoice, which has no day it ends.
+      pausedAutopayHead: "Paused after autopay's last try was declined.",
+      pausedAutopayBody:
+        "{who} paused it, so no invoices are made, and it is left out of monthly recurring. It starts again on its own once {customer} chooses another card or bank account for autopay.",
       resumeNow: "Resume now",
       resumed: "It runs again. The next invoice is on {day}.",
       resumedEnded: "It had no run left, and has ended.",

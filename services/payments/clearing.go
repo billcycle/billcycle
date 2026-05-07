@@ -330,6 +330,11 @@ func (s *Service) clear(ctx context.Context, tx *gorm.DB, try *models.PaymentTry
 		"number": p.Number, "customer": c.Name, "amount": p.Amount, "currency": p.Currency, "method": p.Method,
 		"bank": p.BankName, "last4": p.Last4, "invoices": paid, "started_on": p.ReceivedOn, "cleared_on": p.ClearedOn,
 	}
+	// One autopay made says so once it clears, as it did when it started,
+	// for the invoice's history to say how it was paid.
+	if p.Autopay {
+		details["autopay"] = true
+	}
 	if applied < p.Amount {
 		details["unapplied"] = p.Amount - applied
 		if err := tx.WithContext(ctx).Model(&models.Payment{}).Where("id = ?", p.ID).
