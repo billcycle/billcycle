@@ -294,6 +294,15 @@ export const adminRoutes: RouteRecordRaw[] = [
           crumbs: [{ title: "payments.title", name: "admin-payments" }],
         },
       },
+      // One of autopay's tries the bank declined, which Payments' Failed tab lists: by its invoice's number and its own
+      // there, ATT-2 being 2. Its bar leads back to the Failed tab, which the page puts there itself (usePageTrail), as a
+      // route's crumbs carry no query.
+      {
+        path: "payments/tries/:invoice/:attempt(\\d+)",
+        name: "admin-payment-try",
+        component: () => import("@/features/payments/TryView.vue"),
+        meta: { title: "payments.title", permission: "customers.read" },
+      },
       // Products: the price list, with each product in a window over it at an address of its own, and a new one at
       // products/new, which is why no product's slug is ever "new". Reading the list is for everybody who sees the
       // customers; adding one, for the roles that change products.

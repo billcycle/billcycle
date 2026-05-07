@@ -55,7 +55,7 @@ import { money } from "@/utils/money";
 // still clearing, since when, as the drawing's does; a subscription, whose it is, what it bills and how often, and its
 // next run, or for one cancelled the day it ends, badged as its list badges it. An invoice's number finds autopay's
 // tries the bank declined against it too, after its payments, each with the card or bank account it tried, when, and
-// what the bank said, as the drawing's do.
+// what the bank said, as the drawing's do, each opening its page.
 //
 // The field keeps the keyboard throughout, as a combobox: ↑ and ↓ choose among the results, going round at either end,
 // and ↵ opens the one chosen, which is the first until another is. A result the role may not open (a draft, for a role
@@ -155,11 +155,11 @@ const subscriptionRow = (s: SubscriptionHit, id: string): Row => ({
   subscription: s,
 });
 
-// A try of autopay's opens its invoice, whose Autopay card lists every try at it.
+// A try of autopay's opens its own page, by its invoice's number and its number there.
 const tryRow = (tr: TryHit, id: string): Row => ({
   kind: "try",
   id,
-  to: { name: "admin-invoice", params: { number: tr.invoice } },
+  to: { name: "admin-payment-try", params: { invoice: tr.invoice, attempt: String(tr.attempt) } },
   tried: tr,
 });
 

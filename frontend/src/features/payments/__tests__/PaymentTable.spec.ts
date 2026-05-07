@@ -105,6 +105,17 @@ describe("a list of payments", () => {
     expect(cells(0)[0]).toBe("PAY-2026-0398Charged by Sam OrtizHarbor & Pine Dental");
   });
 
+  it("says autopay charged a payment, by itself or when staff tried it now, as the drawing does", async () => {
+    await open([
+      { ...listedOnline, autopay: true },
+      { ...listedOnline, number: "PAY-2026-0399", autopay: true, recorded_by: "Sam Ortiz" },
+    ]);
+    expect([cells(0)[0], cells(1)[0]]).toEqual([
+      "PAY-2026-0398AutopayHarbor & Pine Dental",
+      "PAY-2026-0399AutopayHarbor & Pine Dental",
+    ]);
+  });
+
   it("names a bank payment by its bank, and says under its status when it should clear, or in red why it came back", async () => {
     await open([listedClearing, listedReturned]);
     expect(cells(0)).toEqual([

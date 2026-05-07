@@ -371,7 +371,7 @@ func (s *Service) mailFailed(ctx context.Context, tx *gorm.DB, inv models.Invoic
 		Template: mailer.TemplateAutopayFailed, Language: c.Language,
 		To: mail.Address{Name: c.Contact, Address: c.Email}, CustomerID: &c.ID, Params: params,
 		Document:  &mailer.Document{Kind: models.LinkInvoice, ID: inv.ID},
-		DedupeKey: fmt.Sprintf("autopay_failed:%d", try.ID),
+		DedupeKey: failedKey(try),
 	})
 }
 

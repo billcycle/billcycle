@@ -162,7 +162,9 @@ type customerResponse struct {
 // A bank payment is received the day it started. While it clears, ClearsOn
 // is the day it should clear about, which the list says under its status;
 // one the bank returned has failed, and Failure is why, in the bank's words
-// as the provider gave them, which the list says there instead.
+// as the provider gave them, which the list says there instead. Autopay is
+// whether autopay charged it, by itself or when staff tried it now, which
+// the list says under its number.
 type listedResponse struct {
 	Number     string           `json:"number"`
 	Receipt    string           `json:"receipt"`
@@ -181,6 +183,7 @@ type listedResponse struct {
 	Fee        int64            `json:"fee"`
 	ClearsOn   string           `json:"clears_on"`
 	Failure    string           `json:"failure"`
+	Autopay    bool             `json:"autopay"`
 }
 
 func newListedResponse(p *models.Payment, c *models.Customer, failure string) listedResponse {
@@ -188,7 +191,7 @@ func newListedResponse(p *models.Payment, c *models.Customer, failure string) li
 		Number: p.Number, Receipt: p.Receipt(), Status: p.Status, Customer: customerResponse{Slug: c.Slug, Name: c.Name},
 		ReceivedOn: p.ReceivedOn, Method: p.Method, Reference: p.Reference, RecordedBy: p.RecordedBy,
 		Provider: p.Provider, Card: p.CardBrand, Bank: p.BankName, Last4: p.Last4, Currency: p.Currency,
-		Amount: p.Amount, Fee: p.Fee, ClearsOn: paysvc.ClearsOn(*p), Failure: failure,
+		Amount: p.Amount, Fee: p.Fee, ClearsOn: paysvc.ClearsOn(*p), Failure: failure, Autopay: p.Autopay,
 	}
 }
 
@@ -202,7 +205,8 @@ func newListedResponse(p *models.Payment, c *models.Customer, failure string) li
 //
 // Refunds is how many refunds there have been of the payments, ever, and how
 // many of the payments have money marked to give back, which the Refunds tab
-// counts beside All.
+// counts beside All; Failed how many of autopay's tries the bank declined,
+// which the Failed tab counts.
 type paymentsResponse struct {
 	response.Page[listedResponse]
 	ThisYear       int64         `json:"this_year"`
@@ -212,6 +216,7 @@ type paymentsResponse struct {
 	Clearing       []sumResponse `json:"clearing"`
 	ClearingCount  int64         `json:"clearing_count"`
 	Refunds        int64         `json:"refunds"`
+	Failed         int64         `json:"failed"`
 }
 
 // refundsResponse is a page of refunds, with what this year's came to in
@@ -874,10 +879,94 @@ type invoiceAutopayResponse struct {
 // failedTryResponse is a try of autopay's the bank declined, as Payments'
 // Failed tab lists it: the try, the invoice it was at and whose it is, and
 // Next, the day of the invoice's next try, while this is its latest and
-// autopay is retrying it; "" otherwise.
+// autopay is retrying it; "" otherwise. Of is how many tries there are at the
+// invoice in all, as invoiceAutopayResponse's.
 type failedTryResponse struct {
 	autopayTryResponse
 	Invoice  string           `json:"invoice"`
 	Customer customerResponse `json:"customer"`
 	Next     string           `json:"next"`
+	Of       int              `json:"of"`
+}
+
+// declinedTryResponse is one of autopay's tries the bank declined, as its
+// page shows it: the try; the invoice it was at, what it was for and where
+// it stands (an invoice's status), whose it is, and who the customer's
+// emails are to, by name. State is where autopay is with the invoice now, as
+// invoiceAutopayResponse's; Of how many tries there are in all; and Next the
+// day of the next, while this is the latest (Latest) and autopay is retrying
+// the invoice. Said is the day the next try was to be when this one was
+// declined, as the customer was told, "" when it was the last; Paused is
+// whether the customer's autopay is paused now.
+//
+// FeePercent and FeeFixed are the card fee's terms as they were when it was
+// tried, and Provider the payment provider it went through. Charged is the
+// saved card or bank account it charged, as it is saved now, for its
+// expiry, null once it is saved no longer. Emails are those that told the
+// customer it failed, the first first, and Events what the provider said of
+// it, the latest first.
+type declinedTryResponse struct {
+	autopayTryResponse
+	Invoice       string                  `json:"invoice"`
+	Title         string                  `json:"title"`
+	InvoiceStatus string                  `json:"invoice_status"`
+	Customer      customerResponse        `json:"customer"`
+	Contact       string                  `json:"contact"`
+	State         string                  `json:"state"`
+	Of            int                     `json:"of"`
+	Next          string                  `json:"next"`
+	Latest        bool                    `json:"latest"`
+	Said          string                  `json:"said"`
+	Paused        bool                    `json:"paused"`
+	FeePercent    float64                 `json:"fee_percent"`
+	FeeFixed      int64                   `json:"fee_fixed"`
+	Provider      string                  `json:"provider"`
+	Charged       *savedResponse          `json:"charged"`
+	Emails        []failedEmailResponse   `json:"emails"`
+	Events        []providerEventResponse `json:"events"`
+}
+
+// failedEmailResponse is an email that told the customer one of autopay's
+// tries failed, as the try's trail says it: who it went to, by name and
+// address, and whether it has gone and when.
+type failedEmailResponse struct {
+	Name   string     `json:"name"`
+	To     string     `json:"to"`
+	Status string     `json:"status"`
+	SentAt *time.Time `json:"sent_at"`
+}
+
+// newDeclinedTryResponse is d as its page shows it. Its emails' and events'
+// times are written in UTC, as a payment's are.
+func newDeclinedTryResponse(d *paysvc.DeclinedTry) declinedTryResponse {
+	t := d.Try
+	out := declinedTryResponse{
+		autopayTryResponse: newAutopayTryResponse(d.Tried), Invoice: d.Number, Title: d.Invoice.Title,
+		InvoiceStatus: d.Invoice.Status, Contact: d.Customer.Contact, State: d.State, Of: d.Of,
+		Customer: customerResponse{Slug: d.Customer.Slug, Name: d.Customer.Name}, Latest: d.Latest, Said: d.Said,
+		Paused: d.Paused, FeePercent: float64(t.FeeRate) / 1000, FeeFixed: t.FeeFixed, Provider: t.Provider,
+		Emails: make([]failedEmailResponse, 0, len(d.Emails)), Events: make([]providerEventResponse, 0, len(d.Events)),
+	}
+	if d.Latest {
+		out.Next = d.Next
+	}
+	if d.Charged != nil {
+		m := savedOf(*d.Charged)
+		out.Charged = &m
+	}
+	for _, e := range d.Emails {
+		r := failedEmailResponse{Name: e.ToName, To: e.ToAddress, Status: e.Status}
+		if e.SentAt != nil {
+			at := e.SentAt.UTC()
+			r.SentAt = &at
+		}
+		out.Emails = append(out.Emails, r)
+	}
+	for _, e := range d.Events {
+		out.Events = append(out.Events, providerEventResponse{
+			Event: e.EventID, Provider: e.Provider, Type: e.EventType, Status: e.Status, Handled: e.HandledAt != nil,
+			ReceivedAt: e.ReceivedAt.UTC(),
+		})
+	}
+	return out
 }

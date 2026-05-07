@@ -27,10 +27,11 @@ import "github.com/gin-gonic/gin"
 // turnOn may turn it on, with a support code emailed to the customer that
 // they read back, or send the customer a link to turn it on themselves.
 //
-// see may read autopay's failed tries, and where autopay is with an invoice;
-// charge may make an invoice's next try now, as it may charge what autopay
-// does; and turnOn may ask the customer for a new card, as it may send them
-// the link to turn autopay on.
+// see may read autopay's failed tries, each one's page, by its invoice and
+// its number there, and where autopay is with an invoice; charge may make an
+// invoice's next try now, as it may charge what autopay does; and turnOn may
+// ask the customer for a new card, as it may send them the link to turn
+// autopay on.
 //
 // A payment is under its number, which always has a digit in it, so it is
 // never one of the words beside it here.
@@ -42,6 +43,7 @@ func RegisterRoutes(see, record, refund, charge, turnOn *gin.RouterGroup, h *Han
 	see.GET("/payments/autopay/:customer", h.getAutopay)
 	see.GET("/payments/tries", h.getTries)
 	see.GET("/payments/tries/:invoice", h.getInvoiceTries)
+	see.GET("/payments/tries/:invoice/:attempt", h.getInvoiceTry)
 	see.GET("/payments/:number", h.getPayment)
 	see.GET("/payments/:number/receipt", h.getPaymentReceipt)
 	record.GET("/payments/choices", h.getChoices)

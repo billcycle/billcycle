@@ -8,12 +8,24 @@ import BasePager from "@/components/BasePager.vue";
 import KpiTile from "@/components/KpiTile.vue";
 import PageHead from "@/components/PageHead.vue";
 import { useLoad } from "@/composables/useLoad";
-import { getPayments, getRefunds, methods, periods, type Method, type Sum, type When } from "@/features/payments/api";
+import {
+  getFailedTries,
+  getPayments,
+  getRefunds,
+  methods,
+  periods,
+  type Method,
+  type Sum,
+  type When,
+} from "@/features/payments/api";
+import FailedTryTable from "@/features/payments/components/FailedTryTable.vue";
 import GiveBackTable from "@/features/payments/components/GiveBackTable.vue";
 import PaymentTable from "@/features/payments/components/PaymentTable.vue";
 import RefundTable from "@/features/payments/components/RefundTable.vue";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
+import { useTriesWords } from "@/features/payments/composables/useTriesWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
+import { longDay } from "@/utils/dates";
 import { money } from "@/utils/money";
 
 // Payments: every payment that came in, the latest received first, a page at a time, as the drawing's All. A search
@@ -24,6 +36,12 @@ import { money } from "@/utils/money";
 // The filters are in the address (?method=check&when=any-time&q=3134), so that coming back from a payment finds the list
 // as it was left. Record a payment is for a role that may record them.
 //
+// Failed (?show=failed) lists autopay's tries the bank declined, the latest first, each opening its own page, under the
+// drawing's alert, on the first page, about the latest one autopay is still retrying: whose it is and how many times the
+// bank declined it, the card and the invoice, the next try and its place among them, and that a failed try moves no
+// money, with Open the invoice. A try's number is the same at every invoice, so each names its invoice under it. The tab
+// counts them all beside All.
+//
 // Clearing (?show=pending) lists the bank payments the bank has yet to confirm, however long ago each started, under
 // the drawing's alert, which says how many there are, what they are for, and what clearing means for their invoices.
 // The tab counts them beside All, and so does the Clearing figure, in the drawing's fourth place, which opens it.
@@ -33,18 +51,18 @@ import { money } from "@/utils/money";
 // payment it is part of, the one waiting longest first, every one of them on every page of refunds, as each is
 // something still to do. The tab counts them all, refunds and money to give back. Like the drawing's, neither tab has
 // the figures or the filters, which are about every payment and stay in the address for coming back to All. The
-// drawing's Failed tab, its processing fee and provider figures, the Provider filter and Export join with what they
-// show: autopay's tries, the fees the providers keep, and exports. Until then the figures leave the drawing's second
-// and third places empty.
+// drawing's processing fee and provider figures, the Provider filter and Export join with what they show: the fees the
+// providers keep, and exports. Until then the figures leave the drawing's second and third places empty.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const session = useAdminSessionStore();
 const words = usePaymentWords();
+const triesWords = useTriesWords();
 
 const LIMIT = 50;
 // The tabs but All, by the show each is at in the address.
-const TABS = ["pending", "refunds"] as const;
+const TABS = ["failed", "pending", "refunds"] as const;
 type Tab = (typeof TABS)[number];
 const showing = computed<Tab | "all">(() => TABS.find((tab) => tab === route.query.show) ?? "all");
 const method = computed<Method | "">(() =>
@@ -106,8 +124,11 @@ watch([method, when, searched], () => {
 });
 watch(offset, () => void list.load());
 
-// The payments clearing and the refunds are each read when their tab is shown, from its first page each time it is:
-// at once when it is there already, or by going back to it, which reads it.
+// Autopay's failed tries, the payments clearing and the refunds are each read when their tab is shown, from its first
+// page each time it is: at once when it is there already, or by going back to it, which reads it.
+const failedOffset = ref(0);
+const failedList = useLoad(() => getFailedTries({ limit: LIMIT, offset: failedOffset.value }));
+const failed = computed(() => failedList.data.value);
 const clearingOffset = ref(0);
 const clearingList = useLoad(() => getPayments({ show: "pending", limit: LIMIT, offset: clearingOffset.value }));
 const clearing = computed(() => clearingList.data.value);
@@ -124,7 +145,9 @@ function firstPage(offset: Ref<number>, load: () => Promise<void>): void {
 watch(
   showing,
   (now) => {
-    if (now === "pending") {
+    if (now === "failed") {
+      firstPage(failedOffset, failedList.load);
+    } else if (now === "pending") {
       firstPage(clearingOffset, clearingList.load);
     } else if (now === "refunds") {
       firstPage(refundOffset, refundList.load);
@@ -132,6 +155,7 @@ watch(
   },
   { immediate: true },
 );
+watch(failedOffset, () => void failedList.load());
 watch(clearingOffset, () => void clearingList.load());
 watch(refundOffset, () => void refundList.load());
 // The tabs keep the filters in the address, so that All comes back to the list as it was left.
@@ -198,6 +222,27 @@ const clearingTitle = computed(() => {
   return t("payments.clearingList.title", { n: count(n), amount }, n);
 });
 
+// The Failed tab's alert is about the latest try autopay is still retrying, which only the first page can say is the
+// latest: the tries come the latest first, and only the latest at an invoice it retries has a next try.
+const retrying = computed(() => (failedOffset.value === 0 ? failed.value?.items.find((tr) => tr.next) : undefined));
+const retryingLine = computed(() => {
+  const tr = retrying.value;
+  if (!tr) {
+    return null;
+  }
+  const way = { method: tr.method, reference: "", card: tr.card, bank: tr.bank, last4: tr.last4 };
+  return {
+    title: t("payments.failedList.title", { customer: tr.customer.name, times: triesWords.times(tr.attempt) }),
+    line: t("payments.failedList.line", {
+      method: words.how(way),
+      invoice: tr.invoice,
+      next: longDay(tr.next),
+      nth: triesWords.nth(tr.attempt + 1),
+      of: tr.of,
+    }),
+  };
+});
+
 const filtered = computed(() => Boolean(searched.value || method.value || when.value !== "this-year"));
 const matched = computed(() => {
   const p = page.value;
@@ -232,6 +277,17 @@ const matched = computed(() => {
         }}</span>
       </RouterLink>
       <RouterLink
+        :to="{ query: tabQuery('failed') }"
+        class="nav-link"
+        :class="{ active: showing === 'failed' }"
+        :aria-current="showing === 'failed' ? 'page' : undefined"
+      >
+        {{ t("payments.failed") }}
+        <span v-if="page" class="badge rounded-pill text-bg-secondary bg-opacity-25 text-body">{{
+          count(page.failed)
+        }}</span>
+      </RouterLink>
+      <RouterLink
         :to="{ query: tabQuery('pending') }"
         class="nav-link"
         :class="{ active: showing === 'pending' }"
@@ -255,7 +311,34 @@ const matched = computed(() => {
       </RouterLink>
     </nav>
   </div>
-  <template v-if="showing === 'pending'">
+  <template v-if="showing === 'failed'">
+    <div v-if="failedList.error.value" class="alert alert-danger" role="alert">{{ failedList.error.value }}</div>
+    <template v-if="failed">
+      <div
+        v-if="retrying && retryingLine"
+        class="alert alert-danger d-flex gap-2 align-items-start bc-alert-acts mb-3"
+        role="status"
+        data-test="failed-notice"
+      >
+        <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
+        <div class="flex-grow-1 min-w-0">
+          <b>{{ retryingLine.title }}</b> {{ retryingLine.line }}
+        </div>
+        <div class="flex-none d-flex flex-wrap gap-2 bc-alert-act">
+          <RouterLink
+            :to="{ name: 'admin-invoice', params: { number: retrying.invoice } }"
+            class="btn btn-outline-secondary btn-sm"
+            >{{ t("payments.failedList.open") }}</RouterLink
+          >
+        </div>
+      </div>
+      <div class="card">
+        <FailedTryTable :tries="failed.items" :empty="t('payments.failedList.none')" />
+        <BasePager v-if="failed.total > LIMIT" v-model:offset="failedOffset" :total="failed.total" :limit="LIMIT" />
+      </div>
+    </template>
+  </template>
+  <template v-else-if="showing === 'pending'">
     <div v-if="clearingList.error.value" class="alert alert-danger" role="alert">{{ clearingList.error.value }}</div>
     <template v-if="clearing">
       <div

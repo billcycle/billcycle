@@ -80,15 +80,31 @@ type InvoiceAutopay struct {
 // InvoiceAutopay is where autopay is with the invoice numbered number. An
 // invoice autopay never charged has no state and no tries.
 func (s *Service) InvoiceAutopay(ctx context.Context, number string) (*InvoiceAutopay, error) {
+	inv, err := s.sentInvoice(ctx, number)
+	if err != nil {
+		return nil, err
+	}
+	return s.autopayAt(ctx, inv)
+}
+
+// sentInvoice is the invoice numbered number, which is not found while it is
+// a draft, as a draft has no number to find it by.
+func (s *Service) sentInvoice(ctx context.Context, number string) (models.Invoice, error) {
 	var inv models.Invoice
 	number = strings.TrimSpace(number)
 	err := s.db.WithContext(ctx).Where("number = ? AND status <> ?", number, models.InvoiceDraft).Take(&inv).Error
 	switch {
 	case errors.Is(err, gorm.ErrRecordNotFound):
-		return nil, apierr.NotFound("There is no invoice %q.", number)
+		return inv, apierr.NotFound("There is no invoice %q.", number)
 	case err != nil:
-		return nil, fmt.Errorf("find invoice %s: %w", number, err)
+		return inv, fmt.Errorf("find invoice %s: %w", number, err)
 	}
+	return inv, nil
+}
+
+// autopayAt is where autopay is with inv.
+func (s *Service) autopayAt(ctx context.Context, inv models.Invoice) (*InvoiceAutopay, error) {
+	number := numberOf(inv)
 	var c models.Customer
 	if err := s.db.WithContext(ctx).Take(&c, inv.CustomerID).Error; err != nil {
 		return nil, fmt.Errorf("find the customer of %s: %w", number, err)
@@ -96,7 +112,7 @@ func (s *Service) InvoiceAutopay(ctx context.Context, number string) (*InvoiceAu
 	set := s.settings.Current().Autopay
 	retries := set.Retries()
 	out := &InvoiceAutopay{
-		Number: numberOf(inv), Customer: c, State: inv.AutopayState, On: inv.AutopayOn,
+		Number: number, Customer: c, State: inv.AutopayState, On: inv.AutopayOn,
 		Of: max(len(retries)+1, inv.AutopayTries), Tries: []AutopayTry{}, Asked: set.EmailFailed,
 		AfterLast: set.AfterLast, Paused: c.Autopay == models.AutopayPaused,
 	}
@@ -168,12 +184,24 @@ func (s *Service) paymentNumbers(ctx context.Context, tries []models.PaymentTry)
 
 // FailedTry is a try of autopay's the bank declined, as Payments' Failed
 // tab lists it: the try, the invoice it was at and whose it is, and the
-// invoice's next try, while this was its latest and autopay is retrying it.
+// invoice's next try, while this was its latest and autopay is retrying it,
+// and how many tries there are at the invoice in all, as InvoiceAutopay
+// counts them ("the 3rd of 4").
 type FailedTry struct {
 	AutopayTry
 	Invoice  string
 	Customer models.Customer
 	Next     string
+	Of       int
+}
+
+// declinedTries narrows a query of payment tries to autopay's the bank
+// declined. A try given up unanswered is none of them: it was never
+// declined, and made no try. Its columns are named with their table, as
+// customers has an autopay and a status of its own to join with.
+func declinedTries(q *gorm.DB) *gorm.DB {
+	return q.Where("payment_tries.autopay = ? AND payment_tries.status = ? AND payment_tries.failure_code <> ?",
+		true, models.TryFailed, codeUnanswered)
 }
 
 // FailedPage is a page of autopay's failed tries, and how many there are.
@@ -236,10 +264,9 @@ func (s *Service) NextTries(invs []models.Invoice) map[uint64]string {
 // it is nil.
 func (s *Service) failedTries(ctx context.Context, among *gorm.DB, limit, offset int) (*FailedPage, error) {
 	failed := func() *gorm.DB {
-		q := s.db.WithContext(ctx).Model(&models.PaymentTry{}).
-			Where("autopay = ? AND status = ? AND failure_code <> ?", true, models.TryFailed, codeUnanswered)
+		q := s.db.WithContext(ctx).Model(&models.PaymentTry{}).Scopes(declinedTries)
 		if among != nil {
-			q = q.Where("id IN (?)", among)
+			q = q.Where("payment_tries.id IN (?)", among)
 		}
 		return q
 	}
@@ -290,7 +317,10 @@ func (s *Service) failedTries(ctx context.Context, among *gorm.DB, limit, offset
 	retries := s.settings.Current().Autopay.Retries()
 	for _, t := range tries {
 		inv := invoices[invoiceOf[t.ID]]
-		f := FailedTry{AutopayTry: autopayTryOf(t, nil), Invoice: numberOf(inv), Customer: customers[inv.CustomerID]}
+		f := FailedTry{
+			AutopayTry: autopayTryOf(t, nil), Invoice: numberOf(inv), Customer: customers[inv.CustomerID],
+			Of: max(len(retries)+1, inv.AutopayTries),
+		}
 		if next, ok := inv.NextAutopayTry(retries); ok && inv.AutopayState == models.AutopayRetrying &&
 			t.Attempt == inv.AutopayTries {
 			f.Next = next

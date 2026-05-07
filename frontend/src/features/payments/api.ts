@@ -32,7 +32,7 @@ export type PaymentStatus = "pending" | "succeeded" | "failed" | "refunded" | "p
 //
 // A bank payment came in the day it started. While it clears, clears_on is the day it should clear about; one the bank
 // returned has failed, and failure is why, in the bank's words as the payment provider gave them. Both are "" for every
-// other payment.
+// other payment. autopay is whether autopay charged it, by itself or when staff tried it now.
 export interface Listed {
   number: string;
   receipt: string;
@@ -51,6 +51,7 @@ export interface Listed {
   fee: number;
   clears_on: string;
   failure: string;
+  autopay: boolean;
 }
 
 // Sum is what payments come to in one currency, in its minor units.
@@ -76,6 +77,8 @@ export interface PaymentPage {
   clearing_count: number;
   // How many refunds there have been of the payments, ever, which the Refunds tab counts.
   refunds: number;
+  // How many of autopay's tries the bank declined, ever, which the Failed tab counts.
+  failed: number;
 }
 
 // ListedRefund is a refund as Payments' Refunds tab lists it (listedRefundResponse): the number of the payment it was
@@ -482,11 +485,13 @@ export function askForCard(number: string): Promise<void> {
 }
 
 // FailedTry is a try of autopay's the bank declined, as Payments' Failed tab lists it (failedTryResponse): with the
-// invoice it was at, whose it is, and the invoice's next try, beside its latest while autopay is retrying it.
+// invoice it was at, whose it is, and the invoice's next try, beside its latest while autopay is retrying it, and how
+// many tries there are at the invoice in all.
 export interface FailedTry extends AutopayTry {
   invoice: string;
   customer: { slug: string; name: string };
   next: string;
+  of: number;
 }
 
 export interface FailedPage {
@@ -498,6 +503,45 @@ export interface FailedPage {
 
 export function getFailedTries(page: { limit: number; offset: number }, signal?: AbortSignal): Promise<FailedPage> {
   return call<FailedPage>("GET", `/admin/payments/tries?limit=${page.limit}&offset=${page.offset}`, undefined, signal);
+}
+
+// DeclinedTry is one of autopay's tries the bank declined, as its page shows it (declinedTryResponse): the try; the
+// invoice it was at, what it was for and where it stands, whose it is and who their emails go to, by name; where autopay
+// is with the invoice now, how many tries there are in all, and the day of the next while this is the latest and
+// autopay is retrying it; the day the next try was to be when this one was declined, as the customer was told, "" when
+// it was the last; and whether the customer's autopay is paused now. The card fee's terms are as they were when it was
+// tried; charged is the saved card or bank account it charged, as it is saved now, for its expiry, null once it is saved
+// no longer; emails are those that told the customer it failed, the first first, and events what the payment provider
+// said of it, the latest first.
+export interface DeclinedTry extends AutopayTry {
+  invoice: string;
+  title: string;
+  invoice_status: "due" | "paid" | "void";
+  customer: CustomerRef;
+  contact: string;
+  state: AutopayState;
+  of: number;
+  next: string;
+  latest: boolean;
+  said: string;
+  paused: boolean;
+  fee_percent: number;
+  fee_fixed: number;
+  provider: string;
+  charged: KeptMethod | null;
+  emails: { name: string; to: string; status: "queued" | "sent" | "failed"; sent_at: string | null }[];
+  events: ProviderEvent[];
+}
+
+// getDeclinedTry reads the try numbered attempt, from 1, that autopay made at the invoice numbered invoice and the bank
+// declined. One that is not there is refused as not found.
+export function getDeclinedTry(invoice: string, attempt: number, signal?: AbortSignal): Promise<DeclinedTry> {
+  return call<DeclinedTry>(
+    "GET",
+    `/admin/payments/tries/${encodeURIComponent(invoice)}/${encodeURIComponent(String(attempt))}`,
+    undefined,
+    signal,
+  );
 }
 
 // charge charges a saved card or bank account for an invoice, and answers what it made. A card the bank declined is

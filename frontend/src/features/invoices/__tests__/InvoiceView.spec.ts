@@ -147,6 +147,7 @@ const payment: Payment = {
   fee: 0,
   clears_on: "",
   failure: "",
+  autopay: false,
   provider_payment: "",
   fee_percent: 0,
   fee_fixed: 0,

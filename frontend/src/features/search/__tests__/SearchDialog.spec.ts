@@ -230,6 +230,7 @@ const routes = [
   "/payments",
   "/payments/new",
   "/payments/:number",
+  "/payments/tries/:invoice/:attempt",
   "/subscriptions",
   "/subscriptions/:id",
 ].map((path) => ({ path, component: Page }));
@@ -246,6 +247,7 @@ const names: Record<string, string> = {
   "/payments": "admin-payments",
   "/payments/new": "admin-payment-new",
   "/payments/:number": "admin-payment",
+  "/payments/tries/:invoice/:attempt": "admin-payment-try",
   "/subscriptions": "admin-subscriptions",
   "/subscriptions/:id": "admin-subscription",
 };
@@ -783,7 +785,7 @@ describe("searching", () => {
     expect(main(0)).toBe("PAY-2026-0398 · CA$300.00 for INV-2026-0371 and INV-2026-0380");
   });
 
-  it("finds autopay's tries at a number after its payments, each opening the invoice, which says it retries", async () => {
+  it("finds autopay's tries at a number after its payments, each opening its page, and the invoice says it retries", async () => {
     await open(biller, {
       "GET /admin/search": found({
         invoices: { total: 1, items: [retrying], of: ref },
@@ -802,7 +804,7 @@ describe("searching", () => {
       ["0434"],
     ]);
     expect(row(2).find(".bi-credit-card").exists()).toBe(true);
-    expect(row(2).attributes("href")).toBe("/invoices/INV-2026-0434");
+    expect(row(2).attributes("href")).toBe("/payments/tries/INV-2026-0434/2");
     expect([main(3), sub(3), row(3).find(".bi-bank").exists()]).toEqual([
       "Autopay try 1 for INV-2026-0434",
       "Ledyard Bank ••3307 · Dec 2 · Declined",

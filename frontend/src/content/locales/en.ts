@@ -2843,7 +2843,6 @@ export const en = {
     tryNow: "Try now",
     askForCard: "Ask for a new card",
     askedToast: "{contact} was emailed for a new card.",
-    chargedToast: "Autopay's try went through.",
     // Try now, with the payment provider still at it.
     workingToast: "Autopay's try is still going through. The invoice shows the payment once it does.",
     open: "Open",
@@ -3369,6 +3368,19 @@ export const en = {
     // The bank payments the bank has yet to confirm, as a tab and as the figure that opens it.
     clearing: "Clearing",
     refunds: "Refunds",
+    // Autopay's tries the bank declined, as a tab.
+    failed: "Failed",
+    // The Failed tab, over the tries: the latest one autopay is still retrying, as the drawing has it: "Autopay for Atlas
+    // Fabrication was declined twice. Mastercard ••5100, for INV-2026-0434. The next try is December 9, 2026, the third
+    // of 4. A failed try moves no money.", the first sentence in bold, with Open the invoice.
+    failedList: {
+      title: "Autopay for {customer} was declined {times}.",
+      line: "{method}, for {invoice}. The next try is {next}, the {nth} of {of}. A failed try moves no money.",
+      open: "Open the invoice",
+      // Under a try's number: what it is. Its page, a click away, names the invoice it was at.
+      what: "Autopay try",
+      none: "Autopay has had no try declined. A try the bank declines is listed here, with what the bank said.",
+    },
     // The Refunds tab: what this year's came to over every refund, the latest first: "$615.00 refunded this year".
     refundList: {
       thisYear: "{amount} refunded this year",
@@ -3424,6 +3436,8 @@ export const en = {
     paidOnline: "Paid online",
     // A customer's saved card or bank account staff charged, with the customer's agreement: "Charged by Sam Ortiz".
     chargedBy: "Charged by {who}",
+    // One autopay charged, by itself or when staff tried it now.
+    byAutopay: "Autopay",
     nothing: "—",
     // A payment's receipt, as a customer's list links it, its number heard after the word.
     receipt: "Receipt",
@@ -3614,6 +3628,14 @@ export const en = {
       // INV-2026-0406", or what was charged, when none of it went to an invoice.
       chargedEntry: "{who} charged {card} for {invoices}",
       chargedNothing: "{who} charged {card} {amount}",
+      // One autopay charged by itself: "Autopay charged Visa ••4242 for INV-2026-0401", or what it charged, when none of
+      // it went to an invoice.
+      autopayEntry: "Autopay charged {card} for {invoices}",
+      autopayNothing: "Autopay charged {card} {amount}",
+      // How one autopay charged came, in its details: by itself, or tried now by staff, as a try autopay made says it
+      // too.
+      autopayOwn: "Autopay, charged on its own",
+      autopayNow: "Autopay, tried now by {who}",
       // A bank payment: "Rosa Delgado paid INV-2026-0431 from Ledyard Bank ••3307 in the portal", the day it should
       // clear, at the head of the trail while it clears, and what the bank answered: "The bank returned it: The account
       // has insufficient funds".
@@ -3649,6 +3671,29 @@ export const en = {
       eventConfirmed: "{provider} confirmed it: {type}",
       eventSaid: "{provider}: {type}",
       eventFailed: "{provider}: {type}, which failed to process",
+    },
+    // One of autopay's tries the bank declined, on a page of its own, which shares the words of a payment's: "Autopay
+    // try 2", and "Try 2" in the bar.
+    tryView: {
+      title: "Autopay try {n}",
+      crumb: "Try {n}",
+      // Over the page: "No money moved. The bank said: Your card has insufficient funds (insufficient_funds). The next
+      // try is December 9, 2026, the third of 4.", the first words in bold; what comes next is said for the latest try.
+      noMoney: "No money moved.",
+      said: "The bank said: {reason} ({code}).",
+      saidNoCode: "The bank said: {reason}.",
+      nextTry: "The next try is {next}, the {nth} of {of}.",
+      // An invoice paid or voided since the try.
+      paidSince: "{invoice} has been paid since.",
+      voidSince: "{invoice} has been voided since.",
+      tryCard: "The try",
+      // How it was made, by autopay itself, in its details; tried now by staff, it says who, as a payment does.
+      own: "Autopay, tried on its own",
+      // The card's expiry, under it, while it is still saved.
+      expires: "Expires {date}",
+      // In its trail: "Emailed Dana Whitlock: autopay failed, we'll try again Dec 9", or that it was the last try.
+      emailed: "Emailed {who}: autopay failed, we'll try again {day}",
+      emailedLast: "Emailed {who}: autopay failed on its last try",
     },
     // Recording a payment, on its page.
     new: {

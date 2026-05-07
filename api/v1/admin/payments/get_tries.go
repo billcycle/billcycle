@@ -35,7 +35,7 @@ func (h *Handler) getTries(c *gin.Context) {
 		f := &page.Items[i]
 		items = append(items, failedTryResponse{
 			autopayTryResponse: newAutopayTryResponse(f.AutopayTry), Invoice: f.Invoice,
-			Customer: customerResponse{Slug: f.Customer.Slug, Name: f.Customer.Name}, Next: f.Next,
+			Customer: customerResponse{Slug: f.Customer.Slug, Name: f.Customer.Name}, Next: f.Next, Of: f.Of,
 		})
 	}
 	response.Paginated(c, items, page.Total, limit, offset)

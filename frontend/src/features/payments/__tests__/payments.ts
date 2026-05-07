@@ -9,6 +9,8 @@ import type {
   Charged,
   Choices,
   CustomerRef,
+  DeclinedTry,
+  FailedTry,
   InvoiceAutopay,
   Kept,
   KeptMethod,
@@ -49,6 +51,7 @@ export const listedCheck: Listed = {
   fee: 0,
   clears_on: "",
   failure: "",
+  autopay: false,
 };
 
 // listedTransfer is a bank transfer from Harbor & Pine Dental, in Canadian dollars and received last year, with the
@@ -71,6 +74,7 @@ export const listedTransfer: Listed = {
   fee: 0,
   clears_on: "",
   failure: "",
+  autopay: false,
 };
 
 // listedOnline is Harbor & Pine Dental's payment of December 1, as the list shows it: $950.00 and a $28.50 card fee,
@@ -93,6 +97,7 @@ export const listedOnline: Listed = {
   fee: 2850,
   clears_on: "",
   failure: "",
+  autopay: false,
 };
 
 // listedClearing is a bank payment from Osprey Charter Services, started on December 4 through Stripe from its account
@@ -115,6 +120,7 @@ export const listedClearing: Listed = {
   fee: 0,
   clears_on: "2026-12-10",
   failure: "",
+  autopay: false,
 };
 
 // listedReturned is a bank payment from Harbor & Pine Dental that its bank returned, with the bank's reason.
@@ -146,6 +152,7 @@ export function paymentPage(items: Listed[], more: Partial<PaymentPage> = {}): P
     clearing: [{ currency: "USD", amount: 0 }],
     clearing_count: 0,
     refunds: 0,
+    failed: 0,
     ...more,
   };
 }
@@ -602,6 +609,48 @@ export function retryingAutopay(more: Partial<InvoiceAutopay> = {}): InvoiceAuto
     after_last: "keep_due",
     method: visaKept,
     paused: false,
+    ...more,
+  };
+}
+
+// failedTry is a try of autopay's at INV-2026-0004 that the bank declined, as Payments' Failed tab lists it, of four
+// tries in all; more changes it, as the latest's next try, which only it has.
+export function failedTry(attempt: number, day: number, more: Partial<FailedTry> = {}): FailedTry {
+  return { ...declinedTry(attempt, day), invoice: "INV-2026-0004", customer: harborRef, next: "", of: 4, ...more };
+}
+
+// declinedTryPage is the second of them, yesterday's, on its own page: the latest, which autopay tries again on
+// December 9, the third of 4, as it said when the bank declined it; with the card it charged, still saved, the email
+// that told Dana Whitlock, and Stripe's event. more changes it.
+export function declinedTryPage(more: Partial<DeclinedTry> = {}): DeclinedTry {
+  return {
+    ...declinedTry(2, 7),
+    invoice: "INV-2026-0004",
+    title: "Website care, December",
+    invoice_status: "due",
+    customer: harborRef,
+    contact: "Dana Whitlock",
+    state: "retrying",
+    of: 4,
+    next: "2026-12-09",
+    latest: true,
+    said: "2026-12-09",
+    paused: false,
+    fee_percent: 3,
+    fee_fixed: 0,
+    provider: "stripe",
+    charged: visaKept,
+    emails: [{ name: "Dana Whitlock", to: "dana@harborpine.example", status: "sent", sent_at: at(7, 2, 7) }],
+    events: [
+      {
+        event: "evt_3Qd9",
+        provider: "stripe",
+        type: "payment_intent.payment_failed",
+        status: "processed",
+        handled: false,
+        received_at: at(7, 1, 7),
+      },
+    ],
     ...more,
   };
 }

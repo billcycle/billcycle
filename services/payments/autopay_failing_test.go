@@ -299,6 +299,10 @@ func TestReadingAutopayTriesThatFails(t *testing.T) {
 		_, err := svc.SearchTries(t.Context(), "0434", 3)
 		return err
 	}
+	declined := func(svc *payments.Service) error {
+		_, err := svc.DeclinedTry(t.Context(), "INV-2026-0434", 1)
+		return err
+	}
 	fault := func(op testsupport.Op, table string, after int) testsupport.Fault {
 		return testsupport.Fault{Op: op, Table: table, After: after}
 	}
@@ -334,6 +338,20 @@ func TestReadingAutopayTriesThatFails(t *testing.T) {
 			"find the invoices autopay is failing to charge"},
 		{"whose invoices are failing", cardInsufficient, fault(testsupport.Query, "customers", 0), failing,
 			"find whose invoices autopay is failing to charge"},
+		{"a declined try's invoice", cardInsufficient, fault(testsupport.Query, "invoices", 0), declined,
+			"find invoice INV-2026-0434"},
+		{"the declined try", cardInsufficient, fault(testsupport.Query, "payment_tries", 0), declined,
+			"find autopay's try 1 at INV-2026-0434"},
+		{"where autopay is with its invoice", cardInsufficient, fault(testsupport.Query, "customers", 0), declined,
+			"find the customer of INV-2026-0434"},
+		{"the card it charged", cardInsufficient, fault(testsupport.Query, "payment_methods", 1), declined,
+			"find the card autopay's try 1 charged"},
+		{"the email it sent", cardInsufficient, fault(testsupport.Query, "emails", 0), declined,
+			"find the email that said autopay's try 1 failed"},
+		{"what the provider said of it", cardInsufficient, fault(testsupport.Query, "payment_events", 0), declined,
+			"read what the payment provider said of autopay's try 1"},
+		{"what the trail said of it", cardInsufficient, fault(testsupport.Query, "activity", 0), declined,
+			"read what the trail said of autopay's try 1"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

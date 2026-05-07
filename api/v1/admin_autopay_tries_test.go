@@ -51,6 +51,39 @@ type failedTryBody struct {
 		Slug string `json:"slug"`
 	} `json:"customer"`
 	Next string `json:"next"`
+	Of   int    `json:"of"`
+}
+
+// declinedTryBody is one of autopay's tries the bank declined, as its page
+// is sent it.
+type declinedTryBody struct {
+	autopayTryBody
+	Invoice       string `json:"invoice"`
+	Title         string `json:"title"`
+	InvoiceStatus string `json:"invoice_status"`
+	Customer      struct {
+		Slug string `json:"slug"`
+	} `json:"customer"`
+	Contact  string `json:"contact"`
+	State    string `json:"state"`
+	Of       int    `json:"of"`
+	Next     string `json:"next"`
+	Latest   bool   `json:"latest"`
+	Said     string `json:"said"`
+	Paused   bool   `json:"paused"`
+	Provider string `json:"provider"`
+	Charged  *struct {
+		Last4    string `json:"last4"`
+		ExpMonth int    `json:"exp_month"`
+	} `json:"charged"`
+	Emails []struct {
+		Name   string `json:"name"`
+		To     string `json:"to"`
+		Status string `json:"status"`
+	} `json:"emails"`
+	Events []struct {
+		Type string `json:"type"`
+	} `json:"events"`
 }
 
 // failedTriesBody is a page of autopay's failed tries.
@@ -94,12 +127,15 @@ func (a *api) kestrelAutopaysWith(t *testing.T, number string) {
 }
 
 // Staff see where autopay is with an invoice it charges, and the tries the
-// bank declined, the latest first with the day of the next. Whoever may
-// charge a saved card tries again now, which counts as a try, and a decline
-// is refused in the bank's words; whoever may turn autopay on asks the
-// customer for a new card, by email; a try now with a card that pays
-// charges the invoice. A Viewer sees the tries and does neither. An invoice
-// that is not there is not found, and a read that meets trouble says so.
+// bank declined, the latest first with the day of the next, which Payments
+// counts, each with a page of its own by its number. Whoever may charge a
+// saved card tries again now, which counts as a try, and a decline is
+// refused in the bank's words; whoever may turn autopay on asks the customer
+// for a new card, by email; a try now with a card that pays charges the
+// invoice, and Payments lists the payment as autopay's. A Viewer sees the
+// tries and does neither. An invoice or a try that is not there is not
+// found, a try's number that is no number is refused, and a read that meets
+// trouble says so.
 func TestAutopayTriesThroughTheAPI(t *testing.T) {
 	a := standIn(t)
 	sam := billing(t, a)
@@ -155,8 +191,33 @@ func TestAutopayTriesThroughTheAPI(t *testing.T) {
 	got := failed()
 	if got.Total != 2 || len(got.Items) != 2 || got.Items[0].Attempt != 2 || got.Items[0].By != "Sam Ortiz" ||
 		got.Items[0].Invoice != sent.Number || got.Items[0].Customer.Slug != "kestrel-law" ||
-		got.Items[0].Next == "" || got.Items[1].Next != "" {
+		got.Items[0].Next == "" || got.Items[1].Next != "" || got.Items[0].Of != 4 {
 		t.Errorf("failed: %+v", got)
+	}
+	rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/payments", cookie: kim})
+	expect(t, rec, http.StatusOK, "")
+	if listed := decode[paymentsBody](t, rec); listed.Failed != 2 || listed.Total != 0 {
+		t.Errorf("Payments counts %d failed and %d payments", listed.Failed, listed.Total)
+	}
+	// Each has a page of its own, by its number at the invoice.
+	declined := func(attempt int) declinedTryBody {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: fmt.Sprintf("%s/%d", invoicePath, attempt), cookie: kim})
+		expect(t, rec, http.StatusOK, "")
+		return decode[declinedTryBody](t, rec)
+	}
+	second := declined(2)
+	if second.Attempt != 2 || second.Status != models.TryFailed || second.By != "Sam Ortiz" ||
+		second.Invoice != sent.Number || second.Title != sent.Title || second.InvoiceStatus != models.InvoiceDue ||
+		second.Customer.Slug != "kestrel-law" || second.Contact == "" || second.State != models.AutopayRetrying ||
+		second.Of != 4 || !second.Latest || second.Next != got.Items[0].Next || second.Said != second.Next ||
+		second.Paused || second.Provider != devpay.Name || second.Charged == nil ||
+		second.Charged.Last4 != "9995" || second.Charged.ExpMonth != 12 || len(second.Emails) != 1 ||
+		second.Emails[0].Name != second.Contact || second.Events == nil {
+		t.Errorf("the second try's page: %+v", second)
+	}
+	if first := declined(1); first.Latest || first.Next != "" || first.Said == "" || first.By != "" {
+		t.Errorf("the first try's page: %+v", first)
 	}
 
 	expect(t, a.do(request{method: http.MethodPost, path: invoicePath + "/card-requests", cookie: sam}),
@@ -170,10 +231,17 @@ func TestAutopayTriesThroughTheAPI(t *testing.T) {
 		Update("autopay_method_id", visa.ID).Error; err != nil {
 		t.Fatal(err)
 	}
-	rec := a.do(request{method: http.MethodPost, path: invoicePath, cookie: sam})
+	rec = a.do(request{method: http.MethodPost, path: invoicePath, cookie: sam})
 	expect(t, rec, http.StatusCreated, "")
 	if paid := decode[chargedBody](t, rec); paid.Status != models.TrySucceeded || paid.Payment == nil {
 		t.Errorf("tried now: %s", rec.Body)
+	}
+	// Payments lists what it made as autopay's.
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/payments", cookie: kim})
+	expect(t, rec, http.StatusOK, "")
+	if listed := decode[paymentsBody](t, rec); len(listed.Items) != 1 || !listed.Items[0].Autopay ||
+		listed.Failed != 2 {
+		t.Errorf("Payments once charged: %s", rec.Body)
 	}
 	if got := autopay(); got.State != models.AutopayCharged || got.Next != "" || len(got.Tries) != 3 ||
 		got.Method == nil || got.Method.Last4 != "4242" {
@@ -215,11 +283,15 @@ func TestAutopayTriesThroughTheAPI(t *testing.T) {
 
 	for _, r := range []request{
 		{method: http.MethodGet, path: triesPath + "/INV-0000", cookie: sam},
+		{method: http.MethodGet, path: triesPath + "/INV-0000/1", cookie: sam},
+		{method: http.MethodGet, path: invoicePath + "/3", cookie: sam},
 		{method: http.MethodPost, path: triesPath + "/INV-0000", cookie: sam},
 		{method: http.MethodPost, path: triesPath + "/INV-0000/card-requests", cookie: sam},
 	} {
 		expect(t, a.do(r), http.StatusNotFound, "not_found")
 	}
+	expect(t, a.do(request{method: http.MethodGet, path: invoicePath + "/first", cookie: sam}),
+		http.StatusBadRequest, "bad_request")
 	testsupport.Fail(t, a.db, testsupport.Fault{Op: testsupport.Query, Table: "payment_tries"})
 	expect(t, a.do(request{method: http.MethodGet, path: triesPath, cookie: sam}), http.StatusInternalServerError,
 		"internal_error")
