@@ -22,7 +22,7 @@ import (
 // getInvoiceTries is where autopay is with the invoice numbered :invoice, as
 // its Autopay card and a failed try's page show it: its state and the day it
 // charges, each try it made, the next try's day, and how many tries there
-// are in all.
+// are in all; and what the next try charges, as search's Try now says.
 func (h *Handler) getInvoiceTries(c *gin.Context) {
 	a, err := h.payments.InvoiceAutopay(c.Request.Context(), c.Param("invoice"))
 	if err != nil {
@@ -32,7 +32,8 @@ func (h *Handler) getInvoiceTries(c *gin.Context) {
 	out := invoiceAutopayResponse{
 		Invoice: a.Number, Customer: customerResponse{Slug: a.Customer.Slug, Name: a.Customer.Name},
 		State: a.State, On: a.On, Next: a.Next, Of: a.Of, Tries: make([]autopayTryResponse, 0, len(a.Tries)),
-		Contact: a.Customer.Contact, Asked: a.Asked, AfterLast: a.AfterLast, Paused: a.Paused,
+		Contact: a.Customer.Contact, Asked: a.Asked, AfterLast: a.AfterLast, Paused: a.Paused, Amount: a.Amount,
+		Fee: a.Fee,
 	}
 	if a.Method != nil {
 		m := savedOf(*a.Method)

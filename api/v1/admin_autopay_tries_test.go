@@ -109,7 +109,9 @@ type invoiceAutopayBody struct {
 		ExpMonth int    `json:"exp_month"`
 		ExpYear  int    `json:"exp_year"`
 	} `json:"method"`
-	Paused bool `json:"paused"`
+	Paused bool  `json:"paused"`
+	Amount int64 `json:"amount"`
+	Fee    int64 `json:"fee"`
 }
 
 // kestrelAutopaysWith has Kestrel Law's contact save the card numbered
@@ -166,7 +168,7 @@ func TestAutopayTriesThroughTheAPI(t *testing.T) {
 	if got := autopay(); got.Invoice != sent.Number || got.State != models.AutopayWaiting || got.On != "2026-01-02" ||
 		got.Next != "" || got.Of != 4 || len(got.Tries) != 0 || got.Paused || got.Method == nil ||
 		got.Method.Method != models.MethodCard || got.Method.Brand != "visa" || got.Method.Last4 != "9995" ||
-		got.Method.ExpMonth != 12 || got.Method.ExpYear != 2030 {
+		got.Method.ExpMonth != 12 || got.Method.ExpYear != 2030 || got.Amount != sent.Total || got.Fee != 0 {
 		t.Fatalf("waiting: %+v", got)
 	}
 	if got := failed(); got.Total != 0 || len(got.Items) != 0 {

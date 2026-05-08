@@ -62,7 +62,9 @@ type AutopayTry struct {
 // Method is the card or bank account autopay charges for the customer now,
 // which the next try charges, nil while there is none; Paused is whether
 // their autopay is paused, as the last try leaves it until they choose
-// another.
+// another. Amount is what the next try charges, as a try's Amount says what
+// it charged: all that can be paid of the invoice now, with the card fee a
+// card adds, which is Fee, as autopay's tries work them out.
 type InvoiceAutopay struct {
 	Number    string
 	Customer  models.Customer
@@ -75,6 +77,8 @@ type InvoiceAutopay struct {
 	AfterLast string
 	Method    *models.PaymentMethod
 	Paused    bool
+	Amount    int64
+	Fee       int64
 }
 
 // InvoiceAutopay is where autopay is with the invoice numbered number. An
@@ -129,6 +133,10 @@ func (s *Service) autopayAt(ctx context.Context, inv models.Invoice) (*InvoiceAu
 	if next, ok := inv.NextAutopayTry(retries); ok && inv.AutopayState == models.AutopayRetrying {
 		out.Next = next
 	}
+	if out.Method != nil && out.Method.Kind == models.MethodCard {
+		out.Fee = CardFee(s.settings.Current().Payments, inv.Payable())
+	}
+	out.Amount = inv.Payable() + out.Fee
 	var tries []models.PaymentTry
 	if err := s.db.WithContext(ctx).Where("autopay = ? AND failure_code <> ?", true, codeUnanswered).
 		Where("id IN (?)", s.db.Model(&models.PaymentTryInvoice{}).Select("try_id").Where("invoice_id = ?", inv.ID)).

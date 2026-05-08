@@ -243,6 +243,15 @@ export const en = {
     retryingNext: "autopay retrying, next try {day}",
     allInvoicesFor: "All {n} invoices for {name}",
     doSomething: "Do something",
+    // For the one invoice found when the bank declined autopay's try at it: the next try, made now, with the card or
+    // bank account it charges and what it charges ("Visa ••4242 · $1,287.80 with the card fee"); and an email asking
+    // the customer's contact for another card.
+    tryCardAgain: "Try the card again now",
+    tryBankAgain: "Try the bank account again now",
+    tryAgainSub: "{method} · {amount}",
+    tryAgainFee: "{method} · {amount} with the card fee",
+    askCard: "Ask {contact} for a new card",
+    askCardSub: "Emails a link to update the card in the portal",
     newInvoiceFor: "New invoice for {name}",
     paymentFrom: "Record a payment from {name}",
     viewAs: "View the portal as {name}",

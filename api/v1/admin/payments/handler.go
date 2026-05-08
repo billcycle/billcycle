@@ -863,7 +863,9 @@ func newAutopayTryResponse(t paysvc.AutopayTry) autopayTryResponse {
 // AfterLast what it does with the invoice after the last, keep_due or
 // uncollectible, as they are set now. Method is the card or bank account
 // autopay charges for the customer now, null while there is none, and
-// Paused whether their autopay is paused.
+// Paused whether their autopay is paused. Amount is what the next try
+// charges, with the card fee a card adds, which is Fee, in minor units of
+// the invoice's currency.
 type invoiceAutopayResponse struct {
 	Invoice   string               `json:"invoice"`
 	Customer  customerResponse     `json:"customer"`
@@ -877,6 +879,8 @@ type invoiceAutopayResponse struct {
 	AfterLast string               `json:"after_last"`
 	Method    *savedResponse       `json:"method"`
 	Paused    bool                 `json:"paused"`
+	Amount    int64                `json:"amount"`
+	Fee       int64                `json:"fee"`
 }
 
 // failedTryResponse is a try of autopay's the bank declined, as Payments'

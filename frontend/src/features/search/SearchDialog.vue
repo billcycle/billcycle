@@ -13,7 +13,9 @@ import { useOpened } from "@/composables/useOpened";
 import { useViewAsCustomer } from "@/features/customers/composables/useViewAsCustomer";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
 import { partPaid, stamped } from "@/features/invoices/paid";
-import { getPayments, type Sum } from "@/features/payments/api";
+import { getInvoiceTries, getPayments, type InvoiceAutopay, type Sum } from "@/features/payments/api";
+import { useAutopayActions } from "@/features/payments/composables/useAutopayActions";
+import { useAutopayWords } from "@/features/payments/composables/useAutopayWords";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
 import {
   opened,
@@ -32,6 +34,7 @@ import { getSubscriptions } from "@/features/subscriptions/api";
 import { standing, useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useOverdueStore, type Owed } from "@/stores/overdue";
+import { useToastsStore } from "@/stores/toasts";
 import { calendarDay, shortDay } from "@/utils/dates";
 import { money } from "@/utils/money";
 
@@ -47,15 +50,16 @@ import { money } from "@/utils/money";
 //
 // What is typed is searched a moment after typing stops, and what was found stays until what is found next arrives, so
 // the list does not flicker between keys. Customers come first, then invoices, then payments, then subscriptions, three
-// of each with a line to the rest when there are more, as the drawing groups them; then what can be done for the first
-// customer found, for a role that may do it. Nothing found says so, with the drawing's hint, and the customer whose
-// name is nearest what was typed. An invoice says what is left to pay and when it is due, or, paid, what it came to and
-// the day it was paid, as the drawing's do, or that autopay is retrying it, and when it tries next; a payment, what it
-// came to and the invoices it paid, which say why an invoice's number found it, and who it came from, how and when, or,
-// still clearing, since when, as the drawing's does; a subscription, whose it is, what it bills and how often, and its
-// next run, or for one cancelled the day it ends, badged as its list badges it. An invoice's number finds autopay's
-// tries the bank declined against it too, after its payments, each with the card or bank account it tried, when, and
-// what the bank said, as the drawing's do, each opening its page.
+// of each with a line to the rest when there are more, as the drawing groups them; then what can be done for the one
+// invoice found when autopay could not charge it, as the drawing's number does, and for the first customer found, for a
+// role that may do it. Nothing found says so, with the drawing's hint, and the customer whose name is nearest what was
+// typed. An invoice says what is left to pay and when it is due, or, paid, what it came to and the day it was paid, as
+// the drawing's do, or that autopay is retrying it, and when it tries next; a payment, what it came to and the invoices
+// it paid, which say why an invoice's number found it, and who it came from, how and when, or, still clearing, since
+// when, as the drawing's does; a subscription, whose it is, what it bills and how often, and its next run, or for one
+// cancelled the day it ends, badged as its list badges it. An invoice's number finds autopay's tries the bank declined
+// against it too, after its payments, each with the card or bank account it tried, when, and what the bank said, as the
+// drawing's do, each opening its page.
 //
 // The field keeps the keyboard throughout, as a combobox: ↑ and ↓ choose among the results, going round at either end,
 // and ↵ opens the one chosen, which is the first until another is. A result the role may not open (a draft, for a role
@@ -72,6 +76,8 @@ const viewing = useViewAsCustomer();
 const words = useInvoiceWords();
 const payWords = usePaymentWords();
 const subWords = useSubscriptionWords();
+const autopayWords = useAutopayWords();
+const toasts = useToastsStore();
 const listId = useId();
 
 // WAIT is how long after the last key a search goes; LATELY, how many records opened lately are shown.
@@ -88,6 +94,9 @@ const clearing = shallowRef<{ count: number; sums: Sum[] } | null>(null);
 // The subscriptions autopay is failing for: how many, and whose is tried next, and when, nothing until the server has
 // said.
 const failingAutopay = shallowRef<{ count: number; customer: string; next: string } | null>(null);
+// Where autopay is with the one invoice found when the bank declined its try at it (getInvoiceTries): what its next try
+// charges, and whom to ask for a new card, for what Do something offers about it, nothing until the server has said.
+const declined = shallowRef<InvoiceAutopay | null>(null);
 const q = computed(() => found.value?.q ?? "");
 
 // Each row of the list: a customer, an invoice, or a line that leads somewhere or does something, with an icon's tile.
@@ -315,7 +324,7 @@ const results = computed<Group[]>(() => {
     groups.push({ id: "subscriptions", heading: heading(t("search.subscriptions"), subscriptions), rows });
   }
   const first = customers.items[0];
-  const doing: Row[] = [];
+  const doing: Row[] = declinedRows(f.data);
   if (first && session.can("documents.write")) {
     doing.push({
       kind: "named",
@@ -354,6 +363,109 @@ const results = computed<Group[]>(() => {
   }
   return groups;
 });
+
+// DECLINED are the states autopay leaves an invoice in once the bank declined its try at it: it tries again, or it made
+// its last and kept the invoice due or marked it uncollectible.
+const DECLINED = ["retrying", "kept_due", "uncollectible"];
+
+// declinedOf is the one invoice found when Do something offers what to do about autopay's declines at it, as the
+// drawing's number does: one still owed that the bank declined autopay's try at, for a role that may try it now while
+// autopay is retrying it or ask for a new card; but not while its own page or one of its tries' is open, which offers
+// both itself and would not show what came of either done from here.
+function declinedOf(f: Found): InvoiceHit | null {
+  const inv = f.invoices.total === 1 ? f.invoices.items[0] : undefined;
+  if (!inv || (inv.status !== "due" && inv.status !== "overdue") || !DECLINED.includes(inv.autopay)) {
+    return null;
+  }
+  const here = route.name === "admin-invoice" ? route.params.number : route.params.invoice;
+  if ((route.name === "admin-invoice" || route.name === "admin-payment-try") && here === inv.number) {
+    return null;
+  }
+  const may = (inv.autopay === "retrying" && session.can("payments.charge")) || session.can("autopay.turn_on");
+  return may ? inv : null;
+}
+
+// declinedRows are what Do something offers about the invoice declinedOf finds, once its tries are read, as the
+// drawing's: Try now while autopay is retrying it and has a card or bank account to charge, with what it charges; and
+// Ask for a new card, which emails the customer's contact, or the customer when they name none.
+function declinedRows(f: Found): Row[] {
+  const inv = declinedOf(f);
+  const a = declined.value;
+  if (!inv || !a || a.invoice !== inv.number) {
+    return [];
+  }
+  const rows: Row[] = [];
+  if (a.state === "retrying" && a.method && session.can("payments.charge")) {
+    const said = { method: autopayWords.method(a.method), amount: words.amount(a.amount, inv.currency) };
+    rows.push({
+      kind: "line",
+      id: `${listId}-d-try`,
+      act: () => void tryAgain(a.invoice),
+      icon: "arrow-repeat",
+      words: t(a.method.method === "bank_account" ? "search.tryBankAgain" : "search.tryCardAgain"),
+      sub: t(a.fee > 0 ? "search.tryAgainFee" : "search.tryAgainSub", said),
+    });
+  }
+  if (DECLINED.includes(a.state) && session.can("autopay.turn_on")) {
+    const contact = a.contact || a.customer.name;
+    rows.push({
+      kind: "line",
+      id: `${listId}-d-ask`,
+      act: () => void askFor(a.invoice, contact),
+      icon: "envelope",
+      words: t("search.askCard", { contact }),
+      sub: t("search.askCardSub"),
+    });
+  }
+  return rows;
+}
+
+// Where autopay is with the invoice declinedOf finds is read as it is found, once while the same one is found as more
+// is typed, so that Do something does not flicker; a read that fails leaves Do something without it.
+let declinedRead: { number: string; controller: AbortController } | null = null;
+watch(found, async (now) => {
+  const inv = now ? declinedOf(now.data) : null;
+  if (inv && declinedRead?.number === inv.number) {
+    return;
+  }
+  declinedRead?.controller.abort();
+  declinedRead = null;
+  declined.value = null;
+  if (!inv) {
+    return;
+  }
+  const read = { number: inv.number, controller: new AbortController() };
+  declinedRead = read;
+  try {
+    const a = await getInvoiceTries(inv.number, read.controller.signal);
+    if (declinedRead === read) {
+      declined.value = a;
+    }
+  } catch {
+    // Do something offers the rest without it.
+  }
+});
+
+// Try now and Ask for a new card, done from Do something once the box has closed: each opens the invoice afterwards,
+// where its tries and its history say what came of it, Try now whichever way the try went, as a try counts either way.
+// What went wrong is said in a toast, as the box that would say it is gone.
+const acting = ref("");
+const autopayActions = useAutopayActions(
+  () => acting.value,
+  () => router.push({ name: "admin-invoice", params: { number: acting.value } }),
+);
+async function tryAgain(number: string): Promise<void> {
+  acting.value = number;
+  if (!(await autopayActions.trying.run())) {
+    toasts.error(autopayActions.trying.error.value);
+  }
+}
+async function askFor(number: string, contact: string): Promise<void> {
+  acting.value = number;
+  if (!(await autopayActions.asking.run(contact))) {
+    toasts.error(autopayActions.asking.error.value);
+  }
+}
 
 const nothing = computed(
   () =>

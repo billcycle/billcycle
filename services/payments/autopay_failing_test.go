@@ -50,7 +50,7 @@ func TestAnInvoicesAutopay(t *testing.T) {
 	if waiting.Number != "INV-2026-0434" || waiting.Customer.ID != harbor.ID || waiting.State != models.AutopayWaiting ||
 		waiting.On != "2026-12-08" || waiting.Next != "" || waiting.Of != 4 || len(waiting.Tries) != 0 ||
 		!waiting.Asked || waiting.AfterLast != "uncollectible" || waiting.Paused || waiting.Method == nil ||
-		waiting.Method.ID != saved.ID {
+		waiting.Method.ID != saved.ID || waiting.Amount != 128780 || waiting.Fee != 3780 {
 		t.Fatalf("waiting: %+v", waiting)
 	}
 
@@ -119,7 +119,7 @@ func TestAnInvoicesAutopay(t *testing.T) {
 	if err := w.db.Delete(&models.PaymentMethod{}, visa.ID).Error; err != nil {
 		t.Fatal(err)
 	}
-	if paused := look(); !paused.Paused || paused.Method != nil {
+	if paused := look(); !paused.Paused || paused.Method != nil || paused.Fee != 0 {
 		t.Errorf("paused: %+v", paused)
 	}
 

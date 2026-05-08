@@ -6,7 +6,7 @@ import { createMemoryHistory, createRouter, type Router } from "vue-router";
 import { answer, asked, type Answers } from "@/__tests__/answer";
 import { json, sam } from "@/__tests__/staff";
 import { app } from "@/content/app";
-import { paymentPage } from "@/features/payments/__tests__/payments";
+import { charged, paymentPage, retryingAutopay } from "@/features/payments/__tests__/payments";
 import type {
   CustomerHit,
   Found,
@@ -19,6 +19,7 @@ import type {
 import SearchDialog from "@/features/search/SearchDialog.vue";
 import { subscriptionList } from "@/features/subscriptions/__tests__/subscriptions";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
+import { useToastsStore } from "@/stores/toasts";
 import { leaveFor } from "@/utils/leave";
 
 vi.mock("@/utils/leave", () => ({ leaveFor: vi.fn() }));
@@ -51,6 +52,9 @@ const biller: Staff = {
 const viewer: Staff = { ...sam, role: "viewer", permissions: ["customers.read", "records.read"] };
 // A member of Billing who records payments too.
 const recorder: Staff = { ...biller, permissions: [...biller.permissions, "payments.record"] };
+// A member of Billing who charges saved cards and asks customers for new ones, and one who only asks.
+const charger: Staff = { ...biller, permissions: [...biller.permissions, "payments.charge", "autopay.turn_on"] };
+const asker: Staff = { ...biller, permissions: [...biller.permissions, "autopay.turn_on"] };
 
 const harbor: CustomerHit = {
   slug: "harbor-pine-dental",
@@ -820,6 +824,161 @@ describe("searching", () => {
     await type("0434");
     expect(headings()).toEqual(["Payments"]);
     expect(box().find("[role=status]").exists()).toBe(false);
+  });
+
+  describe("for the one invoice found that autopay could not charge", () => {
+    const TRIES = "GET /admin/payments/tries/INV-2026-0434";
+    const TRY = "POST /admin/payments/tries/INV-2026-0434";
+    const ASK = "POST /admin/payments/tries/INV-2026-0434/card-requests";
+    // Where autopay is with it: retrying, the next try charging Visa ••4242 $1,250.00 and the card's fee.
+    const tried = retryingAutopay({ invoice: "INV-2026-0434", amount: 128750, fee: 3750 });
+    const at = (inv: InvoiceHit, more: Answers = {}): Answers => ({
+      "GET /admin/search": found({
+        invoices: { total: 1, items: [inv], of: ref },
+        tries: { total: 2, items: [secondTry, firstTry] },
+      }),
+      [TRIES]: tried,
+      "GET /admin/subscriptions/failing": { count: 0 },
+      ...more,
+    });
+    const doing = () =>
+      box()
+        .findAll("[role=group]")
+        .filter((g) => g.find("h6").text() === "Do something")
+        .flatMap((g) => g.findAll("[role=option]"))
+        .map((r) => {
+          const under = r.find(".grow > span + span");
+          return [r.find(".grow > span").text(), under.exists() ? under.text() : "", r.find(".bi").classes()[1]];
+        });
+    const toasts = () => useToastsStore().items.map((t) => t.message);
+
+    it("offers to try the card again now, with what it charges, and to ask for a new card, as drawn", async () => {
+      await open(charger, at(retrying, { [TRY]: () => json(charged) }));
+      await type("0434");
+      expect(headings()).toEqual(["Invoices", "Payments", "Do something"]);
+      expect(doing()).toEqual([
+        ["Try the card again now", "Visa ••4242 · $1,287.50 with the card fee", "bi-arrow-repeat"],
+        ["Ask Dana Whitlock for a new card", "Emails a link to update the card in the portal", "bi-envelope"],
+      ]);
+      // Typing on to the same invoice keeps what was read of it.
+      await type("INV-2026-0434");
+      expect(asked(fetchMock).filter((a) => a === TRIES)).toHaveLength(1);
+      await rows().at(-2)!.trigger("click");
+      await flushPromises();
+      expect(isOpen()).toBe(false);
+      expect(asked(fetchMock)).toContain(TRY);
+      expect(toasts()).toEqual(["PAY-2026-0415 charged: $2,407.42 to Visa ••4242."]);
+      expect(router.currentRoute.value.fullPath).toBe("/invoices/INV-2026-0434");
+    });
+
+    it("says a try declined in a toast and opens the invoice, and asks the contact, or the customer, for a card", async () => {
+      const declined = () =>
+        json({ error: "Your card has insufficient funds. Nothing was charged.", code: "payment_failed" }, 402);
+      await open(charger, at(retrying, { [TRY]: declined, [ASK]: () => new Response(null, { status: 204 }) }));
+      await type("0434");
+      await rows().at(-2)!.trigger("click");
+      await flushPromises();
+      expect(toasts()).toEqual(["Your card has insufficient funds. Nothing was charged."]);
+      expect(router.currentRoute.value.fullPath).toBe("/invoices/INV-2026-0434");
+      wrapper!.unmount();
+      wrapper = null;
+      document.body.innerHTML = "";
+      useToastsStore().items = [];
+
+      await open(
+        charger,
+        at(retrying, { [TRIES]: { ...tried, contact: "" }, [ASK]: () => new Response(null, { status: 204 }) }),
+      );
+      await type("0434");
+      expect(doing()[1]![0]).toBe("Ask Harbor & Pine Dental for a new card");
+      await rows().at(-1)!.trigger("click");
+      await flushPromises();
+      expect(asked(fetchMock)).toContain(ASK);
+      expect(toasts()).toEqual(["Harbor & Pine Dental was emailed for a new card."]);
+      expect(router.currentRoute.value.fullPath).toBe("/invoices/INV-2026-0434");
+    });
+
+    it("says what a bank account is charged without a fee, offers only asking once tries are over or to one who asks", async () => {
+      const bank = {
+        ...tried.method!,
+        method: "bank_account" as const,
+        brand: "",
+        bank: "Ledyard Bank",
+        last4: "3307",
+      };
+      await open(charger, at(retrying, { [TRIES]: { ...tried, method: bank, amount: 125000, fee: 0 } }));
+      await type("0434");
+      expect(doing()[0]).toEqual([
+        "Try the bank account again now",
+        "Ledyard Bank ••3307 · $1,250.00",
+        "bi-arrow-repeat",
+      ]);
+      wrapper!.unmount();
+      wrapper = null;
+      document.body.innerHTML = "";
+
+      const kept = invoice({ status: "overdue", autopay: "kept_due" });
+      await open(charger, at(kept, { [TRIES]: { ...tried, state: "kept_due", next: "" } }));
+      await type("0434");
+      expect(doing().map((d) => d[0])).toEqual(["Ask Dana Whitlock for a new card"]);
+      wrapper!.unmount();
+      wrapper = null;
+      document.body.innerHTML = "";
+
+      await open(asker, at(retrying));
+      await type("0434");
+      expect(doing().map((d) => d[0])).toEqual(["Ask Dana Whitlock for a new card"]);
+    });
+
+    it("offers nothing for one autopay is not failing at, one paid, two found, a role that may do neither, or on its page", async () => {
+      const cases: [string, Staff, Answers][] = [
+        ["one waiting", charger, at(invoice({ autopay: "waiting" }))],
+        ["one paid", charger, at(invoice({ status: "paid", autopay: "retrying", paid_on: "2026-12-08" }))],
+        [
+          "two found",
+          charger,
+          { ...at(retrying), "GET /admin/search": found({ invoices: { total: 2, items: [retrying, due], of: ref } }) },
+        ],
+        ["a role that may do neither", biller, at(retrying)],
+      ];
+      for (const [name, me, answers] of cases) {
+        await open(me, answers);
+        await type("0434");
+        expect(headings(), name).not.toContain("Do something");
+        expect(asked(fetchMock), name).not.toContain(TRIES);
+        wrapper!.unmount();
+        wrapper = null;
+        document.body.innerHTML = "";
+      }
+      // Its own page, and its tries' pages, offer both themselves.
+      for (const page of ["/invoices/INV-2026-0434", "/payments/tries/INV-2026-0434/2"]) {
+        await open(charger, at(retrying));
+        await router.push(page);
+        await wrapper!.setProps({ open: true });
+        await flushPromises();
+        await type("0434");
+        expect(headings(), page).not.toContain("Do something");
+        wrapper!.unmount();
+        wrapper = null;
+        document.body.innerHTML = "";
+      }
+    });
+
+    it("offers the rest of Do something when its tries cannot be read", async () => {
+      await open(charger, {
+        ...at(retrying),
+        "GET /admin/search": found({
+          customers: { total: 1, items: [harbor] },
+          invoices: { total: 1, items: [retrying], of: ref },
+        }),
+        [TRIES]: () => json({ error: "Something went wrong.", code: "internal" }, 500),
+      });
+      await type("0434");
+      expect(doing().map((d) => d[0])).toEqual([
+        "New invoice for Harbor & Pine Dental",
+        "View the portal as Harbor & Pine Dental",
+      ]);
+    });
   });
 
   it("says an invoice opened lately that autopay retries is retrying, without the day", async () => {

@@ -596,7 +596,8 @@ export function declinedTry(attempt: number, day: number, more: Partial<AutopayT
 }
 
 // retryingAutopay is where autopay is with INV-2026-0004 once the bank declined it twice, on December 2 and yesterday:
-// it tries again on December 9, of four tries, charging Visa ••4242, and Dana Whitlock was asked to update the card.
+// it tries again on December 9, of four tries, charging Visa ••4242 what it tried before, and Dana Whitlock was asked to
+// update the card.
 export function retryingAutopay(more: Partial<InvoiceAutopay> = {}): InvoiceAutopay {
   return {
     invoice: "INV-2026-0004",
@@ -611,6 +612,8 @@ export function retryingAutopay(more: Partial<InvoiceAutopay> = {}): InvoiceAuto
     after_last: "keep_due",
     method: visaKept,
     paused: false,
+    amount: 106985,
+    fee: 3116,
     ...more,
   };
 }
