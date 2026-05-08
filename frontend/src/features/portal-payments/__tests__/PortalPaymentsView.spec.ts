@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createMemoryHistory, createRouter } from "vue-router";
 
 import { answer, asked, sent, type Answers } from "@/__tests__/answer";
-import { dana, owing, viewed } from "@/__tests__/portal";
+import { dana, offered, owing, viewed } from "@/__tests__/portal";
 import { json } from "@/__tests__/staff";
 import type { Paying, TheirCredit, TheirPayment } from "@/features/portal-payments/api";
 import PortalPaymentsView from "@/features/portal-payments/PortalPaymentsView.vue";
 import { useBusinessStore } from "@/stores/business";
-import { usePortalAccountStore } from "@/stores/portalAccount";
+import { usePortalAccountStore, type AutopayGlance } from "@/stores/portalAccount";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { useToastsStore } from "@/stores/toasts";
 
@@ -41,6 +42,7 @@ const check: TheirPayment = {
   fee: 0,
   currency: "USD",
   by_hand: true,
+  autopay: false,
   invoices: ["INV-2026-0401", "INV-2026-0406"],
 };
 const transfer: TheirPayment = {
@@ -70,6 +72,8 @@ const online: TheirPayment = {
 const harbor: Paying = {
   paid_this_year: [{ currency: "USD", amount: 245000 }],
   this_year: 2,
+  autopay_this_year: 0,
+  fees_this_year: [{ currency: "USD", amount: 0 }],
   payments: [check, transfer, online],
   credit: null,
 };
@@ -80,7 +84,15 @@ async function open(paying: Paying = harbor, answers: Answers = {}, business = "
   useBusinessStore().facts = { name: business, email: "billing@fjord.example", phone: "", version: "1.0.0" };
   usePortalSessionStore().me = dana;
   answer(fetchMock, { "GET /portal/payments": paying, ...answers });
-  wrapper = mount(PortalPaymentsView);
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/payments", name: "portal-payments", component: PortalPaymentsView },
+      { path: "/payment-methods", name: "portal-methods", component: { template: "<p>page</p>" } },
+    ],
+  });
+  await router.push("/payments");
+  wrapper = mount(PortalPaymentsView, { global: { plugins: [router] } });
   await flushPromises();
   return wrapper;
 }
@@ -203,6 +215,8 @@ describe("Payments", () => {
     const w = await open({
       paid_this_year: [{ currency: "USD", amount: 0 }],
       this_year: 0,
+      autopay_this_year: 0,
+      fees_this_year: [{ currency: "USD", amount: 0 }],
       payments: [],
       credit: null,
     });
@@ -229,6 +243,129 @@ describe("Payments", () => {
   it("has no figure while the server has given none", async () => {
     const w = await open({ ...harbor, paid_this_year: [] });
     expect(w.get(".bc-kpi .val").text()).toBe("");
+  });
+});
+
+// Dana's autopay, on with the Visa, and two card payments it made this year, each with its 3% fee.
+const visa = { method: "card", brand: "visa", bank: "", last4: "4242" };
+const autopayOn: AutopayGlance = {
+  status: "on",
+  method: visa,
+  charge_on: "issued",
+  card_fee: { percent: 3, fixed: 0 },
+};
+const byAutopay: TheirPayment = {
+  ...check,
+  number: "PAY-2026-0431",
+  receipt: "RCT-2026-0431",
+  received_on: "2026-12-01",
+  method: "card",
+  reference: "",
+  card: "visa",
+  last4: "4242",
+  amount: 95000,
+  fee: 2850,
+  by_hand: false,
+  autopay: true,
+  invoices: ["INV-2026-0430"],
+};
+const autopaid: Paying = {
+  ...harbor,
+  paid_this_year: [{ currency: "USD", amount: 343850 }],
+  this_year: 3,
+  autopay_this_year: 1,
+  fees_this_year: [{ currency: "USD", amount: 2850 }],
+  payments: [byAutopay, check, transfer],
+};
+// tiles are the figures over the payments, each by its label, figure, icon and lines under it.
+const tiles = (w: VueWrapper) =>
+  w
+    .findAll(".bc-kpi")
+    .map((k) => [
+      k.get(".lbl").text(),
+      k.get(".val").text(),
+      k.get(".lbl .bi").classes().at(-1),
+      ...k.findAll(".sub").map((s) => s.text()),
+    ]);
+
+describe("Payments and autopay", () => {
+  it("counts the payments autopay made this year, with the card it charges, and what card fees came to", async () => {
+    usePortalAccountStore().autopay = autopayOn;
+    usePortalAccountStore().offer = { ...offered, methods: ["card", "bank_account"] };
+    const w = await open(autopaid);
+    expect(tiles(w)).toEqual([
+      ["Paid this year", "$3,438.50", "bi-cash-coin", "3 payments"],
+      ["By autopay", "1 of 3", "bi-arrow-repeat", "Visa ••4242"],
+      ["Card fees", "$28.50", "bi-credit-card", "A bank account has none"],
+    ]);
+    // Each tile is a third of the row from a wide screen, as drawn.
+    expect(w.findAll(".row > div").map((d) => d.classes())).toEqual(
+      Array.from({ length: 3 }, () => ["col-sm-6", "col-lg-4"]),
+    );
+    expect(w.get(".bc-kpi .sub a").attributes("href")).toBe("/payment-methods");
+    // The payment autopay made says so under how it came.
+    expect(cells(w)[0]![2]).toEqual(["VISAVisa ••4242", "Autopay"]);
+  });
+
+  it("names a bank account autopay charges, and that autopay is paused or off", async () => {
+    const cases: [AutopayGlance | null, Paying, string[] | null][] = [
+      [
+        { ...autopayOn, method: { method: "bank_account", brand: "", bank: "Ledyard Bank", last4: "3307" } },
+        autopaid,
+        ["By autopay", "1 of 3", "bi-arrow-repeat", "Ledyard Bank ••3307"],
+      ],
+      [
+        { ...autopayOn, status: "paused", method: null },
+        harbor,
+        ["By autopay", "0 of 2", "bi-arrow-repeat", "Autopay paused"],
+      ],
+      [
+        { ...autopayOn, status: "off", method: null },
+        autopaid,
+        ["By autopay", "1 of 3", "bi-arrow-repeat", "Autopay is off"],
+      ],
+      [null, autopaid, ["By autopay", "1 of 3", "bi-arrow-repeat", "Autopay is off"]],
+      // Autopay has had no part in a year whose payments were all made otherwise, while it is off.
+      [{ ...autopayOn, status: "off", method: null }, harbor, null],
+      [null, harbor, null],
+    ];
+    for (const [autopay, paying, tile] of cases) {
+      usePortalAccountStore().autopay = autopay;
+      const w = await open(paying);
+      expect(tiles(w).find(([label]) => label === "By autopay") ?? null).toEqual(tile);
+      w.unmount();
+      wrapper = null;
+    }
+  });
+
+  it("has no Card fees while none were paid this year, and no link to a bank account that cannot be added", async () => {
+    // Fees in another currency only: the customer's own figure is nothing, with the other on a line of its own.
+    usePortalAccountStore().autopay = autopayOn;
+    let w = await open({
+      ...autopaid,
+      fees_this_year: [
+        { currency: "USD", amount: 0 },
+        { currency: "EUR", amount: 900 },
+      ],
+    });
+    // A card alone is offered: there is no bank account to add.
+    expect(tiles(w).at(-1)).toEqual(["Card fees", "$0.00", "bi-credit-card", "+ €9.00"]);
+    w.unmount();
+    // Autopay charges a bank account already: there is no other to add.
+    usePortalAccountStore().autopay = {
+      ...autopayOn,
+      method: { method: "bank_account", brand: "", bank: "Ledyard Bank", last4: "3307" },
+    };
+    usePortalAccountStore().offer = { ...offered, methods: ["card", "bank_account"] };
+    w = await open(autopaid);
+    expect(tiles(w).at(-1)).toEqual(["Card fees", "$28.50", "bi-credit-card"]);
+    expect(w.find(".bc-kpi a").exists()).toBe(false);
+    w.unmount();
+    w = await open({ ...autopaid, fees_this_year: [{ currency: "USD", amount: 0 }] });
+    expect(tiles(w).map(([label]) => label)).toEqual(["Paid this year", "By autopay"]);
+    w.unmount();
+    w = await open({ ...autopaid, fees_this_year: [] });
+    expect(tiles(w).map(([label]) => label)).toEqual(["Paid this year", "By autopay"]);
   });
 });
 

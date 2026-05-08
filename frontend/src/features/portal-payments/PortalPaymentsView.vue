@@ -2,6 +2,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import { RouterLink } from "vue-router";
 
 import { errorMessage } from "@/api/http";
 import KpiTile from "@/components/KpiTile.vue";
@@ -14,11 +15,19 @@ import { usePortalAccountStore } from "@/stores/portalAccount";
 import { usePortalSessionStore } from "@/stores/portalSession";
 import { useToastsStore } from "@/stores/toasts";
 import { longDay } from "@/utils/dates";
+import { bankName, cardName } from "@/utils/methodNames";
 import { money } from "@/utils/money";
 
 // The customer's payments in the portal, as the drawing's portal-payments has them: under the head, what they paid
-// this year, card fees in, as they saw it go, and in how many payments; then the Payments card, with the statement of
-// their account a click away, listing every payment whose money came in, the latest first, each with its receipt.
+// this year, card fees in, as they saw it go, and in how many payments; how many of those autopay made ("By autopay, 12
+// of 12"), with the card or bank account it charges; and what their card fees came to, with a link to adding a bank
+// account, which has none; then the Payments card, with the statement of their account a click away, listing every
+// payment whose money came in, the latest first, each with its receipt.
+//
+// By autopay is for a customer autopay has a part in: on, paused for want of a card or bank account, which it says, or
+// off having made a payment this year, which it says too; the others are not drawn, and have no figure for it. Card
+// fees is for a customer who paid any this year, the business adding none being a figure of nothing; its link is there
+// while a bank account can be added, and autopay does not charge one already.
 //
 // A customer with account credit has the drawing's Credit card above the payments: how much, where it came from, and
 // what using it on their invoice owed that is due first would do, with the button that does it. The drawing draws
@@ -29,9 +38,8 @@ import { money } from "@/utils/money";
 // button off, as the server would refuse it. With no invoice that can take any, the card says it comes off the next
 // one on its own, as it does when that is sent.
 //
-// What waits on later work is left out: By autopay (subscriptions) and Card fees, with its line to a bank account
-// (paying online: a payment recorded by hand has no fee), and the Credit card's Credit note (credit notes). A customer
-// who has paid nothing yet is told their payments will show here.
+// What waits on later work is left out: the Credit card's Credit note (credit notes). A customer who has paid nothing
+// yet is told their payments will show here.
 const { t, locale } = useI18n();
 const session = usePortalSessionStore();
 const account = usePortalAccountStore();
@@ -52,6 +60,47 @@ const tile = computed(() => {
     value: first ? money(first.amount, first.currency, locale.value) : "",
     sub: t("portalPayments.count", { n: p.this_year }, p.this_year),
     extra: rest.map((s) => `+ ${money(s.amount, s.currency, locale.value)}`),
+  };
+});
+
+// By autopay: how many of this year's payments autopay made, of how many, and under it the card or bank account it
+// charges, or that it is paused or off; null for a customer autopay has had no part in this year, as above.
+const byAutopay = computed(() => {
+  const p = paying.value!;
+  const a = account.autopay;
+  const m = a?.method;
+  let sub: string;
+  if (a?.status === "on" && m) {
+    sub = m.method === "bank_account" ? bankName(m.bank, m.last4) : cardName(m.brand, m.last4);
+  } else if (a?.status === "paused") {
+    sub = t("portalPayments.autopayPaused");
+  } else if (p.autopay_this_year > 0) {
+    sub = t("portalPayments.autopayOff");
+  } else {
+    return null;
+  }
+  return {
+    label: t("portalPayments.byAutopay"),
+    icon: "arrow-repeat",
+    value: t("portalPayments.autopayOf", { n: p.autopay_this_year, of: p.this_year }),
+    sub,
+  };
+});
+
+// Card fees: what they came to this year in the customer's own currency, and a line for each other one, as the paid
+// figure has; null while none were paid. bank is whether to link to adding a bank account, which has none.
+const fees = computed(() => {
+  const [first, ...rest] = paying.value!.fees_this_year;
+  if (!first || (first.amount <= 0 && rest.length === 0)) {
+    return null;
+  }
+  const a = account.autopay;
+  return {
+    label: t("portalPayments.cardFees"),
+    icon: "credit-card",
+    value: money(first.amount, first.currency, locale.value),
+    extra: rest.map((s) => `+ ${money(s.amount, s.currency, locale.value)}`),
+    bank: !!account.offer?.methods.includes("bank_account") && a?.method?.method !== "bank_account",
   };
 });
 
@@ -137,6 +186,16 @@ async function use(): Promise<void> {
     <div class="row g-3 mb-4">
       <div class="col-sm-6 col-lg-4">
         <KpiTile v-bind="tile" />
+      </div>
+      <div v-if="byAutopay" class="col-sm-6 col-lg-4">
+        <KpiTile v-bind="byAutopay" />
+      </div>
+      <div v-if="fees" class="col-sm-6 col-lg-4">
+        <KpiTile :label="fees.label" :icon="fees.icon" :value="fees.value" :extra="fees.extra">
+          <template v-if="fees.bank" #sub>
+            <RouterLink :to="{ name: 'portal-methods' }">{{ t("portalPayments.bankHasNone") }}</RouterLink>
+          </template>
+        </KpiTile>
       </div>
     </div>
     <div class="vstack gap-4">

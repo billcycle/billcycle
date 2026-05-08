@@ -186,11 +186,14 @@ const paidBy = (number: string, received_on: string, method: string, reference: 
   fee,
   currency: "USD",
   by_hand: fee === 0,
+  autopay: false,
   invoices: ["INV-2026-0407"],
 });
 const paying: Paying = {
   paid_this_year: [{ currency: "USD", amount: 382850 }],
   this_year: 4,
+  autopay_this_year: 0,
+  fees_this_year: [{ currency: "USD", amount: 2850 }],
   payments: [
     paidBy("PAY-2026-0412", "2026-12-03", "check", "2901"),
     paidBy("PAY-2026-0398", "2026-11-14", "transfer", ""),

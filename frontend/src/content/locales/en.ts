@@ -824,6 +824,15 @@ export const en = {
     // The figure: what they paid this year, card fees in, and in how many payments: "12 payments".
     paidThisYear: "Paid this year",
     count: "{n} payments | {n} payment | {n} payments",
+    // How many of them autopay made, "12 of 12", with the card or bank account it charges under it, or that it is
+    // paused for want of one, as the account card says, or off.
+    byAutopay: "By autopay",
+    autopayOf: "{n} of {of}",
+    autopayPaused: "Autopay paused",
+    autopayOff: "Autopay is off",
+    // What their card fees came to, with a link to adding a bank account, which adds none.
+    cardFees: "Card fees",
+    bankHasNone: "A bank account has none",
     list: "Payments",
     listSub: "Newest first, each with its receipt.",
     statement: "Statement",
@@ -835,8 +844,10 @@ export const en = {
     download: "Download",
     // Under the receipt's number, the invoices it paid: "for INV-2026-0407".
     forInvoices: "for {numbers}",
-    // Under how a check, a transfer or cash came, which staff recorded: "Recorded by Fjord Works".
+    // Under how a check, a transfer or cash came, which staff recorded: "Recorded by Fjord Works"; and under one
+    // autopay made.
     recordedBy: "Recorded by {business}",
+    autopay: "Autopay",
     // Under what was paid in all, the card fee in it: "with $28.50 card fee".
     withFee: "with {fee} card fee",
     none: "No payments yet. Each one you make shows here, with its receipt.",
