@@ -3156,6 +3156,11 @@ export const en = {
       chargeTo: "Charge by itself, to {method}",
       chargeHelp: "Charged {day}. {contact} turned on autopay in the portal.",
       chargeHelpCode: "Charged {day}. {contact} turned on autopay with a support code.",
+      // After who turned autopay on, the days after the first try that a declined charge is tried again, as Settings ›
+      // Autopay & retries sets them: "A declined charge is tried again 3, 7 and 14 days later."; or that it is not.
+      retried: "A declined charge is tried again {days} later.",
+      retryDays: "{list} days | {list} day | {list} days",
+      notRetried: "A declined charge is not tried again.",
       chargePaused: "Autopay is paused: it waits for {who} to choose another card or bank account in the portal.",
       chargeFirst: "Choose a customer first. It can be on only when autopay is on for the customer.",
       chargeOff: "Autopay is off for {name}. {who} can turn it on in the portal. It would charge {day}.",

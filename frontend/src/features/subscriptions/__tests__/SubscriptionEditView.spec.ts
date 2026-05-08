@@ -752,7 +752,7 @@ describe("charging a subscription by itself", () => {
     const on = chargeTo("Charge by itself, to Visa ••4242");
     expect([on.checked, on.disabled]).toEqual([true, false]);
     expect(help("Charge by itself, to Visa ••4242")).toBe(
-      "Charged on the issue date, the customer's choice. Dana Whitlock turned on autopay in the portal.",
+      "Charged on the issue date, the customer's choice. Dana Whitlock turned on autopay in the portal. A declined charge is tried again 3, 7 and 14 days later.",
     );
     expect(runs()[0]![2]).toBe("Charged to Visa ••4242");
     // Turned off, each invoice is emailed to pay again; on, it is charged, and saved so.
@@ -768,7 +768,7 @@ describe("charging a subscription by itself", () => {
     expect((sent(fetchMock, POST) as SubscriptionForm).charge_itself).toBe(true);
   });
 
-  it("says a bank account, a support code and a day fixed, who turned it on, and that a paused autopay waits", async () => {
+  it("says a bank account, a support code and a day fixed, who turned it on, the retries, and that a paused autopay waits", async () => {
     const cases: [string, Parameters<typeof staffAutopay>[0], string, string, string][] = [
       [
         "a bank account, by a support code, on a day fixed",
@@ -777,16 +777,17 @@ describe("charging a subscription by itself", () => {
           charge_on: "due",
           fixed: true,
           agreement: { how: "support_code", agreed_by: "Dana Whitlock", agreed_at: "2026-12-01T15:05:00Z" },
+          retries: [1],
         },
         "Charge by itself, to Ledyard Bank ••3307",
-        "Charged on the due date, as Settings › Autopay fixes it. Dana Whitlock turned on autopay with a support code.",
+        "Charged on the due date, as Settings › Autopay fixes it. Dana Whitlock turned on autopay with a support code. A declined charge is tried again 1 day later.",
         "Charged to Ledyard Bank ••3307",
       ],
       [
-        "no agreement to name who",
-        { agreement: null, charge_on: "due" },
+        "no agreement to name who, and one try",
+        { agreement: null, charge_on: "due", retries: [] },
         "Charge by itself, to Visa ••4242",
-        "Charged on the due date, the customer's choice. Dana Whitfield turned on autopay in the portal.",
+        "Charged on the due date, the customer's choice. Dana Whitfield turned on autopay in the portal. A declined charge is not tried again.",
         "Charged to Visa ••4242",
       ],
       [
@@ -818,7 +819,7 @@ describe("charging a subscription by itself", () => {
     await field("Customer").setValue("harbor-pine-dental");
     await settle(300);
     expect(help("Charge by itself, to Visa ••4242")).toBe(
-      "Charged on the issue date, the customer's choice. Harbor & Pine Dental turned on autopay in the portal.",
+      "Charged on the issue date, the customer's choice. Harbor & Pine Dental turned on autopay in the portal. A declined charge is tried again 3, 7 and 14 days later.",
     );
   });
 

@@ -55,6 +55,7 @@ type staffAutopayBody struct {
 		Currency     string `json:"currency"`
 	} `json:"next"`
 	Contact string `json:"contact"`
+	Retries []int  `json:"retries"`
 }
 
 // chargesBody is how autopay pays a subscription's invoices, as staff are
@@ -149,7 +150,8 @@ func TestStaffAutopayThroughTheAPI(t *testing.T) {
 	if on.Status != models.AutopayOn || on.Method == nil || on.Method.ID != visa.ID || on.Method.Brand != "visa" ||
 		on.Method.SavedBy != "Maya Brooks" || on.ChargeOn != models.ChargeOnIssued || on.Fixed ||
 		on.Agreement == nil || on.Agreement.How != models.AgreedInPortal || on.Agreement.AgreedBy != "Maya Brooks" ||
-		on.Agreement.AgreedAt.IsZero() || len(on.Subscriptions) != 1 || !on.Subscriptions[0].Charges {
+		on.Agreement.AgreedAt.IsZero() || len(on.Subscriptions) != 1 || !on.Subscriptions[0].Charges ||
+		!slices.Equal(on.Retries, []int{3, 7, 14}) {
 		t.Fatalf("on: %+v", on)
 	}
 	if n := on.Next; n == nil || n.Subscription != made.ID || n.On != start || n.Total < made.Amount || n.Fee == 0 ||

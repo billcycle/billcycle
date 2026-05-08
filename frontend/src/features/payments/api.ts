@@ -649,7 +649,8 @@ export interface ByCode {
 // off; the card or bank account it charges, and the agreement it charges under, both null unless it is on; the day it
 // charges each invoice, and whether Settings › Autopay fixes that day for everyone rather than the customer choosing
 // it; their subscriptions that have not ended, in the portal's order; the next charge, null while there is none to
-// make; and who at the customer turns it on: their contact, or the customer's name when they name none. Then what
+// make; who at the customer turns it on: their contact, or the customer's name when they name none; and the days after
+// a declined first try that it is tried again, as Settings › Autopay & retries has them, none for one try. Then what
 // turning it on with a support code takes: whether Settings lets staff (codes), the code sent that still works, and
 // what a code turns it on with, both null while there is none and while autopay is on.
 export interface StaffAutopay {
@@ -661,6 +662,7 @@ export interface StaffAutopay {
   subscriptions: Autopaid[];
   next: NextCharge | null;
   contact: string;
+  retries: number[];
   codes: boolean;
   code: SupportCode | null;
   by_code: ByCode | null;

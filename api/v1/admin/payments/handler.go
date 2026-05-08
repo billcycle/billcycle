@@ -648,9 +648,11 @@ type openInvoice struct {
 // Settings › Autopay fixes that day for everyone (fixed) rather than the
 // customer choosing it; the agreement in force, null while it is off or
 // paused; the customer's subscriptions that have not ended, each with whether
-// autopay pays it; the next charge, null while there is none to make; and
+// autopay pays it; the next charge, null while there is none to make;
 // Contact, who at the customer turns it on, by name: their contact, or the
-// customer's name when they name none.
+// customer's name when they name none; and Retries, the days after a
+// declined first try that it is tried again, as Settings › Autopay &
+// retries has them now, none for one try.
 type autopayResponse struct {
 	Status        string              `json:"status"`
 	Method        *savedResponse      `json:"method"`
@@ -660,6 +662,7 @@ type autopayResponse struct {
 	Subscriptions []autopaidResponse  `json:"subscriptions"`
 	Next          *nextChargeResponse `json:"next"`
 	Contact       string              `json:"contact"`
+	Retries       []int               `json:"retries"`
 	// Codes is whether Settings lets staff turn autopay on with a support
 	// code; Code is the code sent that still works, and ByCode what a code
 	// turns autopay on with, each null while there is none, and while
@@ -755,7 +758,7 @@ func (h *Handler) autopay(c *gin.Context, a *paysvc.StaffAutopay) {
 	}
 	out := autopayResponse{
 		Status: a.Status, ChargeOn: a.ChargeOn, Fixed: a.Fixed, Subscriptions: make([]autopaidResponse, 0, len(subs)),
-		Contact: a.Customer.Contact,
+		Contact: a.Customer.Contact, Retries: append([]int{}, a.Retries...),
 	}
 	if out.Contact == "" {
 		out.Contact = a.Customer.Name
