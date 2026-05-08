@@ -2378,6 +2378,8 @@ export const en = {
     // sent as scheduled, that it was not.
     sends: "Sends {when}",
     notSent: "Not sent as scheduled",
+    // Beside the badge of an invoice autopay charges, has charged or is trying, its mark's words.
+    byAutopay: "Autopay",
     // Under an overdue invoice's due day: "12 days late".
     daysLate: "{n} days late | {n} day late | {n} days late",
     // Under the due day of one a bank payment is clearing towards.

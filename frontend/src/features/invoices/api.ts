@@ -32,7 +32,7 @@ export interface Schedule {
 // sent. The days are the business's, as 2026-12-31; the total and the balance, what is left to pay (nothing on a draft,
 // a paid or a void invoice), are in minor units of the currency, and so is clearing, what bank payments still clearing
 // bring it, which stays in the balance until the bank confirms it. A draft scheduled to be sent has its schedule; null
-// on any other.
+// on any other. autopay is where autopay is with it, as an invoice's page has it, "" for one it never charged.
 export interface Listed {
   id: number;
   number: string;
@@ -47,6 +47,7 @@ export interface Listed {
   clearing: number;
   updated_at: string;
   schedule: Schedule | null;
+  autopay: string;
 }
 
 // Counts are how many invoices each tab holds with the list's period, customer and search, and how many are dated

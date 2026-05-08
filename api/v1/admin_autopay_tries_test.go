@@ -180,6 +180,12 @@ func TestAutopayTriesThroughTheAPI(t *testing.T) {
 	if retrying.State != models.AutopayRetrying || retrying.Next == "" || len(retrying.Tries) != 1 {
 		t.Fatalf("retrying: %+v", retrying)
 	}
+	// The list of invoices says where autopay is with it, for its mark.
+	listed := decode[invoicesBody](t, a.do(request{method: http.MethodGet, cookie: sam,
+		path: "/api/v1/admin/invoices?q=" + sent.Number}))
+	if len(listed.Items) != 1 || listed.Items[0].Autopay != models.AutopayRetrying {
+		t.Errorf("listed: %+v", listed.Items)
+	}
 	if first := retrying.Tries[0]; first.Attempt != 1 || first.Status != models.TryFailed || first.Card != "visa" ||
 		first.Last4 != "9995" || first.Code != "insufficient_funds" ||
 		first.Reason != "Your card has insufficient funds." || first.By != "" || first.Amount != sent.Total {

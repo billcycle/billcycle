@@ -23,7 +23,9 @@ import { calendarDay, daysApart, fromToday, wallTime } from "@/utils/dates";
 // in blue, keeping its status and its whole balance until the bank confirms it; and on a customer's own list one still
 // to fall due says how soon, as the drawing's customer page has it; a void one owes nothing, so its balance is a dash.
 // Each is badged with where it stands, one due that payments have paid some of as Part paid: a draft scheduled to be
-// sent as scheduled, with when it goes under the badge, and one that could not be sent as scheduled says so. A row
+// sent as scheduled, with when it goes under the badge, and one that could not be sent as scheduled says so. One that
+// autopay charges, has charged or is trying is marked so beside its badge, muted, as the drawing marks the invoices its
+// subscriptions issue a customer on autopay, wider than a phone; once autopay stopped charging it, it is not. A row
 // opens the invoice: a sent one on its own page, and a draft in the editor, for a role that may write one. The number
 // is the link to it, for the keyboard.
 //
@@ -50,6 +52,9 @@ function opening(inv: Listed): RouteLocationRaw | null {
   }
   return session.can("documents.write") ? { name: "admin-invoice-draft", params: { id: String(inv.id) } } : null;
 }
+
+// Whether autopay charges the invoice, has charged it or is trying it, for its mark.
+const byAutopay = (inv: Listed): boolean => inv.autopay !== "" && inv.autopay !== "stopped";
 
 // How many days late an overdue invoice is, counted from its due day to the business's today, which the list is sent.
 // owed is what the balance column shows: a draft's total, since nothing has been paid on it, and otherwise what is left.
@@ -167,6 +172,14 @@ function chooseAll(): void {
               <StatusBadge :status="stamped(inv.status)">{{
                 partPaid(inv) ? words.status("partial") : words.status(inv.status)
               }}</StatusBadge>
+              <span
+                v-if="byAutopay(inv)"
+                class="text-body-secondary d-none d-md-inline ms-1"
+                :title="t('invoices.byAutopay')"
+                data-test="by-autopay"
+                ><i class="bi bi-arrow-repeat" aria-hidden="true"></i
+                ><span class="visually-hidden">{{ t("invoices.byAutopay") }}</span></span
+              >
               <span v-if="inv.schedule" class="bc-cell-sub text-danger">{{ t("invoices.notSent") }}</span>
             </template>
           </td>

@@ -99,6 +99,7 @@ type invoicesBody struct {
 		Total    int64     `json:"total"`
 		Balance  int64     `json:"balance"`
 		Clearing int64     `json:"clearing"`
+		Autopay  string    `json:"autopay"`
 	} `json:"items"`
 	Total  int64 `json:"total"`
 	Counts struct {

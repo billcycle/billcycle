@@ -34,6 +34,7 @@ export const listedDraft: Listed = {
   clearing: 0,
   updated_at: "2026-12-07T16:00:00Z",
   schedule: null,
+  autopay: "",
 };
 
 // listedSent is an invoice sent to Kestrel Law, without a title, and due.
@@ -51,6 +52,7 @@ export const listedSent: Listed = {
   clearing: 0,
   updated_at: "2026-11-30T15:00:00Z",
   schedule: null,
+  autopay: "",
 };
 
 // listedOverdue is an invoice sent to Harbor & Pine Dental that was due on November 19, nineteen days before the list's
@@ -69,6 +71,7 @@ export const listedOverdue: Listed = {
   clearing: 0,
   updated_at: "2026-10-20T15:00:00Z",
   schedule: null,
+  autopay: "",
 };
 
 // listedVoid is an invoice sent to Kestrel Law and voided, which owes nothing.
@@ -86,6 +89,7 @@ export const listedVoid: Listed = {
   clearing: 0,
   updated_at: "2026-12-02T15:00:00Z",
   schedule: null,
+  autopay: "",
 };
 
 // invoicePage is a page of invoices as the list sends it, counted as the server counts them with no filters, with what

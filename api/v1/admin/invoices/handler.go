@@ -235,6 +235,9 @@ type listedResponse struct {
 	Clearing  int64             `json:"clearing"`
 	UpdatedAt time.Time         `json:"updated_at"`
 	Schedule  *scheduleResponse `json:"schedule"`
+	// Autopay is where autopay is with it (models.Invoice.AutopayState), ""
+	// for one it never charged, which the list marks beside its status.
+	Autopay string `json:"autopay"`
 }
 
 // newListedResponse is l as the list shows it on today, local writing when a
@@ -249,7 +252,7 @@ func newListedResponse(l *invsvc.Listed, today string, local func(time.Time) str
 		ID: inv.ID, Number: number, Status: inv.Standing(today), Title: inv.Title,
 		Customer: customerResponse{Slug: l.Customer.Slug, Name: l.Customer.Name}, IssuedOn: inv.IssuedOn,
 		DueOn: inv.DueOn, Currency: inv.Currency, Total: inv.Total, Balance: inv.Balance(), Clearing: inv.AmountClearing,
-		UpdatedAt: inv.UpdatedAt, Schedule: newScheduleResponse(l.Schedule, local),
+		UpdatedAt: inv.UpdatedAt, Schedule: newScheduleResponse(l.Schedule, local), Autopay: inv.AutopayState,
 	}
 }
 

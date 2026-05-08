@@ -145,6 +145,23 @@ describe("a list of invoices", () => {
     ]);
   });
 
+  it("marks one autopay charges, has charged or is trying beside its badge, muted, wider than a phone, as drawn", async () => {
+    await open([
+      { ...listedSent, autopay: "waiting" },
+      { ...listedOverdue, autopay: "retrying" },
+      { ...listedSent, id: 5, number: "INV-2026-0005", status: "paid", balance: 0, autopay: "charged" },
+      { ...listedSent, id: 6, number: "INV-2026-0006", autopay: "stopped" },
+      listedSent,
+    ]);
+    const marks = wrapper!.findAll("tbody tr").map((tr) => tr.find("[data-test=by-autopay]"));
+    expect(marks.map((m) => m.exists())).toEqual([true, true, true, false, false]);
+    expect(marks[0]!.attributes("title")).toBe("Autopay");
+    expect(marks[0]!.classes()).toEqual(["text-body-secondary", "d-none", "d-md-inline", "ms-1"]);
+    expect(marks[0]!.find("i").classes()).toEqual(["bi", "bi-arrow-repeat"]);
+    expect(marks[0]!.text()).toBe("Autopay");
+    expect(cells(0)[6]).toBe("DueAutopay");
+  });
+
   it("badges a draft scheduled to be sent so, with when it goes, and says of one that could not be sent", async () => {
     const problem = "Harbor & Pine Dental is archived: bring them back to send them an invoice.";
     await open([
