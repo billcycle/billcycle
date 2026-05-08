@@ -281,11 +281,21 @@ func newListedSubscriptionResponse(shown subsvc.Shown) *listedSubscriptionRespon
 }
 
 // listedAutopayResponse is a customer's autopay, as the list shows it:
-// whether it charges (on, paused waiting for another method, or off), and
-// the saved card or bank account it charges, null unless it is on.
+// whether it charges (on, paused waiting for another method, or off); the
+// saved card or bank account it charges, null unless it is on; and the
+// invoice of theirs it is retrying, null while it is retrying none.
 type listedAutopayResponse struct {
-	Status string                `json:"status"`
-	Method *listedMethodResponse `json:"method"`
+	Status  string                 `json:"status"`
+	Method  *listedMethodResponse  `json:"method"`
+	Failing *listedFailingResponse `json:"failing"`
+}
+
+// listedFailingResponse is an invoice autopay is retrying for a customer, as
+// the list says it under the card it charges: how many of its tries the
+// bank declined, and the day of the next, "" when none is left.
+type listedFailingResponse struct {
+	Tries int    `json:"tries"`
+	Next  string `json:"next"`
 }
 
 // listedMethodResponse is a saved card or bank account, as a page names it:
@@ -303,13 +313,17 @@ type listedMethodResponse struct {
 }
 
 // newListedAutopayResponse is customer c's autopay, charging m when it has a
-// method, on today, the business's day, which a card's months left are
-// counted from.
-func newListedAutopayResponse(c *models.Customer, m *models.PaymentMethod, today string) listedAutopayResponse {
+// method, and retrying r, nil when it retries none, on today, the business's
+// day, which a card's months left are counted from.
+func newListedAutopayResponse(c *models.Customer, m *models.PaymentMethod, r *custsvc.Retrying,
+	today string) listedAutopayResponse {
 	if !c.AutopayCharges() {
 		return listedAutopayResponse{Status: models.AutopayOff}
 	}
 	out := listedAutopayResponse{Status: c.Autopay}
+	if r != nil {
+		out.Failing = &listedFailingResponse{Tries: r.Tries, Next: r.Next}
+	}
 	if m != nil {
 		out.Method = &listedMethodResponse{
 			Method: m.Kind, Brand: m.CardBrand, Bank: m.BankName, Last4: m.Last4, ExpiresIn: monthsLeft(*m, today),

@@ -14,6 +14,7 @@
 package customers_test
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -215,6 +216,73 @@ func TestListByAutopay(t *testing.T) {
 	}
 	if none, err := w.svc.AutopayMethods(t.Context(), all[1:2]); err != nil || len(none) != 0 {
 		t.Errorf("AutopayMethods of Birchwood = %+v, %v, want none", none, err)
+	}
+}
+
+// The list says whom autopay is failing for: the invoice it is retrying for
+// each customer whose autopay charges, on or paused, with how many tries the
+// bank declined and the day of the next, "" once the retry days leave none.
+// Of two it retries for one customer, it is the one it tries next, one with
+// a day before one without. An invoice it waits to charge, or one paid, is
+// not failing, and a customer whose autopay is off has none.
+func TestAutopayRetrying(t *testing.T) {
+	st := oneCurrency()
+	st.v.Autopay.RetryDays = "3,7,14"
+	w := newWorld(t, st)
+	several(t, w, "Alder Dental Care", "Birchwood Books", "Cedar Studio", "Harbor Dental", "Juniper Ridge")
+	for name, on := range map[string]string{
+		"Alder Dental Care": models.AutopayOn, "Birchwood Books": models.AutopayOn, "Cedar Studio": models.AutopayOn,
+		"Harbor Dental": models.AutopayPaused,
+	} {
+		if err := w.db.Model(&models.Customer{}).Where("name = ?", name).Update("autopay", on).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The customers are read as the list reads them, autopay and all.
+	var all []models.Customer
+	if err := w.db.Order("id").Find(&all).Error; err != nil {
+		t.Fatal(err)
+	}
+	alder, birchwood, cedar, dental, juniper := all[0], all[1], all[2], all[3], all[4]
+	// tried gives c an invoice in status that autopay is with as state, first
+	// tried on first and last on last, tries times.
+	tried := func(c models.Customer, status, state, first, last string, tries int) {
+		t.Helper()
+		w.invoiced(t, &c, status, "2026-12-31", "USD", 10000)
+		var inv models.Invoice
+		if err := w.db.Order("id DESC").Take(&inv).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := w.db.Model(&inv).Updates(map[string]any{
+			"autopay_state": state, "autopay_first_on": first, "autopay_last_on": last, "autopay_tries": tries,
+			"autopay_on": "2026-11-01",
+		}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	tried(alder, models.InvoiceDue, models.AutopayRetrying, "2026-12-01", "2026-12-01", 1)
+	tried(alder, models.InvoiceDue, models.AutopayRetrying, "2026-11-25", "2026-11-28", 2)
+	tried(birchwood, models.InvoiceDue, models.AutopayRetrying, "2026-11-01", "2026-11-15", 4)
+	tried(birchwood, models.InvoiceDue, models.AutopayRetrying, "2026-12-06", "2026-12-06", 1)
+	tried(cedar, models.InvoiceDue, models.AutopayRetrying, "2026-12-07", "2026-12-07", 1)
+	tried(cedar, models.InvoiceDue, models.AutopayRetrying, "2026-11-01", "2026-11-15", 4)
+	tried(dental, models.InvoiceDue, models.AutopayRetrying, "2026-11-01", "2026-11-15", 4)
+	tried(dental, models.InvoiceDue, models.AutopayWaiting, "", "", 0)
+	tried(dental, models.InvoicePaid, models.AutopayRetrying, "2026-12-01", "2026-12-01", 1)
+	tried(juniper, models.InvoiceDue, models.AutopayRetrying, "2026-12-01", "2026-12-01", 1)
+
+	got, err := w.svc.AutopayRetrying(t.Context(), all)
+	want := map[uint64]customers.Retrying{
+		alder.ID:     {Tries: 2, Next: "2026-12-02"},
+		birchwood.ID: {Tries: 1, Next: "2026-12-09"},
+		cedar.ID:     {Tries: 1, Next: "2026-12-10"},
+		dental.ID:    {Tries: 4},
+	}
+	if err != nil || !maps.Equal(got, want) {
+		t.Errorf("AutopayRetrying = %+v, %v, want %+v", got, err, want)
+	}
+	if none, err := w.svc.AutopayRetrying(t.Context(), all[4:]); err != nil || none == nil || len(none) != 0 {
+		t.Errorf("AutopayRetrying of Juniper = %+v, %v, want none", none, err)
 	}
 }
 

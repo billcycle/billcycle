@@ -132,10 +132,13 @@ export interface ListedSubscription {
 
 // ListedAutopay is a customer's autopay as the list shows it (listedAutopayResponse): whether it charges (on, paused
 // waiting for another method, or off), and the saved card or bank account it charges, null unless it is on, with how
-// many months after this one a card runs out in, 0 or 1, while that is soon enough to warn of.
+// many months after this one a card runs out in, 0 or 1, while that is soon enough to warn of; and the invoice of
+// theirs it is retrying (listedFailingResponse), with how many of its tries the bank declined and the day of the next,
+// "" when none is left, null while it retries none.
 export interface ListedAutopay {
   status: "on" | "paused" | "off";
   method: (Pick<SavedMethod, "method" | "brand" | "bank" | "last4"> & { expires_in: number | null }) | null;
+  failing: { tries: number; next: string } | null;
 }
 
 // Counts are how many customers each tab of the list holds, whatever the search: those on the lists, those of them who

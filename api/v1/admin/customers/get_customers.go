@@ -22,14 +22,15 @@ import (
 )
 
 // getCustomers lists the customers, each with what they owe, the
-// subscription the list shows for them and their autopay. status is owing,
-// overdue, autopay or archived for those tabs, or left out for the customers
-// on the lists; q is found in the name, the contact or the email; portal is
-// visited, invited or never, how far their contacts have come into the
-// portal; autopay is on or off, whether their autopay charges; sort is name,
-// balance or newest, left out for the tab's own (by balance on Owing and
-// Overdue, by name on the others). With the page come each tab's count, what
-// the customers on the lists owe, and what those the list holds owe.
+// subscription the list shows for them and their autopay, with the invoice
+// it is retrying for them. status is owing, overdue, autopay or archived for
+// those tabs, or left out for the customers on the lists; q is found in the
+// name, the contact or the email; portal is visited, invited or never, how
+// far their contacts have come into the portal; autopay is on or off,
+// whether their autopay charges; sort is name, balance or newest, left out
+// for the tab's own (by balance on Owing and Overdue, by name on the
+// others). With the page come each tab's count, what the customers on the
+// lists owe, and what those the list holds owe.
 func (h *Handler) getCustomers(c *gin.Context) {
 	limit, offset := response.PageParams(c)
 	ctx := c.Request.Context()
@@ -76,6 +77,11 @@ func (h *Handler) getCustomers(c *gin.Context) {
 		response.Fail(c, err)
 		return
 	}
+	retrying, err := h.customers.AutopayRetrying(ctx, list)
+	if err != nil {
+		response.Fail(c, err)
+		return
+	}
 	today := h.invoices.Today()
 	items := make([]listedResponse, 0, len(list))
 	for i := range list {
@@ -88,7 +94,11 @@ func (h *Handler) getCustomers(c *gin.Context) {
 		if found, ok := methods[cust.ID]; ok {
 			m = &found
 		}
-		item.Autopay = newListedAutopayResponse(cust, m, today)
+		var r *custsvc.Retrying
+		if found, ok := retrying[cust.ID]; ok {
+			r = &found
+		}
+		item.Autopay = newListedAutopayResponse(cust, m, r, today)
 		items = append(items, item)
 	}
 	response.OK(c, customersResponse{

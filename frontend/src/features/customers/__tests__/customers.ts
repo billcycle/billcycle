@@ -63,7 +63,7 @@ export const harborListed: Listed = {
   overdue: [{ currency: "USD", total: 120000 }],
   credit: 0,
   subscription: null,
-  autopay: { status: "off", method: null },
+  autopay: { status: "off", method: null, failing: null },
 };
 export const juniperListed: Listed = {
   ...juniper,
@@ -71,7 +71,7 @@ export const juniperListed: Listed = {
   overdue: [],
   credit: 0,
   subscription: null,
-  autopay: { status: "off", method: null },
+  autopay: { status: "off", method: null, failing: null },
 };
 
 // harborAccount is where harbor stands on December 8: two invoices open, the older late, and the year's balance.

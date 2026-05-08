@@ -9,6 +9,7 @@ import StatusBadge from "@/components/StatusBadge.vue";
 import type { Listed, ListedSubscription, Owed } from "@/features/customers/api";
 import { useCustomerWords } from "@/features/customers/composables/useCustomerWords";
 import { useAutopayWords } from "@/features/payments/composables/useAutopayWords";
+import { useTriesWords } from "@/features/payments/composables/useTriesWords";
 import { standing, useSubscriptionWords } from "@/features/subscriptions/composables/useSubscriptionWords";
 import { calendarDay, shortDay } from "@/utils/dates";
 import { money } from "@/utils/money";
@@ -17,13 +18,14 @@ import { money } from "@/utils/money";
 // subscription, as the drawing's: what each invoice bills before tax and how often ("$950.00 a month"), over its name,
 // or over how it stands when that is not billing as usual ("Cancelled, ends Dec 31", "Starts Jan 1, 2027", "Paused
 // until Jan 1, 2027", "Ended Jul 31"), with how many others they have, or None, muted; their autopay, chipped with the
-// card or bank account it charges and, under a card that runs out this month or next, a warning; Paused while it waits
-// for another method, or Off, muted; how far their contact has come into the portal, as the drawing marks it: a green
-// dot and when they last visited, Invited with the day under it, or Never signed in, muted; and their balance, with
-// what of it is overdue in red under it, or nothing owed, muted, in their currency, and the account credit they have
-// in green under that. As drawn, the subscription folds away below large screens, autopay below medium ones and the
-// portal below the widest, and the balance stays beside the name on a phone. Each row opens the customer's page; its
-// name is the link to it, for the keyboard. A list with none in it says why (empty).
+// card or bank account it charges, in red while it retries an invoice of theirs, with how many times the bank declined
+// it and the day of the next try under it, else, under a card that runs out this month or next, a warning; Paused while
+// it waits for another method, or Off, muted; how far their contact has come into the portal, as the drawing marks it:
+// a green dot and when they last visited, Invited with the day under it, or Never signed in, muted; and their balance,
+// with what of it is overdue in red under it, or nothing owed, muted, in their currency, and the account credit they
+// have in green under that. As drawn, the subscription folds away below large screens, autopay below medium ones and
+// the portal below the widest, and the balance stays beside the name on a phone. Each row opens the customer's page;
+// its name is the link to it, for the keyboard. A list with none in it says why (empty).
 //
 // foot, on the Owing tab, is the drawing's total row: how many customers the list holds, every page of it, and what
 // they owe, in each currency.
@@ -34,6 +36,7 @@ const { t, locale } = useI18n();
 const { place } = useCustomerWords();
 const subWords = useSubscriptionWords();
 const autopay = useAutopayWords();
+const tries = useTriesWords();
 const router = useRouter();
 
 const opening = (c: Listed): RouteLocationRaw => ({ name: "admin-customer", params: { slug: c.slug } });
@@ -63,6 +66,19 @@ function state(s: ListedSubscription): string {
 function expires(c: Listed): string {
   const left = c.autopay.method?.expires_in;
   return left === 0 ? t("customers.expiresThisMonth") : left === 1 ? t("customers.expiresNextMonth") : "";
+}
+
+// failing is the line under the card or bank account while autopay retries an invoice of the customer's, as the
+// drawing's: how many times the bank declined it and the day of the next try, how many alone once none is left; or "".
+function failing(c: Listed): string {
+  const f = c.autopay.failing;
+  if (!f) {
+    return "";
+  }
+  const times = tries.times(f.tries);
+  return f.next
+    ? t("customers.autopayFailing", { times, day: calendarDay(f.next) })
+    : t("customers.autopayFailingLast", { times });
 }
 
 // A click anywhere on a row opens it, but a click on the link in it is the link's own.
@@ -108,10 +124,13 @@ function open(c: Listed, event: MouseEvent): void {
           </td>
           <td class="d-none d-md-table-cell" data-test="autopay">
             <template v-if="c.autopay.method">
-              <BaseChip tone="success" :icon="c.autopay.method.method === 'bank_account' ? 'bank' : 'credit-card'">{{
-                autopay.method(c.autopay.method)
-              }}</BaseChip>
-              <span v-if="expires(c)" class="bc-cell-sub text-warning-emphasis">{{ expires(c) }}</span>
+              <BaseChip
+                :tone="c.autopay.failing ? 'danger' : 'success'"
+                :icon="c.autopay.method.method === 'bank_account' ? 'bank' : 'credit-card'"
+                >{{ autopay.method(c.autopay.method) }}</BaseChip
+              >
+              <span v-if="failing(c)" class="bc-cell-sub text-danger">{{ failing(c) }}</span>
+              <span v-else-if="expires(c)" class="bc-cell-sub text-warning-emphasis">{{ expires(c) }}</span>
             </template>
             <BaseChip v-else-if="c.autopay.status !== 'off'" tone="warning" icon="pause-circle">{{
               t("customers.autopayPaused")

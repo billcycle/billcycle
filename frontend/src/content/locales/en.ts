@@ -1724,6 +1724,10 @@ export const en = {
     autopayPaused: "Paused",
     expiresThisMonth: "Card expires this month",
     expiresNextMonth: "Card expires next month",
+    // In red under the card or bank account while autopay retries an invoice of the customer's: how many times the
+    // bank declined it, "once", "twice" or "3 times", and the day of the next try, or with none left, how many alone.
+    autopayFailing: "Declined {times} · next try {day}",
+    autopayFailingLast: "Declined {times}",
     find: "Find a customer, contact or email",
     sort: "Sort",
     byName: "Sort by name",
