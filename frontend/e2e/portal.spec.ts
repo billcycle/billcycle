@@ -24,8 +24,11 @@ import { ADDRESS, ADMIN } from "./server";
 // changed, and stop viewing to go back. Staff see the autopay a customer turned on, on the customer's page, and turn it
 // off, which the portal then says. Staff turn autopay on with a support code the customer reads back, or send the
 // contact a link that signs them in at the subscription, to turn it on themselves. A customer whose autopay card runs out
-// before its next charge is warned on Payment methods and emailed, and replaces it there. One server serves every test
-// in both browsers (e2e/global-setup.ts), so each test's customer has an address no other test uses.
+// before its next charge is warned on Payment methods and emailed, and replaces it there. Autopay declined at a
+// subscription's invoice is shown to staff on Home, in the customers list, on the invoice, on Payments' Failed tab and
+// the try's page, and in search, whose Try now the bank declines again; once the customer replaces the card, Try now
+// pays the invoice, which staff's lists and the portal say autopay paid. One server serves every test in both browsers
+// (e2e/global-setup.ts), so each test's customer has an address no other test uses.
 
 // mine is an address no other test uses, in either browser, on a retry included.
 function mine(who: string): string {
@@ -1377,4 +1380,139 @@ test("a customer whose autopay card runs out before its next charge is warned an
   await expect(replacing).toBeHidden();
   await expect(page.locator(".bc-method").filter({ hasText: "Mastercard ••4444" })).toContainText("Autopay");
   await expect(warning).toBeHidden();
+});
+
+test("autopay declined at a subscription's invoice is shown to staff everywhere, and paid by a try now with a new card", async ({
+  page,
+  browser,
+}) => {
+  const email = mine("autopay-declined");
+  const name = `Harbor & Pine Dental ${test.info().project.name} ${test.info().workerIndex} declined`;
+  const slug = await addCustomer(name, email);
+  // A subscription that starts today, whose invoice is emailed on the day.
+  const api = await staff();
+  const { today } = (await (await api.get("/api/v1/admin/invoices/choices")).json()) as { today: string };
+  const made = await api.post("/api/v1/admin/subscriptions", {
+    data: {
+      customer: slug,
+      name: "Website care",
+      lines: [{ description: "Website care, {month} {year}", quantity: 1000, unit_price: 9500 }],
+      every_count: 1,
+      every_unit: "months",
+      on_day: 1,
+      starts_on: today,
+      terms_days: 15,
+      ends: "never",
+      send_itself: true,
+    },
+  });
+  expect(made.status()).toBe(201);
+  const { id } = (await made.json()) as { id: number };
+
+  // The customer turns autopay on with a card the bank then declines every charge to, for want of funds.
+  await signIn(page, email);
+  await page.goto(`/subscriptions/${id}`);
+  const autopay = page.locator('[data-test="autopay"]');
+  await autopay.getByRole("button", { name: "Turn on autopay" }).click();
+  const turning = page.getByRole("dialog", { name: "Pay Website care automatically" });
+  await typeCard(page, "4000 0000 0000 9995");
+  await turning.getByRole("button", { name: "Turn on autopay" }).click();
+  await expect(turning).toBeHidden();
+  await expect(autopay).toContainText("Autopay is on");
+
+  // The day's runs issue its invoice, which autopay charges the day it is issued, and the bank declines it.
+  expect((await api.post("/api/v1/admin/dev/subscriptions/runs")).status()).toBe(200);
+  const read = (await (await api.get(`/api/v1/admin/subscriptions/${id}`)).json()) as {
+    invoices: { number: string | null }[];
+  };
+  const number = read.invoices[0]?.number ?? "";
+  expect(number).toBeTruthy();
+  expect((await api.post("/api/v1/admin/dev/autopay")).status()).toBe(200);
+  await api.dispose();
+
+  // Staff, in another browser, find it first among what needs them on Home, which opens the invoice.
+  const office = await browser.newContext();
+  const admin = await office.newPage();
+  await admin.goto("/admin/");
+  await admin.getByLabel("Username").fill(ADMIN.username);
+  await admin.getByLabel("Password", { exact: true }).fill(ADMIN.password);
+  await admin.getByRole("button", { name: "Sign in" }).click();
+  const needs = admin.locator(".list-group-item").filter({ hasText: `Autopay failed for ${name}` });
+  await expect(needs).toContainText(new RegExp(`${number} · \\$[\\d.,]+ · declined once, next try \\w{3} \\d{1,2}`));
+
+  // The customers list says it under the card autopay charges, in red.
+  await admin.goto(`/admin/customers?status=autopay&q=${encodeURIComponent(name)}`);
+  const listed = admin.getByRole("row").filter({ hasText: name }).locator('[data-test="autopay"]');
+  await expect(listed).toContainText("Visa ••9995");
+  await expect(listed).toContainText(/Declined once · next try \w{3} \d{1,2}/);
+  await expect(listed.locator(".badge")).toHaveClass(/bg-danger-subtle/);
+
+  // The invoice says what the bank said and when autopay tries again, and its Autopay card lists the try.
+  await admin.goto("/admin/");
+  await needs.getByRole("link", { name: "Open" }).click();
+  await expect(admin).toHaveURL(`/admin/invoices/${number}`);
+  const notice = admin.locator('[data-test="autopay-notice"]');
+  await expect(notice).toContainText("Autopay was declined once: Your card has insufficient funds.");
+  await expect(notice).toContainText("BillCycle tries again on");
+  const card = admin.locator('[data-test="autopay-card"]');
+  await expect(card).toContainText(/Try 1 of \d: declined\. Your card has insufficient funds\./);
+  await expect(card).toContainText(/Try 2 of \d, on its own/);
+  await expect(card.getByRole("button", { name: "Try now" })).toBeVisible();
+  await expect(card.getByRole("button", { name: "Ask for a new card" })).toBeVisible();
+
+  // Payments' Failed tab lists the try under the customer's name, and it opens its own page.
+  await admin.goto("/admin/payments?show=failed");
+  const tried = admin.getByRole("row").filter({ hasText: name });
+  await expect(tried).toContainText("Your card has insufficient funds.");
+  await tried.getByRole("link", { name: "ATT-1" }).click();
+  await expect(admin).toHaveURL(`/admin/payments/tries/${number}/1`);
+  await expect(admin.getByRole("heading", { level: 1 })).toContainText("Autopay try 1");
+  await expect(admin.locator('[data-test="try-notice"]')).toContainText("No money moved.");
+
+  // Search finds the invoice by its number, retrying, and the try, and offers to try the card again now, which the bank
+  // declines again: a toast says so, and the invoice opens on the two tries.
+  await admin.goto("/admin/");
+  await admin.getByRole("button", { name: "Search customers, invoices and payments…" }).click();
+  const box = admin.getByRole("dialog", { name: "Search" });
+  await expect(box).toBeVisible();
+  await box.getByRole("combobox", { name: "Search" }).fill(number);
+  await expect(box.getByRole("group", { name: "Invoices" })).toContainText(/autopay retrying, next try \w{3} \d{1,2}/);
+  await expect(box.getByRole("group", { name: /^Payments/ })).toContainText(`Autopay try 1 for ${number}`);
+  const doing = box.getByRole("group", { name: "Do something" });
+  await expect(doing).toContainText(/Try the card again nowVisa ••9995 · \$[\d.,]+/);
+  await expect(doing).toContainText("Ask Dana Whitlock for a new card");
+  await doing.getByRole("option").filter({ hasText: "Try the card again now" }).click();
+  await expect(box).toBeHidden();
+  await expect(admin.locator(".toast").filter({ hasText: "Your card has insufficient funds." })).toBeVisible();
+  await expect(admin).toHaveURL(`/admin/invoices/${number}`);
+  await expect(notice).toContainText("Autopay was declined twice");
+
+  // The customer replaces the card on Payment methods, which moves autopay to the new one.
+  await page.goto("/payment-methods");
+  await page.getByRole("button", { name: "Replace Visa ••9995" }).click();
+  const replacing = page.getByRole("dialog", { name: "Replace Visa ••9995" });
+  await expect(replacing.getByRole("switch", { name: "Use it for autopay" })).toBeChecked();
+  await typeCard(page, "4242 4242 4242 4242");
+  await replacing.getByRole("button", { name: "Save card" }).click();
+  await expect(replacing).toBeHidden();
+  await expect(page.locator(".bc-method").filter({ hasText: "Visa ••4242" })).toContainText("Autopay");
+
+  // Try now charges the new card, which pays the invoice, by autopay.
+  await admin.reload();
+  await card.getByRole("button", { name: "Try now" }).click();
+  await expect(
+    admin.locator(".toast").filter({ hasText: /PAY-\d{4}-\d{4} charged: \$[\d.,]+ to Visa ••4242\./ }),
+  ).toBeVisible();
+  await expect(admin.locator(".alert-success")).toContainText("Paid by autopay on");
+  await expect(notice).toHaveCount(0);
+  // The customer's Invoices tab marks it as autopay's beside its status.
+  await admin.goto(`/admin/customers/${slug}/invoices`);
+  await expect(admin.getByRole("row").filter({ hasText: number }).locator('[data-test="by-autopay"]')).toBeVisible();
+  await office.close();
+
+  // The portal says autopay paid it.
+  await page.goto(`/invoices/${number}`);
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Paid");
+  await expect(page.locator("main")).toContainText(", by autopay");
+  await expect(page.locator("main")).toContainText("Autopay paid it");
 });
