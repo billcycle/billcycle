@@ -223,6 +223,15 @@ func (i *Invoice) AutopayQuiet() bool {
 	return i.AutopayTrying() || (i.Status == InvoiceDue && i.AutopayState == AutopayUncollectible)
 }
 
+// ForAutopay reports whether the invoice is one autopay is for: a run of a
+// subscription, or one staff put on autopay, whether or not autopay charges
+// it, which its customer's autopay being off when it was sent, or the
+// subscription having been taken off autopay, keeps it from doing. Any other
+// invoice was made by hand, and autopay leaves it to be paid by hand.
+func (i *Invoice) ForAutopay() bool {
+	return i.SubscriptionID != nil || i.AutopayAgreed || i.AutopayState != ""
+}
+
 // AutopayQuietStates are the states of an invoice that AutopayQuiet leaves
 // out of reminders, for a query to leave them out by.
 var AutopayQuietStates = []string{AutopayWaiting, AutopayRetrying, AutopayUncollectible}

@@ -16,12 +16,13 @@ import { usePaymentWords } from "@/features/payments/composables/usePaymentWords
 import { getInvoice, invoicePDF } from "@/features/portal-invoices/api";
 import { receiptPDF } from "@/features/portal-payments/api";
 import { usePortalAccountStore } from "@/stores/portalAccount";
-import { calendarDay, dayAndYear, daysApart, fromToday, longDay } from "@/utils/dates";
+import { calendarDay, dayAndYear, daysApart, fromToday, longDay, monthAndYear } from "@/utils/dates";
 import { cardFee, feeTerms } from "@/utils/fees";
 import { every } from "@/utils/ways";
 
 // One of the customer's invoices in the portal, as the drawing's portal-invoice has it in layout B: back to the
-// invoices; the number with where it stands, what it is for and when it was sent; a box across the top with what is
+// invoices; the number with where it stands, what it is for, with the month of the run that made one a subscription
+// issued ("Managed IT & website care, January 2027"), and when it was sent; a box across the top with what is
 // owed and by when, or how many days late it is, and Download PDF; the invoice as it was sent, as its PDF prints; and the
 // other invoices open, each opening its own page.
 //
@@ -49,9 +50,11 @@ import { every } from "@/utils/ways";
 // when autopay paid it (the day it was sent, on its due date, or later, after a try was declined) and where the receipt
 // went, with Manage autopay, which opens the subscription that issued it, or the subscriptions for one made by hand.
 //
-// What waits on later work is left out: the line on an invoice due that autopay pays subscription invoices only, and
-// the late fee's lines and the next one's warning. An invoice the customer does not have (a void one is no longer
-// theirs to see) is the not-found page, at the address asked for.
+// One made by hand, and not put on autopay, says under the box while it is owed and the customer's autopay is on that
+// autopay pays their subscription invoices only, so this one waits for them, as the drawing's due invoice does.
+//
+// What waits on later work is left out: the late fee's lines and the next one's warning. An invoice the customer does
+// not have (a void one is no longer theirs to see) is the not-found page, at the address asked for.
 const { t, te, locale } = useI18n();
 const payWords = usePaymentWords();
 const route = useRoute();
@@ -114,7 +117,9 @@ const alarmed = computed(() => late.value > 0 && !part.value);
 const sub = computed(() => {
   const i = inv.value!;
   const day = dayAndYear(i.sent_on);
-  return i.title ? t("portalInvoice.sub", { title: i.title, day }) : t("portalInvoice.subUntitled", { day });
+  const month = i.run_on ? monthAndYear(i.run_on, "long") : "";
+  const title = i.title && month ? t("portalInvoice.titleMonth", { title: i.title, month }) : i.title || month;
+  return title ? t("portalInvoice.sub", { title, day }) : t("portalInvoice.subUntitled", { day });
 });
 
 // The one payment that paid it in full, which the box tells as the drawing does; none while it is owed, or was paid by
@@ -202,6 +207,12 @@ const least = computed(() =>
     ? t("portalInvoice.partLeast", { amount: amount(offer.value.least, inv.value!.currency) })
     : "",
 );
+// waits is whether to say that autopay leaves this one for the customer to pay: it is owed, it is not one autopay is
+// for, and their autopay is on with a card or bank account.
+const waits = computed(() => {
+  const a = account.autopay;
+  return !!inv.value && inv.value.balance > 0 && !inv.value.for_autopay && a?.status === "on" && !!a.method;
+});
 
 const line = computed(() => {
   const i = inv.value!;
@@ -346,7 +357,7 @@ const amount = (minor: number, currency: string): string => words.amount(minor, 
               </div>
             </div>
           </div>
-          <template v-if="clearing || least || autopaid">
+          <template v-if="clearing || least || autopaid || waits">
             <hr class="my-3" />
             <p v-if="autopaid" class="small text-body-secondary mb-0" data-test="autopaid">
               <i class="bi bi-arrow-repeat me-1" aria-hidden="true"></i>{{ autopaid + " "
@@ -357,6 +368,9 @@ const amount = (minor: number, currency: string): string => words.amount(minor, 
             </p>
             <p v-if="least" class="small text-body-secondary mb-0" :class="{ 'mt-1': clearing }">
               <i class="bi bi-info-circle me-1" aria-hidden="true"></i>{{ least }}
+            </p>
+            <p v-if="waits" class="small text-body-secondary mb-0" :class="{ 'mt-1': clearing || least }">
+              <i class="bi bi-info-circle me-1" aria-hidden="true"></i>{{ t("portalInvoice.autopayOnly") }}
             </p>
           </template>
         </div>

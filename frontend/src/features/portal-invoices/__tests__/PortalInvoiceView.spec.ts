@@ -10,7 +10,7 @@ import { openedInvoice } from "@/features/invoices/__tests__/invoices";
 import InvoiceSheet from "@/features/invoices/components/InvoiceSheet.vue";
 import type { PaidToward, PortalInvoice } from "@/features/portal-invoices/api";
 import PortalInvoiceView from "@/features/portal-invoices/PortalInvoiceView.vue";
-import { usePortalAccountStore, type PayOffer } from "@/stores/portalAccount";
+import { usePortalAccountStore, type AutopayGlance, type PayOffer } from "@/stores/portalAccount";
 import { useTitleStore } from "@/stores/title";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -36,6 +36,8 @@ const website = (more: Partial<PortalInvoice> = {}): PortalInvoice => ({
   sent_on: "2026-12-07",
   payments: [],
   subscription: null,
+  run_on: "",
+  for_autopay: false,
   ...more,
 });
 
@@ -638,5 +640,67 @@ describe("paying an invoice in the portal online", () => {
     expect(buttons().map(([text]) => text)).toEqual(["Download PDF"]);
     expect(box().find(".col-md-5").exists()).toBe(false);
     expect(also().find(".card-header .bc-acts").exists()).toBe(false);
+  });
+});
+
+// Dana's autopay, on with the Visa: it pays the subscription's invoices, and leaves those made by hand.
+const autopayOn: AutopayGlance = {
+  status: "on",
+  method: { method: "card", brand: "visa", bank: "", last4: "4242" },
+  charge_on: "issued",
+  card_fee: { percent: 3, fixed: 0 },
+};
+const ONLY = "Autopay pays your subscription invoices only, so this one waits for you to pay it.";
+const foot = () =>
+  box()
+    .findAll(".card-body > p")
+    .map((p) => [p.text(), p.get("i").classes().at(-2)]);
+
+describe("an invoice in the portal and autopay", () => {
+  it("names one a subscription's run made by the run's month, as drawn", async () => {
+    await open({
+      [`GET ${INVOICE}`]: website({ title: "Managed IT & website care", run_on: "2027-01-01", subscription: 7 }),
+    });
+    expect(wrapper!.get(".bc-head .bc-sub").text()).toBe("Managed IT & website care, January 2027 · sent Dec 7, 2026");
+    wrapper!.unmount();
+    await open({ [`GET ${INVOICE}`]: website({ title: "", run_on: "2027-01-01", subscription: 7 }) });
+    expect(wrapper!.get(".bc-head .bc-sub").text()).toBe("January 2027 · sent Dec 7, 2026");
+  });
+
+  it("says autopay leaves one made by hand for the customer to pay, while it is owed and autopay is on", async () => {
+    usePortalAccountStore().autopay = autopayOn;
+    await open({ [`GET ${INVOICE}`]: website() });
+    expect(box().find("hr").exists()).toBe(true);
+    expect(foot()).toEqual([[ONLY, "bi-info-circle"]]);
+    wrapper!.unmount();
+    // Part paid, it says so after the least part that may be paid.
+    await open({ [`GET ${INVOICE}`]: website({ amount_paid: 50000, balance: 53869 }) }, undefined, undefined, {
+      ...offered,
+      least: 5000,
+      invoices: [{ number: "INV-2026-0004", owed: 53869 }],
+    });
+    expect(foot()).toEqual([
+      ["Pay the rest at once, or in parts of at least $50.00.", "bi-info-circle"],
+      [ONLY, "bi-info-circle"],
+    ]);
+    expect(box().findAll(".card-body > p").at(-1)!.classes()).toContain("mt-1");
+  });
+
+  it("says nothing of it for one autopay is for, one paid, or while autopay is not on with a method", async () => {
+    const cases: [Partial<PortalInvoice>, AutopayGlance | null][] = [
+      [{ for_autopay: true, subscription: 7, run_on: "2026-12-01" }, autopayOn],
+      [{ for_autopay: true }, autopayOn],
+      [{ status: "paid", balance: 0, amount_paid: 103869, paid_on: "2026-12-07" }, autopayOn],
+      [{}, { ...autopayOn, status: "off", method: null }],
+      [{}, { ...autopayOn, status: "paused", method: null }],
+      [{}, null],
+    ];
+    for (const [more, autopay] of cases) {
+      usePortalAccountStore().autopay = autopay;
+      await open({ [`GET ${INVOICE}`]: website(more) });
+      expect(box().text()).not.toContain(ONLY);
+      wrapper!.unmount();
+    }
+    wrapper = null;
   });
 });

@@ -1164,9 +1164,11 @@ export const en = {
     // The tab's title: "Invoice INV-2026-0406".
     title: "Invoice {number}",
     back: "Invoices",
-    // "Workstation replacements · sent Nov 18, 2026"
+    // "Workstation replacements · sent Nov 18, 2026"; one a subscription's run made is named by the run's month too:
+    // "Managed IT & website care, January 2027".
     sub: "{title} · sent {day}",
     subUntitled: "Sent {day}",
+    titleMonth: "{title}, {month}",
     amountDue: "Amount due",
     overdue: "Overdue",
     // Once payments have paid some of it, what is left; and once paid in full, what it came to, over the day it was paid.
@@ -1221,6 +1223,8 @@ export const en = {
     byBank: "By bank account, no fee",
     // Part paid, under the box, while parts may be paid online.
     partLeast: "Pay the rest at once, or in parts of at least {amount}.",
+    // Under the box of one made by hand, owed while the customer's autopay is on.
+    autopayOnly: "Autopay pays your subscription invoices only, so this one waits for you to pay it.",
     alsoOpen: "Also open",
     // Over the other invoices open once this one is paid.
     stillToPay: "Still to pay",
