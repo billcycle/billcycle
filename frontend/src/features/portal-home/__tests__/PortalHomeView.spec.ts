@@ -12,7 +12,7 @@ import PortalInvoiceTable from "@/components/PortalInvoiceTable.vue";
 import StepsChart from "@/components/StepsChart.vue";
 import PortalHomeView from "@/features/portal-home/PortalHomeView.vue";
 import { useBusinessStore } from "@/stores/business";
-import { usePortalAccountStore, type PortalOverview } from "@/stores/portalAccount";
+import { usePortalAccountStore, type Billing, type PortalOverview } from "@/stores/portalAccount";
 import { usePortalSessionStore, type PortalSession } from "@/stores/portalSession";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -43,6 +43,8 @@ function open(overview: PortalOverview | null, me: PortalSession = dana) {
       { path: "/invoices/:number", name: "portal-invoice", component: Blank },
       { path: "/payments", name: "portal-payments", component: Blank },
       { path: "/pay", name: "portal-pay", component: Blank },
+      { path: "/subscriptions", name: "portal-subscriptions", component: Blank },
+      { path: "/subscriptions/:id", name: "portal-subscription", component: Blank },
     ],
   });
   return mount(PortalHomeView, { global: { plugins: [router] } });
@@ -254,6 +256,21 @@ describe("the overview's Recent payments", () => {
     ]);
   });
 
+  it("says autopay of a payment autopay made, as drawn, rather than the card it charged", async () => {
+    const [first, ...rest] = paying.payments;
+    answer(fetchMock, {
+      "GET /portal/payments": {
+        ...paying,
+        payments: [{ ...first!, method: "card", card: "visa", last4: "4242", by_hand: false, autopay: true }, ...rest],
+      },
+    });
+    const w = open(owing);
+    await flushPromises();
+    expect(w.findAll(".card").at(-1)!.get(".list-group-item .small.text-body-secondary").text()).toBe(
+      "Dec 3, 2026 · autopay",
+    );
+  });
+
   it("is left out while nothing has been paid", async () => {
     answer(fetchMock, { "GET /portal/payments": { ...paying, payments: [] } });
     const w = open(owing);
@@ -272,5 +289,119 @@ describe("the overview's Recent payments", () => {
       "To pay",
     ]);
     expect(w.find('[role="alert"]').exists()).toBe(false);
+  });
+});
+
+// Harbor & Pine Dental's subscription, as the frame was told it for the account card: Managed IT & website care, $950.00
+// every month on the 1st, its next invoice on January 1.
+type Sub = Billing["subscriptions"][number];
+const care: Sub = {
+  id: 7,
+  name: "Managed IT & website care",
+  status: "active",
+  charge_itself: true,
+  currency: "USD",
+  amount: 95000,
+  every_count: 1,
+  every_unit: "months",
+  next: { on: "2027-01-01", due_on: "2027-01-16", total: 100225 },
+};
+const billing = (...subscriptions: Sub[]): Billing => ({ subscriptions, today: "2026-12-06" });
+const subCard = (w: ReturnType<typeof open>) => w.get('[data-test="subscription"]');
+
+describe("the overview's Subscription", () => {
+  it("shows the subscription beside Recent payments, as drawn, with Manage opening its page", async () => {
+    answer(fetchMock, { "GET /portal/payments": paying });
+    usePortalAccountStore().billing = billing(care, { ...care, id: 3, name: "Old plan", status: "ended", next: null });
+    const w = open(owing);
+    await flushPromises();
+    expect(w.findAll(".card-header h2").map((h) => h.text())).toEqual([
+      "Your balance over the last twelve months",
+      "To pay",
+      "Subscription",
+      "Recent payments",
+    ]);
+    const card = subCard(w);
+    expect(card.element.parentElement!.className).toBe("col-md-6");
+    const manage = card.get(".card-header .bc-acts a");
+    expect([manage.text(), manage.attributes("href")]).toEqual(["Manage", "/subscriptions/7"]);
+    expect(card.get(".bc-org .bi").classes()).toContain("bi-arrow-repeat");
+    expect(card.get(".fw-semibold").text()).toBe("Managed IT & website care");
+    expect(card.get(".small").text()).toBe("$950.00 every month · next Jan 1, 2027");
+    const badge = card.get(".bc-badge");
+    expect([badge.text(), badge.attributes("data-tone")]).toEqual(["Active", "ok"]);
+  });
+
+  it("says when one starts, ends or runs again, and nothing of a next invoice one has none of", async () => {
+    answer(fetchMock, { "GET /portal/payments": { ...paying, payments: [] } });
+    const cases: [Sub, string, string][] = [
+      [
+        { ...care, status: "scheduled", next: { on: "2026-12-15", due_on: "2026-12-30", total: 100225 } },
+        "$950.00 every month · first Dec 15",
+        "Scheduled",
+      ],
+      [{ ...care, next: null, cancelled: { ends_on: "2026-12-31" } }, "$950.00 every month · ends Dec 31", "Cancelled"],
+      [{ ...care, status: "paused", next: null }, "$950.00 every month", "Paused"],
+      [
+        { ...care, every_count: 3, next: { on: "2027-03-01", due_on: "2027-03-16", total: 100225 } },
+        "$950.00 every quarter · next Mar 1, 2027",
+        "Active",
+      ],
+    ];
+    for (const [sub, line, status] of cases) {
+      usePortalAccountStore().billing = billing(sub);
+      const w = open(owing);
+      await flushPromises();
+      expect([subCard(w).get(".small").text(), subCard(w).get(".bc-badge").text()]).toEqual([line, status]);
+      w.unmount();
+    }
+  });
+
+  it("lists several in one card, each opening its own page, with Manage opening them all", async () => {
+    answer(fetchMock, { "GET /portal/payments": paying });
+    usePortalAccountStore().billing = billing(care, {
+      ...care,
+      id: 9,
+      name: "Backups",
+      amount: 5000,
+      next: { on: "2026-12-15", due_on: "2026-12-30", total: 5275 },
+    });
+    const w = open(owing);
+    await flushPromises();
+    const card = subCard(w);
+    expect(card.get("h2").text()).toBe("Subscriptions");
+    expect(card.get(".card-header .bc-acts a").attributes("href")).toBe("/subscriptions");
+    expect(
+      card
+        .findAll(".list-group-item")
+        .map((li) => [li.get("a").text(), li.get("a").attributes("href"), li.get(".small").text()]),
+    ).toEqual([
+      ["Managed IT & website care", "/subscriptions/7", "$950.00 every month · next Jan 1, 2027"],
+      ["Backups", "/subscriptions/9", "$50.00 every month · next Dec 15"],
+    ]);
+  });
+
+  it("is left out with none but those that ended, or until the frame is told, Recent payments keeping its place", async () => {
+    answer(fetchMock, { "GET /portal/payments": paying });
+    for (const b of [billing({ ...care, status: "ended", next: null }), billing(), null]) {
+      usePortalAccountStore().billing = b;
+      const w = open(owing);
+      await flushPromises();
+      expect(w.find('[data-test="subscription"]').exists()).toBe(false);
+      expect(w.findAll(".card-header h2").map((h) => h.text())).toContain("Recent payments");
+      w.unmount();
+    }
+  });
+
+  it("shows the subscription when nothing has been paid yet", async () => {
+    answer(fetchMock, { "GET /portal/payments": { ...paying, payments: [] } });
+    usePortalAccountStore().billing = billing(care);
+    const w = open(owing);
+    await flushPromises();
+    expect(w.findAll(".card-header h2").map((h) => h.text())).toEqual([
+      "Your balance over the last twelve months",
+      "To pay",
+      "Subscription",
+    ]);
   });
 });

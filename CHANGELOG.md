@@ -189,6 +189,7 @@ release notes from pull request labels, not here.
 * [ENHANCEMENT] A customer's Subscriptions tab lists the latest invoices their subscriptions issued, under them, and All of them opens the subscription's page when they have one.
 * [ENHANCEMENT] In the portal, an invoice a subscription issued is named by its month too, beside its title on its page and under it on Invoices' paid list, and one made by hand, owed while autopay is on, says that autopay pays subscription invoices only, so it waits for the customer to pay it.
 * [ENHANCEMENT] The portal's Payments says how many of this year's payments autopay made, and the card or bank account it charges, and what this year's card fees came to, pointing to a bank account, which has none; each payment autopay made says Autopay.
+* [ENHANCEMENT] The portal's overview shows the customer's subscription beside their recent payments, with Manage to open it: what it bills and how often, and the day of its next invoice, or of its first, or the day a cancelled one ends; several are listed by name. A recent payment autopay made says so.
 
 ## 0.1.0 / 2026-12-07
 

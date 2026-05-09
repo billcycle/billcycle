@@ -485,12 +485,23 @@ export const en = {
     toPay: "To pay",
     allInvoices: "All invoices",
     noneToPay: "No invoices to pay.",
-    // The last three payments, each with the day and how it came: "Dec 1, 2026 · Check 2901", and its receipt, heard
-    // with its number.
+    // The last three payments, each with the day and how it came: "Dec 1, 2026 · Check 2901", or "Dec 1, 2026 ·
+    // autopay" for one autopay made, and its receipt, heard with its number.
     recentPayments: "Recent payments",
     allPayments: "All payments",
     paidHow: "{day} · {how}",
+    byAutopay: "autopay",
     receipt: "Receipt",
+    // Beside them, the subscription, or each of several, with Manage: under its name, what each invoice bills before
+    // tax and how often, and the day of the next (its first before it starts), or the day it ends once cancelled:
+    // "$950.00 every month · next Jan 1, 2027".
+    subscription: "Subscription",
+    subscriptions: "Subscriptions",
+    manage: "Manage",
+    subNext: "{amount} {every} · next {day}",
+    subFirst: "{amount} {every} · first {day}",
+    subEnds: "{amount} {every} · ends {day}",
+    subAlone: "{amount} {every}",
   },
   // Every invoice the customer has had: the ones to pay, the soonest due first, and a statement of the account.
   portalInvoices: {

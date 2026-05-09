@@ -99,14 +99,25 @@ describe("the account card", () => {
 // subscriptions: Website care, billing on the 1st, and Old plan, which has ended.
 const visa = { method: "card", brand: "visa", bank: "", last4: "4242" };
 const on: AutopayGlance = { status: "on", method: visa, charge_on: "issued", card_fee: { percent: 3, fixed: 0 } };
-const care = {
+const care: Billing["subscriptions"][number] = {
   id: 7,
+  name: "Website care",
   status: "active",
   charge_itself: true,
   currency: "USD",
+  amount: 95000,
+  every_count: 1,
+  every_unit: "months",
   next: { on: "2027-01-01", due_on: "2027-01-16", total: 95000 },
 };
-const old = { id: 3, status: "ended", charge_itself: false, currency: "USD", next: null };
+const old: Billing["subscriptions"][number] = {
+  ...care,
+  id: 3,
+  name: "Old plan",
+  status: "ended",
+  charge_itself: false,
+  next: null,
+};
 const billing: Billing = { subscriptions: [care, old], today: "2026-12-13" };
 
 describe("autopay on the account card", () => {
@@ -143,7 +154,7 @@ describe("autopay on the account card", () => {
   it("charges the soonest, on its due date when autopay charges then, with no fee for a bank account", async () => {
     const bank = { method: "bank_account", brand: "", bank: "Ledyard Bank", last4: "3307" };
     const soon = { ...care, id: 9, next: { on: "2026-12-20", due_on: "2027-01-04", total: 30000 } };
-    const paused = {
+    const paused: Billing["subscriptions"][number] = {
       ...care,
       id: 11,
       status: "paused",
