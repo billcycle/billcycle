@@ -2776,7 +2776,8 @@ export const en = {
       // What of a payment's account credit paid it, on the day it was applied: "Dec 9, 2026 · Account credit from
       // PAY-2026-0012 · applied by Sam Ortiz".
       paymentLineCredit: "{date} · Account credit from {payment} · applied by {who}",
-      plusFee: "{amount} + {fee} card fee",
+      // Beside what a payment paid, small, the card fee on top: "+ $28.50 card fee".
+      plusFee: "+ {fee} card fee",
     },
     // What happened to an invoice, as its History card says it, the latest first.
     history: {
