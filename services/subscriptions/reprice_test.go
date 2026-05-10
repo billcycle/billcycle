@@ -165,7 +165,8 @@ func TestANewPriceChangesTheSubscriptionsThatBillIt(t *testing.T) {
 // A subscription autopay paused after its last try at an invoice, with no
 // day to run again from, still bills the product: a new price changes it,
 // and its customer is told the new amount from the run it would resume with
-// today. One with no run left after today bills it no more.
+// today, which is the run it resumes with when it is. One with no run left
+// after today bills it no more.
 func TestANewPriceChangesOneAutopayPaused(t *testing.T) {
 	w := newWorld(t)
 	p := w.product(t, "web-care", "Website care", 90000)
@@ -188,6 +189,12 @@ func TestANewPriceChangesOneAutopayPaused(t *testing.T) {
 	}
 	if got := w.mailed(t, 1); len(got) != 0 {
 		t.Errorf("emails %q, want the one", got)
+	}
+	if err := w.svc.Resume(t.Context(), sam, id); err != nil {
+		t.Fatal(err)
+	}
+	if s := w.sub(t, id); s.Status != models.SubscriptionActive || s.NextRunOn == nil || *s.NextRunOn != "2027-01-01" {
+		t.Errorf("resumed, it is %s from %v, want active from the day told", s.Status, s.NextRunOn)
 	}
 }
 
