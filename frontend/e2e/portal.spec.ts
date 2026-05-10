@@ -821,7 +821,7 @@ test("a customer turns autopay on with a new card, changes its day, moves it to 
       },
     )
     .toEqual([
-      "Autopay is on",
+      "Autopay is on for your subscription",
       "Autopay now charges on the day each invoice is issued",
       "Autopay now charges Mastercard ••4444",
     ]);
@@ -920,7 +920,7 @@ test("staff see the autopay a customer turned on, keep its card, and turn it off
           .filter((subject) => subject.startsWith("Autopay")),
       { message: `autopay's emails to ${email}`, timeout: 15_000 },
     )
-    .toEqual(["Autopay is on"]);
+    .toEqual(["Autopay is on for your subscription"]);
 });
 
 test("a customer changes their company's details, which staff then see, and where their invoices go", async ({
@@ -1247,7 +1247,7 @@ test("staff turn a customer's autopay on with the support code the customer read
   await office.close();
 
   // The customer was emailed that it is on, by whom, and the portal says so.
-  const on = await emailTitled(email, "Autopay is on");
+  const on = await emailTitled(email, "Autopay is on for your subscription");
   expect(on.text).toContain(`${ADMIN.name} turned it on with the support code you read them.`);
   await page.goto(`/subscriptions/${id}`);
   await expect(page.locator('[data-test="autopay"]')).toContainText("Autopay is on");

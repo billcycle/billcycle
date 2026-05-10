@@ -1992,9 +1992,9 @@ export const en = {
       // A new code sent from the window, which ends the one before.
       resent: "A new code is on its way to {to}.",
       // The toast, its first sentence in bold, with the email's subject as BillCycle words it: "Autopay is on for
-      // Juniper Ridge Veterinary. Dr. Elena Park was emailed “Autopay is on”."
+      // Juniper Ridge Veterinary. Dr. Elena Park was emailed “Autopay is on for your subscription”."
       done: "Autopay is on for {name}.",
-      doneMore: "{contact} was emailed “Autopay is on”.",
+      doneMore: "{contact} was emailed “Autopay is on for your subscription”.",
     },
     // In the line under the name: "customer since Dec 2026".
     since: "customer since {date}",

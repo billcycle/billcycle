@@ -1,4 +1,4 @@
-{{define "subject"}}{{if eq .Params.change "moved"}}Autopay now charges {{.Params.method}}{{else if eq .Params.change "day"}}Autopay now charges {{if eq .Params.when "due"}}on each invoice's due date{{else}}on the day each invoice is issued{{end}}{{else}}Autopay is on{{end}}{{end}}
+{{define "subject"}}{{if eq .Params.change "moved"}}Autopay now charges {{.Params.method}}{{else if eq .Params.change "day"}}Autopay now charges {{if eq .Params.when "due"}}on each invoice's due date{{else}}on the day each invoice is issued{{end}}{{else}}Autopay is on for your subscription{{end}}{{end}}
 {{define "content"}}{{if eq .Params.change "moved"}}Autopay now charges {{.Params.method}}.{{else if eq .Params.change "day"}}Autopay's charge day has changed.{{else}}Autopay is on.{{end}}
 
 {{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}
