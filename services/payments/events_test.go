@@ -981,11 +981,12 @@ func TestAnEventNotUsedIsIgnoredAgain(t *testing.T) {
 }
 
 // looks keeps how each of the workers' runs went, for a test to wait on, and
-// says how the catch-up last ran, or any other worker in kept, as a test
-// sets it.
+// says how the catch-up and autopay last ran, or any other worker in kept, as
+// a test sets it.
 type looks struct {
 	ran     chan string
 	catchUp *models.JobRun
+	autopay *models.JobRun
 	kept    map[string]models.JobRun
 	lastErr error
 }
@@ -1011,6 +1012,9 @@ func (l *looks) Failed(ctx context.Context, name string, err error) {
 func (l *looks) Last(_ context.Context, name string) (models.JobRun, bool, error) {
 	if r, ok := l.kept[name]; ok {
 		return r, true, nil
+	}
+	if name == jobs.Autopay && l.autopay != nil {
+		return *l.autopay, true, nil
 	}
 	if name != jobs.CatchUp || l.catchUp == nil {
 		return models.JobRun{}, false, l.lastErr

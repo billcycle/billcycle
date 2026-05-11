@@ -9,6 +9,8 @@ import EmptyState from "@/components/EmptyState.vue";
 import KpiTile from "@/components/KpiTile.vue";
 import PageHead from "@/components/PageHead.vue";
 import { useLoad } from "@/composables/useLoad";
+import { getInvoiceTries } from "@/features/payments/api";
+import { useTriesWords } from "@/features/payments/composables/useTriesWords";
 import {
   autopayings,
   getSubscription,
@@ -47,7 +49,16 @@ import { money } from "@/utils/money";
 // a notice in place of the figures, as drawn: of the one, with what it leaves owed and Open, or of how many there are
 // and the first to end. Monthly recurring counts them until they end, and its tile says how many there are.
 //
-// The drawing's Failing tab and figure join with what they name, as does Run log, with the runs it lists.
+// Failing, the last tab (?failing=1), lists the subscriptions autopay is failing for, with an invoice it is retrying,
+// whatever their status, of those that run again: a cancelled or ended one's last invoice is still tried, as its own
+// page says, but it makes no more for autopay to fail at. Its count follows the search like the others. The Failing
+// figure counts them whatever the filters, and names whose is tried next; on the Failing tab a notice says that one's
+// story in its place, the drawing's figures being the All tab's: when it was issued, how many times the bank declined
+// it and in what words, the next two tries, and whether the contact was asked for a new card, read from the invoice's
+// tries. Should several be failing, the notice is of the one tried next, as the figure is.
+//
+// Run log, beside New subscription, opens Activity on the subscriptions' area (?what=subscriptions), where every run,
+// pause and change is, for a role that may read Activity.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -62,7 +73,10 @@ const autopaying = computed<Autopaying | "">(() =>
   autopayings.includes(route.query.autopay as Autopaying) ? (route.query.autopay as Autopaying) : "",
 );
 const searched = computed(() => (typeof route.query.q === "string" ? route.query.q.trim() : ""));
+const failing = computed(() => route.query.failing === "1");
 const canMake = computed(() => session.can("invoices.send"));
+const canSeeActivity = computed(() => session.can("records.read"));
+const tries = useTriesWords();
 
 // The words typed go into the address a moment after typing stops, rather than at every key, and the list follows the
 // address.
@@ -99,6 +113,7 @@ const list = useLoad(() =>
     q: searched.value,
     sort: sort.value === "next" ? undefined : sort.value,
     autopay: autopaying.value || undefined,
+    failing: failing.value ? "1" : undefined,
     limit: LIMIT,
     offset: offset.value,
   }),
@@ -106,7 +121,7 @@ const list = useLoad(() =>
 const page = computed(() => list.data.value);
 onMounted(() => void list.load());
 // A new tab, search or order starts at the first page, which is read once, whether or not the page changed.
-watch([status, sort, searched, autopaying], () => {
+watch([status, sort, searched, autopaying, failing], () => {
   if (offset.value === 0) {
     void list.load();
   } else {
@@ -178,13 +193,57 @@ const tiles = computed(() => {
         : t("subscriptions.noNextRun"),
       icon: "calendar-event",
     },
+    {
+      label: t("subscriptions.failing"),
+      value: count(f.failing),
+      sub: f.soonest
+        ? t("subscriptions.failingSub", { customer: f.soonest.customer, day: calendarDay(f.soonest.next) })
+        : t("subscriptions.failingNone"),
+      icon: "exclamation-triangle",
+      tone: f.failing > 0 ? ("danger" as const) : ("" as const),
+      to: { query: { failing: "1" } },
+    },
   ];
+});
+
+// The Failing tab's notice: the story of the invoice tried next, from its tries.
+const soonest = computed(() => (failing.value ? (page.value?.figures.soonest ?? null) : null));
+const story = useLoad(() => (soonest.value ? getInvoiceTries(soonest.value.invoice) : Promise.resolve(null)));
+watch(
+  () => soonest.value?.invoice,
+  (invoice) => {
+    if (invoice) {
+      void story.load();
+    }
+  },
+);
+const failingNotice = computed(() => {
+  const s = soonest.value;
+  const a = story.data.value;
+  if (!s || !a || a.invoice !== s.invoice) {
+    return null;
+  }
+  const reason = tries.lastDeclined(a)?.reason ?? "";
+  // The subscription the invoice is of, which the Failing tab lists; the invoice itself should it be on a later page.
+  const of = page.value?.items.find((i) => i.retrying?.invoice === s.invoice);
+  return {
+    lead: t("autopayTries.whose", {
+      customer: s.customer,
+      issued: calendarDay(s.issued_on),
+      times: tries.times(s.tries),
+    }),
+    rest: [reason, tries.comesNext(s.next, s.then, a.contact || s.customer, a.asked)].filter(Boolean).join(" "),
+    to: of
+      ? { name: "admin-subscription", params: { id: String(of.id) } }
+      : { name: "admin-invoice", params: { number: s.invoice } },
+  };
 });
 
 const tabs = computed(() => {
   const counts = page.value?.counts;
   const keep = { ...route.query };
   delete keep.status;
+  delete keep.failing;
   return [
     { id: "", label: t("subscriptions.all"), count: counts?.all, query: keep },
     ...tabIds.map((s) => ({
@@ -193,8 +252,11 @@ const tabs = computed(() => {
       count: counts?.[s],
       query: { ...keep, status: s },
     })),
+    { id: "failing", label: t("subscriptions.failing"), count: counts?.failing, query: { ...keep, failing: "1" } },
   ];
 });
+// The tab shown: Failing, or the status.
+const current = computed(() => (failing.value ? "failing" : status.value));
 
 // ---- the Cancelled tab's notice
 // Of the one cancelled, as drawn, with the invoice it leaves owed, read from its page; or of how many, and the first to
@@ -269,8 +331,17 @@ const matched = computed(() => {
 
 <template>
   <PageHead :title="t('subscriptions.title')" :sub="sub">
-    <template v-if="canMake && !none" #actions>
+    <template v-if="(canMake || canSeeActivity) && !none" #actions>
       <RouterLink
+        v-if="canSeeActivity"
+        :to="{ name: 'admin-activity', query: { what: 'subscriptions' } }"
+        class="btn btn-outline-secondary d-inline-flex align-items-center gap-2"
+        data-test="run-log"
+      >
+        <i class="bi bi-clock-history" aria-hidden="true"></i>{{ t("subscriptions.runLog") }}
+      </RouterLink>
+      <RouterLink
+        v-if="canMake"
         :to="{ name: 'admin-subscription-new' }"
         class="btn btn-primary d-inline-flex align-items-center gap-2"
       >
@@ -304,8 +375,8 @@ const matched = computed(() => {
           :key="tab.label"
           :to="{ query: tab.query }"
           class="nav-link"
-          :class="{ active: tab.id === status }"
-          :aria-current="tab.id === status ? 'page' : undefined"
+          :class="{ active: tab.id === current }"
+          :aria-current="tab.id === current ? 'page' : undefined"
         >
           {{ tab.label }}
           <span v-if="tab.count !== undefined" class="badge rounded-pill text-bg-secondary bg-opacity-25 text-body">{{
@@ -314,7 +385,23 @@ const matched = computed(() => {
         </RouterLink>
       </nav>
     </div>
-    <div v-if="notice" class="alert alert-warning d-flex gap-2 align-items-start bc-alert-acts" role="status">
+    <div
+      v-if="failing && failingNotice"
+      class="alert alert-danger d-flex gap-2 align-items-start bc-alert-acts mb-3"
+      role="alert"
+      data-test="failing-notice"
+    >
+      <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
+      <div class="flex-grow-1 min-w-0">
+        <b>{{ failingNotice.lead }}:</b> {{ failingNotice.rest }}
+      </div>
+      <div class="flex-none d-flex flex-wrap gap-2 bc-alert-act">
+        <RouterLink class="btn btn-outline-secondary btn-sm" :to="failingNotice.to">{{
+          t("autopayTries.open")
+        }}</RouterLink>
+      </div>
+    </div>
+    <div v-else-if="notice" class="alert alert-warning d-flex gap-2 align-items-start bc-alert-acts" role="status">
       <i class="bi bi-exclamation-triangle-fill flex-none mt-1" aria-hidden="true"></i>
       <div class="flex-grow-1 min-w-0">
         <b>{{ notice.head }}</b>
@@ -334,7 +421,7 @@ const matched = computed(() => {
         }}</RouterLink>
       </div>
     </div>
-    <div v-else-if="tiles.length" class="row g-3 mb-4">
+    <div v-else-if="tiles.length && !failing" class="row g-3 mb-4">
       <div v-for="tile in tiles" :key="tile.label" class="col-sm-6 col-lg-3">
         <KpiTile v-bind="tile" />
       </div>

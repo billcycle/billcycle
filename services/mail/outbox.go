@@ -183,8 +183,48 @@ const (
 	TemplateCardExpiring = "card_expiring"
 )
 
+// The templates of autopay's charges, each to the customer's account owner
+// but the last, which goes to staff. Money and days come written out, as the
+// customer's language and Settings › General write them.
+const (
+	// TemplateAutopayBefore tells a customer, a few days before, that
+	// autopay will charge them: params customer, first, method (as shown,
+	// "Visa ••4242"), amount (what is charged in all), invoice_amount, fee
+	// (the card fee, or empty when there is none) and fee_terms (its terms,
+	// "3%", or empty), on (the day, as a letter writes it), on_short, number
+	// (the invoice's, or empty for a run yet to be issued), title and month
+	// (what that run bills, and for when), methods (the portal's Payment
+	// methods) and link (what opens the invoice, not kept; absent for a
+	// run).
+	TemplateAutopayBefore = "autopay_before"
+	// TemplateAutopayFailed tells a customer autopay's try at an invoice was
+	// declined: params customer, first, method, bank (whether it charged a
+	// bank account rather than a card), number, tried_on (the day, as a
+	// letter writes it), reason (the bank's words, or empty), amount,
+	// invoice_amount, fee and fee_terms as before a charge, tried (the days
+	// tried, a list), next and next_short (the next try's day), due (the
+	// invoice's due day), of (the tries in all), last_of (whether the next
+	// is the last), last_on (the last's day), last (whether this was the
+	// last, and autopay is paused), methods, and link (what opens the
+	// invoice, not kept).
+	TemplateAutopayFailed = "autopay_failed"
+	// TemplateAutopayNewCard asks a customer, as staff asked, for another
+	// card or bank account for autopay: params customer, first, method,
+	// bank, number, amount, reason, next (the next try's day, or empty), by
+	// (who asked) and methods.
+	TemplateAutopayNewCard = "autopay_new_card"
+	// TemplateAutopayStopped tells Admins and Billing autopay stopped after
+	// its last try at an invoice was declined: params customer, number,
+	// amount, reason, tried, method, uncollectible (whether it was marked
+	// so, rather than kept due), subscription (its subscription's name when
+	// that was paused too, or empty), contact (who was emailed, or empty)
+	// and link (the invoice's page in admin).
+	TemplateAutopayStopped = "autopay_stopped"
+)
+
 // templates are every template, for the renderer to parse at startup.
 var templates = []string{
+	TemplateAutopayBefore, TemplateAutopayFailed, TemplateAutopayNewCard, TemplateAutopayStopped,
 	TemplateTest, TemplatePasswordReset, TemplateInvoice, TemplateReminder, TemplateOverdue, TemplateSignInLink,
 	TemplatePortalInvite, TemplateReceipt, TemplateBankStarted, TemplateBankReturned, TemplateSubscriptionSkipped,
 	TemplateSubscriptionEnded, TemplateAutopayOn, TemplateSupportCode, TemplateAutopayLink, TemplateCardExpiring,
@@ -196,6 +236,8 @@ var templates = []string{
 // not kept with the email: only the outbox holds them, sealed, while the
 // email waits. When the email is shown again, each stands in as standIn.
 var secretParams = map[string][]string{
+	TemplateAutopayBefore: {"link"},
+	TemplateAutopayFailed: {"link"},
 	TemplatePasswordReset: {"link"},
 	TemplateInvoice:       {"link"},
 	TemplateReminder:      {"link"},

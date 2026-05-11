@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: Apache-2.0
+// What staff do about an invoice autopay could not charge, wherever its tries are shown: Try now, which makes the next
+// try at once rather than on its day, and Ask for a new card, which emails the customer for another. The page that
+// shows them owns the two, so that the button in its notice and the one on its card are one action, busy together.
+
+import { useI18n } from "vue-i18n";
+
+import { useAction } from "@/composables/useAction";
+import { askForCard, tryNow } from "@/features/payments/api";
+import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
+import { useAdminSessionStore } from "@/stores/adminSession";
+import { useFailingAutopayStore } from "@/stores/failingAutopay";
+import { useToastsStore } from "@/stores/toasts";
+
+// invoice is the number of the invoice tried; changed reads again what the page shows of it. A try counts whichever way
+// it goes, so the page is read again after one the bank declined as well as after one that went through, and the
+// rail's count of failing subscriptions, for a role that sees it, is asked again too: a try that went through can take
+// a subscription off it.
+export function useAutopayActions(invoice: () => string, changed: () => Promise<unknown>) {
+  const { t } = useI18n();
+  const toasts = useToastsStore();
+  const session = useAdminSessionStore();
+  const failing = useFailingAutopayStore();
+  const payWords = usePaymentWords();
+
+  async function after(): Promise<void> {
+    if (session.can("customers.read")) {
+      void failing.load();
+    }
+    await changed();
+  }
+
+  // A try that went through says what it made, as Charge does: the payment and what it came to, or that a bank
+  // payment started, or, without a payment yet, that the payment provider is still at it. One declined is refused in
+  // the bank's words, which the action keeps to say.
+  const trying = useAction(async () => {
+    try {
+      const c = await tryNow(invoice());
+      const p = c.payment;
+      if (!p) {
+        toasts.success(t("autopayTries.workingToast"));
+        return;
+      }
+      const said = { number: p.number, amount: payWords.amount(p.amount + p.fee, p.currency), method: payWords.how(p) };
+      toasts.success(t(p.status === "pending" ? "payments.charge.started" : "payments.charge.charged", said));
+    } finally {
+      await after();
+    }
+  });
+
+  // contact is who the email goes to, by name, for the toast to say so.
+  const asking = useAction(async (contact: string) => {
+    await askForCard(invoice());
+    toasts.success(t("autopayTries.askedToast", { contact }));
+    await changed();
+  });
+
+  return { trying, asking };
+}

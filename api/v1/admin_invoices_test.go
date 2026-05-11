@@ -80,6 +80,10 @@ type draftBody struct {
 	Total     int64         `json:"total"`
 	Reminders bool          `json:"reminders"`
 	CreatedBy string        `json:"created_by"`
+	// Autopay is whether autopay charges it once sent, and Subscription the
+	// subscription whose run made it, nil for one made by hand.
+	Autopay      bool    `json:"autopay"`
+	Subscription *uint64 `json:"subscription"`
 }
 
 type invoicesBody struct {
@@ -95,6 +99,7 @@ type invoicesBody struct {
 		Total    int64     `json:"total"`
 		Balance  int64     `json:"balance"`
 		Clearing int64     `json:"clearing"`
+		Autopay  string    `json:"autopay"`
 	} `json:"items"`
 	Total  int64 `json:"total"`
 	Counts struct {
@@ -221,10 +226,17 @@ func TestInvoicesThroughTheAPI(t *testing.T) {
 	if d.ID == 0 || d.Status != "draft" || d.Customer != (namedBody{"kestrel-law", "Kestrel Law"}) || d.Currency != "USD" ||
 		d.Total != 227412 || d.DueOn != time.Now().UTC().AddDate(0, 0, 15).Format(time.DateOnly) || len(d.Lines) != 3 ||
 		d.Lines[1].Product != "hw-7020" || d.Lines[0].Product != "" || d.Lines[2].Amount != -24400 ||
-		taxed(d.Taxes) != taxed(w.Taxes) || d.CreatedBy != "Sam Ortiz" || !d.Reminders {
+		taxed(d.Taxes) != taxed(w.Taxes) || d.CreatedBy != "Sam Ortiz" || !d.Reminders || d.Autopay ||
+		d.Subscription != nil {
 		t.Fatalf("made: %s", rec.Body)
 	}
 	path := fmt.Sprintf("/api/v1/admin/invoices/drafts/%d", d.ID)
+	// Ticked to be charged by autopay once sent, it is refused while the
+	// customer's autopay is off, as only their agreement turns it on.
+	ticked := redesignBody("kestrel-law")
+	ticked["autopay"] = true
+	expect(t, a.do(request{method: http.MethodPut, path: path, cookie: sam, body: ticked}), http.StatusConflict,
+		"autopay_off")
 
 	rec = a.do(request{method: http.MethodGet, path: "/api/v1/admin/invoices", cookie: sam})
 	expect(t, rec, http.StatusOK, "")

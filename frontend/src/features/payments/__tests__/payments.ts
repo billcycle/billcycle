@@ -3,11 +3,15 @@
 
 import type {
   Autopaid,
+  AutopayTry,
   BankEmail,
   ByCode,
   Charged,
   Choices,
   CustomerRef,
+  DeclinedTry,
+  FailedTry,
+  InvoiceAutopay,
   Kept,
   KeptMethod,
   Listed,
@@ -47,6 +51,7 @@ export const listedCheck: Listed = {
   fee: 0,
   clears_on: "",
   failure: "",
+  autopay: false,
 };
 
 // listedTransfer is a bank transfer from Harbor & Pine Dental, in Canadian dollars and received last year, with the
@@ -69,6 +74,7 @@ export const listedTransfer: Listed = {
   fee: 0,
   clears_on: "",
   failure: "",
+  autopay: false,
 };
 
 // listedOnline is Harbor & Pine Dental's payment of December 1, as the list shows it: $950.00 and a $28.50 card fee,
@@ -91,6 +97,7 @@ export const listedOnline: Listed = {
   fee: 2850,
   clears_on: "",
   failure: "",
+  autopay: false,
 };
 
 // listedClearing is a bank payment from Osprey Charter Services, started on December 4 through Stripe from its account
@@ -113,6 +120,7 @@ export const listedClearing: Listed = {
   fee: 0,
   clears_on: "2026-12-10",
   failure: "",
+  autopay: false,
 };
 
 // listedReturned is a bank payment from Harbor & Pine Dental that its bank returned, with the bank's reason.
@@ -144,6 +152,7 @@ export function paymentPage(items: Listed[], more: Partial<PaymentPage> = {}): P
     clearing: [{ currency: "USD", amount: 0 }],
     clearing_count: 0,
     refunds: 0,
+    failed: 0,
     ...more,
   };
 }
@@ -450,7 +459,8 @@ export function autopaid(id: number, more: Partial<Autopaid> = {}): Autopaid {
 
 // staffAutopay is Harbor & Pine Dental's autopay as staff are sent it: on, charging their Visa on the issue date, their
 // choice, which Dana Whitlock agreed to in the portal, for their Managed IT & website care, whose next invoice it
-// charges on January 1 with the card's 3% fee. Settings do not let staff turn it on with a support code.
+// charges on January 1 with the card's 3% fee, and a declined charge tried again 3, 7 and 14 days after the first try.
+// Settings do not let staff turn it on with a support code.
 export function staffAutopay(more: Partial<StaffAutopay> = {}): StaffAutopay {
   return {
     status: "on",
@@ -461,6 +471,7 @@ export function staffAutopay(more: Partial<StaffAutopay> = {}): StaffAutopay {
     subscriptions: [autopaid(1)],
     next: { subscription: 1, on: "2027-01-01", total: 95000, fee: 2850, amount: 97850, currency: "USD" },
     contact: "Dana Whitfield",
+    retries: [3, 7, 14],
     codes: false,
     code: null,
     by_code: null,
@@ -561,3 +572,90 @@ export function chargedVisa(more: Partial<Payment> = {}): Payment {
 
 // charged is the charge's answer, with that payment.
 export const charged: Charged = { reference: "try-0415", status: "succeeded", payment: chargedVisa() };
+
+// declinedTry is autopay's try numbered attempt at INV-2026-0004, the bank declining Visa ••4242 for want of funds, at
+// 7:01 AM on the day given (December's).
+export function declinedTry(attempt: number, day: number, more: Partial<AutopayTry> = {}): AutopayTry {
+  return {
+    attempt,
+    at: at(7, 1, day),
+    status: "failed",
+    amount: 106985,
+    fee: 3116,
+    currency: "USD",
+    method: "card",
+    card: "visa",
+    bank: "",
+    last4: "4242",
+    code: "insufficient_funds",
+    reason: "Your card has insufficient funds.",
+    by: "",
+    payment: "",
+    ...more,
+  };
+}
+
+// retryingAutopay is where autopay is with INV-2026-0004 once the bank declined it twice, on December 2 and yesterday:
+// it tries again on December 9, of four tries, charging Visa ••4242 what it tried before, and Dana Whitlock was asked to
+// update the card.
+export function retryingAutopay(more: Partial<InvoiceAutopay> = {}): InvoiceAutopay {
+  return {
+    invoice: "INV-2026-0004",
+    customer: harborRef,
+    state: "retrying",
+    on: "2026-12-02",
+    next: "2026-12-09",
+    of: 4,
+    tries: [declinedTry(1, 2), declinedTry(2, 7)],
+    contact: "Dana Whitlock",
+    asked: true,
+    after_last: "keep_due",
+    method: visaKept,
+    paused: false,
+    amount: 106985,
+    fee: 3116,
+    ...more,
+  };
+}
+
+// failedTry is a try of autopay's at INV-2026-0004 that the bank declined, as Payments' Failed tab lists it, of four
+// tries in all; more changes it, as the latest's next try, which only it has.
+export function failedTry(attempt: number, day: number, more: Partial<FailedTry> = {}): FailedTry {
+  return { ...declinedTry(attempt, day), invoice: "INV-2026-0004", customer: harborRef, next: "", of: 4, ...more };
+}
+
+// declinedTryPage is the second of them, yesterday's, on its own page: the latest, which autopay tries again on
+// December 9, the third of 4, as it said when the bank declined it; with the card it charged, still saved, the email
+// that told Dana Whitlock, and Stripe's event. more changes it.
+export function declinedTryPage(more: Partial<DeclinedTry> = {}): DeclinedTry {
+  return {
+    ...declinedTry(2, 7),
+    invoice: "INV-2026-0004",
+    title: "Website care, December",
+    invoice_status: "due",
+    customer: harborRef,
+    contact: "Dana Whitlock",
+    state: "retrying",
+    of: 4,
+    next: "2026-12-09",
+    latest: true,
+    said: "2026-12-09",
+    paused: false,
+    fee_percent: 3,
+    fee_fixed: 0,
+    provider: "stripe",
+    charged: visaKept,
+    emails: [{ name: "Dana Whitlock", to: "dana@harborpine.example", status: "sent", sent_at: at(7, 2, 7) }],
+    events: [
+      {
+        event: "evt_3Qd9",
+        provider: "stripe",
+        type: "payment_intent.payment_failed",
+        status: "processed",
+        handled: false,
+        received_at: at(7, 1, 7),
+      },
+    ],
+    ...more,
+  };
+}

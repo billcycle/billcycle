@@ -217,6 +217,40 @@ func TestWhatAutopayIsAgreedTo(t *testing.T) {
 	}
 }
 
+// The portal tells a customer how autopay works as Settings › Autopay &
+// retries has it now: how many days before each charge they are emailed,
+// none while nobody is; the days a declined charge is tried again, none
+// for one try; and whether they are emailed when a try is declined.
+func TestHowAutopayWorksIsTold(t *testing.T) {
+	w := newWorld(t)
+	harbor, _, _ := harborOwes(t, w)
+	svc := paying(t, w, stand())
+	for _, c := range []struct {
+		name        string
+		before      bool
+		days        int
+		retries     string
+		failed      bool
+		wantBefore  int
+		wantRetries []int
+	}{
+		{"as set", true, 3, "3,7,14", true, 3, []int{3, 7, 14}},
+		{"nobody emailed first", false, 3, "3,7,14", false, 0, []int{3, 7, 14}},
+		{"tried once", true, 7, "", true, 7, []int{}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w.rules.v.Autopay.EmailBefore, w.rules.v.Autopay.EmailBeforeDays = c.before, c.days
+			w.rules.v.Autopay.RetryDays, w.rules.v.Autopay.EmailFailed = c.retries, c.failed
+			a := autopayOf(t, svc, harbor)
+			if a.EmailBefore != c.wantBefore || a.Retries == nil || !slices.Equal(a.Retries, c.wantRetries) ||
+				a.EmailFailed != c.failed {
+				t.Errorf("autopay tells %d days before, retries %v, emailed when declined %v",
+					a.EmailBefore, a.Retries, a.EmailFailed)
+			}
+		})
+	}
+}
+
 // Autopay is refused a method it may not charge, a day not offered, somebody
 // else's method, and words that have changed since the page showed them,
 // which come back as they are now; nothing is agreed.

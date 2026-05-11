@@ -10,6 +10,7 @@ import { harbor, juniper } from "@/features/customers/__tests__/customers";
 import type { Customer } from "@/features/customers/api";
 import type { Email, Tax } from "@/features/invoices/api";
 import InvoiceEditView from "@/features/invoices/InvoiceEditView.vue";
+import { autopaid, autopayOff, staffAutopay } from "@/features/payments/__tests__/payments";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useTitleStore } from "@/stores/title";
 import { useToastsStore } from "@/stores/toasts";
@@ -96,6 +97,8 @@ const answers = (more: Answers = {}): Answers => ({
   "GET /admin/invoices/choices": choices,
   "GET /admin/customers/harbor-pine-dental": harbor,
   "GET /admin/customers/kestrel-law": kestrel,
+  "GET /admin/payments/autopay/harbor-pine-dental": autopayOff(),
+  "GET /admin/payments/autopay/kestrel-law": autopayOff(),
   [WORK]: worked([]),
   "POST /admin/invoices": draft,
   [`GET ${DRAFT}`]: draft,
@@ -540,6 +543,7 @@ describe("a new invoice", () => {
       note: "",
       terms_text: "",
       reminders: true,
+      autopay: false,
       lines: [
         {
           kind: "item",
@@ -949,6 +953,7 @@ describe("a draft", () => {
     expect(ready!.findAll("li").map((li) => li.text())).toEqual([
       "Due December 22, 2026, net 15",
       "In English and US dollars, as set for Harbor & Pine Dental",
+      "Not charged by autopay",
       "Takes the number INV-2026-0004",
     ]);
     expect(ready!.get("ul").classes()).toContain("mb-3");
@@ -969,6 +974,7 @@ describe("a draft", () => {
       "Due December 22, 2026, net 15",
       "In English and US dollars, as set for Harbor & Pine Dental",
       "Card and bank account payments on",
+      "Not charged by autopay",
       "Takes the number INV-2026-0004",
     ]);
   });
@@ -1000,6 +1006,7 @@ describe("a draft", () => {
       "In English and US dollars, as set for Harbor & Pine Dental",
       "Card payments on",
       "$50.00 of account credit comes off it when it is sent",
+      "Not charged by autopay",
       "Takes the number INV-2026-0004",
     ]);
   });
@@ -1019,6 +1026,7 @@ describe("a draft", () => {
       "Due December 22, 2026, net 15",
       "In English and US dollars, as set for Harbor & Pine Dental",
       "Paid in full from account credit when it is sent",
+      "Not charged by autopay",
       "Takes the number INV-2026-0004",
     ]);
   });
@@ -1457,7 +1465,7 @@ describe("a draft sent later", () => {
   it("previews with when it goes and the number it takes as things stand", async () => {
     await open("/invoices/drafts/4?view=preview", { [`GET ${DRAFT}`]: waiting, [WORK]: draftWorked }, sender);
     const ready = wrapper!.findAll(".col-xl-4 .card")[1]!;
-    expect(ready.findAll("li").map((li) => li.text())[2]).toBe(
+    expect(ready.findAll("li").map((li) => li.text())[3]).toBe(
       "Sends Wed, Dec 9, 8:00 AM, with the next number: INV-2026-0004 as things stand",
     );
   });
@@ -1511,5 +1519,173 @@ describe("a draft sent later", () => {
       "Couldn't reach the server. Check your connection and try again.",
     );
     expect(wrapper!.find(".alert-danger button").exists()).toBe(true);
+  });
+});
+
+describe("the editor's Autopay card", () => {
+  const HARBOR_AUTOPAY = "GET /admin/payments/autopay/harbor-pine-dental";
+  const card = () => wrapper!.get('[data-test="autopay-card"]');
+  const body = () => card().get(".card-body");
+  const tick = () => field("Charge this invoice to it too, when it is sent").element as HTMLInputElement;
+  const ready = () =>
+    wrapper!
+      .findAll(".col-xl-4 .card")
+      .find((c) => c.get("h2").text() === "Ready to send")!
+      .findAll("li")
+      .map((li) => li.text());
+
+  it("asks for a customer first, then says whether they pay by autopay", async () => {
+    await open("/invoices/new");
+    expect(card().get("h2").text()).toBe("Autopay");
+    // Beside the notes, before Reminders, as drawn.
+    expect(wrapper!.findAll(".col-lg-5 .card h2").map((h) => h.text())).toEqual(["Autopay", "Reminders"]);
+    expect(body().text()).toBe("Choose a customer to see whether they pay by autopay.");
+    await field("Customer").setValue("kestrel-law");
+    await settle();
+    expect(body().text()).toBe(
+      "Kestrel Law does not pay by autopay: they pay this invoice from the email or the portal.",
+    );
+    expect(card().find("input").exists()).toBe(false);
+    await saveButton().trigger("click");
+    await settle();
+    expect(sent(fetchMock, "POST /admin/invoices")).toMatchObject({ autopay: false });
+  });
+
+  it("names the card autopay charges and what it pays, with the tick and whose agreement it needs, as drawn", async () => {
+    await open("/invoices/drafts/4", {
+      [HARBOR_AUTOPAY]: staffAutopay(),
+      [`PUT ${DRAFT}`]: { ...draft, autopay: true },
+    });
+    expect(card().get(".bc-brand").text()).toBe("VISA");
+    expect(card().get(".fw-semibold").text()).toBe("Visa ••4242");
+    expect(card().get(".fw-semibold + .small").text()).toBe(
+      "Pays Managed IT & website care by autopay, on the issue date, their choice",
+    );
+    expect(tick().checked).toBe(false);
+    expect(wrapper!.get(`[id="${tick().getAttribute("aria-describedby")}"]`).text()).toBe(
+      "Only if Dana agreed to this invoice being charged. Otherwise they pay it from the email or the portal.",
+    );
+    await field("Charge this invoice to it too, when it is sent").setValue(true);
+    await saveButton().trigger("click");
+    await settle();
+    expect(sent(fetchMock, `PUT ${DRAFT}`)).toMatchObject({ autopay: true });
+    expect(tick().checked).toBe(true);
+  });
+
+  it("charges a customer charged on the due date on its due date, and names every subscription autopay pays", async () => {
+    await open("/invoices/drafts/4", {
+      [HARBOR_AUTOPAY]: staffAutopay({
+        charge_on: "due",
+        fixed: true,
+        subscriptions: [
+          autopaid(1),
+          autopaid(2, { name: "Hosting" }),
+          autopaid(3, { name: "Old site", charges: false }),
+        ],
+      }),
+    });
+    expect(card().get(".fw-semibold + .small").text()).toBe(
+      "Pays Managed IT & website care and Hosting by autopay, on the due date, as Settings › Autopay fixes it",
+    );
+    expect(field("Charge this invoice to it too, on the due date, Dec 22").exists()).toBe(true);
+    // With no subscription for it to pay, it says autopay pays, and on what day.
+    wrapper!.unmount();
+    await open("/invoices/drafts/4", { [HARBOR_AUTOPAY]: staffAutopay({ subscriptions: [] }) });
+    expect(card().get(".fw-semibold + .small").text()).toBe("Pays by autopay, on the issue date, their choice");
+  });
+
+  it("says autopay charges a draft whose subscription charges itself, with no tick", async () => {
+    await open("/invoices/drafts/4", {
+      [`GET ${DRAFT}`]: { ...draft, subscription: 1 },
+      [HARBOR_AUTOPAY]: staffAutopay(),
+    });
+    expect(card().find("input").exists()).toBe(false);
+    expect(card().get("p").text()).toBe(
+      "Its subscription charges itself, so autopay charges this invoice too once it is sent.",
+    );
+    // One autopay does not pay offers the tick.
+    wrapper!.unmount();
+    await open("/invoices/drafts/4", {
+      [`GET ${DRAFT}`]: { ...draft, subscription: 1 },
+      [HARBOR_AUTOPAY]: staffAutopay({ subscriptions: [autopaid(1, { charges: false })] }),
+    });
+    expect(tick().checked).toBe(false);
+  });
+
+  it("says autopay is paused for want of another method, and sends the tick off", async () => {
+    await open("/invoices/drafts/4", {
+      [`GET ${DRAFT}`]: { ...draft, autopay: true },
+      [HARBOR_AUTOPAY]: staffAutopay({ status: "paused", method: null }),
+    });
+    expect(body().text()).toBe(
+      "Autopay is paused for Harbor & Pine Dental until they choose another card or bank account: they pay this invoice from the email or the portal.",
+    );
+    await saveButton().trigger("click");
+    await settle();
+    expect(sent(fetchMock, `PUT ${DRAFT}`)).toMatchObject({ autopay: false });
+  });
+
+  it("keeps the draft's tick as it is while the customer's autopay cannot be read, and says why", async () => {
+    await open("/invoices/drafts/4", {
+      [`GET ${DRAFT}`]: { ...draft, autopay: true },
+      [HARBOR_AUTOPAY]: () => json({ error: "Something went wrong.", code: "internal" }, 500),
+    });
+    expect(card().get(".alert-danger").text()).toBe("Something went wrong.");
+    await saveButton().trigger("click");
+    await settle();
+    expect(sent(fetchMock, `PUT ${DRAFT}`)).not.toHaveProperty("autopay");
+  });
+
+  it("says under the card why the tick is refused once autopay was turned off, and reads it again", async () => {
+    let reads = 0;
+    await open("/invoices/drafts/4", {
+      [HARBOR_AUTOPAY]: () => json(reads++ === 0 ? staffAutopay() : autopayOff()),
+      [`PUT ${DRAFT}`]: () =>
+        json(
+          {
+            error: "Autopay is off for Harbor & Pine Dental: they pay this invoice from the email or the portal.",
+            code: "autopay_off",
+            details: { field: "autopay" },
+          },
+          409,
+        ),
+    });
+    await field("Charge this invoice to it too, when it is sent").setValue(true);
+    await saveButton().trigger("click");
+    await settle();
+    expect(asked(fetchMock).filter((a) => a === HARBOR_AUTOPAY)).toHaveLength(2);
+    expect(card().get('[role="alert"]').text()).toBe(
+      "Autopay is off for Harbor & Pine Dental: they pay this invoice from the email or the portal.",
+    );
+    expect(body().text()).toContain("Harbor & Pine Dental does not pay by autopay");
+    expect(wrapper!.find(".alert-danger").exists()).toBe(false);
+  });
+
+  it("says in the checks beside Preview whether autopay charges it, and to what", async () => {
+    await open("/invoices/drafts/4?view=preview", { [WORK]: draftWorked }, sender);
+    expect(ready()).toContain("Not charged by autopay");
+    wrapper!.unmount();
+    await open(
+      "/invoices/drafts/4?view=preview",
+      { [WORK]: draftWorked, [`GET ${DRAFT}`]: { ...draft, autopay: true }, [HARBOR_AUTOPAY]: staffAutopay() },
+      sender,
+    );
+    expect(ready()).toEqual([
+      "Due December 22, 2026, net 15",
+      "In English and US dollars, as set for Harbor & Pine Dental",
+      "Charged to Visa ••4242 by autopay when it is sent",
+      "Takes the number INV-2026-0004",
+    ]);
+    wrapper!.unmount();
+    await open(
+      "/invoices/drafts/4?view=preview",
+      {
+        [WORK]: draftWorked,
+        [`GET ${DRAFT}`]: { ...draft, subscription: 1 },
+        [HARBOR_AUTOPAY]: staffAutopay({ charge_on: "due" }),
+      },
+      sender,
+    );
+    expect(ready()).toContain("Charged to Visa ••4242 by autopay on December 22, 2026");
   });
 });

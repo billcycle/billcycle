@@ -125,6 +125,17 @@ type homeBody struct {
 			StartedOn string    `json:"started_on"`
 		} `json:"clearing"`
 		MoreClearing int `json:"more_clearing"`
+		Autopay      []struct {
+			Number   string    `json:"number"`
+			Customer namedBody `json:"customer"`
+			Currency string    `json:"currency"`
+			Amount   int64     `json:"amount"`
+			State    string    `json:"state"`
+			Tries    int       `json:"tries"`
+			Next     string    `json:"next"`
+			Paused   bool      `json:"paused"`
+		} `json:"autopay"`
+		MoreAutopay int `json:"more_autopay"`
 	} `json:"attention"`
 }
 
@@ -207,7 +218,7 @@ func TestHomeOnANormalDay(t *testing.T) {
 	if f := h.Figures; h.Billed || h.Today != today.Format(time.DateOnly) || f.Outstanding != (countedBody{}) ||
 		len(f.ByMonth) != 12 || len(f.CollectedByMonth) != 12 || len(f.Aging) != 5 || f.Others == nil ||
 		h.Attention.Overdue == nil || h.Attention.NotSent == nil || h.Attention.Disputed == nil ||
-		h.Attention.Clearing == nil {
+		h.Attention.Clearing == nil || h.Attention.Autopay == nil {
 		t.Fatalf("before anything is sent: %+v", h)
 	}
 
@@ -279,6 +290,16 @@ func TestHomeOnANormalDay(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Autopay declined the invoice not yet due twice, three days ago and
+	// today, and tries again a week after the first, by the retry days
+	// Settings sets at first. That is written in too.
+	if err := a.db.Model(&models.Invoice{}).Where("id = ?", due.ID).Updates(map[string]any{
+		"autopay_state": models.AutopayRetrying, "autopay_tries": 2,
+		"autopay_first_on": today.AddDate(0, 0, -3).Format(time.DateOnly), "autopay_last_on": today.Format(time.DateOnly),
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+
 	h = home()
 	f := h.Figures
 	byMonth, collectedByMonth := make([]int64, 12), make([]int64, 12)
@@ -311,6 +332,11 @@ func TestHomeOnANormalDay(t *testing.T) {
 		c[0].Currency != "USD" || c[0].Amount != 65000 || c[0].Bank != "Ledyard Bank" || c[0].Last4 != "3307" ||
 		c[0].StartedOn != startedOn || h.Attention.MoreClearing != 0 {
 		t.Fatalf("clearing: %+v", h.Attention)
+	}
+	if ap := h.Attention.Autopay; len(ap) != 1 || ap[0].Number != due.Number || ap[0].Customer != kestrel ||
+		ap[0].Currency != "USD" || ap[0].Amount != owed || ap[0].State != models.AutopayRetrying || ap[0].Tries != 2 ||
+		ap[0].Next != today.AddDate(0, 0, 4).Format(time.DateOnly) || ap[0].Paused || h.Attention.MoreAutopay != 0 {
+		t.Fatalf("autopay: %+v", h.Attention)
 	}
 }
 
@@ -389,10 +415,13 @@ func TestHomeCountsTheSubscriptions(t *testing.T) {
 func TestHomeWhenTheDatabaseFails(t *testing.T) {
 	a := newAPI(t, "http://localhost:8080")
 	sam := billing(t, a)
-	// An invoice far overdue, so that every question home asks is asked.
+	// An invoice far overdue, which autopay gave up on after its last try,
+	// so that every question home asks is asked.
 	late := sentDraft(t, a, sam)
-	if err := a.db.Model(&models.Invoice{}).Where("id = ?", late.ID).
-		Update("due_on", time.Now().UTC().AddDate(0, 0, -45).Format(time.DateOnly)).Error; err != nil {
+	if err := a.db.Model(&models.Invoice{}).Where("id = ?", late.ID).Updates(map[string]any{
+		"due_on": time.Now().UTC().AddDate(0, 0, -45).Format(time.DateOnly), "autopay_state": models.AutopayKeptDue,
+		"autopay_tries": 4,
+	}).Error; err != nil {
 		t.Fatal(err)
 	}
 	tests := []struct {
@@ -416,6 +445,10 @@ func TestHomeWhenTheDatabaseFails(t *testing.T) {
 		{"the payments disputed", testsupport.Fault{Op: testsupport.Row, Table: "activity"}},
 		// The bank payments clearing are read after the money that came in.
 		{"the bank payments clearing", testsupport.Fault{Op: testsupport.Row, Table: "payments", After: 1}},
+		// The invoices autopay could not charge are found after whether an
+		// invoice was sent, and then whose they are.
+		{"the invoices autopay could not charge", testsupport.Fault{Op: testsupport.Query, Table: "invoices", After: 1}},
+		{"whose they are", testsupport.Fault{Op: testsupport.Query, Table: "customers"}},
 		{"the reminders sent", testsupport.Fault{Op: testsupport.Row, Table: "activity", After: 1}},
 		// Monthly recurring is added up by the database, of the row kind;
 		// its figures then read the cancelled ones and the next run, of the

@@ -219,7 +219,8 @@ func TestFigures(t *testing.T) {
 	}
 	want := `{"Currency":"USD","Monthly":240000,"Active":3,"Others":[{"Currency":"EUR","Amount":10000}],` +
 		`"AutopayCount":2,"AutopayMonthly":95000,"AutopayOthers":[{"Currency":"EUR","Amount":10000}],` +
-		`"Cancelled":0,"CancelledEnds":null,"Next":{"On":"2026-12-10","Count":2,"Amounts":[{"Currency":"USD","Amount":4500},{"Currency":"EUR","Amount":30000}]}}`
+		`"Cancelled":0,"CancelledEnds":null,"Next":{"On":"2026-12-10","Count":2,"Amounts":[{"Currency":"USD","Amount":4500},{"Currency":"EUR","Amount":30000}]},` +
+		`"Failing":0,"Soonest":null,"SoonestCustomer":""}`
 	if said(t, got) != want {
 		t.Errorf("figures %s\nwant %s", said(t, got), want)
 	}
@@ -230,7 +231,7 @@ func TestFigures(t *testing.T) {
 		t.Fatal(err)
 	}
 	if said(t, got) != `{"Currency":"USD","Monthly":0,"Active":0,"Others":[],"AutopayCount":0,"AutopayMonthly":0,`+
-		`"AutopayOthers":[],"Cancelled":0,"CancelledEnds":null,"Next":null}` {
+		`"AutopayOthers":[],"Cancelled":0,"CancelledEnds":null,"Next":null,"Failing":0,"Soonest":null,"SoonestCustomer":""}` {
 		t.Errorf("figures with none %s", said(t, got))
 	}
 }

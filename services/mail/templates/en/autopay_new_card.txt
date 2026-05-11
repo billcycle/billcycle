@@ -1,0 +1,19 @@
+{{define "subject"}}Please update the {{if .Params.bank}}bank account{{else}}card{{end}} autopay charges{{end}}
+{{define "content"}}{{$what := "card"}}{{if .Params.bank}}{{$what = "bank account"}}{{end}}Please update your {{$what}}.
+
+{{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}
+
+Autopay could not charge {{.Params.method}} for invoice {{.Params.number}}{{if .Params.reason}}: {{.Params.reason}}{{else}}.{{end}} Add another card or bank account in your account, and choose it for autopay.{{if .Params.next}} We try again on {{.Params.next}}.{{end}}
+
+Choose another for autopay:
+{{.Params.methods}}
+
+Invoice: {{.Params.number}}
+Amount: {{.Params.amount}}
+Charges: {{.Params.method}}
+
+{{.Params.by}} asked us to send this. If you have a question, reply to this email.
+
+Thank you,
+{{or .Business.Name "BillCycle"}}{{end}}
+{{define "why"}}You get this because you are the account owner for {{.Params.customer}} with {{or .Business.Name "BillCycle"}}, at {{.Host}}, and autopay pays its subscription invoices.{{end}}

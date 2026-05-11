@@ -124,13 +124,14 @@ func (b *books) NotSent(context.Context) ([]invoices.NotSent, error) {
 }
 
 // till is the money that came in as home reads it, the payments disputed,
-// and the bank payments clearing, with the read named by fail failing. from
-// and to are the period the money was read for, and since the moment the
-// disputes were.
+// the bank payments clearing, and the invoices autopay could not charge,
+// with the read named by fail failing. from and to are the period the money
+// was read for, and since the moment the disputes were.
 type till struct {
 	came     []payments.Received
 	disputed []payments.Disputed
 	clearing []payments.Clearing
+	failing  []payments.FailingInvoice
 	fail     string
 	from, to string
 	since    time.Time
@@ -157,6 +158,13 @@ func (c *till) Clearing(context.Context) ([]payments.Clearing, error) {
 		return nil, errBroken
 	}
 	return c.clearing, nil
+}
+
+func (c *till) FailingInvoices(context.Context) ([]payments.FailingInvoice, error) {
+	if c.fail == "failing" {
+		return nil, errBroken
+	}
+	return c.failing, nil
 }
 
 // recurs is what recurs as home reads it: monthly recurring, the days the
@@ -256,6 +264,7 @@ func TestHome(t *testing.T) {
 				!reflect.DeepEqual(got.Attention, Attention{
 					Overdue: []FarOverdue{}, NotSent: []invoices.NotSent{}, Disputed: []payments.Disputed{},
 					Cancelled: []subscriptions.Ending{}, Clearing: []payments.Clearing{},
+					Autopay: []payments.FailingInvoice{},
 				}) {
 				t.Fatalf("the first day's figures are %+v, runs %v and %+v", got.Figures, got.Runs, got.Attention)
 			}
@@ -276,9 +285,9 @@ func owed(n uint64, currency string, total int64, due string) invoices.Owing {
 // how long past its due date each is, and what each month of the year billed;
 // other currencies are added up apart. The invoices more than a month past
 // their due dates need somebody, the longest overdue first, each with the
-// reminders it has had, and so do a send that could not be made and the
+// reminders it has had, and so do a send that could not be made, the
 // payments disputed since the day three weeks ago began, where the business
-// is.
+// is, and an invoice autopay could not charge.
 func TestHomeOnANormalDay(t *testing.T) {
 	failedAt := time.Date(2026, 12, 8, 13, 0, 0, 0, time.UTC)
 	b := &books{
@@ -319,6 +328,9 @@ func TestHomeOnANormalDay(t *testing.T) {
 	}}, clearing: []payments.Clearing{{
 		Number: "PAY-2026-0003", Slug: "osprey-outfitters", Customer: "Osprey Outfitters", Currency: "USD",
 		Amount: 65000, Bank: "Ledyard Bank", Last4: "3307", StartedOn: "2026-12-04",
+	}}, failing: []payments.FailingInvoice{{
+		Number: "INV-2026-0434", Slug: "atlas-fabrication", Customer: "Atlas Fabrication", Currency: "USD",
+		Amount: 125000, State: models.AutopayRetrying, Tries: 2, Next: "2026-12-09",
 	}}}
 	ends := "2026-12-31"
 	subs := &recurs{
@@ -377,6 +389,7 @@ func TestHomeOnANormalDay(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got.Attention, Attention{
 		Overdue: late, NotSent: b.notSent, Disputed: c.disputed, Cancelled: subs.endings, Clearing: c.clearing,
+		Autopay: c.failing,
 	}) {
 		t.Fatalf("needs attention\n%+v", got.Attention)
 	}
@@ -490,6 +503,26 @@ func TestHomeListsFiveClearing(t *testing.T) {
 	}
 }
 
+// Five invoices autopay could not charge are listed, in the order the
+// payments service gives them, and the rest are counted.
+func TestHomeListsFiveAutopayFailing(t *testing.T) {
+	c := &till{}
+	for n := range 7 {
+		c.failing = append(c.failing, payments.FailingInvoice{
+			Number: fmt.Sprintf("INV-2026-%04d", n+1), Currency: "USD", Amount: 10000, State: models.AutopayKeptDue,
+			Tries: 4,
+		})
+	}
+	got, err := New(current(business()), mailer{}, team{}, &books{today: "2026-12-09", sent: true}, c, waiting,
+		&recurs{}).Home(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := got.Attention; !reflect.DeepEqual(a.Autopay, c.failing[:Listed]) || a.MoreAutopay != 2 {
+		t.Fatalf("listed %+v and %d more", a.Autopay, a.MoreAutopay)
+	}
+}
+
 // A question the page cannot answer is an error, not a step left undone or a
 // figure of nothing.
 func TestHomeWhenAQuestionCannotBeAnswered(t *testing.T) {
@@ -518,6 +551,7 @@ func TestHomeWhenAQuestionCannotBeAnswered(t *testing.T) {
 		{"the money that came in", mailer{}, team{}, billed(""), &till{fail: "received"}, ""},
 		{"the payments disputed", mailer{}, team{}, billed(""), &till{fail: "disputed"}, ""},
 		{"the bank payments clearing", mailer{}, team{}, billed(""), &till{fail: "clearing"}, ""},
+		{"the invoices autopay could not charge", mailer{}, team{}, billed(""), &till{fail: "failing"}, ""},
 		{"a day a payment came in that is no day", mailer{}, team{}, billed(""), &till{
 			came: []payments.Received{{ReceivedOn: "soon", Currency: "USD"}},
 		}, "read the day a payment came in"},

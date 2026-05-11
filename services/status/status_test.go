@@ -124,6 +124,7 @@ func TestReport(t *testing.T) {
 	email(t, gdb, "Your invoice", models.EmailQueued, nil)
 	email(t, gdb, "Undeliverable", models.EmailFailed, nil)
 	run(t, gdb, models.JobRun{Name: jobs.Subscriptions, LastRunAt: now.Add(-4 * time.Hour), LastCount: 7})
+	run(t, gdb, models.JobRun{Name: jobs.Autopay, LastRunAt: now.Add(-3*time.Hour - 59*time.Minute), LastCount: 2})
 	run(t, gdb, models.JobRun{Name: jobs.Reminders, LastRunAt: now.Add(-3 * time.Hour), LastCount: 3})
 	run(t, gdb, models.JobRun{Name: jobs.Mail, LastRunAt: now.Add(-10 * time.Second)})
 	run(t, gdb, models.JobRun{Name: jobs.Cleanup, LastRunAt: now.Add(-20 * time.Minute)})
@@ -159,13 +160,14 @@ func TestReport(t *testing.T) {
 		t.Fatalf("events: %+v", e)
 	}
 
-	if len(r.Workers) != 7 || r.Workers[0].Name != jobs.Subscriptions || r.Workers[0].Every != 24*time.Hour ||
-		r.Workers[0].Count != 7 || r.Workers[1].Name != jobs.Reminders || r.Workers[1].Every != 24*time.Hour ||
-		r.Workers[1].Count != 3 || r.Workers[2].Name != jobs.Mail || r.Workers[2].Every != 10*time.Second ||
-		r.Workers[2].Count != 0 || r.Workers[3].Name != jobs.PaymentEvents || r.Workers[3].Every != 15*time.Second ||
-		r.Workers[4].Name != jobs.CardExpiry || r.Workers[4].Every != 24*time.Hour || r.Workers[4].Count != 1 ||
-		r.Workers[5].Name != jobs.Sending || r.Workers[5].Every != time.Minute ||
-		r.Workers[6].Name != jobs.Cleanup || r.Workers[6].Every != time.Hour {
+	if len(r.Workers) != 8 || r.Workers[0].Name != jobs.Subscriptions || r.Workers[0].Every != 24*time.Hour ||
+		r.Workers[0].Count != 7 || r.Workers[1].Name != jobs.Autopay || r.Workers[1].Every != 24*time.Hour ||
+		r.Workers[1].Count != 2 || r.Workers[2].Name != jobs.Reminders || r.Workers[2].Every != 24*time.Hour ||
+		r.Workers[2].Count != 3 || r.Workers[3].Name != jobs.Mail || r.Workers[3].Every != 10*time.Second ||
+		r.Workers[3].Count != 0 || r.Workers[4].Name != jobs.PaymentEvents || r.Workers[4].Every != 15*time.Second ||
+		r.Workers[5].Name != jobs.CardExpiry || r.Workers[5].Every != 24*time.Hour || r.Workers[5].Count != 1 ||
+		r.Workers[6].Name != jobs.Sending || r.Workers[6].Every != time.Minute ||
+		r.Workers[7].Name != jobs.Cleanup || r.Workers[7].Every != time.Hour {
 		t.Fatalf("workers: %+v", r.Workers)
 	}
 	for _, w := range r.Workers {
@@ -236,36 +238,40 @@ func TestWorkersLateAndFailing(t *testing.T) {
 		// expiry go once a day, and are late after three days without.
 		{"all ran lately", []models.JobRun{
 			{Name: jobs.Subscriptions, LastRunAt: ago(71 * time.Hour)}, {Name: jobs.Reminders, LastRunAt: ago(71 * time.Hour)},
+			{Name: jobs.Autopay, LastRunAt: ago(71 * time.Hour)},
 			{Name: jobs.Mail, LastRunAt: ago(4 * time.Minute)}, {Name: jobs.Cleanup, LastRunAt: ago(2*time.Hour + 59*time.Minute)},
 			{Name: jobs.Sending, LastRunAt: ago(4 * time.Minute)}, {Name: jobs.PaymentEvents, LastRunAt: ago(4 * time.Minute)},
 			{Name: jobs.CardExpiry, LastRunAt: ago(71 * time.Hour)},
 		}, started, map[string]string{
 			jobs.Subscriptions: OK, jobs.Reminders: OK, jobs.Mail: OK, jobs.PaymentEvents: OK, jobs.Cleanup: OK,
-			jobs.Sending: OK, jobs.CardExpiry: OK,
+			jobs.Sending: OK, jobs.CardExpiry: OK, jobs.Autopay: OK,
 		}, nil},
 		{"none ran for too long", []models.JobRun{
 			{Name: jobs.Subscriptions, LastRunAt: ago(72*time.Hour + time.Minute)},
+			{Name: jobs.Autopay, LastRunAt: ago(72*time.Hour + time.Minute)},
 			{Name: jobs.Reminders, LastRunAt: ago(72*time.Hour + time.Minute)},
 			{Name: jobs.Mail, LastRunAt: ago(6 * time.Minute)}, {Name: jobs.Cleanup, LastRunAt: ago(3*time.Hour + time.Minute)},
 			{Name: jobs.Sending, LastRunAt: ago(6 * time.Minute)}, {Name: jobs.PaymentEvents, LastRunAt: ago(6 * time.Minute)},
 			{Name: jobs.CardExpiry, LastRunAt: ago(72*time.Hour + time.Minute)},
 		}, started, map[string]string{
 			jobs.Subscriptions: Warn, jobs.Reminders: Warn, jobs.Mail: Warn, jobs.PaymentEvents: Warn, jobs.Cleanup: Warn,
-			jobs.Sending: Warn, jobs.CardExpiry: Warn,
+			jobs.Sending: Warn, jobs.CardExpiry: Warn, jobs.Autopay: Warn,
 		}, []string{
-			jobs.Subscriptions, jobs.Reminders, jobs.Mail, jobs.PaymentEvents, jobs.CardExpiry, jobs.Sending, jobs.Cleanup,
+			jobs.Subscriptions, jobs.Autopay, jobs.Reminders, jobs.Mail, jobs.PaymentEvents, jobs.CardExpiry, jobs.Sending,
+			jobs.Cleanup,
 		}},
 		{"none ran at all", nil, started, map[string]string{
 			jobs.Subscriptions: Warn, jobs.Reminders: Warn, jobs.Mail: Warn, jobs.PaymentEvents: Warn, jobs.Cleanup: Warn,
-			jobs.Sending: Warn, jobs.CardExpiry: Warn,
+			jobs.Sending: Warn, jobs.CardExpiry: Warn, jobs.Autopay: Warn,
 		}, []string{
-			jobs.Subscriptions, jobs.Reminders, jobs.Mail, jobs.PaymentEvents, jobs.CardExpiry, jobs.Sending, jobs.Cleanup,
+			jobs.Subscriptions, jobs.Autopay, jobs.Reminders, jobs.Mail, jobs.PaymentEvents, jobs.CardExpiry, jobs.Sending,
+			jobs.Cleanup,
 		}},
 		{"the server only just started again", []models.JobRun{
 			{Name: jobs.Mail, LastRunAt: ago(7 * 24 * time.Hour)},
 		}, ago(time.Minute), map[string]string{
 			jobs.Subscriptions: OK, jobs.Reminders: OK, jobs.Mail: OK, jobs.PaymentEvents: OK, jobs.Cleanup: OK,
-			jobs.Sending: OK, jobs.CardExpiry: OK,
+			jobs.Sending: OK, jobs.CardExpiry: OK, jobs.Autopay: OK,
 		}, nil},
 		{"failing, which is worse than late", []models.JobRun{
 			{Name: jobs.Subscriptions, LastRunAt: ago(time.Minute), FailingSince: new(ago(time.Hour)), Problem: "find the subscriptions due to run: the database went away"},
@@ -274,9 +280,13 @@ func TestWorkersLateAndFailing(t *testing.T) {
 			{Name: jobs.Sending, LastRunAt: ago(time.Minute), FailingSince: new(ago(3 * time.Minute)), Problem: "read the scheduled sends: the database went away"},
 			{Name: jobs.PaymentEvents, LastRunAt: ago(time.Minute), FailingSince: new(ago(time.Minute)), Problem: "read the payment events waiting: the database went away"},
 			{Name: jobs.CardExpiry, LastRunAt: ago(time.Minute), FailingSince: new(ago(time.Hour)), Problem: "list the saved cards that expire: the database went away"},
+			{
+				Name: jobs.Autopay, LastRunAt: ago(time.Minute), FailingSince: new(ago(time.Hour)),
+				Problem: "find the invoices autopay charges: the database went away",
+			},
 		}, started, map[string]string{
 			jobs.Subscriptions: Danger, jobs.Reminders: Danger, jobs.Mail: Danger, jobs.PaymentEvents: Danger,
-			jobs.Cleanup: Warn, jobs.Sending: Danger, jobs.CardExpiry: Danger,
+			jobs.Cleanup: Warn, jobs.Sending: Danger, jobs.CardExpiry: Danger, jobs.Autopay: Danger,
 		}, []string{jobs.Mail, jobs.Cleanup}},
 	}
 	for _, tt := range tests {
@@ -419,7 +429,7 @@ func TestThePaymentEvents(t *testing.T) {
 				got.CatchUpProblem != tt.want.CatchUpProblem {
 				t.Errorf("events %+v, want %+v", got, tt.want)
 			}
-			if w := r.Workers[3]; w.Name != jobs.PaymentEvents || w.State != tt.worker {
+			if w := r.Workers[4]; w.Name != jobs.PaymentEvents || w.State != tt.worker {
 				t.Errorf("the worker is %+v, want %s", w, tt.worker)
 			}
 		})

@@ -35,14 +35,29 @@ const portalLatest = 6
 // subscription; the invoice its next run will make, worked out as it would
 // be made today, or nil when it runs no more or its runs wait; for one
 // cancelled, in Forgone, the invoice the run after the day it runs to would
-// have made, which is not; and how many of the invoices it issued this year
-// are paid, with what they came to.
+// have made, which is not; how many of the invoices it issued this year are
+// paid, with what they came to and how many of them autopay paid; and the
+// charge autopay is still to make for an invoice it sent, nil for none.
 type Portal struct {
-	Subscription models.Subscription
-	Next         *NextInvoice
-	Forgone      *NextInvoice
-	PaidCount    int64
-	PaidTotal    int64
+	Subscription  models.Subscription
+	Next          *NextInvoice
+	Forgone       *NextInvoice
+	PaidCount     int64
+	PaidTotal     int64
+	PaidByAutopay int64
+	Pending       *Pending
+}
+
+// Pending is a charge autopay is still to make for an invoice a subscription
+// sent, waiting for its day or declined and to be tried again: the invoice's
+// number, what it will charge before any card fee (models.Invoice.Payable),
+// and the day of its next try. One its customer cancelled, or that ended,
+// still has it made: what it sent stays owed, and is paid as any invoice is.
+// Should two be still to charge, it is the one tried next.
+type Pending struct {
+	Invoice string
+	Amount  int64
+	On      string
 }
 
 // NextInvoice is a subscription's next run, and the invoice it will make
@@ -150,18 +165,39 @@ func (s *Service) forPortal(ctx context.Context, c models.Customer, subs []model
 	// What each paid this year is added up here, where an amount is an
 	// int64 on every engine: a customer's invoices in a year are few.
 	var paid []models.Invoice
-	if err := s.db.WithContext(ctx).Select("subscription_id", "total").
+	if err := s.db.WithContext(ctx).Select("id", "subscription_id", "total").
 		Where("subscription_id IN ? AND status = ? AND issued_on >= ?", ids, models.InvoicePaid, s.yearStart()).
 		Find(&paid).Error; err != nil {
 		return nil, fmt.Errorf("add up what the subscriptions' invoices paid this year: %w", err)
 	}
-	counts, totals := map[uint64]int64{}, map[uint64]int64{}
+	paidIDs := make([]uint64, len(paid))
+	for i, inv := range paid {
+		paidIDs[i] = inv.ID
+	}
+	// One autopay paid is one the payment that paid it was autopay's, as
+	// its row on the subscription's page says: a bank that returned
+	// autopay's payment left the invoice to be paid by hand.
+	with, err := s.invoices.PaidWith(ctx, paidIDs)
+	if err != nil {
+		return nil, err
+	}
+	counts, totals, auto := map[uint64]int64{}, map[uint64]int64{}, map[uint64]int64{}
 	for _, inv := range paid {
 		counts[*inv.SubscriptionID]++
 		totals[*inv.SubscriptionID] += inv.Total
+		if p, ok := with[inv.ID]; ok && p.Payment.Autopay && !p.Credit {
+			auto[*inv.SubscriptionID]++
+		}
+	}
+	pending, err := s.pending(ctx, ids)
+	if err != nil {
+		return nil, err
 	}
 	for _, sub := range subs {
-		p := Portal{Subscription: sub, PaidCount: counts[sub.ID], PaidTotal: totals[sub.ID]}
+		p := Portal{
+			Subscription: sub, PaidCount: counts[sub.ID], PaidTotal: totals[sub.ID], PaidByAutopay: auto[sub.ID],
+			Pending: pending[sub.ID],
+		}
 		// A cancelled one has no next run: the run it forwent is the one
 		// keeping it would put back.
 		runs := sub
@@ -189,6 +225,38 @@ func (s *Service) forPortal(ctx context.Context, c models.Customer, subs []model
 			}
 		}
 		out = append(out, p)
+	}
+	return out, nil
+}
+
+// pending is the charge autopay is still to make for each of the
+// subscriptions with ids that has one, by its id: of the invoices it sent
+// that are due, waiting for autopay's day or being tried again, the one with
+// the soonest next try, by the retry days Settings › Autopay & retries sets
+// now. One a bank payment is clearing for all of has nothing to charge, and
+// one whose tries the retry days cut short has no try to come.
+func (s *Service) pending(ctx context.Context, ids []uint64) (map[uint64]*Pending, error) {
+	var invs []models.Invoice
+	if err := s.db.WithContext(ctx).
+		Where("subscription_id IN ? AND status = ? AND autopay_state IN ?", ids, models.InvoiceDue,
+			[]string{models.AutopayWaiting, models.AutopayRetrying}).
+		Order("id").Find(&invs).Error; err != nil {
+		return nil, fmt.Errorf("find what autopay is still to charge for the subscriptions: %w", err)
+	}
+	retries := s.settings.Current().Autopay.Retries()
+	out := map[uint64]*Pending{}
+	for _, inv := range invs {
+		on, ok := inv.NextAutopayTry(retries)
+		if !ok || inv.Payable() == 0 {
+			continue
+		}
+		p := &Pending{Amount: inv.Payable(), On: on}
+		if inv.Number != nil {
+			p.Invoice = *inv.Number
+		}
+		if had := out[*inv.SubscriptionID]; had == nil || p.On < had.On {
+			out[*inv.SubscriptionID] = p
+		}
 	}
 	return out, nil
 }

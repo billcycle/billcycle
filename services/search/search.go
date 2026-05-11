@@ -71,10 +71,13 @@ type Invoices interface {
 	Today() string
 }
 
-// Payments are the payments (payments.Service).
+// Payments are the payments, and autopay's tries at the invoices
+// (payments.Service).
 type Payments interface {
 	Search(ctx context.Context, text string, limit int) (payments.Hits, error)
 	ByNumbers(ctx context.Context, numbers []string) ([]payments.Hit, error)
+	SearchTries(ctx context.Context, text string, limit int) (payments.TriedHits, error)
+	NextTries(invs []models.Invoice) map[uint64]string
 }
 
 // Subscriptions are the subscriptions (subscriptions.Service).
@@ -109,7 +112,11 @@ type Customer struct {
 // there are in all; InvoicesOf, the customer whose invoices those found all
 // are, when they are all of theirs; and, when nothing is found, Suggestion,
 // the customer whose name is nearest what was typed, or nil. Today is the
-// business's day, which each invoice's standing is worked out on.
+// business's day, which each invoice's standing is worked out on. Tries are
+// autopay's tries the bank declined at the invoices whose numbers were
+// typed, the latest PerGroup, and TriesTotal how many there are; NextTries
+// are the days autopay tries the invoices found next, by their ids, for
+// those it retries.
 type Results struct {
 	Customers          []Customer
 	CustomersTotal     int64
@@ -122,6 +129,9 @@ type Results struct {
 	SubscriptionsTotal int64
 	Suggestion         *models.Customer
 	Today              string
+	Tries              []payments.FailedTry
+	TriesTotal         int64
+	NextTries          map[uint64]string
 }
 
 // Search finds text among the customers, the invoices, the payments and the
@@ -137,6 +147,7 @@ func (s *Service) Search(ctx context.Context, text string) (Results, error) {
 	out := Results{
 		Customers: []Customer{}, Invoices: []invoices.Listed{}, Payments: []payments.Hit{},
 		Subscriptions: []subscriptions.Listed{}, Today: s.invoices.Today(),
+		Tries: []payments.FailedTry{}, NextTries: map[uint64]string{},
 	}
 	if text == "" {
 		return out, nil
@@ -163,9 +174,16 @@ func (s *Service) Search(ctx context.Context, text string) (Results, error) {
 		subscriptions.ListOptions{Query: text, Limit: PerGroup}); err != nil {
 		return Results{}, err
 	}
+	tried, err := s.payments.SearchTries(ctx, text, PerGroup)
+	if err != nil {
+		return Results{}, err
+	}
+	out.Tries, out.TriesTotal = tried.Tries, tried.Total
+	out.NextTries = s.nextTries(out.Invoices)
 	// A name is offered only when nothing at all is found: a check's number
 	// that finds its payment has found what was looked for.
-	if out.CustomersTotal == 0 && out.InvoicesTotal == 0 && out.PaymentsTotal == 0 && out.SubscriptionsTotal == 0 {
+	if out.CustomersTotal == 0 && out.InvoicesTotal == 0 && out.PaymentsTotal == 0 && out.SubscriptionsTotal == 0 &&
+		out.TriesTotal == 0 {
 		if out.Suggestion, err = s.customers.Nearest(ctx, text); err != nil {
 			return Results{}, err
 		}
@@ -190,6 +208,16 @@ func (s *Service) owing(ctx context.Context, found []models.Customer) ([]Custome
 	return out, nil
 }
 
+// nextTries are the days autopay tries the invoices of listed it retries
+// next, by their ids, which their lines say.
+func (s *Service) nextTries(listed []invoices.Listed) map[uint64]string {
+	invs := make([]models.Invoice, 0, len(listed))
+	for _, l := range listed {
+		invs = append(invs, l.Invoice)
+	}
+	return s.payments.NextTries(invs)
+}
+
 // Opened is a record somebody opened lately, as it is now: a customer, an
 // invoice or a payment, whichever the reference named.
 type Opened struct {
@@ -200,10 +228,12 @@ type Opened struct {
 }
 
 // Lately is what the records opened lately are now, in the order they were
-// asked about, with the business's day for the invoices' standings.
+// asked about, with the business's day for the invoices' standings, and the
+// days autopay tries the invoices among them it retries next, by their ids.
 type Lately struct {
-	Items []Opened
-	Today string
+	Items     []Opened
+	Today     string
+	NextTries map[uint64]string
 }
 
 // ref is a reference to a record opened lately, read: key is a customer's
@@ -281,7 +311,7 @@ func (s *Service) Opened(ctx context.Context, refs []string) (Lately, error) {
 	for i := range paid {
 		byNumber[paid[i].Payment.Number] = &paid[i]
 	}
-	out := Lately{Items: []Opened{}, Today: s.invoices.Today()}
+	out := Lately{Items: []Opened{}, Today: s.invoices.Today(), NextTries: s.nextTries(listed)}
 	var seen []ref
 	for _, r := range read {
 		if slices.Contains(seen, r) {

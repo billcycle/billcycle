@@ -219,11 +219,30 @@ func paragraphs(text any) [][]string {
 	return out
 }
 
+// join is list written out with sep between its items, for a fact made of
+// several: the days autopay tried an invoice, "Dec 2 and Dec 5", the word
+// between them the template's. A list read back from the outbox is []any,
+// and one queued just now []string; anything else is written as it is.
+func join(list any, sep string) string {
+	switch l := list.(type) {
+	case []string:
+		return strings.Join(l, sep)
+	case []any:
+		parts := make([]string, len(l))
+		for i, v := range l {
+			parts[i] = fmt.Sprint(v)
+		}
+		return strings.Join(parts, sep)
+	}
+	return fmt.Sprint(list)
+}
+
 // The helpers the templates use.
 var (
 	shared = map[string]any{
 		"facts":      facts,
 		"someFacts":  someFacts,
+		"join":       join,
 		"paragraphs": paragraphs,
 	}
 	// A copy, so that the button is the HTML's alone.

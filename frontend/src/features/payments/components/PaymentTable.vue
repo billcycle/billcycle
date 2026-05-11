@@ -13,10 +13,10 @@ import { receipted } from "@/features/payments/receipt";
 import { calendarDay } from "@/utils/dates";
 
 // A list of payments, as the drawing's: each one's number, with how it came under it ("Recorded by Sam Ortiz", "Paid
-// online"); who it came from; the day it came in; how it came; what it paid towards invoices; the processing fee on
-// top, a dash when there is none; and where it stands, with, under a bank payment still clearing, the day it should
-// clear about ("Clears about Dec 10"), and under one its bank returned, in red, why. On a phone the list keeps the
-// payment, the amount and the status, and the line under the number names the customer instead; the fee folds away
+// online", "Autopay"); who it came from; the day it came in; how it came; what it paid towards invoices; the processing
+// fee on top, a dash when there is none; and where it stands, with, under a bank payment still clearing, the day it
+// should clear about ("Clears about Dec 10"), and under one its bank returned, in red, why. On a phone the list keeps
+// the payment, the amount and the status, and the line under the number names the customer instead; the fee folds away
 // first, as the drawing has it. A row opens the payment's page; the number is the link to it, for the keyboard.
 //
 // A customer's own list (withCustomer false), on their page's Payments tab, has no customer column, and folds the
@@ -30,14 +30,17 @@ const { t } = useI18n();
 const words = usePaymentWords();
 const router = useRouter();
 
-// How each came, under its number: paid online, charged by whom to the customer's saved card or bank account, or
-// recorded by whom.
-const came = (p: Listed): string =>
-  p.provider
-    ? p.recorded_by
-      ? t("payments.chargedBy", { who: p.recorded_by })
-      : t("payments.paidOnline")
-    : t("payments.recordedBy", { who: p.recorded_by });
+// How each came, under its number: charged by autopay, by itself or when staff tried it now, which the payment's page
+// says apart; paid online; charged by whom to the customer's saved card or bank account; or recorded by whom.
+const came = (p: Listed): string => {
+  if (p.autopay) {
+    return t("payments.byAutopay");
+  }
+  if (!p.provider) {
+    return t("payments.recordedBy", { who: p.recorded_by });
+  }
+  return p.recorded_by ? t("payments.chargedBy", { who: p.recorded_by }) : t("payments.paidOnline");
+};
 
 // The widths the method and the fee fold away below.
 const methodCell = computed(() => (props.withCustomer ? "d-none d-lg-table-cell" : "d-none d-md-table-cell"));

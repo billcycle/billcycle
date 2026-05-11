@@ -171,7 +171,10 @@ func (s *Service) remindedSince(ctx context.Context, from time.Time) (bool, erro
 // after it was sent, so that a reminder never arrives with the invoice. Nor
 // is one a bank payment towards it is clearing, as the drawing's Late fees
 // leaves out by default: the customer has paid what they mean to, and the
-// bank has yet to say whether it went through. Each
+// bank has yet to say whether it went through. Nor is one autopay is
+// collecting, or marked uncollectible after its last try
+// (models.Invoice.AutopayQuiet): the customer is asked to pay it by
+// autopay's own emails, and an uncollectible one is no longer chased. Each
 // is its own transaction (remind). One that meets trouble, such as the
 // database, is left to the next run, and the others still go; the last such
 // trouble is returned.
@@ -193,6 +196,7 @@ func (s *Service) RemindDue(ctx context.Context) (int, error) {
 	if err := s.db.WithContext(ctx).Model(&models.Invoice{}).
 		Where("status = ? AND reminders_off = ? AND due_on IN ? AND sent_at < ? AND amount_clearing = ?",
 			models.InvoiceDue, false, days, today.UTC(), 0).
+		Where("autopay_state NOT IN ?", models.AutopayQuietStates).
 		Where("customer_id IN (?)", listed).Order("due_on, id").Pluck("id", &ids).Error; err != nil {
 		return 0, fmt.Errorf("find the invoices to remind: %w", err)
 	}
@@ -239,7 +243,7 @@ func (s *Service) remind(ctx context.Context, id uint64, steps map[string]remind
 		}
 		r, ok := steps[inv.DueOn]
 		if !ok || inv.Status != models.InvoiceDue || inv.RemindersOff || inv.SentAt == nil || !inv.SentAt.Before(today) ||
-			inv.AmountClearing > 0 {
+			inv.AmountClearing > 0 || inv.AutopayQuiet() {
 			return nil
 		}
 		var c models.Customer

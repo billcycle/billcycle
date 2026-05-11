@@ -65,6 +65,10 @@ const (
 	// CardExpiry reminds the customers whose saved card is about to run
 	// out, each morning (services/payments).
 	CardExpiry = "card_expiry"
+	// Autopay charges the invoices autopay pays on their day, and tries
+	// again those declined on the days set, each morning, and emails the
+	// customers it will charge a few days before (services/payments).
+	Autopay = "autopay"
 )
 
 // maxProblem is the most of what went wrong that is kept: enough for any

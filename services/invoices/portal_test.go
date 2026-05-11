@@ -16,6 +16,7 @@ package invoices_test
 import (
 	"bytes"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -23,6 +24,7 @@ import (
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/mail"
 	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/testsupport"
 )
@@ -111,6 +113,55 @@ func TestPortalInvoicesPayments(t *testing.T) {
 	if unpaid, err := w.svc.PortalInvoice(t.Context(), *harbor, "INV-2026-0002"); err != nil || len(unpaid.Payments) != 1 ||
 		unpaid.Payments[0].Amount != 10000 {
 		t.Errorf("the other invoice's payments: %+v, %v", unpaid, err)
+	}
+}
+
+// The portal's invoice says where the receipt of each payment autopay made
+// towards it was emailed, each address once, from the receipts sent: not
+// the emails that told of a bank payment, filed with its receipt, and not
+// any of another payment's, whose page says nothing of its receipt. One
+// that failed to read is an error that says so.
+func TestThePortalSaysWhereAutopaysReceiptWent(t *testing.T) {
+	w := newWorld(t)
+	harbor := w.customer(t, "Harbor & Pine Dental", "Portland", "ME")
+	w.kept(t, harbor, 1, "2026-10-01", "2026-10-31", 100000)
+	byHand := w.pay(t, harbor, "2026-11-15", share("INV-2026-0001", 40000))
+	auto := w.pay(t, harbor, "2026-11-20", share("INV-2026-0001", 60000))
+	if err := w.db.Model(&auto.Payment).Update("autopay", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range []struct {
+		payment  uint64
+		template string
+		to       string
+	}{
+		{auto.Payment.ID, mail.TemplateReceipt, "office@harborpine.example"},
+		{auto.Payment.ID, mail.TemplateBankStarted, "dana@harborpine.example"},
+		{auto.Payment.ID, mail.TemplateReceipt, "billing@harborpine.example"},
+		{auto.Payment.ID, mail.TemplateReceipt, "office@harborpine.example"},
+		{byHand.Payment.ID, mail.TemplateReceipt, "office@harborpine.example"},
+	} {
+		if err := w.db.Create(&models.Email{
+			Template: e.template, Language: "en", ToAddress: e.to, Status: "sent", DocumentKind: models.LinkReceipt,
+			DocumentID: &e.payment, CreatedAt: now, UpdatedAt: now,
+		}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got, err := w.svc.PortalInvoice(t.Context(), *harbor, "INV-2026-0001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[uint64][]string{auto.Payment.ID: {"office@harborpine.example", "billing@harborpine.example"}}
+	if !reflect.DeepEqual(got.ReceiptTo, want) {
+		t.Errorf("the receipts went to %v, want %v", got.ReceiptTo, want)
+	}
+
+	testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: "emails"})
+	if _, err := w.svc.PortalInvoice(t.Context(), *harbor, "INV-2026-0001"); !errors.Is(err, testsupport.ErrInjected) ||
+		!strings.Contains(err.Error(), "read where autopay's receipts went") {
+		t.Errorf("= %v, want the failure, saying so", err)
 	}
 }
 

@@ -29,6 +29,10 @@ import { money } from "@/utils/money";
 // a method (not drawn), it says so, with the way to choose one. A customer with no subscription to pay hears nothing of
 // autopay while it is off. Once every subscription autopay would charge is cancelled, the next charge gives way to no
 // more, by the day the last ends, as drawn.
+//
+// An invoice a subscription sent that autopay is still to charge, waiting for its day or to be tried again, is a
+// charge to come as much as the next run's, and the sooner of the two is the next charge: so a cancelled or ended one's
+// last invoice, which stays owed and is paid as usual, is said in place of no more charges until it is paid.
 const props = defineProps<{
   customer: PortalCustomer;
   overview: PortalOverview | null;
@@ -63,18 +67,22 @@ const glance = computed<Glance | null>(() => {
   if (a.status === "on" && m) {
     const name = m.method === "bank_account" ? bankName(m.bank, m.last4) : cardName(m.brand, m.last4);
     const due = a.charge_on === "due";
-    const next = b.subscriptions
-      .filter((x) => x.charge_itself && (x.status === "active" || x.status === "scheduled") && x.next)
-      .map((x) => ({ x, day: due ? x.next!.due_on : x.next!.on }))
-      .sort((p, q) => (p.day < q.day ? -1 : p.day > q.day ? 1 : 0))[0];
+    const charged = b.subscriptions.filter((x) => x.charge_itself);
+    const next = [
+      ...charged
+        .filter((x) => (x.status === "active" || x.status === "scheduled") && x.next)
+        .map((x) => ({ currency: x.currency, total: x.next!.total, day: due ? x.next!.due_on : x.next!.on })),
+      ...charged
+        .filter((x) => x.pending)
+        .map((x) => ({ currency: x.currency, total: x.pending!.amount, day: x.pending!.on })),
+    ].sort((p, q) => (p.day < q.day ? -1 : p.day > q.day ? 1 : 0))[0];
     let line = "";
     if (next) {
-      const total = next.x.next!.total;
-      const fee = m.method === "card" ? cardFee(a.card_fee.percent, a.card_fee.fixed, total) : 0;
+      const fee = m.method === "card" ? cardFee(a.card_fee.percent, a.card_fee.fixed, next.total) : 0;
       const said = {
-        amount: money(total + fee, next.x.currency, locale.value),
+        amount: money(next.total + fee, next.currency, locale.value),
         day: calendarDay(next.day, new Date(Number(b.today.slice(0, 4)), 0, 1)),
-        fee: feeTerms(a.card_fee.percent, a.card_fee.fixed, next.x.currency, locale.value),
+        fee: feeTerms(a.card_fee.percent, a.card_fee.fixed, next.currency, locale.value),
       };
       line = fee > 0 ? t("portal.nextChargeFee", said) : t("portal.nextCharge", said);
     } else {

@@ -3,6 +3,7 @@
 
 import { call } from "@/api/http";
 import type { CustomerRef, Line } from "@/features/invoices/api";
+import type { AutopayState } from "@/features/payments/api";
 import type { AutopayStatus, ChargeOn } from "@/features/portal-autopay/api";
 import type { SavedMethod } from "@/features/portal-pay/api";
 
@@ -111,7 +112,7 @@ export interface HistoryEntry {
 export type Waits = "" | "archived" | "currency";
 
 // PaidWith is how a paid invoice was paid (paidWithResponse): the payment's method and what staff wrote with it, the
-// card or bank account it was paid online with, or the customer's account credit.
+// card or bank account it was paid online with, or the customer's account credit; and whether autopay charged it.
 export interface PaidWith {
   method: string;
   reference: string;
@@ -119,11 +120,13 @@ export interface PaidWith {
   bank: string;
   last4: string;
   credit: boolean;
+  autopay: boolean;
 }
 
 // Issued is an invoice a run made, as the page lists it (issuedResponse): its number, null for a draft kept for staff
 // to send; where it stands today; the run's day, whose month it bills; when it was issued, made and sent; and what it
-// came to and what of it is paid, with the day it was paid in full, empty until it is, and what paid it.
+// came to and what of it is paid, with the day it was paid in full, empty until it is, and what paid it. autopay is
+// where autopay is with it, and next_try the day of its next try while autopay is retrying it, "" when there is none.
 export interface Issued {
   id: number;
   number: string | null;
@@ -136,6 +139,8 @@ export interface Issued {
   paid_with: PaidWith | null;
   created_at: string;
   sent_at: string | null;
+  autopay: AutopayState;
+  next_try: string;
 }
 
 // SubscriptionPage is a subscription as its page shows it (pageResponse): why its next run waits; the day a skip would
@@ -151,6 +156,7 @@ export interface SubscriptionPage extends Subscription {
   history: HistoryEntry[];
   owed: Owed | null;
   told: Told[];
+  retrying: Retrying | null;
 }
 
 // Owed is the invoice a cancelled subscription leaves owed (owedResponse): its number, what is left to pay of it, and
@@ -211,8 +217,19 @@ export interface Charges {
   fixed: boolean;
 }
 
+// Retrying is an invoice a subscription made that autopay is retrying (retryingResponse): its number and the day it was
+// issued, how many tries the bank declined, the day of the next try, and the day of the one after ("" when the next is
+// the last).
+export interface Retrying {
+  invoice: string;
+  issued_on: string;
+  tries: number;
+  next: string;
+  then: string;
+}
+
 // Listed is a subscription as the list shows it (listedResponse), with whether each invoice is emailed on the day and
-// how many invoices it issued this year, as a customer's page says them.
+// how many invoices it issued this year, as a customer's page says them, and the invoice autopay is retrying for it.
 export interface Listed {
   id: number;
   status: Status;
@@ -230,6 +247,7 @@ export interface Listed {
   charges: Charges | null;
   cancelled: Cancelled | null;
   this_year: number;
+  retrying: Retrying | null;
 }
 
 // Sum is an amount in a currency, in its minor units.
@@ -254,6 +272,9 @@ export interface Figures {
   cancelled: number;
   cancelled_ends: string | null;
   next: { on: string; count: number; amounts: Sum[] } | null;
+  // How many subscriptions autopay is failing for, and the one it tries next, with whose it is.
+  failing: number;
+  soonest: (Retrying & { customer: string }) | null;
 }
 
 // SubscriptionList is a page of subscriptions, with the tabs' counts, which follow the customer and the search, the
@@ -263,7 +284,15 @@ export interface SubscriptionList {
   total: number;
   limit: number;
   offset: number;
-  counts: { all: number; active: number; scheduled: number; paused: number; ended: number; cancelled: number };
+  counts: {
+    all: number;
+    active: number;
+    scheduled: number;
+    paused: number;
+    ended: number;
+    cancelled: number;
+    failing: number;
+  };
   figures: Figures;
   today: string;
 }
@@ -275,6 +304,8 @@ export interface Filter {
   q?: string;
   sort?: Sort;
   autopay?: Autopaying;
+  // "1" keeps to the subscriptions autopay is failing for, the Failing tab.
+  failing?: "1";
   limit?: number;
   offset?: number;
 }

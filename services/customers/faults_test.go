@@ -166,6 +166,14 @@ func TestEveryStatementThatFailsChangesNothing(t *testing.T) {
 			_, err := w.svc.AutopayMethods(t.Context(), []models.Customer{on})
 			return err
 		}, "read the methods autopay charges"},
+		{"autopay retrying", testsupport.Fault{Op: testsupport.Query, Table: "invoices"}, func(w *world, c, _ *models.Customer, _ *models.CustomerNote) error {
+			// The customer is read as if their autopay charged, which sends
+			// the list to the invoices it is retrying.
+			on := *c
+			on.Autopay = models.AutopayOn
+			_, err := w.svc.AutopayRetrying(t.Context(), []models.Customer{on})
+			return err
+		}, "read the invoices autopay is retrying"},
 		{"balances", testsupport.Fault{Op: testsupport.Row, Table: "invoices"}, func(w *world, c, _ *models.Customer, _ *models.CustomerNote) error {
 			_, err := w.svc.Balances(t.Context(), []models.Customer{*c})
 			return err

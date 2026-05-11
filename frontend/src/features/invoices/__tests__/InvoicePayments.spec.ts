@@ -70,7 +70,7 @@ describe("the payments towards an invoice", () => {
     expect(wrapper!.find("button").exists()).toBe(false);
   });
 
-  it("says one paid online was, and who charged one to the customer's saved card", async () => {
+  it("says one paid online was, who charged one to the customer's saved card, and that autopay charged one", async () => {
     await open([
       paidBy({
         method: "card",
@@ -92,11 +92,23 @@ describe("the payments towards an invoice", () => {
         amount: 233730,
         fee: 7012,
       }),
+      // Tried now by staff, autopay's try is still autopay's.
+      paidBy({
+        number: "PAY-2026-0003",
+        method: "card",
+        reference: "",
+        received_on: "2026-12-13",
+        provider: "stripe",
+        card: "mastercard",
+        last4: "5100",
+        autopay: true,
+      }),
     ]);
-    const [online, charged] = items();
+    const [online, charged, autopay] = items();
     expect(online!.get(".small").text()).toBe("Dec 8, 2026 · Visa ••4242 · paid online");
     expect(charged!.get("a").text()).toBe("$2,337.30 + $70.12 card fee · PAY-2026-0002");
     expect(charged!.get(".small").text()).toBe("Dec 12, 2026 · Visa ••4242 · charged by Sam Ortiz");
+    expect(autopay!.get(".small").text()).toBe("Dec 13, 2026 · Mastercard ••5100 · autopay");
   });
 
   it("lists what a payment's account credit paid apart, on the day it was applied and by whom", async () => {

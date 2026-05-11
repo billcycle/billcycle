@@ -3,7 +3,16 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryHistory, createRouter } from "vue-router";
 
-import { clearingPayment, disputedPayment, figures, firstDay, normalDay, notSent, wildflower } from "@/__tests__/home";
+import {
+  clearingPayment,
+  disputedPayment,
+  failingCharge,
+  figures,
+  firstDay,
+  normalDay,
+  notSent,
+  wildflower,
+} from "@/__tests__/home";
 import { json, sam } from "@/__tests__/staff";
 import { bySystem, entry } from "@/features/activity/__tests__/entries";
 import type { Email, EmailPage } from "@/features/emails/api";
@@ -640,6 +649,88 @@ describe("admin's home, on a normal day", () => {
     });
   });
 
+  describe("with autopay failing", () => {
+    // Days are said as this year's, so the clock is held at the normal day.
+    beforeEach(() => vi.setSystemTime(new Date(2026, 11, 9, 12, 0)));
+    afterEach(() => vi.useRealTimers());
+    // Autopay tries Osprey Outfitters' invoice again with no day left to try it on, as the retry days were cut since;
+    // and it gave up on two invoices after their last tries, Wren Bakery's marked uncollectible, and Bluebird Bakery's
+    // kept due, with autopay paused for them.
+    const failing: Attention["autopay"] = [
+      failingCharge,
+      {
+        ...failingCharge,
+        number: "INV-2026-0440",
+        customer: { slug: "osprey-outfitters", name: "Osprey Outfitters" },
+        amount: 40000,
+        tries: 3,
+        next: "",
+      },
+      {
+        ...failingCharge,
+        number: "INV-2026-0388",
+        customer: { slug: "wren-bakery", name: "Wren Bakery" },
+        amount: 12500,
+        state: "uncollectible",
+        tries: 4,
+        next: "",
+      },
+      {
+        ...failingCharge,
+        number: "INV-2026-0391",
+        customer: { slug: "bluebird-bakery", name: "Bluebird Bakery" },
+        amount: 95000,
+        state: "kept_due",
+        tries: 1,
+        next: "",
+        paused: true,
+      },
+    ];
+    const day = (more: Partial<Attention> = {}) =>
+      normalDay({ attention: { ...normalDay().attention, autopay: failing, ...more } });
+
+    it("lists them first of all, as the drawing words them, each opening its invoice", async () => {
+      const w = await open(day(), reader, asked);
+      expect(card(w, "Needs attention").get(".badge").text()).toBe("8");
+      expect(attention(w).slice(0, 5)).toEqual([
+        [
+          "Autopay failed for Atlas Fabrication",
+          "INV-2026-0434 · $1,250.00 · declined twice, next try Dec 9",
+          "Open /invoices/INV-2026-0434",
+        ],
+        [
+          "Autopay failed for Osprey Outfitters",
+          "INV-2026-0440 · $400.00 · declined 3 times",
+          "Open /invoices/INV-2026-0440",
+        ],
+        [
+          "Autopay's last try failed for Wren Bakery",
+          "INV-2026-0388 · $125.00 · declined 4 times, marked uncollectible",
+          "Open /invoices/INV-2026-0388",
+        ],
+        [
+          "Autopay's last try failed for Bluebird Bakery",
+          "INV-2026-0391 · $950.00 · declined once · autopay paused",
+          "Open /invoices/INV-2026-0391",
+        ],
+        [
+          "Kestrel Law is 45 days overdue",
+          "INV-2026-0042 · $4,400.00 · 3 reminders sent",
+          "Open /invoices/INV-2026-0042",
+        ],
+      ]);
+      const icons = card(w, "Needs attention").findAll(".list-group-item > i");
+      expect(icons[0]!.classes()).toEqual(["bi", "bi-credit-card", "flex-none", "mt-1", "text-danger"]);
+      expect(icons[3]!.classes()).toEqual(["bi", "bi-credit-card", "flex-none", "mt-1", "text-danger"]);
+    });
+
+    it("says how many more there are, leading to Payments' Failed tab, and counts them", async () => {
+      const w = await open(day({ more_autopay: 2 }), writer);
+      expect(card(w, "Needs attention").get(".badge").text()).toBe(String(4 + 2 + 1 + 1));
+      expect(attention(w)[4]).toEqual(["2 more failed charges", "", "See all /payments?show=failed"]);
+    });
+  });
+
   describe("with bank payments clearing", () => {
     // Days are said as this year's, so the clock is held at the normal day.
     beforeEach(() => vi.setSystemTime(new Date(2026, 11, 9, 12, 0)));
@@ -813,7 +904,7 @@ describe("admin's home, on a normal day", () => {
     expect(empty.find(".badge").exists()).toBe(false);
     expect([empty.get(".bc-empty-title").text(), empty.get(".bc-empty p").text()]).toEqual([
       "Nothing needs you today",
-      "Nothing far overdue, every email delivered, and no payment event waiting.",
+      "No failed charges, nothing far overdue, every email delivered, and no payment event waiting.",
     ]);
 
     // Somebody who does not read the emails is not told they all went, and Needs attention takes the row, as there is
@@ -821,7 +912,9 @@ describe("admin's home, on a normal day", () => {
     wrapper?.unmount();
     fetchMock.mockClear();
     const writes = await open(quiet, writer);
-    expect(card(writes, "Needs attention").get(".bc-empty p").text()).toBe("Nothing is far overdue.");
+    expect(card(writes, "Needs attention").get(".bc-empty p").text()).toBe(
+      "No failed charges, and nothing is far overdue.",
+    );
     expect(card(writes, "Needs attention").element.parentElement!.className).toBe("col-12");
     expect(writes.findAll(".card h2").map((h) => h.text())).not.toContain("Activity");
     expect(fetchMock.mock.calls.map((c) => String(c[0]))).toEqual(["/api/v1/admin/home"]);
@@ -837,7 +930,9 @@ describe("admin's home, on a normal day", () => {
         [other]: other.endsWith("emails") ? failures([]) : waiting([]),
         [path]: () => json({ error: "The database did not answer.", code: "unavailable" }, 503),
       });
-      expect(card(unread, "Needs attention").get(".bc-empty p").text()).toBe("Nothing is far overdue.");
+      expect(card(unread, "Needs attention").get(".bc-empty p").text()).toBe(
+        "No failed charges, and nothing is far overdue.",
+      );
     }
   });
 

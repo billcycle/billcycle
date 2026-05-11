@@ -93,7 +93,7 @@ export interface AutopayGlance {
 
 // Billing is as much of the customer's subscriptions (subscriptionsResponse) as the account card says: each one, where
 // it stands, whether autopay pays it, and its next invoice, null when none is coming, with the day it runs to once the
-// customer cancelled it; and the business's day.
+// customer cancelled it, and the charge autopay is still to make for an invoice it sent; and the business's day.
 export interface Billing {
   subscriptions: {
     id: number;
@@ -102,6 +102,7 @@ export interface Billing {
     currency: string;
     next: { on: string; due_on: string; total: number } | null;
     cancelled?: { ends_on: string } | null;
+    pending?: { amount: number; on: string } | null;
   }[];
   today: string;
 }

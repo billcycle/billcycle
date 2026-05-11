@@ -15,6 +15,7 @@ package v1_test
 
 import (
 	"net/http"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -46,6 +47,9 @@ type autopayBody struct {
 	Kinds          []string                     `json:"kinds"`
 	CardFee        struct{ Percent float64 }    `json:"card_fee"`
 	Words          map[string]map[string]string `json:"words"`
+	EmailBefore    int                          `json:"email_before"`
+	Retries        []int                        `json:"retries"`
+	EmailFailed    bool                         `json:"email_failed"`
 }
 
 // autopayPath is where a customer's autopay is.
@@ -73,8 +77,15 @@ func TestAutopayInThePortal(t *testing.T) {
 	if before.Status != models.AutopayOff || before.Method != nil || before.Agreement != nil || before.Fixed ||
 		before.ChargeOn != models.ChargeOnIssued || len(before.Methods) != 0 || !before.Ready ||
 		before.Provider != devpay.Name || before.Currency != "USD" || len(before.Kinds) != 2 ||
-		before.CardFee.Percent != 3 || either == "" {
+		before.CardFee.Percent != 3 || either == "" || before.EmailBefore != 0 ||
+		!slices.Equal(before.Retries, []int{3, 7, 14}) || !before.EmailFailed {
 		t.Fatalf("before: %+v", before)
+	}
+	// How autopay works follows Settings › Autopay & retries.
+	expect(t, a.do(request{method: http.MethodPatch, path: "/api/v1/admin/settings/autopay", cookie: sam,
+		body: map[string]any{"email_before": true, "retry_days": "", "email_failed": false}}), http.StatusOK, "")
+	if got := autopay(); got.EmailBefore != 3 || got.Retries == nil || len(got.Retries) != 0 || got.EmailFailed {
+		t.Fatalf("emailed first and tried once: %+v", got)
 	}
 	rec := a.do(request{method: http.MethodPost, path: methodsPath, cookie: kestrel, body: map[string]any{
 		"method": models.MethodCard, "token": devpay.Token(cardPays, 12, 2030),

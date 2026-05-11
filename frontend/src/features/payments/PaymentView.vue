@@ -62,6 +62,10 @@ import { startSentence } from "@/utils/words";
 // Payment events for a role that may read them: in green the event that says the payment went through, and in red one
 // BillCycle could not apply, which waits for staff.
 //
+// One autopay charged is the drawing's Card, by autopay: the head says Autopay; the details say it was charged on its
+// own, or tried now by whom; and the trail says autopay charged the card for its invoices, or, tried now, who charged
+// it.
+//
 // One the card holder's bank disputed, which the drawing never shows, says so over the page as the drawing says a
 // payment's other states, in red: what a dispute means, that none of it can be refunded meanwhile, and where it is
 // answered, with Open in Stripe leading to the payment there, as Home's row for it leads here; the Refunds card says
@@ -136,11 +140,23 @@ const how = computed(() => {
   if (!p.value) {
     return "";
   }
+  if (p.value.autopay) {
+    return t("payments.byAutopay");
+  }
   // One staff charged to the customer's saved card or bank account names who charged it.
   if (online.value) {
     return p.value.recorded_by ? t("payments.chargedBy", { who: p.value.recorded_by }) : t("payments.view.paidOnline");
   }
   return t("payments.recordedBy", { who: p.value.recorded_by });
+});
+// The details say how one autopay charged came in full: by itself, or tried now by whom, as the drawing's do.
+const howInFull = computed(() => {
+  if (!p.value?.autopay) {
+    return how.value;
+  }
+  return p.value.recorded_by
+    ? t("payments.view.autopayNow", { who: p.value.recorded_by })
+    : t("payments.view.autopayOwn");
 });
 const label = computed(() => {
   if (!p.value) {
@@ -352,12 +368,16 @@ const wayOf = (e: TrailEntry): string =>
     bank: String(e.details.bank ?? ""),
     last4: String(e.details.last4 ?? ""),
   });
-// The words of one paid online by who paid it: what they paid, with which card, or from which bank; or of one staff
-// charged: what they charged, and for what.
+// The words of one paid online by who paid it: what they paid, with which card, or from which bank; of one staff
+// charged: what they charged, and for what; or of one autopay charged by itself, as the drawing's: what it charged, and
+// for what.
 function paidKeypath(e: TrailEntry): string {
-  // Staff charged the customer's saved card or bank account with it, with their agreement.
+  // Staff charged the customer's saved card or bank account with it, with their agreement, or tried autopay now.
   if (e.details.charged === true) {
     return invoicesOf(e).length ? "payments.view.chargedEntry" : "payments.view.chargedNothing";
+  }
+  if (e.details.autopay === true) {
+    return invoicesOf(e).length ? "payments.view.autopayEntry" : "payments.view.autopayNothing";
   }
   const started = e.action === "payments.bank_started";
   if (invoicesOf(e).length) {
@@ -728,7 +748,7 @@ function invoicesOf(e: TrailEntry): { value: string; number: boolean }[] {
                 <dd>{{ dayAndYear(p.cleared_on) }}</dd>
               </template>
               <dt>{{ t("payments.view.how") }}</dt>
-              <dd>{{ how }}</dd>
+              <dd>{{ howInFull }}</dd>
               <template v-if="p.provider_payment">
                 <dt>{{ providerName }}</dt>
                 <dd>

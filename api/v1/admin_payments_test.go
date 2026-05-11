@@ -45,6 +45,7 @@ type listedPaymentBody struct {
 	Fee        int64     `json:"fee"`
 	ClearsOn   string    `json:"clears_on"`
 	Failure    string    `json:"failure"`
+	Autopay    bool      `json:"autopay"`
 }
 
 // sumBody is what payments come to in one currency.
@@ -63,6 +64,7 @@ type paymentsBody struct {
 	CollectedCount int64               `json:"collected_count"`
 	Clearing       []sumBody           `json:"clearing"`
 	ClearingCount  int64               `json:"clearing_count"`
+	Failed         int64               `json:"failed"`
 }
 
 // paymentBody is a payment as its page is sent it.

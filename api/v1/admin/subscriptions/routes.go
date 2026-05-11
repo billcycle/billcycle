@@ -18,8 +18,10 @@ import "github.com/gin-gonic/gin"
 // RegisterRoutes adds the subscriptions. see may read the list and each
 // subscription; write may work the editor out, make and change them, run,
 // pause, resume, skip and end one, and keep one its customer cancelled going.
+// see may read how many autopay is failing for too, which the rail counts.
 func RegisterRoutes(see, write *gin.RouterGroup, h *Handler) {
 	see.GET("/subscriptions", h.getSubscriptions)
+	see.GET("/subscriptions/failing", h.getFailing)
 	see.GET("/subscriptions/:id", h.getSubscription)
 	write.POST("/subscriptions", h.postSubscription)
 	write.POST("/subscriptions/work-out", h.postWorkOut)

@@ -8,9 +8,9 @@ import { json, sam } from "@/__tests__/staff";
 import PaymentsView from "@/features/payments/PaymentsView.vue";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 
-import type { ListedRefund, RefundPage, ToGiveBack } from "@/features/payments/api";
+import type { FailedPage, FailedTry, ListedRefund, RefundPage, ToGiveBack } from "@/features/payments/api";
 
-import { kestrelRef, listedCheck, listedClearing, listedTransfer, paymentPage } from "./payments";
+import { failedTry, kestrelRef, listedCheck, listedClearing, listedTransfer, paymentPage } from "./payments";
 
 const fetchMock = vi.fn<typeof fetch>();
 // The days are said as this year's, which leaves the year out, on the tests' today.
@@ -44,6 +44,8 @@ async function open(at = "/payments", me: Staff = biller, answers: Answers = {})
       { path: "/payments", name: "admin-payments", component: PaymentsView },
       { path: "/payments/new", name: "admin-payment-new", component: Blank },
       { path: "/payments/:number", name: "admin-payment", component: Blank },
+      { path: "/payments/tries/:invoice/:attempt", name: "admin-payment-try", component: Blank },
+      { path: "/invoices/:number", name: "admin-invoice", component: Blank },
     ],
   });
   await router.push(at);
@@ -74,14 +76,16 @@ describe("Payments", () => {
     expect(action.text()).toBe("Record a payment");
     expect(action.attributes("href")).toBe("/payments/new");
     expect(action.find(".bi-cash-coin").exists()).toBe(true);
-    // All, Clearing and Refunds, each counted, until autopay brings the drawing's Failed.
-    expect(tabs().map((a) => a.text())).toEqual(["All 2", "Clearing 0", "Refunds 0"]);
+    // All, Failed, Clearing and Refunds, each counted.
+    expect(tabs().map((a) => a.text())).toEqual(["All 2", "Failed 0", "Clearing 0", "Refunds 0"]);
     expect(tabs()[0]!.attributes("aria-current")).toBe("page");
     expect(tabs()[0]!.attributes("href")).toBe("/payments");
     expect(tabs()[1]!.attributes("aria-current")).toBeUndefined();
-    expect(tabs()[1]!.attributes("href")).toBe("/payments?show=pending");
+    expect(tabs()[1]!.attributes("href")).toBe("/payments?show=failed");
     expect(tabs()[2]!.attributes("aria-current")).toBeUndefined();
-    expect(tabs()[2]!.attributes("href")).toBe("/payments?show=refunds");
+    expect(tabs()[2]!.attributes("href")).toBe("/payments?show=pending");
+    expect(tabs()[3]!.attributes("aria-current")).toBeUndefined();
+    expect(tabs()[3]!.attributes("href")).toBe("/payments?show=refunds");
     expect(kpi().get(".lbl").text()).toBe("Collected, last 30 days");
     expect(kpi().find(".lbl .bi-cash-coin").exists()).toBe(true);
     expect(kpi().get(".val").text()).toBe("$21,145.90");
@@ -119,7 +123,7 @@ describe("Payments", () => {
     });
     expect(wrapper!.find(".bc-head .bc-acts").exists()).toBe(false);
     expect(wrapper!.get(".bc-sub").text()).toBe("1 payment this year · $21,145.90 in the last 30 days");
-    expect(tabs().map((a) => a.text())).toEqual(["All 1", "Clearing 0", "Refunds 0"]);
+    expect(tabs().map((a) => a.text())).toEqual(["All 1", "Failed 0", "Clearing 0", "Refunds 0"]);
     expect(
       kpi()
         .findAll(".sub")
@@ -171,8 +175,9 @@ describe("Payments", () => {
     expect(asked(fetchMock).at(-1)).toBe("GET /admin/payments?method=check&limit=50&offset=0");
     expect(chosen(0)).toBe("check");
     expect(tabs()[0]!.attributes("href")).toBe("/payments?method=check");
-    expect(tabs()[1]!.attributes("href")).toBe("/payments?method=check&show=pending");
-    expect(tabs()[2]!.attributes("href")).toBe("/payments?method=check&show=refunds");
+    expect(tabs()[1]!.attributes("href")).toBe("/payments?method=check&show=failed");
+    expect(tabs()[2]!.attributes("href")).toBe("/payments?method=check&show=pending");
+    expect(tabs()[3]!.attributes("href")).toBe("/payments?method=check&show=refunds");
     await selects()[0]!.setValue("");
     await flushPromises();
     expect(router.currentRoute.value.query).toEqual({});
@@ -254,7 +259,7 @@ describe("Payments", () => {
     const none = paymentPage([], { this_year: 0, collected: [{ currency: "USD", amount: 0 }], collected_count: 0 });
     const router = await open("/payments", biller, { "GET /admin/payments": none });
     expect(wrapper!.get(".bc-sub").text()).toBe("0 payments this year · nothing in the last 30 days");
-    expect(tabs().map((a) => a.text())).toEqual(["All 0", "Clearing 0", "Refunds 0"]);
+    expect(tabs().map((a) => a.text())).toEqual(["All 0", "Failed 0", "Clearing 0", "Refunds 0"]);
     expect(wrapper!.get("tbody").text()).toBe(
       "No payments this year. Checks, transfers and cash are recorded here as they come in.",
     );
@@ -296,7 +301,7 @@ describe("Payments", () => {
     });
     expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
     expect(wrapper!.find(".bc-sub").exists()).toBe(false);
-    expect(tabs().map((a) => a.text())).toEqual(["All", "Clearing", "Refunds"]);
+    expect(tabs().map((a) => a.text())).toEqual(["All", "Failed", "Clearing", "Refunds"]);
     expect(kpi().get(".val").text()).toBe("");
     expect(
       kpi()
@@ -383,11 +388,11 @@ describe("Payments' Refunds tab", () => {
     expect(asked(fetchMock)).toEqual([`GET ${REFUNDS}`, `GET ${LIST}`]);
     // The head and the tabs are the page's, whichever tab is shown.
     expect(wrapper!.get(".bc-head .bc-sub").text()).toBe("14 payments this year · $21,145.90 in the last 30 days");
-    expect(tabs().map((a) => a.text())).toEqual(["All 1", "Clearing 0", "Refunds 2"]);
+    expect(tabs().map((a) => a.text())).toEqual(["All 1", "Failed 0", "Clearing 0", "Refunds 2"]);
     expect(tabs()[0]!.attributes("aria-current")).toBeUndefined();
     expect(tabs()[0]!.attributes("href")).toBe("/payments");
-    expect(tabs()[2]!.attributes("aria-current")).toBe("page");
-    expect(tabs()[2]!.classes()).toContain("active");
+    expect(tabs()[3]!.attributes("aria-current")).toBe("page");
+    expect(tabs()[3]!.classes()).toContain("active");
     // The figures and the filters are about payments, so the tab has neither.
     expect(wrapper!.find(".bc-kpi").exists()).toBe(false);
     expect(wrapper!.find(".bc-filters").exists()).toBe(false);
@@ -437,7 +442,7 @@ describe("Payments' Refunds tab", () => {
         give_back: [{ currency: "USD", amount: 9500 }],
       }),
     });
-    expect(tabs().map((a) => a.text())).toEqual(["All 1", "Clearing 0", "Refunds 4"]);
+    expect(tabs().map((a) => a.text())).toEqual(["All 1", "Failed 0", "Clearing 0", "Refunds 4"]);
     const cards = wrapper!.findAll(".card");
     expect(cards).toHaveLength(2);
     const marked = cards[0]!;
@@ -504,7 +509,7 @@ describe("Payments' Refunds tab", () => {
   it("goes to the refunds and back to All, keeping the filters, and reads the refunds each time their tab is shown", async () => {
     const router = await open("/payments?method=check", biller, { "GET /admin/payments/refunds": twoRefunds() });
     expect(asked(fetchMock)).toEqual(["GET /admin/payments?method=check&limit=50&offset=0"]);
-    await tabs()[2]!.trigger("click");
+    await tabs()[3]!.trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.query).toEqual({ method: "check", show: "refunds" });
     expect(asked(fetchMock).at(-1)).toBe(`GET ${REFUNDS}`);
@@ -516,7 +521,7 @@ describe("Payments' Refunds tab", () => {
     expect(wrapper!.find(".bc-filters").exists()).toBe(true);
     expect(chosen(0)).toBe("check");
     const before = asked(fetchMock).length;
-    await tabs()[2]!.trigger("click");
+    await tabs()[3]!.trigger("click");
     await flushPromises();
     expect(asked(fetchMock).slice(before)).toEqual([`GET ${REFUNDS}`]);
   });
@@ -563,9 +568,9 @@ describe("Payments' Clearing tab", () => {
     });
     expect(asked(fetchMock)).toEqual([`GET ${CLEARING}`, `GET ${LIST}`]);
     expect(wrapper!.get(".bc-head .bc-sub").text()).toBe("14 payments this year · $21,145.90 in the last 30 days");
-    expect(tabs().map((a) => a.text())).toEqual(["All 2", "Clearing 1", "Refunds 0"]);
-    expect(tabs()[1]!.attributes("aria-current")).toBe("page");
-    expect(tabs()[1]!.classes()).toContain("active");
+    expect(tabs().map((a) => a.text())).toEqual(["All 2", "Failed 0", "Clearing 1", "Refunds 0"]);
+    expect(tabs()[2]!.attributes("aria-current")).toBe("page");
+    expect(tabs()[2]!.classes()).toContain("active");
     // The figures and the filters are about every payment, so the tab has neither.
     expect(wrapper!.find(".bc-kpi").exists()).toBe(false);
     expect(wrapper!.find(".bc-filters").exists()).toBe(false);
@@ -621,7 +626,7 @@ describe("Payments' Clearing tab", () => {
     const tile = wrapper!.get("a.bc-kpi-link");
     expect(tile.get(".val").text()).toBe("$650.00");
     expect(tile.findAll(".sub").map((s) => s.text())).toEqual(["2 bank payments", "+ CA$50.00"]);
-    expect(tabs()[1]!.text()).toBe("Clearing 2");
+    expect(tabs()[2]!.text()).toBe("Clearing 2");
     await tile.trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.query).toEqual({ show: "pending" });
@@ -648,6 +653,144 @@ describe("Payments' Clearing tab", () => {
   it("says when the payments clearing could not be read", async () => {
     await open("/payments?show=pending", biller, {
       [`GET ${CLEARING}`]: () => json({ error: "internal error", code: "internal_error" }, 500),
+    });
+    expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
+    expect(wrapper!.find(".card").exists()).toBe(false);
+  });
+});
+
+const FAILED = "/admin/payments/tries?limit=50&offset=0";
+// twoTries are Harbor & Pine Dental's two tries at INV-2026-0004 the bank declined, the latest first: Sam Ortiz tried the
+// second now, yesterday, and autopay tries again on December 9.
+const twoTries = (): FailedTry[] => [
+  failedTry(2, 7, { next: "2026-12-09", by: "Sam Ortiz" }),
+  failedTry(1, 2, {
+    method: "bank_account",
+    card: "",
+    bank: "Ledyard Bank",
+    last4: "3307",
+    fee: 0,
+    code: "",
+    reason: "",
+  }),
+];
+const failedPage = (items = twoTries(), more: Partial<FailedPage> = {}): FailedPage => ({
+  items,
+  total: items.length,
+  limit: 50,
+  offset: 0,
+  ...more,
+});
+
+describe("Payments' Failed tab", () => {
+  it("lists autopay's declined tries under the latest it is still retrying, as the drawing has it", async () => {
+    const router = await open("/payments?show=failed", viewer, {
+      "GET /admin/payments": paymentPage([listedCheck], { failed: 2 }),
+      [`GET ${FAILED}`]: failedPage(),
+    });
+    expect(asked(fetchMock)).toEqual([`GET ${FAILED}`, `GET ${LIST}`]);
+    expect(tabs().map((a) => a.text())).toEqual(["All 1", "Failed 2", "Clearing 0", "Refunds 0"]);
+    expect(tabs()[1]!.attributes("aria-current")).toBe("page");
+    expect(tabs()[1]!.classes()).toContain("active");
+    // The figures and the filters are about every payment, so the tab has neither.
+    expect(wrapper!.find(".bc-kpi").exists()).toBe(false);
+    expect(wrapper!.find(".bc-filters").exists()).toBe(false);
+    const alert = wrapper!.get("[data-test=failed-notice]");
+    expect(alert.classes()).toEqual(expect.arrayContaining(["alert-danger", "bc-alert-acts"]));
+    expect(alert.attributes("role")).toBe("status");
+    expect(alert.find(".bi-exclamation-octagon-fill").exists()).toBe(true);
+    expect(alert.get("b").text()).toBe("Autopay for Harbor & Pine Dental was declined twice.");
+    expect(alert.get(".flex-grow-1").text()).toBe(
+      "Autopay for Harbor & Pine Dental was declined twice. Visa ••4242, for INV-2026-0004. The next try is " +
+        "December 9, 2026, the third of 4. A failed try moves no money.",
+    );
+    const invoice = alert.get(".bc-alert-act a");
+    expect(invoice.text()).toBe("Open the invoice");
+    expect(invoice.classes()).toEqual(expect.arrayContaining(["btn", "btn-outline-secondary", "btn-sm"]));
+    expect(invoice.attributes("href")).toBe("/invoices/INV-2026-0004");
+    expect(wrapper!.findAll("thead th").map((th) => th.text())).toEqual([
+      "Payment",
+      "Customer",
+      "Date",
+      "Method",
+      "Amount",
+      "Fee",
+      "Status",
+    ]);
+    const cells = (row: number) =>
+      wrapper!
+        .findAll("tbody tr")
+        [row]!.findAll("td")
+        .map((td) => td.text());
+    // Each try's number, with what it is, or on a phone whose it is; what it tried to charge toward the invoice,
+    // the card fee on top, and what the bank said, with who tried it now.
+    expect(cells(0)).toEqual([
+      "ATT-2Autopay tryHarbor & Pine Dental",
+      "HPHarbor & Pine Dental",
+      "Dec 7",
+      "VISAVisa ••4242",
+      "$1,038.69",
+      "$31.16",
+      "FailedDeclined. Your card has insufficient funds. Tried now by Sam Ortiz.",
+    ]);
+    expect(cells(1)).toEqual([
+      "ATT-1Autopay tryHarbor & Pine Dental",
+      "HPHarbor & Pine Dental",
+      "Dec 2",
+      "Ledyard Bank ••3307",
+      "$1,069.85",
+      "—",
+      "FailedDeclined",
+    ]);
+    expect(wrapper!.findAll("tbody .bc-badge").map((b) => b.attributes("data-tone"))).toEqual(["danger", "danger"]);
+    expect(
+      wrapper!.findAll("tbody td:nth-child(7) .bc-cell-sub").every((s) => s.classes().includes("text-danger")),
+    ).toBe(true);
+    // The number is the link to the try's page, and a row opens it.
+    expect(wrapper!.findAll("tbody a").map((a) => a.attributes("href"))).toEqual([
+      "/payments/tries/INV-2026-0004/2",
+      "/payments/tries/INV-2026-0004/1",
+    ]);
+    await wrapper!.findAll("tbody tr")[1]!.get("td:nth-child(5)").trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.fullPath).toBe("/payments/tries/INV-2026-0004/1");
+  });
+
+  it("has no alert while autopay is retrying none of them, nor on a later page", async () => {
+    const router = await open("/payments?show=failed", biller, {
+      [`GET ${FAILED}`]: failedPage([failedTry(4, 7), failedTry(3, 5)]),
+    });
+    expect(wrapper!.find("[data-test=failed-notice]").exists()).toBe(false);
+    expect(wrapper!.findAll("tbody tr")).toHaveLength(2);
+    await router.push("/payments");
+    await flushPromises();
+    answer(fetchMock, {
+      "GET /admin/payments": both,
+      [`GET ${FAILED}`]: failedPage(twoTries(), { total: 120 }),
+      "GET /admin/payments/tries?limit=50&offset=50": failedPage(twoTries(), { total: 120, offset: 50 }),
+    });
+    await router.push("/payments?show=failed");
+    await flushPromises();
+    expect(wrapper!.find("[data-test=failed-notice]").exists()).toBe(true);
+    expect(foot().text()).toBe("1–50 of 120");
+    await wrapper!.get('button[aria-label="Next page"]').trigger("click");
+    await flushPromises();
+    expect(asked(fetchMock).at(-1)).toBe("GET /admin/payments/tries?limit=50&offset=50");
+    expect(wrapper!.find("[data-test=failed-notice]").exists()).toBe(false);
+  });
+
+  it("says that autopay has had no try declined, with no alert", async () => {
+    await open("/payments?show=failed", biller, { [`GET ${FAILED}`]: failedPage([]) });
+    expect(wrapper!.find(".alert").exists()).toBe(false);
+    expect(wrapper!.get("tbody").text()).toBe(
+      "Autopay has had no try declined. A try the bank declines is listed here, with what the bank said.",
+    );
+    expect(wrapper!.find(".pagination").exists()).toBe(false);
+  });
+
+  it("says when autopay's tries could not be read", async () => {
+    await open("/payments?show=failed", biller, {
+      [`GET ${FAILED}`]: () => json({ error: "internal error", code: "internal_error" }, 500),
     });
     expect(wrapper!.get(".alert-danger").text()).toBe("Something went wrong on the server. Try again in a moment.");
     expect(wrapper!.find(".card").exists()).toBe(false);

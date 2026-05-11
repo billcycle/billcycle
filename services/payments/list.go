@@ -317,6 +317,10 @@ type Figures struct {
 	// how many of the payments have money marked to give back, as the
 	// Refunds tab counts what it lists.
 	Refunds int64
+	// Failed is how many of autopay's tries the bank declined, ever, as the
+	// Failed tab counts what it lists. A failed try moves no money, so it is
+	// no payment, and counts in none of the rest.
+	Failed int64
 }
 
 // counted is a payment as the figures add it up.
@@ -400,6 +404,14 @@ func (s *Service) Figures(ctx context.Context, customer string) (Figures, error)
 		return Figures{}, fmt.Errorf("count the money to give back: %w", err)
 	}
 	out.Refunds += marked
+	tries := s.db.WithContext(ctx).Model(&models.PaymentTry{}).Scopes(declinedTries)
+	if customer != "" {
+		tries = tries.Joins("JOIN customers ON customers.id = payment_tries.customer_id").
+			Where("customers.slug = ?", customer)
+	}
+	if err := tries.Count(&out.Failed).Error; err != nil {
+		return Figures{}, fmt.Errorf("count autopay's failed tries: %w", err)
+	}
 	return out, nil
 }
 

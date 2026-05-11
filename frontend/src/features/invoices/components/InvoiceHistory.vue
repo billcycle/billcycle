@@ -12,9 +12,13 @@ import { startSentence } from "@/utils/words";
 // started (in blue: how much it brings, and from which bank), paid (in green: how much of a payment went to it, and how
 // the payment came), which a bank payment is once it clears, a bank payment returned (in red), refunded (in amber: how
 // much came off it, of which payment), paid from the customer's account credit (in green: how much, and who applied it,
-// or that it came off as the invoice was sent), and voided (in red), each with when under it. One BillCycle sent later says who scheduled it, and a
-// reminder somebody sent says who did. A change to it while it was a draft, and its sending scheduled or called off,
-// are left out: the invoice as sent is what the page is about, and Activity keeps every change.
+// or that it came off as the invoice was sent), and voided (in red), each with when under it. One BillCycle sent later
+// says who scheduled it, and a reminder somebody sent says who did. A change to it while it was a draft, and its sending
+// scheduled or called off, are left out: the invoice as sent is what the page is about, and Activity keeps every change.
+//
+// Autopay's work at it is there too: a payment it made says "(autopay)", as drawn; each try the bank declined is in red,
+// in the bank's words; and autopay giving up after the last try (in red) and a new card asked for (in blue), which are
+// not drawn, say what became of the invoice and whom staff asked.
 const props = defineProps<{ entries: HistoryEntry[]; number: string; currency: string }>();
 const { t, te } = useI18n();
 const payWords = usePaymentWords();
@@ -31,6 +35,17 @@ const TONES: Record<string, string> = {
   "payments.returned": "danger",
   "payments.refunded": "warn",
   "payments.credit_applied": "ok",
+  "payments.autopay_declined": "danger",
+  "payments.autopay_gave_up": "danger",
+  "payments.autopay_asked": "accent",
+};
+
+// The entries of a payment that say "(autopay)" when autopay made it, by their words under invoices.history.autopay: the
+// payment made, which a bank payment is once it clears, and a bank payment started.
+const AUTOPAID: Record<string, string> = {
+  "payments.paid_online": "paid",
+  "payments.cleared": "paid",
+  "payments.bank_started": "started",
 };
 
 // The words under invoices.history that name no action of an invoice's own.
@@ -44,6 +59,7 @@ const NOT_ACTIONS = new Set([
   "refund",
   "creditApplied",
   "creditAtSend",
+  "autopay",
 ]);
 
 // What an entry's details hold is whatever its action recorded, so each is read for the type it should be.
@@ -73,22 +89,24 @@ function share(e: HistoryEntry): string | null {
   return found ? payWords.amount(found.amount, text(e.details.currency) || props.currency) : null;
 }
 
-// paid is what a payment says of the invoice: how much of it went here, and how it came, by its card or its bank for
-// one paid online, in the words key gives, a bank payment's start saying it started and its return that it came back
-// (the share it brought, which it no longer does), and one staff charged to the customer's saved card or bank account
-// saying who charged it; refunded, how much of a refund
-// came off it, and of which payment. One that lists no share of this invoice says nothing: a refund of a payment that
-// paid several can come off the others alone.
-function paid(e: HistoryEntry, key: string): string {
-  const amount = share(e);
-  const how = payWords.how({
+// how is the card or bank account an entry names, or how a payment by hand came: "Visa ••4242".
+const how = (e: HistoryEntry): string =>
+  payWords.how({
     method: text(e.details.method),
     reference: text(e.details.reference),
     card: text(e.details.card),
     bank: text(e.details.bank),
     last4: text(e.details.last4),
   });
-  return amount ? t(key, { amount, how, who: e.actor_name }) : "";
+
+// paid is what a payment says of the invoice: how much of it went here, and how it came, by its card or its bank for
+// one paid online, in the words key gives, a bank payment's start saying it started and its return that it came back
+// (the share it brought, which it no longer does), and one staff charged to the customer's saved card or bank account
+// saying who charged it; refunded, how much of a refund came off it, and of which payment. One that lists no share of
+// this invoice says nothing: a refund of a payment that paid several can come off the others alone.
+function paid(e: HistoryEntry, key: string): string {
+  const amount = share(e);
+  return amount ? t(key, { amount, how: how(e), who: e.actor_name }) : "";
 }
 function refunded(e: HistoryEntry): string {
   const amount = share(e);
@@ -107,9 +125,39 @@ function credited(e: HistoryEntry): string {
     : t("invoices.history.creditApplied", { amount, who: e.actor_name });
 }
 
+// tried is what autopay's try at the invoice came to, in the bank's words, and who tried it now when staff did, which
+// follows the bank's sentence, or the word alone when the bank gave no reason.
+function tried(e: HistoryEntry): string {
+  const reason = text(e.details.reason);
+  const result = reason
+    ? t("invoices.history.autopay.declined", { how: how(e), reason })
+    : t("invoices.history.autopay.declinedBare", { how: how(e) });
+  if (e.details.charged !== true) {
+    return result;
+  }
+  return t(reason ? "autopayTries.triedBy" : "autopayTries.triedByBare", { result, who: e.actor_name });
+}
+
 // said is what the card says of an entry, or "" for one it leaves out.
 function said(e: HistoryEntry): string {
   const charged = e.details.charged === true;
+  const autopaid = AUTOPAID[e.action];
+  if (autopaid && e.details.autopay === true) {
+    return paid(e, `invoices.history.autopay.${autopaid}${charged ? "Now" : ""}`);
+  }
+  switch (e.action) {
+    case "payments.autopay_declined":
+      return tried(e);
+    case "payments.autopay_gave_up":
+      return e.details.state === "uncollectible"
+        ? t("invoices.history.autopay.gaveUpUncollectible")
+        : t("invoices.history.autopay.gaveUpKept");
+    case "payments.autopay_asked":
+      return t(
+        e.details.method === "bank_account" ? "invoices.history.autopay.askedBank" : "invoices.history.autopay.asked",
+        { who: e.actor_name, to: text(e.details.to) },
+      );
+  }
   if (e.action === "payments.paid_online" && charged) {
     return paid(e, "invoices.history.charged");
   }

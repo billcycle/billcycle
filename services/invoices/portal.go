@@ -24,6 +24,7 @@ import (
 
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/documents"
+	mailer "github.com/billcycle/billcycle/services/mail"
 )
 
 // PortalInvoice is an invoice as the portal shows it to the customer it was
@@ -35,6 +36,11 @@ type PortalInvoice struct {
 	// one kept without a time of sending, as one brought in from elsewhere
 	// may be, the day it is dated.
 	SentOn string
+	// ReceiptTo is where the receipt of each payment autopay made towards
+	// it was emailed, each address once, by the payment's ID, as the page
+	// says under autopay's payment; one whose receipt went nowhere is not
+	// among them.
+	ReceiptTo map[uint64][]string
 }
 
 // PortalInvoice is the invoice numbered number as the portal shows it to
@@ -67,7 +73,42 @@ func (s *Service) PortalInvoice(ctx context.Context, c models.Customer, number s
 	if inv.SentAt != nil {
 		sent = inv.SentAt.In(s.zone()).Format(time.DateOnly)
 	}
-	return &PortalInvoice{Opened: Opened{Invoice: inv, Lines: lines, Taxes: taxes, Payments: paid}, SentOn: sent}, nil
+	to, err := autopayReceipts(ctx, s.db, paid)
+	if err != nil {
+		return nil, err
+	}
+	return &PortalInvoice{
+		Opened: Opened{Invoice: inv, Lines: lines, Taxes: taxes, Payments: paid}, SentOn: sent, ReceiptTo: to,
+	}, nil
+}
+
+// autopayReceipts are the addresses the receipts of the payments autopay
+// made among paid were emailed to, by the payment's ID (PortalInvoice's
+// ReceiptTo). A receipt sent again, to an address it went to before, names
+// it once.
+func autopayReceipts(ctx context.Context, tx *gorm.DB, paid []PaidBy) (map[uint64][]string, error) {
+	out := map[uint64][]string{}
+	var ids []uint64
+	for _, p := range paid {
+		if p.Payment.Autopay && !p.Credit {
+			ids = append(ids, p.Payment.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	var sent []models.Email
+	if err := tx.WithContext(ctx).Select("document_id", "to_address").
+		Where("document_kind = ? AND document_id IN ? AND template = ?", models.LinkReceipt, ids,
+			mailer.TemplateReceipt).Order("id").Find(&sent).Error; err != nil {
+		return nil, fmt.Errorf("read where autopay's receipts went: %w", err)
+	}
+	for _, e := range sent {
+		if e.DocumentID != nil && !slices.Contains(out[*e.DocumentID], e.ToAddress) {
+			out[*e.DocumentID] = append(out[*e.DocumentID], e.ToAddress)
+		}
+	}
+	return out, nil
 }
 
 // received are the payments towards the invoice with id whose money came in,

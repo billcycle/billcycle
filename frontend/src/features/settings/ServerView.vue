@@ -28,7 +28,7 @@ import { startSentence } from "@/utils/words";
 // row says how its events stand, and the trouble the hourly catch-up on them is in, which has no row of its own.
 const CHECK_EVERY = 60_000;
 const ENGINES = ["sqlite", "postgres", "mysql", "mariadb"];
-const JOBS = ["subscriptions", "reminders", "mail", "payment_events", "card_expiry", "sending", "cleanup"];
+const JOBS = ["subscriptions", "autopay", "reminders", "mail", "payment_events", "card_expiry", "sending", "cleanup"];
 const PROVIDERS = ["stripe", "dev"];
 const LEVELS = ["debug", "info", "warn", "error"];
 const FORS = ["1h", "24h", "until_changed"];
@@ -228,6 +228,8 @@ function job(w: ServerWorker, r: ServerReport): Job {
     out.result = t("server.jobs.reminders.result", w.count);
   } else if (w.name === "subscriptions") {
     out.result = t("server.jobs.subscriptions.result", w.count);
+  } else if (w.name === "autopay") {
+    out.result = t("server.jobs.autopay.result", w.count);
   } else if (w.name === "card_expiry") {
     out.result = t("server.jobs.card_expiry.result", w.count);
   } else if (w.name === "payment_events") {

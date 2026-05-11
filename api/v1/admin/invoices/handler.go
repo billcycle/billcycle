@@ -68,6 +68,9 @@ type invoiceRequest struct {
 	// Reminders keeps the invoice in reminders, or leaves it out; left out
 	// of the body, a draft's stays as it is and a new one is reminded.
 	Reminders *bool `json:"reminders"`
+	// Autopay has autopay charge it once sent, as the customer agreed; left
+	// out of the body, a draft's stays as it is and a new one is not.
+	Autopay *bool `json:"autopay"`
 }
 
 // lineRequest is one line. Every amount is a whole number, worked out by the
@@ -93,7 +96,7 @@ func (r invoiceRequest) input() invsvc.Input {
 	in := invsvc.Input{
 		Customer: r.Customer, SendTo: r.SendTo, Title: r.Title, IssuedOn: r.IssuedOn, TermsDays: r.TermsDays,
 		DueOn: r.DueOn, Note: r.Note, TermsText: r.TermsText, Lines: make([]invsvc.LineInput, 0, len(r.Lines)),
-		Reminders: r.Reminders,
+		Reminders: r.Reminders, Autopay: r.Autopay,
 	}
 	for _, l := range r.Lines {
 		in.Lines = append(in.Lines, invsvc.LineInput{
@@ -139,7 +142,9 @@ type customerResponse struct {
 
 // draftResponse is a draft as the editor opens it: what it says, its lines
 // and its taxes as they were worked out when it was saved, and its totals;
-// and its scheduled send, null when it has none.
+// its scheduled send, null when it has none; whether autopay charges it once
+// sent, as ticked; and the subscription whose run made it, null for one made
+// by hand, whose charging itself puts it on autopay too.
 type draftResponse struct {
 	ID        uint64           `json:"id"`
 	Status    string           `json:"status"`
@@ -163,7 +168,9 @@ type draftResponse struct {
 	UpdatedAt time.Time         `json:"updated_at"`
 	Schedule  *scheduleResponse `json:"schedule"`
 	// Reminders is false for a draft left out of reminders.
-	Reminders bool `json:"reminders"`
+	Reminders    bool    `json:"reminders"`
+	Autopay      bool    `json:"autopay"`
+	Subscription *uint64 `json:"subscription"`
 }
 
 // scheduleResponse is a draft's scheduled send: when it goes, as a moment and
@@ -201,7 +208,8 @@ func newDraftResponse(d *invsvc.Draft, local func(time.Time) string) draftRespon
 		Currency: inv.Currency, Note: inv.Note, TermsText: inv.TermsText, Lines: sheet.Lines(d.Lines, d.Products),
 		Taxes: sheet.Taxes(d.Taxes), Subtotal: inv.Subtotal, TaxTotal: inv.TaxTotal, Total: inv.Total,
 		CreatedBy: inv.CreatedBy, CreatedAt: inv.CreatedAt, UpdatedAt: inv.UpdatedAt,
-		Schedule: newScheduleResponse(d.Schedule, local), Reminders: !inv.RemindersOff,
+		Schedule: newScheduleResponse(d.Schedule, local), Reminders: !inv.RemindersOff, Autopay: inv.AutopayAgreed,
+		Subscription: inv.SubscriptionID,
 	}
 }
 
@@ -227,6 +235,9 @@ type listedResponse struct {
 	Clearing  int64             `json:"clearing"`
 	UpdatedAt time.Time         `json:"updated_at"`
 	Schedule  *scheduleResponse `json:"schedule"`
+	// Autopay is where autopay is with it (models.Invoice.AutopayState), ""
+	// for one it never charged, which the list marks beside its status.
+	Autopay string `json:"autopay"`
 }
 
 // newListedResponse is l as the list shows it on today, local writing when a
@@ -241,7 +252,7 @@ func newListedResponse(l *invsvc.Listed, today string, local func(time.Time) str
 		ID: inv.ID, Number: number, Status: inv.Standing(today), Title: inv.Title,
 		Customer: customerResponse{Slug: l.Customer.Slug, Name: l.Customer.Name}, IssuedOn: inv.IssuedOn,
 		DueOn: inv.DueOn, Currency: inv.Currency, Total: inv.Total, Balance: inv.Balance(), Clearing: inv.AmountClearing,
-		UpdatedAt: inv.UpdatedAt, Schedule: newScheduleResponse(l.Schedule, local),
+		UpdatedAt: inv.UpdatedAt, Schedule: newScheduleResponse(l.Schedule, local), Autopay: inv.AutopayState,
 	}
 }
 
@@ -430,6 +441,9 @@ type sentResponse struct {
 	ReceiptTo   []string          `json:"receipt_to"`
 	HandMethods []string          `json:"hand_methods"`
 	History     []historyResponse `json:"history"`
+	// Autopay is where autopay is with it (models.Invoice.AutopayState), ""
+	// when autopay never charged it, which its Autopay card says more of.
+	Autopay string `json:"autopay"`
 }
 
 // paidByResponse is a payment towards an invoice as the invoice's Payments
@@ -447,7 +461,8 @@ type sentResponse struct {
 //
 // FromCredit says that Amount came from the account credit the payment
 // left, applied on the day AppliedOn, as AppliedBy, by name, applied it,
-// rather than as the payment came in.
+// rather than as the payment came in. Autopay says autopay charged it, on
+// its own, in place of who recorded it.
 type paidByResponse struct {
 	Number     string `json:"number"`
 	Status     string `json:"status"`
@@ -463,6 +478,7 @@ type paidByResponse struct {
 	FromCredit bool   `json:"from_credit"`
 	AppliedOn  string `json:"applied_on"`
 	AppliedBy  string `json:"applied_by"`
+	Autopay    bool   `json:"autopay"`
 }
 
 // historyResponse is one thing that happened to an invoice, as its History
@@ -491,14 +507,14 @@ func newSentResponse(s *invsvc.Sent, today string) sentResponse {
 		StaffLink: s.StaffLink, AmountPaid: inv.AmountPaid, AmountCredit: inv.AmountCredit, Balance: inv.Balance(),
 		Clearing: inv.AmountClearing, PaidOn: inv.PaidOn,
 		Payments: make([]paidByResponse, 0, len(s.Payments)), ReceiptTo: s.Customer.SendTo, HandMethods: s.HandMethods,
-		History: make([]historyResponse, 0, len(s.History)),
+		History: make([]historyResponse, 0, len(s.History)), Autopay: inv.AutopayState,
 	}
 	for _, p := range s.Payments {
 		paid := paidByResponse{
 			Number: p.Payment.Number, Status: p.Payment.Status, Method: p.Payment.Method, Reference: p.Payment.Reference,
 			ReceivedOn: p.Payment.ReceivedOn, RecordedBy: p.Payment.RecordedBy, Provider: p.Payment.Provider,
 			Card: p.Payment.CardBrand, Last4: p.Payment.Last4, Amount: p.Amount, FromCredit: p.Credit,
-			AppliedOn: p.AppliedOn, AppliedBy: p.AppliedBy,
+			AppliedOn: p.AppliedOn, AppliedBy: p.AppliedBy, Autopay: p.Payment.Autopay,
 		}
 		if p.Amount == p.Payment.Amount && !p.Credit {
 			paid.Fee = p.Payment.Fee

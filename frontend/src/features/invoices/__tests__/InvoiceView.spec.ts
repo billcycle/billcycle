@@ -9,7 +9,14 @@ import { app } from "@/content/app";
 import type { Email, HistoryEntry, Sent } from "@/features/invoices/api";
 import InvoiceView from "@/features/invoices/InvoiceView.vue";
 import type { Charged, Credit, Payment } from "@/features/payments/api";
-import { bankKept, chargedVisa, kept, visaKept } from "@/features/payments/__tests__/payments";
+import {
+  bankKept,
+  chargedVisa,
+  declinedTry,
+  kept,
+  retryingAutopay,
+  visaKept,
+} from "@/features/payments/__tests__/payments";
 import { useAdminSessionStore, type Staff } from "@/stores/adminSession";
 import { useTitleStore } from "@/stores/title";
 import { useToastsStore } from "@/stores/toasts";
@@ -140,6 +147,7 @@ const payment: Payment = {
   fee: 0,
   clears_on: "",
   failure: "",
+  autopay: false,
   provider_payment: "",
   fee_percent: 0,
   fee_fixed: 0,
@@ -179,6 +187,7 @@ async function open(at = "/invoices/INV-2026-0004", more: Answers = {}, me: Staf
       { path: "/invoices/:number", name: "admin-invoice", component: InvoiceView },
       { path: "/customers/:slug", name: "admin-customer", component: Blank },
       { path: "/payments/:number", name: "admin-payment", component: Blank },
+      { path: "/settings/autopay", name: "admin-settings-autopay", component: Blank },
       { path: "/:pathMatch(.*)*", name: "admin-not-found", component: { template: "<p>Page not found</p>" } },
     ],
   });
@@ -1448,5 +1457,242 @@ describe("account credit on an invoice", () => {
     expect(summary().get("p").text()).toBe("Paid Dec 8 from account credit");
     // Its payment's receipt says nothing of this invoice, and that payment is refunded from its own page.
     expect(summary().find(".d-grid").exists()).toBe(false);
+  });
+});
+
+describe("an invoice autopay could not charge", () => {
+  const TRIES = "GET /admin/payments/tries/INV-2026-0004";
+  const TRY = "POST /admin/payments/tries/INV-2026-0004";
+  const ASK = "POST /admin/payments/tries/INV-2026-0004/card-requests";
+  const KEPT = "GET /admin/payments/methods/harbor-pine-dental";
+  const FAILING = "GET /admin/subscriptions/failing";
+  // A member of Billing, who charges saved cards, asks for new ones and changes how autopay retries.
+  const billing: Staff = {
+    ...recorder,
+    permissions: [...recorder.permissions, "payments.charge", "autopay.turn_on", "settings.read", "settings.payments"],
+  };
+  const retrying = sentInvoice({ autopay: "retrying" });
+  // The invoice once Try now went through: autopay charged the Visa for all of it, its card fee on top.
+  const paidByAutopay = sentInvoice({
+    status: "paid",
+    autopay: "charged",
+    amount_paid: 103869,
+    balance: 0,
+    paid_on: "2026-12-08",
+    payments: [
+      paidBy({
+        number: "PAY-2026-0009",
+        method: "card",
+        reference: "",
+        provider: "stripe",
+        card: "visa",
+        last4: "4242",
+        fee: 3116,
+        recorded_by: "",
+        autopay: true,
+      }),
+    ],
+  });
+  const notice = () => wrapper!.get('[data-test="autopay-notice"]');
+  const autopayCard = () => wrapper!.get('[data-test="autopay-card"]');
+  const answers = (more: Answers = {}): Answers => ({
+    [`GET ${INVOICE}`]: retrying,
+    "GET /admin/invoices/overdue": { count: 0 },
+    [KEPT]: kept(),
+    [TRIES]: retryingAutopay(),
+    [FAILING]: { count: 0 },
+    ...more,
+  });
+
+  it("says why autopay was declined and when it tries again, over its tries, as the drawing has them", async () => {
+    await open("/invoices/INV-2026-0004", answers(), billing);
+    expect(asked(fetchMock)).toEqual([`GET ${INVOICE}`, KEPT, CREDIT, TRIES]);
+    expect(notice().classes()).toEqual(expect.arrayContaining(["alert-danger", "bc-alert-acts"]));
+    expect(notice().get(".flex-grow-1").text()).toBe(
+      "Autopay was declined twice: Your card has insufficient funds. BillCycle tries again on December 9, 2026, and emailed Dana Whitlock to update the card.",
+    );
+    expect(notice().get("b").text()).toBe("Autopay was declined twice:");
+    expect(notice().get(".bc-alert-act button").text()).toBe("Try now");
+    // The summary still offers to charge the card, and the card of tries comes after it.
+    expect(owedButtons().map((b) => b.text())).toEqual(["Record a payment", "Charge Visa ••4242", "Send a reminder"]);
+    expect(wrapper!.findAll(".card")[1]!.attributes("data-test")).toBe("autopay-card");
+    expect(autopayCard().get("h2").text()).toBe("Autopay");
+    expect(autopayCard().get(".bc-sub").text()).toBe("Visa ••4242 · expires 08/28");
+    expect(
+      autopayCard()
+        .findAll(".bc-tl li")
+        .map((li) => li.text()),
+    ).toEqual([
+      "Try 3 of 4, on its ownDec 9",
+      "Try 2 of 4: declined. Your card has insufficient funds.Yesterday, 7:01 AM",
+      "Try 1 of 4: declined. Your card has insufficient funds.Dec 2, 7:01 AM",
+    ]);
+    expect(
+      autopayCard()
+        .findAll("button")
+        .map((b) => b.text()),
+    ).toEqual(["Try now", "Ask for a new card"]);
+  });
+
+  it("tries again now from the notice, says what it made, and reads the invoice again, paid by autopay", async () => {
+    await open("/invoices/INV-2026-0004", answers(), billing);
+    const made: Charged = {
+      reference: "try-0009",
+      status: "succeeded",
+      payment: chargedVisa({ number: "PAY-2026-0009", amount: 103869, fee: 3116 }),
+    };
+    answer(fetchMock, answers({ [`GET ${INVOICE}`]: paidByAutopay, [TRY]: () => json(made, 201) }));
+    await notice().get("button").trigger("click");
+    await flushPromises();
+    expect(toasts()).toEqual(["PAY-2026-0009 charged: $1,069.85 to Visa ••4242."]);
+    expect(asked(fetchMock).slice(4)).toEqual(
+      expect.arrayContaining([TRY, FAILING, "GET /admin/invoices/overdue", `GET ${INVOICE}`]),
+    );
+    // Paid, there are no tries to read again, and nothing to say of them.
+    expect(asked(fetchMock).filter((a) => a === TRIES)).toHaveLength(1);
+    expect(wrapper!.find('[data-test="autopay-notice"]').exists()).toBe(false);
+    expect(wrapper!.find('[data-test="autopay-card"]').exists()).toBe(false);
+    // As the drawing says one autopay paid: the alert, with where the receipt went, the box and the Payments card.
+    const alert = wrapper!.get(".alert-success");
+    expect(alert.text()).toBe(
+      "Paid by autopay on December 8, 2026: $1,038.69 and a $31.16 card fee, to Visa ••4242. The receipt went to office@harborpine.example and 2 others.",
+    );
+    expect(alert.get("b").text()).toBe("Paid by autopay");
+    expect(summary().get("p").text()).toBe("Paid Dec 8 by autopay");
+    expect(paymentsCard().get("li .small").text()).toBe("Dec 8, 2026 · Visa ••4242 · autopay");
+  });
+
+  it("says a try declined now on the card, under its tries read again", async () => {
+    await open("/invoices/INV-2026-0004", answers(), billing);
+    const declined = () =>
+      json(
+        {
+          error: "The bank declined the card: Your card has insufficient funds.",
+          code: "payment_failed",
+          details: { code: "insufficient_funds", reference: "try-0010" },
+        },
+        402,
+      );
+    const three = retryingAutopay({
+      tries: [declinedTry(1, 2), declinedTry(2, 7), declinedTry(3, 8, { by: "Sam Ortiz" })],
+      next: "2026-12-16",
+    });
+    answer(fetchMock, answers({ [TRIES]: three, [TRY]: declined }));
+    await autopayCard().get("button.btn-primary").trigger("click");
+    await flushPromises();
+    expect(toasts()).toEqual([]);
+    expect(asked(fetchMock).slice(4)).toEqual(
+      expect.arrayContaining([TRY, FAILING, "GET /admin/invoices/overdue", `GET ${INVOICE}`, TRIES]),
+    );
+    expect(autopayCard().get('[role="alert"]').text()).toBe(
+      "The bank declined the card: Your card has insufficient funds.",
+    );
+    expect(autopayCard().findAll(".bc-tl li")[1]!.text()).toContain(
+      "Try 3 of 4: declined. Your card has insufficient funds. Tried now by Sam Ortiz.",
+    );
+    expect(notice().get(".flex-grow-1").text()).toContain("Autopay was declined 3 times:");
+    expect(notice().get(".flex-grow-1").text()).toContain("BillCycle tries again on December 16, 2026");
+  });
+
+  it("asks the customer for a new card, and says whom it emailed", async () => {
+    await open("/invoices/INV-2026-0004", answers({ [ASK]: () => new Response(null, { status: 204 }) }), billing);
+    const ask = autopayCard().findAll("button")[1]!;
+    await ask.trigger("click");
+    await flushPromises();
+    expect(asked(fetchMock)).toContain(ASK);
+    expect(toasts()).toEqual(["Dana Whitlock was emailed for a new card."]);
+    // History says so, once the invoice is read again.
+    expect(asked(fetchMock).slice(-2)).toEqual([`GET ${INVOICE}`, TRIES]);
+  });
+
+  it("says when BillCycle tries again without saying it emailed anybody, and that no try is left", async () => {
+    await open("/invoices/INV-2026-0004", answers({ [TRIES]: retryingAutopay({ asked: false }) }), billing);
+    expect(notice().get(".flex-grow-1").text()).toBe(
+      "Autopay was declined twice: Your card has insufficient funds. BillCycle tries again on December 9, 2026.",
+    );
+
+    wrapper!.unmount();
+    await open(
+      "/invoices/INV-2026-0004",
+      answers({ [TRIES]: retryingAutopay({ next: "", tries: [declinedTry(1, 2, { reason: "" })] }) }),
+      billing,
+    );
+    expect(notice().get(".flex-grow-1").text()).toBe("Autopay was declined once: There is no try left to make.");
+  });
+
+  it.each([
+    [
+      "kept due, autopay paused",
+      "kept_due",
+      true,
+      "That was the last try, so the invoice stays due, and autopay is paused for Harbor & Pine Dental until they update the card.",
+    ],
+    ["kept due", "kept_due", false, "That was the last try, so the invoice stays due."],
+    [
+      "uncollectible, autopay paused",
+      "uncollectible",
+      true,
+      "That was the last try, so the invoice is marked uncollectible, and autopay is paused for Harbor & Pine Dental until they update the card.",
+    ],
+    ["uncollectible", "uncollectible", false, "That was the last try, so the invoice is marked uncollectible."],
+  ] as const)("says what the last try left: %s", async (_, state, paused, said) => {
+    const four = [1, 2, 3, 4].map((n) => declinedTry(n, n + 1));
+    await open(
+      "/invoices/INV-2026-0004",
+      answers({
+        [`GET ${INVOICE}`]: sentInvoice({ autopay: state }),
+        [TRIES]: retryingAutopay({ state, next: "", tries: four, paused, method: paused ? null : visaKept }),
+      }),
+      billing,
+    );
+    expect(notice().get(".flex-grow-1").text()).toBe(
+      `Autopay was declined 4 times: Your card has insufficient funds. ${said}`,
+    );
+    // There is no try to make now; a new card can be asked for.
+    expect(notice().find("button").exists()).toBe(false);
+    expect(
+      autopayCard()
+        .findAll("button")
+        .map((b) => b.text()),
+    ).toEqual(["Ask for a new card"]);
+  });
+
+  it("offers Try now in the notice only to a role that may charge, and reads no tries of an invoice autopay did not try", async () => {
+    await open("/invoices/INV-2026-0004", answers(), recorder);
+    expect(notice().find("button").exists()).toBe(false);
+    expect(autopayCard().findAll("button")).toHaveLength(0);
+
+    for (const state of ["", "waiting", "charged"] as const) {
+      wrapper!.unmount();
+      fetchMock.mockClear();
+      await open("/invoices/INV-2026-0004", answers({ [`GET ${INVOICE}`]: sentInvoice({ autopay: state }) }), billing);
+      expect(asked(fetchMock)).not.toContain(TRIES);
+      expect(wrapper!.find('[data-test="autopay-card"]').exists()).toBe(false);
+    }
+  });
+
+  it("shows the tries of one autopay stopped trying without a notice, and nothing when they could not be read", async () => {
+    await open(
+      "/invoices/INV-2026-0004",
+      answers({
+        [`GET ${INVOICE}`]: sentInvoice({ autopay: "stopped" }),
+        [TRIES]: retryingAutopay({ state: "stopped", next: "" }),
+      }),
+      billing,
+    );
+    expect(wrapper!.find('[data-test="autopay-notice"]').exists()).toBe(false);
+    expect(autopayCard().get("p.small").text()).toBe(
+      "Autopay stopped before its next try, so the invoice is paid by hand.",
+    );
+
+    wrapper!.unmount();
+    await open(
+      "/invoices/INV-2026-0004",
+      answers({ [TRIES]: () => json({ error: "Something went wrong.", code: "internal" }, 500) }),
+      billing,
+    );
+    expect(wrapper!.find('[data-test="autopay-notice"]').exists()).toBe(false);
+    expect(wrapper!.find('[data-test="autopay-card"]').exists()).toBe(false);
+    expect(summary().get(".bc-figure").text()).toBe("$1,038.69");
   });
 });

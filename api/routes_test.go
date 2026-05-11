@@ -125,6 +125,9 @@ func TestRouteTable(t *testing.T) {
 		"GET /api/v1/admin/payments/methods/:customer",
 		"GET /api/v1/admin/payments/open/:customer",
 		"GET /api/v1/admin/payments/refunds",
+		"GET /api/v1/admin/payments/tries",
+		"GET /api/v1/admin/payments/tries/:invoice",
+		"GET /api/v1/admin/payments/tries/:invoice/:attempt",
 		"GET /api/v1/admin/products",
 		"GET /api/v1/admin/products/:slug",
 		"GET /api/v1/admin/profile/sessions",
@@ -137,6 +140,7 @@ func TestRouteTable(t *testing.T) {
 		"GET /api/v1/admin/setup",
 		"GET /api/v1/admin/subscriptions",
 		"GET /api/v1/admin/subscriptions/:id",
+		"GET /api/v1/admin/subscriptions/failing",
 		"GET /api/v1/admin/taxes",
 		"GET /api/v1/admin/taxes/place",
 		"GET /api/v1/admin/team",
@@ -204,6 +208,8 @@ func TestRouteTable(t *testing.T) {
 		"POST /api/v1/admin/payments/autopay/:customer/links",
 		"POST /api/v1/admin/payments/charges",
 		"POST /api/v1/admin/payments/credit",
+		"POST /api/v1/admin/payments/tries/:invoice",
+		"POST /api/v1/admin/payments/tries/:invoice/card-requests",
 		"POST /api/v1/admin/products",
 		"POST /api/v1/admin/sessions",
 		"POST /api/v1/admin/sessions/current/confirmations",
@@ -298,6 +304,7 @@ func TestTheStandInsRoutesAreMountedWithIt(t *testing.T) {
 		"POST /api/v1/admin/dev/payment-events/tries",
 		"POST /api/v1/admin/dev/subscriptions/runs",
 		"POST /api/v1/admin/dev/cards/reminders",
+		"POST /api/v1/admin/dev/autopay",
 	} {
 		if !found[want] {
 			t.Errorf("no %s on a server whose payments the stand-in takes", want)

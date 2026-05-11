@@ -39,6 +39,7 @@ import { useAdminSessionStore } from "@/stores/adminSession";
 import { useToastsStore } from "@/stores/toasts";
 import { calendarDay, dayAndYear, longDay, monthName } from "@/utils/dates";
 import { money } from "@/utils/money";
+import { every } from "@/utils/ways";
 
 // Setting up a subscription, at /subscriptions/new, or changing one, at /subscriptions/{id}/edit: who it bills and
 // what for, the lines each of its invoices bills, how often it runs, from when to when, and whether each invoice is
@@ -326,10 +327,23 @@ const chargeHelp = computed(() => {
     day: autopayWords.day(a.charge_on, a.fixed, autopayWords.theCustomers()),
     contact: a.agreement?.agreed_by || c.contact.trim() || c.name,
   };
-  return a.agreement?.how === "support_code"
-    ? t("subscriptions.editor.chargeHelpCode", said)
-    : t("subscriptions.editor.chargeHelp", said);
+  const turned =
+    a.agreement?.how === "support_code"
+      ? t("subscriptions.editor.chargeHelpCode", said)
+      : t("subscriptions.editor.chargeHelp", said);
+  return `${turned} ${retried(a.retries)}`;
 });
+
+// retried is what the switch's help says of a declined charge, as drawn: the days after the first try that it is tried
+// again, as Settings › Autopay & retries sets them, or that it is not.
+function retried(days: number[]): string {
+  const last = days.at(-1);
+  if (last === undefined) {
+    return t("subscriptions.editor.notRetried");
+  }
+  const list = t("subscriptions.editor.retryDays", { list: every(days.map(String)) }, last);
+  return t("subscriptions.editor.retried", { days: list });
+}
 
 // The customers it can bill, with its own among them when they are archived, so that the field says who it is.
 const customers = computed(() => {

@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { computed, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { RouterLink, useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from "vue-router";
 
 import { isRefusal } from "@/api/http";
 import PageHead from "@/components/PageHead.vue";
@@ -18,6 +18,7 @@ import { receiptPDF } from "@/features/portal-payments/api";
 import { usePortalAccountStore } from "@/stores/portalAccount";
 import { calendarDay, dayAndYear, daysApart, fromToday, longDay } from "@/utils/dates";
 import { cardFee, feeTerms } from "@/utils/fees";
+import { every } from "@/utils/ways";
 
 // One of the customer's invoices in the portal, as the drawing's portal-invoice has it in layout B: back to the
 // invoices; the number with where it stands, what it is for and when it was sent; a box across the top with what is
@@ -44,8 +45,13 @@ import { cardFee, feeTerms } from "@/utils/fees";
 // other invoices open sit under the sheet (Still to pay, once this one is paid), with one button to pay them, this one
 // too while it is owed, as the drawing words it: Pay both for two, Pay all for more.
 //
-// What waits on later work is left out: autopay's line, and the late fee's lines and the next one's warning. An invoice
-// the customer does not have (a void one is no longer theirs to see) is the not-found page, at the address asked for.
+// Paid by autopay, as the drawing has it, the day it was paid is said to be by autopay, and a line under the box says
+// when autopay paid it (the day it was sent, on its due date, or later, after a try was declined) and where the receipt
+// went, with Manage autopay, which opens the subscription that issued it, or the subscriptions for one made by hand.
+//
+// What waits on later work is left out: the line on an invoice due that autopay pays subscription invoices only, and
+// the late fee's lines and the next one's warning. An invoice the customer does not have (a void one is no longer
+// theirs to see) is the not-found page, at the address asked for.
 const { t, te, locale } = useI18n();
 const payWords = usePaymentWords();
 const route = useRoute();
@@ -205,7 +211,7 @@ const line = computed(() => {
     }
     const day = longDay(i.paid_on);
     const one = single.value;
-    const how = one ? `portalInvoice.paidBy.${one.credit ? "credit" : one.method}` : "";
+    const how = one ? `portalInvoice.paidBy.${one.credit ? "credit" : one.autopay ? "autopay" : one.method}` : "";
     return how && te(how) ? t(how, { day }) : day;
   }
   const day = longDay(i.due_on);
@@ -217,6 +223,30 @@ const line = computed(() => {
     ? t("portalInvoice.wasDue", { day, n: late.value }, late.value)
     : t("portalInvoice.due", { day, when: fromToday(i.due_on, i.today) });
 });
+
+// The line under the box of one autopay paid in full: when it paid, and where the receipt went, when it went anywhere.
+const autopaid = computed(() => {
+  const i = inv.value;
+  const one = single.value;
+  if (!i || !one?.autopay) {
+    return "";
+  }
+  const to = every(one.receipt_to);
+  if (one.received_on === i.sent_on) {
+    return to ? t("portalInvoice.autopaidSent", { to }) : t("portalInvoice.autopaidSentAlone");
+  }
+  if (one.received_on === i.due_on) {
+    return to ? t("portalInvoice.autopaidDue", { to }) : t("portalInvoice.autopaidDueAlone");
+  }
+  return to ? t("portalInvoice.autopaidLater", { to }) : t("portalInvoice.autopaidLaterAlone");
+});
+// Where autopay is managed: on the page of the subscription that issued the invoice, or, for one made by hand, from the
+// subscriptions.
+const manage = computed((): RouteLocationRaw =>
+  inv.value?.subscription != null
+    ? { name: "portal-subscription", params: { id: inv.value.subscription } }
+    : { name: "portal-subscriptions" },
+);
 
 // The other invoices open, from where the customer stands, which the frame has asked for.
 const others = computed(() => (account.overview?.open ?? []).filter((o) => o.number !== number.value));
@@ -316,8 +346,12 @@ const amount = (minor: number, currency: string): string => words.amount(minor, 
               </div>
             </div>
           </div>
-          <template v-if="clearing || least">
+          <template v-if="clearing || least || autopaid">
             <hr class="my-3" />
+            <p v-if="autopaid" class="small text-body-secondary mb-0" data-test="autopaid">
+              <i class="bi bi-arrow-repeat me-1" aria-hidden="true"></i>{{ autopaid + " "
+              }}<RouterLink :to="manage">{{ t("portalInvoice.manageAutopay") }}</RouterLink>
+            </p>
             <p v-if="clearing" class="small text-body-secondary mb-0">
               <i class="bi bi-hourglass-split text-primary me-1" aria-hidden="true"></i>{{ clearing }}
             </p>

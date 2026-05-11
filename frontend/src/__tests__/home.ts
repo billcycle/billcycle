@@ -32,6 +32,8 @@ export function firstDay(): Pick<Home, "today" | "billed" | "figures" | "runs" |
       more_cancelled: 0,
       clearing: [],
       more_clearing: 0,
+      autopay: [],
+      more_autopay: 0,
     },
   };
 }
@@ -113,6 +115,19 @@ export const clearingPayment: Attention["clearing"][number] = {
   started_on: "2026-12-04",
 };
 
+// failingCharge is Atlas Fabrication's invoice, which autopay was declined at twice and tries again on December 9, as
+// the drawing has it.
+export const failingCharge: Attention["autopay"][number] = {
+  number: "INV-2026-0434",
+  customer: { slug: "atlas-fabrication", name: "Atlas Fabrication" },
+  currency: "USD",
+  amount: 125000,
+  state: "retrying",
+  tries: 2,
+  next: "2026-12-09",
+  paused: false,
+};
+
 // normalDay is the home page's answer on a normal day, with what is given set over it.
 export function normalDay(more: Partial<Home> = {}): Home {
   return {
@@ -144,6 +159,8 @@ export function normalDay(more: Partial<Home> = {}): Home {
       more_cancelled: 0,
       clearing: [],
       more_clearing: 0,
+      autopay: [],
+      more_autopay: 0,
     },
     ...more,
   };

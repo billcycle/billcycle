@@ -106,19 +106,33 @@ describe("a list of customers", () => {
       subscription,
       autopay,
     });
-    const off: ListedAutopay = { status: "off", method: null };
+    const off: ListedAutopay = { status: "off", method: null, failing: null };
     const wrapper = mount(CustomerTable, {
       props: {
         customers: [
-          as("harbor", { ...care, more: 2 }, { status: "on", method: { ...visa, expires_in: 1 } }),
-          as("wildflower", { ...care, cancelled: { ends_on: "2026-12-31" } }, { status: "on", method: bank }),
-          as("larkspur", { ...care, status: "scheduled", starts_on: "2027-01-01" }, { status: "paused", method: null }),
+          as("harbor", { ...care, more: 2 }, { status: "on", method: { ...visa, expires_in: 1 }, failing: null }),
+          // Autopay has no try left at Wildflower's invoice, which says how many the bank declined alone.
+          as(
+            "wildflower",
+            { ...care, cancelled: { ends_on: "2026-12-31" } },
+            { status: "on", method: bank, failing: { tries: 4, next: "" } },
+          ),
+          as(
+            "larkspur",
+            { ...care, status: "scheduled", starts_on: "2027-01-01" },
+            { status: "paused", method: null, failing: null },
+          ),
+          // Autopay is failing for Atlas, which the line says rather than the card's running out, as drawn.
           as(
             "atlas",
             { ...care, status: "paused", paused_until: "2027-01-01", currency: "EUR", every_unit: "years" },
-            { status: "on", method: { ...visa, expires_in: 0 } },
+            { status: "on", method: { ...visa, expires_in: 0 }, failing: { tries: 2, next: "2026-12-09" } },
           ),
-          as("held", { ...care, status: "paused" }, { status: "on", method: visa }),
+          as(
+            "held",
+            { ...care, status: "paused" },
+            { status: "on", method: { ...visa, expires_in: 0 }, failing: null },
+          ),
           as("kestrel", { ...care, status: "ended", ended_on: "2026-07-31" }, off),
           as("maple", { ...care, status: "ended" }, off),
           juniperListed,
@@ -149,10 +163,10 @@ describe("a list of customers", () => {
     const autopay = wrapper.findAll("td[data-test=autopay]");
     expect(autopay.map((td) => td.text().replace(/\s+/g, " "))).toEqual([
       "Visa ••4242Card expires next month",
-      "Ledyard Bank ••3307",
+      "Ledyard Bank ••3307Declined 4 times",
       "Paused",
+      "Visa ••4242Declined twice · next try Dec 9",
       "Visa ••4242Card expires this month",
-      "Visa ••4242",
       "Off",
       "Off",
       "Off",
@@ -163,6 +177,9 @@ describe("a list of customers", () => {
     expect(autopay[1]!.find(".badge i").classes()).toContain("bi-bank");
     expect(autopay[2]!.find(".badge").classes()).toContain("bg-warning-subtle");
     expect(autopay[2]!.find(".badge i").classes()).toContain("bi-pause-circle");
+    expect(autopay[3]!.find(".badge").classes()).toContain("bg-danger-subtle");
+    expect(autopay[3]!.find(".bc-cell-sub").classes()).toContain("text-danger");
+    expect(autopay[4]!.find(".badge").classes()).toContain("bg-success-subtle");
     expect(autopay[5]!.find("span").classes()).toContain("text-body-secondary");
   });
 

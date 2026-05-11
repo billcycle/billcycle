@@ -132,7 +132,56 @@ type Invoice struct {
 	// included.
 	SubscriptionID *uint64 `gorm:"column:subscription_id;uniqueIndex:idx_invoices_subscription_run"`
 	RunOn          *string `gorm:"column:run_on;size:10;uniqueIndex:idx_invoices_subscription_run"`
+	// AutopayOn is the day autopay charges the invoice, as 2006-01-02 in
+	// the business's time, and "" for an invoice autopay leaves to be paid
+	// by hand. It is set once, when the invoice is sent: for a run of a
+	// subscription that charges itself while its customer's autopay is on,
+	// the day it is sent or its due date, as the customer chose or Settings
+	// › Autopay fixes. Autopay turned on later charges the invoices sent
+	// after it, as the words the customer agreed to say.
+	AutopayOn string `gorm:"column:autopay_on;size:10;not null;default:''"`
+	// AutopayState is where autopay is with the invoice, one of the
+	// AutopayCharge states below, and "" for one it does not charge.
+	AutopayState string `gorm:"column:autopay_state;size:16;not null;default:'';index:idx_invoices_autopay_state"`
+	// AutopayTries is how many tries autopay has made at the invoice, each
+	// a payment try of its own (PaymentTry.Attempt), and AutopayFirstOn the
+	// day of the first, as 2006-01-02: the days Settings › Autopay sets for
+	// the next tries are counted from it, as they stand on each day, so that
+	// a change to them moves the tries still to come (NextAutopayTry).
+	AutopayTries   int    `gorm:"column:autopay_tries;not null;default:0"`
+	AutopayFirstOn string `gorm:"column:autopay_first_on;size:10;not null;default:''"`
+	// AutopayLastOn is the day of the last try, as 2006-01-02: the next is
+	// never made on the same day, so that a server back after days away
+	// does not make the tries it missed one after the other.
+	AutopayLastOn string `gorm:"column:autopay_last_on;size:10;not null;default:''"`
+	// AutopayHeldUntil keeps autopay from trying the invoice again until
+	// then: while one server charges it, so that no other does at the same
+	// moment, and for a while after the payment provider could not be
+	// reached, which is no try. Nil when nothing holds it.
+	AutopayHeldUntil *time.Time `gorm:"column:autopay_held_until"`
+	// AutopayAgreed puts the invoice on autopay when it is sent, as a run of
+	// a subscription that charges itself is put: staff ticked it on the
+	// draft, its customer having agreed to it being charged. It is kept as
+	// ticked; whether autopay charges it once sent is AutopayState's to say,
+	// as it does only while the customer's autopay is on with a method.
+	AutopayAgreed bool `gorm:"column:autopay_agreed;not null;default:false"`
 }
+
+// Where autopay is with an invoice it charges (Invoice.AutopayState):
+// waiting for the day it charges it; declined, with tries left; charged,
+// paid or a bank payment under way, which a bank that returns it leaves to
+// be paid by hand; declined at the last try, and kept due or marked
+// uncollectible, as Settings › Autopay says; or stopped before any try,
+// autopay having been turned off or paused, or the subscription taken off
+// it, before the day came, which leaves it to be paid by hand.
+const (
+	AutopayWaiting       = "waiting"
+	AutopayRetrying      = "retrying"
+	AutopayCharged       = "charged"
+	AutopayKeptDue       = "kept_due"
+	AutopayUncollectible = "uncollectible"
+	AutopayStopped       = "stopped"
+)
 
 // TableName is the invoices table.
 func (Invoice) TableName() string { return "invoices" }
@@ -158,6 +207,51 @@ func (i *Invoice) Payable() int64 { return max(i.Balance()-i.AmountClearing, 0) 
 // PartPaid reports whether the invoice is due and payments have paid some of
 // it, which the pages say beside its standing ("Part paid").
 func (i *Invoice) PartPaid() bool { return i.Status == InvoiceDue && i.AmountPaid > 0 }
+
+// AutopayTrying reports whether autopay will still try the invoice by
+// itself: waiting for the day it charges it, or declined with tries left.
+// Reminders leave such an invoice alone, as autopay is collecting it.
+func (i *Invoice) AutopayTrying() bool {
+	return i.Status == InvoiceDue && (i.AutopayState == AutopayWaiting || i.AutopayState == AutopayRetrying)
+}
+
+// AutopayQuiet reports whether reminders leave the invoice alone for
+// autopay's sake: autopay is collecting it, waiting for the day it charges it
+// or with tries left (AutopayTrying), or it was marked uncollectible after the
+// last. One kept due after the last try is reminded as any other.
+func (i *Invoice) AutopayQuiet() bool {
+	return i.AutopayTrying() || (i.Status == InvoiceDue && i.AutopayState == AutopayUncollectible)
+}
+
+// AutopayQuietStates are the states of an invoice that AutopayQuiet leaves
+// out of reminders, for a query to leave them out by.
+var AutopayQuietStates = []string{AutopayWaiting, AutopayRetrying, AutopayUncollectible}
+
+// NextAutopayTry is the day autopay tries the invoice next, as 2006-01-02:
+// the day it charges it while it waits for that day, and while it is
+// retrying, the day of the try after the last one made, counted from the
+// first by retries, the days after it that Settings › Autopay sets, as
+// they stand now, and never the day of the last. ok is false when no try is
+// left to make, or none is due of it.
+func (i *Invoice) NextAutopayTry(retries []int) (string, bool) {
+	switch {
+	case i.Status != InvoiceDue:
+		return "", false
+	case i.AutopayState == AutopayWaiting:
+		return i.AutopayOn, i.AutopayOn != ""
+	case i.AutopayState != AutopayRetrying || i.AutopayTries < 1 || i.AutopayTries > len(retries):
+		return "", false
+	}
+	first, err := time.Parse(time.DateOnly, i.AutopayFirstOn)
+	if err != nil {
+		return "", false
+	}
+	next := first.AddDate(0, 0, retries[i.AutopayTries-1]).Format(time.DateOnly)
+	if last, err := time.Parse(time.DateOnly, i.AutopayLastOn); err == nil {
+		next = max(next, last.AddDate(0, 0, 1).Format(time.DateOnly))
+	}
+	return next, true
+}
 
 // IsOverdue reports whether the invoice is due and today, a day as
 // YYYY-MM-DD in the business's time, is after its due day.

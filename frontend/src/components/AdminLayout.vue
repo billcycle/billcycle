@@ -15,6 +15,7 @@ import { useMakes } from "@/composables/useMakes";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useFailedEmailsStore } from "@/stores/failedEmails";
 import { useFailedEventsStore } from "@/stores/failedEvents";
+import { useFailingAutopayStore } from "@/stores/failingAutopay";
 import { useOverdueStore } from "@/stores/overdue";
 import { useTitleStore } from "@/stores/title";
 
@@ -110,11 +111,14 @@ watch(
 // the session says the role may see invoices, which it may say after the frame is drawn. A page that sends or voids an
 // invoice asks again.
 const overdue = useOverdueStore();
+// How many subscriptions autopay is failing for, beside Subscriptions, asked for with it.
+const failingAutopay = useFailingAutopayStore();
 watch(
   () => session.can("customers.read"),
   (may) => {
     if (may) {
       void overdue.load();
+      void failingAutopay.load();
     }
   },
   { immediate: true },

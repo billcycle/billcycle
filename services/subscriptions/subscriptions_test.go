@@ -22,7 +22,9 @@ import (
 
 	"github.com/billcycle/billcycle/apierr"
 	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/invoices"
+	"github.com/billcycle/billcycle/services/payments"
 	"github.com/billcycle/billcycle/services/subscriptions"
 )
 
@@ -377,6 +379,40 @@ func TestChangeTellsTheCustomerANewAmount(t *testing.T) {
 	}
 }
 
+// A subscription autopay paused after its last try at an invoice, with no
+// day to run again from, stays paused when it is changed, and its customer
+// is told a new amount from the run it would resume with today. A change
+// that leaves it no run after today ends it.
+func TestChangingOneAutopayPaused(t *testing.T) {
+	w := newWorld(t)
+	w.product(t, "web-care", "Website care", 90000)
+	c := w.customer(t, "Harbor & Pine Dental")
+	id := w.make(t, care(c)).Subscription.ID
+	w.set(t, w.sub(t, id), "status", models.SubscriptionPaused)
+	w.set(t, w.sub(t, id), "starts_on", "2026-11-01")
+	in := care(c)
+	in.StartsOn = "2026-11-01"
+	in.Lines[1].UnitPrice = 30000
+	if _, err := w.svc.Change(t.Context(), sam, id, in); err != nil {
+		t.Fatal(err)
+	}
+	if s := w.sub(t, id); s.Status != models.SubscriptionPaused || s.PausedUntil != nil {
+		t.Errorf("it is %s until %v, want it paused still", s.Status, s.PausedUntil)
+	}
+	if got := w.toldOf(t, 0); got["amount"] != "$1,140.00 a month" || got["before"] != "$950.00 a month" ||
+		got["next"] != "Jan 1, 2027" {
+		t.Errorf("told %v", got)
+	}
+
+	in.Ends, in.EndsOnDay = subscriptions.EndsOn, "2026-12-20"
+	if _, err := w.svc.Change(t.Context(), sam, id, in); err != nil {
+		t.Fatal(err)
+	}
+	if s := w.sub(t, id); s.Status != models.SubscriptionEnded {
+		t.Errorf("with no run left, it is %s, want it ended", s.Status)
+	}
+}
+
 // toldOf is what the email queued after skip others was written with,
 // opened as the mail worker opens it.
 func (w *world) toldOf(t *testing.T, skip int) map[string]any {
@@ -502,7 +538,9 @@ func TestChangeRefuses(t *testing.T) {
 }
 
 // A subscription is read by its ID, and its history is what the trail says
-// of it, the newest first.
+// of it, the newest first, with autopay's tries at the invoices it issued:
+// each the bank declined, and autopay giving up after the last. A new card
+// asked for is not among them, nor is what another's invoice tells.
 func TestGetAndHistory(t *testing.T) {
 	w := newWorld(t)
 	w.product(t, "web-care", "Website care", 90000)
@@ -514,7 +552,24 @@ func TestGetAndHistory(t *testing.T) {
 	if _, err := w.svc.Change(t.Context(), sam, one.Subscription.ID, in); err != nil {
 		t.Fatal(err)
 	}
-	w.make(t, care(c))
+	other := w.make(t, care(c))
+	w.declined(t, one.Subscription, "INV-2026-0412", "2026-12-01", 2, "2026-12-04")
+	w.declined(t, other.Subscription, "INV-2026-0413", "2026-12-01", 1, "2026-12-01")
+	mine, theirs := w.invoicesOf(t, one.Subscription.ID)[0], w.invoicesOf(t, other.Subscription.ID)[0]
+	for _, e := range []struct {
+		inv    models.Invoice
+		action string
+	}{
+		{mine, payments.ActionAutopayDeclined}, {mine, payments.ActionAutopayAsked}, {mine, payments.ActionAutopayGaveUp},
+		{theirs, payments.ActionAutopayDeclined},
+	} {
+		w.clock = w.clock.Add(60e9)
+		if err := audit.Record(t.Context(), w.db, w.clock, audit.Event{
+			Actor: audit.System, Action: e.action, About: audit.Invoice(e.inv.ID, c.ID),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	history, err := w.svc.History(t.Context(), one.Subscription.ID, 10)
 	if err != nil {
@@ -524,7 +579,10 @@ func TestGetAndHistory(t *testing.T) {
 	for _, h := range history {
 		actions = append(actions, h.Action)
 	}
-	if !slices.Equal(actions, []string{subscriptions.ActionChanged, subscriptions.ActionMade}) {
+	if !slices.Equal(actions, []string{
+		payments.ActionAutopayGaveUp, payments.ActionAutopayDeclined, subscriptions.ActionChanged,
+		subscriptions.ActionMade,
+	}) {
 		t.Errorf("history %v", actions)
 	}
 	if history, err := w.svc.History(t.Context(), one.Subscription.ID, 1); err != nil || len(history) != 1 {

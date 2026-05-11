@@ -9,6 +9,7 @@ import { app } from "@/content/app";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useBusinessStore } from "@/stores/business";
 import { useFailedEmailsStore } from "@/stores/failedEmails";
+import { useFailingAutopayStore } from "@/stores/failingAutopay";
 import { useFailedEventsStore } from "@/stores/failedEvents";
 import { useOverdueStore } from "@/stores/overdue";
 
@@ -21,7 +22,8 @@ import { useOverdueStore } from "@/stores/overdue";
 // role; Customers, Invoices, Subscriptions and Payments, under Billing; Products, the last of Work; Emails, Payment
 // events and Activity, the first and last of Records. The rest of the drawing's places join as their pages do. Beside
 // Invoices is how many are overdue, and beside Emails and Payment events how many failed that nobody has dealt with,
-// each in red while any are, as the frame last asked (AdminLayout) or a page last counted. The place one is on is
+// each in red while any are, as the frame last asked (AdminLayout) or a page last counted. Beside Subscriptions is how
+// many autopay is failing for, in the warning colour. The place one is on is
 // marked for a screen reader (aria-current) and drawn with the mark's pulse beside it.
 //
 // Under Settings, in small grey type, which BillCycle this is and whose, as the drawing has it: what somebody asking for
@@ -46,6 +48,7 @@ onMounted(() => void business.load());
 const overdue = useOverdueStore();
 const failedEmails = useFailedEmailsStore();
 const failedEvents = useFailedEventsStore();
+const failingAutopay = useFailingAutopayStore();
 const product = computed(() => {
   const facts = business.facts;
   if (!facts) {
@@ -89,6 +92,13 @@ const product = computed(() => {
           <RouterLink v-slot="{ href, navigate }" :to="{ name: 'admin-subscriptions' }" custom>
             <a :href="href" class="bc-rail-link" :aria-current="inSubscriptions ? 'page' : undefined" @click="navigate">
               <i class="bi bi-arrow-repeat" aria-hidden="true"></i><span>{{ t("admin.subscriptions") }}</span>
+              <span
+                v-if="failingAutopay.count > 0"
+                class="bc-count warn"
+                :title="t('admin.autopayFailing', { n: failingAutopay.count })"
+                ><span aria-hidden="true">{{ failingAutopay.count }}</span
+                ><span class="visually-hidden">{{ t("admin.autopayFailing", { n: failingAutopay.count }) }}</span></span
+              >
             </a>
           </RouterLink>
           <RouterLink v-slot="{ href, navigate }" :to="{ name: 'admin-payments' }" custom>

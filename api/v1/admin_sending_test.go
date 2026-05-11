@@ -105,6 +105,7 @@ type sentBody struct {
 		Action    string         `json:"action"`
 		Details   map[string]any `json:"details"`
 	} `json:"history"`
+	Autopay string `json:"autopay"`
 }
 
 // paidByBody is a payment as an invoice's page lists it, with how much of
@@ -120,6 +121,7 @@ type paidByBody struct {
 	FromCredit bool   `json:"from_credit"`
 	AppliedOn  string `json:"applied_on"`
 	AppliedBy  string `json:"applied_by"`
+	Autopay    bool   `json:"autopay"`
 }
 
 // historyOf is what each entry in a page's History records, in its order.

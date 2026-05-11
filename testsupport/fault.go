@@ -98,6 +98,15 @@ func Fail(t testing.TB, gdb *gorm.DB, f Fault) {
 		fail = ErrInjected
 	}
 	hook := func(tx *gorm.DB) {
+		// A subquery is part of the statement around it, not a statement of
+		// its own. GORM writes one given as a value by running its chain
+		// without the database, a dry run, and a fault set there would leave
+		// the statement around it with nothing in its parentheses: an error
+		// on the engines that refuse "IN ()", and no rows on SQLite, which
+		// reads it, rather than the failure the test asked for.
+		if tx.DryRun {
+			return
+		}
 		if f.Table != "" && tx.Statement.Table != f.Table {
 			return
 		}

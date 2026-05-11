@@ -657,6 +657,27 @@ describe("a payment paid online", () => {
     await opened(chargedVisa({ trail: [{ ...chargedEntry(), details: { ...chargedEntry().details, invoices: [] } }] }));
     expect(trail()).toEqual(["Sam Ortiz charged Visa ••4242 $2,337.30 | Today, 11:20 AM"]);
   });
+
+  it("says autopay charged one on its own, as the drawing's Card, by autopay, and what it charged it for", async () => {
+    // Autopay's own entry is BillCycle's, which names autopay rather than itself.
+    const autopaid = (invoices?: unknown): TrailEntry => {
+      const e = paidOnlineEntry(invoices);
+      return { ...e, actor_kind: "system", actor_name: "BillCycle", details: { ...e.details, autopay: true } };
+    };
+    await opened(paidOnline({ autopay: true, trail: [autopaid()] }));
+    expect(wrapper!.get(".bc-sub").text()).toBe("Harbor & Pine Dental · December 1, 2026 · Autopay");
+    expect(details()).toContainEqual(["How", "Autopay, charged on its own"]);
+    expect(trail()).toEqual(["Autopay charged Visa ••4242 for INV-2026-0407 | Dec 1, 6:01 AM"]);
+    wrapper!.unmount();
+    await opened(paidOnline({ autopay: true, trail: [autopaid([])] }));
+    expect(trail()).toEqual(["Autopay charged Visa ••4242 $950.00 | Dec 1, 6:01 AM"]);
+    wrapper!.unmount();
+    // Tried now by staff, it says who, and the trail says who charged it.
+    await opened(chargedVisa({ autopay: true }));
+    expect(wrapper!.get(".bc-sub").text()).toBe("Harbor & Pine Dental · December 8, 2026 · Autopay");
+    expect(details()).toContainEqual(["How", "Autopay, tried now by Sam Ortiz"]);
+    expect(trail()).toEqual(["Sam Ortiz charged Visa ••4242 for INV-2026-0406 | Today, 11:20 AM"]);
+  });
 });
 
 const refunder: Staff = { ...sam, role: "billing", permissions: ["customers.read", "payments.refund"] };

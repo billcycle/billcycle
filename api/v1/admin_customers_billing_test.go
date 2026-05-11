@@ -22,7 +22,7 @@ import (
 )
 
 // listedBillingBody is a customer as the list shows them, read for their
-// subscription and their autopay.
+// subscription and their autopay, with the invoice autopay is retrying.
 type listedBillingBody struct {
 	Slug         string `json:"slug"`
 	Subscription *struct {
@@ -50,6 +50,10 @@ type listedBillingBody struct {
 			Last4     string `json:"last4"`
 			ExpiresIn *int   `json:"expires_in"`
 		} `json:"method"`
+		Failing *struct {
+			Tries int    `json:"tries"`
+			Next  string `json:"next"`
+		} `json:"failing"`
 	} `json:"autopay"`
 }
 
@@ -134,5 +138,41 @@ func TestTheCustomersListsSubscriptionsAndAutopay(t *testing.T) {
 	}
 	if m := list("?status=autopay").Items[0].Autopay.Method; m == nil || m.ExpiresIn == nil || *m.ExpiresIn != 1 {
 		t.Errorf("a card running out next month: %+v", m)
+	}
+}
+
+// The list says whom autopay is failing for: nothing while it waits to
+// charge Kestrel Law's invoice, and once the bank declines the card, how
+// many times it did and the day of the next try, the invoice's own.
+func TestTheCustomersListSaysWhomAutopayIsFailingFor(t *testing.T) {
+	a := standIn(t)
+	sam := billing(t, a)
+	sent := sentDraft(t, a, sam)
+	a.kestrelAutopaysWith(t, cardShort)
+	if err := a.db.Model(&models.Invoice{}).Where("number = ?", sent.Number).Updates(map[string]any{
+		"autopay_state": models.AutopayWaiting, "autopay_on": "2026-01-02",
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	kestrel := func() listedBillingBody {
+		t.Helper()
+		rec := a.do(request{method: http.MethodGet, path: "/api/v1/admin/customers?status=autopay", cookie: sam})
+		expect(t, rec, http.StatusOK, "")
+		page := decode[listedBillingPage](t, rec)
+		if len(page.Items) != 1 || page.Items[0].Slug != "kestrel-law" {
+			t.Fatalf("on autopay: %+v", page)
+		}
+		return page.Items[0]
+	}
+	if f := kestrel().Autopay.Failing; f != nil {
+		t.Errorf("failing before a try: %+v", f)
+	}
+
+	expect(t, a.do(request{method: http.MethodPost, path: devAutopay, cookie: sam}), http.StatusOK, "")
+	rec := a.do(request{method: http.MethodGet, path: triesPath + "/" + sent.Number, cookie: sam})
+	expect(t, rec, http.StatusOK, "")
+	tried := decode[invoiceAutopayBody](t, rec)
+	if f := kestrel().Autopay.Failing; f == nil || f.Tries != 1 || f.Next == "" || f.Next != tried.Next {
+		t.Errorf("failing after a try: %+v, want once, next on %q", f, tried.Next)
 	}
 }

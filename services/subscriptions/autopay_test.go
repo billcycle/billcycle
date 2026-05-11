@@ -1,0 +1,291 @@
+// Copyright 2026 The BillCycle Authors
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package subscriptions_test
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/billcycle/billcycle/models"
+	"github.com/billcycle/billcycle/services/payments"
+	"github.com/billcycle/billcycle/services/subscriptions"
+	"github.com/billcycle/billcycle/testsupport"
+)
+
+// charging makes c's subscription to Website care, which sends itself and
+// charges itself, starting on starts; c's autopay must be on.
+func (w *world) charging(t *testing.T, c *models.Customer, starts string) models.Subscription {
+	t.Helper()
+	in := care(c)
+	in.StartsOn, in.ChargeItself = starts, true
+	return w.make(t, in).Subscription
+}
+
+// pausedByAutopay pauses sub as autopay does after its last try at an
+// invoice: with no day it runs again from.
+func (w *world) pausedByAutopay(t *testing.T, sub models.Subscription) {
+	t.Helper()
+	if err := w.db.Model(&models.Subscription{}).Where("id = ?", sub.ID).Updates(map[string]any{
+		"status": models.SubscriptionPaused, "paused_until": nil, "paused_by": "BillCycle",
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The runs to come whose invoices autopay charges on a day are each run on
+// that day of a subscription that sends itself and charges itself, whose
+// customer's autopay is on with a method, for a customer charged on the day
+// an invoice is issued; and for one charged on the due date, each run its
+// terms before that day. Each comes to what its invoice will. A subscription
+// autopay does not charge, a customer whose autopay is off, or who is
+// archived, and a subscription autopay paused are left out.
+func TestAutopayComing(t *testing.T) {
+	w := newWorld(t)
+	w.product(t, "web-care", "Website care", 90000)
+	w.rules.v.Autopay.ChargeOn = "customer"
+	harbor := w.customer(t, "Harbor & Pine Dental")
+	w.autopay(t, harbor, models.AutopayOn)
+	issued := w.charging(t, harbor, "2027-01-01")
+	kestrel := w.customer(t, "Kestrel Law", func(c *models.Customer) { c.AutopayChargeOn = models.ChargeOnDue })
+	w.autopay(t, kestrel, models.AutopayOn)
+	due := w.charging(t, kestrel, "2026-12-15")
+	byHand := care(harbor)
+	w.make(t, byHand)
+	for _, name := range []string{"Moss Bakery", "Gone Gallery", "Quiet Quarry"} {
+		c := w.customer(t, name)
+		w.autopay(t, c, models.AutopayOn)
+		sub := w.charging(t, c, "2027-01-01")
+		switch name {
+		case "Moss Bakery":
+			w.autopay(t, c, models.AutopayOff)
+		case "Gone Gallery":
+			if err := w.db.Model(c).Update("archived_at", now).Error; err != nil {
+				t.Fatal(err)
+			}
+		default:
+			w.pausedByAutopay(t, sub)
+		}
+	}
+
+	tests := []struct {
+		on   string
+		want []payments.ComingCharge
+	}{
+		{"2027-01-01", []payments.ComingCharge{{
+			CustomerID: harbor.ID, SubscriptionID: issued.ID, Name: issued.Name, RunOn: "2027-01-01",
+			Month: "January", Amount: 95000, Currency: "USD",
+		}}},
+		{"2027-01-14", []payments.ComingCharge{{
+			CustomerID: kestrel.ID, SubscriptionID: due.ID, Name: due.Name, RunOn: "2026-12-15",
+			Month: "December", Amount: 95000, Currency: "USD",
+		}}},
+		{"2026-12-15", []payments.ComingCharge{}},
+		{"2026-12-01", []payments.ComingCharge{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.on, func(t *testing.T) {
+			got, err := w.svc.AutopayComing(t.Context(), tt.on)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(got) != len(tt.want) {
+				t.Fatalf("got %+v, want %+v", got, tt.want)
+			}
+			for i := range got {
+				if got[i] != tt.want[i] {
+					t.Errorf("got %+v, want %+v", got[i], tt.want[i])
+				}
+			}
+		})
+	}
+}
+
+// Each statement of the runs to come autopay charges, failed in turn, fails
+// them with what was being done.
+func TestAutopayComingThatFails(t *testing.T) {
+	tests := []struct {
+		name  string
+		fault testsupport.Fault
+		says  string
+	}{
+		{"the subscriptions", testsupport.Fault{Op: testsupport.Query, Table: "subscriptions"},
+			"find the subscriptions autopay charges"},
+		{"their customers", testsupport.Fault{Op: testsupport.Query, Table: "customers"},
+			"find the customers the subscriptions bill"},
+		{"their lines", testsupport.Fault{Op: testsupport.Query, Table: "subscription_lines"},
+			"read the subscriptions' lines"},
+		{"what a run comes to", testsupport.Fault{Op: testsupport.Query, Table: "tax_regions"}, "find the tax rates"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.product(t, "web-care", "Website care", 90000)
+			harbor := w.customer(t, "Harbor & Pine Dental")
+			w.autopay(t, harbor, models.AutopayOn)
+			w.charging(t, harbor, "2027-01-01")
+			testsupport.Fail(t, w.db, tt.fault)
+			_, err := w.svc.AutopayComing(t.Context(), "2027-01-01")
+			if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), tt.says) {
+				t.Fatalf("got %v, want the failure, saying %q", err, tt.says)
+			}
+		})
+	}
+}
+
+// A subscription autopay paused after its last try at an invoice has no day
+// to run again from: it has no runs to come, and stays paused, its runs left
+// unmade, until its customer's autopay is on again with a method, when the
+// next pass resumes it, as BillCycle, from that day.
+func TestAPauseAutopayMade(t *testing.T) {
+	w := newWorld(t)
+	sub := w.active(t)
+	var c models.Customer
+	if err := w.db.Take(&c, sub.CustomerID).Error; err != nil {
+		t.Fatal(err)
+	}
+	w.autopay(t, &c, models.AutopayPaused)
+	w.pausedByAutopay(t, sub)
+	if runs := subscriptions.Next(w.sub(t, sub.ID), 3); len(runs) != 0 {
+		t.Errorf("its next runs are %+v", runs)
+	}
+	if coming := w.coming(t); len(coming) != 0 {
+		t.Errorf("coming up: %+v", coming)
+	}
+
+	w.on("2027-01-05")
+	w.runDue(t, "2027-01-05")
+	if got := w.sub(t, sub.ID); got.Status != models.SubscriptionPaused || day(got.NextRunOn) != "2027-01-01" {
+		t.Fatalf("with autopay paused it is %s, next %s", got.Status, day(got.NextRunOn))
+	}
+
+	w.autopay(t, &c, models.AutopayOn)
+	w.on("2027-01-20")
+	w.runDue(t, "2027-01-20")
+	got := w.sub(t, sub.ID)
+	if got.Status != models.SubscriptionActive || day(got.NextRunOn) != "2027-02-01" || got.PausedBy != "" {
+		t.Fatalf("with autopay on again it is %s, next %s, paused by %q", got.Status, day(got.NextRunOn), got.PausedBy)
+	}
+	var trail []models.Activity
+	if err := w.db.Where("action = ?", subscriptions.ActionResumed).Find(&trail).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(trail) != 1 || trail[0].ActorKind != models.ActorSystem {
+		t.Errorf("the trail is %+v", trail)
+	}
+	var made int64
+	if err := w.db.Model(&models.Invoice{}).Where("subscription_id = ? AND run_on = ?", sub.ID, "2027-01-01").
+		Count(&made).Error; err != nil {
+		t.Fatal(err)
+	}
+	if made != 0 {
+		t.Errorf("the run of the pause was made")
+	}
+}
+
+// A pass that cannot find the pauses autopay made, or read a customer of
+// one, says so, and leaves the subscription paused.
+func TestAPauseAutopayMadeThatCannotEnd(t *testing.T) {
+	tests := []struct {
+		name  string
+		fault testsupport.Fault
+		says  string
+	}{
+		{"the pauses", testsupport.Fault{Op: testsupport.Query, Table: "subscriptions"}, "find the pauses that end"},
+		{"locking it", testsupport.Fault{Op: testsupport.Query, Table: "subscriptions", After: 1}, "find the subscription"},
+		{"the customer", testsupport.Fault{Op: testsupport.Query, Table: "customers"},
+			"find the customer of subscription"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			sub := w.active(t)
+			var c models.Customer
+			if err := w.db.Take(&c, sub.CustomerID).Error; err != nil {
+				t.Fatal(err)
+			}
+			w.autopay(t, &c, models.AutopayOn)
+			w.pausedByAutopay(t, sub)
+			t.Run("failing", func(t *testing.T) {
+				testsupport.Fail(t, w.db, tt.fault)
+				_, err := w.svc.RunDue(t.Context(), today)
+				if !errors.Is(err, testsupport.ErrInjected) || !strings.Contains(err.Error(), tt.says) {
+					t.Fatalf("got %v, want the failure, saying %q", err, tt.says)
+				}
+			})
+			if got := w.sub(t, sub.ID); got.Status != models.SubscriptionPaused {
+				t.Errorf("the subscription is %s", got.Status)
+			}
+		})
+	}
+}
+
+// A run of a subscription that charges itself, sent while its customer's
+// autopay is on, waits for autopay to charge it: on the day it is issued, or
+// on its due date for a customer charged then. A run of one autopay does not
+// charge, and one sent while its customer's autopay is paused, are paid by
+// hand.
+func TestRunsAutopayCharges(t *testing.T) {
+	tests := []struct {
+		name, chargeOn string
+		charges        bool
+		autopay        string
+		on, state      string
+	}{
+		{"charged when issued", models.ChargeOnIssued, true, models.AutopayOn, today, models.AutopayWaiting},
+		{"charged when due", models.ChargeOnDue, true, models.AutopayOn, "2027-01-07", models.AutopayWaiting},
+		{"not charged", models.ChargeOnIssued, false, models.AutopayOn, "", ""},
+		{"autopay paused", models.ChargeOnIssued, true, models.AutopayPaused, "", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.product(t, "web-care", "Website care", 90000)
+			w.rules.v.Autopay.ChargeOn = "customer"
+			c := w.customer(t, "Harbor & Pine Dental", func(c *models.Customer) { c.AutopayChargeOn = tt.chargeOn })
+			w.autopay(t, c, models.AutopayOn)
+			in := care(c)
+			in.StartsOn, in.ChargeItself = today, tt.charges
+			one := w.make(t, in)
+			if tt.autopay != models.AutopayOn {
+				w.autopay(t, c, tt.autopay)
+			}
+			w.runDue(t, today)
+			invs := w.invoicesOf(t, one.Subscription.ID)
+			if len(invs) != 1 || invs[0].Status != models.InvoiceDue || invs[0].AutopayOn != tt.on ||
+				invs[0].AutopayState != tt.state {
+				t.Fatalf("the run made %+v", invs)
+			}
+		})
+	}
+}
+
+// A run whose subscription cannot be read as it is sent is not put on
+// autopay, and the pass says why.
+func TestARunAutopayCannotReadFor(t *testing.T) {
+	w := newWorld(t)
+	w.product(t, "web-care", "Website care", 90000)
+	c := w.customer(t, "Harbor & Pine Dental")
+	w.autopay(t, c, models.AutopayOn)
+	in := care(c)
+	in.StartsOn, in.ChargeItself = today, true
+	w.make(t, in)
+	// The pass reads the subscriptions four times before the send does.
+	testsupport.Fail(t, w.db, testsupport.Fault{Op: testsupport.Query, Table: "subscriptions", After: 4})
+	_, err := w.svc.RunDue(t.Context(), today)
+	if !errors.Is(err, testsupport.ErrInjected) ||
+		!strings.Contains(err.Error(), "find the subscription that made the invoice") {
+		t.Fatalf("got %v, want the failure reading the subscription", err)
+	}
+}

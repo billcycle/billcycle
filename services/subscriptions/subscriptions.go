@@ -27,6 +27,7 @@ import (
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/audit"
 	"github.com/billcycle/billcycle/services/invoices"
+	"github.com/billcycle/billcycle/services/payments"
 )
 
 // One is a subscription as it is kept: the subscription, its lines in order,
@@ -48,9 +49,10 @@ type Run struct {
 
 // Next are sub's next n runs, from its next run, or for one paused from its
 // first run on or after the day it runs again from, stopping at its end;
-// none once it has no next run.
+// none once it has no next run, or while it is paused with no such day, as
+// autopay pauses it after its last try at an invoice, until it is resumed.
 func Next(sub models.Subscription, n int) []Run {
-	if sub.NextRunOn == nil {
+	if sub.NextRunOn == nil || pausedForGood(sub) {
 		return []Run{}
 	}
 	from := *sub.NextRunOn
@@ -73,6 +75,30 @@ func NextOn(sub models.Subscription) *string {
 	}
 	if next := Next(sub, 1); len(next) > 0 {
 		return &next[0].On
+	}
+	return nil
+}
+
+// pausedForGood reports whether sub is paused with no day it runs again
+// from: autopay paused it after its last try at an invoice was declined, and
+// it runs again only once it is resumed, by staff, or by itself once its
+// customer chooses another card or bank account for autopay (resumeDue).
+func pausedForGood(sub models.Subscription) bool {
+	return sub.Status == models.SubscriptionPaused && sub.PausedUntil == nil
+}
+
+// billsFrom is the day of the run sub bills what it bills now from: its next
+// run as the pages show it (NextOn), or for one autopay paused with no day
+// to run again from, which the pages show none for, its first run on or
+// after today, from which it runs again once resumed; nil once it runs no
+// more. A change to what it bills is told from that day.
+func (s *Service) billsFrom(sub models.Subscription) *string {
+	if !pausedForGood(sub) || sub.NextRunOn == nil {
+		return NextOn(sub)
+	}
+	if runs := runsFrom(sub, s.Today(), 1); len(runs) > 0 {
+		on := runs[0].Format(time.DateOnly)
+		return &on
 	}
 	return nil
 }
@@ -212,10 +238,15 @@ func (s *Service) Change(ctx context.Context, by audit.Actor, id uint64, in Inpu
 			sub.StartsOn, sub.NextRunOn = before.StartsOn, before.NextRunOn
 		}
 		// An end that leaves it no run to come ends it now: a day before its
-		// next run (for one paused, the run it resumes with), or no more
-		// invoices than it has made. One that has not started always has its
-		// first, as tidy keeps its end after its start.
+		// next run (for one paused, the run it resumes with, and for one
+		// autopay paused with no day to run again from, the run it would
+		// resume with today), or no more invoices than it has made. One that
+		// has not started always has its first, as tidy keeps its end after
+		// its start.
 		ended := len(Next(sub, 1)) == 0
+		if pausedForGood(sub) {
+			ended = s.billsFrom(sub) == nil
+		}
 		if ended {
 			sub.Status, sub.NextRunOn, sub.PausedUntil, sub.PausedBy = models.SubscriptionEnded, nil, nil, ""
 		}
@@ -293,10 +324,17 @@ func (s *Service) Get(ctx context.Context, id uint64) (*One, error) {
 }
 
 // History is what happened with the subscription with id, newest first: the
-// most recent limit entries about it.
+// most recent limit entries about it, with those of autopay at the invoices
+// it issued, which its page tells among its runs: each try the bank
+// declined, and autopay giving up after the last. A new card asked for is
+// the invoice's news, not the subscription's.
 func (s *Service) History(ctx context.Context, id uint64, limit int) ([]models.Activity, error) {
 	var out []models.Activity
-	if err := s.db.WithContext(ctx).Where("subject_kind = ? AND subject_id = ?", models.SubjectSubscription, id).
+	issued := s.db.Model(&models.Invoice{}).Select("id").Where("subscription_id = ?", id)
+	if err := s.db.WithContext(ctx).
+		Where("(subject_kind = ? AND subject_id = ?) OR (subject_kind = ? AND action IN ? AND subject_id IN (?))",
+			models.SubjectSubscription, id, models.SubjectInvoice,
+			[]string{payments.ActionAutopayDeclined, payments.ActionAutopayGaveUp}, issued).
 		Order("occurred_at DESC").Order("id DESC").Limit(limit).Find(&out).Error; err != nil {
 		return nil, fmt.Errorf("read the subscription's history: %w", err)
 	}

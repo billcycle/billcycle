@@ -156,6 +156,7 @@ export const en = {
     // Payment events: "1 failed".
     overdue: "{n} overdue",
     notDelivered: "{n} not delivered",
+    autopayFailing: "Autopay failing for {n}",
     eventsFailed: "{n} failed",
     // The bar's New button, and its menu of what can be made, each with the key that makes it while the menu is open.
     new: "New",
@@ -206,6 +207,11 @@ export const en = {
     clearing: "Bank payments clearing",
     clearingSub: "{payments} · {amounts}",
     paymentCount: "{n} payment | {n} payments",
+    // The subscriptions autopay is failing for, by the customer of the one it tries next, or how many there are:
+    // "Atlas Fabrication · next try Dec 9".
+    failing: "Autopay failing",
+    failingSub: "{who} · next try {day}",
+    failingCount: "{n} subscription | {n} subscriptions",
     // With something typed: each group, with how many there are in all after its name when it shows fewer, and a line
     // to the rest; then what can be done for the first customer found.
     customers: "Customers",
@@ -227,8 +233,25 @@ export const en = {
     paymentFor: "{number} · {amount} for {invoices}",
     // Under a bank payment still clearing, in place of how and when it came: "clearing since Dec 4".
     clearingSince: "clearing since {day}",
+    // A try of autopay's the bank declined, found by its invoice's number, with how it was tried, when, and what the
+    // bank said: "Autopay try 2 for INV-2026-0434", "Visa ••5100 · Dec 5 · Declined. Your card has insufficient funds."
+    tryFor: "Autopay try {n} for {invoice}",
+    declined: "Declined. {reason}",
+    declinedBare: "Declined",
+    // An invoice autopay is retrying, in place of its due day, with its next try when it was found by what was typed.
+    retrying: "autopay retrying",
+    retryingNext: "autopay retrying, next try {day}",
     allInvoicesFor: "All {n} invoices for {name}",
     doSomething: "Do something",
+    // For the one invoice found when the bank declined autopay's try at it: the next try, made now, with the card or
+    // bank account it charges and what it charges ("Visa ••4242 · $1,287.80 with the card fee"); and an email asking
+    // the customer's contact for another card.
+    tryCardAgain: "Try the card again now",
+    tryBankAgain: "Try the bank account again now",
+    tryAgainSub: "{method} · {amount}",
+    tryAgainFee: "{method} · {amount} with the card fee",
+    askCard: "Ask {contact} for a new card",
+    askCardSub: "Emails a link to update the card in the portal",
     newInvoiceFor: "New invoice for {name}",
     paymentFrom: "Record a payment from {name}",
     viewAs: "View the portal as {name}",
@@ -498,11 +521,12 @@ export const en = {
       "{n} invoices this year · {amount} | {n} invoice this year · {amount} | {n} invoices this year · {amount}",
     paidIn: "{n} invoices in {year} · {amount} | {n} invoice in {year} · {amount} | {n} invoices in {year} · {amount}",
     paidAny: "{n} invoices · {amount} | {n} invoice · {amount} | {n} invoices · {amount}",
-    // The column of the day each was paid, with how under it: by the payment's way, or account credit, or, for one that
-    // took more than one payment, how many: "2 payments".
+    // The column of the day each was paid, with how under it: by the payment's way, or account credit, or autopay, or,
+    // for one that took more than one payment, how many: "2 payments".
     paidOn: "Paid",
     inPayments: "{n} payments",
     fromCredit: "Account credit",
+    byAutopay: "By autopay",
     // The link at the end of each row that saves its PDF, heard with the invoice's number ("PDF INV-2026-0407"), under a
     // column heard as PDF.
     pdf: "PDF",
@@ -902,7 +926,48 @@ export const en = {
     autopayPaused: "Paused",
     autopayPausedSub: "Its card or bank account is gone",
     paidThisYear: "Paid this year",
+    // Under what was paid, how many invoices, and how many of them autopay paid, as drawn: "12 invoices, all by autopay",
+    // or "12 invoices, 9 by autopay"; with none by autopay, how many alone.
     paidCount: "{n} invoices | {n} invoice | {n} invoices",
+    paidAllAutopay: "{n} invoices, all by autopay | {n} invoice, by autopay | {n} invoices, all by autopay",
+    paidSomeAutopay: "{n} invoices, {m} by autopay",
+    // How autopay works, under the subscriptions while autopay pays any of them, in the drawing's four lines. When it
+    // charges, for one subscription billed on a day every month: "Each month's invoice is emailed on the 1st, and
+    // autopay pays it with Visa ••4242 that day, or on its due date if you choose."; for more, or one billed otherwise,
+    // each invoice; with no choice while the day is the one the business fixes for everyone. Then the email before each
+    // charge, while one is sent. What happens when a charge fails, by the retry days: "If a charge fails, it is tried
+    // again 3, 7 and 14 days later, and you are emailed each time." The card fee, while there is one: "A card adds the
+    // 3% card fee, $28.50 a month here. A bank account has none. Add a bank account". And turning it off.
+    how: {
+      title: "How autopay works",
+      monthly: "Each month's invoice is emailed on the {day}, and autopay pays it with {method} {when}{or}.",
+      each: "Each invoice is emailed the day it is issued, and autopay pays it with {method} {when}{or}.",
+      thatDay: "that day",
+      onDue: "on its due date",
+      onDueLater: "on its due date, {days} later",
+      orDue: ", or on its due date if you choose",
+      orIssued: ", or the day it is issued if you choose",
+      before: {
+        d1: "You get an email a day before each charge.",
+        d3: "You get an email three days before each charge.",
+        d7: "You get an email a week before each charge.",
+      },
+      beforeDays: "You get an email {n} days before each charge.",
+      retried: "If a charge fails, it is tried again {days} later, and you are emailed each time.",
+      retriedQuiet: "If a charge fails, it is tried again {days} later.",
+      // The retry days as a list: "3, 7 and 14 days".
+      days: "{list} days | {list} day | {list} days",
+      // With one try only, what is left to the customer.
+      once: "If a charge fails, you are emailed, and the invoice waits for you to pay it.",
+      onceQuiet: "If a charge fails, the invoice waits for you to pay it.",
+      fee: "A card adds the {terms} card fee, {amount} {per} here.",
+      feeAlone: "A card adds the {terms} card fee.",
+      noBankFee: "A bank account has none.",
+      addBank: "Add a bank account",
+      // Paying with a bank account (not drawn).
+      bankFee: "Your bank account adds no fee, where a card adds the {terms} card fee.",
+      off: "Turn autopay off at any time. Each invoice then waits for you to pay it.",
+    },
     // A customer billed on no schedule.
     none: "No subscriptions",
     noneBody: "When {business} bills you on a schedule, it shows here.",
@@ -939,6 +1004,11 @@ export const en = {
     runsBilled: "It runs to {ends}, the end of the {period} you have been billed for, then ends.",
     told: "Nothing more is invoiced or charged, and {business} has been told. Changed your mind? Keep it, any time until then.",
     toldNoName: "Nothing more is invoiced or charged. Changed your mind? Keep it, any time until then.",
+    // While autopay is still to charge an invoice it sent (not drawn), which it charges all the same.
+    toldOwed:
+      "Nothing more is invoiced, and autopay charges only what is owed. {business} has been told. Changed your mind? Keep it, any time until then.",
+    toldOwedNoName:
+      "Nothing more is invoiced, and autopay charges only what is owed. Changed your mind? Keep it, any time until then.",
     keep: "Keep my subscription",
     kept: "Your subscription carries on as before.",
     // Under its invoices while it can be cancelled.
@@ -947,6 +1017,11 @@ export const en = {
       "If you cancel now, it runs to {ends}, the end of the {period} you have paid for, then ends. Nothing more is invoiced or charged.",
     cancelAnyBilled:
       "If you cancel now, it runs to {ends}, the end of the {period} you have been billed for, then ends. Nothing more is invoiced or charged.",
+    // While autopay is still to charge an invoice it sent (not drawn).
+    cancelAnyPaidOwed:
+      "If you cancel now, it runs to {ends}, the end of the {period} you have paid for, then ends. Nothing more is invoiced, and autopay charges only what is owed.",
+    cancelAnyBilledOwed:
+      "If you cancel now, it runs to {ends}, the end of the {period} you have been billed for, then ends. Nothing more is invoiced, and autopay charges only what is owed.",
     cancel: "Cancel subscription",
     // The window that asks first, as drawn: what cancelling does, and why, which may be left out.
     cancelTitle: "Cancel {name}?",
@@ -955,6 +1030,13 @@ export const en = {
     carriesOn: "Your services carry on until {day}.",
     noMoreInvoices: "No more invoices: the {month} invoice of {amount}, due to be sent on {day}, is not sent.",
     noMoreCharges: "No more charges: autopay stops charging {method} for it.",
+    // While autopay is still to charge an invoice it sent (not drawn), in place of no more charges, in the same form:
+    // "One last charge: autopay charges $978.50 to Visa ••4242 on Dec 16 for INV-2026-0412, with the 3% card fee, then
+    // stops charging it for this subscription."
+    lastCharge:
+      "One last charge: autopay charges {amount} to {method} on {day} for {number}, then stops charging it for this subscription.",
+    lastChargeFee:
+      "One last charge: autopay charges {amount} to {method} on {day} for {number}, with the {fee} card fee, then stops charging it for this subscription.",
     youAreTold: "{business} is told, and you get an email saying so. You can keep it, any time until {day}.",
     youAreToldNoName: "You get an email saying so, and can keep it, any time until {day}.",
     why: "Why are you cancelling?",
@@ -1005,6 +1087,13 @@ export const en = {
     // A subscription that has ended.
     done: "Autopay has nothing more to pay",
     doneSub: "{method} is not charged for this subscription again. It stays saved in {methods}.",
+    // One that has ended, or that the customer cancelled, while autopay is still to charge an invoice it sent (not
+    // drawn), in place of nothing more to pay: "Autopay still pays what is owed", and "It will charge $978.50 to Visa
+    // ••4242 on Dec 16, for INV-2026-0412, with the 3% card fee. This subscription sends no more invoices."
+    owed: "Autopay still pays what is owed",
+    owedSub: "It will charge {amount} to {method} on {day}, for {number}. This subscription sends no more invoices.",
+    owedSubFee:
+      "It will charge {amount} to {method} on {day}, for {number}, with the {fee} card fee. This subscription sends no more invoices.",
     when: "When it charges",
     issued: "The day each invoice is issued",
     // "Its due date, 30 days later"; for invoices due on receipt, the same day.
@@ -1091,16 +1180,27 @@ export const en = {
     due: "Due {day}, {when}",
     wasDue: "Was due {day}, {n} days ago | Was due {day}, {n} day ago | Was due {day}, {n} days ago",
     pdf: "Download PDF",
-    // Paid in full by one payment, under the day it was paid, how: "December 1, 2026, by check", or "December 12, 2026,
-    // from account credit"; a way not named here leaves the day alone. Beside it, how it was paid and the receipt, which
-    // the button saves; account credit has no receipt of its own.
+    // Paid in full by one payment, under the day it was paid, how: "December 1, 2026, by check", "December 1, 2026, by
+    // autopay", or "December 12, 2026, from account credit"; a way not named here leaves the day alone. Beside it, how it
+    // was paid and the receipt, which the button saves; account credit has no receipt of its own.
     paidBy: {
       check: "{day}, by check",
       transfer: "{day}, by bank transfer",
       cash: "{day}, in cash",
       card: "{day}, by card",
       credit: "{day}, from account credit",
+      autopay: "{day}, by autopay",
     },
+    // Under the box of one autopay paid, as drawn: "Autopay paid it the day it was sent, and the receipt went to
+    // office@harborpine.example. Manage autopay". Paid on its due date, or on another day, after a try was declined, it
+    // says so; with no receipt sent, it says nothing of one.
+    autopaidSent: "Autopay paid it the day it was sent, and the receipt went to {to}.",
+    autopaidDue: "Autopay paid it on its due date, and the receipt went to {to}.",
+    autopaidLater: "Autopay paid it, and the receipt went to {to}.",
+    autopaidSentAlone: "Autopay paid it the day it was sent.",
+    autopaidDueAlone: "Autopay paid it on its due date.",
+    autopaidLaterAlone: "Autopay paid it.",
+    manageAutopay: "Manage autopay",
     paidWith: "Paid with",
     accountCredit: "Account credit",
     receipt: "Receipt",
@@ -1551,8 +1651,18 @@ export const en = {
     // tries, an email that failed, each with the one button that deals with it, five of each kind and a line for the
     // rest; and when there is nothing, what was looked at.
     attentionClear: "Nothing needs you today",
-    attentionClearAll: "Nothing far overdue, every email delivered, and no payment event waiting.",
-    attentionClearInvoices: "Nothing is far overdue.",
+    attentionClearAll: "No failed charges, nothing far overdue, every email delivered, and no payment event waiting.",
+    attentionClearInvoices: "No failed charges, and nothing is far overdue.",
+    // Autopay that could not charge an invoice, first of all: one it is retrying ("INV-2026-0434 · $1,250.00 · declined
+    // twice, next try Dec 9"), or one it gave up on after the last try, kept due or marked uncollectible, while autopay
+    // is paused for the customer until they choose another card or bank account.
+    autopayFailed: "Autopay failed for {customer}",
+    autopayNext: "declined {times}, next try {day}",
+    autopayDeclined: "declined {times}",
+    autopayGaveUp: "Autopay's last try failed for {customer}",
+    autopayUncollectible: "declined {times}, marked uncollectible",
+    autopayPaused: "autopay paused",
+    moreAutopay: "{n} more failed charges | {n} more failed charge | {n} more failed charges",
     farOverdue: "{customer} is {days} days overdue",
     farOverdueDetail: "{number} · {amount} · {reminders}",
     reminders: "no reminders sent | {n} reminder sent | {n} reminders sent",
@@ -1623,6 +1733,10 @@ export const en = {
     autopayPaused: "Paused",
     expiresThisMonth: "Card expires this month",
     expiresNextMonth: "Card expires next month",
+    // In red under the card or bank account while autopay retries an invoice of the customer's: how many times the
+    // bank declined it, "once", "twice" or "3 times", and the day of the next try, or with none left, how many alone.
+    autopayFailing: "Declined {times} · next try {day}",
+    autopayFailingLast: "Declined {times}",
     find: "Find a customer, contact or email",
     sort: "Sort",
     byName: "Sort by name",
@@ -2264,6 +2378,8 @@ export const en = {
     // sent as scheduled, that it was not.
     sends: "Sends {when}",
     notSent: "Not sent as scheduled",
+    // Beside the badge of an invoice autopay charges, has charged or is trying, its mark's words.
+    byAutopay: "Autopay",
     // Under an overdue invoice's due day: "12 days late".
     daysLate: "{n} days late | {n} day late | {n} days late",
     // Under the due day of one a bank payment is clearing towards.
@@ -2418,6 +2534,24 @@ export const en = {
     remindersAsSetFor: "As set for {name}.",
     remindersAsSet: "As set for the customer.",
     remindersLeftOut: "{name} is left out of reminders, on their page.",
+    // The editor's Autopay card: the card or bank account the customer's autopay charges, and what it pays ("Pays
+    // Managed IT by autopay, on the issue date, their choice"), with the tick that charges this invoice to it too, as
+    // the customer agreed; or why it cannot.
+    autopay: {
+      title: "Autopay",
+      choose: "Choose a customer to see whether they pay by autopay.",
+      their: "their",
+      pays: "Pays {names} by autopay, {day}",
+      paysAll: "Pays by autopay, {day}",
+      tickSent: "Charge this invoice to it too, when it is sent",
+      tickDue: "Charge this invoice to it too, on the due date, {date}",
+      help: "Only if {name} agreed to this invoice being charged. Otherwise they pay it from the email or the portal.",
+      // A draft a subscription's run made, which autopay charges as it charges each of the subscription's.
+      byRun: "Its subscription charges itself, so autopay charges this invoice too once it is sent.",
+      off: "{name} does not pay by autopay: they pay this invoice from the email or the portal.",
+      paused:
+        "Autopay is paused for {name} until they choose another card or bank account: they pay this invoice from the email or the portal.",
+    },
     // The terms in words, as an invoice prints them unless they were changed: "Payment is due within 15 days."
     termsWords: "Payment is due within {n} days. | Payment is due within {n} day. | Payment is due within {n} days.",
     termsNow: "Payment is due on receipt.",
@@ -2445,6 +2579,10 @@ export const en = {
     // "In English and US dollars, as set for Kestrel Law".
     readyLanguage: "In {language} and {currency}, as set for {name}",
     readyNumber: "Takes the number {number}",
+    // Whether autopay charges it once sent: "Charged to Visa ••4242 by autopay when it is sent", or on its due date.
+    readyAutopayNot: "Not charged by autopay",
+    readyAutopaySent: "Charged to {method} by autopay when it is sent",
+    readyAutopayDue: "Charged to {method} by autopay on {date}",
     // What of the customer's account credit comes off it when it is sent, as things stand: "$50.00 of account credit
     // comes off it when it is sent"; or that it pays all of it.
     readyCredit: "{amount} of account credit comes off it when it is sent",
@@ -2543,6 +2681,8 @@ export const en = {
       paidLineSeveral: "Paid {date}, by {n} payments",
       // Paid by the customer's account credit alone: "Paid Dec 9 from account credit".
       paidLineCredit: "Paid {date} from account credit",
+      // Paid by autopay: "Paid Dec 1 by autopay".
+      paidLineAutopay: "Paid {date} by autopay",
       // Over an invoice paid in full: "Paid by Check 3134 on December 6, 2026: $2,337.30, recorded by Sam Ortiz."; or,
       // paid online, "Paid online on December 11, 2026: $950.00 and a $28.50 card fee, to Visa ••4242.", the fee said
       // only when the payment paid this invoice alone.
@@ -2559,6 +2699,11 @@ export const en = {
       // Sam Ortiz."
       paidFromCredit: "Paid from account credit",
       paidAlertCredit: "{paid} on {date}: {amount}, applied by {who}.",
+      // Over one autopay charged: "Paid by autopay on December 1, 2026: $950.00 and a $28.50 card fee, to Visa ••4242.
+      // The receipt went to office@harborpine.example."
+      paidByAutopay: "Paid by autopay",
+      paidAlertAutopay: "{paid} on {date}: {amount}, to {card}. The receipt went to {to}.",
+      paidAlertAutopayFee: "{paid} on {date}: {amount} and a {fee} card fee, to {card}. The receipt went to {to}.",
       // The customer's account credit, on its own card while the invoice is owed: how much, and the payments it came
       // from ("From PAY-2026-0012."), with Apply for a role that may record payments.
       credit: "Credit",
@@ -2601,6 +2746,7 @@ export const en = {
       paymentLine: "{date} · {how} · recorded by {who}",
       paymentLineOnline: "{date} · {how} · paid online",
       paymentLineCharged: "{date} · {how} · charged by {who}",
+      paymentLineAutopay: "{date} · {how} · autopay",
       // What of a payment's account credit paid it, on the day it was applied: "Dec 9, 2026 · Account credit from
       // PAY-2026-0012 · applied by Sam Ortiz".
       paymentLineCredit: "{date} · Account credit from {payment} · applied by {who}",
@@ -2645,6 +2791,22 @@ export const en = {
       // Sam Ortiz", or, as the invoice was sent, "Paid $120.00 from account credit as it was sent".
       creditApplied: "Paid {amount} from account credit, applied by {who}",
       creditAtSend: "Paid {amount} from account credit as it was sent",
+      // What autopay did: a payment it made, "Paid $950.00 by Visa ••4242 (autopay)", or a bank payment it started,
+      // with who tried it now when staff did; each try the bank declined, in the bank's words: "Autopay tried Mastercard
+      // ••5100: declined. Your card has insufficient funds."; giving up after the last try, by what became of the
+      // invoice; and staff asking the customer for a new card: "Sam Ortiz asked accounts@atlasfab.example for a new card".
+      autopay: {
+        paid: "Paid {amount} by {how} (autopay)",
+        paidNow: "Paid {amount} by {how} (autopay), tried now by {who}",
+        started: "Payment started {amount} by {how} (autopay)",
+        startedNow: "Payment started {amount} by {how} (autopay), tried now by {who}",
+        declined: "Autopay tried {how}: declined. {reason}",
+        declinedBare: "Autopay tried {how}: declined",
+        gaveUpKept: "Autopay stopped after its last try was declined: the invoice stays due",
+        gaveUpUncollectible: "Autopay stopped after its last try was declined: the invoice is marked uncollectible",
+        asked: "{who} asked {to} for a new card",
+        askedBank: "{who} asked {to} for another bank account",
+      },
     },
     // Sent by BillCycle at the time somebody scheduled it for: "Sent to billing@kestrel.example, as Sam Ortiz scheduled it".
     sentAsScheduled: "Sent to {to}, as {name} scheduled it",
@@ -2707,6 +2869,93 @@ export const en = {
       foot: "{seller} · Invoice {number} · Page {page} of {pages}",
       footNoNumber: "{seller} · Invoice · Page {page} of {pages}",
     },
+  },
+
+  // ---- autopay's tries
+  // What staff's pages say of an invoice autopay is retrying: the subscriptions list and a subscription's page, the
+  // invoice's page and its Autopay card, Home, and Payments' Failed tab with a failed try's page.
+  autopayTries: {
+    retrying: "Retrying",
+    // How many times the bank declined: "declined twice".
+    once: "once",
+    twice: "twice",
+    times: "{n} times",
+    // The notices' first words: on the subscriptions list, on a subscription's page, and on the invoice's.
+    whose: "{customer}'s {issued} invoice was declined {times}",
+    the: "The {issued} invoice was declined {times}",
+    invoice: "Autopay was declined {times}",
+    // What comes next, as the list's notice says it, with the try after next when there is one, and whether the
+    // customer's contact was asked to update the card.
+    again: "BillCycle tries again on {next}.",
+    againThen: "BillCycle tries again on {next}, then on {then}.",
+    againAsked: "BillCycle tries again on {next}; {contact} has been asked to update the card.",
+    againThenAsked: "BillCycle tries again on {next}, then on {then}; {contact} has been asked to update the card.",
+    // A subscription's page.
+    nextIs: "The next try is {next}.",
+    nextIsAsked: "The next try is {next}, and {contact} has been asked to update the card.",
+    // The invoice's page.
+    againEmailed: "BillCycle tries again on {next}, and emailed {contact} to update the card.",
+    noneLeft: "There is no try left to make.",
+    // Once the last try was declined, as the invoice's page says it: "Autopay was declined 4 times: Your card has
+    // insufficient funds. That was the last try, so the invoice stays due, and autopay is paused for Atlas Fabrication
+    // until they update the card."
+    gaveUpKept: "That was the last try, so the invoice stays due.",
+    gaveUpUncollectible: "That was the last try, so the invoice is marked uncollectible.",
+    gaveUpKeptPaused:
+      "That was the last try, so the invoice stays due, and autopay is paused for {customer} until they update the card.",
+    gaveUpUncollectiblePaused:
+      "That was the last try, so the invoice is marked uncollectible, and autopay is paused for {customer} until they update the card.",
+    // The tries card: its title on the invoice's page and on a subscription's, the card or bank account autopay charges
+    // ("Mastercard ••5100 · expires 01/27"), and its timeline, the next try first.
+    title: "Autopay",
+    triesFor: "Tries for {invoice}",
+    methodLine: "{method} · expires {date}",
+    next: "Try {n} of {of}, on its own",
+    tried: "Try {n} of {of}: {result}",
+    declined: "declined. {reason}",
+    declinedBare: "declined",
+    paid: "went through",
+    working: "under way",
+    triedBy: "{result} Tried now by {who}.",
+    // The same, after words that end no sentence of their own: "went through. Tried now by Sam Ortiz."
+    triedByBare: "{result}. Tried now by {who}.",
+    thenLast: "Then on {then}, the last try.",
+    // A subscription's page, while more tries come after the one after the next: "Then on Dec 15, and 2 more after it."
+    thenMore:
+      "Then on {then}, and {n} more after it. | Then on {then}, and one more after it. | Then on {then}, and {n} more after it.",
+    // What comes after the last, as a subscription's page says it.
+    afterThatKept: "After that the invoice stays due and autopay is paused until the card is updated.",
+    afterThatUncollectible:
+      "After that the invoice is marked uncollectible and autopay is paused until the card is updated.",
+    // Autopay turned off or paused before its next try, which leaves the invoice to be paid by hand.
+    stoppedNote: "Autopay stopped before its next try, so the invoice is paid by hand.",
+    afterKept:
+      "After the {nth} try fails, the invoice stays due and autopay is paused for {customer} until they update the card.",
+    afterUncollectible:
+      "After the {nth} try fails, the invoice is marked uncollectible and autopay is paused for {customer} until they update the card.",
+    // A try's place among them, in words while there are few, as the drawing has it: "the third of 4", "After the
+    // fourth try fails". Past these, it is numbered as a day of the month is: "the 11th".
+    nth: {
+      n1: "first",
+      n2: "second",
+      n3: "third",
+      n4: "fourth",
+      n5: "fifth",
+      n6: "sixth",
+      n7: "seventh",
+      n8: "eighth",
+      n9: "ninth",
+      n10: "tenth",
+    },
+    changeThis: "Change this",
+    tryNow: "Try now",
+    askForCard: "Ask for a new card",
+    askedToast: "{contact} was emailed for a new card.",
+    // Try now, with the payment provider still at it.
+    workingToast: "Autopay's try is still going through. The invoice shows the payment once it does.",
+    open: "Open",
+    nextTry: "Next try {day}",
+    retryingNext: "Retrying, next {day}",
   },
 
   // ---- subscriptions
@@ -2808,6 +3057,13 @@ export const en = {
     },
     noMatch: "No subscriptions match.",
     matched: "{n} subscriptions with “{q}” | {n} subscription with “{q}” | {n} subscriptions with “{q}”",
+    // The Failing tab and figure: the subscriptions autopay is failing for, with an invoice it is retrying. The figure
+    // names whose it tries next.
+    failing: "Failing",
+    failingSub: "{customer} · next try {day}",
+    failingNone: "None failing",
+    // Run log opens Activity on the subscriptions' area.
+    runLog: "Run log",
     none: "No subscriptions yet",
     noneMore: "A subscription issues an invoice on a schedule.",
     // How often one runs: "Every month, on the 1st", "Every quarter, on the 15th", "Every 2 weeks". The day of the
@@ -2911,6 +3167,11 @@ export const en = {
       chargeTo: "Charge by itself, to {method}",
       chargeHelp: "Charged {day}. {contact} turned on autopay in the portal.",
       chargeHelpCode: "Charged {day}. {contact} turned on autopay with a support code.",
+      // After who turned autopay on, the days after the first try that a declined charge is tried again, as Settings ›
+      // Autopay & retries sets them: "A declined charge is tried again 3, 7 and 14 days later."; or that it is not.
+      retried: "A declined charge is tried again {days} later.",
+      retryDays: "{list} days | {list} day | {list} days",
+      notRetried: "A declined charge is not tried again.",
       chargePaused: "Autopay is paused: it waits for {who} to choose another card or bank account in the portal.",
       chargeFirst: "Choose a customer first. It can be on only when autopay is on for the customer.",
       chargeOff: "Autopay is off for {name}. {who} can turn it on in the portal. It would charge {day}.",
@@ -2975,15 +3236,20 @@ export const en = {
       thenOne: "Then {day}, {amount}.",
       noMore: "No more runs",
       noMoreSub: "It makes no more invoices.",
+      // One autopay paused after its last try, which has no day it runs again from.
+      noRunPaused: "No run until it resumes",
+      noRunPausedSub:
+        "It resumes once {customer} chooses another card or bank account for autopay, or when you resume it.",
       invoices: "The invoices it issued",
       // Under the title: "12 invoices this year, $11,400.00", drafts and void ones left out.
       thisYear: "{n} invoices this year, {amount} | {n} invoice this year, {amount} | {n} invoices this year, {amount}",
       // Each invoice: its number, or that it is a draft for you to send; the month it bills under it; when it was paid
-      // and how, or not yet.
+      // and how, or not yet, or that autopay is retrying it ("Retrying, next Dec 9").
       draft: "Draft",
       paid: "Paid",
       notYet: "Not yet",
       paidFromCredit: "Account credit",
+      paidByAutopay: "Autopay",
       // Under the six newest, when it issued more this year: "6 of 12 invoices this year · See them all".
       ofThisYear:
         "{shown} of {n} invoices this year | {shown} of {n} invoice this year | {shown} of {n} invoices this year",
@@ -3025,13 +3291,25 @@ export const en = {
       // A change that left it no run to come, and its last run.
       historyEnded: "{who} ended it",
       historyEndedItself: "Ended, its last invoice made",
-      // Each run, by what it made: "Ran: INV-2026-0407, $950.00", or a draft for you to check and send.
+      // Each run, by what it made: "Ran: INV-2026-0407, $950.00", or a draft for you to check and send; and one autopay
+      // paid: "Ran: INV-2026-0395, paid by autopay".
       historyRan: "Ran: {number}, {amount}",
       historyRanDraft: "Ran: a draft of {amount}, for you to send",
+      historyRanAutopay: "Ran: {number}, paid by autopay",
+      // Autopay's tries at its invoices, by the try's number at its invoice, in the bank's words: "Try 2 declined. Your
+      // card has insufficient funds.", with who tried it now when staff did; and autopay giving up after the last try.
+      historyTry: "Try {number} declined. {text}",
+      historyTryBare: "Try {number} declined",
+      historyTryBy: "Try {number} declined. {text} Tried now by {who}.",
+      historyTryByBare: "Try {number} declined. Tried now by {who}.",
+      historyGaveUp: "Autopay stopped after its last try at {number} was declined",
       // What staff did to it, and a pause BillCycle ended on its day: "Sam Ortiz paused it until Dec 15".
       historyRanNow: "{who} ran the {day} run now",
       historyStartedNow: "{who} started it now",
       historyPaused: "{who} paused it until {day}",
+      // A pause autopay made after its last try at an invoice: "BillCycle paused it after autopay's last try at
+      // INV-2026-0434 was declined".
+      historyPausedAutopay: "{who} paused it after autopay's last try at {number} was declined",
       historyResumed: "{who} resumed it",
       historyResumedItself: "Resumed on its own",
       historySkipped: "{who} skipped the {day} run",
@@ -3048,6 +3326,10 @@ export const en = {
       pausedHead: "Paused until {date}",
       pausedBody:
         "by {who}. No invoices are made while it is paused, and it is left out of monthly recurring. It starts again on its own with the {day} invoice.",
+      // Over one autopay paused after its last try at an invoice, which has no day it ends.
+      pausedAutopayHead: "Paused after autopay's last try was declined.",
+      pausedAutopayBody:
+        "{who} paused it, so no invoices are made, and it is left out of monthly recurring. It starts again on its own once {customer} chooses another card or bank account for autopay.",
       resumeNow: "Resume now",
       resumed: "It runs again. The next invoice is on {day}.",
       resumedEnded: "It had no run left, and has ended.",
@@ -3219,6 +3501,19 @@ export const en = {
     // The bank payments the bank has yet to confirm, as a tab and as the figure that opens it.
     clearing: "Clearing",
     refunds: "Refunds",
+    // Autopay's tries the bank declined, as a tab.
+    failed: "Failed",
+    // The Failed tab, over the tries: the latest one autopay is still retrying, as the drawing has it: "Autopay for Atlas
+    // Fabrication was declined twice. Mastercard ••5100, for INV-2026-0434. The next try is December 9, 2026, the third
+    // of 4. A failed try moves no money.", the first sentence in bold, with Open the invoice.
+    failedList: {
+      title: "Autopay for {customer} was declined {times}.",
+      line: "{method}, for {invoice}. The next try is {next}, the {nth} of {of}. A failed try moves no money.",
+      open: "Open the invoice",
+      // Under a try's number: what it is. Its page, a click away, names the invoice it was at.
+      what: "Autopay try",
+      none: "Autopay has had no try declined. A try the bank declines is listed here, with what the bank said.",
+    },
     // The Refunds tab: what this year's came to over every refund, the latest first: "$615.00 refunded this year".
     refundList: {
       thisYear: "{amount} refunded this year",
@@ -3274,6 +3569,8 @@ export const en = {
     paidOnline: "Paid online",
     // A customer's saved card or bank account staff charged, with the customer's agreement: "Charged by Sam Ortiz".
     chargedBy: "Charged by {who}",
+    // One autopay charged, by itself or when staff tried it now.
+    byAutopay: "Autopay",
     nothing: "—",
     // A payment's receipt, as a customer's list links it, its number heard after the word.
     receipt: "Receipt",
@@ -3464,6 +3761,14 @@ export const en = {
       // INV-2026-0406", or what was charged, when none of it went to an invoice.
       chargedEntry: "{who} charged {card} for {invoices}",
       chargedNothing: "{who} charged {card} {amount}",
+      // One autopay charged by itself: "Autopay charged Visa ••4242 for INV-2026-0401", or what it charged, when none of
+      // it went to an invoice.
+      autopayEntry: "Autopay charged {card} for {invoices}",
+      autopayNothing: "Autopay charged {card} {amount}",
+      // How one autopay charged came, in its details: by itself, or tried now by staff, as a try autopay made says it
+      // too.
+      autopayOwn: "Autopay, charged on its own",
+      autopayNow: "Autopay, tried now by {who}",
       // A bank payment: "Rosa Delgado paid INV-2026-0431 from Ledyard Bank ••3307 in the portal", the day it should
       // clear, at the head of the trail while it clears, and what the bank answered: "The bank returned it: The account
       // has insufficient funds".
@@ -3499,6 +3804,29 @@ export const en = {
       eventConfirmed: "{provider} confirmed it: {type}",
       eventSaid: "{provider}: {type}",
       eventFailed: "{provider}: {type}, which failed to process",
+    },
+    // One of autopay's tries the bank declined, on a page of its own, which shares the words of a payment's: "Autopay
+    // try 2", and "Try 2" in the bar.
+    tryView: {
+      title: "Autopay try {n}",
+      crumb: "Try {n}",
+      // Over the page: "No money moved. The bank said: Your card has insufficient funds (insufficient_funds). The next
+      // try is December 9, 2026, the third of 4.", the first words in bold; what comes next is said for the latest try.
+      noMoney: "No money moved.",
+      said: "The bank said: {reason} ({code}).",
+      saidNoCode: "The bank said: {reason}.",
+      nextTry: "The next try is {next}, the {nth} of {of}.",
+      // An invoice paid or voided since the try.
+      paidSince: "{invoice} has been paid since.",
+      voidSince: "{invoice} has been voided since.",
+      tryCard: "The try",
+      // How it was made, by autopay itself, in its details; tried now by staff, it says who, as a payment does.
+      own: "Autopay, tried on its own",
+      // The card's expiry, under it, while it is still saved.
+      expires: "Expires {date}",
+      // In its trail: "Emailed Dana Whitlock: autopay failed, we'll try again Dec 9", or that it was the last try.
+      emailed: "Emailed {who}: autopay failed, we'll try again {day}",
+      emailedLast: "Emailed {who}: autopay failed on its last try",
     },
     // Recording a payment, on its page.
     new: {
@@ -4443,6 +4771,10 @@ export const en = {
     everyKind: "Every kind",
     // Each kind of email, as a row says it and as the Kind filter offers it.
     kinds: {
+      autopay_before: "Before an autopay charge",
+      autopay_failed: "Autopay failed",
+      autopay_new_card: "New card asked for",
+      autopay_stopped: "Autopay stopped",
       invoice: "Invoice",
       reminder: "Reminder",
       overdue: "Overdue reminder",
@@ -4466,9 +4798,10 @@ export const en = {
     // The Kind filter's reminders are both kinds, before the due date and after; its receipts are the receipts and the
     // emails saying a bank payment started, whose receipt follows once it clears, or that the bank returned it; its
     // subscriptions are a run skipped, an end, a cancellation, with what tells staff of it and of a change asked for,
-    // and a new amount; its autopay emails say it is on, carry a support code or a link to turn it on, or ask for the
-    // new card before a saved one runs out; its sign-in links are those asked for or sent by staff, and the portal's
-    // invitations.
+    // and a new amount; its autopay emails say it is on, carry a support code or a link to turn it on, ask for the new
+    // card before a saved one runs out, or are those of its charges: before one, after a try the bank declined, asking
+    // for another card, and telling staff it stopped; its sign-in links are those asked for or sent by staff, and the
+    // portal's invitations.
     kindsOffered: {
       invoice: "Invoices",
       reminders: "Reminders",
@@ -4506,6 +4839,10 @@ export const en = {
     resend: "Resend",
     // Sent's warning, about the latest failure nobody has dealt with: its kind, then who it went to and when.
     failedKinds: {
+      autopay_before: "An email before an autopay charge could not be delivered.",
+      autopay_failed: "An email saying autopay failed could not be delivered.",
+      autopay_new_card: "An email asking for another card could not be delivered.",
+      autopay_stopped: "An email telling staff autopay stopped could not be delivered.",
       invoice: "An invoice could not be delivered.",
       reminder: "A reminder could not be delivered.",
       overdue: "A reminder could not be delivered.",
@@ -4914,6 +5251,13 @@ export const en = {
       // is the customer's own doing, and the provider's word that one cleared, or that the bank returned it, the
       // provider's.
       payments: {
+        // Autopay's tries at an invoice, by the invoice's number: one the bank declined, by BillCycle or by staff who
+        // tried it now; the last declined, after which autopay stops trying; and staff asking the customer for another
+        // card. Autopay paused after the last try says which invoice it was.
+        autopay_declined: "charged invoice {number} for {customer} by autopay, and the bank declined it",
+        autopay_gave_up: "stopped trying invoice {number} for {customer} by autopay after the last try was declined",
+        autopay_asked: "asked {customer} for another card for invoice {number}",
+        autopay_paused_declined: "paused autopay for {customer} after the last try at invoice {number} was declined",
         recorded: "recorded payment {number} from {customer}",
         refunded: "refunded payment {number} to {customer}",
         paid_online: "made payment {number} online for {customer}",
@@ -4955,6 +5299,10 @@ export const en = {
         // A pause until a day, and its end: by hand, or by BillCycle on that day. "paused the subscription Managed IT
         // for Harbor & Pine Dental until Feb 15".
         paused: "paused the subscription {subscription} for {customer} until {day}",
+        // Paused by BillCycle after autopay's last try at one of its invoices was declined, until autopay has another
+        // card or bank account, or staff resume it.
+        pausedByAutopay:
+          "paused the subscription {subscription} for {customer} after autopay's last try at invoice {number}",
         resumed: "resumed the subscription {subscription} for {customer}",
         // A run skipped by hand, by its day: "skipped the Jan 1 run of Managed IT for Harbor & Pine Dental".
         skipped: "skipped the {day} run of {subscription} for {customer}",
@@ -5379,6 +5727,12 @@ export const en = {
         what: "Issues the day’s subscription invoices and emails them. Daily at 6:00 AM.",
         // What its last run did, by how many invoices it made.
         result: "None due | {n} invoice issued | {n} invoices issued",
+      },
+      autopay: {
+        name: "Autopay",
+        what: "Charges invoices on autopay, and tries again on the days set. Daily at 7:00 AM.",
+        // What its last run did, by how many tries it made.
+        result: "No tries due | {n} try made | {n} tries made",
       },
       // The time is where the business is, as Settings › General sets it.
       reminders: {

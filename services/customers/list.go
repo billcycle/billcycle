@@ -323,6 +323,46 @@ func (s *Service) AutopayMethods(ctx context.Context, cs []models.Customer) (map
 	return out, nil
 }
 
+// Retrying is the invoice autopay is retrying for a customer, as the list
+// says it under the card it charges: how many of autopay's tries the bank
+// declined, and the day of the next, "" when the retry days Settings ›
+// Autopay & retries sets now leave none.
+type Retrying struct {
+	Tries int
+	Next  string
+}
+
+// AutopayRetrying are the invoices autopay is retrying for those of cs whose
+// autopay charges, by the customer's ID. Should it be retrying two of one
+// customer's, it is the one it tries next, which is the one the list's line
+// speaks of; one with no try left comes after one with a day.
+func (s *Service) AutopayRetrying(ctx context.Context, cs []models.Customer) (map[uint64]Retrying, error) {
+	var ids []uint64
+	for _, c := range cs {
+		if c.AutopayCharges() {
+			ids = append(ids, c.ID)
+		}
+	}
+	out := map[uint64]Retrying{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	var invs []models.Invoice
+	if err := s.db.WithContext(ctx).Where("customer_id IN ? AND status = ? AND autopay_state = ?", ids,
+		models.InvoiceDue, models.AutopayRetrying).Order("id").Find(&invs).Error; err != nil {
+		return nil, fmt.Errorf("read the invoices autopay is retrying: %w", err)
+	}
+	retries := s.settings.Current().Autopay.Retries()
+	for _, inv := range invs {
+		r := Retrying{Tries: inv.AutopayTries}
+		r.Next, _ = inv.NextAutopayTry(retries)
+		if had, ok := out[inv.CustomerID]; !ok || r.Next != "" && (had.Next == "" || r.Next < had.Next) {
+			out[inv.CustomerID] = r
+		}
+	}
+	return out, nil
+}
+
 // add adds total in currency to what id owes in sums.
 func add(sums map[uint64]map[string]int64, id uint64, currency string, total int64) {
 	if sums[id] == nil {

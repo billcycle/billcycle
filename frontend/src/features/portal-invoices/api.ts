@@ -12,7 +12,8 @@ import type { Opened } from "@/features/links/api";
 // units of the invoice's currency. credit is whether it was the customer's account credit, held on the payment, that
 // paid this much, on applied_on (YYYY-MM-DD, "" for any other), rather than the payment as it came in. fee is the card
 // fee charged on top of a payment that paid this invoice alone, with its terms, a percent and a fixed amount; all 0 for
-// one that paid others too, whose fee was for them all, and for credit.
+// one that paid others too, whose fee was for them all, and for credit. autopay is whether autopay made the payment,
+// with receipt_to where its receipt was emailed, each address once; empty for any other payment.
 export interface PaidToward {
   number: string;
   receipt: string;
@@ -27,21 +28,25 @@ export interface PaidToward {
   fee: number;
   fee_percent: number;
   fee_fixed: number;
+  autopay: boolean;
+  receipt_to: string[];
 }
 
 // PortalInvoice is one of the customer's invoices as the portal shows it (invoiceResponse): what its link shows, what
 // the sheet prints as it was sent and where it stands on today, the business's day, the day it was sent, and the
-// payments whose money came in towards it, the first first.
+// payments whose money came in towards it, the first first; and the subscription that issued it, null for one made by
+// hand, whose page is where autopay is managed.
 export interface PortalInvoice extends Opened {
   sent_on: string;
   payments: PaidToward[];
+  subscription: number | null;
 }
 
 // PaidInvoice is a paid invoice as the Invoices page lists it under Paid (paidInvoiceResponse): its number, which opens
 // it, and title; the day the last of it came in, as YYYY-MM-DD; its total, in minor units of its currency; and how it
 // was paid: in how many payments, and how the first came, with what staff wrote with it, or the card it was paid online
 // with, by brand and last four digits, or that it was account credit (credit), which the list says when it was the
-// only one.
+// only one, or that autopay made it (autopay).
 export interface PaidInvoice {
   number: string;
   title: string;
@@ -54,6 +59,7 @@ export interface PaidInvoice {
   card: string;
   last4: string;
   credit: boolean;
+  autopay: boolean;
 }
 
 // TheirInvoices is the customer's invoices as the Invoices page lists them beside the ones to pay (invoicesResponse):

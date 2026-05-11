@@ -12,8 +12,12 @@ import { usePageTitle } from "@/composables/usePageTitle";
 import { getCustomer, type Customer } from "@/features/customers/api";
 import { useViewAsCustomer } from "@/features/customers/composables/useViewAsCustomer";
 import { useInvoiceWords } from "@/features/invoices/composables/useInvoiceWords";
+import { getInvoiceTries, type InvoiceAutopay } from "@/features/payments/api";
+import AutopayTriesCard from "@/features/payments/components/AutopayTriesCard.vue";
+import { useAutopayActions } from "@/features/payments/composables/useAutopayActions";
 import { useAutopayWords } from "@/features/payments/composables/useAutopayWords";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
+import { useTriesWords } from "@/features/payments/composables/useTriesWords";
 import {
   getSubscription,
   resumeSubscription,
@@ -54,6 +58,15 @@ import { startSentence, upperFirst } from "@/utils/words";
 // owed; Before it ends offers Keep it going, as the customer asks staff to, and End it now; and The cancellation card
 // has who, when and why, with the emails that told the customer and staff, each opening as it was sent. Its head offers
 // View as customer only, as drawn, for the roles that may, and Details no Edit: it changes no more until it is kept.
+//
+// One autopay is failing for, with an invoice of its autopay is retrying, is badged Retrying, as drawn: the notice over
+// it says when that invoice was issued, how often the bank declined it and why, and when the next try is, with Try now
+// for a role that may charge; and the Tries card, before the invoices, has each try and the next, the one after it, and
+// Try now and Ask for a new card. Its history has each try the bank declined, in red, and a run autopay paid says so.
+//
+// One autopay paused after its last try at an invoice has no day it runs again from (not drawn): the notice over it
+// says so, and that it starts again once the customer chooses another card or bank account for autopay, with Resume
+// now; What happens next says no run comes until then.
 const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -63,6 +76,7 @@ const words = useSubscriptionWords();
 const invoiceWords = useInvoiceWords();
 const autopayWords = useAutopayWords();
 const paymentWords = usePaymentWords();
+const triesWords = useTriesWords();
 const viewing = useViewAsCustomer();
 
 const id = computed(() => Number(route.params.id));
@@ -291,6 +305,72 @@ const byOwner = computed(() => {
 });
 const toMessage = (m: Told) => ({ name: "admin-email-message", params: { id: String(m.id) } });
 
+// ---- autopay failing for it
+// The tries at the invoice autopay is retrying for it are read with it; not read, there is no card, and the notice says
+// what the page itself does. A read overtaken by another, or of an invoice the page no longer names, is let go. While
+// autopay retries, What happens next offers no Skip it, as the drawing has Skip it only on the active page.
+const retrying = computed(() => sub.value?.retrying ?? null);
+const retryingOf = computed(() => retrying.value?.invoice ?? "");
+const autopay = ref<InvoiceAutopay | null>(null);
+let triesReads = 0;
+async function readTries(): Promise<void> {
+  const read = ++triesReads;
+  const of = retryingOf.value;
+  let got: InvoiceAutopay | null = null;
+  if (of) {
+    try {
+      got = await getInvoiceTries(of);
+    } catch {
+      got = null;
+    }
+  }
+  if (read === triesReads) {
+    autopay.value = got;
+  }
+}
+watch(
+  retryingOf,
+  () => {
+    autopay.value = null;
+    void readTries();
+  },
+  { immediate: true },
+);
+const tried = computed(() => (autopay.value?.invoice === retryingOf.value ? autopay.value : null));
+// A try counts whichever way it goes, so the page and the tries are read again after either, as they are after the
+// customer was asked for a new card.
+async function reread(): Promise<void> {
+  const asked = id.value;
+  const s = await getSubscription(asked);
+  if (id.value === asked) {
+    sub.value = s;
+  }
+  await readTries();
+}
+const { trying, asking } = useAutopayActions(() => retryingOf.value, reread);
+const canCharge = computed(() => session.can("payments.charge"));
+const askForCard = (): Promise<boolean> => asking.run(tried.value?.contact || sub.value?.customer.name || "");
+// The notice's words, as drawn: "The Dec 1 invoice was declined twice: Your card has insufficient funds. The next try
+// is December 9, 2026, and Dana Whitlock has been asked to update the card." The bank's words and whether the customer
+// was asked come with the tries.
+const failingNotice = computed(() => {
+  const r = retrying.value;
+  if (!r) {
+    return null;
+  }
+  const a = tried.value;
+  const contact = a ? a.contact || a.customer.name : "";
+  const comes = !r.next
+    ? t("autopayTries.noneLeft")
+    : a?.asked
+      ? t("autopayTries.nextIsAsked", { next: longDay(r.next), contact })
+      : t("autopayTries.nextIs", { next: longDay(r.next) });
+  return {
+    lead: t("autopayTries.the", { issued: calendarDay(r.issued_on), times: triesWords.times(r.tries) }),
+    rest: [a ? (triesWords.lastDeclined(a)?.reason ?? "") : "", comes].filter(Boolean).join(" "),
+  };
+});
+
 // ---- details
 const ends = computed(() => {
   const s = sub.value;
@@ -322,8 +402,9 @@ const waits = computed(() => {
 
 // ---- history
 // Each entry as the history says it: who made it, changed it or ended it, and what it billed then, kept with the entry;
-// and its newest runs, by the invoice each made, at the moment it made it, in green once that invoice is paid. Entries of
-// what is not built yet are left out until it is.
+// autopay's tries at the invoices it issued, each the bank declined in red, as drawn, and autopay giving up after the
+// last; and its newest runs, by the invoice each made, at the moment it made it, in green once that invoice is paid,
+// saying so when autopay paid it. Entries of what is not built yet are left out until it is.
 interface Said {
   keypath: string;
   who: string;
@@ -398,8 +479,11 @@ function said(h: HistoryEntry): Said | null {
       return { ...base, keypath: "subscriptions.view.historyRanNow", day: dayOf(d.run_on) };
     case "subscriptions.started_now":
       return { ...base, keypath: "subscriptions.view.historyStartedNow" };
+    // A pause autopay made after its last try at an invoice has no day it ends, and names the invoice instead.
     case "subscriptions.paused":
-      return { ...base, keypath: "subscriptions.view.historyPaused", day: dayOf(d.until), tone: "warn" };
+      return text(d.autopay)
+        ? { ...base, keypath: "subscriptions.view.historyPausedAutopay", number: text(d.autopay), tone: "warn" }
+        : { ...base, keypath: "subscriptions.view.historyPaused", day: dayOf(d.until), tone: "warn" };
     case "subscriptions.resumed":
       return {
         ...base,
@@ -410,6 +494,23 @@ function said(h: HistoryEntry): Said | null {
       return { ...base, keypath: "subscriptions.view.historySkipped", day: dayOf(d.skipped), tone: "warn" };
     case "subscriptions.end_set":
       return { ...base, keypath: "subscriptions.view.historyEndSet", day: dayOf(d.ends_on), tone: "warn" };
+    // Autopay's try at an invoice it issued, by its number there, in the bank's words, and who tried it now when staff
+    // did; and autopay giving up after the last try, unless it paused the subscription too, which that entry says.
+    case "payments.autopay_declined": {
+      const reason = text(d.reason);
+      const by = d.charged === true ? "By" : "";
+      return {
+        ...base,
+        keypath: `subscriptions.view.historyTry${by}${reason ? "" : "Bare"}`,
+        number: typeof d.attempt === "number" ? String(d.attempt) : "",
+        text: reason,
+        tone: "danger",
+      };
+    }
+    case "payments.autopay_gave_up":
+      return text(d.subscription)
+        ? null
+        : { ...base, keypath: "subscriptions.view.historyGaveUp", number: text(d.number), tone: "danger" };
     default:
       return null;
   }
@@ -419,8 +520,14 @@ const CHANGES = ["add", "remove", "pause", "other"];
 // dayOf is a day an entry kept, as the history writes it: "Jan 1".
 const dayOf = (v: unknown): string => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? calendarDay(v) : "");
 function ran(inv: Issued): Said {
+  const autopaid = inv.standing === "paid" && inv.paid_with?.autopay === true;
   return {
-    keypath: inv.number === null ? "subscriptions.view.historyRanDraft" : "subscriptions.view.historyRan",
+    keypath:
+      inv.number === null
+        ? "subscriptions.view.historyRanDraft"
+        : autopaid
+          ? "subscriptions.view.historyRanAutopay"
+          : "subscriptions.view.historyRan",
     who: "",
     amount: words.amount(inv.total, sub.value?.currency ?? ""),
     before: "",
@@ -507,7 +614,8 @@ async function readCustomer(slug: string, asked: number): Promise<void> {
   <PageHead :title="heading">
     <template #title>
       <span>{{ heading }}</span>
-      <StatusBadge v-if="sub" :tone="words.tone(standing(sub))">{{ words.status(standing(sub)) }}</StatusBadge>
+      <StatusBadge v-if="sub && retrying" tone="warn">{{ t("autopayTries.retrying") }}</StatusBadge>
+      <StatusBadge v-else-if="sub" :tone="words.tone(standing(sub))">{{ words.status(standing(sub)) }}</StatusBadge>
     </template>
     <template #sub>
       <I18nT v-if="sub" keypath="subscriptions.view.sub" scope="global">
@@ -584,6 +692,28 @@ async function readCustomer(slug: string, asked: number): Promise<void> {
   <div v-if="loadError" class="alert alert-danger" role="alert">{{ loadError }}</div>
 
   <template v-if="sub">
+    <div
+      v-if="failingNotice"
+      class="alert alert-danger d-flex gap-2 align-items-start"
+      :class="{ 'bc-alert-acts': canCharge }"
+      role="alert"
+      data-test="failing-notice"
+    >
+      <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
+      <div class="flex-grow-1 min-w-0">
+        <b>{{ failingNotice.lead }}:</b> {{ failingNotice.rest }}
+      </div>
+      <div v-if="canCharge" class="flex-none d-flex flex-wrap gap-2 bc-alert-act">
+        <button
+          type="button"
+          class="btn btn-sm btn-outline-secondary"
+          :disabled="trying.busy.value"
+          @click="trying.run()"
+        >
+          {{ t("autopayTries.tryNow") }}
+        </button>
+      </div>
+    </div>
     <div v-if="waits" class="alert alert-warning d-flex gap-2 align-items-start" role="status">
       <i class="bi bi-exclamation-triangle-fill flex-none mt-1" aria-hidden="true"></i>
       <div class="flex-grow-1 min-w-0">
@@ -592,15 +722,20 @@ async function readCustomer(slug: string, asked: number): Promise<void> {
       </div>
     </div>
     <div
-      v-if="sub.status === 'paused' && sub.paused_until"
+      v-if="sub.status === 'paused'"
       class="alert alert-warning d-flex gap-2 align-items-start"
       :class="{ 'bc-alert-acts': canAct }"
       role="status"
+      data-test="paused-notice"
     >
       <i class="bi bi-exclamation-triangle-fill flex-none mt-1" aria-hidden="true"></i>
-      <div class="flex-grow-1 min-w-0">
+      <div v-if="sub.paused_until" class="flex-grow-1 min-w-0">
         <b>{{ t("subscriptions.view.pausedHead", { date: longDay(sub.paused_until) }) }}</b>
         {{ t("subscriptions.view.pausedBody", { who: sub.paused_by, day: next ? calendarDay(next.on) : "" }) }}
+      </div>
+      <div v-else class="flex-grow-1 min-w-0">
+        <b>{{ t("subscriptions.view.pausedAutopayHead") }}</b>
+        {{ t("subscriptions.view.pausedAutopayBody", { who: sub.paused_by, customer: sub.customer.name }) }}
       </div>
       <div v-if="canAct" class="flex-none d-flex flex-wrap gap-2 bc-alert-act">
         <button type="button" class="btn btn-sm btn-outline-secondary" :disabled="resuming" @click="resume">
@@ -636,7 +771,7 @@ async function readCustomer(slug: string, asked: number): Promise<void> {
             <div class="min-w-0">
               <h2>{{ t("subscriptions.view.next") }}</h2>
             </div>
-            <div v-if="canAct && sub.skip_to" class="bc-acts">
+            <div v-if="canAct && sub.skip_to && !retrying" class="bc-acts">
               <button
                 type="button"
                 class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-2"
@@ -685,6 +820,12 @@ async function readCustomer(slug: string, asked: number): Promise<void> {
                 <hr />
                 <div class="small text-body-secondary">{{ then }}</div>
               </template>
+            </template>
+            <template v-else-if="sub.status === 'paused'">
+              <div class="fw-semibold">{{ t("subscriptions.view.noRunPaused") }}</div>
+              <div class="small text-body-secondary">
+                {{ t("subscriptions.view.noRunPausedSub", { customer: sub.customer.name }) }}
+              </div>
             </template>
             <template v-else>
               <div class="fw-semibold">{{ t("subscriptions.view.noMore") }}</div>
@@ -754,6 +895,17 @@ async function readCustomer(slug: string, asked: number): Promise<void> {
           </div>
         </div>
 
+        <AutopayTriesCard
+          v-if="tried && retrying"
+          :autopay="tried"
+          variant="subscription"
+          :then="retrying.then"
+          :try-busy="trying.busy.value"
+          :ask-busy="asking.busy.value"
+          :error="trying.error.value || asking.error.value"
+          @try="trying.run()"
+          @ask="askForCard"
+        />
         <SubscriptionInvoices :sub="sub" />
       </div>
 

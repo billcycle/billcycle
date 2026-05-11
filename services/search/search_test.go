@@ -99,13 +99,17 @@ func (b *bills) ByIDs(_ context.Context, ids []uint64) ([]invoices.Listed, error
 
 func (b *bills) Today() string { return "2026-12-08" }
 
-// paid stands in for the payment service.
+// paid stands in for the payment service: its tries are autopay's declined
+// at the invoices, and next the days it tries invoices next, by their ids.
 type paid struct {
-	hits    payments.Hits
-	findErr error
-	all     []payments.Hit
-	numsErr error
-	asked   []string
+	hits     payments.Hits
+	findErr  error
+	all      []payments.Hit
+	numsErr  error
+	tries    payments.TriedHits
+	triesErr error
+	next     map[uint64]string
+	asked    []string
 }
 
 func (p *paid) Search(_ context.Context, text string, limit int) (payments.Hits, error) {
@@ -114,6 +118,26 @@ func (p *paid) Search(_ context.Context, text string, limit int) (payments.Hits,
 		return payments.Hits{}, errors.New("asked for a group of the wrong size")
 	}
 	return p.hits, p.findErr
+}
+
+func (p *paid) SearchTries(_ context.Context, text string, limit int) (payments.TriedHits, error) {
+	p.asked = append(p.asked, "tries "+text)
+	if limit != search.PerGroup {
+		return payments.TriedHits{}, errors.New("asked for a group of the wrong size")
+	}
+	return p.tries, p.triesErr
+}
+
+// NextTries answers with the days of next for the invoices given, as the
+// payment service has them for those autopay retries.
+func (p *paid) NextTries(invs []models.Invoice) map[uint64]string {
+	out := map[uint64]string{}
+	for _, inv := range invs {
+		if day, ok := p.next[inv.ID]; ok {
+			out[inv.ID] = day
+		}
+	}
+	return out
 }
 
 func (p *paid) ByNumbers(_ context.Context, numbers []string) ([]payments.Hit, error) {
@@ -152,6 +176,9 @@ var (
 	care   = subscriptions.Listed{
 		Subscription: models.Subscription{ID: 3, CustomerID: harbor.ID, Name: "Website care"}, Customer: harbor,
 	}
+	tried = payments.FailedTry{
+		AutopayTry: payments.AutopayTry{Attempt: 2, Status: models.TryFailed}, Invoice: "INV-2026-0434", Customer: harbor,
+	}
 	check = payments.Hit{
 		Listed: payments.Listed{
 			Payment: models.Payment{ID: 7, Number: "PAY-2026-0414", Amount: 115625}, Customer: harbor,
@@ -169,8 +196,10 @@ func refused(t *testing.T, err error, field string) {
 }
 
 // A search finds what is typed among the customers, with what each owes, and
-// among the invoices, saying whose they all are when they are; nothing typed
-// finds nothing, and a search longer than anybody types is refused.
+// among the invoices, saying whose they all are when they are, and the days
+// autopay tries those it retries next; among the payments, the
+// subscriptions, and autopay's tries at the invoices; nothing typed finds
+// nothing, and a search longer than anybody types is refused.
 func TestSearch(t *testing.T) {
 	t.Run("found", func(t *testing.T) {
 		c := &customers{found: []models.Customer{harbor, pine}, total: 5}
@@ -178,7 +207,11 @@ func TestSearch(t *testing.T) {
 			found: invoices.Found{Invoices: []invoices.Listed{sent, draft}, Total: 14, Of: &harbor},
 			owed:  map[uint64][]invoices.Owed{harbor.ID: {{Currency: "USD", Total: 429480}}},
 		}
-		p := &paid{hits: payments.Hits{Payments: []payments.Hit{check}, Total: 4}}
+		p := &paid{
+			hits:  payments.Hits{Payments: []payments.Hit{check}, Total: 4},
+			tries: payments.TriedHits{Tries: []payments.FailedTry{tried}, Total: 2},
+			next:  map[uint64]string{12: "2026-12-09", 99: "2026-12-10"},
+		}
 		rr := &recurring{found: []subscriptions.Listed{care}, total: 2}
 		r, err := search.New(c, b, p, rr).Search(t.Context(), "  harbor ")
 		if err != nil {
@@ -201,11 +234,16 @@ func TestSearch(t *testing.T) {
 		if len(r.Subscriptions) != 1 || r.SubscriptionsTotal != 2 || r.Subscriptions[0].Subscription.ID != 3 {
 			t.Errorf("subscriptions = %+v of %d, want Website care of 2", r.Subscriptions, r.SubscriptionsTotal)
 		}
+		if len(r.Tries) != 1 || r.TriesTotal != 2 || r.Tries[0].Attempt != 2 ||
+			len(r.NextTries) != 1 || r.NextTries[12] != "2026-12-09" {
+			t.Errorf("tries = %+v of %d, next %v, want the second of 2, and the invoice found's next", r.Tries,
+				r.TriesTotal, r.NextTries)
+		}
 		if r.Suggestion != nil || r.Today != "2026-12-08" {
 			t.Errorf("suggestion %v on %s, want none, on the business's day", r.Suggestion, r.Today)
 		}
 		if want := []string{"find harbor"}; !slices.Equal(c.asked, want) || !slices.Equal(b.asked, want) ||
-			!slices.Equal(p.asked, want) || !slices.Equal(rr.asked, want) {
+			!slices.Equal(p.asked, []string{"find harbor", "tries harbor"}) || !slices.Equal(rr.asked, want) {
 			t.Errorf("asked %q, %q, %q and %q, want the search trimmed and nothing offered", c.asked, b.asked,
 				p.asked, rr.asked)
 		}
@@ -252,11 +290,20 @@ func TestSearch(t *testing.T) {
 		}
 	})
 
+	t.Run("a try found offers nothing", func(t *testing.T) {
+		c := &customers{nearest: &harbor}
+		p := &paid{tries: payments.TriedHits{Tries: []payments.FailedTry{tried}, Total: 1}}
+		r, err := search.New(c, &bills{}, p, &recurring{}).Search(t.Context(), "0434")
+		if err != nil || r.Suggestion != nil || slices.Contains(c.asked, "nearest 0434") {
+			t.Errorf("Search(0434) = %+v, %v, asked %q, want no name offered", r, err, c.asked)
+		}
+	})
+
 	t.Run("nothing typed", func(t *testing.T) {
 		c, b, p, rr := &customers{}, &bills{}, &paid{}, &recurring{}
 		r, err := search.New(c, b, p, rr).Search(t.Context(), "   ")
 		if err != nil || r.Customers == nil || r.Invoices == nil || r.Payments == nil || r.Subscriptions == nil ||
-			len(c.asked)+len(b.asked)+len(p.asked)+len(rr.asked) != 0 {
+			r.Tries == nil || r.NextTries == nil || len(c.asked)+len(b.asked)+len(p.asked)+len(rr.asked) != 0 {
 			t.Errorf("Search(nothing) = %+v, %v, asked %q %q %q %q, want nothing found and nothing asked", r, err,
 				c.asked, b.asked, p.asked, rr.asked)
 		}
@@ -282,6 +329,7 @@ func TestSearch(t *testing.T) {
 		"finding invoices":      search.New(&customers{}, &bills{findErr: broken}, &paid{}, &recurring{}),
 		"finding payments":      search.New(&customers{}, &bills{}, &paid{findErr: broken}, &recurring{}),
 		"finding subscriptions": search.New(&customers{}, &bills{}, &paid{}, &recurring{findErr: broken}),
+		"finding tries":         search.New(&customers{}, &bills{}, &paid{triesErr: broken}, &recurring{}),
 		"the nearest name":      search.New(&customers{nearestErr: broken}, &bills{}, &paid{}, &recurring{}),
 	} {
 		t.Run("a failure "+name, func(t *testing.T) {
@@ -301,7 +349,7 @@ func TestOpened(t *testing.T) {
 	archived.ArchivedAt = &gone
 	c := &customers{all: []models.Customer{harbor, archived}}
 	b := &bills{all: []invoices.Listed{sent, draft}, owed: map[uint64][]invoices.Owed{harbor.ID: {{Currency: "USD", Total: 1}}}}
-	svc := search.New(c, b, &paid{all: []payments.Hit{check}}, &recurring{})
+	svc := search.New(c, b, &paid{all: []payments.Hit{check}, next: map[uint64]string{12: "2026-12-09"}}, &recurring{})
 
 	t.Run("in order, once each, without what is gone", func(t *testing.T) {
 		l, err := svc.Opened(t.Context(), []string{
@@ -326,8 +374,9 @@ func TestOpened(t *testing.T) {
 			}
 		}
 		want := []string{"Portal integration", "harbor-pine-dental", "PAY-2026-0414", "pine-harbor-supply", "Workstations"}
-		if !slices.Equal(got, want) || l.Today != "2026-12-08" {
-			t.Errorf("Opened = %q on %s, want %q", got, l.Today, want)
+		if !slices.Equal(got, want) || l.Today != "2026-12-08" || len(l.NextTries) != 1 ||
+			l.NextTries[12] != "2026-12-09" {
+			t.Errorf("Opened = %q on %s, next %v, want %q", got, l.Today, l.NextTries, want)
 		}
 		if owed := l.Items[1].Customer.Owed; len(owed) != 1 || owed[0].Total != 1 {
 			t.Errorf("Harbor owes %v, want what the invoices say", owed)

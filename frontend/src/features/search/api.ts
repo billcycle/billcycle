@@ -26,7 +26,8 @@ export interface CustomerRef {
 // InvoiceHit is an invoice as the box shows one (invoiceHit): its number, empty on a draft, which has none yet; where it
 // stands on the business's day; whether a draft is waiting to be sent at a time chosen; what it is for and who it is
 // to; its total and what is left to pay of it (nothing on a draft, a paid or a void invoice) in its currency's minor
-// units; the day it is due; and the day the last of it was paid, empty until it is.
+// units; the day it is due; the day the last of it was paid, empty until it is; and where autopay is with it, empty
+// when autopay never charged it, with the day it tries it next while it retries it.
 export interface InvoiceHit {
   id: number;
   number: string;
@@ -39,6 +40,8 @@ export interface InvoiceHit {
   balance: number;
   due_on: string;
   paid_on: string;
+  autopay: string;
+  next_try: string;
 }
 
 // PaymentHit is a payment as the box shows one (paymentHit): its number and where it stands, who it came from, what it
@@ -78,15 +81,34 @@ export interface SubscriptionHit {
   next_run_on: string | null;
 }
 
+// TryHit is a try of autopay's the bank declined, as the box shows one (tryHit): the invoice it was at and its number
+// there, whose the invoice is, when it was made, what it asked for, from which card or bank account (a card by its
+// brand, a bank account by its bank, and the last four digits of either), and what the bank said.
+export interface TryHit {
+  invoice: string;
+  attempt: number;
+  customer: CustomerRef;
+  at: string;
+  currency: string;
+  amount: number;
+  method: string;
+  card: string;
+  bank: string;
+  last4: string;
+  code: string;
+  reason: string;
+}
+
 // Found is what a search found (searchResponse): the best few customers and invoices, the latest few payments and the
-// first few subscriptions as their list orders them, the next to run first, how many there are of each in all, the
-// customer whose invoices the invoices found are every one of, and, when nothing was found, the customer whose name is
-// nearest what was typed.
+// first few subscriptions as their list orders them, the next to run first, and autopay's tries at the invoices whose
+// numbers were typed, how many there are of each in all, the customer whose invoices the invoices found are every one
+// of, and, when nothing was found, the customer whose name is nearest what was typed.
 export interface Found {
   customers: { total: number; items: CustomerHit[] };
   invoices: { total: number; items: InvoiceHit[]; of: CustomerRef | null };
   payments: { total: number; items: PaymentHit[] };
   subscriptions: { total: number; items: SubscriptionHit[] };
+  tries: { total: number; items: TryHit[] };
   suggestion: CustomerHit | null;
 }
 

@@ -42,7 +42,11 @@ func NewHandler(s *paysvc.Service) *Handler {
 // publishable_key, currency, the ways one can be saved for autopay, and the
 // card fee); and the words the customer agrees to, by the method (a saved
 // one's ID, or card, bank_account or either for one being saved) and by the
-// day.
+// day. How autopay works, as the portal tells it: how many days before each
+// charge the customer is emailed (email_before, 0 while they are not), the
+// days after a declined first try that it is tried again (retries, empty
+// for one try), and whether they are emailed when a try is declined
+// (email_failed).
 type autopayResponse struct {
 	Status         string                       `json:"status"`
 	Method         *methodResponse              `json:"method"`
@@ -57,6 +61,9 @@ type autopayResponse struct {
 	Kinds          []string                     `json:"kinds"`
 	CardFee        feeResponse                  `json:"card_fee"`
 	Words          map[string]map[string]string `json:"words"`
+	EmailBefore    int                          `json:"email_before"`
+	Retries        []int                        `json:"retries"`
+	EmailFailed    bool                         `json:"email_failed"`
 }
 
 // methodResponse is a saved card or bank account, as Payment methods shows
@@ -97,6 +104,7 @@ func newAutopayResponse(a *paysvc.Autopay) autopayResponse {
 		Ready: a.Offer.Ready, Provider: a.Offer.Provider, PublishableKey: a.Offer.PublishableKey,
 		Currency: a.Offer.Currency, Kinds: a.Offer.Methods,
 		CardFee: feeResponse{Percent: a.Offer.FeePercent, Fixed: a.Offer.FeeFixed}, Words: a.Words,
+		EmailBefore: a.EmailBefore, Retries: a.Retries, EmailFailed: a.EmailFailed,
 	}
 	if a.Method != nil {
 		m := newMethodResponse(*a.Method)

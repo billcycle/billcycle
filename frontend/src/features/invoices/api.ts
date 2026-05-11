@@ -2,7 +2,7 @@
 // The calls Invoices makes, with what they answer (api/v1/admin/invoices).
 
 import { apiURL, call } from "@/api/http";
-import type { Method } from "@/features/payments/api";
+import type { AutopayState, Method } from "@/features/payments/api";
 import type { TaxBy } from "@/features/taxes/api";
 
 // CustomerRef is who an invoice is to, by the slug their page is at (customerResponse).
@@ -32,7 +32,7 @@ export interface Schedule {
 // sent. The days are the business's, as 2026-12-31; the total and the balance, what is left to pay (nothing on a draft,
 // a paid or a void invoice), are in minor units of the currency, and so is clearing, what bank payments still clearing
 // bring it, which stays in the balance until the bank confirms it. A draft scheduled to be sent has its schedule; null
-// on any other.
+// on any other. autopay is where autopay is with it, as an invoice's page has it, "" for one it never charged.
 export interface Listed {
   id: number;
   number: string;
@@ -47,6 +47,7 @@ export interface Listed {
   clearing: number;
   updated_at: string;
   schedule: Schedule | null;
+  autopay: string;
 }
 
 // Counts are how many invoices each tab holds with the list's period, customer and search, and how many are dated
@@ -131,6 +132,9 @@ export interface InvoiceForm {
   lines: Line[];
   // Whether the invoice is reminded of, once sent; left out, a draft's stays as it is and a new one is.
   reminders?: boolean;
+  // Whether autopay charges it once sent, as the customer agreed; left out, a draft's stays as it is and a new one is
+  // paid by hand.
+  autopay?: boolean;
 }
 
 // Tax is one tax under the subtotal (taxResponse): a state's (region), a town's (region and town), or one of the
@@ -190,6 +194,10 @@ export interface Draft {
   schedule: Schedule | null;
   // False for a draft left out of reminders, which it stays once sent.
   reminders: boolean;
+  // Whether autopay charges it once sent, as ticked; and the subscription whose run made it, null for one made by hand,
+  // whose charging itself puts it on autopay too.
+  autopay: boolean;
+  subscription: number | null;
 }
 
 // Business is who an invoice is from, as Settings › General has it (businessResponse), and how it writes a date in
@@ -353,6 +361,8 @@ export interface Sent {
   // The ways Settings › Payments offers a payment towards it to be recorded by hand.
   hand_methods: Method[];
   history: HistoryEntry[];
+  // Where autopay is with it, "" when autopay never charged it, which its Autopay card says more of.
+  autopay: AutopayState;
 }
 
 // PaidBy is a payment towards an invoice as its Payments card lists it (paidByResponse), the first first: its number
@@ -361,7 +371,7 @@ export interface Sent {
 // and its card, by brand and last four digits; fee is the card fee on top of one that paid this invoice alone, and 0
 // for one that paid others with it, whose fee was for them all. from_credit marks what of the account credit the
 // payment left paid the invoice later, on the day applied_on, as applied_by, by name, applied it; such a share carries
-// no fee.
+// no fee. autopay marks one autopay charged, on its own, which nobody recorded.
 export interface PaidBy {
   number: string;
   status: string;
@@ -377,6 +387,7 @@ export interface PaidBy {
   from_credit: boolean;
   applied_on: string;
   applied_by: string;
+  autopay: boolean;
 }
 
 // Voiding is the void window as it is sent (voidRequest): why, kept with the invoice, and its number typed to be sure.

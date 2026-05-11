@@ -492,6 +492,21 @@ describe("admin's rail", () => {
     expect(count.get(".visually-hidden").text()).toBe("2 overdue");
   });
 
+  it("counts beside Subscriptions how many autopay is failing for, in the warning colour", async () => {
+    fetchMock.mockImplementation((input) =>
+      Promise.resolve(
+        String(input).endsWith("/admin/subscriptions/failing")
+          ? json({ count: 1 })
+          : json({ name: "", email: "", phone: "", version: "" }),
+      ),
+    );
+    await open("/", viewer);
+    const count = wrapper!.get('a.bc-rail-link[href="/subscriptions"] .bc-count');
+    expect(count.classes()).toContain("warn");
+    expect(count.attributes("title")).toBe("Autopay failing for 1");
+    expect(count.get('[aria-hidden="true"]').text()).toBe("1");
+  });
+
   it("counts nothing beside Invoices while none is overdue, and asks nothing for a role that may not see them", async () => {
     fetchMock.mockImplementation((input) =>
       Promise.resolve(

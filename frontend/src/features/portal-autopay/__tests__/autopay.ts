@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Autopay as the portal reads it, for the tests of the pages that show it: Dana's, off with nothing saved, and on with
-// her Visa, on the day each invoice is issued, Fjord Works charging a 3% card fee.
+// her Visa, on the day each invoice is issued, Fjord Works charging a 3% card fee, emailing three days before each
+// charge, and trying a declined one again 3, 7 and 14 days later, emailing each time.
 
 import type { Autopay } from "@/features/portal-autopay/api";
 import type { SavedMethod } from "@/features/portal-pay/api";
@@ -42,6 +43,9 @@ export const autopayOff: Autopay = {
     bank_account: { issued: said("this bank account", issued, false), due: said("this bank account", due, false) },
     either: { issued: said("this card or bank account", issued), due: said("this card or bank account", due) },
   },
+  email_before: 3,
+  retries: [3, 7, 14],
+  email_failed: true,
 };
 
 export const autopayOn: Autopay = {

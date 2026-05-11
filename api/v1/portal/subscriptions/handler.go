@@ -60,7 +60,9 @@ type subscriptionsResponse struct {
 // subscription while autopay is off. CancelEnds is the day it would run to
 // if it were cancelled now, null when it cannot be; Cancelled is its
 // cancellation, null unless it was; and Forgone is the invoice a cancelled
-// one's next run would have made, which keeping it makes after all.
+// one's next run would have made, which keeping it makes after all. Pending
+// is the charge autopay is still to make for an invoice it sent, null for
+// none, which a cancelled or ended one still has made.
 type subscriptionResponse struct {
 	ID           uint64             `json:"id"`
 	Name         string             `json:"name"`
@@ -79,6 +81,17 @@ type subscriptionResponse struct {
 	CancelEnds   *string            `json:"cancel_ends"`
 	Cancelled    *cancelledResponse `json:"cancelled"`
 	Forgone      *nextResponse      `json:"forgone"`
+	Pending      *pendingResponse   `json:"pending"`
+}
+
+// pendingResponse is a charge autopay is still to make for an invoice a
+// subscription sent: the invoice's number, what it will charge before any
+// card fee, in minor units of the subscription's currency, and the day of
+// its next try, which is the day it charges it unless the bank declines.
+type pendingResponse struct {
+	Invoice string `json:"invoice"`
+	Amount  int64  `json:"amount"`
+	On      string `json:"on"`
 }
 
 // cancelledResponse is when a subscription was cancelled, and the day it
@@ -116,10 +129,11 @@ type nextResponse struct {
 }
 
 // paidResponse is how many of a subscription's invoices issued this year
-// are paid, and what they came to.
+// are paid, what they came to, and how many of them autopay paid.
 type paidResponse struct {
-	Count int64 `json:"count"`
-	Total int64 `json:"total"`
+	Count   int64 `json:"count"`
+	Total   int64 `json:"total"`
+	Autopay int64 `json:"autopay"`
 }
 
 // pageResponse is a subscription as its page shows it: as listed, with the
@@ -152,7 +166,8 @@ type invoiceResponse struct {
 // paidWithResponse is how a paid invoice was paid, as the portal's lists
 // say it: the payment's method and what was written with it, the card or
 // the bank account it was paid online with, or the customer's account
-// credit.
+// credit. Autopay is whether autopay made the payment, which the lists say
+// in place of the card.
 type paidWithResponse struct {
 	Method    string `json:"method"`
 	Reference string `json:"reference"`
@@ -160,6 +175,7 @@ type paidWithResponse struct {
 	Bank      string `json:"bank"`
 	Last4     string `json:"last4"`
 	Credit    bool   `json:"credit"`
+	Autopay   bool   `json:"autopay"`
 }
 
 func newSubscriptionResponse(p subsvc.Portal) subscriptionResponse {
@@ -168,7 +184,7 @@ func newSubscriptionResponse(p subsvc.Portal) subscriptionResponse {
 		ID: sub.ID, Name: sub.Name, Status: sub.Status, Currency: sub.Currency, EveryCount: sub.EveryCount,
 		EveryUnit: sub.EveryUnit, OnDay: sub.OnDay, StartsOn: sub.StartsOn, EndsOn: sub.EndsOn,
 		PausedUntil: sub.PausedUntil, Amount: sub.Amount, ChargeItself: sub.ChargeItself,
-		Paid: paidResponse{Count: p.PaidCount, Total: p.PaidTotal},
+		Paid: paidResponse{Count: p.PaidCount, Total: p.PaidTotal, Autopay: p.PaidByAutopay},
 	}
 	if p.Next != nil {
 		out.Next = newNextResponse(p.Next)
@@ -181,6 +197,9 @@ func newSubscriptionResponse(p subsvc.Portal) subscriptionResponse {
 	}
 	if p.Forgone != nil {
 		out.Forgone = newNextResponse(p.Forgone)
+	}
+	if p.Pending != nil {
+		out.Pending = &pendingResponse{Invoice: p.Pending.Invoice, Amount: p.Pending.Amount, On: p.Pending.On}
 	}
 	return out
 }
@@ -210,6 +229,7 @@ func newInvoiceResponse(inv models.Invoice, paid map[uint64]invoices.PaidBy, tod
 		out.PaidWith = &paidWithResponse{
 			Method: p.Payment.Method, Reference: p.Payment.Reference, Card: p.Payment.CardBrand,
 			Bank: p.Payment.BankName, Last4: p.Payment.Last4, Credit: p.Credit,
+			Autopay: p.Payment.Autopay && !p.Credit,
 		}
 	}
 	return out

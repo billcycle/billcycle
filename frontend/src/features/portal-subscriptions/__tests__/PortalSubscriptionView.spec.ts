@@ -49,6 +49,7 @@ const invoices: SubscriptionInvoice[] = [
     bank: "",
     last4: "4242",
     credit: false,
+    autopay: false,
   }),
   paid("INV-2026-0371", "2026-10-01", "2026-10-02", {
     method: "check",
@@ -57,6 +58,7 @@ const invoices: SubscriptionInvoice[] = [
     bank: "",
     last4: "",
     credit: true,
+    autopay: false,
   }),
   paid("INV-2026-0344", "2026-09-01", "2026-09-14", {
     method: "check",
@@ -65,6 +67,7 @@ const invoices: SubscriptionInvoice[] = [
     bank: "",
     last4: "",
     credit: false,
+    autopay: false,
   }),
 ];
 const carePage: SubscriptionPage = { ...care, invoices, this_year: 12, today };
@@ -240,6 +243,20 @@ describe("a subscription in the portal", () => {
     expect(wrapper!.find('[data-test="charges"]').exists()).toBe(true);
   });
 
+  it("says by autopay of an invoice autopay paid, as drawn, rather than the card it charged", async () => {
+    const byAutopay = paid("INV-2026-0398", "2026-11-01", "2026-11-01", {
+      method: "card",
+      reference: "",
+      card: "visa",
+      bank: "",
+      last4: "4242",
+      credit: false,
+      autopay: true,
+    });
+    await open({ "GET /portal/subscriptions/7": { ...carePage, invoices: [byAutopay] } });
+    expect(rows()).toEqual([[["INV-2026-0398"], ["November 2026"], ["Nov 1", "By autopay"], ["$950.00"]]]);
+  });
+
   it("opens an invoice from anywhere on its row", async () => {
     const router = await open({ "GET /portal/subscriptions/7": carePage });
     await wrapper!.findAll("tbody tr")[1]!.find("td:nth-child(2)").trigger("click");
@@ -402,6 +419,53 @@ describe("cancelling a subscription in the portal", () => {
     expect(w.get("[data-test=next] .text-nowrap").text()).toBe("INV-2026-0412");
     expect(w.getComponent(AutopayCard).text()).toContain("Autopay has nothing more to pay");
     expect(w.find("[data-test=cancel]").exists()).toBe(false);
+  });
+
+  it("says autopay still charges what is owed, before cancelling and after, while it is to charge what it sent", async () => {
+    // December's invoice, part paid, is still to be charged by autopay on its due date: it stays owed once cancelled.
+    const pending = { invoice: "INV-2026-0412", amount: 45000, on: "2026-12-16" };
+    await open({
+      "GET /portal/autopay": autopayOn,
+      "GET /portal/subscriptions/7": { ...carePage, pending },
+      ...glance,
+    });
+    expect(wrapper!.get("[data-test=cancel] .small").text()).toBe(
+      "If you cancel now, it runs to December 31, 2026, the end of the month you have been billed for, then ends. Nothing more is invoiced, and autopay charges only what is owed.",
+    );
+    const asking = await opens(button("Cancel subscription"), "Cancel Website care?");
+    expect(asking.findAll("li").map((li) => li.text())).toEqual([
+      "Your services carry on until December 31, 2026.",
+      "No more invoices: the January invoice of $950.00, due to be sent on Jan 1, 2027, is not sent.",
+      "One last charge: autopay charges $463.50 to Visa ••4242 on Dec 16 for INV-2026-0412, with the 3% card fee, then stops charging it for this subscription.",
+      "Fjord Works is told, and you get an email saying so. You can keep it, any time until Dec 31.",
+    ]);
+    answer(fetchMock, {
+      "GET /portal/autopay": autopayOn,
+      "POST /portal/subscriptions/7/cancel": { ...cancelledPage, pending },
+      ...glance,
+    });
+    await sends("Cancel Website care?");
+    const w = wrapper!;
+    expect(w.get(".alert-warning").text()).toBe(
+      "You cancelled this subscription today at 8:40 AM. It runs to December 31, 2026, the end of the month you have been billed for, then ends. Nothing more is invoiced, and autopay charges only what is owed. Fjord Works has been told. Changed your mind? Keep it, any time until then.Keep my subscription",
+    );
+    expect(w.get('[data-test="owed"]').text()).toContain(
+      "It will charge $463.50 to Visa ••4242 on Dec 16, for INV-2026-0412, with the 3% card fee.",
+    );
+    wrapper!.unmount();
+    // With autopay off, the invoice waits to be paid by hand, and nothing more is charged, as drawn; and without a
+    // name for the business, the notice says the same.
+    fetchMock.mockReset();
+    await open({ "GET /portal/subscriptions/7": { ...cancelledPage, pending } });
+    expect(wrapper!.get(".alert-warning").text()).toContain("Nothing more is invoiced or charged, and Fjord Works");
+    wrapper!.unmount();
+    fetchMock.mockReset();
+    await open({ "GET /portal/autopay": autopayOn, "GET /portal/subscriptions/7": { ...cancelledPage, pending } });
+    useBusinessStore().facts = null;
+    await flushPromises();
+    expect(wrapper!.get(".alert-warning").text()).toContain(
+      "Nothing more is invoiced, and autopay charges only what is owed. Changed your mind?",
+    );
   });
 
   it("says the period paid for once its last invoice is paid, and that it was cancelled yesterday or before", async () => {

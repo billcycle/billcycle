@@ -17,6 +17,8 @@
 package search
 
 import (
+	"time"
+
 	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/services/invoices"
 	"github.com/billcycle/billcycle/services/payments"
@@ -75,7 +77,9 @@ type customerRef struct {
 // draft, which has none yet), where it stands on the business's day (draft,
 // due, overdue, paid or void), whether a draft is scheduled to be sent, what
 // it is for and who it is to, its total and what is left to pay of it, the
-// day it is due, and the day the last of it was paid, empty until then.
+// day it is due, and the day the last of it was paid, empty until then; and
+// where autopay is with it (models.Invoice.AutopayState, empty when autopay
+// never charged it), with the day of its next try while autopay retries it.
 type invoiceHit struct {
 	ID        uint64      `json:"id"`
 	Number    string      `json:"number"`
@@ -88,12 +92,14 @@ type invoiceHit struct {
 	Balance   int64       `json:"balance"`
 	DueOn     string      `json:"due_on"`
 	PaidOn    string      `json:"paid_on"`
+	Autopay   string      `json:"autopay"`
+	NextTry   string      `json:"next_try"`
 }
 
-// newInvoiceHit is l as the box shows it on today, the business's day. A
-// draft whose scheduled send could not be made is a draft again, as the list
-// badges it.
-func newInvoiceHit(l *invoices.Listed, today string) *invoiceHit {
+// newInvoiceHit is l as the box shows it on today, the business's day, with
+// the day autopay tries it next, next. A draft whose scheduled send could not
+// be made is a draft again, as the list badges it.
+func newInvoiceHit(l *invoices.Listed, today, next string) *invoiceHit {
 	inv := l.Invoice
 	number := ""
 	if inv.Number != nil {
@@ -104,7 +110,7 @@ func newInvoiceHit(l *invoices.Listed, today string) *invoiceHit {
 		Scheduled: l.Schedule != nil && l.Schedule.FailedAt == nil, Title: inv.Title,
 		Customer: customerRef{Slug: l.Customer.Slug, Name: l.Customer.Name},
 		Currency: inv.Currency, Total: inv.Total, Balance: inv.Balance(), DueOn: inv.DueOn,
-		PaidOn: inv.PaidOn,
+		PaidOn: inv.PaidOn, Autopay: inv.AutopayState, NextTry: next,
 	}
 }
 
@@ -175,6 +181,26 @@ func newSubscriptionHit(l *subsvc.Listed) *subscriptionHit {
 	return out
 }
 
+// tryHit is a try of autopay's the bank declined, as the box shows one: the
+// invoice it was at and its number there, whose the invoice is, when it was
+// made, what it asked for, from which card or bank account (a card by its
+// brand, a bank account by its bank, and the last four digits of either), and
+// what the bank said.
+type tryHit struct {
+	Invoice  string      `json:"invoice"`
+	Attempt  int         `json:"attempt"`
+	Customer customerRef `json:"customer"`
+	At       time.Time   `json:"at"`
+	Currency string      `json:"currency"`
+	Amount   int64       `json:"amount"`
+	Method   string      `json:"method"`
+	Card     string      `json:"card"`
+	Bank     string      `json:"bank"`
+	Last4    string      `json:"last4"`
+	Code     string      `json:"code"`
+	Reason   string      `json:"reason"`
+}
+
 // customersGroup is the customers a search found: the best few, and how many
 // there are in all.
 type customersGroup struct {
@@ -205,6 +231,13 @@ type subscriptionsGroup struct {
 	Items []subscriptionHit `json:"items"`
 }
 
+// triesGroup is autopay's tries a search found, at the invoices whose numbers
+// were typed: the latest few, and how many there are in all.
+type triesGroup struct {
+	Total int64    `json:"total"`
+	Items []tryHit `json:"items"`
+}
+
 // searchResponse is what a search found, and, when it found nothing, the
 // customer whose name is nearest what was typed, or null.
 type searchResponse struct {
@@ -212,6 +245,7 @@ type searchResponse struct {
 	Invoices      invoicesGroup      `json:"invoices"`
 	Payments      paymentsGroup      `json:"payments"`
 	Subscriptions subscriptionsGroup `json:"subscriptions"`
+	Tries         triesGroup         `json:"tries"`
 	Suggestion    *customerHit       `json:"suggestion"`
 }
 
@@ -223,18 +257,27 @@ func newSearchResponse(r *searchsvc.Results) searchResponse {
 		Subscriptions: subscriptionsGroup{
 			Total: r.SubscriptionsTotal, Items: make([]subscriptionHit, 0, len(r.Subscriptions)),
 		},
+		Tries: triesGroup{Total: r.TriesTotal, Items: make([]tryHit, 0, len(r.Tries))},
 	}
 	for i := range r.Customers {
 		out.Customers.Items = append(out.Customers.Items, *newCustomerHit(&r.Customers[i].Customer, r.Customers[i].Owed))
 	}
 	for i := range r.Invoices {
-		out.Invoices.Items = append(out.Invoices.Items, *newInvoiceHit(&r.Invoices[i], r.Today))
+		out.Invoices.Items = append(out.Invoices.Items,
+			*newInvoiceHit(&r.Invoices[i], r.Today, r.NextTries[r.Invoices[i].Invoice.ID]))
 	}
 	for i := range r.Payments {
 		out.Payments.Items = append(out.Payments.Items, *newPaymentHit(&r.Payments[i]))
 	}
 	for i := range r.Subscriptions {
 		out.Subscriptions.Items = append(out.Subscriptions.Items, *newSubscriptionHit(&r.Subscriptions[i]))
+	}
+	for _, f := range r.Tries {
+		out.Tries.Items = append(out.Tries.Items, tryHit{
+			Invoice: f.Invoice, Attempt: f.Attempt, Customer: customerRef{Slug: f.Customer.Slug, Name: f.Customer.Name},
+			At: f.At.UTC(), Currency: f.Currency, Amount: f.Amount, Method: f.Method, Card: f.CardBrand,
+			Bank: f.BankName, Last4: f.Last4, Code: f.Code, Reason: f.Reason,
+		})
 	}
 	if r.InvoicesOf != nil {
 		out.Invoices.Of = &customerRef{Slug: r.InvoicesOf.Slug, Name: r.InvoicesOf.Name}
@@ -268,7 +311,7 @@ func newOpenedResponse(l *searchsvc.Lately) openedResponse {
 			item.Customer = newCustomerHit(&o.Customer.Customer, o.Customer.Owed)
 		}
 		if o.Invoice != nil {
-			item.Invoice = newInvoiceHit(o.Invoice, l.Today)
+			item.Invoice = newInvoiceHit(o.Invoice, l.Today, l.NextTries[o.Invoice.Invoice.ID])
 		}
 		if o.Payment != nil {
 			item.Payment = newPaymentHit(o.Payment)

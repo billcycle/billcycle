@@ -949,6 +949,49 @@ describe("an entry in words", () => {
       "",
     ],
     [
+      "an autopay try the bank declined, by the invoice's number",
+      entry(1, "payments.autopay_declined", {
+        ...bySystem,
+        customer: harbor,
+        invoice: { id: 4, number: "INV-2026-0434", status: "due" },
+        details: { number: "INV-2026-0434", customer: "Harbor & Pine Dental", attempt: 2, next: "2026-12-15" },
+      }),
+      "charged invoice INV-2026-0434 for Harbor & Pine Dental by autopay, and the bank declined it",
+      "",
+    ],
+    [
+      "autopay giving up on an invoice after its last try",
+      entry(1, "payments.autopay_gave_up", { ...bySystem, customer: harbor, details: { number: "INV-2026-0434" } }),
+      "stopped trying invoice INV-2026-0434 for Harbor & Pine Dental by autopay after the last try was declined",
+      "",
+    ],
+    [
+      "staff asking for another card",
+      entry(1, "payments.autopay_asked", { customer: harbor, details: { number: "INV-2026-0434" } }),
+      "asked Harbor & Pine Dental for another card for invoice INV-2026-0434",
+      "",
+    ],
+    [
+      "autopay paused after its last try at an invoice, naming the invoice",
+      entry(1, "payments.autopay_paused", {
+        ...bySystem,
+        customer: harbor,
+        details: { declined: true, invoice: "INV-2026-0434", method: "card", card: "visa", bank: "", last4: "0341" },
+      }),
+      "paused autopay for Harbor & Pine Dental after the last try at invoice INV-2026-0434 was declined",
+      "Visa ••0341",
+    ],
+    [
+      "a subscription autopay paused after its last try at one of its invoices",
+      entry(1, "subscriptions.paused", {
+        ...bySystem,
+        customer: harbor,
+        details: { name: "Managed IT", autopay: "INV-2026-0434" },
+      }),
+      "paused the subscription Managed IT for Harbor & Pine Dental after autopay's last try at invoice INV-2026-0434",
+      "",
+    ],
+    [
       "account credit applied to an invoice, by how much, the payments it came from and what of it is left",
       entry(1, "payments.credit_applied", {
         customer: harbor,
@@ -1542,6 +1585,17 @@ describe("where an entry leads", () => {
     expect(words(["records.read"]).target(about)).toBeNull();
   });
 
+  it("leads autopay's tries at an invoice to the invoice, never to a payment by the invoice's number", () => {
+    for (const action of ["payments.autopay_declined", "payments.autopay_gave_up", "payments.autopay_asked"]) {
+      const about = entry(1, action, {
+        customer: harbor,
+        invoice: { id: 4, number: "INV-2026-0434", status: "due" },
+        details: { number: "INV-2026-0434" },
+      });
+      expect(words().target(about)).toEqual({ name: "admin-invoice", params: { number: "INV-2026-0434" } });
+    }
+  });
+
   it("leads an entry about a product to its window over the price list, for somebody who may see it", () => {
     const about = entry(1, "products.changed", { product: care });
     expect(words().target(about)).toEqual({ name: "admin-product", params: { slug: "web-care" } });
@@ -1685,6 +1739,8 @@ describe("the colour of an entry's dot", () => {
     expect(entryTone(entry(1, "payments.code_sent"))).toBe("accent");
     expect(entryTone(entry(1, "payments.expiry_reminded"))).toBe("warn");
     expect(entryTone(entry(1, "payments.credit_applied"))).toBe("ok");
+    expect(entryTone(entry(1, "payments.autopay_declined"))).toBe("danger");
+    expect(entryTone(entry(1, "payments.autopay_asked"))).toBe("accent");
     expect(entryTone(entry(1, "payments.kept_as_credit"))).toBe("ok");
     expect(entryTone(entry(1, "payments.recorded", { details: { amount: 0, invoices: [] } }))).toBe("ok");
   });

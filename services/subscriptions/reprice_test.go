@@ -162,6 +162,35 @@ func TestANewPriceChangesTheSubscriptionsThatBillIt(t *testing.T) {
 	}
 }
 
+// A subscription autopay paused after its last try at an invoice, with no
+// day to run again from, still bills the product: a new price changes it,
+// and its customer is told the new amount from the run it would resume with
+// today. One with no run left after today bills it no more.
+func TestANewPriceChangesOneAutopayPaused(t *testing.T) {
+	w := newWorld(t)
+	p := w.product(t, "web-care", "Website care", 90000)
+	id := w.make(t, care(w.customer(t, "Harbor & Pine Dental"))).Subscription.ID
+	w.set(t, w.sub(t, id), "status", models.SubscriptionPaused)
+	over := w.make(t, care(w.customer(t, "Maple Street Yoga"))).Subscription.ID
+	w.set(t, w.sub(t, over), "status", models.SubscriptionPaused)
+	w.set(t, w.sub(t, over), "ends_on", "2026-12-31")
+	if n, err := w.svc.ThatBill(t.Context(), *p); err != nil || n != 1 {
+		t.Fatalf("%d bill it (%v), want the one with a run left", n, err)
+	}
+	if err := w.priceCare(t, 95000, w.svc.Repricer(sam)); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.billed(t, id); got[0] != 99750 {
+		t.Errorf("it bills %v, want the new price", got)
+	}
+	if got := w.toldOf(t, 0); got["amount"] != "$997.50 a month" || got["next"] != "Jan 1, 2027" {
+		t.Errorf("told %v", got)
+	}
+	if got := w.mailed(t, 1); len(got) != 0 {
+		t.Errorf("emails %q, want the one", got)
+	}
+}
+
 // A product changed but for its price changes no subscription. One whose
 // discount takes all of it bills nothing at either price: its line takes the
 // new price, and nobody is told of an amount that stays as it was.

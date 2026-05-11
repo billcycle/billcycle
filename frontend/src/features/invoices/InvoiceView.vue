@@ -34,17 +34,22 @@ import {
   type Charged,
   type Credit,
   getCredit,
+  getInvoiceTries,
   getKept,
+  type InvoiceAutopay,
   type Kept,
   type KeptMethod,
   type Payment,
   receiptPDF,
 } from "@/features/payments/api";
 import ApplyCreditModal from "@/features/payments/components/ApplyCreditModal.vue";
+import AutopayTriesCard from "@/features/payments/components/AutopayTriesCard.vue";
 import ChargeModal from "@/features/payments/components/ChargeModal.vue";
 import RecordPaymentModal from "@/features/payments/components/RecordPaymentModal.vue";
 import RefundModal from "@/features/payments/components/RefundModal.vue";
+import { useAutopayActions } from "@/features/payments/composables/useAutopayActions";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
+import { useTriesWords } from "@/features/payments/composables/useTriesWords";
 import { expired, wayOf } from "@/features/portal-pay/saved";
 import { useAdminSessionStore } from "@/stores/adminSession";
 import { useOverdueStore } from "@/stores/overdue";
@@ -72,7 +77,13 @@ import { calendarDay, daysApart, fromToday, localDay, longDay } from "@/utils/da
 // payment's money is still on is not voided: the server refuses it until that money has been refunded, so More is not
 // offered. Its box offers the receipt of the payment that paid the last of it, to download, and Refund, for a role that
 // may give money back, when one payment paid it. Under Record a payment, the customer's saved card or bank account is
-// offered to charge, with their agreement, for a role that may (charging). Autopay joins when it is built.
+// offered to charge, with their agreement, for a role that may (charging). One autopay paid says so where it says how
+// it was paid.
+//
+// An invoice autopay was declined at shows autopay's tries on a card of its own, after what is owed, as the drawing's,
+// under a notice over the page while it is owed: how often the bank declined and why, and when autopay tries again,
+// with Try now for a role that may charge; or, after the last try, what became of the invoice and of the customer's
+// autopay.
 //
 // The customer's account credit, what their payments left over, is on a card of its own while the invoice is owed, as
 // the drawing's, and is applied to it in a window over it for a role that may record payments.
@@ -84,6 +95,7 @@ const toasts = useToastsStore();
 const overdue = useOverdueStore();
 const words = useInvoiceWords();
 const payWords = usePaymentWords();
+const triesWords = useTriesWords();
 
 const number = computed(() => String(route.params.number ?? ""));
 const canSend = computed(() => session.can("invoices.send"));
@@ -158,6 +170,9 @@ const dueLine = computed(() => {
     const only = x.payments.length === 1 ? x.payments[0]! : null;
     if (only?.from_credit) {
       return t("invoices.view.paidLineCredit", { date });
+    }
+    if (only?.autopay) {
+      return t("invoices.view.paidLineAutopay", { date });
     }
     return only
       ? t("invoices.view.paidLine", { date, how: payWords.how(only) })
@@ -344,6 +359,91 @@ async function applied(a: Applied, applied: number): Promise<void> {
   await readCredit();
 }
 
+// ---- autopay's tries
+// An invoice autopay tried and could not charge has its tries read with it: while autopay retries it, once the last try
+// was declined, keeping it due or marking it uncollectible, and once autopay stopped before its next. Not read, there is
+// no card, and the invoice is there all the same. A read overtaken by another, for another invoice, is let go, and so
+// is one of an invoice the page no longer shows.
+const TRIED = ["retrying", "kept_due", "uncollectible", "stopped"];
+const autopay = ref<InvoiceAutopay | null>(null);
+let triesReads = 0;
+const triedOf = computed(() => (inv.value && TRIED.includes(inv.value.autopay) ? inv.value.number : ""));
+async function readTries(): Promise<void> {
+  const read = ++triesReads;
+  const of = triedOf.value;
+  let got: InvoiceAutopay | null = null;
+  if (of) {
+    try {
+      got = await getInvoiceTries(of);
+    } catch {
+      got = null;
+    }
+  }
+  if (read === triesReads) {
+    autopay.value = got;
+  }
+}
+watch(
+  triedOf,
+  () => {
+    autopay.value = null;
+    void readTries();
+  },
+  { immediate: true },
+);
+// The card is there once a try was made: autopay stopped before its first leaves nothing to show.
+const tried = computed(() => {
+  const a = autopay.value;
+  return a && a.invoice === triedOf.value && a.tries.length > 0 ? a : null;
+});
+// A try counts whichever way it goes, so the invoice and its tries are read again after either, as they are after the
+// customer was asked for a new card, which History says.
+const autopayActions = useAutopayActions(
+  () => number.value,
+  async () => {
+    void overdue.load();
+    await invoice.load();
+    await readTries();
+  },
+);
+const trying = autopayActions.trying;
+const asking = autopayActions.asking;
+const askForCard = (): Promise<boolean> => asking.run(tried.value?.contact || inv.value?.customer.name || "");
+
+// The notice over an invoice autopay was declined at, while it is owed: how often the bank declined, and why, by the
+// latest it declined; then when autopay tries again, and whether the customer was emailed to update the card, as
+// Settings › Autopay & retries says now; or what the last try left: the invoice kept due or marked uncollectible, and
+// the customer's autopay paused, while it still is.
+const autopayNotice = computed(() => {
+  const a = tried.value;
+  const declined = a?.tries.filter((tr) => tr.status === "failed") ?? [];
+  if (!a || !open.value || declined.length === 0) {
+    return null;
+  }
+  let comes: string;
+  if (a.state === "retrying") {
+    const next = a.next ? longDay(a.next) : "";
+    comes = !next
+      ? t("autopayTries.noneLeft")
+      : a.asked
+        ? t("autopayTries.againEmailed", { next, contact: a.contact || a.customer.name })
+        : t("autopayTries.again", { next });
+  } else if (a.state === "kept_due") {
+    comes = a.paused ? t("autopayTries.gaveUpKeptPaused", { customer: a.customer.name }) : t("autopayTries.gaveUpKept");
+  } else if (a.state === "uncollectible") {
+    comes = a.paused
+      ? t("autopayTries.gaveUpUncollectiblePaused", { customer: a.customer.name })
+      : t("autopayTries.gaveUpUncollectible");
+  } else {
+    return null;
+  }
+  return {
+    lead: t("autopayTries.invoice", { times: triesWords.times(declined.length) }),
+    rest: [declined.at(-1)!.reason, comes].filter(Boolean).join(" "),
+    retrying: a.state === "retrying",
+  };
+});
+
 // ---- giving money back
 // An invoice paid in full by one payment offers Refund beside its receipt, as the drawing's paid box does: it comes off
 // this invoice first, and no more than was paid of it goes back from here, with the card fee the payment carried when
@@ -366,8 +466,8 @@ async function refunded(p: Payment): Promise<void> {
 }
 
 // The alert over an invoice paid in full: by the one payment that paid it, how, when, how much and who recorded it, or,
-// for one paid online, the card fee on top of it, when it was this invoice's alone, and the card it was charged to; or
-// that several did.
+// for one paid online, the card fee on top of it, when it was this invoice's alone, and the card it was charged to,
+// which for one autopay charged says where the receipt went, as the drawing's; or that several did.
 const paidAlert = computed(() => {
   const x = inv.value;
   if (!x || x.status !== "paid") {
@@ -384,6 +484,18 @@ const paidAlert = computed(() => {
       fee: "",
       who: only.applied_by,
       card: "",
+      n: 1,
+    };
+  }
+  if (only?.autopay) {
+    return {
+      keypath: only.fee > 0 ? "invoices.view.paidAlertAutopayFee" : "invoices.view.paidAlertAutopay",
+      paid: t("invoices.view.paidByAutopay"),
+      date,
+      amount: amount(only.amount),
+      fee: amount(only.fee),
+      who: "",
+      card: payWords.how(only),
       n: 1,
     };
   }
@@ -421,6 +533,15 @@ const paidAlert = computed(() => {
         card: "",
         n: x.payments.length,
       };
+});
+
+// Where the receipt of one autopay paid went: every address the customer's invoices go to, by the first and how many
+// others.
+const receiptTo = computed(() => {
+  const all = inv.value?.receipt_to ?? [];
+  return all.length > 1
+    ? t("invoices.history.toMore", { first: all[0], n: all.length - 1 }, all.length - 1)
+    : (all[0] ?? "");
 });
 
 const voiding = ref(false);
@@ -515,6 +636,27 @@ function wasVoided(s: Sent): void {
         <template #number>{{ inv.number }}</template>
       </I18nT>
     </div>
+    <div
+      v-if="autopayNotice"
+      class="alert alert-danger d-flex gap-2 align-items-start bc-alert-acts"
+      role="alert"
+      data-test="autopay-notice"
+    >
+      <i class="bi bi-exclamation-octagon-fill flex-none mt-1" aria-hidden="true"></i>
+      <div class="flex-grow-1 min-w-0">
+        <b>{{ autopayNotice.lead }}:</b> {{ autopayNotice.rest }}
+      </div>
+      <div v-if="autopayNotice.retrying && canCharge" class="flex-none d-flex flex-wrap gap-2 bc-alert-act">
+        <button
+          type="button"
+          class="btn btn-outline-secondary btn-sm"
+          :disabled="trying.busy.value"
+          @click="trying.run()"
+        >
+          {{ t("autopayTries.tryNow") }}
+        </button>
+      </div>
+    </div>
     <div v-if="paidAlert" class="alert alert-success d-flex gap-2 align-items-start" role="status">
       <i class="bi bi-check-circle flex-none mt-1" aria-hidden="true"></i>
       <I18nT :keypath="paidAlert.keypath" tag="div" class="flex-grow-1 min-w-0" scope="global" :plural="paidAlert.n">
@@ -527,6 +669,7 @@ function wasVoided(s: Sent): void {
         <template #who>{{ paidAlert.who }}</template>
         <template #card>{{ paidAlert.card }}</template>
         <template #n>{{ paidAlert.n }}</template>
+        <template #to>{{ receiptTo }}</template>
       </I18nT>
     </div>
 
@@ -646,6 +789,15 @@ function wasVoided(s: Sent): void {
             </template>
           </div>
         </div>
+        <AutopayTriesCard
+          v-if="tried"
+          :autopay="tried"
+          :try-busy="trying.busy.value"
+          :ask-busy="asking.busy.value"
+          :error="trying.error.value || asking.error.value"
+          @try="trying.run()"
+          @ask="askForCard"
+        />
         <div v-if="hasCredit && credit" class="card">
           <div class="card-header">
             <div class="min-w-0">

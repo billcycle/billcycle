@@ -31,6 +31,7 @@ const paid: PaidInvoice[] = [
     card: "visa",
     last4: "4242",
     credit: false,
+    autopay: false,
   },
   {
     number: "INV-2026-0368",
@@ -44,6 +45,7 @@ const paid: PaidInvoice[] = [
     card: "",
     last4: "",
     credit: false,
+    autopay: false,
   },
   {
     number: "INV-2026-0323",
@@ -57,6 +59,7 @@ const paid: PaidInvoice[] = [
     card: "",
     last4: "",
     credit: false,
+    autopay: false,
   },
   {
     number: "INV-2025-0391",
@@ -70,6 +73,7 @@ const paid: PaidInvoice[] = [
     card: "",
     last4: "",
     credit: false,
+    autopay: false,
   },
   {
     number: "INV-2025-0300",
@@ -83,6 +87,7 @@ const paid: PaidInvoice[] = [
     card: "",
     last4: "",
     credit: false,
+    autopay: false,
   },
 ];
 
@@ -138,6 +143,13 @@ describe("the paid invoices", () => {
     await open([{ ...paid[1]!, credit: true }]);
     expect(rows()).toEqual([
       ["INV-2026-0368", "Managed IT & website care", "Nov 1 / Account credit", "$950.00", "PDF INV-2026-0368"],
+    ]);
+  });
+
+  it("says by autopay of one autopay paid, as drawn, rather than the card it charged", async () => {
+    await open([{ ...paid[0]!, autopay: true }]);
+    expect(rows()).toEqual([
+      ["INV-2026-0407", "Managed IT & website care", "Dec 1 / By autopay", "$950.00", "PDF INV-2026-0407"],
     ]);
   });
 

@@ -18,7 +18,8 @@ import { calendarDay, fromToday, shortDay } from "@/utils/dates";
 // line under the customer names what it bills and when it runs next; Autopay shows on a wide screen. One with no run to
 // come has a dash for its day. One its customer cancelled has no more runs and says the day it ends in their place, and
 // under its badge that the customer cancelled it, and when. A row opens the subscription's page; the customer's name is
-// the link to it, for the keyboard.
+// the link to it, for the keyboard. One autopay is failing for, with an invoice it is retrying, chips the card in red
+// and stands as Retrying, with the day of the next try under it.
 const props = defineProps<{ subscriptions: Listed[]; empty: string; today: string }>();
 const { t } = useI18n();
 const words = useSubscriptionWords();
@@ -98,7 +99,7 @@ const soon = (s: Listed): string =>
           <td class="d-none d-lg-table-cell" data-test="autopay">
             <BaseChip
               v-if="s.charges?.method"
-              tone="success"
+              :tone="s.retrying ? 'danger' : 'success'"
               :icon="s.charges.method.method === 'bank_account' ? 'bank' : 'credit-card'"
               >{{ autopay.method(s.charges.method) }}</BaseChip
             >
@@ -107,7 +108,13 @@ const soon = (s: Listed): string =>
             }}</BaseChip>
             <span v-else class="text-body-secondary">{{ t("subscriptions.emailedToPay") }}</span>
           </td>
-          <td>
+          <td v-if="s.retrying" data-test="retrying">
+            <StatusBadge tone="warn">{{ t("autopayTries.retrying") }}</StatusBadge>
+            <span class="bc-cell-sub text-danger">{{
+              t("autopayTries.nextTry", { day: calendarDay(s.retrying.next) })
+            }}</span>
+          </td>
+          <td v-else>
             <StatusBadge :tone="words.tone(standing(s))">{{ words.status(standing(s)) }}</StatusBadge>
             <span v-if="cancelled(s)" class="bc-cell-sub">{{
               t("subscriptions.byCustomer", { day: shortDay(cancelled(s)!.at) })

@@ -103,6 +103,7 @@ func (s *Service) RemindersComing(ctx context.Context, within time.Duration) ([]
 	if err := s.db.WithContext(ctx).
 		Where("status = ? AND reminders_off = ? AND due_on IN ? AND sent_at IS NOT NULL AND amount_clearing = ?",
 			models.InvoiceDue, false, dueDays, 0).
+		Where("autopay_state NOT IN ?", models.AutopayQuietStates).
 		Where("customer_id IN (?)", listed).Order("due_on, id").Find(&invs).Error; err != nil {
 		return nil, fmt.Errorf("find the invoices to be reminded: %w", err)
 	}
