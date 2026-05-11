@@ -27,8 +27,10 @@ import { ADDRESS, ADMIN } from "./server";
 // before its next charge is warned on Payment methods and emailed, and replaces it there. Autopay declined at a
 // subscription's invoice is shown to staff on Home, in the customers list, on the invoice, on Payments' Failed tab and
 // the try's page, and in search, whose Try now the bank declines again; once the customer replaces the card, Try now
-// pays the invoice, which staff's lists and the portal say autopay paid. One server serves every test in both browsers
-// (e2e/global-setup.ts), so each test's customer has an address no other test uses.
+// pays the invoice, which staff's lists and the portal say autopay paid: the invoice is named by its run's month,
+// Payments counts the payment as autopay's, and the overview shows the subscription beside it, while an invoice made by
+// hand says it waits for the customer. One server serves every test in both browsers (e2e/global-setup.ts), so each
+// test's customer has an address no other test uses.
 
 // mine is an address no other test uses, in either browser, on a retry included.
 function mine(who: string): string {
@@ -1510,9 +1512,35 @@ test("autopay declined at a subscription's invoice is shown to staff everywhere,
   await expect(admin.getByRole("row").filter({ hasText: number }).locator('[data-test="by-autopay"]')).toBeVisible();
   await office.close();
 
-  // The portal says autopay paid it.
+  // The portal says autopay paid it, and names it by the month its run billed.
   await page.goto(`/invoices/${number}`);
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Paid");
   await expect(page.locator("main")).toContainText(", by autopay");
   await expect(page.locator("main")).toContainText("Autopay paid it");
+  const month = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" }).format(
+    new Date(`${today}T00:00:00Z`),
+  );
+  await expect(page.locator("main")).toContainText(`Website care, ${month} · sent `);
+
+  // Payments counts the payment as autopay's, over the card autopay charges, and its row says so.
+  await page.goto("/payments");
+  const byAutopay = page.locator(".bc-kpi").filter({ hasText: "By autopay" });
+  await expect(byAutopay.locator(".val")).toHaveText("1 of 1");
+  await expect(byAutopay.locator(".sub")).toHaveText("Visa ••4242");
+  await expect(page.getByRole("row").filter({ hasText: number })).toContainText("Autopay");
+
+  // The overview shows the subscription, whose Manage opens it, beside the payment, which says autopay made it.
+  await page.goto("/");
+  const subscription = page.locator('[data-test="subscription"]');
+  await expect(subscription).toContainText("Website care");
+  await expect(subscription.getByRole("link", { name: "Manage" })).toHaveAttribute("href", `/subscriptions/${id}`);
+  const recent = page.locator(".card").filter({ has: page.getByRole("heading", { name: "Recent payments" }) });
+  await expect(recent).toContainText(" · autopay");
+
+  // An invoice staff make by hand says it waits for the customer to pay it, as autopay pays the subscription's only.
+  const byHand = await sendInvoice(slug, email, "Patient portal integration", 112_500);
+  await page.goto(`/invoices/${byHand}`);
+  await expect(page.locator("main")).toContainText(
+    "Autopay pays your subscription invoices only, so this one waits for you to pay it.",
+  );
 });
