@@ -667,7 +667,7 @@ describe("turning a customer's autopay on with a support code", () => {
     const toast = useToastsStore().items.at(-1);
     expect([toast?.message, toast?.detail]).toEqual([
       "Autopay is on for Harbor & Pine Dental.",
-      "Dana Whitfield was emailed “Autopay is on”.",
+      "Dana Whitfield was emailed “Autopay is on for your subscription”.",
     ]);
     expect(autopayCard().get(".fw-semibold").text()).toBe("Autopay is on");
   });

@@ -150,7 +150,7 @@ type PaidInvoice struct {
 // says, so its sheet and the rest are not read.
 func (s *Service) PortalPaid(ctx context.Context, c models.Customer) ([]PaidInvoice, error) {
 	var invs []models.Invoice
-	if err := s.db.WithContext(ctx).Select("id", "number", "title", "paid_on", "total", "currency").
+	if err := s.db.WithContext(ctx).Select("id", "number", "title", "run_on", "paid_on", "total", "currency").
 		Where("customer_id = ? AND status = ?", c.ID, models.InvoicePaid).
 		Order("paid_on DESC").Order("id DESC").Find(&invs).Error; err != nil {
 		return nil, fmt.Errorf("list the customer's paid invoices: %w", err)

@@ -105,10 +105,16 @@ describe("the payments towards an invoice", () => {
       }),
     ]);
     const [online, charged, autopay] = items();
-    expect(online!.get(".small").text()).toBe("Dec 8, 2026 · Visa ••4242 · paid online");
-    expect(charged!.get("a").text()).toBe("$2,337.30 + $70.12 card fee · PAY-2026-0002");
-    expect(charged!.get(".small").text()).toBe("Dec 12, 2026 · Visa ••4242 · charged by Sam Ortiz");
-    expect(autopay!.get(".small").text()).toBe("Dec 13, 2026 · Mastercard ••5100 · autopay");
+    expect(online!.get("div.small").text()).toBe("Dec 8, 2026 · Visa ••4242 · paid online");
+    // The card fee is beside what it paid, small and grey, as the drawing has it, not in the link's bold.
+    expect(charged!.get("a").text()).toBe("$2,337.30 · PAY-2026-0002");
+    const fee = charged!.get("span.small");
+    expect(fee.text()).toBe("+ $70.12 card fee");
+    expect(fee.classes()).toEqual(["small", "text-body-secondary"]);
+    expect(fee.element.previousElementSibling!.tagName).toBe("A");
+    expect(charged!.get("div.small").text()).toBe("Dec 12, 2026 · Visa ••4242 · charged by Sam Ortiz");
+    expect(autopay!.get("div.small").text()).toBe("Dec 13, 2026 · Mastercard ••5100 · autopay");
+    expect(autopay!.find("span.small").exists()).toBe(false);
   });
 
   it("lists what a payment's account credit paid apart, on the day it was applied and by whom", async () => {

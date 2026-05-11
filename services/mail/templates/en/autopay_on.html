@@ -1,4 +1,4 @@
-{{define "subject"}}{{if eq .Params.change "moved"}}Autopay now charges {{.Params.method}}{{else if eq .Params.change "day"}}Autopay now charges {{if eq .Params.when "due"}}on each invoice's due date{{else}}on the day each invoice is issued{{end}}{{else}}Autopay is on{{end}}{{end}}
+{{define "subject"}}{{if eq .Params.change "moved"}}Autopay now charges {{.Params.method}}{{else if eq .Params.change "day"}}Autopay now charges {{if eq .Params.when "due"}}on each invoice's due date{{else}}on the day each invoice is issued{{end}}{{else}}Autopay is on for your subscription{{end}}{{end}}
 {{define "content"}}
 <h1 style="margin:22px 0 6px 0;font-size:20px;line-height:1.2;font-weight:700;">{{if eq .Params.change "moved"}}Autopay now charges {{.Params.method}}.{{else if eq .Params.change "day"}}Autopay's charge day has changed.{{else}}Autopay is on.{{end}}</h1>
 <p style="margin:0 0 16px 0;">{{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}</p>

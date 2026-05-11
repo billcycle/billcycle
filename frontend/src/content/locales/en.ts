@@ -485,12 +485,23 @@ export const en = {
     toPay: "To pay",
     allInvoices: "All invoices",
     noneToPay: "No invoices to pay.",
-    // The last three payments, each with the day and how it came: "Dec 1, 2026 · Check 2901", and its receipt, heard
-    // with its number.
+    // The last three payments, each with the day and how it came: "Dec 1, 2026 · Check 2901", or "Dec 1, 2026 ·
+    // autopay" for one autopay made, and its receipt, heard with its number.
     recentPayments: "Recent payments",
     allPayments: "All payments",
     paidHow: "{day} · {how}",
+    byAutopay: "autopay",
     receipt: "Receipt",
+    // Beside them, the subscription, or each of several, with Manage: under its name, what each invoice bills before
+    // tax and how often, and the day of the next (its first before it starts), or the day it ends once cancelled:
+    // "$950.00 every month · next Jan 1, 2027".
+    subscription: "Subscription",
+    subscriptions: "Subscriptions",
+    manage: "Manage",
+    subNext: "{amount} {every} · next {day}",
+    subFirst: "{amount} {every} · first {day}",
+    subEnds: "{amount} {every} · ends {day}",
+    subAlone: "{amount} {every}",
   },
   // Every invoice the customer has had: the ones to pay, the soonest due first, and a statement of the account.
   portalInvoices: {
@@ -824,6 +835,15 @@ export const en = {
     // The figure: what they paid this year, card fees in, and in how many payments: "12 payments".
     paidThisYear: "Paid this year",
     count: "{n} payments | {n} payment | {n} payments",
+    // How many of them autopay made, "12 of 12", with the card or bank account it charges under it, or that it is
+    // paused for want of one, as the account card says, or off.
+    byAutopay: "By autopay",
+    autopayOf: "{n} of {of}",
+    autopayPaused: "Autopay paused",
+    autopayOff: "Autopay is off",
+    // What their card fees came to, with a link to adding a bank account, which adds none.
+    cardFees: "Card fees",
+    bankHasNone: "A bank account has none",
     list: "Payments",
     listSub: "Newest first, each with its receipt.",
     statement: "Statement",
@@ -835,8 +855,10 @@ export const en = {
     download: "Download",
     // Under the receipt's number, the invoices it paid: "for INV-2026-0407".
     forInvoices: "for {numbers}",
-    // Under how a check, a transfer or cash came, which staff recorded: "Recorded by Fjord Works".
+    // Under how a check, a transfer or cash came, which staff recorded: "Recorded by Fjord Works"; and under one
+    // autopay made.
     recordedBy: "Recorded by {business}",
+    autopay: "Autopay",
     // Under what was paid in all, the card fee in it: "with $28.50 card fee".
     withFee: "with {fee} card fee",
     none: "No payments yet. Each one you make shows here, with its receipt.",
@@ -1164,9 +1186,11 @@ export const en = {
     // The tab's title: "Invoice INV-2026-0406".
     title: "Invoice {number}",
     back: "Invoices",
-    // "Workstation replacements · sent Nov 18, 2026"
+    // "Workstation replacements · sent Nov 18, 2026"; one a subscription's run made is named by the run's month too:
+    // "Managed IT & website care, January 2027".
     sub: "{title} · sent {day}",
     subUntitled: "Sent {day}",
+    titleMonth: "{title}, {month}",
     amountDue: "Amount due",
     overdue: "Overdue",
     // Once payments have paid some of it, what is left; and once paid in full, what it came to, over the day it was paid.
@@ -1221,6 +1245,8 @@ export const en = {
     byBank: "By bank account, no fee",
     // Part paid, under the box, while parts may be paid online.
     partLeast: "Pay the rest at once, or in parts of at least {amount}.",
+    // Under the box of one made by hand, owed while the customer's autopay is on.
+    autopayOnly: "Autopay pays your subscription invoices only, so this one waits for you to pay it.",
     alsoOpen: "Also open",
     // Over the other invoices open once this one is paid.
     stillToPay: "Still to pay",
@@ -1966,9 +1992,9 @@ export const en = {
       // A new code sent from the window, which ends the one before.
       resent: "A new code is on its way to {to}.",
       // The toast, its first sentence in bold, with the email's subject as BillCycle words it: "Autopay is on for
-      // Juniper Ridge Veterinary. Dr. Elena Park was emailed “Autopay is on”."
+      // Juniper Ridge Veterinary. Dr. Elena Park was emailed “Autopay is on for your subscription”."
       done: "Autopay is on for {name}.",
-      doneMore: "{contact} was emailed “Autopay is on”.",
+      doneMore: "{contact} was emailed “Autopay is on for your subscription”.",
     },
     // In the line under the name: "customer since Dec 2026".
     since: "customer since {date}",
@@ -2750,7 +2776,8 @@ export const en = {
       // What of a payment's account credit paid it, on the day it was applied: "Dec 9, 2026 · Account credit from
       // PAY-2026-0012 · applied by Sam Ortiz".
       paymentLineCredit: "{date} · Account credit from {payment} · applied by {who}",
-      plusFee: "{amount} + {fee} card fee",
+      // Beside what a payment paid, small, the card fee on top: "+ $28.50 card fee".
+      plusFee: "+ {fee} card fee",
     },
     // What happened to an invoice, as its History card says it, the latest first.
     history: {

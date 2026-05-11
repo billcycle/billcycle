@@ -9,9 +9,10 @@ import { dayAndYear } from "@/utils/dates";
 import { money } from "@/utils/money";
 
 // A customer's payments, as the drawing's portal-payments lists them: the day each came in; its receipt, with the
-// invoices it paid under it; how it came, with "Recorded by" the business under one staff recorded (a check, a
-// transfer, cash); what it came to in all, with the card fee in it under that; and a link that saves its receipt. On a
-// phone the list keeps the receipt and the amount, the day going under the receipt, as the drawing folds it.
+// invoices it paid under it; how it came, with "Autopay" under one autopay made, and "Recorded by" the business under
+// one staff recorded (a check, a transfer, cash); what it came to in all, with the card fee in it under that; and a link
+// that saves its receipt. On a phone the list keeps the receipt and the amount, the day going under the receipt, as the
+// drawing folds it.
 //
 // A row opens the receipt as its PDF, in a tab of its own, for the browser to show; the receipt's number is the link to
 // it, for the keyboard. A list with nothing in it says so (empty).
@@ -63,7 +64,8 @@ const amount = (minor: number, currency: string): string => money(minor, currenc
           </td>
           <td class="d-none d-md-table-cell">
             <MethodLine :way="p" />
-            <span v-if="p.by_hand && business.facts?.name" class="bc-cell-sub">{{
+            <span v-if="p.autopay" class="bc-cell-sub">{{ t("portalPayments.autopay") }}</span>
+            <span v-else-if="p.by_hand && business.facts?.name" class="bc-cell-sub">{{
               t("portalPayments.recordedBy", { business: business.facts.name })
             }}</span>
           </td>

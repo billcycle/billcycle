@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/billcycle/billcycle/models"
 	"github.com/billcycle/billcycle/testsupport"
 )
 
@@ -32,7 +33,12 @@ type portalPaymentsBody struct {
 		Currency string `json:"currency"`
 		Amount   int64  `json:"amount"`
 	} `json:"paid_this_year"`
-	ThisYear int64 `json:"this_year"`
+	ThisYear        int64 `json:"this_year"`
+	AutopayThisYear int64 `json:"autopay_this_year"`
+	FeesThisYear    []struct {
+		Currency string `json:"currency"`
+		Amount   int64  `json:"amount"`
+	} `json:"fees_this_year"`
 	Payments []struct {
 		Number     string   `json:"number"`
 		Receipt    string   `json:"receipt"`
@@ -43,6 +49,7 @@ type portalPaymentsBody struct {
 		Fee        int64    `json:"fee"`
 		Currency   string   `json:"currency"`
 		ByHand     bool     `json:"by_hand"`
+		Autopay    bool     `json:"autopay"`
 		Invoices   []string `json:"invoices"`
 	} `json:"payments"`
 	Credit *struct {
@@ -92,8 +99,13 @@ func TestThePortalsPayments(t *testing.T) {
 	// no day came in today.
 	if p := got.Payments[0]; p.Number != number || p.Receipt != receipt ||
 		p.ReceivedOn != time.Now().UTC().Format(time.DateOnly) || p.Method != "check" || p.Reference != "3134" ||
-		p.Amount != sent.Total || p.Fee != 0 || p.Currency != "USD" || !p.ByHand || !slices.Equal(p.Invoices, []string{sent.Number}) {
+		p.Amount != sent.Total || p.Fee != 0 || p.Currency != "USD" || !p.ByHand || p.Autopay ||
+		!slices.Equal(p.Invoices, []string{sent.Number}) {
 		t.Errorf("the payment: %+v", p)
+	}
+	if got.AutopayThisYear != 0 || len(got.FeesThisYear) != 1 || got.FeesThisYear[0].Currency != "USD" ||
+		got.FeesThisYear[0].Amount != 0 {
+		t.Errorf("by autopay %d, fees %+v, want none", got.AutopayThisYear, got.FeesThisYear)
 	}
 	if strings.Contains(rec.Body.String(), "Sam") {
 		t.Errorf("the payments name who recorded them: %s", rec.Body)
@@ -118,6 +130,28 @@ func TestThePortalsPayments(t *testing.T) {
 	if none.ThisYear != 0 || len(none.PaidThisYear) != 1 || none.PaidThisYear[0].Amount != 0 ||
 		!strings.Contains(rec.Body.String(), `"payments":[]`) || !strings.Contains(rec.Body.String(), `"credit":null`) {
 		t.Errorf("nothing paid: %s", rec.Body)
+	}
+}
+
+// The Payments page counts the payments autopay made this year, and says
+// what their card fees came to, and each payment autopay made says so.
+func TestThePortalsPaymentsByAutopay(t *testing.T) {
+	a := newAPI(t, "http://localhost:8080")
+	sam := billing(t, a)
+	kestrel := a.kestrelSignedIn()
+	_, number := paidByCheck(t, a, sam)
+	if err := a.db.Model(&models.Payment{}).Where("number = ?", number).
+		Updates(map[string]any{"autopay": true, "fee": 2850}).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	rec := a.do(request{method: http.MethodGet, path: "/api/v1/portal/payments", cookie: kestrel})
+	expect(t, rec, http.StatusOK, "")
+	got := decode[portalPaymentsBody](t, rec)
+	if got.ThisYear != 1 || got.AutopayThisYear != 1 || len(got.FeesThisYear) != 1 ||
+		got.FeesThisYear[0].Currency != "USD" || got.FeesThisYear[0].Amount != 2850 || len(got.Payments) != 1 ||
+		!got.Payments[0].Autopay || got.Payments[0].Fee != 2850 {
+		t.Errorf("by autopay: %s", rec.Body)
 	}
 }
 

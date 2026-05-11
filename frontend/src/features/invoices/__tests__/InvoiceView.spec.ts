@@ -822,9 +822,10 @@ describe("payments towards an invoice", () => {
     // The Payments card adds the fee to what went to the invoice, marks the card by its brand, and says it was paid
     // online rather than who recorded it; History says it by the card too.
     const item = paymentsCard().get("li");
-    expect(item.get("a").text()).toBe("$1,038.69 + $31.16 card fee · PAY-2026-0001");
+    expect(item.get("a").text()).toBe("$1,038.69 · PAY-2026-0001");
+    expect(item.get("span.small").text()).toBe("+ $31.16 card fee");
     expect(item.get(".bc-brand").text()).toBe("VISA");
-    expect(item.get(".small").text()).toBe("Dec 8, 2026 · Visa ••4242 · paid online");
+    expect(item.get("div.small").text()).toBe("Dec 8, 2026 · Visa ••4242 · paid online");
     expect(history()[0]).toBe("Paid $1,038.69 by Visa ••4242 | Today, 12:00 PM");
     expect(wrapper!.get(".bc-tl li").classes()).toEqual(["ok"]);
 
@@ -1160,7 +1161,7 @@ describe("charging a saved card or bank account for an invoice", () => {
       "Charged by Sam Ortiz on December 8, 2026: $1,038.69 and a $31.16 card fee, to Visa ••4242.",
     );
     expect(wrapper!.get(".alert-success b").text()).toBe("Charged by Sam Ortiz");
-    expect(paymentsCard().get("li .small").text()).toBe("Dec 8, 2026 · Visa ••4242 · charged by Sam Ortiz");
+    expect(paymentsCard().get("li div.small").text()).toBe("Dec 8, 2026 · Visa ••4242 · charged by Sam Ortiz");
     expect(history()[0]).toBe("Paid $1,038.69 by Visa ••4242, charged by Sam Ortiz | Today, 12:00 PM");
     expect(chargeAt()).toBe(-1);
   });
@@ -1407,7 +1408,7 @@ describe("account credit on an invoice", () => {
       "Credit applied",
       "Balance due",
     ]);
-    expect(paymentsCard().get("li .small").text()).toBe(
+    expect(paymentsCard().get("li div.small").text()).toBe(
       "Dec 8, 2026 · Account credit from PAY-2026-0012 · applied by Sam Ortiz",
     );
     expect(paymentsCard().get("li a").text()).toBe("$150.00 · PAY-2026-0012");
@@ -1559,7 +1560,7 @@ describe("an invoice autopay could not charge", () => {
     );
     expect(alert.get("b").text()).toBe("Paid by autopay");
     expect(summary().get("p").text()).toBe("Paid Dec 8 by autopay");
-    expect(paymentsCard().get("li .small").text()).toBe("Dec 8, 2026 · Visa ••4242 · autopay");
+    expect(paymentsCard().get("li div.small").text()).toBe("Dec 8, 2026 · Visa ••4242 · autopay");
   });
 
   it("says a try declined now on the card, under its tries read again", async () => {

@@ -1354,7 +1354,7 @@ func TestAutopayIsOn(t *testing.T) {
 		subject string
 		says    []string
 	}{
-		{"turned on", samples[TemplateAutopayOn], "Autopay is on",
+		{"turned on", samples[TemplateAutopayOn], "Autopay is on for your subscription",
 			[]string{"Autopay is on.", "Hi Dana,", "Visa ••4242 now pays each of your subscription invoices by " +
 				"itself, on the day it is issued. Nothing was charged when you turned it on.",
 				"What you agreed to", "You let Fjord Works charge Visa ••4242 for each of your subscription invoices " +
@@ -1367,7 +1367,7 @@ func TestAutopayIsOn(t *testing.T) {
 				"Nothing was charged when you changed it.", "Each invoice's due date"}},
 		{"to the issue date", issued, "Autopay now charges on the day each invoice is issued",
 			[]string{"The day each invoice is issued"}},
-		{"with a support code", byCode, "Autopay is on",
+		{"with a support code", byCode, "Autopay is on for your subscription",
 			[]string{"Sam Ortiz turned it on with the support code you read them. Nothing was charged.",
 				"and you read a support code to Sam Ortiz to turn autopay on."}},
 	}

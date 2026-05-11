@@ -8,8 +8,9 @@
 // the Pay buttons beside what is owed are offered at all, and what each way to pay comes to.
 //
 // The card also says whether autopay is on, and what it charges next, from autopay and the subscriptions, as their own
-// pages have them (api/v1/portal/autopay and api/v1/portal/subscriptions). They are asked for apart (loadAutopay), by
-// the frame as it opens and by a page that changes autopay, as nothing else changes them.
+// pages have them (api/v1/portal/autopay and api/v1/portal/subscriptions), which the overview's Subscription card and
+// the Payments page's By autopay read too. They are asked for apart (loadAutopay), by the frame as it opens and by a
+// page that changes autopay, as nothing else changes them.
 
 import { acceptHMRUpdate, defineStore } from "pinia";
 import { computed, ref } from "vue";
@@ -91,15 +92,20 @@ export interface AutopayGlance {
   card_fee: { percent: number; fixed: number };
 }
 
-// Billing is as much of the customer's subscriptions (subscriptionsResponse) as the account card says: each one, where
-// it stands, whether autopay pays it, and its next invoice, null when none is coming, with the day it runs to once the
-// customer cancelled it, and the charge autopay is still to make for an invoice it sent; and the business's day.
+// Billing is as much of the customer's subscriptions (subscriptionsResponse) as the account card and the overview say:
+// each one, what it is called, where it stands, whether autopay pays it, what each invoice bills before tax and how
+// often, and its next invoice, null when none is coming, with the day it runs to once the customer cancelled it, and the
+// charge autopay is still to make for an invoice it sent; and the business's day.
 export interface Billing {
   subscriptions: {
     id: number;
-    status: string;
+    name: string;
+    status: "scheduled" | "active" | "paused" | "ended";
     charge_itself: boolean;
     currency: string;
+    amount: number;
+    every_count: number;
+    every_unit: "days" | "weeks" | "months" | "years";
     next: { on: string; due_on: string; total: number } | null;
     cancelled?: { ends_on: string } | null;
     pending?: { amount: number; on: string } | null;

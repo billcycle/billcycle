@@ -19,6 +19,7 @@ const harbor: PaidInvoice[] = [
   {
     number: "INV-2026-0407",
     title: "Managed IT & website care",
+    run_on: "",
     paid_on: "2026-12-01",
     total: 95000,
     currency: "USD",
@@ -33,6 +34,7 @@ const harbor: PaidInvoice[] = [
   {
     number: "INV-2026-0368",
     title: "Network upgrade",
+    run_on: "",
     paid_on: "2026-11-01",
     total: 120000,
     currency: "USD",
@@ -47,6 +49,7 @@ const harbor: PaidInvoice[] = [
   {
     number: "INV-2025-0391",
     title: "Server move",
+    run_on: "",
     paid_on: "2025-12-01",
     total: 80000,
     currency: "EUR",

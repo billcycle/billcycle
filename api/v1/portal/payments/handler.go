@@ -48,13 +48,17 @@ type sumResponse struct {
 
 // paymentsResponse is the portal's Payments page: what the customer paid this
 // year, fees in, in each currency, their own first, and in how many payments,
-// then every payment, the latest first; and their account credit, which the
-// Credit card above the payments shows, null when they have none.
+// with how many of them autopay made and what their card fees came to, as
+// the paid figure is put; then every payment, the latest first; and their
+// account credit, which the Credit card above the payments shows, null when
+// they have none.
 type paymentsResponse struct {
-	PaidThisYear []sumResponse     `json:"paid_this_year"`
-	ThisYear     int64             `json:"this_year"`
-	Payments     []paymentResponse `json:"payments"`
-	Credit       *creditResponse   `json:"credit"`
+	PaidThisYear    []sumResponse     `json:"paid_this_year"`
+	ThisYear        int64             `json:"this_year"`
+	AutopayThisYear int64             `json:"autopay_this_year"`
+	FeesThisYear    []sumResponse     `json:"fees_this_year"`
+	Payments        []paymentResponse `json:"payments"`
+	Credit          *creditResponse   `json:"credit"`
 }
 
 // creditResponse is the customer's account credit: how much, in minor units
@@ -93,8 +97,9 @@ type useOnResponse struct {
 // went to invoices and the processing fee on top; whether staff recorded it
 // by hand, which the list says, rather than it coming through the payment
 // provider, as one the customer paid online does, and one staff charged to
-// their saved card with their agreement; and the invoices it paid. Who
-// recorded it is staff's business: the list says the business did.
+// their saved card with their agreement; whether autopay made it, which the
+// list says too; and the invoices it paid. Who recorded it is staff's
+// business: the list says the business did.
 type paymentResponse struct {
 	Number     string   `json:"number"`
 	Receipt    string   `json:"receipt"`
@@ -107,24 +112,30 @@ type paymentResponse struct {
 	Fee        int64    `json:"fee"`
 	Currency   string   `json:"currency"`
 	ByHand     bool     `json:"by_hand"`
+	Autopay    bool     `json:"autopay"`
 	Invoices   []string `json:"invoices"`
+}
+
+// sums is ss as the page reads them, never nil.
+func sums(ss []paysvc.Sum) []sumResponse {
+	out := make([]sumResponse, 0, len(ss))
+	for _, s := range ss {
+		out = append(out, sumResponse{Currency: s.Currency, Amount: s.Amount})
+	}
+	return out
 }
 
 func newPaymentsResponse(p *paysvc.Paying) paymentsResponse {
 	out := paymentsResponse{
-		PaidThisYear: make([]sumResponse, 0, len(p.PaidThisYear)),
-		ThisYear:     p.ThisYear,
-		Payments:     make([]paymentResponse, 0, len(p.Payments)),
-	}
-	for _, s := range p.PaidThisYear {
-		out.PaidThisYear = append(out.PaidThisYear, sumResponse{Currency: s.Currency, Amount: s.Amount})
+		PaidThisYear: sums(p.PaidThisYear), ThisYear: p.ThisYear, AutopayThisYear: p.AutopayThisYear,
+		FeesThisYear: sums(p.FeesThisYear), Payments: make([]paymentResponse, 0, len(p.Payments)),
 	}
 	for _, x := range p.Payments {
 		out.Payments = append(out.Payments, paymentResponse{
 			Number: x.Payment.Number, Receipt: x.Payment.Receipt(), ReceivedOn: x.Payment.ReceivedOn,
 			Method: x.Payment.Method, Reference: x.Payment.Reference, Card: x.Payment.CardBrand, Last4: x.Payment.Last4,
 			Amount: x.Payment.Amount, Fee: x.Payment.Fee, Currency: x.Payment.Currency, ByHand: x.Payment.Provider == "",
-			Invoices: x.Invoices,
+			Autopay: x.Payment.Autopay, Invoices: x.Invoices,
 		})
 	}
 	if p.Credit != nil && p.Credit.Amount > 0 {

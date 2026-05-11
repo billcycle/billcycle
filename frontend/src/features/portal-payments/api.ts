@@ -13,7 +13,7 @@ export interface PaidSum {
 // receipt, and the receipt's; the day it came in, as YYYY-MM-DD; how it came, with what staff wrote with it, or the
 // card it was paid online with, by brand and last four digits; what went to invoices and the processing fee on top, in
 // minor units of its currency; whether staff recorded it (a check, a transfer, cash) rather than the customer paying
-// online; and the numbers of the invoices it paid.
+// online; whether autopay made it; and the numbers of the invoices it paid.
 export interface TheirPayment {
   number: string;
   receipt: string;
@@ -26,6 +26,7 @@ export interface TheirPayment {
   fee: number;
   currency: string;
   by_hand: boolean;
+  autopay: boolean;
   invoices: string[];
 }
 
@@ -56,11 +57,14 @@ export interface TheirCredit {
 }
 
 // Paying is the Payments page (paymentsResponse): what the customer paid this year, fees in, in each currency, their
-// own first, and in how many payments; then every payment whose money came in, the latest first; and their account
-// credit, null when they have none.
+// own first, and in how many payments, how many of them autopay made, and what their card fees came to, their own
+// currency first, as the paid figure is, then each other one a fee was charged in; then every payment whose money came
+// in, the latest first; and their account credit, null when they have none.
 export interface Paying {
   paid_this_year: PaidSum[];
   this_year: number;
+  autopay_this_year: number;
+  fees_this_year: PaidSum[];
   payments: TheirPayment[];
   credit: TheirCredit | null;
 }

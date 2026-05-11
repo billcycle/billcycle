@@ -15,6 +15,7 @@ package v1_test
 
 import (
 	"bytes"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -42,6 +43,8 @@ type portalInvoiceBody struct {
 		ReceiptTo  []string `json:"receipt_to"`
 	} `json:"payments"`
 	Subscription *uint64 `json:"subscription"`
+	RunOn        string  `json:"run_on"`
+	ForAutopay   bool    `json:"for_autopay"`
 }
 
 // harborPineSignedIn is Harbor & Pine Dental, added by sam, with its contact
@@ -78,7 +81,8 @@ func TestThePortalsInvoices(t *testing.T) {
 	// The business is in UTC, as a new one is.
 	if got.Number != sent.Number || got.Status != "due" || got.Title != "Website redesign" || got.Total != sent.Total ||
 		got.DueOn != sent.DueOn || len(got.Lines) != len(sent.Lines) || got.Lines[0].Product != "" ||
-		got.SentAs.Customer.Name != "Kestrel Law" || got.SentOn != at.UTC().Format(time.DateOnly) || got.Today == "" {
+		got.SentAs.Customer.Name != "Kestrel Law" || got.SentOn != at.UTC().Format(time.DateOnly) || got.Today == "" ||
+		got.Subscription != nil || got.RunOn != "" || got.ForAutopay {
 		t.Fatalf("the invoice: %s", rec.Body)
 	}
 
@@ -163,6 +167,7 @@ type portalPaidBody struct {
 	Paid []struct {
 		Number    string `json:"number"`
 		Title     string `json:"title"`
+		RunOn     string `json:"run_on"`
 		PaidOn    string `json:"paid_on"`
 		Total     int64  `json:"total"`
 		Currency  string `json:"currency"`
@@ -204,9 +209,9 @@ func TestThePortalsPaidInvoices(t *testing.T) {
 		card.Reference != "" || card.Card != "visa" || card.Last4 != "4242" {
 		t.Errorf("paid by card: %+v", card)
 	}
-	if check := got.Paid[1]; check.Number != byCheck.Number || check.PaidOn != today || check.Total != byCheck.Total ||
-		check.Payments != 1 || check.Method != models.MethodCheck || check.Reference != "3134" || check.Card != "" ||
-		check.Last4 != "" {
+	if check := got.Paid[1]; check.Number != byCheck.Number || check.RunOn != "" || check.PaidOn != today ||
+		check.Total != byCheck.Total || check.Payments != 1 || check.Method != models.MethodCheck ||
+		check.Reference != "3134" || check.Card != "" || check.Last4 != "" {
 		t.Errorf("paid by check: %+v", check)
 	}
 
@@ -252,6 +257,38 @@ func TestThePortalSaysAutopayPaidIt(t *testing.T) {
 	if !page.Payments[0].Autopay || !slices.Equal(page.Payments[0].ReceiptTo, []string{"billing@kestrel.example"}) ||
 		!list.Paid[0].Autopay {
 		t.Errorf("paid by autopay: %+v, %+v", page, list)
+	}
+}
+
+// An invoice a subscription's run made says so in the portal: its page names
+// the subscription, the day of the run, whose month it names it by, and that
+// it is one autopay is for; and once paid, the paid list names the run's day
+// too.
+func TestThePortalNamesARunsInvoice(t *testing.T) {
+	a := standIn(t)
+	sam := billing(t, a)
+	kestrel := a.kestrelSignedIn()
+	today := decode[subscriptionsBody](t, a.do(request{method: http.MethodGet, path: "/api/v1/admin/subscriptions",
+		cookie: sam})).Today
+	made := decode[subscriptionBody](t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/subscriptions",
+		cookie: sam, body: careBody("kestrel-law", today)}))
+	expect(t, a.do(request{method: http.MethodPost, path: devRuns, cookie: sam}), http.StatusOK, "")
+	run := decode[portalSubscriptionPageBody](t, a.do(request{method: http.MethodGet, cookie: kestrel,
+		path: fmt.Sprintf("/api/v1/portal/subscriptions/%d", made.ID)})).Invoices[0]
+
+	rec := a.do(request{method: http.MethodGet, path: "/api/v1/portal/invoices/" + run.Number, cookie: kestrel})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[portalInvoiceBody](t, rec); got.Subscription == nil || *got.Subscription != made.ID ||
+		got.RunOn != today || !got.ForAutopay {
+		t.Fatalf("the run's invoice: %s", rec.Body)
+	}
+	expect(t, a.do(request{method: http.MethodPost, path: "/api/v1/admin/payments", cookie: sam,
+		body: checkBody(run.Total, run.Number, run.Total)}), http.StatusCreated, "")
+	rec = a.do(request{method: http.MethodGet, path: "/api/v1/portal/invoices", cookie: kestrel})
+	expect(t, rec, http.StatusOK, "")
+	if got := decode[portalPaidBody](t, rec); len(got.Paid) != 1 || got.Paid[0].Number != run.Number ||
+		got.Paid[0].RunOn != today {
+		t.Errorf("the paid: %s", rec.Body)
 	}
 }
 

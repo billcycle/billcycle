@@ -5,12 +5,13 @@ import { RouterLink, useRouter, type RouteLocationRaw } from "vue-router";
 
 import { invoicePDF, type PaidInvoice } from "@/features/portal-invoices/api";
 import { usePaymentWords } from "@/features/payments/composables/usePaymentWords";
-import { calendarDay } from "@/utils/dates";
+import { calendarDay, monthAndYear } from "@/utils/dates";
 import { money } from "@/utils/money";
 
 // A customer's paid invoices, as the drawing's portal-invoices lists them under Paid: each invoice's number, what it is
-// for, the day it was paid with how under it, what it came to, and a link that saves its PDF. On a phone the list keeps
-// the number, the day and the amount, as the drawing folds it: the invoice's own page has what it is for and its PDF.
+// for, with the month of the run that made one a subscription issued under it ("January 2027"), the day it was paid
+// with how under it, what it came to, and a link that saves its PDF. On a phone the list keeps the number, the day and
+// the amount, as the drawing folds it: the invoice's own page has what it is for and its PDF.
 //
 // How it was paid is the payment's way, as the Payments page names it ("Visa ••4242", "Check 3134"), or account credit,
 // or autopay, as drawn ("By autopay"), or how many payments it took when it took more than one, which its page lists.
@@ -66,7 +67,10 @@ function how(inv: PaidInvoice): string {
               inv.number
             }}</RouterLink>
           </td>
-          <td class="d-none d-md-table-cell">{{ inv.title }}</td>
+          <td class="d-none d-md-table-cell">
+            {{ inv.title }}
+            <span v-if="inv.run_on" class="bc-cell-sub">{{ monthAndYear(inv.run_on, "long") }}</span>
+          </td>
           <td>
             <span class="text-nowrap">{{ calendarDay(inv.paid_on) }}</span>
             <span v-if="how(inv)" class="bc-cell-sub">{{ how(inv) }}</span>

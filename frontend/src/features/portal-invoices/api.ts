@@ -34,22 +34,27 @@ export interface PaidToward {
 
 // PortalInvoice is one of the customer's invoices as the portal shows it (invoiceResponse): what its link shows, what
 // the sheet prints as it was sent and where it stands on today, the business's day, the day it was sent, and the
-// payments whose money came in towards it, the first first; and the subscription that issued it, null for one made by
-// hand, whose page is where autopay is managed.
+// payments whose money came in towards it, the first first; the subscription that issued it, null for one made by
+// hand, whose page is where autopay is managed, and the day of the run that made it, as YYYY-MM-DD, whose month names
+// it, "" for one made by hand; and whether it is one autopay is for, a run's or one staff put on autopay.
 export interface PortalInvoice extends Opened {
   sent_on: string;
   payments: PaidToward[];
   subscription: number | null;
+  run_on: string;
+  for_autopay: boolean;
 }
 
 // PaidInvoice is a paid invoice as the Invoices page lists it under Paid (paidInvoiceResponse): its number, which opens
-// it, and title; the day the last of it came in, as YYYY-MM-DD; its total, in minor units of its currency; and how it
+// it, and title, with the day of the run that made it, whose month the list names under the title, "" for one made by
+// hand; the day the last of it came in, as YYYY-MM-DD; its total, in minor units of its currency; and how it
 // was paid: in how many payments, and how the first came, with what staff wrote with it, or the card it was paid online
 // with, by brand and last four digits, or that it was account credit (credit), which the list says when it was the
 // only one, or that autopay made it (autopay).
 export interface PaidInvoice {
   number: string;
   title: string;
+  run_on: string;
   paid_on: string;
   total: number;
   currency: string;

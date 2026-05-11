@@ -37,8 +37,9 @@ type Theirs struct {
 
 // Paying is what the portal's Payments page shows a customer of their own:
 // what they paid this year, in each currency, their own first, and in how
-// many payments; every payment whose money came in, the latest first; and
-// their account credit, with the invoice it can be used on.
+// many payments, how many of those autopay made, and what card fees came to
+// in them; every payment whose money came in, the latest first; and their
+// account credit, with the invoice it can be used on.
 //
 // What they paid is what they paid in all, a processing fee included, as the
 // customer sees it go: admin's figures leave the fee out, as the business's
@@ -46,6 +47,12 @@ type Theirs struct {
 type Paying struct {
 	PaidThisYear []Sum
 	ThisYear     int64
+	// AutopayThisYear is how many of this year's payments autopay made.
+	AutopayThisYear int64
+	// FeesThisYear is what the card fees on this year's payments came to,
+	// in the customer's own currency first, as PaidThisYear is, nothing when
+	// none was charged in it, then in each other one was charged in.
+	FeesThisYear []Sum
 	Payments     []Theirs
 	// Credit is the customer's account credit, with the payments it is held
 	// on, the oldest first.
@@ -74,12 +81,20 @@ func (s *Service) Portal(ctx context.Context, c models.Customer) (*Paying, error
 		return nil, err
 	}
 	year, _ := s.since(WhenThisYear)
-	sums := map[string]int64{}
+	sums, fees := map[string]int64{}, map[string]int64{}
 	out := &Paying{Payments: make([]Theirs, 0, len(ps))}
 	for _, p := range ps {
 		if p.ReceivedOn >= year[0] && p.ReceivedOn <= year[1] {
 			sums[p.Currency] += p.Gross()
 			out.ThisYear++
+			if p.Autopay {
+				out.AutopayThisYear++
+			}
+			// Only a currency a fee was charged in is named, so that one
+			// paid in without a fee is no line of nothing.
+			if p.Fee > 0 {
+				fees[p.Currency] += p.Fee
+			}
 		}
 		// Never nil, so that a payment that went to no invoice (all of it to
 		// account credit, say) lists none rather than nothing.
@@ -91,7 +106,7 @@ func (s *Service) Portal(ctx context.Context, c models.Customer) (*Paying, error
 	if first == "" {
 		first = s.settings.Current().General.Currency
 	}
-	out.PaidThisYear = inOrder(sums, first)
+	out.PaidThisYear, out.FeesThisYear = inOrder(sums, first), inOrder(fees, first)
 	if out.Credit, err = s.CreditOf(ctx, c); err != nil {
 		return nil, err
 	}

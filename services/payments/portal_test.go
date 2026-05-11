@@ -58,8 +58,9 @@ func listed(p *payments.Paying) [][]string {
 // A customer's payments in the portal are theirs alone, the latest received
 // first, each with the invoices it paid in the order it was shared between
 // them; a try that failed and one still clearing are left out. This year's
-// figure is what they paid in all, a card fee included, in how many payments:
-// last year's check is listed, but not counted.
+// figure is what they paid in all, a card fee included, in how many payments,
+// how many of them autopay made, and what their card fees came to: last
+// year's check is listed, but not counted.
 func TestPortal(t *testing.T) {
 	w := ledger(t)
 	copper := w.named(t, "copperline-logistics")
@@ -69,8 +70,13 @@ func TestPortal(t *testing.T) {
 		Customer: copper.Slug, Amount: 30000, ReceivedOn: "2026-12-07", Method: models.MethodCheck, Reference: "10490",
 		Invoices: []payments.Apply{{Number: "INV-2026-0501", Amount: 20000}, {Number: "INV-2026-0500", Amount: 10000}},
 	})
-	// The check of Dec 6 is given a fee, as a card payment's would be.
+	// The check of Dec 6 is given a fee, as a card payment's would be, and
+	// the one of Dec 7 is made autopay's.
 	if err := w.db.Model(&models.Payment{}).Where("number = ?", "PAY-2026-0005").Update("fee", 4425).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := w.db.Model(&models.Payment{}).Where("number = ?", "PAY-2026-0006").Update("autopay", true).
+		Error; err != nil {
 		t.Fatal(err)
 	}
 	w.unpaid(t, copper, "PAY-2026-0098", models.PaymentFailed)
@@ -83,16 +89,20 @@ func TestPortal(t *testing.T) {
 		want     [][]string
 		paid     []payments.Sum
 		count    int64
+		autopay  int64
+		fees     []payments.Sum
 	}{
 		{"Copperline", copper, [][]string{
 			{"PAY-2026-0006", "INV-2026-0501", "INV-2026-0500"}, {"PAY-2026-0005", "INV-2026-0400"},
 			{"PAY-2026-0003", "INV-2026-0200"}, {"PAY-2026-0001", "INV-2025-0090"},
-		}, []payments.Sum{{Currency: "USD", Amount: 30000 + 147500 + 4425 + 145000}}, 3},
+		}, []payments.Sum{{Currency: "USD", Amount: 30000 + 147500 + 4425 + 145000}}, 3, 1,
+			[]payments.Sum{{Currency: "USD", Amount: 4425}}},
 		{"Kestrel Law", w.named(t, "kestrel-law"), [][]string{{"PAY-2026-0002", "INV-2026-0100"}},
-			[]payments.Sum{{Currency: "USD", Amount: 25000}}, 1},
+			[]payments.Sum{{Currency: "USD", Amount: 25000}}, 1, 0, []payments.Sum{{Currency: "USD"}}},
 		{"in euros", w.named(t, "harbor-euro"), [][]string{{"PAY-2026-0004", "INV-2026-0300"}},
-			[]payments.Sum{{Currency: "EUR", Amount: 33300}}, 1},
-		{"nothing paid, in the business's currency", lark, [][]string{}, []payments.Sum{{Currency: "USD"}}, 0},
+			[]payments.Sum{{Currency: "EUR", Amount: 33300}}, 1, 0, []payments.Sum{{Currency: "EUR"}}},
+		{"nothing paid, in the business's currency", lark, [][]string{}, []payments.Sum{{Currency: "USD"}}, 0, 0,
+			[]payments.Sum{{Currency: "USD"}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -105,6 +115,10 @@ func TestPortal(t *testing.T) {
 			}
 			if !slices.Equal(got.PaidThisYear, tt.paid) || got.ThisYear != tt.count {
 				t.Errorf("this year: %+v in %d, want %+v in %d", got.PaidThisYear, got.ThisYear, tt.paid, tt.count)
+			}
+			if got.AutopayThisYear != tt.autopay || !slices.Equal(got.FeesThisYear, tt.fees) {
+				t.Errorf("by autopay %d, fees %+v, want %d, %+v", got.AutopayThisYear, got.FeesThisYear, tt.autopay,
+					tt.fees)
 			}
 		})
 	}

@@ -22,6 +22,7 @@ const paid: PaidInvoice[] = [
   {
     number: "INV-2026-0407",
     title: "Managed IT & website care",
+    run_on: "",
     paid_on: "2026-12-01",
     total: 95000,
     currency: "USD",
@@ -36,6 +37,7 @@ const paid: PaidInvoice[] = [
   {
     number: "INV-2026-0368",
     title: "Managed IT & website care",
+    run_on: "",
     paid_on: "2026-11-01",
     total: 95000,
     currency: "USD",
@@ -50,6 +52,7 @@ const paid: PaidInvoice[] = [
   {
     number: "INV-2026-0323",
     title: "Network upgrade",
+    run_on: "",
     paid_on: "2026-10-01",
     total: 120000,
     currency: "USD",
@@ -64,6 +67,7 @@ const paid: PaidInvoice[] = [
   {
     number: "INV-2025-0391",
     title: "Server move",
+    run_on: "",
     paid_on: "2025-12-01",
     total: 80000,
     currency: "EUR",
@@ -78,6 +82,7 @@ const paid: PaidInvoice[] = [
   {
     number: "INV-2025-0300",
     title: "Backups",
+    run_on: "",
     paid_on: "2025-09-01",
     total: 5000,
     currency: "USD",
@@ -144,6 +149,14 @@ describe("the paid invoices", () => {
     expect(rows()).toEqual([
       ["INV-2026-0368", "Managed IT & website care", "Nov 1 / Account credit", "$950.00", "PDF INV-2026-0368"],
     ]);
+  });
+
+  it("names the month of the run that made one a subscription issued under what it is for, as drawn", async () => {
+    await open([{ ...paid[0]!, run_on: "2026-12-01", autopay: true }, paid[2]!]);
+    const [run, byHand] = wrapper!.findAll("tbody tr").map((tr) => tr.findAll("td")[1]!);
+    expect(run!.text()).toBe("Managed IT & website care December 2026");
+    expect(run!.get(".bc-cell-sub").text()).toBe("December 2026");
+    expect(byHand!.find(".bc-cell-sub").exists()).toBe(false);
   });
 
   it("says by autopay of one autopay paid, as drawn, rather than the card it charged", async () => {

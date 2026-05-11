@@ -24,6 +24,7 @@ package invoices
 
 import (
 	"github.com/billcycle/billcycle/api/v1/sheet"
+	"github.com/billcycle/billcycle/models"
 	invsvc "github.com/billcycle/billcycle/services/invoices"
 )
 
@@ -41,12 +42,19 @@ func NewHandler(s *invsvc.Service) *Handler {
 // opens it, the day it was sent, where the business is, and the payments
 // whose money came in towards it, the first first. Subscription is the ID of
 // the customer's subscription that issued it, null for one made by hand,
-// whose page is where autopay is managed.
+// whose page is where autopay is managed, and RunOn the day of the run that
+// made it, as YYYY-MM-DD, whose month the page names it by, "" for one made
+// by hand. ForAutopay is whether it is one autopay is for, a run's or one
+// staff put on autopay (models.Invoice.ForAutopay): while the customer's
+// autopay is on, the page says that one that is not waits for them to pay
+// it.
 type invoiceResponse struct {
 	sheet.Invoice
 	SentOn       string         `json:"sent_on"`
 	Payments     []paidResponse `json:"payments"`
 	Subscription *uint64        `json:"subscription"`
+	RunOn        string         `json:"run_on"`
+	ForAutopay   bool           `json:"for_autopay"`
 }
 
 // paidResponse is a payment towards the invoice as the customer it came from
@@ -97,6 +105,7 @@ func newInvoiceResponse(p *invsvc.PortalInvoice, today string) invoiceResponse {
 	out := invoiceResponse{
 		Invoice: sheet.NewInvoice(&p.Opened, today), SentOn: p.SentOn,
 		Payments: make([]paidResponse, 0, len(p.Payments)), Subscription: p.Invoice.SubscriptionID,
+		RunOn: runOn(p.Invoice), ForAutopay: p.Invoice.ForAutopay(),
 	}
 	for _, x := range p.Payments {
 		paid := paidResponse{
@@ -121,15 +130,17 @@ type invoicesResponse struct {
 }
 
 // paidInvoiceResponse is a paid invoice as the Paid card lists it: its
-// number, which opens it, and title; the day the last of it came in, as
-// YYYY-MM-DD where the business is; its total, in minor units of its
-// currency; and how it was paid: in how many payments, and how the first of
-// them came, as the invoice's page names a payment (paidResponse), or that
-// it was account credit (Credit), which the card says when it was the only
-// one, or that autopay made it (Autopay).
+// number, which opens it, and title, with the day of the run that made it,
+// whose month the card names under the title, "" for one made by hand; the
+// day the last of it came in, as YYYY-MM-DD where the business is; its
+// total, in minor units of its currency; and how it was paid: in how many
+// payments, and how the first of them came, as the invoice's page names a
+// payment (paidResponse), or that it was account credit (Credit), which the
+// card says when it was the only one, or that autopay made it (Autopay).
 type paidInvoiceResponse struct {
 	Number    string `json:"number"`
 	Title     string `json:"title"`
+	RunOn     string `json:"run_on"`
 	PaidOn    string `json:"paid_on"`
 	Total     int64  `json:"total"`
 	Currency  string `json:"currency"`
@@ -148,8 +159,8 @@ func newInvoicesResponse(paid []invsvc.PaidInvoice) invoicesResponse {
 	out := invoicesResponse{Paid: make([]paidInvoiceResponse, 0, len(paid))}
 	for _, p := range paid {
 		row := paidInvoiceResponse{
-			Number: *p.Invoice.Number, Title: p.Invoice.Title, PaidOn: p.Invoice.PaidOn, Total: p.Invoice.Total,
-			Currency: p.Invoice.Currency, Payments: len(p.Payments),
+			Number: *p.Invoice.Number, Title: p.Invoice.Title, RunOn: runOn(p.Invoice), PaidOn: p.Invoice.PaidOn,
+			Total: p.Invoice.Total, Currency: p.Invoice.Currency, Payments: len(p.Payments),
 		}
 		if len(p.Payments) > 0 {
 			first := p.Payments[0].Payment
@@ -160,4 +171,12 @@ func newInvoicesResponse(paid []invsvc.PaidInvoice) invoicesResponse {
 		out.Paid = append(out.Paid, row)
 	}
 	return out
+}
+
+// runOn is the day of the run that made inv, "" for one made by hand.
+func runOn(inv models.Invoice) string {
+	if inv.RunOn == nil {
+		return ""
+	}
+	return *inv.RunOn
 }

@@ -116,3 +116,27 @@ func TestAutopayTryingAndQuiet(t *testing.T) {
 		})
 	}
 }
+
+// An invoice is for autopay when a subscription's run made it, when staff put
+// it on autopay, or when autopay charges or charged it; one made by hand is
+// not.
+func TestForAutopay(t *testing.T) {
+	run := uint64(7)
+	tests := []struct {
+		name string
+		inv  Invoice
+		want bool
+	}{
+		{"made by hand", Invoice{}, false},
+		{"a run's", Invoice{SubscriptionID: &run}, true},
+		{"put on autopay", Invoice{AutopayAgreed: true}, true},
+		{"charged by autopay", Invoice{AutopayState: AutopayCharged}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.inv.ForAutopay(); got != tt.want {
+				t.Errorf("ForAutopay() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
