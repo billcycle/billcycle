@@ -38,7 +38,7 @@ func TestKinds(t *testing.T) {
 	if !slices.Equal(got, []string{models.CounterInvoice, models.CounterPayment}) {
 		t.Fatalf("Kinds = %v", got)
 	}
-	got[0] = "quote"
+	got[0] = "estimate"
 	if counters.Kinds()[0] != models.CounterInvoice {
 		t.Error("changing the list changed the kinds")
 	}
@@ -355,7 +355,7 @@ func TestARaiseThatIsRefused(t *testing.T) {
 		{"down", models.CounterInvoice, 1, apierr.CodeValidation, stays},
 		{"to nothing", models.CounterInvoice, 0, apierr.CodeValidation, stays},
 		{"beyond nine digits", models.CounterInvoice, counters.MaxNext + 1, apierr.CodeValidation, "The next number can be 999,999,999 at most."},
-		{"of a kind not numbered", "quote", 10, apierr.CodeNotFound, `There is no "quote" count.`},
+		{"of a kind not numbered", "estimate", 10, apierr.CodeNotFound, `There is no "estimate" count.`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -379,10 +379,10 @@ func TestARaiseThatIsRefused(t *testing.T) {
 	// Issuing a kind that is not numbered is the same mistake.
 	w := newWorld(t)
 	err := db.WithTx(t.Context(), w.db, 0, func(tx *gorm.DB) error {
-		_, err := w.svc.Issue(t.Context(), tx, "quote")
+		_, err := w.svc.Issue(t.Context(), tx, "estimate")
 		return err
 	})
 	if e, ok := apierr.As(err); !ok || e.Code != apierr.CodeNotFound {
-		t.Errorf("Issue of a quote = %v, want not found", err)
+		t.Errorf("Issue of an estimate = %v, want not found", err)
 	}
 }

@@ -161,7 +161,7 @@ func TestEmailsMakeSendings(t *testing.T) {
 			email(1, "a@x.example", 0, sent, nil),
 		}, []string{"2 b sent", "1 a sent"}},
 		{"another kind of document", []models.Email{
-			email(2, "b@x.example", 0, sent, func(e *models.Email) { e.DocumentKind = "quote" }),
+			email(2, "b@x.example", 0, sent, func(e *models.Email) { e.DocumentKind = "estimate" }),
 			email(1, "a@x.example", 0, sent, nil),
 		}, []string{"2 b sent", "1 a sent"}},
 		{"another document", []models.Email{

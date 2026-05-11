@@ -465,7 +465,7 @@ describe("Settings › Invoices & quotes", () => {
     expect(row(w, "Invoice numbers").get("input").classes()).toContain("is-invalid");
     expect(w.find(".alert-danger").exists()).toBe(false);
 
-    answer(fetchMock, answers({ [SAVE]: refusal("quote_format", "That is not a setting.") }));
+    answer(fetchMock, answers({ [SAVE]: refusal("estimate_format", "That is not a setting.") }));
     await save(w);
     expect(w.get(".alert-danger").text()).toBe("That is not a setting.");
     expect(toasts()).toEqual([]);

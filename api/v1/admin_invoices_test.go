@@ -400,7 +400,7 @@ func TestTheInvoicesRefuseWhatTheyCannotRead(t *testing.T) {
 			body: map[string]any{"customer": "kestrel-law"}}, http.StatusUnprocessableEntity, "validation_failed", "issued_on"},
 		{"a list of a status there is not", request{method: http.MethodGet, path: "/api/v1/admin/invoices?status=sent"},
 			http.StatusUnprocessableEntity, "validation_failed", "status"},
-		{"a list by a maker there is not", request{method: http.MethodGet, path: "/api/v1/admin/invoices?made=quote"},
+		{"a list by a maker there is not", request{method: http.MethodGet, path: "/api/v1/admin/invoices?made=estimate"},
 			http.StatusUnprocessableEntity, "validation_failed", "made"},
 		{"a draft by an ID that is not one", request{method: http.MethodGet, path: "/api/v1/admin/invoices/drafts/first"},
 			http.StatusBadRequest, "bad_request", ""},

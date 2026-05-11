@@ -391,7 +391,7 @@ func TestOpened(t *testing.T) {
 	})
 
 	for _, raw := range []string{
-		"customer:", "invoice:", "invoice:twelve", "invoice:0", "invoice:-3", "payment:", "quote:4", "harbor",
+		"customer:", "invoice:", "invoice:twelve", "invoice:0", "invoice:-3", "payment:", "estimate:4", "harbor",
 	} {
 		t.Run("refused: "+raw, func(t *testing.T) {
 			_, err := svc.Opened(t.Context(), []string{"customer:harbor-pine-dental", raw})

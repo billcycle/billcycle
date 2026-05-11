@@ -272,7 +272,7 @@ describe("Settings › Late fees", () => {
       "The days before the due date must be one of: 1, 3, 7.",
     );
 
-    answer(fetchMock, answers({ [SAVE]: refusal("late_fee_percent", "That is not a setting.") }));
+    answer(fetchMock, answers({ [SAVE]: refusal("estimate_percent", "That is not a setting.") }));
     await save(w);
     expect(w.get(".alert-danger").text()).toBe("That is not a setting.");
   });

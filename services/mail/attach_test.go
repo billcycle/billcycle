@@ -127,7 +127,7 @@ func TestDrawers(t *testing.T) {
 	if len(receipts.asked) != 1 || receipts.asked[0] != "receipt 7" || len(invoices.asked) != 0 {
 		t.Errorf("the receipt was drawn by %v and %v", receipts.asked, invoices.asked)
 	}
-	if _, err := d.Attachment(t.Context(), "quote", 7); err == nil || !strings.Contains(err.Error(), `draw a "quote": nothing draws one`) {
+	if _, err := d.Attachment(t.Context(), "estimate", 7); err == nil || !strings.Contains(err.Error(), `draw a "estimate": nothing draws one`) {
 		t.Errorf("Attachment = %v", err)
 	}
 }

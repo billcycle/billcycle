@@ -171,8 +171,8 @@ func TestListRefuses(t *testing.T) {
 		{"a status there is not", invoices.ListOptions{Status: "sent"}, "status", `There is no status "sent": it is draft, due, overdue, paid or void, or left out for every invoice.`},
 		{"a period there is not", invoices.ListOptions{When: "fortnight"}, "when",
 			`There is no period "fortnight": it is this-year, last-30-days, last-quarter, last-year, any-time.`},
-		{"a maker there is not", invoices.ListOptions{Made: "quote"}, "made",
-			`There is no maker "quote": it is subscription, or left out for every invoice.`},
+		{"a maker there is not", invoices.ListOptions{Made: "estimate"}, "made",
+			`There is no maker "estimate": it is subscription, or left out for every invoice.`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
