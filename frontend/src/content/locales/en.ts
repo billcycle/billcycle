@@ -5231,6 +5231,7 @@ export const en = {
       sign_ins: "in sign-ins",
       settings: "in settings",
       invoices: "about invoices",
+      late_fees: "about late fees",
       payments: "about payments",
       subscriptions: "about subscriptions",
       customers: "about customers",
@@ -5250,6 +5251,7 @@ export const en = {
       sign_ins: "Sign-ins",
       settings: "Settings",
       invoices: "Invoices",
+      late_fees: "Late fees",
       payments: "Payments",
       subscriptions: "Subscriptions",
       customers: "Customers",
@@ -5320,6 +5322,9 @@ export const en = {
         unscheduled: "cancelled sending an invoice for {customer}",
         not_sent: "could not send an invoice for {customer} as scheduled",
         reminded: "reminded {customer} to pay invoice {number}",
+        // A late fee added to an overdue invoice by its rule, and one staff removed, with the fee under it.
+        late_fee_added: "added a late fee to invoice {number} for {customer}",
+        late_fee_removed: "removed a late fee from invoice {number} for {customer}",
       },
       // A payment, by its number and whom it came from, as they are now; one paid online, or a bank payment started,
       // is the customer's own doing, and the provider's word that one cleared, or that the bank returned it, the

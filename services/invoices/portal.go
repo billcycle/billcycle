@@ -77,8 +77,12 @@ func (s *Service) PortalInvoice(ctx context.Context, c models.Customer, number s
 	if err != nil {
 		return nil, err
 	}
+	fees, err := standingFees(ctx, s.db, inv.ID)
+	if err != nil {
+		return nil, err
+	}
 	return &PortalInvoice{
-		Opened: Opened{Invoice: inv, Lines: lines, Taxes: taxes, Payments: paid}, SentOn: sent, ReceiptTo: to,
+		Opened: Opened{Invoice: inv, Lines: lines, Taxes: taxes, Payments: paid, Fees: fees}, SentOn: sent, ReceiptTo: to,
 	}, nil
 }
 

@@ -45,6 +45,8 @@ type Opened struct {
 	// receipt. One still clearing has no receipt yet, and pays nothing the
 	// customer can count on until it clears.
 	Payments []PaidBy
+	// Fees are the late fees standing on it, the first added first.
+	Fees []models.LateFee
 }
 
 // Open is the invoice token opens, recording that it was opened, the first
@@ -85,7 +87,11 @@ func (s *Service) Open(ctx context.Context, token string) (*Opened, error) {
 		if err != nil {
 			return err
 		}
-		out = &Opened{Invoice: d.Invoice, Lines: d.Lines, Taxes: d.Taxes, Payments: paid}
+		fees, err := standingFees(ctx, tx, inv.ID)
+		if err != nil {
+			return err
+		}
+		out = &Opened{Invoice: d.Invoice, Lines: d.Lines, Taxes: d.Taxes, Payments: paid, Fees: fees}
 		return nil
 	})
 	if err != nil {

@@ -37,8 +37,9 @@ const maxVoidReason = 1000
 // now, for the page to lead to; the address staff copy to open it without
 // signing in, from their newest link, which is "" when there is none that
 // still opens it; the payments that paid it, the first first; what has
-// happened to it, the latest first, the payments recorded among it; and the
-// ways Settings › Payments offers to record a payment towards it by hand.
+// happened to it, the latest first, the payments recorded among it; the
+// ways Settings › Payments offers to record a payment towards it by hand; and
+// the late fees standing on it, the first added first.
 type Sent struct {
 	Invoice     models.Invoice
 	Lines       []models.InvoiceLine
@@ -48,6 +49,7 @@ type Sent struct {
 	Payments    []PaidBy
 	History     []models.Activity
 	HandMethods []string
+	Fees        []models.LateFee
 }
 
 // PaidBy is a payment towards an invoice, and how much of it went there: as
@@ -80,6 +82,8 @@ var paymentActions = []string{
 var historyActions = []string{
 	ActionDraftMade, ActionSent, ActionSentAgain, ActionReminded, ActionViewed, ActionLinkRenewed, ActionVoided,
 	"payments.credit_applied", "payments.autopay_declined", "payments.autopay_gave_up", "payments.autopay_asked",
+	// Each late fee BillCycle added, and each staff removed.
+	ActionLateFeeAdded, ActionLateFeeRemoved,
 }
 
 // Sent is the sent invoice numbered number.
@@ -116,6 +120,9 @@ func (s *Service) sent(ctx context.Context, tx *gorm.DB, inv *models.Invoice) (*
 		}
 	}
 	if out.Payments, err = paidBy(ctx, tx, inv.ID); err != nil {
+		return nil, err
+	}
+	if out.Fees, err = standingFees(ctx, tx, inv.ID); err != nil {
 		return nil, err
 	}
 	ids := make([]uint64, len(out.Payments))

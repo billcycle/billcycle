@@ -49,6 +49,9 @@ type Input struct {
 	// customer agreed (models.Invoice.AutopayAgreed). Nil leaves a draft's
 	// as it is, and leaves a new one to be paid by hand.
 	Autopay *bool
+	// LateFees keeps the invoice in late fees, or leaves it out. Nil leaves
+	// a draft's as it is, and puts a new one in.
+	LateFees *bool
 }
 
 // LineInput is one line as the editor sends it.
@@ -153,6 +156,9 @@ func tidy(in Input) (draft, error) {
 	}
 	if in.Autopay != nil {
 		inv.AutopayAgreed = *in.Autopay
+	}
+	if in.LateFees != nil {
+		inv.LateFeesOff = !*in.LateFees
 	}
 	if d.lines, err = tidyLines(in.Lines); err != nil {
 		return draft{}, err

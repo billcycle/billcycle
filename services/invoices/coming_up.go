@@ -316,6 +316,7 @@ func (s *Service) ComingInvoice(ctx context.Context, id uint64, within time.Dura
 	}
 	inv = sentWith(inv, credit)
 	inv.Number, inv.SendTo, inv.SentAt, inv.SentAs = &number, send.SendTo, &send.SendAt, s.sentAs(v, c, inv.Currency)
+	s.underRule(v, &inv, c)
 	e := email{to: send.SendTo, subject: send.Subject, message: send.Message, attach: send.AttachPDF}.
 		renumbered(send.WrittenFor, number)
 	params := s.emailParams(inv, c, v.General.DateFormat, "")
@@ -329,7 +330,7 @@ func (s *Service) ComingInvoice(ctx context.Context, id uint64, within time.Dura
 		for i, l := range ls {
 			drawn[i] = l.InvoiceLine
 		}
-		f, err := s.draw(inv, drawn, taxRows(id, worked))
+		f, err := s.draw(inv, drawn, taxRows(id, worked), nil)
 		if err != nil {
 			return ComingEmail{}, err
 		}
@@ -364,6 +365,7 @@ func (s *Service) ComingRun(ctx context.Context, c models.Customer, run Run, at 
 	}
 	inv = sentWith(inv, credit)
 	inv.Number, inv.SentAt, inv.SentAs = &number, &at, s.sentAs(v, c, inv.Currency)
+	s.underRule(v, &inv, c)
 	params := s.emailParams(inv, c, v.General.DateFormat, "")
 	params["subject"], params["message"] = e.subject, e.message
 	out := ComingEmail{
@@ -375,7 +377,7 @@ func (s *Service) ComingRun(ctx context.Context, c models.Customer, run Run, at 
 		for i, l := range d.lines {
 			drawn[i] = l.InvoiceLine
 		}
-		f, err := s.draw(inv, drawn, taxRows(0, worked))
+		f, err := s.draw(inv, drawn, taxRows(0, worked), nil)
 		if err != nil {
 			return ComingEmail{}, err
 		}

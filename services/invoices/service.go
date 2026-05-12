@@ -114,10 +114,12 @@ type Words interface {
 }
 
 // Documents draws a sent invoice, and a customer's statement, as PDFs
-// (services/documents).
+// (services/documents), and writes the terms of an invoice sent under the
+// late fee's rule, as its foot prints them.
 type Documents interface {
 	Invoice(inv documents.Invoice, opt documents.Options) (*documents.File, error)
 	Statement(st documents.Statement, opt documents.Options) (*documents.File, error)
+	LateFeeTerms(lang string, days int, r models.SentLateFee, currency string) string
 }
 
 // Sending is what sending an invoice needs beside the invoices: a number for

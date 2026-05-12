@@ -57,6 +57,10 @@ type Input struct {
 	// Reminders keeps the customer's invoices in reminders, or leaves them
 	// all out. Nil leaves a customer's as it is, and puts a new one in.
 	Reminders *bool
+	// LateFees keeps the customer in late fees, or leaves every invoice of
+	// theirs out of them. Nil leaves a customer's as it is, and puts a new
+	// one in.
+	LateFees *bool
 	// Invite emails the contact of a customer being added a link to sign in
 	// to the portal, as the new customer form's switch asks. A change
 	// ignores it: the customer's form sends a sign-in link instead.
@@ -153,6 +157,9 @@ func (s *Service) fill(c *models.Customer, in Input, isNew bool) error {
 	c.TaxExempt, c.ExemptionCertificate, c.ExemptionExpires = in.Exempt, certificate, expires
 	if in.Reminders != nil {
 		c.RemindersOff = !*in.Reminders
+	}
+	if in.LateFees != nil {
+		c.LateFeesOff = !*in.LateFees
 	}
 	return nil
 }
