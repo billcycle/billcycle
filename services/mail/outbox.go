@@ -220,6 +220,13 @@ const (
 	// that was paused too, or empty), contact (who was emailed, or empty)
 	// and link (the invoice's page in admin).
 	TemplateAutopayStopped = "autopay_stopped"
+	// TemplateLateFee tells a customer a late fee was added to an overdue
+	// invoice, as its terms said: params customer, first, number, title,
+	// due_full (the day it was due, as a letter writes a day past), fee
+	// (the fee, its tax with it), amount (what is owed now), next_full and
+	// next_fee (the day the next fee comes if it is still unpaid then, and
+	// what it would be, or absent when no more come), and link (not kept).
+	TemplateLateFee = "late_fee"
 )
 
 // templates are every template, for the renderer to parse at startup.
@@ -230,6 +237,7 @@ var templates = []string{
 	TemplateSubscriptionEnded, TemplateAutopayOn, TemplateSupportCode, TemplateAutopayLink, TemplateCardExpiring,
 	TemplateSubscriptionCancelled, TemplateSubscriptionCancelledStaff, TemplateSubscriptionChange,
 	TemplateSubscriptionAmount,
+	TemplateLateFee,
 }
 
 // secretParams are each template's params that open something, which are
@@ -248,6 +256,7 @@ var secretParams = map[string][]string{
 	TemplateBankReturned:  {"link"},
 	TemplateSupportCode:   {"code"},
 	TemplateAutopayLink:   {"link"},
+	TemplateLateFee:       {"link"},
 }
 
 // standIns are what a param that opened something says in an email shown

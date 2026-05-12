@@ -1,0 +1,23 @@
+{{define "subject"}}Late fee added to your invoice{{end}}
+{{define "content"}}A late fee was added to your invoice
+
+{{if .Params.first}}Hi {{.Params.first}},{{else}}Hello,{{end}}
+
+Invoice {{.Params.number}}{{if .Params.title}}, for {{.Params.title}},{{end}} was due on {{.Params.due_full}} and is still unpaid, so a late fee of {{.Params.fee}} was added to it, as its terms say.
+
+{{.Params.amount}}
+
+{{if index .Params "paying"}}View and pay invoice:{{else}}View invoice:{{end}}
+{{.Params.link}}
+
+Invoice: {{.Params.number}}
+Late fee: {{.Params.fee}}
+Balance: {{.Params.amount}}
+{{with index .Params "next_full"}}
+If it is still unpaid on {{.}}, another late fee of {{$.Params.next_fee}} is added.
+{{end}}
+If something on the invoice is wrong, reply to this email and we will put it right.
+
+Thank you,
+{{or .Business.Name "BillCycle"}}{{end}}
+{{define "why"}}You get this because you are a billing contact for {{.Params.customer}}.{{end}}

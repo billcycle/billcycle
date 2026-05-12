@@ -70,6 +70,7 @@ var samples = map[string]map[string]any{
 	TemplateInvoice:  invoiceSample(),
 	TemplateReminder: reminderSample(),
 	TemplateOverdue:  overdueSample(),
+	TemplateLateFee:  lateFeeSample(),
 	TemplateSignInLink: {"customer": "Harbor & Pine Dental", "first": "Dana", "minutes": 15,
 		"link": "https://billing.fjord.example/sign-in/link#bG9uZy1yYW5kb20tdG9rZW4"},
 	TemplatePortalInvite: {"customer": "Harbor & Pine Dental", "first": "Dana", "days": 7, "by": "Sam Ortiz",
