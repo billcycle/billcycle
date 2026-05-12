@@ -188,6 +188,7 @@ func (s *sheet) totals() block {
 		}
 		rows = append(rows, s.mutedRow(s.w.t("sheet.taxOn", "tax", s.w.tax(x), "base", s.amount(x.Base)), s.amount(x.Amount)))
 	}
+	rows = append(rows, s.feeRows()...)
 	rows = append(rows, totalRow{
 		label: s.w.t("sheet.total"), value: s.amount(s.inv.Invoice.Total),
 		words: s.text(700, sizeText, inkText), figs: s.figures(700, sizeText, inkText), rule: 1, ruleInk: inkBorder, pad: 8,
