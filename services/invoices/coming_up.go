@@ -49,9 +49,10 @@ type Coming struct {
 // RemindDue would remind that day, in a Coming for each step.
 //
 // It is worked out from today's figures, so the days ahead can change: an
-// invoice paid, voided, left out of reminders or with a bank payment clearing
-// before its day is not reminded then, and one sent since is. Today's leave out the invoices
-// reminded today already, by hand, as the worker passes them over.
+// invoice paid, voided, left out of reminders, or that Settings › Late fees
+// leaves out by then (remindable), is not reminded then, and one sent since
+// is. Today's leave out the invoices reminded today already, by hand, as the
+// worker passes them over.
 func (s *Service) RemindersComing(ctx context.Context, within time.Duration) ([]Coming, error) {
 	out := []Coming{}
 	type step struct {
@@ -100,10 +101,9 @@ func (s *Service) RemindersComing(ctx context.Context, within time.Duration) ([]
 	listed := s.db.WithContext(ctx).Model(&models.Customer{}).Select("id").
 		Where("archived_at IS NULL AND reminders_off = ?", false)
 	var invs []models.Invoice
-	if err := s.db.WithContext(ctx).
-		Where("status = ? AND reminders_off = ? AND due_on IN ? AND sent_at IS NOT NULL AND amount_clearing = ?",
-			models.InvoiceDue, false, dueDays, 0).
-		Where("autopay_state NOT IN ?", models.AutopayQuietStates).
+	if err := remindableIn(s.db.WithContext(ctx), lf).
+		Where("status = ? AND reminders_off = ? AND due_on IN ? AND sent_at IS NOT NULL",
+			models.InvoiceDue, false, dueDays).
 		Where("customer_id IN (?)", listed).Order("due_on, id").Find(&invs).Error; err != nil {
 		return nil, fmt.Errorf("find the invoices to be reminded: %w", err)
 	}

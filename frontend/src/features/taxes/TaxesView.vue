@@ -30,13 +30,13 @@ import { useToastsStore } from "@/stores/toasts";
 // the page shows what each answered. What the page shows follows Tax by as the form holds it, saved or not: choosing
 // one rate everywhere shows the rates it would charge, and who would start paying tax.
 //
-// The drawing's EU VAT section joins when a customer can be in the EU; its tax on late fees joins with late fees, the
-// processing fee with Payments, and the tax collected this year with paid invoices.
+// The drawing's EU VAT section joins when a customer can be in the EU, the processing fee with Payments, and the tax
+// collected this year with paid invoices.
 const BY = ["location", "one_rate"];
 const PRICES = ["before_tax", "including_tax"];
 const ROUNDINGS = ["total", "line"];
 // The settings with a row here; a refusal that names another is said above the bar.
-const ROWS = ["tax_by", "tax_prices", "tax_rounding", "tax_show_rates", "tax_ask_certificate"];
+const ROWS = ["tax_by", "tax_prices", "tax_rounding", "tax_show_rates", "tax_late_fees", "tax_ask_certificate"];
 // The settings whose change reaches documents not yet issued, which the bar says leaves those sent as they are.
 const REACH = ["tax_by", "tax_prices", "tax_rounding"];
 
@@ -47,7 +47,7 @@ const words = useTaxWords();
 const form = useSettingsForm("taxes");
 const { values, settings, refused } = form;
 const page = useLoad(() => getTaxes());
-const ids = { showRates: useId(), ask: useId() };
+const ids = { showRates: useId(), lateFees: useId(), ask: useId() };
 onMounted(() => {
   void form.load();
   void page.load();
@@ -65,6 +65,7 @@ const flag = (name: string) =>
 const taxBy = choice("tax_by");
 const prices = choice("tax_prices");
 const showRates = flag("tax_show_rates");
+const lateFees = flag("tax_late_fees");
 const askCertificate = flag("tax_ask_certificate");
 
 const byOptions = computed(() => [
@@ -267,6 +268,25 @@ function saved(answer: TaxPage, message: string, detail: string): void {
                 :aria-describedby="c.describedby"
               />
               <label class="form-check-label" :for="ids.showRates">{{ t("taxes.showRates") }}</label>
+            </div>
+          </SettingRow>
+          <SettingRow
+            v-slot="c"
+            v-bind="row('tax_late_fees')"
+            :title="t('taxes.lateFees')"
+            :help="t('taxes.lateFeesHelp')"
+            @reset="form.reset('tax_late_fees')"
+          >
+            <div class="form-check form-switch">
+              <input
+                :id="ids.lateFees"
+                v-model="lateFees"
+                class="form-check-input"
+                type="checkbox"
+                role="switch"
+                :aria-describedby="c.describedby"
+              />
+              <label class="form-check-label" :for="ids.lateFees">{{ t("taxes.lateFeesSwitch") }}</label>
             </div>
           </SettingRow>
         </SettingsSection>

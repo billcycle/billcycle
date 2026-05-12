@@ -47,12 +47,23 @@ const setting = (name: string, value: Value, more: Partial<Setting> = {}): Setti
 });
 
 // settings are Settings › Late fees as first start leaves them: a reminder 3 days before the due date, and 3, 7 and
-// 14 days after it.
+// 14 days after it, none while autopay is collecting an invoice or a bank payment towards it is clearing; late fees
+// off, and when they are on, 1.5% of what is overdue, at least $25.00, from 14 days after the due date, every 30 days,
+// 3 at most, each emailed to the customer.
 function settings(change: Record<string, Partial<Setting>> = {}): Settings {
   const lateFees = [
     setting("remind_before", true),
     setting("remind_before_days", 3, { choices: ["1", "3", "7"] }),
     setting("remind_after", "3,7,14"),
+    setting("skip_autopay", true),
+    setting("skip_clearing", true),
+    setting("add_fees", false),
+    setting("fee_percent", 1.5, { kind: "number" }),
+    setting("fee_least", 2500),
+    setting("fee_after", 14),
+    setting("fee_every", 30),
+    setting("fee_most", 3),
+    setting("tell_customer", true),
   ].map((s) => ({ ...s, ...change[s.name] }));
   return {
     sections: [{ name: "late_fees", settings: lateFees }],
@@ -113,6 +124,11 @@ function row(w: VueWrapper, title: string) {
   }
   return found;
 }
+const titles = (w: VueWrapper): string[] => w.findAll(".bc-set h3").map((h) => h.text());
+// box is a figure's box, found by what it is called.
+const box = (w: VueWrapper, label: string) => w.get<HTMLInputElement>(`input[aria-label="${label}"]`);
+// on is late fees turned on, as saved by Alex Rivera on Nov 2.
+const on = { add_fees: { value: true, changed: alex } };
 // source is a row's source line as it reads.
 const source = (w: VueWrapper, title: string): string =>
   row(w, title)
@@ -133,15 +149,21 @@ async function save(w: VueWrapper): Promise<void> {
 describe("Settings › Late fees", () => {
   it("shows the reminders as drawn, saying where each value came from", async () => {
     const w = await open();
-    expect(w.get(".bc-sub").text()).toBe("Reminders before and after the due date.");
-    expect(w.findAll("section.card h2").map((h) => h.text())).toEqual(["Reminders"]);
-    expect(w.get("section.card .bc-sec-head p").text()).toBe(
-      "Emails that ask for payment, before and after the due date.",
+    expect(w.get(".bc-sub").text()).toBe(
+      "Reminders before and after the due date, and the fee added when an invoice stays unpaid.",
     );
-    expect(w.findAll(".bc-set h3").map((h) => h.text())).toEqual([
+    expect(w.findAll("section.card h2").map((h) => h.text())).toEqual(["Reminders", "Late fees"]);
+    expect(w.findAll("section.card .bc-sec-head p").map((p) => p.text())).toEqual([
+      "Emails that ask for payment, before and after the due date.",
+      "An amount added to an invoice that stays unpaid.",
+    ]);
+    // Off, as first start leaves it, the Late fees section is its switch alone.
+    expect(titles(w)).toEqual([
       "Before the due date",
       "After the due date",
+      "No reminders for",
       "Opting out",
+      "Add late fees",
     ]);
     // The page is listed in the side nav, after Taxes.
     expect(w.findAll(".bc-sidenav a").map((a) => a.text())).toContain("Late fees");
@@ -170,8 +192,19 @@ describe("Settings › Late fees", () => {
     ).toEqual(["days", "days", "days"]);
     expect(source(w, "After the due date")).toBe("Default: 3, 7, and 14 days after");
 
+    const skip = row(w, "No reminders for");
+    expect(skip.findAll("input[type=checkbox]").map((c) => (c.element as HTMLInputElement).checked)).toEqual([
+      true,
+      true,
+    ]);
+    expect(skip.findAll("label").map((l) => l.text())).toEqual([
+      "Invoices on autopay while tries are left",
+      "Invoices with a bank payment clearing",
+    ]);
+    expect(source(w, "No reminders for")).toBe("Default: both kinds of invoice");
+
     expect(help(w, "Opting out")).toBe(
-      "A customer, or a single invoice, can be left out of reminders, on its own page.",
+      "A customer, or a single invoice, can be left out of reminders and late fees, on its own page.",
     );
     const links = row(w, "Opting out").findAll("a");
     expect(links.map((a) => [a.text(), a.attributes("href")])).toEqual([
@@ -179,7 +212,176 @@ describe("Settings › Late fees", () => {
       ["on the invoice", "/invoices"],
     ]);
     expect(source(w, "Opting out")).toBe("Per customer and per invoice");
+
+    expect(help(w, "Add late fees")).toBe("Overdue invoices get reminders only.");
+    expect(row(w, "Add late fees").get<HTMLInputElement>("input[role=switch]").element.checked).toBe(false);
+    expect(row(w, "Add late fees").get("label").text()).toBe("Add late fees");
+    expect(source(w, "Add late fees")).toBe("Default: off");
+    expect(w.find(".alert-warning").exists()).toBe(false);
+    // The bar is the Late fees section's, at the foot of the page.
+    expect(w.findAll("section.card")[1]!.find(".bc-savebar").exists()).toBe(true);
     expect(bar(w)).toBe("Every change here is saved when you press Save, and logged under Activity.");
+  });
+
+  it("shows the late fee's rule as drawn while it is on", async () => {
+    const w = await open({ "GET /admin/settings": settings(on) });
+    expect(titles(w)).toEqual([
+      "Before the due date",
+      "After the due date",
+      "No reminders for",
+      "Opting out",
+      "Add late fees",
+      "How much",
+      "When",
+      "Tell the customer",
+    ]);
+    expect(row(w, "Add late fees").find("p").exists()).toBe(false);
+    expect(source(w, "Add late fees")).toBe("Changed by Alex Rivera, Nov 2 · default off Reset");
+
+    expect(help(w, "How much")).toBe("A percent of what is overdue, and never less than a set amount.");
+    expect(box(w, "Percent of the overdue balance").element.value).toBe("1.5");
+    expect(box(w, "Smallest late fee").element.value).toBe("25.00");
+    expect(
+      row(w, "How much")
+        .findAll(".input-group-text")
+        .map((u) => u.text()),
+    ).toEqual(["%", "at least $"]);
+    expect(source(w, "How much")).toBe("Default: 1.5%, at least $25.00");
+
+    expect(help(w, "When")).toBe("The first fee, then again while it stays unpaid.");
+    expect(
+      ["Days after the due date", "Days between fees", "Most fees on one invoice"].map((l) => box(w, l).element.value),
+    ).toEqual(["14", "30", "3"]);
+    expect(
+      row(w, "When")
+        .findAll(".input-group-text")
+        .map((u) => u.text()),
+    ).toEqual(["after", "days", "every", "days", "at most", "times"]);
+    expect(source(w, "When")).toBe("Default: after 14 days, every 30, 3 times at most");
+
+    expect(help(w, "Tell the customer")).toBe("Emails them the fee and the new balance.");
+    expect(row(w, "Tell the customer").get<HTMLInputElement>("input[role=switch]").element.checked).toBe(true);
+    expect(row(w, "Tell the customer").get("label").text()).toBe("Email the customer");
+    expect(source(w, "Tell the customer")).toBe("Default: on");
+
+    const warning = w.get(".alert-warning");
+    expect(warning.text()).toBe(
+      "Some states cap late fees, or allow them only when your terms say so. Put the rule in the note on invoices, under Invoices & quotes.",
+    );
+    expect(warning.get("a").attributes("href")).toBe("/settings/invoicing");
+  });
+
+  it("says what a changed part of the rule was, counts each row once, and saves the figures as read", async () => {
+    const w = await open({
+      "GET /admin/settings": settings(on),
+      [SAVE]: () => saved({ add_fees: true, fee_percent: 2, fee_least: 3000, fee_after: 10, fee_every: 14 }),
+    });
+    await box(w, "Percent of the overdue balance").setValue("2");
+    expect(source(w, "How much")).toBe("Not saved yet · was 1.5%");
+    await box(w, "Smallest late fee").setValue("30");
+    expect(source(w, "How much")).toBe("Not saved yet · was 1.5%, at least $25.00");
+    await box(w, "Percent of the overdue balance").setValue("1.5");
+    expect(source(w, "How much")).toBe("Not saved yet · was at least $25.00");
+    await box(w, "Percent of the overdue balance").setValue("2");
+    expect(bar(w)).toBe("1 unsaved change");
+
+    await box(w, "Days between fees").setValue("14");
+    expect(source(w, "When")).toBe("Not saved yet · was every 30");
+    await box(w, "Days after the due date").setValue("10");
+    expect(source(w, "When")).toBe("Not saved yet · was after 14 days, every 30");
+    expect(bar(w)).toBe("2 unsaved changes");
+
+    await save(w);
+    expect(sent(fetchMock, SAVE)).toEqual({ fee_percent: 2, fee_least: 3000, fee_after: 10, fee_every: 14 });
+    expect(toasts()).toEqual(["Saved."]);
+    // A save writes each figure as the page would.
+    expect(box(w, "Smallest late fee").element.value).toBe("30.00");
+    expect(source(w, "How much")).toBe("Changed by Sam Ortiz, Dec 9 · default 1.5%, at least $25.00 Reset");
+    expect(source(w, "When")).toBe(
+      "Changed by Sam Ortiz, Dec 9 · default after 14 days, every 30, 3 times at most Reset",
+    );
+
+    // A figure that does not read is sent as typed, for the server to say what is wrong with it.
+    answer(
+      fetchMock,
+      answers({
+        [SAVE]: () =>
+          json(
+            {
+              error: "The most late fees on one invoice must be a whole number from 1 to 12.",
+              code: "validation_failed",
+              details: { setting: "fee_most" },
+            },
+            422,
+          ),
+      }),
+    );
+    await box(w, "Most fees on one invoice").setValue("a few");
+    expect(source(w, "When")).toBe("Not saved yet · was 3 times at most");
+    await save(w);
+    expect(sent(fetchMock, SAVE)).toEqual({ fee_most: "a few" });
+    expect(row(w, "When").get(".invalid-feedback").text()).toBe(
+      "The most late fees on one invoice must be a whole number from 1 to 12.",
+    );
+    expect(box(w, "Most fees on one invoice").classes()).toContain("is-invalid");
+    expect(box(w, "Days after the due date").classes()).not.toContain("is-invalid");
+  });
+
+  it("shows the rule as late fees are turned on, and says a refusal of a row it hides above the bar", async () => {
+    const refused = () =>
+      json(
+        {
+          error: "The late fee's percent must be from 0 to 25.",
+          code: "validation_failed",
+          details: { setting: "fee_percent" },
+        },
+        422,
+      );
+    const w = await open({ [SAVE]: refused });
+    await row(w, "Add late fees").get("input[role=switch]").setValue(true);
+    expect(titles(w)).toContain("How much");
+    expect(source(w, "Add late fees")).toBe("Not saved yet · was off");
+    await box(w, "Percent of the overdue balance").setValue("30");
+    expect(bar(w)).toBe("2 unsaved changes");
+    await row(w, "Add late fees").get("input[role=switch]").setValue(false);
+    expect(titles(w)).not.toContain("How much");
+    await save(w);
+    expect(sent(fetchMock, SAVE)).toEqual({ fee_percent: 30 });
+    expect(w.get(".alert-danger").text()).toBe("The late fee's percent must be from 0 to 25.");
+    // Shown again, the row says it beside it.
+    await row(w, "Add late fees").get("input[role=switch]").setValue(true);
+    expect(w.find(".alert-danger").exists()).toBe(false);
+    expect(row(w, "How much").get(".invalid-feedback").text()).toBe("The late fee's percent must be from 0 to 25.");
+  });
+
+  it("says which kinds of invoice get no reminders, and saves them as one change", async () => {
+    const w = await open({ [SAVE]: () => saved({ skip_autopay: false }) });
+    const boxes = () => row(w, "No reminders for").findAll("input[type=checkbox]");
+    await boxes()[0]!.setValue(false);
+    expect(source(w, "No reminders for")).toBe("Not saved yet · was both kinds of invoice");
+    await boxes()[1]!.setValue(false);
+    expect(bar(w)).toBe("1 unsaved change");
+    await boxes()[1]!.setValue(true);
+    await save(w);
+    expect(sent(fetchMock, SAVE)).toEqual({ skip_autopay: false });
+    expect(source(w, "No reminders for")).toBe("Changed by Sam Ortiz, Dec 9 · default both kinds of invoice Reset");
+    w.unmount();
+
+    for (const [autopay, clearing, said] of [
+      [true, false, "invoices on autopay"],
+      [false, true, "invoices with a bank payment clearing"],
+      [false, false, "neither kind of invoice"],
+    ] as const) {
+      const one = await open({
+        "GET /admin/settings": settings({
+          skip_autopay: { value: autopay, changed: alex },
+          skip_clearing: { value: clearing, changed: alex },
+        }),
+      });
+      await row(one, "No reminders for").findAll("input[type=checkbox]")[0]!.setValue(!autopay);
+      expect(source(one, "No reminders for")).toBe(`Not saved yet · was ${said}`);
+      one.unmount();
+    }
   });
 
   it("turns how long before off with the reminder, and saves both as one change", async () => {
@@ -291,6 +493,12 @@ describe("Settings › Late fees", () => {
     expect(row(w, "Opting out").get(".small").text()).toBe("On the customer · on the invoice");
     await save(w);
     expect(sent(fetchMock, SAVE)).toBeUndefined();
+    w.unmount();
+
+    // The rule is seen as it stands, and the warning's link is a link still: Invoices & quotes is seen as this page is.
+    const fees = await open({ "GET /admin/settings": settings(on) }, viewer);
+    expect(titles(fees)).toContain("When");
+    expect(fees.get(".alert-warning a").attributes("href")).toBe("/settings/invoicing");
   });
 });
 

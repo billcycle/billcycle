@@ -68,7 +68,8 @@ test("staff set when reminders go on Settings › Late fees, and it stays set", 
 
   await page.goto("/admin/settings/late-fees");
   await signIn(page);
-  await expect(page.getByRole("heading", { level: 2, name: "Late fees" })).toBeVisible();
+  // The page's heading, first, over its Late fees section of the same name.
+  await expect(page.getByRole("heading", { level: 2, name: "Late fees" }).first()).toBeVisible();
   await expect(page).toHaveTitle("Late fees · BillCycle");
   await expect(
     page.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "Late fees" }),

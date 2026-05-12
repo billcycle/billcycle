@@ -216,8 +216,9 @@ func (i *Invoice) AutopayTrying() bool {
 }
 
 // AutopayQuiet reports whether reminders leave the invoice alone for
-// autopay's sake: autopay is collecting it, waiting for the day it charges it
-// or with tries left (AutopayTrying), or it was marked uncollectible after the
+// autopay's sake, as Settings › Late fees has them unless it is told
+// otherwise: autopay is collecting it, waiting for the day it charges it or
+// with tries left (AutopayTrying), or it was marked uncollectible after the
 // last. One kept due after the last try is reminded as any other.
 func (i *Invoice) AutopayQuiet() bool {
 	return i.AutopayTrying() || (i.Status == InvoiceDue && i.AutopayState == AutopayUncollectible)

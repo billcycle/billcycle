@@ -67,13 +67,16 @@ func TestRemindersOn(t *testing.T) {
 }
 
 // remindingInNewYork is a business in New York that reminds three days
-// before an invoice is due, when remind says.
+// before an invoice is due, when remind says, but not while autopay is
+// collecting an invoice or a bank payment towards it is clearing.
 type remindingInNewYork struct{ remind bool }
 
 func (r remindingInNewYork) Current() settings.Values {
 	return settings.Values{
-		General:  settings.General{TimeZone: "America/New_York"},
-		LateFees: settings.LateFees{RemindBefore: r.remind, RemindBeforeDays: 3},
+		General: settings.General{TimeZone: "America/New_York"},
+		LateFees: settings.LateFees{
+			RemindBefore: r.remind, RemindBeforeDays: 3, SkipAutopay: true, SkipClearing: true,
+		},
 	}
 }
 
@@ -207,6 +210,8 @@ func TestARemindNoLongerDueIsLeftAlone(t *testing.T) {
 		{"void", func(inv *models.Invoice) { inv.Status = models.InvoiceVoid }, nil, false, false},
 		{"left out", func(inv *models.Invoice) { inv.RemindersOff = true }, nil, false, false},
 		{"a bank payment clearing", func(inv *models.Invoice) { inv.AmountClearing = 100 }, nil, false, false},
+		{"autopay collecting it", func(inv *models.Invoice) { inv.AutopayState = models.AutopayRetrying }, nil, false, false},
+		{"uncollectible", func(inv *models.Invoice) { inv.AutopayState = models.AutopayUncollectible }, nil, false, false},
 		{"sent today", func(inv *models.Invoice) { inv.SentAt = &eight }, nil, false, false},
 		{"never sent", func(inv *models.Invoice) { inv.SentAt = nil }, nil, false, false},
 		{"its customer archived", nil, func(c *models.Customer) { c.ArchivedAt = &yesterday }, false, false},
@@ -216,6 +221,7 @@ func TestARemindNoLongerDueIsLeftAlone(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			svc, gdb := bare(t)
+			svc.settings = remindingInNewYork{remind: true}
 			c := &models.Customer{
 				Slug: "kestrel-law", Name: "Kestrel Law", NameKey: "kestrel law", Email: "billing@kestrel.example",
 				EmailKey: "billing@kestrel.example", SendTo: []string{}, Country: "US", TermsDays: 30, Currency: "USD",

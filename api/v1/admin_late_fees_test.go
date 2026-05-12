@@ -22,9 +22,9 @@ import (
 	"github.com/billcycle/billcycle/models"
 )
 
-// Billing changes when reminders go, which the server goes by at once. What
-// cannot be saved is refused, naming the setting and saying why; a Viewer
-// may read these settings and not change them.
+// Billing changes when reminders go and the late fee, which the server goes
+// by at once. What cannot be saved is refused, naming the setting and saying
+// why; a Viewer may read these settings and not change them.
 func TestChangingLateFees(t *testing.T) {
 	a := newAPI(t, "http://localhost:8080")
 	a.member("pnguyen", "Pat Nguyen", models.RoleBilling, patPassword)
@@ -41,6 +41,21 @@ func TestChangingLateFees(t *testing.T) {
 	}
 	if after := view.setting(t, "late_fees", "remind_after"); after.Kind != "text" || after.Value != "3,7,14" || after.Default != "3,7,14" {
 		t.Fatalf("remind_after: %+v", after)
+	}
+	for name, want := range map[string]struct {
+		kind  string
+		value any
+	}{
+		"skip_autopay": {"boolean", true}, "skip_clearing": {"boolean", true}, "add_fees": {"boolean", false},
+		"fee_percent": {"number", 1.5}, "fee_least": {"integer", float64(2500)}, "fee_after": {"integer", float64(14)},
+		"fee_every": {"integer", float64(30)}, "fee_most": {"integer", float64(3)}, "tell_customer": {"boolean", true},
+	} {
+		if got := view.setting(t, "late_fees", name); got.Kind != want.kind || got.Value != want.value || got.Default != want.value {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+	if taxed := view.setting(t, "taxes", "tax_late_fees"); taxed.Kind != "boolean" || taxed.Value != false {
+		t.Errorf("tax_late_fees: %+v", taxed)
 	}
 
 	rec = a.do(request{method: http.MethodPatch, path: path, cookie: pat, body: map[string]any{
@@ -92,6 +107,23 @@ func TestChangingLateFees(t *testing.T) {
 	expect(t, rec, http.StatusOK, "")
 	if v := a.settings.Current().LateFees; v.RemindBefore || len(v.After()) != 0 {
 		t.Fatalf("the server goes by %+v", v)
+	}
+
+	// The late fee is turned on, with a rule of its own.
+	rec = a.do(request{method: http.MethodPatch, path: path, cookie: pat, body: map[string]any{
+		"add_fees": true, "fee_percent": 2, "fee_least": 1500, "fee_after": 10, "fee_every": 14, "fee_most": 5,
+		"tell_customer": false,
+	}})
+	expect(t, rec, http.StatusOK, "")
+	if v := a.settings.Current().LateFees; !v.AddFees || v.FeePercent != 2 || v.FeeLeast != 1500 || v.FeeAfter != 10 ||
+		v.FeeEvery != 14 || v.FeeMost != 5 || v.TellCustomer {
+		t.Fatalf("the server goes by %+v", v)
+	}
+	rec = a.do(request{method: http.MethodPatch, path: path, cookie: pat, body: map[string]any{"fee_most": 13}})
+	expect(t, rec, http.StatusUnprocessableEntity, "validation_failed")
+	if refused := decode[errorBody](t, rec); refused.Details["setting"] != "fee_most" ||
+		refused.Error != "The most late fees on one invoice must be a whole number from 1 to 12." {
+		t.Fatalf("refused %s", rec.Body)
 	}
 
 	// A Viewer may not change them.
